@@ -5,11 +5,15 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using UnityEditor;
 using UnityEngine;
 
 public static class FbxDoor
 {
+    // the last "Texture folder…" result, shown under the rows of the .fbx it was for (a session note, not saved)
+    static string folderNote = "", folderNoteFbx = "", lastFolder = "";
+
     /// <summary>Converts `fbxPath` to `name_fbx.glb` beside it with the picks given (null: the ones kept beside the copy) and
     /// calls `onConverted(glb, rows)`; on a failure, a declined overwrite or a file the reader leaves to Blender the user is
     /// told and nothing is called. Runs after the current GUI pass.</summary>
@@ -125,12 +129,28 @@ public static class FbxDoor
             }
             using (new EditorGUILayout.HorizontalScope())
             {
+                if (GUILayout.Button(new GUIContent("Texture folder…", "Pick a folder: every MISSING or UNREADABLE texture is looked up there by its file name (subfolders too; the same name as .png, .jpg or .tga also counts)"), GUILayout.Width(110)))
+                {
+                    string start = folderNoteFbx == fbx && lastFolder.Length > 0 ? lastFolder : Path.GetDirectoryName(fbx);
+                    string folder = EditorUtility.OpenFolderPanel("Folder with the textures of " + Path.GetFileName(fbx), start, "");
+                    if (!string.IsNullOrEmpty(folder))
+                    {
+                        var lines = FbxConvert.PickFromFolder(rows, folder);
+                        int taken = lines.Count(l => l.Contains(" -> "));
+                        if (taken > 0) changed = true;
+                        lastFolder = folder; folderNoteFbx = fbx;
+                        folderNote = taken > 0 ? taken + " texture(s) found in " + Path.GetFileName(folder) + (lines.Count > taken ? "; " + (lines.Count - taken) + " still not found" : "") + " - Re-convert to write them"
+                                               : "Nothing found in " + folder + ": " + string.Join("; ", lines);
+                        Debug.Log("[HAF] texture folder " + folder + " for " + fbx + ":\n" + string.Join("\n", lines));
+                    }
+                }
                 GUILayout.FlexibleSpace();
                 if (outOfDate) EditorGUILayout.LabelField("The copy does not hold these picks yet.", EditorStyles.miniBoldLabel, GUILayout.Width(230));
                 using (new EditorGUI.DisabledScope(!outOfDate))
                     if (GUILayout.Button(new GUIContent("Re-convert", "Write " + Path.GetFileNameWithoutExtension(fbx) + "_fbx.glb again with these textures (the probe and marks of the old copy are dropped)"), GUILayout.Width(100)))
                         reconvert = true;
             }
+            if (folderNoteFbx == fbx && folderNote.Length > 0) EditorGUILayout.HelpBox(folderNote, MessageType.None);
         }
         return changed;
     }

@@ -71,7 +71,8 @@ public static class FbxConvert
     internal static HafModel Read(FbxImport.Scene scene, out List<FbxTextureRow> rows, out string leave)
     {
         rows = null;
-        var model = FbxModel.Build(scene, out leave);
+        // the import's state is taken where Blender's own export would differ (Scene.ImportOnly): the report names it
+        var model = FbxModel.Build(scene, out leave, out _, out _, true);
         if (model == null) return null;
         var byName = new Dictionary<string, FbxObject>(StringComparer.Ordinal);
         foreach (var kv in scene.MaterialName) byName[kv.Value] = kv.Key;
@@ -147,6 +148,41 @@ public static class FbxConvert
             lines.Add(row.Material + ": " + Path.GetFileName(row.Picked) + " (your choice" + (mime == "image/png" && !PngCodec.IsPng(file) ? ", written as PNG" : "") + ")");
         }
         DropUnused(m);
+        return lines;
+    }
+
+    /// <summary>"Texture folder…": every row whose FBX texture is missing or unreadable (and that the user has not picked for)
+    /// gets the file of that name found in `folder` or below it - the same name first, else the same name as .png, .jpg,
+    /// .jpeg or .tga (a seller's folder often holds another format than the FBX names). Case is ignored; the shallowest match
+    /// wins, then the first in name order. Returns one line per row looked for: what was taken, or that nothing was found.</summary>
+    public static List<string> PickFromFolder(IList<FbxTextureRow> rows, string folder, int maxFiles = 200000)
+    {
+        var lines = new List<string>();
+        var wanted = rows.Where(r => !r.PickedNone && r.Picked.Length == 0 && r.HasUv && (r.FbxState == "missing" || r.FbxState == "unreadable") && r.FromFbx.Length > 0).ToList();
+        if (wanted.Count == 0) { lines.Add("no texture is missing"); return lines; }
+        // every file under the folder by lower-case name, shallowest first (breadth first, names sorted)
+        var byName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var queue = new Queue<string>(); queue.Enqueue(folder); int seen = 0;
+        while (queue.Count > 0 && seen < maxFiles)
+        {
+            string dir = queue.Dequeue();
+            string[] files, dirs;
+            try { files = Directory.GetFiles(dir); dirs = Directory.GetDirectories(dir); }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { continue; }
+            Array.Sort(files, StringComparer.OrdinalIgnoreCase); Array.Sort(dirs, StringComparer.OrdinalIgnoreCase);
+            foreach (var f in files) { seen++; string n = Path.GetFileName(f); if (!byName.ContainsKey(n)) byName[n] = f.Replace('\\', '/'); }
+            foreach (var d in dirs) queue.Enqueue(d);
+        }
+        foreach (var r in wanted)
+        {
+            string name = r.FromFbx.Replace('\\', '/'); name = name.Substring(name.LastIndexOf('/') + 1);
+            string stem = Path.GetFileNameWithoutExtension(name), found = null;
+            if (!byName.TryGetValue(name, out found))
+                foreach (var ext in new[] { ".png", ".jpg", ".jpeg", ".tga" })
+                    if (byName.TryGetValue(stem + ext, out found)) break;
+            if (found != null) { r.Picked = found; lines.Add(r.Material + ": " + name + " -> " + found); }
+            else lines.Add(r.Material + ": " + name + " not found");
+        }
         return lines;
     }
 
@@ -268,6 +304,13 @@ public static class FbxConvert
         if (json != null && (!sidecarHas || File.ReadAllText(sidecar, Encoding.UTF8) != json)) File.WriteAllText(sidecar, json, new UTF8Encoding(false));
         else if (json == null && sidecarHas) File.Delete(sidecar);
         report = Report(model, rows, applied);
+        if (scene.ImportOnly.Count > 0)
+        {
+            var users = new List<string>();
+            foreach (var n in model.Nodes) if (n.Mesh >= 0 && scene.ImportOnly.Any(w => w.StartsWith("mesh '" + model.Meshes[n.Mesh].Name + "'"))) users.Add(n.Name);
+            report += "\n\nShading differs from a Blender glTF export on " + string.Join(", ", users.Distinct()) + ": the copy keeps the FBX's own normals (as Blender shows them after import); "
+                + "Blender's exporter would move some sharp edges because of a Blender bug. The shape is the same.\n  " + string.Join("\n  ", scene.ImportOnly);
+        }
         return true;
     }
 

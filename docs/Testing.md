@@ -601,8 +601,19 @@ replication (not ×255/31: 213 vs 214) and lose the attribute bit; 32 bits keep 
 a colour map's 32-bit entries lose theirs; grey is saved as a grey PNG; an offset map, a stray index and a truncated file
 leave Blender no pixels. Four plants were each caught: ×255/31 widening, right-to-left ignored, a map entry's alpha kept
 (caught only by the held buffer, which is why the oracle dumps it), and the map offset accepted. `Tests/FbxConvertTests.cs`
-pins the same rules in the push gate (19 tests: the TGA rules, and the door's rows, picks, sidecar, declined overwrite and
-named fallback). Five plants in the door and the decoder were each caught by them.
+pins the same rules in the push gate (20 tests: the TGA rules, and the door's rows, picks, sidecar, declined overwrite and
+named fallback, and the Texture folder lookup). Five plants in the door and the decoder were each caught by them.
+
+**A repeated edge under custom normals (2026-11-28, the SchnellBoat's deck).** Blender 5.1's `mesh.validate`
+(`mesh_validate.cc`) repairs a corner's edge with its index among the unique edges, then maps every corner's edge through
+the old-to-new table again, so a corner past the first removed edge is left one too low. Modelled, that matched Blender's
+post-import corner edges on 16,441 of 16,444 corners; the other 3 read a table entry Blender never set. The import is
+consistent with itself, and the reader equals it. But the glTF exporter validates again and moves the sharp edges
+`normals_split_custom_set` added (931 of 3,648 on that deck), so its normals and vertices differ (8,734 vs 8,732). The
+reader names such a mesh (`Scene.ImportOnly`): the drill shows a SKIP, and only the Cutter's door takes the import's state.
+The fixture `edges_duplicate_custom_normals_fallback` is a named SKIP. With the rule planted away, Blender's export of it
+differs (24 vs 22 vertices). `cube_edges` (a repeated edge whose custom normals add no sharp edge) still PASSes. Test:
+`FbxModelTests.A_repeated_edge_under_custom_normals_that_add_sharp_edges_is_named_import_only`.
 Review fixtures also hold corrupted PNGs and a JPEG frame without scan data to Blender's placeholders, including packed
 Content over a loaded file and a missing metallic image's white fill. A missing IEND and excess decompressed PNG data
 remain accepted as Blender accepts them. Decoder tests reject overflowing chunk/dimension claims, invalid filters and

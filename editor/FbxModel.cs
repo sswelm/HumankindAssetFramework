@@ -42,8 +42,15 @@ public static class FbxModel
     /// <summary>`reEncoded`: those of `composed` the exporter writes on its happy path (one image saved as a new PNG - a TGA),
     /// not as a composition (tools/fbx-drill/FbxModelDrill.cs holds both to the exporter's own decision).</summary>
     public static HafModel Build(FbxImport.Scene s, out string why, out HashSet<int> composed, out HashSet<int> reEncoded)
+        => Build(s, out why, out composed, out reEncoded, false);
+
+    /// <summary>`acceptImportOnly`: build a file whose Scene.ImportOnly names a mesh Blender's glTF export writes otherwise
+    /// (the model then holds Blender's IMPORT of it - the Cutter's .fbx door, which says so); else such a file is left to
+    /// Blender by name like any other limit.</summary>
+    public static HafModel Build(FbxImport.Scene s, out string why, out HashSet<int> composed, out HashSet<int> reEncoded, bool acceptImportOnly)
     {
         why = s.Fallback; composed = null; reEncoded = null;
+        if (why == null && !acceptImportOnly && s.ImportOnly.Count > 0) why = "Blender's glTF export differs from its import on " + string.Join("; ", s.ImportOnly);
         if (why != null) return null;
         var o = new HafModel { Generator = "HAF FbxModel" };
         var writer = new FbxMaterials.Writer(o);

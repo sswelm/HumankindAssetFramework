@@ -133,6 +133,21 @@ def fixtures():
               layer('UV', 'UV', 'ByVertice', 'Direct', [0.1 * i for i in range(16)], name='byvert')]
     yield 'cube_edges', scene([model(1, 'Cube'), geometry(30, 'CubeGeo', CUBE_V, CUBE_F, layers, edges), material(40, 'Mat')],
                               [connect(1, 0), connect(30, 1), connect(40, 1)])
+    # a repeated edge early in the Edges list under custom normals that need sharp edges (flat normals on smooth faces): Blender's
+    # import validate leaves the corners on shifted edge indices, the sharp edges normals_split_custom_set adds go there, and
+    # its glTF export validates again and moves them (the Schnellboot's deck, 2026-11-28) - named, not modelled
+    corners, seen, flat = [], set(), []
+    at = 0
+    for face in CUBE_F:
+        for i in range(len(face)):
+            key = tuple(sorted((face[i], face[(i + 1) % len(face)])))
+            if key not in seen: seen.add(key); corners.append(at + i)
+        at += len(face)
+    dup_edges = corners[:3] + [corners[0]] + corners[3:]
+    layers = [layer('Normal', 'Normals', 'ByPolygonVertex', 'Direct', face_normals(CUBE_V, CUBE_F)),
+              layer('Smoothing', 'Smoothing', 'ByPolygon', 'Direct', [1] * len(CUBE_F), typ='i')]
+    yield 'edges_duplicate_custom_normals_fallback', scene([model(1, 'Cube'), geometry(30, 'CubeGeo', CUBE_V, CUBE_F, layers, dup_edges), material(40, 'Mat')],
+                                                           [connect(1, 0), connect(30, 1), connect(40, 1)])
     # transforms: pivots, offsets, pre/post rotation under RotationActive, every rotation order, geometric transforms, a
     # non-uniform scale, a three-deep chain, siblings whose names sort by BLI_strcasecmp (case folded, byte order)
     cube = geometry(30, 'CubeGeo', CUBE_V, CUBE_F, [layer('Normal', 'Normals', 'ByPolygonVertex', 'Direct', face_normals(CUBE_V, CUBE_F))])

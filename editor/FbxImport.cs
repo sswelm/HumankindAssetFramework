@@ -46,6 +46,7 @@ public static class FbxImport
         public int[] CornerVerts = new int[0];   // every face's corners in order
         public int[] FaceOffsets = { 0 };        // nf + 1
         public int[] FaceMaterial;               // per face, or null when the file has no material layer (every face 0)
+        public string ImportOnly;                // non-null: why Blender's glTF export of this mesh differs from its import (Scene.ImportOnly)
         public bool[] SharpFace;                 // per face (false when no ByPolygon smoothing)
         public HashSet<long> SharpEdges;         // VehicleProbe.SharpEdgeKey pairs, or null
         public List<(string name, float[] uv)> Uv = new List<(string, float[])>();   // per layer, 2 per corner
@@ -92,6 +93,10 @@ public static class FbxImport
         public float[] GlobalMatrix;             // row-major mathutils items
         public double GlobalScale;
         public readonly List<string> Notes = new List<string>();
+        // what the model holds as Blender's IMPORT has it, where Blender's glTF EXPORT of the same file writes something else
+        // that cannot be modelled (the second mesh.validate's repair, below): FbxModel leaves such a file to Blender unless the
+        // caller takes the import's state (the Cutter's .fbx door, which names it in its report)
+        public readonly List<string> ImportOnly = new List<string>();
         internal void DeclineNow(string why) { Reasons.Add(why); if (Fallback == null) Fallback = why; }
         public readonly List<FbxObject> Table = new List<FbxObject>();   // fbx_table_nodes: every object in file order, a repeated id in its first place with its last record
         public string BaseDir = "";              // the file's directory: where the importer looks for texture files
@@ -154,6 +159,7 @@ public static class FbxImport
             if (o.Class != "Geometry" || o.SubType != "Mesh") continue;
             var m = ReadGeometry(o, r);
             m.Name = meshPool.Unique(DefaultName(ValidateBlendName(o.Name), "Mesh"));
+            if (m.ImportOnly != null) r.ImportOnly.Add("mesh '" + m.Name + "': " + m.ImportOnly);
             r.Meshes.Add(m); meshOf[o] = m;
         }
         var materialPool = new BlenderNames.NamePool();
@@ -621,8 +627,34 @@ public static class FbxImport
         if (cornerNormals != null)
         {
             var sharp = m.SharpEdges ?? new HashSet<long>(VehicleProbe.PairKeyComparer.Instance);
+            var before = new HashSet<long>(sharp, VehicleProbe.PairKeyComparer.Instance);
             m.CustomNormal = VehicleProbe.SetCustomNormalsPerCorner(m.Positions, m.CornerVerts, m.FaceOffsets, m.SharpFace, sharp, cornerNormals);
             if (sharp.Count > 0) m.SharpEdges = sharp;
+            // Blender's mesh.validate (mesh_validate.cc, 5.1.2) repairs a corner's edge with its index among the UNIQUE edges -
+            // already the index after removal - and then remove_invalid_edges maps every corner's edge through the old-to-new
+            // table once more: a corner whose edge lies at or past the first removed edge is left one too low per removal (or
+            // on an entry the table never set: the Schnellboot's deck, 16,441 of 16,444 corners as modelled, 3 on leftover
+            // memory). Edge flags read from the file are kept by index correctly, and the import's own normals are consistent
+            // over the shifted map (the model here equals the import). But normals_split_custom_set tags the sharp edges it
+            // ADDS through that map; the glTF exporter validates again, its repair moves those flags onto neighbouring edges
+            // (931 of 3,648 on that deck), and the exported normals and vertices differ: such a mesh is named, not modelled.
+            if (keptEdges.Count < edges.Count)
+            {
+                int nvAll = m.Positions.Length / 3, firstRemoved = -1;
+                var seen = new HashSet<long>(VehicleProbe.PairKeyComparer.Instance);
+                for (int e = 0; e < edges.Count && firstRemoved < 0; e++)
+                {
+                    var (a, b) = edges[e];
+                    if (a == b || a < 0 || b < 0 || a >= nvAll || b >= nvAll || !seen.Add(VehicleProbe.SharpEdgeKey(a, b))) firstRemoved = e;
+                }
+                var unique = new Dictionary<long, int>(VehicleProbe.PairKeyComparer.Instance);
+                for (int e = 0; e < keptEdges.Count; e++) unique[VehicleProbe.SharpEdgeKey(keptEdges[e].a, keptEdges[e].b)] = e;
+                int moved = 0;
+                foreach (long k in sharp) if (!before.Contains(k) && unique.TryGetValue(k, out int u) && u >= firstRemoved) moved++;
+                if (firstRemoved >= 0 && moved > 0)
+                    m.ImportOnly = (edges.Count - keptEdges.Count) + " repeated or invalid edge(s) in its Edges list and custom normals: Blender's glTF export validates it again, and "
+                        + moved + " sharp edge(s) its custom normals add sit on shifted edge indices there (a Blender bug that also reads unset memory)";
+            }
         }
         return m;
     }

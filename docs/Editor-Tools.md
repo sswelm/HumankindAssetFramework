@@ -453,6 +453,11 @@ on that copy. The Vehicle Lab and the Model Factory take an `.fbx` directly, as 
   colour; **FBX** goes back to what the FBX gives. **Re-convert** then writes the copy again. A texture picked for a
   flat-colour material becomes its colour: its colour factor turns white, because glTF multiplies the two. A material
   whose triangles carry no UVs cannot show a texture: its **…** is greyed out.
+- **Texture folder…** (under the rows) picks a folder where the textures are. Every MISSING or UNREADABLE texture is
+  looked up there by its file name: case ignored, subfolders included, the shallowest match first. A file with the same
+  name as `.png`, `.jpg`, `.jpeg` or `.tga` also counts, since sellers often ship another format than the FBX names. What is
+  found fills the rows as if picked by hand; a note under the rows says how many were found, and the Console lists
+  each one. **Re-convert** writes them.
 - **The picks are kept** beside the copy in `name_fbx.textures.json`. Picking the same `.fbx` again applies them, gives
   the same bytes and leaves the copy untouched, so the Cutter's unsaved marks survive.
 - **An existing `name_fbx.glb`** asks before replacement whenever the conversion would change its bytes (as for `.max`).
@@ -460,6 +465,12 @@ on that copy. The Vehicle Lab and the Model Factory take an `.fbx` directly, as 
 - **A file the reader leaves to Blender** (a camera or a light, shape keys, an image other than PNG, JPEG or TGA, a
   texture with an offset or tiling, one skinned mesh shared by two objects…) is not converted: the dialog names the reason.
   Open such a file in the Vehicle Lab or the Model Factory, or export it from Blender as a `.glb`.
+- **A mesh Blender's own export would shade differently** is converted anyway, and the report names it. When an FBX's
+  `Edges` list repeats an edge early, and the mesh has custom normals that need sharp edges, Blender's import leaves the
+  mesh's corners on shifted edge numbers. Its glTF exporter then repairs that and moves those sharp edges onto neighbouring
+  edges (a Blender bug that also reads unset memory: no reader can match it). The copy keeps the FBX's own normals, as
+  Blender shows them after import; the shape is the same. The SchnellBoat's `deck_2` is such a mesh. The Vehicle Lab and
+  the Model Factory leave such a file to Blender by name.
 - **An empty animation take** (curve nodes without any curve: what Maya writes for a static model) is read as no
   animation, as Blender's export of it shows. With bones in the file, or beside a keyed curve, it is left to Blender.
 

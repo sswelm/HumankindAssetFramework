@@ -156,6 +156,35 @@ public class FbxModelTests
         Assert.Equal((7, 9), (m.Meshes[0].Primitives[0].VertexCount, m.Meshes[0].Primitives[0].Indices.Length));
     }
 
+    /// <summary>The cube's corners that first name each of its twelve edges, with corner 0's edge repeated at `dupAt` (or not).</summary>
+    static int[] CubeEdges(int dupAt)
+    {
+        var list = new List<int>(); var seen = new HashSet<(int, int)>(); int at = 0;
+        foreach (var f in CubeF) { for (int i = 0; i < f.Length; i++) { var k = (Math.Min(f[i], f[(i + 1) % f.Length]), Math.Max(f[i], f[(i + 1) % f.Length])); if (seen.Add(k)) list.Add(at + i); } at += f.Length; }
+        if (dupAt >= 0) list.Insert(dupAt, list[0]);
+        return list.ToArray();
+    }
+
+    [Fact]
+    public void A_repeated_edge_under_custom_normals_that_add_sharp_edges_is_named_import_only()
+    {
+        // flat normals per corner on smooth faces: the custom normals need every edge sharp; a repeated edge early in the list
+        // leaves Blender's corners on shifted indices, and its glTF export would move those sharp edges (Scene.ImportOnly)
+        FbxImport.Scene Cube(int dupAt) => Scene(new[] { Model(1, "Cube"), Geometry(30, "CubeGeo", CubeV, CubeF, CubeEdges(dupAt),
+            Layer("Normal", "Normals", "ByPolygonVertex", "Direct", FaceNormals(CubeV, CubeF)), Layer("Smoothing", "Smoothing", "ByPolygon", "Direct", new[] { 1, 1, 1, 1, 1, 1 })), Material(40, "Mat") },
+            new[] { C(1, 0), C(30, 1), C(40, 1) });
+        var dup = Cube(3);
+        var why = Assert.Single(dup.ImportOnly);
+        Assert.Contains("mesh 'CubeGeo'", why); Assert.Contains("1 repeated", why);
+        Assert.Null(FbxModel.Build(dup, out string leave, out _, out _));
+        Assert.Contains("differs from its import", leave);
+        var taken = FbxModel.Build(dup, out leave, out _, out _, true);   // the Cutter's door: Blender's import, named
+        Assert.Null(leave); Assert.Single(taken.Meshes);
+        Assert.Equal(24, taken.Meshes[0].Primitives[0].VertexCount);   // every corner its own flat normal, as the import holds it
+        Assert.Empty(Cube(-1).ImportOnly);   // no repeated edge: nothing shifts
+        Assert.Empty(Cube(12).ImportOnly);   // repeated at the end of the list: no kept edge lies past it
+    }
+
     [Fact]
     public void Edges_and_by_edge_smoothing_make_sharp_edges()
     {

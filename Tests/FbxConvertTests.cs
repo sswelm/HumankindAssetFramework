@@ -186,6 +186,31 @@ public class FbxConvertTests : IDisposable
     }
 
     [Fact]
+    public void A_texture_folder_fills_the_missing_textures_by_file_name()
+    {
+        string folder = Path.Combine(dir, "shop"); Directory.CreateDirectory(Path.Combine(folder, "maps", "deep"));
+        File.WriteAllBytes(Path.Combine(folder, "maps", "HULL.png"), Png(2, 2, 1));               // another case, one level down
+        File.WriteAllBytes(Path.Combine(folder, "maps", "deep", "hull.png"), Png(2, 2, 2));       // deeper: the shallower one wins
+        File.WriteAllBytes(Path.Combine(folder, "deck.tga"), Tga24(1, 1, new byte[] { 1, 2, 3 }));  // the FBX names deck.png
+        var rows = new List<FbxTextureRow>
+        {
+            new FbxTextureRow { Material = "Hull", FromFbx = "D:/3D/TurbosquidModel/hull.png", FbxState = "missing", HasUv = true },
+            new FbxTextureRow { Material = "Deck", FromFbx = "C:\\seller\\deck.png", FbxState = "unreadable", HasUv = true },
+            new FbxTextureRow { Material = "Gone", FromFbx = "gone.png", FbxState = "missing", HasUv = true },
+            new FbxTextureRow { Material = "Found", FromFbx = "C:/x/hull.png", FbxState = "found", HasUv = true },        // the FBX's own: left
+            new FbxTextureRow { Material = "Mine", FromFbx = "hull.png", FbxState = "missing", HasUv = true, Picked = "C:/mine.png" },   // the user's: left
+            new FbxTextureRow { Material = "Bare", FromFbx = "hull.png", FbxState = "missing", HasUv = false },          // no UVs: left
+        };
+        var lines = FbxConvert.PickFromFolder(rows, folder);
+        Assert.Equal(Path.Combine(folder, "maps", "HULL.png").Replace('\\', '/'), rows[0].Picked);
+        Assert.Equal(Path.Combine(folder, "deck.tga").Replace('\\', '/'), rows[1].Picked);
+        Assert.Equal("", rows[2].Picked);
+        Assert.Equal("", rows[3].Picked); Assert.Equal("C:/mine.png", rows[4].Picked); Assert.Equal("", rows[5].Picked);
+        Assert.Equal(3, lines.Count); Assert.Contains(lines, l => l.StartsWith("Gone: gone.png not found"));
+        Assert.Equal("no texture is missing", Assert.Single(FbxConvert.PickFromFolder(new[] { rows[3] }, folder)));
+    }
+
+    [Fact]
     public void Textures_referenced_by_an_extension_are_never_renumbered()
     {
         var m = new HafModel();
