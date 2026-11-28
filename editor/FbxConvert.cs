@@ -245,12 +245,9 @@ public static class FbxConvert
         if (f == null || f.Length < 4 || f[3] >= 1.0) mat.AlphaMode = "OPAQUE";
     }
 
-    /// <summary>A PNG some pixel of which is not opaque (an alpha channel, or a palette's or colour key's transparency).</summary>
-    static bool PixelsHaveAlpha(byte[] png)
+    static bool PixelsHaveAlpha(byte[] rgba)
     {
-        var px = PngCodec.Decode(png, out _, out _);
-        if (px == null) return true;   // undecidable: keep the alpha mode as it is
-        for (int i = 3; i < px.Length; i += 4) if (px[i] != 255) return true;
+        for (int i = 3; i < rgba.Length; i += 4) if (rgba[i] != 255) return true;
         return false;
     }
 
@@ -258,7 +255,7 @@ public static class FbxConvert
     {
         {
             if (!row.HasUv) throw new InvalidDataException("the material '" + row.Material + "' has no UVs: a texture cannot be placed on its triangles (" + Path.GetFileName(row.Picked) + ")");
-            string mime = ReadPick(row.Picked, out byte[] bytes, out bool reEncoded, out string why);
+            string mime = ReadPick(row.Picked, out byte[] bytes, out bool reEncoded, out bool hasAlpha, out string why);
             if (mime == null) throw new InvalidDataException("the texture for '" + row.Material + "' " + why + ": " + row.Picked);
             int sampler = mat.BaseColorTexture >= 0 && mat.BaseColorTexture < m.Textures.Count ? m.Textures[mat.BaseColorTexture].Sampler : DefaultSampler(m);
             m.Images.Add(new HafImage { Name = Path.GetFileNameWithoutExtension(row.Picked), MimeType = mime, Bytes = bytes });
@@ -270,7 +267,7 @@ public static class FbxConvert
                 mat.BaseColorFactor = new[] { 1.0, 1.0, 1.0, f.Length > 3 ? f[3] : 1.0 };
             }
             mat.BaseColorTexture = m.Textures.Count - 1; mat.BaseColorTexCoord = 0;
-            SettleAlpha(mat, mime == "image/png" && PixelsHaveAlpha(bytes));
+            SettleAlpha(mat, hasAlpha);
             lines.Add((row.Part.Length > 0 ? (row.Material.Length > 0 ? row.Material : "(no material)") + " on " + row.Part : row.Material) + ": " + Path.GetFileName(row.Picked) + " (your choice" + (reEncoded ? ", written as PNG" : "") + ")");
         }
     }
@@ -315,7 +312,7 @@ public static class FbxConvert
                 {
                     if ((sub.Attributes & FileAttributes.ReparsePoint) == 0) queue.Enqueue(sub);
                 }
-                else if (needed.Contains(entry.Name) && ReadPick(entry.FullName, out _, out _, out _) != null)
+                else if (needed.Contains(entry.Name) && ReadPick(entry.FullName, out _, out _, out _, out _) != null)
                 {
                     byName[entry.Name] = entry.FullName.Replace('\\', '/');
                     needed.Remove(entry.Name);
@@ -334,14 +331,14 @@ public static class FbxConvert
         return lines;
     }
 
-    static string ReadPick(string path, out byte[] image, out bool reEncoded, out string why)
+    static string ReadPick(string path, out byte[] image, out bool reEncoded, out bool hasAlpha, out string why)
     {
-        reEncoded = false;
+        reEncoded = false; hasAlpha = false;
         byte[] file;
         try { file = File.ReadAllBytes(path); }
         catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException || e is NotSupportedException)
         { image = null; why = "cannot be read (" + e.Message + ")"; return null; }
-        string mime = Encode(file, out image, out why);
+        string mime = Encode(file, out image, out why, out hasAlpha);
         if (mime == null) why = "is " + why;
         else reEncoded = mime == "image/png" && !PngCodec.IsPng(file);
         return mime;
@@ -349,12 +346,24 @@ public static class FbxConvert
 
     /// <summary>A picked file as the copy holds it: PNG and JPEG bytes as they are, a TGA's pixels (as Blender reads them)
     /// as a new PNG. Null with `why` for anything else.</summary>
-    internal static string Encode(byte[] file, out byte[] bytes, out string why)
+    internal static string Encode(byte[] file, out byte[] bytes, out string why) => Encode(file, out bytes, out why, out _);
+
+    static string Encode(byte[] file, out byte[] bytes, out string why, out bool hasAlpha)
     {
-        bytes = null; why = null;
+        bytes = null; why = null; hasAlpha = false;
         if (PngCodec.IsPng(file))
         {
-            if (PngCodec.ReadInfo(file) == null) { why = "a damaged PNG"; return null; }
+            var info = PngCodec.ReadInfo(file);
+            if (info == null) { why = "a damaged PNG"; return null; }
+            // Keep the PNG itself, but check its scanlines when the decoder supports its shape.
+            hasAlpha = true;
+            if (info.BitDepth != 16 && !info.Interlaced)
+            {
+                var pixels = PngCodec.Decode(file, out _, out string reason);
+                if (pixels == null && reason != "PNG dimensions exceed managed buffer limits")
+                { why = "a damaged PNG (" + reason + ")"; return null; }
+                if (pixels != null) hasAlpha = PixelsHaveAlpha(pixels);
+            }
             bytes = file; return "image/png";
         }
         if (file.Length > 3 && file[0] == 0xFF && file[1] == 0xD8 && file[2] == 0xFF)
@@ -365,6 +374,7 @@ public static class FbxConvert
         if (FbxMaterials.TgaHeader(file))
         {
             if (!BlenderTga.Decode(file, out int w, out int h, out byte[] rgba, out int planes, out string twhy)) { why = "a TGA that cannot be read (" + twhy + ")"; return null; }
+            hasAlpha = planes == 32 && PixelsHaveAlpha(rgba);
             bytes = planes == 8 ? PngCodec.EncodeGrey(w, h, rgba) : PngCodec.Encode(w, h, rgba, planes == 32);
             return "image/png";
         }

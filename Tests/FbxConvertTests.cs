@@ -216,7 +216,10 @@ public class FbxConvertTests : IDisposable
         string folder = Path.Combine(dir, "tex");
         Write("deck.bmp", new byte[] { 0x42, 0x4d });
         string deck = Write("deck.png", Png(2, 2, 1));
-        Write("hull.png", new byte[] { 0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10 });
+        // A PNG with valid chunk CRCs and an invalid scanline filter, from the FBX material drill.
+        var damagedPng = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mMV0bABAADgAH5mTH9rAAAAAElFTkSuQmCC");
+        Assert.NotNull(PngCodec.ReadInfo(damagedPng));
+        Write("hull.png", damagedPng);
         string hull = Write("hull.tga", Tga24(1, 1, new byte[] { 1, 2, 3 }));
         var rows = new[]
         {
