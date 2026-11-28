@@ -88,7 +88,7 @@ public class FbxConvertTests : IDisposable
             new[] { Link(60, 100, "DiffuseColor"), Link(61, 101, "DiffuseColor") });
         var m = FbxConvert.Read(scene, out var rows, out string leave);
         Assert.Null(leave);
-        Assert.Equal(new[] { "Hull", "Deck", "Paint" }, rows.Select(r => r.Material));
+        Assert.Equal(new[] { "Hull", "Deck", "Paint" }, FbxConvert.MaterialRows(rows).Select(r => r.Material));   // the part rows follow
         Assert.Equal("found", rows[0].FbxState); Assert.EndsWith("tex/hull.tga", rows[0].FromFbx);
         Assert.Equal("missing", rows[1].FbxState);
         Assert.Equal("", rows[2].FbxState); Assert.Equal("", rows[2].FromFbx);
@@ -329,6 +329,90 @@ public class FbxConvertTests : IDisposable
         var rows = new[] { new FbxTextureRow { Material = "Hull", FromFbx = "hull.png", FbxState = "missing", HasUv = true } };
         var lines = FbxConvert.PickFromFolder(rows, folder, 3);
         Assert.Contains(lines, l => l.StartsWith("(the search stopped after"));
+    }
+
+    // ---- part picks (2026-11-28: the Schnellboot's wooden planks share their material with the lifeboats) ------------
+
+    /// <summary>Two parts (Lifeboat, Bridge) drawing one material, and a third (Spare) drawing the Bridge's very mesh.</summary>
+    FbxImport.Scene Shared()
+    {
+        var objects = new List<FbxNode> { Material(100, "Green", 0.4, 0.6, 0.4),
+            Object("Model", 1, "Lifeboat", "Mesh"), Quad(30, true), Object("Model", 2, "Bridge", "Mesh"), Quad(31, true), Object("Model", 3, "Spare", "Mesh") };
+        var conns = new List<FbxNode> { C(1, 0), C(30, 1), C(100, 1), C(2, 0), C(31, 2), C(100, 2), C(3, 0), C(31, 3), C(100, 3) };
+        var d = new FbxDocument { Version = 7400 };
+        d.Nodes.AddRange(Header());
+        d.Nodes.Add(With(N("Objects"), objects.ToArray())); d.Nodes.Add(With(N("Connections"), conns.ToArray()));
+        return FbxImport.Build(d, dir);
+    }
+
+    [Fact]
+    public void A_part_pick_gives_that_part_alone_its_own_material()
+    {
+        var m = FbxConvert.Read(Shared(), out var rows, out _);
+        Assert.Equal(new[] { "Green" }, FbxConvert.MaterialRows(rows).Select(r => r.Material));
+        var bridge = Assert.Single(rows, r => r.Part == "Bridge");
+        Assert.Equal("Green", bridge.Material); Assert.True(bridge.HasUv); Assert.Equal(2, bridge.Triangles);
+        Assert.Contains(rows, r => r.Part == "Lifeboat"); Assert.Contains(rows, r => r.Part == "Spare");
+        bridge.Picked = Write("wood.png", Png(2, 2, 9));
+        var lines = FbxConvert.ApplyPicks(m, rows);
+        Assert.Contains(lines, l => l.StartsWith("Green on Bridge: wood.png"));
+        HafNode Node(string n) => m.Nodes.Single(x => x.Name == n);
+        HafMaterial MatOf(string n) => m.Materials[m.Meshes[Node(n).Mesh].Primitives[0].Material];
+        Assert.Equal("Green @ Bridge", MatOf("Bridge").Name); Assert.True(MatOf("Bridge").BaseColorTexture >= 0);
+        Assert.Equal("Green", MatOf("Lifeboat").Name); Assert.Equal(-1, MatOf("Lifeboat").BaseColorTexture);
+        // the Spare drew the Bridge's mesh: it keeps the original - the Bridge got its own copy of the mesh
+        Assert.Equal("Green", MatOf("Spare").Name);
+        Assert.NotEqual(Node("Bridge").Mesh, Node("Spare").Mesh);
+        Assert.Equal(new[] { 0.4, 0.6, 0.4 }, MatOf("Lifeboat").BaseColorFactor.Take(3).Select(v => Math.Round(v, 6)).ToArray());
+    }
+
+    [Fact]
+    public void A_part_pick_starts_from_its_material_as_the_material_row_left_it()
+    {
+        var m = FbxConvert.Read(Shared(), out var rows, out _);
+        FbxConvert.MaterialRows(rows).Single().Picked = Write("deck.png", Png(2, 2, 1));
+        rows.Single(r => r.Part == "Lifeboat").PickedNone = true;   // the material is textured now; this part alone goes back to its colour
+        FbxConvert.ApplyPicks(m, rows);
+        var lifeboat = m.Materials[m.Meshes[m.Nodes.Single(x => x.Name == "Lifeboat").Mesh].Primitives[0].Material];
+        var bridge = m.Materials[m.Meshes[m.Nodes.Single(x => x.Name == "Bridge").Mesh].Primitives[0].Material];
+        Assert.Equal("Green @ Lifeboat", lifeboat.Name); Assert.Equal(-1, lifeboat.BaseColorTexture);
+        Assert.Equal(new[] { 0.4, 0.6, 0.4 }, lifeboat.BaseColorFactor.Take(3).Select(v => Math.Round(v, 6)).ToArray());
+        Assert.Equal("Green", bridge.Name); Assert.True(bridge.BaseColorTexture >= 0);
+    }
+
+    [Fact]
+    public void Part_picks_are_kept_beside_the_copy_and_a_vanished_part_drops_its_pick()
+    {
+        FbxConvert.Read(Shared(), out var rows, out _);
+        var picks = rows.Select(r => new FbxTextureRow { Part = r.Part, Material = r.Material }).ToList();
+        picks.Single(r => r.Part == "Bridge").Picked = Write("wood.png", Png(2, 2, 9));
+        Assert.True(FbxConvert.Convert(Shared(), Glb, picks, () => true, out _, out _, out _, out string report));
+        Assert.Contains("Per part:", report);
+        string json = File.ReadAllText(FbxConvert.SidecarPath(Glb));
+        Assert.Contains("\"parts\"", json); Assert.Contains("\"Bridge\"", json);
+        Assert.True(FbxConvert.Convert(Shared(), Glb, null, () => true, out rows, out bool unchanged, out _, out _));
+        Assert.True(unchanged);
+        Assert.EndsWith("wood.png", rows.Single(r => r.Part == "Bridge").Picked);
+        // a part the file no longer has: its row is gone, so is its pick (nothing thrown)
+        var stale = new List<FbxTextureRow> { new FbxTextureRow { Part = "Gone", Material = "Green", Picked = Write("w2.png", Png(1, 1, 1)), HasUv = true } };
+        var m = FbxConvert.Read(Shared(), out _, out _);
+        int before = m.Materials.Count;
+        FbxConvert.ApplyPicks(m, stale);
+        Assert.Equal(before, m.Materials.Count); Assert.Equal("", stale[0].Picked);
+    }
+
+    [Fact]
+    public void The_texture_folder_fills_material_rows_only()
+    {
+        string folder = Path.Combine(dir, "shop2"); Directory.CreateDirectory(folder);
+        File.WriteAllBytes(Path.Combine(folder, "hull.png"), Png(1, 1, 1));
+        var rows = new List<FbxTextureRow>
+        {
+            new FbxTextureRow { Material = "Hull", FromFbx = "hull.png", FbxState = "missing", HasUv = true },
+            new FbxTextureRow { Part = "Bow", Material = "Hull", FromFbx = "hull.png", FbxState = "missing", HasUv = true },
+        };
+        FbxConvert.PickFromFolder(rows, folder);
+        Assert.NotEqual("", rows[0].Picked); Assert.Equal("", rows[1].Picked);   // the part follows its material
     }
 
     [Fact]

@@ -456,6 +456,17 @@ on that copy. The Vehicle Lab and the Model Factory take an `.fbx` directly, as 
   colour; **FBX** goes back to what the FBX gives. **Re-convert** then writes the copy again. A texture picked for a
   flat-colour material becomes its colour: its colour factor turns white, because glTF multiplies the two. A material
   whose triangles carry no UVs cannot show a texture: its **…** is greyed out.
+- **A texture for one part only.** Click a part row in the list (as for highlighting it). Under the textures, a
+  **Part '…' - its own textures** section lists the materials that part draws, with the same **…** / **None** / **FBX**
+  buttons. A pick there gives that part alone a copy of the material (`<material> @ <part>`); every other part keeps the
+  material's look. Use it where the FBX shares one material between things the original model textured differently: on
+  the SchnellBoat, the bridge's wooden planks share `Material #279` with the lifeboats, and the white round hatch shares
+  `Material #286` with the dark deck. Part picks are kept in the same file, under `parts`.
+- **Re-convert** writes the picks into the copy. While picks wait, a yellow warning with a large **Re-convert** button
+  says so; nothing reaches the copy, the Fuser or a bake before that. The Cutter and the Fuser show the same picks: a
+  copy re-converted in one window reloads its picks in the other.
+- **The preview** shows the copy's own materials: textures, and colours as the Model Reader and the Vehicle Lab show
+  them. Before 2026-11-28 it drew one flat colour per part, never a texture, and too dark.
 - **Texture folder…** (under the rows) picks a folder where the textures are. Every MISSING or UNREADABLE texture is
   looked up there by its file name: case ignored, subfolders included, the shallowest match first. A file with the same
   name as `.png`, `.jpg`, `.jpeg` or `.tga` also counts, since sellers often ship another format than the FBX names. What is

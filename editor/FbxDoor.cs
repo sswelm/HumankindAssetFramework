@@ -90,16 +90,19 @@ public static class FbxDoor
         var lines = report.Replace("\r\n", "\n").Split('\n');
         var sb = new System.Text.StringBuilder();
         sb.AppendLine(lines[0]);   // parts, triangles, materials, textures
-        var tex = rows.Where(Textured).ToList();
+        var mrows = FbxConvert.MaterialRows(rows).ToList();
+        var tex = mrows.Where(Textured).ToList();
         if (tex.Count > 0) { sb.AppendLine(); sb.AppendLine("Textures:"); foreach (var r in tex) sb.AppendLine("  " + r.Material + ": " + r.Describe()); }
-        int flat = rows.Count(r => !r.NeedsPick && !Textured(r));
+        int flat = mrows.Count(r => !r.NeedsPick && !Textured(r));
         if (flat > 0) sb.AppendLine((tex.Count > 0 ? "" : "\n") + flat + (flat == 1 ? " material is a flat colour" : " materials are flat colours") + " (no texture in the FBX - nothing to do).");
-        var need = rows.Where(r => r.NeedsPick).ToList();
+        var need = mrows.Where(r => r.NeedsPick).ToList();
         if (need.Count > 0)
         {
             sb.AppendLine(); sb.AppendLine("NEEDS A PICK (the rows under the source field, or Texture folder…):");
             foreach (var r in need) sb.AppendLine("  " + r.Material + ": " + r.Describe());
         }
+        var parts = rows.Where(r => r.Part.Length > 0 && (r.PickedNone || r.Picked.Length > 0)).ToList();
+        if (parts.Count > 0) { sb.AppendLine(); sb.AppendLine("Per part:"); foreach (var r in parts) sb.AppendLine("  " + r.Part + " (" + r.Material + "): " + r.Describe()); }
         foreach (var l in lines) if (l.StartsWith("IGNORED") || l.StartsWith("WARNING")) { sb.AppendLine(); sb.AppendLine(l); }
         int left = Array.FindIndex(lines, l => l.StartsWith("Left out"));
         if (left >= 0) { sb.AppendLine(); sb.AppendLine("Some textures could not be kept and are left out - see the rows (UNSUPPORTED)."); }
@@ -128,69 +131,97 @@ public static class FbxDoor
         }
     }
 
-    /// <summary>The texture rows of a converted .fbx: per material what the copy holds, a file picker, None and Reset.
-    /// Returns true when a row changed (the caller marks the copy out of date); `reconvert` is set when the user asked
-    /// for the copy to be written again with the rows' picks.</summary>
-    public static bool RowsGui(string fbx, List<FbxTextureRow> rows, bool outOfDate, ref bool expanded, out bool reconvert)
+    /// <summary>The texture rows of a converted .fbx: per material what the copy holds, a file picker, None and Reset; and,
+    /// for the part selected in the list (`selectedPart`), its own picks per material it draws. Returns true when a row
+    /// changed (the caller marks the copy out of date); `reconvert` is set when the user asked for the copy to be written
+    /// again with the rows' picks.</summary>
+    public static bool RowsGui(string fbx, List<FbxTextureRow> rows, bool outOfDate, ref bool expanded, out bool reconvert, string selectedPart = "")
     {
         reconvert = false;
         bool changed = false;
         if (rows == null || rows.Count == 0) return false;
+        var mrows = FbxConvert.MaterialRows(rows).ToList();
         int missing = 0, textured = 0;
-        foreach (var r in rows) { if (r.NeedsPick) missing++; else if (Textured(r)) textured++; }
-        int flat = rows.Count - missing - textured;
+        foreach (var r in mrows) { if (r.NeedsPick) missing++; else if (Textured(r)) textured++; }
+        int flat = mrows.Count - missing - textured;
+        int partPicks = rows.Count(r => r.Part.Length > 0 && (r.PickedNone || r.Picked.Length > 0));
         // the title says whether anything needs doing; the list opens by itself only when something does (a model with
         // every texture found has nothing to pick - user 2026-11-28: "am I supposed to select each of them?")
         string title = "Textures of " + Path.GetFileName(fbx) + ": " + textured + (textured == 1 ? " texture" : " textures") + ", " + flat + (flat == 1 ? " flat colour" : " flat colours")
+            + (partPicks > 0 ? ", " + partPicks + (partPicks == 1 ? " part pick" : " part picks") : "")
             + (missing > 0 ? ", " + missing + " MISSING - pick below or use Texture folder…" : " - nothing to do (open to change one)");
         expanded = EditorGUILayout.Foldout(expanded || missing > 0, title, true);
-        if (!expanded) return false;
-        using (new EditorGUI.IndentLevelScope())
-        {
-            foreach (var r in rows)
+        if (expanded)
+            using (new EditorGUI.IndentLevelScope())
             {
+                foreach (var r in mrows) RowGui(fbx, r, r.Material, r.Describe(), "this material's colour", "Back to what the FBX gives this material", ref changed);
                 using (new EditorGUILayout.HorizontalScope())
                 {
-                    EditorGUILayout.LabelField(new GUIContent(r.Material, r.Triangles.ToString("N0") + " triangles" + (r.HasUv ? "" : " - NO UVs: a texture cannot show on them")), GUILayout.Width(170));
-                    var style = r.NeedsPick ? EditorStyles.boldLabel : EditorStyles.label;
-                    EditorGUILayout.LabelField(new GUIContent(r.Describe(), r.Picked.Length > 0 ? r.Picked : r.FromFbx), r.PickedNone || r.Picked.Length > 0 ? EditorStyles.label : style);
-                    using (new EditorGUI.DisabledScope(!r.HasUv))
-                        if (GUILayout.Button(new GUIContent("…", "Pick a .png, .jpg or .tga file for this material's colour"), GUILayout.Width(28)))
+                    if (GUILayout.Button(new GUIContent("Texture folder…", "Pick a folder: every MISSING or UNREADABLE texture is looked up there by its file name (subfolders too; the same name as .png, .jpg or .tga also counts)"), GUILayout.Width(110)))
+                    {
+                        string start = folderNoteFbx == fbx && lastFolder.Length > 0 ? lastFolder : Path.GetDirectoryName(fbx);
+                        string folder = EditorUtility.OpenFolderPanel("Folder with the textures of " + Path.GetFileName(fbx), start, "");
+                        if (!string.IsNullOrEmpty(folder))
                         {
-                            string start = Path.GetDirectoryName(r.Picked.Length > 0 ? r.Picked : fbx);
-                            string p = EditorUtility.OpenFilePanel("Texture for " + r.Material, start, "png,jpg,jpeg,tga");
-                            if (!string.IsNullOrEmpty(p)) { r.Picked = p.Replace('\\', '/'); r.PickedNone = false; changed = true; }
+                            var lines = FbxConvert.PickFromFolder(rows, folder);
+                            int taken = lines.Count(l => l.Contains(" -> "));
+                            if (taken > 0) changed = true;
+                            lastFolder = folder; folderNoteFbx = fbx;
+                            folderNote = taken > 0 ? taken + " texture(s) found in " + Path.GetFileName(folder) + (lines.Count > taken ? "; " + (lines.Count - taken) + " still not found" : "") + " - Re-convert to write them"
+                                                   : "Nothing found in " + folder + ": " + string.Join("; ", lines);
+                            Debug.Log("[HAF] texture folder " + folder + " for " + fbx + ":\n" + string.Join("\n", lines));
                         }
-                    if (GUILayout.Button(new GUIContent("None", "No texture: the material's own colour"), GUILayout.Width(44))) { if (!r.PickedNone) changed = true; r.PickedNone = true; r.Picked = ""; }
-                    using (new EditorGUI.DisabledScope(!r.PickedNone && r.Picked.Length == 0))
-                        if (GUILayout.Button(new GUIContent("FBX", "Back to what the FBX gives this material"), GUILayout.Width(38))) { r.PickedNone = false; r.Picked = ""; changed = true; }
+                    }
+                    GUILayout.FlexibleSpace();
                 }
+                if (folderNoteFbx == fbx && folderNote.Length > 0) EditorGUILayout.HelpBox(folderNote, MessageType.None);
             }
+        // the part selected in the list (a click on its row): its own texture per material it draws - shown with the list closed too
+        var prows = selectedPart.Length > 0 ? rows.Where(r => r.Part == selectedPart).ToList() : new List<FbxTextureRow>();
+        if (prows.Count > 0)
+        {
+            EditorGUILayout.LabelField(new GUIContent("Part '" + selectedPart + "' - its own textures (every other part keeps the material's)", "A pick here gives this part alone a copy of the material. Click another part row to set its textures."), EditorStyles.boldLabel);
+            using (new EditorGUI.IndentLevelScope())
+                foreach (var r in prows)
+                {
+                    var mr = mrows.FirstOrDefault(x => x.Material == r.Material);
+                    string state = r.PickedNone || r.Picked.Length > 0 ? r.Describe() : "as the material: " + (mr != null ? mr.Describe() : "?");
+                    RowGui(fbx, r, r.Material, state, "this part's colour (" + r.Material + " on " + selectedPart + " only)", "Back to the material's texture for this part", ref changed);
+                }
+        }
+        else if (selectedPart.Length == 0 && expanded)
+            EditorGUILayout.LabelField("Click a part row below to give that part its own texture.", EditorStyles.miniLabel);
+        // the copy is written only by Re-convert: while picks wait, say so loudly (user 2026-11-28 picked, baked, and the bake held none)
+        if (outOfDate)
             using (new EditorGUILayout.HorizontalScope())
             {
-                if (GUILayout.Button(new GUIContent("Texture folder…", "Pick a folder: every MISSING or UNREADABLE texture is looked up there by its file name (subfolders too; the same name as .png, .jpg or .tga also counts)"), GUILayout.Width(110)))
-                {
-                    string start = folderNoteFbx == fbx && lastFolder.Length > 0 ? lastFolder : Path.GetDirectoryName(fbx);
-                    string folder = EditorUtility.OpenFolderPanel("Folder with the textures of " + Path.GetFileName(fbx), start, "");
-                    if (!string.IsNullOrEmpty(folder))
-                    {
-                        var lines = FbxConvert.PickFromFolder(rows, folder);
-                        int taken = lines.Count(l => l.Contains(" -> "));
-                        if (taken > 0) changed = true;
-                        lastFolder = folder; folderNoteFbx = fbx;
-                        folderNote = taken > 0 ? taken + " texture(s) found in " + Path.GetFileName(folder) + (lines.Count > taken ? "; " + (lines.Count - taken) + " still not found" : "") + " - Re-convert to write them"
-                                               : "Nothing found in " + folder + ": " + string.Join("; ", lines);
-                        Debug.Log("[HAF] texture folder " + folder + " for " + fbx + ":\n" + string.Join("\n", lines));
-                    }
-                }
-                GUILayout.FlexibleSpace();
-                if (outOfDate) EditorGUILayout.LabelField("The copy does not hold these picks yet.", EditorStyles.miniBoldLabel, GUILayout.Width(230));
-                using (new EditorGUI.DisabledScope(!outOfDate))
-                    if (GUILayout.Button(new GUIContent("Re-convert", "Write " + Path.GetFileNameWithoutExtension(fbx) + "_fbx.glb again with these textures (the probe and marks of the old copy are dropped)"), GUILayout.Width(100)))
-                        reconvert = true;
+                EditorGUILayout.HelpBox("Your texture picks are NOT in the copy yet: press Re-convert to write them.", MessageType.Warning);
+                var keep = GUI.backgroundColor; GUI.backgroundColor = new Color(1f, 0.85f, 0.3f);
+                if (GUILayout.Button(new GUIContent("Re-convert", "Write " + Path.GetFileNameWithoutExtension(fbx) + "_fbx.glb again with these textures (the probe and marks of the old copy are dropped)"), GUILayout.Width(110), GUILayout.Height(38)))
+                    reconvert = true;
+                GUI.backgroundColor = keep;
             }
-            if (folderNoteFbx == fbx && folderNote.Length > 0) EditorGUILayout.HelpBox(folderNote, MessageType.None);
-        }
         return changed;
+    }
+
+    /// <summary>One row: its label, what it holds, and the file picker, None and back-to-FBX buttons.</summary>
+    static void RowGui(string fbx, FbxTextureRow r, string label, string state, string pickWhat, string backTip, ref bool changed)
+    {
+        using (new EditorGUILayout.HorizontalScope())
+        {
+            EditorGUILayout.LabelField(new GUIContent(label, r.Triangles.ToString("N0") + " triangles" + (r.HasUv ? "" : " - NO UVs: a texture cannot show on them")), GUILayout.Width(170));
+            var style = r.Part.Length == 0 && r.NeedsPick ? EditorStyles.boldLabel : EditorStyles.label;
+            EditorGUILayout.LabelField(new GUIContent(state, r.Picked.Length > 0 ? r.Picked : r.FromFbx), r.PickedNone || r.Picked.Length > 0 ? EditorStyles.label : style);
+            using (new EditorGUI.DisabledScope(!r.HasUv))
+                if (GUILayout.Button(new GUIContent("…", "Pick a .png, .jpg or .tga file for " + pickWhat), GUILayout.Width(28)))
+                {
+                    string start = Path.GetDirectoryName(r.Picked.Length > 0 ? r.Picked : fbx);
+                    string p = EditorUtility.OpenFilePanel("Texture for " + label + (r.Part.Length > 0 ? " on " + r.Part : ""), start, "png,jpg,jpeg,tga");
+                    if (!string.IsNullOrEmpty(p)) { r.Picked = p.Replace('\\', '/'); r.PickedNone = false; changed = true; }
+                }
+            if (GUILayout.Button(new GUIContent("None", "No texture: the material's own colour"), GUILayout.Width(44))) { if (!r.PickedNone) changed = true; r.PickedNone = true; r.Picked = ""; }
+            using (new EditorGUI.DisabledScope(!r.PickedNone && r.Picked.Length == 0))
+                if (GUILayout.Button(new GUIContent("FBX", backTip), GUILayout.Width(38))) { r.PickedNone = false; r.Picked = ""; changed = true; }
+        }
     }
 }

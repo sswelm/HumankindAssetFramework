@@ -5,6 +5,12 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Model Cutter and Model Fuser: textures per part, a textured preview, a loud Re-convert** (2026-11-28, user on the
+  SchnellBoat: "the preview looks like this while it promised to look like this"; "yes, we need that feature"). Click a
+  part row and give that part alone its own texture (a copy of its material), where the FBX shares a material between
+  things the original textured differently (wooden planks and lifeboats). The preview now shows the copy's textures and
+  its colours as the other previews do (it drew flat colours, too dark, and no texture). Waiting picks show a yellow
+  warning with a large Re-convert; the two windows show the same picks.
 - **Model Cutter and Model Fuser: `.fbx` files, with their textures** (2026-11-28, user: "a way to import the fbx +
   tga 3d files directly in our tools ... an additional field where you can select the texture"). The source picker
   takes an `.fbx`: the native FBX reader converts it to `name_fbx.glb` beside it (what Blender's import and glTF

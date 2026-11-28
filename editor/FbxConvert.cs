@@ -27,7 +27,11 @@ using Newtonsoft.Json.Linq;
 [Serializable]
 public sealed class FbxTextureRow
 {
-    public string Material = "";       // the material's name in the written GLB
+    // "" for a row of the whole material; a part's name for a PART row (2026-11-28, user on the Schnellboot: the bridge's
+    // wooden planks share their material with the lifeboats, the white round hatch with the dark deck): a pick on a part row
+    // gives that part alone its own copy of the material ("<material> @ <part>"), every other part keeps the material's look
+    public string Part = "";
+    public string Material = "";       // the material's name in the written GLB (a part row: the FBX material it overrides)
     public string FromFbx = "";        // the file the FBX gives it: the path found, or the path named ("" when none)
     public string FbxState = "";       // "found", "missing", "unreadable" or "" (the FBX gives no colour texture)
     public string Picked = "";         // the user's file over it ("" = the FBX's own)
@@ -114,8 +118,31 @@ public static class FbxConvert
                     }
             rows.Add(row);
         }
+        // a PART row per (part, material) it draws, after the material rows: what a pick on that part alone starts from
+        var materialRows = rows.ToList();
+        var partRows = new Dictionary<string, FbxTextureRow>(StringComparer.Ordinal);
+        foreach (var node in model.Nodes)
+        {
+            if (node.Mesh < 0 || node.Mesh >= model.Meshes.Count || node.Name.Length == 0) continue;
+            foreach (var p in model.Meshes[node.Mesh].Primitives)
+            {
+                if (p.Material < 0 || p.Material >= model.Materials.Count) continue;
+                var mr = materialRows[p.Material];
+                string key = node.Name + "\t" + mr.Material;
+                if (!partRows.TryGetValue(key, out var pr))
+                {
+                    pr = new FbxTextureRow { Part = node.Name, Material = mr.Material, FromFbx = mr.FromFbx, FbxState = mr.FbxState, OwnColour = mr.OwnColour, Unsupported = mr.Unsupported };
+                    partRows[key] = pr; rows.Add(pr);
+                }
+                pr.Triangles += (int)p.TriangleCount;
+                if (p.Uv0 != null) pr.HasUv = true;
+            }
+        }
         return model;
     }
+
+    /// <summary>The rows of whole materials (a part row has its part's name).</summary>
+    public static IEnumerable<FbxTextureRow> MaterialRows(IEnumerable<FbxTextureRow> rows) => rows.Where(r => r.Part.Length == 0);
 
     /// <summary>The user's picks over the rows: a material's base-colour texture replaced by the picked file, or removed.
     /// Throws InvalidDataException naming the material and the file for a pick that cannot be applied (no UVs, a file
@@ -128,38 +155,79 @@ public static class FbxConvert
     public static List<string> ApplyPicks(HafModel m, IList<FbxTextureRow> rows, bool tolerant)
     {
         var lines = new List<string>();
-        foreach (var row in rows)
-        {
-            if (!row.PickedNone && row.Picked.Length == 0) continue;
-            int mi = m.Materials.FindIndex(x => x.Name == row.Material);
-            if (mi < 0) { row.Picked = ""; row.PickedNone = false; continue; }   // a material the .fbx no longer has: its pick goes
-            var mat = m.Materials[mi];
-            if (row.PickedNone)
+        int materialCount = m.Materials.Count;   // the file's own materials: a part's copy is never matched by name below
+        // whole materials first, then parts: a part's copy starts from its material as the material rows left it
+        foreach (bool partPass in new[] { false, true })
+            foreach (var row in rows)
             {
-                if (mat.BaseColorTexture >= 0 || row.FbxState.Length > 0)
+                if ((row.Part.Length > 0) != partPass || (!row.PickedNone && row.Picked.Length == 0)) continue;
+                int mi = m.Materials.FindIndex(0, materialCount, x => x.Name == row.Material);
+                if (mi < 0) { row.Picked = ""; row.PickedNone = false; continue; }   // a material the .fbx no longer has: its pick goes
+                var mat = m.Materials[mi];
+                var users = new List<HafNode>();
+                if (partPass)
                 {
-                    // the factor of a material the FBX gives a texture is the texture's multiplier (white) - also when that texture
-                    // is missing or was left out: the FBX's diffuse colour instead
-                    var f = mat.BaseColorFactor ?? new double[] { 1, 1, 1, 1 };
-                    var c = row.OwnColour != null && row.OwnColour.Length >= 3 ? row.OwnColour : new float[] { 1, 1, 1 };
-                    mat.BaseColorFactor = new double[] { c[0], c[1], c[2], f.Length > 3 ? f[3] : 1.0 };
+                    foreach (var n in m.Nodes) if (n.Name == row.Part && n.Mesh >= 0 && n.Mesh < m.Meshes.Count && m.Meshes[n.Mesh].Primitives.Any(p => p.Material == mi)) users.Add(n);
+                    if (users.Count == 0) { row.Picked = ""; row.PickedNone = false; continue; }   // a part the .fbx no longer has (or no longer with it)
+                    mat = Copy(mat); mat.Name = row.Material + " @ " + row.Part;
                 }
-                mat.BaseColorTexture = -1; mat.BaseColorTexCoord = 0;
-                SettleAlpha(mat, false);
-                lines.Add(row.Material + ": no texture (your choice)");
-                continue;
+                if (tolerant)
+                {
+                    try { ApplyRow(m, mat, row, lines); }
+                    catch (InvalidDataException e) { lines.Add("IGNORED a kept pick - " + e.Message + " (the row is back to the FBX's; pick again)"); row.Picked = ""; continue; }
+                }
+                else ApplyRow(m, mat, row, lines);
+                if (partPass) GivePart(m, users, mi, mat);
             }
-            if (tolerant)
-            {
-                try { ApplyFile(m, mat, row, lines); }
-                catch (InvalidDataException e) { lines.Add("IGNORED a kept pick - " + e.Message + " (the row is back to the FBX's; pick again)"); row.Picked = ""; }
-                continue;
-            }
-            ApplyFile(m, mat, row, lines);
-        }
         DropUnused(m);
         return lines;
     }
+
+    /// <summary>A pick (a file, or None) applied to one material - the file's own, or a part's copy of it.</summary>
+    static void ApplyRow(HafModel m, HafMaterial mat, FbxTextureRow row, List<string> lines)
+    {
+        string who = row.Part.Length > 0 ? row.Material + " on " + row.Part : row.Material;
+        if (row.PickedNone)
+        {
+            if (mat.BaseColorTexture >= 0 || row.FbxState.Length > 0)
+            {
+                // the factor of a material the FBX gives a texture is the texture's multiplier (white) - also when that texture
+                // is missing or was left out: the FBX's diffuse colour instead
+                var f = mat.BaseColorFactor ?? new double[] { 1, 1, 1, 1 };
+                var c = row.OwnColour != null && row.OwnColour.Length >= 3 ? row.OwnColour : new float[] { 1, 1, 1 };
+                mat.BaseColorFactor = new double[] { c[0], c[1], c[2], f.Length > 3 ? f[3] : 1.0 };
+            }
+            mat.BaseColorTexture = -1; mat.BaseColorTexCoord = 0;
+            SettleAlpha(mat, false);
+            lines.Add(who + ": no texture (your choice)");
+            return;
+        }
+        ApplyFile(m, mat, row, lines);
+    }
+
+    /// <summary>The part's own copy of a material: added to the model, and every primitive of the part's nodes that drew the
+    /// original draws the copy. A mesh another node also draws is copied first, so that node keeps the original.</summary>
+    static void GivePart(HafModel m, List<HafNode> users, int original, HafMaterial copy)
+    {
+        m.Materials.Add(copy);
+        int ci = m.Materials.Count - 1;
+        foreach (var n in users)
+        {
+            var mesh = m.Meshes[n.Mesh];
+            bool shared = m.Nodes.Any(o => !users.Contains(o) && o.Mesh == n.Mesh);
+            if (shared)
+            {
+                var own = new HafMesh { Name = mesh.Name + " @ " + n.Name, ExtrasJson = mesh.ExtrasJson };
+                foreach (var p in mesh.Primitives) own.Primitives.Add(Copy(p));
+                m.Meshes.Add(own); n.Mesh = m.Meshes.Count - 1; mesh = own;
+            }
+            foreach (var p in mesh.Primitives) if (p.Material == original) p.Material = ci;
+        }
+    }
+
+    // shallow copies: the arrays they hold are never written in place here, only the fields this file sets
+    static readonly System.Reflection.MethodInfo memberwiseClone = typeof(object).GetMethod("MemberwiseClone", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+    static T Copy<T>(T o) where T : class => (T)memberwiseClone.Invoke(o, null);
 
     /// <summary>glTF reads alpha from the base colour texture only: once it is gone or replaced by a picture without alpha, a
     /// BLEND or MASK that the old texture's alpha drove has nothing left to read, and an opaque factor makes it OPAQUE.</summary>
@@ -200,7 +268,7 @@ public static class FbxConvert
             }
             mat.BaseColorTexture = m.Textures.Count - 1; mat.BaseColorTexCoord = 0;
             SettleAlpha(mat, mime == "image/png" && PixelsHaveAlpha(bytes));
-            lines.Add(row.Material + ": " + Path.GetFileName(row.Picked) + " (your choice" + (mime == "image/png" && !PngCodec.IsPng(file) ? ", written as PNG" : "") + ")");
+            lines.Add((row.Part.Length > 0 ? row.Material + " on " + row.Part : row.Material) + ": " + Path.GetFileName(row.Picked) + " (your choice" + (mime == "image/png" && !PngCodec.IsPng(file) ? ", written as PNG" : "") + ")");
         }
     }
 
@@ -211,7 +279,7 @@ public static class FbxConvert
     public static List<string> PickFromFolder(IList<FbxTextureRow> rows, string folder, int maxFiles = 200000)
     {
         var lines = new List<string>();
-        var wanted = rows.Where(r => r.NeedsPick && r.HasUv && r.FromFbx.Length > 0).ToList();
+        var wanted = MaterialRows(rows).Where(r => r.NeedsPick && r.HasUv && r.FromFbx.Length > 0).ToList();   // a part row follows its material
         if (wanted.Count == 0) { lines.Add("no texture is missing"); return lines; }
         // every file under the folder by lower-case name, shallowest first (breadth first, names sorted)
         var byName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -315,9 +383,11 @@ public static class FbxConvert
         catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is Newtonsoft.Json.JsonException) { return false; }
         // a hand-edited file may hold anything: only an integer version and an object of strings count
         if (!(doc["version"] is JValue ver) || ver.Type != JTokenType.Integer || (long)ver != SidecarVersion || !(doc["textures"] is JObject picks)) return false;
+        var parts = doc["parts"] as JObject;   // { "part": { "material": "file" } } (absent in a file written before 2026-11-28)
         foreach (var row in rows)
         {
-            if (!(picks[row.Material] is JValue v) || v.Type != JTokenType.String) continue;
+            var from = row.Part.Length == 0 ? picks : parts?[row.Part] as JObject;
+            if (!(from?[row.Material] is JValue v) || v.Type != JTokenType.String) continue;
             string p = (string)v;
             row.PickedNone = p.Length == 0; row.Picked = p;
         }
@@ -327,10 +397,19 @@ public static class FbxConvert
     /// <summary>The sidecar text for the rows' picks (only the rows the user changed), or null when there is none.</summary>
     public static string PicksJson(IList<FbxTextureRow> rows)
     {
-        var picks = new JObject();
-        foreach (var row in rows) if (row.PickedNone || row.Picked.Length > 0) picks[row.Material] = row.PickedNone ? "" : row.Picked.Replace('\\', '/');
-        if (picks.Count == 0) return null;
-        return new JObject { ["version"] = SidecarVersion, ["textures"] = picks }.ToString(Newtonsoft.Json.Formatting.Indented);
+        var picks = new JObject(); var parts = new JObject();
+        foreach (var row in rows)
+        {
+            if (!row.PickedNone && row.Picked.Length == 0) continue;
+            string value = row.PickedNone ? "" : row.Picked.Replace('\\', '/');
+            if (row.Part.Length == 0) { picks[row.Material] = value; continue; }
+            if (!(parts[row.Part] is JObject one)) parts[row.Part] = one = new JObject();
+            one[row.Material] = value;
+        }
+        if (picks.Count == 0 && parts.Count == 0) return null;
+        var doc = new JObject { ["version"] = SidecarVersion, ["textures"] = picks };
+        if (parts.Count > 0) doc["parts"] = parts;
+        return doc.ToString(Newtonsoft.Json.Formatting.Indented);
     }
 
     /// <summary>Converts: reads the .fbx, applies the picks (the rows', else the sidecar's), writes the copy and the sidecar.
@@ -350,7 +429,7 @@ public static class FbxConvert
         if (picks != null)
             foreach (var row in rows)
             {
-                var p = picks.FirstOrDefault(x => x.Material == row.Material);
+                var p = picks.FirstOrDefault(x => x.Material == row.Material && (x.Part ?? "") == row.Part);
                 if (p != null) { row.Picked = p.Picked ?? ""; row.PickedNone = p.PickedNone; }
             }
         else LoadPicks(sidecar, rows);
@@ -396,8 +475,14 @@ public static class FbxConvert
           .Append(m.Materials.Count).Append(m.Materials.Count == 1 ? " material, " : " materials, ").Append(m.Images.Count).Append(m.Images.Count == 1 ? " texture." : " textures.").AppendLine();
         if (m.Animations.Count > 0) sb.Append(m.Animations.Count).Append(" animation(s) kept.").AppendLine();
         sb.AppendLine().AppendLine("Colour textures:");
-        foreach (var r in rows) sb.Append("  ").Append(r.Material).Append(": ").Append(r.Describe()).Append(r.HasUv ? "" : " (no UVs)").AppendLine();
-        int missing = rows.Count(r => r.NeedsPick);
+        foreach (var r in MaterialRows(rows)) sb.Append("  ").Append(r.Material).Append(": ").Append(r.Describe()).Append(r.HasUv ? "" : " (no UVs)").AppendLine();
+        var partPicks = rows.Where(r => r.Part.Length > 0 && (r.PickedNone || r.Picked.Length > 0)).ToList();
+        if (partPicks.Count > 0)
+        {
+            sb.AppendLine().AppendLine("Per part:");
+            foreach (var r in partPicks) sb.Append("  ").Append(r.Part).Append(" (").Append(r.Material).Append("): ").Append(r.Describe()).AppendLine();
+        }
+        int missing = MaterialRows(rows).Count(r => r.NeedsPick);
         if (missing > 0) sb.AppendLine().Append(missing).Append(missing == 1 ? " texture the FBX names was" : " textures the FBX names were").Append(" not found: pick the file in the texture rows under the source field, then Re-convert.").AppendLine();
         return sb.ToString().TrimEnd();
     }

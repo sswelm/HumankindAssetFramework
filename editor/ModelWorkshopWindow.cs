@@ -59,6 +59,12 @@ public abstract class ModelWorkshopWindow : EditorWindow
     [SerializeField] List<FbxTextureRow> fbxRows = new List<FbxTextureRow>();
     [SerializeField] bool fbxRowsOutOfDate;
     [SerializeField] bool fbxRowsExpanded;
+    // ONE TRUTH FOR THE PICKS (2026-11-28, user: a hull test pick made in the Model Cutter came back after the Model Fuser
+    // re-converted without it - each window kept its own rows, and a Re-convert in one wrote that window's picks over the
+    // other's): the copy's stamp when this window last wrote or read it; a copy rewritten since (by the other window, or
+    // by hand) reloads the picks from its sidecar before they are shown, so both windows show what the copy holds
+    [SerializeField] string fbxCopyStamp = "";
+    string fbxSyncNote = "";
     [SerializeField] string outGlb = "";
     [SerializeField] bool outGlbAuto = true;   // output path is auto-derived from srcFile and TRACKS it until the user edits the field to something else (external review of PR #22)
     [SerializeField] string probedFile = "";   // the file `rows` (and the checks/preview/output path) were built from — serialized so a domain reload doesn't read surviving rows as stale (review finding 8)
@@ -278,7 +284,18 @@ public abstract class ModelWorkshopWindow : EditorWindow
         if (FbxConvert.IsFbx(srcFile)) { string fbx = srcFile.Trim(); FbxDoor.TypedPathGui(srcFile, (glb, converted, same) => TookFbx(fbx, glb, converted, same)); }
         else if (fbxSource.Length > 0 && fbxRows.Count > 0 && SamePath(srcFile, FbxConvert.DefaultGlbPath(fbxSource)))
         {
-            if (FbxDoor.RowsGui(fbxSource, fbxRows, fbxRowsOutOfDate, ref fbxRowsExpanded, out bool reconvert)) fbxRowsOutOfDate = true;
+            string copyNow = StampOf(srcFile);
+            if (copyNow != fbxCopyStamp)
+            {
+                foreach (var r in fbxRows) { r.Picked = ""; r.PickedNone = false; }
+                FbxConvert.LoadPicks(FbxConvert.SidecarPath(srcFile), fbxRows);
+                fbxSyncNote = fbxCopyStamp.Length == 0 ? ""
+                    : fbxRowsOutOfDate ? "The copy was re-converted in another window: its picks are shown now (the picks you had not written yet are gone)."
+                    : "The copy was re-converted in another window: its picks are shown now.";
+                fbxCopyStamp = copyNow; fbxRowsOutOfDate = false;
+            }
+            if (fbxSyncNote.Length > 0) EditorGUILayout.HelpBox(fbxSyncNote, MessageType.Info);
+            if (FbxDoor.RowsGui(fbxSource, fbxRows, fbxRowsOutOfDate, ref fbxRowsExpanded, out bool reconvert, selectedRow ?? "")) fbxRowsOutOfDate = true;
             if (reconvert) { string fbx = fbxSource; FbxDoor.ConvertLater(fbx, fbxRows, (glb, converted, same) => TookFbx(fbx, glb, converted, same)); }
         }
         // AUTO-DERIVED OUTPUT that TRACKS the source (external review of PR #22, 2026-09-07): the old
@@ -868,6 +885,7 @@ public abstract class ModelWorkshopWindow : EditorWindow
     void TookFbx(string fbx, string glb, List<FbxTextureRow> converted, bool unchanged)
     {
         bool same = unchanged && SamePath(srcFile, glb);
+        fbxCopyStamp = StampOf(glb); fbxSyncNote = "";
         // another .fbx: its texture list starts closed (it opens by itself when a texture is missing); the same one written
         // again keeps the list as the user left it
         if (!SamePath(fbxSource, fbx)) fbxRowsExpanded = false;
