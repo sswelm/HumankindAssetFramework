@@ -402,6 +402,30 @@ public class FbxConvertTests : IDisposable
     }
 
     [Fact]
+    public void A_part_without_a_material_takes_a_texture_of_its_own()
+    {
+        // the SchnellBoat's wooden planks (wood_plane_*) draw no material at all: listed nowhere before 2026-11-28
+        var objects = new List<FbxNode> { Material(100, "Green"), Object("Model", 1, "Lifeboat", "Mesh"), Quad(30, true), Object("Model", 2, "Plank", "Mesh"), Quad(31, true) };
+        var conns = new List<FbxNode> { C(1, 0), C(30, 1), C(100, 1), C(2, 0), C(31, 2) };
+        var d = new FbxDocument { Version = 7400 };
+        d.Nodes.AddRange(Header());
+        d.Nodes.Add(With(N("Objects"), objects.ToArray())); d.Nodes.Add(With(N("Connections"), conns.ToArray()));
+        var m = FbxConvert.Read(FbxImport.Build(d, dir), out var rows, out _);
+        var plank = Assert.Single(rows, r => r.Part == "Plank");
+        Assert.Equal("", plank.Material); Assert.True(plank.HasUv);
+        Assert.DoesNotContain(FbxConvert.MaterialRows(rows), r => r.Material == "");
+        plank.Picked = Write("wood.png", Png(2, 2, 3));
+        int before = m.Materials.Count;
+        var lines = FbxConvert.ApplyPicks(m, rows);
+        Assert.Contains(lines, l => l.StartsWith("(no material) on Plank: wood.png"));
+        var mat = m.Materials[m.Meshes[m.Nodes.Single(x => x.Name == "Plank").Mesh].Primitives[0].Material];
+        Assert.Equal("(no material) @ Plank", mat.Name); Assert.True(mat.BaseColorTexture >= 0);
+        Assert.Equal(before + 1, m.Materials.Count);
+        Assert.Equal("Green", m.Materials[m.Meshes[m.Nodes.Single(x => x.Name == "Lifeboat").Mesh].Primitives[0].Material].Name);
+        Assert.Contains("\"Plank\"", FbxConvert.PicksJson(rows));
+    }
+
+    [Fact]
     public void The_texture_folder_fills_material_rows_only()
     {
         string folder = Path.Combine(dir, "shop2"); Directory.CreateDirectory(folder);

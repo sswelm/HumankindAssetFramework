@@ -102,7 +102,7 @@ public static class FbxDoor
             foreach (var r in need) sb.AppendLine("  " + r.Material + ": " + r.Describe());
         }
         var parts = rows.Where(r => r.Part.Length > 0 && (r.PickedNone || r.Picked.Length > 0)).ToList();
-        if (parts.Count > 0) { sb.AppendLine(); sb.AppendLine("Per part:"); foreach (var r in parts) sb.AppendLine("  " + r.Part + " (" + r.Material + "): " + r.Describe()); }
+        if (parts.Count > 0) { sb.AppendLine(); sb.AppendLine("Per part:"); foreach (var r in parts) sb.AppendLine("  " + r.Part + " (" + (r.Material.Length > 0 ? r.Material : "no material") + "): " + r.Describe()); }
         foreach (var l in lines) if (l.StartsWith("IGNORED") || l.StartsWith("WARNING")) { sb.AppendLine(); sb.AppendLine(l); }
         int left = Array.FindIndex(lines, l => l.StartsWith("Left out"));
         if (left >= 0) { sb.AppendLine(); sb.AppendLine("Some textures could not be kept and are left out - see the rows (UNSUPPORTED)."); }
@@ -185,8 +185,11 @@ public static class FbxDoor
                 foreach (var r in prows)
                 {
                     var mr = mrows.FirstOrDefault(x => x.Material == r.Material);
-                    string state = r.PickedNone || r.Picked.Length > 0 ? r.Describe() : "as the material: " + (mr != null ? mr.Describe() : "?");
-                    RowGui(fbx, r, r.Material, state, "this part's colour (" + r.Material + " on " + selectedPart + " only)", "Back to the material's texture for this part", ref changed);
+                    string label = r.Material.Length > 0 ? r.Material : "(no material)";
+                    string state = r.PickedNone || r.Picked.Length > 0 ? r.Describe()
+                        : r.Material.Length == 0 ? "no material in the FBX (drawn white) - pick a texture here"
+                        : "as the material: " + (mr != null ? mr.Describe() : "?");
+                    RowGui(fbx, r, label, state, "this part's colour (" + label + " on " + selectedPart + " only)", "Back to the material's texture for this part", ref changed);
                 }
         }
         else if (selectedPart.Length == 0 && expanded)
