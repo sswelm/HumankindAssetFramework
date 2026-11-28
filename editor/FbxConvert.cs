@@ -145,6 +145,24 @@ public static class FbxConvert
         return model;
     }
 
+    /// <summary>The rows of `fbxPath` (part rows included) WITHOUT converting anything: the part picks the sidecar keeps,
+    /// and the material picks `current` holds (written or still waiting) carried over. Null for a file the reader leaves to
+    /// Blender. For a window whose rows predate part rows (it reads; it never writes, asks or drops marks).</summary>
+    public static List<FbxTextureRow> RowsWithParts(string fbxPath, string sidecarPath, IList<FbxTextureRow> current)
+        => RowsWithParts(FbxImport.Read(fbxPath.Trim()), sidecarPath, current);
+
+    internal static List<FbxTextureRow> RowsWithParts(FbxImport.Scene scene, string sidecarPath, IList<FbxTextureRow> current)
+    {
+        if (Read(scene, out var rows, out _) == null) return null;
+        LoadPicks(sidecarPath, rows);
+        foreach (var c in current ?? new List<FbxTextureRow>())
+        {
+            var r = rows.FirstOrDefault(x => x.Part == (c.Part ?? "") && x.Material == c.Material);
+            if (r != null && (c.Part ?? "").Length == 0) { r.Picked = c.Picked ?? ""; r.PickedNone = c.PickedNone; }
+        }
+        return rows;
+    }
+
     /// <summary>The rows of whole materials (a part row has its part's name).</summary>
     public static IEnumerable<FbxTextureRow> MaterialRows(IEnumerable<FbxTextureRow> rows) => rows.Where(r => r.Part.Length == 0);
 
@@ -160,6 +178,7 @@ public static class FbxConvert
     {
         var lines = new List<string>();
         int materialCount = m.Materials.Count;   // the file's own materials: a part's copy is never matched by name below
+        var replaced = new HashSet<int>();       // the file's materials a part pick copied (left out below when nothing draws them any more)
         // whole materials first, then parts: a part's copy starts from its material as the material rows left it
         foreach (bool partPass in new[] { false, true })
             foreach (var row in rows)
@@ -184,10 +203,28 @@ public static class FbxConvert
                     catch (InvalidDataException e) { lines.Add("IGNORED a kept pick - " + e.Message + " (the row is back to the FBX's; pick again)"); row.Picked = ""; continue; }
                 }
                 else ApplyRow(m, mat, row, lines);
-                if (partPass) GivePart(m, users, mi, mat);
+                if (partPass) { GivePart(m, users, mi, mat); if (mi >= 0) replaced.Add(mi); }
             }
+        // a material every user of which got its own copy is drawn by nothing now: left out, with its textures (review of
+        // PR #328: the copy carried an undrawn material and its full-size image)
+        DropMaterials(m, replaced.Where(i => !m.Meshes.Any(me => me.Primitives.Any(p => p.Material == i))).ToList());
         DropUnused(m);
         return lines;
+    }
+
+    /// <summary>A mesh's name as the FBX gave it: a part's own copy of a shared mesh is "name @ part".</summary>
+    static string BaseMeshName(string name) { int at = name.IndexOf(" @ ", StringComparison.Ordinal); return at >= 0 ? name.Substring(0, at) : name; }
+
+    /// <summary>Materials removed by index, every primitive's index renumbered past them.</summary>
+    static void DropMaterials(HafModel m, List<int> gone)
+    {
+        if (gone.Count == 0) return;
+        var set = new HashSet<int>(gone);
+        var map = new int[m.Materials.Count]; int k = 0;
+        for (int i = 0; i < map.Length; i++) map[i] = set.Contains(i) ? -1 : k++;
+        foreach (var me in m.Meshes) foreach (var p in me.Primitives) if (p.Material >= 0 && p.Material < map.Length) p.Material = map[p.Material];
+        var kept = m.Materials.Where((x, i) => !set.Contains(i)).ToList();
+        m.Materials.Clear(); m.Materials.AddRange(kept);
     }
 
     /// <summary>A pick (a file, or None) applied to one material - the file's own, or a part's copy of it.</summary>
@@ -265,15 +302,18 @@ public static class FbxConvert
             string mime = Encode(file, out byte[] bytes, out string why);
             if (mime == null) throw new InvalidDataException("the texture for '" + row.Material + "' is " + why + ": " + row.Picked);
             int sampler = mat.BaseColorTexture >= 0 && mat.BaseColorTexture < m.Textures.Count ? m.Textures[mat.BaseColorTexture].Sampler : DefaultSampler(m);
-            m.Images.Add(new HafImage { Name = Path.GetFileNameWithoutExtension(row.Picked), MimeType = mime, Bytes = bytes });
-            m.Textures.Add(new HafTexture { Source = m.Images.Count - 1, Sampler = sampler });
+            // one file picked for several parts (the SchnellBoat's planks) is ONE image and texture in the copy, not one each
+            int img = m.Images.FindIndex(x => x.MimeType == mime && x.Bytes != null && x.Bytes.Length == bytes.Length && x.Bytes.SequenceEqual(bytes));
+            if (img < 0) { m.Images.Add(new HafImage { Name = Path.GetFileNameWithoutExtension(row.Picked), MimeType = mime, Bytes = bytes }); img = m.Images.Count - 1; }
+            int tex = m.Textures.FindIndex(x => x.Source == img && x.Sampler == sampler);
+            if (tex < 0) { m.Textures.Add(new HafTexture { Source = img, Sampler = sampler }); tex = m.Textures.Count - 1; }
             if (mat.BaseColorTexture < 0)
             {
                 // the texture IS the colour now: glTF multiplies the factor in, so a flat grey would darken the picture
                 var f = mat.BaseColorFactor ?? new double[] { 1, 1, 1, 1 };
                 mat.BaseColorFactor = new[] { 1.0, 1.0, 1.0, f.Length > 3 ? f[3] : 1.0 };
             }
-            mat.BaseColorTexture = m.Textures.Count - 1; mat.BaseColorTexCoord = 0;
+            mat.BaseColorTexture = tex; mat.BaseColorTexCoord = 0;
             SettleAlpha(mat, mime == "image/png" && PixelsHaveAlpha(bytes));
             lines.Add((row.Part.Length > 0 ? (row.Material.Length > 0 ? row.Material : "(no material)") + " on " + row.Part : row.Material) + ": " + Path.GetFileName(row.Picked) + " (your choice" + (mime == "image/png" && !PngCodec.IsPng(file) ? ", written as PNG" : "") + ")");
         }
@@ -466,7 +506,7 @@ public static class FbxConvert
         if (scene.ImportOnly.Count > 0)
         {
             var users = new List<string>();
-            foreach (var n in model.Nodes) if (n.Mesh >= 0 && scene.ImportOnly.Any(w => w.StartsWith("mesh '" + model.Meshes[n.Mesh].Name + "'"))) users.Add(n.Name);
+            foreach (var n in model.Nodes) if (n.Mesh >= 0 && scene.ImportOnly.Any(w => w.StartsWith("mesh '" + BaseMeshName(model.Meshes[n.Mesh].Name) + "'"))) users.Add(n.Name);
             report += "\n\nShading differs from a Blender glTF export on " + string.Join(", ", users.Distinct()) + ": the copy keeps the FBX's own normals (as Blender shows them after import); "
                 + "Blender's exporter would move some sharp edges because of a Blender bug. The shape is the same.\n  " + string.Join("\n  ", scene.ImportOnly);
         }

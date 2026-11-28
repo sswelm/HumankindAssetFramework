@@ -425,6 +425,82 @@ public class FbxConvertTests : IDisposable
         Assert.Contains("\"Plank\"", FbxConvert.PicksJson(rows));
     }
 
+    // ---- the second review of PR #328 (2026-11-29) ----------------------------------------------------------------------
+
+    FbxImport.Scene LifeboatAndPlanks()
+    {
+        var objects = new List<FbxNode> { Material(100, "Green"), Object("Model", 1, "Lifeboat", "Mesh"), Quad(30, true),
+            Object("Model", 2, "PlankA", "Mesh"), Quad(31, true), Object("Model", 3, "PlankB", "Mesh"), Quad(32, true) };
+        var conns = new List<FbxNode> { C(1, 0), C(30, 1), C(100, 1), C(2, 0), C(31, 2), C(3, 0), C(32, 3) };
+        var d = new FbxDocument { Version = 7400 };
+        d.Nodes.AddRange(Header());
+        d.Nodes.Add(With(N("Objects"), objects.ToArray())); d.Nodes.Add(With(N("Connections"), conns.ToArray()));
+        return FbxImport.Build(d, dir);
+    }
+
+    [Fact]
+    public void A_material_every_user_of_which_got_its_own_copy_is_left_out()
+    {
+        var m = FbxConvert.Read(LifeboatAndPlanks(), out var rows, out _);
+        rows.Single(r => r.Part == "Lifeboat" && r.Material == "Green").Picked = Write("wood.png", Png(2, 2, 3));
+        FbxConvert.ApplyPicks(m, rows);
+        Assert.Equal(new[] { "Green @ Lifeboat" }, m.Materials.Select(x => x.Name));   // the undrawn original is gone
+        Assert.All(m.Meshes.SelectMany(me => me.Primitives), p => Assert.InRange(p.Material, -1, m.Materials.Count - 1));
+        Assert.Equal("Green @ Lifeboat", m.Materials[m.Meshes[m.Nodes.Single(x => x.Name == "Lifeboat").Mesh].Primitives[0].Material].Name);
+    }
+
+    [Fact]
+    public void One_file_picked_for_several_parts_is_one_image()
+    {
+        var m = FbxConvert.Read(LifeboatAndPlanks(), out var rows, out _);
+        string wood = Write("wood.png", Png(2, 2, 3));
+        rows.Single(r => r.Part == "PlankA" && r.Material == "").Picked = wood;
+        rows.Single(r => r.Part == "PlankB" && r.Material == "").Picked = wood;
+        FbxConvert.ApplyPicks(m, rows);
+        Assert.Single(m.Images); Assert.Single(m.Textures);
+        var a = m.Materials.Single(x => x.Name == "(no material) @ PlankA"); var b = m.Materials.Single(x => x.Name == "(no material) @ PlankB");
+        Assert.Equal(a.BaseColorTexture, b.BaseColorTexture);
+    }
+
+    [Fact]
+    public void Rows_with_parts_read_the_fbx_and_keep_the_window_s_picks_without_writing()
+    {
+        Write("hull.tga", Tga24(2, 2, SomeRgb(2, 2, 1)));
+        string deck = Write("deck.png", Png(2, 2, 4)), wood = Write("wood.png", Png(1, 1, 2));
+        string sidecar = FbxConvert.SidecarPath(Glb);
+        File.WriteAllText(sidecar, "{\"version\":1,\"textures\":{\"Deck\":\"stale.png\"},\"parts\":{\"Obj0\":{\"Hull\":\"" + wood.Replace("\\", "/") + "\"}}}");
+        string before = File.ReadAllText(sidecar);
+        // the window holds a waiting material pick, in rows made before part rows existed
+        var current = new List<FbxTextureRow> { new FbxTextureRow { Material = "Hull" }, new FbxTextureRow { Material = "Deck", Picked = deck } };
+        var rows = FbxConvert.RowsWithParts(Boat(), sidecar, current);
+        Assert.Equal(deck, rows.Single(r => r.Part == "" && r.Material == "Deck").Picked);          // the window's pick, not the sidecar's
+        Assert.EndsWith("wood.png", rows.Single(r => r.Part == "Obj0" && r.Material == "Hull").Picked);   // the sidecar's part pick
+        Assert.Contains(rows, r => r.Part == "Obj1");
+        Assert.False(File.Exists(Glb)); Assert.Equal(before, File.ReadAllText(sidecar));   // read only: nothing written
+    }
+
+    [Fact]
+    public void A_malformed_material_index_costs_the_preview_its_look_not_the_part()
+    {
+        // a GLB whose primitive names its material by a string: the part still extracts, its material reads -1
+        Write("hull.png", Png(2, 2, 1));
+        var m = FbxModel.Build(Scene(new[] { Material(100, "Hull") }, new FbxNode[0], new FbxNode[0]), out string why);
+        Assert.Null(why);
+        byte[] glb = GlbWriter.Write(m);
+        int jl = BitConverter.ToInt32(glb, 12);
+        string json = System.Text.Encoding.UTF8.GetString(glb, 20, jl).TrimEnd(' ');
+        Assert.Contains("\"material\":0", json);
+        json = json.Replace("\"material\":0", "\"material\":\"x\"");
+        while (Encoding(json).Length % 4 != 0) json += " ";
+        byte[] js = Encoding(json), bin = glb.Skip(20 + jl).ToArray();
+        var outp = new List<byte>(); outp.AddRange(glb.Take(8)); outp.AddRange(BitConverter.GetBytes(12 + 8 + js.Length + bin.Length));
+        outp.AddRange(BitConverter.GetBytes(js.Length)); outp.AddRange(BitConverter.GetBytes(0x4E4F534A)); outp.AddRange(js); outp.AddRange(bin);
+        var parts = GlbDisconnectedParts.ExtractAll(outp.ToArray());
+        var part = Assert.Single(parts);
+        Assert.Equal(-1, part.PrimitiveMaterial[0]);
+    }
+    static byte[] Encoding(string s) => System.Text.Encoding.UTF8.GetBytes(s);
+
     [Fact]
     public void The_texture_folder_fills_material_rows_only()
     {

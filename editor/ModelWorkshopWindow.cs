@@ -65,7 +65,7 @@ public abstract class ModelWorkshopWindow : EditorWindow
     // by hand) reloads the picks from its sidecar before they are shown, so both windows show what the copy holds
     [SerializeField] string fbxCopyStamp = "";
     string fbxSyncNote = "";
-    string fbxRowsRebuiltFor = "";   // the .fbx whose old rows this window rebuilt once (not serialized: once per session)
+    [SerializeField] string fbxRowsRebuiltFor = "";   // the .fbx whose part rows this window read once (serialized: a recompile does not repeat it)
     [SerializeField] string outGlb = "";
     [SerializeField] bool outGlbAuto = true;   // output path is auto-derived from srcFile and TRACKS it until the user edits the field to something else (external review of PR #22)
     [SerializeField] string probedFile = "";   // the file `rows` (and the checks/preview/output path) were built from — serialized so a domain reload doesn't read surviving rows as stale (review finding 8)
@@ -291,24 +291,43 @@ public abstract class ModelWorkshopWindow : EditorWindow
             try { written = File.GetLastWriteTime(srcFile).ToString("HH:mm"); } catch (Exception) { }
             EditorGUILayout.LabelField("Converted from " + Path.GetFileName(fbxSource) + (written.Length > 0 ? ", last written " + written : "") + " - this copy holds your texture picks.", EditorStyles.miniLabel);
             string copyNow = StampOf(srcFile);
-            if (copyNow != fbxCopyStamp)
+            if (copyNow != fbxCopyStamp && copyNow.Length > 0)
             {
-                foreach (var r in fbxRows) { r.Picked = ""; r.PickedNone = false; }
-                FbxConvert.LoadPicks(FbxConvert.SidecarPath(srcFile), fbxRows);
-                fbxSyncNote = fbxCopyStamp.Length == 0 ? ""
-                    : fbxRowsOutOfDate ? "The copy was re-converted in another window: its picks are shown now (the picks you had not written yet are gone)."
-                    : "The copy was re-converted in another window: its picks are shown now.";
-                fbxCopyStamp = copyNow; fbxRowsOutOfDate = false;
+                // the first look at this copy (a window from before the stamp existed) only takes its stamp; a copy rewritten
+                // since this window last saw it shows the sidecar's picks - unless picks wait here unwritten: those are never
+                // wiped, the window says so and keeps them for its own Re-convert (review of PR #328, 2026-11-29)
+                if (fbxCopyStamp.Length > 0)
+                {
+                    if (fbxRowsOutOfDate) fbxSyncNote = "The copy was re-converted in another window. Your picks here are not written yet and were kept: Re-convert writes them over the other window's.";
+                    else
+                    {
+                        foreach (var r in fbxRows) { r.Picked = ""; r.PickedNone = false; }
+                        FbxConvert.LoadPicks(FbxConvert.SidecarPath(srcFile), fbxRows);
+                        fbxSyncNote = "The copy was re-converted in another window: its picks are shown now.";
+                    }
+                }
+                fbxCopyStamp = copyNow;
             }
             if (fbxSyncNote.Length > 0) EditorGUILayout.HelpBox(fbxSyncNote, MessageType.Info);
             // rows built before part rows existed (a window open across the 2026-11-28 update: no part section ever showed)
-            // are rebuilt ONCE from the .fbx with the picks kept beside the copy - the copy's bytes do not change, so no
-            // dialog and no lost marks; never with picks still waiting, never twice for one .fbx in this window
-            if (!fbxRowsOutOfDate && fbxRowsRebuiltFor != fbxSource && !fbxRows.Any(r => r.Part.Length > 0) && File.Exists(fbxSource))
+            // gain their part rows ONCE by READING the .fbx - nothing is converted or written, no dialog, no lost marks, and
+            // the picks this window holds (written or waiting) stay as they are (review of PR #328: a conversion here could ask
+            // to overwrite, drop marks, and came back after every recompile)
+            if (fbxRowsRebuiltFor != fbxSource && !fbxRows.Any(r => r.Part.Length > 0) && File.Exists(fbxSource))
             {
                 fbxRowsRebuiltFor = fbxSource;
-                string fbx = fbxSource;
-                FbxDoor.ConvertLater(fbx, null, (glb, converted, same) => TookFbx(fbx, glb, converted, same));
+                string fbx = fbxSource, sidecar = FbxConvert.SidecarPath(srcFile);
+                EditorApplication.delayCall += () =>
+                {
+                    try
+                    {
+                        EditorUtility.DisplayProgressBar("FBX file", "Reading the parts of " + Path.GetFileName(fbx) + " ...", 0.5f);
+                        var withParts = FbxConvert.RowsWithParts(fbx, sidecar, fbxRows);
+                        if (withParts != null && SamePath(fbxSource, fbx)) { fbxRows = withParts; Repaint(); }
+                    }
+                    catch (Exception e) { Debug.LogWarning("[HAF] the part rows of " + fbx + " could not be read: " + e.Message); }
+                    finally { EditorUtility.ClearProgressBar(); }
+                };
             }
             if (FbxDoor.RowsGui(fbxSource, fbxRows, fbxRowsOutOfDate, ref fbxRowsExpanded, out bool reconvert, selectedRow ?? "")) fbxRowsOutOfDate = true;
             if (reconvert) { string fbx = fbxSource; FbxDoor.ConvertLater(fbx, fbxRows, (glb, converted, same) => TookFbx(fbx, glb, converted, same)); }
@@ -1105,7 +1124,7 @@ public abstract class ModelWorkshopWindow : EditorWindow
                     mesh.SetTriangles(tri, s, false);
                     int mi = g.PrimitiveMaterial != null && s < g.PrimitiveMaterial.Length ? g.PrimitiveMaterial[s] : -1;
                     mats[s] = mi >= 0 && mi < look.Materials.Count
-                        ? ModelPreview.MaterialFor(look, mi, g.Uvs != null, sh, lookTextures, lookMaterials, previewLookAssets)
+                        ? ModelPreview.MaterialFor(look, mi, true, sh, lookTextures, lookMaterials, previewLookAssets)   // cached per material: always textured (a mesh without UVs samples one texel)
                         : PreviewMaterial(sh, s < g.PrimitiveColour.Length ? g.PrimitiveColour[s] : null);
                 }
                 mesh.RecalculateNormals(); mesh.RecalculateBounds();

@@ -1293,9 +1293,11 @@ public static partial class GlbDisconnectedParts
             int posAcc = primitive["attributes"].Value<int>("POSITION");
             geo.PrimitiveStart[pi] = at;
             geo.PrimitiveColour[pi] = BaseColour(materials, primitive);
-            geo.PrimitiveMaterial[pi] = primitive.Value<int?>("material") ?? -1;
+            // the preview's material and UVs are cosmetic, like the colour: a malformed "material" or TEXCOORD_0 (a string, an
+            // object, null) leaves -1 / no UVs and never fails the part (review of PR #328)
+            geo.PrimitiveMaterial[pi] = CosmeticIndex(primitive["material"]);
             // the preview's UVs (cosmetic, like the colour: an unreadable accessor leaves 0,0 and never fails the part)
-            int uvAcc = primitive["attributes"]?["TEXCOORD_0"] != null ? primitive["attributes"].Value<int>("TEXCOORD_0") : -1;
+            int uvAcc = CosmeticIndex((primitive["attributes"] as JObject)?["TEXCOORD_0"]);
             if (uvAcc >= 0) anyUv = true;
             var remap = new int[primVertCount[pi]];        // source vertex -> compacted vertex, -1 until first use
             for (int k = 0; k < remap.Length; k++) remap[k] = -1;
@@ -1323,6 +1325,9 @@ public static partial class GlbDisconnectedParts
         geo.Uvs = anyUv ? uvs.ToArray() : null;
         return geo;
     }
+
+    /// <summary>A glTF index read for the preview's look only: a whole number, else -1 (never throws).</summary>
+    static int CosmeticIndex(JToken t) => t != null && t.Type == JTokenType.Integer && (long)t >= 0 && (long)t <= int.MaxValue ? (int)(long)t : -1;
 
     // The primitive's material base colour factor as RGB; white for a material without one. Never throws: the colour
     // is cosmetic (the preview's tint), the geometry is what the caller came for.

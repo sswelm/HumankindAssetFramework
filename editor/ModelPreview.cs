@@ -77,7 +77,7 @@ public static class ModelPreview
                 m.Materials.Add(hm);
             }
         }
-        catch (Exception e) when (e is Newtonsoft.Json.JsonException || e is FormatException || e is InvalidCastException || e is ArgumentException || e is OverflowException) { m.Materials.Clear(); }
+        catch (Exception) { m.Materials.Clear(); m.Textures.Clear(); m.Images.Clear(); }   // the look is cosmetic: any malformed shape gives flat white, never a lost preview (review of PR #328)
         return m;
     }
 
