@@ -131,6 +131,27 @@ public static class MaxModel
         return WriteGlbBeside(model, glbPath, out unchanged, confirmOverwrite) ? report : null;
     }
 
+    /// <summary>The parts a refused file holds, counted by kind and reason first (a file of 150 Editable Poly parts is one
+    /// line, not 150 - user 2026-11-28, the Schnellboot's Max 2024 file), then the first few by name.</summary>
+    internal static string PartsLeftByKind(IList<string> partsLeft)
+    {
+        var kinds = new List<(string kind, int count)>();
+        foreach (var p in partsLeft)
+        {
+            // "'name' (Class): reason" -> "Class: reason"; a line of another shape counts as itself
+            string kind = p;
+            int close = p.StartsWith("'") ? p.IndexOf("' (", 1, StringComparison.Ordinal) : -1;
+            if (close > 0) kind = p.Substring(close + 3).Replace("):", ":").TrimStart();
+            int at = kinds.FindIndex(k => k.kind == kind);
+            if (at >= 0) kinds[at] = (kind, kinds[at].count + 1); else kinds.Add((kind, 1));
+        }
+        var sb = new System.Text.StringBuilder();
+        foreach (var k in kinds.OrderByDescending(k => k.count)) sb.Append("- ").Append(k.count).Append(k.count == 1 ? " part: " : " parts: ").Append(k.kind).Append('\n');
+        sb.Append("(the first: ").Append(string.Join(", ", partsLeft.Take(6).Select(p => p.StartsWith("'") && p.IndexOf("' (", 1, StringComparison.Ordinal) > 0 ? p.Substring(0, p.IndexOf("' (", 1, StringComparison.Ordinal) + 1) : p)))
+          .Append(partsLeft.Count > 6 ? ", ..." : "").Append(')');
+        return sb.ToString();
+    }
+
     /// <summary>A converted model written as `glbPath` (the .max and the .fbx doors, FbxConvert): through a temporary name
     /// beside it, moved into place. An existing file that already holds exactly these bytes is left untouched (`unchanged`,
     /// true returned); one with other bytes is replaced only when `confirmOverwrite` (when given) says yes - false returned
@@ -325,7 +346,7 @@ public static class MaxModel
             parts.Add(p);
         }
         if (parts.Count == 0)
-            throw new InvalidDataException("the .max file holds no mesh this reader can read" + (rep.PartsLeft.Count > 0 ? ": " + string.Join("; ", rep.PartsLeft.Take(6)) + (rep.PartsLeft.Count > 6 ? "; ..." : "") : " (no geometry object in it)"));
+            throw new InvalidDataException("the .max file holds no mesh this reader can read" + (rep.PartsLeft.Count > 0 ? ":\n" + PartsLeftByKind(rep.PartsLeft) : " (no geometry object in it)"));
         foreach (var key in misplacedOrder)
         {
             var names = misplaced[key];

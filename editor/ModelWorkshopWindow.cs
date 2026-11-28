@@ -58,7 +58,7 @@ public abstract class ModelWorkshopWindow : EditorWindow
     [SerializeField] string fbxSource = "";
     [SerializeField] List<FbxTextureRow> fbxRows = new List<FbxTextureRow>();
     [SerializeField] bool fbxRowsOutOfDate;
-    [SerializeField] bool fbxRowsExpanded = true;
+    [SerializeField] bool fbxRowsExpanded;
     [SerializeField] string outGlb = "";
     [SerializeField] bool outGlbAuto = true;   // output path is auto-derived from srcFile and TRACKS it until the user edits the field to something else (external review of PR #22)
     [SerializeField] string probedFile = "";   // the file `rows` (and the checks/preview/output path) were built from — serialized so a domain reload doesn't read surviving rows as stale (review finding 8)
@@ -863,6 +863,9 @@ public abstract class ModelWorkshopWindow : EditorWindow
     void TookFbx(string fbx, string glb, List<FbxTextureRow> converted, bool unchanged)
     {
         bool same = unchanged && SamePath(srcFile, glb);
+        // another .fbx: its texture list starts closed (it opens by itself when a texture is missing); the same one written
+        // again keeps the list as the user left it
+        if (!SamePath(fbxSource, fbx)) fbxRowsExpanded = false;
         srcFile = glb; fbxSource = fbx.Replace('\\', '/'); fbxRows = converted ?? new List<FbxTextureRow>(); fbxRowsOutOfDate = false;
         if (!same) { outGlbAuto = true; rows.Clear(); groupLabels.Clear(); DestroyPreview(); }
         Repaint();

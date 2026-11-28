@@ -375,12 +375,12 @@ public sealed class MaxScene
                 {
                     got = (null, null);
                     try { got.mesh = ReadMesh(o.First(0x08FE)); }
-                    catch (InvalidDataException e) { got.left = e.Message + (IsEditablePoly(cls) ? " (an Editable Poly object is not read yet: no sample file to hold the reader to)" : ""); }
+                    catch (InvalidDataException e) { got.left = e.Message + (IsEditablePoly(cls) ? " (Editable Poly - how newer 3ds Max versions store meshes - is not read yet)" : ""); }
                     meshOf[o] = got;
                 }
                 n.Mesh = got.mesh; n.MeshLeft = got.left;
             }
-            else if (IsEditablePoly(cls)) n.MeshLeft = "an Editable Poly object is not read yet (no sample file to hold the reader to)";
+            else if (IsEditablePoly(cls)) n.MeshLeft = "Editable Poly - how newer 3ds Max versions store meshes - is not read yet";
             else if (IsStoredMesh(cls)) n.MeshLeft = "'" + cls.Name + "' holds no stored mesh in this file";
             else if (cls != null && cls.Super == SuperGeom && !IsTargetLike(cls)) n.MeshLeft = "'" + cls.Name + "' is stored as its parameters, not as a mesh (only 3ds Max can build it)";
             if (refs.TryGetValue(3, out int mi)) n.MaterialObject = mi;

@@ -75,8 +75,42 @@ public static class FbxDoor
             return target;
         }
         Debug.Log("[HAF] FBX file converted: " + fbx + " -> " + target + "\n" + report);
-        EditorUtility.DisplayDialog("FBX file converted", "Written as\n" + target + "\nThe tool works on this copy from here on.\n\n" + (report.Length > 1800 ? report.Substring(0, 1800) + "\n... (the whole report is in the Console)" : report), "OK");
+        string brief = ShortReport(report, rows);
+        EditorUtility.DisplayDialog("FBX file converted", "Written as\n" + target + "\nThe tool works on this copy from here on.\n\n" + (brief.Length > 1800 ? brief.Substring(0, 1800) + "\n... (the whole report is in the Console)" : brief), "OK");
         return target;
+    }
+
+    /// <summary>The copy holds a texture for this row: the FBX's (found, not replaced) or the user's pick.</summary>
+    static bool Textured(FbxTextureRow r) => !r.PickedNone && (r.Picked.Length > 0 || r.FbxState == "found");
+
+    /// <summary>The dialog's few lines (the whole report goes to the Console): what was written, the textures the copy holds,
+    /// what needs a pick, and every warning - not a line per flat-colour material.</summary>
+    internal static string ShortReport(string report, List<FbxTextureRow> rows)
+    {
+        var lines = report.Replace("\r\n", "\n").Split('\n');
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine(lines[0]);   // parts, triangles, materials, textures
+        var tex = rows.Where(Textured).ToList();
+        if (tex.Count > 0) { sb.AppendLine(); sb.AppendLine("Textures:"); foreach (var r in tex) sb.AppendLine("  " + r.Material + ": " + r.Describe()); }
+        int flat = rows.Count(r => !r.NeedsPick && !Textured(r));
+        if (flat > 0) sb.AppendLine((tex.Count > 0 ? "" : "\n") + flat + (flat == 1 ? " material is a flat colour" : " materials are flat colours") + " (no texture in the FBX - nothing to do).");
+        var need = rows.Where(r => r.NeedsPick).ToList();
+        if (need.Count > 0)
+        {
+            sb.AppendLine(); sb.AppendLine("NEEDS A PICK (the rows under the source field, or Texture folder…):");
+            foreach (var r in need) sb.AppendLine("  " + r.Material + ": " + r.Describe());
+        }
+        foreach (var l in lines) if (l.StartsWith("IGNORED") || l.StartsWith("WARNING")) { sb.AppendLine(); sb.AppendLine(l); }
+        int left = Array.FindIndex(lines, l => l.StartsWith("Left out"));
+        if (left >= 0) { sb.AppendLine(); sb.AppendLine("Some textures could not be kept and are left out - see the rows (UNSUPPORTED)."); }
+        int shading = Array.FindIndex(lines, l => l.StartsWith("Shading differs from a Blender glTF export on "));
+        if (shading >= 0)
+        {
+            string who = lines[shading].Substring("Shading differs from a Blender glTF export on ".Length);
+            who = who.Substring(0, Math.Max(0, who.IndexOf(':')));
+            sb.AppendLine(); sb.AppendLine("Note: " + who + " may shade slightly differently from a Blender export (a Blender bug; the shape is the same). Details in the Console.");
+        }
+        return sb.ToString().TrimEnd();
     }
 
     /// <summary>For a text field that holds a typed .fbx path: a line with a Convert button under it.</summary>
@@ -102,9 +136,13 @@ public static class FbxDoor
         reconvert = false;
         bool changed = false;
         if (rows == null || rows.Count == 0) return false;
-        int missing = 0;
-        foreach (var r in rows) if (r.NeedsPick) missing++;
-        string title = "Textures of " + Path.GetFileName(fbx) + " (" + rows.Count + (rows.Count == 1 ? " material" : " materials") + (missing > 0 ? ", " + missing + " MISSING" : "") + ")";
+        int missing = 0, textured = 0;
+        foreach (var r in rows) { if (r.NeedsPick) missing++; else if (Textured(r)) textured++; }
+        int flat = rows.Count - missing - textured;
+        // the title says whether anything needs doing; the list opens by itself only when something does (a model with
+        // every texture found has nothing to pick - user 2026-11-28: "am I supposed to select each of them?")
+        string title = "Textures of " + Path.GetFileName(fbx) + ": " + textured + (textured == 1 ? " texture" : " textures") + ", " + flat + (flat == 1 ? " flat colour" : " flat colours")
+            + (missing > 0 ? ", " + missing + " MISSING - pick below or use Texture folder…" : " - nothing to do (open to change one)");
         expanded = EditorGUILayout.Foldout(expanded || missing > 0, title, true);
         if (!expanded) return false;
         using (new EditorGUI.IndentLevelScope())
