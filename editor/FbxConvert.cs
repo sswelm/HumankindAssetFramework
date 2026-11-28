@@ -258,12 +258,8 @@ public static class FbxConvert
     {
         {
             if (!row.HasUv) throw new InvalidDataException("the material '" + row.Material + "' has no UVs: a texture cannot be placed on its triangles (" + Path.GetFileName(row.Picked) + ")");
-            byte[] file;
-            try { file = File.ReadAllBytes(row.Picked); }
-            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException || e is NotSupportedException)
-            { throw new InvalidDataException("the texture for '" + row.Material + "' cannot be read: " + row.Picked + " (" + e.Message + ")"); }
-            string mime = Encode(file, out byte[] bytes, out string why);
-            if (mime == null) throw new InvalidDataException("the texture for '" + row.Material + "' is " + why + ": " + row.Picked);
+            string mime = ReadPick(row.Picked, out byte[] bytes, out bool reEncoded, out string why);
+            if (mime == null) throw new InvalidDataException("the texture for '" + row.Material + "' " + why + ": " + row.Picked);
             int sampler = mat.BaseColorTexture >= 0 && mat.BaseColorTexture < m.Textures.Count ? m.Textures[mat.BaseColorTexture].Sampler : DefaultSampler(m);
             m.Images.Add(new HafImage { Name = Path.GetFileNameWithoutExtension(row.Picked), MimeType = mime, Bytes = bytes });
             m.Textures.Add(new HafTexture { Source = m.Images.Count - 1, Sampler = sampler });
@@ -275,7 +271,7 @@ public static class FbxConvert
             }
             mat.BaseColorTexture = m.Textures.Count - 1; mat.BaseColorTexCoord = 0;
             SettleAlpha(mat, mime == "image/png" && PixelsHaveAlpha(bytes));
-            lines.Add((row.Part.Length > 0 ? (row.Material.Length > 0 ? row.Material : "(no material)") + " on " + row.Part : row.Material) + ": " + Path.GetFileName(row.Picked) + " (your choice" + (mime == "image/png" && !PngCodec.IsPng(file) ? ", written as PNG" : "") + ")");
+            lines.Add((row.Part.Length > 0 ? (row.Material.Length > 0 ? row.Material : "(no material)") + " on " + row.Part : row.Material) + ": " + Path.GetFileName(row.Picked) + " (your choice" + (reEncoded ? ", written as PNG" : "") + ")");
         }
     }
 
@@ -288,33 +284,67 @@ public static class FbxConvert
         var lines = new List<string>();
         var wanted = MaterialRows(rows).Where(r => r.NeedsPick && r.HasUv && r.FromFbx.Length > 0).ToList();   // a part row follows its material
         if (wanted.Count == 0) { lines.Add("no texture is missing"); return lines; }
-        // every file under the folder by lower-case name, shallowest first (breadth first, names sorted)
+        string[] extensions = { ".png", ".jpg", ".jpeg", ".tga" };
+        var lookup = wanted.Select(row =>
+        {
+            string name = Path.GetFileName(row.FromFbx.Replace('\\', '/'));
+            string stem = Path.GetFileNameWithoutExtension(name);
+            var names = extensions.Select(ext => stem + ext);
+            if (extensions.Contains(Path.GetExtension(name), StringComparer.OrdinalIgnoreCase)) names = new[] { name }.Concat(names);
+            return (row, name, candidates: names.ToArray());
+        }).ToArray();
+        var needed = new HashSet<string>(lookup.SelectMany(x => x.candidates), StringComparer.OrdinalIgnoreCase);
+        // Look up only candidate names, shallowest first. An unreadable match must not hide the next candidate.
         var byName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        // a cap on files AND folders: OnGUI waits for this (a drive root, or a tree of empty folders, must not hang the editor)
-        var queue = new Queue<string>(); queue.Enqueue(folder); int seen = 0;
-        while (queue.Count > 0 && seen < maxFiles)
+        var queue = new Queue<DirectoryInfo>();
+        queue.Enqueue(new DirectoryInfo(folder));
+        int seen = maxFiles > 0 ? 1 : 0;
+        bool capped = false;
+        while (queue.Count > 0 && seen < maxFiles && needed.Count > 0)
         {
-            string dir = queue.Dequeue();
-            string[] files, dirs;
-            try { files = Directory.GetFiles(dir); dirs = Directory.GetDirectories(dir); }
+            DirectoryInfo dir = queue.Dequeue();
+            int remaining = maxFiles - seen;
+            FileSystemInfo[] entries;
+            try { entries = dir.EnumerateFileSystemInfos().Take(remaining + 1).ToArray(); }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { continue; }
-            Array.Sort(files, StringComparer.OrdinalIgnoreCase); Array.Sort(dirs, StringComparer.OrdinalIgnoreCase);
-            seen++;
-            foreach (var f in files) { seen++; string n = Path.GetFileName(f); if (!byName.ContainsKey(n)) byName[n] = f.Replace('\\', '/'); }
-            foreach (var d in dirs) queue.Enqueue(d);
+            if (entries.Length > remaining) { capped = true; Array.Resize(ref entries, remaining); }
+            seen += entries.Length;
+            foreach (var entry in entries.OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.Name, StringComparer.Ordinal))
+            {
+                if (entry is DirectoryInfo sub)
+                {
+                    if ((sub.Attributes & FileAttributes.ReparsePoint) == 0) queue.Enqueue(sub);
+                }
+                else if (needed.Contains(entry.Name) && ReadPick(entry.FullName, out _, out _, out _) != null)
+                {
+                    byName[entry.Name] = entry.FullName.Replace('\\', '/');
+                    needed.Remove(entry.Name);
+                }
+            }
         }
-        foreach (var r in wanted)
+        foreach (var entry in lookup)
         {
-            string name = r.FromFbx.Replace('\\', '/'); name = name.Substring(name.LastIndexOf('/') + 1);
-            string stem = Path.GetFileNameWithoutExtension(name), found = null;
-            if (!byName.TryGetValue(name, out found))
-                foreach (var ext in new[] { ".png", ".jpg", ".jpeg", ".tga" })
-                    if (byName.TryGetValue(stem + ext, out found)) break;
-            if (found != null) { r.Picked = found; lines.Add(r.Material + ": " + name + " -> " + found); }
-            else lines.Add(r.Material + ": " + name + " not found");
+            string found = null;
+            foreach (string name in entry.candidates)
+                if (byName.TryGetValue(name, out found)) break;
+            if (found != null) { entry.row.Picked = found; lines.Add(entry.row.Material + ": " + entry.name + " -> " + found); }
+            else lines.Add(entry.row.Material + ": " + entry.name + " not found");
         }
-        if (queue.Count > 0) lines.Add("(the search stopped after " + seen + " files and folders: pick a folder closer to the textures)");
+        if (capped || (needed.Count > 0 && queue.Count > 0)) lines.Add("(the search stopped after " + seen + " files and folders: pick a folder closer to the textures)");
         return lines;
+    }
+
+    static string ReadPick(string path, out byte[] image, out bool reEncoded, out string why)
+    {
+        reEncoded = false;
+        byte[] file;
+        try { file = File.ReadAllBytes(path); }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException || e is NotSupportedException)
+        { image = null; why = "cannot be read (" + e.Message + ")"; return null; }
+        string mime = Encode(file, out image, out why);
+        if (mime == null) why = "is " + why;
+        else reEncoded = mime == "image/png" && !PngCodec.IsPng(file);
+        return mime;
     }
 
     /// <summary>A picked file as the copy holds it: PNG and JPEG bytes as they are, a TGA's pixels (as Blender reads them)
@@ -389,7 +419,7 @@ public static class FbxConvert
         try { if (!File.Exists(sidecarPath)) return false; doc = JObject.Parse(File.ReadAllText(sidecarPath, Encoding.UTF8)); }
         catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is Newtonsoft.Json.JsonException) { return false; }
         // a hand-edited file may hold anything: only an integer version and an object of strings count
-        if (!(doc["version"] is JValue ver) || ver.Type != JTokenType.Integer || (long)ver != SidecarVersion || !(doc["textures"] is JObject picks)) return false;
+        if (!JToken.DeepEquals(doc["version"], new JValue(SidecarVersion)) || !(doc["textures"] is JObject picks)) return false;
         var parts = doc["parts"] as JObject;   // { "part": { "material": "file" } } (absent in a file written before 2026-11-28)
         foreach (var row in rows)
         {
@@ -450,7 +480,7 @@ public static class FbxConvert
         {
             string json = PicksJson(rows);
             bool sidecarHas = File.Exists(sidecar);
-            if (json != null && (!sidecarHas || File.ReadAllText(sidecar, Encoding.UTF8) != json)) File.WriteAllText(sidecar, json, new UTF8Encoding(false));
+            if (json != null && (!sidecarHas || File.ReadAllText(sidecar, Encoding.UTF8) != json)) WritePicks(sidecar, json, sidecarHas);
             else if (json == null && sidecarHas) File.Delete(sidecar);
         }
         catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException || e is NotSupportedException)
@@ -471,6 +501,29 @@ public static class FbxConvert
                 + "Blender's exporter would move some sharp edges because of a Blender bug. The shape is the same.\n  " + string.Join("\n  ", scene.ImportOnly);
         }
         return true;
+    }
+
+    static void WritePicks(string sidecar, string json, bool replace)
+    {
+        string full = Path.GetFullPath(sidecar);
+        string temporary = MaxModel.TemporaryBeside(full);
+        bool staged = false;
+        try
+        {
+            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                staged = true;
+                using var writer = new StreamWriter(stream, new UTF8Encoding(false));
+                writer.Write(json);
+            }
+            if (replace) File.Replace(temporary, full, null);
+            else File.Move(temporary, full);
+        }
+        finally
+        {
+            if (staged)
+                try { File.Delete(temporary); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
     }
 
     /// <summary>What was written: parts, triangles, each material's texture.</summary>

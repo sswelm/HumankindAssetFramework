@@ -210,6 +210,43 @@ public class FbxConvertTests : IDisposable
         Assert.Equal("no texture is missing", Assert.Single(FbxConvert.PickFromFolder(new[] { rows[3] }, folder)));
     }
 
+    [Fact]
+    public void A_texture_folder_skips_unsupported_and_unreadable_candidates()
+    {
+        string folder = Path.Combine(dir, "tex");
+        Write("deck.bmp", new byte[] { 0x42, 0x4d });
+        string deck = Write("deck.png", Png(2, 2, 1));
+        Write("hull.png", new byte[] { 0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10 });
+        string hull = Write("hull.tga", Tga24(1, 1, new byte[] { 1, 2, 3 }));
+        var rows = new[]
+        {
+            new FbxTextureRow { Material = "Deck", FromFbx = "deck.bmp", FbxState = "unsupported", HasUv = true },
+            new FbxTextureRow { Material = "Hull", FromFbx = "hull.png", FbxState = "unreadable", HasUv = true }
+        };
+        FbxConvert.PickFromFolder(rows, folder);
+        Assert.Equal(deck, rows[0].Picked);
+        Assert.Equal(hull, rows[1].Picked);
+    }
+
+    [Fact]
+    public void A_texture_folder_also_caps_the_search_in_a_single_directory()
+    {
+        for (int i = 0; i < 4; i++) Write("notes" + i + ".txt", new byte[] { 1 });
+        var row = new FbxTextureRow { Material = "Deck", FromFbx = "deck.png", FbxState = "missing", HasUv = true };
+        Assert.Contains(FbxConvert.PickFromFolder(new[] { row }, Path.Combine(dir, "tex"), 2),
+            line => line.StartsWith("(the search stopped after 2 files and folders", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_sidecar_version_outside_the_supported_range_is_ignored()
+    {
+        var row = new FbxTextureRow { Material = "Deck" };
+        string sidecar = FbxConvert.SidecarPath(Glb);
+        File.WriteAllText(sidecar, "{\"version\":9999999999999999999999999,\"textures\":{\"Deck\":\"wood.png\"}}");
+        Assert.False(FbxConvert.LoadPicks(sidecar, new[] { row }));
+        Assert.Empty(row.Picked);
+    }
+
     // ---- the review of PR #328 (2026-11-28) ----------------------------------------------------------------------------
 
     [Fact]
@@ -301,6 +338,8 @@ public class FbxConvertTests : IDisposable
             Assert.True(FbxConvert.Convert(Boat(), Glb, picks, () => true, out _, out _, out _, out string report));
             Assert.True(File.Exists(Glb));
             Assert.Contains("WARNING: the copy was written", report);
+            Assert.Equal("{}", File.ReadAllText(FbxConvert.SidecarPath(Glb)));
+            Assert.Empty(Directory.GetFiles(dir, "*.tmp"));
         }
         finally { File.SetAttributes(FbxConvert.SidecarPath(Glb), FileAttributes.Normal); }
     }

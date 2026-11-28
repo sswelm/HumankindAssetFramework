@@ -62,8 +62,9 @@ public abstract class ModelWorkshopWindow : EditorWindow
     // ONE TRUTH FOR THE PICKS (2026-11-28, user: a hull test pick made in the Model Cutter came back after the Model Fuser
     // re-converted without it - each window kept its own rows, and a Re-convert in one wrote that window's picks over the
     // other's): the copy's stamp when this window last wrote or read it; a copy rewritten since (by the other window, or
-    // by hand) reloads the picks from its sidecar before they are shown, so both windows show what the copy holds
+    // by hand) reloads the picks from its sidecar before they are shown. A change to the picks can leave the GLB identical.
     [SerializeField] string fbxCopyStamp = "";
+    [SerializeField] string fbxPicksStamp = "";
     string fbxSyncNote = "";
     string fbxRowsRebuiltFor = "";   // the .fbx whose old rows this window rebuilt once (not serialized: once per session)
     [SerializeField] string outGlb = "";
@@ -289,17 +290,8 @@ public abstract class ModelWorkshopWindow : EditorWindow
             // where it came from and when it was last written
             string written = "";
             try { written = File.GetLastWriteTime(srcFile).ToString("HH:mm"); } catch (Exception) { }
-            EditorGUILayout.LabelField("Converted from " + Path.GetFileName(fbxSource) + (written.Length > 0 ? ", last written " + written : "") + " - this copy holds your texture picks.", EditorStyles.miniLabel);
-            string copyNow = StampOf(srcFile);
-            if (copyNow != fbxCopyStamp)
-            {
-                foreach (var r in fbxRows) { r.Picked = ""; r.PickedNone = false; }
-                FbxConvert.LoadPicks(FbxConvert.SidecarPath(srcFile), fbxRows);
-                fbxSyncNote = fbxCopyStamp.Length == 0 ? ""
-                    : fbxRowsOutOfDate ? "The copy was re-converted in another window: its picks are shown now (the picks you had not written yet are gone)."
-                    : "The copy was re-converted in another window: its picks are shown now.";
-                fbxCopyStamp = copyNow; fbxRowsOutOfDate = false;
-            }
+            EditorGUILayout.LabelField("Converted from " + Path.GetFileName(fbxSource) + (written.Length > 0 ? ", last written " + written : ""), EditorStyles.miniLabel);
+            SyncFbxPicks();
             if (fbxSyncNote.Length > 0) EditorGUILayout.HelpBox(fbxSyncNote, MessageType.Info);
             // rows built before part rows existed (a window open across the 2026-11-28 update: no part section ever showed)
             // are rebuilt ONCE from the .fbx with the picks kept beside the copy - the copy's bytes do not change, so no
@@ -894,13 +886,38 @@ public abstract class ModelWorkshopWindow : EditorWindow
     // the same file with the other slash style is not read as a switch.
     static bool SamePath(string a, string b) => WorkshopRules.SamePath(a, b);
 
+    // A missing sidecar still has a version in this window. The empty field denotes a window saved before tracking it.
+    static string FbxPicksStamp(string sidecar)
+    {
+        string stamp = StampOf(sidecar);
+        return stamp.Length > 0 ? stamp : "-";
+    }
+
+    void SyncFbxPicks()
+    {
+        string copyNow = StampOf(srcFile);
+        string sidecar = FbxConvert.SidecarPath(srcFile);
+        string picksNow = FbxPicksStamp(sidecar);
+        if (string.IsNullOrEmpty(fbxPicksStamp)) fbxPicksStamp = picksNow;
+        if (copyNow == fbxCopyStamp && picksNow == fbxPicksStamp) return;
+
+        foreach (var row in fbxRows) { row.Picked = ""; row.PickedNone = false; }
+        FbxConvert.LoadPicks(sidecar, fbxRows);
+        fbxSyncNote = fbxCopyStamp.Length == 0 ? ""
+            : fbxRowsOutOfDate ? "The saved FBX texture picks changed. They are shown here and your pending picks were discarded."
+            : "The saved FBX texture picks changed and are shown here.";
+        fbxCopyStamp = copyNow;
+        fbxPicksStamp = picksNow;
+        fbxRowsOutOfDate = false;
+    }
+
     /// <summary>An .fbx converted (picked, typed, or written again with new textures): the tool goes on with its copy, a new
     /// pick as for any other source (the list, the marks and the preview of the old one are dropped) - unless the copy this
     /// tool already works on was left untouched (`unchanged`: the same bytes), when the part list, marks and preview stay.</summary>
     void TookFbx(string fbx, string glb, List<FbxTextureRow> converted, bool unchanged)
     {
         bool same = unchanged && SamePath(srcFile, glb);
-        fbxCopyStamp = StampOf(glb); fbxSyncNote = "";
+        fbxCopyStamp = StampOf(glb); fbxPicksStamp = FbxPicksStamp(FbxConvert.SidecarPath(glb)); fbxSyncNote = "";
         // another .fbx: its texture list starts closed (it opens by itself when a texture is missing); the same one written
         // again keeps the list as the user left it
         if (!SamePath(fbxSource, fbx)) fbxRowsExpanded = false;
@@ -1076,9 +1093,10 @@ public abstract class ModelWorkshopWindow : EditorWindow
             }
             EditorUtility.DisplayProgressBar("Model Workshop", "Building the preview…", 0.4f);
             byte[] glb = File.ReadAllBytes(srcFile);
-            var parts = GlbDisconnectedParts.ExtractAll(glb);
+            var parts = GlbDisconnectedParts.ExtractAll(glb, previewMaterials: true);
             var look = ModelPreview.LookOnly(glb);
             var lookTextures = new Dictionary<int, Texture2D>(); var lookMaterials = new Dictionary<int, Material>();
+            var untexturedMaterials = new Dictionary<int, Material>();
             inst = new GameObject("__workshopPreview") { hideFlags = HideFlags.HideAndDontSave };
             var sh = Shader.Find("Standard") ?? Shader.Find("Unlit/Color");
             foreach (var g in parts)
@@ -1104,8 +1122,9 @@ public abstract class ModelWorkshopWindow : EditorWindow
                     if (unmirror) for (int t = 0; t + 2 < tri.Length; t += 3) { int tmp = tri[t + 1]; tri[t + 1] = tri[t + 2]; tri[t + 2] = tmp; }
                     mesh.SetTriangles(tri, s, false);
                     int mi = g.PrimitiveMaterial != null && s < g.PrimitiveMaterial.Length ? g.PrimitiveMaterial[s] : -1;
+                    bool textured = g.PrimitiveHasUv != null && s < g.PrimitiveHasUv.Length && g.PrimitiveHasUv[s];
                     mats[s] = mi >= 0 && mi < look.Materials.Count
-                        ? ModelPreview.MaterialFor(look, mi, g.Uvs != null, sh, lookTextures, lookMaterials, previewLookAssets)
+                        ? ModelPreview.MaterialFor(look, mi, textured, sh, lookTextures, textured ? lookMaterials : untexturedMaterials, previewLookAssets)
                         : PreviewMaterial(sh, s < g.PrimitiveColour.Length ? g.PrimitiveColour[s] : null);
                 }
                 mesh.RecalculateNormals(); mesh.RecalculateBounds();

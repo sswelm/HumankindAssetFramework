@@ -464,12 +464,12 @@ on that copy. The Vehicle Lab and the Model Factory take an `.fbx` directly, as 
   `Material #286` with the dark deck. Part picks are kept in the same file, under `parts`.
 - **Re-convert** writes the picks into the copy. While picks wait, a yellow warning with a large **Re-convert** button
   says so; nothing reaches the copy, the Fuser or a bake before that. The Cutter and the Fuser show the same picks: a
-  copy re-converted in one window reloads its picks in the other.
+  pick saved in one window reloads in the other, even when the GLB is unchanged.
 - **The preview** shows the copy's own materials: textures, and colours as the Model Reader and the Vehicle Lab show
   them. Before 2026-11-28 it drew one flat colour per part, never a texture, and too dark.
-- **Texture folder…** (under the rows) picks a folder where the textures are. Every MISSING or UNREADABLE texture is
-  looked up there by its file name: case ignored, subfolders included, the shallowest match first. A file with the same
-  name as `.png`, `.jpg`, `.jpeg` or `.tga` also counts, since sellers often ship another format than the FBX names. What is
+- **Texture folder…** (under the rows) looks up MISSING, UNREADABLE and UNSUPPORTED textures by file name.
+  The search ignores case and checks shallower folders first. A readable file with the same name as
+  `.png`, `.jpg`, `.jpeg` or `.tga` also counts, since sellers often ship another format than the FBX names. What is
   found fills the rows as if picked by hand; a note under the rows says how many were found, and the Console lists
   each one. **Re-convert** writes them.
 - **The picks are kept** beside the copy in `name_fbx.textures.json`. Picking the same `.fbx` again applies them, gives

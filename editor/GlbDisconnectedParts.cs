@@ -1038,7 +1038,8 @@ public static partial class GlbDisconnectedParts
         public int[] PrimitiveStart;       // where each primitive's run begins in Triangles (a preview submesh per primitive)
         public float[][] PrimitiveColour;  // each primitive's material base colour factor, RGB (1,1,1 when the material has none)
         public int[] PrimitiveMaterial;    // each primitive's material index into the file's materials, or -1 (the preview's look: ModelPreview.MaterialFor)
-        public float[] Uvs;                // TEXCOORD_0 per vertex (2 each, glTF orientation; 0,0 where a primitive has none), or null when no primitive has UVs
+        public bool[] PrimitiveHasUv;      // the base colour texture's UV set is available on this primitive
+        public float[] Uvs;                // the preview's base colour UVs in glTF orientation, or null when no primitive has them
         public readonly double[] Min = { double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity };
         public readonly double[] Max = { double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity };
     }
@@ -1051,7 +1052,7 @@ public static partial class GlbDisconnectedParts
         JArray nodes = root["nodes"] as JArray ?? new JArray();
         JArray meshes = root["meshes"] as JArray ?? throw new InvalidDataException("GLB has no meshes array.");
         Accessors reader = BinReader(document, root);
-        return ExtractNode(root, nodes, meshes, reader, nodeIndex);
+        return ExtractNode(root, nodes, meshes, reader, nodeIndex, false);
     }
 
     // EVERY mesh-carrying node in one pass (2026-09-19, the Workshop's preview): the file is parsed once and each node's
@@ -1059,7 +1060,9 @@ public static partial class GlbDisconnectedParts
     // meet the part rows on the NODE INDEX, which a file that names all 113 nodes "Material2" cannot do by name. A node
     // the extractor refuses (draco, GPU instancing, a primitive that is not triangles) is left out; Analyze lists it
     // blocked, and the preview simply lacks it.
-    public static List<PartGeometry> ExtractAll(byte[] source)
+    public static List<PartGeometry> ExtractAll(byte[] source) => ExtractAll(source, false);
+
+    public static List<PartGeometry> ExtractAll(byte[] source, bool previewMaterials)
     {
         if (source == null) throw new ArgumentNullException(nameof(source));
         Document document = Parse(source);
@@ -1071,7 +1074,7 @@ public static partial class GlbDisconnectedParts
         for (int nodeIndex = 0; nodeIndex < nodes.Count; nodeIndex++)
         {
             if ((nodes[nodeIndex] as JObject)?["mesh"] == null) continue;
-            try { parts.Add(ExtractNode(root, nodes, meshes, reader, nodeIndex)); }
+            try { parts.Add(ExtractNode(root, nodes, meshes, reader, nodeIndex, previewMaterials)); }
             catch (Exception ex) when (ex is InvalidDataException || ex is OverflowException) { }
         }
         return parts;
@@ -1247,7 +1250,7 @@ public static partial class GlbDisconnectedParts
         }
     }
 
-    static PartGeometry ExtractNode(JObject root, JArray nodes, JArray meshes, Accessors reader, int nodeIndex)
+    static PartGeometry ExtractNode(JObject root, JArray nodes, JArray meshes, Accessors reader, int nodeIndex, bool previewMaterials = false)
     {
         JObject node = NodeWithMesh(nodes, nodeIndex, out int meshIndex);
         var primitives = (meshes[meshIndex] as JObject)?["primitives"] as JArray ?? throw new InvalidDataException("Mesh has no primitives.");
@@ -1283,8 +1286,15 @@ public static partial class GlbDisconnectedParts
         }
         var triangles = new int[totalIndices];
         var positions = new List<float>(Math.Min(totalIndices, 1 << 20) * 3);
-        var geo = new PartGeometry { NodeIndex = nodeIndex, NodeName = (string)node["name"] ?? ("node " + nodeIndex), PrimitiveStart = new int[prims.Count], PrimitiveColour = new float[prims.Count][], PrimitiveMaterial = new int[prims.Count] };
-        var uvs = new List<float>(Math.Min(totalIndices, 1 << 20) * 2); var uvBuf = new double[4]; bool anyUv = false;
+        var geo = new PartGeometry { NodeIndex = nodeIndex, NodeName = (string)node["name"] ?? ("node " + nodeIndex), PrimitiveStart = new int[prims.Count], PrimitiveColour = new float[prims.Count][] };
+        var uvs = previewMaterials ? new List<float>(Math.Min(totalIndices, 1 << 20) * 2) : null;
+        var uvBuf = previewMaterials ? new double[2] : null;
+        if (previewMaterials)
+        {
+            geo.PrimitiveMaterial = new int[prims.Count];
+            geo.PrimitiveHasUv = new bool[prims.Count];
+        }
+        bool anyUv = false;
         JArray materials = root["materials"] as JArray;
         int at = 0;
         for (int pi = 0; pi < prims.Count; pi++)
@@ -1293,10 +1303,13 @@ public static partial class GlbDisconnectedParts
             int posAcc = primitive["attributes"].Value<int>("POSITION");
             geo.PrimitiveStart[pi] = at;
             geo.PrimitiveColour[pi] = BaseColour(materials, primitive);
-            geo.PrimitiveMaterial[pi] = primitive.Value<int?>("material") ?? -1;
-            // the preview's UVs (cosmetic, like the colour: an unreadable accessor leaves 0,0 and never fails the part)
-            int uvAcc = primitive["attributes"]?["TEXCOORD_0"] != null ? primitive["attributes"].Value<int>("TEXCOORD_0") : -1;
-            if (uvAcc >= 0) anyUv = true;
+            int uvAcc = -1;
+            if (previewMaterials)
+            {
+                int mi = primitive.Value<int?>("material") ?? -1;
+                geo.PrimitiveMaterial[pi] = mi;
+                uvAcc = BaseColourUvAccessor(materials, mi, primitive);
+            }
             var remap = new int[primVertCount[pi]];        // source vertex -> compacted vertex, -1 until first use
             for (int k = 0; k < remap.Length; k++) remap[k] = -1;
             foreach (uint v in primIndices[pi])
@@ -1307,21 +1320,41 @@ public static partial class GlbDisconnectedParts
                     Vec3 p = XForm(world, reader.Position(posAcc, v));
                     vi = positions.Count / 3;
                     positions.Add((float)p.X); positions.Add((float)p.Y); positions.Add((float)p.Z);
-                    float u = 0f, w = 0f;
-                    if (uvAcc >= 0)
-                        try { reader.Vector(uvAcc, v, 2, uvBuf); u = (float)uvBuf[0]; w = (float)uvBuf[1]; }
-                        catch (Exception ex) when (ex is InvalidDataException || ex is IndexOutOfRangeException || ex is OverflowException) { uvAcc = -1; }
-                    uvs.Add(u); uvs.Add(w);
+                    if (uvs != null)
+                    {
+                        float u = 0f, w = 0f;
+                        if (uvAcc >= 0)
+                            try { reader.Vector(uvAcc, v, 2, uvBuf); u = (float)uvBuf[0]; w = (float)uvBuf[1]; }
+                            catch (Exception ex) when (ex is InvalidDataException || ex is IndexOutOfRangeException || ex is OverflowException) { uvAcc = -1; }
+                        uvs.Add(u); uvs.Add(w);
+                    }
                     remap[(int)v] = vi;
                     UpdateBounds(geo.Min, geo.Max, new Vec3 { X = positions[vi * 3], Y = positions[vi * 3 + 1], Z = positions[vi * 3 + 2] });
                 }
                 triangles[at++] = vi;
+            }
+            if (uvAcc >= 0)
+            {
+                geo.PrimitiveHasUv[pi] = true;
+                anyUv = true;
             }
         }
         geo.Positions = positions.ToArray();
         geo.Triangles = triangles;
         geo.Uvs = anyUv ? uvs.ToArray() : null;
         return geo;
+    }
+
+    static int BaseColourUvAccessor(JArray materials, int material, JObject primitive)
+    {
+        if (materials == null || material < 0 || material >= materials.Count) return -1;
+        var pbr = (materials[material] as JObject)?["pbrMetallicRoughness"] as JObject;
+        if (!(pbr?["baseColorTexture"] is JObject texture) || texture["index"]?.Type != JTokenType.Integer) return -1;
+        var coord = texture["texCoord"];
+        int set = 0;
+        if (coord != null && (coord.Type != JTokenType.Integer || !int.TryParse(coord.ToString(), out set) || set < 0)) return -1;
+        var accessor = (primitive["attributes"] as JObject)?["TEXCOORD_" + set.ToString(System.Globalization.CultureInfo.InvariantCulture)];
+        return accessor?.Type == JTokenType.Integer && int.TryParse(accessor.ToString(), out int index) ? index : -1;
     }
 
     // The primitive's material base colour factor as RGB; white for a material without one. Never throws: the colour
