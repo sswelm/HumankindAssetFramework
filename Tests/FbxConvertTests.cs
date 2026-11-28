@@ -210,6 +210,127 @@ public class FbxConvertTests : IDisposable
         Assert.Equal("no texture is missing", Assert.Single(FbxConvert.PickFromFolder(new[] { rows[3] }, folder)));
     }
 
+    // ---- the review of PR #328 (2026-11-28) ----------------------------------------------------------------------------
+
+    [Fact]
+    public void A_kept_pick_whose_file_went_away_is_ignored_not_fatal()
+    {
+        Write("hull.tga", Tga24(2, 2, SomeRgb(2, 2, 1)));
+        string deck = Write("deck.png", Png(2, 2, 4));
+        var first = FbxConvert.Read(Boat(), out var rows, out _);
+        var picks = rows.Select(r => new FbxTextureRow { Material = r.Material }).ToList();
+        picks[1].Picked = deck;
+        Assert.True(FbxConvert.Convert(Boat(), Glb, picks, () => true, out _, out _, out _, out _));
+        File.Delete(deck);   // the user moved the model's folder: the sidecar's absolute path is stale
+        Assert.True(FbxConvert.Convert(Boat(), Glb, null, () => true, out rows, out _, out string leave, out string report));
+        Assert.Null(leave);
+        Assert.Contains("IGNORED a kept pick", report); Assert.Contains("Deck", report);
+        Assert.Equal("", rows[1].Picked);
+        Assert.False(File.Exists(FbxConvert.SidecarPath(Glb)));   // the stale pick is gone from the sidecar too
+        // a hand-edited sidecar of any shape is ignored, never thrown
+        File.WriteAllText(FbxConvert.SidecarPath(Glb), "{\"version\":\"one\",\"textures\":{\"Deck\":\"x.png\"}}");
+        Assert.True(FbxConvert.Convert(Boat(), Glb, null, () => true, out rows, out _, out _, out _));
+        Assert.Equal("", rows[1].Picked);
+    }
+
+    [Fact]
+    public void A_picked_file_that_went_away_still_refuses_when_picked_now()
+    {
+        Write("hull.tga", Tga24(2, 2, SomeRgb(2, 2, 1)));
+        FbxConvert.Read(Boat(), out var rows, out _);
+        var picks = rows.Select(r => new FbxTextureRow { Material = r.Material }).ToList();
+        picks[1].Picked = Path.Combine(dir, "tex", "never.png");
+        Assert.Throws<InvalidDataException>(() => FbxConvert.Convert(Boat(), Glb, picks, () => true, out _, out _, out _, out _));   // the rows stay to correct it
+        Assert.False(File.Exists(Glb));
+    }
+
+    [Fact]
+    public void None_on_a_missing_texture_shows_the_fbx_colour_not_white()
+    {
+        var m = FbxConvert.Read(Scene(new[] { Material(100, "Hull", 0.5, 0.25, 0.125) }, new[] { Texture(60, "hull", "tex\\gone.png") }, new[] { Link(60, 100, "DiffuseColor") }), out var rows, out _);
+        Assert.Equal("missing", rows[0].FbxState);
+        Assert.Equal(-1, m.Materials[0].BaseColorTexture);
+        rows[0].PickedNone = true;
+        FbxConvert.ApplyPicks(m, rows);
+        Assert.Equal(new[] { 0.5, 0.25, 0.125 }, m.Materials[0].BaseColorFactor.Take(3).Select(v => Math.Round(v, 6)).ToArray());
+    }
+
+    [Fact]
+    public void A_texture_the_reader_cannot_write_is_left_out_by_the_door_and_can_be_replaced()
+    {
+        // a BMP (Blender reads it; this reader cannot write it as Blender would): the parity path leaves the file to Blender,
+        // the door leaves only the texture out, marks the row and takes a pick over it
+        var bmp = new byte[] { (byte)'B', (byte)'M' }.Concat(new byte[60]).ToArray();
+        Write("hull.bmp", bmp);
+        FbxImport.Scene S() => Scene(new[] { Material(100, "Hull"), Material(101, "Deck") }, new[] { Texture(60, "hull", "tex\\hull.bmp") }, new[] { Link(60, 100, "DiffuseColor") });
+        Assert.Null(FbxModel.Build(S(), out string why)); Assert.NotNull(why);
+        var m = FbxConvert.Read(S(), out var rows, out string leave);
+        Assert.Null(leave);
+        Assert.Equal("unsupported", rows[0].FbxState); Assert.True(rows[0].NeedsPick); Assert.Contains("UNSUPPORTED", rows[0].Describe());
+        Assert.Equal(-1, m.Materials[0].BaseColorTexture);
+        rows[0].Picked = Write("hull.png", Png(2, 2, 5));
+        FbxConvert.ApplyPicks(m, rows);
+        Assert.True(m.Materials[0].BaseColorTexture >= 0);
+        Assert.True(FbxConvert.Convert(S(), Glb, null, () => true, out _, out _, out _, out string report));
+        Assert.Contains("Left out", report); Assert.Contains("Hull (Base Color)", report);
+    }
+
+    [Fact]
+    public void A_tga_shape_blender_was_not_measured_on_is_left_to_blender_not_dropped()
+    {
+        // 16-bit grey (grey + alpha): OpenImageIO reads it, this decoder does not - by name, never "no pixels"
+        Write("ga.tga", TgaHeader(3, 16, 0x08, 1, 1).Concat(new byte[] { 9, 200 }).ToArray());
+        Write("cut.tga", Tga24(4, 4, SomeRgb(4, 4, 1)).Take(30).ToArray());   // truncated: measured, Blender holds no pixels
+        FbxImport.Scene S(string f) => Scene(new[] { Material(100, "Hull") }, new[] { Texture(60, "hull", "tex\\" + f) }, new[] { Link(60, 100, "DiffuseColor") });
+        Assert.Null(FbxModel.Build(S("ga.tga"), out string why)); Assert.Contains("TGA shape this reader does not model", why);
+        var m = FbxModel.Build(S("cut.tga"), out why); Assert.Null(why); Assert.Equal(-1, m.Materials[0].BaseColorTexture);
+    }
+
+    [Fact]
+    public void A_sidecar_that_cannot_be_written_does_not_unsay_the_conversion()
+    {
+        Write("hull.tga", Tga24(2, 2, SomeRgb(2, 2, 1)));
+        string deck = Write("deck.png", Png(2, 2, 4));
+        FbxConvert.Read(Boat(), out var rows, out _);
+        File.WriteAllText(FbxConvert.SidecarPath(Glb), "{}");
+        File.SetAttributes(FbxConvert.SidecarPath(Glb), FileAttributes.ReadOnly);
+        try
+        {
+            var picks = rows.Select(r => new FbxTextureRow { Material = r.Material }).ToList();
+            picks[1].Picked = deck;
+            Assert.True(FbxConvert.Convert(Boat(), Glb, picks, () => true, out _, out _, out _, out string report));
+            Assert.True(File.Exists(Glb));
+            Assert.Contains("WARNING: the copy was written", report);
+        }
+        finally { File.SetAttributes(FbxConvert.SidecarPath(Glb), FileAttributes.Normal); }
+    }
+
+    [Fact]
+    public void An_alpha_the_old_texture_drove_goes_with_it()
+    {
+        HafModel Blend() { var m = new HafModel(); m.Images.Add(new HafImage { Name = "a", MimeType = "image/png", Bytes = Png(1, 1, 1) }); m.Textures.Add(new HafTexture { Source = 0, Sampler = -1 });
+            m.Materials.Add(new HafMaterial { Name = "Sail", BaseColorTexture = 0, AlphaMode = "BLEND" }); return m; }
+        FbxTextureRow Row() => new FbxTextureRow { Material = "Sail", HasUv = true, FbxState = "found" };
+        var none = Blend(); var r = Row(); r.PickedNone = true; FbxConvert.ApplyPicks(none, new[] { r });
+        Assert.Equal("OPAQUE", none.Materials[0].AlphaMode);
+        var opaque = Blend(); r = Row(); r.Picked = Write("rgb.png", Png(2, 2, 3)); FbxConvert.ApplyPicks(opaque, new[] { r });
+        Assert.Equal("OPAQUE", opaque.Materials[0].AlphaMode);
+        var rgba = new byte[16]; for (int i = 0; i < 16; i++) rgba[i] = (byte)(i % 4 == 3 ? 100 : 50);
+        var see = Blend(); r = Row(); r.Picked = Write("rgba.png", PngCodec.Encode(2, 2, rgba, true)); FbxConvert.ApplyPicks(see, new[] { r });
+        Assert.Equal("BLEND", see.Materials[0].AlphaMode);
+        var faded = Blend(); faded.Materials[0].BaseColorFactor = new[] { 1, 1, 1, 0.5 }; r = Row(); r.PickedNone = true; FbxConvert.ApplyPicks(faded, new[] { r });
+        Assert.Equal("BLEND", faded.Materials[0].AlphaMode);   // the factor's own alpha still blends
+    }
+
+    [Fact]
+    public void A_folder_search_stops_at_its_cap_and_says_so()
+    {
+        string folder = Path.Combine(dir, "big"); for (int i = 0; i < 6; i++) Directory.CreateDirectory(Path.Combine(folder, "d" + i));
+        var rows = new[] { new FbxTextureRow { Material = "Hull", FromFbx = "hull.png", FbxState = "missing", HasUv = true } };
+        var lines = FbxConvert.PickFromFolder(rows, folder, 3);
+        Assert.Contains(lines, l => l.StartsWith("(the search stopped after"));
+    }
+
     [Fact]
     public void Textures_referenced_by_an_extension_are_never_renumbered()
     {

@@ -446,7 +446,10 @@ on that copy. The Vehicle Lab and the Model Factory take an `.fbx` directly, as 
   - `name.tga - from the FBX`: the texture the FBX names, found beside the file as Blender's importer finds it. A path
     on the seller's machine (`D:/3D/TurbosquidModel/...`) is looked up by its file name.
   - `MISSING: the FBX names …`: no such file. The list opens by itself and counts these in its title.
-  - `UNREADABLE: …`: the file is there, but Blender cannot read it either (a damaged or unsupported picture).
+  - `UNREADABLE: …`: the file is there, but Blender cannot read it either (a damaged picture).
+  - `UNSUPPORTED: …`: Blender reads it, but this reader cannot write it as Blender would (a BMP, TIFF, PSD or DDS, an
+    unusual TGA). The door leaves that texture out instead of refusing the model: pick a `.png`, `.jpg` or `.tga` for it.
+    The Vehicle Lab and the Model Factory still leave such a file to Blender.
   - `none (a flat colour)`: the FBX gives that material no texture.
 
   **…** picks a `.png`, `.jpg` or `.tga` for a material; **None** removes its texture and shows the FBX's own
@@ -459,14 +462,17 @@ on that copy. The Vehicle Lab and the Model Factory take an `.fbx` directly, as 
   found fills the rows as if picked by hand; a note under the rows says how many were found, and the Console lists
   each one. **Re-convert** writes them.
 - **The picks are kept** beside the copy in `name_fbx.textures.json`. Picking the same `.fbx` again applies them, gives
-  the same bytes and leaves the copy untouched, so the Cutter's unsaved marks survive.
+  the same bytes and leaves the copy untouched, so the Cutter's unsaved marks survive (also a Re-convert that ends up
+  with the same bytes). A kept pick whose file has gone (the folder was moved) is ignored, with a line in the report, and
+  its row is back to what the FBX gives. A picture without transparency replacing one with it makes the material opaque.
 - **An existing `name_fbx.glb`** asks before replacement whenever the conversion would change its bytes (as for `.max`).
   Re-convert drops the old copy's probe and marks, as any new source does.
-- **A file the reader leaves to Blender** (a camera or a light, shape keys, an image other than PNG, JPEG or TGA, a
-  texture with an offset or tiling, one skinned mesh shared by two objects…) is not converted: the dialog names the reason.
+- **A file the reader leaves to Blender** (a camera or a light, shape keys, a texture with an offset or tiling, one
+  skinned mesh shared by two objects…) is not converted: the dialog names the reason.
   Open such a file in the Vehicle Lab or the Model Factory, or export it from Blender as a `.glb`.
 - **A mesh Blender's own export would shade differently** is converted anyway, and the report names it. When an FBX's
-  `Edges` list repeats an edge early, and the mesh has custom normals that need sharp edges, Blender's import leaves the
+  `Edges` list repeats an edge early, and the mesh has custom normals and sharp edges (the file's own hard edges, or ones
+  the normals need), Blender's import leaves the
   mesh's corners on shifted edge numbers. Its glTF exporter then repairs that and moves those sharp edges onto neighbouring
   edges (a Blender bug that also reads unset memory: no reader can match it). The copy keeps the FBX's own normals, as
   Blender shows them after import; the shape is the same. The SchnellBoat's `deck_2` is such a mesh. The Vehicle Lab and

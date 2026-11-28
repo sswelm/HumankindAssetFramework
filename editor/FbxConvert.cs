@@ -35,6 +35,10 @@ public sealed class FbxTextureRow
     public bool HasUv;                 // the material's triangles carry UVs (a texture can show)
     public int Triangles;              // the material's triangles
     public float[] OwnColour = { 1, 1, 1 };   // the FBX's diffuse colour (Blender's base colour): what "none" shows
+    public string Unsupported = "";    // FbxState "unsupported": why the reader left the FBX's texture out (an image format it cannot write as Blender would)
+
+    /// <summary>The FBX names a texture the copy cannot hold (missing, unreadable, unsupported) and the user has not chosen yet.</summary>
+    public bool NeedsPick => !PickedNone && Picked.Length == 0 && (FbxState == "missing" || FbxState == "unreadable" || FbxState == "unsupported");
 
     /// <summary>What the copy holds for this material, in a few words.</summary>
     public string Describe()
@@ -46,6 +50,7 @@ public sealed class FbxTextureRow
             case "found": return Path.GetFileName(FromFbx) + " - from the FBX";
             case "missing": return "MISSING: the FBX names " + FromFbx;
             case "unreadable": return "UNREADABLE: " + Path.GetFileName(FromFbx) + " (Blender cannot read it either)";
+            case "unsupported": return "UNSUPPORTED: " + Path.GetFileName(FromFbx) + " - pick a .png, .jpg or .tga";
             default: return "none (a flat colour)";
         }
     }
@@ -68,11 +73,15 @@ public static class FbxConvert
     /// limit) for a file it leaves to Blender. A file it cannot read throws (InvalidDataException, NotSupportedException).</summary>
     public static HafModel Read(string fbxPath, out List<FbxTextureRow> rows, out string leave) => Read(FbxImport.Read(fbxPath.Trim()), out rows, out leave);
 
-    internal static HafModel Read(FbxImport.Scene scene, out List<FbxTextureRow> rows, out string leave)
+    internal static HafModel Read(FbxImport.Scene scene, out List<FbxTextureRow> rows, out string leave) => Read(scene, out rows, out leave, out _);
+
+    /// <summary>`dropped`: the textures the reader left out (BuildForDoor) - a base colour one marks its row "unsupported".</summary>
+    internal static HafModel Read(FbxImport.Scene scene, out List<FbxTextureRow> rows, out string leave, out List<(string material, string socket, string why)> dropped)
     {
         rows = null;
-        // the import's state is taken where Blender's own export would differ (Scene.ImportOnly): the report names it
-        var model = FbxModel.Build(scene, out leave, out _, out _, true);
+        // the import's state is taken where Blender's own export would differ (Scene.ImportOnly), and a texture the reader
+        // cannot write as Blender would is left out for the user to replace: the report names both
+        var model = FbxModel.BuildForDoor(scene, out leave, out dropped);
         if (model == null) return null;
         var byName = new Dictionary<string, FbxObject>(StringComparer.Ordinal);
         foreach (var kv in scene.MaterialName) byName[kv.Value] = kv.Key;
@@ -87,9 +96,14 @@ public static class FbxConvert
                 if (img != null && img.FilePath.Length > 0)
                 {
                     row.FromFbx = img.FilePath.Replace('\\', '/');
-                    // Blender holds pixels: found (the model has its texture); a file it cannot read, or none at the path
-                    row.FbxState = img.HasData ? "found" : File.Exists(img.FilePath) ? "unreadable" : "missing";
+                    // Blender holds pixels: found (the model has its texture); a file it cannot read, or none at the path (a
+                    // relative path is the FBX folder's, never the editor's working directory)
+                    string onDisk = img.FilePath;
+                    try { if (!Path.IsPathRooted(onDisk)) onDisk = Path.Combine(scene.BaseDir ?? "", onDisk); } catch (ArgumentException) { }
+                    row.FbxState = img.HasData ? "found" : File.Exists(onDisk) ? "unreadable" : "missing";
                 }
+                foreach (var d in dropped)
+                    if (d.material == row.Material && (d.socket == "Base Color" || d.socket == "Alpha")) { row.FbxState = "unsupported"; row.Unsupported = d.why; }
             }
             foreach (var mesh in model.Meshes)
                 foreach (var p in mesh.Primitives)
@@ -106,28 +120,68 @@ public static class FbxConvert
     /// <summary>The user's picks over the rows: a material's base-colour texture replaced by the picked file, or removed.
     /// Throws InvalidDataException naming the material and the file for a pick that cannot be applied (no UVs, a file
     /// that is not a PNG, JPEG or TGA Blender can read). Returns one line per applied pick.</summary>
-    public static List<string> ApplyPicks(HafModel m, IList<FbxTextureRow> rows)
+    public static List<string> ApplyPicks(HafModel m, IList<FbxTextureRow> rows) => ApplyPicks(m, rows, false);
+
+    /// <summary>`tolerant` (picks read back from the sidecar, which can go stale: a picked file moved or deleted, a material
+    /// that lost its UVs): a pick that cannot be applied is dropped - the row goes back to what the FBX gives and a line says
+    /// so - instead of refusing the whole conversion with no rows left to correct it.</summary>
+    public static List<string> ApplyPicks(HafModel m, IList<FbxTextureRow> rows, bool tolerant)
     {
         var lines = new List<string>();
         foreach (var row in rows)
         {
             if (!row.PickedNone && row.Picked.Length == 0) continue;
             int mi = m.Materials.FindIndex(x => x.Name == row.Material);
-            if (mi < 0) throw new InvalidDataException("the material '" + row.Material + "' is not in this model any more (the .fbx changed): pick its texture again");
+            if (mi < 0) { row.Picked = ""; row.PickedNone = false; continue; }   // a material the .fbx no longer has: its pick goes
             var mat = m.Materials[mi];
             if (row.PickedNone)
             {
-                if (mat.BaseColorTexture >= 0)
+                if (mat.BaseColorTexture >= 0 || row.FbxState.Length > 0)
                 {
-                    // the factor of a textured material is the texture's multiplier (white): the FBX's diffuse colour instead
+                    // the factor of a material the FBX gives a texture is the texture's multiplier (white) - also when that texture
+                    // is missing or was left out: the FBX's diffuse colour instead
                     var f = mat.BaseColorFactor ?? new double[] { 1, 1, 1, 1 };
                     var c = row.OwnColour != null && row.OwnColour.Length >= 3 ? row.OwnColour : new float[] { 1, 1, 1 };
                     mat.BaseColorFactor = new double[] { c[0], c[1], c[2], f.Length > 3 ? f[3] : 1.0 };
                 }
                 mat.BaseColorTexture = -1; mat.BaseColorTexCoord = 0;
+                SettleAlpha(mat, false);
                 lines.Add(row.Material + ": no texture (your choice)");
                 continue;
             }
+            if (tolerant)
+            {
+                try { ApplyFile(m, mat, row, lines); }
+                catch (InvalidDataException e) { lines.Add("IGNORED a kept pick - " + e.Message + " (the row is back to the FBX's; pick again)"); row.Picked = ""; }
+                continue;
+            }
+            ApplyFile(m, mat, row, lines);
+        }
+        DropUnused(m);
+        return lines;
+    }
+
+    /// <summary>glTF reads alpha from the base colour texture only: once it is gone or replaced by a picture without alpha, a
+    /// BLEND or MASK that the old texture's alpha drove has nothing left to read, and an opaque factor makes it OPAQUE.</summary>
+    static void SettleAlpha(HafMaterial mat, bool imageHasAlpha)
+    {
+        if (imageHasAlpha || mat.AlphaMode == "OPAQUE") return;
+        var f = mat.BaseColorFactor;
+        if (f == null || f.Length < 4 || f[3] >= 1.0) mat.AlphaMode = "OPAQUE";
+    }
+
+    /// <summary>A PNG some pixel of which is not opaque (an alpha channel, or a palette's or colour key's transparency).</summary>
+    static bool PixelsHaveAlpha(byte[] png)
+    {
+        var px = PngCodec.Decode(png, out _, out _);
+        if (px == null) return true;   // undecidable: keep the alpha mode as it is
+        for (int i = 3; i < px.Length; i += 4) if (px[i] != 255) return true;
+        return false;
+    }
+
+    static void ApplyFile(HafModel m, HafMaterial mat, FbxTextureRow row, List<string> lines)
+    {
+        {
             if (!row.HasUv) throw new InvalidDataException("the material '" + row.Material + "' has no UVs: a texture cannot be placed on its triangles (" + Path.GetFileName(row.Picked) + ")");
             byte[] file;
             try { file = File.ReadAllBytes(row.Picked); }
@@ -145,10 +199,9 @@ public static class FbxConvert
                 mat.BaseColorFactor = new[] { 1.0, 1.0, 1.0, f.Length > 3 ? f[3] : 1.0 };
             }
             mat.BaseColorTexture = m.Textures.Count - 1; mat.BaseColorTexCoord = 0;
+            SettleAlpha(mat, mime == "image/png" && PixelsHaveAlpha(bytes));
             lines.Add(row.Material + ": " + Path.GetFileName(row.Picked) + " (your choice" + (mime == "image/png" && !PngCodec.IsPng(file) ? ", written as PNG" : "") + ")");
         }
-        DropUnused(m);
-        return lines;
     }
 
     /// <summary>"Texture folder…": every row whose FBX texture is missing or unreadable (and that the user has not picked for)
@@ -158,10 +211,11 @@ public static class FbxConvert
     public static List<string> PickFromFolder(IList<FbxTextureRow> rows, string folder, int maxFiles = 200000)
     {
         var lines = new List<string>();
-        var wanted = rows.Where(r => !r.PickedNone && r.Picked.Length == 0 && r.HasUv && (r.FbxState == "missing" || r.FbxState == "unreadable") && r.FromFbx.Length > 0).ToList();
+        var wanted = rows.Where(r => r.NeedsPick && r.HasUv && r.FromFbx.Length > 0).ToList();
         if (wanted.Count == 0) { lines.Add("no texture is missing"); return lines; }
         // every file under the folder by lower-case name, shallowest first (breadth first, names sorted)
         var byName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        // a cap on files AND folders: OnGUI waits for this (a drive root, or a tree of empty folders, must not hang the editor)
         var queue = new Queue<string>(); queue.Enqueue(folder); int seen = 0;
         while (queue.Count > 0 && seen < maxFiles)
         {
@@ -170,6 +224,7 @@ public static class FbxConvert
             try { files = Directory.GetFiles(dir); dirs = Directory.GetDirectories(dir); }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { continue; }
             Array.Sort(files, StringComparer.OrdinalIgnoreCase); Array.Sort(dirs, StringComparer.OrdinalIgnoreCase);
+            seen++;
             foreach (var f in files) { seen++; string n = Path.GetFileName(f); if (!byName.ContainsKey(n)) byName[n] = f.Replace('\\', '/'); }
             foreach (var d in dirs) queue.Enqueue(d);
         }
@@ -183,6 +238,7 @@ public static class FbxConvert
             if (found != null) { r.Picked = found; lines.Add(r.Material + ": " + name + " -> " + found); }
             else lines.Add(r.Material + ": " + name + " not found");
         }
+        if (queue.Count > 0) lines.Add("(the search stopped after " + seen + " files and folders: pick a folder closer to the textures)");
         return lines;
     }
 
@@ -257,7 +313,8 @@ public static class FbxConvert
         JObject doc;
         try { if (!File.Exists(sidecarPath)) return false; doc = JObject.Parse(File.ReadAllText(sidecarPath, Encoding.UTF8)); }
         catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is Newtonsoft.Json.JsonException) { return false; }
-        if ((int?)doc["version"] != SidecarVersion || !(doc["textures"] is JObject picks)) return false;
+        // a hand-edited file may hold anything: only an integer version and an object of strings count
+        if (!(doc["version"] is JValue ver) || ver.Type != JTokenType.Integer || (long)ver != SidecarVersion || !(doc["textures"] is JObject picks)) return false;
         foreach (var row in rows)
         {
             if (!(picks[row.Material] is JValue v) || v.Type != JTokenType.String) continue;
@@ -287,7 +344,7 @@ public static class FbxConvert
         out List<FbxTextureRow> rows, out bool unchanged, out string leave, out string report)
     {
         unchanged = false; report = null;
-        var model = Read(scene, out rows, out leave);
+        var model = Read(scene, out rows, out leave, out var dropped);
         if (model == null) return false;
         string sidecar = SidecarPath(glbPath);
         if (picks != null)
@@ -297,13 +354,29 @@ public static class FbxConvert
                 if (p != null) { row.Picked = p.Picked ?? ""; row.PickedNone = p.PickedNone; }
             }
         else LoadPicks(sidecar, rows);
-        var applied = ApplyPicks(model, rows);
+        // the picks the user just made are applied or refused whole (the rows stay to correct them); the ones kept beside
+        // the copy can have gone stale since, and are dropped one by one, with a line each
+        var applied = ApplyPicks(model, rows, picks == null);
         if (!MaxModel.WriteGlbBeside(model, glbPath, out unchanged, confirmOverwrite)) return false;
-        string json = PicksJson(rows);
-        bool sidecarHas = File.Exists(sidecar);
-        if (json != null && (!sidecarHas || File.ReadAllText(sidecar, Encoding.UTF8) != json)) File.WriteAllText(sidecar, json, new UTF8Encoding(false));
-        else if (json == null && sidecarHas) File.Delete(sidecar);
+        // the copy is in place: from here on nothing may report the conversion as failed
+        string sidecarTrouble = null;
+        try
+        {
+            string json = PicksJson(rows);
+            bool sidecarHas = File.Exists(sidecar);
+            if (json != null && (!sidecarHas || File.ReadAllText(sidecar, Encoding.UTF8) != json)) File.WriteAllText(sidecar, json, new UTF8Encoding(false));
+            else if (json == null && sidecarHas) File.Delete(sidecar);
+        }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException || e is NotSupportedException)
+        { sidecarTrouble = e.Message; }
         report = Report(model, rows, applied);
+        foreach (var line in applied) if (line.StartsWith("IGNORED")) report += "\n" + line;
+        if (dropped.Count > 0)
+            report += "\n\nLeft out (the reader cannot write these textures as Blender would; pick a .png, .jpg or .tga in the rows):\n  "
+                + string.Join("\n  ", dropped.Select(d => d.material + " (" + d.socket + "): " + d.why));
+        if (sidecarTrouble != null)
+            report += "\n\nWARNING: the copy was written, but your texture picks could not be kept beside it (" + sidecarTrouble + "): "
+                + Path.GetFileName(sidecar) + " is out of date, and picking the .fbx again would not repeat them.";
         if (scene.ImportOnly.Count > 0)
         {
             var users = new List<string>();
@@ -324,7 +397,7 @@ public static class FbxConvert
         if (m.Animations.Count > 0) sb.Append(m.Animations.Count).Append(" animation(s) kept.").AppendLine();
         sb.AppendLine().AppendLine("Colour textures:");
         foreach (var r in rows) sb.Append("  ").Append(r.Material).Append(": ").Append(r.Describe()).Append(r.HasUv ? "" : " (no UVs)").AppendLine();
-        int missing = rows.Count(r => !r.PickedNone && r.Picked.Length == 0 && (r.FbxState == "missing" || r.FbxState == "unreadable"));
+        int missing = rows.Count(r => r.NeedsPick);
         if (missing > 0) sb.AppendLine().Append(missing).Append(missing == 1 ? " texture the FBX names was" : " textures the FBX names were").Append(" not found: pick the file in the texture rows under the source field, then Re-convert.").AppendLine();
         return sb.ToString().TrimEnd();
     }

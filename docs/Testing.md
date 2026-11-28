@@ -614,6 +614,20 @@ reader names such a mesh (`Scene.ImportOnly`): the drill shows a SKIP, and only 
 The fixture `edges_duplicate_custom_normals_fallback` is a named SKIP. With the rule planted away, Blender's export of it
 differs (24 vs 22 vertices). `cube_edges` (a repeated edge whose custom normals add no sharp edge) still PASSes. Test:
 `FbxModelTests.A_repeated_edge_under_custom_normals_that_add_sharp_edges_is_named_import_only`.
+
+**The PR #328 review (2026-11-28)** found two gaps in that rule, both measured against Blender:
+- **The file's own hard edges count too.** With ByEdge smoothing on the top ring of a cube, normals that split exactly
+  there, and a repeated edge, Blender's export differs (a normal of -0.5773836 against -0.5772836), although the custom
+  normals add no sharp edge. Fixture `edges_duplicate_byedge_fallback` is now a named SKIP; `edges_byedge_split`, the same
+  cube without the repeat, PASSes.
+- **A face edge missing from the list** makes validate rebuild every corner's edge (`mesh_calc_edges`), so nothing shifts
+  and the mesh is not flagged. That is why `cube_edges` stays a PASS.
+
+The same review moved the TGA refusals the drill never measured (16-bit grey, 8-bit true colour, 16-bit indices, a colour
+map past the file, the size limit) from "Blender holds no pixels" to a named fallback. The door got four changes: a kept
+pick that went stale is ignored rather than fatal; None on a missing texture shows the FBX colour; a texture the reader
+cannot write is left out with an UNSUPPORTED row; a sidecar that cannot be written no longer reports the conversion as
+failed. Eight tests pin these (`FbxConvertTests`, `FbxModelTests`), and four plants were each caught.
 Review fixtures also hold corrupted PNGs and a JPEG frame without scan data to Blender's placeholders, including packed
 Content over a loaded file and a missing metallic image's white fill. A missing IEND and excess decompressed PNG data
 remain accepted as Blender accepts them. Decoder tests reject overflowing chunk/dimension claims, invalid filters and

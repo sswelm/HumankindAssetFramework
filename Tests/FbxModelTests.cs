@@ -183,6 +183,12 @@ public class FbxModelTests
         Assert.Equal(24, taken.Meshes[0].Primitives[0].VertexCount);   // every corner its own flat normal, as the import holds it
         Assert.Empty(Cube(-1).ImportOnly);   // no repeated edge: nothing shifts
         Assert.Empty(Cube(12).ImportOnly);   // repeated at the end of the list: no kept edge lies past it
+        // a face edge the list lacks: Blender's validate rebuilds every corner's edge (mesh_calc_edges), nothing shifts
+        var partial = CubeEdges(3).Where((c, i) => i != 7).ToArray();
+        var gap = Scene(new[] { Model(1, "Cube"), Geometry(30, "CubeGeo", CubeV, CubeF, partial,
+            Layer("Normal", "Normals", "ByPolygonVertex", "Direct", FaceNormals(CubeV, CubeF)), Layer("Smoothing", "Smoothing", "ByPolygon", "Direct", new[] { 1, 1, 1, 1, 1, 1 })), Material(40, "Mat") },
+            new[] { C(1, 0), C(30, 1), C(40, 1) });
+        Assert.Empty(gap.ImportOnly);
     }
 
     [Fact]

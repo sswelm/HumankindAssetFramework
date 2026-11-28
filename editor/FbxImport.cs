@@ -649,8 +649,21 @@ public static class FbxImport
                 }
                 var unique = new Dictionary<long, int>(VehicleProbe.PairKeyComparer.Instance);
                 for (int e = 0; e < keptEdges.Count; e++) unique[VehicleProbe.SharpEdgeKey(keptEdges[e].a, keptEdges[e].b)] = e;
+                // a face edge the list lacks makes validate rebuild every corner's edge (mesh_calc_edges): nothing stays shifted
+                bool allListed = true;
+                for (int f = 0; f + 1 < m.FaceOffsets.Length && allListed; f++)
+                    for (int c = m.FaceOffsets[f]; c < m.FaceOffsets[f + 1] && allListed; c++)
+                    {
+                        int nx = c + 1 < m.FaceOffsets[f + 1] ? c + 1 : m.FaceOffsets[f];
+                        if (!unique.ContainsKey(VehicleProbe.SharpEdgeKey(m.CornerVerts[c], m.CornerVerts[nx]))) allListed = false;
+                    }
+                if (!allListed) firstRemoved = -1;
                 int moved = 0;
                 foreach (long k in sharp) if (!before.Contains(k) && unique.TryGetValue(k, out int u) && u >= firstRemoved) moved++;
+                // the file's own sharp edges (ByEdge smoothing) are kept by index correctly, but the import's normals read them
+                // through the shifted map too, and the custom normals are set over those fans: measured (2026-11-28, a cube
+                // whose top ring is marked hard, a repeated edge early in its list) - Blender's export differs there as well
+                if (keptEdgeSharp != null) for (int e = 0; e < keptEdges.Count; e++) if (keptEdgeSharp[e] && e >= firstRemoved) moved++;
                 if (firstRemoved >= 0 && moved > 0)
                     m.ImportOnly = (edges.Count - keptEdges.Count) + " repeated or invalid edge(s) in its Edges list and custom normals: Blender's glTF export validates it again, and "
                         + moved + " sharp edge(s) its custom normals add sit on shifted edge indices there (a Blender bug that also reads unset memory)";

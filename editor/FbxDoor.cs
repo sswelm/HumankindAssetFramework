@@ -15,27 +15,28 @@ public static class FbxDoor
     static string folderNote = "", folderNoteFbx = "", lastFolder = "";
 
     /// <summary>Converts `fbxPath` to `name_fbx.glb` beside it with the picks given (null: the ones kept beside the copy) and
-    /// calls `onConverted(glb, rows)`; on a failure, a declined overwrite or a file the reader leaves to Blender the user is
+    /// calls `onConverted(glb, rows, unchanged)` - `unchanged`: the copy already held exactly these bytes and was not written
+    /// (a tool keeps its marks then); on a failure, a declined overwrite or a file the reader leaves to Blender the user is
     /// told and nothing is called. Runs after the current GUI pass.</summary>
-    public static void ConvertLater(string fbxPath, IList<FbxTextureRow> picks, Action<string, List<FbxTextureRow>> onConverted)
+    public static void ConvertLater(string fbxPath, IList<FbxTextureRow> picks, Action<string, List<FbxTextureRow>, bool> onConverted)
     {
         string fbx = fbxPath.Trim().Replace('\\', '/');
         var copy = picks == null ? null : new List<FbxTextureRow>(picks);
         EditorApplication.delayCall += () =>
         {
-            string glb = Convert(fbx, copy, out var rows);
-            if (glb != null) onConverted(glb, rows);
+            string glb = Convert(fbx, copy, out var rows, out bool unchanged);
+            if (glb != null) onConverted(glb, rows, unchanged);
         };
     }
 
     /// <summary>The conversion with its dialogs; the .glb's path, or null (the user has been told).</summary>
-    public static string Convert(string fbx, IList<FbxTextureRow> picks, out List<FbxTextureRow> rows)
+    public static string Convert(string fbx, IList<FbxTextureRow> picks, out List<FbxTextureRow> rows, out bool unchanged)
     {
-        rows = null;
+        rows = null; unchanged = false;
         string target;
         try { target = FbxConvert.DefaultGlbPath(fbx); }
         catch (Exception e) { EditorUtility.DisplayDialog("FBX file", "The path cannot be used:\n" + fbx + "\n\n" + e.Message, "OK"); return null; }
-        bool ok, unchanged; string leave, report;
+        bool ok; string leave, report;
         try
         {
             EditorUtility.DisplayProgressBar("FBX file", "Reading " + Path.GetFileName(fbx) + " ...", 0.3f);
@@ -79,7 +80,7 @@ public static class FbxDoor
     }
 
     /// <summary>For a text field that holds a typed .fbx path: a line with a Convert button under it.</summary>
-    public static void TypedPathGui(string path, Action<string, List<FbxTextureRow>> onConverted)
+    public static void TypedPathGui(string path, Action<string, List<FbxTextureRow>, bool> onConverted)
     {
         if (!FbxConvert.IsFbx(path) || !File.Exists(path.Trim())) return;
         using (new EditorGUILayout.HorizontalScope())
@@ -102,7 +103,7 @@ public static class FbxDoor
         bool changed = false;
         if (rows == null || rows.Count == 0) return false;
         int missing = 0;
-        foreach (var r in rows) if (!r.PickedNone && r.Picked.Length == 0 && (r.FbxState == "missing" || r.FbxState == "unreadable")) missing++;
+        foreach (var r in rows) if (r.NeedsPick) missing++;
         string title = "Textures of " + Path.GetFileName(fbx) + " (" + rows.Count + (rows.Count == 1 ? " material" : " materials") + (missing > 0 ? ", " + missing + " MISSING" : "") + ")";
         expanded = EditorGUILayout.Foldout(expanded || missing > 0, title, true);
         if (!expanded) return false;
@@ -113,7 +114,7 @@ public static class FbxDoor
                 using (new EditorGUILayout.HorizontalScope())
                 {
                     EditorGUILayout.LabelField(new GUIContent(r.Material, r.Triangles.ToString("N0") + " triangles" + (r.HasUv ? "" : " - NO UVs: a texture cannot show on them")), GUILayout.Width(170));
-                    var style = r.FbxState == "missing" || r.FbxState == "unreadable" ? EditorStyles.boldLabel : EditorStyles.label;
+                    var style = r.NeedsPick ? EditorStyles.boldLabel : EditorStyles.label;
                     EditorGUILayout.LabelField(new GUIContent(r.Describe(), r.Picked.Length > 0 ? r.Picked : r.FromFbx), r.PickedNone || r.Picked.Length > 0 ? EditorStyles.label : style);
                     using (new EditorGUI.DisabledScope(!r.HasUv))
                         if (GUILayout.Button(new GUIContent("…", "Pick a .png, .jpg or .tga file for this material's colour"), GUILayout.Width(28)))

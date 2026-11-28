@@ -480,8 +480,13 @@ public static class FbxMaterials
         {
             // a TGA: Blender 5.1 reads it through OpenImageIO (tools/tga_drill.sh holds BlenderTga to it); a file OpenImageIO
             // refuses leaves Blender no pixels (measured: size 0 x 0), as a damaged PNG does
-            if (BlenderTga.Decode(bytes, out int tw, out int th, out byte[] rgba, out int planes, out _))
+            if (BlenderTga.Decode(bytes, out int tw, out int th, out byte[] rgba, out int planes, out string twhy))
             { im.Width = tw; im.Height = th; im.Channels = 4; im.Depth = planes; im.Tga = true; im.SetPixels(rgba); }
+            // a refusal tools/tga_drill.sh measured as "Blender holds no pixels" stays a placeholder; any other shape this
+            // decoder refuses (16-bit grey, 8-bit true colour, 16-bit indices, a colour map past the file, the size limit) may
+            // well be read by OpenImageIO: left to Blender by name, never silently dropped
+            else if (!BlenderTga.BlenderHoldsNone(twhy))
+            { im.Width = im.Height = 1; im.Channels = 4; im.Depth = 24; im.Undecodable = "a TGA shape this reader does not model (" + twhy + ")"; }
             return;
         }
         // another format: Blender may read it (BMP, TIFF, DDS, PSD, EXR...) or not; either way its texture is not modelled here
@@ -625,6 +630,13 @@ public static class FbxMaterials
         readonly Dictionary<string, int> imageOf = new Dictionary<string, int>(StringComparer.Ordinal);
         readonly Dictionary<string, int> samplerOf = new Dictionary<string, int>(StringComparer.Ordinal);
         public Writer(HafModel model) { Model = model; }
+        // the Cutter's .fbx door (FbxConvert): a texture this code cannot write as Blender would (an image format other than
+        // PNG, JPEG or TGA, a composition it cannot reproduce) is left OUT - the material goes on without it and the user can
+        // pick a replacement - instead of leaving the file to Blender. A texture transform still leaves it (dropping it would
+        // misplace the picture). Never set on the paths held to Blender (HafModelLoader, the drills).
+        public bool DropUnsupported;
+        public readonly List<(string material, string socket, string why)> Dropped = new List<(string, string, string)>();
+        internal string CurrentMaterial = "";
 
         // extensionsUsed: every material registers an Extension object for each of clearcoat, transmission, emissive strength,
         // volume, specular, sheen, anisotropy and ior - empty or not - in that order on the FIRST material traversed, and
@@ -680,6 +692,17 @@ public static class FbxMaterials
     /// <summary>gather_texture_info over the slots feeding the sockets named: the texture index, or -1 when the exporter writes
     /// none; `why` names a fallback.</summary>
     static int GatherTexture(Writer w, List<(Slot slot, string socket)> sockets, out string why)
+    {
+        int t = GatherTextureExact(w, sockets, out why);
+        if (why != null && w.DropUnsupported && !why.StartsWith("KHR_texture_transform"))
+        {
+            w.Dropped.Add((w.CurrentMaterial, sockets[0].socket, why));   // every failing return comes before an image is added
+            why = null; return -1;
+        }
+        return t;
+    }
+
+    static int GatherTextureExact(Writer w, List<(Slot slot, string socket)> sockets, out string why)
     {
         why = null;
         var fills = new Dictionary<int, Fill>(); var order = new List<int>();
@@ -832,7 +855,7 @@ public static class FbxMaterials
     /// <summary>One material as gather_material writes it; the textures, images and samplers it uses are appended to the writer's model.</summary>
     public static HafMaterial Export(Writer w, Material m, string name, out string why)
     {
-        why = null;
+        why = null; w.CurrentMaterial = name;
         var hm = new HafMaterial { Name = name, NameAbsent = false, DoubleSided = true };
         // ---- the serializer's member order: emissiveTexture, extensions, normalTexture, pbrMetallicRoughness
         // emission: colour (a linked socket reads [1, 1, 1]) * strength (not applied when linked), dropped at black
@@ -924,6 +947,12 @@ public static class FbxMaterials
 public static class BlenderTga
 {
     public const long MaxPixels = 1L << 28;
+
+    /// <summary>A refusal Blender 5.1 was MEASURED to share (it holds no pixels for the file: tools/tga_drill.sh's
+    /// cmap24_first3*, cmap24_badindex, rgb24_truncated, rle_rgb24_truncated). Every other refusal is this decoder's own limit.</summary>
+    public static bool BlenderHoldsNone(string why) => why != null &&
+        (why.StartsWith("a TGA colour map that starts at entry") || why.StartsWith("a TGA colour index") ||
+         why == "the TGA pixels run past the file" || why == "the TGA packets run past the file");
 
     /// <summary>Four bytes per pixel, rows top-down; `planes` 8, 24 or 32 (image.depth). False with `why` where Blender holds no pixels.</summary>
     public static bool Decode(byte[] b, out int w, out int h, out byte[] rgba, out int planes, out string why)

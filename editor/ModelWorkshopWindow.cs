@@ -261,7 +261,7 @@ public abstract class ModelWorkshopWindow : EditorWindow
             {
                 string p = EditorUtility.OpenFilePanel("Choose the source GLB (or a 3ds Max or FBX file)", string.IsNullOrEmpty(srcFile) ? "D:/3DModels" : Path.GetDirectoryName(srcFile), "glb,max,fbx");
                 // an .fbx is converted after this pass (its dialogs must not run inside it); the field changes when it is done
-                if (FbxConvert.IsFbx(p)) { string fbx = p; FbxDoor.ConvertLater(fbx, null, (glb, converted) => TookFbx(fbx, glb, converted)); p = null; }
+                if (FbxConvert.IsFbx(p)) { string fbx = p; FbxDoor.ConvertLater(fbx, null, (glb, converted, same) => TookFbx(fbx, glb, converted, same)); p = null; }
                 p = MaxImport.Picked(p);   // a .max is converted to a .glb beside it; null = not converted (the user was told)
                 if (!string.IsNullOrEmpty(p)) { srcFile = p.Replace('\\', '/'); outGlbAuto = true; rows.Clear(); groupLabels.Clear(); DestroyPreview(); }
                 MaxImport.ExitGuiAfterDialogs();
@@ -270,11 +270,11 @@ public abstract class ModelWorkshopWindow : EditorWindow
         // a typed .max path: a Convert button under the field
         if (MaxModel.IsMax(srcFile)) MaxImport.TypedPathGui(srcFile, glb => { srcFile = glb; outGlbAuto = true; rows.Clear(); groupLabels.Clear(); DestroyPreview(); Repaint(); });
         // a typed .fbx path: a Convert button under the field; a converted .fbx: its texture rows
-        if (FbxConvert.IsFbx(srcFile)) { string fbx = srcFile.Trim(); FbxDoor.TypedPathGui(srcFile, (glb, converted) => TookFbx(fbx, glb, converted)); }
+        if (FbxConvert.IsFbx(srcFile)) { string fbx = srcFile.Trim(); FbxDoor.TypedPathGui(srcFile, (glb, converted, same) => TookFbx(fbx, glb, converted, same)); }
         else if (fbxSource.Length > 0 && fbxRows.Count > 0 && SamePath(srcFile, FbxConvert.DefaultGlbPath(fbxSource)))
         {
             if (FbxDoor.RowsGui(fbxSource, fbxRows, fbxRowsOutOfDate, ref fbxRowsExpanded, out bool reconvert)) fbxRowsOutOfDate = true;
-            if (reconvert) { string fbx = fbxSource; FbxDoor.ConvertLater(fbx, fbxRows, (glb, converted) => TookFbx(fbx, glb, converted)); }
+            if (reconvert) { string fbx = fbxSource; FbxDoor.ConvertLater(fbx, fbxRows, (glb, converted, same) => TookFbx(fbx, glb, converted, same)); }
         }
         // AUTO-DERIVED OUTPUT that TRACKS the source (external review of PR #22, 2026-09-07): the old
         // fill-when-empty derived exactly once — typing a source path derived from the FIRST keystroke's
@@ -858,11 +858,14 @@ public abstract class ModelWorkshopWindow : EditorWindow
     static bool SamePath(string a, string b) => WorkshopRules.SamePath(a, b);
 
     /// <summary>An .fbx converted (picked, typed, or written again with new textures): the tool goes on with its copy, a new
-    /// pick as for any other source (the list, the marks and the preview of the old one are dropped).</summary>
-    void TookFbx(string fbx, string glb, List<FbxTextureRow> converted)
+    /// pick as for any other source (the list, the marks and the preview of the old one are dropped) - unless the copy this
+    /// tool already works on was left untouched (`unchanged`: the same bytes), when the part list, marks and preview stay.</summary>
+    void TookFbx(string fbx, string glb, List<FbxTextureRow> converted, bool unchanged)
     {
+        bool same = unchanged && SamePath(srcFile, glb);
         srcFile = glb; fbxSource = fbx.Replace('\\', '/'); fbxRows = converted ?? new List<FbxTextureRow>(); fbxRowsOutOfDate = false;
-        outGlbAuto = true; rows.Clear(); groupLabels.Clear(); DestroyPreview(); Repaint();
+        if (!same) { outGlbAuto = true; rows.Clear(); groupLabels.Clear(); DestroyPreview(); }
+        Repaint();
     }
 
     // The merge-distance row: a square-root slider plus a box that takes decimals (rules in WorkshopRules). True when

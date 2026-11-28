@@ -13,7 +13,8 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   kept in `name_fbx.textures.json` beside the copy. **Texture folder…** looks every missing texture up by file name in
   a folder you pick (subfolders too; `.png`/`.jpg`/`.tga` of the same name also count). A mesh that Blender's own glTF
   export would shade differently (a repeated edge under custom normals: a Blender bug) is converted with the FBX's
-  normals, and the report names it. See [Editor-Tools.md](../docs/Editor-Tools.md).
+  normals, and the report names it. A texture the reader cannot write as Blender would (BMP, TIFF, PSD, DDS) no longer
+  refuses the model in the door: its row says UNSUPPORTED and takes a pick. See [Editor-Tools.md](../docs/Editor-Tools.md).
 - **FBX reader: TGA textures and empty animation takes** (2026-11-28). A TGA texture is read as Blender 5.1 reads it
   and written as PNG (before, such a file was left to Blender). A file whose curve nodes hold no curve at all (Maya's
   empty take) is read as no animation. Both match Blender's own export (the TGA and FBX model drills). The Vehicle Lab
