@@ -65,6 +65,7 @@ public abstract class ModelWorkshopWindow : EditorWindow
     // by hand) reloads the picks from its sidecar before they are shown, so both windows show what the copy holds
     [SerializeField] string fbxCopyStamp = "";
     string fbxSyncNote = "";
+    string fbxRowsRebuiltFor = "";   // the .fbx whose old rows this window rebuilt once (not serialized: once per session)
     [SerializeField] string outGlb = "";
     [SerializeField] bool outGlbAuto = true;   // output path is auto-derived from srcFile and TRACKS it until the user edits the field to something else (external review of PR #22)
     [SerializeField] string probedFile = "";   // the file `rows` (and the checks/preview/output path) were built from — serialized so a domain reload doesn't read surviving rows as stale (review finding 8)
@@ -295,6 +296,15 @@ public abstract class ModelWorkshopWindow : EditorWindow
                 fbxCopyStamp = copyNow; fbxRowsOutOfDate = false;
             }
             if (fbxSyncNote.Length > 0) EditorGUILayout.HelpBox(fbxSyncNote, MessageType.Info);
+            // rows built before part rows existed (a window open across the 2026-11-28 update: no part section ever showed)
+            // are rebuilt ONCE from the .fbx with the picks kept beside the copy - the copy's bytes do not change, so no
+            // dialog and no lost marks; never with picks still waiting, never twice for one .fbx in this window
+            if (!fbxRowsOutOfDate && fbxRowsRebuiltFor != fbxSource && !fbxRows.Any(r => r.Part.Length > 0) && File.Exists(fbxSource))
+            {
+                fbxRowsRebuiltFor = fbxSource;
+                string fbx = fbxSource;
+                FbxDoor.ConvertLater(fbx, null, (glb, converted, same) => TookFbx(fbx, glb, converted, same));
+            }
             if (FbxDoor.RowsGui(fbxSource, fbxRows, fbxRowsOutOfDate, ref fbxRowsExpanded, out bool reconvert, selectedRow ?? "")) fbxRowsOutOfDate = true;
             if (reconvert) { string fbx = fbxSource; FbxDoor.ConvertLater(fbx, fbxRows, (glb, converted, same) => TookFbx(fbx, glb, converted, same)); }
         }

@@ -209,9 +209,9 @@ public static class FbxDoor
     {
         using (new EditorGUILayout.HorizontalScope())
         {
-            EditorGUILayout.LabelField(new GUIContent(label, r.Triangles.ToString("N0") + " triangles" + (r.HasUv ? "" : " - NO UVs: a texture cannot show on them")), GUILayout.Width(170));
-            var style = r.Part.Length == 0 && r.NeedsPick ? EditorStyles.boldLabel : EditorStyles.label;
-            EditorGUILayout.LabelField(new GUIContent(state, r.Picked.Length > 0 ? r.Picked : r.FromFbx), r.PickedNone || r.Picked.Length > 0 ? EditorStyles.label : style);
+            // the buttons FIRST, beside their material's name (user 2026-11-28: at the right end of a wide window "I have to
+            // guess which one to select")
+            GUILayout.Space(EditorGUI.indentLevel * 15f);
             using (new EditorGUI.DisabledScope(!r.HasUv))
                 if (GUILayout.Button(new GUIContent("…", "Pick a .png, .jpg or .tga file for " + pickWhat), GUILayout.Width(28)))
                 {
@@ -222,6 +222,11 @@ public static class FbxDoor
             if (GUILayout.Button(new GUIContent("None", "No texture: the material's own colour"), GUILayout.Width(44))) { if (!r.PickedNone) changed = true; r.PickedNone = true; r.Picked = ""; }
             using (new EditorGUI.DisabledScope(!r.PickedNone && r.Picked.Length == 0))
                 if (GUILayout.Button(new GUIContent("FBX", backTip), GUILayout.Width(38))) { r.PickedNone = false; r.Picked = ""; changed = true; }
+            int keepIndent = EditorGUI.indentLevel; EditorGUI.indentLevel = 0;   // the buttons took the indent already
+            EditorGUILayout.LabelField(new GUIContent(label, r.Triangles.ToString("N0") + " triangles" + (r.HasUv ? "" : " - NO UVs: a texture cannot show on them")), GUILayout.Width(170));
+            var style = r.Part.Length == 0 && r.NeedsPick ? EditorStyles.boldLabel : EditorStyles.label;
+            EditorGUILayout.LabelField(new GUIContent(state, r.Picked.Length > 0 ? r.Picked : r.FromFbx), r.PickedNone || r.Picked.Length > 0 ? EditorStyles.label : style);
+            EditorGUI.indentLevel = keepIndent;
         }
     }
 }
