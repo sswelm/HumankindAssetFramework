@@ -285,6 +285,11 @@ public abstract class ModelWorkshopWindow : EditorWindow
         if (FbxConvert.IsFbx(srcFile)) { string fbx = srcFile.Trim(); FbxDoor.TypedPathGui(srcFile, (glb, converted, same) => TookFbx(fbx, glb, converted, same)); }
         else if (fbxSource.Length > 0 && fbxRows.Count > 0 && SamePath(srcFile, FbxConvert.DefaultGlbPath(fbxSource)))
         {
+            // the copy keeps one name whatever it holds (user 2026-11-28: "I'm confused, did it reselect the old glb?"): say
+            // where it came from and when it was last written
+            string written = "";
+            try { written = File.GetLastWriteTime(srcFile).ToString("HH:mm"); } catch (Exception) { }
+            EditorGUILayout.LabelField("Converted from " + Path.GetFileName(fbxSource) + (written.Length > 0 ? ", last written " + written : "") + " - this copy holds your texture picks.", EditorStyles.miniLabel);
             string copyNow = StampOf(srcFile);
             if (copyNow != fbxCopyStamp)
             {
