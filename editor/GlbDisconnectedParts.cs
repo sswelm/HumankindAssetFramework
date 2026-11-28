@@ -1037,6 +1037,8 @@ public static partial class GlbDisconnectedParts
         public int[] Triangles;      // vertex indices into Positions/3, every 3 = one triangle
         public int[] PrimitiveStart;       // where each primitive's run begins in Triangles (a preview submesh per primitive)
         public float[][] PrimitiveColour;  // each primitive's material base colour factor, RGB (1,1,1 when the material has none)
+        public int[] PrimitiveMaterial;    // each primitive's material index into the file's materials, or -1 (the preview's look: ModelPreview.MaterialFor)
+        public float[] Uvs;                // TEXCOORD_0 per vertex (2 each, glTF orientation; 0,0 where a primitive has none), or null when no primitive has UVs
         public readonly double[] Min = { double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity };
         public readonly double[] Max = { double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity };
     }
@@ -1281,7 +1283,8 @@ public static partial class GlbDisconnectedParts
         }
         var triangles = new int[totalIndices];
         var positions = new List<float>(Math.Min(totalIndices, 1 << 20) * 3);
-        var geo = new PartGeometry { NodeIndex = nodeIndex, NodeName = (string)node["name"] ?? ("node " + nodeIndex), PrimitiveStart = new int[prims.Count], PrimitiveColour = new float[prims.Count][] };
+        var geo = new PartGeometry { NodeIndex = nodeIndex, NodeName = (string)node["name"] ?? ("node " + nodeIndex), PrimitiveStart = new int[prims.Count], PrimitiveColour = new float[prims.Count][], PrimitiveMaterial = new int[prims.Count] };
+        var uvs = new List<float>(Math.Min(totalIndices, 1 << 20) * 2); var uvBuf = new double[4]; bool anyUv = false;
         JArray materials = root["materials"] as JArray;
         int at = 0;
         for (int pi = 0; pi < prims.Count; pi++)
@@ -1290,6 +1293,10 @@ public static partial class GlbDisconnectedParts
             int posAcc = primitive["attributes"].Value<int>("POSITION");
             geo.PrimitiveStart[pi] = at;
             geo.PrimitiveColour[pi] = BaseColour(materials, primitive);
+            geo.PrimitiveMaterial[pi] = primitive.Value<int?>("material") ?? -1;
+            // the preview's UVs (cosmetic, like the colour: an unreadable accessor leaves 0,0 and never fails the part)
+            int uvAcc = primitive["attributes"]?["TEXCOORD_0"] != null ? primitive["attributes"].Value<int>("TEXCOORD_0") : -1;
+            if (uvAcc >= 0) anyUv = true;
             var remap = new int[primVertCount[pi]];        // source vertex -> compacted vertex, -1 until first use
             for (int k = 0; k < remap.Length; k++) remap[k] = -1;
             foreach (uint v in primIndices[pi])
@@ -1300,6 +1307,11 @@ public static partial class GlbDisconnectedParts
                     Vec3 p = XForm(world, reader.Position(posAcc, v));
                     vi = positions.Count / 3;
                     positions.Add((float)p.X); positions.Add((float)p.Y); positions.Add((float)p.Z);
+                    float u = 0f, w = 0f;
+                    if (uvAcc >= 0)
+                        try { reader.Vector(uvAcc, v, 2, uvBuf); u = (float)uvBuf[0]; w = (float)uvBuf[1]; }
+                        catch (Exception ex) when (ex is InvalidDataException || ex is IndexOutOfRangeException || ex is OverflowException) { uvAcc = -1; }
+                    uvs.Add(u); uvs.Add(w);
                     remap[(int)v] = vi;
                     UpdateBounds(geo.Min, geo.Max, new Vec3 { X = positions[vi * 3], Y = positions[vi * 3 + 1], Z = positions[vi * 3 + 2] });
                 }
@@ -1308,6 +1320,7 @@ public static partial class GlbDisconnectedParts
         }
         geo.Positions = positions.ToArray();
         geo.Triangles = triangles;
+        geo.Uvs = anyUv ? uvs.ToArray() : null;
         return geo;
     }
 

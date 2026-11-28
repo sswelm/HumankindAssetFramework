@@ -33,6 +33,54 @@ public static class ModelPreview
     /// per-source brightness), roughness and metallic, and - textured - its base-colour image decoded from the file. Cached per
     /// index in `materials` (and per image in `textures`); every Unity object made goes to `assets` for the caller to destroy.
     /// The Model Reader's turntable and the Vehicle Lab's in-process probe preview share it.</summary>
+    /// <summary>A model holding only what MaterialFor reads - the materials (base colour factor and texture, alpha mode and
+    /// cutoff, metallic, roughness), the textures and the GLB-embedded images - from a .glb's JSON and binary chunks,
+    /// without reading a mesh (the Model Cutter and Fuser build their own preview meshes; a full GlbReader.Read would double
+    /// the memory a 200 MB ship takes). Never throws: a file it cannot read gives a model without materials (flat white).</summary>
+    public static HafModel LookOnly(byte[] glb)
+    {
+        var m = new HafModel();
+        try
+        {
+            if (glb == null || glb.Length < 20 || BitConverter.ToUInt32(glb, 0) != 0x46546C67) return m;
+            int jsonLen = BitConverter.ToInt32(glb, 12);
+            if (jsonLen <= 0 || 20L + jsonLen > glb.Length || BitConverter.ToUInt32(glb, 16) != 0x4E4F534A) return m;
+            var root = Newtonsoft.Json.Linq.JObject.Parse(System.Text.Encoding.UTF8.GetString(glb, 20, jsonLen));
+            long binAt = 20L + jsonLen; int binStart = -1, binLen = 0;
+            if (binAt + 8 <= glb.Length && BitConverter.ToUInt32(glb, (int)binAt + 4) == 0x004E4942)
+            { binLen = BitConverter.ToInt32(glb, (int)binAt); binStart = (int)binAt + 8; if (binLen < 0 || binStart + (long)binLen > glb.Length) binStart = -1; }
+            var views = root["bufferViews"] as Newtonsoft.Json.Linq.JArray;
+            foreach (var t in root["images"] as Newtonsoft.Json.Linq.JArray ?? new Newtonsoft.Json.Linq.JArray())
+            {
+                var im = new HafImage { Name = (string)t["name"] ?? "", MimeType = (string)t["mimeType"] ?? "" };
+                int vi = t["bufferView"]?.Type == Newtonsoft.Json.Linq.JTokenType.Integer ? (int)t["bufferView"] : -1;
+                if (vi >= 0 && views != null && vi < views.Count && binStart >= 0)
+                {
+                    long off = (long?)views[vi]["byteOffset"] ?? 0, len = (long?)views[vi]["byteLength"] ?? 0;
+                    if (off >= 0 && len > 0 && off + len <= binLen) { im.Bytes = new byte[len]; Buffer.BlockCopy(glb, binStart + (int)off, im.Bytes, 0, (int)len); }
+                }
+                m.Images.Add(im);
+            }
+            foreach (var t in root["textures"] as Newtonsoft.Json.Linq.JArray ?? new Newtonsoft.Json.Linq.JArray())
+                m.Textures.Add(new HafTexture { Source = t["source"]?.Type == Newtonsoft.Json.Linq.JTokenType.Integer ? (int)t["source"] : -1 });
+            foreach (var t in root["materials"] as Newtonsoft.Json.Linq.JArray ?? new Newtonsoft.Json.Linq.JArray())
+            {
+                var hm = new HafMaterial { Name = (string)t["name"] ?? "", AlphaMode = (string)t["alphaMode"] ?? "OPAQUE", AlphaCutoff = (double?)t["alphaCutoff"] ?? 0.5 };
+                var pbr = t["pbrMetallicRoughness"];
+                if (pbr != null)
+                {
+                    if (pbr["baseColorFactor"] is Newtonsoft.Json.Linq.JArray f && f.Count == 4) hm.BaseColorFactor = f.Select(x => (double)x).ToArray();
+                    hm.MetallicFactor = (float?)pbr["metallicFactor"] ?? 1f; hm.RoughnessFactor = (float?)pbr["roughnessFactor"] ?? 1f;
+                    var bt = pbr["baseColorTexture"];
+                    if (bt?["index"]?.Type == Newtonsoft.Json.Linq.JTokenType.Integer) { hm.BaseColorTexture = (int)bt["index"]; hm.BaseColorTexCoord = (int?)bt["texCoord"] ?? 0; }
+                }
+                m.Materials.Add(hm);
+            }
+        }
+        catch (Exception e) when (e is Newtonsoft.Json.JsonException || e is FormatException || e is InvalidCastException || e is ArgumentException || e is OverflowException) { m.Materials.Clear(); }
+        return m;
+    }
+
     public static Material MaterialFor(HafModel model, int index, bool textured, Shader sh, Dictionary<int, Texture2D> textures, Dictionary<int, Material> materials, List<UnityEngine.Object> assets, float tint = 1f)
     {
         if (materials.TryGetValue(index, out var have)) return have;

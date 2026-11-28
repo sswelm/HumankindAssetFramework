@@ -152,6 +152,11 @@ public abstract class ModelWorkshopWindow : EditorWindow
     readonly Dictionary<int, Renderer> previewByNode = new Dictionary<int, Renderer>();   // node index -> its preview renderer (the identity rows and preview share)
     readonly List<Mesh> previewAssets = new List<Mesh>();                                  // built meshes, destroyed with the preview (runtime Unity objects never GC)
     readonly Dictionary<Color, Material> previewMats = new Dictionary<Color, Material>();
+    // the preview's LOOK (2026-11-28, user on the Schnellboot: "the preview looks like this while it promised to look like
+    // this" - a white flag whose texture was in the copy): the file's own materials through ModelPreview.MaterialFor, as
+    // the Model Reader and the Vehicle Lab show them - base-colour textures, the sRGB conversion of the factors, alpha
+    // modes, metallic and roughness. Its materials and decoded textures die with the preview.
+    readonly List<UnityEngine.Object> previewLookAssets = new List<UnityEngine.Object>();
     // UN-MIRROR (2026-09-19, user: "could you make it a checkbox allowing me to unmirror it?"): glTF is right-handed
     // and Unity left-handed, so handing the file's coordinates over unchanged shows the model as a MIRROR — screen-left
     // is the file's starboard. Ticking this negates X and flips every triangle to compensate, which is measured to keep
@@ -1037,7 +1042,10 @@ public abstract class ModelWorkshopWindow : EditorWindow
                 return;
             }
             EditorUtility.DisplayProgressBar("Model Workshop", "Building the preview…", 0.4f);
-            var parts = GlbDisconnectedParts.ExtractAll(File.ReadAllBytes(srcFile));
+            byte[] glb = File.ReadAllBytes(srcFile);
+            var parts = GlbDisconnectedParts.ExtractAll(glb);
+            var look = ModelPreview.LookOnly(glb);
+            var lookTextures = new Dictionary<int, Texture2D>(); var lookMaterials = new Dictionary<int, Material>();
             inst = new GameObject("__workshopPreview") { hideFlags = HideFlags.HideAndDontSave };
             var sh = Shader.Find("Standard") ?? Shader.Find("Unlit/Color");
             foreach (var g in parts)
@@ -1047,6 +1055,12 @@ public abstract class ModelWorkshopWindow : EditorWindow
                 float sx = unmirror ? -1f : 1f;
                 for (int i = 0; i < verts.Length; i++) verts[i] = new Vector3(sx * g.Positions[i * 3], g.Positions[i * 3 + 1], g.Positions[i * 3 + 2]);
                 mesh.vertices = verts;
+                if (g.Uvs != null && g.Uvs.Length == verts.Length * 2)
+                {
+                    var uv = new Vector2[verts.Length];
+                    for (int i = 0; i < uv.Length; i++) uv[i] = new Vector2(g.Uvs[i * 2], 1f - g.Uvs[i * 2 + 1]);   // glTF's V runs down (ModelPreview.Build)
+                    mesh.uv = uv;
+                }
                 int subs = Math.Max(1, g.PrimitiveStart.Length);
                 mesh.subMeshCount = subs;
                 var mats = new Material[subs];
@@ -1056,7 +1070,10 @@ public abstract class ModelWorkshopWindow : EditorWindow
                     var tri = new int[Math.Max(0, end - start)]; Array.Copy(g.Triangles, start, tri, 0, tri.Length);
                     if (unmirror) for (int t = 0; t + 2 < tri.Length; t += 3) { int tmp = tri[t + 1]; tri[t + 1] = tri[t + 2]; tri[t + 2] = tmp; }
                     mesh.SetTriangles(tri, s, false);
-                    mats[s] = PreviewMaterial(sh, s < g.PrimitiveColour.Length ? g.PrimitiveColour[s] : null);
+                    int mi = g.PrimitiveMaterial != null && s < g.PrimitiveMaterial.Length ? g.PrimitiveMaterial[s] : -1;
+                    mats[s] = mi >= 0 && mi < look.Materials.Count
+                        ? ModelPreview.MaterialFor(look, mi, g.Uvs != null, sh, lookTextures, lookMaterials, previewLookAssets)
+                        : PreviewMaterial(sh, s < g.PrimitiveColour.Length ? g.PrimitiveColour[s] : null);
                 }
                 mesh.RecalculateNormals(); mesh.RecalculateBounds();
                 previewAssets.Add(mesh);
@@ -1124,13 +1141,12 @@ public abstract class ModelWorkshopWindow : EditorWindow
         Repaint();
     }
 
-    // One material per distinct base colour, shared across the preview (a 1,400-part liner has a dozen colours).
-    // COLOUR SPACE, measured 2026-09-19 (drill_colour_space.py) and deliberately NOT changed: glTF stores
-    // baseColorFactor in LINEAR space and this project renders in Gamma, so the honest conversion would brighten every
-    // flat colour (a charcoal of 0.137 would display at 0.406). The OLD Blender/FBX preview handed Unity the linear
-    // number unconverted — checked material by material on the Salegs Revenge, all twelve identical — so converting
-    // here would not restore anything, it would make the Workshop disagree with every other preview in the toolkit.
-    // Bake-time tone is the albedoBrightness / albedoSaturation dials' job, not this window's.
+    // The FALLBACK look, for a primitive without a material (every other primitive takes the file's own material through
+    // ModelPreview.MaterialFor since 2026-11-28): one material per distinct base colour, shared across the preview.
+    // COLOUR SPACE: this used to be every part's look, the linear factor shown unconverted, on a 2026-09-19 reading of the
+    // Blender/FBX preview FILES. That was the wrong layer: on 2026-10-03 Unity's own import of those files was measured to
+    // convert them to sRGB (ModelPreview.MaterialFor's note), so the unconverted look was darker and more saturated than
+    // every other preview (the Schnellboot's pale hull showed as a deep blue). Only white reaches this fallback now.
     Material PreviewMaterial(Shader sh, float[] rgb)
     {
         var c = rgb != null && rgb.Length >= 3 ? new Color(rgb[0], rgb[1], rgb[2]) : Color.white;
@@ -1154,6 +1170,8 @@ public abstract class ModelWorkshopWindow : EditorWindow
         previewAssets.Clear();
         foreach (var m in previewMats.Values) if (m != null) DestroyImmediate(m);
         previewMats.Clear();
+        foreach (var a in previewLookAssets) if (a != null) DestroyImmediate(a);
+        previewLookAssets.Clear();
         flatShare = null; flatShareFor = null;
         if (pru != null) { pru.Cleanup(); pru = null; }
     }
