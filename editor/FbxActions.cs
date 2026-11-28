@@ -59,7 +59,8 @@
 //     slot, unique names).
 // Left to Blender by name: a curve whose KeyValueFloat is not float32 or KeyTime not int64, a curve without keys (np.interp
 // refuses it beside another curve; alone it makes an action of empty curves), a curve node without curves on an animated
-// item (the same empty action), two keys on one float32 frame, two actions of one name, an action name over 255 bytes.
+// item (the same empty action) - unless NO curve node of the file holds a curve and no bone is in the scene (an empty take,
+// 2026-11-28: no animation is written, nothing moves), two keys on one float32 frame, two actions of one name, an action name over 255 bytes.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -228,6 +229,14 @@ public static class FbxActions
                 cnode.Set(o.Id, (o, channel));
             }
         }
+        // ---- curve nodes, but no curve in the whole file (Maya's empty take - the Sultanhisar torpedo boat, 2026-11-28):
+        // Blender makes an empty action per animated object, every channel the exporter samples is constant and unanimated
+        // and is dropped, an action without channels makes no animation, and nothing an action could move moves - the export
+        // is the one of a file without animation (fixtures anim_empty_nodes, anim_empty_nodes_two_stacks). With a bone in
+        // the scene an action switch resets the pose (reset_bone_matrix): left by name below, as is an empty node beside a
+        // keyed curve (anim_empty_bone_fallback, anim_empty_beside_keys_fallback). The stacks' and layers' classes are still
+        // asserted below, as Blender's loop does before it reaches any item.
+        bool emptyTake = curveNodes.Count > 0 && curveNodes.Values.All(n => n.Count == 0) && !helpers.Values.Any(h => h.IsBone);
         // ---- blen_read_animations
         double timefac = (double)r.Fps / ktime;
         var names = new HashSet<string>(StringComparer.Ordinal);
@@ -239,6 +248,7 @@ public static class FbxActions
             {
                 var al = byId[layerId];
                 string layerName = NameEnsureClass(al, "AnimLayer");
+                if (emptyTake) continue;
                 foreach (var (item, cnodes) in itemsOf[(st.Id, layerId)].Items)
                 {
                     FbxImport.Obj idData = item.IsBone ? item.ArmatureHelper?.Obj : item.Obj;

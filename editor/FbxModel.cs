@@ -35,10 +35,15 @@ public static class FbxModel
 
     static readonly float[] AxisBasisChange = { 1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1 };   // row-major items: (x, y, z) -> (x, z, -y)
 
-    /// <summary>`composed` lists the images whose bytes Blender's exporter encodes anew (a composition): the drill compares their pixels.</summary>
-    public static HafModel Build(FbxImport.Scene s, out string why, out HashSet<int> composed)
+    /// <summary>`composed` lists the images whose bytes Blender's exporter encodes anew (a composition, or a TGA saved as
+    /// PNG): the drill compares their pixels.</summary>
+    public static HafModel Build(FbxImport.Scene s, out string why, out HashSet<int> composed) => Build(s, out why, out composed, out _);
+
+    /// <summary>`reEncoded`: those of `composed` the exporter writes on its happy path (one image saved as a new PNG - a TGA),
+    /// not as a composition (tools/fbx-drill/FbxModelDrill.cs holds both to the exporter's own decision).</summary>
+    public static HafModel Build(FbxImport.Scene s, out string why, out HashSet<int> composed, out HashSet<int> reEncoded)
     {
-        why = s.Fallback; composed = null;
+        why = s.Fallback; composed = null; reEncoded = null;
         if (why != null) return null;
         var o = new HafModel { Generator = "HAF FbxModel" };
         var writer = new FbxMaterials.Writer(o);
@@ -225,6 +230,7 @@ public static class FbxModel
         // scene the sampler left (tree.py get_unused_skins)
         foreach (var arm in s.Armatures) if (!skinUsed.Contains(arm) && arm.Bones.Count > 0) EnsureSkinWith(arm, finalState != null ? finalState.World[arm.Obj] : arm.Obj.World);
         composed = writer.ComposedImages;
+        reEncoded = writer.ReEncodedImages;
         return o;
     }
 

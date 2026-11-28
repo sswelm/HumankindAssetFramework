@@ -59,8 +59,8 @@ using Newtonsoft.Json.Linq;
 // "Image"; one written image per (MIME type, name, bytes); a sampler per value (Linear, mipmaps; CLAMP both ways under
 // EXTEND); a texture per slot. A missing image file drops its texture (and feeds the compositions as if unlinked).
 // LEFT TO BLENDER BY NAME (Scene.Fallback / Reasons): a Mapping node whose transform the exporter would write
-// (KHR_texture_transform: the model carries none), an image Blender reads that this code cannot (a format other than PNG or
-// JPEG; JPEG, 16-bit or interlaced PNG pixels inside a composition), an image the exporter encodes again, a composition over
+// (KHR_texture_transform: the model carries none), an image Blender reads that this code cannot (a format other than PNG,
+// JPEG or TGA; JPEG, 16-bit or interlaced PNG pixels inside a composition), an image the exporter encodes again, a composition over
 // images of different sizes, a WebP image.
 public static class FbxMaterials
 {
@@ -79,9 +79,11 @@ public static class FbxMaterials
         public string ColorSpace = "sRGB";  // image.colorspace_settings.name; is_data reads as (name == "Non-Color") (rna_color.cc)
         public int Users;                   // id.us: the image nodes holding it (a loaded, new or copied image starts at 0)
         public Image Original;              // the datablock this one was copied from (image.copy() in the wrapper's colourspace rule), or null
+        public bool Tga;                    // the pixels come from a TGA (BlenderTga): the exporter writes them as a new PNG
         public byte[] ExportBytes => Packed ?? FileBytes;   // __encode_from_image: the packed data, else the file's
         byte[] pixels;
-        internal void ResetPixels() { pixels = null; }
+        internal void ResetPixels() { pixels = null; Tga = false; }
+        internal void SetPixels(byte[] rgba) { pixels = rgba; }
         /// <summary>Four bytes per pixel, rows top-down, as Blender holds them (null with `why` when not decodable).</summary>
         public byte[] Pixels(out string why)
         {
@@ -90,6 +92,7 @@ public static class FbxMaterials
             if (Original != null) return Original.Pixels(out why);
             if (pixels != null) return pixels;
             var src = Packed ?? FileBytes;   // the buffer Blender holds: the packed data once packed, else the disk file's
+            if (Tga) { if (!BlenderTga.Decode(src, out _, out _, out pixels, out _, out why)) Undecodable = why; return pixels; }
             pixels = PngCodec.Decode(src, out _, out why);
             if (pixels == null) Undecodable = why;
             return pixels;
@@ -129,7 +132,7 @@ public static class FbxMaterials
         internal Image Copy(Image im)
         {
             var c = new Image { FilePath = im.FilePath, FileBytes = im.FileBytes, Packed = im.Packed, Width = im.Width, Height = im.Height, Depth = im.Depth, Channels = im.Channels,
-                Undecodable = im.Undecodable, ColorSpace = im.ColorSpace, Original = im.Original ?? im };
+                Undecodable = im.Undecodable, ColorSpace = im.ColorSpace, Original = im.Original ?? im, Tga = im.Tga };
             c.Name = Pool.Unique(im.Name);
             Images.Add(c);
             return c;
@@ -420,7 +423,19 @@ public static class FbxMaterials
 
     /// <summary>IMB_ispic_type: the formats Blender's image reader recognises by their bytes (filetype.cc: PNG, JPEG, BMP, TGA,
     /// IRIS, DPX, Cineon, TIFF, Radiance HDR, OpenEXR, JPEG 2000, DDS, PSD, WebP, AVIF). Anything else fails to load.</summary>
-    internal static bool BlenderKnowsFormat(byte[] d)
+    internal static bool BlenderKnowsFormat(byte[] d) => d != null && d.Length >= 18 && (OtherMagic(d) || TgaHeader(d));
+
+    /// <summary>The TGA clause of <see cref="BlenderKnowsFormat"/> (format_targa.cc imb_is_a_tga): no magic; the header's
+    /// colour-map type, image type and pixel depth decide.</summary>
+    internal static bool TgaHeader(byte[] d)
+    {
+        if (d == null || d.Length < 18) return false;
+        int cmapType = d[1], imgType = d[2], pixSize = d[16];
+        return (cmapType == 0 || cmapType == 1) && (imgType == 1 || imgType == 2 || imgType == 3 || imgType == 9 || imgType == 10 || imgType == 11) && (pixSize == 8 || pixSize == 15 || pixSize == 16 || pixSize == 24 || pixSize == 32);
+    }
+
+    /// <summary>Every format <see cref="BlenderKnowsFormat"/> recognises by a magic number (all but TGA).</summary>
+    static bool OtherMagic(byte[] d)
     {
         if (d == null || d.Length < 18) return false;
         bool At(int i, string ascii) { if (i + ascii.Length > d.Length) return false; for (int k = 0; k < ascii.Length; k++) if (d[i + k] != ascii[k]) return false; return true; }
@@ -432,9 +447,6 @@ public static class FbxMaterials
         if (At(0, "SDPX") || At(0, "XPDS") || (d[0] == 0x80 && d[1] == 0x2A && d[2] == 0x5F && d[3] == 0xD7) || (d[0] == 0xD7 && d[1] == 0x5F && d[2] == 0x2A && d[3] == 0x80)) return true;   // DPX, Cineon
         if ((d[0] == 0x01 && d[1] == 0xDA) || (d[0] == 0xDA && d[1] == 0x01)) return true;                      // IRIS
         if ((d[0] == 0 && d[1] == 0 && d[2] == 0 && d[3] == 0x0C && d[4] == 0x6A && d[5] == 0x50 && d[6] == 0x20 && d[7] == 0x20) || (d[0] == 0xFF && d[1] == 0x4F && d[2] == 0xFF && d[3] == 0x51)) return true;   // JPEG 2000
-        // TGA (format_targa.cc imb_is_a_tga): no magic; the header's colour-map type, image type and pixel depth decide
-        int cmapType = d[1], imgType = d[2], pixSize = d[16];
-        if ((cmapType == 0 || cmapType == 1) && (imgType == 1 || imgType == 2 || imgType == 3 || imgType == 9 || imgType == 10 || imgType == 11) && (pixSize == 8 || pixSize == 15 || pixSize == 16 || pixSize == 24 || pixSize == 32)) return true;
         return false;
     }
 
@@ -464,7 +476,15 @@ public static class FbxMaterials
         }
         if (bytes.Length >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF) return;
         if (bytes.Length > 12 && bytes[8] == 'W' && bytes[9] == 'E' && bytes[10] == 'B' && bytes[11] == 'P') { im.Width = im.Height = 1; im.Channels = 4; im.Depth = 32; im.Undecodable = "a WebP image"; return; }
-        // another format: Blender may read it (TGA, BMP, TIFF, DDS, PSD, EXR...) or not; either way its texture is not modelled here
+        if (!OtherMagic(bytes) && TgaHeader(bytes))
+        {
+            // a TGA: Blender 5.1 reads it through OpenImageIO (tools/tga_drill.sh holds BlenderTga to it); a file OpenImageIO
+            // refuses leaves Blender no pixels (measured: size 0 x 0), as a damaged PNG does
+            if (BlenderTga.Decode(bytes, out int tw, out int th, out byte[] rgba, out int planes, out _))
+            { im.Width = tw; im.Height = th; im.Channels = 4; im.Depth = planes; im.Tga = true; im.SetPixels(rgba); }
+            return;
+        }
+        // another format: Blender may read it (BMP, TIFF, DDS, PSD, EXR...) or not; either way its texture is not modelled here
         im.Width = im.Height = 1; im.Channels = 4; im.Depth = 24; im.Undecodable = "an image format other than PNG or JPEG";
     }
 
@@ -600,6 +620,7 @@ public static class FbxMaterials
     {
         public readonly HafModel Model;
         public readonly HashSet<int> ComposedImages = new HashSet<int>();   // image indices whose bytes Blender encodes anew (compare pixels)
+        public readonly HashSet<int> ReEncodedImages = new HashSet<int>();  // those of them the exporter writes on its HAPPY path (one image, a TGA saved as PNG)
         public string Fallback;
         readonly Dictionary<string, int> imageOf = new Dictionary<string, int>(StringComparer.Ordinal);
         readonly Dictionary<string, int> samplerOf = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -629,7 +650,9 @@ public static class FbxMaterials
             return Model.Samplers.Count - 1;
         }
 
-        public int ImageIndex(string name, string mime, byte[] bytes, bool composed)
+        public int ImageIndex(string name, string mime, byte[] bytes, bool composed) => ImageIndex(name, mime, bytes, composed, false);
+
+        public int ImageIndex(string name, string mime, byte[] bytes, bool composed, bool reEncoded)
         {
             // the content key: SHA-256 through CNG when the kernels are there (Mono's managed SHA256 runs at ~140 MB/s over
             // every exported image), the managed one otherwise - the same digest either way
@@ -641,6 +664,7 @@ public static class FbxMaterials
             Model.Images.Add(new HafImage { Name = name, MimeType = mime, Bytes = bytes });
             int idx = Model.Images.Count - 1; imageOf[key] = idx;
             if (composed) ComposedImages.Add(idx);
+            if (reEncoded) ReEncodedImages.Add(idx);
             return idx;
         }
 
@@ -705,8 +729,18 @@ public static class FbxMaterials
         }
         if (name == null) { name = string.Join("-", imgs.Select(i => SplitExt(i.Name))); if (name.Length == 0) name = "Image"; }
         // the bytes
-        byte[] bytes; bool composed = false;
-        if (happy)
+        byte[] bytes; bool composed = false, reEncoded = false;
+        if (happy && imgs[0].Tga && mime == "image/png")
+        {
+            // __encode_from_image: a TGA is not PNG data, so make_temp_image_copy + _encode_temp_image save the pixels Blender
+            // holds as a new PNG - grey for an 8-plane image, RGBA for 32, else RGB (measured, tools/tga_drill.sh)
+            var img = imgs[0];
+            var px = img.Pixels(out string pwhy);
+            if (px == null) { why = pwhy + " ('" + img.Name + "')"; return -1; }
+            bytes = img.Depth == 8 ? PngCodec.EncodeGrey(img.Width, img.Height, px) : PngCodec.Encode(img.Width, img.Height, px, img.Depth == 32);
+            composed = reEncoded = true;
+        }
+        else if (happy)
         {
             var img = imgs[0];
             if (img.Undecodable != null && !(img.Undecodable.StartsWith("a JPEG") || img.Undecodable.StartsWith("a 16-bit") || img.Undecodable.StartsWith("an interlaced"))) { why = img.Undecodable + " ('" + img.Name + "': the exporter encodes it again)"; return -1; }
@@ -756,7 +790,7 @@ public static class FbxMaterials
         // the texture's transform comes from the PRIMARY socket's Mapping node (__gather_texture_transform_and_tex_coord)
         string mw = MappingWritten(sockets[0].slot);
         if (mw != null) { why = mw; return -1; }
-        int image = w.ImageIndex(name, mime, bytes, composed);
+        int image = w.ImageIndex(name, mime, bytes, composed, reEncoded);
         int sampler = w.Sampler(sockets[0].slot.Clamp);
         return w.Texture(image, sampler);
     }
@@ -876,5 +910,102 @@ public static class FbxMaterials
         hm.EmissiveFactorJson = emits ? factor : new[] { 0.0, 0.0, 0.0 };
         hm.EmissiveFactor = hm.EmissiveFactorJson.Select(v => (float)v).ToArray();
         return hm;
+    }
+}
+
+/// <summary>A TGA file's pixels as Blender 5.1 holds them: its format_targa.cc reads through OpenImageIO with
+/// oiio:UnassociatedAlpha = 1. Measured with tools/tga_drill.sh (every rule below is a fixture there): true colour of 15/16
+/// bits widens each 5-bit channel by bit replication, (v &lt;&lt; 3) | (v &gt;&gt; 2), and drops the 16-bit attribute bit (24 planes);
+/// 24 bits are RGB (24 planes); 32 bits keep the fourth byte as straight alpha WHATEVER the descriptor's alpha bits or a
+/// TGA 2.0 extension area say - zero everywhere included (32 planes); grey is 8 planes; a colour map of 15/16/24/32-bit
+/// entries gives RGB (24 planes - a 32-bit entry's alpha is dropped). Descriptor bit 5 = top-down rows, bit 4 = right-to-left
+/// columns. Refused (Blender then holds no pixels): a colour map whose first entry is not 0, an index past the map's end,
+/// pixels or packets that run past the file, image types other than 1/2/3/9/10/11, depths other than the ones above.</summary>
+public static class BlenderTga
+{
+    public const long MaxPixels = 1L << 28;
+
+    /// <summary>Four bytes per pixel, rows top-down; `planes` 8, 24 or 32 (image.depth). False with `why` where Blender holds no pixels.</summary>
+    public static bool Decode(byte[] b, out int w, out int h, out byte[] rgba, out int planes, out string why)
+    {
+        w = h = planes = 0; rgba = null; why = null;
+        if (b == null || b.Length < 18) { why = "shorter than a TGA header"; return false; }
+        int idLen = b[0], mapType = b[1], type = b[2], mapFirst = b[3] | b[4] << 8, mapLen = b[5] | b[6] << 8, mapBits = b[7];
+        int width = b[12] | b[13] << 8, height = b[14] | b[15] << 8, bpp = b[16], desc = b[17];
+        bool rle = type >= 9; int kind = rle ? type - 8 : type;
+        if (kind < 1 || kind > 3 || type > 11 || type == 4 || type == 8) { why = "TGA image type " + type; return false; }
+        if (width <= 0 || height <= 0 || (long)width * height > MaxPixels) { why = "TGA size " + width + " x " + height; return false; }
+        if (kind == 1)
+        {
+            if (mapType != 1 || bpp != 8 || (mapBits != 15 && mapBits != 16 && mapBits != 24 && mapBits != 32)) { why = "a colour-mapped TGA of " + bpp + " bits over " + mapBits + "-bit entries"; return false; }
+            if (mapFirst != 0) { why = "a TGA colour map that starts at entry " + mapFirst; return false; }
+        }
+        else if (kind == 2 && bpp != 15 && bpp != 16 && bpp != 24 && bpp != 32) { why = "a true-colour TGA of " + bpp + " bits"; return false; }
+        else if (kind == 3 && bpp != 8) { why = "a grey TGA of " + bpp + " bits"; return false; }
+        int mapBytes = (mapBits + 7) / 8;
+        long at = 18 + idLen, mapAt = at;
+        if (mapType == 1) at += (long)mapLen * mapBytes;
+        if (at > b.Length) { why = "the TGA colour map runs past the file"; return false; }
+        int bytes = (bpp + 7) / 8;
+        long n = (long)width * height;
+        long least = rle ? (n + 127) / 128 * (1 + bytes) : n * bytes;   // before any buffer: a short file cannot ask for a big one
+        if (b.Length - at < least) { why = rle ? "the TGA packets run past the file" : "the TGA pixels run past the file"; return false; }
+        var px = new byte[n * bytes];
+        if (!rle) Buffer.BlockCopy(b, (int)at, px, 0, px.Length);
+        else
+        {
+            long o = 0; int p = (int)at;
+            while (o < px.Length)
+            {
+                if (p >= b.Length) { why = "the TGA packets run past the file"; return false; }
+                int head = b[p++], count = (head & 0x7F) + 1;
+                if (o + (long)count * bytes > px.Length) count = (int)((px.Length - o) / bytes);
+                if ((head & 0x80) != 0)
+                {
+                    if (p + bytes > b.Length) { why = "the TGA packets run past the file"; return false; }
+                    for (int i = 0; i < count; i++, o += bytes) Buffer.BlockCopy(b, p, px, (int)o, bytes);
+                    p += bytes;
+                }
+                else
+                {
+                    if (p + (long)count * bytes > b.Length) { why = "the TGA packets run past the file"; return false; }
+                    Buffer.BlockCopy(b, p, px, (int)o, count * bytes); p += count * bytes; o += (long)count * bytes;
+                }
+            }
+        }
+        var outp = new byte[n * 4];
+        bool top = (desc & 0x20) != 0, right = (desc & 0x10) != 0;
+        for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            {
+                long s = ((long)y * width + x) * bytes;
+                long d = ((long)(top ? y : height - 1 - y) * width + (right ? width - 1 - x : x)) * 4;
+                if (kind == 1)
+                {
+                    int ix = px[s];
+                    if (ix >= mapLen) { why = "a TGA colour index (" + ix + ") past the map's " + mapLen + " entries"; return false; }
+                    Colour(b, mapAt + (long)ix * mapBytes, mapBits, outp, d, false);
+                }
+                else Colour(px, s, bpp, outp, d, true);
+            }
+        w = width; h = height; rgba = outp;
+        planes = kind == 3 ? 8 : kind == 2 && bpp == 32 ? 32 : 24;
+        return true;
+    }
+
+    static byte Widen5(int v) => (byte)((v << 3) | (v >> 2));
+
+    /// <summary>One pixel (or map entry) of `bits` at src[s] into four bytes at o[d]; `keepAlpha` false drops a 32-bit alpha (a map entry).</summary>
+    static void Colour(byte[] src, long s, int bits, byte[] o, long d, bool keepAlpha)
+    {
+        if (bits == 8) { o[d] = o[d + 1] = o[d + 2] = src[s]; o[d + 3] = 255; return; }
+        if (bits == 15 || bits == 16)
+        {
+            int v = src[s] | src[s + 1] << 8;
+            o[d] = Widen5((v >> 10) & 31); o[d + 1] = Widen5((v >> 5) & 31); o[d + 2] = Widen5(v & 31); o[d + 3] = 255;
+            return;
+        }
+        o[d] = src[s + 2]; o[d + 1] = src[s + 1]; o[d + 2] = src[s];
+        o[d + 3] = bits == 32 && keepAlpha ? src[s + 3] : (byte)255;
     }
 }

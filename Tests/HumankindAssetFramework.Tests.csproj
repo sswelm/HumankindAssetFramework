@@ -76,6 +76,7 @@
     <Compile Include="..\editor\FbxImport.cs" Link="FbxImport.cs" />
     <Compile Include="..\editor\FbxModel.cs" Link="FbxModel.cs" />
     <Compile Include="..\editor\FbxMaterials.cs" Link="FbxMaterials.cs" />
+    <Compile Include="..\editor\FbxConvert.cs" Link="FbxConvert.cs" />
     <Compile Include="..\editor\FbxArmature.cs" Link="FbxArmature.cs" />
     <Compile Include="..\editor\FbxActions.cs" Link="FbxActions.cs" />
     <Compile Include="..\editor\HafModelLoader.cs" Link="HafModelLoader.cs" />

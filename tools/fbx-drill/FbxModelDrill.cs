@@ -72,12 +72,12 @@ static class FbxModelDrill
             try
             {
                 var scene = FbxImport.Read(fbx);
-                var mine = FbxModel.Build(scene, out string why, out var composed);
+                var mine = FbxModel.Build(scene, out string why, out var composed, out var reEncoded);
                 if (mine == null) { Console.WriteLine("SKIP " + fbx + " : " + why); skipped++; continue; }
                 if (glb == "-") { Console.WriteLine("DIFF " + fbx + " : Blender's import failed where the reader built a model"); failed++; continue; }
                 var theirs = GlbReader.Read(glb);
-                string d = Compare(mine, theirs, composed, ReadImageEvidence(glb, theirs));
-                if (d == null) { Console.WriteLine("PASS " + fbx + " : " + mine.Nodes.Count + " nodes, " + mine.Meshes.Count + " meshes, " + mine.Materials.Count + " materials, " + mine.Textures.Count + " textures, " + mine.Images.Count + " images" + (mine.Skins.Count > 0 ? ", " + mine.Skins.Count + " skins (" + mine.Skins.Sum(k => k.Joints.Length) + " joints)" : "") + (mine.Animations.Count > 0 ? ", " + mine.Animations.Count + " animations (" + mine.Animations.Sum(k => k.Channels.Count) + " channels)" : "") + (composed.Count > 0 ? " (" + composed.Count + " composed: pixels compared)" : "") + (scene.Notes.Count > 0 ? " (notes: " + string.Join("; ", scene.Notes.Distinct().Take(6)) + ")" : "")); compared++; }
+                string d = Compare(mine, theirs, composed, reEncoded, ReadImageEvidence(glb, theirs));
+                if (d == null) { Console.WriteLine("PASS " + fbx + " : " + mine.Nodes.Count + " nodes, " + mine.Meshes.Count + " meshes, " + mine.Materials.Count + " materials, " + mine.Textures.Count + " textures, " + mine.Images.Count + " images" + (mine.Skins.Count > 0 ? ", " + mine.Skins.Count + " skins (" + mine.Skins.Sum(k => k.Joints.Length) + " joints)" : "") + (mine.Animations.Count > 0 ? ", " + mine.Animations.Count + " animations (" + mine.Animations.Sum(k => k.Channels.Count) + " channels)" : "") + (composed.Count > 0 ? " (" + composed.Count + " composed or re-encoded: pixels compared)" : "") + (scene.Notes.Count > 0 ? " (notes: " + string.Join("; ", scene.Notes.Distinct().Take(6)) + ")" : "")); compared++; }
                 else { Console.WriteLine("DIFF " + fbx + " : " + d); failed++; }
             }
             catch (Exception e) { Console.WriteLine("ERROR " + fbx + " : " + e.GetType().Name + ": " + e.Message); failed++; }
@@ -90,7 +90,7 @@ static class FbxModelDrill
     static string FBits(float f) => BitConverter.ToUInt32(BitConverter.GetBytes(f), 0).ToString("x8");
 
     /// <summary>The first difference on the 6a and 6b fields, or null.</summary>
-    static string Compare(HafModel a, HafModel b, HashSet<int> composed, int[] imageModes)
+    static string Compare(HafModel a, HafModel b, HashSet<int> composed, HashSet<int> reEncoded, int[] imageModes)
     {
         if (a.Nodes.Count != b.Nodes.Count) return $"nodes: {a.Nodes.Count} vs Blender's {b.Nodes.Count} ({Names(a.Nodes.Select(n => n.Name))} vs {Names(b.Nodes.Select(n => n.Name))})";
         if (a.Meshes.Count != b.Meshes.Count) return $"meshes: {a.Meshes.Count} vs Blender's {b.Meshes.Count}";
@@ -162,7 +162,7 @@ static class FbxModelDrill
         }
         string anim = CompareAnimations(a, b);
         if (anim != null) return anim;
-        return CompareMaterials(a, b, composed, imageModes);
+        return CompareMaterials(a, b, composed, reEncoded, imageModes);
     }
 
     /// <summary>6d: every animation (name, order), its channels (node, path, one sampler each), its samplers (interpolation,
@@ -196,7 +196,7 @@ static class FbxModelDrill
     }
 
     /// <summary>6b: every material field, the textures, the samplers, the images, extensionsUsed.</summary>
-    static string CompareMaterials(HafModel a, HafModel b, HashSet<int> composed, int[] imageModes)
+    static string CompareMaterials(HafModel a, HafModel b, HashSet<int> composed, HashSet<int> reEncoded, int[] imageModes)
     {
         for (int i = 0; i < a.Materials.Count; i++)
         {
@@ -233,7 +233,8 @@ static class FbxModelDrill
             if (x.Name != y.Name) return $"image {i}: name '{x.Name}' vs '{y.Name}'";
             if (x.MimeType != y.MimeType) return $"image {i} '{x.Name}': mimeType {x.MimeType} vs {y.MimeType}";
             if (x.Bytes == null || y.Bytes == null) return $"image {i} '{x.Name}': bytes missing";
-            if ((imageModes[i] & (composed.Contains(i) ? 2 : 1)) == 0) return $"image {i} '{x.Name}': composition decision differs from Blender's exporter";
+            // a re-encoded image (a TGA saved as PNG) is the exporter's HAPPY path with new bytes: its decision is "not composed", its pixels are compared
+            if ((imageModes[i] & (composed.Contains(i) && !reEncoded.Contains(i) ? 2 : 1)) == 0) return $"image {i} '{x.Name}': composition decision differs from Blender's exporter";
             if (composed.Contains(i))
             {
                 var px = PngCodec.Decode(x.Bytes, out var ix, out string wx); var py = PngCodec.Decode(y.Bytes, out var iy, out string wy);
@@ -241,7 +242,7 @@ static class FbxModelDrill
                 if (py == null) return $"image {i} '{x.Name}': Blender's PNG does not decode ({wy})";
                 if (ix.Width != iy.Width || ix.Height != iy.Height) return $"image {i} '{x.Name}': {ix.Width}x{ix.Height} vs Blender's {iy.Width}x{iy.Height}";
                 if (ix.HasAlpha != iy.HasAlpha || ix.ColorType != iy.ColorType) return $"image {i} '{x.Name}': colour type {ix.ColorType} vs Blender's {iy.ColorType}";
-                for (int k = 0; k < px.Length; k++) if (px[k] != py[k]) return $"image {i} '{x.Name}': pixel {k / 4} channel {k % 4}: {px[k]} vs Blender's {py[k]} (composed, pixels compared)";
+                for (int k = 0; k < px.Length; k++) if (px[k] != py[k]) return $"image {i} '{x.Name}': pixel {k / 4} channel {k % 4}: {px[k]} vs Blender's {py[k]} ({(reEncoded.Contains(i) ? "re-encoded" : "composed")}, pixels compared)";
             }
             else
             {

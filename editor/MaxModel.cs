@@ -128,6 +128,15 @@ public static class MaxModel
     internal static MaxReport ConvertToGlb(string maxPath, string glbPath, MaxImageDecoder decoder, out bool unchanged, Func<bool> confirmOverwrite)
     {
         var model = Read(maxPath, decoder, out var report);
+        return WriteGlbBeside(model, glbPath, out unchanged, confirmOverwrite) ? report : null;
+    }
+
+    /// <summary>A converted model written as `glbPath` (the .max and the .fbx doors, FbxConvert): through a temporary name
+    /// beside it, moved into place. An existing file that already holds exactly these bytes is left untouched (`unchanged`,
+    /// true returned); one with other bytes is replaced only when `confirmOverwrite` (when given) says yes - false returned
+    /// when it says no, the file untouched.</summary>
+    internal static bool WriteGlbBeside(HafModel model, string glbPath, out bool unchanged, Func<bool> confirmOverwrite)
+    {
         unchanged = false;
         string full = Path.GetFullPath(glbPath);
         var target = new FileInfo(full);
@@ -142,8 +151,8 @@ public static class MaxModel
             unchanged = previous != null && previous.Length == bytes.Length;
             for (int i = 0; unchanged && i < bytes.Length; i++)
                 unchanged = previous[i] == bytes[i];
-            if (unchanged) return report;
-            if (confirmOverwrite != null && !confirmOverwrite()) return null;
+            if (unchanged) return true;
+            if (confirmOverwrite != null && !confirmOverwrite()) return false;
         }
 
         Directory.CreateDirectory(target.DirectoryName);
@@ -162,7 +171,7 @@ public static class MaxModel
             else File.Move(temporary, full);  // Refuses a destination that appeared while the GLB was being written.
         }
         finally { if (made) try { File.Delete(temporary); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
-        return report;
+        return true;
     }
 
     /// <summary>The file a conversion is written to before it takes the target's place: beside the target (the move

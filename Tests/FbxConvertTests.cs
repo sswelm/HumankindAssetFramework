@@ -1,0 +1,342 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Xunit;
+
+// The .fbx door of the Model Cutter and the Model Fuser (editor/FbxConvert.cs, 2026-11-28) and the TGA pixels the FBX
+// reader now produces (BlenderTga in editor/FbxMaterials.cs). Scenes are built in memory in the shapes of
+// FbxMaterialsTests; the texture files live in a temp directory. The TGA rules pinned here are the ones tools/tga_drill.sh
+// measured against Blender 5.1 (the push runs no Blender drill: these hold them in the gate).
+public class FbxConvertTests : IDisposable
+{
+    // ---- builders (FbxMaterialsTests' shapes, plus a UV layer) -------------------------------------------------------
+    static FbxNode N(string name, params object[] props) { var n = new FbxNode { Name = name }; n.Properties.AddRange(props); return n; }
+    static FbxNode With(FbxNode n, params FbxNode[] children) { n.Children.AddRange(children); return n; }
+    static FbxNode P(string name, string kind, string sub, params object[] values) { var p = N("P", name, kind, sub, ""); p.Properties.AddRange(values); return p; }
+    static FbxNode Props70(params FbxNode[] ps) => With(N("Properties70"), ps);
+    static FbxNode Object(string cls, long id, string name, string sub, params FbxNode[] children) => With(N(cls, id, name + "\0\u0001" + cls, sub), children);
+    static FbxNode C(long src, long dst) => N("C", "OO", src, dst);
+    static FbxNode Link(long src, long dst, string prop) => N("C", "OP", src, dst, prop);
+    static FbxNode Material(long id, string name, double r = 0.8, double g = 0.8, double b = 0.8)
+        => Object("Material", id, name, "", N("ShadingModel", "phong"), Props70(P("DiffuseColor", "Color", "", r, g, b)));
+    static FbxNode Texture(long id, string name, string relative, params FbxNode[] props)
+    {
+        var children = new List<FbxNode> { N("Type", "TextureVideoClip") };
+        if (props.Length > 0) children.Add(Props70(props));
+        children.Add(N("RelativeFilename", relative));
+        return Object("Texture", id, name, "", children.ToArray());
+    }
+    static readonly double[] QuadV = { 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0 };
+    static FbxNode Quad(long id, bool uv)
+    {
+        var g = Object("Geometry", id, "Geo" + id, "Mesh", N("Vertices", QuadV), N("PolygonVertexIndex", new[] { 0, 1, 2, ~3 }), N("GeometryVersion", 124));
+        if (uv) g.Children.Add(With(N("LayerElementUV", 0), N("Name", "map1"), N("MappingInformationType", "ByPolygonVertex"), N("ReferenceInformationType", "Direct"), N("UV", new double[] { 0, 0, 1, 0, 1, 1, 0, 1 })));
+        return g;
+    }
+    static List<FbxNode> Header()
+    {
+        var settings = Props70(P("UpAxis", "int", "Integer", 1), P("UpAxisSign", "int", "Integer", 1), P("FrontAxis", "int", "Integer", 2), P("FrontAxisSign", "int", "Integer", 1),
+            P("CoordAxis", "int", "Integer", 0), P("CoordAxisSign", "int", "Integer", 1), P("UnitScaleFactor", "double", "Number", 1.0));
+        var template = With(N("PropertyTemplate", "FbxNode"), Props70(P("Lcl Translation", "Lcl Translation", "", 0.0, 0.0, 0.0), P("Lcl Rotation", "Lcl Rotation", "", 0.0, 0.0, 0.0),
+            P("Lcl Scaling", "Lcl Scaling", "", 1.0, 1.0, 1.0), P("RotationActive", "bool", "", 0), P("RotationOrder", "enum", "", 0)));
+        return new List<FbxNode> { With(N("FBXHeaderExtension"), N("FBXHeaderVersion", 1003), N("FBXVersion", 7400), N("Creator", "tests")),
+            With(N("GlobalSettings"), N("Version", 1000), settings), With(N("Definitions"), With(N("ObjectType", "Model"), template)) };
+    }
+    /// <summary>One quad object per material (ids 1.., geometries 30..); `uv[i]` false leaves quad i without UVs.</summary>
+    FbxImport.Scene Scene(FbxNode[] materials, FbxNode[] extras, FbxNode[] links, bool[] uv = null)
+    {
+        var objects = new List<FbxNode>(materials); objects.AddRange(extras);
+        var conns = new List<FbxNode>(links);
+        for (int i = 0; i < materials.Length; i++)
+        {
+            long mat = (long)materials[i].Properties[0];
+            objects.Add(Object("Model", 1 + i, "Obj" + i, "Mesh")); objects.Add(Quad(30 + i, uv == null || uv[i]));
+            conns.Add(C(1 + i, 0)); conns.Add(C(30 + i, 1 + i)); conns.Add(C(mat, 1 + i));
+        }
+        var d = new FbxDocument { Version = 7400 };
+        d.Nodes.AddRange(Header());
+        d.Nodes.Add(With(N("Objects"), objects.ToArray())); d.Nodes.Add(With(N("Connections"), conns.ToArray()));
+        return FbxImport.Build(d, dir);
+    }
+
+    // ---- files -----------------------------------------------------------------------------------------------------
+    readonly string dir = Path.Combine(Path.GetTempPath(), "haf-fbxdoor-" + Guid.NewGuid().ToString("N"));
+    public FbxConvertTests() { Directory.CreateDirectory(Path.Combine(dir, "tex")); }
+    public void Dispose() { try { Directory.Delete(dir, true); } catch { } }
+    string Write(string name, byte[] data) { string p = Path.Combine(dir, "tex", name); File.WriteAllBytes(p, data); return p.Replace('\\', '/'); }
+    string Glb => Path.Combine(dir, "boat_fbx.glb").Replace('\\', '/');
+
+    /// <summary>A plain 24-bit TGA, bottom-up rows (the usual origin), BGR pixels from `rgb` (top-down RGB triples).</summary>
+    static byte[] Tga24(int w, int h, byte[] rgbTopDown)
+    {
+        var b = new List<byte> { 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, (byte)w, (byte)(w >> 8), (byte)h, (byte)(h >> 8), 24, 0 };
+        for (int y = h - 1; y >= 0; y--) for (int x = 0; x < w; x++) { int i = 3 * (y * w + x); b.Add(rgbTopDown[i + 2]); b.Add(rgbTopDown[i + 1]); b.Add(rgbTopDown[i]); }
+        return b.ToArray();
+    }
+    static byte[] SomeRgb(int w, int h, int seed) { var p = new byte[w * h * 3]; for (int i = 0; i < p.Length; i++) p[i] = (byte)(i * 37 + seed * 11 + 5); return p; }
+    static byte[] Png(int w, int h, int seed) { var rgba = new byte[w * h * 4]; for (int i = 0; i < rgba.Length; i++) rgba[i] = (i % 4 == 3) ? (byte)255 : (byte)(i * 13 + seed); return PngCodec.Encode(w, h, rgba, false); }
+
+    // ---- the rows ----------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void Rows_say_what_the_fbx_gives_each_material()
+    {
+        Write("hull.tga", Tga24(2, 2, SomeRgb(2, 2, 1)));
+        var scene = Scene(new[] { Material(100, "Hull"), Material(101, "Deck"), Material(102, "Paint", 0.25, 0.5, 0.75) },
+            new[] { Texture(60, "hull", "tex\\hull.tga"), Texture(61, "deck", "tex\\gone.png") },
+            new[] { Link(60, 100, "DiffuseColor"), Link(61, 101, "DiffuseColor") });
+        var m = FbxConvert.Read(scene, out var rows, out string leave);
+        Assert.Null(leave);
+        Assert.Equal(new[] { "Hull", "Deck", "Paint" }, rows.Select(r => r.Material));
+        Assert.Equal("found", rows[0].FbxState); Assert.EndsWith("tex/hull.tga", rows[0].FromFbx);
+        Assert.Equal("missing", rows[1].FbxState);
+        Assert.Equal("", rows[2].FbxState); Assert.Equal("", rows[2].FromFbx);
+        Assert.All(rows, r => Assert.True(r.HasUv)); Assert.All(rows, r => Assert.Equal(2, r.Triangles));
+        Assert.Equal(new[] { 0.25f, 0.5f, 0.75f }, rows[2].OwnColour);
+        Assert.Contains("MISSING", rows[1].Describe());
+        // the found TGA is IN the model, as a PNG of its pixels (Blender's re-encoding)
+        Assert.Equal(0, m.Materials[0].BaseColorTexture);
+        var img = m.Images[m.Textures[0].Source];
+        Assert.Equal("image/png", img.MimeType);
+        var px = PngCodec.Decode(img.Bytes, out var info, out _);
+        Assert.Equal(2, info.ColorType);   // RGB: a 24-bit TGA has 24 planes
+        var rgb = SomeRgb(2, 2, 1);
+        for (int i = 0; i < 4; i++) Assert.Equal(new[] { rgb[3 * i], rgb[3 * i + 1], rgb[3 * i + 2], (byte)255 }, px.Skip(4 * i).Take(4).ToArray());
+    }
+
+    [Fact]
+    public void A_material_without_uvs_is_marked_and_its_pick_refused()
+    {
+        string tex = Write("t.png", Png(2, 2, 3));
+        var scene = Scene(new[] { Material(100, "Bare") }, new FbxNode[0], new FbxNode[0], new[] { false });
+        var m = FbxConvert.Read(scene, out var rows, out _);
+        Assert.False(rows[0].HasUv);
+        rows[0].Picked = tex;
+        var e = Assert.Throws<InvalidDataException>(() => FbxConvert.ApplyPicks(m, rows));
+        Assert.Contains("no UVs", e.Message); Assert.Contains("Bare", e.Message);
+    }
+
+    // ---- the picks -----------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void A_pick_on_a_flat_material_becomes_its_colour_and_a_png_passes_through()
+    {
+        byte[] png = Png(3, 2, 7);
+        string tex = Write("deck.png", png);
+        var m = FbxConvert.Read(Scene(new[] { Material(100, "Deck", 0.2, 0.2, 0.2) }, new FbxNode[0], new FbxNode[0]), out var rows, out _);
+        Assert.Equal(-1, m.Materials[0].BaseColorTexture);
+        rows[0].Picked = tex;
+        var lines = FbxConvert.ApplyPicks(m, rows);
+        var mat = m.Materials[0];
+        Assert.Equal(0, mat.BaseColorTexture);
+        Assert.Equal(new[] { 1.0, 1.0, 1.0, 1.0 }, mat.BaseColorFactor);   // glTF multiplies the factor in: the texture IS the colour
+        Assert.Equal(png, m.Images[m.Textures[0].Source].Bytes);
+        Assert.Equal("deck", m.Images[0].Name);
+        Assert.Equal("{\"magFilter\":9729,\"minFilter\":9987}", m.Samplers[m.Textures[0].Sampler]);
+        Assert.Contains("deck.png", Assert.Single(lines));
+    }
+
+    [Fact]
+    public void A_pick_replaces_the_fbx_texture_and_the_old_image_is_left_out()
+    {
+        Write("old.tga", Tga24(2, 2, SomeRgb(2, 2, 1)));
+        string tex = Write("new.tga", Tga24(1, 1, new byte[] { 9, 99, 199 }));
+        var m = FbxConvert.Read(Scene(new[] { Material(100, "Hull"), Material(101, "Keep") },
+            new[] { Texture(60, "old", "tex\\old.tga"), Texture(61, "keep", "tex\\old.tga") },
+            new[] { Link(60, 100, "DiffuseColor"), Link(61, 101, "ReflectionFactor") }), out var rows, out _);
+        int before = m.Images.Count;
+        rows[0].Picked = tex;
+        FbxConvert.ApplyPicks(m, rows);
+        var hull = m.Materials[0];
+        var px = PngCodec.Decode(m.Images[m.Textures[hull.BaseColorTexture].Source].Bytes, out _, out _);
+        Assert.Equal(new byte[] { 9, 99, 199, 255 }, px);
+        // what no material reads any more is gone; the other material's texture is renumbered, not lost
+        Assert.True(m.Images.Count <= before);
+        Assert.All(m.Materials, x => Assert.True(x.MetallicRoughnessTexture < m.Textures.Count));
+        Assert.True(m.Materials[1].MetallicRoughnessTexture >= 0);
+        Assert.All(m.Textures, t => Assert.InRange(t.Source, 0, m.Images.Count - 1));
+    }
+
+    [Fact]
+    public void None_removes_the_texture_and_shows_the_fbx_colour()
+    {
+        Write("hull.tga", Tga24(2, 2, SomeRgb(2, 2, 1)));
+        var m = FbxConvert.Read(Scene(new[] { Material(100, "Hull", 0.5, 0.25, 0.125) }, new[] { Texture(60, "hull", "tex\\hull.tga") }, new[] { Link(60, 100, "DiffuseColor") }), out var rows, out _);
+        Assert.Equal(0, m.Materials[0].BaseColorTexture);
+        rows[0].PickedNone = true;
+        FbxConvert.ApplyPicks(m, rows);
+        Assert.Equal(-1, m.Materials[0].BaseColorTexture);
+        Assert.Equal(new[] { 0.5, 0.25, 0.125, 1.0 }, m.Materials[0].BaseColorFactor.Select(v => Math.Round(v, 6)).ToArray());
+        Assert.Empty(m.Images); Assert.Empty(m.Textures);
+    }
+
+    [Theory]
+    [InlineData("notes.png", "not a PNG, JPEG or TGA")]
+    [InlineData("cut.tga", "a TGA that cannot be read")]
+    [InlineData("absent.png", "cannot be read")]
+    public void A_pick_that_is_not_a_readable_picture_is_refused_by_name(string file, string expected)
+    {
+        if (file == "notes.png") Write(file, System.Text.Encoding.ASCII.GetBytes("these are not pixels at all, just words"));
+        if (file == "cut.tga") { var t = Tga24(4, 4, SomeRgb(4, 4, 2)); Write(file, t.Take(t.Length - 5).ToArray()); }
+        var m = FbxConvert.Read(Scene(new[] { Material(100, "Hull") }, new FbxNode[0], new FbxNode[0]), out var rows, out _);
+        rows[0].Picked = Path.Combine(dir, "tex", file).Replace('\\', '/');
+        var e = Assert.Throws<InvalidDataException>(() => FbxConvert.ApplyPicks(m, rows));
+        Assert.Contains(expected, e.Message); Assert.Contains("Hull", e.Message);
+    }
+
+    [Fact]
+    public void Textures_referenced_by_an_extension_are_never_renumbered()
+    {
+        var m = new HafModel();
+        m.Images.Add(new HafImage { Name = "a" }); m.Images.Add(new HafImage { Name = "b" });
+        m.Textures.Add(new HafTexture { Source = 0 }); m.Textures.Add(new HafTexture { Source = 1 });
+        m.Materials.Add(new HafMaterial { Name = "M", BaseColorTexture = 1, ExtensionsJson = "{\"KHR_materials_specular\":{\"specularTexture\":{\"index\":0}}}" });
+        FbxConvert.DropUnused(m);
+        Assert.Equal(2, m.Textures.Count); Assert.Equal(1, m.Materials[0].BaseColorTexture);
+        m.Materials[0].ExtensionsJson = null;
+        FbxConvert.DropUnused(m);
+        Assert.Single(m.Textures); Assert.Equal(0, m.Materials[0].BaseColorTexture); Assert.Equal("b", m.Images[m.Textures[0].Source].Name);
+    }
+
+    // ---- the copy and the picks beside it ------------------------------------------------------------------------------
+
+    FbxImport.Scene Boat() => Scene(new[] { Material(100, "Hull"), Material(101, "Deck", 0.3, 0.3, 0.3) },
+        new[] { Texture(60, "hull", "tex\\hull.tga") }, new[] { Link(60, 100, "DiffuseColor") });
+
+    [Fact]
+    public void Picks_are_kept_beside_the_copy_and_a_second_pick_of_the_fbx_changes_nothing()
+    {
+        Write("hull.tga", Tga24(2, 2, SomeRgb(2, 2, 1)));
+        string deck = Write("deck.png", Png(2, 2, 4));
+        // first conversion: no picks, no sidecar
+        Assert.True(FbxConvert.Convert(Boat(), Glb, null, () => throw new Exception("nothing to replace"), out var rows, out bool unchanged, out string leave, out string report));
+        Assert.Null(leave); Assert.False(unchanged); Assert.True(File.Exists(Glb));
+        Assert.False(File.Exists(FbxConvert.SidecarPath(Glb)));
+        Assert.Contains("hull.tga - from the FBX", report);
+        // the user picks a texture for the deck: the copy is replaced (asked), the pick kept beside it
+        var picks = rows.Select(r => new FbxTextureRow { Material = r.Material }).ToList();
+        picks[1].Picked = deck;
+        int asked = 0;
+        Assert.True(FbxConvert.Convert(Boat(), Glb, picks, () => { asked++; return true; }, out rows, out unchanged, out _, out report));
+        Assert.Equal(1, asked); Assert.False(unchanged);
+        string sidecar = File.ReadAllText(FbxConvert.SidecarPath(Glb));
+        Assert.Contains("\"Deck\"", sidecar); Assert.DoesNotContain("\"Hull\"", sidecar);
+        Assert.Contains("deck.png - your choice", report);
+        var written = File.ReadAllBytes(Glb); var stamp = File.GetLastWriteTimeUtc(Glb);
+        // picking the same .fbx again (no picks handed in): the sidecar's picks give the same bytes, nothing is asked or written
+        Assert.True(FbxConvert.Convert(Boat(), Glb, null, () => { asked++; return true; }, out rows, out unchanged, out _, out _));
+        Assert.True(unchanged); Assert.Equal(1, asked);
+        Assert.Equal(written, File.ReadAllBytes(Glb)); Assert.Equal(stamp, File.GetLastWriteTimeUtc(Glb));
+        Assert.Equal(deck, rows[1].Picked);
+        // every pick taken back: the sidecar goes
+        Assert.True(FbxConvert.Convert(Boat(), Glb, rows.Select(r => new FbxTextureRow { Material = r.Material }).ToList(), () => true, out _, out _, out _, out _));
+        Assert.False(File.Exists(FbxConvert.SidecarPath(Glb)));
+    }
+
+    [Fact]
+    public void A_declined_overwrite_leaves_the_copy_and_the_picks_as_they_were()
+    {
+        Write("hull.tga", Tga24(2, 2, SomeRgb(2, 2, 1)));
+        string deck = Write("deck.png", Png(2, 2, 4));
+        Assert.True(FbxConvert.Convert(Boat(), Glb, null, () => true, out var rows, out _, out _, out _));
+        var before = File.ReadAllBytes(Glb);
+        var picks = rows.Select(r => new FbxTextureRow { Material = r.Material }).ToList();
+        picks[1].Picked = deck;
+        Assert.False(FbxConvert.Convert(Boat(), Glb, picks, () => false, out _, out bool unchanged, out string leave, out _));
+        Assert.False(unchanged); Assert.Null(leave);
+        Assert.Equal(before, File.ReadAllBytes(Glb));
+        Assert.False(File.Exists(FbxConvert.SidecarPath(Glb)));
+    }
+
+    [Fact]
+    public void A_file_the_reader_leaves_to_blender_writes_nothing()
+    {
+        Write("hull.png", Png(2, 2, 1));
+        // a texture translation: the exporter would write KHR_texture_transform, which the model does not carry
+        var scene = Scene(new[] { Material(100, "Hull") },
+            new[] { Texture(60, "hull", "tex\\hull.png", P("Translation", "Vector", "", 0.5, 0.0, 0.0)) }, new[] { Link(60, 100, "DiffuseColor") });
+        Assert.False(FbxConvert.Convert(scene, Glb, null, () => true, out var rows, out _, out string leave, out _));
+        Assert.NotNull(leave); Assert.Contains("KHR_texture_transform", leave);
+        Assert.Null(rows);
+        Assert.False(File.Exists(Glb)); Assert.False(File.Exists(FbxConvert.SidecarPath(Glb)));
+    }
+
+    [Fact]
+    public void The_copy_sits_beside_the_fbx_named_after_it()
+    {
+        Assert.Equal("C:/models/boat/Sultan_fbx.glb", FbxConvert.DefaultGlbPath("C:\\models\\boat\\Sultan.FBX"));
+        Assert.Equal("C:/models/boat/Sultan_fbx.textures.json", FbxConvert.SidecarPath("C:/models/boat/Sultan_fbx.glb"));
+        Assert.True(FbxConvert.IsFbx(" a.Fbx ")); Assert.False(FbxConvert.IsFbx("a.glb"));
+    }
+
+    // ---- the TGA rules Blender 5.1 showed (tools/tga_drill.sh) ----------------------------------------------------------
+
+    static byte[] TgaHeader(int type, int bpp, int desc, int w, int h, int mapType = 0, int mapFirst = 0, int mapLen = 0, int mapBits = 0)
+        => new byte[] { 0, (byte)mapType, (byte)type, (byte)mapFirst, (byte)(mapFirst >> 8), (byte)mapLen, (byte)(mapLen >> 8), (byte)mapBits, 0, 0, 0, 0, (byte)w, (byte)(w >> 8), (byte)h, (byte)(h >> 8), (byte)bpp, (byte)desc };
+
+    [Fact]
+    public void Tga_16_bit_channels_widen_by_bit_replication_and_lose_the_attribute_bit()
+    {
+        // r 5, g 26, b 27 with the attribute bit set: Blender holds 41, 214, 222 opaque (x * 255 / 31 would give 213 for g)
+        int v = 0x8000 | (5 << 10) | (26 << 5) | 27;
+        var t = TgaHeader(2, 16, 0x01, 1, 1).Concat(new[] { (byte)v, (byte)(v >> 8) }).ToArray();
+        Assert.True(BlenderTga.Decode(t, out _, out _, out var px, out int planes, out _));
+        Assert.Equal(new byte[] { 41, 214, 222, 255 }, px); Assert.Equal(24, planes);
+    }
+
+    [Fact]
+    public void Tga_32_bit_keeps_its_alpha_whatever_the_descriptor_says()
+    {
+        var t = TgaHeader(2, 32, 0x00, 1, 1).Concat(new byte[] { 30, 20, 10, 0 }).ToArray();   // no alpha bits declared, alpha 0
+        Assert.True(BlenderTga.Decode(t, out _, out _, out var px, out int planes, out _));
+        Assert.Equal(new byte[] { 10, 20, 30, 0 }, px); Assert.Equal(32, planes);
+    }
+
+    [Fact]
+    public void Tga_origins_put_the_first_stored_pixel_where_the_descriptor_says()
+    {
+        // 2 x 2, stored pixels A B / C D in file order
+        byte[] body = { 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4 };
+        byte[] Corner(int desc) { BlenderTga.Decode(TgaHeader(2, 24, desc, 2, 2).Concat(body).ToArray(), out _, out _, out var px, out _, out _); return new[] { px[0], px[4], px[8], px[12] }; }
+        Assert.Equal(new byte[] { 3, 4, 1, 2 }, Corner(0x00));   // bottom-left: the first stored row is the bottom one
+        Assert.Equal(new byte[] { 1, 2, 3, 4 }, Corner(0x20));   // top-left
+        Assert.Equal(new byte[] { 4, 3, 2, 1 }, Corner(0x10));   // bottom-right
+        Assert.Equal(new byte[] { 2, 1, 4, 3 }, Corner(0x30));   // top-right
+    }
+
+    [Fact]
+    public void Tga_colour_maps_drop_a_32_bit_entry_alpha_and_refuse_offsets_and_stray_indices()
+    {
+        byte[] map = { 10, 20, 30, 40, 50, 60, 70, 80 };   // two 32-bit BGRA entries
+        var ok = TgaHeader(1, 8, 0x00, 2, 1, 1, 0, 2, 32).Concat(map).Concat(new byte[] { 1, 0 }).ToArray();
+        Assert.True(BlenderTga.Decode(ok, out _, out _, out var px, out int planes, out _));
+        Assert.Equal(new byte[] { 70, 60, 50, 255, 30, 20, 10, 255 }, px); Assert.Equal(24, planes);
+        var offset = TgaHeader(1, 8, 0x00, 2, 1, 1, 1, 2, 32).Concat(map).Concat(new byte[] { 1, 2 }).ToArray();
+        Assert.False(BlenderTga.Decode(offset, out _, out _, out _, out _, out string why)); Assert.Contains("starts at entry 1", why);
+        var stray = TgaHeader(1, 8, 0x00, 2, 1, 1, 0, 2, 32).Concat(map).Concat(new byte[] { 1, 2 }).ToArray();
+        Assert.False(BlenderTga.Decode(stray, out _, out _, out _, out _, out why)); Assert.Contains("past the map", why);
+    }
+
+    [Fact]
+    public void Tga_grey_is_8_planes_and_written_as_a_grey_png()
+    {
+        var t = TgaHeader(3, 8, 0x20, 2, 1).Concat(new byte[] { 7, 200 }).ToArray();
+        Assert.Equal("image/png", FbxConvert.Encode(t, out byte[] png, out _));
+        var px = PngCodec.Decode(png, out var info, out _);
+        Assert.Equal(0, info.ColorType);
+        Assert.Equal(new byte[] { 7, 7, 7, 255, 200, 200, 200, 255 }, px);
+    }
+
+    [Fact]
+    public void Tga_runs_may_cross_a_row_end_and_a_truncated_file_holds_no_pixels()
+    {
+        // 3 x 2 packed: one run of 4 (crossing the row end), then 2 raw pixels
+        var body = new byte[] { 0x83, 1, 2, 3, 0x01, 4, 5, 6, 7, 8, 9 };
+        var t = TgaHeader(10, 24, 0x20, 3, 2).Concat(body).ToArray();
+        Assert.True(BlenderTga.Decode(t, out _, out _, out var px, out _, out _));
+        Assert.Equal(new byte[] { 3, 2, 1, 255, 3, 2, 1, 255, 3, 2, 1, 255, 3, 2, 1, 255, 6, 5, 4, 255, 9, 8, 7, 255 }, px);
+        Assert.False(BlenderTga.Decode(t.Take(t.Length - 2).ToArray(), out _, out _, out _, out _, out string why));
+        Assert.Contains("past the file", why);
+    }
+}

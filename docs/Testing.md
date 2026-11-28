@@ -578,6 +578,31 @@ Twelve planted deviations (the roughness without its square root, the specular n
 depth test, no datablock copy for a used image, metallic into G, an averaged luminance, the file stem for every name, JPEG by
 magic, extensionsUsed in traversal order, no white fill beside a lone metallic, the emission strength never applied, the template's
 Opacity read) each failed the comparison. 25 material/codec tests cover Blender's answers and malformed-input bounds.
+
+**TGA textures and empty takes (2026-11-28, the `.fbx` door of the Model Cutter and Fuser).** A TGA is no longer a named
+fallback: `BlenderTga` (in `editor/FbxMaterials.cs`) reads it as Blender 5.1 does, and the exporter's happy path writes
+its pixels as a new PNG. The drill holds such an image to Blender's exporter decision ("not composed": its *re-encoded*
+set) and compares its pixels and PNG colour type. The fixture `textures_tga_fallback` became `textures_tga`. Three scenes
+were added: `textures_tga_shapes` (all 37 TGA shapes below as diffuse maps), `textures_tga_compose` (TGA pixels inside
+the alpha and metallic-roughness compositions) and `textures_tga_content` (a packed TGA, and one packed over a file).
+All three are identical to Blender. A file whose curve nodes hold no curve at all and has no bone (Maya's empty take) is
+read as no animation: `anim_empty_nodes` and `anim_empty_nodes_two_stacks` are identical to Blender, while
+`anim_empty_beside_keys_fallback` and `anim_empty_bone_fallback` stay named fallbacks. The Sultanhisar torpedo boat under
+`D:/3DModels` (a 24-bit TGA, an empty take, 243,801 triangles) went from SKIP to PASS.
+
+**`tools/tga_drill.sh`** (parity mode, 2026-11-28): `tools/fbx-drill/tga_fixtures.py` writes 37 TGA files covering image
+types 1/2/3/9/10/11; 8, 15, 16, 24 and 32 bits; alpha bits declared or not, zero alpha, the five alpha types of a TGA 2.0
+extension area; the four origins; colour maps of 15/16/24/32-bit entries, one starting past entry 0, an index past the
+map; packets crossing a row end; and truncated files. `tools/fbx-drill/tga_oracle.py` has Blender load each one and save
+it with its glTF exporter's own encoder (`make_temp_image_copy` + `_encode_temp_image`), and dumps the buffer Blender
+holds. `TgaDrill.cs` holds the reader to that: refused where Blender holds no pixels, else equal in size, planes, every
+held pixel, PNG colour type and every PNG pixel. 37 of 37 are equal. What Blender showed: 15/16-bit channels widen by bit
+replication (not ×255/31: 213 vs 214) and lose the attribute bit; 32 bits keep their alpha whatever the header says;
+a colour map's 32-bit entries lose theirs; grey is saved as a grey PNG; an offset map, a stray index and a truncated file
+leave Blender no pixels. Four plants were each caught: ×255/31 widening, right-to-left ignored, a map entry's alpha kept
+(caught only by the held buffer, which is why the oracle dumps it), and the map offset accepted. `Tests/FbxConvertTests.cs`
+pins the same rules in the push gate (19 tests: the TGA rules, and the door's rows, picks, sidecar, declined overwrite and
+named fallback). Five plants in the door and the decoder were each caught by them.
 Review fixtures also hold corrupted PNGs and a JPEG frame without scan data to Blender's placeholders, including packed
 Content over a loaded file and a missing metallic image's white fill. A missing IEND and excess decompressed PNG data
 remain accepted as Blender accepts them. Decoder tests reject overflowing chunk/dimension claims, invalid filters and
