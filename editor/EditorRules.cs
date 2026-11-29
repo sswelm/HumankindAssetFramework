@@ -522,6 +522,28 @@ public static class BackupRules
 /// <summary>Bake-pipeline decisions (UniversalBaker calls these; BakerRulesTests locks them).</summary>
 public static class BakerRules
 {
+    // THE GAPS OF A PACKED ATLAS ARE OPAQUE (2026-11-28, the SchnellBoat in game: "the forward deck seemed to look as if it
+    // is made from water"). PackTextures leaves the space between cells at alpha 0; with one transparent source (a glass
+    // at alpha 0.46) the atlas keeps its alpha, and those gaps stayed transparent - 43.7% of that boat's 1024 atlas. At full
+    // size only 0.5% of its vertices sample them, but every mip level blurs a small cell into the gaps around it: from mip 2
+    // on, 61-66% of its vertices read alpha below 200 and the game drew most of the ship see-through (the tiled deck,
+    // squeezed 5 x 5 into its cell, the most). A texel that belongs to no cell is no material's pixel: it is made opaque,
+    // so only a material's own transparency (the glass, a cutout leaf) reaches the game.
+    /// <summary>Per texel (rows bottom-up, as GetPixels32 and PackTextures' rects count them): inside some packed cell.
+    /// `rects` are normalized (x, y, width, height); a cell covers every texel whose centre lies in it.</summary>
+    public static bool[] InsideCells(int width, int height, IList<double[]> rects)
+    {
+        var inside = new bool[width * height];
+        foreach (var r in rects ?? new double[0][])
+        {
+            if (r == null || r.Length < 4) continue;
+            int x0 = Math.Max(0, (int)Math.Ceiling(r[0] * width - 0.5)), x1 = Math.Min(width - 1, (int)Math.Floor((r[0] + r[2]) * width - 0.5));
+            int y0 = Math.Max(0, (int)Math.Ceiling(r[1] * height - 0.5)), y1 = Math.Min(height - 1, (int)Math.Floor((r[1] + r[3]) * height - 0.5));
+            for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) inside[y * width + x] = true;
+        }
+        return inside;
+    }
+
     // THE REGISTRY WRITE INSIDE THE BAKE (review 2026-09-27, landed 2026-10-31): what UniversalBaker.Transact does with
     // the outcome of the caller's registry save. Refused = nothing was written: the previous outputs go back. Unknown =
     // the save could not be settled and the source MAY hold it (ModelRegistry.Save's Unresolved replace): rolling the

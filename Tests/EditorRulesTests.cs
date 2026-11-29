@@ -8,6 +8,28 @@ using Xunit;
 // failed to protect single-material hand-edits.
 public class BakerRulesTests
 {
+    // The gaps of a packed atlas are made opaque (2026-11-28, the SchnellBoat drawn see-through in game): InsideCells marks
+    // the texels a packed cell covers - by texel centre, rows bottom-up like PackTextures' rects - and nothing else.
+    [Fact]
+    public void Inside_cells_covers_each_cell_and_leaves_the_padding_between_them()
+    {
+        // an 8 x 4 atlas: cell A at texels x 0..2, cell B at x 5..7 (2 texels of padding between, x 3..4), both full height
+        var rects = new[] { new[] { 0.0, 0.0, 3 / 8.0, 1.0 }, new[] { 5 / 8.0, 0.0, 3 / 8.0, 1.0 } };
+        var inside = BakerRules.InsideCells(8, 4, rects);
+        for (int y = 0; y < 4; y++)
+            for (int x = 0; x < 8; x++)
+                Assert.Equal(x <= 2 || x >= 5, inside[y * 8 + x]);
+        // a cell in the top half only (rows bottom-up: y 2..3); nothing outside it
+        var top = BakerRules.InsideCells(4, 4, new[] { new[] { 0.25, 0.5, 0.5, 0.5 } });
+        Assert.Equal(4, top.Count(b => b));
+        Assert.True(top[2 * 4 + 1] && top[2 * 4 + 2] && top[3 * 4 + 1] && top[3 * 4 + 2]);
+        // no rects, or a malformed one: nothing is inside (every texel is a gap)
+        Assert.All(BakerRules.InsideCells(2, 2, null), b => Assert.False(b));
+        Assert.All(BakerRules.InsideCells(2, 2, new[] { new double[] { 0.5 } }), b => Assert.False(b));
+        // a rect reaching past the atlas is clipped, never out of range
+        Assert.Equal(16, BakerRules.InsideCells(4, 4, new[] { new[] { -0.5, -0.5, 2.0, 2.0 } }).Count(b => b));
+    }
+
     // A role dropped from a recipe leaves no FBX behind (2026-09-30): the sweep names exactly the unwanted roles' FBX -
     // and NOTHING under Resources (third review: the registry entry on disk references the collection until the save lands).
     [Fact]
