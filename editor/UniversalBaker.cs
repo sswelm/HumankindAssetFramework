@@ -2268,6 +2268,7 @@ public static class UniversalBaker
             // repaint — a transparent-black leaf texel is correct, the cutout discards it.
             var apx = packedAtlas.GetPixels32();
             AdjustAlbedo(apx, cfg.albedoBrightness, cfg.albedoSaturation);   // optional brightness/saturation lift (baked in)
+            if (srcHasAlpha) OpaqueGaps(apx, packedAtlas.width, packedAtlas.height, atlasRects);   // the cells' gaps: no material's pixels (BakerRules.InsideCells)
             for (int i = 0; i < apx.Length; i++)
             {
                 if (!srcHasAlpha) apx[i].a = 255;
@@ -2844,6 +2845,17 @@ public static class UniversalBaker
         return g;
     }
 
+    /// <summary>With the atlas keeping alpha: every texel outside the packed cells made opaque (BakerRules.InsideCells: the
+    /// gaps were alpha 0, and mip levels blurred them into the cells - the SchnellBoat drawn see-through in game).</summary>
+    static void OpaqueGaps(Color32[] apx, int width, int height, Rect[] rects)
+    {
+        if (rects == null) return;
+        var inside = BakerRules.InsideCells(width, height, rects.Select(r => new double[] { r.x, r.y, r.width, r.height }).ToList());
+        int made = 0;
+        for (int i = 0; i < apx.Length && i < inside.Length; i++) if (!inside[i] && apx[i].a < 255) { apx[i].a = 255; made++; }
+        if (made > 0) Debug.Log($"[Factory] atlas gaps made opaque: {made:N0} texels ({100.0 * made / apx.Length:0.#}% of the atlas) - only the materials' own transparency is kept");
+    }
+
     // ---- TILED MATERIALS (2026-09-17): see BakerRules.TileRepeats. Per atlas cell: the material's UV span, whether each
     // axis is tiled, and the repeats baked into the cell image. Both atlas paths (static below, animated in
     // BuildMultiAtlasAndRemap) measure BEFORE packing, pre-tile the cell image, and remap linearly on tiled axes. ----
@@ -3267,6 +3279,7 @@ public static class UniversalBaker
         var rects = atlas.PackTextures(albs, 2, cfg.atlasMaxDim > 0 ? cfg.atlasMaxDim : AtlasMaxDimDefault);
         var apx = atlas.GetPixels32();
         AdjustAlbedo(apx, cfg.albedoBrightness, cfg.albedoSaturation);
+        if (srcHasAlpha) OpaqueGaps(apx, atlas.width, atlas.height, rects);   // the cells' gaps: no material's pixels (BakerRules.InsideCells)
         for (int i = 0; i < apx.Length; i++)
         {
             if (!srcHasAlpha) apx[i].a = 255;
