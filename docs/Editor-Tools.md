@@ -429,6 +429,72 @@ Collapse the model to Editable Mesh in 3ds Max before saving when you can.
 open-source readers served as references for the chunk ids — `io_scene_max`, an importer for Blender (GPL), and Ryzom
 Core's `pipeline_max` (AGPL). Neither was run and neither's code was copied; HAF is MIT.
 
+---
+
+### FBX files (`.fbx`) in the Model Cutter and the Model Fuser — converted at the door, textures picked
+
+The **Model Cutter** and the **Model Fuser** read GLB files only. Their file picker also takes an `.fbx`: picking one
+converts it with the native FBX reader (C#, no Blender) and writes `name_fbx.glb` beside the file. The tool then works
+on that copy. The Vehicle Lab and the Model Factory take an `.fbx` directly, as before.
+
+- **The copy is what Blender would write.** The reader builds the model that Blender 5.1's FBX import followed by its
+  glTF export would give: nodes, meshes, materials and textures, held to Blender by `tools/fbx_model_drill.sh`.
+- **TGA textures** are read as Blender reads them (through OpenImageIO) and written into the copy as PNG, as Blender's
+  exporter writes them. `tools/tga_drill.sh` holds every TGA shape to Blender's pixels.
+- **Texture rows.** While the tool works on a converted `.fbx`, a **Textures of name.fbx** list sits under the source
+  field: one row per material, saying what the copy holds:
+  - `name.tga - from the FBX`: the texture the FBX names, found beside the file as Blender's importer finds it. A path
+    on the seller's machine (`D:/3D/TurbosquidModel/...`) is looked up by its file name.
+  - `MISSING: the FBX names …`: no such file. The list opens by itself and counts these in its title.
+  - `UNREADABLE: …`: the file is there, but Blender cannot read it either (a damaged picture).
+  - `UNSUPPORTED: …`: Blender reads it, but this reader cannot write it as Blender would (a BMP, TIFF, PSD or DDS, an
+    unusual TGA). The door leaves that texture out instead of refusing the model: pick a `.png`, `.jpg` or `.tga` for it.
+    The Vehicle Lab and the Model Factory still leave such a file to Blender.
+  - `none (a flat colour)`: the FBX gives that material no texture.
+
+  **…** picks a `.png`, `.jpg` or `.tga` for a material; **None** removes its texture and shows the FBX's own
+  colour; **FBX** goes back to what the FBX gives. **Re-convert** then writes the copy again. A texture picked for a
+  flat-colour material becomes its colour: its colour factor turns white, because glTF multiplies the two. A material
+  whose triangles carry no UVs cannot show a texture: its **…** is greyed out.
+- **A texture for one part only.** Click a part row in the list (as for highlighting it). Under the textures, a
+  **Part '…' - its own textures** section lists the materials that part draws, with the same **…** / **None** / **FBX**
+  buttons. A pick there gives that part alone a copy of the material (`<material> @ <part>`); every other part keeps the
+  material's look. Use it where the FBX shares one material between things the original model textured differently: on
+  the SchnellBoat, the bridge's wooden planks share `Material #279` with the lifeboats, and the white round hatch shares
+  `Material #286` with the dark deck. Part picks are kept in the same file, under `parts`.
+- **Re-convert** writes the picks into the copy. While picks wait, a yellow warning with a large **Re-convert** button
+  says so; nothing reaches the copy, the Fuser or a bake before that. The Cutter and the Fuser show the same picks: a
+  pick saved in one window reloads in the other, even when the GLB is unchanged. If that window has pending picks, it
+  keeps them and tells you that Re-convert will replace the saved picks.
+- **The preview** shows the copy's own materials: textures, and colours as the Model Reader and the Vehicle Lab show
+  them. Before 2026-11-28 it drew one flat colour per part, never a texture, and too dark.
+- **Texture folder…** (under the rows) looks up MISSING, UNREADABLE and UNSUPPORTED textures by file name.
+  The search ignores case and checks shallower folders first. A readable file with the same name as
+  `.png`, `.jpg`, `.jpeg` or `.tga` also counts, since sellers often ship another format than the FBX names. What is
+  found fills the rows as if picked by hand; a note under the rows says how many were found, and the Console lists
+  each one. **Re-convert** writes them.
+- **The picks are kept** beside the copy in `name_fbx.textures.json`. Picking the same `.fbx` again applies them, gives
+  the same bytes and leaves the copy untouched, so the Cutter's unsaved marks survive (also a Re-convert that ends up
+  with the same bytes). A kept pick whose file has gone (the folder was moved) is ignored, with a line in the report, and
+  its row is back to what the FBX gives. A picture without transparency replacing one with it makes the material opaque.
+- **An existing `name_fbx.glb`** asks before replacement whenever the conversion would change its bytes (as for `.max`).
+  Re-convert drops the old copy's probe and marks, as any new source does.
+- **A file the reader leaves to Blender** (a camera or a light, shape keys, a texture with an offset or tiling, one
+  skinned mesh shared by two objects…) is not converted: the dialog names the reason.
+  Open such a file in the Vehicle Lab or the Model Factory, or export it from Blender as a `.glb`.
+- **A mesh Blender's own export would shade differently** is converted anyway, and the report names it. When an FBX's
+  `Edges` list repeats an edge early, and the mesh has custom normals and sharp edges (the file's own hard edges, or ones
+  the normals need), Blender's import leaves the
+  mesh's corners on shifted edge numbers. Its glTF exporter then repairs that and moves those sharp edges onto neighbouring
+  edges (a Blender bug that also reads unset memory: no reader can match it). The copy keeps the FBX's own normals, as
+  Blender shows them after import; the shape is the same. The SchnellBoat's `deck_2` is such a mesh. The Vehicle Lab and
+  the Model Factory leave such a file to Blender by name.
+- **An empty animation take** (curve nodes without any curve: what Maya writes for a static model) is read as no
+  animation, as Blender's export of it shows. With bones in the file, or beside a keyed curve, it is left to Blender.
+
+Not covered: textures other than the base colour (normal, metallic-roughness and emission keep what the FBX gave them);
+`.obj` files; the Animation Lab, District Factory, Prop and Projectile pickers.
+
 ## The injection-axis tools
 
 ### District Factory — `Tools ▸ HAF ▸ District Factory`
@@ -510,7 +576,8 @@ windows. **Deep dive:**
   part reads exactly as before; nodes keep their indices; the source is not changed. Every Cutter/Fuser output is
   compacted as it is written, so this is only for files made earlier.
 - **Model Cutter and Model Fuser** — `Tools ▸ HAF ▸ Model Cutter` and `Tools ▸ HAF ▸ Model Fuser`, two windows on one
-  implementation (0.5.7: the one Model Workshop had grown cluttered). Both share the file pickers, the probe, the filtered
+  implementation (0.5.7: the one Model Workshop had grown cluttered). The source picker takes a `.glb`, a `.max` or an
+  `.fbx` (the last two converted to a `.glb` beside them first, see above). Both share the file pickers, the probe, the filtered
   part list, the preview, the mirror finder and the keyboard sweep; the Cutter shows the Split checkboxes, the deletion marks and the plane cut,
   the Fuser the ⊕ letters, the weld and Fuse. The Cutter is the *selective* version of the batch splitter above: **Probe parts**
   lists every mesh-carrying node with its triangle and disconnected-island counts; check just the parts whose

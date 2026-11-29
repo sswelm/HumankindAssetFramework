@@ -9,6 +9,36 @@ using Xunit;
 
 public class GlbDisconnectedPartsTests
 {
+    [Fact]
+    public void Preview_reads_the_materials_uv_set_separately_for_each_primitive()
+    {
+        var model = new HafModel();
+        model.Materials.Add(new HafMaterial { BaseColorTexture = 0, BaseColorTexCoord = 1 });
+        model.Images.Add(new HafImage { MimeType = "image/png", Bytes = PngCodec.Encode(1, 1, new byte[] { 100, 120, 255, 255 }, false) });
+        model.Textures.Add(new HafTexture { Source = 0 });
+        model.Nodes.Add(new HafNode { Name = "Hull", Mesh = 0 });
+        var mesh = new HafMesh();
+        float[] uv0 = { 0, 0, 1, 0, 0, 1 };
+        float[] uv1 = { 0.25f, 0.5f, 0.75f, 0.5f, 0.25f, 0.75f };
+        HafPrimitive Triangle(float[] otherSet) => new HafPrimitive
+        {
+            Material = 0, VertexCount = 3, Positions = new float[] { 0, 0, 0, 1, 0, 0, 0, 1, 0 }, Uv0 = uv0, Uv1 = otherSet
+        };
+        mesh.Primitives.Add(Triangle(null));
+        mesh.Primitives.Add(Triangle(uv1));
+        model.Meshes.Add(mesh);
+        var scene = new HafScene();
+        scene.Nodes.Add(0);
+        model.Scenes.Add(scene);
+        model.Scene = 0;
+
+        byte[] source = GlbWriter.Write(model);
+        var preview = Assert.Single(GlbDisconnectedParts.ExtractAll(source, previewMaterials: true));
+        Assert.Equal(new[] { false, true }, preview.PrimitiveHasUv);
+        Assert.Equal(new float[6].Concat(uv1), preview.Uvs);
+        Assert.Null(Assert.Single(GlbDisconnectedParts.ExtractAll(source)).Uvs);
+    }
+
     [Theory]
     [InlineData(0, true)]
     [InlineData(1, true)]

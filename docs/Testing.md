@@ -578,6 +578,56 @@ Twelve planted deviations (the roughness without its square root, the specular n
 depth test, no datablock copy for a used image, metallic into G, an averaged luminance, the file stem for every name, JPEG by
 magic, extensionsUsed in traversal order, no white fill beside a lone metallic, the emission strength never applied, the template's
 Opacity read) each failed the comparison. 25 material/codec tests cover Blender's answers and malformed-input bounds.
+
+**TGA textures and empty takes (2026-11-28, the `.fbx` door of the Model Cutter and Fuser).** A TGA is no longer a named
+fallback: `BlenderTga` (in `editor/FbxMaterials.cs`) reads it as Blender 5.1 does, and the exporter's happy path writes
+its pixels as a new PNG. The drill holds such an image to Blender's exporter decision ("not composed": its *re-encoded*
+set) and compares its pixels and PNG colour type. The fixture `textures_tga_fallback` became `textures_tga`. Three scenes
+were added: `textures_tga_shapes` (all 37 TGA shapes below as diffuse maps), `textures_tga_compose` (TGA pixels inside
+the alpha and metallic-roughness compositions) and `textures_tga_content` (a packed TGA, and one packed over a file).
+All three are identical to Blender. A file whose curve nodes hold no curve at all and has no bone (Maya's empty take) is
+read as no animation: `anim_empty_nodes` and `anim_empty_nodes_two_stacks` are identical to Blender, while
+`anim_empty_beside_keys_fallback` and `anim_empty_bone_fallback` stay named fallbacks. The Sultanhisar torpedo boat under
+`D:/3DModels` (a 24-bit TGA, an empty take, 243,801 triangles) went from SKIP to PASS.
+
+**`tools/tga_drill.sh`** (parity mode, 2026-11-28): `tools/fbx-drill/tga_fixtures.py` writes 37 TGA files covering image
+types 1/2/3/9/10/11; 8, 15, 16, 24 and 32 bits; alpha bits declared or not, zero alpha, the five alpha types of a TGA 2.0
+extension area; the four origins; colour maps of 15/16/24/32-bit entries, one starting past entry 0, an index past the
+map; packets crossing a row end; and truncated files. `tools/fbx-drill/tga_oracle.py` has Blender load each one and save
+it with its glTF exporter's own encoder (`make_temp_image_copy` + `_encode_temp_image`), and dumps the buffer Blender
+holds. `TgaDrill.cs` holds the reader to that: refused where Blender holds no pixels, else equal in size, planes, every
+held pixel, PNG colour type and every PNG pixel. 37 of 37 are equal. What Blender showed: 15/16-bit channels widen by bit
+replication (not ×255/31: 213 vs 214) and lose the attribute bit; 32 bits keep their alpha whatever the header says;
+a colour map's 32-bit entries lose theirs; grey is saved as a grey PNG; an offset map, a stray index and a truncated file
+leave Blender no pixels. Four plants were each caught: ×255/31 widening, right-to-left ignored, a map entry's alpha kept
+(caught only by the held buffer, which is why the oracle dumps it), and the map offset accepted. `Tests/FbxConvertTests.cs`
+pins the same rules in the push gate (20 tests: the TGA rules, and the door's rows, picks, sidecar, declined overwrite and
+named fallback, and the Texture folder lookup). Five plants in the door and the decoder were each caught by them.
+
+**A repeated edge under custom normals (2026-11-28, the SchnellBoat's deck).** Blender 5.1's `mesh.validate`
+(`mesh_validate.cc`) repairs a corner's edge with its index among the unique edges, then maps every corner's edge through
+the old-to-new table again, so a corner past the first removed edge is left one too low. Modelled, that matched Blender's
+post-import corner edges on 16,441 of 16,444 corners; the other 3 read a table entry Blender never set. The import is
+consistent with itself, and the reader equals it. But the glTF exporter validates again and moves the sharp edges
+`normals_split_custom_set` added (931 of 3,648 on that deck), so its normals and vertices differ (8,734 vs 8,732). The
+reader names such a mesh (`Scene.ImportOnly`): the drill shows a SKIP, and only the Cutter's door takes the import's state.
+The fixture `edges_duplicate_custom_normals_fallback` is a named SKIP. With the rule planted away, Blender's export of it
+differs (24 vs 22 vertices). `cube_edges` (a repeated edge whose custom normals add no sharp edge) still PASSes. Test:
+`FbxModelTests.A_repeated_edge_under_custom_normals_that_add_sharp_edges_is_named_import_only`.
+
+**The PR #328 review (2026-11-28)** found two gaps in that rule, both measured against Blender:
+- **The file's own hard edges count too.** With ByEdge smoothing on the top ring of a cube, normals that split exactly
+  there, and a repeated edge, Blender's export differs (a normal of -0.5773836 against -0.5772836), although the custom
+  normals add no sharp edge. Fixture `edges_duplicate_byedge_fallback` is now a named SKIP; `edges_byedge_split`, the same
+  cube without the repeat, PASSes.
+- **A face edge missing from the list** makes validate rebuild every corner's edge (`mesh_calc_edges`), so nothing shifts
+  and the mesh is not flagged. That is why `cube_edges` stays a PASS.
+
+The same review moved the TGA refusals the drill never measured (16-bit grey, 8-bit true colour, 16-bit indices, a colour
+map past the file, the size limit) from "Blender holds no pixels" to a named fallback. The door got four changes: a kept
+pick that went stale is ignored rather than fatal; None on a missing texture shows the FBX colour; a texture the reader
+cannot write is left out with an UNSUPPORTED row; a sidecar that cannot be written no longer reports the conversion as
+failed. Eight tests pin these (`FbxConvertTests`, `FbxModelTests`), and four plants were each caught.
 Review fixtures also hold corrupted PNGs and a JPEG frame without scan data to Blender's placeholders, including packed
 Content over a loaded file and a missing metallic image's white fill. A missing IEND and excess decompressed PNG data
 remain accepted as Blender accepts them. Decoder tests reject overflowing chunk/dimension claims, invalid filters and

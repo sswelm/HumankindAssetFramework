@@ -133,6 +133,42 @@ def fixtures():
               layer('UV', 'UV', 'ByVertice', 'Direct', [0.1 * i for i in range(16)], name='byvert')]
     yield 'cube_edges', scene([model(1, 'Cube'), geometry(30, 'CubeGeo', CUBE_V, CUBE_F, layers, edges), material(40, 'Mat')],
                               [connect(1, 0), connect(30, 1), connect(40, 1)])
+    # a repeated edge early in the Edges list under custom normals that need sharp edges (flat normals on smooth faces): Blender's
+    # import validate leaves the corners on shifted edge indices, the sharp edges normals_split_custom_set adds go there, and
+    # its glTF export validates again and moves them (the Schnellboot's deck, 2026-11-28) - named, not modelled
+    corners, seen, flat = [], set(), []
+    at = 0
+    for face in CUBE_F:
+        for i in range(len(face)):
+            key = tuple(sorted((face[i], face[(i + 1) % len(face)])))
+            if key not in seen: seen.add(key); corners.append(at + i)
+        at += len(face)
+    dup_edges = corners[:3] + [corners[0]] + corners[3:]
+    layers = [layer('Normal', 'Normals', 'ByPolygonVertex', 'Direct', face_normals(CUBE_V, CUBE_F)),
+              layer('Smoothing', 'Smoothing', 'ByPolygon', 'Direct', [1] * len(CUBE_F), typ='i')]
+    yield 'edges_duplicate_custom_normals_fallback', scene([model(1, 'Cube'), geometry(30, 'CubeGeo', CUBE_V, CUBE_F, layers, dup_edges), material(40, 'Mat')],
+                                                           [connect(1, 0), connect(30, 1), connect(40, 1)])
+    # the same repeat with the FILE's hard edges (ByEdge smoothing on the top ring) and normals that split exactly there: the
+    # custom normals add no sharp edge, but the import reads the file's through the shifted map - Blender's export differs
+    # (the PR #328 review; measured: a normal of -0.5773836 against Blender's -0.5772836). The same cube without the repeat
+    # is identical to Blender (edges_byedge_split).
+    keys = []
+    for face in CUBE_F:
+        for i in range(len(face)):
+            k = tuple(sorted((face[i], face[(i + 1) % len(face)])))
+            if k not in keys: keys.append(k)
+    top = set(tuple(sorted((CUBE_F[1][i], CUBE_F[1][(i + 1) % 4]))) for i in range(4))   # face 1 lies at z = +1
+    split = []
+    for fi, face in enumerate(CUBE_F):
+        for v in face:
+            if fi == 1: split += [0.0, 0.0, 1.0]
+            else:
+                x, y, z = CUBE_V[3 * v:3 * v + 3]; n = math.sqrt(x * x + y * y + z * z); split += [x / n, y / n, z / n]
+    for name, elist, ekeys in (('edges_byedge_split', corners, keys), ('edges_duplicate_byedge_fallback', dup_edges, keys[:3] + [keys[0]] + keys[3:])):
+        layers = [layer('Normal', 'Normals', 'ByPolygonVertex', 'Direct', split),
+                  layer('Smoothing', 'Smoothing', 'ByEdge', 'Direct', [0 if k in top else 1 for k in ekeys], typ='i')]
+        yield name, scene([model(1, 'Cube'), geometry(30, 'CubeGeo', CUBE_V, CUBE_F, layers, elist), material(40, 'Mat')],
+                          [connect(1, 0), connect(30, 1), connect(40, 1)])
     # transforms: pivots, offsets, pre/post rotation under RotationActive, every rotation order, geometric transforms, a
     # non-uniform scale, a three-deep chain, siblings whose names sort by BLI_strcasecmp (case folded, byte order)
     cube = geometry(30, 'CubeGeo', CUBE_V, CUBE_F, [layer('Normal', 'Normals', 'ByPolygonVertex', 'Direct', face_normals(CUBE_V, CUBE_F))])

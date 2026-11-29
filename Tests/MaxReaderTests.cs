@@ -350,7 +350,7 @@ public class MaxReaderTests : IDisposable
         s.Node("Box01", root, s.Prs(Id, NoRot, One), s.Add("Box", 0x10, 0, 0x10));
         s.Node("Lamp", root, s.Prs(Id, NoRot, One), s.Add("Target Spot", 0x1012, 0, 0x30));
         var e = Assert.Throws<InvalidDataException>(() => Build(s, out _));
-        Assert.Contains("no mesh this reader can read", e.Message); Assert.Contains("Editable Poly object is not read yet", e.Message); Assert.Contains("stored as its parameters", e.Message);
+        Assert.Contains("no mesh this reader can read", e.Message); Assert.Contains("Editable Poly - how newer 3ds Max versions store meshes - is not read yet", e.Message); Assert.Contains("- 1 part: Editable Poly:", e.Message);   // counted by kind (2026-11-28) Assert.Contains("stored as its parameters", e.Message);
 
         // with one readable part beside them: read, and the rest named
         int mod = s.Add("Bend", 0x10, 0x20, 0x810);

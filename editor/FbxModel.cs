@@ -35,13 +35,37 @@ public static class FbxModel
 
     static readonly float[] AxisBasisChange = { 1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1 };   // row-major items: (x, y, z) -> (x, z, -y)
 
-    /// <summary>`composed` lists the images whose bytes Blender's exporter encodes anew (a composition): the drill compares their pixels.</summary>
-    public static HafModel Build(FbxImport.Scene s, out string why, out HashSet<int> composed)
+    /// <summary>`composed` lists the images whose bytes Blender's exporter encodes anew (a composition, or a TGA saved as
+    /// PNG): the drill compares their pixels.</summary>
+    public static HafModel Build(FbxImport.Scene s, out string why, out HashSet<int> composed) => Build(s, out why, out composed, out _);
+
+    /// <summary>`reEncoded`: those of `composed` the exporter writes on its happy path (one image saved as a new PNG - a TGA),
+    /// not as a composition (tools/fbx-drill/FbxModelDrill.cs holds both to the exporter's own decision).</summary>
+    public static HafModel Build(FbxImport.Scene s, out string why, out HashSet<int> composed, out HashSet<int> reEncoded)
+        => Build(s, out why, out composed, out reEncoded, false);
+
+    /// <summary>`acceptImportOnly`: build a file whose Scene.ImportOnly names a mesh Blender's glTF export writes otherwise
+    /// (the model then holds Blender's IMPORT of it - the Cutter's .fbx door, which says so); else such a file is left to
+    /// Blender by name like any other limit.</summary>
+    public static HafModel Build(FbxImport.Scene s, out string why, out HashSet<int> composed, out HashSet<int> reEncoded, bool acceptImportOnly)
+        => Build(s, out why, out composed, out reEncoded, acceptImportOnly, null);
+
+    /// <summary>The Cutter's .fbx door (FbxConvert): the import's state where Blender's export would differ (Scene.ImportOnly),
+    /// and a texture this code cannot write as Blender would LEFT OUT instead of leaving the file to Blender (`dropped`: the
+    /// material, the socket and why) - the user picks a replacement. Never held to Blender: the drills use the overloads above.</summary>
+    public static HafModel BuildForDoor(FbxImport.Scene s, out string why, out List<(string material, string socket, string why)> dropped)
     {
-        why = s.Fallback; composed = null;
+        dropped = new List<(string, string, string)>();
+        return Build(s, out why, out _, out _, true, dropped);
+    }
+
+    static HafModel Build(FbxImport.Scene s, out string why, out HashSet<int> composed, out HashSet<int> reEncoded, bool acceptImportOnly, List<(string material, string socket, string why)> dropped)
+    {
+        why = s.Fallback; composed = null; reEncoded = null;
+        if (why == null && !acceptImportOnly && s.ImportOnly.Count > 0) why = "Blender's glTF export differs from its import on " + string.Join("; ", s.ImportOnly);
         if (why != null) return null;
         var o = new HafModel { Generator = "HAF FbxModel" };
-        var writer = new FbxMaterials.Writer(o);
+        var writer = new FbxMaterials.Writer(o) { DropUnsupported = dropped != null };
         string materialWhy = null;
         // ---- the tree: an object's children by name (objects parented to a bone hang from the joint instead)
         var children = new Dictionary<FbxImport.Obj, List<FbxImport.Obj>>();
@@ -225,6 +249,8 @@ public static class FbxModel
         // scene the sampler left (tree.py get_unused_skins)
         foreach (var arm in s.Armatures) if (!skinUsed.Contains(arm) && arm.Bones.Count > 0) EnsureSkinWith(arm, finalState != null ? finalState.World[arm.Obj] : arm.Obj.World);
         composed = writer.ComposedImages;
+        reEncoded = writer.ReEncodedImages;
+        dropped?.AddRange(writer.Dropped);
         return o;
     }
 

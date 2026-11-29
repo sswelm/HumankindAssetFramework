@@ -8,6 +8,7 @@ import struct
 import zlib
 from fbx_fixtures import Node, prop
 from fbx_model_fixtures import P, vec, properties, obj, connect, header, scene, model, geometry, layer
+from tga_fixtures import fixtures as tga_shapes
 
 
 # ---- image files --------------------------------------------------------------------------------------------------------
@@ -115,6 +116,8 @@ def images():
     out['tex/png_named_tga.tga'] = png(W, H, rgb_rows(33), 2)
     out['tex/real.tga'] = tga(2, 2, [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120])
     out['tex/real.tif'] = tiff(2, 2, [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120])
+    for name, data in tga_shapes():   # every TGA shape tools/tga_drill.sh holds to Blender's pixels
+        out['tex/tga/' + name + '.tga'] = data
     out['tex/notimage.png'] = b'this is not an image at all\n'
     out['tex/Upper.PNG'] = png(W, H, rgb_rows(5), 2)
     out['tex/same.png'] = png(W, H, gray_rows(7), 0)
@@ -400,9 +403,31 @@ def fixtures():
     # images of different sizes composed: Blender scales one
     objects = [texture(60, 'metal', T + 'gray.png'), texture(61, 'big', T + 'big.png')]
     yield 'textures_sizes_fallback', material_scene([material(100, 'Sizes')], objects, [link(60, 100, 'ReflectionFactor'), link(61, 100, 'ShininessExponent')])
-    # a TGA, a TIFF: Blender reads them and the exporter encodes them again as PNG
+    # a TGA: Blender reads it (OpenImageIO) and the exporter saves its pixels as a new PNG on its happy path - the reader
+    # does the same (BlenderTga, 2026-11-28; the pixels are compared); a TIFF stays Blender's by name
     objects = [texture(60, 'tga', T + 'real.tga')]
-    yield 'textures_tga_fallback', material_scene([material(100, 'Tga')], objects, [link(60, 100, 'DiffuseColor')])
+    yield 'textures_tga', material_scene([material(100, 'Tga')], objects, [link(60, 100, 'DiffuseColor')])
+    # every TGA shape as a diffuse (24/32-bit, grey, 15/16-bit, colour-mapped, packed, the four origins); the ones Blender
+    # refuses (a map past entry 0, an index past the map, a truncated file) drop their texture as a damaged PNG does
+    shapes = [n for n, _ in tga_shapes()]
+    objects = [texture(60 + i, 'T_' + n, T + 'tga\\' + n + '.tga') for i, n in enumerate(shapes)]
+    mats = [material(200 + i, 'M_' + n) for i, n in enumerate(shapes)]
+    yield 'textures_tga_shapes', material_scene(mats, objects, [link(60 + i, 200 + i, 'DiffuseColor') for i in range(len(shapes))])
+    # TGA pixels inside compositions: a 32-bit TGA's alpha read through TransparencyFactor (the Alpha socket), a grey and a
+    # 16-bit TGA composed into metallic-roughness, a colour-mapped 32-bit TGA's (dropped) alpha read as transparency
+    tg = T + 'tga\\'
+    objects = [texture(60, 'A32', tg + 'rgba32_alpha8.tga'), texture(61, 'G8', tg + 'grey8.tga'), texture(62, 'R16', tg + 'rgb16_alpha1.tga'),
+               texture(63, 'C32', tg + 'cmap32.tga'), texture(64, 'Z32', tg + 'rgba32_zeroalpha.tga')]
+    mats = [material(100, 'AlphaTga'), material(101, 'MetalRough'), material(102, 'MapAlpha'), material(103, 'ZeroAlpha')]
+    links = [link(60, 100, 'DiffuseColor'), link(60, 100, 'TransparencyFactor'), link(61, 101, 'ReflectionFactor'), link(62, 101, 'ShininessExponent'),
+             link(63, 102, 'DiffuseColor'), link(63, 102, 'TransparencyFactor'), link(64, 103, 'DiffuseColor'), link(64, 103, 'TransparencyFactor')]
+    yield 'textures_tga_compose', material_scene(mats, objects, links)
+    # a TGA packed in the file (Content) under a path that does not exist, and a 32-bit one packed over a 24-bit file
+    real = dict(tga_shapes())
+    objects = [texture(60, 'PackedTga', relative='tex/missing_packed.tga', content=real['rle_rgba32']),
+               texture(61, 'OverFile', relative='tex/tga/rgb24_topleft.tga', content=real['rgba32_alpha8_top'])]
+    yield 'textures_tga_content', material_scene([material(100, 'PackedTga'), material(101, 'OverFile')], objects,
+                                                 [link(60, 100, 'DiffuseColor'), link(61, 101, 'DiffuseColor')])
     objects = [texture(60, 'tif', T + 'real.tif')]
     yield 'textures_tiff_fallback', material_scene([material(100, 'Tiff')], objects, [link(60, 100, 'DiffuseColor')])
 

@@ -266,6 +266,41 @@ public static class PngCodec
         return outp.ToArray();
     }
 
+    /// <summary>An 8-bit GREY PNG (colour type 0) of the first channel of the given pixels (four bytes per pixel, rows
+    /// top-down) - what Blender saves for an 8-plane image (a grey TGA).</summary>
+    public static byte[] EncodeGrey(int width, int height, byte[] rgba)
+    {
+        if (width <= 0) throw new ArgumentOutOfRangeException(nameof(width));
+        if (height <= 0) throw new ArgumentOutOfRangeException(nameof(height));
+        if (rgba == null) throw new ArgumentNullException(nameof(rgba));
+        long pixels = (long)width * height;
+        if (pixels > int.MaxValue / 4) throw new ArgumentOutOfRangeException(nameof(width), "PNG dimensions exceed managed buffer limits");
+        if (rgba.LongLength < pixels * 4) throw new ArgumentException("RGBA buffer is shorter than the image dimensions", nameof(rgba));
+        var raw = new byte[(int)(pixels + height)];
+        int pos = 0;
+        for (int y = 0; y < height; y++) { raw[pos++] = 0; for (int x = 0; x < width; x++) raw[pos++] = rgba[(y * width + x) * 4]; }
+        bool native = HafNativeKernels.Available;
+        byte[] zlib;
+        if (native) zlib = HafNativeKernels.ZlibCompress(raw, NativeZlibLevel);
+        else
+        {
+            var z = new MemoryStream();
+            z.WriteByte(0x78); z.WriteByte(0x9C);
+            using (var ds = new DeflateStream(z, CompressionMode.Compress, true)) ds.Write(raw, 0, raw.Length);
+            uint adler = Adler32(raw, false);
+            z.WriteByte((byte)(adler >> 24)); z.WriteByte((byte)(adler >> 16)); z.WriteByte((byte)(adler >> 8)); z.WriteByte((byte)adler);
+            zlib = z.ToArray();
+        }
+        var outp = new MemoryStream();
+        outp.Write(Signature, 0, 8);
+        var ihdr = new byte[13];
+        WriteBE(ihdr, 0, width); WriteBE(ihdr, 4, height); ihdr[8] = 8; ihdr[9] = 0;
+        Chunk(outp, "IHDR", ihdr, native);
+        Chunk(outp, "IDAT", zlib, native);
+        Chunk(outp, "IEND", new byte[0], native);
+        return outp.ToArray();
+    }
+
     /// <summary>The managed twin of haf_png_pack: the rows of Encode (a zero filter byte, then RGB or RGBA per pixel).</summary>
     internal static void PackManaged(byte[] rgba, int width, int height, bool alpha, byte[] raw)
     {

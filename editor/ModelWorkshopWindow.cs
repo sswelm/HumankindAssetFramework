@@ -53,6 +53,20 @@ public abstract class ModelWorkshopWindow : EditorWindow
     static readonly string[] SplitLabels = { "–", "Split", "Tear", "Delete" }, WholeLabels = { "–", "Tear", "Delete" };   // the Splitter's row popup (a whole part cannot be split, but it can be torn)
 
     [SerializeField] string srcFile = "";
+    // the .fbx door (FbxConvert / FbxDoor, 2026-11-28): the .fbx the source copy was converted from, its texture rows (what
+    // the copy holds per material, the user's picks), and whether the picks changed since the copy was written
+    [SerializeField] string fbxSource = "";
+    [SerializeField] List<FbxTextureRow> fbxRows = new List<FbxTextureRow>();
+    [SerializeField] bool fbxRowsOutOfDate;
+    [SerializeField] bool fbxRowsExpanded;
+    // ONE TRUTH FOR THE PICKS (2026-11-28, user: a hull test pick made in the Model Cutter came back after the Model Fuser
+    // re-converted without it - each window kept its own rows, and a Re-convert in one wrote that window's picks over the
+    // other's): the copy's stamp when this window last wrote or read it; a copy rewritten since (by the other window, or
+    // by hand) reloads the picks from its sidecar before they are shown. A change to the picks can leave the GLB identical.
+    [SerializeField] string fbxCopyStamp = "";
+    [SerializeField] string fbxPicksStamp = "";
+    string fbxSyncNote = "";
+    [SerializeField] string fbxRowsRebuiltFor = "";   // the .fbx whose part rows this window read once (serialized: a recompile does not repeat it)
     [SerializeField] string outGlb = "";
     [SerializeField] bool outGlbAuto = true;   // output path is auto-derived from srcFile and TRACKS it until the user edits the field to something else (external review of PR #22)
     [SerializeField] string probedFile = "";   // the file `rows` (and the checks/preview/output path) were built from — serialized so a domain reload doesn't read surviving rows as stale (review finding 8)
@@ -146,6 +160,11 @@ public abstract class ModelWorkshopWindow : EditorWindow
     readonly Dictionary<int, Renderer> previewByNode = new Dictionary<int, Renderer>();   // node index -> its preview renderer (the identity rows and preview share)
     readonly List<Mesh> previewAssets = new List<Mesh>();                                  // built meshes, destroyed with the preview (runtime Unity objects never GC)
     readonly Dictionary<Color, Material> previewMats = new Dictionary<Color, Material>();
+    // the preview's LOOK (2026-11-28, user on the Schnellboot: "the preview looks like this while it promised to look like
+    // this" - a white flag whose texture was in the copy): the file's own materials through ModelPreview.MaterialFor, as
+    // the Model Reader and the Vehicle Lab show them - base-colour textures, the sRGB conversion of the factors, alpha
+    // modes, metallic and roughness. Its materials and decoded textures die with the preview.
+    readonly List<UnityEngine.Object> previewLookAssets = new List<UnityEngine.Object>();
     // UN-MIRROR (2026-09-19, user: "could you make it a checkbox allowing me to unmirror it?"): glTF is right-handed
     // and Unity left-handed, so handing the file's coordinates over unchanged shows the model as a MIRROR — screen-left
     // is the file's starboard. Ticking this negates X and flips every triangle to compensate, which is measured to keep
@@ -250,10 +269,12 @@ public abstract class ModelWorkshopWindow : EditorWindow
 
         using (new EditorGUILayout.HorizontalScope())
         {
-            srcFile = EditorGUILayout.TextField(new GUIContent("Source GLB", "The model to operate on. Never overwritten. A 3ds Max file (.max) is converted to name_max.glb beside it first."), srcFile);
+            srcFile = EditorGUILayout.TextField(new GUIContent("Source GLB", "The model to operate on. Never overwritten. A 3ds Max file (.max) is converted to name_max.glb beside it first, an .fbx to name_fbx.glb (with its textures: pick them in the rows that appear)."), srcFile);
             if (GUILayout.Button("…", GUILayout.Width(28)))
             {
-                string p = EditorUtility.OpenFilePanel("Choose the source GLB (or a 3ds Max file)", string.IsNullOrEmpty(srcFile) ? "D:/3DModels" : Path.GetDirectoryName(srcFile), "glb,max");
+                string p = EditorUtility.OpenFilePanel("Choose the source GLB (or a 3ds Max or FBX file)", string.IsNullOrEmpty(srcFile) ? "D:/3DModels" : Path.GetDirectoryName(srcFile), "glb,max,fbx");
+                // an .fbx is converted after this pass (its dialogs must not run inside it); the field changes when it is done
+                if (FbxConvert.IsFbx(p)) { string fbx = p; FbxDoor.ConvertLater(fbx, null, (glb, converted, same) => TookFbx(fbx, glb, converted, same)); p = null; }
                 p = MaxImport.Picked(p);   // a .max is converted to a .glb beside it; null = not converted (the user was told)
                 if (!string.IsNullOrEmpty(p)) { srcFile = p.Replace('\\', '/'); outGlbAuto = true; rows.Clear(); groupLabels.Clear(); DestroyPreview(); }
                 MaxImport.ExitGuiAfterDialogs();
@@ -261,6 +282,40 @@ public abstract class ModelWorkshopWindow : EditorWindow
         }
         // a typed .max path: a Convert button under the field
         if (MaxModel.IsMax(srcFile)) MaxImport.TypedPathGui(srcFile, glb => { srcFile = glb; outGlbAuto = true; rows.Clear(); groupLabels.Clear(); DestroyPreview(); Repaint(); });
+        // a typed .fbx path: a Convert button under the field; a converted .fbx: its texture rows
+        if (FbxConvert.IsFbx(srcFile)) { string fbx = srcFile.Trim(); FbxDoor.TypedPathGui(srcFile, (glb, converted, same) => TookFbx(fbx, glb, converted, same)); }
+        else if (fbxSource.Length > 0 && fbxRows.Count > 0 && SamePath(srcFile, FbxConvert.DefaultGlbPath(fbxSource)))
+        {
+            // the copy keeps one name whatever it holds (user 2026-11-28: "I'm confused, did it reselect the old glb?"): say
+            // where it came from and when it was last written
+            string written = "";
+            try { written = File.GetLastWriteTime(srcFile).ToString("HH:mm"); } catch (Exception) { }
+            EditorGUILayout.LabelField("Converted from " + Path.GetFileName(fbxSource) + (written.Length > 0 ? ", last written " + written : ""), EditorStyles.miniLabel);
+            SyncFbxPicks();
+            if (fbxSyncNote.Length > 0) EditorGUILayout.HelpBox(fbxSyncNote, MessageType.Info);
+            // rows built before part rows existed (a window open across the 2026-11-28 update: no part section ever showed)
+            // gain their part rows ONCE by READING the .fbx - nothing is converted or written, no dialog, no lost marks, and
+            // the picks this window holds (written or waiting) stay as they are (review of PR #328: a conversion here could ask
+            // to overwrite, drop marks, and came back after every recompile)
+            if (fbxRowsRebuiltFor != fbxSource && !fbxRows.Any(r => r.Part.Length > 0) && File.Exists(fbxSource))
+            {
+                fbxRowsRebuiltFor = fbxSource;
+                string fbx = fbxSource, sidecar = FbxConvert.SidecarPath(srcFile);
+                EditorApplication.delayCall += () =>
+                {
+                    try
+                    {
+                        EditorUtility.DisplayProgressBar("FBX file", "Reading the parts of " + Path.GetFileName(fbx) + " ...", 0.5f);
+                        var withParts = FbxConvert.RowsWithParts(fbx, sidecar, fbxRows);
+                        if (withParts != null && SamePath(fbxSource, fbx)) { fbxRows = withParts; Repaint(); }
+                    }
+                    catch (Exception e) { Debug.LogWarning("[HAF] the part rows of " + fbx + " could not be read: " + e.Message); }
+                    finally { EditorUtility.ClearProgressBar(); }
+                };
+            }
+            if (FbxDoor.RowsGui(fbxSource, fbxRows, fbxRowsOutOfDate, ref fbxRowsExpanded, out bool reconvert, selectedRow ?? "")) fbxRowsOutOfDate = true;
+            if (reconvert) { string fbx = fbxSource; FbxDoor.ConvertLater(fbx, fbxRows, (glb, converted, same) => TookFbx(fbx, glb, converted, same)); }
+        }
         // AUTO-DERIVED OUTPUT that TRACKS the source (external review of PR #22, 2026-09-07): the old
         // fill-when-empty derived exactly once — typing a source path derived from the FIRST keystroke's
         // fragment and then stuck (the reset below fires only while rows exist), so Split could write the
@@ -842,6 +897,49 @@ public abstract class ModelWorkshopWindow : EditorWindow
     // the same file with the other slash style is not read as a switch.
     static bool SamePath(string a, string b) => WorkshopRules.SamePath(a, b);
 
+    // A missing sidecar still has a version in this window. The empty field denotes a window saved before tracking it.
+    static string FbxPicksStamp(string sidecar)
+    {
+        string stamp = StampOf(sidecar);
+        return stamp.Length > 0 ? stamp : "-";
+    }
+
+    void SyncFbxPicks()
+    {
+        string copyNow = StampOf(srcFile);
+        if (copyNow.Length == 0) return;
+        string sidecar = FbxConvert.SidecarPath(srcFile);
+        string picksNow = FbxPicksStamp(sidecar);
+        if (string.IsNullOrEmpty(fbxCopyStamp)) fbxCopyStamp = copyNow;
+        if (string.IsNullOrEmpty(fbxPicksStamp)) fbxPicksStamp = picksNow;
+        if (copyNow == fbxCopyStamp && picksNow == fbxPicksStamp) return;
+        fbxCopyStamp = copyNow;
+        fbxPicksStamp = picksNow;
+        if (fbxRowsOutOfDate)
+        {
+            fbxSyncNote = "The saved FBX texture picks changed. Your pending picks are still here. Re-convert replaces the saved picks with yours.";
+            return;
+        }
+        foreach (var row in fbxRows) { row.Picked = ""; row.PickedNone = false; }
+        FbxConvert.LoadPicks(sidecar, fbxRows);
+        fbxSyncNote = "The saved FBX texture picks changed and are shown here.";
+    }
+
+    /// <summary>An .fbx converted (picked, typed, or written again with new textures): the tool goes on with its copy, a new
+    /// pick as for any other source (the list, the marks and the preview of the old one are dropped) - unless the copy this
+    /// tool already works on was left untouched (`unchanged`: the same bytes), when the part list, marks and preview stay.</summary>
+    void TookFbx(string fbx, string glb, List<FbxTextureRow> converted, bool unchanged)
+    {
+        bool same = unchanged && SamePath(srcFile, glb);
+        fbxCopyStamp = StampOf(glb); fbxPicksStamp = FbxPicksStamp(FbxConvert.SidecarPath(glb)); fbxSyncNote = "";
+        // another .fbx: its texture list starts closed (it opens by itself when a texture is missing); the same one written
+        // again keeps the list as the user left it
+        if (!SamePath(fbxSource, fbx)) fbxRowsExpanded = false;
+        srcFile = glb; fbxSource = fbx.Replace('\\', '/'); fbxRows = converted ?? new List<FbxTextureRow>(); fbxRowsOutOfDate = false;
+        if (!same) { outGlbAuto = true; rows.Clear(); groupLabels.Clear(); DestroyPreview(); }
+        Repaint();
+    }
+
     // The merge-distance row: a square-root slider plus a box that takes decimals (rules in WorkshopRules). True when
     // the user changed the value this pass, by dragging or by committing a typed number (Enter or focus loss).
     // THE BOX'S TEXT IS THE WINDOW'S, NOT UNITY'S (review of PR #324): a DelayedTextField keeps its own edit buffer
@@ -1008,7 +1106,11 @@ public abstract class ModelWorkshopWindow : EditorWindow
                 return;
             }
             EditorUtility.DisplayProgressBar("Model Workshop", "Building the preview…", 0.4f);
-            var parts = GlbDisconnectedParts.ExtractAll(File.ReadAllBytes(srcFile));
+            byte[] glb = File.ReadAllBytes(srcFile);
+            var parts = GlbDisconnectedParts.ExtractAll(glb, previewMaterials: true);
+            var look = ModelPreview.LookOnly(glb);
+            var lookTextures = new Dictionary<int, Texture2D>(); var lookMaterials = new Dictionary<int, Material>();
+            var untexturedMaterials = new Dictionary<int, Material>();
             inst = new GameObject("__workshopPreview") { hideFlags = HideFlags.HideAndDontSave };
             var sh = Shader.Find("Standard") ?? Shader.Find("Unlit/Color");
             foreach (var g in parts)
@@ -1018,6 +1120,12 @@ public abstract class ModelWorkshopWindow : EditorWindow
                 float sx = unmirror ? -1f : 1f;
                 for (int i = 0; i < verts.Length; i++) verts[i] = new Vector3(sx * g.Positions[i * 3], g.Positions[i * 3 + 1], g.Positions[i * 3 + 2]);
                 mesh.vertices = verts;
+                if (g.Uvs != null && g.Uvs.Length == verts.Length * 2)
+                {
+                    var uv = new Vector2[verts.Length];
+                    for (int i = 0; i < uv.Length; i++) uv[i] = new Vector2(g.Uvs[i * 2], 1f - g.Uvs[i * 2 + 1]);   // glTF's V runs down (ModelPreview.Build)
+                    mesh.uv = uv;
+                }
                 int subs = Math.Max(1, g.PrimitiveStart.Length);
                 mesh.subMeshCount = subs;
                 var mats = new Material[subs];
@@ -1027,7 +1135,11 @@ public abstract class ModelWorkshopWindow : EditorWindow
                     var tri = new int[Math.Max(0, end - start)]; Array.Copy(g.Triangles, start, tri, 0, tri.Length);
                     if (unmirror) for (int t = 0; t + 2 < tri.Length; t += 3) { int tmp = tri[t + 1]; tri[t + 1] = tri[t + 2]; tri[t + 2] = tmp; }
                     mesh.SetTriangles(tri, s, false);
-                    mats[s] = PreviewMaterial(sh, s < g.PrimitiveColour.Length ? g.PrimitiveColour[s] : null);
+                    int mi = g.PrimitiveMaterial != null && s < g.PrimitiveMaterial.Length ? g.PrimitiveMaterial[s] : -1;
+                    bool textured = g.PrimitiveHasUv != null && s < g.PrimitiveHasUv.Length && g.PrimitiveHasUv[s];
+                    mats[s] = mi >= 0 && mi < look.Materials.Count
+                        ? ModelPreview.MaterialFor(look, mi, textured, sh, lookTextures, textured ? lookMaterials : untexturedMaterials, previewLookAssets)
+                        : PreviewMaterial(sh, s < g.PrimitiveColour.Length ? g.PrimitiveColour[s] : null);
                 }
                 mesh.RecalculateNormals(); mesh.RecalculateBounds();
                 previewAssets.Add(mesh);
@@ -1095,13 +1207,12 @@ public abstract class ModelWorkshopWindow : EditorWindow
         Repaint();
     }
 
-    // One material per distinct base colour, shared across the preview (a 1,400-part liner has a dozen colours).
-    // COLOUR SPACE, measured 2026-09-19 (drill_colour_space.py) and deliberately NOT changed: glTF stores
-    // baseColorFactor in LINEAR space and this project renders in Gamma, so the honest conversion would brighten every
-    // flat colour (a charcoal of 0.137 would display at 0.406). The OLD Blender/FBX preview handed Unity the linear
-    // number unconverted — checked material by material on the Salegs Revenge, all twelve identical — so converting
-    // here would not restore anything, it would make the Workshop disagree with every other preview in the toolkit.
-    // Bake-time tone is the albedoBrightness / albedoSaturation dials' job, not this window's.
+    // The FALLBACK look, for a primitive without a material (every other primitive takes the file's own material through
+    // ModelPreview.MaterialFor since 2026-11-28): one material per distinct base colour, shared across the preview.
+    // COLOUR SPACE: this used to be every part's look, the linear factor shown unconverted, on a 2026-09-19 reading of the
+    // Blender/FBX preview FILES. That was the wrong layer: on 2026-10-03 Unity's own import of those files was measured to
+    // convert them to sRGB (ModelPreview.MaterialFor's note), so the unconverted look was darker and more saturated than
+    // every other preview (the Schnellboot's pale hull showed as a deep blue). Only white reaches this fallback now.
     Material PreviewMaterial(Shader sh, float[] rgb)
     {
         var c = rgb != null && rgb.Length >= 3 ? new Color(rgb[0], rgb[1], rgb[2]) : Color.white;
@@ -1125,6 +1236,8 @@ public abstract class ModelWorkshopWindow : EditorWindow
         previewAssets.Clear();
         foreach (var m in previewMats.Values) if (m != null) DestroyImmediate(m);
         previewMats.Clear();
+        foreach (var a in previewLookAssets) if (a != null) DestroyImmediate(a);
+        previewLookAssets.Clear();
         flatShare = null; flatShareFor = null;
         if (pru != null) { pru.Cleanup(); pru = null; }
     }

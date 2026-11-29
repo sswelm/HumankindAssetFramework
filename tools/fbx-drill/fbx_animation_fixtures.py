@@ -239,3 +239,30 @@ def fixtures():
     rig = Rig(200, 201, 300)
     rig.animate(1, 'Lcl Translation', 'X', [[]], [[]])
     yield anim_scene('anim_nokeys_fallback', [null(1, 'A')] + rig.objects, [connect(1, 0)] + rig.conns)
+
+    # ---- curve nodes without any curve in the file (Maya's empty take - the Sultanhisar torpedo boat, 2026-11-28): Blender
+    # makes an empty action per object, the exporter drops every (constant, unanimated) channel and writes no animation.
+    # One stack over a parent and its child (T/R/S nodes, defaults that differ from the transform), two stacks over two
+    # objects; beside a keyed curve, or on a bone, it stays Blender's by name
+    rig = Rig(200, 201, 300)
+    rig.animate(1, 'Lcl Translation', '', [[]], [], defaults=(5, 6, 7))
+    rig.animate(1, 'Lcl Rotation', '', [[]], [], defaults=(10, 20, 30))
+    rig.animate(1, 'Lcl Scaling', '', [[]], [], defaults=(2, 2, 2))
+    rig.animate(2, 'Lcl Translation', '', [[]], [])
+    objects = [model(1, 'Hull', vec('Lcl Translation', 1, 2, 3), vec('Lcl Rotation', 0, 45, 0)), geometry(30, 'HullGeo', TRI, TRI_F),
+               model(2, 'Funnel', vec('Lcl Translation', 0, 1, 0)), geometry(31, 'FunnelGeo', TRI, TRI_F)]
+    conns = [connect(1, 0), connect(30, 1), connect(2, 1), connect(31, 2)]
+    yield anim_scene('anim_empty_nodes', objects + rig.objects, conns + rig.conns)
+    first = Rig(200, 201, 300, 'Take 001'); second = Rig(210, 211, 400, 'Take 002')
+    first.animate(1, 'Lcl Rotation', '', [[]], [])
+    second.animate(2, 'Lcl Scaling', '', [[]], [], defaults=(1, 1, 1))
+    second.animate(1, 'Lcl Translation', '', [[]], [])
+    yield anim_scene('anim_empty_nodes_two_stacks', objects + first.objects + second.objects, conns + first.conns + second.conns)
+    rig = Rig(200, 201, 300)
+    rig.animate(1, 'Lcl Translation', '', [[]], [])
+    rig.animate(2, 'Lcl Translation', 'X', f24(0, 24), [[0, 1]])
+    yield anim_scene('anim_empty_beside_keys_fallback', objects + rig.objects, conns + rig.conns)
+    bones, bconns = bone_rig()
+    rig = Rig(200, 201, 300)
+    rig.animate(11, 'Lcl Rotation', '', [[]], [])
+    yield anim_scene('anim_empty_bone_fallback', bones + rig.objects, bconns + rig.conns)

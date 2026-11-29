@@ -5,6 +5,27 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Model Cutter and Model Fuser: textures per part, a textured preview, a loud Re-convert** (2026-11-28, user on the
+  SchnellBoat: "the preview looks like this while it promised to look like this"; "yes, we need that feature"). Click a
+  part row and give that part alone its own texture (a copy of its material), where the FBX shares a material between
+  things the original textured differently (wooden planks and lifeboats). The preview now shows the copy's textures and
+  its colours as the other previews do (it drew flat colours, too dark, and no texture). Waiting picks show a yellow
+  warning with a large Re-convert; the two windows show the same picks.
+- **Model Cutter and Model Fuser: `.fbx` files, with their textures** (2026-11-28, user: "a way to import the fbx +
+  tga 3d files directly in our tools ... an additional field where you can select the texture"). The source picker
+  takes an `.fbx`: the native FBX reader converts it to `name_fbx.glb` beside it (what Blender's import and glTF
+  export would write), and a **Textures** list under the source field shows each material's texture: from the FBX,
+  MISSING, or none. Any material can be given a `.png`, `.jpg` or `.tga` (or None), then **Re-convert**. The picks are
+  kept in `name_fbx.textures.json` beside the copy. **Texture folder…** looks every missing texture up by file name in
+  a folder you pick (subfolders too; `.png`/`.jpg`/`.tga` of the same name also count). A mesh that Blender's own glTF
+  export would shade differently (a repeated edge under custom normals: a Blender bug) is converted with the FBX's
+  normals, and the report names it. A texture the reader cannot write as Blender would (BMP, TIFF, PSD, DDS) no longer
+  refuses the model in the door: its row says UNSUPPORTED and takes a pick. See [Editor-Tools.md](../docs/Editor-Tools.md).
+- **FBX reader: TGA textures and empty animation takes** (2026-11-28). A TGA texture is read as Blender 5.1 reads it
+  and written as PNG (before, such a file was left to Blender). A file whose curve nodes hold no curve at all (Maya's
+  empty take) is read as no animation. Both match Blender's own export (the TGA and FBX model drills). The Vehicle Lab
+  and the Model Factory now read such an `.fbx` in C# instead of through Blender: the Sultanhisar torpedo boat
+  (a 24-bit TGA, an empty take) converts in 2.4 s.
 - **Vehicle Lab: a Deck role with its own reduce dial** (2026-11-27, user request). Decks can be marked **Deck**
   (dropdown, or key **K**) and cut by a **Deck reduce (%)** slider in Vertices control, welded and collapsed like
   Body but on their own dial, with their own Show-only filter. A reduce percentage counts from what a part holds: on
