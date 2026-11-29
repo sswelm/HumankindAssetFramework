@@ -120,7 +120,7 @@ public static class FbxConvert
         }
         // a PART row per (part, material) it draws, after the material rows: what a pick on that part alone starts from
         var materialRows = rows.ToList();
-        var partRows = new Dictionary<string, FbxTextureRow>(StringComparer.Ordinal);
+        var partRows = new Dictionary<(string part, string material), FbxTextureRow>();
         foreach (var node in model.Nodes)
         {
             if (node.Mesh < 0 || node.Mesh >= model.Meshes.Count || node.Name.Length == 0) continue;
@@ -130,7 +130,7 @@ public static class FbxConvert
                 // a primitive WITHOUT a material (the SchnellBoat's wooden planks, wood_plane_*: drawn white, listed nowhere)
                 // gets a part row of material "": a pick there gives the part a material of its own
                 var mr = p.Material >= 0 ? materialRows[p.Material] : null;
-                string key = node.Name + "\t" + (mr?.Material ?? "");
+                var key = (node.Name, mr?.Material ?? "");
                 if (!partRows.TryGetValue(key, out var pr))
                 {
                     pr = mr != null

@@ -409,6 +409,17 @@ public class FbxConvertTests : IDisposable
     }
 
     [Fact]
+    public void Part_and_material_names_with_tabs_still_get_separate_rows()
+    {
+        var scene = Scene(new[] { Material(100, "Oak"), Material(101, "Deck\tOak") }, new FbxNode[0], new FbxNode[0]);
+        scene.Objects.Single(x => x.Name == "Obj0").Name = "Bow\tDeck";
+        scene.Objects.Single(x => x.Name == "Obj1").Name = "Bow";
+        FbxConvert.Read(scene, out var rows, out _);
+        Assert.Contains(rows, r => r.Part == "Bow\tDeck" && r.Material == "Oak");
+        Assert.Contains(rows, r => r.Part == "Bow" && r.Material == "Deck\tOak");
+    }
+
+    [Fact]
     public void A_part_pick_starts_from_its_material_as_the_material_row_left_it()
     {
         var m = FbxConvert.Read(Shared(), out var rows, out _);
