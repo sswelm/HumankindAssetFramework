@@ -464,7 +464,8 @@ on that copy. The Vehicle Lab and the Model Factory take an `.fbx` directly, as 
   `Material #286` with the dark deck. Part picks are kept in the same file, under `parts`.
 - **Re-convert** writes the picks into the copy. While picks wait, a yellow warning with a large **Re-convert** button
   says so; nothing reaches the copy, the Fuser or a bake before that. The Cutter and the Fuser show the same picks: a
-  pick saved in one window reloads in the other, even when the GLB is unchanged.
+  pick saved in one window reloads in the other, even when the GLB is unchanged. If that window has pending picks, it
+  keeps them and tells you that Re-convert will replace the saved picks.
 - **The preview** shows the copy's own materials: textures, and colours as the Model Reader and the Vehicle Lab show
   them. Before 2026-11-28 it drew one flat colour per part, never a texture, and too dark.
 - **Texture folder…** (under the rows) looks up MISSING, UNREADABLE and UNSUPPORTED textures by file name.

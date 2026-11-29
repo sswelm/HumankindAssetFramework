@@ -66,7 +66,7 @@ public abstract class ModelWorkshopWindow : EditorWindow
     [SerializeField] string fbxCopyStamp = "";
     [SerializeField] string fbxPicksStamp = "";
     string fbxSyncNote = "";
-    string fbxRowsRebuiltFor = "";   // the .fbx whose old rows this window rebuilt once (not serialized: once per session)
+    [SerializeField] string fbxRowsRebuiltFor = "";   // the .fbx whose part rows this window read once (serialized: a recompile does not repeat it)
     [SerializeField] string outGlb = "";
     [SerializeField] bool outGlbAuto = true;   // output path is auto-derived from srcFile and TRACKS it until the user edits the field to something else (external review of PR #22)
     [SerializeField] string probedFile = "";   // the file `rows` (and the checks/preview/output path) were built from — serialized so a domain reload doesn't read surviving rows as stale (review finding 8)
@@ -294,13 +294,24 @@ public abstract class ModelWorkshopWindow : EditorWindow
             SyncFbxPicks();
             if (fbxSyncNote.Length > 0) EditorGUILayout.HelpBox(fbxSyncNote, MessageType.Info);
             // rows built before part rows existed (a window open across the 2026-11-28 update: no part section ever showed)
-            // are rebuilt ONCE from the .fbx with the picks kept beside the copy - the copy's bytes do not change, so no
-            // dialog and no lost marks; never with picks still waiting, never twice for one .fbx in this window
-            if (!fbxRowsOutOfDate && fbxRowsRebuiltFor != fbxSource && !fbxRows.Any(r => r.Part.Length > 0) && File.Exists(fbxSource))
+            // gain their part rows ONCE by READING the .fbx - nothing is converted or written, no dialog, no lost marks, and
+            // the picks this window holds (written or waiting) stay as they are (review of PR #328: a conversion here could ask
+            // to overwrite, drop marks, and came back after every recompile)
+            if (fbxRowsRebuiltFor != fbxSource && !fbxRows.Any(r => r.Part.Length > 0) && File.Exists(fbxSource))
             {
                 fbxRowsRebuiltFor = fbxSource;
-                string fbx = fbxSource;
-                FbxDoor.ConvertLater(fbx, null, (glb, converted, same) => TookFbx(fbx, glb, converted, same));
+                string fbx = fbxSource, sidecar = FbxConvert.SidecarPath(srcFile);
+                EditorApplication.delayCall += () =>
+                {
+                    try
+                    {
+                        EditorUtility.DisplayProgressBar("FBX file", "Reading the parts of " + Path.GetFileName(fbx) + " ...", 0.5f);
+                        var withParts = FbxConvert.RowsWithParts(fbx, sidecar, fbxRows);
+                        if (withParts != null && SamePath(fbxSource, fbx)) { fbxRows = withParts; Repaint(); }
+                    }
+                    catch (Exception e) { Debug.LogWarning("[HAF] the part rows of " + fbx + " could not be read: " + e.Message); }
+                    finally { EditorUtility.ClearProgressBar(); }
+                };
             }
             if (FbxDoor.RowsGui(fbxSource, fbxRows, fbxRowsOutOfDate, ref fbxRowsExpanded, out bool reconvert, selectedRow ?? "")) fbxRowsOutOfDate = true;
             if (reconvert) { string fbx = fbxSource; FbxDoor.ConvertLater(fbx, fbxRows, (glb, converted, same) => TookFbx(fbx, glb, converted, same)); }
@@ -896,19 +907,22 @@ public abstract class ModelWorkshopWindow : EditorWindow
     void SyncFbxPicks()
     {
         string copyNow = StampOf(srcFile);
+        if (copyNow.Length == 0) return;
         string sidecar = FbxConvert.SidecarPath(srcFile);
         string picksNow = FbxPicksStamp(sidecar);
+        if (string.IsNullOrEmpty(fbxCopyStamp)) fbxCopyStamp = copyNow;
         if (string.IsNullOrEmpty(fbxPicksStamp)) fbxPicksStamp = picksNow;
         if (copyNow == fbxCopyStamp && picksNow == fbxPicksStamp) return;
-
-        foreach (var row in fbxRows) { row.Picked = ""; row.PickedNone = false; }
-        FbxConvert.LoadPicks(sidecar, fbxRows);
-        fbxSyncNote = fbxCopyStamp.Length == 0 ? ""
-            : fbxRowsOutOfDate ? "The saved FBX texture picks changed. They are shown here and your pending picks were discarded."
-            : "The saved FBX texture picks changed and are shown here.";
         fbxCopyStamp = copyNow;
         fbxPicksStamp = picksNow;
-        fbxRowsOutOfDate = false;
+        if (fbxRowsOutOfDate)
+        {
+            fbxSyncNote = "The saved FBX texture picks changed. Your pending picks are still here. Re-convert replaces the saved picks with yours.";
+            return;
+        }
+        foreach (var row in fbxRows) { row.Picked = ""; row.PickedNone = false; }
+        FbxConvert.LoadPicks(sidecar, fbxRows);
+        fbxSyncNote = "The saved FBX texture picks changed and are shown here.";
     }
 
     /// <summary>An .fbx converted (picked, typed, or written again with new textures): the tool goes on with its copy, a new

@@ -1306,7 +1306,7 @@ public static partial class GlbDisconnectedParts
             int uvAcc = -1;
             if (previewMaterials)
             {
-                int mi = primitive.Value<int?>("material") ?? -1;
+                int mi = CosmeticIndex(primitive["material"]);
                 geo.PrimitiveMaterial[pi] = mi;
                 uvAcc = BaseColourUvAccessor(materials, mi, primitive);
             }
@@ -1345,16 +1345,19 @@ public static partial class GlbDisconnectedParts
         return geo;
     }
 
+    /// <summary>A glTF index for the preview's look. Ignore malformed values, including integers larger than Int32.</summary>
+    static int CosmeticIndex(JToken t) => t?.Type == JTokenType.Integer && int.TryParse(t.ToString(), out int value) && value >= 0 ? value : -1;
+
     static int BaseColourUvAccessor(JArray materials, int material, JObject primitive)
     {
         if (materials == null || material < 0 || material >= materials.Count) return -1;
         var pbr = (materials[material] as JObject)?["pbrMetallicRoughness"] as JObject;
-        if (!(pbr?["baseColorTexture"] is JObject texture) || texture["index"]?.Type != JTokenType.Integer) return -1;
+        if (!(pbr?["baseColorTexture"] is JObject texture) || CosmeticIndex(texture["index"]) < 0) return -1;
         var coord = texture["texCoord"];
-        int set = 0;
-        if (coord != null && (coord.Type != JTokenType.Integer || !int.TryParse(coord.ToString(), out set) || set < 0)) return -1;
+        int set = coord == null ? 0 : CosmeticIndex(coord);
+        if (set < 0) return -1;
         var accessor = (primitive["attributes"] as JObject)?["TEXCOORD_" + set.ToString(System.Globalization.CultureInfo.InvariantCulture)];
-        return accessor?.Type == JTokenType.Integer && int.TryParse(accessor.ToString(), out int index) ? index : -1;
+        return CosmeticIndex(accessor);
     }
 
     // The primitive's material base colour factor as RGB; white for a material without one. Never throws: the colour
