@@ -125,10 +125,28 @@ echo "$COUT" | grep -E "^FAIL"
 [ "$rc" -eq 0 ] || { echo "FAIL — GLB writer drill: a source carries an extensions/extras object at a path the model does not (it would be dropped on write)"; exit 1; }
 echo "sources: $(echo "$COUT" | grep '^CARRIED' | cut -f2-)"
 
-# ---- write
+# ---- write, and read the originals for step 1
+# A SOURCE MAY CHANGE UNDER THE DRILL (2026-11-30: the user fused ship_ee_split_fused.glb again between the write and the
+# read of the originals, and the drill blamed the writer: "tris 907121 vs 907264"; alone, minutes later, it passed). Every
+# source's size and write time are taken before the write and after the read of the originals. When one differs, both
+# are done again, three times at most, and the files are named. A difference with every stamp the same is the writer's.
 WRITTEN="$WTMP/written"
-WOUT=$("${HOST[@]}" "$WTMP/write.exe" "$WRITTEN" "${UNIQUE[@]}" 2>&1); rc=$?
-WOUT=$(printf '%s' "$WOUT" | LC_ALL=C sed 's/\xEF\xBB\xBF//g')
+source_stamps() { stat -c '%n	%s	%y' "${UNIQUE[@]}" 2>&1; }
+attempt=0; CHANGED_NOTE=""
+while :; do
+  attempt=$((attempt + 1)); rm -rf "$WRITTEN"
+  STAMPS_BEFORE=$(source_stamps)
+  WOUT=$("${HOST[@]}" "$WTMP/write.exe" "$WRITTEN" "${UNIQUE[@]}" 2>&1); rc=$?
+  WOUT=$(printf '%s' "$WOUT" | LC_ALL=C sed 's/\xEF\xBB\xBF//g')
+  ORIG=$("${HOST[@]}" "$WTMP/read.exe" "${UNIQUE[@]}" 2>&1); ORIG=$(printf '%s' "$ORIG" | LC_ALL=C sed 's/\xEF\xBB\xBF//g')
+  STAMPS_AFTER=$(source_stamps)
+  [ "$STAMPS_BEFORE" != "$STAMPS_AFTER" ] || break
+  CHANGED=$(printf '%s\n' "$STAMPS_AFTER" | grep -vxFf <(printf '%s\n' "$STAMPS_BEFORE") | cut -f1 | tr '\n' ' ')
+  [ -n "$CHANGED" ] || CHANGED="(a source is gone) "
+  [ "$attempt" -lt 3 ] || { echo "FAIL — GLB writer drill: source(s) changed under the drill in each of three attempts, so the writer was NOT judged: ${CHANGED}- run it again when nothing writes them"; exit 1; }
+  echo "NOTE — changed while the drill wrote and read it (attempt $attempt of 3; written and read again): $CHANGED"
+  CHANGED_NOTE="; a source changed under the drill in $attempt attempt(s), written and read again"
+done
 echo "$WOUT" | grep -E "^FAIL|^DIFF"
 n_wrote=$(echo "$WOUT" | grep -c "^WROTE")
 [ "$rc" -eq 0 ] || { echo "FAIL — GLB writer drill: a file could not be written, or read back differently from its source ($n_wrote of ${#UNIQUE[@]} written)"; exit 1; }
@@ -145,7 +163,6 @@ for l in "${SAMPLES_EXPECT[@]}"; do
 done
 
 # ---- 1. the reader's view of the originals and of the written copies must agree on every value
-ORIG=$("${HOST[@]}" "$WTMP/read.exe" "${UNIQUE[@]}" 2>&1); ORIG=$(printf '%s' "$ORIG" | LC_ALL=C sed 's/\xEF\xBB\xBF//g')
 mapfile -t WFILES < <(ls "$WRITTEN"/*.glb)
 BACK=$("${HOST[@]}" "$WTMP/read.exe" "${WFILES[@]}" 2>&1); rc=$?; BACK=$(printf '%s' "$BACK" | LC_ALL=C sed 's/\xEF\xBB\xBF//g')
 echo "$BACK" | grep -E "^FAIL"
@@ -168,6 +185,6 @@ BOUT=$(LC_ALL=C sed 's/\xEF\xBB\xBF//g' "$TMPD/blender_raw.txt")
 printf '%s\n' "$BOUT" > "$TMPD/blender.txt"
 python "$ROOT/tools/glb-reader-drill/compare.py" "$TMPD/orig.txt" "$TMPD/blender.txt" --basename | grep -E "^FAIL|^PASS |^COMPARED"
 python "$ROOT/tools/glb-reader-drill/compare.py" "$TMPD/orig.txt" "$TMPD/blender.txt" --basename > /dev/null || { echo "FAIL — GLB writer drill: Blender reads a written file differently from its original"; exit 1; }
-RESULT="PASS — GLB writer drill: $n_wrote files written and read back equal to their originals field by field ($REGISTRY_NOTE, ${#FIXTURES[@]} fixtures, $SAMPLES_NOTE); Blender reads ${#SAMPLE[@]} written file(s) as it read the originals$( [ "$N_LEFT" -eq 0 ] || echo "; $N_LEFT file(s) LEFT to Blender by name (a required extension), not written" )"
+RESULT="PASS — GLB writer drill: $n_wrote files written and read back equal to their originals field by field ($REGISTRY_NOTE, ${#FIXTURES[@]} fixtures, $SAMPLES_NOTE); Blender reads ${#SAMPLE[@]} written file(s) as it read the originals$( [ "$N_LEFT" -eq 0 ] || echo "; $N_LEFT file(s) LEFT to Blender by name (a required extension), not written" )$CHANGED_NOTE"
 [ "$N_REGISTRY" -gt 0 ] || { echo "SKIP — ${RESULT#PASS — } | the registry population was NOT drilled: no existing registry model files at $PROJECT (set HAF_UNITY_PROJECT)"; exit 3; }
 echo "$RESULT"

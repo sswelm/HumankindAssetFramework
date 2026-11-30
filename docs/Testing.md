@@ -548,6 +548,23 @@ The same parity run showed the gate could not pass on this fix alone: the FBX mo
 next section and stood in its texture search until the step limit (1,800 s). The two fixes go in together. The
 vehicle_rig drill, 1,771 s when it passed that day, also ran into the limit (1,803 s) with the registry's new recipes.
 
+**A source that changes under the drill (2026-11-30).** The registry is live: its files are rewritten while a parity
+run reads them. In the parity run of the review round of PR #329 the user fused `ship_ee_split_fused.glb` again
+between the writer drill's write and its read of the originals, and the drill blamed the writer (`tris C# 907121 vs
+Blender 907264`, the second number being the written copy's). Alone, minutes later, the same drill passed on the same
+code. The writer drill now takes every source's size and write time before the write and after the read of the
+originals. When one differs, it names the file and does both again, three times at most; after three it fails saying
+the writer was NOT judged. A difference with every stamp the same is the writer's, as before. Tried on a throwaway
+project with one model swapped every 0.2 s (`Box.glb` and `Duck.glb` in turn): the old script failed as above, the new
+one named the file in each of three attempts and failed by that name, and with the swaps stopped after the first
+attempt it passed, the result line saying a source had changed.
+
+**Not covered here:** the other drills read the same live files and have no such check; a file rewritten while one of
+them reads it can still fail that drill. A change between the drill's first questions (which files are left, the
+source guard) and the write is not caught either. The oracle tests failed in the same run on a 120 s limit for one
+shell call, with the user's fuse and thirteen drills on the machine; alone they ran in 412 s and passed. That limit
+is a hang guard and was not widened.
+
 **Not covered:** the reader still cannot read a file that requires `KHR_texture_transform`; LEFT only says so
 truthfully. What the LEFT file looks like after the Blender route is not held by these drills. Why the first query
 came back empty is not known.
