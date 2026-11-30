@@ -121,4 +121,63 @@ public class HafModelLoaderTests
         var deploy = BlenderDeployInProcess.Run(path, output, BlenderDeployInProcess.Argv("0", "24", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""));
         Assert.Equal(leave, deploy.UseBlender); Assert.False(deploy.Written); Assert.False(File.Exists(output));
     }
+
+    [Fact]
+    public void A_stopped_texture_search_is_remembered_for_the_file_as_it_was_read_and_the_refusal_names_a_way_that_works()
+    {
+        // search_cut.fbx: its colour texture names nowhere\deck.png, which is searched for. search_cut_leave.fbx: the same,
+        // and a metallic texture repeating four times - a named leave of the reader (Blender writes it as
+        // KHR_texture_transform, found or not: a metallic map that is not found is still written, white).
+        // Review of PR #329: none of this had a test.
+        string dir = Path.Combine(Path.GetTempPath(), "haf-loader-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(dir, "sub"));
+        string name = "boat-" + Guid.NewGuid().ToString("N") + ".fbx", fbx = Path.Combine(dir, name);
+        var said = new System.Collections.Generic.List<string>(); var before = HafModelLoader.Notice;
+        try
+        {
+            File.Copy(Fixture("search_cut"), fbx);
+            HafModelLoader.Notice = m => { if (m.StartsWith(name, StringComparison.Ordinal)) lock (said) said.Add(m); };
+            Assert.Null(HafModelLoader.SearchCutOf(Path.Combine(dir, "boat.glb")));       // another kind of file
+            Assert.Null(HafModelLoader.SearchCutOf(Path.Combine(dir, "absent.fbx")));     // one the reader cannot read: Blender's to judge
+            Assert.Null(HafModelLoader.BlenderSearchRefusal(Path.Combine(dir, "absent.fbx")));
+
+            HafModelLoader.SearchBudgetOverride = 1;   // the folder itself, the .fbx and sub are three entries: the walk stops
+            string cut = HafModelLoader.SearchCutOf(fbx, out string leave);
+            Assert.Contains("1 texture file(s) not found in the first 1 files and folders of " + dir + " (deck.png)", cut);
+            Assert.Null(leave);
+            Assert.Equal(new[] { name + ": " + cut }, said.ToArray());                    // said once, by the read
+            string refusal = HafModelLoader.BlenderSearchRefusal(fbx);
+            Assert.StartsWith(name + " goes to Blender here, and Blender would search a whole drive", refusal);
+            Assert.Contains("Open the .fbx in the Model Cutter or the Model Fuser instead", refusal);
+            Assert.EndsWith("\n\n" + cut, refusal);
+
+            // the last read's answer while the file is as that read found it: no second read (nothing is said again) ...
+            HafModelLoader.SearchBudgetOverride = 1000;
+            Assert.Equal(cut, HafModelLoader.SearchCutOf(fbx));
+            Assert.Single(said);
+            // ... and a file written since is read again: at this budget the walk ends, the texture is simply not there
+            File.SetLastWriteTimeUtc(fbx, File.GetLastWriteTimeUtc(fbx).AddMinutes(1));
+            Assert.Null(HafModelLoader.SearchCutOf(fbx));
+            Assert.Null(HafModelLoader.BlenderSearchRefusal(fbx));
+
+            // a file the reader leaves by name is one the door refuses too: the refusal does not send the user there
+            File.Copy(Fixture("search_cut_leave"), fbx, true);
+            File.SetLastWriteTimeUtc(fbx, File.GetLastWriteTimeUtc(fbx).AddMinutes(2));
+            HafModelLoader.SearchBudgetOverride = 1;
+            Assert.Null(HafModelLoader.Read(fbx, out string named));
+            Assert.Contains("KHR_texture_transform", named);
+            cut = HafModelLoader.SearchCutOf(fbx, out leave);
+            Assert.Contains("2 texture file(s) not found in the first 1 files and folders of " + dir + " (deck.png, metal.png)", cut); Assert.Contains("KHR_texture_transform", leave);
+            refusal = HafModelLoader.BlenderSearchRefusal(fbx);
+            Assert.StartsWith(name + " is left to Blender by name (", refusal);
+            Assert.Contains("The Model Cutter and the Model Fuser cannot convert it either", refusal);
+            Assert.DoesNotContain("instead", refusal);
+            Assert.EndsWith("\n\n" + cut, refusal);
+        }
+        finally
+        {
+            HafModelLoader.SearchBudgetOverride = null; HafModelLoader.Notice = before;
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
 }

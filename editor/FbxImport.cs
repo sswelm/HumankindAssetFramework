@@ -132,7 +132,7 @@ public static class FbxImport
 
     public static Scene Read(string path) => Build(FbxDocument.Read(path), Path.GetDirectoryName(Path.GetFullPath(path)) ?? "");
 
-    /// <summary>Read with the texture search's budget given (FbxMaterials.TextureSearch): for the drills and the tests.</summary>
+    /// <summary>Read with the texture search's budget given (FbxMaterials.TextureSearch): HafModelLoader's tests.</summary>
     internal static Scene Read(string path, int searchBudget) => Build(FbxDocument.Read(path), Path.GetDirectoryName(Path.GetFullPath(path)) ?? "", searchBudget);
 
     public static Scene Build(FbxScene s) => Build(s.Document);

@@ -1772,17 +1772,21 @@ public class VehicleLabWindow : EditorWindow
             if (!ProbeInProcess(out nativeRows, out builtPreview, out builtObjects, out bool useBlender))
             {
                 if (!useBlender) return;   // failed: session intact, error already in status/Console
-                // Blender's FBX importer searches the whole directory tree for every texture it does not find, with no
-                // budget (2026-11-30: a destroyer whose nine procedural maps climb to D:\ - hours). The reader has just
-                // read the file and knows: stop here, with the way that works
-                string wholeDrive = BlenderSearchRefusal(srcFile) ?? (string.IsNullOrWhiteSpace(srcFile2) ? null : BlenderSearchRefusal(srcFile2.Trim()));
-                if (wholeDrive != null)
-                {
-                    status = "VEHICLE ERROR: " + wholeDrive; Debug.LogError("[VehicleLab] probe: " + wholeDrive);
-                    if (!headless) EditorUtility.DisplayDialog("Vehicle Lab", wholeDrive, "OK");
-                    return;
-                }
                 inProcess = false;
+            }
+        }
+        if (!inProcess)
+        {
+            // Blender's FBX importer searches the whole directory tree for every texture it does not find, with no
+            // budget (2026-11-30: a destroyer whose nine procedural maps climb to D:\ - hours). The reader knows (it has
+            // just read the file, or reads it now): stop here, with the way that works. On EVERY way to Blender - also
+            // with an .obj or .blend as the other model, where no in-process probe ran (review of PR #329)
+            string wholeDrive = HafModelLoader.BlenderSearchRefusal(srcFile) ?? (string.IsNullOrWhiteSpace(srcFile2) ? null : HafModelLoader.BlenderSearchRefusal(srcFile2.Trim()));
+            if (wholeDrive != null)
+            {
+                status = "VEHICLE ERROR: " + wholeDrive; Debug.LogError("[VehicleLab] probe: " + wholeDrive);
+                if (!headless) EditorUtility.DisplayDialog("Vehicle Lab", wholeDrive, "OK");
+                return;
             }
         }
         using var stagedPreview = inProcess ? null : new ProbePreviewStage(Path.GetDirectoryName(prevFull));
@@ -3186,16 +3190,6 @@ public class VehicleLabWindow : EditorWindow
 
     HafModel[] PreviewModels(VehicleProbe.Input input) => input.Second != null ? new[] { input.Model, input.Second } : new[] { input.Model };
     float[] PreviewBrightness(VehicleProbe.Input input) => new[] { model1Bright, input.Second != null ? model2Bright : 1f };
-
-    /// <summary>Why this .fbx is not handed to Blender: its last read stopped a texture search (HafModelLoader.SearchCutOf),
-    /// and Blender's importer would run that search to its end. Null for any other file.</summary>
-    static string BlenderSearchRefusal(string path)
-    {
-        string cut = HafModelLoader.SearchCutOf(path);
-        if (cut == null) return null;
-        return Path.GetFileName(path) + " needs Blender here (it is animated or skinned), and Blender would search a whole drive for textures that are not there - hours. "
-            + "Open the .fbx in the Model Cutter or the Model Fuser instead: it converts in seconds, and the Lab takes the _fbx.glb written beside it.\n\n" + cut;
-    }
 
     bool ProbeInProcess(out List<string> rows, out GameObject preview, out List<UnityEngine.Object> previewObjects, out bool useBlender)
     {

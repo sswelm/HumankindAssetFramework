@@ -20,20 +20,58 @@ public static class HafModelLoader
     /// its budget, FbxMaterials.TextureSearch). The editor sets it to the Console (FbxDoor); unset, nothing is said.</summary>
     public static Action<string> Notice;
 
-    // the last read of each .fbx: the line of a texture search that was stopped (null: none), for the caller about to hand the file to
-    // Blender - whose importer has no budget and searches the whole directory tree for every such texture
-    static readonly Dictionary<string, string> searchCut = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    // the last read of each .fbx: the line of a texture search that was stopped (null: none) and the reader's named leave
+    // (null: a model was built), for the caller about to hand the file to Blender - whose importer has no budget and
+    // searches the whole directory tree for every such texture. Kept with the file's size and write time as that read
+    // found them: an answer about a file that has changed since is not given (review of PR #329)
+    sealed class FbxNote { public string Cut, Leave; public long Ticks, Length; }
+    /// <summary>The texture search's budget for THIS thread's reads (the tests: a stopped search without 20,000 files).</summary>
+    [ThreadStatic] internal static int? SearchBudgetOverride;
+    static readonly Dictionary<string, FbxNote> fbxNotes = new Dictionary<string, FbxNote>(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Non-null when the read of this .fbx stops a texture search at its budget: what Blender's importer would
-    /// search without end (FbxImport.Scene.SearchCutLine). The last read's answer; a file this session has not read is
-    /// read now. Null for another kind of file, and for an .fbx the reader cannot read (Blender's to judge).</summary>
-    public static string SearchCutOf(string path)
+    static void Stamp(string full, out long ticks, out long length)
+    {
+        ticks = 0; length = -1;
+        try { var fi = new FileInfo(full); if (fi.Exists) { ticks = fi.LastWriteTimeUtc.Ticks; length = fi.Length; } }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException || e is NotSupportedException) { }
+    }
+
+    static FbxNote NoteOf(string path)
     {
         if (!IsFbx(path)) return null;
         string key; try { key = Path.GetFullPath(path.Trim()); } catch (Exception e) when (e is ArgumentException || e is NotSupportedException || e is PathTooLongException) { return null; }
-        lock (searchCut) if (searchCut.TryGetValue(key, out string known)) return known;
+        Stamp(key, out long ticks, out long length);
+        lock (fbxNotes) if (fbxNotes.TryGetValue(key, out var known) && known.Ticks == ticks && known.Length == length) return known;
         try { Read(key, out _, out _); } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is InvalidDataException || e is NotSupportedException) { return null; }
-        lock (searchCut) return searchCut.TryGetValue(key, out string line) ? line : null;
+        lock (fbxNotes) return fbxNotes.TryGetValue(key, out var note) ? note : null;
+    }
+
+    /// <summary>Non-null when the read of this .fbx stops a texture search at its budget: what Blender's importer would
+    /// search without end (FbxImport.Scene.SearchCutLine). The last read's answer while the file is as that read found it
+    /// (size and write time); a file this session has not read, or one that changed since, is read now. Null for another
+    /// kind of file, and for an .fbx the reader cannot read (Blender's to judge).</summary>
+    public static string SearchCutOf(string path) => NoteOf(path)?.Cut;
+
+    /// <summary>SearchCutOf, with the reader's named leave of the same read (null: the reader built a model, so the door
+    /// converts the file; non-null: the door refuses it as well).</summary>
+    public static string SearchCutOf(string path, out string leave) { var n = NoteOf(path); leave = n?.Leave; return n?.Cut; }
+
+    /// <summary>Why this .fbx is not handed to Blender - its read stopped a texture search, and Blender's importer would
+    /// run that search to its end - with the way that works for THIS file: the door, when the reader builds a model of it;
+    /// the file's own texture paths, when the reader leaves it by name (the door refuses such a file too: sending the user
+    /// there would send them back). Null for any other file.</summary>
+    public static string BlenderSearchRefusal(string path)
+    {
+        string cut = SearchCutOf(path, out string leave);
+        if (cut == null) return null;
+        string name = Path.GetFileName(path.Trim());
+        const string hours = "Blender would search a whole drive for textures that are not there - hours. ";
+        return (leave == null
+            ? name + " goes to Blender here, and " + hours
+              + "Open the .fbx in the Model Cutter or the Model Fuser instead: it converts in seconds, and the Lab takes the _fbx.glb written beside it."
+            : name + " is left to Blender by name (" + leave + "), and " + hours
+              + "The Model Cutter and the Model Fuser cannot convert it either. Make the texture paths in the .fbx name files that exist (or take those textures out) and export it again.")
+            + "\n\n" + cut;
     }
 
     public static bool IsGltf(string path) => path != null && (path.Trim().EndsWith(".glb", StringComparison.OrdinalIgnoreCase) || path.Trim().EndsWith(".gltf", StringComparison.OrdinalIgnoreCase));
@@ -51,12 +89,15 @@ public static class HafModelLoader
         leave = null; composedImages = null;
         if (IsGltf(path)) return GlbReader.Read(path);
         if (!IsFbx(path)) throw new NotSupportedException(NotReadable);
-        var scene = FbxImport.Read(path);
+        string full = Path.GetFullPath(path.Trim());
+        Stamp(full, out long ticks, out long length);   // before the read: a file written during it is read again when asked
+        var scene = SearchBudgetOverride is int budget ? FbxImport.Read(path, budget) : FbxImport.Read(path);
         string cut = scene.SearchCutLine();
-        lock (searchCut) searchCut[Path.GetFullPath(path.Trim())] = cut;   // null: read, and no search was stopped
+        var note = new FbxNote { Cut = cut, Ticks = ticks, Length = length };   // Cut null: read, and no search was stopped
+        lock (fbxNotes) fbxNotes[full] = note;
         if (cut != null) Notice?.Invoke(Path.GetFileName(path) + ": " + cut);
         var m = FbxModel.Build(scene, out string why, out composedImages);
-        if (m == null) { leave = FbxLeavePrefix + why; return null; }
+        if (m == null) { lock (fbxNotes) note.Leave = why; leave = FbxLeavePrefix + why; return null; }
         return m;
     }
 
