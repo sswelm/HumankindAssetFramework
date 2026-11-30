@@ -65,7 +65,10 @@ public static class FbxDoor
             Debug.LogWarning("[HAF] the .fbx is left to Blender, not converted: " + fbx + "\n" + leave);
             EditorUtility.DisplayDialog("FBX file not converted",
                 Path.GetFileName(fbx) + " holds something the native FBX reader leaves to Blender:\n\n" + leave.Replace(HafModelLoader.FbxLeavePrefix, "")
-                + "\n\nThe Vehicle Lab and the Model Factory take this .fbx directly (through Blender). For the Cutter, export it from Blender as a .glb.", "OK");
+                + "\n\nThe Vehicle Lab and the Model Factory take this .fbx directly (through Blender). "
+                // a Blender .glb of a turned texture REQUIRES the same extension, and the GLB reader refuses that too (2026-11-30)
+                + (leave.Contains("KHR_texture_transform") ? "A .glb exported from Blender would not open here either: it carries the same turned texture. Remove the texture's rotation in Blender first."
+                    : "For the Cutter, export it from Blender as a .glb."), "OK");
             return null;
         }
         if (!ok) return null;   // the user kept the existing copy

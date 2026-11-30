@@ -5,6 +5,14 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Model Cutter and Model Fuser: an `.fbx` whose texture repeats now opens** (2026-11-30, user on the Barbaros:
+  "why can't I open it in cutter or fuser when I can open the fbx in the vehicle lab"). Its wood repeats six times
+  across the deck. Blender writes that as an extension the tools' model cannot hold, so the reader left the file to
+  Blender, and the Cutter and the Fuser have no Blender behind them. The conversion now writes the repeat (and a
+  shift) into the UVs of the parts that use the material: the same picture, no extension, and the form the Model
+  Factory's atlas already handles as a tiled material. The report names each such material. One placement per
+  material: a second texture of the material placed differently is left out by name. A texture turned by an angle
+  is still refused, and the dialog no longer advises a Blender `.glb` for it (that would be refused too).
 - **FBX reader: a texture search no longer walks a whole drive** (2026-11-30, user on a bought destroyer: "this is
   taking way too long"; the Vehicle Lab stood at "reading" for over an hour). The file named nine textures
   `../../../../../贴图 #5`: 3ds Max procedural maps, not files, with a path that climbs to the drive's root. The reader

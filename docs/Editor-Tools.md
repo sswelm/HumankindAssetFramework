@@ -490,9 +490,15 @@ on that copy. The Vehicle Lab and the Model Factory take an `.fbx` directly, as 
   its row is back to what the FBX gives. A picture without transparency replacing one with it makes the material opaque.
 - **An existing `name_fbx.glb`** asks before replacement whenever the conversion would change its bytes (as for `.max`).
   Re-convert drops the old copy's probe and marks, as any new source does.
-- **A file the reader leaves to Blender** (a camera or a light, shape keys, a texture with an offset or tiling, one
+- **A texture that repeats or is shifted** (the FBX texture's Scaling or Translation; the Barbaros' wood repeats six
+  times) is converted: the repeat is written into the UVs of the parts that use the material, and the report lists
+  each such material under "Texture repeats written into the UVs". The copy looks the same and needs no extension.
+  A material has one placement, its colour texture's; another texture of the material placed differently is left out,
+  and the report says so. The Vehicle Lab and the Model Factory, reading the `.fbx` itself, still leave it to Blender.
+- **A file the reader leaves to Blender** (a camera or a light, shape keys, a texture turned by an angle, one
   skinned mesh shared by two objects…) is not converted: the dialog names the reason.
-  Open such a file in the Vehicle Lab or the Model Factory, or export it from Blender as a `.glb`.
+  Open such a file in the Vehicle Lab or the Model Factory, or export it from Blender as a `.glb`. For a turned
+  texture a Blender `.glb` does not help (it requires the same extension): remove the rotation in Blender first.
 - **A mesh Blender's own export would shade differently** is converted anyway, and the report names it. When an FBX's
   `Edges` list repeats an edge early, and the mesh has custom normals and sharp edges (the file's own hard edges, or ones
   the normals need), Blender's import leaves the

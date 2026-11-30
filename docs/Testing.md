@@ -624,6 +624,29 @@ leave Blender no pixels. Four plants were each caught: ×255/31 widening, right-
 pins the same rules in the push gate (20 tests: the TGA rules, and the door's rows, picks, sidecar, declined overwrite and
 named fallback, and the Texture folder lookup). Five plants in the door and the decoder were each caught by them.
 
+**A texture's repeat in the door (2026-11-30, the Barbaros).** A texture's Translation or Scaling becomes a Mapping
+node in Blender, and its exporter writes `KHR_texture_transform`, which `HafModel` cannot carry: a named leave on every
+path held to Blender, and so it stays. The Cutter's and Fuser's door (`FbxModel.BuildForDoor`) instead applies the
+transform Blender would write to the UVs (`FbxMaterials.Placement`, `FbxModel.ApplyPlacements`): `uv' = offset +
+scale * uv`, with scale = the FBX Scaling and offset = (-translation x * scale x, 1 - (-translation y * scale y) -
+scale y). Measured against Blender 5.1's own export of the same file, per vertex, the door's UVs against Blender's UVs
+moved by Blender's own extension:
+
+| File | Material | Vertices | Largest difference |
+|---|---|---|---|
+| `BARBAROS_FBX.FBX` | `BARBAROS:Wood` (scale 6) | 250 | 7.8e-7 |
+| `BARBAROS_FBX.FBX` | the 5 other materials | 242,433 | 0 |
+| a generated quad | moved (0.25, 0.5) | 4 | 0 |
+| a generated quad | scaled (6, 3) | 4 | 1.8e-7 |
+| a generated quad | moved and scaled | 4 | 1.8e-7 |
+
+The differences are float32 rounding (UVs reach 24). `Tests/FbxConvertTests.cs` pins the rule in two tests; eight
+plants were each caught (the offset left in Blender's UV space, the scale not inverted, the translation's sign, a
+differently placed texture kept, a rotation taken, the UVs not moved, the parity path baking too, no line in the
+report). **Not covered:** a texture turned by an angle (still a named leave: no measurement of the rotation's
+conventions); the comparison above was a one-off run, not a drill in the gate; the Cutter's and Fuser's windows on the
+converted Barbaros were not drilled on screen; the GLB reader still refuses a `.glb` that requires the extension.
+
 **The texture search's budget (2026-11-30, a bought destroyer).** `image_utils.load_image(recursive=True)` walks the
 directory of the path the FBX names, and the file's own directory, for a texture it has not found. The destroyer's
 `cgtrader_optimized_ddg125_fbx.FBX` names nine textures `../../../../../贴图 #N` (3ds Max procedural maps, no files):
