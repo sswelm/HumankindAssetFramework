@@ -624,6 +624,34 @@ leave Blender no pixels. Four plants were each caught: ×255/31 widening, right-
 pins the same rules in the push gate (20 tests: the TGA rules, and the door's rows, picks, sidecar, declined overwrite and
 named fallback, and the Texture folder lookup). Five plants in the door and the decoder were each caught by them.
 
+**The texture search's budget (2026-11-30, a bought destroyer).** `image_utils.load_image(recursive=True)` walks the
+directory of the path the FBX names, and the file's own directory, for a texture it has not found. The destroyer's
+`cgtrader_optimized_ddg125_fbx.FBX` names nine textures `../../../../../贴图 #N` (3ds Max procedural maps, no files):
+that directory resolves to `D:\`, and the reader walked the drive once per texture. The Vehicle Lab stood at "reading"
+for over an hour. Blender's importer does the same walk; Python's `os.walk` of that drive had passed 1.8 million files
+after 17 minutes and was not done. `FbxMaterials.TextureSearch` now does two things:
+
+- **One listing per directory and read.** The first file of every name is kept as the walk reaches it, in `os.walk`'s
+  order, so a later texture is answered from what is already listed. This changes the cost, not the result.
+- **A budget of 20,000 files and folders per directory tree.** A name not met by then is read as not found and named
+  in `Scene.SearchCut`. Here the reader knowingly stops short of Blender. The result differs only when a file of that
+  name lies further on.
+
+What chose the number: with the budget lifted, the 15 other FBX files under `D:/3DModels` list 1,375 entries at most
+(the SchnellBoat; the next is 115). The destroyer now reads in 4.7 s (20,216 listed, 9 named). What holds it:
+
+- `Tests/FbxMaterialsTests.cs`, three tests: one listing for three textures, the cut and its line, `os.walk`'s order
+  with the first file of a name kept. `Tests/FbxConvertTests.cs`, one test: the WARNING in the door's report and the
+  MISSING row. Six plants were each caught: no shared listing, the budget ignored, subdirectories walked last-first, a
+  later twin replacing the first file, a cut not named, no warning in the report.
+- `tools/fbx_model_drill.sh` asks the reader first (`--search-cut`) and does not send such a file to Blender: its row
+  is a SKIP that says NOT DRILLED. Without that the drill, and the push gate with it, would stand in Blender's walk.
+- **Not held to Blender:** the model of a file with a cut search. Blender's result for it costs hours and depends on
+  what else is on the drive.
+- **Not covered:** the Model Factory, the rig route and the deploy route still hand such an `.fbx` to Blender when
+  the reader leaves it by name (animated, skinned, a named limit). Only the Vehicle Lab's probe refuses first
+  (`HafModelLoader.SearchCutOf`); that refusal is compile-checked, not drilled on screen.
+
 **A repeated edge under custom normals (2026-11-28, the SchnellBoat's deck).** Blender 5.1's `mesh.validate`
 (`mesh_validate.cc`) repairs a corner's edge with its index among the unique edges, then maps every corner's edge through
 the old-to-new table again, so a corner past the first removed edge is left one too low. Modelled, that matched Blender's

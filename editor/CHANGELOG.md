@@ -5,6 +5,18 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **FBX reader: a texture search no longer walks a whole drive** (2026-11-30, user on a bought destroyer: "this is
+  taking way too long"; the Vehicle Lab stood at "reading" for over an hour). The file named nine textures
+  `../../../../../贴图 #5`: 3ds Max procedural maps, not files, with a path that climbs to the drive's root. The reader
+  looks for a texture it does not find in the folders around it, as Blender's importer does, so it searched all of
+  `D:\` nine times. Now a folder is listed once per read for all textures, and the search of one folder tree stops
+  after 20,000 files and folders. A texture not found by then is read as missing and named: a Console warning, and a
+  WARNING in the Cutter's and Fuser's conversion report. The destroyer reads in 5 s. A texture beside the `.fbx` or
+  in its subfolders is found as before.
+- **Vehicle Lab: no Blender probe that would search a drive** (2026-11-30). An animated or skinned `.fbx` is probed
+  by Blender, and Blender's importer has no such limit. When the reader has just stopped a texture search on the
+  file, the Lab stops with a message instead of starting Blender: open the `.fbx` in the Model Cutter or the Model
+  Fuser (it converts in seconds) and give the Lab the `_fbx.glb` written beside it.
 - **Model Cutter and Model Fuser: textures per part, a textured preview, a loud Re-convert** (2026-11-28, user on the
   SchnellBoat: "the preview looks like this while it promised to look like this"; "yes, we need that feature"). Click a
   part row and give that part alone its own texture (a copy of its material), where the FBX shares a material between

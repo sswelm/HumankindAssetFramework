@@ -89,6 +89,12 @@ The deploy block's **Wheel bones (roll while moving)** + axle axis / loop frames
 
 ### Vehicle Lab — `Tools ▸ HAF ▸ Vehicle Lab`
 
+> **An `.fbx` whose textures lie far outside its folder (2026-11-30).** An animated or skinned `.fbx` is probed by
+> Blender. If the file names textures through a path that climbs to the drive's root, Blender searches the whole
+> drive for each one: hours. The Lab then stops with a message instead of starting Blender. Open the `.fbx` in the
+> **Model Cutter** or **Model Fuser** (it converts in seconds) and pick the `_fbx.glb` written beside it as the Lab's
+> raw model.
+
 > **TRAILS — a split-trail gun's deploy (2026-08-22, verified in-game).** Mark a gun's arms **Trail** in the part
 > dropdown and the rigger gives each a bone **hinged at its body end** plus a second action, **`Deploy`**, that
 > swings them open about the vertical — mirrored per side, with the direction *chosen* by testing which way moves
@@ -473,6 +479,11 @@ on that copy. The Vehicle Lab and the Model Factory take an `.fbx` directly, as 
   `.png`, `.jpg`, `.jpeg` or `.tga` also counts, since sellers often ship another format than the FBX names. What is
   found fills the rows as if picked by hand; a note under the rows says how many were found, and the Console lists
   each one. **Re-convert** writes them.
+- **Where the reader looks for a texture by itself.** At the path the FBX names, then beside the `.fbx`, then by
+  file name in the folders under the `.fbx` and under the folder the FBX names, as Blender's importer does. That
+  last search stops after 20,000 files and folders per folder tree. A path such as `../../../../../map #5` climbs to
+  the drive's root, and Blender would search the whole drive for it. A texture not found by then is MISSING, and the
+  conversion report says so in a WARNING line. Textures beside the `.fbx` or in its subfolders are always found.
 - **The picks are kept** beside the copy in `name_fbx.textures.json`. Picking the same `.fbx` again applies them, gives
   the same bytes and leaves the copy untouched, so the Cutter's unsaved marks survive (also a Re-convert that ends up
   with the same bytes). A kept pick whose file has gone (the folder was moved) is ignored, with a line in the report, and
