@@ -812,4 +812,105 @@ public class FbxConvertTests : IDisposable
         Assert.Null(FbxConvert.Read(Placed(new[] { P("Rotation", "Vector3D", "Vector", 0.0, 0.0, 30.0) }), out _, out leave));
         Assert.Contains("KHR_texture_transform", leave);
     }
+
+    // ---- the review of PR #329: what the tests above did not hold --------------------------------------------------------
+    static float[] UvOf(HafModel m, string material)
+    {
+        int mi = m.Materials.FindIndex(x => x.Name == material);
+        return m.Meshes.SelectMany(x => x.Primitives).Single(p => p.Material == mi).Uv0;
+    }
+    static void AssertPlaced(float[] plain, float[] uv, double ox, double oy, double sx, double sy)
+    {
+        Assert.Equal(plain.Length, uv.Length);
+        for (int v = 0; v < uv.Length; v += 2) { Assert.Equal(ox + sx * plain[v], uv[v], 5); Assert.Equal(oy + sy * plain[v + 1], uv[v + 1], 5); }
+    }
+
+    [Fact]
+    public void A_placement_moves_the_primitives_of_its_own_material_and_no_other()
+    {
+        // every door test had one material: a build that moved EVERY primitive's UVs passed them all
+        File.WriteAllBytes(Path.Combine(dir, "wood.png"), PngCodec.Encode(2, 2, new byte[16], false));
+        File.WriteAllBytes(Path.Combine(dir, "iron.png"), PngCodec.Encode(2, 2, Enumerable.Repeat((byte)90, 16).ToArray(), false));
+        FbxImport.Scene S(params FbxNode[] woodProps) => Scene(new[] { Material(100, "Wood"), Material(101, "Iron") },
+            new[] { Texture(60, "wood", "wood.png", woodProps), Texture(61, "iron", "iron.png") }, new[] { Link(60, 100, "DiffuseColor"), Link(61, 101, "DiffuseColor") });
+        var plain = FbxConvert.Read(S(), out _, out _);
+        float[] wood0 = (float[])UvOf(plain, "Wood").Clone(), iron0 = (float[])UvOf(plain, "Iron").Clone();
+        var scene = S(Scaling(6, 6));
+        var m = FbxConvert.Read(scene, out _, out string leave);
+        Assert.Null(leave);
+        Assert.Equal(iron0, UvOf(m, "Iron"));
+        AssertPlaced(wood0, UvOf(m, "Wood"), 0, -5, 6, 6);
+        Assert.Equal(new[] { "Wood: repeats 6 x 6 (1 mesh part(s))" }, scene.Placed);
+    }
+
+    [Fact]
+    public void A_colour_texture_that_is_not_found_keeps_its_placement_for_the_file_the_user_picks()
+    {
+        // a material whose colour texture was missing got no placement, so the file picked for it was drawn once where the
+        // .fbx repeats it six times
+        FbxImport.Scene S(params FbxNode[] props) => Scene(new[] { Material(100, "Wood") }, new[] { Texture(60, "wood", "gone\\absent.png", props) }, new[] { Link(60, 100, "DiffuseColor") });
+        float[] plain = (float[])FbxConvert.Read(S(), out _, out _).Meshes[0].Primitives[0].Uv0.Clone();
+        var scene = S(Scaling(6, 6));
+        var m = FbxConvert.Read(scene, out var rows, out string leave);
+        Assert.Null(leave);
+        Assert.Equal("missing", rows.Single(r => r.Part.Length == 0).FbxState);
+        Assert.Equal(-1, m.Materials[0].BaseColorTexture);
+        Assert.Equal(new[] { "Wood: repeats 6 x 6 (1 mesh part(s))" }, scene.Placed);
+        AssertPlaced(plain, m.Meshes[0].Primitives[0].Uv0, 0, -5, 6, 6);
+        rows[0].Picked = Write("picked.tga", Tga24(1, 1, new byte[] { 9, 99, 199 }));
+        FbxConvert.ApplyPicks(m, rows);
+        Assert.True(m.Materials[0].BaseColorTexture >= 0);
+        AssertPlaced(plain, m.Meshes[0].Primitives[0].Uv0, 0, -5, 6, 6);   // the pick is drawn with the .fbx's repeat
+    }
+
+    [Fact]
+    public void The_colours_placement_holds_for_the_materials_other_textures_found_or_not_and_two_repeats_do_not_pass_for_one()
+    {
+        File.WriteAllBytes(Path.Combine(dir, "wood.png"), PngCodec.Encode(2, 2, new byte[16], false));
+        File.WriteAllBytes(Path.Combine(dir, "metal.png"), PngCodec.Encode(2, 2, Enumerable.Repeat((byte)200, 16).ToArray(), false));
+        FbxImport.Scene S(string colourFile, FbxNode[] colour, FbxNode[] metal) => Scene(new[] { Material(100, "Wood") },
+            new[] { Texture(60, "wood", colourFile, colour), Texture(61, "metal", "metal.png", metal) }, new[] { Link(60, 100, "DiffuseColor"), Link(61, 100, "ReflectionFactor") });
+        var none = new FbxNode[0];
+        // the colour texture is not found and plain: the metallic map is kept, nothing moves
+        var m = FbxConvert.Read(S("gone\\absent.png", none, none), out _, out string leave, out var dropped);
+        Assert.Null(leave); Assert.DoesNotContain(dropped, x => x.socket == "Metallic"); Assert.True(m.Materials[0].MetallicRoughnessTexture >= 0);
+        float[] plain = (float[])m.Meshes[0].Primitives[0].Uv0.Clone();
+        // not found, and repeating four times: the UVs take that repeat (the pick will be drawn with it), so the plain
+        // metallic map cannot stay on the same UV set - left out by name
+        m = FbxConvert.Read(S("gone\\absent.png", new[] { Scaling(4, 4) }, none), out _, out leave, out dropped);
+        Assert.Null(leave);
+        Assert.Contains(dropped, x => x.material == "Wood" && x.socket == "Metallic" && x.why.Contains("placed differently from the material's colour texture"));
+        Assert.Equal(-1, m.Materials[0].MetallicRoughnessTexture);
+        AssertPlaced(plain, m.Meshes[0].Primitives[0].Uv0, 0, -3, 4, 4);
+        // ... and kept when it repeats as the colour does
+        m = FbxConvert.Read(S("gone\\absent.png", new[] { Scaling(4, 4) }, new[] { Scaling(4, 4) }), out _, out leave, out dropped);
+        Assert.DoesNotContain(dropped, x => x.socket == "Metallic"); Assert.True(m.Materials[0].MetallicRoughnessTexture >= 0);
+        AssertPlaced(plain, m.Meshes[0].Primitives[0].Uv0, 0, -3, 4, 4);
+        // two DIFFERENT repeats are not one: the colour's four holds, the map repeating twice is left out
+        m = FbxConvert.Read(S("wood.png", new[] { Scaling(4, 4) }, new[] { Scaling(2, 2) }), out _, out leave, out dropped);
+        Assert.Null(leave);
+        var d = Assert.Single(dropped); Assert.Equal("Metallic", d.socket);
+        Assert.True(m.Materials[0].BaseColorTexture >= 0); Assert.Equal(-1, m.Materials[0].MetallicRoughnessTexture);
+        AssertPlaced(plain, m.Meshes[0].Primitives[0].Uv0, 0, -3, 4, 4);
+    }
+
+    [Fact]
+    public void A_placement_reaches_the_uvs_of_a_material_whose_only_texture_lives_in_an_extension()
+    {
+        // the specular texture is written into KHR_materials_specular, not into one of the material's texture fields: its
+        // placement was recorded and then skipped ("nothing reads the UVs")
+        File.WriteAllBytes(Path.Combine(dir, "wood.png"), PngCodec.Encode(2, 2, Enumerable.Repeat((byte)120, 16).ToArray(), false));
+        FbxImport.Scene S(params FbxNode[] props) => Scene(new[] { Material(100, "Wood") }, new[] { Texture(60, "spec", "wood.png", props) }, new[] { Link(60, 100, "SpecularFactor") });
+        var plainModel = FbxConvert.Read(S(), out _, out string leave);
+        Assert.Null(leave);
+        Assert.Contains("specularTexture", plainModel.Materials[0].ExtensionsJson ?? "");
+        Assert.Equal(-1, plainModel.Materials[0].BaseColorTexture);
+        float[] plain = (float[])plainModel.Meshes[0].Primitives[0].Uv0.Clone();
+        var scene = S(Scaling(4, 4));
+        var m = FbxConvert.Read(scene, out _, out leave);
+        Assert.Null(leave);
+        Assert.Contains("specularTexture", m.Materials[0].ExtensionsJson ?? "");
+        AssertPlaced(plain, m.Meshes[0].Primitives[0].Uv0, 0, -3, 4, 4);
+        Assert.Equal(new[] { "Wood: repeats 4 x 4 (1 mesh part(s))" }, scene.Placed);
+    }
 }

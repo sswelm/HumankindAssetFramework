@@ -60,31 +60,33 @@ public static class FbxModel
     }
 
     /// <summary>The door's texture placements (FbxMaterials.Writer.BakePlacement) written into the UVs: every primitive of a
-    /// placed material gets uv' = offset + scale * uv on the UV sets its textures read - what KHR_texture_transform would do
-    /// at draw time, with the sampler repeating. `placed` names each material for the report.</summary>
+    /// placed material gets uv' = offset + scale * uv on UV set 0 (the colour texture's, and the one a picked texture reads:
+    /// FbxConvert.ApplyPicks) and on any other set a written texture reads - what KHR_texture_transform would do at draw
+    /// time, with the sampler repeating. `placed` names each material for the report.</summary>
     static void ApplyPlacements(HafModel o, Dictionary<string, double[]> placements, List<string> placed)
     {
-        var done = new Dictionary<float[], double[]>();   // by reference: an array two primitives share is moved once
+        // a new array per primitive: one that another primitive shares - of this material, of another placement or of none -
+        // is never moved under it (review of PR #329: the copy made for a shared array was taken AFTER the first move)
         float[] Moved(float[] uv, double[] t)
         {
             if (uv == null) return null;
-            if (done.TryGetValue(uv, out var by)) { if (by == t) return uv; uv = (float[])uv.Clone(); }   // shared with another placement: its own copy
-            for (int v = 0; v + 1 < uv.Length; v += 2) { uv[v] = (float)(t[0] + t[2] * uv[v]); uv[v + 1] = (float)(t[1] + t[3] * uv[v + 1]); }
-            done[uv] = t;
-            return uv;
+            var m = (float[])uv.Clone();
+            for (int v = 0; v + 1 < m.Length; v += 2) { m[v] = (float)(t[0] + t[2] * uv[v]); m[v + 1] = (float)(t[1] + t[3] * uv[v + 1]); }
+            return m;
         }
         var inv = System.Globalization.CultureInfo.InvariantCulture;
         for (int mi = 0; mi < o.Materials.Count; mi++)
         {
             var hm = o.Materials[mi];
             if (!placements.TryGetValue(hm.Name, out var t)) continue;
-            var sets = new HashSet<int>();
+            // set 0 always: a placement is recorded for a material whose colour texture is not found too (the user's pick
+            // reads set 0), and a texture kept in the extensions alone (the specular one) is not among the fields below
+            var sets = new HashSet<int> { 0 };
             if (hm.BaseColorTexture >= 0) sets.Add(hm.BaseColorTexCoord);
             if (hm.MetallicRoughnessTexture >= 0) sets.Add(hm.MetallicRoughnessTexCoord);
             if (hm.NormalTexture >= 0) sets.Add(hm.NormalTexCoord);
             if (hm.OcclusionTexture >= 0) sets.Add(hm.OcclusionTexCoord);
             if (hm.EmissiveTexture >= 0) sets.Add(hm.EmissiveTexCoord);
-            if (sets.Count == 0) continue;   // every texture of it was left out: nothing reads the UVs
             int prims = 0;
             foreach (var mesh in o.Meshes)
                 foreach (var p in mesh.Primitives)

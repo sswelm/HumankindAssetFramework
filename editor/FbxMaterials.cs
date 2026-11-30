@@ -691,13 +691,14 @@ public static class FbxMaterials
         // the door again (2026-11-30, the user's Barbaros: "why can't I open it in the Cutter or Fuser when I can open the fbx
         // in the Vehicle Lab"): a texture's Translation / Scaling, which Blender's exporter writes as KHR_texture_transform and
         // the model cannot carry, is applied to the UVs of the primitives that use the material instead (FbxModel, the door
-        // build) - the same picture, no extension. One placement per material: the colour texture's. A texture of the
-        // material placed differently is left out by name; a ROTATED placement still leaves the file (not measured).
+        // build) - the same picture, no extension. One placement per material: the colour texture's, WHETHER OR NOT its file
+        // is found (review of PR #329: a colour texture that was missing gave the material no placement, so the file the
+        // user picked for it afterwards was not repeated) - as the .max reader folds a placement (MaxModel). A texture of
+        // the material placed differently is left out by name; a ROTATED placement still leaves the file (not measured).
         public bool BakePlacement;
         /// <summary>Per material name: the placement its textures share, as KHR_texture_transform has it (offset x, y; scale x, y).</summary>
         public readonly Dictionary<string, double[]> Placements = new Dictionary<string, double[]>(StringComparer.Ordinal);
         internal double[] CurrentPlacement;   // of the material being exported: null for none
-        internal bool CurrentPlacementRotated;
         public readonly List<(string material, string socket, string why)> Dropped = new List<(string, string, string)>();
         internal string CurrentMaterial = "";
 
@@ -881,7 +882,6 @@ public static class FbxMaterials
             if (mw != null && place == null) { why = mw; return -1; }   // a rotated placement: still Blender's
             if (!SamePlacement(place, w.CurrentPlacement))
             { why = "placed differently from the material's colour texture (its own Translation or Scaling): the copy holds one placement per material"; return -1; }
-            if (place != null) w.Placements[w.CurrentMaterial] = place;
         }
         else if (mw != null) { why = mw; return -1; }
         int image = w.ImageIndex(name, mime, bytes, composed, reEncoded);
@@ -935,7 +935,8 @@ public static class FbxMaterials
     }
 
     /// <summary>The placement the door gives a material: its colour texture's, else its alpha's, else that of the first
-    /// texture the exporter gathers. Null for none (or a rotated one: its texture then names the file's leave).</summary>
+    /// texture the exporter gathers - of a slot that names a picture, found on disk or not (the user's pick for a missing
+    /// one is drawn with it). Null for none (or a rotated one: its texture, when found, then names the file's leave).</summary>
     static double[] MaterialPlacement(Material m)
     {
         foreach (var slot in new[] { m.BaseColorTex, m.AlphaTex, m.EmissionColorTex, m.SpecularTex, m.NormalTex, m.MetallicTex, m.RoughnessTex })
@@ -959,6 +960,7 @@ public static class FbxMaterials
     {
         why = null; w.CurrentMaterial = name;
         w.CurrentPlacement = w.BakePlacement ? MaterialPlacement(m) : null;
+        if (w.CurrentPlacement != null) w.Placements[name] = w.CurrentPlacement;   // also with no texture written: a pick comes later
         var hm = new HafMaterial { Name = name, NameAbsent = false, DoubleSided = true };
         // ---- the serializer's member order: emissiveTexture, extensions, normalTexture, pbrMetallicRoughness
         // emission: colour (a linked socket reads [1, 1, 1]) * strength (not applied when linked), dropped at black
