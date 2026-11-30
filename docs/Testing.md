@@ -536,8 +536,19 @@ with them every push:
   the mesh by its node. The check now passes over such a node with a NOTE row, and the new `skinless_joints` fixture
   holds the shape to Blender in every drill that takes the fixture library.
 
+The writer drill asks the reader which files it leaves before its source guard runs (`Drill.cs --left`, from each
+file's JSON). In the first parity run that question came back empty without a word, its errors sent to `/dev/null`,
+and the guard failed on the Barbaros copy again. The same step returned the file in every run by hand, alone and
+under the gate's environment. The query now answers every file or prints an ERROR row and exits 1, and the script
+checks the count it was answered for: a question that did not run can no longer pass for "nothing is left".
+
+The same parity run showed the gate could not pass on this fix alone: the FBX model drill reached the destroyer of the
+next section and stood in its texture search until the step limit (1,800 s). The two fixes go in together. The
+vehicle_rig drill, 1,771 s when it passed that day, also ran into the limit (1,803 s) with the registry's new recipes.
+
 **Not covered:** the reader still cannot read a file that requires `KHR_texture_transform`; LEFT only says so
-truthfully. What the LEFT file looks like after the Blender route is not held by these drills.
+truthfully. What the LEFT file looks like after the Blender route is not held by these drills. Why the first query
+came back empty is not known.
 
 **`tools/fbx_model_drill.sh`** (step 6a of the native FBX reader, 2026-11-01: the FBX path into the Factory): Blender imports
 every static FBX source and fixture with its FBX importer's defaults and exports a GLB (`tools/fbx-drill/fbx_to_glb.py`);
