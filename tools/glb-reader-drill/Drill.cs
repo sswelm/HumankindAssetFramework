@@ -26,13 +26,21 @@ static class Drill
         Console.OutputEncoding = new UTF8Encoding(false);   // a file named with emoji (the Khronos Unicode sample) printed as "??" under the console's code page, and no longer keyed with Blender's line
         if (args.Length > 0 && args[0] == "--left")
         {
+            // every file is answered or the answer is an ERROR row and exit 1: a question that could not be asked is not
+            // "nothing is left" (the caller checks the ASKED count too - an empty reply once passed for that)
+            int asked = 0, errors = 0;
             foreach (var path in args.Skip(1))
             {
-                string refusal = null;
-                try { refusal = GlbReader.RequiredExtensionRefusal(path); } catch (Exception) { }   // a damaged file gets its FAIL from the read itself
-                if (refusal != null) Console.WriteLine($"LEFT\t{path}\t{refusal}");
+                try
+                {
+                    string refusal = GlbReader.RequiredExtensionRefusal(path);
+                    if (refusal != null) Console.WriteLine($"LEFT\t{path}\t{refusal}");
+                    asked++;
+                }
+                catch (Exception e) { Console.WriteLine($"ERROR\t{path}\t{e.GetType().Name}: {e.Message}"); errors++; }
             }
-            return 0;
+            Console.WriteLine($"ASKED\t{asked}");
+            return errors == 0 ? 0 : 1;
         }
         int fails = 0; long totalBytes = 0; double totalMs = 0;
         foreach (var path in args)

@@ -96,7 +96,15 @@ UNIQUE=("${KEPT[@]}")
 # a registry or recipe file the reader refuses for a REQUIRED EXTENSION is LEFT to Blender by name (the reader drill counts
 # it and says why): the model never holds it, so there is nothing to write. Asked of each file's JSON alone. A fixture or a
 # readable Khronos sample must not be among them.
-mapfile -t LEFT_FILES < <("${HOST[@]}" "$WTMP/read.exe" --left "${UNIQUE[@]}" 2>/dev/null | tr -d '\r' | awk -F'\t' '$1 == "LEFT" { print $2 }')
+# The question itself must be seen to run: a query that fails is NOT "nothing is left" (the first gate run of this step
+# came back empty without a word, and the source guard below then called the registry broken).
+LOUT=$("${HOST[@]}" "$WTMP/read.exe" --left "${UNIQUE[@]}" 2>&1); lrc=$?
+LOUT=$(printf '%s' "$LOUT" | LC_ALL=C sed 's/\xEF\xBB\xBF//g' | tr -d '\r')
+if [ "$lrc" -ne 0 ] || ! printf '%s\n' "$LOUT" | grep -q "^ASKED	${#UNIQUE[@]}$"; then
+  printf '%s\n' "$LOUT" | grep -v "^LEFT	" | tail -5 | cut -c1-400
+  echo "FAIL — GLB writer drill: the reader did not say which of the ${#UNIQUE[@]} files it leaves by name (exit $lrc)"; exit 1
+fi
+mapfile -t LEFT_FILES < <(printf '%s\n' "$LOUT" | awk -F'\t' '$1 == "LEFT" { print $2 }')
 N_LEFT=${#LEFT_FILES[@]}
 if [ "$N_LEFT" -gt 0 ]; then
   for l in "${LEFT_FILES[@]}"; do
