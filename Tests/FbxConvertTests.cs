@@ -638,9 +638,10 @@ public class FbxConvertTests : IDisposable
     public void A_file_the_reader_leaves_to_blender_writes_nothing()
     {
         Write("hull.png", Png(2, 2, 1));
-        // a texture translation: the exporter would write KHR_texture_transform, which the model does not carry
+        // a texture turned about Z: the exporter would write KHR_texture_transform, which the model does not carry - and the
+        // door does not write a rotation into the UVs (a translation or a scaling it does, since 2026-11-30)
         var scene = Scene(new[] { Material(100, "Hull") },
-            new[] { Texture(60, "hull", "tex\\hull.png", P("Translation", "Vector", "", 0.5, 0.0, 0.0)) }, new[] { Link(60, 100, "DiffuseColor") });
+            new[] { Texture(60, "hull", "tex\\hull.png", P("Rotation", "Vector", "", 0.0, 0.0, 30.0)) }, new[] { Link(60, 100, "DiffuseColor") });
         Assert.False(FbxConvert.Convert(scene, Glb, null, () => true, out var rows, out _, out string leave, out _));
         Assert.NotNull(leave); Assert.Contains("KHR_texture_transform", leave);
         Assert.Null(rows);
@@ -740,5 +741,75 @@ public class FbxConvertTests : IDisposable
         Assert.True(FbxConvert.Convert(S(FbxMaterials.TextureSearch.DefaultBudget), Glb, null, () => true, out rows, out _, out _, out report));
         Assert.DoesNotContain("WARNING", report);
         Assert.Equal("found", rows.Single(r => r.Material == "Deck" && r.Part.Length == 0).FbxState);
+    }
+
+    // ---- a texture's Translation / Scaling: the door writes it into the UVs (FbxMaterials.Writer.BakePlacement) ------
+    FbxImport.Scene Placed(FbxNode[] woodProps, bool metal = false, FbxNode[] metalProps = null)
+    {
+        File.WriteAllBytes(Path.Combine(dir, "wood.png"), PngCodec.Encode(2, 2, new byte[16], false));
+        File.WriteAllBytes(Path.Combine(dir, "metal.png"), PngCodec.Encode(2, 2, Enumerable.Repeat((byte)200, 16).ToArray(), false));
+        var extras = new List<FbxNode> { Texture(60, "wood", "wood.png", woodProps) };
+        var links = new List<FbxNode> { Link(60, 100, "DiffuseColor") };
+        if (metal) { extras.Add(Texture(61, "metal", "metal.png", metalProps ?? new FbxNode[0])); links.Add(Link(61, 100, "ReflectionFactor")); }
+        return Scene(new[] { Material(100, "Wood") }, extras.ToArray(), links.ToArray());
+    }
+    static FbxNode Scaling(double x, double y) => P("Scaling", "Vector3D", "Vector", x, y, 1.0);
+    static FbxNode Translation(double x, double y) => P("Translation", "Vector3D", "Vector", x, y, 0.0);
+
+    [Fact]
+    public void The_door_writes_a_textures_repeat_into_the_uvs_where_the_parity_path_leaves_the_file()
+    {
+        // 2026-11-30, the user's Barbaros: its wood repeats six times, the Cutter and the Fuser refused the file
+        float[] plain = FbxConvert.Read(Placed(new FbxNode[0]), out _, out string leave).Meshes[0].Primitives[0].Uv0;
+        Assert.Null(leave);
+        // the path held to Blender still leaves it: Blender's exporter writes KHR_texture_transform, which the model cannot carry
+        Assert.Null(FbxModel.Build(Placed(new[] { Scaling(6, 3), Translation(0.25, 0.5) }), out string why));
+        Assert.Contains("KHR_texture_transform", why);
+        // the door: the transform Blender writes for it - scale 6 x 3, offset -0.25 * 6 and 1 - (-0.5 * 3) - 3 (measured
+        // against Blender 5.1's export: offset [-1.5, -0.4999999], scale [5.9999998, 2.9999999]) - applied to the UVs
+        var scene = Placed(new[] { Scaling(6, 3), Translation(0.25, 0.5) });
+        var m = FbxConvert.Read(scene, out var rows, out leave, out var dropped);
+        Assert.Null(leave); Assert.Empty(dropped);
+        float[] uv = m.Meshes[0].Primitives[0].Uv0;
+        Assert.Equal(plain.Length, uv.Length);
+        for (int v = 0; v < uv.Length; v += 2)
+        {
+            Assert.Equal(-1.5 + 6.0 * plain[v], uv[v], 5);
+            Assert.Equal(-0.5 + 3.0 * plain[v + 1], uv[v + 1], 5);
+        }
+        Assert.Equal(0, m.Materials[0].BaseColorTexture);
+        Assert.Empty(m.ExtensionsUsed); Assert.Empty(m.ExtensionsRequired);                // the copy needs no extension
+        Assert.Equal("{\"magFilter\":9729,\"minFilter\":9987}", m.Samplers[m.Textures[0].Sampler]);   // and its sampler repeats
+        Assert.Equal(new[] { "Wood: repeats 6 x 3, moved (1 mesh part(s))" }, scene.Placed);
+        Assert.Equal("found", rows.Single(r => r.Part.Length == 0).FbxState);
+        // the conversion says so, and what it writes reads back with the moved UVs
+        Assert.True(FbxConvert.Convert(Placed(new[] { Scaling(6, 6) }), Glb, null, () => true, out _, out _, out _, out string report));
+        Assert.Contains("Texture repeats written into the UVs", report); Assert.Contains("Wood: repeats 6 x 6 (1 mesh part(s))", report);
+        float[] back = GlbReader.Read(Glb).Meshes[0].Primitives[0].Uv0;
+        for (int v = 0; v < back.Length; v += 2) { Assert.Equal(6.0 * plain[v], back[v], 5); Assert.Equal(-5.0 + 6.0 * plain[v + 1], back[v + 1], 5); }
+    }
+
+    [Fact]
+    public void A_second_texture_placed_differently_is_left_out_by_name_and_a_rotated_one_still_leaves_the_file()
+    {
+        float[] plain = FbxConvert.Read(Placed(new FbxNode[0]), out _, out _).Meshes[0].Primitives[0].Uv0;
+        // the colour repeats, the metallic map does not: one UV set cannot hold both, the colour's placement wins
+        var m = FbxConvert.Read(Placed(new[] { Scaling(4, 4) }, true), out _, out string leave, out var dropped);
+        Assert.Null(leave);
+        var d = Assert.Single(dropped);
+        Assert.Equal("Wood", d.material); Assert.Equal("Metallic", d.socket); Assert.Contains("placed differently from the material's colour texture", d.why);
+        Assert.Equal(0, m.Materials[0].BaseColorTexture); Assert.Equal(-1, m.Materials[0].MetallicRoughnessTexture);
+        Assert.Equal(4.0 * plain[0], m.Meshes[0].Primitives[0].Uv0[0], 5);
+        // both placed alike: both kept, the UVs moved once
+        m = FbxConvert.Read(Placed(new[] { Scaling(4, 4) }, true, new[] { Scaling(4, 4) }), out _, out leave, out dropped);
+        Assert.Null(leave); Assert.Empty(dropped);
+        Assert.True(m.Materials[0].BaseColorTexture >= 0); Assert.True(m.Materials[0].MetallicRoughnessTexture >= 0);
+        for (int v = 0; v < plain.Length; v += 2) Assert.Equal(4.0 * plain[v], m.Meshes[0].Primitives[0].Uv0[v], 5);
+        // the colour plain, the metallic map placed: the metallic map is the one left out, and no UV moves
+        m = FbxConvert.Read(Placed(new FbxNode[0], true, new[] { Scaling(4, 4) }), out _, out leave, out dropped);
+        Assert.Null(leave); Assert.Single(dropped); Assert.Equal(plain, m.Meshes[0].Primitives[0].Uv0);
+        // a texture turned about Z is not taken (its conventions are not measured): the file is left by name, as before
+        Assert.Null(FbxConvert.Read(Placed(new[] { P("Rotation", "Vector3D", "Vector", 0.0, 0.0, 30.0) }), out _, out leave));
+        Assert.Contains("KHR_texture_transform", leave);
     }
 }

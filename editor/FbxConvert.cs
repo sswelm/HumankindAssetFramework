@@ -543,6 +543,8 @@ public static class FbxConvert
         if (sidecarTrouble != null)
             report += "\n\nWARNING: the copy was written, but your texture picks could not be kept beside it (" + sidecarTrouble + "): "
                 + Path.GetFileName(sidecar) + " is out of date, and picking the .fbx again would not repeat them.";
+        if (scene.Placed.Count > 0)
+            report += "\n\nTexture repeats written into the UVs (the FBX scales these textures; Blender would write an extension the tools do not read):\n  " + string.Join("\n  ", scene.Placed);
         // a texture search the reader stopped (FbxMaterials.TextureSearch): Blender would have searched on
         string cut = scene.SearchCutLine();
         if (cut != null) report += "\n\nWARNING: " + cut;

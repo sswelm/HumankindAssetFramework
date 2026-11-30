@@ -688,6 +688,16 @@ public static class FbxMaterials
         // pick a replacement - instead of leaving the file to Blender. A texture transform still leaves it (dropping it would
         // misplace the picture). Never set on the paths held to Blender (HafModelLoader, the drills).
         public bool DropUnsupported;
+        // the door again (2026-11-30, the user's Barbaros: "why can't I open it in the Cutter or Fuser when I can open the fbx
+        // in the Vehicle Lab"): a texture's Translation / Scaling, which Blender's exporter writes as KHR_texture_transform and
+        // the model cannot carry, is applied to the UVs of the primitives that use the material instead (FbxModel, the door
+        // build) - the same picture, no extension. One placement per material: the colour texture's. A texture of the
+        // material placed differently is left out by name; a ROTATED placement still leaves the file (not measured).
+        public bool BakePlacement;
+        /// <summary>Per material name: the placement its textures share, as KHR_texture_transform has it (offset x, y; scale x, y).</summary>
+        public readonly Dictionary<string, double[]> Placements = new Dictionary<string, double[]>(StringComparer.Ordinal);
+        internal double[] CurrentPlacement;   // of the material being exported: null for none
+        internal bool CurrentPlacementRotated;
         public readonly List<(string material, string socket, string why)> Dropped = new List<(string, string, string)>();
         internal string CurrentMaterial = "";
 
@@ -865,7 +875,15 @@ public static class FbxMaterials
         }
         // the texture's transform comes from the PRIMARY socket's Mapping node (__gather_texture_transform_and_tex_coord)
         string mw = MappingWritten(sockets[0].slot);
-        if (mw != null) { why = mw; return -1; }
+        if (w.BakePlacement)
+        {
+            var place = mw == null ? null : Placement(sockets[0].slot, out bool rotated);
+            if (mw != null && place == null) { why = mw; return -1; }   // a rotated placement: still Blender's
+            if (!SamePlacement(place, w.CurrentPlacement))
+            { why = "placed differently from the material's colour texture (its own Translation or Scaling): the copy holds one placement per material"; return -1; }
+            if (place != null) w.Placements[w.CurrentMaterial] = place;
+        }
+        else if (mw != null) { why = mw; return -1; }
         int image = w.ImageIndex(name, mime, bytes, composed, reEncoded);
         int sampler = w.Sampler(sockets[0].slot.Clamp);
         return w.Texture(image, sampler);
@@ -894,6 +912,37 @@ public static class FbxMaterials
 
     static double Wide(float f) => f;
 
+    /// <summary>The KHR_texture_transform Blender's exporter writes for a Mapping node it exports (MappingWritten != null), as
+    /// offset x, y and scale x, y - or null, with `rotated`, for a node turned about Z (the door does not take those: the
+    /// rotation's conventions are not measured here). The node is of type TEXTURE, so the exporter inverts it
+    /// (inverted_trs_mapping_node: offset -loc / scale, scale 1 / scale) and then moves it to glTF's UV space
+    /// (texture_transform_blender_to_gltf: offset y = 1 - y - scale y). Held to Blender's own export of the user's Barbaros:
+    /// offset [3.5762786865234375e-07, -5.00000017881394], scale 5.999999821186071 twice.</summary>
+    internal static double[] Placement(Slot s, out bool rotated)
+    {
+        rotated = Math.Abs(s.Rot[2]) > 1e-5;
+        if (rotated) return null;
+        double sx = 1.0 / s.Scale[0], sy = 1.0 / s.Scale[1];
+        double ox = -(double)s.Loc[0] * sx, oy = -(double)s.Loc[1] * sy;
+        return new[] { ox, 1.0 - oy - sy, sx, sy };
+    }
+
+    static bool SamePlacement(double[] a, double[] b)
+    {
+        if (a == null || b == null) return a == b;
+        for (int i = 0; i < 4; i++) if (Math.Abs(a[i] - b[i]) > 1e-6) return false;
+        return true;
+    }
+
+    /// <summary>The placement the door gives a material: its colour texture's, else its alpha's, else that of the first
+    /// texture the exporter gathers. Null for none (or a rotated one: its texture then names the file's leave).</summary>
+    static double[] MaterialPlacement(Material m)
+    {
+        foreach (var slot in new[] { m.BaseColorTex, m.AlphaTex, m.EmissionColorTex, m.SpecularTex, m.NormalTex, m.MetallicTex, m.RoughnessTex })
+            if (slot.Image != null) return MappingWritten(slot) == null ? null : Placement(slot, out _);
+        return null;
+    }
+
     /// <summary>A Mapping node the exporter would turn into KHR_texture_transform (a fallback), or one it skips or finds empty.</summary>
     static string MappingWritten(Slot s)
     {
@@ -909,6 +958,7 @@ public static class FbxMaterials
     public static HafMaterial Export(Writer w, Material m, string name, out string why)
     {
         why = null; w.CurrentMaterial = name;
+        w.CurrentPlacement = w.BakePlacement ? MaterialPlacement(m) : null;
         var hm = new HafMaterial { Name = name, NameAbsent = false, DoubleSided = true };
         // ---- the serializer's member order: emissiveTexture, extensions, normalTexture, pbrMetallicRoughness
         // emission: colour (a linked socket reads [1, 1, 1]) * strength (not applied when linked), dropped at black

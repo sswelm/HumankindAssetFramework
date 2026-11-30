@@ -100,6 +100,8 @@ public static class FbxImport
         // textures whose recursive search stopped at the budget (FbxMaterials.TextureSearch): the file's base name and the
         // directory tree. Such a texture is read as not found, where Blender would search on - every caller names it
         public readonly List<string[]> SearchCut = new List<string[]>();
+        // the door's build (FbxModel.BuildForDoor): the materials whose texture placement was written into the UVs, for its report
+        public readonly List<string> Placed = new List<string>();
         public int SearchBudget = FbxMaterials.TextureSearch.DefaultBudget;
         public int SearchListed;                 // files and folders the texture search listed: its cost
         /// <summary>One line naming SearchCut's textures per directory tree; null when no search was cut.</summary>
