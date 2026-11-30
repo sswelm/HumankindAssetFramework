@@ -22,11 +22,16 @@ static class FbxModelDrill
         {
             // the files whose texture search the reader stops (FbxMaterials.TextureSearch): Blender's importer would walk the
             // whole directory tree for each such texture, so the drill does not run Blender on them
+            // every file gets a row and the count closes the answer (review of PR #329: with nothing printed for a file that
+            // is not cut, an answer that never ran read as "none is cut", and the destroyer went to Blender for the step's
+            // whole limit). UTF-8, so a path beyond the console's code page still equals the one the script holds
+            Console.OutputEncoding = new UTF8Encoding(false);
             for (int i = 1; i < args.Length; i++)
             {
-                try { var sc = FbxImport.Read(args[i]); if (sc.SearchCut.Count > 0) Console.WriteLine("CUT\t" + args[i]); }
-                catch (Exception) { }   // a file the reader cannot read gets its row from the comparison
+                try { var sc = FbxImport.Read(args[i]); Console.WriteLine((sc.SearchCut.Count > 0 ? "CUT\t" : "CLEAR\t") + args[i]); }
+                catch (Exception e) { Console.WriteLine("UNREAD\t" + args[i] + "\t" + e.GetType().Name); }   // a file the reader cannot read gets its row from the comparison
             }
+            Console.WriteLine("ASKED\t" + (args.Length - 1));
             return 0;
         }
         if (args.Length < 2 || args.Length % 2 != 0 || ((args[0] == "--dump" || args[0] == "--dump-glb" || args[0] == "--probe" || args[0] == "--probe-bones") && args.Length != 2))

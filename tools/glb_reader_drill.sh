@@ -109,7 +109,9 @@ done
 
 # ---- Blender parity on a sample (FULL=1 for every file) ----
 . "$ROOT/tools/blender_oracle.sh"; oracle_init glb_reader "GLB reader drill"   # replay (the gate: no Blender), record (the refresh) or live
-if [ "${FULL:-0}" = "1" ]; then SAMPLE=("${FILES[@]}")
+if [ "${FULL:-0}" = "1" ]; then
+  # every file the reader READ: a LEFT one has no row of the reader's, and Blender's row for it would stand alone (review of PR #329)
+  SAMPLE=(); for f in "${FILES[@]}"; do fk="$(key_of "$f")"; keep=1; [ "$n_left" -eq 0 ] || for k in "${LEFT_KEYS[@]}"; do [ "$k" != "$fk" ] || keep=0; done; [ "$keep" = 0 ] || SAMPLE+=("$f"); done
 else
   # every fixture and every Khronos sample (small, and the diversity is the point), the registry's largest and smallest two, four animated ones
   mapfile -t SAMPLE < <( { printf '%s\n' "${FIXTURES[@]}"; [ "${#SAMPLES_OK[@]}" -eq 0 ] || printf '%s\n' "${SAMPLES_OK[@]}"; [ "${#REGISTRY_ONLY[@]}" -eq 0 ] || { ls -S "${REGISTRY_ONLY[@]}" | head -2; ls -S "${REGISTRY_ONLY[@]}" | tail -2; }; echo "$RESULT" | awk -F'\t' '/^FILE/ { for (i=2;i<=NF;i++) if ($i ~ /^animations=/ && $i != "animations=0") print $2 }' | head -4 | while read -r n; do for f in "${FILES[@]}"; do case "$f" in */"$n"/*) echo "$f";; esac; done; done; } | sort -u )

@@ -350,6 +350,16 @@ public class GlbReaderTests
             Assert.StartsWith(GlbReader.RequiredExtensionPrefix + "KHR_texture_transform'", thrown.Message);
             Assert.Equal(thrown.Message, GlbReader.RequiredExtensionRefusal(glb));     // the same words, without decoding a buffer
             Assert.Equal(thrown.Message, GlbReader.RequiredExtensionRefusal(gltf));
+            // from the JSON ALONE (review of PR #329: every line above also holds for an answer that reads the whole file and
+            // catches): the binary chunk is cut off behind its header. The read fails on the damage; the question does not
+            // reach it and still names the extension
+            byte[] whole = File.ReadAllBytes(glb);
+            int jsonEnd = 20 + (int)BitConverter.ToUInt32(whole, 12);
+            Assert.True(whole.Length > jsonEnd + 12, "the fixture has a binary chunk");
+            string cutBin = Path.Combine(dir, "cutbin.glb"); File.WriteAllBytes(cutBin, whole.Take(jsonEnd + 12).ToArray());
+            var damaged = Assert.ThrowsAny<Exception>(() => GlbReader.Read(cutBin));
+            Assert.False(GlbReader.IsRequiredExtensionRefusal(damaged));
+            Assert.Equal(thrown.Message, GlbReader.RequiredExtensionRefusal(cutBin));
             // a material's payload is carried, not refused; another refusal is not this one
             f.Root["extensionsRequired"] = new JArray { "KHR_materials_pbrSpecularGlossiness" };
             File.WriteAllBytes(glb, f.Glb());
