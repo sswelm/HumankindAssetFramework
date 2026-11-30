@@ -70,7 +70,11 @@ FILES=("${SOURCES[@]}" "${FIXTURES[@]}")
 # Blender: import + export, one process per file (3-7 s each)
 PAIRS=(); t0=$(date +%s); n_blender=0; evidence_oracle=""
 mkdir -p "$TMPD/oracle"
+# a file whose texture search the reader stops is NOT sent to Blender: its importer has no budget and would walk a whole
+# drive for every such texture (2026-11-30, a destroyer naming nine procedural maps five folders up: hours). Its row is a SKIP.
+"$TMPD/fbxmodel.exe" --search-cut "${FILES[@]}" 2>/dev/null | tr -d '\r' > "$TMPD/cut.txt"
 for f in "${FILES[@]}"; do
+  if grep -qxF "CUT	$f" "$TMPD/cut.txt"; then echo "NOTE — not sent to Blender (a stopped texture search): $f"; PAIRS+=("$f" "cut"); continue; fi
   out="$TMPD/oracle/$(basename "${f%.*}")_$n_blender.glb"
   "$BLENDER" -b --python-exit-code 1 --python "$ROOT/tools/fbx-drill/fbx_to_glb.py" -- "$f" "$out" > "$TMPD/blender_$n_blender.log" 2>&1; rc=$?
   if [ "$rc" -ne 0 ] || [ ! -s "$out" ]; then

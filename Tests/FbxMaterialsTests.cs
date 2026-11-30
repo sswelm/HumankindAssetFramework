@@ -547,6 +547,10 @@ public class FbxMaterialsTests : IDisposable
         int whole = s.Listed;
         Assert.Equal(4 + 3 + 2 + 4, whole);   // walk (itself, top.png, A, b), A (itself, Y.PNG, inner), inner (itself, x.png), b (itself, 3 files)
         Assert.Null(s.Find(root, "other.png", out cut)); Assert.Equal(whole, s.Listed);
+        // the first file of a name stays the answer once the walk has met its later twins (b\x.png, b\y.png, b\top.png)
+        Assert.Equal(Path.Combine(root, "A", "inner", "x.png"), s.Find(root, "x.png", out cut));
+        Assert.Equal(Path.Combine(root, "A", "Y.PNG"), s.Find(root, "y.png", out cut));
+        Assert.Equal(Path.Combine(root, "top.png"), s.Find(root, "top.png", out cut));
         // a second tree has its own budget; a directory that cannot be listed is skipped as os.walk skips it
         Assert.Null(s.Find(Path.Combine(dir, "not-there"), "x.png", out cut)); Assert.False(cut);
         var tight = new FbxMaterials.TextureSearch(1);

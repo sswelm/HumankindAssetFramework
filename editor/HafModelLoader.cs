@@ -20,6 +20,22 @@ public static class HafModelLoader
     /// its budget, FbxMaterials.TextureSearch). The editor sets it to the Console (FbxDoor); unset, nothing is said.</summary>
     public static Action<string> Notice;
 
+    // the last read of each .fbx: the line of a texture search that was stopped (null: none), for the caller about to hand the file to
+    // Blender - whose importer has no budget and searches the whole directory tree for every such texture
+    static readonly Dictionary<string, string> searchCut = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Non-null when the read of this .fbx stops a texture search at its budget: what Blender's importer would
+    /// search without end (FbxImport.Scene.SearchCutLine). The last read's answer; a file this session has not read is
+    /// read now. Null for another kind of file, and for an .fbx the reader cannot read (Blender's to judge).</summary>
+    public static string SearchCutOf(string path)
+    {
+        if (!IsFbx(path)) return null;
+        string key; try { key = Path.GetFullPath(path.Trim()); } catch (Exception e) when (e is ArgumentException || e is NotSupportedException || e is PathTooLongException) { return null; }
+        lock (searchCut) if (searchCut.TryGetValue(key, out string known)) return known;
+        try { Read(key, out _, out _); } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is InvalidDataException || e is NotSupportedException) { return null; }
+        lock (searchCut) return searchCut.TryGetValue(key, out string line) ? line : null;
+    }
+
     public static bool IsGltf(string path) => path != null && (path.Trim().EndsWith(".glb", StringComparison.OrdinalIgnoreCase) || path.Trim().EndsWith(".gltf", StringComparison.OrdinalIgnoreCase));
     public static bool IsFbx(string path) => path != null && path.Trim().EndsWith(".fbx", StringComparison.OrdinalIgnoreCase);
     /// <summary>A source the in-process ports read: .glb, .gltf or .fbx.</summary>
@@ -37,6 +53,7 @@ public static class HafModelLoader
         if (!IsFbx(path)) throw new NotSupportedException(NotReadable);
         var scene = FbxImport.Read(path);
         string cut = scene.SearchCutLine();
+        lock (searchCut) searchCut[Path.GetFullPath(path.Trim())] = cut;   // null: read, and no search was stopped
         if (cut != null) Notice?.Invoke(Path.GetFileName(path) + ": " + cut);
         var m = FbxModel.Build(scene, out string why, out composedImages);
         if (m == null) { leave = FbxLeavePrefix + why; return null; }
