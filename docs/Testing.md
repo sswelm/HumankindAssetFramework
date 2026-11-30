@@ -529,7 +529,9 @@ with them every push:
   (`GlbReader.IsRequiredExtensionRefusal`, `RequiredExtensionRefusal(path)` from the JSON alone) and counted as a
   **LEFT** row, as an `.fbx` the reader leaves already was: the reader drill prints it and leaves it out of the Blender
   sample, the writer drill does not write it, the probe drill has no rows for it. Each result line says how many were
-  left. A fixture or a readable Khronos sample that comes back LEFT is a FAIL: the population may not narrow silently.
+  left. A fixture or a readable Khronos sample that comes back LEFT is a FAIL in all three drills: the population may
+  not narrow silently. (The probe drill only since the review of PR #329: its count took a LEFT row from any file.
+  The reader drill under `FULL=1` now leaves a LEFT file out of the Blender sample, as its default sample did.)
 - **`Alfa+III+spearhead+torpedo+boat.glb`** (SparTorpedoBoats): its `Flag` mesh carries `JOINTS_0`/`WEIGHTS_0` and its
   node names no skin. The reader drill's consistency check called that a skinned mesh without a skin. glTF has a
   client ignore such attributes, Blender's importer makes no armature for the node, and `HafTransforms` already placed
@@ -651,10 +653,18 @@ moved by Blender's own extension:
 | a generated quad | scaled (6, 3) | 4 | 1.8e-7 |
 | a generated quad | moved and scaled | 4 | 1.8e-7 |
 
-The differences are float32 rounding (UVs reach 24). `Tests/FbxConvertTests.cs` pins the rule in two tests; eight
+The differences are float32 rounding (UVs reach 24). `Tests/FbxConvertTests.cs` pins the rule in six tests; twelve
 plants were each caught (the offset left in Blender's UV space, the scale not inverted, the translation's sign, a
 differently placed texture kept, a rotation taken, the UVs not moved, the parity path baking too, no line in the
-report). **Not covered:** a texture turned by an angle (still a named leave: no measurement of the rotation's
+report; and after the review of PR #329: every primitive moved whatever its material, no placement without a written
+texture, any two placements taken for equal, UV set 0 moved only when one of the material's texture fields reads it).
+
+The review of PR #329 changed the rule in two places. The placement is the colour texture's whether or not its file
+is found, as the `.max` reader has it: before, a missing colour texture gave the material no placement, and the file
+the user picked for it was drawn once. And UV set 0 always moves for a placed material: a material whose only
+texture is the specular one (kept in `KHR_materials_specular`, not in a texture field) was skipped. The price: a
+found texture of the material that is placed differently from a MISSING colour texture is left out by name, where
+before it was kept. Each primitive now gets a UV array of its own when moved. **Not covered:** a texture turned by an angle (still a named leave: no measurement of the rotation's
 conventions); the comparison above was a one-off run, not a drill in the gate; the Cutter's and Fuser's windows on the
 converted Barbaros were not drilled on screen; the GLB reader still refuses a `.glb` that requires the extension.
 
@@ -665,8 +675,11 @@ that directory resolves to `D:\`, and the reader walked the drive once per textu
 for over an hour. Blender's importer does the same walk; Python's `os.walk` of that drive had passed 1.8 million files
 after 17 minutes and was not done. `FbxMaterials.TextureSearch` now does two things:
 
-- **One listing per directory and read.** The first file of every name is kept as the walk reaches it, in `os.walk`'s
-  order, so a later texture is answered from what is already listed. This changes the cost, not the result.
+- **One listing per directory, per search folder and read.** The first file of every name is kept as the walk reaches
+  it, in `os.walk`'s order, so a later texture is answered from what is already listed. This changes the cost, not
+  the result. Each search folder is a tree of its own with a budget of its own. `ReduceDirs` drops a folder that lies
+  inside another, except under a drive's root (it compares against `D:\` with a second separator, where Blender's
+  `is_subdir` drops the inner one): there the inner tree is listed a second time. Same result, more listed.
 - **A budget of 20,000 files and folders per directory tree.** A name not met by then is read as not found and named
   in `Scene.SearchCut`. Here the reader knowingly stops short of Blender. The result differs only when a file of that
   name lies further on.
@@ -674,17 +687,28 @@ after 17 minutes and was not done. `FbxMaterials.TextureSearch` now does two thi
 What chose the number: with the budget lifted, the 15 other FBX files under `D:/3DModels` list 1,375 entries at most
 (the SchnellBoat; the next is 115). The destroyer now reads in 4.7 s (20,216 listed, 9 named). What holds it:
 
-- `Tests/FbxMaterialsTests.cs`, three tests: one listing for three textures, the cut and its line, `os.walk`'s order
-  with the first file of a name kept. `Tests/FbxConvertTests.cs`, one test: the WARNING in the door's report and the
-  MISSING row. Six plants were each caught: no shared listing, the budget ignored, subdirectories walked last-first, a
-  later twin replacing the first file, a cut not named, no warning in the report.
+- `Tests/FbxMaterialsTests.cs`, five tests: one listing for three textures, the cut and its line, `os.walk`'s order
+  with the first file of a name kept, folders ordered without regard to case (`B` and `a`), and a stopped search of
+  the first folder not taken up again in the second. `Tests/FbxConvertTests.cs`, one test: the WARNING in the door's
+  report and the MISSING row. Eight plants were each caught: no shared listing, the budget ignored, subdirectories
+  walked last-first, a later twin replacing the first file, a cut not named, no warning in the report, the folders
+  sorted by ordinal, no stop after a cut.
 - `tools/fbx_model_drill.sh` asks the reader first (`--search-cut`) and does not send such a file to Blender: its row
-  is a SKIP that says NOT DRILLED. Without that the drill, and the push gate with it, would stand in Blender's walk.
+  is a SKIP that says NOT DRILLED, and the PASS line counts it apart from the files left by name. Without that the
+  drill, and the push gate with it, would stand in Blender's walk. The question answers every file (CUT, CLEAR or
+  UNREAD) and closes with the count; the script reads its exit status and both counts, so an answer that did not
+  run is a FAIL at once and not Blender's walk until the step limit.
 - **Not held to Blender:** the model of a file with a cut search. Blender's result for it costs hours and depends on
   what else is on the drive.
+- **The Vehicle Lab's refusal** (`HafModelLoader.BlenderSearchRefusal`) stands before every start of Blender's probe,
+  also with an `.obj` or `.blend` as the other model. The loader keeps the last read's answer with the file's size
+  and write time and reads again when either changed. `Tests/HafModelLoaderTests.cs` holds the answer, the notice,
+  the re-read and both texts on two fixtures (`search_cut.fbx`, `search_cut_leave.fbx`); three plants were caught (a
+  changed file keeping its answer, every question read again, the door advised for a file the door refuses).
 - **Not covered:** the Model Factory, the rig route and the deploy route still hand such an `.fbx` to Blender when
-  the reader leaves it by name (animated, skinned, a named limit). Only the Vehicle Lab's probe refuses first
-  (`HafModelLoader.SearchCutOf`); that refusal is compile-checked, not drilled on screen.
+  the reader leaves it by name (animated, skinned, a named limit). The Lab's window itself is compile-checked, not
+  drilled on screen. A texture that appears on disk without the `.fbx` changing is seen by the next read, not by
+  the remembered answer.
 
 **A repeated edge under custom normals (2026-11-28, the SchnellBoat's deck).** Blender 5.1's `mesh.validate`
 (`mesh_validate.cc`) repairs a corner's edge with its index among the unique edges, then maps every corner's edge through
