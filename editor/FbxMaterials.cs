@@ -156,8 +156,10 @@ public static class FbxMaterials
             foreach (var m in r.Materials) o.Materials[m] = ReadMaterial(m, phongTmpl);
             var imageCache = new Dictionary<string, Image>(StringComparer.Ordinal);
             var pool = o.Pool = new BlenderNames.NamePool();
-            foreach (var t in table) if (t.Class == "Video") o.ImageOfTexture[t] = ReadTextureImage(t, videoTmpl, baseDir, imageCache, pool, o, notes);
-            foreach (var t in table) if (t.Class == "Texture") o.ImageOfTexture[t] = ReadTextureImage(t, texTmpl, baseDir, imageCache, pool, o, notes);
+            var search = new TextureSearch(r.SearchBudget);
+            foreach (var t in table) if (t.Class == "Video") o.ImageOfTexture[t] = ReadTextureImage(t, videoTmpl, baseDir, imageCache, pool, o, notes, search, r.SearchCut);
+            foreach (var t in table) if (t.Class == "Texture") o.ImageOfTexture[t] = ReadTextureImage(t, texTmpl, baseDir, imageCache, pool, o, notes, search, r.SearchCut);
+            r.SearchListed = search.Listed;
             AssignTextures(r, s, table, o, phongTmpl, notes);
         }
         catch (DeclineException e) { decline(e.Message); }
@@ -300,7 +302,7 @@ public static class FbxMaterials
         return raw.Bytes;
     }
 
-    static Image ReadTextureImage(FbxObject t, FbxNode tmpl, string baseDir, Dictionary<string, Image> cache, BlenderNames.NamePool pool, Scene o, List<string> notes)
+    static Image ReadTextureImage(FbxObject t, FbxNode tmpl, string baseDir, Dictionary<string, Image> cache, BlenderNames.NamePool pool, Scene o, List<string> notes, TextureSearch search, List<string[]> searchCut)
     {
         string elemName = FbxImport.ValidateBlendName(t.Name);
         string filepath = FirstString(t.Record, "RelativeFilename");
@@ -321,7 +323,7 @@ public static class FbxMaterials
             if (content != null && content.Length > 0) Pack(cached, content);
             return cached;
         }
-        var image = LoadImage(filepath, baseDir ?? "");
+        var image = LoadImage(filepath, baseDir ?? "", search, searchCut);
         if (content != null && content.Length > 0) Pack(image, content);
         cache[filepath] = image;
         image.Name = pool.Unique(DefaultName(Basename(elemName), "Image"));
@@ -355,8 +357,10 @@ public static class FbxMaterials
 
     static string Abs(string path) { try { return Path.GetFullPath(path); } catch { return path; } }
 
-    /// <summary>image_utils.load_image(path, dirname=basedir, place_holder=True, recursive=True).</summary>
-    static Image LoadImage(string filepath, string baseDir)
+    /// <summary>image_utils.load_image(path, dirname=basedir, place_holder=True, recursive=True). The recursive search is
+    /// Blender's while it stays inside `search`'s budget; a search the budget ends is named in `searchCut` (the file's base
+    /// name, the directory) and the image is the placeholder of a file not found.</summary>
+    static Image LoadImage(string filepath, string baseDir, TextureSearch search, List<string[]> searchCut)
     {
         string imagepath = NativePathSep(filepath);
         if (Exists(imagepath)) return LoadFile(Abs(imagepath));
@@ -369,8 +373,10 @@ public static class FbxMaterials
         string wanted = Basename(imagepath).ToLowerInvariant();
         foreach (string root in searchPaths)
         {
-            string found = Walk(root, wanted);
+            string found = search.Find(root, wanted, out bool cut);
             if (found != null) return LoadFile(Abs(found));
+            // Blender walks on, here and then through the directories after this one: what it would find is not known
+            if (cut) { searchCut.Add(new[] { Basename(imagepath), root }); break; }
         }
         return Placeholder(imagepath);
     }
@@ -395,16 +401,63 @@ public static class FbxMaterials
         return list;
     }
 
-    /// <summary>os.walk top-down: the files of a directory in listing order, then its subdirectories in listing order.</summary>
-    static string Walk(string dir, string wantedLower)
+    /// <summary>The recursive search of one read (image_utils._recursive_search over os.walk, top-down: the files of a
+    /// directory in listing order, then its subdirectories in listing order), with one difference in cost and one in result.
+    /// A directory is listed ONCE per read, whatever the number of textures looked up in it: the first file of every name
+    /// is kept as the walk reaches it, which is the file Blender's own walk for that name returns. And the walk of one
+    /// directory tree stops after `budget` files and folders. 2026-11-30, a bought destroyer: nine textures named
+    /// `../../../../../贴图 #5` (3ds Max procedural maps, no files) climbed to the drive's root and made the reader walk the
+    /// whole of D:\ nine times - over an hour of "reading" in the Vehicle Lab; Blender's importer does the same. A name not
+    /// met when the budget ends is CUT: the caller reads the texture as not found and names it, where Blender would walk on.
+    /// It is the one place the reader knowingly stops short of Blender; the result differs only when a file of that name
+    /// lies further on.</summary>
+    internal sealed class TextureSearch
     {
-        string[] files, dirs;
-        try { files = Directory.GetFiles(dir); dirs = Directory.GetDirectories(dir); } catch { return null; }
-        Comparison<string> listing = (a, b) => string.CompareOrdinal(Basename(a).ToUpperInvariant(), Basename(b).ToUpperInvariant());
-        Array.Sort(files, listing); Array.Sort(dirs, listing);
-        foreach (string f in files) if (Basename(f).ToLowerInvariant() == wantedLower) return f;
-        foreach (string d in dirs) { string r = Walk(d, wantedLower); if (r != null) return r; }
-        return null;
+        /// <summary>Files and folders listed per directory tree before the walk stops (docs/Testing.md has the measurement
+        /// that chose it).</summary>
+        internal const int DefaultBudget = 20000;
+
+        sealed class Tree
+        {
+            public readonly Dictionary<string, string> First = new Dictionary<string, string>(StringComparer.Ordinal);   // lower-case base name -> the first file in walk order
+            public readonly Stack<string> Pending = new Stack<string>();   // the directories still to list, the next one on top
+            public int Left;
+        }
+
+        readonly int budget;
+        readonly Dictionary<string, Tree> trees = new Dictionary<string, Tree>(StringComparer.Ordinal);
+        /// <summary>Files and folders listed so far, over every tree: the cost (for the drills and the tests).</summary>
+        internal int Listed;
+
+        internal TextureSearch(int budget = DefaultBudget) { this.budget = budget; }
+
+        /// <summary>The first file under `root`, in os.walk's order, whose base name is `wantedLower` when case folded; null when
+        /// there is none - or, with `cut`, when the budget ended the walk before the name was met.</summary>
+        internal string Find(string root, string wantedLower, out bool cut)
+        {
+            cut = false;
+            if (!trees.TryGetValue(root, out var t)) { t = new Tree { Left = budget }; t.Pending.Push(root); trees[root] = t; }
+            while (true)
+            {
+                if (t.First.TryGetValue(wantedLower, out string hit)) return hit;
+                if (t.Pending.Count == 0) return null;
+                if (t.Left <= 0) { cut = true; return null; }
+                ListNext(t);
+            }
+        }
+
+        void ListNext(Tree t)
+        {
+            string dir = t.Pending.Pop();
+            string[] files, dirs;
+            try { files = Directory.GetFiles(dir); dirs = Directory.GetDirectories(dir); }
+            catch { t.Left--; Listed++; return; }   // os.walk skips a directory it cannot list
+            t.Left -= 1 + files.Length + dirs.Length; Listed += 1 + files.Length + dirs.Length;
+            Comparison<string> listing = (a, b) => string.CompareOrdinal(Basename(a).ToUpperInvariant(), Basename(b).ToUpperInvariant());
+            Array.Sort(files, listing); Array.Sort(dirs, listing);
+            foreach (string f in files) { string key = Basename(f).ToLowerInvariant(); if (!t.First.ContainsKey(key)) t.First[key] = f; }
+            for (int i = dirs.Length - 1; i >= 0; i--) t.Pending.Push(dirs[i]);
+        }
     }
 
     static Image Placeholder(string path) => new Image { FilePath = path };

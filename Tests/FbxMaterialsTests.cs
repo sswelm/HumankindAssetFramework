@@ -462,4 +462,96 @@ public class FbxMaterialsTests : IDisposable
         Assert.Null(Model(new[] { Material(100, "Mat") }, new[] { tex }, new[] { Link(60, 100, "DiffuseColor") }, out string why, out _));
         Assert.Contains("fewer than four", why);
     }
+
+    // ---- the recursive texture search (FbxMaterials.TextureSearch) --------------------------------------------------
+    /// <summary>The scene of one quad per material, read with the texture search's budget given.</summary>
+    FbxImport.Scene Searched(FbxNode[] materials, FbxNode[] extras, FbxNode[] links, int budget)
+    {
+        var objects = new List<FbxNode>(materials); objects.AddRange(extras);
+        var conns = new List<FbxNode>(links);
+        for (int i = 0; i < materials.Length; i++)
+        {
+            long mat = (long)materials[i].Properties[0];
+            objects.Add(Object("Model", 1 + i, "Obj" + i, "Mesh")); objects.Add(Quad(30 + i));
+            conns.Add(C(1 + i, 0)); conns.Add(C(30 + i, 1 + i)); conns.Add(C(mat, 1 + i));
+        }
+        var d = new FbxDocument { Version = 7400 };
+        d.Nodes.AddRange(Header());
+        d.Nodes.Add(With(N("Objects"), objects.ToArray())); d.Nodes.Add(With(N("Connections"), conns.ToArray()));
+        return FbxImport.Build(d, dir, budget);
+    }
+    /// <summary>dir/sub/early.png and dir/sub/deep/{a,b}.png beside the empty dir/tex: none is where a texture below says.</summary>
+    void DeepTree()
+    {
+        Directory.CreateDirectory(Path.Combine(dir, "sub", "deep"));
+        File.WriteAllBytes(Path.Combine(dir, "sub", "early.png"), PngCodec.Encode(W, H, Rgba(5, false), false));
+        File.WriteAllBytes(Path.Combine(dir, "sub", "deep", "a.png"), PngCodec.Encode(W, H, Rgba(10, false), false));
+        File.WriteAllBytes(Path.Combine(dir, "sub", "deep", "b.png"), PngCodec.Encode(W, H, Rgba(20, false), false));
+    }
+
+    [Fact]
+    public void The_texture_search_lists_a_folder_once_for_every_texture_of_the_file()
+    {
+        DeepTree();
+        var scene = Searched(new[] { Material(100, "A"), Material(101, "B"), Material(102, "Gone") },
+            new[] { Texture(60, "a", "nowhere\\a.png"), Texture(61, "b", "nowhere\\B.PNG"), Texture(62, "gone", "nowhere\\gone.png") },
+            new[] { Link(60, 100, "DiffuseColor"), Link(61, 101, "DiffuseColor"), Link(62, 102, "DiffuseColor") }, FbxMaterials.TextureSearch.DefaultBudget);
+        var images = scene.MaterialData.Images;
+        Assert.Equal(Path.Combine(dir, "sub", "deep", "a.png"), images[0].FilePath);
+        Assert.Equal(Path.Combine(dir, "sub", "deep", "b.png"), images[1].FilePath);   // by the case-folded base name
+        Assert.Null(images[2].FileBytes);                                                // nowhere under the file's directory: Blender's placeholder
+        // one walk of the tree for the three names: dir (itself, sub, tex), sub (itself, early.png, deep), deep (itself, a.png,
+        // b.png) for a.png, nothing more for b.png, and tex (itself) before gone.png is known to be nowhere
+        Assert.Equal(3 + 3 + 3 + 1, scene.SearchListed);
+        Assert.Empty(scene.SearchCut); Assert.Null(scene.SearchCutLine());
+        var m = FbxModel.Build(scene, out string why); Assert.Null(why);
+        Assert.Equal(0, m.Materials[0].BaseColorTexture); Assert.Equal(1, m.Materials[1].BaseColorTexture); Assert.Equal(-1, m.Materials[2].BaseColorTexture);
+    }
+
+    [Fact]
+    public void A_search_past_its_budget_reads_the_texture_as_missing_and_names_it()
+    {
+        DeepTree();
+        // budget 4: dir (3) and sub (3) are listed, then the walk stops before sub/deep
+        var scene = Searched(new[] { Material(100, "A"), Material(101, "Early"), Material(102, "B") },
+            new[] { Texture(60, "a", "nowhere\\a.png"), Texture(61, "early", "nowhere\\early.png"), Texture(62, "b", "nowhere\\b.png") },
+            new[] { Link(60, 100, "DiffuseColor"), Link(61, 101, "DiffuseColor"), Link(62, 102, "DiffuseColor") }, 4);
+        var images = scene.MaterialData.Images;
+        Assert.Null(images[0].FileBytes);
+        // a file the walk met before it stopped is the file Blender's walk returns too
+        Assert.Equal(Path.Combine(dir, "sub", "early.png"), images[1].FilePath); Assert.NotNull(images[1].FileBytes);
+        Assert.Null(images[2].FileBytes);
+        Assert.Equal(6, scene.SearchListed);   // the second cut name costs nothing
+        Assert.Equal(new[] { "a.png", "b.png" }, scene.SearchCut.Select(c => c[0]).ToArray());
+        Assert.All(scene.SearchCut, c => Assert.Equal(dir, c[1]));
+        string line = scene.SearchCutLine();
+        Assert.Contains("2 texture file(s) not found in the first 4 files and folders of " + dir + " (a.png, b.png)", line);
+        Assert.Contains("read as missing", line);
+        // the model is the one of a file whose textures are not found: no fallback, no texture
+        var m = FbxModel.Build(scene, out string why); Assert.Null(why);
+        Assert.Equal(-1, m.Materials[0].BaseColorTexture); Assert.Equal(0, m.Materials[1].BaseColorTexture); Assert.Equal(-1, m.Materials[2].BaseColorTexture);
+    }
+
+    [Fact]
+    public void The_texture_search_walks_as_os_walk_does_and_keeps_the_first_file_of_a_name()
+    {
+        // a directory's own files before its subdirectories, the subdirectories in case-folded listing order
+        Directory.CreateDirectory(Path.Combine(dir, "walk", "b")); Directory.CreateDirectory(Path.Combine(dir, "walk", "A", "inner"));
+        string root = Path.Combine(dir, "walk");
+        foreach (string p in new[] { "b\\x.png", "A\\inner\\x.png", "A\\Y.PNG", "b\\y.png", "top.png", "b\\top.png" }) File.WriteAllText(Path.Combine(root, p), p);
+        var s = new FbxMaterials.TextureSearch(1000);
+        Assert.Equal(Path.Combine(root, "A", "inner", "x.png"), s.Find(root, "x.png", out bool cut)); Assert.False(cut);
+        Assert.Equal(Path.Combine(root, "A", "Y.PNG"), s.Find(root, "y.png", out cut));
+        Assert.Equal(Path.Combine(root, "top.png"), s.Find(root, "top.png", out cut));
+        Assert.Null(s.Find(root, "none.png", out cut)); Assert.False(cut);   // the whole tree walked: not there
+        int whole = s.Listed;
+        Assert.Equal(4 + 3 + 2 + 4, whole);   // walk (itself, top.png, A, b), A (itself, Y.PNG, inner), inner (itself, x.png), b (itself, 3 files)
+        Assert.Null(s.Find(root, "other.png", out cut)); Assert.Equal(whole, s.Listed);
+        // a second tree has its own budget; a directory that cannot be listed is skipped as os.walk skips it
+        Assert.Null(s.Find(Path.Combine(dir, "not-there"), "x.png", out cut)); Assert.False(cut);
+        var tight = new FbxMaterials.TextureSearch(1);
+        Assert.Equal(Path.Combine(root, "top.png"), tight.Find(root, "top.png", out cut)); Assert.False(cut);
+        Assert.Null(tight.Find(root, "x.png", out cut)); Assert.True(cut);
+        Assert.Equal(Path.Combine(root, "top.png"), tight.Find(root, "top.png", out cut)); Assert.False(cut);
+    }
 }

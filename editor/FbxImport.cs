@@ -97,6 +97,24 @@ public static class FbxImport
         // that cannot be modelled (the second mesh.validate's repair, below): FbxModel leaves such a file to Blender unless the
         // caller takes the import's state (the Cutter's .fbx door, which names it in its report)
         public readonly List<string> ImportOnly = new List<string>();
+        // textures whose recursive search stopped at the budget (FbxMaterials.TextureSearch): the file's base name and the
+        // directory tree. Such a texture is read as not found, where Blender would search on - every caller names it
+        public readonly List<string[]> SearchCut = new List<string[]>();
+        public int SearchBudget = FbxMaterials.TextureSearch.DefaultBudget;
+        public int SearchListed;                 // files and folders the texture search listed: its cost
+        /// <summary>One line naming SearchCut's textures per directory tree; null when no search was cut.</summary>
+        public string SearchCutLine()
+        {
+            if (SearchCut.Count == 0) return null;
+            var parts = new List<string>();
+            foreach (string root in SearchCut.Select(c => c[1]).Distinct())
+            {
+                var names = SearchCut.Where(c => c[1] == root).Select(c => c[0]).Distinct().ToList();
+                parts.Add(names.Count + " texture file(s) not found in the first " + SearchBudget.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)
+                    + " files and folders of " + root + " (" + string.Join(", ", names.Take(4)) + (names.Count > 4 ? ", ..." : "") + ")");
+            }
+            return string.Join("; ", parts) + ": read as missing. Blender would search the whole folder; a texture beside the .fbx is always found.";
+        }
         internal void DeclineNow(string why) { Reasons.Add(why); if (Fallback == null) Fallback = why; }
         public readonly List<FbxObject> Table = new List<FbxObject>();   // fbx_table_nodes: every object in file order, a repeated id in its first place with its last record
         public string BaseDir = "";              // the file's directory: where the importer looks for texture files
@@ -112,13 +130,16 @@ public static class FbxImport
 
     public static Scene Read(string path) => Build(FbxDocument.Read(path), Path.GetDirectoryName(Path.GetFullPath(path)) ?? "");
 
+    /// <summary>Read with the texture search's budget given (FbxMaterials.TextureSearch): for the drills and the tests.</summary>
+    internal static Scene Read(string path, int searchBudget) => Build(FbxDocument.Read(path), Path.GetDirectoryName(Path.GetFullPath(path)) ?? "", searchBudget);
+
     public static Scene Build(FbxScene s) => Build(s.Document);
 
     /// <summary>`baseDir` is where Blender's importer looks for texture files (the FBX file's directory); none: no file is found.</summary>
-    public static Scene Build(FbxDocument doc, string baseDir = "")
+    public static Scene Build(FbxDocument doc, string baseDir = "", int searchBudget = FbxMaterials.TextureSearch.DefaultBudget)
     {
         var s = FbxScene.ReadBlenderGraph(doc);
-        var r = new Scene { Source = s, BaseDir = baseDir ?? "" };
+        var r = new Scene { Source = s, BaseDir = baseDir ?? "", SearchBudget = searchBudget };
         void Decline(string why) { r.Reasons.Add(why); if (r.Fallback == null) r.Fallback = why; }
         if (s.Version < 7100) Decline($"version {s.Version}: Blender's importer refuses files before 7100");
         // ---- GlobalSettings: unit scale and axes (load(): unit_scale / 100 for a factory scene; axes through RIGHT_HAND_AXES)

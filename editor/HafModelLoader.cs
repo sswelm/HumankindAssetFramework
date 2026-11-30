@@ -16,6 +16,10 @@ public static class HafModelLoader
     public const string FbxRigLeavePrefix = "the FBX rig import needs Blender: ";
     public const string FbxLeavePrefix = "the FBX reader leaves this file to Blender by name: ";
 
+    /// <summary>What the loader has to tell the user about a file it DID read (a texture search the FBX reader stopped at
+    /// its budget, FbxMaterials.TextureSearch). The editor sets it to the Console (FbxDoor); unset, nothing is said.</summary>
+    public static Action<string> Notice;
+
     public static bool IsGltf(string path) => path != null && (path.Trim().EndsWith(".glb", StringComparison.OrdinalIgnoreCase) || path.Trim().EndsWith(".gltf", StringComparison.OrdinalIgnoreCase));
     public static bool IsFbx(string path) => path != null && path.Trim().EndsWith(".fbx", StringComparison.OrdinalIgnoreCase);
     /// <summary>A source the in-process ports read: .glb, .gltf or .fbx.</summary>
@@ -31,7 +35,10 @@ public static class HafModelLoader
         leave = null; composedImages = null;
         if (IsGltf(path)) return GlbReader.Read(path);
         if (!IsFbx(path)) throw new NotSupportedException(NotReadable);
-        var m = FbxModel.Build(FbxImport.Read(path), out string why, out composedImages);
+        var scene = FbxImport.Read(path);
+        string cut = scene.SearchCutLine();
+        if (cut != null) Notice?.Invoke(Path.GetFileName(path) + ": " + cut);
+        var m = FbxModel.Build(scene, out string why, out composedImages);
         if (m == null) { leave = FbxLeavePrefix + why; return null; }
         return m;
     }

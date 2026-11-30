@@ -80,6 +80,10 @@ public static class FbxDoor
         return target;
     }
 
+    // the Lab, the Factory and every other reader of an .fbx: what the loader has to say goes to the Console
+    [InitializeOnLoadMethod]
+    static void HookLoaderNotices() => HafModelLoader.Notice = m => Debug.LogWarning("[HAF] " + m);
+
     /// <summary>The copy holds a texture for this row: the FBX's (found, not replaced) or the user's pick.</summary>
     static bool Textured(FbxTextureRow r) => !r.PickedNone && (r.Picked.Length > 0 || r.FbxState == "found");
 

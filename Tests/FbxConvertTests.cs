@@ -44,7 +44,7 @@ public class FbxConvertTests : IDisposable
             With(N("GlobalSettings"), N("Version", 1000), settings), With(N("Definitions"), With(N("ObjectType", "Model"), template)) };
     }
     /// <summary>One quad object per material (ids 1.., geometries 30..); `uv[i]` false leaves quad i without UVs.</summary>
-    FbxImport.Scene Scene(FbxNode[] materials, FbxNode[] extras, FbxNode[] links, bool[] uv = null)
+    FbxImport.Scene Scene(FbxNode[] materials, FbxNode[] extras, FbxNode[] links, bool[] uv = null, int budget = FbxMaterials.TextureSearch.DefaultBudget)
     {
         var objects = new List<FbxNode>(materials); objects.AddRange(extras);
         var conns = new List<FbxNode>(links);
@@ -57,7 +57,7 @@ public class FbxConvertTests : IDisposable
         var d = new FbxDocument { Version = 7400 };
         d.Nodes.AddRange(Header());
         d.Nodes.Add(With(N("Objects"), objects.ToArray())); d.Nodes.Add(With(N("Connections"), conns.ToArray()));
-        return FbxImport.Build(d, dir);
+        return FbxImport.Build(d, dir, budget);
     }
 
     // ---- files -----------------------------------------------------------------------------------------------------
@@ -723,5 +723,22 @@ public class FbxConvertTests : IDisposable
         Assert.Equal(new byte[] { 3, 2, 1, 255, 3, 2, 1, 255, 3, 2, 1, 255, 3, 2, 1, 255, 6, 5, 4, 255, 9, 8, 7, 255 }, px);
         Assert.False(BlenderTga.Decode(t.Take(t.Length - 2).ToArray(), out _, out _, out _, out _, out string why));
         Assert.Contains("past the file", why);
+    }
+
+    [Fact]
+    public void A_texture_search_stopped_at_its_budget_is_a_warning_in_the_report_and_a_missing_row()
+    {
+        // the file is two folders down, the budget ends the walk before it (FbxMaterials.TextureSearch)
+        Directory.CreateDirectory(Path.Combine(dir, "far", "down"));
+        File.WriteAllBytes(Path.Combine(dir, "far", "down", "deck.png"), PngCodec.Encode(2, 2, new byte[16], false));
+        FbxImport.Scene S(int budget) => Scene(new[] { Material(100, "Deck") }, new[] { Texture(60, "deck", "nowhere\\deck.png") }, new[] { Link(60, 100, "DiffuseColor") }, null, budget);
+        Assert.True(FbxConvert.Convert(S(1), Glb, null, () => true, out var rows, out _, out string leave, out string report));
+        Assert.Null(leave);
+        Assert.Contains("\nWARNING: 1 texture file(s) not found in the first 1 files and folders of " + dir + " (deck.png): read as missing.", report);
+        Assert.Equal("missing", rows.Single(r => r.Material == "Deck" && r.Part.Length == 0).FbxState);
+        // inside the budget the same file is found, and nothing is said
+        Assert.True(FbxConvert.Convert(S(FbxMaterials.TextureSearch.DefaultBudget), Glb, null, () => true, out rows, out _, out _, out report));
+        Assert.DoesNotContain("WARNING", report);
+        Assert.Equal("found", rows.Single(r => r.Material == "Deck" && r.Part.Length == 0).FbxState);
     }
 }
