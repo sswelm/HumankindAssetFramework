@@ -544,11 +544,29 @@ and the guard failed on the Barbaros copy again. The same step returned the file
 under the gate's environment. The query now answers every file or prints an ERROR row and exits 1, and the script
 checks the count it was answered for: a question that did not run can no longer pass for "nothing is left".
 
-PR #329 review also validates the GLB version, declared length and every chunk boundary before this query can
-answer LEFT, without loading the BIN payload. Four corrupt-container tests previously returned LEFT and now
-throw. The reader's `FULL=1` Blender sample excludes LEFT files too. `Tests/test_parity_preflight.py` runs the
-production shell blocks to check that readable fixtures stay in the full sample and a failed or incomplete FBX
-texture-search query cannot proceed to Blender.
+**Codex's review of PR #329** (its commit `ca4dff4b`, 2026-11-30) added two things here.
+
+- **The query checks the container before it answers LEFT:** the GLB's version, its declared length and every
+  chunk's end, seeking over the binary chunk without loading it. A damaged file that names an unsupported extension
+  is damaged, not LEFT. Four damaged containers answered LEFT before and throw now
+  (`The_extension_query_rejects_a_damaged_glb_before_leaving_it`); three plants were caught (the version, the
+  declared length, a chunk's end not checked). That the query decodes no buffer is no longer held by a test: the
+  case that held it, a cut binary chunk still answering LEFT, is the one reversed here. It is a matter of cost;
+  the answer is the full read's.
+- **`Tests/test_parity_preflight.py`, a step of the push gate,** runs the drills' own shell blocks with stand-ins
+  for the programs. LEFT files leave the reader drill's `FULL=1` sample and its registry list while a readable
+  fixture stays (one filter now, where the review round and Codex had each written one). The model drill does not
+  go on to Blender unless the texture-search question exited clean, answered every file and gave its count. Six
+  plants were caught: the exit status not read, the count line not asked for, the rows not counted, an ERROR row
+  taken for an answer, LEFT files kept in the sample, LEFT files kept in the registry list. As first written the
+  test caught two of the six: each of its failing cases broke two conditions at once. Three cases that break one
+  each, and one with an ERROR row, were added. Its limit of 120 s for a shell call is a hang guard: five calls took
+  30 s together beside a parity run.
+
+The model drill's question now tells a refusal from a fault: a file the reader says it cannot read
+(`InvalidDataException`, an I/O or access error, not supported) is UNREAD and gets its row from the comparison; any
+other exception is an ERROR row and exit 1. Asked of the 20 `.fbx` files under `D:/3DModels` and in the repository
+on 2026-12-01: 19 CLEAR, 1 CUT, none UNREAD, none ERROR.
 
 The same parity run showed the gate could not pass on this fix alone: the FBX model drill reached the destroyer of the
 next section and stood in its texture search until the step limit (1,800 s). The two fixes go in together. The
@@ -708,13 +726,29 @@ after 17 minutes and was not done. `FbxMaterials.TextureSearch` now does two thi
   name lies further on.
 
 What chose the number: with the budget lifted, the 15 other FBX files under `D:/3DModels` list 1,375 entries at most
-(the SchnellBoat; the next is 115). The initial destroyer run read in 4.7 s (20,216 listed, 9 named). PR #329 review
-found that a whole directory was materialised before the budget was checked; lazy enumeration now enforces the
-limit within a directory too. An 80-file directory with a budget of 10 previously listed 81 entries and now lists
-at most 10. What holds it:
+(the SchnellBoat; the next is 115). The initial destroyer run read in 4.7 s (20,216 listed, 9 named).
 
-- `Tests/FbxMaterialsTests.cs`: the wide-directory bound, one listing for three textures, the cut and its line, `os.walk`'s order
-  with the first file of a name kept, folders ordered without regard to case (`B` and `a`), and a stopped search of
+**The budget inside one folder (Codex's review of PR #329).** `GetFiles` and `GetDirectories` list a whole folder
+before the budget can be looked at, so one very wide folder overran it without bound. The listing is now lazy and
+stops inside a folder: its files first, then its folders (`EnumerateFiles`, `EnumerateDirectories`). The budget is
+exact since: a file is found only among the first 20,000 entries listed, where before the folder in which the
+budget ran out was still listed whole. Measured on 2026-12-01, each three times, with a parity run on the machine:
+
+| | .NET Framework | Unity's Mono |
+|---|---|---|
+| A folder of 60,000 files, budget 10: before | 60,001 listed, 168-172 ms | 60,001 listed, 257-310 ms |
+| The same: now | 10 listed, 0.1 ms (first call 2.6 ms) | 10 listed, 0.1 ms (first call 20.7 ms) |
+| The destroyer's question (`--search-cut`): before | 3.2-3.7 s | 2.4-3.4 s |
+| The same: Codex's first form | 4.1-4.8 s | 4.3-4.6 s |
+| The same: now | 3.2-3.6 s | 2.8-3.2 s |
+
+Codex's first form asked every entry for its attributes (`EnumerateFileSystemEntries` and `File.GetAttributes`),
+20,000 questions more. Its very first run on the destroyer took 44 s; why was not isolated. Files first and folders
+second needs no such question. What holds it:
+
+- `Tests/FbxMaterialsTests.cs`: the bound inside one wide folder (two plants caught: no stop inside a folder, a
+  stop there not reported as a cut; a third, subfolders pushed after a stop, changes nothing a caller can see),
+  one listing for three textures, the cut and its line, `os.walk`'s order with the first file of a name kept, folders ordered without regard to case (`B` and `a`), and a stopped search of
   the first folder not taken up again in the second. `Tests/FbxConvertTests.cs`, one test: the WARNING in the door's
   report and the MISSING row. Eight plants were each caught: no shared listing, the budget ignored, subdirectories
   walked last-first, a later twin replacing the first file, a cut not named, no warning in the report, the folders

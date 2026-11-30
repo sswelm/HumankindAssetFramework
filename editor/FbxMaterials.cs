@@ -456,14 +456,20 @@ public static class FbxMaterials
             try
             {
                 // GetFiles/GetDirectories materialise the WHOLE directory before the budget can be checked. Enumerate
-                // lazily so even one directory with millions of entries cannot overrun the read's budget.
-                foreach (string entry in Directory.EnumerateFileSystemEntries(dir))
+                // lazily so even one directory with millions of entries cannot overrun the read's budget. The files, then
+                // the folders, each from the listing itself: one attribute question per entry (EnumerateFileSystemEntries
+                // and File.GetAttributes) took the destroyer's read from 3.3 s to 4.2 s, and once to 44 s.
+                foreach (string f in Directory.EnumerateFiles(dir))
                 {
                     if (t.Left <= 0) { t.Stopped = true; break; }
-                    t.Left--; Listed++;
-                    if ((File.GetAttributes(entry) & FileAttributes.Directory) != 0) dirs.Add(entry);
-                    else files.Add(entry);
+                    t.Left--; Listed++; files.Add(f);
                 }
+                if (!t.Stopped)
+                    foreach (string d in Directory.EnumerateDirectories(dir))
+                    {
+                        if (t.Left <= 0) { t.Stopped = true; break; }
+                        t.Left--; Listed++; dirs.Add(d);
+                    }
             }
             catch { return; }   // os.walk skips a directory it cannot list
             Comparison<string> listing = (a, b) => string.CompareOrdinal(Basename(a).ToUpperInvariant(), Basename(b).ToUpperInvariant());

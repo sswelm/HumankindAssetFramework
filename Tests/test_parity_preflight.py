@@ -16,7 +16,9 @@ class ParityPreflightTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="haf-preflight-") as temp:
             path = Path(temp) / "test.sh"
             path.write_text("set -uo pipefail\n" + source, encoding="utf-8", newline="\n")
-            return subprocess.run([BASH, path.as_posix()], text=True, capture_output=True, timeout=30)
+            # 120 s is a hang guard, not a measure: five such calls took 30 s together beside a parity run (2026-12-01),
+            # and a tighter limit on a shell start has failed this gate under load before (PR #262)
+            return subprocess.run([BASH, path.as_posix()], text=True, capture_output=True, timeout=120)
 
     def test_full_reader_sample_excludes_left_files_and_keeps_readable_fixtures(self):
         source = (ROOT / "tools/glb_reader_drill.sh").read_text(encoding="utf-8")
@@ -51,7 +53,11 @@ fake_reader() { printf '%s\\n' "$ANSWER"; return "$RC"; }
 ''' + "ANSWER=" + "'" + answer + "'\nRC=" + str(rc) + "\n" + query + 'echo REACHED_BLENDER\n')
 
     def test_fbx_preflight_requires_success_and_an_answer_for_every_file(self):
-        for answer, rc in [("", 0), ("ASKED\t1", 0), ("ASKED\t2", 1)]:
+        rows = "CUT\tone.fbx\nCLEAR\ttwo.fbx\n"
+        # the last three isolate the three conditions: with every row and the count, only the exit status says no; with
+        # every row and a clean exit, only the missing count; with the count and a clean exit, only the missing rows
+        for answer, rc in [("", 0), ("ASKED\t1", 0), ("ASKED\t2", 1), (rows + "ASKED\t2", 1), (rows.rstrip("\n"), 0), ("ASKED\t2", 0),
+                           ("CUT\tone.fbx\nERROR\ttwo.fbx\tInvalidOperationException: x\nASKED\t2", 0)]:
             with self.subTest(answer=answer, rc=rc):
                 result = self.preflight(answer, rc)
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
