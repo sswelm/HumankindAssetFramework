@@ -93,6 +93,21 @@ mapfile -t UNIQUE < <(printf '%s\n' "${FILES[@]}" | awk '!seen[tolower($0)]++')
 KEPT=(); N_TOO_BIG=0
 for f in "${UNIQUE[@]}"; do if [ "$(stat -c %s "$f" 2>/dev/null || echo 0)" -gt 200000000 ]; then N_TOO_BIG=$((N_TOO_BIG + 1)); echo "NOTE — not written in this drill (over 200 MB): $f"; else KEPT+=("$f"); fi; done
 UNIQUE=("${KEPT[@]}")
+# a registry or recipe file the reader refuses for a REQUIRED EXTENSION is LEFT to Blender by name (the reader drill counts
+# it and says why): the model never holds it, so there is nothing to write. Asked of each file's JSON alone. A fixture or a
+# readable Khronos sample must not be among them.
+mapfile -t LEFT_FILES < <("${HOST[@]}" "$WTMP/read.exe" --left "${UNIQUE[@]}" 2>/dev/null | tr -d '\r' | awk -F'\t' '$1 == "LEFT" { print $2 }')
+N_LEFT=${#LEFT_FILES[@]}
+if [ "$N_LEFT" -gt 0 ]; then
+  for l in "${LEFT_FILES[@]}"; do
+    for f in "${FIXTURES[@]}" "${SAMPLES_OK[@]}"; do [ "$f" != "$l" ] || { echo "FAIL — GLB writer drill: $(basename "$f") is a fixture or sample the reader must read, and it refuses it for a required extension"; exit 1; }; done
+    echo "NOTE — not written in this drill (the reader leaves it to Blender by name, a required extension): $l"
+  done
+  KEPT=(); for f in "${UNIQUE[@]}"; do keep=1; for l in "${LEFT_FILES[@]}"; do [ "$f" != "$l" ] || keep=0; done; [ "$keep" = 0 ] || KEPT+=("$f"); done
+  UNIQUE=("${KEPT[@]}")
+  KEPT=(); for f in "${REGISTRY_ONLY[@]}"; do keep=1; for l in "${LEFT_FILES[@]}"; do [ "$f" != "$l" ] || keep=0; done; [ "$keep" = 0 ] || KEPT+=("$f"); done
+  REGISTRY_ONLY=("${KEPT[@]}")
+fi
 
 # ---- 00. every extensions/extras object in the SOURCES sits where the model carries it (the reader does not model the
 # rest, so the writer would drop it without a word and the reader-vs-reader compare below could not tell)
@@ -145,6 +160,6 @@ BOUT=$(LC_ALL=C sed 's/\xEF\xBB\xBF//g' "$TMPD/blender_raw.txt")
 printf '%s\n' "$BOUT" > "$TMPD/blender.txt"
 python "$ROOT/tools/glb-reader-drill/compare.py" "$TMPD/orig.txt" "$TMPD/blender.txt" --basename | grep -E "^FAIL|^PASS |^COMPARED"
 python "$ROOT/tools/glb-reader-drill/compare.py" "$TMPD/orig.txt" "$TMPD/blender.txt" --basename > /dev/null || { echo "FAIL — GLB writer drill: Blender reads a written file differently from its original"; exit 1; }
-RESULT="PASS — GLB writer drill: $n_wrote files written and read back equal to their originals field by field ($REGISTRY_NOTE, ${#FIXTURES[@]} fixtures, $SAMPLES_NOTE); Blender reads ${#SAMPLE[@]} written file(s) as it read the originals"
+RESULT="PASS — GLB writer drill: $n_wrote files written and read back equal to their originals field by field ($REGISTRY_NOTE, ${#FIXTURES[@]} fixtures, $SAMPLES_NOTE); Blender reads ${#SAMPLE[@]} written file(s) as it read the originals$( [ "$N_LEFT" -eq 0 ] || echo "; $N_LEFT file(s) LEFT to Blender by name (a required extension), not written" )"
 [ "$N_REGISTRY" -gt 0 ] || { echo "SKIP — ${RESULT#PASS — } | the registry population was NOT drilled: no existing registry model files at $PROJECT (set HAF_UNITY_PROJECT)"; exit 3; }
 echo "$RESULT"

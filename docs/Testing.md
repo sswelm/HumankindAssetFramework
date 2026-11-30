@@ -519,6 +519,26 @@ static build up to its atlas. Every tool saw the report's part count (62 / 28 / 
 found is fixed in this entry (names ending in a space; UVs that no picture uses). Not driven: the Factory after the
 atlas (it needs the game's SDK), any window's on-screen drawing, the Animation Lab and the District Factory.
 
+**A registry file the reader leaves by name (2026-11-30).** The GLB reader, GLB writer and vehicle probe drills take
+their files from the live registry and the Lab's saved recipes. Two units built on 2026-11-29 made all three fail, and
+with them every push:
+
+- **`BARBAROS_FBX_Spin.glb`** (PreDreadnought) is Blender's own export and *requires* `KHR_texture_transform` (the
+  wood repeats six times). The reader refuses a required extension it does not implement, by design, and the Lab and
+  the Factory take Blender for such a file. The drills called that a damaged registry. Now the refusal is named
+  (`GlbReader.IsRequiredExtensionRefusal`, `RequiredExtensionRefusal(path)` from the JSON alone) and counted as a
+  **LEFT** row, as an `.fbx` the reader leaves already was: the reader drill prints it and leaves it out of the Blender
+  sample, the writer drill does not write it, the probe drill has no rows for it. Each result line says how many were
+  left. A fixture or a readable Khronos sample that comes back LEFT is a FAIL: the population may not narrow silently.
+- **`Alfa+III+spearhead+torpedo+boat.glb`** (SparTorpedoBoats): its `Flag` mesh carries `JOINTS_0`/`WEIGHTS_0` and its
+  node names no skin. The reader drill's consistency check called that a skinned mesh without a skin. glTF has a
+  client ignore such attributes, Blender's importer makes no armature for the node, and `HafTransforms` already placed
+  the mesh by its node. The check now passes over such a node with a NOTE row, and the new `skinless_joints` fixture
+  holds the shape to Blender in every drill that takes the fixture library.
+
+**Not covered:** the reader still cannot read a file that requires `KHR_texture_transform`; LEFT only says so
+truthfully. What the LEFT file looks like after the Blender route is not held by these drills.
+
 **`tools/fbx_model_drill.sh`** (step 6a of the native FBX reader, 2026-11-01: the FBX path into the Factory): Blender imports
 every static FBX source and fixture with its FBX importer's defaults and exports a GLB (`tools/fbx-drill/fbx_to_glb.py`);
 `editor/FbxImport.cs` reads the same file as that importer builds it (the global matrix from the file's axes and unit, every

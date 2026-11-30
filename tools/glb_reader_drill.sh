@@ -81,7 +81,25 @@ echo "$RESULT" | grep -E "^FAIL"
 n_ok=$(echo "$RESULT" | grep -c "^FILE")
 total=$(echo "$RESULT" | grep "^TOTAL")
 if [ "$rc" -ne 0 ]; then echo "FAIL — GLB reader drill: a registry file did not read ($n_ok of ${#FILES[@]} read)"; exit 1; fi
-echo "C# reader: $n_ok files read and checked - $REGISTRY_NOTE, ${#FIXTURES[@]} fixtures, $SAMPLES_NOTE ($total)"
+# LEFT: a registry or recipe file the reader refuses for a REQUIRED EXTENSION it does not implement (2026-11-30, the user's
+# Barbaros copy as Blender wrote it: KHR_texture_transform). The file is not damaged and not read wrong; the Lab and the
+# Factory take Blender for it, so there is nothing of the reader's to hold. A fixture or a Khronos sample listed as readable
+# must READ: a LEFT one would narrow the drill without a word.
+echo "$RESULT" | awk -F'\t' '$1 == "LEFT" { print "LEFT " $2 ": " $3 } $1 == "NOTE" { print "NOTE — " $2 ": " $3 }'
+mapfile -t LEFT_KEYS < <(echo "$RESULT" | awk -F'\t' '$1 == "LEFT" { print $2 }')
+key_of() { local k; k="$(cygpath -m "$1" 2>/dev/null || echo "$1")"; echo "${k,,}"; }
+for f in "${FIXTURES[@]}" "${SAMPLES_OK[@]}"; do
+  [ -n "$f" ] || continue; fk="$(key_of "$f")"
+  for k in "${LEFT_KEYS[@]}"; do [ "$k" != "$fk" ] || { echo "FAIL — GLB reader drill: $(basename "$f") is a fixture or sample the reader must read, and it refused it for a required extension"; exit 1; }; done
+done
+n_left=${#LEFT_KEYS[@]}
+[ $(( n_ok + n_left )) -eq "${#FILES[@]}" ] || { echo "FAIL — GLB reader drill: $n_ok read and $n_left left by name do not make the ${#FILES[@]} files given"; exit 1; }
+LEFT_NOTE=""; [ "$n_left" -eq 0 ] || LEFT_NOTE="; $n_left registry/recipe file(s) LEFT to Blender by name (a required extension), not read"
+if [ "$n_left" -gt 0 ]; then
+  KEPT_REG=(); for f in "${REGISTRY_ONLY[@]}"; do fk="$(key_of "$f")"; keep=1; for k in "${LEFT_KEYS[@]}"; do [ "$k" != "$fk" ] || keep=0; done; [ "$keep" = 0 ] || KEPT_REG+=("$f"); done
+  REGISTRY_ONLY=("${KEPT_REG[@]}")
+fi
+echo "C# reader: $n_ok files read and checked - $REGISTRY_NOTE, ${#FIXTURES[@]} fixtures, $SAMPLES_NOTE ($total)$LEFT_NOTE"
 # the samples a stage must REFUSE, by name: the contract's "no" cases drilled like the "yes" cases
 for l in "${SAMPLES_EXPECT[@]}"; do
   IFS=$'\t' read -r sp st sx <<< "$l"; [ "$st" = "reader" ] || continue
@@ -105,6 +123,6 @@ printf '%s
 ' "$BOUT" > "$TMPD/blender.txt"
 python "$ROOT/tools/glb-reader-drill/compare.py" "$TMPD/csharp.txt" "$TMPD/blender.txt"; crc=$?
 if [ "$crc" -ne 0 ]; then echo "FAIL — GLB reader drill: a sampled file disagrees with Blender (or none compared)"; exit 1; fi
-RESULT="PASS — GLB reader drill: $n_ok files read and checked ($REGISTRY_NOTE, ${#FIXTURES[@]} fixtures, $SAMPLES_NOTE); ${#SAMPLE[@]} of them agree with Blender on counts, box, area, centroid, winding, bones and durations"
+RESULT="PASS — GLB reader drill: $n_ok files read and checked ($REGISTRY_NOTE, ${#FIXTURES[@]} fixtures, $SAMPLES_NOTE); ${#SAMPLE[@]} of them agree with Blender on counts, box, area, centroid, winding, bones and durations$LEFT_NOTE"
 [ "$N_REGISTRY" -gt 0 ] || { echo "SKIP — ${RESULT#PASS — } | the registry population was NOT drilled: no existing registry model files at $PROJECT (set HAF_UNITY_PROJECT)"; exit 3; }
 echo "$RESULT"

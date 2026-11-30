@@ -331,6 +331,39 @@ public class GlbReaderTests
     }
 
     [Fact]
+    public void A_required_extension_refusal_is_named_as_one_and_known_from_the_json_alone()
+    {
+        // the callers and the drills take such a file as LEFT to Blender, not as damaged (2026-11-30: Blender's own export of the
+        // user's Barbaros requires KHR_texture_transform, and three drills called the registry broken)
+        string dir = Path.Combine(Path.GetTempPath(), "haf-glbreader-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var f = Full();
+            string plain = Path.Combine(dir, "plain.glb"); File.WriteAllBytes(plain, f.Glb());
+            Assert.Null(GlbReader.RequiredExtensionRefusal(plain));
+            f.Root["extensionsRequired"] = new JArray { "KHR_materials_pbrSpecularGlossiness", "KHR_texture_transform" };
+            string glb = Path.Combine(dir, "tiled.glb"); File.WriteAllBytes(glb, f.Glb());
+            string gltf = Path.Combine(dir, "tiled.gltf"); File.WriteAllText(gltf, "{\"asset\":{\"version\":\"2.0\"},\"extensionsRequired\":[\"KHR_texture_transform\"]}");
+            var thrown = Assert.Throws<InvalidDataException>(() => GlbReader.Read(glb));
+            Assert.True(GlbReader.IsRequiredExtensionRefusal(thrown));
+            Assert.StartsWith(GlbReader.RequiredExtensionPrefix + "KHR_texture_transform'", thrown.Message);
+            Assert.Equal(thrown.Message, GlbReader.RequiredExtensionRefusal(glb));     // the same words, without decoding a buffer
+            Assert.Equal(thrown.Message, GlbReader.RequiredExtensionRefusal(gltf));
+            // a material's payload is carried, not refused; another refusal is not this one
+            f.Root["extensionsRequired"] = new JArray { "KHR_materials_pbrSpecularGlossiness" };
+            File.WriteAllBytes(glb, f.Glb());
+            Assert.Null(GlbReader.RequiredExtensionRefusal(glb));
+            Assert.False(GlbReader.IsRequiredExtensionRefusal(new InvalidDataException("not a GLB: the file does not start with the glTF magic")));
+            Assert.False(GlbReader.IsRequiredExtensionRefusal(new NotSupportedException(GlbReader.RequiredExtensionPrefix + "x'")));
+            // a damaged file is not answered "no": it throws as the read does
+            File.WriteAllBytes(glb, f.Glb().Take(40).ToArray());
+            Assert.Throws<InvalidDataException>(() => GlbReader.RequiredExtensionRefusal(glb));
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    [Fact]
     public void Defaults_apply_when_the_file_is_minimal()
     {
         var f = new Fixture();

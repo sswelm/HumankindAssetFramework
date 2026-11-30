@@ -10,6 +10,11 @@ using System.Text;
 // checks what a file cannot say about itself (skinned vertices weigh to 1 and point at joints the skin has), and
 // prints one line per file that tools/glb_reader_drill.sh compares with Blender's import of the same file:
 //   FILE\t<name>\ttris=<n>\tmaterials=<n>\timages=<n>\tjoints=<n>\tanimations=<n>\tms=<read time>
+//   LEFT\t<name>\t<reason>   a file the reader refuses for a REQUIRED EXTENSION it does not implement (2026-11-30, the
+//                             user's Barbaros copy from Blender: KHR_texture_transform): not damaged, not read wrong - the
+//                             callers take Blender for it. The shell accepts the row for a registry or recipe file only.
+//   NOTE\t<name>\t<what>     a node whose mesh carries joints and weights but which names no skin: read as unskinned
+// --left <files>: only the LEFT rows, from each file's JSON alone (for the drills that must drop such a file first).
 static class Drill
 {
     // the file, as both sides name it: full path, forward slashes, lower case (several sources share a parent folder)
@@ -19,6 +24,16 @@ static class Drill
     {
         // args: the model files to read
         Console.OutputEncoding = new UTF8Encoding(false);   // a file named with emoji (the Khronos Unicode sample) printed as "??" under the console's code page, and no longer keyed with Blender's line
+        if (args.Length > 0 && args[0] == "--left")
+        {
+            foreach (var path in args.Skip(1))
+            {
+                string refusal = null;
+                try { refusal = GlbReader.RequiredExtensionRefusal(path); } catch (Exception) { }   // a damaged file gets its FAIL from the read itself
+                if (refusal != null) Console.WriteLine($"LEFT\t{path}\t{refusal}");
+            }
+            return 0;
+        }
         int fails = 0; long totalBytes = 0; double totalMs = 0;
         foreach (var path in args)
         {
@@ -28,6 +43,7 @@ static class Drill
             var sw = Stopwatch.StartNew();
             HafModel m;
             try { m = GlbReader.Read(path); }
+            catch (Exception e) when (GlbReader.IsRequiredExtensionRefusal(e)) { Console.WriteLine($"LEFT\t{Key(path)}\t{e.Message}"); continue; }
             catch (Exception e) { Console.WriteLine($"FAIL\t{Key(path)}\t{e.Message}"); fails++; continue; }
             sw.Stop();
             totalBytes += new FileInfo(path).Length; totalMs += sw.Elapsed.TotalMilliseconds;
@@ -35,6 +51,9 @@ static class Drill
             // a vertex left without a bone for the exporter's neutral bone); its joints are still checked
             string why = Consistency(m, Path.GetFileName(path).IndexOf("badweights", StringComparison.OrdinalIgnoreCase) < 0);
             if (why != null) { Console.WriteLine($"FAIL\t{Key(path)}\t{why}"); fails++; continue; }
+            foreach (var n in m.Nodes)
+                if (n.Mesh >= 0 && n.Skin < 0 && m.Meshes[n.Mesh].Primitives.Exists(p => p.Skinned))
+                    Console.WriteLine($"NOTE\t{Key(path)}\tnode '{n.Name}' carries joints and weights but names no skin: read as unskinned");
             int joints = m.Skins.Sum(s => s.Joints.Length);
             string durations = string.Join(",", m.Animations.Select(a => a.Duration.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)));
             // THE VALUES (review 2026-10-01: the counts could not tell a wrong matrix chain or a flipped winding). Everything is
@@ -172,7 +191,10 @@ static class Drill
             foreach (var p in mesh.Primitives)
             {
                 if (!p.Skinned) continue;
-                if (n.Skin < 0) return $"node '{n.Name}' has a skinned mesh but no skin";
+                // joints and weights on a node that names no skin are not a skinning: glTF has a client ignore them, Blender's
+                // importer makes no armature for them, and HafTransforms places the mesh by its node (2026-11-30, the user's
+                // spar torpedo boat: its 'Flag'; the skinless_joints fixture is held to Blender). Nothing to check here
+                if (n.Skin < 0) continue;
                 int jointCount = m.Skins[n.Skin].Joints.Length;
                 for (int v = 0; v < p.VertexCount; v++)
                 {

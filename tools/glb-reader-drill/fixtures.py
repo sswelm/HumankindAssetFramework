@@ -397,6 +397,25 @@ def fx_mixed_skin(out):
     write_glb(os.path.join(out, "mixed_skin.glb"), root, b)
 
 
+def fx_skinless_joints(out):
+    """A mesh with JOINTS_0 / WEIGHTS_0 on a node that names NO skin, beside a skinned node (2026-11-30, the user's spar
+    torpedo boat: its 'Flag'). glTF has a client ignore such attributes; Blender's importer makes no armature for the node.
+    The mesh sits where its node puts it (turned and moved, so a joint's matrix would put it elsewhere)."""
+    b = Buf()
+    tri = b.accessor([(0, 0, 0), (1, 0, 0), (0, 1, 0)], "f", "VEC3")
+    tri2 = b.accessor([(0, 0, 2), (1, 0, 2), (0, 1, 2)], "f", "VEC3")
+    J0 = b.accessor([(0, 0, 0, 0)] * 3, "H", "VEC4", minmax=False); W0 = b.accessor([(1, 0, 0, 0)] * 3, "f", "VEC4", minmax=False)
+    root = base("skinless_joints",
+                meshes=[{"name": "flag", "primitives": [{"attributes": {"POSITION": tri, "JOINTS_0": J0, "WEIGHTS_0": W0}}]},
+                        {"name": "skinned", "primitives": [{"attributes": {"POSITION": tri2, "JOINTS_0": J0, "WEIGHTS_0": W0}}]}],
+                nodes=[{"name": "Holder", "translation": [5, 0, 0], "children": [1, 2, 3]},
+                       {"name": "Flag", "mesh": 0, "translation": [0, 1, 0], "rotation": [0, 0.3826834, 0, 0.9238795]},
+                       {"name": "Skinned", "mesh": 1, "skin": 0},
+                       {"name": "Joint", "translation": [0, 3, 0]}],
+                skins=[{"joints": [3], "skeleton": 3}], scenes=[{"nodes": [0]}], scene=0)
+    write_glb(os.path.join(out, "skinless_joints.glb"), root, b)
+
+
 def fx_clip_switch(out):
     """Consecutive clips animate different nodes and different properties of the same node. Sampling a clip must reset
     properties that only another clip animates, including translation and scale left at the previous clip's middle frame."""
@@ -1256,7 +1275,7 @@ def fx_posed(out):
     deploy_fixtures.nested(out, "posed_nested")     # an armature under another armature's bone
 
 
-FIXTURES = [fx_two_targets, fx_normalized, fx_interleaved, fx_modes, fx_external, fx_cubic, fx_scenes, fx_materials, fx_skin8, fx_big, fx_names, fx_no_default_scene, fx_dropped, fx_mixed_skin, fx_clip_switch, fx_path_clip, fx_far_clip, fx_unicode_clip, fx_decimate_attrs, fx_decimate_limits, fx_export_layout, fx_export_skin, fx_export_skin_badweights, fx_export_skin_bonechild]
+FIXTURES = [fx_two_targets, fx_normalized, fx_interleaved, fx_modes, fx_external, fx_cubic, fx_scenes, fx_materials, fx_skin8, fx_big, fx_names, fx_no_default_scene, fx_dropped, fx_mixed_skin, fx_skinless_joints, fx_clip_switch, fx_path_clip, fx_far_clip, fx_unicode_clip, fx_decimate_attrs, fx_decimate_limits, fx_export_layout, fx_export_skin, fx_export_skin_badweights, fx_export_skin_bonechild]
 
 
 def main(out, prep=False, posed=False, materials=False):
