@@ -544,6 +544,12 @@ and the guard failed on the Barbaros copy again. The same step returned the file
 under the gate's environment. The query now answers every file or prints an ERROR row and exits 1, and the script
 checks the count it was answered for: a question that did not run can no longer pass for "nothing is left".
 
+PR #329 review also validates the GLB version, declared length and every chunk boundary before this query can
+answer LEFT, without loading the BIN payload. Four corrupt-container tests previously returned LEFT and now
+throw. The reader's `FULL=1` Blender sample excludes LEFT files too. `Tests/test_parity_preflight.py` runs the
+production shell blocks to check that readable fixtures stay in the full sample and a failed or incomplete FBX
+texture-search query cannot proceed to Blender.
+
 The same parity run showed the gate could not pass on this fix alone: the FBX model drill reached the destroyer of the
 next section and stood in its texture search until the step limit (1,800 s). The two fixes go in together. The
 vehicle_rig drill, 1,771 s when it passed that day, also ran into the limit (1,803 s) with the registry's new recipes.
@@ -702,9 +708,12 @@ after 17 minutes and was not done. `FbxMaterials.TextureSearch` now does two thi
   name lies further on.
 
 What chose the number: with the budget lifted, the 15 other FBX files under `D:/3DModels` list 1,375 entries at most
-(the SchnellBoat; the next is 115). The destroyer now reads in 4.7 s (20,216 listed, 9 named). What holds it:
+(the SchnellBoat; the next is 115). The initial destroyer run read in 4.7 s (20,216 listed, 9 named). PR #329 review
+found that a whole directory was materialised before the budget was checked; lazy enumeration now enforces the
+limit within a directory too. An 80-file directory with a budget of 10 previously listed 81 entries and now lists
+at most 10. What holds it:
 
-- `Tests/FbxMaterialsTests.cs`, five tests: one listing for three textures, the cut and its line, `os.walk`'s order
+- `Tests/FbxMaterialsTests.cs`: the wide-directory bound, one listing for three textures, the cut and its line, `os.walk`'s order
   with the first file of a name kept, folders ordered without regard to case (`B` and `a`), and a stopped search of
   the first folder not taken up again in the second. `Tests/FbxConvertTests.cs`, one test: the WARNING in the door's
   report and the MISSING row. Eight plants were each caught: no shared listing, the budget ignored, subdirectories

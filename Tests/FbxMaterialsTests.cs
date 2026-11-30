@@ -490,6 +490,19 @@ public class FbxMaterialsTests : IDisposable
     }
 
     [Fact]
+    public void A_single_wide_folder_cannot_exceed_the_texture_search_budget()
+    {
+        string root = Path.Combine(dir, "wide"); Directory.CreateDirectory(root);
+        for (int i = 0; i < 80; i++) File.WriteAllText(Path.Combine(root, i.ToString("D3") + ".png"), "texture");
+        var search = new FbxMaterials.TextureSearch(10);
+        Assert.Null(search.Find(root, "missing.png", out bool cut));
+        Assert.True(cut);
+        Assert.InRange(search.Listed, 0, 10);
+        Assert.Null(search.Find(root, "also-missing.png", out cut));
+        Assert.True(cut); Assert.InRange(search.Listed, 0, 10);
+    }
+
+    [Fact]
     public void The_texture_search_lists_a_folder_once_for_every_texture_of_the_file()
     {
         DeepTree();
@@ -512,10 +525,10 @@ public class FbxMaterialsTests : IDisposable
     public void A_search_past_its_budget_reads_the_texture_as_missing_and_names_it()
     {
         DeepTree();
-        // budget 4: dir (3) and sub (3) are listed, then the walk stops before sub/deep
+        // budget 6: dir (3) and sub (3) are listed, then the walk stops before sub/deep
         var scene = Searched(new[] { Material(100, "A"), Material(101, "Early"), Material(102, "B") },
             new[] { Texture(60, "a", "nowhere\\a.png"), Texture(61, "early", "nowhere\\early.png"), Texture(62, "b", "nowhere\\b.png") },
-            new[] { Link(60, 100, "DiffuseColor"), Link(61, 101, "DiffuseColor"), Link(62, 102, "DiffuseColor") }, 4);
+            new[] { Link(60, 100, "DiffuseColor"), Link(61, 101, "DiffuseColor"), Link(62, 102, "DiffuseColor") }, 6);
         var images = scene.MaterialData.Images;
         Assert.Null(images[0].FileBytes);
         // a file the walk met before it stopped is the file Blender's walk returns too
@@ -525,7 +538,7 @@ public class FbxMaterialsTests : IDisposable
         Assert.Equal(new[] { "a.png", "b.png" }, scene.SearchCut.Select(c => c[0]).ToArray());
         Assert.All(scene.SearchCut, c => Assert.Equal(dir, c[1]));
         string line = scene.SearchCutLine();
-        Assert.Contains("2 texture file(s) not found in the first 4 files and folders of " + dir + " (a.png, b.png)", line);
+        Assert.Contains("2 texture file(s) not found in the first 6 files and folders of " + dir + " (a.png, b.png)", line);
         Assert.Contains("read as missing", line);
         // the model is the one of a file whose textures are not found: no fallback, no texture
         var m = FbxModel.Build(scene, out string why); Assert.Null(why);
@@ -554,9 +567,9 @@ public class FbxMaterialsTests : IDisposable
         // a second tree has its own budget; a directory that cannot be listed is skipped as os.walk skips it
         Assert.Null(s.Find(Path.Combine(dir, "not-there"), "x.png", out cut)); Assert.False(cut);
         var tight = new FbxMaterials.TextureSearch(1);
-        Assert.Equal(Path.Combine(root, "top.png"), tight.Find(root, "top.png", out cut)); Assert.False(cut);
+        Assert.Null(tight.Find(root, "top.png", out cut)); Assert.True(cut);
         Assert.Null(tight.Find(root, "x.png", out cut)); Assert.True(cut);
-        Assert.Equal(Path.Combine(root, "top.png"), tight.Find(root, "top.png", out cut)); Assert.False(cut);
+        Assert.Equal(1, tight.Listed);
     }
 
     [Fact]
@@ -586,13 +599,13 @@ public class FbxMaterialsTests : IDisposable
         File.WriteAllText(Path.Combine(side, "a.txt"), "a"); File.WriteAllText(Path.Combine(side, "b.txt"), "b");
         File.WriteAllBytes(Path.Combine(baseDir, "tex", "deck.png"), PngCodec.Encode(W, H, Rgba(7, false), false));
         FbxImport.Scene S(int budget) => Searched(new[] { Material(100, "Deck") }, new[] { Texture(60, "deck", "..\\..\\side\\deck.png") }, new[] { Link(60, 100, "DiffuseColor") }, budget, baseDir);
-        // budget 3: side (itself, a.txt, b.txt, sub) is four entries, the walk stops before sub. The .fbx's own tree - base
+        // budget 3: side (itself, a.txt, b.txt, sub) is four entries, the listing stops within side. The .fbx's own tree - base
         // (itself, tex), tex (itself, deck.png) - would fit a budget of its own, and is not walked
         var scene = S(3);
         Assert.Null(scene.MaterialData.Images[0].FileBytes);
         var c = Assert.Single(scene.SearchCut);
         Assert.Equal("deck.png", c[0]); Assert.Equal(side, c[1]);
-        Assert.Equal(4, scene.SearchListed);
+        Assert.Equal(3, scene.SearchListed);
         // inside the budget the first folder is walked to its end, and the second one gives the file
         scene = S(FbxMaterials.TextureSearch.DefaultBudget);
         Assert.Equal(Path.Combine(baseDir, "tex", "deck.png"), scene.MaterialData.Images[0].FilePath); Assert.Empty(scene.SearchCut);

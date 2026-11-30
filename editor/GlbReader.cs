@@ -50,17 +50,27 @@ public static class GlbReader
         JObject root;
         using (var fs = File.OpenRead(path))
         {
-            var head = new byte[20];
-            int got = fs.Read(head, 0, 20);
+            var head = new byte[12];
+            int got = fs.Read(head, 0, head.Length);
             if (got >= 12 && BitConverter.ToUInt32(head, 0) == Magic)
             {
-                // the JSON chunk comes first in a GLB (the specification); a file that puts another chunk there is read whole
-                if (got < 20 || BitConverter.ToUInt32(head, 16) != ChunkJson) { fs.Dispose(); return RefusalOf(JsonOfWholeGlb(File.ReadAllBytes(path))); }
-                uint len = BitConverter.ToUInt32(head, 12);
-                if (20L + len > fs.Length) throw new InvalidDataException($"GLB chunk 0x{ChunkJson:X8} of {len} bytes runs past the file");
-                var json = new byte[len];
-                int at = 0; while (at < json.Length) { int n = fs.Read(json, at, json.Length - at); if (n <= 0) throw new InvalidDataException("the GLB's JSON chunk ends early"); at += n; }
-                root = ParseObject(Encoding.UTF8.GetString(json));
+                uint version = BitConverter.ToUInt32(head, 4), length = BitConverter.ToUInt32(head, 8);
+                if (version != 2) throw new InvalidDataException($"GLB version {version} is not supported (only version 2)");
+                if (length > fs.Length) throw new InvalidDataException($"GLB header says {length} bytes, the file has {fs.Length}");
+                // Validate every chunk boundary before classifying a file as LEFT. Only the JSON is read into memory;
+                // seeking over BIN keeps this query cheap without hiding a truncated/corrupt container from the gate.
+                string json = null;
+                using (var br = new BinaryReader(fs, Encoding.UTF8, true))
+                    while (fs.Position + 8 <= length)
+                    {
+                        uint chunkLen = br.ReadUInt32(), chunkType = br.ReadUInt32();
+                        long end = fs.Position + chunkLen;
+                        if (end > length) throw new InvalidDataException($"GLB chunk 0x{chunkType:X8} of {chunkLen} bytes runs past the file");
+                        if (chunkType == ChunkJson && json == null) json = Encoding.UTF8.GetString(br.ReadBytes(checked((int)chunkLen)));
+                        fs.Position = end;
+                    }
+                if (json == null) throw new InvalidDataException("GLB has no JSON chunk");
+                root = ParseObject(json);
             }
             else
             {
@@ -75,21 +85,6 @@ public static class GlbReader
     {
         foreach (var e in root["extensionsRequired"] as JArray ?? new JArray()) { string r = RefusalFor(e.ToString()); if (r != null) return r; }
         return null;
-    }
-
-    static JObject JsonOfWholeGlb(byte[] bytes)
-    {
-        uint length = Math.Min(BitConverter.ToUInt32(bytes, 8), (uint)bytes.Length);
-        int at = 12;
-        while (at + 8 <= length)
-        {
-            uint chunkLen = BitConverter.ToUInt32(bytes, at), chunkType = BitConverter.ToUInt32(bytes, at + 4);
-            at += 8;
-            if (at + chunkLen > length) throw new InvalidDataException($"GLB chunk 0x{chunkType:X8} of {chunkLen} bytes runs past the file");
-            if (chunkType == ChunkJson) return ParseObject(Encoding.UTF8.GetString(bytes, at, (int)chunkLen));
-            at += (int)chunkLen;
-        }
-        throw new InvalidDataException("GLB has no JSON chunk");
     }
 
     public static HafModel Read(string path)

@@ -96,6 +96,8 @@ n_left=${#LEFT_KEYS[@]}
 [ $(( n_ok + n_left )) -eq "${#FILES[@]}" ] || { echo "FAIL — GLB reader drill: $n_ok read and $n_left left by name do not make the ${#FILES[@]} files given"; exit 1; }
 LEFT_NOTE=""; [ "$n_left" -eq 0 ] || LEFT_NOTE="; $n_left registry/recipe file(s) LEFT to Blender by name (a required extension), not read"
 if [ "$n_left" -gt 0 ]; then
+  KEPT_FILES=(); for f in "${FILES[@]}"; do fk="$(key_of "$f")"; keep=1; for k in "${LEFT_KEYS[@]}"; do [ "$k" != "$fk" ] || keep=0; done; [ "$keep" = 0 ] || KEPT_FILES+=("$f"); done
+  FILES=("${KEPT_FILES[@]}")   # FULL=1 must compare only the files the C# reader actually read
   KEPT_REG=(); for f in "${REGISTRY_ONLY[@]}"; do fk="$(key_of "$f")"; keep=1; for k in "${LEFT_KEYS[@]}"; do [ "$k" != "$fk" ] || keep=0; done; [ "$keep" = 0 ] || KEPT_REG+=("$f"); done
   REGISTRY_ONLY=("${KEPT_REG[@]}")
 fi

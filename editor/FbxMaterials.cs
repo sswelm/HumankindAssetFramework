@@ -422,6 +422,7 @@ public static class FbxMaterials
             public readonly Dictionary<string, string> First = new Dictionary<string, string>(StringComparer.Ordinal);   // lower-case base name -> the first file in walk order
             public readonly Stack<string> Pending = new Stack<string>();   // the directories still to list, the next one on top
             public int Left;
+            public bool Stopped;   // the budget ended inside a directory listing
         }
 
         readonly int budget;
@@ -440,6 +441,7 @@ public static class FbxMaterials
             while (true)
             {
                 if (t.First.TryGetValue(wantedLower, out string hit)) return hit;
+                if (t.Stopped) { cut = true; return null; }
                 if (t.Pending.Count == 0) return null;
                 if (t.Left <= 0) { cut = true; return null; }
                 ListNext(t);
@@ -449,14 +451,25 @@ public static class FbxMaterials
         void ListNext(Tree t)
         {
             string dir = t.Pending.Pop();
-            string[] files, dirs;
-            try { files = Directory.GetFiles(dir); dirs = Directory.GetDirectories(dir); }
-            catch { t.Left--; Listed++; return; }   // os.walk skips a directory it cannot list
-            t.Left -= 1 + files.Length + dirs.Length; Listed += 1 + files.Length + dirs.Length;
+            var files = new List<string>(); var dirs = new List<string>();
+            t.Left--; Listed++;   // the directory itself, even when it cannot be listed
+            try
+            {
+                // GetFiles/GetDirectories materialise the WHOLE directory before the budget can be checked. Enumerate
+                // lazily so even one directory with millions of entries cannot overrun the read's budget.
+                foreach (string entry in Directory.EnumerateFileSystemEntries(dir))
+                {
+                    if (t.Left <= 0) { t.Stopped = true; break; }
+                    t.Left--; Listed++;
+                    if ((File.GetAttributes(entry) & FileAttributes.Directory) != 0) dirs.Add(entry);
+                    else files.Add(entry);
+                }
+            }
+            catch { return; }   // os.walk skips a directory it cannot list
             Comparison<string> listing = (a, b) => string.CompareOrdinal(Basename(a).ToUpperInvariant(), Basename(b).ToUpperInvariant());
-            Array.Sort(files, listing); Array.Sort(dirs, listing);
+            files.Sort(listing); dirs.Sort(listing);
             foreach (string f in files) { string key = Basename(f).ToLowerInvariant(); if (!t.First.ContainsKey(key)) t.First[key] = f; }
-            for (int i = dirs.Length - 1; i >= 0; i--) t.Pending.Push(dirs[i]);
+            if (!t.Stopped) for (int i = dirs.Count - 1; i >= 0; i--) t.Pending.Push(dirs[i]);
         }
     }
 

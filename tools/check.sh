@@ -298,6 +298,7 @@ parity_step run_lane "blender oracle tests (the recorded Blender oracle: keyed b
 # 3) docs guard — relative links resolve, docs/notes/ banners present, no flat-wiki basename collisions. The docs
 #    publish to the repo, the Pages site AND the wiki, all resolving relative links, so one bad move breaks three.
 push_step run_lane "docs guard (links + notes convention)" bash "$ROOT/tools/check-docs.sh"
+push_step run_lane "parity preflight tests (LEFT population and fail-closed texture-search query)" python "$ROOT/Tests/test_parity_preflight.py"
 
 # 3b) binding-catalog SURFACE — bindcheck proves the catalog RESOLVES against the game; this proves it COVERS the code.
 #     Pure source analysis (no game DLLs), so it belongs in the fast gate; bindcheck stays on the game-update trigger.
