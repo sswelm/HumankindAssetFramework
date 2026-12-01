@@ -519,6 +519,86 @@ static build up to its atlas. Every tool saw the report's part count (62 / 28 / 
 found is fixed in this entry (names ending in a space; UVs that no picture uses). Not driven: the Factory after the
 atlas (it needs the game's SDK), any window's on-screen drawing, the Animation Lab and the District Factory.
 
+**A registry file the reader leaves by name (2026-11-30).** The GLB reader, GLB writer and vehicle probe drills take
+their files from the live registry and the Lab's saved recipes. Two units built on 2026-11-29 made all three fail, and
+with them every push:
+
+- **`BARBAROS_FBX_Spin.glb`** (PreDreadnought) is Blender's own export and *requires* `KHR_texture_transform` (the
+  wood repeats six times). The reader refuses a required extension it does not implement, by design, and the Lab and
+  the Factory take Blender for such a file. The drills called that a damaged registry. Now the refusal is named
+  (`GlbReader.IsRequiredExtensionRefusal`, `RequiredExtensionRefusal(path)` from the JSON alone) and counted as a
+  **LEFT** row, as an `.fbx` the reader leaves already was: the reader drill prints it and leaves it out of the Blender
+  sample, the writer drill does not write it, the probe drill has no rows for it. Each result line says how many were
+  left. A fixture or a readable Khronos sample that comes back LEFT is a FAIL in all three drills: the population may
+  not narrow silently. (The probe drill only since the review of PR #329: its count took a LEFT row from any file.
+  The reader drill under `FULL=1` now leaves a LEFT file out of the Blender sample, as its default sample did.)
+- **`Alfa+III+spearhead+torpedo+boat.glb`** (SparTorpedoBoats): its `Flag` mesh carries `JOINTS_0`/`WEIGHTS_0` and its
+  node names no skin. The reader drill's consistency check called that a skinned mesh without a skin. glTF has a
+  client ignore such attributes, Blender's importer makes no armature for the node, and `HafTransforms` already placed
+  the mesh by its node. The check now passes over such a node with a NOTE row, and the new `skinless_joints` fixture
+  holds the shape to Blender in every drill that takes the fixture library.
+
+The writer drill asks the reader which files it leaves before its source guard runs (`Drill.cs --left`, from each
+file's JSON). In the first parity run that question came back empty without a word, its errors sent to `/dev/null`,
+and the guard failed on the Barbaros copy again. The same step returned the file in every run by hand, alone and
+under the gate's environment. The query now answers every file or prints an ERROR row and exits 1, and the script
+checks the count it was answered for: a question that did not run can no longer pass for "nothing is left".
+
+**Codex's review of PR #329** (its commit `ca4dff4b`, 2026-11-30) added two things here.
+
+- **The query checks the container before it answers LEFT:** the GLB's version, its declared length and every
+  chunk's end, seeking over the binary chunk without loading it. A damaged file that names an unsupported extension
+  is damaged, not LEFT. Four damaged containers answered LEFT before and throw now
+  (`The_extension_query_rejects_a_damaged_glb_before_leaving_it`); three plants were caught (the version, the
+  declared length, a chunk's end not checked). That the query decodes no buffer is no longer held by a test: the
+  case that held it, a cut binary chunk still answering LEFT, is the one reversed here. It is a matter of cost;
+  the answer is the full read's.
+- **`Tests/test_parity_preflight.py`, a step of the push gate,** runs the drills' own shell blocks with stand-ins
+  for the programs. LEFT files leave the reader drill's `FULL=1` sample and its registry list while a readable
+  fixture stays (one filter now, where the review round and Codex had each written one). The model drill does not
+  go on to Blender unless the texture-search question exited clean, answered every file and gave its count. Six
+  plants were caught: the exit status not read, the count line not asked for, the rows not counted, an ERROR row
+  taken for an answer, LEFT files kept in the sample, LEFT files kept in the registry list. As first written the
+  test caught two of the six: each of its failing cases broke two conditions at once. Three cases that break one
+  each, and one with an ERROR row, were added. Its limit of 120 s for a shell call is a hang guard: five calls took
+  30 s together beside a parity run.
+
+The model drill's question now tells a refusal from a fault: a file the reader says it cannot read
+(`InvalidDataException`, an I/O or access error, not supported) is UNREAD and gets its row from the comparison; any
+other exception is an ERROR row and exit 1. Asked of the 20 `.fbx` files under `D:/3DModels` and in the repository
+on 2026-12-01: 19 CLEAR, 1 CUT, none UNREAD, none ERROR.
+
+The same parity run showed the gate could not pass on this fix alone: the FBX model drill reached the destroyer of the
+next section and stood in its texture search until the step limit (1,800 s). The two fixes go in together. The
+vehicle_rig drill, 1,771 s when it passed that day, also ran into the limit (1,803 s) with the registry's new recipes.
+
+**A source that changes under the drill (2026-11-30).** The registry is live: its files are rewritten while a parity
+run reads them. In the parity run of the review round of PR #329 the user fused `ship_ee_split_fused.glb` again
+between the writer drill's write and its read of the originals, and the drill blamed the writer (`tris C# 907121 vs
+Blender 907264`, the second number being the written copy's). Alone, minutes later, the same drill passed on the same
+code. The writer drill now takes every source's size and write time before the write and after the read of the
+originals. When one differs, it names the file and does both again, three times at most; after three it fails saying
+the writer was NOT judged. A difference with every stamp the same is the writer's, as before. Tried on a throwaway
+project with one model swapped every 0.2 s (`Box.glb` and `Duck.glb` in turn): the old script failed as above, the new
+one named the file in each of three attempts and failed by that name, and with the swaps stopped after the first
+attempt it passed, the result line saying a source had changed.
+
+**Not covered here:** the other drills read the same live files and have no such check; a file rewritten while one of
+them reads it can still fail that drill. A change between the drill's first questions (which files are left, the
+source guard) and the write is not caught either. The oracle tests failed in the same run on a 120 s limit for one
+shell call, with the user's fuse and thirteen drills on the machine; alone they ran in 412 s and passed. That limit
+is a hang guard and was not widened.
+
+**Slow shell starts that night.** Measured on 2026-12-01 00:57, ten starts each: `bash.exe` 822-941 ms, `sh.exe` (the
+same program under another name) 42-51 ms. Every `$(...)` in a gate script pays the first figure. The push of the
+review round then failed its gate on the temp sweep tests: one sweep of 40 directories ran into its 120 s limit
+(alone, on the idle machine, 107 s), with side work of mine on the machine. The parity run took 41 minutes and the
+push gate 51. No limit was widened; the state is the machine's, and a restart cleared it the last time it was seen.
+
+**Not covered:** the reader still cannot read a file that requires `KHR_texture_transform`; LEFT only says so
+truthfully. What the LEFT file looks like after the Blender route is not held by these drills. Why the first query
+came back empty is not known.
+
 **`tools/fbx_model_drill.sh`** (step 6a of the native FBX reader, 2026-11-01: the FBX path into the Factory): Blender imports
 every static FBX source and fixture with its FBX importer's defaults and exports a GLB (`tools/fbx-drill/fbx_to_glb.py`);
 `editor/FbxImport.cs` reads the same file as that importer builds it (the global matrix from the file's axes and unit, every
@@ -603,6 +683,98 @@ leave Blender no pixels. Four plants were each caught: ×255/31 widening, right-
 (caught only by the held buffer, which is why the oracle dumps it), and the map offset accepted. `Tests/FbxConvertTests.cs`
 pins the same rules in the push gate (20 tests: the TGA rules, and the door's rows, picks, sidecar, declined overwrite and
 named fallback, and the Texture folder lookup). Five plants in the door and the decoder were each caught by them.
+
+**A texture's repeat in the door (2026-11-30, the Barbaros).** A texture's Translation or Scaling becomes a Mapping
+node in Blender, and its exporter writes `KHR_texture_transform`, which `HafModel` cannot carry: a named leave on every
+path held to Blender, and so it stays. The Cutter's and Fuser's door (`FbxModel.BuildForDoor`) instead applies the
+transform Blender would write to the UVs (`FbxMaterials.Placement`, `FbxModel.ApplyPlacements`): `uv' = offset +
+scale * uv`, with scale = the FBX Scaling and offset = (-translation x * scale x, 1 - (-translation y * scale y) -
+scale y). Measured against Blender 5.1's own export of the same file, per vertex, the door's UVs against Blender's UVs
+moved by Blender's own extension:
+
+| File | Material | Vertices | Largest difference |
+|---|---|---|---|
+| `BARBAROS_FBX.FBX` | `BARBAROS:Wood` (scale 6) | 250 | 7.8e-7 |
+| `BARBAROS_FBX.FBX` | the 5 other materials | 242,433 | 0 |
+| a generated quad | moved (0.25, 0.5) | 4 | 0 |
+| a generated quad | scaled (6, 3) | 4 | 1.8e-7 |
+| a generated quad | moved and scaled | 4 | 1.8e-7 |
+
+The differences are float32 rounding (UVs reach 24). `Tests/FbxConvertTests.cs` pins the rule in six tests; twelve
+plants were each caught (the offset left in Blender's UV space, the scale not inverted, the translation's sign, a
+differently placed texture kept, a rotation taken, the UVs not moved, the parity path baking too, no line in the
+report; and after the review of PR #329: every primitive moved whatever its material, no placement without a written
+texture, any two placements taken for equal, UV set 0 moved only when one of the material's texture fields reads it).
+
+The review of PR #329 changed the rule in two places. The placement is the colour texture's whether or not its file
+is found, as the `.max` reader has it: before, a missing colour texture gave the material no placement, and the file
+the user picked for it was drawn once. And UV set 0 always moves for a placed material: a material whose only
+texture is the specular one (kept in `KHR_materials_specular`, not in a texture field) was skipped. The price: a
+found texture of the material that is placed differently from a MISSING colour texture is left out by name, where
+before it was kept. Each primitive now gets a UV array of its own when moved. **Not covered:** a texture turned by an angle (still a named leave: no measurement of the rotation's
+conventions); the comparison above was a one-off run, not a drill in the gate; the Cutter's and Fuser's windows on the
+converted Barbaros were not drilled on screen; the GLB reader still refuses a `.glb` that requires the extension.
+
+**The texture search's budget (2026-11-30, a bought destroyer).** `image_utils.load_image(recursive=True)` walks the
+directory of the path the FBX names, and the file's own directory, for a texture it has not found. The destroyer's
+`cgtrader_optimized_ddg125_fbx.FBX` names nine textures `../../../../../贴图 #N` (3ds Max procedural maps, no files):
+that directory resolves to `D:\`, and the reader walked the drive once per texture. The Vehicle Lab stood at "reading"
+for over an hour. Blender's importer does the same walk; Python's `os.walk` of that drive had passed 1.8 million files
+after 17 minutes and was not done. `FbxMaterials.TextureSearch` now does two things:
+
+- **One listing per directory, per search folder and read.** The first file of every name is kept as the walk reaches
+  it, in `os.walk`'s order, so a later texture is answered from what is already listed. This changes the cost, not
+  the result. Each search folder is a tree of its own with a budget of its own. `ReduceDirs` drops a folder that lies
+  inside another, except under a drive's root (it compares against `D:\` with a second separator, where Blender's
+  `is_subdir` drops the inner one): there the inner tree is listed a second time. Same result, more listed.
+- **A budget of 20,000 files and folders per directory tree.** A name not met by then is read as not found and named
+  in `Scene.SearchCut`. Here the reader knowingly stops short of Blender. The result differs only when a file of that
+  name lies further on.
+
+What chose the number: with the budget lifted, the 15 other FBX files under `D:/3DModels` list 1,375 entries at most
+(the SchnellBoat; the next is 115). The initial destroyer run read in 4.7 s (20,216 listed, 9 named).
+
+**The budget inside one folder (Codex's review of PR #329).** `GetFiles` and `GetDirectories` list a whole folder
+before the budget can be looked at, so one very wide folder overran it without bound. The listing is now lazy and
+stops inside a folder: its files first, then its folders (`EnumerateFiles`, `EnumerateDirectories`). The budget is
+exact since: a file is found only among the first 20,000 entries listed, where before the folder in which the
+budget ran out was still listed whole. Measured on 2026-12-01, each three times, with a parity run on the machine:
+
+| | .NET Framework | Unity's Mono |
+|---|---|---|
+| A folder of 60,000 files, budget 10: before | 60,001 listed, 168-172 ms | 60,001 listed, 257-310 ms |
+| The same: now | 10 listed, 0.1 ms (first call 2.6 ms) | 10 listed, 0.1 ms (first call 20.7 ms) |
+| The destroyer's question (`--search-cut`): before | 3.2-3.7 s | 2.4-3.4 s |
+| The same: Codex's first form | 4.1-4.8 s | 4.3-4.6 s |
+| The same: now | 3.2-3.6 s | 2.8-3.2 s |
+
+Codex's first form asked every entry for its attributes (`EnumerateFileSystemEntries` and `File.GetAttributes`),
+20,000 questions more. Its very first run on the destroyer took 44 s; why was not isolated. Files first and folders
+second needs no such question. What holds it:
+
+- `Tests/FbxMaterialsTests.cs`: the bound inside one wide folder (two plants caught: no stop inside a folder, a
+  stop there not reported as a cut; a third, subfolders pushed after a stop, changes nothing a caller can see),
+  one listing for three textures, the cut and its line, `os.walk`'s order with the first file of a name kept, folders ordered without regard to case (`B` and `a`), and a stopped search of
+  the first folder not taken up again in the second. `Tests/FbxConvertTests.cs`, one test: the WARNING in the door's
+  report and the MISSING row. Eight plants were each caught: no shared listing, the budget ignored, subdirectories
+  walked last-first, a later twin replacing the first file, a cut not named, no warning in the report, the folders
+  sorted by ordinal, no stop after a cut.
+- `tools/fbx_model_drill.sh` asks the reader first (`--search-cut`) and does not send such a file to Blender: its row
+  is a SKIP that says NOT DRILLED, and the PASS line counts it apart from the files left by name. Without that the
+  drill, and the push gate with it, would stand in Blender's walk. The question answers every file (CUT, CLEAR or
+  UNREAD) and closes with the count; the script reads its exit status and both counts, so an answer that did not
+  run is a FAIL at once and not Blender's walk until the step limit.
+- **Not held to Blender:** the model of a file with a cut search. Blender's result for it costs hours and depends on
+  what else is on the drive.
+- **The Vehicle Lab's refusal** (`HafModelLoader.BlenderSearchRefusal`) stands before every start of Blender's probe,
+  also with an `.obj` or `.blend` as the other model. The loader keeps the last read's answer with the file's size
+  and write time and reads again when either changed. `Tests/HafModelLoaderTests.cs` holds the answer, the notice,
+  the re-read and both texts on two fixtures (`search_cut.fbx`, `search_cut_leave.fbx`); three plants were caught (a
+  changed file keeping its answer, every question read again, the door advised for a file the door refuses).
+- **Not covered:** the Model Factory, the rig route and the deploy route still hand such an `.fbx` to Blender when
+  the reader leaves it by name (animated, skinned, a named limit). The Lab's window itself is compile-checked, not
+  drilled on screen. A texture that appears on disk without the `.fbx` changing is seen by the next read, not by
+  the remembered answer.
 
 **A repeated edge under custom normals (2026-11-28, the SchnellBoat's deck).** Blender 5.1's `mesh.validate`
 (`mesh_validate.cc`) repairs a corner's edge with its index among the unique edges, then maps every corner's edge through

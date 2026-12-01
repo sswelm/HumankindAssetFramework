@@ -18,6 +18,25 @@ static class FbxModelDrill
 {
     static int Main(string[] args)
     {
+        if (args.Length >= 1 && args[0] == "--search-cut")
+        {
+            // the files whose texture search the reader stops (FbxMaterials.TextureSearch): Blender's importer would walk the
+            // whole directory tree for each such texture, so the drill does not run Blender on them
+            // every file gets a row and the count closes the answer (review of PR #329: with nothing printed for a file that
+            // is not cut, an answer that never ran read as "none is cut", and the destroyer went to Blender for the step's
+            // whole limit). UTF-8, so a path beyond the console's code page still equals the one the script holds
+            Console.OutputEncoding = new UTF8Encoding(false);
+            int errors = 0;
+            for (int i = 1; i < args.Length; i++)
+            {
+                try { var sc = FbxImport.Read(args[i]); Console.WriteLine((sc.SearchCut.Count > 0 ? "CUT\t" : "CLEAR\t") + args[i]); }
+                catch (Exception e) when (e is InvalidDataException || e is IOException || e is UnauthorizedAccessException || e is NotSupportedException)
+                { Console.WriteLine("UNREAD\t" + args[i] + "\t" + e.GetType().Name); }   // gets its row from the comparison
+                catch (Exception e) { Console.WriteLine("ERROR\t" + args[i] + "\t" + e.GetType().Name + ": " + e.Message); errors++; }
+            }
+            Console.WriteLine("ASKED\t" + (args.Length - 1));
+            return errors == 0 ? 0 : 1;
+        }
         if (args.Length < 2 || args.Length % 2 != 0 || ((args[0] == "--dump" || args[0] == "--dump-glb" || args[0] == "--probe" || args[0] == "--probe-bones") && args.Length != 2))
         { Console.Error.WriteLine("usage: FbxModelDrill <file.fbx> <blender.glb> [...]  |  --dump <file.fbx>  |  --probe <file.fbx>  |  --probe-bones <file.fbx>"); return 2; }
         if (args[0] == "--dump-glb") { Console.Write(Describe(GlbReader.Read(args[1]))); return 0; }
@@ -72,6 +91,11 @@ static class FbxModelDrill
             try
             {
                 var scene = FbxImport.Read(fbx);
+                if (glb == "cut")
+                {
+                    if (scene.SearchCut.Count == 0) { Console.WriteLine("DIFF " + fbx + " : listed as a stopped texture search, and this read stopped none"); failed++; continue; }
+                    Console.WriteLine("SKIP " + fbx + " : NOT DRILLED against Blender - " + scene.SearchCutLine()); skipped++; continue;
+                }
                 var mine = FbxModel.Build(scene, out string why, out var composed, out var reEncoded);
                 if (mine == null) { Console.WriteLine("SKIP " + fbx + " : " + why); skipped++; continue; }
                 if (glb == "-") { Console.WriteLine("DIFF " + fbx + " : Blender's import failed where the reader built a model"); failed++; continue; }

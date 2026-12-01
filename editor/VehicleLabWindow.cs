@@ -1775,6 +1775,20 @@ public class VehicleLabWindow : EditorWindow
                 inProcess = false;
             }
         }
+        if (!inProcess)
+        {
+            // Blender's FBX importer searches the whole directory tree for every texture it does not find, with no
+            // budget (2026-11-30: a destroyer whose nine procedural maps climb to D:\ - hours). The reader knows (it has
+            // just read the file, or reads it now): stop here, with the way that works. On EVERY way to Blender - also
+            // with an .obj or .blend as the other model, where no in-process probe ran (review of PR #329)
+            string wholeDrive = HafModelLoader.BlenderSearchRefusal(srcFile) ?? (string.IsNullOrWhiteSpace(srcFile2) ? null : HafModelLoader.BlenderSearchRefusal(srcFile2.Trim()));
+            if (wholeDrive != null)
+            {
+                status = "VEHICLE ERROR: " + wholeDrive; Debug.LogError("[VehicleLab] probe: " + wholeDrive);
+                if (!headless) EditorUtility.DisplayDialog("Vehicle Lab", wholeDrive, "OK");
+                return;
+            }
+        }
         using var stagedPreview = inProcess ? null : new ProbePreviewStage(Path.GetDirectoryName(prevFull));
         if (inProcess) rowLines = nativeRows;
         else

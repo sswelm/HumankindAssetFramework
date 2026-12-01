@@ -156,8 +156,10 @@ public static class FbxMaterials
             foreach (var m in r.Materials) o.Materials[m] = ReadMaterial(m, phongTmpl);
             var imageCache = new Dictionary<string, Image>(StringComparer.Ordinal);
             var pool = o.Pool = new BlenderNames.NamePool();
-            foreach (var t in table) if (t.Class == "Video") o.ImageOfTexture[t] = ReadTextureImage(t, videoTmpl, baseDir, imageCache, pool, o, notes);
-            foreach (var t in table) if (t.Class == "Texture") o.ImageOfTexture[t] = ReadTextureImage(t, texTmpl, baseDir, imageCache, pool, o, notes);
+            var search = new TextureSearch(r.SearchBudget);
+            foreach (var t in table) if (t.Class == "Video") o.ImageOfTexture[t] = ReadTextureImage(t, videoTmpl, baseDir, imageCache, pool, o, notes, search, r.SearchCut);
+            foreach (var t in table) if (t.Class == "Texture") o.ImageOfTexture[t] = ReadTextureImage(t, texTmpl, baseDir, imageCache, pool, o, notes, search, r.SearchCut);
+            r.SearchListed = search.Listed;
             AssignTextures(r, s, table, o, phongTmpl, notes);
         }
         catch (DeclineException e) { decline(e.Message); }
@@ -300,7 +302,7 @@ public static class FbxMaterials
         return raw.Bytes;
     }
 
-    static Image ReadTextureImage(FbxObject t, FbxNode tmpl, string baseDir, Dictionary<string, Image> cache, BlenderNames.NamePool pool, Scene o, List<string> notes)
+    static Image ReadTextureImage(FbxObject t, FbxNode tmpl, string baseDir, Dictionary<string, Image> cache, BlenderNames.NamePool pool, Scene o, List<string> notes, TextureSearch search, List<string[]> searchCut)
     {
         string elemName = FbxImport.ValidateBlendName(t.Name);
         string filepath = FirstString(t.Record, "RelativeFilename");
@@ -321,7 +323,7 @@ public static class FbxMaterials
             if (content != null && content.Length > 0) Pack(cached, content);
             return cached;
         }
-        var image = LoadImage(filepath, baseDir ?? "");
+        var image = LoadImage(filepath, baseDir ?? "", search, searchCut);
         if (content != null && content.Length > 0) Pack(image, content);
         cache[filepath] = image;
         image.Name = pool.Unique(DefaultName(Basename(elemName), "Image"));
@@ -355,8 +357,10 @@ public static class FbxMaterials
 
     static string Abs(string path) { try { return Path.GetFullPath(path); } catch { return path; } }
 
-    /// <summary>image_utils.load_image(path, dirname=basedir, place_holder=True, recursive=True).</summary>
-    static Image LoadImage(string filepath, string baseDir)
+    /// <summary>image_utils.load_image(path, dirname=basedir, place_holder=True, recursive=True). The recursive search is
+    /// Blender's while it stays inside `search`'s budget; a search the budget ends is named in `searchCut` (the file's base
+    /// name, the directory) and the image is the placeholder of a file not found.</summary>
+    static Image LoadImage(string filepath, string baseDir, TextureSearch search, List<string[]> searchCut)
     {
         string imagepath = NativePathSep(filepath);
         if (Exists(imagepath)) return LoadFile(Abs(imagepath));
@@ -369,8 +373,10 @@ public static class FbxMaterials
         string wanted = Basename(imagepath).ToLowerInvariant();
         foreach (string root in searchPaths)
         {
-            string found = Walk(root, wanted);
+            string found = search.Find(root, wanted, out bool cut);
             if (found != null) return LoadFile(Abs(found));
+            // Blender walks on, here and then through the directories after this one: what it would find is not known
+            if (cut) { searchCut.Add(new[] { Basename(imagepath), root }); break; }
         }
         return Placeholder(imagepath);
     }
@@ -395,16 +401,82 @@ public static class FbxMaterials
         return list;
     }
 
-    /// <summary>os.walk top-down: the files of a directory in listing order, then its subdirectories in listing order.</summary>
-    static string Walk(string dir, string wantedLower)
+    /// <summary>The recursive search of one read (image_utils._recursive_search over os.walk, top-down: the files of a
+    /// directory in listing order, then its subdirectories in listing order), with one difference in cost and one in result.
+    /// A directory is listed ONCE per read, whatever the number of textures looked up in it: the first file of every name
+    /// is kept as the walk reaches it, which is the file Blender's own walk for that name returns. And the walk of one
+    /// directory tree stops after `budget` files and folders. 2026-11-30, a bought destroyer: nine textures named
+    /// `../../../../../贴图 #5` (3ds Max procedural maps, no files) climbed to the drive's root and made the reader walk the
+    /// whole of D:\ nine times - over an hour of "reading" in the Vehicle Lab; Blender's importer does the same. A name not
+    /// met when the budget ends is CUT: the caller reads the texture as not found and names it, where Blender would walk on.
+    /// It is the one place the reader knowingly stops short of Blender; the result differs only when a file of that name
+    /// lies further on.</summary>
+    internal sealed class TextureSearch
     {
-        string[] files, dirs;
-        try { files = Directory.GetFiles(dir); dirs = Directory.GetDirectories(dir); } catch { return null; }
-        Comparison<string> listing = (a, b) => string.CompareOrdinal(Basename(a).ToUpperInvariant(), Basename(b).ToUpperInvariant());
-        Array.Sort(files, listing); Array.Sort(dirs, listing);
-        foreach (string f in files) if (Basename(f).ToLowerInvariant() == wantedLower) return f;
-        foreach (string d in dirs) { string r = Walk(d, wantedLower); if (r != null) return r; }
-        return null;
+        /// <summary>Files and folders listed per directory tree before the walk stops (docs/Testing.md has the measurement
+        /// that chose it).</summary>
+        internal const int DefaultBudget = 20000;
+
+        sealed class Tree
+        {
+            public readonly Dictionary<string, string> First = new Dictionary<string, string>(StringComparer.Ordinal);   // lower-case base name -> the first file in walk order
+            public readonly Stack<string> Pending = new Stack<string>();   // the directories still to list, the next one on top
+            public int Left;
+            public bool Stopped;   // the budget ended inside a directory listing
+        }
+
+        readonly int budget;
+        readonly Dictionary<string, Tree> trees = new Dictionary<string, Tree>(StringComparer.Ordinal);
+        /// <summary>Files and folders listed so far, over every tree: the cost (for the drills and the tests).</summary>
+        internal int Listed;
+
+        internal TextureSearch(int budget = DefaultBudget) { this.budget = budget; }
+
+        /// <summary>The first file under `root`, in os.walk's order, whose base name is `wantedLower` when case folded; null when
+        /// there is none - or, with `cut`, when the budget ended the walk before the name was met.</summary>
+        internal string Find(string root, string wantedLower, out bool cut)
+        {
+            cut = false;
+            if (!trees.TryGetValue(root, out var t)) { t = new Tree { Left = budget }; t.Pending.Push(root); trees[root] = t; }
+            while (true)
+            {
+                if (t.First.TryGetValue(wantedLower, out string hit)) return hit;
+                if (t.Stopped) { cut = true; return null; }
+                if (t.Pending.Count == 0) return null;
+                if (t.Left <= 0) { cut = true; return null; }
+                ListNext(t);
+            }
+        }
+
+        void ListNext(Tree t)
+        {
+            string dir = t.Pending.Pop();
+            var files = new List<string>(); var dirs = new List<string>();
+            t.Left--; Listed++;   // the directory itself, even when it cannot be listed
+            try
+            {
+                // GetFiles/GetDirectories materialise the WHOLE directory before the budget can be checked. Enumerate
+                // lazily so even one directory with millions of entries cannot overrun the read's budget. The files, then
+                // the folders, each from the listing itself: one attribute question per entry (EnumerateFileSystemEntries
+                // and File.GetAttributes) took the destroyer's read from 3.3 s to 4.2 s, and once to 44 s.
+                foreach (string f in Directory.EnumerateFiles(dir))
+                {
+                    if (t.Left <= 0) { t.Stopped = true; break; }
+                    t.Left--; Listed++; files.Add(f);
+                }
+                if (!t.Stopped)
+                    foreach (string d in Directory.EnumerateDirectories(dir))
+                    {
+                        if (t.Left <= 0) { t.Stopped = true; break; }
+                        t.Left--; Listed++; dirs.Add(d);
+                    }
+            }
+            catch { return; }   // os.walk skips a directory it cannot list
+            Comparison<string> listing = (a, b) => string.CompareOrdinal(Basename(a).ToUpperInvariant(), Basename(b).ToUpperInvariant());
+            files.Sort(listing); dirs.Sort(listing);
+            foreach (string f in files) { string key = Basename(f).ToLowerInvariant(); if (!t.First.ContainsKey(key)) t.First[key] = f; }
+            if (!t.Stopped) for (int i = dirs.Count - 1; i >= 0; i--) t.Pending.Push(dirs[i]);
+        }
     }
 
     static Image Placeholder(string path) => new Image { FilePath = path };
@@ -635,6 +707,17 @@ public static class FbxMaterials
         // pick a replacement - instead of leaving the file to Blender. A texture transform still leaves it (dropping it would
         // misplace the picture). Never set on the paths held to Blender (HafModelLoader, the drills).
         public bool DropUnsupported;
+        // the door again (2026-11-30, the user's Barbaros: "why can't I open it in the Cutter or Fuser when I can open the fbx
+        // in the Vehicle Lab"): a texture's Translation / Scaling, which Blender's exporter writes as KHR_texture_transform and
+        // the model cannot carry, is applied to the UVs of the primitives that use the material instead (FbxModel, the door
+        // build) - the same picture, no extension. One placement per material: the colour texture's, WHETHER OR NOT its file
+        // is found (review of PR #329: a colour texture that was missing gave the material no placement, so the file the
+        // user picked for it afterwards was not repeated) - as the .max reader folds a placement (MaxModel). A texture of
+        // the material placed differently is left out by name; a ROTATED placement still leaves the file (not measured).
+        public bool BakePlacement;
+        /// <summary>Per material name: the placement its textures share, as KHR_texture_transform has it (offset x, y; scale x, y).</summary>
+        public readonly Dictionary<string, double[]> Placements = new Dictionary<string, double[]>(StringComparer.Ordinal);
+        internal double[] CurrentPlacement;   // of the material being exported: null for none
         public readonly List<(string material, string socket, string why)> Dropped = new List<(string, string, string)>();
         internal string CurrentMaterial = "";
 
@@ -812,7 +895,14 @@ public static class FbxMaterials
         }
         // the texture's transform comes from the PRIMARY socket's Mapping node (__gather_texture_transform_and_tex_coord)
         string mw = MappingWritten(sockets[0].slot);
-        if (mw != null) { why = mw; return -1; }
+        if (w.BakePlacement)
+        {
+            var place = mw == null ? null : Placement(sockets[0].slot, out bool rotated);
+            if (mw != null && place == null) { why = mw; return -1; }   // a rotated placement: still Blender's
+            if (!SamePlacement(place, w.CurrentPlacement))
+            { why = "placed differently from the material's colour texture (its own Translation or Scaling): the copy holds one placement per material"; return -1; }
+        }
+        else if (mw != null) { why = mw; return -1; }
         int image = w.ImageIndex(name, mime, bytes, composed, reEncoded);
         int sampler = w.Sampler(sockets[0].slot.Clamp);
         return w.Texture(image, sampler);
@@ -841,6 +931,38 @@ public static class FbxMaterials
 
     static double Wide(float f) => f;
 
+    /// <summary>The KHR_texture_transform Blender's exporter writes for a Mapping node it exports (MappingWritten != null), as
+    /// offset x, y and scale x, y - or null, with `rotated`, for a node turned about Z (the door does not take those: the
+    /// rotation's conventions are not measured here). The node is of type TEXTURE, so the exporter inverts it
+    /// (inverted_trs_mapping_node: offset -loc / scale, scale 1 / scale) and then moves it to glTF's UV space
+    /// (texture_transform_blender_to_gltf: offset y = 1 - y - scale y). Held to Blender's own export of the user's Barbaros:
+    /// offset [3.5762786865234375e-07, -5.00000017881394], scale 5.999999821186071 twice.</summary>
+    internal static double[] Placement(Slot s, out bool rotated)
+    {
+        rotated = Math.Abs(s.Rot[2]) > 1e-5;
+        if (rotated) return null;
+        double sx = 1.0 / s.Scale[0], sy = 1.0 / s.Scale[1];
+        double ox = -(double)s.Loc[0] * sx, oy = -(double)s.Loc[1] * sy;
+        return new[] { ox, 1.0 - oy - sy, sx, sy };
+    }
+
+    static bool SamePlacement(double[] a, double[] b)
+    {
+        if (a == null || b == null) return a == b;
+        for (int i = 0; i < 4; i++) if (Math.Abs(a[i] - b[i]) > 1e-6) return false;
+        return true;
+    }
+
+    /// <summary>The placement the door gives a material: its colour texture's, else its alpha's, else that of the first
+    /// texture the exporter gathers - of a slot that names a picture, found on disk or not (the user's pick for a missing
+    /// one is drawn with it). Null for none (or a rotated one: its texture, when found, then names the file's leave).</summary>
+    static double[] MaterialPlacement(Material m)
+    {
+        foreach (var slot in new[] { m.BaseColorTex, m.AlphaTex, m.EmissionColorTex, m.SpecularTex, m.NormalTex, m.MetallicTex, m.RoughnessTex })
+            if (slot.Image != null) return MappingWritten(slot) == null ? null : Placement(slot, out _);
+        return null;
+    }
+
     /// <summary>A Mapping node the exporter would turn into KHR_texture_transform (a fallback), or one it skips or finds empty.</summary>
     static string MappingWritten(Slot s)
     {
@@ -856,6 +978,8 @@ public static class FbxMaterials
     public static HafMaterial Export(Writer w, Material m, string name, out string why)
     {
         why = null; w.CurrentMaterial = name;
+        w.CurrentPlacement = w.BakePlacement ? MaterialPlacement(m) : null;
+        if (w.CurrentPlacement != null) w.Placements[name] = w.CurrentPlacement;   // also with no texture written: a pick comes later
         var hm = new HafMaterial { Name = name, NameAbsent = false, DoubleSided = true };
         // ---- the serializer's member order: emissiveTexture, extensions, normalTexture, pbrMetallicRoughness
         // emission: colour (a linked socket reads [1, 1, 1]) * strength (not applied when linked), dropped at black

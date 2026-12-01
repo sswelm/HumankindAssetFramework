@@ -5,6 +5,29 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Model Cutter and Model Fuser: an `.fbx` whose texture repeats now opens** (2026-11-30, user on the Barbaros:
+  "why can't I open it in cutter or fuser when I can open the fbx in the vehicle lab"). Its wood repeats six times
+  across the deck. Blender writes that as an extension the tools' model cannot hold, so the reader left the file to
+  Blender, and the Cutter and the Fuser have no Blender behind them. The conversion now writes the repeat (and a
+  shift) into the UVs of the parts that use the material: the same picture, no extension, and the form the Model
+  Factory's atlas already handles as a tiled material. The report names each such material. One placement per
+  material: a second texture of the material placed differently is left out by name. The colour texture's repeat
+  holds also when its file is missing, so the file you pick for it repeats as the `.fbx` says. A texture turned by
+  an angle is still refused, and the dialog no longer advises a Blender `.glb` for it (that would be refused too).
+- **FBX reader: a texture search no longer walks a whole drive** (2026-11-30, user on a bought destroyer: "this is
+  taking way too long"; the Vehicle Lab stood at "reading" for over an hour). The file named nine textures
+  `../../../../../贴图 #5`: 3ds Max procedural maps, not files, with a path that climbs to the drive's root. The reader
+  looks for a texture it does not find in the folders around it, as Blender's importer does, so it searched all of
+  `D:\` nine times. Now a folder is listed once per read for all textures, and the search of one folder tree stops
+  after 20,000 files and folders. A texture not found by then is read as missing and named: a Console warning, and a
+  WARNING in the Cutter's and Fuser's conversion report. The destroyer reads in 5 s. A texture beside the `.fbx` is
+  found as before. One in its subfolders too, unless the search of the folder the FBX names was stopped first.
+- **Vehicle Lab: no Blender probe that would search a drive** (2026-11-30). Some `.fbx` files are probed by Blender
+  (animated, skinned, left by name, or beside an `.obj`/`.blend` second model), and Blender's importer has no such
+  limit. When the reader stops a texture search on either model, the Lab stops with a message instead of starting
+  Blender. The message names the way that works: the Model Cutter or the Model Fuser (it converts in seconds; give
+  the Lab the `_fbx.glb` written beside it) when the reader can build the model, or the file's own texture paths
+  when the reader leaves it by name, since the Cutter and the Fuser refuse such a file too.
 - **Model Cutter and Model Fuser: textures per part, a textured preview, a loud Re-convert** (2026-11-28, user on the
   SchnellBoat: "the preview looks like this while it promised to look like this"; "yes, we need that feature"). Click a
   part row and give that part alone its own texture (a copy of its material), where the FBX shares a material between

@@ -71,7 +71,16 @@ static class ProbeDrill
 
     sealed class NamedLeave : Exception { public NamedLeave(string message) : base(message) { } }
     // the Lab's own read (VehicleLabWindow.BuildProbeInput: HafModelLoader.ReadForVehicleOrThrow): an .fbx the vehicle import leaves is a LEFT row
-    static HafModel Read(string path) { var m = HafModelLoader.ReadForVehicle(path, out string leave); if (m == null) throw new NamedLeave(leave); return m; }
+    // and so is a .glb the reader refuses for a required extension (GlbReader.IsRequiredExtensionRefusal): the Lab catches that and
+    // takes Blender (VehicleLabWindow.ProbeInProcess), so there are no rows to hold
+    static HafModel Read(string path)
+    {
+        HafModel m; string leave;
+        try { m = HafModelLoader.ReadForVehicle(path, out leave); }
+        catch (Exception e) when (GlbReader.IsRequiredExtensionRefusal(e)) { throw new NamedLeave(e.Message); }
+        if (m == null) throw new NamedLeave(leave);
+        return m;
+    }
 
     static void Print(string key, VehicleProbe.Result r, Stopwatch sw)
     {

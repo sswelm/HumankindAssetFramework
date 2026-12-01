@@ -331,6 +331,77 @@ public class GlbReaderTests
     }
 
     [Fact]
+    public void A_required_extension_refusal_is_named_as_one_and_known_from_the_json_alone()
+    {
+        // the callers and the drills take such a file as LEFT to Blender, not as damaged (2026-11-30: Blender's own export of the
+        // user's Barbaros requires KHR_texture_transform, and three drills called the registry broken)
+        string dir = Path.Combine(Path.GetTempPath(), "haf-glbreader-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var f = Full();
+            string plain = Path.Combine(dir, "plain.glb"); File.WriteAllBytes(plain, f.Glb());
+            Assert.Null(GlbReader.RequiredExtensionRefusal(plain));
+            f.Root["extensionsRequired"] = new JArray { "KHR_materials_pbrSpecularGlossiness", "KHR_texture_transform" };
+            string glb = Path.Combine(dir, "tiled.glb"); File.WriteAllBytes(glb, f.Glb());
+            string gltf = Path.Combine(dir, "tiled.gltf"); File.WriteAllText(gltf, "{\"asset\":{\"version\":\"2.0\"},\"extensionsRequired\":[\"KHR_texture_transform\"]}");
+            var thrown = Assert.Throws<InvalidDataException>(() => GlbReader.Read(glb));
+            Assert.True(GlbReader.IsRequiredExtensionRefusal(thrown));
+            Assert.StartsWith(GlbReader.RequiredExtensionPrefix + "KHR_texture_transform'", thrown.Message);
+            Assert.Equal(thrown.Message, GlbReader.RequiredExtensionRefusal(glb));     // the same words, without decoding a buffer
+            Assert.Equal(thrown.Message, GlbReader.RequiredExtensionRefusal(gltf));
+            // Seeking over BIN must still validate its boundary: a truncated file is damaged, even when its JSON names
+            // an unsupported extension. The preflight must not hide that damage behind a LEFT row.
+            byte[] whole = File.ReadAllBytes(glb);
+            int jsonEnd = 20 + (int)BitConverter.ToUInt32(whole, 12);
+            Assert.True(whole.Length > jsonEnd + 12, "the fixture has a binary chunk");
+            string cutBin = Path.Combine(dir, "cutbin.glb"); File.WriteAllBytes(cutBin, whole.Take(jsonEnd + 12).ToArray());
+            var damaged = Assert.ThrowsAny<Exception>(() => GlbReader.Read(cutBin));
+            Assert.False(GlbReader.IsRequiredExtensionRefusal(damaged));
+            Assert.Throws<InvalidDataException>(() => GlbReader.RequiredExtensionRefusal(cutBin));
+            // a material's payload is carried, not refused; another refusal is not this one
+            f.Root["extensionsRequired"] = new JArray { "KHR_materials_pbrSpecularGlossiness" };
+            File.WriteAllBytes(glb, f.Glb());
+            Assert.Null(GlbReader.RequiredExtensionRefusal(glb));
+            Assert.False(GlbReader.IsRequiredExtensionRefusal(new InvalidDataException("not a GLB: the file does not start with the glTF magic")));
+            Assert.False(GlbReader.IsRequiredExtensionRefusal(new NotSupportedException(GlbReader.RequiredExtensionPrefix + "x'")));
+            // a damaged file is not answered "no": it throws as the read does
+            File.WriteAllBytes(glb, f.Glb().Take(40).ToArray());
+            Assert.Throws<InvalidDataException>(() => GlbReader.RequiredExtensionRefusal(glb));
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    [Theory]
+    [InlineData("version")]
+    [InlineData("header-length")]
+    [InlineData("json-outside-container")]
+    [InlineData("truncated-bin")]
+    public void The_extension_query_rejects_a_damaged_glb_before_leaving_it(string damage)
+    {
+        var f = Full();
+        f.Root["extensionsRequired"] = new JArray { "KHR_texture_transform" };
+        byte[] bytes = f.Glb();
+        void Set(int at, int value) => Array.Copy(BitConverter.GetBytes(value), 0, bytes, at, 4);
+        switch (damage)
+        {
+            case "version": Set(4, 1); break;
+            case "header-length": Set(8, bytes.Length + 4); break;
+            case "json-outside-container": Set(8, 20); break;
+            case "truncated-bin": bytes = bytes.Take(bytes.Length - 4).ToArray(); Set(8, bytes.Length); break;
+        }
+        string path = Path.Combine(Path.GetTempPath(), "haf-glb-damaged-" + Guid.NewGuid().ToString("N") + ".glb");
+        try
+        {
+            File.WriteAllBytes(path, bytes);
+            var read = Assert.Throws<InvalidDataException>(() => GlbReader.Read(path));
+            Assert.False(GlbReader.IsRequiredExtensionRefusal(read));
+            Assert.Throws<InvalidDataException>(() => GlbReader.RequiredExtensionRefusal(path));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
     public void Defaults_apply_when_the_file_is_minimal()
     {
         var f = new Fixture();

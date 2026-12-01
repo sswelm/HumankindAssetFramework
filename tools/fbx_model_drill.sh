@@ -70,7 +70,15 @@ FILES=("${SOURCES[@]}" "${FIXTURES[@]}")
 # Blender: import + export, one process per file (3-7 s each)
 PAIRS=(); t0=$(date +%s); n_blender=0; evidence_oracle=""
 mkdir -p "$TMPD/oracle"
+# a file whose texture search the reader stops is NOT sent to Blender: its importer has no budget and would walk a whole
+# drive for every such texture (2026-11-30, a destroyer naming nine procedural maps five folders up: hours). Its row is a SKIP.
+# The question is SEEN to run: a row per file and the count it was asked for, the exit status read before any pipe.
+COUT=$("$TMPD/fbxmodel.exe" --search-cut "${FILES[@]}" 2>&1) && crc=0 || crc=$?
+printf '%s\n' "$COUT" | tr -d '\r' > "$TMPD/cut.txt"
+n_answered=$(grep -c -E '^(CUT|CLEAR|UNREAD)	' "$TMPD/cut.txt")
+{ [ "$crc" -eq 0 ] && grep -qxF "ASKED	${#FILES[@]}" "$TMPD/cut.txt" && [ "$n_answered" -eq "${#FILES[@]}" ]; } || { head -5 "$TMPD/cut.txt"; echo "FAIL — FBX model drill: which files stop a texture search was not answered (exit $crc, $n_answered of ${#FILES[@]} files)"; exit 1; }
 for f in "${FILES[@]}"; do
+  if grep -qxF "CUT	$f" "$TMPD/cut.txt"; then echo "NOTE — not sent to Blender (a stopped texture search): $f"; PAIRS+=("$f" "cut"); continue; fi
   out="$TMPD/oracle/$(basename "${f%.*}")_$n_blender.glb"
   "$BLENDER" -b --python-exit-code 1 --python "$ROOT/tools/fbx-drill/fbx_to_glb.py" -- "$f" "$out" > "$TMPD/blender_$n_blender.log" 2>&1; rc=$?
   if [ "$rc" -ne 0 ] || [ ! -s "$out" ]; then
@@ -88,5 +96,6 @@ python "$ROOT/tools/fbx-drill/model_verdict.py" "$TMPD/result.txt" "$rc" "${#SOU
 [ "$verdict" -eq 0 ] || { tail -5 "$TMPD/result.txt"; exit "$verdict"; }
 [ -n "$evidence_oracle" ] && [ "$evidence_oracle" != - ] || { echo "FAIL — image evidence regression fixture missing"; exit 1; }
 python "$ROOT/tools/fbx-drill/test_model_evidence.py" "$WTMP/fbxmodel.exe" "$WTMP/fixtures/unused_equal_image.fbx" "$(cygpath -m "$evidence_oracle")" || exit 1
-n_pass=$(grep -c '^PASS ' "$TMPD/result.txt"); n_skip=$(grep -c '^SKIP ' "$TMPD/result.txt")
-echo "PASS — FBX model drill: $n_pass FBX files read by editor/FbxImport.cs + FbxModel.cs equal to Blender 5.1's import + glTF export on every node (name, parent, order, transform bits), mesh (every primitive's positions, normals, UVs, indices, material name), material (every field, the extensions), texture, sampler and image (bytes, or the pixels of a composition), skin (joints, inverse bind matrices), joints and weights, colour sets, animation (every channel's node, path, interpolation, times and values); $n_skip left to Blender by name (cameras, shape keys; a stack without its class, a curve without keys; a texture transform, an image the exporter encodes again, a composition over pixels this code cannot decode) (Blender $((t1 - t0)) s for ${#FILES[@]} files, C# $((t2 - t1)) s)"
+n_pass=$(grep -c '^PASS ' "$TMPD/result.txt"); n_notdrilled=$(grep -c '^SKIP .* : NOT DRILLED against Blender' "$TMPD/result.txt"); n_skip=$(( $(grep -c '^SKIP ' "$TMPD/result.txt") - n_notdrilled ))
+NOT_DRILLED=""; [ "$n_notdrilled" -eq 0 ] || NOT_DRILLED="; $n_notdrilled read by the reader and NOT held to Blender (a stopped texture search: Blender's importer would walk the drive)"
+echo "PASS — FBX model drill: $n_pass FBX files read by editor/FbxImport.cs + FbxModel.cs equal to Blender 5.1's import + glTF export on every node (name, parent, order, transform bits), mesh (every primitive's positions, normals, UVs, indices, material name), material (every field, the extensions), texture, sampler and image (bytes, or the pixels of a composition), skin (joints, inverse bind matrices), joints and weights, colour sets, animation (every channel's node, path, interpolation, times and values); $n_skip left to Blender by name (cameras, shape keys; a stack without its class, a curve without keys; a texture transform, an image the exporter encodes again, a composition over pixels this code cannot decode)$NOT_DRILLED (Blender $((t1 - t0)) s for ${#FILES[@]} files, C# $((t2 - t1)) s)"

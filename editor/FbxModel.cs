@@ -59,13 +59,55 @@ public static class FbxModel
         return Build(s, out why, out _, out _, true, dropped);
     }
 
+    /// <summary>The door's texture placements (FbxMaterials.Writer.BakePlacement) written into the UVs: every primitive of a
+    /// placed material gets uv' = offset + scale * uv on UV set 0 (the colour texture's, and the one a picked texture reads:
+    /// FbxConvert.ApplyPicks) and on any other set a written texture reads - what KHR_texture_transform would do at draw
+    /// time, with the sampler repeating. `placed` names each material for the report.</summary>
+    static void ApplyPlacements(HafModel o, Dictionary<string, double[]> placements, List<string> placed)
+    {
+        // a new array per primitive: one that another primitive shares - of this material, of another placement or of none -
+        // is never moved under it (review of PR #329: the copy made for a shared array was taken AFTER the first move)
+        float[] Moved(float[] uv, double[] t)
+        {
+            if (uv == null) return null;
+            var m = (float[])uv.Clone();
+            for (int v = 0; v + 1 < m.Length; v += 2) { m[v] = (float)(t[0] + t[2] * uv[v]); m[v + 1] = (float)(t[1] + t[3] * uv[v + 1]); }
+            return m;
+        }
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        for (int mi = 0; mi < o.Materials.Count; mi++)
+        {
+            var hm = o.Materials[mi];
+            if (!placements.TryGetValue(hm.Name, out var t)) continue;
+            // set 0 always: a placement is recorded for a material whose colour texture is not found too (the user's pick
+            // reads set 0), and a texture kept in the extensions alone (the specular one) is not among the fields below
+            var sets = new HashSet<int> { 0 };
+            if (hm.BaseColorTexture >= 0) sets.Add(hm.BaseColorTexCoord);
+            if (hm.MetallicRoughnessTexture >= 0) sets.Add(hm.MetallicRoughnessTexCoord);
+            if (hm.NormalTexture >= 0) sets.Add(hm.NormalTexCoord);
+            if (hm.OcclusionTexture >= 0) sets.Add(hm.OcclusionTexCoord);
+            if (hm.EmissiveTexture >= 0) sets.Add(hm.EmissiveTexCoord);
+            int prims = 0;
+            foreach (var mesh in o.Meshes)
+                foreach (var p in mesh.Primitives)
+                {
+                    if (p.Material != mi) continue;
+                    if (sets.Contains(0)) p.Uv0 = Moved(p.Uv0, t);
+                    if (sets.Contains(1)) p.Uv1 = Moved(p.Uv1, t);
+                    prims++;
+                }
+            placed.Add(hm.Name + ": repeats " + t[2].ToString("0.###", inv) + " x " + t[3].ToString("0.###", inv)
+                + (Math.Abs(t[0]) > 1e-6 || Math.Abs(t[1] - (1.0 - t[3])) > 1e-6 ? ", moved" : "") + " (" + prims + " mesh part(s))");
+        }
+    }
+
     static HafModel Build(FbxImport.Scene s, out string why, out HashSet<int> composed, out HashSet<int> reEncoded, bool acceptImportOnly, List<(string material, string socket, string why)> dropped)
     {
         why = s.Fallback; composed = null; reEncoded = null;
         if (why == null && !acceptImportOnly && s.ImportOnly.Count > 0) why = "Blender's glTF export differs from its import on " + string.Join("; ", s.ImportOnly);
         if (why != null) return null;
         var o = new HafModel { Generator = "HAF FbxModel" };
-        var writer = new FbxMaterials.Writer(o) { DropUnsupported = dropped != null };
+        var writer = new FbxMaterials.Writer(o) { DropUnsupported = dropped != null, BakePlacement = dropped != null };
         string materialWhy = null;
         // ---- the tree: an object's children by name (objects parented to a bone hang from the joint instead)
         var children = new Dictionary<FbxImport.Obj, List<FbxImport.Obj>>();
@@ -251,6 +293,8 @@ public static class FbxModel
         composed = writer.ComposedImages;
         reEncoded = writer.ReEncodedImages;
         dropped?.AddRange(writer.Dropped);
+        s.Placed.Clear();
+        if (writer.Placements.Count > 0) ApplyPlacements(o, writer.Placements, s.Placed);
         return o;
     }
 

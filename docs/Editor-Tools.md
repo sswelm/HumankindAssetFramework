@@ -89,6 +89,16 @@ The deploy block's **Wheel bones (roll while moving)** + axle axis / loop frames
 
 ### Vehicle Lab — `Tools ▸ HAF ▸ Vehicle Lab`
 
+> **An `.fbx` whose textures lie far outside its folder (2026-11-30).** Some `.fbx` files are probed by Blender: an
+> animated or skinned one, one the reader leaves by name, and any `.fbx` when the other model is an `.obj` or a
+> `.blend`. If the file names textures through a path that climbs to the drive's root, Blender searches the whole
+> drive for each one: hours. The Lab then stops with a message instead of starting Blender, whichever of the two
+> models it is. The message names the way that works for that file:
+> - **The reader can build the model:** open the `.fbx` in the **Model Cutter** or **Model Fuser** (it converts in
+>   seconds) and pick the `_fbx.glb` written beside it as the Lab's raw model.
+> - **The reader leaves the file by name** (a camera, shape keys, a turned texture…): the Cutter and the Fuser refuse
+>   it too. Make the texture paths in the `.fbx` name files that exist, or take those textures out, and export again.
+
 > **TRAILS — a split-trail gun's deploy (2026-08-22, verified in-game).** Mark a gun's arms **Trail** in the part
 > dropdown and the rigger gives each a bone **hinged at its body end** plus a second action, **`Deploy`**, that
 > swings them open about the vertical — mirrored per side, with the direction *chosen* by testing which way moves
@@ -473,15 +483,30 @@ on that copy. The Vehicle Lab and the Model Factory take an `.fbx` directly, as 
   `.png`, `.jpg`, `.jpeg` or `.tga` also counts, since sellers often ship another format than the FBX names. What is
   found fills the rows as if picked by hand; a note under the rows says how many were found, and the Console lists
   each one. **Re-convert** writes them.
+- **Where the reader looks for a texture by itself.** At the path the FBX names, then beside the `.fbx`, then by
+  file name in the folders under the `.fbx` and under the folder the FBX names, as Blender's importer does. That
+  last search stops after 20,000 files and folders per folder tree. A path such as `../../../../../map #5` climbs to
+  the drive's root, and Blender would search the whole drive for it. A texture not found by then is MISSING, and the
+  conversion report says so in a WARNING line. A texture beside the `.fbx` is always found: no search is needed.
+  One in a subfolder of the `.fbx` is found by the search, with one exception: when the search of the folder the FBX
+  names was stopped, the reader does not go on to the `.fbx`'s own folders, and the texture is MISSING.
 - **The picks are kept** beside the copy in `name_fbx.textures.json`. Picking the same `.fbx` again applies them, gives
   the same bytes and leaves the copy untouched, so the Cutter's unsaved marks survive (also a Re-convert that ends up
   with the same bytes). A kept pick whose file has gone (the folder was moved) is ignored, with a line in the report, and
   its row is back to what the FBX gives. A picture without transparency replacing one with it makes the material opaque.
 - **An existing `name_fbx.glb`** asks before replacement whenever the conversion would change its bytes (as for `.max`).
   Re-convert drops the old copy's probe and marks, as any new source does.
-- **A file the reader leaves to Blender** (a camera or a light, shape keys, a texture with an offset or tiling, one
+- **A texture that repeats or is shifted** (the FBX texture's Scaling or Translation; the Barbaros' wood repeats six
+  times) is converted: the repeat is written into the UVs of the parts that use the material, and the report lists
+  each such material under "Texture repeats written into the UVs". The copy looks the same and needs no extension.
+  A material has one placement, its colour texture's; another texture of the material placed differently is left out,
+  and the report says so. The colour texture's repeat counts also when its file is MISSING: the file you pick for it
+  is drawn with that repeat. The Vehicle Lab and the Model Factory, reading the `.fbx` itself, still leave it to
+  Blender.
+- **A file the reader leaves to Blender** (a camera or a light, shape keys, a texture turned by an angle, one
   skinned mesh shared by two objects…) is not converted: the dialog names the reason.
-  Open such a file in the Vehicle Lab or the Model Factory, or export it from Blender as a `.glb`.
+  Open such a file in the Vehicle Lab or the Model Factory, or export it from Blender as a `.glb`. For a turned
+  texture a Blender `.glb` does not help (it requires the same extension): remove the rotation in Blender first.
 - **A mesh Blender's own export would shade differently** is converted anyway, and the report names it. When an FBX's
   `Edges` list repeats an edge early, and the mesh has custom normals and sharp edges (the file's own hard edges, or ones
   the normals need), Blender's import leaves the

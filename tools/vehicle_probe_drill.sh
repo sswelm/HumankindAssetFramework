@@ -110,6 +110,15 @@ grep -E "^FAIL" "$TMPD/csharp.txt"
 grep "^LEFT	" "$TMPD/csharp.txt" | sed 's/^LEFT\t/LEFT /; s/\t/: /'
 n_ok=$(grep -c "^FILE" "$TMPD/csharp.txt"); n_rows=$(grep -c "^ROW" "$TMPD/csharp.txt"); n_leftfbx=$(grep -c "^LEFT	" "$TMPD/csharp.txt")
 [ $(( n_ok + n_leftfbx )) -eq $(( ${#FILES[@]} + ${#JOBS[@]} )) ] || { echo "FAIL — vehicle probe drill: a file could not be probed ($n_ok of ${#FILES[@]} files + ${#JOBS[@]} jobs, $n_leftfbx left by name)"; exit 1; }
+# a .glb LEFT for a REQUIRED EXTENSION (the reader's refusal, GlbReader.IsRequiredExtensionRefusal) is a registry or recipe
+# file's affair: the user's own file, which the Lab takes to Blender. A fixture, a naming fixture, a Khronos sample or a
+# job on one of them must be PROBED: LEFT, it would leave the drill without a word (review of PR #329; the count above
+# takes a LEFT row from any file). A job's key is its file's key and "#tag".
+: > "$TMPD/may_leave.txt"
+for f in "${REGISTRY[@]:-}" "${RECIPE_SOURCES[@]:-}"; do [ -z "$f" ] || { k="$(cygpath -m "$f" 2>/dev/null || echo "$f")"; echo "${k,,}" >> "$TMPD/may_leave.txt"; }; done
+# (the list is read in BEGIN: with `NR == FNR` an EMPTY list - no registry - would have taken every row for the list)
+NARROWED=$(awk -F'\t' -v list="$TMPD/may_leave.txt" 'BEGIN { while ((getline l < list) > 0) ok[l] = 1 } $1 == "LEFT" && index($3, "the file requires the extension") == 1 { k = $2; sub(/#[^#]*$/, "", k); if (!(k in ok) && !($2 in ok)) print $2 }' "$TMPD/csharp.txt")
+[ -z "$NARROWED" ] || { echo "FAIL — vehicle probe drill: a fixture or sample the probe must read was refused for a required extension: $(echo "$NARROWED" | head -3 | tr '\n' ' ')"; exit 1; }
 echo "C# probe: $n_ok probes, $n_rows rows - ${#FIXTURES[@]} fixtures, ${#NAMING[@]} naming fixtures, $REGISTRY_NOTE (${#REGISTRY[@]}), ${#SAMPLES_OK[@]} Khronos samples, ${#RECIPE_SOURCES[@]} recipe sources, ${#JOBS[@]} jobs with a second model, placements or an orientation ($N_FIXTURE_JOBS on fixtures, $(( ${#JOBS[@]} - N_FIXTURE_JOBS )) recipes' own) ($(grep '^TOTAL' "$TMPD/csharp.txt"))"
 
 # ---- the saved recipes: what Blender listed when each was saved, against the C# probe of its source today

@@ -30,6 +30,63 @@ public static class GlbReader
     // to read, a texture transform moves the texture). A file that merely USES an extension reads; what the extension
     // adds is not modelled and the ExtensionsUsed list says so.
 
+    /// <summary>How every refusal for a required extension starts. Such a file is not damaged and not read wrong: it is
+    /// LEFT to Blender by name, as the callers do (the Lab's probe, the Factory's prep) and as the drills count it.</summary>
+    public const string RequiredExtensionPrefix = "the file requires the extension '";
+
+    /// <summary>The refusal for a required extension, or null for one that is read and carried (a material's payload).</summary>
+    static string RefusalFor(string name)
+        => name.StartsWith("KHR_materials_", StringComparison.Ordinal) && name != "KHR_materials_variants" ? null
+            : RequiredExtensionPrefix + name + "', which this reader does not implement (KHR_draco_mesh_compression needs a Draco decoder; KHR_texture_transform moves the textures; KHR_materials_variants lives on primitives) - refused rather than read wrong";
+
+    /// <summary>True for the exception Read throws for a required extension it does not implement.</summary>
+    public static bool IsRequiredExtensionRefusal(Exception e) => e is InvalidDataException && e.Message.StartsWith(RequiredExtensionPrefix, StringComparison.Ordinal);
+
+    /// <summary>The message Read would refuse this file with for a required extension, or null - from the file's JSON
+    /// alone (no buffer is decoded). A file that is damaged in another way throws as Read does.</summary>
+    public static string RequiredExtensionRefusal(string path)
+    {
+        if (string.IsNullOrEmpty(path)) throw new ArgumentException("no path");
+        JObject root;
+        using (var fs = File.OpenRead(path))
+        {
+            var head = new byte[12];
+            int got = fs.Read(head, 0, head.Length);
+            if (got >= 12 && BitConverter.ToUInt32(head, 0) == Magic)
+            {
+                uint version = BitConverter.ToUInt32(head, 4), length = BitConverter.ToUInt32(head, 8);
+                if (version != 2) throw new InvalidDataException($"GLB version {version} is not supported (only version 2)");
+                if (length > fs.Length) throw new InvalidDataException($"GLB header says {length} bytes, the file has {fs.Length}");
+                // Validate every chunk boundary before classifying a file as LEFT. Only the JSON is read into memory;
+                // seeking over BIN keeps this query cheap without hiding a truncated/corrupt container from the gate.
+                string json = null;
+                using (var br = new BinaryReader(fs, Encoding.UTF8, true))
+                    while (fs.Position + 8 <= length)
+                    {
+                        uint chunkLen = br.ReadUInt32(), chunkType = br.ReadUInt32();
+                        long end = fs.Position + chunkLen;
+                        if (end > length) throw new InvalidDataException($"GLB chunk 0x{chunkType:X8} of {chunkLen} bytes runs past the file");
+                        if (chunkType == ChunkJson && json == null) json = Encoding.UTF8.GetString(br.ReadBytes(checked((int)chunkLen)));
+                        fs.Position = end;
+                    }
+                if (json == null) throw new InvalidDataException("GLB has no JSON chunk");
+                root = ParseObject(json);
+            }
+            else
+            {
+                fs.Position = 0;
+                using (var sr = new StreamReader(fs, Encoding.UTF8)) root = ParseObject(sr.ReadToEnd());
+            }
+        }
+        return RefusalOf(root);
+    }
+
+    static string RefusalOf(JObject root)
+    {
+        foreach (var e in root["extensionsRequired"] as JArray ?? new JArray()) { string r = RefusalFor(e.ToString()); if (r != null) return r; }
+        return null;
+    }
+
     public static HafModel Read(string path)
     {
         if (string.IsNullOrEmpty(path)) throw new ArgumentException("no path");
@@ -333,8 +390,9 @@ public static class GlbReader
             // not in pbrMetallicRoughness - the preview shows such a material untextured). Everything else changes how
             // the DATA is decoded or mapped and is refused.
             string name = e.ToString();
-            if (name.StartsWith("KHR_materials_", StringComparison.Ordinal) && name != "KHR_materials_variants") { model.ExtensionsRequired.Add(name); continue; }
-            throw new InvalidDataException($"the file requires the extension '{name}', which this reader does not implement (KHR_draco_mesh_compression needs a Draco decoder; KHR_texture_transform moves the textures; KHR_materials_variants lives on primitives) - refused rather than read wrong");
+            string refusal = RefusalFor(name);
+            if (refusal == null) { model.ExtensionsRequired.Add(name); continue; }
+            throw new InvalidDataException(refusal);
         }
 
         var buffers = LoadBuffers(root, glbBin, baseDir);
