@@ -6,25 +6,28 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 ## 0.5.7 — unreleased
 
 - **Model Fuser: a deck authored facing down is turned up, also where it lies below the belly line** (2026-12-01,
-  user on the brig for the Bomb Ketch: "something seems to have gone wrong in the fusion step as the deck has become
-  transparent"). The deck was see-through before the fuse: its faces point down in the download, and every material
-  of that file is double-sided, so no viewer shows it. The fuse is meant to turn such a deck and did not. Its last
-  check asks whether a face points away from the hull's belly line. Open sails and tall masts put that line at 7.45
-  on this ship, above the weather deck at 4.51, so a face pointing down read as outward and was kept (the same
-  cause as the up-facing deck of 2026-09-20, the other way round). A level sheet facing down that this check would
-  keep is now asked what it shows from above, against the whole model: where its faces have nothing over them and
-  something beneath them it is a deck wound down, and it is turned. Bottom plating stays (the decks are over it, or
-  nothing is beneath it), and so do a covered sheet, the underside of a slab, a face doubled on purpose and an
-  underside the Svea rule keeps. On the brig the see-through cells from straight above fall from 1,246 to 175 of
-  3,770 and none opens; the deck's own 953 go to 0. Of the 175 left, 120 are on the hull part: it is one
-  skin, authored inside out, and the fuse turns it whole to face outward, so the faces of it that showed the sky a
-  front in the download no longer do. **Fuse the ship again to get it** (4 s on this one; the fused parts keep their
-  names). Of 27 fused ships, 25 come out byte for byte as before; the other is HMS
-  Roberts, where a strip of five faces in the deck now faces up. The sheet's report line reads
-  `reversed whole (a deck wound down: N of M down-facing faces lie open to the sky with the model beneath them)`,
-  and a `decks wound down:` line counts them. One thing to know: a plate authored facing down on purpose over a
-  deck, to be seen from below, is the same picture and is turned up too, as it already was above the belly line;
-  the Model Cutter's X mark removes one that is in the way.
+  user on the brig for the Bomb Ketch: "something seem to have gone wrong in the fusion step as the deck has become
+  transparent"). The deck was see-through before the fuse: its faces point down in the download, where double-sided
+  materials hide that. The fuse is meant to turn such a deck and did not. Its last check asks whether a face points
+  away from the hull's belly line; on this ship that line lies at 7.45 and the weather deck at 4.51, so a face
+  pointing down read as outward and was kept. A level sheet facing down that this check would keep is now asked what
+  it shows from above, against the whole model. Where its faces have nothing over them and something beneath them,
+  on at least a quarter of its down-facing surface, it is a deck wound down, and it is turned. Kept as before:
+  bottom plating (the decks are over it, or nothing is beneath it), a sheet under cover, the underside of a slab, and
+  a face that lies on one already facing up. On the brig, looking straight down, the see-through cells fall from
+  1,246 to 175 of 3,770, and the deck's own 953 go to 0. **Fuse the ship again to get it**; the fused parts keep
+  their names. The reporter did, and ran Generate: "the deck is solid now". Of 34 ships with saved fuse groups, 32
+  come out byte for byte as before; the other two are the brig and HMS Roberts (a strip of five faces). The sheet's
+  report line reads `reversed whole (a deck wound down: N of M down-facing faces, P% of that surface, lie open to
+  the sky with the model beneath them)`, and a `decks wound down:` line counts the sheets.
+  Three things to know:
+  - A plate authored facing down on purpose over a deck, to be seen from below, is the same picture and is turned up
+    too, as it already was above the belly line. The Model Cutter's X mark removes one that is in the way, and the
+    Vehicle Lab's Flip role turns a part back.
+  - "Under cover" includes a sail overhead. On the brig three small sheets of the hatch covers lie under the sails
+    and still face down (half of that group's surface), and the game's camera can look under a sail. The Lab's Flip
+    role is the remedy for a part the Fuser leaves out of its groups.
+  - The rule does not reach a deck sheet that carries its rim, nor one thick enough for the volume check to judge.
 - **Model Cutter and Model Fuser: an `.fbx` whose texture repeats now opens** (2026-11-30, user on the Barbaros:
   "why can't I open it in cutter or fuser when I can open the fbx in the vehicle lab"). Its wood repeats six times
   across the deck. Blender writes that as an extension the tools' model cannot hold, so the reader left the file to

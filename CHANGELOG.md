@@ -4894,41 +4894,57 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   Reported on the brig fused for the Bomb Ketch, with the Vehicle Lab's preview: "something seem to have gone wrong
   in the fusion step as the deck has become transparent".
   - **Cause.** The deck is see-through in the download. Its faces point down, and all 30 materials of the file are
-    double-sided, so no viewer shows it: rays cast straight down meet a back on 991 cells of the deck part in the
-    split file and on the same 991 after the fuse. The fuse is meant to turn such a deck ("a deck authored facing
-    down is still turned", in its own comments) and kept it. The sheet is nearly flat (thickness 0.0082 against the
-    0.01 gate), so the volume does not judge it; it has no twin; the rule for decks of 2026-09-20 covers a sheet
-    already facing UP; and the last resort, the radial score, reads a face pointing down below the belly line as
-    pointing away from it. Open sails and tall masts put that line at 7.45 and the weather deck lies at 4.51:
-    score +0.90, kept. It is the frigate's gun deck of 2026-09-20 the other way round.
+    double-sided, which hides it in a viewer. On a grid of 0.25 the deck part shows its back to a ray from above on
+    991 cells in the split file and on the same 991 after the fuse. The fuse is meant to turn such a deck and kept
+    it. The sheet reads `volume agreement +0.96 thickness +0.0082, inside-out score +0.90, level -1.00 at y 4.51`
+    under `belly height 7.45`. The volume would have kept it as well, but its thickness is under the 0.01 gate, so
+    it does not judge; there is no twin; the rule for decks of 2026-09-20 covers a sheet already facing UP; and the
+    last resort, the radial score, reads a face pointing down below the belly line as pointing away from it. It is
+    the frigate's gun deck of 2026-09-20 the other way round.
   - **Ruled out first.** The weld (the report's `weld:` line reads 0), mirrored parts (no node of the file has a
     negative scale) and a deleted skin (the marks hold no X). Master's fuse run outside Unity on a copy of the files
     gives the Fuser's output byte for byte.
-  - **The rule.** A level sheet facing down, above the model's floor, that the score would keep is asked what its
-    down-facing faces show from above, against the whole model. The surface with nothing over it and something
-    beneath it votes to turn. The surface that honestly faces down votes to keep: nothing over it and nothing
-    beneath it (the lowest thing in its column), or the other skin of a slab close behind it. Three to one, by area,
-    as the vetoes beside it ask. A covered face does not vote, nor a rim, nor the down copy of a doubled face; an
-    underside the Svea rule has just kept is not asked again.
-  - **Measured.** The brig: 1,246 see-through cells from above become 175 of 3,770, none opens, the deck group goes
-    from 953 to 0. All 27 fused ships of the modding folder, each fused by master's build and by this one from a
-    copy: 25 byte-identical; the other is HMS Roberts, where a strip of five faces (5 by 471 in a ship 4,390 long)
-    now faces up, three of them over nothing but the hull's bottom. Fuse time unchanged (HMS Roberts 43.8 s, the
-    Saleg's Revenge 66.5 s, one run each on both builds).
-  - **What the drill over those ships refused.** The first cut read the down copy of faces doubled by duplication
-    as decks wound down (HMS Roberts: 32 sheets of nothing else; the output held, the vote and the report did not).
-    The second turned a 40-face underside of a slab on the Steam Frigate on the one face that reached past its
-    top; the twin behind the others had been "covered", which is silence, where it is evidence. And 14 sheets of
-    the Roberts that the hidden-twin pass turns back and leaves out stood in the count, which is now taken after
-    that pass.
+  - **The rule.** A level sheet facing down, above the model's floor, that the score would keep is asked face by
+    face, at the centroid, against the whole model. Nothing over the face and something beneath it: a vote to turn.
+    The other skin of a slab close behind it, or nothing over it and nothing beneath it: a vote to keep. A face lying
+    on one that shows the sky its front does not vote and is not turned with its sheet. Anything else over it: no
+    vote. Turned when the surface voting to turn is three times the surface voting to keep and a quarter of the
+    sheet's down-facing surface.
+  - **Measured.** A grid of rays straight down, a 160th of the model's length apart. The brig: 1,246 see-through
+    cells become 175 of 3,770; the deck group goes from 953 to 0. Every ship of the modding folder with a fuse
+    sidecar, 34, each fused from a copy by master's build and by this one: 32 byte-identical. The other two are the
+    brig and HMS Roberts, where a strip of five faces (5 by 471 in a ship 4,390 long) now faces up, three of them
+    over nothing but the hull's bottom. The reporter fused and Generated the brig with the first push in their
+    editor: "the deck is solid now" (the Lab's output: 1,282 see-through cells of 3,733 before, 155 after). The final
+    version gives both ships the first push's bytes.
+  - **What the straight-down figure does not say.** "None opens" is against master's fuse. Against the download,
+    master's fuse closes 1,675 cells and opens 164 of the 175 that remain: 120 on the hull (one skin, authored inside
+    out, turned whole to face outward), 25 on the sails, 13 and 6 in two other groups. And the grid cannot look
+    under the open sails, which the game's camera can: three sheets of the hatch covers lie under them, nothing voted,
+    and they still face down (9.0 of that group's 17.9 of surface).
+  - **Four cuts, and what refused the first three.** The corpus refused two before the first push: the down copies
+    of faces doubled by duplication voted (HMS Roberts: 18 sheets of nothing else reported as turned), and a 40-face
+    underside of a slab on the Steam Frigate was turned on the one face past its top. The first push passed the
+    corpus, and a reviewer with adversarial fixtures, each run with the rule on and off, found six defects in it.
+    Four changed the written mesh:
+    - A down-facing plate in the plane of an up-facing deck read as open, because the column does not see what is
+      nearer than its skin. The hidden-twin pass undid the turn only where the plate lay wholly on a deck of its own
+      group at weld 0. A plate 0.01 past the deck's edge, a deck in another group, or any non-zero weld gave two
+      surfaces facing the sky in one plane.
+    - Covered faces do not vote, so one open face turned a hundred covered ones.
+    - With a slab's edge band in the underside's sheet, the band came out facing inward.
+    - The veto "seen from above" counts faces and took back the turn of a deck with a finely cut ledge, which still
+      stood in the count.
+    Each has a fixture now (the band's is the quarter it failed). None of the 34 ships shows any of them, and the
+    final cut gives the two changed ships the same bytes as the first push.
   - **Against an earlier decision.** The fixture `A_level_plate_authored_facing_down_is_left_to_the_evidence`
     (2026-09-20, the frigate's plates authored facing down over the boat deck, "the flat blanket") asserted that
-    this geometry stays down. It is the brig's geometry, and it now asserts the turn. No ship of the 27 has a plate
-    the rule turns up over a deck; one that has will show it, and the Model Cutter's X mark removes the plate.
-  - **Not shown.** Nothing was drawn in game, and the Vehicle Lab's Generate was not run on the re-fused brig (the
-    Generate behind the report had the inside-out fix off, so it writes the fused winding through). The 120 cells
-    left on the brig's hull are a one-skin hull turned to face outward: a different matter, with the Lab's Two-sided
-    role as its tool. Tables, fixtures and the 23 planted defects (22 caught) are in
+    this geometry stays down. It is the brig's geometry, and it now asserts the turn. On the brig the rule turns
+    five small plates lying 0.64 to 0.75 over the deck (hatch covers, by their place). No ship of the 34 has a plate
+    plainly meant to be seen from below that changed. One that has will show it; the Model Cutter's X mark removes
+    the plate and the Vehicle Lab's Flip role turns a part back.
+  - **Not shown.** Nothing was drawn in game. The rule does not reach a sheet under cover, a deck that carries its
+    rim in its sheet, or one thick enough for the volume to judge. Tables, fixtures and the planted defects are in
     [docs/Testing.md](docs/Testing.md#a-deck-wound-down).
 - **The Multi-fragment split fills its pieces evenly and never makes more of them than before (2026-11-25).**
   Reported from the Model Factory's console, the Heavy Monitor at "7.3x" in eight fragments: "I can never seem to
