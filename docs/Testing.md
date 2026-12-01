@@ -589,6 +589,12 @@ source guard) and the write is not caught either. The oracle tests failed in the
 shell call, with the user's fuse and thirteen drills on the machine; alone they ran in 412 s and passed. That limit
 is a hang guard and was not widened.
 
+**Slow shell starts that night.** Measured on 2026-12-01 00:57, ten starts each: `bash.exe` 822-941 ms, `sh.exe` (the
+same program under another name) 42-51 ms. Every `$(...)` in a gate script pays the first figure. The push of the
+review round then failed its gate on the temp sweep tests: one sweep of 40 directories ran into its 120 s limit
+(alone, on the idle machine, 107 s), with side work of mine on the machine. The parity run took 41 minutes and the
+push gate 51. No limit was widened; the state is the machine's, and a restart cleared it the last time it was seen.
+
 **Not covered:** the reader still cannot read a file that requires `KHR_texture_transform`; LEFT only says so
 truthfully. What the LEFT file looks like after the Blender route is not held by these drills. Why the first query
 came back empty is not known.
