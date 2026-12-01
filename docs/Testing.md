@@ -5700,3 +5700,83 @@ scratch
 `twinmats_nodes.py`, `absurvey.sh`, `restorecheck4.sh`, `round3.sh`), not in `tools/`. One earlier run of it was thrown away: it
 loaded the live test DLL while the
 plants were rebuilding it and reported a preservation failure that was a plant's.
+
+### A deck wound down
+
+The Model Fuser turns a level sheet that faces down when its faces have nothing over them and something beneath them
+(`editor/GlbDisconnectedParts.cs`, in the last resort of the direction pass, 2026-12-01). The report was the brig
+fused for the Bomb Ketch (`brigg-_joachim-_allwordt_sail_open`): "the deck has become transparent".
+
+**The cause, measured.** All 30 materials of the download are double-sided and none of its 40 mesh nodes is mirrored.
+Rays cast straight down on the split file (a grid of 0.25, a cell see-through when the first surface it meets faces
+away): 2,873 of 9,291 cells, 991 of them on the deck part `Object_10`. After master's fuse: 1,292, and the same 991
+on the deck, so the fuse closed other parts and left the deck as the download has it. The deck's sheet line in the
+fuse report: `500 faces (30% boundary, open, volume agreement +0.96 thickness +0.0082, inside-out score +0.90, level
+-1.00 at y 4.51: kept`, under `belly height 7.45`. The thickness is under the 0.01 gate, so the volume does not
+judge; there is no twin; the sheet faces down, so the rule for a deck already facing up does not apply; and the
+score is positive because the deck lies below the belly line. The weld was 0. Master's fuse run outside Unity on a
+copy of the split file and its sidecars is byte-identical to the file the Fuser wrote.
+
+**Every fused ship, before and after.** The 27 ships under `D:\3DModels` that have a fuse sidecar, each copied first,
+fused with a frozen copy of master's build and of this branch's, the groups of the sidecar, weld 0. 25 come out
+byte-identical. The census is a grid of vertical rays a 160th of the model's length apart, a cell see-through when no
+face at the topmost hit faces up.
+
+| ship | faces written the other way round | see-through cells from above | opened |
+|---|---|---|---|
+| the brig | 548 (the deck's 500 and 48 in five sheets of hatch covers) | 1,246 -> 175 of 3,770 | 0 |
+| HMS Roberts | 5 (a strip 5 wide and 471 long in a ship 4,390 long) | 6 -> 6 of 4,946 | 0 |
+
+The grid does not see the Roberts' strip, nor does one of 5 units (218 -> 218 of 147,906). Asked at the five faces'
+own centroids: three had a ray from above go through them to the hull's bottom and now stop it; two lie under other
+decks. On the brig the deck group goes from 953 cells to 0 and the hatch-cover group from 129 to 11. Of the 175 left,
+120 are on the hull part: it is one skin, authored inside out (from the port beam the split file's hull parts show
+2,233 see-through cells of 20,538 and the fused hull none), turned whole by the fuse, so its faces that showed the sky
+a front in the download no longer do. The Vehicle Lab's Two-sided role is the tool for that and was not tried here.
+One fuse of each, timed once: HMS Roberts 43.8 s on both builds, the Saleg's Revenge 66.5 s on both.
+
+**What the drill refused.** Two earlier cuts of the rule were fused over the same ships first.
+
+- The first turned the down copy of faces doubled by duplication: on HMS Roberts 33 sheet lines named the rule and
+  32 of them were sheets of nothing but such copies. They have "the sky over them" only because a coincident face is
+  no occluder to the column, and they keep their authored winding whatever a pass decides, so the output did not
+  change; the vote and the report did. Such a face no longer votes.
+- The second turned a 40-face sheet of the Steam Frigate whole on one face: the underside of a slab, 12 of its faces
+  with the slab's top a hair behind them, one face past the edge. A face with a twin behind it now votes to keep, and
+  the frigate is byte-identical again.
+- A face lying exactly on an up-facing one that is cut differently is still turned by the rule (it is no twin to the
+  split and no occluder to the column) and is then given its authored winding back and left out by the hidden-twin
+  pass, as before the rule: on HMS Roberts 14 such sheets, nothing of them written. The `decks wound down:` line is
+  therefore counted after that pass, over the sheets written turned: 1 on the Roberts, 1 and 5 in the brig's two
+  groups.
+
+**The Workshop row.** `tools/workshop_golden_drill.sh` over the 45 recipe sources, with master's editor sources and
+with this branch's: 44 candidates are identical. The Steam Frigate's row (the five largest nodes of its fused file
+into one shell, another grouping than the one above) reads `rewound=8829` for 8828: one sliver triangle at 3.17,
+facing down 0.02 above an up-facing surface, now faces up. That golden and 17 others already differ from master's
+own result (on the frigate by the 122 triangles the hidden-twin pass leaves out), so the row is red on 18 sources
+before this change and after it; 19 sources have no golden yet.
+
+**Tests.** Thirteen cases in `GlbFuseTests`: the deck below the belly line (the fixture that until now asserted the
+opposite, see below), a sheet with a deck over it, bottom plating at the floor over a keel plank, a wall with a
+down-facing lip, the vote by area in four rows, a rim, the down copy of a doubled deck, a plate lying in the plane of
+a larger deck, the underside of a slab, and an underside that reaches past its ceiling; one assertion added to the
+sheet the score already turns. 23 defects planted in the rule one at a time, the fuse tests run on each: 22 are
+caught. The one let through drops `!drop[f]` from the count (a face both turned by this rule and left out); no
+fixture reaches such a face, and the clause is the definition of "written turned".
+
+**What this changes on purpose, against an earlier decision.** `A_level_plate_authored_facing_down_is_left_to_the_evidence`
+(2026-09-20, after the frigate's "flat blanket": two plates authored facing down over the boat deck, to be seen from
+below) asserted that this very fixture stays facing down, on the reading that there was no evidence either way. Its
+geometry is the brig's: a level sheet below the belly line, the sky over it, the bottom beneath it. The fixture now
+asserts the turn. No ship of the 27 has a plate that the rule turns up over a deck, so the blanket was not seen to
+come back; a ship that has one will show it, and the Model Cutter's X mark is the remedy.
+
+**What this does not show.** Nothing was drawn in game. The Vehicle Lab's Generate was not run on the re-fused brig:
+the Generate that produced the report ran with the inside-out fix off (its log has no `VEHICLE inside-out fix:`
+line), in which case the Lab writes the fused winding through; with the fix on the Lab judges each role mesh against
+its own axis, and that was not measured. A deck wound down under a higher deck or an awning is covered and is not
+turned by this rule. At a non-zero weld the hidden-twin pass does not run, so a face the rule turned onto an
+up-facing one stays turned. The harness is in scratch (`C:/tmp/haf-build/brigg/tools`: `fuse_report.ps1`,
+`corpus.sh`, `census_top.py`, `diff_tris.py`, `plants2.py`, `drill_holes.py`, `drill_holes_src.py`,
+`render_obl.py`), not in `tools/`.

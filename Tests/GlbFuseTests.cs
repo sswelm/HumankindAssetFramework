@@ -1698,8 +1698,27 @@ public class GlbFuseTests
         string sheets = r.Details.First(d => d.StartsWith("largest islands:", StringComparison.Ordinal));
         Assert.Contains("reversed whole", sheets);
         Assert.DoesNotContain("underside", sheets);
+        Assert.DoesNotContain(r.Details, d => d.StartsWith("decks wound down:", StringComparison.Ordinal));   // the score turned it; the rule for sheets the score KEEPS is not asked and does not count it
         Assert.Equal(2, r.FacesRewound);
         Assert.All(FusedNormals(r, "Top_Fused"), n => Assert.True(n[1] > 0, "turned up"));
+    }
+
+    [Fact]
+    public void An_underside_that_reaches_past_its_ceiling_is_not_turned_as_a_deck_wound_down()
+    {
+        // The underside rule keeps a sheet when its keep votes are twice its turn votes, so up to a third of it may
+        // reach past the edge of the ceiling: there the sky is over it and the deck beneath it - the picture the rule
+        // for a deck wound down turns. An underside just kept is not asked again.
+        var hull = Box("Hull", 400, -200, -450, -200, inward: false);
+        var ceiling = Level("Top", 0, 20, 0, 10, 100, down: false);
+        var parts = new List<Part> { hull, ceiling };
+        for (int i = 0; i < 3; i++) parts.Add(Level("Under", 10 * i, 10 * i + 10, 1, 9, 99, down: true));   // x 0..30: the last plate lies past the ceiling
+        var r = GlbDisconnectedParts.FuseNodes(BuildGlb(parts.ToArray()), new[] { 2, 3, 4 }, 0.0);
+        string sheets = r.Details.First(d => d.StartsWith("largest islands:", StringComparison.Ordinal));
+        Assert.Contains("kept (an underside: 4 of 6 down-facing faces have a ceiling 1 above and a floor 149 beneath)", sheets);
+        Assert.DoesNotContain(r.Details, d => d.StartsWith("decks wound down:", StringComparison.Ordinal));
+        Assert.Equal(0, r.FacesRewound);
+        Assert.All(FusedNormals(r, "Under_Fused"), n => Assert.True(n[1] < 0, "still facing down"));
     }
 
     [Fact]
@@ -1829,15 +1848,181 @@ public class GlbFuseTests
     }
 
     [Fact]
-    public void A_level_plate_authored_facing_down_is_left_to_the_evidence()
+    public void A_deck_authored_facing_down_below_the_belly_line_is_turned_up()
     {
-        // The rule is one-sided on purpose. The frigate carries two 11.4 x 5.2 zero-thickness plates over its boat
-        // deck, authored facing DOWN to be seen from below; turning every level sheet up draped them over the deck as
-        // a blank sheet (user: "the flat blanket"). A down-facing level sheet keeps going through the evidence that
-        // judged it before — here there is none either way, so it stays as authored.
-        var plate = Level("Plate", 2, 18, 1, 5, 0.5f, down: true);
-        var r = GlbDisconnectedParts.FuseNodes(BuildGlb(ShipWithSails(plate)), new[] { 0 }, 0.0);
-        Assert.All(FusedNormals(r, "Plate_Fused"), n => Assert.True(n[1] < 0, "still facing down"));
+        // The Bomb Ketch's brig (2026-12-01, user: "the deck has become transparent"): the weather deck is authored
+        // facing DOWN under double-sided materials, and it lies BELOW a belly line that open sails lift to 7.45 - so the
+        // radial score reads "pointing away from the belly" (+0.90) and kept it: 991 of the fused ship's 1,292
+        // see-through cells from above. Until then this very fixture asserted the opposite ("left to the evidence",
+        // after the frigate's down-facing plates), on the reading that there was no evidence either way. There is: the
+        // sheet's backs lie open to the sky and the hull's bottom lies beneath them, which bottom plating never shows.
+        var deck = Level("Deck", 2, 18, 1, 5, 0.5f, down: true);
+        var r = GlbDisconnectedParts.FuseNodes(BuildGlb(ShipWithSails(deck)), new[] { 0 }, 0.0);
+        string sheets = r.Details.First(d => d.StartsWith("largest islands:", StringComparison.Ordinal));
+        Assert.Contains("inside-out score +", sheets);   // the score alone would keep it: that is the case under test
+        Assert.Contains("reversed whole (a deck wound down: 2 of 2 down-facing faces lie open to the sky with the model beneath them)", sheets);
+        Assert.Contains(r.Details, d => d.StartsWith("decks wound down: 1 level sheet(s) facing down were turned up", StringComparison.Ordinal));
+        Assert.Equal(2, r.FacesRewound);
+        Assert.All(FusedNormals(r, "Deck_Fused"), n => Assert.True(n[1] > 0, "turned up"));
+    }
+
+    [Fact]
+    public void A_down_facing_sheet_with_a_deck_over_it_is_not_asked_the_sky()
+    {
+        // Covered is no evidence: a lining under the deck faces down below the belly line with the hull's bottom beneath
+        // it, exactly as the deck above does - but nothing of it lies open to the sky, so nothing votes and the score
+        // keeps it, as before. Bottom plating under its decks is the same case.
+        var deck = Level("Deck", 0, 20, 0, 6, 0.5f, down: false);
+        var lining = Level("Lining", 2, 18, 1, 5, -1f, down: true);
+        var r = GlbDisconnectedParts.FuseNodes(BuildGlb(ShipWithSails(deck).Concat(new[] { lining }).ToArray()), new[] { 3 }, 0.0);
+        Assert.DoesNotContain(r.Details, d => d.StartsWith("decks wound down:", StringComparison.Ordinal));
+        Assert.Equal(0, r.FacesRewound);
+        Assert.All(FusedNormals(r, "Lining_Fused"), n => Assert.True(n[1] < 0, "still facing down"));
+    }
+
+    [Fact]
+    public void The_down_copy_of_a_doubled_deck_is_not_a_deck_wound_down()
+    {
+        // HMS Roberts (the first drill of the rule): a plate authored twice, once each way, is two-sided by duplication.
+        // Its down copy has "the sky over it" only because a coincident twin is no occluder, and the hull beneath it;
+        // the twin already shows the sky a front, and the twins keep their authored winding whatever a pass decides.
+        // Thirty-two such sheets read as decks wound down and were reported turned.
+        var up = Level("Deck", 2, 18, 1, 5, 0.5f, down: false);
+        var down = Level("Deck", 2, 18, 1, 5, 0.5f, down: true);
+        var r = GlbDisconnectedParts.FuseNodes(BuildGlb(ShipWithSails(up).Concat(new[] { down }).ToArray()), new[] { 0, 3 }, 0.0);
+        Assert.Contains(r.Details, d => d.StartsWith("twins: 2 face(s) coincide with another face wound the other way", StringComparison.Ordinal));
+        Assert.DoesNotContain(r.Details, d => d.StartsWith("decks wound down:", StringComparison.Ordinal));
+        Assert.DoesNotContain(r.Details, d => d.Contains("had been turned by the winding passes"));
+        Assert.Equal(0, r.FacesRewound);
+        Assert.DoesNotContain("a deck wound down", r.Details.First(d => d.StartsWith("largest islands:", StringComparison.Ordinal)));
+        // ...and what is written is the up copy alone: the hidden-twin pass leaves the down copy out, as it did before
+        Assert.Contains(r.Details, d => d.StartsWith("hidden twins: 2 face(s) lay exactly on a face wound the other way", StringComparison.Ordinal));
+        var normals = FusedNormals(r, "Deck_Fused");
+        Assert.Equal(2, normals.Count); Assert.All(normals, n => Assert.True(n[1] > 0, "the up copy"));
+    }
+
+    [Fact]
+    public void A_down_facing_face_lying_on_an_up_facing_one_cut_differently_is_not_counted_as_a_deck_turned()
+    {
+        // HMS Roberts again: a plate facing down that lies IN the plane of a larger deck facing up. Its triangles share no
+        // corners with the deck's, so they are no twins to the split, and the deck - nearer than the column's skin - is no
+        // occluder to them either. The plate reads as open to the sky and is turned; the hidden-twin pass, which runs
+        // last, gives it its authored winding back and leaves it out, as it did before the rule. What is written is the
+        // deck, and the count is of what is written.
+        var up = Level("Deck", 0, 20, 0, 6, 0.5f, down: false);
+        var down = Level("Deck", 2, 18, 1, 5, 0.5f, down: true);
+        var r = GlbDisconnectedParts.FuseNodes(BuildGlb(ShipWithSails(up).Concat(new[] { down }).ToArray()), new[] { 0, 3 }, 0.0);
+        Assert.DoesNotContain(r.Details, d => d.StartsWith("twins: 2 face(s) coincide", StringComparison.Ordinal));   // the fixture's point: these are NOT twins to the split
+        Assert.Contains("a deck wound down: 2 of 2", string.Join("\n", r.IslandLines));                               // ...so the rule does turn the sheet
+        Assert.Contains(r.Details, d => d.StartsWith("hidden twins: 2 face(s) lay exactly on a face wound the other way", StringComparison.Ordinal));
+        Assert.DoesNotContain(r.Details, d => d.StartsWith("decks wound down:", StringComparison.Ordinal));
+        Assert.Equal(0, r.FacesRewound);
+        var normals = FusedNormals(r, "Deck_Fused");
+        Assert.Equal(2, normals.Count); Assert.All(normals, n => Assert.True(n[1] > 0, "the deck"));
+    }
+
+    [Fact]
+    public void The_underside_of_a_slab_is_not_turned_for_the_one_plate_that_reaches_past_its_top()
+    {
+        // The Steam Frigate (the first drill of the rule): a 40-face underside, 12 of its faces with the slab's top a hair
+        // above them, was turned whole on ONE face past the edge - the rest was "covered" and kept out of the vote. A twin
+        // BEHIND a face is what an outward face has: it votes to keep. Five plates in a row at 0.5, facing down: two under
+        // the slab's top (0.1 above, in the group), two under a higher deck (covered, no vote), one open to the sky over
+        // the bottom. 40 to turn against 80 to keep.
+        var parts = new List<Part>();
+        for (int i = 0; i < 5; i++) parts.Add(Level("Slab", 10 * i, 10 * i + 10, 1, 5, 0.5f, down: true));
+        for (int i = 0; i < 2; i++) parts.Add(Level("Slab", 10 * i, 10 * i + 10, 1, 5, 0.6f, down: false));   // the slab's top over the first two
+        parts.Add(Level("Deck", 20, 40, 0, 6, 3f, down: false));                                             // a deck over the next two, not in the group
+        parts.Add(Level("Bottom", 0, 50, 0, 6, -5f, down: true));
+        parts.Add(Quad("Sail", 0, 20, 5, 40, 0));
+        var r = GlbDisconnectedParts.FuseNodes(BuildGlb(parts.ToArray()), Enumerable.Range(0, 7).ToArray(), 0.0);
+        string under = r.IslandLines.Single(l => l.StartsWith("10 faces", StringComparison.Ordinal));
+        Assert.Contains("double skin 40% twinned (0 twin in front / 4 behind", under);   // short of half: not a double skin to the rule further up
+        Assert.DoesNotContain("a deck wound down", under);
+        Assert.DoesNotContain(r.Details, d => d.StartsWith("decks wound down:", StringComparison.Ordinal));
+        Assert.Equal(0, r.FacesRewound);
+        foreach (var (c, n) in FusedFaces(r, "Slab_Fused"))
+            if (c[1] < 0.55) Assert.True(n[1] < 0, "the underside still faces down"); else Assert.True(n[1] > 0, "the top still faces up");
+    }
+
+    [Fact]
+    public void Bottom_plating_at_the_floor_over_a_keel_plank_keeps_facing_down()
+    {
+        // The floor gate: an open hull's flat bottom has the sky over it and a keel plank beneath it - the picture of a
+        // deck wound down - but it lies at the model's floor, where a level surface honestly faces down.
+        var bottom = Level("Bottom", 0, 20, 0, 6, -5f, down: true);
+        var keel = Level("Keel", 0, 20, 1, 5, -5.5f, down: true);
+        var sail = Quad("Sail", 0, 20, 5, 40, 0);
+        var r = GlbDisconnectedParts.FuseNodes(BuildGlb(bottom, keel, sail), new[] { 0 }, 0.0);
+        Assert.DoesNotContain(r.Details, d => d.StartsWith("decks wound down:", StringComparison.Ordinal));
+        Assert.Equal(0, r.FacesRewound);
+        Assert.All(FusedNormals(r, "Bottom_Fused"), n => Assert.True(n[1] < 0, "the hull bottom still faces down"));
+    }
+
+    [Fact]
+    public void A_wall_with_a_down_facing_lip_is_not_a_deck()
+    {
+        // The level gate: a side wall facing outboard with a narrow lip at its foot, facing down, the sky over the lip
+        // and the bottom beneath it. The lip alone is the picture of a deck wound down; the SHEET is a wall (levelness
+        // -0.06), and turning it would face the wall inboard.
+        var wall = new Part { Name = "Wall", Positions = new float[] { 0, 0, 1,  20, 0, 1,  20, 4, 1,  0, 4, 1,  0, 0, 1.25f,  20, 0, 1.25f },
+            Indices = new[] { 0, 2, 1,  0, 3, 2,   0, 1, 5,  0, 5, 4 } };   // the wall faces -z (outboard of a centre at z = 3), the lip faces down
+        var r = GlbDisconnectedParts.FuseNodes(BuildGlb(ShipWithSails(wall)), new[] { 0 }, 0.0);
+        Assert.DoesNotContain(r.Details, d => d.StartsWith("decks wound down:", StringComparison.Ordinal));
+        Assert.Equal(0, r.FacesRewound);
+        foreach (var (c, n) in FusedFaces(r, "Wall_Fused"))
+            if (c[1] > 0.5) Assert.True(n[2] < 0, "the wall still faces outboard"); else Assert.True(n[1] < 0, "the lip still faces down");
+    }
+
+    [Theory]
+    [InlineData("0,10,20,30,40", 30f, "6 of 8")]   // three of four equal plates lie over the bottom: three to one, turned
+    [InlineData("0,10,20,30,40", 20f, null)]       // two of four: no clear verdict, kept as the score has it
+    [InlineData("0,30,32,34,36", 30f, "2 of 8")]   // BY AREA: one large plate over the bottom (120) against three small ones over nothing (24) - two faces against six
+    [InlineData("0,2,4,6,8,38", 8f, null)]         // ...and the other way round: four small plates over the bottom (32) against one large one over nothing (120) - eight faces against two
+    public void A_down_facing_sheet_is_turned_only_when_the_surface_over_the_model_outweighs_the_surface_over_nothing(string breaks, float bottomLength, string turned)
+    {
+        // The vote, by area, three to one as the vetoes ask: what lies open to the sky over SOMETHING against what lies
+        // open to the sky over nothing (the lowest thing in its column - plating that honestly faces down).
+        float[] x = breaks.Split(',').Select(v => float.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+        var parts = new List<Part>();
+        for (int i = 0; i + 1 < x.Length; i++) parts.Add(Level("Deck", x[i], x[i + 1], 1, 5, 0.5f, down: true));   // one sheet of plates in a row
+        int plates = parts.Count;
+        parts.Add(Level("Bottom", 0, bottomLength, 0, 6, -5f, down: true));
+        parts.Add(Quad("Sail", 0, 20, 5, 40, 0));
+        var r = GlbDisconnectedParts.FuseNodes(BuildGlb(parts.ToArray()), Enumerable.Range(0, plates).ToArray(), 0.0);
+        string sheets = r.Details.First(d => d.StartsWith("largest islands:", StringComparison.Ordinal));
+        Assert.StartsWith("largest islands: " + 2 * plates + " faces", sheets);   // the plates are ONE sheet: the vote is the sheet's
+        if (turned != null)
+        {
+            Assert.Contains("reversed whole (a deck wound down: " + turned + " down-facing faces lie open to the sky with the model beneath them)", sheets);
+            Assert.All(FusedNormals(r, "Deck_Fused"), n => Assert.True(n[1] > 0, "turned up"));
+        }
+        else
+        {
+            Assert.DoesNotContain("a deck wound down", sheets);
+            Assert.Equal(0, r.FacesRewound);
+            Assert.All(FusedNormals(r, "Deck_Fused"), n => Assert.True(n[1] < 0, "still facing down"));
+        }
+    }
+
+    [Fact]
+    public void A_rim_does_not_vote_on_what_its_sheet_shows_the_sky()
+    {
+        // The question is asked of the faces that face down. A sheet of two plates, 110 over the bottom and 40 over
+        // nothing, is short of three to one and kept; the low rim along the first plate (13.75, facing outboard) also has
+        // the sky over it and the bottom beneath it, and counted in it would tip the vote to 123.75 against 120.
+        var over = Level("Deck", 0, 27.5f, 1, 5, 0.5f, down: true);
+        var beyond = Level("Deck", 27.5f, 37.5f, 1, 5, 0.5f, down: true);
+        var rim = new Part { Name = "Deck", Positions = new float[] { 0, 0.5f, 1,  27.5f, 0.5f, 1,  27.5f, 1, 1,  0, 1, 1 }, Indices = new[] { 1, 0, 3,  1, 3, 2 } };   // rising from the plate's z = 1 edge, facing -z
+        var bottom = Level("Bottom", 0, 27.5f, 0, 6, -5f, down: true);
+        var sail = Quad("Sail", 0, 20, 5, 40, 0);
+        var r = GlbDisconnectedParts.FuseNodes(BuildGlb(over, beyond, rim, bottom, sail), new[] { 0, 1, 2 }, 0.0);
+        string sheets = r.Details.First(d => d.StartsWith("largest islands:", StringComparison.Ordinal));
+        Assert.StartsWith("largest islands: 6 faces", sheets);   // plates and rim are one sheet
+        Assert.DoesNotContain("a deck wound down", sheets);
+        Assert.Equal(0, r.FacesRewound);
+        foreach (var (c, n) in FusedFaces(r, "Deck_Fused"))
+            if (c[1] > 0.6) Assert.True(n[2] < 0, "the rim still faces outboard"); else Assert.True(n[1] < 0, "the plates still face down");
     }
 
     [Fact]

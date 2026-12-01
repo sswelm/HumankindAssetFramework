@@ -730,7 +730,20 @@ windows. **Deep dive:**
   underside the score called inside-out and turned up, see-through from below; a deck wound the wrong way has the
   sky above it, and the room under a deck ends on the hull's bottom, which is low by construction). Only distances
   are read, never which way the thing above or below faces: a group's own faces carry whatever the passes have
-  already done to them, and the source's own winding is what is in question. A part *double-sided by duplication* (every
+  already done to them, and the source's own winding is what is in question. **A deck wound down that the score
+  would keep is turned up** (0.5.7): below the belly line a face pointing down points away from it, so a level
+  sheet authored facing down there read as outward and stayed see-through from above (a brig whose open sails put
+  the belly line at 7.45 over a weather deck at 4.51). A level sheet facing down above the model's floor is
+  therefore asked what its down-facing faces show from above, against the whole model: it is turned when the
+  surface with nothing over it and something beneath it outweighs, three to one, the surface that honestly faces
+  down - nothing over it and nothing beneath it, or the other skin of a slab close behind it. Bottom plating has
+  the decks over it or is the lowest thing in its column, so it stays; a covered face does not vote, nor a rim, nor
+  the down copy of a face doubled by duplication, and an underside just kept is not asked again. The sheet's line
+  reads `reversed whole (a deck wound down: N of M down-facing faces lie open to the sky with the model beneath
+  them)` and a `decks wound down:` line counts the sheets written turned (a face lying exactly on an up-facing one
+  is turned by this rule and then given back and left out by the hidden-twin pass, as before). A plate authored
+  facing down on purpose over a deck, to be seen from below, is the same picture and is turned up as well, as it
+  already was above the belly line; the Model Cutter's X mark removes one that is in the way. A part *double-sided by duplication* (every
   face twice, wound both ways) is kept as two copies through the weld, so each is judged and emitted whole — welded
   together they made four-face edges everywhere and an importer then dropped one copy at random. **Hidden twins are left out** (0.5.7, at weld 0 only; with a non-zero weld the report says the pass was not run): where a face lies
   exactly on a face wound the other way — a ceiling under the deck laid on it, the inner copy of a doubled mast — and no

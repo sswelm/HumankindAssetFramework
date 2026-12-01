@@ -1810,7 +1810,7 @@ public static partial class GlbDisconnectedParts
         public string LargestIslands, StitchedLine, RewoundByPart, Timing, FrameLine;
         public string MirroredLine;   // the mirrored-part check's verdicts (null unless the check ran with the option on)
         public string HiddenTwinsLine;   // what the hidden-twin pass removed and kept (null unless it found a candidate)
-        public string TwinsLine, TwinsRestoredLine, AsAuthoredLine, FromAboveLine, UndersideLine;   // doubled-face diagnostics (null unless found) - appended AFTER the summary, which the Workshop shows as Details[0] (review of PR #82, P3)
+        public string TwinsLine, TwinsRestoredLine, AsAuthoredLine, FromAboveLine, UndersideLine, DeckDownLine;   // doubled-face diagnostics (null unless found) - appended AFTER the summary, which the Workshop shows as Details[0] (review of PR #82, P3)
         public int MirroredJudgedUndo, MirroredJudgedKeep, MirroredParts;   // this group's evidence, pooled across the run by FuseGroups
         public int MirroredStillParts, MirroredStillFaces;   // option off: mirrored parts (and their faces) the gather reversed and no winding pass turned back
         public IList<int> NodeIndices; public string FusedName; public bool CheckMirrored;   // enough to re-plan the group once the run's verdict is known
@@ -2960,6 +2960,7 @@ public static partial class GlbDisconnectedParts
         // the twin statistics of every island, measured BEFORE any direction flip (an island turned earlier in the loop
         // would present same-way normals to its twin island — the inner skin saw an already-turned outer skin)
         var twinStats = new int[sheets.Count][];
+        var deckDownSheet = new bool[sheets.Count];   // sheets the deck-wound-down rule turned; each sheet writes its own entry, and they are counted after the hidden-twin pass
         var twinDist = new double[sheets.Count]; var twinStraight = new double[sheets.Count];   // for the sheet's report line: mean twin distance as a fraction of the reach, mean |along| / distance (1 = straight in front or behind) — a skin reads ≤ 0.35 and ~0.9, a neighbour 0.7+
         // ENCLOSURE evidence (review of 7307fe2: six inward cubes around a seventh across air gaps gave the centre a twin
         // behind every face): the twins behind a cavity shell all belong to ONE other island whose bounding box contains
@@ -3243,6 +3244,59 @@ public static partial class GlbDisconnectedParts
                         else if (insideBelow > 0)
                             vetoNote = string.Format(System.Globalization.CultureInfo.InvariantCulture, " (not an underside: {0} of {1} down-facing faces have the hull's inside beneath them)", insideBelow, keepVotes + turnVotes);
                     }
+                    // A DECK WOUND DOWN THAT THE SCORE KEEPS (2026-12-01, the Bomb Ketch's brig, user: "the deck has
+                    // become transparent"). The mirror of the 2026-09-20 rule above, and the same cause: open sails and
+                    // tall masts put the belly line at 7.45 on a ship whose weather deck lies at 4.51, and below that
+                    // line a face pointing DOWN points away from it - "outward", score +0.90, kept. The deck is authored
+                    // facing down (every material of the download is double-sided, so its author never saw it), its
+                    // sheer gives it too little volume to be judged by (thickness 0.0082 against the 0.01 gate), it has
+                    // no twin, and the last resort left it as it was: 991 of the fused ship's 1,292 see-through ray
+                    // cells from above. The comments above say a deck authored facing down "is still turned"; below
+                    // the belly line nothing turned it.
+                    // What a deck wound down shows and bottom plating never does is the view from above, against the
+                    // whole model: its backs lie OPEN TO THE SKY, and something lies BENEATH them - the hull it closes.
+                    // Bottom plating has the decks over it, and where it has not (an open boat, a hold open to the
+                    // sky, the keel fixture) it is the lowest thing in its column: nothing beneath, kept. So a level
+                    // sheet facing down, above the model's floor, that the score would keep is asked face by face what
+                    // is above and beneath it, and is turned when the surface open to the sky over something outweighs
+                    // three to one, as the vetoes below ask, the surface that honestly faces down (open to the sky over
+                    // nothing, or with material behind it - see below). Other faces with anything above them do not
+                    // vote: covered is no evidence. By area, as the levelness is: a deck is a few large faces and a
+                    // rim of small ones.
+                    // The price, said plainly: a plate authored facing down ON PURPOSE over a deck, to be seen from
+                    // below (the frigate's "flat blanket"), is the same picture, and where one lies below the belly
+                    // line with the sky over it, it is turned up as it already was above that line. The game's camera
+                    // never looks up at a model, and the Workshop's X mark removes a plate that is in the way; no mark
+                    // turns a deck.
+                    // An UNDERSIDE the rule above has just kept is not asked again: its veto holds with up to a third
+                    // of the sampled faces past the edge of their ceiling, and those faces - the sky over them, the deck
+                    // beneath - are this rule's picture exactly.
+                    // A FACE WITH MATERIAL BEHIND IT VOTES TO KEEP (the Steam Frigate, the first drill of this rule): a
+                    // 40-face sheet at 2.67, the underside of a slab - 12 of its faces have the slab's top a hair above
+                    // them, a twin BEHIND, which is what an outward face has - was turned whole on ONE face that reached
+                    // past the edge. Twelve faces short of half the sheet do not make it a double skin for the rule
+                    // further up, and "covered" kept them out of the vote here; but a twin behind is not silence, it is
+                    // the same evidence the double-skin rule reads, face by face, and it weighs with the surface over nothing.
+                    if (!reverse && !reversalVetoed && upness < -0.8 && islandY > floorY + floorMargin)
+                    {
+                        double openOver = 0, honest = 0; int openFaces = 0, levelFaces = 0;
+                        foreach (int f in isl)
+                        {
+                            Vec3 nf = FaceNormal(f); double nl = FLen(nf);
+                            if (nl < 1e-12 || nf.Y > -0.5 * nl) continue;                     // a rim does not vote: the question is asked of the faces that face down
+                            if (twinFace[f]) continue;                                        // the down copy of a face doubled by duplication: its twin already shows the sky a front, and the twins keep their authored winding whatever is decided here (HMS Roberts: 32 sheets of nothing but such copies read as decks wound down)
+                            levelFaces++;
+                            if (twinBestG[f] >= 0 && twinProj[f] < 0) { honest += 0.5 * nl; continue; }   // material behind it: the underside of a slab, facing out of it
+                            if (!Exposed(f, true)) continue;                                  // something over it: no evidence
+                            if (Exposed(f, false)) { honest += 0.5 * nl; continue; }          // the lowest thing there: plating that honestly faces down
+                            openOver += 0.5 * nl; openFaces++;
+                        }
+                        if (openOver > 0 && openOver >= 3.0 * honest)
+                        {
+                            reverse = true; deckDownSheet[ii] = true;
+                            vetoNote = string.Format(System.Globalization.CultureInfo.InvariantCulture, " (a deck wound down: {0} of {1} down-facing faces lie open to the sky with the model beneath them)", openFaces, levelFaces);
+                        }
+                    }
                 }
                 // SEEN FROM ABOVE BEFORE REVERSED (2026-09-24, the Wespe's stern companionway, group G): a 47-face
                 // open well - walls facing into the well, floor and steps facing up, as the source has it - whose
@@ -3414,6 +3468,21 @@ public static partial class GlbDisconnectedParts
             }
         }
         Mark("hidden twins");
+        // DECKS WOUND DOWN, COUNTED BY WHAT IS WRITTEN (HMS Roberts, the first drill of that rule): a down-facing face lying
+        // exactly on an up-facing one cut differently is no twin to the split above and no occluder to the column (it is
+        // nearer than the skin), so it reads as open to the sky and its sheet is turned - and the pass just run gives it
+        // its authored winding back and leaves it out, as it did before the rule. Fourteen such sheets, nothing of them
+        // written, stood in the count. A sheet counts when a face of it is written turned.
+        {
+            int decksTurned = 0;
+            for (int ii = 0; ii < sheets.Count; ii++)
+            {
+                if (!deckDownSheet[ii]) continue;
+                foreach (int f in sheets[ii]) if (flip[f] && !drop[f]) { decksTurned++; break; }
+            }
+            if (decksTurned > 0) plan.DeckDownLine = string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                "decks wound down: {0} level sheet(s) facing down were turned up - their backs lay open to the sky with the model beneath them, which bottom plating never shows", decksTurned);
+        }
         for (int f = 0; f < faceCount; f++) if (flip[f] && !drop[f]) result.FacesRewound++;
         // MIRRORED PARTS STILL REVERSED (option off; review of the first cut, 2026-11-24). Counting the parts the box would
         // un-reverse said "846 parts face inward" for parts the passes above had already turned back: two mirrored closed
@@ -3640,6 +3709,7 @@ public static partial class GlbDisconnectedParts
         if (plan.AsAuthoredLine != null) result.Details.Add(plan.AsAuthoredLine);
         if (plan.FromAboveLine != null) result.Details.Add(plan.FromAboveLine);
         if (plan.UndersideLine != null) result.Details.Add(plan.UndersideLine);
+        if (plan.DeckDownLine != null) result.Details.Add(plan.DeckDownLine);
         if (plan.HiddenTwinsLine != null) result.Details.Add(plan.HiddenTwinsLine);
     }
 
