@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # The Vehicle Lab's Save, pressed for real (2026-12-02: with the Centurion's recipe loaded and the Barbaros browsed in, two
 # Saves put the Barbaros into rss_centurion_split_fused.json and then into its .bak~). Runs the real Vehicle Lab window in
-# an isolated Unity project and saves recipes there: a fresh session, the same model again, ANOTHER model with the old
-# recipe still loaded (the loaded recipe and its backup must stay byte for byte; the new model gets its own file), an
-# unread recipe of the other model (the Save asks; batch mode answers Cancel: nothing changes), a hand-named recipe.
+# an isolated Unity project and saves recipes there, answering the Save's two questions through the window's seams: a
+# fresh session, the same model again, ANOTHER file with the old recipe still loaded - answered "new recipe" (the loaded
+# recipe and its backup stay byte for byte), "cancel" (nothing written) and "re-point" (the name kept, a second backup the
+# next Save does not replace) -, an existing recipe of the new name (asked about), a hand-named recipe, an unreadable one.
 #   HAF_EDITOR_ROOT   the checkout whose editor/ is compiled (default: this one) - point it at a checkout without the
 #                     fix for the counterfactual: scenario 3 fails there, the loaded recipe is overwritten.
-# Not part of the gate (a batch Unity start); run it after touching VehicleLabWindow.SaveRecipe or VehicleLabRecipeRules.SaveName.
+# Not part of the gate (a batch Unity start); run it after touching VehicleLabWindow.SaveRecipe or VehicleLabRecipeRules.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 EROOT="${HAF_EDITOR_ROOT:-$ROOT}"
@@ -50,4 +51,4 @@ rc=$?
 [ -f "$TMPD/result.txt" ] || { tail -30 "$TMPD/unity.log"; echo 'FAIL — the Save harness did not run'; exit 1; }
 cat "$TMPD/result.txt"
 [ "$rc" -eq 0 ] && grep -q '^TOTAL failed 0' "$TMPD/result.txt" || { echo "FAIL — the Vehicle Lab's Save (rc=$rc)"; exit 1; }
-echo "PASS — the Vehicle Lab's Save keeps another model's recipe and its backup; the new model gets its own"
+echo "PASS — the Vehicle Lab's Save asks before another model goes into a loaded recipe, and each answer does what it says"

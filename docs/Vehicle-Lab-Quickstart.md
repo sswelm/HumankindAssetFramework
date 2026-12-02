@@ -362,9 +362,13 @@ C# replaces the output after the new GLB is complete; cancellation preserves the
 every saved recipe both ways and checks its GLB, diagnostics, gun span sidecar and Lab golden. A named fallback is
 reported separately from a C# pass.
 
-**Save recipe** writes the recipe you loaded, or, for a model without one, a recipe named after the model file. If you
-browse to a different model while another model's recipe is still loaded, Save writes a recipe for the new model under
-its own name and leaves the loaded one untouched; the status line says so.
+**Save recipe** writes the recipe you loaded, or, for a model without one, a recipe named after the model file. When
+**Raw model** is another file than the loaded recipe was saved for, Save asks once what you mean:
+
+- **Re-point**: the same vehicle in a new file (a revised export, a split or fused file). The recipe keeps its name and
+  takes the new model; its old state is kept as `<recipe>.json.<old model>.bak~` beside the usual `.bak~`.
+- **New recipe**: a different vehicle. It is saved under the new model's own name and the loaded recipe stays as it is.
+- **Cancel**: nothing is written.
 
 Press **Verify**, resolve meaningful warnings, optionally **Save recipe**, then press **Generate rig**. The output path is
 copied to the clipboard and the generated animation appears in the preview. Re-run **Generate rig** after changing any
@@ -497,7 +501,9 @@ reduction never has to choose what survives**:
    must be marked **Sail** or they hang in mid-air when the canvas strikes; mast fittings stay **Structure**.
 6. **Re-point, don't re-classify.** When a Workshop split (or any re-export) produces a new GLB: load the
    recipe, **Browse** to the new file (marked roles are kept), **Probe** (roles re-apply by part name — only the
-   new `_Part_NNN` rows need marking), Save. Every Save keeps a `.bak~` of what it overwrites.
+   new `_Part_NNN` rows need marking), Save and answer **Re-point** (Save asks once, because the recipe was saved
+   for another file). Every Save keeps a `.bak~` of what it overwrites, and a re-point keeps a second copy named after
+   the old file.
 
 Beyond the single-fragment ceiling, the engine-native path is multiple meshes per unit (each with its own
 16,320 budget, as vanilla's detailed units do) — the opt-in Multi-fragment split checkbox does this on **both**

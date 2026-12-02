@@ -5,17 +5,25 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
-- **Vehicle Lab: Save no longer writes one model's settings into another model's recipe** (2026-12-02). With the
-  Centurion's recipe loaded, the reporter browsed to the Barbaros, marked its parts and pressed Save. The Lab saved
-  under the name of the recipe loaded last, so `rss_centurion_split_fused.json` became the Barbaros; a second Save
-  replaced its `.bak~` as well, and the Centurion's 3,194 marked parts were gone from the project (restored from a
-  backup of 25 November). Save now reads which model the loaded recipe on disk is for. When that is not the model in
-  **Raw model**, it saves under the new model's own name and leaves the loaded recipe and its backup as they are; the
-  status line says so. If a recipe of that name already exists and this window has not loaded it, Save asks first.
-  Unchanged: a recipe you keep under a name of your own still saves under that name, and the same model under another
-  folder or spelling of its path is the same model.
-  One thing to know: the fused file of a model is its own source, so the first Save after browsing from
-  `ship_split.glb` to `ship_split_fused.glb` writes `ship_split_fused.json` and keeps `ship_split.json`.
+- **Vehicle Lab: Save asks before it puts another model into a loaded recipe** (2026-12-02). With the Centurion's
+  recipe loaded, the reporter browsed to the Barbaros, marked its parts and pressed Save. The Lab saves under the name of
+  the recipe loaded last, so `rss_centurion_split_fused.json` became the Barbaros; a second Save replaced its `.bak~` as
+  well, and the Centurion's 3,194 marked parts were gone from the project (restored from a backup of 25 November).
+  Browsing to a new file with a recipe loaded is also the normal way to re-point a recipe at a revised export, and the
+  Lab cannot tell the two apart. So when **Raw model** is another file than the loaded recipe was saved for, Save now
+  asks once:
+  - **Re-point**: the same vehicle in a new file. The recipe keeps its name and takes the new model. Its old state is
+    kept as `<recipe>.json.bak~` as before, and also as `<recipe>.json.<old model>.bak~`, which the next Save does not
+    replace.
+  - **New recipe**: a different vehicle. Saved under the new model's own name; the loaded recipe and its backup stay
+    as they are. If a recipe of that name exists already, Save asks before replacing it. An Output GLB still left from
+    the other model is replaced by the usual suggestion beside the new model.
+  - **Cancel**: nothing is written.
+  After either answer the recipe on disk names the model in the window, and Save is silent again. A Save with the same
+  model is unchanged: no question, also for a recipe kept under a name of your own.
+  Also: a recipe removed with **Remove** no longer counts as read, so the next Save onto an existing recipe asks
+  first; a **Raw model** that is a folder saves `vehicle.json`, not a file called `.json`; a path pasted with quotes no
+  longer ends Save in an error; and a loaded recipe that cannot be read is asked about, not assumed to be this model's.
 
 - **Fuser deck correction:** a covered face lying back-to-back on an opaque deck keeps its winding when the rest
   of its sheet turns. A transparent patch in the same fuse group no longer prevents a down-facing deck from

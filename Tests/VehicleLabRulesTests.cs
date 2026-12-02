@@ -532,28 +532,54 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(new[] { "Hull (Wheel)" }, VehicleLabRules.MarksNotCarried(roles, null, new[] { inherited }, new[] { child }, null));
         }
 
+        // ---- VehicleLabRecipeRules: which recipe a Save writes (2026-12-02, the Centurion's recipe overwritten by the Barbaros)
         [Theory]
-        // a fresh session: the source model's own name
-        [InlineData("", null, "D:/m/Barbaros/BARBAROS_fused.glb", "BARBAROS_fused", false)]
-        [InlineData("", null, "", "vehicle", false)]
-        // the loaded recipe is this model's: its name stands, whatever it is called
-        [InlineData("khelandion_2", "D:/m/khelandion.glb", "D:/m/khelandion.glb", "khelandion_2", false)]
-        [InlineData("khelandion_2", "D:\\m\\Khelandion.glb", " d:/m/khelandion.glb ", "khelandion_2", false)]   // slashes, case and blanks are not another model
-        [InlineData("ship", "D:/old/ship.glb", "E:/new/ship.glb", "ship", false)]                                   // the same file name elsewhere: the model moved
-        // the loaded recipe is ANOTHER model's (2026-12-02: the Centurion's recipe loaded, the Barbaros browsed in): the
-        // Save goes to the window's own model and the loaded recipe is left alone
-        [InlineData("rss_centurion_split_fused", "D:/3DModels/Pre Dreadnought/rss_centurion_split_fused.glb", "D:/3DModels/Barbaros/BARBAROS_FBX_fbx_split_fused.glb", "BARBAROS_FBX_fbx_split_fused", true)]
-        [InlineData("ship_split", "D:/m/ship_split.glb", "D:/m/ship_split_fused.glb", "ship_split_fused", true)]    // the fused file is its own source
-        // nothing on disk to compare with (the loaded recipe was deleted, or names no source): the loaded name stands
-        [InlineData("gone", null, "D:/m/other.glb", "gone", false)]
-        [InlineData("blank", "  ", "D:/m/other.glb", "blank", false)]
-        [InlineData("loaded", "D:/m/a.glb", "", "loaded", false)]
-        // a recipe already named after the window's model is that model's, whatever source its file states
-        [InlineData("other", "D:/m/a.glb", "D:/m/other.glb", "other", false)]
-        public void A_save_writes_the_loaded_recipe_unless_it_is_another_models(string loaded, string loadedSource, string src, string expected, bool expectedOther)
+        [InlineData("D:/m/Barbaros/BARBAROS_fused.glb", "BARBAROS_fused")]
+        [InlineData("D:\\m\\Barbaros\\BARBAROS_fused.GLB", "BARBAROS_fused")]
+        [InlineData("ss._great_eastern_transport_fever_2_mod.glb", "ss._great_eastern_transport_fever_2_mod")]   // the last dot only
+        [InlineData("", "vehicle")] [InlineData(null, "vehicle")] [InlineData("   ", "vehicle")]
+        [InlineData("D:/3DModels/Barbaros/", "vehicle")]                       // a folder: no ".json" recipe without a name
+        [InlineData("\"D:/m/ship one.glb\"", "ship one")]                      // pasted with Explorer's quotes: no exception out of Save
+        [InlineData("D:/m/a<b>c|d?e*.glb", "abcde")]
+        [InlineData("D:/m/.glb", ".glb")]                                      // a name that is all extension keeps it
+        [InlineData("D:/m/trailing..glb", "trailing")]
+        public void A_recipe_takes_its_models_file_name_and_never_an_empty_or_illegal_one(string src, string expected)
+            => Assert.Equal(expected, VehicleLabRecipeRules.OwnName(src));
+
+        [Theory]
+        // no recipe loaded, or nothing to compare with: not "changed"
+        [InlineData("", "D:/m/a.glb", "D:/m/b.glb", false)]
+        [InlineData("gone", null, "D:/m/other.glb", false)]
+        [InlineData("blank", "  ", "D:/m/other.glb", false)]
+        [InlineData("loaded", "D:/m/a.glb", "", false)]
+        // the same file, however it is spelled
+        [InlineData("khelandion_2", "D:/m/khelandion.glb", "D:/m/khelandion.glb", false)]
+        [InlineData("khelandion_2", "D:\\m\\Khelandion.glb", " \"d:/m/khelandion.glb\" ", false)]
+        // another file: a revised export and another vehicle look alike from here - the user is asked
+        [InlineData("rss_centurion_split_fused", "D:/3DModels/Pre Dreadnought/rss_centurion_split_fused.glb", "D:/3DModels/Barbaros/BARBAROS_FBX_fbx_split_fused.glb", true)]
+        [InlineData("khelandion_2", "D:/m/khelandion_split.glb", "D:/m/khelandion_split_fused.glb", true)]
+        [InlineData("scene", "D:/A/scene.gltf", "D:/B/scene.gltf", true)]      // the same file NAME in another folder is another file too
+        public void A_save_asks_when_the_loaded_recipe_is_for_another_file(string loaded, string loadedSource, string src, bool expected)
+            => Assert.Equal(expected, VehicleLabRecipeRules.SourceChanged(loaded, loadedSource, src));
+
+        [Fact]
+        public void The_answer_decides_which_recipe_is_written()
         {
-            Assert.Equal(expected, VehicleLabRecipeRules.SaveName(loaded, loadedSource, src, out bool other));
-            Assert.Equal(expectedOther, other);
+            const string centurion = "rss_centurion_split_fused", barbaros = "D:/3DModels/Barbaros/BARBAROS_FBX_fbx_split_fused.glb";
+            // a session without a recipe: the model's own name, whatever was "answered"
+            Assert.Equal("BARBAROS_FBX_fbx_split_fused", VehicleLabRecipeRules.SaveName("", barbaros, false, VehicleLabRecipeRules.Choice.Repoint));
+            // the loaded recipe's source unchanged: its name stands, also a name of the user's own
+            Assert.Equal("khelandion_2", VehicleLabRecipeRules.SaveName("khelandion_2", "D:/m/khelandion.glb", false, VehicleLabRecipeRules.Choice.Repoint));
+            // another file: "new recipe" leaves the loaded one alone, "re-point" keeps its name
+            Assert.Equal("BARBAROS_FBX_fbx_split_fused", VehicleLabRecipeRules.SaveName(centurion, barbaros, true, VehicleLabRecipeRules.Choice.NewRecipe));
+            Assert.Equal(centurion, VehicleLabRecipeRules.SaveName(centurion, barbaros, true, VehicleLabRecipeRules.Choice.Repoint));
+            // a new recipe cannot be offered when it would carry the loaded one's name (two models called scene.gltf)
+            Assert.False(VehicleLabRecipeRules.CanSaveNew("scene", "D:/B/Scene.gltf"));
+            Assert.True(VehicleLabRecipeRules.CanSaveNew(centurion, barbaros));
+            // the re-pointed recipe's old state is kept under the source it was for
+            Assert.Equal("khelandion_2.json.khelandion_split.bak~", VehicleLabRecipeRules.RepointBackupName("khelandion_2", "D:/m/khelandion_split.glb"));
+            Assert.Equal(1, (int)VehicleLabRecipeRules.Choice.Cancel);   // DisplayDialogComplex's numbering: ok 0, cancel 1, alt 2
+            Assert.Equal(0, (int)VehicleLabRecipeRules.Choice.NewRecipe); Assert.Equal(2, (int)VehicleLabRecipeRules.Choice.Repoint);
         }
 
         [Fact]

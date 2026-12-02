@@ -3775,6 +3775,17 @@ view and Show all must expose every row, preserve roles and generation arguments
 recipe clean. All 18 checks pass; the original PR failed eight, including restoration of the saved vertex filter after
 the reset and the fixed +/-999 bounds. This checks the window's reset methods, not interactive arrow-key routing.
 
+**Vehicle Lab Save (2026-12-02):** `bash tools/vehiclelab_save_unity_drill.sh` presses the real window's Save in a
+temporary Unity project and answers its two questions through the window's seams (`askOtherModel`,
+`confirmOverwrite`). It replays the loss of the Centurion's recipe - a recipe loaded, another vehicle in **Raw model**,
+Save twice - and checks every answer: a new recipe leaves the loaded one and its backup byte for byte; an existing
+recipe of the new name is asked about; Cancel writes nothing; a re-point keeps the name and leaves a second backup the
+next Save does not replace; a hand-named recipe and another spelling of the same path are not asked about; an
+unreadable loaded recipe is; a folder as Raw model never saves `.json`. `HAF_EDITOR_ROOT=<a checkout without the fix>`
+is the counterfactual. Not part of the gate (it starts batch Unity); run it after touching
+`VehicleLabWindow.SaveRecipe` or `VehicleLabRecipeRules`. Not exercised there: the **Remove** button (it lives in the
+window's GUI code) and the real Browse dialog.
+
 **Vehicle Lab Generate after the source changed (2026-11-27):** `bash tools/vehiclelab_stale_probe_unity_drill.sh` runs
 the real window in a temporary Unity project on a copy of a real fused model
 (`HAF_STALE_PROBE_MODEL`, default the Skarv; SKIP when it is missing). The model's glTF names play the "before" and

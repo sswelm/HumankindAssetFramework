@@ -399,7 +399,7 @@ public class VehicleLabWindow : EditorWindow
     // ship it next to the model so a collaborator reproduces the exact rig. ──
     // The source path of a saved recipe, for the "Edit existing" list. The list is rebuilt on every repaint, so a file is read
     // once per change of its write time.
-    [Serializable] class RecipeHead { public string srcFile; }
+    [Serializable] class RecipeHead { public string srcFile, outGlb; }
     static readonly Dictionary<string, KeyValuePair<DateTime, string>> recipeSourceMemo = new Dictionary<string, KeyValuePair<DateTime, string>>();
     static string RecipeSource(string recipePath)
     {
@@ -612,7 +612,7 @@ public class VehicleLabWindow : EditorWindow
             for (int i = 0; i < rfiles.Length; i++) if (names[i + 1] == loadedRecipe) { cur = i + 1; break; }
 
             int sel = EditorGUILayout.Popup(new GUIContent("Edit existing",
-                "Load a saved recipe, or ＜new model＞ to start fresh. Recipes live in " + RecipesDir + "; Save writes the current one in place."), cur, labels);
+                "Load a saved recipe, or ＜new model＞ to start fresh. Recipes live in " + RecipesDir + "; Save writes the current one in place (and asks once when Raw model is another file than the recipe was saved for: re-point it, or save a new recipe)."), cur, labels);
             if (sel != cur)
             {
                 // DIRTY means "differs from the saved recipe", not "has parts" (2026-09-12 user report: the
@@ -633,7 +633,7 @@ public class VehicleLabWindow : EditorWindow
                     { LoadRecipeFromPath(rfiles[cur - 1]); GUI.FocusControl(null); }
                 if (GUILayout.Button(new GUIContent("Remove", "Delete the selected recipe FILE from disk. The generated GLB and the current session are not touched."), GUILayout.Width(72)))
                     if (EditorUtility.DisplayDialog("Remove recipe", $"Delete recipe '{names[cur]}' from disk?\n\n(The generated GLB and the current session are not touched.)", "Delete", "Cancel"))
-                    { try { File.Delete(rfiles[cur - 1]); AssetDatabase.Refresh(); } catch (Exception e) { status = "Delete failed: " + e.Message; } loadedRecipe = ""; savedRecipeJson = ""; GUI.FocusControl(null); }   // deleted file = the state is no longer recoverable by re-load — dirty
+                    { try { File.Delete(rfiles[cur - 1]); AssetDatabase.Refresh(); } catch (Exception e) { status = "Delete failed: " + e.Message; } loadedRecipe = ""; savedRecipeJson = ""; recipeReadThisSession = false; GUI.FocusControl(null); }   // (nothing is "read" any more: the next Save onto an existing recipe asks first)   // deleted file = the state is no longer recoverable by re-load — dirty
             }
         }
 
@@ -754,7 +754,7 @@ public class VehicleLabWindow : EditorWindow
                 if (GUILayout.Button(new GUIContent("Probe parts", "Lists the model's mesh parts (a single combined mesh is split into loose parts). Supported .glb/.gltf sources run in-process; other formats and unsupported geometry use headless Blender. Roles are auto-guessed from names."), GUILayout.Height(24)))
                     Probe();
             using (new EditorGUI.DisabledScope(parts.Count == 0 && boneParts.Count == 0))
-                if (GUILayout.Button(new GUIContent("Save", "Save the whole configuration (source, output, roles, knobs) to the current recipe file — no dialog, no rename: the loaded recipe (or, for a new session, one named after the source model) is written in place under " + RecipesDir + " and appears in the Edit-existing dropdown above."), GUILayout.Width(70), GUILayout.Height(24)))
+                if (GUILayout.Button(new GUIContent("Save", "Save the whole configuration (source, output, roles, knobs) to the current recipe file — no rename: the loaded recipe (or, for a new session, one named after the source model) is written in place. One question, once: when Raw model is another file than the loaded recipe was saved for, Save asks whether to RE-POINT the recipe (the same vehicle, a new file) or to save a NEW RECIPE (another vehicle) and leave the loaded one alone. Under " + RecipesDir + " and appears in the Edit-existing dropdown above."), GUILayout.Width(70), GUILayout.Height(24)))
                     SaveRecipe();
             using (new EditorGUI.DisabledScope(parts.Count == 0 && boneParts.Count == 0))
                 if (GUILayout.Button(new GUIContent("Verify", "Sanity-check the classification: shows the wheel bones the rig step would build (clustering preview) and flags stray clusters, axle disagreement, unpaired wheels, turret outliers and undecided leftovers."), GUILayout.Width(70), GUILayout.Height(24)))
@@ -2378,6 +2378,31 @@ public class VehicleLabWindow : EditorWindow
         catch { return false; }   // serialization failure = assume dirty — the dialog is the safe direction
     }
 
+    // TEST SEAMS for the two questions a Save can ask (tools/vehiclelab_save_unity_drill.sh answers them; in batch mode Unity
+    // answers every dialog "No"). askOtherModel(loaded recipe, the source it states or null when unreadable, the window's source,
+    // whether a new recipe can be offered) -> 0 new recipe, 1 cancel, 2 re-point.
+    internal Func<string, string, string, bool, int> askOtherModel;
+    internal Func<string, string, bool> confirmOverwrite;
+
+    int AskOtherModel(string loaded, string loadedSource, string source, bool canSaveNew)
+    {
+        if (askOtherModel != null) return askOtherModel(loaded, loadedSource, source, canSaveNew);
+        string own = VehicleLabRecipeRules.OwnName(source);
+        string message =
+            (loadedSource == null ? $"The loaded recipe '{loaded}' could not be read, so the Lab cannot tell which model it is for.\n"
+                                  : $"The loaded recipe '{loaded}' was saved for\n    {loadedSource}\n") +
+            $"Raw model is now\n    {source}\n\n" +
+            $"RE-POINT - the same vehicle in a new file (a revised export, a split or fused file): '{loaded}.json' takes this model. " +
+            "Its old state is kept as a backup beside it.\n\n" +
+            (canSaveNew ? $"NEW RECIPE - a different vehicle: save as '{own}.json' and leave '{loaded}' as it is." : "");
+        const string title = "The loaded recipe is for another model file";
+        if (!canSaveNew) return EditorUtility.DisplayDialog(title, message, "Re-point", "Cancel") ? 2 : 1;
+        return EditorUtility.DisplayDialogComplex(title, message, "New recipe", "Cancel", "Re-point");
+    }
+
+    bool ConfirmOverwrite(string title, string message)
+        => confirmOverwrite != null ? confirmOverwrite(title, message) : EditorUtility.DisplayDialog(title, message, "Overwrite", "Cancel");
+
     void SaveRecipe()
     {
         string projRoot = Directory.GetParent(Application.dataPath).FullName;
@@ -2385,20 +2410,32 @@ public class VehicleLabWindow : EditorWindow
         // NO file dialog (2026-09-05 user request: "simply save the current recipe" — the save-as panel only
         // invited accidental renames). The recipe's identity is the loaded name, or the source model's name for
         // a fresh session; Save always writes that one file, in place.
-        // ... UNLESS THE LOADED RECIPE IS ANOTHER MODEL'S (2026-12-02): browsing to a new Raw model leaves the old recipe
-        // loaded, and the loaded name alone then put the Barbaros into the Centurion's recipe - and, on the second Save,
-        // into its .bak~ too. The recipe on disk says which model it is for; when that is not the window's, the Save
-        // goes to the window's own model and leaves the loaded recipe alone (VehicleLabRecipeRules.SaveName).
-        string loadedSource = null;
+        // ... WITH ONE QUESTION, ONCE (2026-12-02): when the loaded recipe ON DISK is for another source file than Raw model
+        // holds. Browsing to a new file with a recipe loaded is the normal way to RE-POINT it at a revised export ("re-point,
+        // don't re-classify") - and it is also how the Centurion's recipe was lost: its recipe still loaded, the Barbaros
+        // browsed in, and two Saves put the Barbaros into rss_centurion_split_fused.json and then into its .bak~. The paths
+        // cannot tell a revised export from another vehicle, so the user says which: re-point this recipe (its old state
+        // kept in a backup the next Save does not replace), or save a new one under the model's own name. After either
+        // answer the recipe on disk names the window's source, and Save is silent again.
+        string loadedSource = null, loadedOutput = null; bool unreadable = false;
         if (!string.IsNullOrEmpty(loadedRecipe))
         {
             string loadedPath = Path.Combine(projRoot, RecipesDir, loadedRecipe + ".json");
             if (File.Exists(loadedPath))
-                try { loadedSource = JsonUtility.FromJson<RecipeHead>(File.ReadAllText(loadedPath))?.srcFile; }
-                catch (Exception) { /* unreadable: the loaded name stands, and the backup below still keeps the file */ }
+                try { var head = JsonUtility.FromJson<RecipeHead>(File.ReadAllText(loadedPath)); loadedSource = head?.srcFile; loadedOutput = head?.outGlb; }
+                catch (Exception) { unreadable = true; }   // a damaged or locked file: which model it is for is unknown - ask, never assume
         }
+        bool changed = unreadable || VehicleLabRecipeRules.SourceChanged(loadedRecipe, loadedSource, srcFile);
+        var choice = VehicleLabRecipeRules.Choice.Repoint;
         string wasLoaded = loadedRecipe;
-        string name = VehicleLabRecipeRules.SaveName(loadedRecipe, loadedSource, srcFile, out bool otherModel);
+        if (changed)
+        {
+            choice = (VehicleLabRecipeRules.Choice)AskOtherModel(loadedRecipe, unreadable ? null : loadedSource, srcFile, VehicleLabRecipeRules.CanSaveNew(loadedRecipe, srcFile));
+            if (choice != VehicleLabRecipeRules.Choice.NewRecipe && choice != VehicleLabRecipeRules.Choice.Repoint)
+            { status = "Save cancelled — the loaded recipe '" + loadedRecipe + "' is for another model file; nothing was written."; return; }
+        }
+        bool newRecipe = changed && choice == VehicleLabRecipeRules.Choice.NewRecipe, repoint = changed && !newRecipe;
+        string name = VehicleLabRecipeRules.SaveName(loadedRecipe, srcFile, changed, choice);
         string p = Path.Combine(projRoot, RecipesDir, name + ".json");
         // OVERWRITE GUARD (2026-09-06, the eaten galley stroke): an editor restart can hand this window
         // factory-default knobs while loadedRecipe/srcFile still name a TUNED recipe on disk — one reflex Save
@@ -2406,19 +2443,24 @@ public class VehicleLabWindow : EditorWindow
         // again: (1) overwriting a file this window has not READ this session needs one explicit click;
         // (2) whatever is overwritten is first copied to <name>.json.bak~ (the ~ keeps Unity from importing
         // it), so even a confirmed mistake is one file-rename from recovered.
-        // (a Save redirected to the window's own model has not read THAT recipe either: what was read is the other model's)
-        if (File.Exists(p) && (!recipeReadThisSession || otherModel) &&
-            !EditorUtility.DisplayDialog("Overwrite saved recipe?",
-                (otherModel
-                    ? $"The loaded recipe '{wasLoaded}' is for another model, so this Save goes to '{name}.json' — which exists on disk " +
-                      "and has not been loaded in this window: its saved knobs may be newer than what the window shows.\n\n"
+        // (A NEW recipe's name is not the recipe this window read: an existing file of that name is asked about too.)
+        if (File.Exists(p) && (!recipeReadThisSession || newRecipe) &&
+            !ConfirmOverwrite("Overwrite saved recipe?",
+                (newRecipe
+                    ? $"A recipe '{name}.json' exists on disk already. It is not the recipe loaded in this window, so its saved " +
+                      "knobs may differ from what the window shows.\n\n"
                     : $"'{name}.json' exists on disk, but this window has not loaded it since it was opened — its saved " +
                       "knobs may be newer than what the window shows (a reopened window starts with defaults).\n\n") +
-                "Overwrite it with the current window state? A backup of the old file is kept as " + name + ".json.bak~.",
-                "Overwrite", "Cancel"))
+                "Overwrite it with the current window state? A backup of the old file is kept as " + name + ".json.bak~."))
         { status = "Save cancelled — load the recipe first (Edit existing) if you meant to continue from it."; return; }
+        string repointBackup = repoint && !unreadable ? VehicleLabRecipeRules.RepointBackupName(name, loadedSource) : null;
         if (File.Exists(p))
-            try { File.Copy(p, Path.Combine(projRoot, RecipesDir, name + ".json.bak~"), true); }
+            try
+            {
+                File.Copy(p, Path.Combine(projRoot, RecipesDir, name + ".json.bak~"), true);
+                // a re-pointed recipe's old state, under a name the NEXT Save does not replace (the .bak~ is one deep)
+                if (repointBackup != null) File.Copy(p, Path.Combine(projRoot, RecipesDir, repointBackup), true);
+            }
             catch (Exception bex)
             {
                 // NO backup, NO overwrite (review find 2026-09-06): proceeding here would destroy the tuned
@@ -2428,6 +2470,15 @@ public class VehicleLabWindow : EditorWindow
                 Debug.LogError("[VehicleLab] " + status);
                 return;
             }
+        // A typed Raw model path keeps the Output GLB the other model left in the field (only Browse suggests a new one): a
+        // NEW recipe that still named the loaded recipe's output would generate over it.
+        string outputNote = "";
+        if (newRecipe && !string.IsNullOrWhiteSpace(loadedOutput) && VehicleLabRecipeRules.SameSource(loadedOutput, outGlb))
+        {
+            string folder = (srcFile ?? "").Trim().Trim('"').Replace('\\', '/'); int cut = folder.LastIndexOf('/');
+            outGlb = (cut >= 0 ? folder.Substring(0, cut + 1) : "") + name + "_Spin.glb";
+            outputNote = " Output GLB was still '" + wasLoaded + "''s and is now " + outGlb + ".";
+        }
         var r = BuildRecipe();
         // ATOMIC replacement (review find 2026-09-06): a direct WriteAllText interrupted mid-write truncates
         // the live recipe — and the NEXT save would then copy the damaged file over the backup. Write to a
@@ -2439,8 +2490,8 @@ public class VehicleLabWindow : EditorWindow
         loadedRecipe = Path.GetFileNameWithoutExtension(p);   // reflect the just-saved recipe in the combobox
         recipeReadThisSession = true;   // this window state IS the file now — further saves are continuations
         savedRecipeJson = JsonUtility.ToJson(r);   // the clean-state snapshot the discard dialog compares against
-        status = "Recipe saved: " + p + (otherModel
-            ? " — under this model's own name: the loaded recipe '" + wasLoaded + "' is for another model (" + Path.GetFileName(loadedSource ?? "") + ") and was left untouched."
+        status = "Recipe saved: " + p + (newRecipe ? " — as a new recipe; '" + wasLoaded + "' was left untouched." + outputNote
+            : repoint ? " — re-pointed to " + VehicleLabRecipeRules.OwnName(srcFile) + (repointBackup != null ? "; its old state is kept as " + repointBackup + "." : ".")
             : "");
     }
 
