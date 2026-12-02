@@ -362,6 +362,10 @@ C# replaces the output after the new GLB is complete; cancellation preserves the
 every saved recipe both ways and checks its GLB, diagnostics, gun span sidecar and Lab golden. A named fallback is
 reported separately from a C# pass.
 
+**Save recipe** writes the recipe you loaded, or, for a model without one, a recipe named after the model file. If you
+browse to a different model while another model's recipe is still loaded, Save writes a recipe for the new model under
+its own name and leaves the loaded one untouched; the status line says so.
+
 Press **Verify**, resolve meaningful warnings, optionally **Save recipe**, then press **Generate rig**. The output path is
 copied to the clipboard and the generated animation appears in the preview. Re-run **Generate rig** after changing any
 role, orientation, axle, or motion control; Animation Lab otherwise keeps using the older GLB on disk.

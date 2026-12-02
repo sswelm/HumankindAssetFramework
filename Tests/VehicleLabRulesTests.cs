@@ -532,6 +532,30 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(new[] { "Hull (Wheel)" }, VehicleLabRules.MarksNotCarried(roles, null, new[] { inherited }, new[] { child }, null));
         }
 
+        [Theory]
+        // a fresh session: the source model's own name
+        [InlineData("", null, "D:/m/Barbaros/BARBAROS_fused.glb", "BARBAROS_fused", false)]
+        [InlineData("", null, "", "vehicle", false)]
+        // the loaded recipe is this model's: its name stands, whatever it is called
+        [InlineData("khelandion_2", "D:/m/khelandion.glb", "D:/m/khelandion.glb", "khelandion_2", false)]
+        [InlineData("khelandion_2", "D:\\m\\Khelandion.glb", " d:/m/khelandion.glb ", "khelandion_2", false)]   // slashes, case and blanks are not another model
+        [InlineData("ship", "D:/old/ship.glb", "E:/new/ship.glb", "ship", false)]                                   // the same file name elsewhere: the model moved
+        // the loaded recipe is ANOTHER model's (2026-12-02: the Centurion's recipe loaded, the Barbaros browsed in): the
+        // Save goes to the window's own model and the loaded recipe is left alone
+        [InlineData("rss_centurion_split_fused", "D:/3DModels/Pre Dreadnought/rss_centurion_split_fused.glb", "D:/3DModels/Barbaros/BARBAROS_FBX_fbx_split_fused.glb", "BARBAROS_FBX_fbx_split_fused", true)]
+        [InlineData("ship_split", "D:/m/ship_split.glb", "D:/m/ship_split_fused.glb", "ship_split_fused", true)]    // the fused file is its own source
+        // nothing on disk to compare with (the loaded recipe was deleted, or names no source): the loaded name stands
+        [InlineData("gone", null, "D:/m/other.glb", "gone", false)]
+        [InlineData("blank", "  ", "D:/m/other.glb", "blank", false)]
+        [InlineData("loaded", "D:/m/a.glb", "", "loaded", false)]
+        // a recipe already named after the window's model is that model's, whatever source its file states
+        [InlineData("other", "D:/m/a.glb", "D:/m/other.glb", "other", false)]
+        public void A_save_writes_the_loaded_recipe_unless_it_is_another_models(string loaded, string loadedSource, string src, string expected, bool expectedOther)
+        {
+            Assert.Equal(expected, VehicleLabRecipeRules.SaveName(loaded, loadedSource, src, out bool other));
+            Assert.Equal(expectedOther, other);
+        }
+
         [Fact]
         public void The_stamp_is_one_tab_separated_line_per_file_and_a_missing_file_says_so()
         {

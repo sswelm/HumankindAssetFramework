@@ -5,6 +5,18 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Vehicle Lab: Save no longer writes one model's settings into another model's recipe** (2026-12-02). With the
+  Centurion's recipe loaded, the reporter browsed to the Barbaros, marked its parts and pressed Save. The Lab saved
+  under the name of the recipe loaded last, so `rss_centurion_split_fused.json` became the Barbaros; a second Save
+  replaced its `.bak~` as well, and the Centurion's 3,194 marked parts were gone from the project (restored from a
+  backup of 25 November). Save now reads which model the loaded recipe on disk is for. When that is not the model in
+  **Raw model**, it saves under the new model's own name and leaves the loaded recipe and its backup as they are; the
+  status line says so. If a recipe of that name already exists and this window has not loaded it, Save asks first.
+  Unchanged: a recipe you keep under a name of your own still saves under that name, and the same model under another
+  folder or spelling of its path is the same model.
+  One thing to know: the fused file of a model is its own source, so the first Save after browsing from
+  `ship_split.glb` to `ship_split_fused.glb` writes `ship_split_fused.json` and keeps `ship_split.json`.
+
 - **Fuser deck correction:** a covered face lying back-to-back on an opaque deck keeps its winding when the rest
   of its sheet turns. A transparent patch in the same fuse group no longer prevents a down-facing deck from
   turning up; transparent patches follow the same rule inside and outside the group.

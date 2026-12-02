@@ -2385,8 +2385,20 @@ public class VehicleLabWindow : EditorWindow
         // NO file dialog (2026-09-05 user request: "simply save the current recipe" — the save-as panel only
         // invited accidental renames). The recipe's identity is the loaded name, or the source model's name for
         // a fresh session; Save always writes that one file, in place.
-        string name = !string.IsNullOrEmpty(loadedRecipe) ? loadedRecipe
-                    : Path.GetFileNameWithoutExtension(string.IsNullOrEmpty(srcFile) ? "vehicle" : srcFile);
+        // ... UNLESS THE LOADED RECIPE IS ANOTHER MODEL'S (2026-12-02): browsing to a new Raw model leaves the old recipe
+        // loaded, and the loaded name alone then put the Barbaros into the Centurion's recipe - and, on the second Save,
+        // into its .bak~ too. The recipe on disk says which model it is for; when that is not the window's, the Save
+        // goes to the window's own model and leaves the loaded recipe alone (VehicleLabRecipeRules.SaveName).
+        string loadedSource = null;
+        if (!string.IsNullOrEmpty(loadedRecipe))
+        {
+            string loadedPath = Path.Combine(projRoot, RecipesDir, loadedRecipe + ".json");
+            if (File.Exists(loadedPath))
+                try { loadedSource = JsonUtility.FromJson<RecipeHead>(File.ReadAllText(loadedPath))?.srcFile; }
+                catch (Exception) { /* unreadable: the loaded name stands, and the backup below still keeps the file */ }
+        }
+        string wasLoaded = loadedRecipe;
+        string name = VehicleLabRecipeRules.SaveName(loadedRecipe, loadedSource, srcFile, out bool otherModel);
         string p = Path.Combine(projRoot, RecipesDir, name + ".json");
         // OVERWRITE GUARD (2026-09-06, the eaten galley stroke): an editor restart can hand this window
         // factory-default knobs while loadedRecipe/srcFile still name a TUNED recipe on disk — one reflex Save
@@ -2394,10 +2406,14 @@ public class VehicleLabWindow : EditorWindow
         // again: (1) overwriting a file this window has not READ this session needs one explicit click;
         // (2) whatever is overwritten is first copied to <name>.json.bak~ (the ~ keeps Unity from importing
         // it), so even a confirmed mistake is one file-rename from recovered.
-        if (File.Exists(p) && !recipeReadThisSession &&
+        // (a Save redirected to the window's own model has not read THAT recipe either: what was read is the other model's)
+        if (File.Exists(p) && (!recipeReadThisSession || otherModel) &&
             !EditorUtility.DisplayDialog("Overwrite saved recipe?",
-                $"'{name}.json' exists on disk, but this window has not loaded it since it was opened — its saved " +
-                "knobs may be newer than what the window shows (a reopened window starts with defaults).\n\n" +
+                (otherModel
+                    ? $"The loaded recipe '{wasLoaded}' is for another model, so this Save goes to '{name}.json' — which exists on disk " +
+                      "and has not been loaded in this window: its saved knobs may be newer than what the window shows.\n\n"
+                    : $"'{name}.json' exists on disk, but this window has not loaded it since it was opened — its saved " +
+                      "knobs may be newer than what the window shows (a reopened window starts with defaults).\n\n") +
                 "Overwrite it with the current window state? A backup of the old file is kept as " + name + ".json.bak~.",
                 "Overwrite", "Cancel"))
         { status = "Save cancelled — load the recipe first (Edit existing) if you meant to continue from it."; return; }
@@ -2423,7 +2439,9 @@ public class VehicleLabWindow : EditorWindow
         loadedRecipe = Path.GetFileNameWithoutExtension(p);   // reflect the just-saved recipe in the combobox
         recipeReadThisSession = true;   // this window state IS the file now — further saves are continuations
         savedRecipeJson = JsonUtility.ToJson(r);   // the clean-state snapshot the discard dialog compares against
-        status = "Recipe saved: " + p;
+        status = "Recipe saved: " + p + (otherModel
+            ? " — under this model's own name: the loaded recipe '" + wasLoaded + "' is for another model (" + Path.GetFileName(loadedSource ?? "") + ") and was left untouched."
+            : "");
     }
 
     void LoadRecipeFromPath(string p)

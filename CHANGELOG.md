@@ -10,6 +10,17 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Vehicle Lab: Save keeps another model's recipe (2026-12-02).** Found by a failing drill, not by the user: the
+  vehicle_rig drill ran a recipe called `rss_centurion_split_fused` whose source was the Barbaros. `SaveRecipe` took the
+  loaded recipe's name as the recipe's identity ("simply save the current recipe", 2026-09-05), and browsing to another
+  Raw model does not unload a recipe; the overwrite guard of 2026-09-06 did not fire because the recipe HAD been read
+  this session, and its one-deep `.bak~` fell to the second Save. `VehicleLabRecipeRules.SaveName` compares the source
+  the loaded recipe states on disk with the window's; another model saves under its own name, and an existing recipe
+  of that name that this window has not read needs the same confirmation as before. Held by twelve unit cases and by
+  `tools/vehiclelab_save_unity_drill.sh`, which presses the real Save in a batch Unity project: 15 checks pass, and on
+  the code before the fix the same run fails 11 of them, the first with "the Centurion's recipe now names
+  .../BARBAROS_fused.glb". The rule sits in a file of its own, outside the parity stamp's files.
+
 - **Vehicle Lab: Generate re-probes a source that changed since Probe (2026-11-27).** On the Skarv, the Model
   Fuser re-fused the Raw model after a Probe, and the fused group `Fused_P_Material2_11` (marked Wheel) became
   `Fused_P_Material2_11_Part_001`. Generate still used the probed names and stopped with `VEHICLE ERROR: part
