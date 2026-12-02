@@ -5904,6 +5904,8 @@ Before, it copied a primitive's whole POSITION accessor. The Model Cutter's Spli
 accessor of its own over its parent's vertex accessors, so every child was gathered as the whole mesh it was cut from.
 The report was the Barbaros: a fuse that left Unity at 24.56 GB on a 32 GB machine, with Windows paging.
 
+Memory below is the process's peak private memory in MiB, written MB.
+
 **The cause, measured.** The split file (`BARBAROS_FBX_fbx_split.glb`, 14.3 MB) has 2,035 mesh nodes and 2,056
 primitives over 6 POSITION accessors: 138,456 vertices used by 983 primitives, 86,867 by 565, 15,752 by 492, 870 by
 14, and two used once. It holds 242,683 vertices and 191,185 triangles. The fuse report of the run that was reported
@@ -5912,30 +5914,31 @@ reads `Fused 1 part(s) -> 'Fused_Q_Barbaros_Part_1295': 86867 -> 751 verts`, and
 | | vertices |
 |---|---|
 | in the file | 242,683 |
-| gathered by the 20 groups | 178,013,580 |
+| gathered by the 20 groups, summed (several groups are planned at once, not all 20) | 178,013,580 |
 | named by their triangles | 238,658 |
 | written | 227,531 |
 | the largest group (R, 496 parts): gathered, written | 68,674,176 and 43,601 |
 
 **Leaving the unnamed vertices out changes the ships.** That was the first cut. Fused outside Unity from a copy of
-the day's inputs it wrote the Barbaros in 2.6 s with 564 MB at the peak, and its file differed from the one the Fuser
-had written in four bytes: the x of one welded class of group H, -1.5184089 for -1.5184088, one float step. Group H
-fused alone by master's build gives the Fuser's value, so the step is the cut's and not the runtime's. A
-counterfactual build - master's gather of every vertex, with the weld's centroids taken over the vertices a triangle
-names - gives the first cut's bytes on that group, and the same report line that the cut had added (`hidden twins:
-none left out; kept: ... 1 buried on both sides; of 1 coincident face(s)`). So the difference is the weight of the
-unnamed copies in a centroid. Over every ship with a fuse sidecar (34, as in "A deck wound down"), master's build
-against the first cut:
+the day's inputs it wrote the Barbaros with 564 MB at the peak (2.6 s; 1.6 s when the review ran it again), and its
+file differed from the one the Fuser had written in four bytes: the x of one welded class of group H, -1.5184089 for
+-1.5184088, one float step. Group H fused alone by master's build gives the Fuser's value, so the step is the cut's
+and not the runtime's. A counterfactual build - master's gather of every vertex, with the weld's centroids taken over
+the vertices a triangle names - gives the first cut's bytes on that group, and the same report line that the cut had
+added (`hidden twins: none left out; kept: ... 1 buried on both sides; of 1 coincident face(s)`). So on that group
+the difference is the weight of the unnamed copies in a centroid. Over every ship with a fuse sidecar (34, as in "A
+deck wound down"), master's build against the first cut, at weld 0:
 
 | the first cut against master's fuse | ships |
 |---|---|
 | byte-identical | 18 |
-| vertices moved, the same faces written | 6 (largest step: Espana 1.98, Project 50 0.00126, Skarv 0.00003) |
+| vertices or normals moved, the same faces written | 6 (largest position step: Espana 0.00195, Project 50 0.00126, Skarv 0.00003; on the Espana one normal is turned over) |
 | the written structure differs (faces or vertex counts) | 10 (faces: HMS Roberts 256 fewer, Saleg's Revenge 16 more, SMS Wespe 14 fewer; three with the same faces and other vertex counts) |
 
 A vertex no triangle of the group names is never written. In the weld it joined classes and weighed in their
 centroids, it could chain two parts of the group through a part that is not in the group, and it stretched `longest`,
-which the weld distance, the coincidence radius, the twin reach and the lap distance are shares of.
+which the weld distance, the coincidence radius, the twin reach and the lap distance are shares of. The first of
+these is shown on a ship (the counterfactual above); the other two are shown by fixtures, not traced on any of the 16.
 
 **What the change does.** Those vertices keep their part in the weld and lose their copies. Each primitive's indices
 are read first. The vertices they name are gathered as the part's own, ascending by index. For every accessor that
@@ -5943,17 +5946,43 @@ some primitive reads in part, under every matrix it is read with, each vertex th
 name is kept once after the named vertices, with a weight: the primitives on that accessor and matrix, less those
 that name it. The weld classes are taken over all of them. A class's centroid is the old sum: a class whose copies
 all stand in one place adds that place once per copy, and a class of several places adds its copies in the order
-the old lists held them. `longest` is measured over all of them, as it was.
+the old lists held them. `longest` is measured over all of them, as it was. Where the file's frame cannot be read
+(below), the group's own frame weighs and counts each kept vertex by its copies.
+
+**"Once" is once per group, per accessor and per matrix.** The review's census (`review/drill-work/tools/census.py`;
+its count equals `Result.GhostVertices` on the four files compared):
+
+| file | vertices in the file | named by the groups | kept beside them | peak with the change |
+|---|---|---|---|---|
+| Barbaros, the report's 20 groups | 242,683 | 238,658 | 2,762,859 | 785 to 1,078 MB (nine runs) |
+| 183 P | 30,778 | 30,216 | 337,579 | 450 to 490 MB |
+| Sultanhisar | 233,430 | 233,430 | 2,305,955 | 1,500 MB |
+| SMS Wespe | 373,810 | 320,871 | 2,540,084 | 1,203 MB |
+| HMS Roberts | 1,245,391 | 1,164,704 | 6,417,217 | 2,842 to 3,711 MB |
+| Saleg's Revenge | 4,333,660 | 2,975,631 | 11,110,255 | 9,039 to 11,989 MB (six runs) |
+
+- Every one of the 83 real files censused (the 34 ships, the report's Barbaros, 10 other Split files, 30 fused
+  files, 8 recipe sources) has one matrix per accessor. A file whose children each stand under a matrix of their own
+  keeps the buffer once per matrix and saves nothing: generated, 40 children of two triangles over a 149,769-vertex
+  buffer, 1,203 MB to 164 MB under one matrix and 2,102 MB to 2,072 MB under 40. The written bytes are the same.
+- A group of one part keeps what it held: its buffer, once (the report's group Q alone: 404 MB before, 448 MB after).
+- Keeping these vertices costs memory against the first cut: the Sultanhisar 671 MB then, 1,500 MB now; the Barbaros
+  (12 groups) 443 MB then, 758 to 984 MB now. That is the price of the same bytes.
+- The report now says it. The first line counts the named vertices, and a group that points into more than it names
+  ends with `shared buffers: 751 vertices named by this group's triangles; 86116 more were kept for the weld and are
+  not written (1 buffer(s), each once per matrix it is read with)` - 287 groups on 25 of the 34 ships.
 
 **Every ship with a fuse sidecar, before and after.** The same 34 sidecars, each model copied first and fused with a
-frozen copy of master's build and of this branch's, the groups of the sidecar, weld 0, on the .NET Framework with the
-managed weld (`fuse_measure.ps1`). All 34 files are byte-identical. No report line differs except the gathered count
-and the lap test's lines. 25 ships gathered more than their triangles name. Time is one run each; peak is the
-process's peak private memory.
+frozen copy of master's build and of this branch's, the groups of the sidecar, weld 0, on the .NET Framework with
+`hafkernels.dll` beside the build: the native kernels, as in Unity (`fuse_measure.ps1` printed `native_kernels=n/a`
+for these runs because it asked for a property where `HafNativeKernels.Available` is a field; the same launch prints
+`True` since that was corrected, and the Workshop drill's logs say `kernels: native`). All 34 files are
+byte-identical. No report line differs except the gathered count and the lap test's lines (and, since the review, the
+`shared buffers:` line). 25 ships gathered more than their triangles name. One run each:
 
 | ship | gathered: before | after (named) | time: before | after | peak: before | after |
 |---|---|---|---|---|---|---|
-| Barbaros (the 12 groups of 2026-12-01) | 36,924,981 | 44,128 | 26.4 s | 1.6 s | 5,395 MB | 787 MB |
+| Barbaros (the 12 groups of the sidecar of 2026-12-01; the file is the report's) | 36,924,981 | 44,128 | 26.4 s | 1.6 s | 5,395 MB | 787 MB |
 | Sultanhisar | 26,683,055 | 233,430 | 13.9 s | 1.8 s | 4,192 MB | 1,500 MB |
 | 183 P | 14,619,550 | 30,216 | 9.3 s | 0.5 s | 2,302 MB | 450 MB |
 | Surcouf | 4,975,917 | 82,284 | 9.5 s | 1.0 s | 1,045 MB | 266 MB |
@@ -5965,31 +5994,85 @@ process's peak private memory.
 | RMS Teutonic (nothing shared) | 237,976 | 237,976 | 3.1 s | 3.4 s | 732 MB | 746 MB |
 | all 34 | | | 313.9 s | 210.7 s | | |
 
+- **The spread between runs.** Master's build over the 34 ships took 313.9 s and 293.5 s on two runs; this branch's
+  210.7 s on its first run and 184.6 to 186.8 s on four later ones (three of them with the review's changes). The nine ships with nothing shared moved between -6.6 %
+  and +10.2 % on the first pair of runs.
+- **The Saleg's Revenge's peak did not move.** 10,612, 11,046 and 12,592 MB on master's build over three runs; 9,039
+  to 11,989 MB on this branch's over six. Its largest group fused alone, sampled every 200 ms by the review: 1,004 MB
+  after the gather, 1,382 MB after the weld, 5,444 MB at the end (master's build 1,061, 1,466 and 5,851). The gather
+  is under 2 % of that group's peak; the memory is in the stages after the weld and in the write.
 - The Barbaros of the report (20 groups, the inputs of 2026-12-02 14:23): the branch's build writes the file the
-  Fuser wrote in Unity, byte for byte, in 2.2 s with 863 MB at the peak. Master's build was not run on those 20
-  groups outside Unity (it needs the memory the report is about); on group H alone it took 35.9 s and 3,325 MB,
-  where the first cut took 2.0 s and 456 MB.
-- The ships with nothing shared move by a few percent either way on one run each. The spread between runs was not
-  measured.
+  Fuser wrote in Unity, byte for byte, in 1.8 to 2.2 s with 785 to 1,078 MB at the peak, with the native weld and with
+  the managed one. Master's build was not run on those 20 groups outside Unity (it needs the memory the report is
+  about); on group H alone it took 35.9 s and 3,325 MB (24.6 s and 3,327 MB when the review ran it again), where the
+  first cut took 2.0 s and 456 MB.
 - The Saleg's and the Roberts keep most of their time: their cost is in the stages after the weld.
 
-**The report's two changes.** The summary line's first number is the named vertices (`5919 -> 5794 verts` for
-`1303005 -> 5794`). The lap test (`stitched parts:` and the lap/trim warning) counts a part's own vertices, and its
-gate "a part with a quarter of the group's vertices is the plate, not the strip" takes the quarter of the named
-vertices. With the buffer's copies counted as each part's own, every part of a Split file read `100% verts shared`
-and the test came down to "four fifths of its faces lie on another part". On 10 of the 34 ships the warning names
-other parts: the Barbaros 171 -> 152 (and 426 -> 379 on the report's 20 groups), SMS Wespe 24 -> 17, the Saleg's
-9 -> 5, HNoMS Troll 3 -> 1, HMS Svea 34 -> 35.
+**Other welds, other groups, other files: the review's runs** (`review/drill-work/out/table3.md`, the rows in
+`out/*.tsv`). 117 more comparisons of master's build with this branch's, all byte-identical, no report line moved
+but the count and the lap test's:
+- weld 0.2 permille, 5 permille and 2 % on ships that share buffers (master's build slows far more there: the
+  Barbaros' 12 groups at 0.2 permille 141.6 s and 6,286 MB, 1.6 s and 1,143 MB with the change; the Surcouf at
+  5 permille with the managed weld 284.6 s, then 2.2 s);
+- Check mirrored off; the X marks not applied; single groups and pairs of the sidecar (`-Only`); every part a group
+  of its own; every group cut in two; the parts dealt round over other groups;
+- a second fuse: the fused output fused again, and the file Unity wrote fused again;
+- 19 runs on Split files of other kinds (aircraft, vehicles, a helicopter), with groups of the reviewer's making;
+- 14 of them with the managed weld (`HAF_NATIVE_KERNELS=0`).
+Three pairs are not compared, because master's build was stopped unfinished: the Barbaros' 12 groups at 2 permille
+(after 8.5 minutes and 6.4 GB) and at 5 permille, and the 183 P at 5 permille with the managed weld. The third reviewer's four ships at 2 permille (183 P, Skarv, Project
+50, Troll) are identical, in 40.1 s, 2.9 s, 10.1 s and 70.7 s before and 0.6 s, 1.1 s, 2.6 s and 59.7 s after.
 
-**Fixtures** (`Tests/GlbFuseTests.cs`, "parts that share their vertex buffers"; 160 fuse tests before, 171 after).
-`BuildSharedGlb` writes the same parts over one POSITION accessor. They assert: the count of gathered vertices (20
-for five quads, where the accessor counts gave 100) and the same written mesh and report as from buffers of the
-parts' own; the size the lists are reserved at; the length (a third part 100 away in the buffer still closes a 0.3
-gap at 5 permille); the weld through a part outside the group, with its centroid (1.0875) and with unequal weights
-(1.07143); the written order for a part naming half of its buffer and one naming a hundredth; the refusal of an
-attribute whose last element leaves the file where no triangle names it; an unindexed part; one ghost for a mesh
-with one loose vertex. 16 defects planted one at a time in the new lines, each in a build of its own: all 16 fail at
-least one of these tests.
+**The report's changes.** The summary line's first number is the named vertices (`5919 -> 5794 verts` for
+`1303005 -> 5794`), and the `shared buffers:` line says what was kept beside them. The lap test (`stitched parts:`
+and the lap/trim warning) counts a part's own vertices, and its gate "a part with a quarter of the group's vertices
+is the plate, not the strip" takes the quarter of the named vertices. With the buffer's copies counted as each part's
+own, every listed part of the Barbaros, the Sultanhisar and the 183 P read `100% verts shared` (on the Barbaros of
+the report 1,823 of 1,824), and between half and five sixths of the listed parts on the Wespe, the Saleg's, the
+Svea, the Troll and the Surcouf. On 10 of the 34 ships the warning names other parts, seven of them fewer and three more:
+the Barbaros 171 -> 152 (and 426 -> 379 on the report's 20 groups), SMS Wespe 24 -> 17, the Saleg's 9 -> 5, HNoMS
+Troll 3 -> 1, HMS Svea 34 -> 35, the Svea cut 15 -> 16, the Dragon 14 -> 15. Against the same parts written into
+buffers of their own and fused by master's build, the new lap lines agree on 1,340 of 1,342 generated groups where
+master's own lines on the shared file agree on 1,155.
+
+**The review's findings** (three reviewers, 2026-12-02: a blind reread with 9,800 generated files fused by both
+builds, thirty planted defects with an audit of this text, and the workflow on real files).
+- **The group's own frame.** A file with a mesh the reader refuses (a sparse accessor, a second buffer) gives no
+  frame, and each group is then measured on its own gathered vertices, every entry weighing one. A kept vertex stood
+  for several copies there and weighed one: 274 of 2,000 generated files with such a node fused differently from
+  master's build, and so did a copy of the Project 50 with one such node added (123,679 written vertices for
+  123,661). The frame now weighs and counts a kept vertex by its copies: those 2,000 files, 5,500 more and the four
+  ships with the node added are byte-identical to master's build. None of the 293 GLBs under the model library
+  takes that path.
+- **A count below zero.** A POSITION accessor declaring -3 elements under an index accessor of none was fused by
+  master's build and threw `OverflowException` here. Fused again.
+- **The tests were thin.** The sixteen planted defects of the first round were all caught, and of the third
+  reviewer's thirty new ones seventeen were not, twelve of them changing the written file - most only at a weld
+  above 0, which the 34 ships at weld 0 do not see either (the order a class's places are summed in shows only in a
+  class of several places). See the fixtures below.
+- **Said wrongly here before the review:** that the runs used the managed weld; the Espana's 1.98 as a vertex's step
+  (it is a normal turned over); "the spread between runs was not measured"; the Saleg's peak as a gain; "every part
+  of a Split file"; "names fewer parts".
+
+**Fixtures** (`Tests/GlbFuseTests.cs`, "parts that share their vertex buffers" and "the old gather as the oracle";
+160 fuse tests before, 179 after).
+- `BuildSharedGlb` writes the same parts over one POSITION accessor. The hand-made cases assert: the count of
+  gathered vertices (20 for five quads, where the accessor counts gave 100) and the same written mesh and report as
+  from buffers of the parts' own; the size the lists are reserved at; the length (a third part 100 away in the buffer
+  still closes a 0.3 gap at 5 permille); the weld through a part outside the group, with its centroid (1.0875) and
+  with unequal weights (1.07143); the written order for a part naming a quarter of its buffer and one naming four of
+  1,608; the refusal of a NORMAL, a TEXCOORD_0 and a TEXCOORD_1 whose last element leaves the file where no triangle
+  names it; an unindexed part; one kept vertex for a mesh with one loose vertex, and 32 for two parts under two
+  matrices; the `shared buffers:` line; the group's own frame by copies, at both of its gates of eight, and the
+  file's frame by samples; the count below zero; the same bytes from the managed weld and the native one.
+- **The old gather is kept as the oracle.** `GlbDisconnectedParts.GatherWholeAccessors` (thread-static, set by
+  nothing in the editor) makes a plan gather every primitive's whole accessor, as the fuse did.
+  `The_gather_writes_the_file_that_the_gather_of_whole_accessors_wrote` fuses 600 seeded files both ways and
+  compares the bytes: one to three buffers, two to seven parts under shared, shifted and mirrored matrices, vertices
+  on a grid and a small step off it, parts naming a few triangles, every vertex or none (no indices), welds from 0
+  to 7 %. 554 of them keep vertices beside the named ones and 321 weld; each axis of a vertex steps off the grid by itself, so that two places of a class may differ in one coordinate only. The scale on every node makes a world
+  coordinate a full double, so the order of a sum shows in its last bit.
+- **Planted defects.** All 55 planted defects (the first 16, 9 in the review's own new lines, the third reviewer's 30) were run against the finished tests, one build each: 50 fail at least one test, and the five that pass change no output in any run made (a comparison of -0.0, a choice between two orderings that agree, a division by a count of one, an array's size, a mark that another line also sets).
 
 **The Workshop row.** `tools/workshop_golden_drill.sh` over the 45 recipe sources, with master's editor sources and
 with this branch's (the base checkout stood at 1dd3de50; the files the drill compiles are identical there to
@@ -5998,18 +6081,33 @@ number, the first of `verts=`: 183 P 152602 -> 30006, the Ilya Muromets 689611 -
 113379 -> 90997, Ship U 94264 -> 88534, the Gatling gun 11201 -> 8747. Two of the five had a passing golden that
 holds the old number, `sikorsky_ilya_muromets_split` and `jurassic_the_hunted_gatling_gun_vehiclelab_roundwheels`:
 they are red until the Unity row blesses them again (delete the golden, run the row). The count goes from 8 pass,
-18 fail to 6 pass, 20 fail; the 18 are red before and after, and 19 sources have no golden.
+18 fail to 6 pass, 20 fail; the 18 are red before and after, and 19 sources have no golden. The row records fields
+of the result, not report lines, so the `shared buffers:` line does not reach it.
+
+**What reads the count.** Nothing computes with `VerticesBefore`: the status line and the report file print it, the
+Workshop row records it, and the Vehicle Lab's role carry (`VehicleLabRules.FuseReportGroups`), `tools/recipe_migrate.py`
+and the advisor's export read part names only (the review ran each on an old and a reworded report: identical).
 
 **Not decided here.**
 - Whether a vertex of a part that is not in the group should weld the group. It does, as before, and
   `Vertices_no_triangle_of_the_group_names_still_take_part_in_the_weld_as_they_always_did` locks it. The first cut's
   table above is what the other answer does to the ships.
 - For a Split child `longest` is the length of the mesh it was cut from, not of its group, though the dial said
-  "each group's length". Kept, and now said in the tooltip and in Editor-Tools.
+  "each group's length". Kept, and now said in the tooltip, in the report's header and in Editor-Tools.
+
+**Found and not changed.**
+- The Fuser's LIST still counts a Split child as its whole buffer (`MeasureNode` sums the accessor's count): the
+  2,035 rows of the Barbaros sum to 192,945,005 vertices, the report says `751 verts` for a part whose row says
+  86,867, and "Hide parts under (verts)" can never hide a Split child. It was so before; the report and the list now
+  disagree.
+- In the fallback the report still says the frame is `(the model's, fused or not)`; there it is the group's.
+- A coordinate that is not a number, with the managed weld: master's build allocated 13 GB and threw
+  `OutOfMemoryException` on 6 of 500 generated files; this branch's run was stopped at 7.8 GB. With the native
+  kernels both refuse 489 of the 500 in the same words.
 
 **Also not shown.** Nothing was run in Unity and nothing was drawn in game: Unity's memory and time with the change
-are not measured, and its weld runs in the native kernel where these runs used the managed one (the two are held
-byte-identical by their own tests). The Workshop's Split still writes shared buffers. The Vehicle Lab's probe and
-Blender's importer were not examined for the same cost. The harness is in scratch
-(`C:/tmp/haf-build/fusegather/tools`: `fuse_measure.ps1`, `corpus.py`, `gather_census.py`, `glb_diff.py`,
-`patch_counterfactual.py`, `plants.py`), not in `tools/`.
+are not measured, and neither is Mono (every run here is the .NET Framework). In Unity the Barbaros' weld took 709 s
+and its gather 58 s summed over the groups, while paging (its own report's `timing:` lines). The Workshop's Split
+still writes shared buffers. The Vehicle Lab's probe and Blender's importer were not examined for the same cost. The
+editor's steps after `FuseGroups` (the unseen-faces pass, the sidecars) were not run. The harness is in scratch
+(`C:/tmp/haf-build/fusegather`: `tools/` and the reviewers' `review/*-work/`), not in `tools/`.

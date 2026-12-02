@@ -797,7 +797,7 @@ public abstract class ModelWorkshopWindow : EditorWindow
                 "How many ⊕ groups are planned at the same time, largest first. Measured on a 22-group ship with 16 logical processors: " +
                 "4 at once 36-37 s, 8 at once 34-35 s, 16 or all 22 no faster — the largest group's weld slows as more groups compete " +
                 "for memory bandwidth, and the fuse takes as long as that group. Lower it when the editor must stay responsive during a " +
-                "fuse, or when memory is short (each group holds its own copy of the parts it fuses)."), groupsAtOnce, 0, Math.Max(2, Environment.ProcessorCount));
+                "fuse, or when memory is short (each group holds its own copy of the parts it fuses, and of the vertex buffers they point into)."), groupsAtOnce, 0, Math.Max(2, Environment.ProcessorCount));
             if (newGroupsAtOnce != groupsAtOnce) { groupsAtOnce = newGroupsAtOnce; EditorPrefs.SetInt(GroupsAtOncePref, groupsAtOnce); }
             checkMirrored = EditorGUILayout.ToggleLeft(new GUIContent("Check mirrored parts",
                 "glTF says a mirrored part (a negative-scale node, typically one side of a symmetric hull) must have its winding reversed, and the " +

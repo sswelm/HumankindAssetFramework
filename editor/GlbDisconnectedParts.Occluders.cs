@@ -59,9 +59,11 @@ public static partial class GlbDisconnectedParts
 
         // THE MODEL'S FRAME ONCE (2026-10-27): ModelBelly samples every mesh node of the file, and every group did it for itself
         // (40 s summed over the Saleg's 22 groups). The frame read from the file is the same for every group, so it is read
-        // once; a file that yields no samples is measured per group on the group's own vertices, as before.
+        // once; a file that yields no samples is measured per group on the group's own vertices, as before - which is
+        // every vertex of the buffers its parts point into, each as many times as the gather used to hold it
+        // (`realCount` and `ghostWeight`: see FallbackBellyFrame).
         bool bellyRead, bellyFromFile; int bellyLength, bellyWidth; double bellyCentre, bellyY, bellyFloor;
-        internal void Belly(JArray nodes, JArray meshes, Accessors reader, List<Vec3> fallback, out int lengthAxis, out int widthAxis, out double centreW, out double bellyYOut, out double floorY)
+        internal void Belly(JArray nodes, JArray meshes, Accessors reader, List<Vec3> fallback, int realCount, int[] ghostWeight, out int lengthAxis, out int widthAxis, out double centreW, out double bellyYOut, out double floorY)
         {
             lock (gate)
             {
@@ -75,7 +77,7 @@ public static partial class GlbDisconnectedParts
                 }
                 if (bellyFromFile) { lengthAxis = bellyLength; widthAxis = bellyWidth; centreW = bellyCentre; bellyYOut = bellyY; floorY = bellyFloor; return; }
             }
-            FallbackBellyFrame(fallback, out lengthAxis, out widthAxis, out centreW, out bellyYOut, out floorY);
+            FallbackBellyFrame(fallback, realCount, ghostWeight, out lengthAxis, out widthAxis, out centreW, out bellyYOut, out floorY);
         }
 
         // THE FILE IN ONE RAY TREE (2026-11-24, the hidden twins - GlbDisconnectedParts.Covered.cs): every node read, one

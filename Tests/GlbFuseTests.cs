@@ -2755,7 +2755,7 @@ public class GlbFuseTests
         var first = new List<GlbDisconnectedParts.Vec3> {
             new GlbDisconnectedParts.Vec3(), new GlbDisconnectedParts.Vec3 { X = 4, Y = 2, Z = 1 }, new GlbDisconnectedParts.Vec3()
         };
-        cache.Belly(nodes, meshes, new GlbDisconnectedParts.Accessors(root, cache.Bin), first, out int length, out int width, out double centre, out double belly, out double floor);
+        cache.Belly(nodes, meshes, new GlbDisconnectedParts.Accessors(root, cache.Bin), first, first.Count, null, out int length, out int width, out double centre, out double belly, out double floor);
         Assert.Equal(0, length); Assert.Equal(2, width); Assert.Equal(0.5, centre, 9); Assert.Equal(0.5, belly, 9); Assert.Equal(0.1, floor, 9);
         var second = new List<GlbDisconnectedParts.Vec3> {
             new GlbDisconnectedParts.Vec3 { Y = 10, Z = 10 }, new GlbDisconnectedParts.Vec3 { X = 1, Y = 18, Z = 30 }, new GlbDisconnectedParts.Vec3 { Y = 10, Z = 10 }
@@ -2763,7 +2763,7 @@ public class GlbFuseTests
         var reader = new GlbDisconnectedParts.Accessors(root, cache.Bin);
         var allocated = (Func<long>)Delegate.CreateDelegate(typeof(Func<long>), typeof(GC).GetMethod("GetAllocatedBytesForCurrentThread"));
         long before = allocated();
-        cache.Belly(nodes, meshes, reader, second, out length, out width, out centre, out belly, out floor);
+        cache.Belly(nodes, meshes, reader, second, second.Count, null, out length, out width, out centre, out belly, out floor);
         long bytes = allocated() - before;
         Assert.Equal(2, length); Assert.Equal(0, width); Assert.Equal(0.5, centre, 9); Assert.Equal(12, belly, 9); Assert.Equal(10.4, floor, 9);
         Assert.Equal(1, GlbDisconnectedParts.CountsOf(source).BellyReads);
@@ -2905,8 +2905,9 @@ public class GlbFuseTests
 
     // ---- parts that share their vertex buffers (2026-12-02, the Barbaros) ----
     // The Workshop's Split writes a child as an index accessor of its own into the PARENT's vertex accessors: 2,035
-    // children of one mesh, and the fuse gathered each as the 86,867 or 138,456 vertices of the buffer it points into -
-    // 178 million vertices for a file that holds 242,683, the editor at 24.6 GB. The same parts in that form: ONE
+    // children over six buffers, and the fuse gathered nearly every one as the 138,456, 86,867 or 15,752 vertices of
+    // the buffer it points into - 178 million vertices between the 20 groups for a file that holds 242,683, the
+    // editor at 24.6 GB. The same parts in that form: ONE
     // POSITION accessor (and one NORMAL accessor when every part has normals) holding every part's vertices one after
     // another, each part a node whose primitive names its own vertices in it.
     static byte[] BuildSharedGlb(params Part[] parts)
@@ -2970,8 +2971,9 @@ public class GlbFuseTests
     }
 
     // what the fuse says of its result: not how long it took, nor how many of the SOURCE's accessors the written file
-    // left out (one buffer for all or one per part is the very thing these fixtures vary)
-    static List<string> DetailsWithoutTimings(GlbDisconnectedParts.Result r) => r.Details.Where(d => !d.StartsWith("timing:") && !d.StartsWith("Compacted: ")).ToList();
+    // left out, nor what it held of the buffers beside what it names (one buffer for all or one per part is the very
+    // thing these fixtures vary)
+    static List<string> DetailsWithoutTimings(GlbDisconnectedParts.Result r) => r.Details.Where(d => !d.StartsWith("timing:") && !d.StartsWith("Compacted: ") && !d.StartsWith("shared buffers: ")).ToList();
 
     static Part[] FiveQuadsInARow() => Enumerable.Range(0, 5).Select(i => Quad(((char)('A' + i)).ToString(), i, i + 1, 0, 1, 0)).ToArray();
 
@@ -3075,9 +3077,20 @@ public class GlbFuseTests
     {
         // five parts over one 20-vertex buffer: each vertex is named by one of them and stood as a ghost in the other
         // four copies - 20 ghosts, once each, where the old gather held 80
-        Assert.Equal(20, GlbDisconnectedParts.FuseNodes(BuildSharedGlb(FiveQuadsInARow()), new[] { 0, 1, 2, 3, 4 }, 0.0).GhostVertices);
-        // buffers of their own, every vertex named: none
-        Assert.Equal(0, GlbDisconnectedParts.FuseNodes(BuildGlb(FiveQuadsInARow()), new[] { 0, 1, 2, 3, 4 }, 0.0).GhostVertices);
+        var five = GlbDisconnectedParts.FuseNodes(BuildSharedGlb(FiveQuadsInARow()), new[] { 0, 1, 2, 3, 4 }, 0.0);
+        Assert.Equal(20, five.GhostVertices);
+        // ...and the report says what was held, in the last line of the fuse's own: the first counts only what the triangles name
+        Assert.Equal("shared buffers: 20 vertices named by this group's triangles; 20 more were kept for the weld and are not written (1 buffer(s), each once per matrix it is read with)", five.Details.Last(d => !d.StartsWith("Compacted: ")));
+        // buffers of their own, every vertex named: none, and no such line
+        var ownFive = GlbDisconnectedParts.FuseNodes(BuildGlb(FiveQuadsInARow()), new[] { 0, 1, 2, 3, 4 }, 0.0);
+        Assert.Equal(0, ownFive.GhostVertices);
+        Assert.DoesNotContain(ownFive.Details, d => d.StartsWith("shared buffers: "));
+        // two of the five, the first under a matrix of its own: the buffer is kept once for EACH matrix it is read
+        // with (2 x 16 it does not name there) - "once" is per buffer and matrix, and per group
+        var moved = FiveQuadsInARow(); moved[0].Translation = new double[] { 0, 0, 7 };
+        var twoMatrices = GlbDisconnectedParts.FuseNodes(BuildSharedGlb(moved), new[] { 0, 1 }, 0.0);
+        Assert.Equal(32, twoMatrices.GhostVertices);
+        Assert.Equal("shared buffers: 8 vertices named by this group's triangles; 32 more were kept for the weld and are not written (1 buffer(s), each once per matrix it is read with)", twoMatrices.Details.Last(d => !d.StartsWith("Compacted: ")));
         // a mesh with ONE loose vertex, 100 away: one ghost, not a second copy of the mesh's other four - and it
         // still stretches the length the weld is a share of, as it did when it was gathered with the rest:
         // 5 permille of 100 closes the 0.3 gap to B, where 5 permille of the two plates' own 2.3 would not
@@ -3094,7 +3107,8 @@ public class GlbFuseTests
     {
         // three quads in a row: the middle one shares all four vertices, but it is a third of the group - the lap test
         // leaves out a part that holds a quarter of the group's vertices or more (the plate, not the strip). Counted
-        // against the lists with the buffer's ghosts in them (12 more) it was a sixth, and was listed.
+        // against the lists with the kept vertices in them (12 more) it would be a sixth, and listed. (The old gather
+        // did not list it either: there each part held a third of 36.)
         Part[] Parts() => new[] { Quad("A", 0, 1, 0, 1, 0), Quad("B", 1, 2, 0, 1, 0), Quad("C", 2, 3, 0, 1, 0) };
         var shared = GlbDisconnectedParts.FuseNodes(BuildSharedGlb(Parts()), new[] { 0, 1, 2 }, 0.0);
         var own = GlbDisconnectedParts.FuseNodes(BuildGlb(Parts()), new[] { 0, 1, 2 }, 0.0);
@@ -3104,8 +3118,8 @@ public class GlbFuseTests
     }
 
     [Theory]
-    [InlineData(1)]     // the parts name 8 of 16 vertices: the stamps are walked
-    [InlineData(200)]   // 8 of 808: the parts' own few vertices are sorted
+    [InlineData(1)]     // each part names 4 of 16 vertices: the stamps are walked
+    [InlineData(200)]   // 4 of 1,608: the part's own few vertices are sorted
     public void Written_vertices_keep_their_source_order_whatever_share_of_its_buffer_a_part_names(int fillersEachSide)
     {
         // P's and Q's triangles name their HIGHEST vertex first, and both parts sit in the middle of the buffer: the
@@ -3155,6 +3169,249 @@ public class GlbFuseTests
         Assert.Equal(10, unindexed.VerticesBefore); Assert.Equal(4, unindexed.OutputTriangles);
         AssertSameWrittenMesh(indexed.Bytes, unindexed.Bytes, "Soup_Fused");
         Assert.Equal(DetailsWithoutTimings(indexed), DetailsWithoutTimings(unindexed));
+    }
+
+    // a node beside the group whose POSITION accessor is sparse: the file's frame cannot be read (one primitive that
+    // throws is enough), and the group is measured on its own gathered vertices instead
+    static byte[] WithAnUnreadableNode(byte[] glb)
+    {
+        var src = Read(glb);
+        var accessors = (JArray)src.Root["accessors"];
+        var sparse = (JObject)accessors[0].DeepClone();
+        sparse["sparse"] = new JObject { ["count"] = 1, ["indices"] = new JObject { ["bufferView"] = 0, ["componentType"] = 5123 }, ["values"] = new JObject { ["bufferView"] = 0 } };
+        accessors.Add(sparse);
+        var meshes = (JArray)src.Root["meshes"]; var nodes = (JArray)src.Root["nodes"];
+        meshes.Add(new JObject { ["name"] = "UnreadableMesh", ["primitives"] = new JArray { new JObject { ["attributes"] = new JObject { ["POSITION"] = accessors.Count - 1 } } } });
+        nodes.Add(new JObject { ["name"] = "Unreadable", ["mesh"] = meshes.Count - 1 });
+        ((JArray)src.Root["scenes"][0]["nodes"]).Add(nodes.Count - 1);
+        return WriteGlb(src.Root, src.Bin);
+    }
+
+    [Fact]
+    public void The_groups_own_frame_counts_a_kept_vertex_as_the_copies_the_old_gather_held()
+    {
+        // Two level plates at y 0 that face DOWN, cut from a buffer that also holds twelve vertices no triangle names,
+        // 100 below them. The file has a node that cannot be read, so the frame is the group's own vertices: the old
+        // gather held the buffer twice (two parts), 16 plate vertices and 24 loose ones - the median is among the loose
+        // ones, the plates are strays, the belly and the floor lie at -100, and a level plate 100 above the floor is a
+        // deck and is turned to face up. With each kept vertex counted once (16 against 12) the plates were the model,
+        // the floor was at their own height, and they stayed as they were.
+        var loose = Enumerable.Range(0, 12).SelectMany(i => new float[] { 0.1f * i, -100 + 0.01f * i, 0.5f }).ToArray();
+        Part Plate(string name, float x0) => new Part { Name = name, Positions = new float[] { x0, 0, 0,  x0 + 1, 0, 0,  x0 + 1, 0, 1,  x0, 0, 1 }, Indices = new[] { 0, 1, 2,  0, 2, 3 } };
+        var a = Plate("A", 0); var b = Plate("B", 2);
+        var shared = GlbDisconnectedParts.FuseNodes(WithAnUnreadableNode(BuildSharedGlb(a, b, new Part { Name = "Loose", Positions = loose })), new[] { 0, 1 }, 0.0);
+        Assert.Equal(8, shared.VerticesBefore); Assert.Equal(20, shared.GhostVertices);
+        Assert.Contains("frame: length along X, side centre 0.5, belly height -99.97 (the model's, fused or not)", shared.Details);
+        Assert.Equal(new uint[] { 0, 2, 1,  0, 3, 2,  4, 6, 5,  4, 7, 6 }, WrittenMesh(shared.Bytes, "A_Fused")[0].Indices);   // both turned
+        // the oracle: each part with a 20-vertex buffer of its own, every kept vertex one copy - 40 samples either way
+        float[] Whole() => a.Positions.Concat(b.Positions).Concat(loose).ToArray();
+        var own = GlbDisconnectedParts.FuseNodes(WithAnUnreadableNode(BuildGlb(new Part { Name = "A", Positions = Whole(), Indices = a.Indices }, new Part { Name = "B", Positions = Whole(), Indices = b.Indices.Select(i => i + 4).ToArray() })), new[] { 0, 1 }, 0.0);
+        Assert.Equal(32, own.GhostVertices);
+        AssertSameWrittenMesh(own.Bytes, shared.Bytes, "A_Fused");
+        Assert.Equal(DetailsWithoutTimings(own), DetailsWithoutTimings(shared));
+        // ...and without the unreadable node the frame is the file's, whatever the group holds
+        var readable = GlbDisconnectedParts.FuseNodes(BuildSharedGlb(a, b, new Part { Name = "Loose", Positions = loose }), new[] { 0, 1 }, 0.0);
+        Assert.DoesNotContain(readable.Details, d => d.Contains("belly height -99.97"));
+    }
+
+    [Fact]
+    public void The_groups_own_frame_counts_its_samples_by_copies_where_it_asks_for_eight()
+    {
+        // The frame drops stray samples only when it has more than eight, and only if eight remain. A triangle that
+        // two parts both name (six copies, each a part's own), and two vertices neither names: one beside the triangle,
+        // one 1000 above it - two copies each in the old lists, ten samples. The far one is a stray (the median is on
+        // the triangle, 0.71 from its corners), eight remain, and the belly is a quarter of the way from 0 to 0.2.
+        // Kept once each they are EIGHT entries: counted as entries nothing is dropped (not more than eight), or the
+        // seven that remain are too few, and the belly is at 250.
+        float[] five = { 0, 0, 0,  1, 0, 0,  0, 0, 1,   0.5f, 0.2f, 0.5f,   0.5f, 1000, 0.5f };
+        // BuildSharedGlb adds the vertices before a part to its indices: B has none of its own and names A's (-5 .. -3)
+        var shared = GlbDisconnectedParts.FuseNodes(WithAnUnreadableNode(BuildSharedGlb(
+            new Part { Name = "A", Positions = five, Indices = new[] { 0, 1, 2 } }, new Part { Name = "B", Positions = new float[0], Indices = new[] { -5, -3, -4 } })), new[] { 0, 1 }, 0.0);
+        Assert.Equal(6, shared.VerticesBefore); Assert.Equal(2, shared.GhostVertices);
+        Assert.Contains("frame: length along X, side centre 0.5, belly height 0.05 (the model's, fused or not)", shared.Details);
+        // the oracle: a buffer of its own for each part, every kept vertex one copy - ten entries, ten samples
+        var own = GlbDisconnectedParts.FuseNodes(WithAnUnreadableNode(BuildGlb(
+            new Part { Name = "A", Positions = five, Indices = new[] { 0, 1, 2 } }, new Part { Name = "B", Positions = five, Indices = new[] { 0, 2, 1 } })), new[] { 0, 1 }, 0.0);
+        Assert.Equal(4, own.GhostVertices);
+        Assert.Equal(own.Details.First(d => d.StartsWith("frame: ")), shared.Details.First(d => d.StartsWith("frame: ")));
+        AssertSameWrittenMesh(own.Bytes, shared.Bytes, "A_Fused");
+    }
+
+    [Fact]
+    public void The_files_frame_counts_its_samples_not_their_areas_where_it_asks_for_eight()
+    {
+        // ...and the frame read from the FILE stays as it was: its weights are areas, and a sample is one sample. A
+        // plate of area 50 and, 500 above it, a part of area 2 that is not fused: six samples, not more than eight,
+        // so nothing is dropped as a stray and the height range runs 0..500 (4 % of the area is above the 99th
+        // percentile's reach of 1 %) - the belly a quarter up, at 125. Counted by weight (52) the far part would be a
+        // stray and the belly 0.
+        var plate = new Part { Name = "Plate", Positions = new float[] { 0, 0, 0,  10, 0, 0,  0, 0, 10 }, Indices = new[] { 0, 2, 1 } };
+        var above = new Part { Name = "Above", Positions = new float[] { 0, 500, 0,  2, 500, 0,  0, 500, 2 }, Indices = new[] { 0, 2, 1 } };
+        var r = GlbDisconnectedParts.FuseNodes(BuildGlb(plate, above), new[] { 0 }, 0.0);
+        Assert.Contains("frame: length along X, side centre 5, belly height 125 (the model's, fused or not)", r.Details);
+    }
+
+    [Fact]
+    public void Shared_buffers_are_fused_to_the_same_bytes_by_the_managed_weld_and_the_native_one()
+    {
+        // the kept vertices go to the weld as positions like any other, and Unity welds with the native kernel
+        // (hafkernels.dll): the fixtures of this section through both, to the byte
+        Assert.True(HafNativeKernels.Available, HafNativeKernels.Status);
+        var b = Quad("B", 5.2f, 6.2f, 0, 1, 0); b.Translation = new double[] { -4, 0, 0 };
+        var cases = new List<(byte[] src, int[] nodes, double weld)>
+        {
+            (BuildSharedGlb(FiveQuadsInARow()), new[] { 0, 1, 2, 3, 4 }, 0.0),
+            (BuildSharedGlb(FiveQuadsInARow()), new[] { 1, 3 }, 0.001),
+            (BuildSharedGlb(Quad("A", 0, 1, 0, 1, 0), Quad("Sliver", 1.05f, 1.10f, 0, 1, 0), Quad("B", 1.2f, 2.2f, 0, 1, 0)), new[] { 0, 2 }, 0.07),
+            (BuildSharedGlb(Quad("A", 0, 1, 0, 1, 0), Quad("Sliver", 1.05f, 1.10f, 0, 1, 0), b, Quad("C", 0, 1, 3, 4, 0)), new[] { 0, 2, 3 }, 0.015),
+            (BuildSharedGlb(Quad("A", 0, 1, 0, 1, 0), Quad("B", 1.3f, 2.3f, 0, 1, 0), Quad("Far", 99, 100, 0, 1, 0)), new[] { 0, 1 }, 0.005),
+        };
+        long weldBefore = HafNativeKernels.WeldCalls;
+        foreach (var (src, nodes, weld) in cases)
+        {
+            var native = GlbDisconnectedParts.FuseNodes(src, nodes, weld); GlbDisconnectedParts.Result managed = null;
+            Assert.True(native.GhostVertices > 0);
+            bool was = HafNativeKernels.Available;
+            HafNativeKernels.Available = false;
+            try { managed = GlbDisconnectedParts.FuseNodes(src, nodes, weld); }
+            finally { HafNativeKernels.Available = was; }
+            Assert.Equal(managed.Bytes, native.Bytes);
+            Assert.Equal(DetailsWithoutTimings(managed), DetailsWithoutTimings(native));
+        }
+        Assert.True(HafNativeKernels.WeldCalls >= weldBefore + cases.Count, "the native weld did not run");
+    }
+
+    [Fact]
+    public void A_part_whose_vertex_count_is_below_zero_and_names_nothing_is_gathered_as_nothing()
+    {
+        // a POSITION accessor that declares -3 elements under an index accessor of none: no index refuses it, nothing
+        // is gathered, and the fuse wrote the other part. "Not every vertex is named" sized the kept list by -3.
+        var src = Read(BuildGlb(Quad("A", 0, 1, 0, 1, 0), Quad("Empty", 5, 6, 0, 1, 0)));
+        var primitive = (JObject)src.Root["meshes"][1]["primitives"][0];
+        src.Root["accessors"][primitive["attributes"].Value<int>("POSITION")]["count"] = -3;
+        src.Root["accessors"][primitive.Value<int>("indices")]["count"] = 0;
+        var r = GlbDisconnectedParts.FuseNodes(WriteGlb(src.Root, src.Bin), new[] { 0, 1 }, 0.0);
+        Assert.Equal(4, r.VerticesBefore); Assert.Equal(4, r.VerticesAfter); Assert.Equal(0, r.GhostVertices);
+        AssertSameWrittenMesh(GlbDisconnectedParts.FuseNodes(BuildGlb(Quad("A", 0, 1, 0, 1, 0)), new[] { 0 }, 0.0).Bytes, r.Bytes, "A_Fused");
+    }
+
+    [Theory]
+    [InlineData("TEXCOORD_0")]
+    [InlineData("TEXCOORD_1")]   // one of the attributes that ride along
+    public void A_texture_coordinate_that_leaves_the_file_is_refused_where_no_triangle_names_the_place(string attribute)
+    {
+        // the same for the other attributes whose ends are read before the indices: twelve pairs placed so that only
+        // the LAST starts past the BIN, on parts that name four vertices each
+        var src = Read(BuildSharedGlb(Quad("A", 0, 1, 0, 1, 0), Quad("B", 1, 2, 0, 1, 0), Quad("C", 2, 3, 0, 1, 0)));
+        var accessors = (JArray)src.Root["accessors"];
+        Assert.Equal(0, src.Root["bufferViews"][0].Value<int>("byteOffset"));
+        accessors.Add(new JObject { ["bufferView"] = 0, ["byteOffset"] = src.Bin.Length - 11 * 8, ["componentType"] = 5126, ["count"] = 12, ["type"] = "VEC2" });
+        foreach (JObject mesh in (JArray)src.Root["meshes"]) ((JObject)mesh["primitives"][0]["attributes"])[attribute] = accessors.Count - 1;
+        var error = Assert.Throws<System.IO.InvalidDataException>(() => GlbDisconnectedParts.FuseNodes(WriteGlb(src.Root, src.Bin), new[] { 0 }, 0));
+        Assert.Equal("Accessor reads beyond the BIN chunk.", error.Message);
+    }
+
+    // ---- the old gather as the oracle (the review of PR #334) ----
+    // A file of one to three vertex buffers and two to seven parts, by seed. The vertices stand on a coarse grid, some
+    // exactly, some a small step off it (inside a small weld, or only inside a large one), so that welded classes hold
+    // several places; the nodes carry a scale and a translation that make every world coordinate a full double, so
+    // that the ORDER a class's places are summed in shows in the last bit. Most nodes share one matrix, as Split
+    // children share their parent's; some are shifted, some mirrored. A part names a few triangles of its buffer, or
+    // every vertex of it, or has no indices at all.
+    static (byte[] Glb, int[] Group, double Weld) SharedBufferCase(int seed)
+    {
+        var rng = new Random(seed);
+        var bin = new List<byte>();
+        var accessors = new JArray(); var views = new JArray(); var meshes = new JArray(); var nodes = new JArray(); var sceneNodes = new JArray();
+        int View(int offset, int length, int target) { views.Add(new JObject { ["buffer"] = 0, ["byteOffset"] = offset, ["byteLength"] = length, ["target"] = target }); return views.Count - 1; }
+        var translations = new[] { new[] { 0.1, 0.2, 0.3 }, new[] { 0.47, 0.2, 0.3 }, new[] { 0.1, 0.2, 0.3 } };
+        var scales = new[] { new[] { 0.7, 1.3, 0.9 }, new[] { 0.7, 1.3, 0.9 }, new[] { -0.7, 1.3, 0.9 } };
+        double[] steps = { 0.0, 0.0, 3e-4, 2e-2 };
+        int buffers = 1 + rng.Next(3);
+        var counts = new int[buffers]; var position = new int[buffers];
+        for (int b = 0; b < buffers; b++)
+        {
+            counts[b] = 3 * (2 + rng.Next(10));   // a multiple of three: a part may come without indices
+            int off = bin.Count;
+            for (int v = 0; v < counts[b]; v++)
+            {
+                // each axis steps off the grid by itself: two places of one class may differ in one coordinate only
+                float[] place = { (float)(rng.Next(3) * 0.37 + (rng.NextDouble() - 0.5) * steps[rng.Next(steps.Length)]), (float)(rng.Next(2) * 0.41 + (rng.NextDouble() - 0.5) * steps[rng.Next(steps.Length)]), (float)(rng.Next(2) * 0.53 + (rng.NextDouble() - 0.5) * steps[rng.Next(steps.Length)]) };
+                foreach (float f in place) bin.AddRange(BitConverter.GetBytes(f));
+            }
+            accessors.Add(new JObject { ["bufferView"] = View(off, counts[b] * 12, 34962), ["componentType"] = 5126, ["count"] = counts[b], ["type"] = "VEC3" });
+            position[b] = accessors.Count - 1;
+        }
+        int parts = 2 + rng.Next(6);
+        var group = new List<int>();
+        for (int p = 0; p < parts; p++)
+        {
+            int b = rng.Next(buffers), n = counts[b], kind = rng.Next(10);
+            var prim = new JObject { ["attributes"] = new JObject { ["POSITION"] = position[b] } };
+            if (kind != 0)   // 0: no indices
+            {
+                int[] indices;
+                if (kind == 1) indices = Enumerable.Range(0, n).ToArray();   // every vertex named
+                else
+                {
+                    indices = new int[3 * (1 + rng.Next(4))];
+                    for (int t = 0; t < indices.Length; t += 3)
+                    {
+                        int i0 = rng.Next(n), i1 = (i0 + 1 + rng.Next(n - 1)) % n, i2 = rng.Next(n);
+                        while (i2 == i0 || i2 == i1) i2 = (i2 + 1) % n;
+                        indices[t] = i0; indices[t + 1] = i1; indices[t + 2] = i2;
+                    }
+                }
+                int off = bin.Count; foreach (int i in indices) bin.AddRange(BitConverter.GetBytes((ushort)i));
+                while ((bin.Count & 3) != 0) bin.Add(0);
+                accessors.Add(new JObject { ["bufferView"] = View(off, indices.Length * 2, 34963), ["componentType"] = 5123, ["count"] = indices.Length, ["type"] = "SCALAR" });
+                prim["indices"] = accessors.Count - 1;
+            }
+            meshes.Add(new JObject { ["name"] = "P" + p + "Mesh", ["primitives"] = new JArray { prim } });
+            int m = rng.Next(10) < 7 ? 0 : 1 + rng.Next(2);
+            nodes.Add(new JObject { ["name"] = "P" + p, ["mesh"] = meshes.Count - 1, ["translation"] = new JArray(translations[m]), ["scale"] = new JArray(scales[m]) });
+            sceneNodes.Add(p);
+            if (rng.Next(10) < 6) group.Add(p);
+        }
+        if (group.Count == 0) group.Add(rng.Next(parts));
+        double weld = new[] { 0.0, 0.0005, 0.002, 0.02, 0.07 }[rng.Next(5)];
+        var root = new JObject
+        {
+            ["asset"] = new JObject { ["version"] = "2.0" }, ["scene"] = 0,
+            ["scenes"] = new JArray { new JObject { ["nodes"] = sceneNodes } },
+            ["nodes"] = nodes, ["meshes"] = meshes, ["accessors"] = accessors, ["bufferViews"] = views,
+            ["buffers"] = new JArray { new JObject { ["byteLength"] = bin.Count } },
+        };
+        return (WriteGlb(root, bin.ToArray()), group.ToArray(), weld);
+    }
+
+    [Fact]
+    public void The_gather_writes_the_file_that_the_gather_of_whole_accessors_wrote()
+    {
+        // 600 such files, each fused twice: as the fuse gathers now, and with every primitive's whole accessor
+        // gathered as its own vertices (GlbDisconnectedParts.GatherWholeAccessors: the fuse until 2026-12-02). The
+        // written bytes must be the same - every welded place to the last bit, every face, every refusal.
+        int kept = 0, welded = 0, severalParts = 0, refused = 0;
+        for (int seed = 0; seed < 600; seed++)
+        {
+            var (glb, group, weld) = SharedBufferCase(seed);
+            bool mirrored = seed % 3 == 0;
+            GlbDisconnectedParts.Result now = null, before = null; string nowError = null, beforeError = null;
+            try { now = GlbDisconnectedParts.FuseNodes(glb, group, weld, null, mirrored); } catch (Exception e) { nowError = e.GetType().Name + ": " + e.Message; }
+            GlbDisconnectedParts.GatherWholeAccessors = true;
+            try { before = GlbDisconnectedParts.FuseNodes(glb, group, weld, null, mirrored); } catch (Exception e) { beforeError = e.GetType().Name + ": " + e.Message; }
+            finally { GlbDisconnectedParts.GatherWholeAccessors = false; }
+            Assert.True(nowError == beforeError, $"seed {seed}: '{nowError}' where the whole accessors gave '{beforeError}'");
+            if (now == null) { refused++; continue; }
+            Assert.Equal(0, before.GhostVertices);
+            Assert.True(before.VerticesBefore >= now.VerticesBefore, $"seed {seed}: more vertices named than the accessors hold");
+            Assert.True(before.Bytes != null && now.Bytes != null && before.Bytes.SequenceEqual(now.Bytes), $"seed {seed}: the written file differs (weld {weld}, group {string.Join(",", group)})");
+            if (now.GhostVertices > 0) kept++;
+            if (now.VerticesAfter < now.VerticesBefore) welded++;
+            if (group.Length > 1) severalParts++;
+        }
+        // ...and the files are of the kind that can tell (counted when the generator was written; it is seeded)
+        Assert.Equal((554, 321, 476, 0), (kept, welded, severalParts, refused));   // vertices kept beside the named; a weld that merged; a group of several parts; refusals
     }
 
     // ---- the gather's and the weld's flat tables (GlbDisconnectedParts.Weld.cs, 2026-10-27) ----

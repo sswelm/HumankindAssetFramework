@@ -1802,6 +1802,11 @@ public static partial class GlbDisconnectedParts
     /// Saleg's 22 groups measured 36-37 s at 4, 34-35.5 s at 8, 35.7 s at 16 and 36.0 s at all 22 - above 8 the largest group's
     /// native weld slows (7.5 s -> 11 s) as the others compete for memory bandwidth, and the wall is that group's chain.</summary>
     public static int DefaultFuseGroupWorkers => Math.Max(2, Environment.ProcessorCount / 2);
+    /// <summary>TESTS ONLY, and only for a plan made on the thread that sets it (FuseNodes): gather every primitive's whole
+    /// POSITION accessor as its own vertices, as the fuse did until 2026-12-02. It is the oracle of the gather that
+    /// replaced it - the same file fused both ways must be written to the same bytes (the review of PR #334: seventeen
+    /// planted defects passed the hand-made fixtures, twelve of them changing the written file). Nothing in the editor sets it.</summary>
+    [ThreadStatic] internal static bool GatherWholeAccessors;
 
     sealed class FusePlan
     {
@@ -1810,6 +1815,7 @@ public static partial class GlbDisconnectedParts
         public List<int> Picked; public HashSet<int> FusedMeshes; public string BaseName;
         public double Weld, WeldFraction, Longest; public int MadeConsistent, OpenJudged, OpenReversed, ClosedReversed, FaceCount, CollapsedFaces, NotOrientable;
         public string LargestIslands, StitchedLine, RewoundByPart, Timing, FrameLine;
+        public string SharedLine;   // said only for a group that points into more than it names: what the fuse held beside the count in its first line
         public string MirroredLine;   // the mirrored-part check's verdicts (null unless the check ran with the option on)
         public string HiddenTwinsLine;   // what the hidden-twin pass removed and kept (null unless it found a candidate)
         public string TwinsLine, TwinsRestoredLine, AsAuthoredLine, FromAboveLine, UndersideLine, DeckDownLine;   // doubled-face diagnostics (null unless found) - appended AFTER the summary, which the Workshop shows as Details[0] (review of PR #82, P3)
@@ -1859,22 +1865,23 @@ public static partial class GlbDisconnectedParts
         Mark("parse");
 
         // 1) gather every triangle of every chosen part in WORLD space, with normal / UV / material per vertex
-        // Sized once from the accessors' counts so that no list grows and copies itself on the way, and every vertex
+        // Sized once (by what the indices can name; what is kept for the weld beside that is reserved in one step
+        // after the gather) so that no list grows and copies itself on the way, and every vertex
         // attribute kept flat: the gather used to make a double[] per normal, UV and extra attribute of every vertex and
         // allocated 3.7 GB for the Saleg's Revenge's largest group (9.7 million vertices), garbage the editor's
         // stop-the-world collector made every other group wait for (measured 2026-10-27).
         // A BUFFER ONCE, NOT ONCE PER PART (2026-12-02, the Barbaros; user: "it almost caused a system crash").
         // The Workshop's Split writes every child as its own index accessor into the PARENT's vertex accessors, and the
-        // gather copied a primitive's whole POSITION accessor: 2,035 children of one mesh, each read as the 86,867 or
-        // 138,456 vertices of the buffer it points into. 242,683 vertices in the file, 178 million gathered for the 20
-        // groups (68,674,176 for the largest, written as 43,601), the editor at 24.6 GB on a 32 GB machine and Windows
+        // gather copied a primitive's whole POSITION accessor: 2,035 children over six buffers, nearly all read as the
+        // 138,456, 86,867 or 15,752 vertices of the buffer they point into. 242,683 vertices in the file, 178 million
+        // gathered by the 20 groups between them (68,674,176 by the largest, written as 43,601), the editor at 24.6 GB on a 32 GB machine and Windows
         // paging. Now each primitive's indices are read first and only the vertices they name are gathered as the
         // part's own, in ascending order of their index: the order the written vertices always had.
         //   WHAT NO TRIANGLE NAMES WAS NEVER WRITTEN (step 7 drops it) BUT IT WAS WELDED: every copy stood in the
         //   lists, joined a weld class, weighed in its centroid and stretched `longest` - the weld distance, the
         //   coincidence radius, the twin reach, the lap distance - to the box of the whole buffer. Leaving those
         //   vertices out was the first cut of this change and 34 fused ships refused it: 16 came out different, HMS
-        //   Roberts by 256 faces, the Espana with a vertex 1.98 from where it had been (docs/Testing.md). Whether a
+        //   Roberts by 256 faces, the Espana with a normal turned over (docs/Testing.md). Whether a
         //   vertex of a part that is NOT in the group should weld the group is a question for its own change. Here
         //   the answer stays what it was: such vertices are kept ONCE per accessor and matrix, after the named ones
         //   (GhostVertices below), each with the number of copies the old gather held, and the weld sees the same
@@ -1966,7 +1973,8 @@ public static partial class GlbDisconnectedParts
                 bool everyVertex = !indexed; int usedCount = indexed ? 0 : vertCount;
                 if (indexed)
                 {
-                    // a declared count below zero is refused by the first index below, as it always was: it sizes nothing here
+                    // a declared count below zero is refused by the first index below, as it always was (and with no index
+                    // at all it gathers nothing): it sizes nothing here
                     if (usedStamp == null || usedStamp.Length < vertCount) { usedStamp = new int[Math.Max(0, vertCount)]; usedSlot = new int[Math.Max(0, vertCount)]; usedSerial = 0; }
                     if (usedList == null || usedList.Length < Math.Min(vertCount, indexCount)) usedList = new int[Math.Max(0, Math.Min(vertCount, indexCount))];
                     usedSerial++;
@@ -1977,7 +1985,10 @@ public static partial class GlbDisconnectedParts
                         if (usedStamp[idx] != usedSerial) { usedStamp[idx] = usedSerial; usedList[usedCount++] = (int)idx; }
                         tris.Add((int)idx);
                     }
-                    everyVertex = usedCount == vertCount;
+                    // (a declared count below zero with no index to refuse it: nothing to gather and nothing to keep,
+                    // as it was - "not every vertex named" would size the kept list by that count and throw)
+                    everyVertex = usedCount == vertCount || vertCount < 0 || GatherWholeAccessors;
+                    if (GatherWholeAccessors) usedCount = Math.Max(0, vertCount);   // the tests' oracle: the accessor from end to end, as it was gathered
                     if (!everyVertex)
                     {
                         // ascending, as the whole accessor was read: a walk of the stamps where the part names a fair share
@@ -2040,7 +2051,16 @@ public static partial class GlbDisconnectedParts
                 if (g.Named == null) for (int u = 0; u < block.VertCount; u++) block.NamedBy[u]++;
                 else foreach (int u in g.Named) block.NamedBy[u]++;
             }
-            var weights = new List<int>();
+            // the lists were sized for the named vertices; what is kept beside them is counted first and reserved in
+            // one step (on the Saleg's Revenge a group keeps up to five times what it names: a list that doubles its
+            // way there copies itself each time)
+            int kept = 0;
+            foreach (GhostBlock block in ghostBlocks) if (block.PartlyRead) for (int u = 0; u < block.VertCount; u++) if (block.NamedBy[u] != block.Primitives) kept = checked(kept + 1);
+            int all = checked(pos.Count + kept);
+            pos.Capacity = Math.Max(pos.Capacity, all); nrm.Capacity = Math.Max(nrm.Capacity, all); mat.Capacity = Math.Max(mat.Capacity, all);
+            uv.Capacity = Math.Max(uv.Capacity, checked(2 * all)); hasUv.Capacity = Math.Max(hasUv.Capacity, all); partOf.Capacity = Math.Max(partOf.Capacity, all);
+            for (int k = 0; k < extraNames.Count; k++) { extraValues[k].Capacity = Math.Max(extraValues[k].Capacity, checked(extraComps[k] * all)); extraHas[k].Capacity = Math.Max(extraHas[k].Capacity, all); }
+            var weights = new List<int>(kept);
             foreach (GhostBlock block in ghostBlocks)
             {
                 if (!block.PartlyRead) continue;
@@ -2057,6 +2077,9 @@ public static partial class GlbDisconnectedParts
             }
             ghostWeight = weights.ToArray();
             result.GhostVertices = ghostWeight.Length;
+            var keptBuffers = new HashSet<int>(); foreach (GhostBlock block in ghostBlocks) if (block.PartlyRead) keptBuffers.Add(block.PosAcc);
+            plan.SharedLine = string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                "shared buffers: {0} vertices named by this group's triangles; {1} more were kept for the weld and are not written ({2} buffer(s), each once per matrix it is read with)", realCount, ghostWeight.Length, keptBuffers.Count);
         }
         int faceCount = tris.Count / 3;
         result.SourceTriangles = faceCount;
@@ -2864,7 +2887,7 @@ public static partial class GlbDisconnectedParts
             }
             return true;
         }
-        fileCache.Belly(nodes, meshes, reader, pos, out int lengthAxis, out int widthAxis, out double centreW, out double bellyY, out double floorY);   // the file's frame, read once per fuse
+        fileCache.Belly(nodes, meshes, reader, pos, realCount, ghostWeight, out int lengthAxis, out int widthAxis, out double centreW, out double bellyY, out double floorY);   // the file's frame, read once per fuse
         var flip = new bool[faceCount];
         int sideJoinsKept = 0;
         int islandsMadeConsistent = 0, islandsNotOrientable = 0, asAuthoredSheets = 0, fromAboveKept = 0, reversalsVetoed = 0, sideReversalsVetoed = 0, undersidesKept = 0;
@@ -3952,6 +3975,9 @@ public static partial class GlbDisconnectedParts
         if (plan.UndersideLine != null) result.Details.Add(plan.UndersideLine);
         if (plan.DeckDownLine != null) result.Details.Add(plan.DeckDownLine);
         if (plan.HiddenTwinsLine != null) result.Details.Add(plan.HiddenTwinsLine);
+        // last of the fuse's own lines, and the one that says what the fuse HELD: the first line counts the vertices the triangles name,
+        // and the Barbaros was diagnosed from a first line that read 86867 for a part of 751
+        if (plan.SharedLine != null) result.Details.Add(plan.SharedLine);
     }
 
     // REMOVE (2026-09-18, user: "an easy way to mark a unit for removal with the Del key"): the marked nodes lose their
@@ -4099,14 +4125,22 @@ public static partial class GlbDisconnectedParts
     {
         var pts = new List<Vec3>(); var wts = new List<double>();
         ModelBellySamples(nodes, meshes, reader, pts, wts);
-        if (pts.Count == 0) { FallbackBellyFrame(fallback, out lengthAxis, out widthAxis, out centreW, out bellyY, out floorY); return; }
+        if (pts.Count == 0) { FallbackBellyFrame(fallback, fallback.Count, null, out lengthAxis, out widthAxis, out centreW, out bellyY, out floorY); return; }
         BellyFrame(pts, wts, out lengthAxis, out widthAxis, out centreW, out bellyY, out floorY);
     }
 
-    static void FallbackBellyFrame(List<Vec3> fallback, out int lengthAxis, out int widthAxis, out double centreW, out double bellyY, out double floorY)
+    // THE GROUP'S OWN VERTICES, where the file gave no frame (one primitive anywhere in it that cannot be read is
+    // enough: a sparse accessor, a buffer other than the BIN). The list was every copy the gather held, each counted
+    // once. Since the gather holds a shared buffer once (2026-12-02), a vertex past `realCount` stands for
+    // `ghostWeight` copies, and it is weighed and COUNTED as that many: the percentiles then fall where they fell, and
+    // the two gates of eight samples open where they opened. Found by the review of PR #334 - with every entry at one,
+    // a file with a sparse node beside the group got another belly height (a copy of the Project 50 with such a node
+    // added: 123,679 written vertices where master wrote 123,661).
+    static void FallbackBellyFrame(List<Vec3> fallback, int realCount, int[] ghostWeight, out int lengthAxis, out int widthAxis, out double centreW, out double bellyY, out double floorY)
     {
-        var wts = new List<double>(fallback.Count); foreach (Vec3 _ in fallback) wts.Add(1.0);
-        BellyFrame(fallback, wts, out lengthAxis, out widthAxis, out centreW, out bellyY, out floorY);
+        var wts = new List<double>(fallback.Count);
+        for (int v = 0; v < fallback.Count; v++) wts.Add(ghostWeight != null && v >= realCount ? ghostWeight[v - realCount] : 1.0);
+        BellyFrame(fallback, wts, out lengthAxis, out widthAxis, out centreW, out bellyY, out floorY, ghostWeight != null);
     }
 
     static void ModelBellySamples(JArray nodes, JArray meshes, Accessors reader, List<Vec3> pts, List<double> wts)
@@ -4153,11 +4187,14 @@ public static partial class GlbDisconnectedParts
         catch (Exception) { pts.Clear(); wts.Clear(); }
     }
 
-    static void BellyFrame(List<Vec3> pts, List<double> wts, out int lengthAxis, out int widthAxis, out double centreW, out double bellyY, out double floorY)
+    // `samplesAreCopies`: the weights are whole numbers of copies (the fallback's), and a sample counts as that many
+    // where the samples are counted; else a sample is one sample whatever its weight (an area)
+    static void BellyFrame(List<Vec3> pts, List<double> wts, out int lengthAxis, out int widthAxis, out double centreW, out double bellyY, out double floorY, bool samplesAreCopies = false)
     {
+        double Samples(List<double> weights) { if (!samplesAreCopies) return weights.Count; double n = 0; foreach (double w in weights) n += w; return n; }
         // STRAY GEOMETRY (2026-09-17, the SS Romanic's anchor chain 3 km off): a sample farther from the area-weighted
         // median centre than 4x the area-weighted median distance is not the model, and is dropped
-        if (pts.Count > 8)
+        if (Samples(wts) > 8)
         {
             var mid = new Vec3 { X = WeightedPercentile(pts, wts, 0, 0.5), Y = WeightedPercentile(pts, wts, 1, 0.5), Z = WeightedPercentile(pts, wts, 2, 0.5) };
             var dist = new List<double>(pts.Count); foreach (Vec3 q in pts) dist.Add(FLen(FSub(q, mid)));
@@ -4166,7 +4203,7 @@ public static partial class GlbDisconnectedParts
             {
                 var kp = new List<Vec3>(pts.Count); var kw = new List<double>(pts.Count);
                 for (int i = 0; i < pts.Count; i++) if (dist[i] <= cut) { kp.Add(pts[i]); kw.Add(wts[i]); }
-                if (kp.Count >= 8) { pts = kp; wts = kw; }
+                if (Samples(kw) >= 8) { pts = kp; wts = kw; }
             }
         }
         if (pts.Count == 0) { lengthAxis = 0; widthAxis = 2; centreW = 0; bellyY = 0; floorY = 0; return; }

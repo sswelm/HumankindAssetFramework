@@ -8,24 +8,32 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 - **Model Fuser: a file cut by Split no longer fills the machine's memory** (2026-12-02, user on the Barbaros: "it
   almost caused a system crash despite CPU not getting higher than 30%"). The Model Cutter's Split writes each child
   as its own triangle list over the vertices of the mesh it was cut from, and the Fuser read that whole vertex buffer
-  once for every part. The Barbaros has 242,683 vertices in 2,035 parts; the Fuser held 178 million, Unity reached
-  24.6 GB on a 32 GB machine and Windows started paging. The Fuser now holds a buffer once.
+  once for every part. The Barbaros has 242,683 vertices in 2,035 parts; its 20 groups read 178 million between them,
+  Unity reached 24.6 GB on a 32 GB machine and Windows started paging. The Fuser now holds a buffer once per group.
   - **The fused file does not change.** Fused again, the Barbaros comes out byte for byte as the file the Fuser wrote
-    before, and so do all 34 ships with saved fuse groups. There is no need to fuse anything again.
-  - **Memory and time**, measured outside Unity on the same machine: the Barbaros (its 20 groups of that day) in 2.2 s
-    with 0.9 GB at the peak. An older copy of the same ship with 12 groups: 26.4 s and 5.4 GB before, 1.6 s and 0.8 GB
-    after. The 34 ships together: 314 s before, 211 s after. 25 of them held more vertices than their triangles use;
-    the others cost what they did. Inside Unity nothing was timed: the next fuse report's `timing:` lines say it.
+    before, and so do all 34 ships with saved fuse groups at weld 0. At other weld settings, with other groups, and
+    on Split aircraft and vehicles, 117 more comparisons came out the same. There is no need to fuse anything again.
+  - **Memory and time**, measured outside Unity on the same machine: the Barbaros (its 20 groups of that day) in about
+    2 s with 0.8 to 1.0 GB at the peak. The same file with its 12 groups of the day before: 26.4 s and 5.4 GB before,
+    1.6 s and 0.8 GB after. The 34 ships together: 294 to 314 s before, 185 to 211 s after. 25 of them held more
+    vertices than their triangles use; the others cost what they did, within a tenth either way. A ship whose cost is
+    not in this step keeps it: the Saleg's Revenge still peaks at 9 to 12 GB. Inside Unity nothing was timed: the next
+    fuse report's `timing:` lines say it.
   - **The summary line's first number is now the vertices the parts really have**: `5919 -> 5794 verts` where it
-    read `1303005 -> 5794`. The Bake Tests' Workshop row records that number, so two of its goldens
-    (`sikorsky_ilya_muromets_split`, `jurassic_the_hunted_gatling_gun_vehiclelab_roundwheels`) show red until they are
-    blessed again: delete the two files under `Tools/workshop_golden` and run the row. Nothing else in those rows moved.
-  - **The lap/trim strip warning names fewer parts on such files.** It counted the buffer's other vertices as each
-    part's own, so every part read `100% verts shared`. On the Barbaros it now names 379 parts where it named 426;
-    on 10 of the 34 ships the list changes, by 1 to 19 parts. The warning is advice and changes nothing in the file.
+    read `1303005 -> 5794`. A group cut from a larger mesh ends its report with a `shared buffers:` line that says how
+    many more vertices the fuse kept for the weld. The Bake Tests' Workshop row records the first number, so two of
+    its goldens (`sikorsky_ilya_muromets_split`, `jurassic_the_hunted_gatling_gun_vehiclelab_roundwheels`) show red
+    until they are blessed again: delete the two files under `Tools/workshop_golden` and run the row. Nothing else in
+    those rows moved.
+  - **The lap/trim strip warning names other parts on such files.** It counted the buffer's other vertices as each
+    part's own, so on the Barbaros every listed part read `100% verts shared`. It now names 379 parts there where it
+    named 426; on 10 of the 34 ships the list changes, by 1 to 19 parts (seven ships fewer, three more). The warning
+    is advice and changes nothing in the file.
   - **The weld distance is still a share of the whole mesh's length for parts cut by Split**, not of the group's.
-    That is what it has always been for such parts, though the dial said "each group's length"; the tooltip now says
-    so. Parts with vertices of their own are measured by their group, as before.
+    That is what it has always been for such parts, though the dial said "each group's length"; the tooltip and the
+    report's header now say so. Parts with vertices of their own are measured by their group, as before.
+  - **Not changed:** the Fuser's list still shows a Split child with the vertex count of the whole mesh it was cut
+    from, so "Hide parts under (verts)" does not hide such parts.
 
 - **Fuser deck correction:** a covered face lying back-to-back on an opaque deck keeps its winding when the rest
   of its sheet turns. A transparent patch in the same fuse group no longer prevents a down-facing deck from
