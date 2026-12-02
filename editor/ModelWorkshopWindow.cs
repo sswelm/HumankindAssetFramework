@@ -772,7 +772,8 @@ public abstract class ModelWorkshopWindow : EditorWindow
             var fuseGroups = rows.Where(r => !string.IsNullOrEmpty(r.fuse)).Select(r => r.fuse).Distinct().OrderBy(g => g).ToList();
             weldPermille = EditorGUILayout.Slider(new GUIContent("Fuse — weld seams closer than (‰ of each group's length)",
                 "When fusing, vertices of a ⊕ group closer than this (in thousandths of THAT GROUP's longest extent — a group of small parts " +
-                "spread along the whole ship welds as widely as the hull does) become ONE vertex — " +
+                "spread along the whole ship welds as widely as the hull does; for parts the Cutter's Split cut from one mesh it is that " +
+                "whole mesh's extent, since the children share its vertices) become ONE vertex — " +
                 "so plates that merely touch turn into one connected surface (a UV seam or a hard edge keeps its own vertex; connectivity is by " +
                 "position regardless). START AT 0 = only exactly coincident positions merge — the Teutonic's plates already touch exactly, and " +
                 "that alone found and fixed its hole. Raise it only for sources whose plates leave gaps, knowing that every triangle smaller " +

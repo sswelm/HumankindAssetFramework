@@ -33,6 +33,7 @@ public static partial class GlbDisconnectedParts
         public bool Changed => NodesSplit > 0;
         // FUSE (2026-09-15) — what the weld and the winding pass did, so the Workshop can say it in one line
         public int VerticesBefore, VerticesAfter, IslandsBefore, IslandsAfter, FacesRewound;
+        public int GhostVertices;   // a fuse only: vertices of the parts' buffers that no triangle of the group names, kept once each for the weld (they are in no other count and are never written)
         public int HiddenFacesRemoved;   // faces left out because they lay exactly on a face wound the other way where no camera above the horizon sees them (GlbDisconnectedParts.Covered.cs); SourceTriangles = OutputTriangles + this
         public readonly List<string> IslandLines = new List<string>();   // EVERY sheet's verdict, largest first (the report; Details keeps the largest six for the status)
         public int FusedNodeIndex = -1; public string FusedNodeName;   // the appended shell (a fuse only): the output sidecar names it with its group's letter
@@ -1541,7 +1542,8 @@ public static partial class GlbDisconnectedParts
     // per-island facing test can see that a 1,609-face plate region is glued on the wrong way round along a
     // 26-edge seam — the hole in the hull — and any reduction opens gaps because the plates share no vertices.
     // Fusing at the SOURCE fixes every pipeline downstream: the chosen parts become one mesh; positions within
-    // `weldFraction` of the fused parts' longest extent (the GROUP's, not the model's) are one vertex (attributes permitting — a UV seam or a hard-edge
+    // `weldFraction` of the fused parts' longest extent (the GROUP's, not the model's - but for a Split child the extent of the buffers it
+    // points into, the mesh it was cut from: see the gather) are one vertex (attributes permitting — a UV seam or a hard-edge
     // normal keeps its own vertex, while CONNECTIVITY is by position regardless); each welded island is made
     // consistent by MAJORITY (orientation parity propagated across every two-face edge, the minority reversed);
     // and direction is judged where it can be: an OPEN sheet (any boundary edge — a deck, a bulwark, a plating
@@ -1861,8 +1863,26 @@ public static partial class GlbDisconnectedParts
         // attribute kept flat: the gather used to make a double[] per normal, UV and extra attribute of every vertex and
         // allocated 3.7 GB for the Saleg's Revenge's largest group (9.7 million vertices), garbage the editor's
         // stop-the-world collector made every other group wait for (measured 2026-10-27).
+        // A BUFFER ONCE, NOT ONCE PER PART (2026-12-02, the Barbaros; user: "it almost caused a system crash").
+        // The Workshop's Split writes every child as its own index accessor into the PARENT's vertex accessors, and the
+        // gather copied a primitive's whole POSITION accessor: 2,035 children of one mesh, each read as the 86,867 or
+        // 138,456 vertices of the buffer it points into. 242,683 vertices in the file, 178 million gathered for the 20
+        // groups (68,674,176 for the largest, written as 43,601), the editor at 24.6 GB on a 32 GB machine and Windows
+        // paging. Now each primitive's indices are read first and only the vertices they name are gathered as the
+        // part's own, in ascending order of their index: the order the written vertices always had.
+        //   WHAT NO TRIANGLE NAMES WAS NEVER WRITTEN (step 7 drops it) BUT IT WAS WELDED: every copy stood in the
+        //   lists, joined a weld class, weighed in its centroid and stretched `longest` - the weld distance, the
+        //   coincidence radius, the twin reach, the lap distance - to the box of the whole buffer. Leaving those
+        //   vertices out was the first cut of this change and 34 fused ships refused it: 16 came out different, HMS
+        //   Roberts by 256 faces, the Espana with a vertex 1.98 from where it had been (docs/Testing.md). Whether a
+        //   vertex of a part that is NOT in the group should weld the group is a question for its own change. Here
+        //   the answer stays what it was: such vertices are kept ONCE per accessor and matrix, after the named ones
+        //   (GhostVertices below), each with the number of copies the old gather held, and the weld sees the same
+        //   places with the same weights. Named by no triangle, they are written nowhere and counted as no part's own.
         var picked = nodeIndices.Distinct().ToList();
         CountGathered(nodes, meshes, reader, picked, out int totalVertices, out int totalIndices);
+        int[] usedStamp = null, usedSlot = null, usedList = null; int usedSerial = 0;   // per source vertex: the primitive that last named it, and its place in the lists; grown to the largest accessor read
+        var gathered = new List<GatheredPrimitive>();   // every primitive read, in the order read: the order the copies stood in
         var pos = new List<Vec3>(totalVertices); var nrm = new List<Vec3?>(totalVertices); var mat = new List<int>(totalVertices);
         var uv = new List<double>(2 * totalVertices); var hasUv = new List<bool>(totalVertices);   // two per vertex, (0,0) where the part had no TEXCOORD_0
         var partOf = new List<int>(totalVertices);   // which chosen part each vertex came from (the lap-strip warning below)
@@ -1926,8 +1946,54 @@ public static partial class GlbDisconnectedParts
                 double[] normalMatrix = NormalMatrix(world);   // inverse transpose: a (2,1,1) scale turned a sloped normal 35° off the surface through the plain matrix (review of 3052ed0)
                 int baseV = pos.Count;
                 var element = new double[4];   // one element's components, decoded in place for every vertex of the primitive
-                for (uint v = 0; v < vertCount; v++)
+                // What the gather of every vertex refused, it still refuses, with the same words: an attribute's view,
+                // stride and component errors are raised by its first element and a range that leaves the BIN by its
+                // last, so those two are read for every attribute, in the order the vertices were read, before the indices.
+                if (vertCount > 0)
+                    foreach (uint v in vertCount > 1 ? new[] { 0u, (uint)(vertCount - 1) } : new[] { 0u })
+                    {
+                        reader.Position(posAcc, v);
+                        if (nAcc >= 0) reader.Vector(nAcc, v, 3, element);
+                        if (uvAcc >= 0) reader.Vector(uvAcc, v, 2, element);
+                        for (int k = 0; k < extraAcc.Length; k++) if (extraAcc[k] >= 0) reader.Vector(extraAcc[k], v, extraComps[k], element);
+                    }
+                bool indexed = primitive["indices"] != null;
+                int indexAcc = indexed ? primitive.Value<int>("indices") : -1;
+                int indexCount = indexed ? reader.Count(indexAcc) : vertCount;
+                if (indexCount % 3 != 0) throw new InvalidDataException("Triangle primitive index count is not divisible by three.");
+                int triStart = tris.Count;
+                // the indices as stored, and which vertices they name; `tris` holds the SOURCE index until the vertices have their places
+                bool everyVertex = !indexed; int usedCount = indexed ? 0 : vertCount;
+                if (indexed)
                 {
+                    // a declared count below zero is refused by the first index below, as it always was: it sizes nothing here
+                    if (usedStamp == null || usedStamp.Length < vertCount) { usedStamp = new int[Math.Max(0, vertCount)]; usedSlot = new int[Math.Max(0, vertCount)]; usedSerial = 0; }
+                    if (usedList == null || usedList.Length < Math.Min(vertCount, indexCount)) usedList = new int[Math.Max(0, Math.Min(vertCount, indexCount))];
+                    usedSerial++;
+                    for (uint i = 0; i < indexCount; i++)
+                    {
+                        uint idx = reader.Index(indexAcc, i);
+                        if (idx >= vertCount) throw new InvalidDataException("Primitive index exceeds its POSITION accessor.");
+                        if (usedStamp[idx] != usedSerial) { usedStamp[idx] = usedSerial; usedList[usedCount++] = (int)idx; }
+                        tris.Add((int)idx);
+                    }
+                    everyVertex = usedCount == vertCount;
+                    if (!everyVertex)
+                    {
+                        // ascending, as the whole accessor was read: a walk of the stamps where the part names a fair share
+                        // of the buffer, a sort of its own few vertices where the buffer is the whole ship's
+                        if ((long)usedCount * 64 >= vertCount) { int n = 0; for (int v = 0; v < vertCount; v++) if (usedStamp[v] == usedSerial) usedList[n++] = v; }
+                        else Array.Sort(usedList, 0, usedCount);
+                    }
+                }
+                else for (int i = 0; i < indexCount; i++) tris.Add(i);
+                int[] named = null;
+                if (!everyVertex) { named = new int[usedCount]; Array.Copy(usedList, named, usedCount); }
+                gathered.Add(new GatheredPrimitive { PosAcc = posAcc, World = world, VertCount = vertCount, BaseV = baseV, Named = named });
+                for (int u = 0; u < usedCount; u++)
+                {
+                    uint v = everyVertex ? (uint)u : (uint)usedList[u];
+                    if (!everyVertex) usedSlot[v] = pos.Count;
                     pos.Add(XForm(world, reader.Position(posAcc, v)));
                     if (nAcc >= 0) { reader.Vector(nAcc, v, 3, element); nrm.Add(XFormDir(normalMatrix, new Vec3 { X = element[0], Y = element[1], Z = element[2] })); }
                     else nrm.Add(null);
@@ -1942,29 +2008,65 @@ public static partial class GlbDisconnectedParts
                         else { for (int c = 0; c < comps; c++) values.Add(0.0); extraHas[k].Add(false); }
                     }
                 }
-                bool indexed = primitive["indices"] != null;
-                int indexAcc = indexed ? primitive.Value<int>("indices") : -1;
-                int indexCount = indexed ? reader.Count(indexAcc) : vertCount;
-                if (indexCount % 3 != 0) throw new InvalidDataException("Triangle primitive index count is not divisible by three.");
-                int triStart = tris.Count;
-                for (uint i = 0; i < indexCount; i++)
-                {
-                    uint idx = indexed ? reader.Index(indexAcc, i) : i;
-                    if (idx >= vertCount) throw new InvalidDataException("Primitive index exceeds its POSITION accessor.");
-                    tris.Add(baseV + (int)idx);
-                }
+                for (int t = triStart; t < tris.Count; t++) tris[t] = everyVertex ? baseV + tris[t] : usedSlot[tris[t]];
                 if (mirrored) for (int t = triStart; t + 2 < tris.Count; t += 3) { int tmp = tris[t + 1]; tris[t + 1] = tris[t + 2]; tris[t + 2] = tmp; }
             }
         }
+        int realCount = pos.Count;   // the vertices a triangle names; what follows in the lists is named by none
+        // GHOST VERTICES: for every accessor some primitive read in part, under every matrix it is read with, each
+        // vertex that one of those primitives does NOT name, once - with the number of copies of it the old gather held
+        // that no triangle named (the primitives on that accessor and matrix, less those that name it). A vertex every
+        // one of them names has no ghost: a large mesh with a handful of loose vertices is not held twice.
+        List<GhostBlock> ghostBlocks = null; int[] ghostWeight = null;
+        if (gathered.Exists(g => g.Named != null))
+        {
+            var partlyRead = new HashSet<int>(); foreach (GatheredPrimitive g in gathered) if (g.Named != null) partlyRead.Add(g.PosAcc);
+            var blockOf = new Dictionary<string, int>(); ghostBlocks = new List<GhostBlock>();
+            foreach (GatheredPrimitive g in gathered)
+            {
+                if (!partlyRead.Contains(g.PosAcc)) continue;
+                var keyText = new System.Text.StringBuilder().Append(g.PosAcc);
+                foreach (double w in g.World) keyText.Append(':').Append(BitConverter.DoubleToInt64Bits(w));
+                string key = keyText.ToString();
+                if (!blockOf.TryGetValue(key, out int id)) { blockOf.Add(key, id = ghostBlocks.Count); ghostBlocks.Add(new GhostBlock { PosAcc = g.PosAcc, World = g.World, VertCount = g.VertCount }); }
+                g.Block = id; ghostBlocks[id].Primitives++; if (g.Named != null) ghostBlocks[id].PartlyRead = true;
+            }
+            foreach (GatheredPrimitive g in gathered)
+            {
+                if (g.Block < 0) continue;
+                GhostBlock block = ghostBlocks[g.Block];
+                if (!block.PartlyRead) { g.Block = -1; continue; }   // the same accessor under another matrix, every vertex named: nothing of it is a ghost
+                if (block.NamedBy == null) block.NamedBy = new int[block.VertCount];
+                if (g.Named == null) for (int u = 0; u < block.VertCount; u++) block.NamedBy[u]++;
+                else foreach (int u in g.Named) block.NamedBy[u]++;
+            }
+            var weights = new List<int>();
+            foreach (GhostBlock block in ghostBlocks)
+            {
+                if (!block.PartlyRead) continue;
+                block.SlotOf = new int[block.VertCount];
+                for (int u = 0; u < block.VertCount; u++)
+                {
+                    if (block.NamedBy[u] == block.Primitives) { block.SlotOf[u] = -1; continue; }
+                    block.SlotOf[u] = pos.Count;
+                    pos.Add(XForm(block.World, reader.Position(block.PosAcc, (uint)u)));
+                    nrm.Add(null); mat.Add(-1); uv.Add(0.0); uv.Add(0.0); hasUv.Add(false); partOf.Add(0);
+                    for (int k = 0; k < extraNames.Count; k++) { for (int c = 0; c < extraComps[k]; c++) extraValues[k].Add(0.0); extraHas[k].Add(false); }
+                    weights.Add(block.Primitives - block.NamedBy[u]);
+                }
+            }
+            ghostWeight = weights.ToArray();
+            result.GhostVertices = ghostWeight.Length;
+        }
         int faceCount = tris.Count / 3;
         result.SourceTriangles = faceCount;
-        result.VerticesBefore = pos.Count;
+        result.VerticesBefore = realCount;
         if (tangentsDropped) result.Warnings.Add("TANGENT dropped from the fused mesh: tangents follow winding and UVs, which this pass may change — the importer recomputes them.");
         if (faceCount == 0) { result.Warnings.Add("Nothing to fuse: the chosen parts carry no triangles."); plan.Empty = true; return plan; }   // nothing to apply: Changed stays false
 
         double[] mn = { double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity };
         double[] mx = { double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity };
-        foreach (Vec3 p in pos) UpdateBounds(mn, mx, p);
+        foreach (Vec3 p in pos) UpdateBounds(mn, mx, p);   // the ghosts with them: for a Split child `longest` is the length of the mesh it was cut from, as it has always been
         double longest = Math.Max(mx[0] - mn[0], Math.Max(mx[1] - mn[1], mx[2] - mn[2]));
         if (longest <= 0) longest = 1e-9;
         // "0" means coincident within float rounding, never bit-identical: parts carry different node transforms, so
@@ -2168,11 +2270,76 @@ public static partial class GlbDisconnectedParts
         void MoveToCentroids(List<Vec3> positions, int[] weldClasses)
         {
             var sum = new Dictionary<int, Vec3>(); var count = new Dictionary<int, int>();
-            for (int v = 0; v < positions.Count; v++)
+            if (ghostWeight == null)
             {
-                int weldClass = weldClasses[v];
-                if (sum.TryGetValue(weldClass, out Vec3 s)) { sum[weldClass] = FAdd(s, positions[v]); count[weldClass]++; }
-                else { sum.Add(weldClass, positions[v]); count.Add(weldClass, 1); }
+                for (int v = 0; v < positions.Count; v++)
+                {
+                    int weldClass = weldClasses[v];
+                    if (sum.TryGetValue(weldClass, out Vec3 s)) { sum[weldClass] = FAdd(s, positions[v]); count[weldClass]++; }
+                    else { sum.Add(weldClass, positions[v]); count.Add(weldClass, 1); }
+                }
+            }
+            else
+            {
+                // THE SAME SUM, WITHOUT THE COPIES (see the gather). A class's centroid was the sum of every copy in it,
+                // added in the order the copies stood in the lists, over their number - and a sum of doubles depends on
+                // its order. Where every copy of a class stands in ONE place (nearly all: a vertex and its copies) the
+                // order cannot matter and the place is added as many times as there were copies. Where a class holds
+                // several places, its copies are added in the old order: primitive by primitive as gathered, each
+                // accessor ascending, a vertex the primitive names taken from its own slot and any other from the ghost.
+                var first = new Dictionary<int, int>(); var several = new HashSet<int>();
+                for (int v = 0; v < positions.Count; v++)
+                {
+                    int weight = v < realCount ? 1 : ghostWeight[v - realCount];
+                    int weldClass = weldClasses[v];
+                    if (count.TryGetValue(weldClass, out int n))
+                    {
+                        count[weldClass] = n + weight;
+                        if (!several.Contains(weldClass) && !SameBits(positions[first[weldClass]], positions[v])) several.Add(weldClass);
+                    }
+                    else { count.Add(weldClass, weight); first.Add(weldClass, v); }
+                }
+                foreach (KeyValuePair<int, int> one in count)
+                {
+                    if (several.Contains(one.Key)) continue;
+                    Vec3 place = positions[first[one.Key]]; double x = place.X, y = place.Y, z = place.Z;
+                    for (int i = 1; i < one.Value; i++) { x += place.X; y += place.Y; z += place.Z; }
+                    sum.Add(one.Key, new Vec3 { X = x, Y = y, Z = z });
+                }
+                if (several.Count > 0)
+                {
+                    // per ghost block: the accessor vertices any copy of which - the ghost or a primitive's own - is in such a class
+                    var inSeveral = new bool[ghostBlocks.Count][];
+                    for (int b = 0; b < ghostBlocks.Count; b++)
+                    {
+                        GhostBlock block = ghostBlocks[b]; if (!block.PartlyRead) continue;
+                        inSeveral[b] = new bool[block.VertCount];
+                        for (int u = 0; u < block.VertCount; u++) inSeveral[b][u] = block.SlotOf[u] >= 0 && several.Contains(weldClasses[block.SlotOf[u]]);
+                    }
+                    foreach (GatheredPrimitive g in gathered)
+                    {
+                        if (g.Block < 0) continue;
+                        if (g.Named == null) { for (int u = 0; u < g.VertCount; u++) if (several.Contains(weldClasses[g.BaseV + u])) inSeveral[g.Block][u] = true; }
+                        else for (int r = 0; r < g.Named.Length; r++) if (several.Contains(weldClasses[g.BaseV + r])) inSeveral[g.Block][g.Named[r]] = true;
+                    }
+                    void AddCopy(int v)
+                    {
+                        int weldClass = weldClasses[v];
+                        if (!several.Contains(weldClass)) return;
+                        sum[weldClass] = sum.TryGetValue(weldClass, out Vec3 s) ? FAdd(s, positions[v]) : positions[v];
+                    }
+                    foreach (GatheredPrimitive g in gathered)
+                    {
+                        if (g.Block < 0) { for (int u = 0; u < g.VertCount; u++) AddCopy(g.BaseV + u); continue; }   // every vertex its own, no ghost of it anywhere
+                        GhostBlock block = ghostBlocks[g.Block]; bool[] marked = inSeveral[g.Block];
+                        for (int u = 0; u < block.VertCount; u++)
+                        {
+                            if (!marked[u]) continue;
+                            int own = g.Named == null ? u : Array.BinarySearch(g.Named, u);
+                            AddCopy(own >= 0 ? g.BaseV + own : block.SlotOf[u]);   // not its own: then not every primitive names it, and it has a ghost
+                        }
+                    }
+                }
             }
             for (int v = 0; v < positions.Count; v++)
             {
@@ -2346,9 +2513,11 @@ public static partial class GlbDisconnectedParts
         if (picked.Count > 1)
         {
             var partsInClass = new Dictionary<int, HashSet<int>>();
-            for (int v = 0; v < pos.Count; v++) { if (!partsInClass.TryGetValue(classes[v], out HashSet<int> set)) partsInClass.Add(classes[v], set = new HashSet<int>()); set.Add(partOf[v]); }
+            // over the vertices the parts' triangles NAME (realCount): the copies of a shared buffer that no triangle of
+            // the part named were counted as the part's own, and every part of the Barbaros read "100% verts shared"
+            for (int v = 0; v < realCount; v++) { if (!partsInClass.TryGetValue(classes[v], out HashSet<int> set)) partsInClass.Add(classes[v], set = new HashSet<int>()); set.Add(partOf[v]); }
             var vertsOf = new int[picked.Count]; var sharedOf = new int[picked.Count];
-            for (int v = 0; v < pos.Count; v++) { vertsOf[partOf[v]]++; if (partsInClass[classes[v]].Count > 1) sharedOf[partOf[v]]++; }
+            for (int v = 0; v < realCount; v++) { vertsOf[partOf[v]]++; if (partsInClass[classes[v]].Count > 1) sharedOf[partOf[v]]++; }
             // faces with a corner in a shared class, grouped by that class, with unit normals (authored winding is fine: parallel is parallel)
             var facesAtClass = new Dictionary<int, List<int>>();
             var unit = new Vec3?[faceCount];
@@ -2383,7 +2552,7 @@ public static partial class GlbDisconnectedParts
             var laps = new List<string>(); var stitching = new List<string>();
             for (int p = 0; p < picked.Count; p++)
             {
-                if (vertsOf[p] == 0 || sharedOf[p] * 5 < vertsOf[p] * 4 || vertsOf[p] * 4 >= pos.Count) continue;   // >= 80 % of its vertices shared: abutting plates share 50-65 % along their seams and are NOT laps (measured on the Teutonic)
+                if (vertsOf[p] == 0 || sharedOf[p] * 5 < vertsOf[p] * 4 || vertsOf[p] * 4 >= realCount) continue;   // >= 80 % of its vertices shared: abutting plates share 50-65 % along their seams and are NOT laps (measured on the Teutonic)
                 double lie = touching[p] > 0 ? 100.0 * lying[p] / touching[p] : 0.0;
                 stitching.Add(string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0} {1:0}% verts shared, {2:0}% of its touching faces lying on them", partNames[p], 100.0 * sharedOf[p] / vertsOf[p], lie));
                 if (lying[p] * 5 >= touching[p] * 4 && touching[p] > 0) laps.Add(partNames[p]);   // >= 80 % of its faces at the seam are parallel to the other part's: it lies ON the surface
@@ -4097,10 +4266,22 @@ public static partial class GlbDisconnectedParts
         return new Accessors(root, originalData);
     }
 
+    // One primitive as the fuse gathered it: the accessor and matrix it reads, where its vertices start in the lists, and
+    // which source vertices its triangles name (ascending; null = every one). Block: its GhostBlock, -1 without one.
+    sealed class GatheredPrimitive { public int PosAcc, VertCount, BaseV, Block = -1; public double[] World; public int[] Named; }
+
+    // One POSITION accessor under one matrix, read in part by at least one primitive. Primitives: how many read it;
+    // NamedBy: per vertex, how many of them name it; SlotOf: per vertex, its ghost's place in the lists (after the named
+    // vertices), or -1 where every one of them names it and there is no ghost.
+    sealed class GhostBlock { public int PosAcc, VertCount, Primitives; public double[] World; public bool PartlyRead; public int[] NamedBy, SlotOf; }
+
+    static bool SameBits(Vec3 a, Vec3 b) =>
+        BitConverter.DoubleToInt64Bits(a.X) == BitConverter.DoubleToInt64Bits(b.X) && BitConverter.DoubleToInt64Bits(a.Y) == BitConverter.DoubleToInt64Bits(b.Y) && BitConverter.DoubleToInt64Bits(a.Z) == BitConverter.DoubleToInt64Bits(b.Z);
+
     // The vertex and index totals of the parts the fuse is about to gather, so its lists are sized once. Refusals are
     // left for the gather with its own message; zero here only means the lists grow as they used to. A declared count
     // is not an allocation size until both ends of its element range fit the BIN.
-    static void CountGathered(JArray nodes, JArray meshes, Accessors reader, List<int> picked, out int vertices, out int indices)
+    internal static void CountGathered(JArray nodes, JArray meshes, Accessors reader, List<int> picked, out int vertices, out int indices)
     {
         vertices = 0; indices = 0;
         try
@@ -4123,7 +4304,7 @@ public static partial class GlbDisconnectedParts
                     // invalid range, so it raises its original data error without trying to reserve those arrays.
                     if (count > 0) { reader.Position(posAcc, 0); if (count > 1) reader.Position(posAcc, (uint)(count - 1)); }
                     if (indexed && indexCount > 0) { reader.Index(indexAcc, 0); if (indexCount > 1) reader.Index(indexAcc, (uint)(indexCount - 1)); }
-                    vertices = checked(vertices + count);
+                    vertices = checked(vertices + Math.Min(count, indexCount));   // the gather keeps only the vertices the indices name, never more than there are indices (a Split child's accessor is its parent's whole buffer)
                     indices = checked(indices + indexCount);
                 }
             }
