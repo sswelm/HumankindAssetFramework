@@ -2986,6 +2986,8 @@ public class GlbFuseTests
         Assert.Equal(20, own.VerticesBefore); Assert.Equal(12, own.VerticesAfter);
         // five primitives over one 20-vertex accessor were gathered as 100 vertices, 80 of them named by no triangle of the part
         Assert.Equal(20, shared.VerticesBefore); Assert.Equal(12, shared.VerticesAfter);
+        Assert.Equal(100L, shared.SourceAccessorVertices);
+        Assert.Equal(20L, own.SourceAccessorVertices);
         Assert.Equal(own.IslandsBefore, shared.IslandsBefore); Assert.Equal(1, shared.IslandsAfter);
         AssertSameWrittenMesh(own.Bytes, shared.Bytes, "A_Fused");
         // ...and the lap test counts a part's own vertices: A and E share one edge of two (50 %, no candidate), B, C and
@@ -2995,6 +2997,41 @@ public class GlbFuseTests
         Assert.Contains(stitched, own.Details); Assert.Contains(stitched, shared.Details);
         Assert.Equal(DetailsWithoutTimings(own), DetailsWithoutTimings(shared));
         Assert.Equal(own.Warnings, shared.Warnings);
+    }
+
+    [Fact]
+    public void The_Workshop_filter_counts_referenced_vertices_per_primitive()
+    {
+        var src = Read(BuildSharedGlb(FiveQuadsInARow()));
+        var meshes = (JArray)src.Root["meshes"];
+        var first = (JArray)meshes[0]["primitives"];
+        // The second primitive of the first mesh reuses the same source vertices, with a different material.
+        var second = (JObject)first[0].DeepClone();
+        second["material"] = 1;
+        first.Add(second);
+        // Keep the declared count for an unsupported part, and show zero for a readable empty primitive.
+        meshes[3]["primitives"][0]["mode"] = 1;
+        int emptyIndices = meshes[4]["primitives"][0].Value<int>("indices");
+        src.Root["accessors"][emptyIndices]["count"] = 0;
+        byte[] glb = WriteGlb(src.Root, src.Bin);
+
+        var parts = GlbDisconnectedParts.Analyze(glb);
+        Assert.Equal(new[] { 8, 4, 4, 20, 0 }, parts.Select(p => p.Vertices).ToArray());
+        Assert.NotNull(parts[3].Blocked);
+        Assert.Null(parts[4].Blocked);
+        Assert.Equal(parts[0].Vertices, GlbDisconnectedParts.FuseNodes(glb, new[] { 0 }, 0.0).VerticesBefore);
+    }
+
+    [Fact]
+    public void An_empty_fuse_does_not_materialize_unnamed_vertices()
+    {
+        var part = Quad("Empty", 0, 1, 0, 1, 0);
+        part.Indices = Array.Empty<int>();
+        var result = GlbDisconnectedParts.FuseNodes(BuildSharedGlb(part), new[] { 0 }, 0.0);
+        Assert.Equal(0, result.SourceTriangles);
+        Assert.Equal(4L, result.SourceAccessorVertices);
+        Assert.Equal(0, result.GhostVertices);
+        Assert.Contains(result.Warnings, warning => warning.StartsWith("Nothing to fuse"));
     }
 
     [Fact]

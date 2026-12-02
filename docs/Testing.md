@@ -6097,13 +6097,12 @@ with this branch's (the base checkout stood at 1dd3de50; the files the drill com
 master's f5a8321d). 44 rows wrote a candidate on both sides and 39 are identical. The other five differ in one
 number, the first of `verts=`: 183 P 152602 -> 30006, the Ilya Muromets 689611 -> 61858, the Triconter
 113379 -> 90997, Ship U 94264 -> 88534, the Gatling gun 11201 -> 8747. Two of the five had a passing golden that
-holds the old number, `sikorsky_ilya_muromets_split` and `jurassic_the_hunted_gatling_gun_vehiclelab_roundwheels`:
-they are red until the Unity row blesses them again (delete the golden, run the row). The count goes from 8 pass,
-18 fail to 6 pass, 20 fail; the 18 are red before and after, and 19 sources have no golden. The row records fields
-of the result, not report lines, so the `shared buffers:` line does not reach it.
+holds the original source accessor count, `sikorsky_ilya_muromets_split` and
+`jurassic_the_hunted_gatling_gun_vehiclelab_roundwheels`. The review kept that input metric in the golden row.
+The Workshop list and fuse report show referenced vertices, and the golden still checks the emitted vertex count.
 
-**What reads the count.** Nothing computes with `VerticesBefore`: the status line and the report file print it, the
-Workshop row records it, and the Vehicle Lab's role carry (`VehicleLabRules.FuseReportGroups`), `tools/recipe_migrate.py`
+**What reads the count.** The status line and the report file print `VerticesBefore`.
+The Vehicle Lab's role carry (`VehicleLabRules.FuseReportGroups`), `tools/recipe_migrate.py`
 and the advisor's export read part names only (the review ran each on an old and a reworded report: identical).
 
 **Not decided here.**
@@ -6114,10 +6113,6 @@ and the advisor's export read part names only (the review ran each on an old and
   "each group's length". Kept, and now said in the tooltip, in the report's header and in Editor-Tools.
 
 **Found and not changed.**
-- The Fuser's LIST still counts a Split child as its whole buffer (`MeasureNode` sums the accessor's count): the
-  2,035 rows of the Barbaros sum to 192,945,005 vertices, the report says `751 verts` for a part whose row says
-  86,867, and "Hide parts under (verts)" can never hide a Split child. It was so before; the report and the list now
-  disagree.
 - In the fallback the report still says the frame is `(the model's, fused or not)`; there it is the group's.
 - A coordinate that is not a number, with the managed weld: master's build allocated 13 GB and threw
   `OutOfMemoryException` on 6 of 500 generated files; this branch's run was stopped at 7.8 GB. With the native

@@ -33,6 +33,7 @@ public static partial class GlbDisconnectedParts
         public bool Changed => NodesSplit > 0;
         // FUSE (2026-09-15) — what the weld and the winding pass did, so the Workshop can say it in one line
         public int VerticesBefore, VerticesAfter, IslandsBefore, IslandsAfter, FacesRewound;
+        public long SourceAccessorVertices;   // fuse input size by declared POSITION counts, before limiting the gather to referenced vertices
         public int GhostVertices;   // a fuse only: vertices of the parts' buffers that no triangle of the group names, kept once each for the weld (they are in no other count and are never written)
         public int HiddenFacesRemoved;   // faces left out because they lay exactly on a face wound the other way where no camera above the horizon sees them (GlbDisconnectedParts.Covered.cs); SourceTriangles = OutputTriangles + this
         public readonly List<string> IslandLines = new List<string>();   // EVERY sheet's verdict, largest first (the report; Details keeps the largest six for the status)
@@ -213,6 +214,7 @@ public static partial class GlbDisconnectedParts
         public JObject Mesh;
         public List<Component> Components;
         public int TriangleCount;
+        public int ReferencedVertices;
         public string TearNote;   // Tear's report line for this mesh (null for Split)
         public readonly List<int> NewMeshIndices = new List<int>();
     }
@@ -389,8 +391,8 @@ public static partial class GlbDisconnectedParts
         public string Blocked;   // non-null = unsupported for splitting (compressed, instanced, non-triangle…)
         public bool TriangleFree;   // proven from primitive modes: empty mesh, or only points/lines (0–3); never strips/fans or mixed meshes
         // For the Workshop's list filters (2026-09-16, the Vehicle Lab's sliders brought over): the node's WORLD-space
-        // bounding box from the POSITION accessors' min/max (required by glTF, so no vertex is read) through the node's
-        // world matrix, and its vertex count. Min/Max stay null where an accessor has no min/max — such a part is never hidden.
+        // bounding box from POSITION min/max through the node's world matrix. Vertices counts the indices' distinct
+        // references per primitive, or the accessor counts for an unsupported part.
         public int Vertices;
         public double[] Min, Max;
         public int ParentIndex = -1;   // the node's parent (-1 at the root): a _Part_NNN / _CutA child inherits its parent's ⊕ letter (WorkshopRules.TransferLetters)
@@ -476,8 +478,8 @@ public static partial class GlbDisconnectedParts
                 }
             }
             if (info.Blocked == null && byMesh.TryGetValue(meshIndex, out MeshPlan p) && p != null)
-            { info.Triangles = p.TriangleCount; info.Islands = p.Components.Count; }
-            else if (info.Blocked == null) { info.Islands = 1; }   // empty/primitive-less mesh: nothing to split
+            { info.Triangles = p.TriangleCount; info.Islands = p.Components.Count; info.Vertices = p.ReferencedVertices; }
+            else if (info.Blocked == null) { info.Islands = 1; info.Vertices = 0; }   // empty/primitive-less mesh: nothing to split
             infos.Add(info);
         }
         return infos;
@@ -2024,6 +2026,13 @@ public static partial class GlbDisconnectedParts
             }
         }
         int realCount = pos.Count;   // the vertices a triangle names; what follows in the lists is named by none
+        int faceCount = tris.Count / 3;
+        result.SourceTriangles = faceCount;
+        result.VerticesBefore = realCount;
+        result.SourceAccessorVertices = gathered.Sum(g => (long)Math.Max(0, g.VertCount));
+        if (tangentsDropped) result.Warnings.Add("TANGENT dropped from the fused mesh: tangents follow winding and UVs, which this pass may change — the importer recomputes them.");
+        if (faceCount == 0) { result.Warnings.Add("Nothing to fuse: the chosen parts carry no triangles."); plan.Empty = true; return plan; }
+
         // GHOST VERTICES: for every accessor some primitive read in part, under every matrix it is read with, each
         // vertex that one of those primitives does NOT name, once - with the number of copies of it the old gather held
         // that no triangle named (the primitives on that accessor and matrix, less those that name it). A vertex every
@@ -2081,12 +2090,6 @@ public static partial class GlbDisconnectedParts
             plan.SharedLine = string.Format(System.Globalization.CultureInfo.InvariantCulture,
                 "shared buffers: {0} vertices named by this group's triangles; {1} more were kept for the weld and are not written ({2} buffer(s), each once per matrix it is read with)", realCount, ghostWeight.Length, keptBuffers.Count);
         }
-        int faceCount = tris.Count / 3;
-        result.SourceTriangles = faceCount;
-        result.VerticesBefore = realCount;
-        if (tangentsDropped) result.Warnings.Add("TANGENT dropped from the fused mesh: tangents follow winding and UVs, which this pass may change — the importer recomputes them.");
-        if (faceCount == 0) { result.Warnings.Add("Nothing to fuse: the chosen parts carry no triangles."); plan.Empty = true; return plan; }   // nothing to apply: Changed stays false
-
         double[] mn = { double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity };
         double[] mx = { double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity };
         foreach (Vec3 p in pos) UpdateBounds(mn, mx, p);   // the ghosts with them: for a Split child `longest` is the length of the mesh it was cut from, as it has always been
@@ -2345,6 +2348,16 @@ public static partial class GlbDisconnectedParts
                         if (g.Named == null) { for (int u = 0; u < g.VertCount; u++) if (several.Contains(weldClasses[g.BaseV + u])) inSeveral[g.Block][u] = true; }
                         else for (int r = 0; r < g.Named.Length; r++) if (several.Contains(weldClasses[g.BaseV + r])) inSeveral[g.Block][g.Named[r]] = true;
                     }
+                    // Replay only these indices per primitive. Scanning the whole parent buffer for each tiny
+                    // Split child was expensive even when very few vertices needed ordered summation.
+                    var replayIndices = new List<int>[ghostBlocks.Count];
+                    for (int b = 0; b < ghostBlocks.Count; b++)
+                    {
+                        if (inSeveral[b] == null) continue;
+                        var indices = new List<int>();
+                        for (int u = 0; u < inSeveral[b].Length; u++) if (inSeveral[b][u]) indices.Add(u);
+                        replayIndices[b] = indices;
+                    }
                     void AddCopy(int v)
                     {
                         int weldClass = weldClasses[v];
@@ -2354,10 +2367,9 @@ public static partial class GlbDisconnectedParts
                     foreach (GatheredPrimitive g in gathered)
                     {
                         if (g.Block < 0) { for (int u = 0; u < g.VertCount; u++) AddCopy(g.BaseV + u); continue; }   // every vertex its own, no ghost of it anywhere
-                        GhostBlock block = ghostBlocks[g.Block]; bool[] marked = inSeveral[g.Block];
-                        for (int u = 0; u < block.VertCount; u++)
+                        GhostBlock block = ghostBlocks[g.Block];
+                        foreach (int u in replayIndices[g.Block])
                         {
-                            if (!marked[u]) continue;
                             int own = g.Named == null ? u : Array.BinarySearch(g.Named, u);
                             AddCopy(own >= 0 ? g.BaseV + own : block.SlotOf[u]);   // not its own: then not every primitive names it, and it has a ghost
                         }
@@ -4502,7 +4514,8 @@ public static partial class GlbDisconnectedParts
         var vertexIds = new Dictionary<int, VertexMap>();
         var triangles = new List<Triangle>();
         var dsu = new DisjointSet();
-        int order = 0;
+        int order = 0, referencedVertices = 0;
+        HashSet<int> reusedAccessorIds = null;
 
         for (int primitiveIndex = 0; primitiveIndex < primitives.Count; primitiveIndex++)
         {
@@ -4518,6 +4531,13 @@ public static partial class GlbDisconnectedParts
             int indexAccessor = indexed ? primitive.Value<int>("indices") : -1;
             int indexCount = indexed ? reader.Count(indexAccessor) : reader.Count(positionAccessor);
             if (indexCount % 3 != 0) throw new InvalidDataException("Triangle primitive index count is not divisible by three.");
+            int before = vertices.Count;
+            bool countReused = keepSingle && indexed && vertexIds.ContainsKey(positionAccessor);
+            if (countReused)
+            {
+                if (reusedAccessorIds == null) reusedAccessorIds = new HashSet<int>();
+                else reusedAccessorIds.Clear();
+            }
             for (uint i = 0; i < indexCount; i += 3)
             {
                 uint a = indexed ? reader.Index(indexAccessor, i) : i;
@@ -4526,9 +4546,12 @@ public static partial class GlbDisconnectedParts
                 int va = VertexId(positionAccessor, a, indexAccessor, indexCount, reader, vertexIds, vertices, dsu);
                 int vb = VertexId(positionAccessor, b, indexAccessor, indexCount, reader, vertexIds, vertices, dsu);
                 int vc = VertexId(positionAccessor, c, indexAccessor, indexCount, reader, vertexIds, vertices, dsu);
+                if (countReused) { reusedAccessorIds.Add(va); reusedAccessorIds.Add(vb); reusedAccessorIds.Add(vc); }
                 dsu.Union(va, vb); dsu.Union(vb, vc);
                 triangles.Add(new Triangle { Primitive = primitiveIndex, A = a, B = b, C = c, VA = va, VB = vb, VC = vc, Order = order++ });
             }
+            if (keepSingle)
+                referencedVertices += !indexed ? Math.Max(0, indexCount) : countReused ? reusedAccessorIds.Count : vertices.Count - before;
         }
         if (triangles.Count == 0) return null;
 
@@ -4705,7 +4728,8 @@ public static partial class GlbDisconnectedParts
             Name = (string)mesh["name"] ?? ("Mesh_" + meshIndex),
             Mesh = mesh,
             Components = components,
-            TriangleCount = triangles.Count
+            TriangleCount = triangles.Count,
+            ReferencedVertices = referencedVertices
         };
     }
 
