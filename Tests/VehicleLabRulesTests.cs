@@ -532,6 +532,62 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(new[] { "Hull (Wheel)" }, VehicleLabRules.MarksNotCarried(roles, null, new[] { inherited }, new[] { child }, null));
         }
 
+        [Theory]
+        // above half a percent a tier reduces; below minus half it adds vertices, on a weld tier only (2026-12-02, the ADD pass)
+        [InlineData(false, 0f, false)] [InlineData(false, 0.5f, false)] [InlineData(false, 0.6f, true)] [InlineData(false, 95f, true)]
+        [InlineData(false, -0.5f, false)] [InlineData(false, -0.6f, true)] [InlineData(false, -100f, true)]
+        [InlineData(true, 0.6f, true)] [InlineData(true, -0.6f, false)] [InlineData(true, -100f, false)]
+        // judged as the argument line sends it, one decimal: 0.54 goes out as 0.5 and both backends skip it
+        [InlineData(false, 0.54f, false)] [InlineData(false, -0.54f, false)] [InlineData(false, 0.56f, true)] [InlineData(false, -0.56f, true)]
+        [InlineData(false, float.NaN, false)]
+        public void A_reduce_dial_runs_its_tier_past_half_a_percent_and_adds_only_on_a_weld_tier(bool rope, float pct, bool expected)
+            => Assert.Equal(expected, VehicleLabRules.ReduceDialActive(rope, pct));
+
+        [Fact]
+        public void Verify_projects_a_reduction_and_a_ceiling_for_an_addition()
+        {
+            Assert.Equal(250, VehicleLabRules.ProjectedVerts(1000, false, 75f));
+            Assert.Equal(1250, VehicleLabRules.ProjectedVerts(1000, false, -25f));      // at most: the tier counts welded vertices and the dial is a ceiling
+            Assert.Equal(1000, VehicleLabRules.ProjectedVerts(1000, true, -25f));       // a rope tier never adds
+            Assert.Equal(2000, VehicleLabRules.ProjectedVerts(1000, false, -1000f));    // read as the backends clamp it: -100
+            Assert.Equal(50, VehicleLabRules.ProjectedVerts(1000, false, 120f));        // ... and 95
+            Assert.Equal(1000, VehicleLabRules.ProjectedVerts(1000, false, 0.3f));      // a tier both backends skip changes nothing
+            Assert.Equal(1000, VehicleLabRules.ProjectedVerts(1000, false, -0.3f));
+        }
+
+        [Theory]
+        [InlineData(-25.06f, 125099L)] // Generate truncates the double target 125099.99999999999.
+        [InlineData(-25.04f, 125000L)]
+        [InlineData(25.06f, 74900L)]
+        [InlineData(25.04f, 75000L)]
+        [InlineData(-25.25f, 125300L)]
+        [InlineData(25.25f, 74700L)]
+        public void Verify_uses_the_dial_sent_to_Generate_for_the_vertex_count(float pct, long expected)
+            => Assert.Equal(expected, VehicleLabRules.ProjectedVerts(100000, false, pct));
+
+        [Fact]
+        public void An_old_blender_script_does_not_block_the_source_skeleton_path()
+        {
+            const string oldScript = "default_reduce = min(95.0, max(0.0, float(_dfpct)))\n";
+            Assert.NotNull(VehicleLabRules.AddPassScriptRefusal("vehicle_rig.py", oldScript));
+            Assert.Null(VehicleLabRules.AddPassScriptRefusal("vehicle_rig.py", oldScript, fastPath: true));
+        }
+
+        [Fact]
+        public void A_blender_script_from_before_the_add_pass_is_refused_by_name()
+        {
+            Assert.Null(VehicleLabRules.AddPassScriptRefusal("C:/p/Tools/vehicle_rig.py", "x = 1\ndef _add_vertices(o, pct):\n    pass\n"));
+            Assert.Null(VehicleLabRules.AddPassScriptRefusal("C:/p/Tools/vehicle_rig.py", null));   // unreadable or missing: the run's own error
+            string refusal = VehicleLabRules.AddPassScriptRefusal("C:/p/Tools/vehicle_rig.py", "default_reduce = min(95.0, max(0.0, float(_dfpct)))\n");
+            Assert.Contains("C:/p/Tools/vehicle_rig.py", refusal); Assert.Contains("older", refusal); Assert.Contains("C# Generate backend", refusal);
+            // the package's own script must pass its own check
+            var dir = new System.IO.DirectoryInfo(System.AppContext.BaseDirectory);
+            while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "editor", "Tools~", "vehicle_rig.py"))) dir = dir.Parent;
+            Assert.NotNull(dir);
+            string script = System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", "Tools~", "vehicle_rig.py"));
+            Assert.Null(VehicleLabRules.AddPassScriptRefusal("editor/Tools~/vehicle_rig.py", script));
+        }
+
         [Fact]
         public void The_stamp_is_one_tab_separated_line_per_file_and_a_missing_file_says_so()
         {
