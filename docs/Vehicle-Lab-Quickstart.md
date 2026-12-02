@@ -124,6 +124,44 @@ axle disagreement, unpaired wheels, turret outliers, and visible interior geomet
 Marking a part **Two-sided** alone enables Generate. Disable **Use source skeleton** for this repair: it needs mesh
 parts, and the source-skeleton fast path refuses it.
 
+### A negative reduce dial adds vertices
+
+Some downloads were optimised too far before you got them: a gunhouse dome of eight flat panels, an eight-sided funnel,
+a six-sided mast. Every reduce dial except **Rigging**, **Shroud**, **Railing** and **Chain** also runs below zero, down
+to -100. A negative value **adds** vertices to the parts of that role and rounds them:
+
+- **-50** gives a part up to 50 % more vertices than it has once its seams are welded; **-100**, the dial's end, up
+  to twice as many.
+  On a fused part of a few hundred vertices or more, start around **-25 to -50**: on the battleship Barbaros, whose
+  three gunhouses are one part of 1,722 welded vertices, -25 already reads as three domes.
+- The vertices the part already has **do not move**, so it cannot shrink and still meets the deck; a flat side bulges
+  out to the round its corners lie on. New vertices go on the rounded surface between the old ones, and UVs and vertex
+  colours are blended at each one, so the texture stays put.
+- An edge folded **more than 65°** stays hard: a box stays a box and a dome keeps the sharp line at its foot, while an
+  eight-sided (45°) or six-sided (60°) tube becomes round. Two large plates that meet at less than 65° are rounded
+  into each other; leave such a part at 0.
+- The dial is a **ceiling**, not a promise. Vertices are spent where they round the part most, and a ring is rounded
+  whole or not at all, so a flat part gains nothing. The Generate log prints what happened per part: `VEHICLE TURRET
+  'Fused_T_Barbaros_Part_733': 1722 -> 2141 verts (welded from 3813 raw; dial -25% = target 2152; vertices added)`.
+- **A small part on its own needs a lower dial than a large one, and some need more than the dial has.** An
+  eight-sided tube that is a part by itself has 16 welded vertices and its smallest step is 24 (both rims and the
+  diagonals between them): more than -100 gives, so it cannot be rounded on its own. Fuse it with its neighbours in the
+  Model Fuser and the larger part's dial covers it. The log says which case it is: `...; none added: the smallest step
+  is 24 vertices, more than the dial's -100% gives)`, or, where the dial reaches, `...; none added: the smallest step is
+  8 vertices, a dial of -25%)`. A part with nothing to round reads `none added: nothing to round`.
+- Added vertices count against the unit's budget like any others. Pay for them with a harder cut on a role nobody
+  looks at closely. **Verify**'s projection shows `at most ~N` for a negative dial: a ceiling counted on the probe's raw
+  vertices, usually well above what Generate adds. The Generate log has the real count.
+- Like every reduce tier that welds, the pass drops a face that lies exactly on another one (the back of a sheet
+  modelled as two faces). On the Barbaros that is none on the gunhouses and 861 of 2,178 faces on one undecided part.
+  Check a part built from such sheets from both sides after Generate, or leave its dial at 0.
+- On the **Blender** backend the project's own copy of `vehicle_rig.py` (in `Tools/`) must be the one that has this
+  pass. When it is older the Lab stops and names the file, because the old script would ignore the dial without a word.
+  The source-skeleton fast path skips geometry work, so saved negative dials do not require the newer script there.
+
+The part is welded across its materials first and shaded smooth between its hard edges; the normals stored in the file
+are dropped for it, because they describe the flat panels.
+
 The **Visibility** filter can isolate parts that escape-ray probing found fully enclosed. It is conservative: anything
 visible through an opening counts as external. Review interior parts before marking them Ignore.
 
@@ -478,6 +516,8 @@ reduction never has to choose what survives**:
    instead of cracking along every plate; the dial counts the welded vertices, which the log reports per part.
    The weld stays within each material, so painted borders (a boot-topping stripe, plating rows, portholes) keep
    their lines instead of smearing into the neighbouring plate.
+   A dial **below zero** does the opposite on every tier but the four rope ones: it adds vertices and rounds a part
+   that arrived too coarse (see *A negative reduce dial adds vertices* above). Spend there what you saved elsewhere.
 3. **Read the projection before generating.** **Verify** now ends with per-role vertex statistics and the
    post-dial projection. Aim the generated GLB below roughly **30k triangles**: then the Factory bakes with
    **Reduce to ~tris = 0** — no global decimation at all — and still fits the ceiling.

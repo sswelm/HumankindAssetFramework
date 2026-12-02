@@ -11,12 +11,15 @@ import unittest
 SCRIPT = Path(__file__).parents[1] / "editor" / "Tools~" / "vehicle_rig.py"
 SOURCE = SCRIPT.read_text(encoding="utf-8")
 TREE = ast.parse(SOURCE, filename=str(SCRIPT))
-PURE_NAMES = {"_fitted_cycle_count", "_oar_recovery_metrics", "_merge2_scale", "_tagged_reduce_pct", "_tagged_names_pct", "_rigid_link_budget", "_two_sided_origin", "_area_centroid"}
+PURE_NAMES = {"_add_dial_for", "_fitted_cycle_count", "_oar_recovery_metrics", "_merge2_scale", "_tagged_reduce_pct", "_tagged_names_pct", "_rigid_link_budget", "_two_sided_origin", "_area_centroid", "_reduce_dial", "_add_angle", "_add_plan"}
 PURE_DEFS = [node for node in TREE.body if isinstance(node, ast.FunctionDef) and node.name in PURE_NAMES]
 if {node.name for node in PURE_DEFS} != PURE_NAMES:
     raise RuntimeError("Vehicle Lab pure helper contract changed; update this test deliberately")
+# the ADD pass's constants (_ADD_COS, ...) travel with its pure helpers
+PURE_CONSTS = [node for node in TREE.body if isinstance(node, ast.Assign) and len(node.targets) == 1
+               and isinstance(node.targets[0], ast.Name) and node.targets[0].id.startswith("_ADD_")]
 NAMESPACE = {"math": math}
-exec(compile(ast.Module(body=PURE_DEFS, type_ignores=[]), str(SCRIPT), "exec"), NAMESPACE)
+exec(compile(ast.Module(body=PURE_CONSTS + PURE_DEFS, type_ignores=[]), str(SCRIPT), "exec"), NAMESPACE)
 
 
 class VehicleRigMathTests(unittest.TestCase):
@@ -112,13 +115,15 @@ class VehicleRigMathTests(unittest.TestCase):
 
     def test_gunreduce_tag_is_the_percent_alone_clamped_and_absent_at_zero(self):
         """gunreduce=<percent> (2026-09-25): the Gun parts already travel positionally, so the tag carries the percent
-        alone. Absent -> 0.0 (the dial at 0 sends nothing); clamped to 0..95 like every other tier; a value that is
+        alone. Absent -> 0.0 (the dial at 0 sends nothing); clamped to -100..95 like every other weld tier (a negative dial
+        ADDS vertices, 2026-12-02); a value that is
         not a finite number is refused (the script turns that into a VEHICLE ERROR, never a silent skip)."""
         pct = NAMESPACE["_tagged_reduce_pct"]
         self.assertEqual(0.0, pct(["rig", "a.glb", "shroudreduce=@x.txt|50"], "gunreduce"))
         self.assertEqual(35.5, pct(["rig", "gunreduce=35.5", "flagfold=0"], "gunreduce"))
         self.assertEqual(95.0, pct(["gunreduce=120"], "gunreduce"))
-        self.assertEqual(0.0, pct(["gunreduce=-4"], "gunreduce"))
+        self.assertEqual(-4.0, pct(["gunreduce=-4"], "gunreduce"))
+        self.assertEqual(-100.0, pct(["gunreduce=-450"], "gunreduce"))
         self.assertEqual(50.0, pct(["gunreduce=50", "shroudreduce=@x.txt|20"], "gunreduce"))
         for bad in ("gunreduce=", "gunreduce=abc", "gunreduce=nan", "gunreduce=inf", "gunreduce=@guns.txt|50"):
             with self.assertRaises(ValueError, msg=bad):
@@ -127,12 +132,14 @@ class VehicleRigMathTests(unittest.TestCase):
     def test_windowreduce_tag_carries_the_names_file_and_the_percent(self):
         """windowreduce=@<names file>|<percent> (2026-09-25): the Window parts travel nowhere else, so the tag carries
         both. Absent -> ("", 0.0); the names text is everything before the LAST '|' (a part name may hold one); the
-        percent is clamped 0..95; a missing '|' or a non-finite percent is refused (a VEHICLE ERROR in the script)."""
+        percent is clamped -100..95 (a rope tier's caller lifts it to 0); a missing '|' or a non-finite percent is refused
+        (a VEHICLE ERROR in the script)."""
         tag = NAMESPACE["_tagged_names_pct"]
         self.assertEqual(("", 0.0), tag(["rig", "gunreduce=50", "shroudreduce=@s.txt|20"], "windowreduce"))
         self.assertEqual(("@C:/p/x_window.txt", 40.0), tag(["rig", "windowreduce=@C:/p/x_window.txt|40", "flagfold=0"], "windowreduce"))
         self.assertEqual(("@a|b.txt", 95.0), tag(["windowreduce=@a|b.txt|120"], "windowreduce"))
-        self.assertEqual(("", 0.0), tag(["windowreduce=|-3"], "windowreduce"))
+        self.assertEqual(("", -3.0), tag(["windowreduce=|-3"], "windowreduce"))
+        self.assertEqual(("", -100.0), tag(["windowreduce=|-101"], "windowreduce"))
         self.assertEqual(("@s.txt", 20.0), tag(["windowreduce=@w.txt|10", "shroudreduce=@s.txt|20"], "shroudreduce"))
         for bad in ("windowreduce=", "windowreduce=@w.txt", "windowreduce=@w.txt|", "windowreduce=@w.txt|abc", "windowreduce=@w.txt|nan", "windowreduce=@w.txt|inf"):
             with self.assertRaises(ValueError, msg=bad):
@@ -144,6 +151,214 @@ class VehicleRigMathTests(unittest.TestCase):
             parse("1,2")
         with self.assertRaises(ValueError):
             parse("1,2,3,4")
+
+
+class AddPassTests(unittest.TestCase):
+    # 2026-12-02 (user: "the opposite of reduce and set a negative value to add vertices that smooth the object"): a weld tier
+    # at a negative dial runs the ADD pass. Its arithmetic is plain Python (the C# port repeats it to the bit; the parity
+    # drill holds the two together) - these tests hold what it DECIDES, without Blender.
+    @staticmethod
+    def _mesh(P, FV):
+        """(EV, EF) of a triangle list: the edges in the order the corners first name them, each with its faces."""
+        EV = []; EF = []; index = {}
+        for fi, vs in enumerate(FV):
+            for k in range(3):
+                a, b = vs[k], vs[(k + 1) % 3]
+                key = (min(a, b), max(a, b))
+                if key not in index:
+                    index[key] = len(EV); EV.append((a, b)); EF.append([])
+                EF[index[key]].append(fi)
+        return EV, EF
+
+    @staticmethod
+    def _tube(n=8):
+        P = [(math.cos(2 * math.pi * i / n), math.sin(2 * math.pi * i / n), 0.0) for i in range(n)]
+        P += [(x, y, 1.0) for x, y, _ in P]
+        FV = []
+        for i in range(n):
+            j = (i + 1) % n
+            FV += [[i, j, n + j], [i, n + j, n + i]]
+        return P, FV
+
+    def test_a_weld_dial_reads_minus_100_to_95_and_a_rope_dial_stops_at_zero(self):
+        dial = NAMESPACE["_reduce_dial"]
+        self.assertEqual(-50.0, dial(-50.0))
+        self.assertEqual(-100.0, dial(-100.0))
+        self.assertEqual(-100.0, dial(-100.5))         # the dial's end: at most twice the vertices (the user's limit, 2026-12-02)
+        self.assertEqual(-100.0, dial(-400.0))
+        self.assertEqual(-100.0, dial(float("-inf")))
+        self.assertEqual(95.0, dial(120.0))
+        self.assertEqual(95.0, dial(float("inf")))
+        self.assertEqual(0.0, dial(float("nan")))      # max(-100.0, nan) alone would be -100: a whole ADD pass from a typo
+        self.assertEqual(0.0, dial(-50.0, 0.0))        # a rope tier
+        self.assertEqual(-4.0, NAMESPACE["_tagged_reduce_pct"](["turretreduce=-4"], "turretreduce"))
+        # the four rope tiers never reach the ADD pass: their dials stop at 0 where they are read
+        self.assertIn("rigging_reduce = min(95.0, max(0.0, float(argv[50])))", SOURCE)
+        self.assertIn("shroud_reduce = min(95.0, max(0.0, float(_shpct)))", SOURCE)
+        self.assertIn("railing_reduce = max(0.0, railing_reduce)", SOURCE)
+        self.assertIn("chain_reduce = max(0.0, chain_reduce)", SOURCE)
+        # ... and the tier loop asks for a weld tier before it adds
+        self.assertIn("_add = _weld and _rpct < -0.5", SOURCE)
+        self.assertIn("if not _rnames or (_rpct <= 0.5 and not _add):", SOURCE)
+        # every dial that is not a rope tier's goes through _reduce_dial
+        for name, idx in (("structure", 52), ("body", 54), ("oar", 61), ("sail", 62), ("rudder", 64), ("wheel", 65), ("flip", 67), ("preserve", 68), ("detail", 70)):
+            self.assertIn("%s_reduce = _reduce_dial(float(argv[%d]))" % (name, idx), SOURCE)
+        self.assertLess(SOURCE.index("def _reduce_dial("), SOURCE.index("structure_reduce = _reduce_dial("))   # defined before its first use
+
+    def test_the_arctangent_follows_atan2_within_1e7(self):
+        angle = NAMESPACE["_add_angle"]
+        worst = 0.0
+        for i in range(0, 2001):
+            a = math.pi * i / 2000.0
+            for r in (1e-9, 0.37, 1.0, 5e6):
+                worst = max(worst, abs(angle(r * math.sin(a) if 0 < i < 2000 else 0.0, r * math.cos(a)) - (a if 0 < i < 2000 else (0.0 if i == 0 else math.pi))))
+        self.assertLess(worst, 1e-7)
+        self.assertEqual(0.0, angle(0.0, 0.0))
+        self.assertEqual(1.5707963267948966, angle(1.0, 0.0))
+        self.assertAlmostEqual(math.pi / 4, angle(1.0, 1.0), delta=1e-7)
+
+    def test_an_eight_sided_tube_is_rounded_whole_or_not_at_all(self):
+        plan = NAMESPACE["_add_plan"]
+        P, FV = self._tube(8); EV, EF = self._mesh(P, FV)
+        hard, take, mid, need = plan(P, FV, EV, EF, [True] * len(EV), True, 1000, 1e-4)
+        rims = [ei for ei, fs in enumerate(EF) if len(fs) == 1]
+        uprights = [ei for ei, (a, b) in enumerate(EV) if abs(a - b) == 8]
+        diagonals = [ei for ei in range(len(EV)) if ei not in rims and ei not in uprights]
+        self.assertEqual((16, 8, 8), (len(rims), len(uprights), len(diagonals)))
+        self.assertEqual(sorted(rims + diagonals), take)                       # ascending: the operator's own order
+        for ei in uprights:
+            self.assertIs(False, hard[ei])                                        # 45 degrees between two sides: smooth
+            self.assertIsNone(mid[ei])                                            # ... and straight along the axis: nothing to round
+        for ei in rims:
+            self.assertIsNone(hard[ei])                                           # one face: an open border, no verdict to write
+            r = math.hypot(mid[ei][0], mid[ei][1])
+            self.assertGreater(r, 0.99); self.assertLess(r, 1.0005)               # the chord's middle is at 0.9239
+            self.assertIn(mid[ei][2], (0.0, 1.0))                                 # the rim stays in its plane
+        for ei in diagonals:
+            self.assertIs(False, hard[ei])
+            r = math.hypot(mid[ei][0], mid[ei][1])
+            self.assertGreater(r, 0.99); self.assertLess(r, 1.0005)
+            self.assertAlmostEqual(0.5, mid[ei][2], delta=1e-12)
+        # a dial with three vertices left rounds nothing: three sides of eight would be a dent, not a rounder funnel
+        self.assertEqual([], plan(P, FV, EV, EF, [True] * len(EV), True, 3, 1e-4)[1])
+        self.assertEqual([], plan(P, FV, EV, EF, [True] * len(EV), True, 23, 1e-4)[1])
+        self.assertEqual(24, len(plan(P, FV, EV, EF, [True] * len(EV), True, 24, 1e-4)[1]))
+        self.assertEqual([], plan(P, FV, EV, EF, [True] * len(EV), True, 0, 1e-4)[1])
+        # a later pass reads the smooth flags instead of measuring: every edge marked hard = eight flat panels again
+        again = plan(P, FV, EV, EF, [False] * len(EV), False, 1000, 1e-4)
+        self.assertIsNone(again[0])
+        self.assertEqual(sorted(rims), again[1])                                  # the outline still rounds; the panels stay flat
+
+    def test_a_regular_dome_takes_whole_rings_when_the_pass_may_relax(self):
+        # 3 rings of 8 panels and an apex, welded: 25 vertices, 64 edges in eight classes of 8 (rings, uprights, diagonals,
+        # spokes). "Down to half the threshold" makes one group of the five most bent classes: 40 edges or nothing. A pass
+        # that may relax (a quarter of the dial still unspent) groups within 25 %, then 10 % - whole classes of 8, never
+        # part of one.
+        plan = NAMESPACE["_add_plan"]
+        n = 8; P = []
+        for k in range(3):
+            a = math.radians(30.0 * k)
+            P += [(math.cos(a) * math.cos(2 * math.pi * i / n), math.cos(a) * math.sin(2 * math.pi * i / n), math.sin(a)) for i in range(n)]
+        P.append((0.0, 0.0, 1.0))
+        FV = []
+        for k in range(2):
+            for i in range(n):
+                j = (i + 1) % n
+                FV += [[k * n + i, k * n + j, (k + 1) * n + j], [k * n + i, (k + 1) * n + j, (k + 1) * n + i]]
+        FV += [[2 * n + i, 2 * n + (i + 1) % n, 3 * n] for i in range(n)]
+        EV, EF = self._mesh(P, FV)
+        def classes(take):
+            count = {}
+            for ei in take:
+                a, b = EV[ei]
+                key = "spoke" if max(a, b) == 3 * n else "ring%d" % (a // n) if a // n == b // n else ("up%d" if a % n == b % n else "diag%d") % min(a // n, b // n)
+                count[key] = count.get(key, 0) + 1
+            return count
+        smooth = [True] * len(EV)
+        for budget in (8, 16, 25, 33, 39):
+            self.assertEqual([], plan(P, FV, EV, EF, smooth, True, budget, 1e-4)[1], budget)
+        self.assertEqual({"ring0": 8, "diag0": 8, "ring1": 8, "diag1": 8, "spoke": 8}, classes(plan(P, FV, EV, EF, smooth, True, 40, 1e-4)[1]))
+        self.assertEqual([], plan(P, FV, EV, EF, smooth, True, 8, 1e-4, True)[1])            # the two most bent classes are 3 % apart: 16 or nothing
+        self.assertEqual({"ring0": 8, "diag0": 8}, classes(plan(P, FV, EV, EF, smooth, True, 16, 1e-4, True)[1]))
+        self.assertEqual({"ring0": 8, "diag0": 8, "diag1": 8}, classes(plan(P, FV, EV, EF, smooth, True, 25, 1e-4, True)[1]))
+        self.assertEqual({"ring0": 8, "diag0": 8, "ring1": 8, "diag1": 8}, classes(plan(P, FV, EV, EF, smooth, True, 33, 1e-4, True)[1]))
+        # where the first grouping fits, relaxing changes nothing
+        self.assertEqual(plan(P, FV, EV, EF, smooth, True, 40, 1e-4)[1], plan(P, FV, EV, EF, smooth, True, 40, 1e-4, True)[1])
+        # the eight-sided tube's rim and diagonals are 5 % apart: still 24 or nothing, relaxed or not
+        P, FV = self._tube(8); EV, EF = self._mesh(P, FV)
+        self.assertEqual([], plan(P, FV, EV, EF, [True] * len(EV), True, 23, 1e-4, True)[1])
+        # ... and the script relaxes only while a quarter of the dial is unspent
+        self.assertIn("added, need = _add_pass(me, first, left, dim * _ADD_TOL, 4 * left >= target - v0)", SOURCE)
+
+    def test_a_dial_too_small_is_told_the_smallest_step_and_the_dial_it_needs(self):
+        plan = NAMESPACE["_add_plan"]; dial_for = NAMESPACE["_add_dial_for"]
+        P, FV = self._tube(8); EV, EF = self._mesh(P, FV)
+        for budget in (0, 8, 23):
+            self.assertEqual(([], 24), plan(P, FV, EV, EF, [True] * len(EV), True, budget, 1e-4, True)[1::2], budget)
+        self.assertEqual(0, plan(P, FV, EV, EF, [True] * len(EV), True, 24, 1e-4, True)[3])      # it fits: no step to name
+        # the dial that step needs, by the tier's own target formula - when the dial reaches that far: 16 welded vertices
+        # and 24 more would be -150 %, past the dial's end at -100
+        self.assertEqual(0, dial_for(16, 24))
+        self.assertEqual(25, dial_for(33, 8))
+        for v0, need in ((25, 16), (33, 8), (1722, 1), (7, 3), (1000, 999), (1000, 1000), (16, 16)):
+            p = dial_for(v0, need)
+            self.assertTrue(1 <= p <= 100, (v0, need, p))
+            self.assertGreaterEqual(int(v0 * (1.0 - (-p) / 100.0)) - v0, need)
+            if p > 1:
+                self.assertLess(int(v0 * (1.0 - (-(p - 1)) / 100.0)) - v0, need)
+        self.assertEqual(0, dial_for(1000, 1001))                                                 # more than -100 % gives
+        self.assertIn("more than the dial's -100% gives", SOURCE)
+        # a flat part has nothing to round: no step either
+        P = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 1.0, 0.0), (0.0, 1.0, 0.0)]; FV = [[0, 1, 2], [0, 2, 3]]
+        EV, EF = self._mesh(P, FV)
+        self.assertEqual(([], 0), plan(P, FV, EV, EF, [True] * len(EV), True, 1000, 1e-4, True)[1::2])
+        # the three endings of a part's line
+        for text in ('_how = "vertices added"', '"none added: the smallest step is %d vertices, %s"', '_how = "none added: nothing to round"'):
+            self.assertIn(text, SOURCE)
+
+    def test_a_box_keeps_its_edges_and_gains_nothing(self):
+        plan = NAMESPACE["_add_plan"]
+        P = [(x, y, z) for z in (0.0, 1.0) for y in (0.0, 1.0) for x in (0.0, 1.0)]
+        quads = [(0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5)]
+        FV = []
+        for a, b, c, d in quads:
+            FV += [[a, b, c], [a, c, d]]
+        EV, EF = self._mesh(P, FV)
+        hard, take, mid, need = plan(P, FV, EV, EF, [True] * len(EV), True, 1000, 1e-4)
+        self.assertEqual([], take)
+        self.assertEqual(12, sum(1 for h in hard if h is True))                   # the box's edges, 90 degrees
+        self.assertEqual(6, sum(1 for h in hard if h is False))                   # the six diagonals, flat
+        self.assertTrue(all(m is None for m in mid))
+
+    def test_an_outline_rounds_through_a_shallow_turn_and_keeps_a_corner(self):
+        plan = NAMESPACE["_add_plan"]
+        # a flat fan of eight triangles: the rim turns 45 degrees at every vertex - an outline, rounded; the spokes are flat
+        P = [(0.0, 0.0, 0.0)] + [(math.cos(math.pi * i / 4), math.sin(math.pi * i / 4), 0.0) for i in range(8)]
+        FV = [[0, 1 + i, 1 + (i + 1) % 8] for i in range(8)]
+        EV, EF = self._mesh(P, FV)
+        hard, take, mid, need = plan(P, FV, EV, EF, [True] * len(EV), True, 1000, 1e-4)
+        rim = [ei for ei, fs in enumerate(EF) if len(fs) == 1]
+        self.assertEqual(sorted(rim), take)
+        for ei in rim:
+            self.assertGreater(math.hypot(mid[ei][0], mid[ei][1]), 0.99)
+            self.assertEqual(0.0, mid[ei][2])
+        # a flat square of two triangles: every corner of its outline turns 90 degrees - kept, and nothing to add
+        P = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 1.0, 0.0), (0.0, 1.0, 0.0)]
+        FV = [[0, 1, 2], [0, 2, 3]]
+        EV, EF = self._mesh(P, FV)
+        self.assertEqual([], plan(P, FV, EV, EF, [True] * len(EV), True, 1000, 1e-4)[1])
+
+    def test_a_face_without_area_and_an_edge_without_length_are_passed_over(self):
+        plan = NAMESPACE["_add_plan"]
+        P, FV = self._tube(8)
+        P = P + [P[0]]                              # a vertex on vertex 0, and a sliver face between them
+        FV = FV + [[0, 16, 1]]
+        EV, EF = self._mesh(P, FV)
+        hard, take, mid, need = plan(P, FV, EV, EF, [True] * len(EV), True, 1000, 1e-4)
+        zero = [ei for ei, (a, b) in enumerate(EV) if {a, b} == {0, 16}]
+        self.assertEqual(1, len(zero))
+        self.assertNotIn(zero[0], take)
+        self.assertTrue(all(m is None or all(c == c and abs(c) < 2.0 for c in m) for m in mid))   # no nan, nothing flung away
 
 
 class DissolveOrderGuard(unittest.TestCase):

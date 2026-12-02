@@ -881,6 +881,16 @@ oar_blade_roll = float(argv[47]) if len(argv) > 47 and argv[47].strip() else 0.0
 # the bone below the hull so `Spin[0..0]` (the Idle stance) shows no canvas; frames 1..N hold it raised. Configure
 # Movement = Spin[1..N] and Keep bone translations ON downstream.
 sail_names = namelist(argv[48]) if len(argv) > 48 and argv[48].strip() else []
+# THE REDUCE DIALS' RANGE (2026-12-02): a WELD tier reads -100..95 - a NEGATIVE dial ADDS vertices and rounds the part (the ADD
+# pass, above the tier loop); the four rope tiers (RIGGING, SHROUD, RAILING, CHAIN) read 0..95, a welded surface is what the ADD
+# pass rounds and a rope has none. Not a number = 0, as min/max made of it before (max(-100.0, nan) would be -100).
+# The floor is -100, at most twice the vertices (user, after trying the Barbaros: "considering the effect of -25 is huge, I
+# think -100 should be the max smoothing setting"; it was -300 for an afternoon).
+def _reduce_dial(pct, lo=-100.0):
+    """A reduce dial as its tier reads it: lo..95 (lo = -100 where a negative dial adds vertices, 0 on a rope tier); nan = 0."""
+    if pct != pct:
+        return 0.0
+    return min(95.0, max(lo, pct))
 # RIGGING parts (argv[49..50]): marked rope/line geometry — dense tube meshes that are barely visible at game
 # distance (the Khalandion's rigging alone is 65k verts). Decimated by a user-dialed PERCENTAGE right here at the
 # source, before any rigging-dependent step, so the clustering, skinning, winding fix, previews and the bake all
@@ -891,12 +901,12 @@ rigging_reduce = min(95.0, max(0.0, float(argv[50]))) if len(argv) > 50 and argv
 # bow figure: another 65k verts each on the Khalandion) that is more visible than rigging, so it gets its own,
 # usually gentler, percentage dial. Same dissolve+collapse treatment, separate knob.
 structure_names = namelist(argv[51]) if len(argv) > 51 and argv[51].strip() else []
-structure_reduce = min(95.0, max(0.0, float(argv[52]))) if len(argv) > 52 and argv[52].strip() else 0.0
+structure_reduce = _reduce_dial(float(argv[52])) if len(argv) > 52 and argv[52].strip() else 0.0
 # BODY reduction (argv[53..54]): the third tier — parts explicitly marked Body. Default 0 (untouched): the hull is
 # the model's face and usually deserves the Factory's smarter global Reduce instead; this dial exists for sources
 # whose reviewed body geometry is itself needlessly dense.
 body_names = namelist(argv[53]) if len(argv) > 53 and argv[53].strip() else []
-body_reduce = min(95.0, max(0.0, float(argv[54]))) if len(argv) > 54 and argv[54].strip() else 0.0
+body_reduce = _reduce_dial(float(argv[54])) if len(argv) > 54 and argv[54].strip() else 0.0
 # FLAG parts (argv[55]): banners/pennants — the OPPOSITE of sails (2026-09-05): they fly AT ANCHOR and are struck
 # while the ship moves. One Flag bone, held flipped below the keel THROUGH the Spin clip (movement = hidden); the
 # idle stance shows them at rest. Double-sided at export, artist winding kept.
@@ -908,8 +918,8 @@ rudder_names = namelist(argv[60]) if len(argv) > 60 and argv[60].strip() else []
 # three merged meshes holding all ~64 oars). Same dissolve+collapse tier as rigging/structure/body, and it runs in
 # the same pre-armature pass — clustering, bone placement and skinning all land on the slim mesh. Islands survive
 # decimation (collapse never bridges disconnected components), so the per-oar recovery is unaffected.
-oar_reduce = min(95.0, max(0.0, float(argv[61]))) if len(argv) > 61 and argv[61].strip() else 0.0
-sail_reduce = min(95.0, max(0.0, float(argv[62]))) if len(argv) > 62 and argv[62].strip() else 0.0
+oar_reduce = _reduce_dial(float(argv[61])) if len(argv) > 61 and argv[61].strip() else 0.0
+sail_reduce = _reduce_dial(float(argv[62])) if len(argv) > 62 and argv[62].strip() else 0.0
 # PRESERVE parts (argv[63], 2026-09-06): shipped as authored — only their OWN reduce dial (argv[68], default 0
 # = byte-identical) reaches them, the inside-out
 # flip skips them, and NEITHER double-siding path touches them (global switch included). They weld to the body
@@ -917,11 +927,11 @@ sail_reduce = min(95.0, max(0.0, float(argv[62]))) if len(argv) > 62 and argv[62
 preserve_names = namelist(argv[63]) if len(argv) > 63 and argv[63].strip() else []
 # RUDDER reduction (argv[64], 2026-09-06): the sixth tier — rudders are double-sided at export (every kept vertex
 # ships twice), so a dense one pays double. Same dissolve+collapse pass, before doubling. 0 = untouched.
-rudder_reduce = min(95.0, max(0.0, float(argv[64]))) if len(argv) > 64 and argv[64].strip() else 0.0
+rudder_reduce = _reduce_dial(float(argv[64])) if len(argv) > 64 and argv[64].strip() else 0.0
 # WHEEL reduction (argv[65], 2026-09-06): the seventh tier — CAD-style wheels (bolted rims, spoked hubs) can be
 # absurdly dense for something that mostly reads as a spinning disc. Runs in the same pre-armature pass, so the
 # proximity clustering and the axle inference (thinnest bbox extent — bbox survives decimation) see the slim mesh.
-wheel_reduce = min(95.0, max(0.0, float(argv[65]))) if len(argv) > 65 and argv[65].strip() else 0.0
+wheel_reduce = _reduce_dial(float(argv[65])) if len(argv) > 65 and argv[65].strip() else 0.0
 # FLIP parts (argv[66..67], 2026-09-08, the Triconter deck/aft-underside): winding reversed ONCE at export,
 # applied ON TOP of the inside-out fix — pure XOR by user design ("a part that flips due to inside-out would
 # not flip if it's also marked Flip"): the fix's wrong flip and the marked flip cancel back to the authored
@@ -929,15 +939,15 @@ wheel_reduce = min(95.0, max(0.0, float(argv[65]))) if len(argv) > 65 and argv[6
 # inside-out. Reduced like Body by their own dial; global double-siding applies (doubling makes winding moot).
 # Own mesh through the join so the post-pass can find them by name.
 flip_names = namelist(argv[66]) if len(argv) > 66 and argv[66].strip() else []
-flip_reduce = min(95.0, max(0.0, float(argv[67]))) if len(argv) > 67 and argv[67].strip() else 0.0
+flip_reduce = _reduce_dial(float(argv[67])) if len(argv) > 67 and argv[67].strip() else 0.0
 # PRESERVE reduction (argv[68], 2026-09-08): Preserve's byte-identical promise gains ONE opt-in mutation — its
 # own reduce dial, 0 by default (and for every recipe saved before the dial existed). Every other exemption
 # (no winding fix, no doubling) is unconditional as before.
-preserve_reduce = min(95.0, max(0.0, float(argv[68]))) if len(argv) > 68 and argv[68].strip() else 0.0
+preserve_reduce = _reduce_dial(float(argv[68])) if len(argv) > 68 and argv[68].strip() else 0.0
 # DETAIL parts (argv[69..70], 2026-09-08): a plain reduction tier of its own — ornament/trim geometry that
 # wants a dial between Structure and Body. Welds to the hull like Body; no exemptions, no special handling.
 detail_names = namelist(argv[69]) if len(argv) > 69 and argv[69].strip() else []
-detail_reduce = min(95.0, max(0.0, float(argv[70]))) if len(argv) > 70 and argv[70].strip() else 0.0
+detail_reduce = _reduce_dial(float(argv[70])) if len(argv) > 70 and argv[70].strip() else 0.0
 # DEFAULT REDUCE (tagged arg, 2026-09-19, user: "add Default reduce"): the catch-all tier — every part still
 # marked Default (nothing chosen for it) cut by one dial, like Body. Tagged, not positional: the positional block
 # ends at argv[75] and a tag keeps an older Lab and a newer script (and the reverse) working unchanged. Parsed
@@ -953,7 +963,7 @@ if _dfarg:
     try:
         _dfnames, _dfpct = _dfarg[len("defaultreduce="):].rsplit("|", 1)
         default_names = namelist(_dfnames) if _dfnames.strip() else []
-        default_reduce = min(95.0, max(0.0, float(_dfpct)))
+        default_reduce = _reduce_dial(float(_dfpct))
     except Exception as _e:
         print("VEHICLE ERROR: malformed defaultreduce argument: %s (%s)" % (_dfarg, _e)); sys.exit(1)
 # SHROUD (2026-09-21, user request): the STANDING rigging - shrouds, stays, ratlines - as a tier of its own. Same
@@ -980,7 +990,7 @@ if _sharg:
 # dial is 0; malformed = hard error, like the other tags.
 #   gunreduce=<percent>
 def _tagged_reduce_pct(argv, tag):
-    """The percent of a percent-only reduce tag ("<tag>=<percent>"), clamped to 0..95; 0.0 when the tag is absent.
+    """The percent of a percent-only reduce tag ("<tag>=<percent>"), clamped to -100..95 (_reduce_dial); 0.0 when the tag is absent.
     Raises ValueError for a value that is not a finite number (the caller makes that a VEHICLE ERROR)."""
     _arg = next((a for a in argv if a.startswith(tag + "=")), None)
     if _arg is None:
@@ -988,7 +998,7 @@ def _tagged_reduce_pct(argv, tag):
     _pct = float(_arg[len(tag) + 1:])
     if _pct != _pct or _pct in (float("inf"), float("-inf")):
         raise ValueError("not a finite percent: %r" % _arg)
-    return min(95.0, max(0.0, _pct))
+    return _reduce_dial(_pct)
 try:
     gun_reduce = _tagged_reduce_pct(argv, "gunreduce")
 except Exception as _e:
@@ -1007,7 +1017,8 @@ except Exception as _e:
 # an empty list let the artifact purge delete a marked Icosphere-named pane). Malformed = hard error, like the other tags.
 #   windowreduce=@<names file>|<percent>
 def _tagged_names_pct(argv, tag):
-    """A "<tag>=<names>|<percent>" reduce tag: (names text, percent clamped 0..95), or ("", 0.0) when the tag is absent.
+    """A "<tag>=<names>|<percent>" reduce tag: (names text, percent clamped -100..95 by _reduce_dial - a rope tier's caller
+    lifts it to 0), or ("", 0.0) when the tag is absent.
     The names text is what precedes the LAST '|' (a part name may hold one), for the caller's namelist(). Raises
     ValueError when the '|' is missing or the percent is not a finite number (the caller makes that a VEHICLE ERROR)."""
     _arg = next((a for a in argv if a.startswith(tag + "=")), None)
@@ -1020,7 +1031,7 @@ def _tagged_names_pct(argv, tag):
     _pct = float(_pct_text)
     if _pct != _pct or _pct in (float("inf"), float("-inf")):
         raise ValueError("not a finite percent: %r" % _arg)
-    return _names, min(95.0, max(0.0, _pct))
+    return _names, _reduce_dial(_pct)
 try:
     _wnames, window_reduce = _tagged_names_pct(argv, "windowreduce")
     window_names = namelist(_wnames) if _wnames.strip() else []
@@ -1033,6 +1044,7 @@ except Exception as _e:
 #   railingreduce=@<names file>|<percent>
 try:
     _rlnames, railing_reduce = _tagged_names_pct(argv, "railingreduce")
+    railing_reduce = max(0.0, railing_reduce)   # a rope tier: no ADD pass
     railing_names = namelist(_rlnames) if _rlnames.strip() else []
 except Exception as _e:
     print("VEHICLE ERROR: malformed railingreduce argument: %s" % _e); sys.exit(1)
@@ -1044,6 +1056,7 @@ except Exception as _e:
 #   chainreduce=@<names file>|<percent>
 try:
     _chnames, chain_reduce = _tagged_names_pct(argv, "chainreduce")
+    chain_reduce = max(0.0, chain_reduce)   # a rope tier: no ADD pass
     chain_names = namelist(_chnames) if _chnames.strip() else []
 except Exception as _e:
     print("VEHICLE ERROR: malformed chainreduce argument: %s" % _e); sys.exit(1)
@@ -1508,6 +1521,324 @@ def _dissolve_limited(_rb, _angle_deg):
             bmesh.ops.dissolve_limit(_rb, angle_limit=math.radians(_angle_deg), use_dissolve_boundaries=False,
                                      verts=_vs, edges=_es)
 
+# ---- the ADD pass: a WELD tier at a NEGATIVE dial (2026-12-02, user: "this model was pre optimized and I think they reduced
+# vertices too much which especially on the turrets looks awkward ... I would like a method to do the opposite of reduce and set
+# a negative value to add vertices that smooth the object"). The Barbaros' gunhouses are domes of eight flat panels, 573 welded
+# vertices each. A dial of -50 gives a part up to 50 % more vertices and spends them where they round it most:
+#   1. every coincident vertex is welded - across materials too: nothing here slides a vertex over a material border, and a
+#      border left open would be rounded from each side apart;
+#   2. up to _ADD_PASSES passes split edges at a ROUNDED midpoint until the dial's count is reached. The original vertices never
+#      move (a model reduced by somebody else has its vertices ON the surface it was cut from; a scheme that averages them would
+#      shrink the part). The midpoint of an edge of a SMOOTH surface lies on the cubic through its two ends that leaves each end
+#      inside the surface there: the normal of the vertex's fan of faces, weighted by face area times corner angle - the angle so
+#      that the two triangles of a quad count as the one corner they are, the area so that a large flat panel stays flat beside a
+#      small rounded one. The midpoint of a HARD edge - folded more than 65 degrees (a hexagonal mast is 60 and is rounded; a
+#      box is 90 and is not), an open border, or shared by more than two faces - follows the outline the hard edges draw through
+#      its two ends, and a corner of that outline stays a corner;
+#   3. a pass takes the edges whose midpoint moves furthest, down to a quarter of its largest move (so the coarsest panels are
+#      cut twice before a nearly flat one is cut once), and with each of them the edges that share a vertex with it, down to
+#      half the threshold, and theirs in turn: a ring is rounded whole or not at all (a threshold alone left one strip of a
+#      dome's lip straight between two rounded ones - a dent - and would round three sides of an eight-sided funnel when the
+#      dial has three vertices left). The threshold is the lowest one whose selection still fits what the dial has left; an edge whose midpoint would
+#      move less than 1e-4 of the part's size is never cut, so a flat part gains nothing however low the dial.
+#      "Down to half" is the first choice, not the only one: on a small regular part it makes one group of the whole part (a
+#      clean dome of 33 vertices at -100 got 8 of its 33, an ellipsoid of 41 none). When no such group fits AND a quarter
+#      or more of what the dial asked is still unspent, the pass tries again with the neighbours within 25 %, then within
+#      10 % - never alone: the edges of one ring differ in the last bit only and still go together. With less than a quarter
+#      left the part is left as it is. The narrower groups are a fallback, not the rule: used from the start on the
+#      Barbaros' gunhouses at -50, they drew a faint crease along the dome's foot that the first grouping does not.
+# The cut is bmesh.ops.subdivide_edges (one cut, the new vertex moved afterwards; UVs and colours are blended at the middle),
+# then BEAUTY triangulation. Edges are marked sharp by the same 65 degrees and every face smooth; the file's custom normals are
+# dropped - they describe the flat panels. Measured on the Barbaros (2026-12-02, textured renders before/after): the facets
+# are gone from the gunhouse at -10 (172 vertices) and it reads as a dome at -25; all 19 parts at -100 take about 14 s of
+# Python, and the renders show no tear and no smeared texture.
+# PLAIN ARITHMETIC ONLY in _add_angle and _add_plan: + - * / and math.sqrt on Python floats, in a fixed order, no libm call
+# whose last bit could differ - BlenderVehicleRig.AddPass repeats them to the bit (docs/Decisions.md: the script and its C# port
+# land together), and a vertex that differs in its last bit fails the parity drill.
+_ADD_COS = 0.42261826174069944      # cos(65 degrees): an edge folded more than this stays hard
+_ADD_TOL = 1e-4                     # of the part's largest extent: a midpoint that moves less is not worth a vertex
+_ADD_BAND = 0.25                    # a pass spends only on edges within a quarter of its largest move ...
+_ADD_WEAK = (0.5, 0.75, 0.9)        # ... and takes the edges at their ends down to half the threshold with them - or, when
+                                    # no such group fits and the pass may relax, down to 75 %, then 90 %
+_ADD_PASSES = 8
+def _add_angle(s, c):
+    """The angle of the vector (c, s), s >= 0, in [0, pi]: a polynomial arctangent (Abramowitz and Stegun 4.4.49; the tests
+    hold it within 1e-7 of atan2).
+    Not math.atan2: the C# port must reach the same bits, and a weight needs no more."""
+    ac = -c if c < 0.0 else c
+    if s <= 0.0:
+        return 0.0 if c >= 0.0 else 3.141592653589793
+    if s <= ac:
+        t = s / ac
+    else:
+        t = ac / s
+    z = t * t
+    p = 0.0028662257
+    p = p * z + -0.0161657367
+    p = p * z + 0.0429096138
+    p = p * z + -0.0752896400
+    p = p * z + 0.1065626393
+    p = p * z + -0.1420889944
+    p = p * z + 0.1999355085
+    p = p * z + -0.3333314528
+    p = p * z + 1.0
+    a = t * p
+    if s > ac:
+        a = 1.5707963267948966 - a
+    return a if c >= 0.0 else 3.141592653589793 - a
+def _add_plan(P, FV, EV, EF, smooth, first, budget, tol, relax=False):
+    """One pass of the ADD pass on a mesh of triangles, as plain lists: P the vertices' (x, y, z); FV each face's three
+    vertices in corner order; EV each edge's two vertices; EF each edge's faces; smooth each edge's smooth flag
+    (read on every pass but the first, which decides it); relax lets the pass group the neighbours more narrowly when its
+    first grouping does not fit the budget. Returns (hard, take, mid, need): on the first pass the hard verdict of
+    every edge with two faces (None elsewhere), else None; the edges to cut in ascending order; by edge the new vertex;
+    and, when there are edges to round but no group of them fits the budget, the size of the smallest group this pass
+    could have taken (0 otherwise)."""
+    nf = len(FV); ne = len(EV)
+    FN = []
+    for vs in FV:
+        p0 = P[vs[0]]; p1 = P[vs[1]]; p2 = P[vs[2]]
+        ax = p1[0] - p0[0]; ay = p1[1] - p0[1]; az = p1[2] - p0[2]
+        bx = p2[0] - p0[0]; by = p2[1] - p0[1]; bz = p2[2] - p0[2]
+        nx = ay * bz - az * by; ny = az * bx - ax * bz; nz = ax * by - ay * bx
+        ln = math.sqrt(nx * nx + ny * ny + nz * nz)
+        if ln > 0.0:
+            inv = 1.0 / ln
+            FN.append((nx * inv, ny * inv, nz * inv))
+        else:
+            FN.append(None)
+    crease = [True] * ne
+    hard = [None] * ne if first else None
+    for ei in range(ne):
+        fs = EF[ei]
+        if len(fs) != 2:
+            continue
+        if first:
+            n1 = FN[fs[0]]; n2 = FN[fs[1]]
+            crease[ei] = n1 is None or n2 is None or (n1[0] * n2[0] + n1[1] * n2[1] + n1[2] * n2[2]) < _ADD_COS
+            hard[ei] = crease[ei]
+        else:
+            crease[ei] = not smooth[ei]
+    # the fans: a vertex's corners joined across its smooth edges; the lowest corner of a fan names it
+    parent = list(range(3 * nf))
+    def find(x):
+        r = x
+        while parent[r] != r:
+            r = parent[r]
+        while parent[x] != r:
+            nxt = parent[x]; parent[x] = r; x = nxt
+        return r
+    def corner(fi, vi):
+        vs = FV[fi]
+        return 3 * fi + (0 if vs[0] == vi else 1 if vs[1] == vi else 2)
+    for ei in range(ne):
+        if crease[ei]:
+            continue
+        f1 = EF[ei][0]; f2 = EF[ei][1]
+        for vi in EV[ei]:
+            a = find(corner(f1, vi)); b = find(corner(f2, vi))
+            if a < b: parent[b] = a
+            elif b < a: parent[a] = b
+    acc = [None] * (3 * nf)
+    for fi in range(nf):
+        if FN[fi] is None:
+            continue
+        vs = FV[fi]
+        for k in range(3):
+            p0 = P[vs[k]]; p1 = P[vs[(k + 1) % 3]]; p2 = P[vs[(k + 2) % 3]]
+            ax = p1[0] - p0[0]; ay = p1[1] - p0[1]; az = p1[2] - p0[2]
+            bx = p2[0] - p0[0]; by = p2[1] - p0[1]; bz = p2[2] - p0[2]
+            nx = ay * bz - az * by; ny = az * bx - ax * bz; nz = ax * by - ay * bx
+            w = _add_angle(math.sqrt(nx * nx + ny * ny + nz * nz), ax * bx + ay * by + az * bz)
+            r = find(3 * fi + k)
+            o = acc[r]
+            if o is None:
+                acc[r] = [nx * w, ny * w, nz * w]
+            else:
+                o[0] += nx * w; o[1] += ny * w; o[2] += nz * w
+    def fan_normal(fi, vi):
+        o = acc[find(corner(fi, vi))]
+        if o is None:
+            return None
+        ln = math.sqrt(o[0] * o[0] + o[1] * o[1] + o[2] * o[2])
+        if not ln > 0.0:
+            return None
+        inv = 1.0 / ln
+        return (o[0] * inv, o[1] * inv, o[2] * inv)
+    # the hard edges at each vertex, in edge order (an edge without a face is no outline)
+    cre_at = [None] * len(P)
+    for ei in range(ne):
+        if crease[ei] and EF[ei]:
+            for vi in EV[ei]:
+                if cre_at[vi] is None: cre_at[vi] = [ei]
+                else: cre_at[vi].append(ei)
+    def straightness(a, ei, ej):
+        # the cosine of the turn at a from edge ej into edge ei: 1 = straight on
+        b = EV[ei][1] if EV[ei][0] == a else EV[ei][0]
+        c = EV[ej][1] if EV[ej][0] == a else EV[ej][0]
+        dx = P[b][0] - P[a][0]; dy = P[b][1] - P[a][1]; dz = P[b][2] - P[a][2]
+        ux = P[a][0] - P[c][0]; uy = P[a][1] - P[c][1]; uz = P[a][2] - P[c][2]
+        den = math.sqrt(dx * dx + dy * dy + dz * dz) * math.sqrt(ux * ux + uy * uy + uz * uz)
+        if not den > 0.0:
+            return -2.0
+        return (dx * ux + dy * uy + dz * uz) / den
+    def partner(a, ei):
+        # the hard edge that carries ei on through a: each the other's straightest, and within the hard-edge angle
+        lst = cre_at[a]
+        best = -1; bs = -2.0
+        for ej in lst:
+            if ej == ei: continue
+            s = straightness(a, ei, ej)
+            if s > bs: bs = s; best = ej
+        if best < 0 or bs < _ADD_COS:
+            return -1
+        for ek in lst:
+            if ek == best or ek == ei: continue
+            s = straightness(a, best, ek)
+            if s > bs or (s == bs and ek < ei):
+                return -1
+        return best
+    def crease_tangent(ei, a, b, dx, dy, dz, L):
+        ej = partner(a, ei)
+        if ej < 0:
+            return (dx, dy, dz)
+        c = EV[ej][1] if EV[ej][0] == a else EV[ej][0]
+        tx = P[b][0] - P[c][0]; ty = P[b][1] - P[c][1]; tz = P[b][2] - P[c][2]
+        lt = math.sqrt(tx * tx + ty * ty + tz * tz)
+        if not lt > 0.0:
+            return (dx, dy, dz)
+        k = L / lt
+        return (tx * k, ty * k, tz * k)
+    def surface_tangent(n, dx, dy, dz, L):
+        if n is None:
+            return (dx, dy, dz)
+        dn = dx * n[0] + dy * n[1] + dz * n[2]
+        tx = dx - n[0] * dn; ty = dy - n[1] * dn; tz = dz - n[2] * dn
+        lt = math.sqrt(tx * tx + ty * ty + tz * tz)
+        if not lt > 1e-6 * L:
+            return (dx, dy, dz)
+        k = L / lt
+        return (tx * k, ty * k, tz * k)
+    dev = [0.0] * ne; mid = [None] * ne; cand = []
+    for ei in range(ne):
+        if not EF[ei]:
+            continue
+        a = EV[ei][0]; b = EV[ei][1]
+        dx = P[b][0] - P[a][0]; dy = P[b][1] - P[a][1]; dz = P[b][2] - P[a][2]
+        L = math.sqrt(dx * dx + dy * dy + dz * dz)
+        if not L > 0.0:
+            continue
+        if crease[ei]:
+            ta = crease_tangent(ei, a, b, dx, dy, dz, L)
+            tb = crease_tangent(ei, b, a, -dx, -dy, -dz, L)
+            tb = (-tb[0], -tb[1], -tb[2])
+        else:
+            f1 = EF[ei][0]
+            ta = surface_tangent(fan_normal(f1, a), dx, dy, dz, L)
+            tb = surface_tangent(fan_normal(f1, b), dx, dy, dz, L)
+        ox = (ta[0] - tb[0]) * 0.125; oy = (ta[1] - tb[1]) * 0.125; oz = (ta[2] - tb[2]) * 0.125
+        dv = math.sqrt(ox * ox + oy * oy + oz * oz)
+        if dv > tol:
+            dev[ei] = dv
+            mid[ei] = ((P[a][0] + P[b][0]) * 0.5 + ox, (P[a][1] + P[b][1]) * 0.5 + oy, (P[a][2] + P[b][2]) * 0.5 + oz)
+            cand.append(ei)
+    if not cand:
+        return hard, [], mid, 0
+    cand.sort(key=lambda ei: (-dev[ei], ei))
+    lowest = dev[cand[0]] * _ADD_BAND
+    levels = [dev[ei] for ei in cand if dev[ei] >= lowest]
+    at = [[] for _ in P]                    # the candidates at each vertex
+    for ei in cand:
+        at[EV[ei][0]].append(ei); at[EV[ei][1]].append(ei)
+    def select(tau, share):
+        weak = tau * share
+        sel = set(ei for ei in cand if dev[ei] >= tau)
+        stack = list(sel)
+        while stack:
+            ei = stack.pop()
+            for vi in EV[ei]:
+                for ej in at[vi]:
+                    if ej not in sel and dev[ej] >= weak:
+                        sel.add(ej); stack.append(ej)
+        return sel
+    best = None
+    for share in (_ADD_WEAK if relax else _ADD_WEAK[:1]):
+        lo = 0; hi = len(levels) - 1
+        while lo <= hi:                     # the lowest threshold whose selection still fits the budget
+            m = (lo + hi) // 2
+            sel = select(levels[m], share)
+            if len(sel) <= budget:
+                best = sel; lo = m + 1
+            else:
+                hi = m - 1
+        if best:
+            break
+    if not best:                            # the smallest step: the top edge with its narrowest group
+        return hard, [], mid, len(select(levels[0], (_ADD_WEAK if relax else _ADD_WEAK[:1])[-1]))
+    return hard, sorted(best), mid, 0
+def _add_pass(me, first, budget, tol, relax):
+    """One pass on a mesh of triangles: the plan, the cut, the new vertices moved, the triangulation. Returns the vertices added
+    and, when none were, the size of the smallest step that did not fit (0: nothing to round)."""
+    bm = bmesh.new(); bm.from_mesh(me)
+    bm.verts.ensure_lookup_table(); bm.edges.ensure_lookup_table(); bm.faces.ensure_lookup_table()
+    hard, take, mid, need = _add_plan([(v.co[0], v.co[1], v.co[2]) for v in bm.verts],
+                                [[l.vert.index for l in f.loops] for f in bm.faces],
+                                [(e.verts[0].index, e.verts[1].index) for e in bm.edges], [[f.index for f in e.link_faces] for e in bm.edges],
+                                [e.smooth for e in bm.edges], first, budget, tol, relax)
+    if hard is not None:
+        for ei, h in enumerate(hard):
+            if h is not None:
+                bm.edges[ei].smooth = not h
+    if take:
+        n0 = len(bm.verts)
+        # the operator makes its new vertices in EDGE order whatever order it is handed (measured: a shuffled list gave the
+        # same order) - take is ascending, so new vertex n0 + i belongs to take[i]
+        bmesh.ops.subdivide_edges(bm, edges=[bm.edges[ei] for ei in take], cuts=1, use_grid_fill=True)
+        bm.verts.ensure_lookup_table()
+        if len(bm.verts) != n0 + len(take):
+            raise RuntimeError("add pass: %d new vertices for %d edges" % (len(bm.verts) - n0, len(take)))
+        for i, ei in enumerate(take):
+            bm.verts[n0 + i].co = mid[ei]
+        bm.normal_update()              # the triangulation projects an n-gon along its normal: the moved vertices' one
+        bmesh.ops.triangulate(bm, faces=list(bm.faces))
+    if take or hard is not None:
+        bm.to_mesh(me)
+    bm.free()
+    return len(take), need
+def _add_vertices(o, pct):
+    """A weld tier at a negative dial on one part: returns (welded count, final count, target, need) - need the size of the
+    smallest step when the part has edges to round and the dial was too small for any (0 otherwise)."""
+    me = o.data
+    dim = max(o.dimensions) or 1.0
+    if "custom_normal" in me.attributes:    # the file's normals describe the flat panels: gone before anything is welded
+        me.attributes.remove(me.attributes["custom_normal"])
+    bm = bmesh.new(); bm.from_mesh(me)
+    bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=dim * 1e-5)
+    bmesh.ops.triangulate(bm, faces=list(bm.faces))
+    bm.to_mesh(me); bm.free()
+    v0 = len(me.vertices)
+    target = int(v0 * (1.0 - pct / 100.0))
+    first = True; need = 0
+    for _ in range(_ADD_PASSES):
+        if not first and len(me.vertices) >= target:
+            break
+        # the first pass always runs: it marks the hard edges, and every face is smooth below - a part too small for
+        # its dial to add one vertex (target == v0) must still keep its edges hard
+        left = max(0, target - len(me.vertices))
+        added, need = _add_pass(me, first, left, dim * _ADD_TOL, 4 * left >= target - v0)   # relax while a quarter of the dial is unspent
+        first = False
+        if added == 0:
+            break
+    for p in me.polygons:
+        p.use_smooth = True
+    return v0, len(me.vertices), target, (need if len(me.vertices) == v0 else 0)
+def _add_dial_for(v0, need):
+    """The first whole dial (1..100, to be read as negative) whose target leaves room for `need` more vertices than v0 - by
+    the tier's own target formula - or 0 when even -100, the dial's end, does not."""
+    for p in range(1, 101):
+        if int(v0 * (1.0 - (-p) / 100.0)) - v0 >= need:
+            return p
+    return 0
 _lap("prep")
 # BATCHED DECIMATE (2026-09-13, the RMS Teutonic — 1,435 BODY shards, reduce 67s of a 76s Generate):
 # per-part `bpy.ops.object.modifier_apply` is a full operator round-trip PLUS a depsgraph sync against the
@@ -1520,7 +1851,9 @@ _by_name = {}
 for _o in objs:
     _by_name.setdefault(_o.name, _o)   # first wins, matching find_opt's linear-scan order
 for _rlabel, _rnames, _rpct in (("DEFAULT", default_names, default_reduce), ("RIGGING", rigging_names, rigging_reduce), ("SHROUD", shroud_names, shroud_reduce), ("RAILING", railing_names, railing_reduce), ("CHAIN", chain_names, chain_reduce), ("STRUCTURE", structure_names, structure_reduce), ("BODY", body_names, body_reduce), ("DECK", deck_names, deck_reduce), ("OAR", oar_names, oar_reduce), ("SAIL", sail_names, sail_reduce), ("RUDDER", rudder_names, rudder_reduce), ("WHEEL", wheel_names, wheel_reduce), ("TURRET", turret_names, turret_reduce), ("GUN", gun_names, gun_reduce), ("WINDOW", window_names, window_reduce), ("FLIP", flip_names, flip_reduce), ("PRESERVE", preserve_names, preserve_reduce), ("DETAIL", detail_names, detail_reduce)):
-    if not _rnames or _rpct <= 0.5:
+    _weld = _rlabel not in ("RIGGING", "SHROUD", "RAILING", "CHAIN")   # all four are rope/post/link soup: no weld, dissolve + collapse on the raw mesh
+    _add = _weld and _rpct < -0.5   # a negative dial on a weld tier: the ADD pass above (the rope tiers' dials stop at 0)
+    if not _rnames or (_rpct <= 0.5 and not _add):
         continue
     try:
         bpy.ops.object.mode_set(mode='OBJECT')
@@ -1528,13 +1861,16 @@ for _rlabel, _rnames, _rpct in (("DEFAULT", default_names, default_reduce), ("RI
         pass
     _rr_v0 = 0; _rr_v1 = 0; _rr_n = 0
     _rows = []      # (obj_or_None, v0, vmid, target, final_v1_or_None) — printed after the batch, in marking order
+    _needs = []     # an ADD tier: per row, the smallest step a part's dial was too small for (0: it added, or had nothing to round)
     for _rn in _rnames:
         _ro2 = _by_name.get(_rn)
         if _ro2 is None:
             print("VEHICLE WARN: %s part '%s' not found — skipped" % (_rlabel.lower(), _rn)); continue
         _vraw = len(_ro2.data.vertices)
+        if _add:
+            _v0, _v1, _target, _need = _add_vertices(_ro2, _rpct)
+            _rows.append((None, _v0, _v1, _target, _v1, _vraw, _weld)); _needs.append(_need); continue
         _rb = bmesh.new(); _rb.from_mesh(_ro2.data)
-        _weld = _rlabel not in ("RIGGING", "SHROUD", "RAILING", "CHAIN")   # all four are rope/post/link soup: no weld, dissolve + collapse on the raw mesh
         if _weld:
             _dim = max(_ro2.dimensions) or 1.0
             # Weld WITHIN each material only. A ripped hull paints its plating, boot-topping stripe and portholes as
@@ -1592,15 +1928,29 @@ for _rlabel, _rnames, _rpct in (("DEFAULT", default_names, default_reduce), ("RI
             bpy.data.meshes.remove(_old)
             _rows[_ri] = (_ro2, _v0, _vmid, _target, len(_me2.vertices), _vraw, _weld)
     _rnames_ok = [n for n in _rnames if _by_name.get(n) is not None]
-    for (_ro2, _v0, _vmid, _target, _v1, _vraw, _weld), _rn in zip(_rows, _rnames_ok):
+    for _ri, ((_ro2, _v0, _vmid, _target, _v1, _vraw, _weld), _rn) in enumerate(zip(_rows, _rnames_ok)):
         _rr_v0 += _v0; _rr_v1 += _v1; _rr_n += 1
-        if _weld:
+        if _add:
+            # what happened, in the part's own line: a dial that added nothing says why, and what the next step needs
+            if _v1 > _v0:
+                _how = "vertices added"
+            elif _needs[_ri] > 0:
+                _dial = _add_dial_for(_v0, _needs[_ri])
+                _how = "none added: the smallest step is %d vertices, %s" % (_needs[_ri], ("a dial of -%d%%" % _dial) if _dial else "more than the dial's -100% gives")
+            else:
+                _how = "none added: nothing to round"
+            print("VEHICLE %s '%s': %d -> %d verts (welded from %d raw; dial %.0f%% = target %d; %s)"
+                  % (_rlabel, _rn, _v0, _v1, _vraw, _rpct, _target, _how))
+        elif _weld:
             print("VEHICLE %s '%s': %d -> %d verts (welded from %d raw; dial %.0f%% = target %d)"
                   % (_rlabel, _rn, _v0, _v1, _vraw, _rpct, _target))
         else:
             print("VEHICLE %s '%s': %d -> %d verts (dissolve pass: %d; dial %.0f%% = target %d)"
                   % (_rlabel, _rn, _v0, _v1, _vmid, _rpct, _target))
-    if _rr_n:
+    if _rr_n and _add:
+        print("VEHICLE %s: %d part(s) smoothed, %d -> %d verts total (%.0f%% added)"
+              % (_rlabel, _rr_n, _rr_v0, _rr_v1, 100.0 * (float(_rr_v1) / max(1, _rr_v0) - 1.0)))
+    elif _rr_n:
         print("VEHICLE %s: %d part(s) reduced, %d -> %d verts total (%.0f%% cut)"
               % (_rlabel, _rr_n, _rr_v0, _rr_v1, 100.0 * (1.0 - float(_rr_v1) / max(1, _rr_v0))))
 _lap("reduce")
@@ -2138,7 +2488,7 @@ for _pn9 in preserve_names:
     preserve_by_name.add(_po9.name)
 if preserve_by_name:
     print("VEHICLE PRESERVE: %d part(s) — no winding fix, no doubling%s" % (len(preserve_by_name),
-          ("; reduced by dial %.0f%%" % preserve_reduce) if preserve_reduce > 0.5 else "; shipped byte-identical (reduce dial 0)"))
+          ("; reduced by dial %.0f%%" % preserve_reduce) if preserve_reduce > 0.5 else ("; through the ADD pass at dial %.0f%%" % preserve_reduce) if preserve_reduce < -0.5 else "; shipped byte-identical (reduce dial 0)"))
 
 # ---- FLIP parts: resolved to a name set — own mesh through the join so the unconditional post-reversal can
 # find them by name; everything else treats them like Body (reduced by their dial, global doubling applies).

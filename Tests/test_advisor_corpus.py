@@ -249,6 +249,12 @@ class Metrics(unittest.TestCase):
         self.assertAlmostEqual(evaluate.projection(parts, "m", {"bodyReducePct": 75.0}), 250.0 + 100.0 + 40.0)
         self.assertIsNone(evaluate.projection(parts, "nobody", {}))
 
+    def test_projection_uses_the_dial_sent_to_generate(self):
+        parts = [{"model": "m", "role": "Body", "recipe_verts": "100000", "verts": "1"}]
+        for dial, expected in ((-25.06, 125100), (-25.04, 125000), (25.06, 74900), (25.04, 75000), (-25.25, 125300), (25.25, 74700)):
+            with self.subTest(dial=dial):
+                self.assertAlmostEqual(expected, evaluate.projection(parts, "m", {"bodyReducePct": dial}))
+
     def test_the_delete_population_is_every_judged_file(self):
         base = {"model": "m", "category": "c", "stage": "raw", "mark": "", "fuse_letter": "", "role": "", "node_index": 0, "name": "n"}
         rows = [dict(base, file="marked", mark="X"), dict(base, file="marked"),
