@@ -340,8 +340,9 @@ the directory too. Symlinks are not followed; failed age/size inspections preser
 Modification time is a best-effort activity signal, not proof that no process is using old files. `--dry-run` lists
 candidates; `--age-days` adjusts the cutoff. Housekeeping errors and a 120-second timeout report and let validation
 continue. `Tests/test_temp_sweep.py` runs on the lane in both modes and in CI, with isolated fake roots for deletion and
-argument tests and the real gate helpers for namespace, exit cleanup and timeout behavior. `Tests/test_parallel_gate.py`
-also exercises the edited gate.
+argument tests and the real gate helpers for namespace, exit cleanup and timeout behavior. Its own limits on those
+shells are hang guards sized from the cost it measures as the run begins (see "The state came back the next day"
+below). `Tests/test_parallel_gate.py` also exercises the edited gate.
 
 | Surface | `tools/check.sh` (pre-push hook) | also in CI | ~time |
 |---|---|---|---|
@@ -594,6 +595,34 @@ same program under another name) 42-51 ms. Every `$(...)` in a gate script pays 
 review round then failed its gate on the temp sweep tests: one sweep of 40 directories ran into its 120 s limit
 (alone, on the idle machine, 107 s), with side work of mine on the machine. The parity run took 41 minutes and the
 push gate 51. No limit was widened; the state is the machine's, and a restart cleared it the last time it was seen.
+
+**The state came back the next day, and the temp sweep tests no longer fail on it (2026-12-02).** With the machine
+up 248 hours and idle, eight starts each: `bash.exe` 490 ms, `sh.exe` 24 ms. A push gate failed twice in a row on
+the temp sweep tests alone (34 of 35 steps passed both times) and the push went out with `--no-verify` on the
+owner's decision. After a reboot both start in 16 ms. What changed in `Tests/test_temp_sweep.py`:
+
+- **Its limits are hang guards sized from a measurement.** As the run begins it times an empty sweep and a sweep of
+  four entries (healthy: 0.05 to 0.06 s, and 0.10 to 0.11 s an entry). Each shell then gets four times the cost
+  expected from that, and never less than the old 120 s.
+- **The guard ends what it guards.** The old limit did not: Git's `bin/bash.exe` starts `usr/bin/bash.exe` and waits
+  for it, and Python's timeout kills the first and then waits for the pipes the second still holds. A 1 s limit on
+  `sleep 8` raised after 8.0 s. So the old limit failed a slow sweep after it had finished, and a hung sweeper would
+  have run until the gate's step limit. Now the whole process tree is stopped at the guard.
+- **The failure says what was measured,** and when `bash.exe` starts over five times slower than `sh.exe` beside it
+  (and over 100 ms), the file writes one `NOTE temp sweep tests:` line into the gate's log that names the state and
+  the reboot.
+
+Drill: the state itself was gone after the reboot, so it was imitated by making every `find`, `du`, `rm` and `cut`
+of the sweeper 0.7 s slower. The file as it was failed as in the gate: the same case, the same `TimeoutExpired`
+after 120 s. The new file passed in 223 s (that sweep took 122.5 s of it). Fifteen defects planted in the new helpers, one at a time: fourteen
+caught; the fifteenth showed a check in the measurement that nothing reached, and it went out. Six cases were added
+(14 to 20).
+
+**Not covered:** a sweeper that became slower by itself passes; the file never held its speed. The `NOTE` line was
+not seen on a machine in the real state, only its condition against the figures measured in it. The other test
+files that run shells under a fixed limit keep it, with the same flaw on Windows: `test_blender_oracle.py`,
+`test_parallel_gate.py`, `test_deploy_time.py`, `test_tech_drill_script.py`, `test_culture_override.py` and
+`test_parity_preflight.py`.
 
 **Not covered:** the reader still cannot read a file that requires `KHR_texture_transform`; LEFT only says so
 truthfully. What the LEFT file looks like after the Blender route is not held by these drills. Why the first query
