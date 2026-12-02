@@ -171,7 +171,8 @@ public static class WorkshopGateTest
         if (shell == null) problems.Add("the fused shell is missing from the output");
         else if (shell.Triangles != r.OutputTriangles) problems.Add($"the shell has {shell.Triangles} triangles, the fuse reported {r.OutputTriangles}");
         // a one-part group is reported as such: the multi-part join is what a fuse is for, and this file could not offer it inside the budget
-        snap.Add($"FUSE parts={group.Count}{(group.Count == 1 && usable.Count > 1 ? " (single: no two parts fit the budget)" : "")} tris={r.SourceTriangles}->{r.OutputTriangles} verts={r.VerticesBefore}->{r.VerticesAfter} islands={r.IslandsBefore}->{r.IslandsAfter} rewound={r.FacesRewound}");
+        // Keep the golden's input metric as the source accessor total. The report counts vertices the triangles reference.
+        snap.Add($"FUSE parts={group.Count}{(group.Count == 1 && usable.Count > 1 ? " (single: no two parts fit the budget)" : "")} tris={r.SourceTriangles}->{r.OutputTriangles} verts={r.SourceAccessorVertices}->{r.VerticesAfter} islands={r.IslandsBefore}->{r.IslandsAfter} rewound={r.FacesRewound}");
     }
 
     internal const int FuseTriangleBudget = 150000;

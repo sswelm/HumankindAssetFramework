@@ -1763,7 +1763,7 @@ public static class WorkshopRules
         sb.Append("Model Workshop fuse report\n");
         sb.Append("source: ").Append(sourcePath).Append('\n');
         sb.Append("output: ").Append(outputPath).Append('\n');
-        sb.Append("weld: ").Append(WeldText(weldPermille)).Append(" permille of each group's own length\n");
+        sb.Append("weld: ").Append(WeldText(weldPermille)).Append(" permille of each group's own length (parts the Cutter's Split cut from one mesh: of that mesh)\n");
         sb.Append("groups: ").Append(groups.Count).Append('\n');
         foreach (FuseGroupReport g in groups)
         {

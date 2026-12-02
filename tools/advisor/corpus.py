@@ -20,8 +20,9 @@ counts, islands (exact-position weld plus index connectivity; the probe welds at
 coincident seams can count more islands here than in the Lab), the world-space bounds. `verts` counts the distinct
 vertices a part's primitives reference (a blocked mesh, which has no triangles to reference them with, keeps its
 POSITION accessor's count, as the Workshop's MeasureNode does), which is the Lab's probe count: the five recipes on _split files (Khelandion,
-Bremen, Teutonic, Triconter, Sikorsky; 675 parts) agree with it to the vertex, while the Fuser's report sums whole
-accessors and reads higher for split children. The escape-ray visibility and
+Bremen, Teutonic, Triconter, Sikorsky; 675 parts) agree with it to the vertex. The Fuser's report counts the same since
+2026-12-02 (it summed whole accessors before and read higher for split children). The Workshop's parts list uses
+referenced vertices for supported triangle meshes as well. The escape-ray visibility and
 the inside-out verdict are NOT recomputed here: the C# probe itself computes them for every file (tools/advisor/probe_vis.sh
 writes its table; --probe joins it by node index, `vis_from` = probe), and where that table does not cover a file they
 are taken from the recipe when one covers it (`vis_from` = recipe), else empty. A probe row whose file changed since

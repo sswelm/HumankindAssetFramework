@@ -5,6 +5,38 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Model Fuser: a file cut by Split no longer fills the machine's memory** (2026-12-02, user on the Barbaros: "it
+  almost caused a system crash despite CPU not getting higher than 30%"). The Model Cutter's Split writes each child
+  as its own triangle list over the vertices of the mesh it was cut from, and the Fuser read that whole vertex buffer
+  once for every part. The Barbaros has 242,683 vertices in 2,035 parts; its 20 groups read 178 million between them,
+  Unity reached 24.6 GB on a 32 GB machine and Windows started paging. The Fuser now holds a buffer once per group.
+  - **The fused file does not change.** Fused again, the Barbaros comes out byte for byte as the file the Fuser wrote
+    before, and so do all 34 ships with saved fuse groups at weld 0. At other weld settings, with other groups, and
+    on Split aircraft and vehicles, 117 more comparisons came out the same. There is no need to fuse anything again.
+  - **Memory and time**, measured outside Unity on the same machine: the Barbaros (its 20 groups of that day) in about
+    2 s with 0.8 to 1.0 GB at the peak. The same file with its 12 groups of the day before: 26.4 s and 5.4 GB before,
+    1.6 s and 0.8 GB after. The 34 ships together: 294 to 314 s before, 185 to 211 s after. 25 of them held more
+    vertices than their triangles use; the others cost what they did, within a tenth either way. A ship whose cost is
+    not in this step keeps it: the Saleg's Revenge still peaks at 9 to 12 GB. Inside Unity nothing was timed: the next
+    fuse report's `timing:` lines say it.
+  - **The summary line's first number is now the vertices the parts really have**: `5919 -> 5794 verts` where it
+    read `1303005 -> 5794`. A group cut from a larger mesh ends its report with a `shared buffers:` line that says how
+    many more vertices the fuse kept for the weld. The Bake Tests' Workshop row keeps the number it always recorded
+    (the size of the vertex buffers the parts were read from), so **no golden has to be blessed again**.
+  - **The lap/trim strip warning names other parts on such files.** It counted the buffer's other vertices as each
+    part's own, so on the Barbaros every listed part read `100% verts shared`. It now names 379 parts there where it
+    named 426; on 10 of the 34 ships the list changes, by 1 to 19 parts (seven ships fewer, three more). The warning
+    is advice and changes nothing in the file.
+  - **The weld distance is still a share of the whole mesh's length for parts cut by Split**, not of the group's.
+    That is what it has always been for such parts, though the dial said "each group's length"; the tooltip and the
+    report's header now say so. Parts with vertices of their own are measured by their group, as before.
+  - **The Fuser's list counts the same way.** A row cut by Split shows the vertices its own triangles use, where it
+    showed the vertex count of the whole mesh it was cut from: the Barbaros' 2,035 rows summed to 192,945,005
+    vertices and now sum to 249,866. **"Hide parts under (verts)" therefore hides small Split parts now**, which it
+    never could. The slider keeps the value you left it at: at 1 nothing is hidden, above 1 such rows drop out of
+    the list (they stay in the file and still fuse or split if marked). A part the Workshop cannot split keeps its
+    buffer's count; a part without triangles shows 0 and is never hidden.
+
 - **Vehicle Lab: Save asks before it puts another model into a loaded recipe** (2026-12-02). With the Centurion's
   recipe loaded, the reporter browsed to the Barbaros, marked its parts and pressed Save. The Lab saves under the name of
   the recipe loaded last, so `rss_centurion_split_fused.json` became the Barbaros; a second Save replaced its `.bak~` as

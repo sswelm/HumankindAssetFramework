@@ -269,7 +269,7 @@ public class WorkshopRulesTests
         Assert.Equal("2.288", WorkshopRules.WeldText(2.288));
         Assert.Equal("0.0004", WorkshopRules.WeldText(0.0004));   // "0‰, not 0" was what three decimals made of it
         Assert.Equal("1E-15", WorkshopRules.WeldText(1e-15));
-        Assert.Contains("weld: 0.0004 permille of each group's own length", WorkshopRules.FuseReport("s.glb", "o.glb", 0.0004, new List<WorkshopRules.FuseGroupReport>()).Split('\n'));
+        Assert.Contains("weld: 0.0004 permille of each group's own length (parts the Cutter's Split cut from one mesh: of that mesh)", WorkshopRules.FuseReport("s.glb", "o.glb", 0.0004, new List<WorkshopRules.FuseGroupReport>()).Split('\n'));
     }
 
     [Fact]
@@ -285,7 +285,7 @@ public class WorkshopRulesTests
         string text = WorkshopRules.FuseReport(@"D:\m\ship.glb", @"D:\m\ship_split.glb", 0.5, groups);
         var lines = text.Split('\n');
         Assert.Contains(@"source: D:\m\ship.glb", lines);
-        Assert.Contains("weld: 0.5 permille of each group's own length", lines);
+        Assert.Contains("weld: 0.5 permille of each group's own length (parts the Cutter's Split cut from one mesh: of that mesh)", lines);
         Assert.Contains("== group A — 2 part(s)", lines);
         Assert.Contains("parts: Object_6, Object_8", lines);
         Assert.Contains("WARNING: 1 lap/trim strip(s) lying on the other parts' surface: 'Object_8'.", lines);

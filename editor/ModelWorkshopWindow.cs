@@ -772,7 +772,8 @@ public abstract class ModelWorkshopWindow : EditorWindow
             var fuseGroups = rows.Where(r => !string.IsNullOrEmpty(r.fuse)).Select(r => r.fuse).Distinct().OrderBy(g => g).ToList();
             weldPermille = EditorGUILayout.Slider(new GUIContent("Fuse — weld seams closer than (‰ of each group's length)",
                 "When fusing, vertices of a ⊕ group closer than this (in thousandths of THAT GROUP's longest extent — a group of small parts " +
-                "spread along the whole ship welds as widely as the hull does) become ONE vertex — " +
+                "spread along the whole ship welds as widely as the hull does; for parts the Cutter's Split cut from one mesh it is that " +
+                "whole mesh's extent, since the children share its vertices) become ONE vertex — " +
                 "so plates that merely touch turn into one connected surface (a UV seam or a hard edge keeps its own vertex; connectivity is by " +
                 "position regardless). START AT 0 = only exactly coincident positions merge — the Teutonic's plates already touch exactly, and " +
                 "that alone found and fixed its hole. Raise it only for sources whose plates leave gaps, knowing that every triangle smaller " +
@@ -796,7 +797,7 @@ public abstract class ModelWorkshopWindow : EditorWindow
                 "How many ⊕ groups are planned at the same time, largest first. Measured on a 22-group ship with 16 logical processors: " +
                 "4 at once 36-37 s, 8 at once 34-35 s, 16 or all 22 no faster — the largest group's weld slows as more groups compete " +
                 "for memory bandwidth, and the fuse takes as long as that group. Lower it when the editor must stay responsive during a " +
-                "fuse, or when memory is short (each group holds its own copy of the parts it fuses)."), groupsAtOnce, 0, Math.Max(2, Environment.ProcessorCount));
+                "fuse, or when memory is short (each group holds its own copy of the parts it fuses, and of the vertex buffers they point into)."), groupsAtOnce, 0, Math.Max(2, Environment.ProcessorCount));
             if (newGroupsAtOnce != groupsAtOnce) { groupsAtOnce = newGroupsAtOnce; EditorPrefs.SetInt(GroupsAtOncePref, groupsAtOnce); }
             checkMirrored = EditorGUILayout.ToggleLeft(new GUIContent("Check mirrored parts",
                 "glTF says a mirrored part (a negative-scale node, typically one side of a symmetric hull) must have its winding reversed, and the " +
@@ -1168,9 +1169,10 @@ public abstract class ModelWorkshopWindow : EditorWindow
     long PreviewBytes()
     {
         long verts = 0, idx = 0;
-        // r.verts counts the whole POSITION accessor, which a split fragment SHARES with its parent — 13x too high on
-        // a real Khalandion split (PR 66 review). The extractor compacts to referenced vertices, and a part can never
-        // reference more than three per triangle, so the smaller of the two is the honest figure.
+        // r.verts counted the whole POSITION accessor, which a split fragment SHARES with its parent — 13x too high on
+        // a real Khalandion split (PR 66 review). Since 2026-12-02 it is the vertices the part's primitives reference
+        // (Analyze), which is what the extractor compacts to; the three-per-triangle bound stays for a blocked row,
+        // which still carries its accessors' counts.
         foreach (var r in rows) { verts += Math.Min(r.verts, 3L * r.tris); idx += 3L * r.tris; }
         return verts * 72L + idx * 8L;
     }

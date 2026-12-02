@@ -555,7 +555,8 @@ oracle, byte-identical. The headline numbers on the Saleg's Revenge: the probe 2
 triangles 21.2 s to 13.8 s; the native FBX reader on the Bradley (eight 4096x4096 PNG textures) 10.3 s to 3.2 s and on the
 Ehrhardt 5.8 s to 2.1 s with the PNG codec's kernels (2026-11-02). Across the combined fuse optimizations (shared reads, scheduling, allocation reductions and
 native kernels), its 22-group fuse fell from 148.7 s to 37 s with four group workers; this is not a native-only comparison.
-The largest group's chain dominated that measurement. The Model Fuser's **groups at once** setting controls concurrency
+The largest group's chain dominated that measurement. A file cut by Split had every part gathered as the whole mesh it was cut from until 2026-12-02 (the Barbaros: 178 million
+vertices between its 20 groups for 242,683, Unity at 24.6 GB); each group now holds a buffer once ([Testing → A shared buffer, held once](Testing.md#a-shared-buffer-held-once)). The Model Fuser's **groups at once** setting controls concurrency
 ([Editor-Tools](Editor-Tools.md)); the best setting depends on the model and machine.
 
 Related: [Architecture](Architecture.md) (§2 threads, §2b per-frame), [Testing](Testing.md) (the headless tools),
