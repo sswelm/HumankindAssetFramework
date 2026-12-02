@@ -8,8 +8,10 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 - **Vehicle Lab: a negative reduce dial adds vertices and rounds the part** (2026-12-02, user on the battleship
   Barbaros: "this model was pre optimized and I think they reduced vertices too much which especially on the turrets
   looks awkward ... the opposite of reduce and set a negative value to add vertices that smooth the object"). Every
-  reduce dial except Rigging, Shroud, Railing and Chain now runs from -300 to 95. Below zero the tier adds vertices
-  instead of removing them: **-50 = up to 50 % more** than the part has once its seams are welded. What it does:
+  reduce dial except Rigging, Shroud, Railing and Chain now runs from -100 to 95. Below zero the tier adds vertices
+  instead of removing them: **-50 = up to 50 % more** than the part has once its seams are welded, and -100, the end
+  of the dial, up to twice as many (the reporter, after trying it: "considering the effect of -25 is huge, I think -100
+  should be the max smoothing setting"). What it does:
   - The vertices the part has never move, so it cannot shrink; a flat side bulges out to the round its corners lie on.
     New vertices are put on the rounded surface between the old ones; UVs and vertex colours are blended at each.
   - An edge folded more than 65° stays hard (a box stays a box, a dome keeps the line at its foot); an eight-sided
@@ -17,8 +19,10 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   - Vertices go where they round the part most, and a ring is rounded whole or not at all. A flat part gains nothing.
     The Generate log says what was added: `VEHICLE TURRET 'Fused_T_Barbaros_Part_733': 1722 -> 2141 verts (welded
     from 3813 raw; dial -25% = target 2152; vertices added)`.
-  - A small part on its own needs a much lower dial: an eight-sided tube of 16 vertices has a smallest step of 24, so
-    nothing happens above -150. The line then reads `none added: the smallest step is 24 vertices, a dial of -150%`.
+  - A small part on its own needs a lower dial than a large one, and some need more than the dial has: an eight-sided
+    tube of 16 vertices has a smallest step of 24 and cannot be rounded on its own. Fuse it with its neighbours. The
+    line then reads `none added: the smallest step is 24 vertices, more than the dial's -100% gives`; where the dial
+    reaches, it names the dial (`..., a dial of -25%`).
   - The part is welded across its materials, shaded smooth between its hard edges, and loses the normals stored in
     the file (they describe the flat panels).
   On the Barbaros the three gunhouses (one part, 1,722 welded vertices) read as domes at -25. Verify's projection

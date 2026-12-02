@@ -115,7 +115,7 @@ class VehicleRigMathTests(unittest.TestCase):
 
     def test_gunreduce_tag_is_the_percent_alone_clamped_and_absent_at_zero(self):
         """gunreduce=<percent> (2026-09-25): the Gun parts already travel positionally, so the tag carries the percent
-        alone. Absent -> 0.0 (the dial at 0 sends nothing); clamped to -300..95 like every other weld tier (a negative dial
+        alone. Absent -> 0.0 (the dial at 0 sends nothing); clamped to -100..95 like every other weld tier (a negative dial
         ADDS vertices, 2026-12-02); a value that is
         not a finite number is refused (the script turns that into a VEHICLE ERROR, never a silent skip)."""
         pct = NAMESPACE["_tagged_reduce_pct"]
@@ -123,7 +123,7 @@ class VehicleRigMathTests(unittest.TestCase):
         self.assertEqual(35.5, pct(["rig", "gunreduce=35.5", "flagfold=0"], "gunreduce"))
         self.assertEqual(95.0, pct(["gunreduce=120"], "gunreduce"))
         self.assertEqual(-4.0, pct(["gunreduce=-4"], "gunreduce"))
-        self.assertEqual(-300.0, pct(["gunreduce=-450"], "gunreduce"))
+        self.assertEqual(-100.0, pct(["gunreduce=-450"], "gunreduce"))
         self.assertEqual(50.0, pct(["gunreduce=50", "shroudreduce=@x.txt|20"], "gunreduce"))
         for bad in ("gunreduce=", "gunreduce=abc", "gunreduce=nan", "gunreduce=inf", "gunreduce=@guns.txt|50"):
             with self.assertRaises(ValueError, msg=bad):
@@ -132,14 +132,14 @@ class VehicleRigMathTests(unittest.TestCase):
     def test_windowreduce_tag_carries_the_names_file_and_the_percent(self):
         """windowreduce=@<names file>|<percent> (2026-09-25): the Window parts travel nowhere else, so the tag carries
         both. Absent -> ("", 0.0); the names text is everything before the LAST '|' (a part name may hold one); the
-        percent is clamped -300..95 (a rope tier's caller lifts it to 0); a missing '|' or a non-finite percent is refused
+        percent is clamped -100..95 (a rope tier's caller lifts it to 0); a missing '|' or a non-finite percent is refused
         (a VEHICLE ERROR in the script)."""
         tag = NAMESPACE["_tagged_names_pct"]
         self.assertEqual(("", 0.0), tag(["rig", "gunreduce=50", "shroudreduce=@s.txt|20"], "windowreduce"))
         self.assertEqual(("@C:/p/x_window.txt", 40.0), tag(["rig", "windowreduce=@C:/p/x_window.txt|40", "flagfold=0"], "windowreduce"))
         self.assertEqual(("@a|b.txt", 95.0), tag(["windowreduce=@a|b.txt|120"], "windowreduce"))
         self.assertEqual(("", -3.0), tag(["windowreduce=|-3"], "windowreduce"))
-        self.assertEqual(("", -300.0), tag(["windowreduce=|-301"], "windowreduce"))
+        self.assertEqual(("", -100.0), tag(["windowreduce=|-101"], "windowreduce"))
         self.assertEqual(("@s.txt", 20.0), tag(["windowreduce=@w.txt|10", "shroudreduce=@s.txt|20"], "shroudreduce"))
         for bad in ("windowreduce=", "windowreduce=@w.txt", "windowreduce=@w.txt|", "windowreduce=@w.txt|abc", "windowreduce=@w.txt|nan", "windowreduce=@w.txt|inf"):
             with self.assertRaises(ValueError, msg=bad):
@@ -180,14 +180,16 @@ class AddPassTests(unittest.TestCase):
             FV += [[i, j, n + j], [i, n + j, n + i]]
         return P, FV
 
-    def test_a_weld_dial_reads_minus_300_to_95_and_a_rope_dial_stops_at_zero(self):
+    def test_a_weld_dial_reads_minus_100_to_95_and_a_rope_dial_stops_at_zero(self):
         dial = NAMESPACE["_reduce_dial"]
         self.assertEqual(-50.0, dial(-50.0))
-        self.assertEqual(-300.0, dial(-400.0))
-        self.assertEqual(-300.0, dial(float("-inf")))
+        self.assertEqual(-100.0, dial(-100.0))
+        self.assertEqual(-100.0, dial(-100.5))         # the dial's end: at most twice the vertices (the user's limit, 2026-12-02)
+        self.assertEqual(-100.0, dial(-400.0))
+        self.assertEqual(-100.0, dial(float("-inf")))
         self.assertEqual(95.0, dial(120.0))
         self.assertEqual(95.0, dial(float("inf")))
-        self.assertEqual(0.0, dial(float("nan")))      # max(-300.0, nan) alone would be -300: a whole ADD pass from a typo
+        self.assertEqual(0.0, dial(float("nan")))      # max(-100.0, nan) alone would be -100: a whole ADD pass from a typo
         self.assertEqual(0.0, dial(-50.0, 0.0))        # a rope tier
         self.assertEqual(-4.0, NAMESPACE["_tagged_reduce_pct"](["turretreduce=-4"], "turretreduce"))
         # the four rope tiers never reach the ADD pass: their dials stop at 0 where they are read
@@ -294,15 +296,18 @@ class AddPassTests(unittest.TestCase):
         for budget in (0, 8, 23):
             self.assertEqual(([], 24), plan(P, FV, EV, EF, [True] * len(EV), True, budget, 1e-4, True)[1::2], budget)
         self.assertEqual(0, plan(P, FV, EV, EF, [True] * len(EV), True, 24, 1e-4, True)[3])      # it fits: no step to name
-        # the dial that step needs, by the tier's own target formula: 16 welded vertices, 24 more = -150 %
-        self.assertEqual(150, dial_for(16, 24))
-        for v0, need in ((16, 24), (25, 16), (33, 8), (1722, 1), (7, 3), (1000, 2999), (1000, 3000)):
+        # the dial that step needs, by the tier's own target formula - when the dial reaches that far: 16 welded vertices
+        # and 24 more would be -150 %, past the dial's end at -100
+        self.assertEqual(0, dial_for(16, 24))
+        self.assertEqual(25, dial_for(33, 8))
+        for v0, need in ((25, 16), (33, 8), (1722, 1), (7, 3), (1000, 999), (1000, 1000), (16, 16)):
             p = dial_for(v0, need)
-            self.assertTrue(1 <= p <= 300, (v0, need, p))
+            self.assertTrue(1 <= p <= 100, (v0, need, p))
             self.assertGreaterEqual(int(v0 * (1.0 - (-p) / 100.0)) - v0, need)
             if p > 1:
                 self.assertLess(int(v0 * (1.0 - (-(p - 1)) / 100.0)) - v0, need)
-        self.assertEqual(0, dial_for(1000, 3001))                                                 # more than -300 % gives
+        self.assertEqual(0, dial_for(1000, 1001))                                                 # more than -100 % gives
+        self.assertIn("more than the dial's -100% gives", SOURCE)
         # a flat part has nothing to round: no step either
         P = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 1.0, 0.0), (0.0, 1.0, 0.0)]; FV = [[0, 1, 2], [0, 2, 3]]
         EV, EF = self._mesh(P, FV)

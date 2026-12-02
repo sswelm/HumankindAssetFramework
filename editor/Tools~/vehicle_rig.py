@@ -881,11 +881,13 @@ oar_blade_roll = float(argv[47]) if len(argv) > 47 and argv[47].strip() else 0.0
 # the bone below the hull so `Spin[0..0]` (the Idle stance) shows no canvas; frames 1..N hold it raised. Configure
 # Movement = Spin[1..N] and Keep bone translations ON downstream.
 sail_names = namelist(argv[48]) if len(argv) > 48 and argv[48].strip() else []
-# THE REDUCE DIALS' RANGE (2026-12-02): a WELD tier reads -300..95 - a NEGATIVE dial ADDS vertices and rounds the part (the ADD
+# THE REDUCE DIALS' RANGE (2026-12-02): a WELD tier reads -100..95 - a NEGATIVE dial ADDS vertices and rounds the part (the ADD
 # pass, above the tier loop); the four rope tiers (RIGGING, SHROUD, RAILING, CHAIN) read 0..95, a welded surface is what the ADD
-# pass rounds and a rope has none. Not a number = 0, as min/max made of it before (max(-300.0, nan) would be -300).
-def _reduce_dial(pct, lo=-300.0):
-    """A reduce dial as its tier reads it: lo..95 (lo = -300 where a negative dial adds vertices, 0 on a rope tier); nan = 0."""
+# pass rounds and a rope has none. Not a number = 0, as min/max made of it before (max(-100.0, nan) would be -100).
+# The floor is -100, at most twice the vertices (user, after trying the Barbaros: "considering the effect of -25 is huge, I
+# think -100 should be the max smoothing setting"; it was -300 for an afternoon).
+def _reduce_dial(pct, lo=-100.0):
+    """A reduce dial as its tier reads it: lo..95 (lo = -100 where a negative dial adds vertices, 0 on a rope tier); nan = 0."""
     if pct != pct:
         return 0.0
     return min(95.0, max(lo, pct))
@@ -988,7 +990,7 @@ if _sharg:
 # dial is 0; malformed = hard error, like the other tags.
 #   gunreduce=<percent>
 def _tagged_reduce_pct(argv, tag):
-    """The percent of a percent-only reduce tag ("<tag>=<percent>"), clamped to -300..95 (_reduce_dial); 0.0 when the tag is absent.
+    """The percent of a percent-only reduce tag ("<tag>=<percent>"), clamped to -100..95 (_reduce_dial); 0.0 when the tag is absent.
     Raises ValueError for a value that is not a finite number (the caller makes that a VEHICLE ERROR)."""
     _arg = next((a for a in argv if a.startswith(tag + "=")), None)
     if _arg is None:
@@ -1015,7 +1017,7 @@ except Exception as _e:
 # an empty list let the artifact purge delete a marked Icosphere-named pane). Malformed = hard error, like the other tags.
 #   windowreduce=@<names file>|<percent>
 def _tagged_names_pct(argv, tag):
-    """A "<tag>=<names>|<percent>" reduce tag: (names text, percent clamped -300..95 by _reduce_dial - a rope tier's caller
+    """A "<tag>=<names>|<percent>" reduce tag: (names text, percent clamped -100..95 by _reduce_dial - a rope tier's caller
     lifts it to 0), or ("", 0.0) when the tag is absent.
     The names text is what precedes the LAST '|' (a part name may hold one), for the caller's namelist(). Raises
     ValueError when the '|' is missing or the percent is not a finite number (the caller makes that a VEHICLE ERROR)."""
@@ -1831,9 +1833,9 @@ def _add_vertices(o, pct):
         p.use_smooth = True
     return v0, len(me.vertices), target, (need if len(me.vertices) == v0 else 0)
 def _add_dial_for(v0, need):
-    """The first whole dial (1..300, to be read as negative) whose target leaves room for `need` more vertices than v0 - by
-    the tier's own target formula - or 0 when even -300 does not."""
-    for p in range(1, 301):
+    """The first whole dial (1..100, to be read as negative) whose target leaves room for `need` more vertices than v0 - by
+    the tier's own target formula - or 0 when even -100, the dial's end, does not."""
+    for p in range(1, 101):
         if int(v0 * (1.0 - (-p) / 100.0)) - v0 >= need:
             return p
     return 0
@@ -1934,7 +1936,7 @@ for _rlabel, _rnames, _rpct in (("DEFAULT", default_names, default_reduce), ("RI
                 _how = "vertices added"
             elif _needs[_ri] > 0:
                 _dial = _add_dial_for(_v0, _needs[_ri])
-                _how = "none added: the smallest step is %d vertices, %s" % (_needs[_ri], ("a dial of -%d%%" % _dial) if _dial else "more than the dial's -300% gives")
+                _how = "none added: the smallest step is %d vertices, %s" % (_needs[_ri], ("a dial of -%d%%" % _dial) if _dial else "more than the dial's -100% gives")
             else:
                 _how = "none added: nothing to round"
             print("VEHICLE %s '%s': %d -> %d verts (welded from %d raw; dial %.0f%% = target %d; %s)"

@@ -885,10 +885,10 @@ public static class VehicleLabRules
 
     /// <summary>Verify's projection of a role's probe vertices under its dial: fewer for a reduction; for a weld tier below zero
     /// AT MOST this many (the tier counts welded vertices, the probe raw ones, and the dial is a ceiling). The dial is read as
-    /// the backends clamp it: -300..95, a rope tier 0..95.</summary>
+    /// the backends clamp it: -100..95, a rope tier 0..95.</summary>
     public static long ProjectedVerts(long verts, bool ropeTier, float pct)
     {
-        float dial = pct > 95f ? 95f : pct < (ropeTier ? 0f : -300f) ? (ropeTier ? 0f : -300f) : pct;
+        float dial = pct > 95f ? 95f : pct < (ropeTier ? 0f : -100f) ? (ropeTier ? 0f : -100f) : pct;
         return ReduceDialActive(ropeTier, dial) ? (long)(verts * (1.0 - dial / 100.0)) : verts;
     }
 

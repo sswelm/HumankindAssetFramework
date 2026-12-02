@@ -171,7 +171,7 @@ public static partial class BlenderVehicleRig
                 {
                     string how;
                     if (r.v1 > r.v0) how = "vertices added";
-                    else if (needs[ri] > 0) { int dial = AddDialFor(r.v0, needs[ri]); how = "none added: the smallest step is " + needs[ri] + " vertices, " + (dial != 0 ? "a dial of -" + dial + "%" : "more than the dial's -300% gives"); }
+                    else if (needs[ri] > 0) { int dial = AddDialFor(r.v0, needs[ri]); how = "none added: the smallest step is " + needs[ri] + " vertices, " + (dial != 0 ? "a dial of -" + dial + "%" : "more than the dial's -100% gives"); }
                     else how = "none added: nothing to round";
                     s.Logs2.Add("VEHICLE " + label + " '" + r.name + "': " + r.v0 + " -> " + r.v1 + " verts (welded from " + r.vraw + " raw; dial " + Py(pct, 0) + "% = target " + r.target + "; " + how + ")");
                 }
@@ -560,11 +560,11 @@ public static partial class BlenderVehicleRig
         if (v1 != v0) need = 0;
     }
 
-    /// <summary>vehicle_rig.py's _add_dial_for: the first whole dial (1..300, read as negative) whose target leaves room for
-    /// `need` more vertices than v0, by the tier's own target formula; 0 when even -300 does not.</summary>
+    /// <summary>vehicle_rig.py's _add_dial_for: the first whole dial (1..100, read as negative) whose target leaves room for
+    /// `need` more vertices than v0, by the tier's own target formula; 0 when even -100, the dial's end, does not.</summary>
     internal static int AddDialFor(int v0, int need)
     {
-        for (int p = 1; p <= 300; p++)
+        for (int p = 1; p <= 100; p++)
             if ((int)(v0 * (1.0 - (-p) / 100.0)) - v0 >= need) return p;
         return 0;
     }

@@ -56,31 +56,35 @@ Stage 2, the ADD pass (2026-12-02: a weld tier at a NEGATIVE dial adds vertices 
                      second material, marked Turret at -100: the weld across the seam, the apex and the material border; smooth
                      panels rounded by their fans' normals, the brim's hard foot (75 degrees) and open rim by their outlines; two
                      passes; the Turret bone measured from the rounded mesh
-  fx_a_tiers         six tiers in one scene: BODY at +50 (a reduction beside the additions), TURRET at -40, GUN at -150 on an
-                     eight-sided open tube (the gunreduce= tag), DETAIL at -300 on a six-sided one (60 degrees: smooth), STRUCTURE at
+  fx_a_tiers         six tiers in one scene: BODY at +50 (a reduction beside the additions), TURRET at -40, GUN at -100 on an
+                     eight-sided open tube (the gunreduce= tag; its smallest step is 24 of its 16 vertices, past the dial's end:
+                     "none added ... more than the dial's -100% gives"), DETAIL at -100 on a six-sided one (its two rims fit: 12 -> 24), STRUCTURE at
                      -100 on a two-material box (welded 24 -> 8 across the border, nothing to round, every edge hard), and DEFAULT at
                      -60 (the defaultreduce= tag and its names file at a negative dial)
   fx_a_budget        the eight-sided tube as BODY at -50: 8 vertices to spend where the smallest step is 24 - nothing added, the
                      hard edges still marked, and the line says so ("16 -> 16 verts ... none added: the smallest step is 24
-                     vertices, a dial of -150%")
+                     vertices, more than the dial's -100% gives"); and the dome as DETAIL at -10: 3 vertices to spend, and the
+                     line names the dial its smallest step needs ("... a dial of -N%")
   fx_a_rope          the four rope tiers at -50 (never an ADD pass: no line), a DETAIL dial of exactly -0.5 (skipped), a RUDDER
-                     dial of -400 (clamped: "dial -300%")
+                     dial of -400 (clamped: "dial -100%")
   fx_a_book          three bent pages on one spine (an edge of three faces, then four with a face of no area on it) as STRUCTURE
-                     at -200, beside the box whose corner twin the weld merges as BODY at -100
-  fx_a_attributes    the dome with file normals, vertex colours and a second UV layer as DECK at -150 (the deckreduce= tag): the
+                     at -100, beside the box whose corner twin the weld merges as BODY at -100
+  fx_a_attributes    the dome with file normals, vertex colours and a second UV layer as DECK at -100 (the deckreduce= tag): the
                      custom normals dropped, colours and both UV layers blended at every new vertex
   fx_a_scaled        the dome on a node scaled (2, 1, 0.5) and turned, BODY at -100: the weld distance and the tolerance from
                      o.dimensions after transform_apply; an ellipsoid's unequal panels (the threshold search off a tie)
   fx_a_preserve      the dome as PRESERVE at -50: the Preserve line says "vertices added by dial -50%"
   fx_a_rowing        the rowing fixture's oars as OAR at -100 (slabs: welded, nothing to round - "none added: nothing to round") and
-                     an eight-sided tube as its WHEEL at -150 (rounded before the wheel is clustered and spun)
+                     an eight-sided tube as its WHEEL at -100 (welded and marked; its smallest step is past the dial's end, none
+                     added) before the wheel is clustered and spun
   fx_a_canvas        a bumpy 5 x 5 sheet as SAIL at -100 (rounded, then doubled and folded: the fold bands read the added mesh), a
                      dome as WINDOW at -100 and a six-sided one as FLIP at -100 (reversed at export after the pass)
-  fx_a_needle        the dome with a needle face: one ring vertex carried twice 0.001 apart, a sliver triangle below and above it;
-                     at -300 both of a sliver's long edges are cut, the subdivide counts two cut edges that parallel as none and
+  fx_a_needle        the dome with a needle face: one ring vertex carried twice 0.001 apart, a sliver triangle below and above it,
+                     and a flat sheet of 100 vertices in the same part (ballast: at -100 the dial has room for every edge of the
+                     dome). Both of a sliver's long edges are cut, the subdivide counts two cut edges that parallel as none and
                      leaves the face a pentagon for the n-gon triangulation
   fx_a_sheet         a bent strip of four panels whose every triangle is there twice on the same vertices, front and back
-                     (every edge holds four faces: all hard, the outline rule on a grid), STRUCTURE at -300
+                     (every edge holds four faces: all hard, the outline rule on a grid), STRUCTURE at -100
 Stage 3 (step (d), part d1: the frame every rig shares):
   fx_r_wheels        two tires thin along Y, an off-centre bolt joining the first (the 0.75 rule), a cube wheel (tied extents: axle X),
                      the tire listed twice; the wave rock (RootHull); a rudder also listed as preserve, a missing name in each set (the
@@ -371,10 +375,12 @@ def dome(r, name, materials, n=8, rings=3, extras=False):
     return len(r.meshes) - 1
 
 
-def dome_needle(r, name, material, n=8, gap=0.001):
+def dome_needle(r, name, material, n=8, gap=0.001, ballast=10):
     """The dome of 3 rings and an apex with shared vertices (no seam, no brim; glTF y up), and a NEEDLE: ring 1's first vertex
     is carried twice, `gap` apart along the ring - the panels on one side use one copy, those on the other side the other -
-    and a sliver triangle joins the two below and above. A sliver's two long edges run up the dome side by side."""
+    and a sliver triangle joins the two below and above. A sliver's two long edges run up the dome side by side. Under the
+    dome lies a flat sheet of ballast x ballast vertices in the same mesh: nothing on it rounds, and its vertices give a
+    dial of -100 room for every edge of the dome."""
     pos = []; rows = []
     for k in range(3):
         a = math.radians(30.0 * k)
@@ -393,6 +399,14 @@ def dome_needle(r, name, material, n=8, gap=0.001):
     for i in range(n):
         idx += [rows[2][i], apex, rows[2][(i + 1) % n]]
     idx += [rows[0][0], q, x, q, rows[2][0], x]   # the two slivers
+    base = len(pos)
+    for j in range(ballast):
+        for i in range(ballast):
+            pos.append((-1.0 + 2.0 * i / (ballast - 1), -0.5, -1.0 + 2.0 * j / (ballast - 1)))
+    for j in range(ballast - 1):
+        for i in range(ballast - 1):
+            a = base + j * ballast + i
+            idx += [a, a + ballast, a + ballast + 1, a, a + ballast + 1, a + 1]
     return raw_mesh(r, name, material, pos, idx)
 
 
@@ -782,10 +796,11 @@ def main(out):
     r.node("Barrel", mesh=ring_hub(r, "Barrel", ma, 0.2, 1.5, n=8), translation=[2.0, 0.0, 0.0]); r.node("Mast", mesh=ring_hub(r, "Mast", ma, 0.1, 3.0, n=6), translation=[-2.0, 0.0, 0.0])
     r.node("Crate", mesh=box_split(r, "Crate", (ma, mb)), translation=[0.0, 0.0, 3.0]); r.node("Loose", mesh=dome(r, "Loose", (mb, ma), n=6, rings=2), translation=[0.0, 0.0, -3.0])
     recipe(out, "fx_a_tiers", r.write(models, "fx_a_tiers"), [("Hull", 0, {}), ("Cupola", 2, {}), ("Barrel", 7, {}), ("Mast", 21, {}), ("Crate", 16, {}), ("Loose", 4, {})],
-           bodyReducePct=50.0, turretReducePct=-40.0, gunReducePct=-150.0, detailReducePct=-300.0, structureReducePct=-100.0, defaultReducePct=-60.0)
-    r = Rig(); ma = r.material("Paint", (0.3, 0.5, 0.7))
+           bodyReducePct=50.0, turretReducePct=-40.0, gunReducePct=-100.0, detailReducePct=-100.0, structureReducePct=-100.0, defaultReducePct=-60.0)
+    r = Rig(); ma = r.material("Paint", (0.3, 0.5, 0.7)); mb = r.material("Steel", (0.5, 0.5, 0.55))
     r.node("Funnel", mesh=ring_hub(r, "Funnel", ma, 1.0, 1.0, n=8)); r.node("Other", mesh=r.mesh("Other", at=(3.0, 0.0, 0.0), material=ma))
-    recipe(out, "fx_a_budget", r.write(models, "fx_a_budget"), [("Funnel", 0, {}), ("Other", 16, {})], bodyReducePct=-50.0, structureReducePct=0.0)
+    r.node("Lid", mesh=dome(r, "Lid", (ma, mb)), translation=[-3.0, 0.0, 0.0])
+    recipe(out, "fx_a_budget", r.write(models, "fx_a_budget"), [("Funnel", 0, {}), ("Other", 16, {}), ("Lid", 21, {})], bodyReducePct=-50.0, structureReducePct=0.0, detailReducePct=-10.0)
     r = Rig(); ma = r.material("Rope", (0.4, 0.3, 0.2)); mb = r.material("Steel", (0.5, 0.5, 0.55))
     for i, nm in enumerate(("Net", "Stay", "Rail", "Cable")):
         r.node(nm, mesh=flat_grid(r, nm, ma, 5, 5, bump=0.1), translation=[2.0 * i, 0.0, 0.0])
@@ -795,10 +810,10 @@ def main(out):
            riggingReducePct=-50.0, shroudReducePct=-50.0, railingReducePct=-50.0, chainReducePct=-50.0, detailReducePct=-0.5, rudderReducePct=-400.0)
     r = Rig(); ma = r.material("Paint", (0.3, 0.5, 0.7))
     r.node("Pages", mesh=book(r, "Pages", ma)); r.node("Tire", mesh=box_with_double(r, "Tire", ma), translation=[3.0, 0.0, 0.0])
-    recipe(out, "fx_a_book", r.write(models, "fx_a_book"), [("Pages", 16, {}), ("Tire", 0, {})], structureReducePct=-200.0, bodyReducePct=-100.0)
+    recipe(out, "fx_a_book", r.write(models, "fx_a_book"), [("Pages", 16, {}), ("Tire", 0, {})], structureReducePct=-100.0, bodyReducePct=-100.0)
     r = Rig(); ma = r.material("Paint", (0.3, 0.5, 0.7)); mb = r.material("Steel", (0.5, 0.5, 0.55))
     r.node("Roof", mesh=dome(r, "Roof", (ma, mb), extras=True)); r.node("Hull", mesh=r.mesh("Hull", at=(3.0, 0.0, 0.0), material=ma))
-    recipe(out, "fx_a_attributes", r.write(models, "fx_a_attributes"), [("Roof", 27, {}), ("Hull", 0, {})], deckReducePct=-150.0)
+    recipe(out, "fx_a_attributes", r.write(models, "fx_a_attributes"), [("Roof", 27, {}), ("Hull", 0, {})], deckReducePct=-100.0)
     r = Rig(); ma = r.material("Paint", (0.3, 0.5, 0.7)); mb = r.material("Steel", (0.5, 0.5, 0.55))
     r.node("Blister", mesh=dome(r, "Blister", (ma, mb), n=10, rings=4), scale=[2.0, 1.0, 0.5], rotation=[0.0, 0.258819, 0.0, 0.9659258])
     recipe(out, "fx_a_scaled", r.write(models, "fx_a_scaled"), [("Blister", 0, {})], bodyReducePct=-100.0)
@@ -811,7 +826,7 @@ def main(out):
     r.node("Oars", mesh=oar_bank(r, "Oars", ma, [(0, 1, .3, .2, False), (1.1, 1, -.2, .4, False), (.1, -1, .3, .2, False), (1.2, -1, -.2, .4, False)]))
     r.node("Wheel", mesh=ring_hub(r, "Wheel", ma, 0.5, 0.2, n=8), translation=[0, .2, 2], rotation=[0.7071068, 0.0, 0.0, 0.7071068])
     recipe(out, "fx_a_rowing", r.write(models, "fx_a_rowing"), [("Hull", 0, {}), ("Oars", 13, {}), ("Wheel", 1, {})], frames=15, oarFrames=24, oarSweepDeg=48, oarDipDeg=12,
-           oarLiftDeg=15, oarRakeDeg=-20, oarReducePct=-100.0, wheelReducePct=-150.0)
+           oarLiftDeg=15, oarRakeDeg=-20, oarReducePct=-100.0, wheelReducePct=-100.0)
     r = Rig(); ma = r.material("Canvas", (.7, .65, .5)); mb = r.material("Steel", (0.5, 0.5, 0.55))
     r.node("Hull", mesh=r.mesh("Hull", at=(-2, 0, -1), material=ma), scale=[4, 1, 2])
     r.node("Canvas", mesh=flat_grid(r, "Canvas", ma, 5, 5, bump=0.15), translation=[-.5, 1, -1], scale=[1.0, 1.5, 2.0])
@@ -820,10 +835,10 @@ def main(out):
            sailFoldIdle=True, sailFoldFrames=7, sailFoldAngleDeg=180, sailFoldSag=.5, sailReducePct=-100.0, windowReducePct=-100.0, flipReducePct=-100.0)
     r = Rig(); ma = r.material("Paint", (0.3, 0.5, 0.7))
     r.node("Cupola", mesh=dome_needle(r, "Cupola", ma)); r.node("Hull", mesh=r.mesh("Hull", at=(3.0, 0.0, 0.0), material=ma))
-    recipe(out, "fx_a_needle", r.write(models, "fx_a_needle"), [("Cupola", 2, {}), ("Hull", 0, {})], turretReducePct=-300.0)
+    recipe(out, "fx_a_needle", r.write(models, "fx_a_needle"), [("Cupola", 2, {}), ("Hull", 0, {})], turretReducePct=-100.0)
     r = Rig(); ma = r.material("Paint", (0.3, 0.5, 0.7))
     r.node("Screen", mesh=doubled_sheet(r, "Screen", ma)); r.node("Hull", mesh=r.mesh("Hull", at=(3.0, 0.0, 0.0), material=ma))
-    recipe(out, "fx_a_sheet", r.write(models, "fx_a_sheet"), [("Screen", 16, {}), ("Hull", 0, {})], structureReducePct=-300.0)
+    recipe(out, "fx_a_sheet", r.write(models, "fx_a_sheet"), [("Screen", 16, {}), ("Hull", 0, {})], structureReducePct=-100.0)
     # the soup tiers: the limited dissolve, the n-gon triangulation, the chunked path
     r = Rig(); ma = r.material("Rope", (0.4, 0.3, 0.2))
     r.node("Net", mesh=flat_grid(r, "Net", ma, 6, 6)); r.node("Other", mesh=r.mesh("Other", at=(3.0, 0.0, 0.0), material=ma))

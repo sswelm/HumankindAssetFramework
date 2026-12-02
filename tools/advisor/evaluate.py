@@ -363,7 +363,7 @@ def projection(parts, model, dials):
         # VehicleLabRules.ProjectedVerts: the dial as the backends clamp it, active past half a percent either way (as sent,
         # one decimal); a weld tier below zero ADDS (at most), the four rope tiers stop at 0
         rope = d in ("riggingReducePct", "shroudReducePct", "railingReducePct", "chainReducePct")
-        pct = min(95.0, max(0.0 if rope else -300.0, pct))
+        pct = min(95.0, max(0.0 if rope else -100.0, pct))
         sent = float("%.1f" % pct)
         verts += v * (1.0 - pct / 100.0) if sent > 0.5 or (sent < -0.5 and not rope) else v
     return verts if seen else None

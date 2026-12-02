@@ -12,7 +12,7 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 - **Vehicle Lab: a negative reduce dial adds vertices - the ADD pass (2026-12-02).** The Barbaros arrived optimised
   too far: each gunhouse a dome of eight flat panels, 573 welded vertices. The user asked for "the opposite of reduce
-  ... a negative value to add vertices that smooth the object". A weld tier's dial now reads -300..95 (`_reduce_dial`;
+  ... a negative value to add vertices that smooth the object". A weld tier's dial now reads -100..95 (`_reduce_dial`;
   the four rope tiers stay 0..95), and below -0.5 the tier runs `_add_vertices` instead of the weld and the decimate.
   How it was chosen, on textured renders of the real ship:
   - **The old vertices stay.** A model reduced by somebody else has its vertices on the surface it was cut from, so a
@@ -36,6 +36,10 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   runtime's), so `BlenderVehicleRig.AddPlan` repeats the script to the bit; the cut and the triangulation are the
   operators already ported (`BlenderSubdivide`, `BlenderPolyfill`). Twelve `fx_a_` fixtures hold the two sides
   together in the vehicle_rig drill.
+  The dial ended at -300 for an afternoon. The user tried -25 on the gunhouses ("it already looks pretty smooth") and set
+  the end at -100: "considering the effect of -25 is huge, I think -100 should be the max smoothing setting". What that
+  costs: a small regular part on its own whose smallest step is more than its own vertex count (a lone eight-sided tube:
+  24 against 16) can no longer be rounded; its line says so, and fusing it with its neighbours is the way.
   From the review of the pass (two readers, neither found an input where script and port part ways): a part's line
   now ends in what happened - `vertices added`, `none added: the smallest step is N vertices, a dial of -P%`, or `none
   added: nothing to round`; the Lab refuses a Blender run whose project script has no ADD pass (the old script clamps

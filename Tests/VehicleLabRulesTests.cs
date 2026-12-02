@@ -535,8 +535,8 @@ namespace HumankindAssetFramework.Tests
         [Theory]
         // above half a percent a tier reduces; below minus half it adds vertices, on a weld tier only (2026-12-02, the ADD pass)
         [InlineData(false, 0f, false)] [InlineData(false, 0.5f, false)] [InlineData(false, 0.6f, true)] [InlineData(false, 95f, true)]
-        [InlineData(false, -0.5f, false)] [InlineData(false, -0.6f, true)] [InlineData(false, -300f, true)]
-        [InlineData(true, 0.6f, true)] [InlineData(true, -0.6f, false)] [InlineData(true, -300f, false)]
+        [InlineData(false, -0.5f, false)] [InlineData(false, -0.6f, true)] [InlineData(false, -100f, true)]
+        [InlineData(true, 0.6f, true)] [InlineData(true, -0.6f, false)] [InlineData(true, -100f, false)]
         // judged as the argument line sends it, one decimal: 0.54 goes out as 0.5 and both backends skip it
         [InlineData(false, 0.54f, false)] [InlineData(false, -0.54f, false)] [InlineData(false, 0.56f, true)] [InlineData(false, -0.56f, true)]
         [InlineData(false, float.NaN, false)]
@@ -549,7 +549,7 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(250, VehicleLabRules.ProjectedVerts(1000, false, 75f));
             Assert.Equal(1250, VehicleLabRules.ProjectedVerts(1000, false, -25f));      // at most: the tier counts welded vertices and the dial is a ceiling
             Assert.Equal(1000, VehicleLabRules.ProjectedVerts(1000, true, -25f));       // a rope tier never adds
-            Assert.Equal(4000, VehicleLabRules.ProjectedVerts(1000, false, -1000f));    // read as the backends clamp it: -300
+            Assert.Equal(2000, VehicleLabRules.ProjectedVerts(1000, false, -1000f));    // read as the backends clamp it: -100
             Assert.Equal(50, VehicleLabRules.ProjectedVerts(1000, false, 120f));        // ... and 95
             Assert.Equal(1000, VehicleLabRules.ProjectedVerts(1000, false, 0.3f));      // a tier both backends skip changes nothing
             Assert.Equal(1000, VehicleLabRules.ProjectedVerts(1000, false, -0.3f));

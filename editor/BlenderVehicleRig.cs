@@ -27,7 +27,7 @@ public static partial class BlenderVehicleRig
         public string Mode = "rig", Input = "", OutGlb = "", PreviewFbx = "";
         public double[] ModelRot = { 0.0, 0.0, 0.0 };
         public Dictionary<string, List<string>> Names = new Dictionary<string, List<string>>(StringComparer.Ordinal);   // by role key (the jobs writer's)
-        public Dictionary<string, double> Reduce = new Dictionary<string, double>(StringComparer.Ordinal);   // the reduce dial per role key, 0 when absent: -300..95 on a weld tier (negative = the ADD pass), 0..95 on the four rope tiers
+        public Dictionary<string, double> Reduce = new Dictionary<string, double>(StringComparer.Ordinal);   // the reduce dial per role key, 0 when absent: -100..95 on a weld tier (negative = the ADD pass), 0..95 on the four rope tiers
         public HashSet<string> Marked = new HashSet<string>(StringComparer.Ordinal);   // every role list's names (the artifact purge spares them)
         public HashSet<string> Ignore = new HashSet<string>(StringComparer.Ordinal);
         public string Merge2;                       // the merge2= text, or null
@@ -143,7 +143,7 @@ public static partial class BlenderVehicleRig
         }
         a.Ignore = new HashSet<string>(a.Names["ignore"], StringComparer.Ordinal);
         // the positional reduce dials, read among the names: rigging min(95, max(0, float(x))), the nine weld tiers _reduce_dial
-        // (-300..95, nan = 0) when present and non-blank, else 0; float() of a non-number dies there, like a missing names file
+        // (-100..95, nan = 0) when present and non-blank, else 0; float() of a non-number dies there, like a missing names file
         // the other dials read among the names (vehicle_rig.py 802-860), in argv order: float() of 29, 30, 32, 34, 35, 38, 43, 44, 47 and
         // int(float()) of 33, 39, 40, 45 when present and non-blank - a value Python cannot parse dies where it is read
         foreach (var (idx, integral) in new[] { (29, false), (30, false), (32, false), (33, true), (34, false), (35, false), (38, false), (39, true), (40, true), (43, false), (44, false), (45, true), (47, false) })
@@ -369,9 +369,9 @@ public static partial class BlenderVehicleRig
     /// <summary>str.upper() for the axle override; only "X", "Y" and "Z" are told apart, and only x, y and z upper-case to those.</summary>
     static string PyUpper(string s) => s.ToUpperInvariant();
     static double PyClamp95(double v) { double m = v > 0.0 ? v : 0.0; return m < 95.0 ? m : 95.0; }
-    /// <summary>vehicle_rig.py's _reduce_dial(pct) at its default floor: nan is 0, else min(95.0, max(-300.0, pct)) - a weld tier's dial,
+    /// <summary>vehicle_rig.py's _reduce_dial(pct) at its default floor: nan is 0, else min(95.0, max(-100.0, pct)) - a weld tier's dial,
     /// where a negative percent ADDS vertices (2026-12-02).</summary>
-    internal static double PyDial(double v) { if (double.IsNaN(v)) return 0.0; double m = v > -300.0 ? v : -300.0; return m < 95.0 ? m : 95.0; }
+    internal static double PyDial(double v) { if (double.IsNaN(v)) return 0.0; double m = v > -100.0 ? v : -100.0; return m < 95.0 ? m : 95.0; }
 
     /// <summary>int(str): whitespace around, a sign, digits with single underscores between them - nothing else.</summary>
     internal static bool TryPyInt(string t)

@@ -384,9 +384,9 @@ public class VehicleLabWindow : EditorWindow
     // the spin-section summary, Verify, and the "inside the wheel" test — so a rotorcraft with no Wheel parts still rigs.
     static bool IsSpinner(Role r) => r == Role.Wheel || r == Role.Rotor || r == Role.TailRotor;
     // THE ADD PASS (2026-12-02, user: "the opposite of reduce and set a negative value to add vertices that smooth the object"):
-    // a weld tier's reduce dial runs down to -300; below zero the tier ADDS vertices and rounds the part (vehicle_rig.py
+    // a weld tier's reduce dial runs down to -100 (at most twice the vertices; the user's limit after trying -25); below zero the tier ADDS vertices and rounds the part (vehicle_rig.py
     // _add_vertices, BlenderVehicleRig.AddVertices). The four rope tiers have no surface to round and stop at 0.
-    internal const float ReduceDialMin = -300f;
+    internal const float ReduceDialMin = -100f;
     static bool IsRopeTier(Role r) => r == Role.Rigging || r == Role.Shroud || r == Role.Railing || r == Role.Chain;
     /// <summary>Does this dial make its tier run? Above 0.5 it reduces; below -0.5 it adds, on a weld tier only (VehicleLabRules).</summary>
     static bool DialActive(Role r, float pct) => VehicleLabRules.ReduceDialActive(IsRopeTier(r), pct);
@@ -405,8 +405,9 @@ public class VehicleLabWindow : EditorWindow
     const string AddDialTip = "\n\nNEGATIVE = ADD vertices instead (for a model that was optimised too far: a dome of flat panels, an " +
         "eight-sided funnel or barrel). The part is welded and gets up to that many percent more vertices, spent where they round " +
         "it most; the vertices it has never move. Edges folded more than 65° stay hard, a flat part gains nothing, and a ring is " +
-        "rounded whole or not at all - so a small part on its own needs a much lower dial (a lone eight-sided tube: -150). The " +
-        "Generate log prints what was added, or the dial the smallest step needs.";
+        "rounded whole or not at all - so a small part on its own needs a lower dial than a large one, and a lone eight-sided " +
+        "tube more than the dial's -100 gives (fuse it with its neighbours). The Generate log prints what was added, or the " +
+        "dial the smallest step needs.";
     static GUIContent WeldDial(string label, string tip) => new GUIContent(label, tip + AddDialTip);
     // Visibility switch (probe's escape-ray verdict): All / External / Interior. Interior = never visible from any
     // outside direction — the strip candidates (mark them Ignore to reclaim triangle budget for visible surfaces).

@@ -19,23 +19,23 @@ public class VehicleRigAddPassTests
     }
 
     [Fact]
-    public void A_weld_dial_reads_minus_300_to_95_and_a_rope_dial_stops_at_zero()
+    public void A_weld_dial_reads_minus_100_to_95_and_a_rope_dial_stops_at_zero()
     {
-        Assert.Equal(-50.0, BlenderVehicleRig.PyDial(-50.0)); Assert.Equal(-300.0, BlenderVehicleRig.PyDial(-400.0));
-        Assert.Equal(-300.0, BlenderVehicleRig.PyDial(double.NegativeInfinity)); Assert.Equal(95.0, BlenderVehicleRig.PyDial(120.0));
+        Assert.Equal(-50.0, BlenderVehicleRig.PyDial(-50.0)); Assert.Equal(-100.0, BlenderVehicleRig.PyDial(-400.0)); Assert.Equal(-100.0, BlenderVehicleRig.PyDial(-100.5));   // the dial's end: at most twice the vertices
+        Assert.Equal(-100.0, BlenderVehicleRig.PyDial(double.NegativeInfinity)); Assert.Equal(95.0, BlenderVehicleRig.PyDial(120.0));
         Assert.Equal(95.0, BlenderVehicleRig.PyDial(double.PositiveInfinity));
-        Assert.Equal(0.0, BlenderVehicleRig.PyDial(double.NaN));   // max(-300.0, nan) alone would be -300: a whole ADD pass from a typo
+        Assert.Equal(0.0, BlenderVehicleRig.PyDial(double.NaN));   // max(-100.0, nan) alone would be -100: a whole ADD pass from a typo
         // the positional dials: rigging (argv[50]) is a rope tier, the nine others weld
         var a = BlenderVehicleRig.ParseArgs(Argv(new Dictionary<int, string> { [50] = "-50", [52] = "-50", [54] = "-400", [61] = "-0.5", [62] = "nan", [64] = "-inf", [65] = "-12.5", [67] = "-300", [68] = "-1", [70] = "40" }));
         Assert.Null(a.NamesDie);
-        Assert.Equal(0.0, a.Reduce["rigging"]); Assert.Equal(-50.0, a.Reduce["structure"]); Assert.Equal(-300.0, a.Reduce["bodies"]); Assert.Equal(-0.5, a.Reduce["oars"]);
-        Assert.Equal(0.0, a.Reduce["sails"]); Assert.Equal(-300.0, a.Reduce["rudders"]); Assert.Equal(-12.5, a.Reduce["wheels"]); Assert.Equal(-300.0, a.Reduce["flip"]);
+        Assert.Equal(0.0, a.Reduce["rigging"]); Assert.Equal(-50.0, a.Reduce["structure"]); Assert.Equal(-100.0, a.Reduce["bodies"]); Assert.Equal(-0.5, a.Reduce["oars"]);
+        Assert.Equal(0.0, a.Reduce["sails"]); Assert.Equal(-100.0, a.Reduce["rudders"]); Assert.Equal(-12.5, a.Reduce["wheels"]); Assert.Equal(-100.0, a.Reduce["flip"]);
         Assert.Equal(-1.0, a.Reduce["preserve"]); Assert.Equal(40.0, a.Reduce["detail"]);
         // the tags: shroud, railing and chain are rope tiers; default, gun, turret, window and deck weld
         var b = BlenderVehicleRig.ParseArgs(Argv(null, "defaultreduce=|-60", "shroudreduce=|-5", "gunreduce=-20", "turretreduce=-450", "windowreduce=|-3", "railingreduce=|-61.5", "chainreduce=|-88", "deckreduce=|-150"));
         Assert.Null(b.TagError);
-        Assert.Equal(-60.0, b.Reduce["default"]); Assert.Equal(0.0, b.Reduce["shroud"]); Assert.Equal(-20.0, b.Reduce["guns"]); Assert.Equal(-300.0, b.Reduce["turrets"]);
-        Assert.Equal(-3.0, b.Reduce["window"]); Assert.Equal(0.0, b.Reduce["railing"]); Assert.Equal(0.0, b.Reduce["chain"]); Assert.Equal(-150.0, b.Reduce["deck"]);
+        Assert.Equal(-60.0, b.Reduce["default"]); Assert.Equal(0.0, b.Reduce["shroud"]); Assert.Equal(-20.0, b.Reduce["guns"]); Assert.Equal(-100.0, b.Reduce["turrets"]);
+        Assert.Equal(-3.0, b.Reduce["window"]); Assert.Equal(0.0, b.Reduce["railing"]); Assert.Equal(0.0, b.Reduce["chain"]); Assert.Equal(-100.0, b.Reduce["deck"]);
         // a tag's percent that is not finite is still the script's error, negative or not
         Assert.StartsWith("VEHICLE ERROR: malformed turretreduce argument", BlenderVehicleRig.ParseArgs(Argv(null, "turretreduce=-inf")).TagError);
     }
@@ -214,6 +214,8 @@ public class VehicleRigAddPassTests
     [Fact]
     public void A_dial_nearly_spent_is_left_alone_and_a_dial_too_small_still_marks_the_hard_edges()
     {
+        // (AddVertices takes the dial as it is given - the parsers stop it at -100 - so the deeper dials here show the rule on a
+        // mesh small enough to count by hand.)
         // the regular dome at -150: 37 vertices to spend. The first pass may relax (the whole dial is unspent) and takes four
         // whole rings, 32. Five are left, less than a quarter of 37: the part is left as it is. A relaxed second pass would
         // put those five into PART of a ring (the cut dome's rings no longer agree to the last bit) - the crease this rule is for.
@@ -266,25 +268,27 @@ public class VehicleRigAddPassTests
         }
         BlenderVehicleRig.AddPlan(P, FV, EV, EFn, EF1, EF2, All(EFn.Length, true), true, 24, 1e-4, out _, out _, out int none, true);
         Assert.Equal(0, none);                                         // it fits: no step to name
-        Assert.Equal(150, BlenderVehicleRig.AddDialFor(16, 24));       // 16 welded vertices, 24 more: -150 %
-        foreach (var (v0, need) in new[] { (16, 24), (25, 16), (33, 8), (1722, 1), (7, 3), (1000, 2999), (1000, 3000) })
+        Assert.Equal(0, BlenderVehicleRig.AddDialFor(16, 24));         // 16 welded vertices, 24 more: -150 %, past the dial's end at -100
+        Assert.Equal(25, BlenderVehicleRig.AddDialFor(33, 8));
+        foreach (var (v0, need) in new[] { (25, 16), (33, 8), (1722, 1), (7, 3), (1000, 999), (1000, 1000), (16, 16) })
         {
             int p = BlenderVehicleRig.AddDialFor(v0, need);
-            Assert.InRange(p, 1, 300);
+            Assert.InRange(p, 1, 100);
             Assert.True((int)(v0 * (1.0 - (-p) / 100.0)) - v0 >= need);
             if (p > 1) Assert.True((int)(v0 * (1.0 - (-(p - 1)) / 100.0)) - v0 < need);
         }
-        Assert.Equal(0, BlenderVehicleRig.AddDialFor(1000, 3001));     // more than -300 % gives
+        Assert.Equal(0, BlenderVehicleRig.AddDialFor(1000, 1001));     // more than -100 % gives
         // through the part's own entry: the tube at -50 has 8 to spend, the step is 24; a box has nothing to round
         var o = new BlenderRigAnim.SceneObject { Name = "Tube", Type = "MESH", Mesh = TubeMesh(8) };
         BlenderVehicleRig.AddVertices(o, -50.0, out int a0, out int a1, out int target, out int step, null);
         Assert.Equal((16, 16, 24, 24), (a0, a1, target, step));
         o = new BlenderRigAnim.SceneObject { Name = "Box", Type = "MESH", Mesh = TubeMesh(4) };
-        BlenderVehicleRig.AddVertices(o, -300.0, out a0, out a1, out target, out step, null);
+        BlenderVehicleRig.AddVertices(o, -100.0, out a0, out a1, out target, out step, null);
         Assert.Equal((8, 8, 0), (a0, a1, step));                       // four flat sides, square rims: every turn a corner, nothing to round and no step to name
     }
 
-    /// <summary>tools/vehiclerig-drill/vehiclerig_fixtures.py's dome_needle: ring 1's first vertex twice, 0.001 apart, a sliver below and above.</summary>
+    /// <summary>tools/vehiclerig-drill/vehiclerig_fixtures.py's dome_needle: ring 1's first vertex twice, 0.001 apart, a sliver below
+    /// and above; and a flat 10 x 10 sheet under the dome in the same mesh, whose vertices give a dial of -100 room for every edge.</summary>
     static BlenderRigAnim.MeshData DomeNeedleMesh()
     {
         int n = 8; var P = new List<float>();
@@ -305,6 +309,11 @@ public class VehicleRigAddPassTests
             }
         for (int i = 0; i < n; i++) idx.AddRange(new[] { 2 * n + i, apex, 2 * n + (i + 1) % n });
         idx.AddRange(new[] { 0, q, x, q, 2 * n, x });
+        int ballast = 10, first = P.Count / 3;
+        for (int j = 0; j < ballast; j++)
+            for (int i = 0; i < ballast; i++) P.AddRange(new[] { (float)(-1.0 + 2.0 * i / (ballast - 1)), -0.5f, (float)(-1.0 + 2.0 * j / (ballast - 1)) });
+        for (int j = 0; j < ballast - 1; j++)
+            for (int i = 0; i < ballast - 1; i++) { int a = first + j * ballast + i; idx.AddRange(new[] { a, a + ballast, a + ballast + 1, a, a + ballast + 1, a + 1 }); }
         Edges(idx.ToArray(), out var EV, out _, out _, out _);
         return new BlenderRigAnim.MeshData { Vertices = P.Count / 3, Positions = P.ToArray(), Faces = idx.ToArray(), FaceMaterial = new int[idx.Count / 3], FaceSharp = new bool[idx.Count / 3], Edges = EV };
     }
@@ -318,8 +327,8 @@ public class VehicleRigAddPassTests
         try
         {
             var o = new BlenderRigAnim.SceneObject { Name = "Cupola", Type = "MESH", Mesh = DomeNeedleMesh() };
-            BlenderVehicleRig.AddVertices(o, -300.0, out int v0, out int v1, out _, null);
-            Assert.Equal(26, v0); Assert.True(v1 > v0);
+            BlenderVehicleRig.AddVertices(o, -100.0, out int v0, out int v1, out _, null);
+            Assert.Equal(126, v0); Assert.True(v1 > v0);   // 26 on the dome, 100 of ballast
             Assert.True(BlenderVehicleRig.AddCensus[BlenderSubdivide.CensusParallel] > 0, string.Join(",", BlenderVehicleRig.AddCensus));
             Assert.Null(o.Mesh.PolyStart); Assert.Equal(0, o.Mesh.Faces.Length % 3);
             Assert.DoesNotContain(o.Mesh.Positions, p => float.IsNaN(p) || float.IsInfinity(p));
@@ -334,7 +343,7 @@ public class VehicleRigAddPassTests
             Edges(idx.ToArray(), out var EV, out var EFn, out _, out _);
             Assert.All(EFn, c => Assert.True(c == 2 || c == 4));           // the rim: a front and a back; inside: two of each
             o = new BlenderRigAnim.SceneObject { Name = "Screen", Type = "MESH", Mesh = new BlenderRigAnim.MeshData { Vertices = 10, Positions = P.ToArray(), Faces = idx.ToArray(), FaceMaterial = new int[idx.Count / 3], FaceSharp = new bool[idx.Count / 3], Edges = EV } };
-            BlenderVehicleRig.AddVertices(o, -300.0, out v0, out v1, out _, null);
+            BlenderVehicleRig.AddVertices(o, -100.0, out v0, out v1, out _, null);
             Assert.Equal(10, v0); Assert.True(v1 > v0, "the bent rims are an outline and round");
             Assert.Null(o.Mesh.PolyStart); Assert.Equal(0, o.Mesh.Faces.Length % 3);
         }
