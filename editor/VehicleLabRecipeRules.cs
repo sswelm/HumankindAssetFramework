@@ -10,6 +10,7 @@
 // recipes in one folder), so when the loaded recipe on disk names another source than the window holds, Save asks once:
 // re-point this recipe, or save a new one.
 using System;
+using System.Globalization;
 using System.Text;
 
 public static class VehicleLabRecipeRules
@@ -45,15 +46,26 @@ public static class VehicleLabRecipeRules
         => !string.IsNullOrEmpty(loadedRecipe) && !string.IsNullOrWhiteSpace(loadedRecipeSource) && !string.IsNullOrWhiteSpace(srcFile)
            && !SameSource(loadedRecipeSource, srcFile);
 
-    /// <summary>A new recipe can only be offered when its name would differ from the loaded one's.</summary>
-    public static bool CanSaveNew(string loadedRecipe, string srcFile) => !string.Equals(OwnName(srcFile), loadedRecipe ?? "", StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>The recipe a Save writes, by name (no extension): the loaded one - also when it is re-pointed -, or the
-    /// source model's own for a session without a recipe and for the answer "new recipe".</summary>
-    public static string SaveName(string loadedRecipe, string srcFile, bool sourceChanged, Choice choice)
-        => string.IsNullOrEmpty(loadedRecipe) || (sourceChanged && choice == Choice.NewRecipe) ? OwnName(srcFile) : loadedRecipe;
+    /// <summary>Keep the model's name unless it would target the loaded recipe. For that collision, offer a free numbered name.</summary>
+    public static string NewRecipeName(string loadedRecipe, string srcFile, Func<string, bool> exists)
+    {
+        string own = OwnName(srcFile);
+        if (!SameSource(loadedRecipe, own)) return own;
+        for (int i = 2; ; i++)
+        {
+            string candidate = own + "_" + i.ToString(CultureInfo.InvariantCulture);
+            if (!exists(candidate + ".json")) return candidate;
+        }
+    }
 
     /// <summary>Where a re-pointed recipe's old state is kept, beside the one-deep .bak~ that the next Save replaces: named
-    /// after the source it was for, so it stays until the same recipe is re-pointed away from that source again.</summary>
-    public static string RepointBackupName(string loadedRecipe, string loadedRecipeSource) => loadedRecipe + ".json." + OwnName(loadedRecipeSource) + ".bak~";
+    /// after the source it was for. Keep earlier backups even when two source files share a name.</summary>
+    public static string RepointBackupName(string loadedRecipe, string loadedRecipeSource, Func<string, bool> exists)
+    {
+        string prefix = loadedRecipe + ".json." + (string.IsNullOrWhiteSpace(loadedRecipeSource) ? "unknown-source" : OwnName(loadedRecipeSource));
+        string candidate = prefix + ".bak~";
+        for (int i = 2; exists(candidate); i++)
+            candidate = prefix + "." + i.ToString(CultureInfo.InvariantCulture) + ".bak~";
+        return candidate;
+    }
 }

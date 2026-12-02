@@ -563,23 +563,20 @@ namespace HumankindAssetFramework.Tests
             => Assert.Equal(expected, VehicleLabRecipeRules.SourceChanged(loaded, loadedSource, src));
 
         [Fact]
-        public void The_answer_decides_which_recipe_is_written()
+        public void A_same_name_model_gets_the_first_free_recipe_name()
         {
-            const string centurion = "rss_centurion_split_fused", barbaros = "D:/3DModels/Barbaros/BARBAROS_FBX_fbx_split_fused.glb";
-            // a session without a recipe: the model's own name, whatever was "answered"
-            Assert.Equal("BARBAROS_FBX_fbx_split_fused", VehicleLabRecipeRules.SaveName("", barbaros, false, VehicleLabRecipeRules.Choice.Repoint));
-            // the loaded recipe's source unchanged: its name stands, also a name of the user's own
-            Assert.Equal("khelandion_2", VehicleLabRecipeRules.SaveName("khelandion_2", "D:/m/khelandion.glb", false, VehicleLabRecipeRules.Choice.Repoint));
-            // another file: "new recipe" leaves the loaded one alone, "re-point" keeps its name
-            Assert.Equal("BARBAROS_FBX_fbx_split_fused", VehicleLabRecipeRules.SaveName(centurion, barbaros, true, VehicleLabRecipeRules.Choice.NewRecipe));
-            Assert.Equal(centurion, VehicleLabRecipeRules.SaveName(centurion, barbaros, true, VehicleLabRecipeRules.Choice.Repoint));
-            // a new recipe cannot be offered when it would carry the loaded one's name (two models called scene.gltf)
-            Assert.False(VehicleLabRecipeRules.CanSaveNew("scene", "D:/B/Scene.gltf"));
-            Assert.True(VehicleLabRecipeRules.CanSaveNew(centurion, barbaros));
-            // the re-pointed recipe's old state is kept under the source it was for
-            Assert.Equal("khelandion_2.json.khelandion_split.bak~", VehicleLabRecipeRules.RepointBackupName("khelandion_2", "D:/m/khelandion_split.glb"));
+            Assert.Equal("Scene_3", VehicleLabRecipeRules.NewRecipeName("scene", "D:/B/Scene.gltf", f => f == "Scene_2.json"));
+            Assert.Equal("Scene", VehicleLabRecipeRules.NewRecipeName("other", "D:/B/Scene.gltf", f => true));
             Assert.Equal(1, (int)VehicleLabRecipeRules.Choice.Cancel);   // DisplayDialogComplex's numbering: ok 0, cancel 1, alt 2
             Assert.Equal(0, (int)VehicleLabRecipeRules.Choice.NewRecipe); Assert.Equal(2, (int)VehicleLabRecipeRules.Choice.Repoint);
+        }
+
+        [Fact]
+        public void Repointing_keeps_older_backups_even_when_source_names_collide()
+        {
+            Assert.Equal("scene.json.Scene.2.bak~",
+                VehicleLabRecipeRules.RepointBackupName("scene", "D:/B/Scene.gltf", f => f == "scene.json.Scene.bak~"));
+            Assert.Equal("scene.json.unknown-source.bak~", VehicleLabRecipeRules.RepointBackupName("scene", null, f => false));
         }
 
         [Fact]

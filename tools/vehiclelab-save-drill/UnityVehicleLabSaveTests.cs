@@ -54,14 +54,17 @@ public static class UnityVehicleLabSaveTests
             void Load(string name) => Call(w, "LoadRecipeFromPath", File_(name));
 
             // the two questions, answered from here; -1 / null = "must not be asked" (an unexpected question fails the drill)
-            int answer = -1, asked = 0; bool? overwrite = null; int confirmed = 0; string askedSource = "?"; bool askedCanNew = false;
+            int answer = -1, asked = 0; bool? overwrite = null; int confirmed = 0;
+            string askedSource = "?", offeredName = "";
+            Action onQuestion = null;
             bool seams = Field("askOtherModel") != null;
             if (seams)
             {
-                Field("askOtherModel").SetValue(w, new Func<string, string, string, bool, int>((loaded, loadedSource, source, canNew) =>
+                Field("askOtherModel").SetValue(w, new Func<string, string, string, string, int>((loaded, loadedSource, source, newName) =>
                 {
-                    asked++; askedSource = loadedSource; askedCanNew = canNew;
+                    asked++; askedSource = loadedSource; offeredName = newName;
                     if (answer < 0) throw new InvalidOperationException("the Save asked about another model unexpectedly: " + loaded + " / " + loadedSource + " / " + source);
+                    onQuestion?.Invoke();
                     return answer;
                 }));
                 Field("confirmOverwrite").SetValue(w, new Func<string, string, bool>((title, message) =>
@@ -87,7 +90,7 @@ public static class UnityVehicleLabSaveTests
             // which it is; "another vehicle" -> a new recipe, the Centurion's untouched.
             Source(barbaros); Frames(21); answer = 0;   // typed, not browsed: Output GLB still names the Centurion's
             Save();
-            Check("3. the Save asks once, naming the source the loaded recipe was for", asked == 1 && askedSource == centurion && askedCanNew, "asked " + asked + " / " + askedSource);
+            Check("3. the Save asks once, naming the source the loaded recipe was for", asked == 1 && askedSource == centurion && offeredName == "BARBAROS_fused", "asked " + asked + " / " + askedSource);
             Check("3. NEW RECIPE leaves the loaded recipe as it was", Text(A) == centurionRecipe, "the Centurion's recipe now names " + SourceIn(A));
             Check("3. ... and its backup too", Text(A + ".bak~") == centurionBackup);
             Check("3. ... and writes the new model's own recipe", SourceIn(B) == barbaros && FramesIn(B) == 21, Status());
@@ -157,6 +160,34 @@ public static class UnityVehicleLabSaveTests
             var names = Directory.GetFiles(dir).Select(Path.GetFileName).Where(n => !n.EndsWith(".meta", StringComparison.Ordinal)).OrderBy(n => n, StringComparer.Ordinal).ToArray();
             var expected = new[] { B, B + ".bak~", "my_cruiser.json", "my_cruiser.json.bak~", A, A + ".bak~", kept, "vehicle.json" }.OrderBy(n => n, StringComparer.Ordinal).ToArray();
             Check("no stray files", names.SequenceEqual(expected), string.Join(", ", names));
+
+            Load(A);
+            string original = Text(A), originalBackup = Text(A + ".bak~");
+            string sameBase = "D:/another/rss_centurion_split_fused.glb";
+            File.Copy(File_(A), File_("rss_centurion_split_fused_2.json"));
+            string occupied = Text("rss_centurion_split_fused_2.json");
+            Source(sameBase); answer = 0;
+            Save();
+            Check("12. same filename in another folder can save a new recipe",
+                offeredName == "rss_centurion_split_fused_3" && Loaded() == offeredName &&
+                SourceIn(offeredName + ".json") == sameBase && Text(A) == original &&
+                Text(A + ".bak~") == originalBackup && Text("rss_centurion_split_fused_2.json") == occupied, Status());
+
+            // JsonUtility accepts an empty object, but that cannot identify the model. The exact bytes must survive two Saves.
+            Load(A); File.WriteAllText(File_(A), "{}");
+            Source(revised); answer = 2;
+            Save();
+            answer = -1; Save();
+            Check("13. re-pointing a recipe with no source keeps a separate recovery copy",
+                Text(A + ".unknown-source.bak~") == "{}" && SourceIn(A) == revised, Status());
+
+            Load(A); Source(barbaros); answer = 2;
+            string beforeConflictBackup = Text(A + ".bak~");
+            string external = Text(A).Replace(revised, "D:/elsewhere/model.glb");
+            onQuestion = () => File.WriteAllText(File_(A), external);
+            Save();
+            Check("14. a recipe changed while the dialog is open is preserved with its backup",
+                Text(A) == external && Text(A + ".bak~") == beforeConflictBackup && Status().Contains("changed on disk"), Status());
         }
         catch (Exception ex) { failed++; log.AppendLine("FAIL " + (ex is TargetInvocationException t && t.InnerException != null ? t.InnerException : ex)); }
         finally { if (w != null) UnityEngine.Object.DestroyImmediate(w); }

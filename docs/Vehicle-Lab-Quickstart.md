@@ -367,7 +367,9 @@ reported separately from a C# pass.
 
 - **Re-point**: the same vehicle in a new file (a revised export, a split or fused file). The recipe keeps its name and
   takes the new model; its old state is kept as `<recipe>.json.<old model>.bak~` beside the usual `.bak~`.
+  Save numbers the separate backup if that name is already taken. If the old source is missing from the recipe, the backup uses `unknown-source`.
 - **New recipe**: a different vehicle. It is saved under the new model's own name and the loaded recipe stays as it is.
+  If both models have the same filename, Save uses the first free numbered name, such as `scene_2.json`.
 - **Cancel**: nothing is written.
 
 Press **Verify**, resolve meaningful warnings, optionally **Save recipe**, then press **Generate rig**. The output path is
