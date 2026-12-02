@@ -50,6 +50,21 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   faces under either weld, none on the gunhouses); a static .fbx with quads may reach the pass through two
   different triangulations on the two backends, as it would the reduce tiers (read from the code, not measured).
 
+- **The temp sweep tests no longer fail a push because the shell is slow (2026-12-02).** This machine falls now
+  and then into a state where `bash.exe` takes 0.5 to 0.9 s to start instead of 0.02 (a reboot clears it). The test's
+  sweep of every generated name then ran past its fixed 120 s and failed three push gates in two days, while the
+  sweeper was right; the last push went out with `--no-verify`.
+  - The limits are now hang guards: the test times an empty sweep and a sweep of four entries as it begins, and
+    allows each shell four times the cost expected from that, never less than 120 s.
+  - At the guard the whole process tree is stopped. The old limit ended nothing on Windows: a 1 s limit on `sleep 8`
+    raised after 8.0 s, because Python waited for the second `bash.exe` behind Git's first.
+  - When `bash.exe` starts far slower than `sh.exe` beside it, the gate's log gets a `NOTE temp sweep tests:` line
+    that names the state and the reboot.
+  - With every `find`, `du`, `rm` and `cut` slowed by 0.7 s, the old file fails as it did in the gate and the new one
+    passes. Fourteen of fifteen planted defects caught; the fifteenth removed a check nothing reached. Six more
+    cases (20). The other shell tests keep their fixed limits; they are named in
+    [docs/Testing.md](docs/Testing.md).
+
 - **Vehicle Lab: Generate re-probes a source that changed since Probe (2026-11-27).** On the Skarv, the Model
   Fuser re-fused the Raw model after a Probe, and the fused group `Fused_P_Material2_11` (marked Wheel) became
   `Fused_P_Material2_11_Part_001`. Generate still used the probed names and stopped with `VEHICLE ERROR: part

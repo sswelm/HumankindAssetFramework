@@ -113,7 +113,8 @@ drills' own temporary directories older than two days from your `%TEMP%`, by the
 (`haf-<producer>.XXXXXXXXXX`); it never touches another program's files and never fails the gate. A new script that
 makes a temporary directory must use that name form and add its producer to the sweeper's list, or
 `Tests/test_temp_sweep.py` fails. If the gate is suddenly many times slower, compare `bash.exe -c :` with `sh.exe -c :`
-from PowerShell; a large gap was a stuck per-file state on `bash.exe` that a reboot cleared.
+from PowerShell; a large gap was a stuck per-file state on `bash.exe` that a reboot cleared. The temp sweep tests make
+that comparison themselves and write a `NOTE temp sweep tests:` line into the gate's log when they find the gap.
 
 ## Packaging a player release
 
