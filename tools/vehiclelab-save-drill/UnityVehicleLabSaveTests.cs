@@ -188,6 +188,14 @@ public static class UnityVehicleLabSaveTests
             Save();
             Check("14. a recipe changed while the dialog is open is preserved with its backup",
                 Text(A) == external && Text(A + ".bak~") == beforeConflictBackup && Status().Contains("changed on disk"), Status());
+
+            Load(A);
+            Field("turretReducePct").SetValue(w, -25.5f);
+            answer = -1;
+            Save();
+            Load(A);
+            Check("15. a negative smoothing dial survives Save and Load",
+                (float)Field("turretReducePct").GetValue(w) == -25.5f, Status());
         }
         catch (Exception ex) { failed++; log.AppendLine("FAIL " + (ex is TargetInvocationException t && t.InnerException != null ? t.InnerException : ex)); }
         finally { if (w != null) UnityEngine.Object.DestroyImmediate(w); }

@@ -28,6 +28,10 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   questions through two seams on the window: 25 checks pass, and on the code before the fix the same run fails 20, among
   them "the Centurion's recipe now names .../BARBAROS_fused.glb". The rule sits in a file of its own, outside the
   parity stamp's files.
+  The follow-up review added numbered names for same-name models, separate recovery copies for recipes without a source,
+  and a check for edits made while Save asks for confirmation. The Unity drill also covers saving and loading a negative
+  smoothing dial after merging PR 332.
+
 - **Vehicle Lab: a negative reduce dial adds vertices - the ADD pass (2026-12-02).** The Barbaros arrived optimised
   too far: each gunhouse a dome of eight flat panels, 573 welded vertices. The user asked for "the opposite of reduce
   ... a negative value to add vertices that smooth the object". A weld tier's dial now reads -100..95 (`_reduce_dial`;
