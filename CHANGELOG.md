@@ -10,6 +10,40 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Vehicle Lab: Save asks before another model goes into a loaded recipe (2026-12-02).** Found by a failing drill, not
+  by the user: the vehicle_rig drill ran a recipe called `rss_centurion_split_fused` whose source was the Barbaros.
+  `SaveRecipe` took the loaded recipe's name as the recipe's identity ("simply save the current recipe", 2026-09-05),
+  and browsing to another Raw model does not unload a recipe; the overwrite guard of 2026-09-06 did not fire because the
+  recipe HAD been read this session, and its one-deep `.bak~` fell to the second Save.
+  The first fix saved under the new model's name whenever the file name differed. Its review stopped it before the
+  push: that gesture is the documented "re-point, don't re-classify" flow (Quickstart, step 6; the Browse handler's own
+  comment calls it the normal flow), and 8 of the project's 49 recipes live under a name that is not their source's.
+  The paths cannot tell a revised export from another vehicle - `BARBAROS_FBX` and `BARBAROS_FBX_fbx_split_fused` are
+  two recipes in one folder - so the user says which: Save asks once (re-point / new recipe / cancel) when the source
+  the loaded recipe states on disk is not the window's (`VehicleLabRecipeRules`). A re-point keeps the old state in a
+  second backup named after the old source, which the next Save does not replace. From the same review: Remove resets
+  `recipeReadThisSession`; a recipe name is never empty and never needs `Path` on a pasted string; an unreadable loaded
+  recipe is asked about; a new recipe does not keep the other model's Output GLB.
+  Held by `tools/vehiclelab_save_unity_drill.sh`, which presses the real Save in a batch Unity project and answers the
+  questions through two seams on the window: 25 checks pass, and on the code before the fix the same run fails 20, among
+  them "the Centurion's recipe now names .../BARBAROS_fused.glb". The rule sits in a file of its own, outside the
+  parity stamp's files.
+  The follow-up review added numbered names for same-name models, separate recovery copies for recipes without a source,
+  and a check for edits made while Save asks for confirmation. The Unity drill also covers saving and loading a negative
+  smoothing dial after merging PR 332.
+  A second read-only review, run in parallel on the reworked commit, found three more roads that Codex's round left
+  open; they are closed on top of it. (1) The question keys on the recipe's source against the window's, so the Barbaros
+  probed and the Centurion's path put back was not asked about - recipe and window agreed - and the recipe would have
+  taken the other model's parts: `ProbedFromAnother` reads the probe's own stamp (`probedSourceStamp`, which Generate
+  already uses), and Save asks. (2) `SourceChanged` did not count an EMPTY window source as another source: saved
+  unasked, the recipe stated none. (3) A recipe that does not parse was copied over its `.bak~` - possibly the last good
+  state - on the way to being rewritten; it now goes to the separate backup only, also for a fresh session whose own
+  recipe name holds such a file. The dialog's buttons are taken from `VehicleLabRecipeRules.Button` by answer, so a
+  label cannot move to another answer's button unnoticed (no test reaches the real dialog).
+  The drill now holds 41 checks; on Codex's head (fa7afe74) the same run fails 5, the three roads above. Its Cancel
+  check compared file LENGTHS; it compares every file's text now. Not exercised: the real dialogs, Remove, Browse, a
+  backup that cannot be written.
+
 - **Vehicle Lab: a negative reduce dial adds vertices - the ADD pass (2026-12-02).** The Barbaros arrived optimised
   too far: each gunhouse a dome of eight flat panels, 573 welded vertices. The user asked for "the opposite of reduce
   ... a negative value to add vertices that smooth the object". A weld tier's dial now reads -100..95 (`_reduce_dial`;
