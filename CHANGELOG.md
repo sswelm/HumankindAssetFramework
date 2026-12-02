@@ -10,6 +10,33 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Vehicle Lab: a negative reduce dial adds vertices - the ADD pass (2026-12-02).** The Barbaros arrived optimised
+  too far: each gunhouse a dome of eight flat panels, 573 welded vertices. The user asked for "the opposite of reduce
+  ... a negative value to add vertices that smooth the object". A weld tier's dial now reads -300..95 (`_reduce_dial`;
+  the four rope tiers stay 0..95), and below -0.5 the tier runs `_add_vertices` instead of the weld and the decimate.
+  How it was chosen, on textured renders of the real ship:
+  - **The old vertices stay.** A model reduced by somebody else has its vertices on the surface it was cut from, so a
+    scheme that averages them (Loop, Catmull-Clark) would shrink the gunhouse off its deck. New vertices go on a cubic
+    between two old ones.
+  - **Blender's own smooth subdivide was not usable**: it bends every edge by its vertices' single normals, which
+    rounds a box and scallops a flat rim. Here a smooth edge follows the normals of its ends' fans of faces (weighted
+    by face area times corner angle), and a hard edge - over 65 degrees, an open border, more than two faces - follows
+    the outline the hard edges draw, corners kept.
+  - **A threshold alone dented the dome**: of a stack of thin rings at its foot, some fell above the cut and some
+    below. The selection now takes, with every edge above the threshold, the edges at its ends down to half of it, and
+    theirs in turn; the threshold is the lowest whose selection fits the dial.
+    On a small regular part that rule makes one group of nearly the whole part (a clean dome of 33 vertices got 8 of
+    its 33 at -100, an ellipsoid of 41 none). So a pass that finds no fitting group while a quarter of the dial is
+    still unspent groups within 25 %, then within 10 %: whole rings of eight on a regular dome. It is a fallback, not
+    the rule: with the narrower groups from the start, the Barbaros' gunhouse at -50 showed a faint crease along its
+    foot that the first rule does not.
+  - **The first prototype tore the turret apart.** `bmesh.ops.subdivide_edges` makes its new vertices in edge order
+    whatever order it is handed; the prototype moved them in the order of its own list.
+  The arithmetic is plain doubles in a fixed order (the corner angle from a polynomial arctangent, not the C
+  runtime's), so `BlenderVehicleRig.AddPlan` repeats the script to the bit; the cut and the triangulation are the
+  operators already ported (`BlenderSubdivide`, `BlenderPolyfill`). Eight `fx_a_` fixtures hold the two sides
+  together in the vehicle_rig drill.
+
 - **Vehicle Lab: Generate re-probes a source that changed since Probe (2026-11-27).** On the Skarv, the Model
   Fuser re-fused the Raw model after a Probe, and the fused group `Fused_P_Material2_11` (marked Wheel) became
   `Fused_P_Material2_11_Part_001`. Generate still used the probed names and stopped with `VEHICLE ERROR: part

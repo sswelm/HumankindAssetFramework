@@ -1,0 +1,237 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Xunit;
+
+/// <summary>The ADD pass (2026-12-02: a weld tier's reduce dial below zero adds vertices and rounds the part) as the C# models it -
+/// BlenderVehicleRig.PyDial / AddAngle / AddPlan / AddPass. The parity drill holds these to Blender's own run of vehicle_rig.py,
+/// bit for bit, on the fx_a_ fixtures; the tests here hold what the pass DECIDES on shapes a unit test can hold (the same shapes
+/// Tests/test_vehicle_rig_math.py puts to the script's _add_plan).</summary>
+public class VehicleRigAddPassTests
+{
+    static List<string> Argv(Dictionary<int, string> overrides = null, params string[] tags)
+    {
+        var argv = Enumerable.Repeat("", 76).ToList();
+        argv[0] = "rig"; argv[1] = "D:/m/a.glb"; argv[2] = "D:/m/a_Spin.glb"; argv[6] = "AUTO"; argv[7] = "15"; argv[8] = "-360";
+        if (overrides != null) foreach (var kv in overrides) argv[kv.Key] = kv.Value;
+        argv.AddRange(tags);
+        return argv;
+    }
+
+    [Fact]
+    public void A_weld_dial_reads_minus_300_to_95_and_a_rope_dial_stops_at_zero()
+    {
+        Assert.Equal(-50.0, BlenderVehicleRig.PyDial(-50.0)); Assert.Equal(-300.0, BlenderVehicleRig.PyDial(-400.0));
+        Assert.Equal(-300.0, BlenderVehicleRig.PyDial(double.NegativeInfinity)); Assert.Equal(95.0, BlenderVehicleRig.PyDial(120.0));
+        Assert.Equal(95.0, BlenderVehicleRig.PyDial(double.PositiveInfinity));
+        Assert.Equal(0.0, BlenderVehicleRig.PyDial(double.NaN));   // max(-300.0, nan) alone would be -300: a whole ADD pass from a typo
+        // the positional dials: rigging (argv[50]) is a rope tier, the nine others weld
+        var a = BlenderVehicleRig.ParseArgs(Argv(new Dictionary<int, string> { [50] = "-50", [52] = "-50", [54] = "-400", [61] = "-0.5", [62] = "nan", [64] = "-inf", [65] = "-12.5", [67] = "-300", [68] = "-1", [70] = "40" }));
+        Assert.Null(a.NamesDie);
+        Assert.Equal(0.0, a.Reduce["rigging"]); Assert.Equal(-50.0, a.Reduce["structure"]); Assert.Equal(-300.0, a.Reduce["bodies"]); Assert.Equal(-0.5, a.Reduce["oars"]);
+        Assert.Equal(0.0, a.Reduce["sails"]); Assert.Equal(-300.0, a.Reduce["rudders"]); Assert.Equal(-12.5, a.Reduce["wheels"]); Assert.Equal(-300.0, a.Reduce["flip"]);
+        Assert.Equal(-1.0, a.Reduce["preserve"]); Assert.Equal(40.0, a.Reduce["detail"]);
+        // the tags: shroud, railing and chain are rope tiers; default, gun, turret, window and deck weld
+        var b = BlenderVehicleRig.ParseArgs(Argv(null, "defaultreduce=|-60", "shroudreduce=|-5", "gunreduce=-20", "turretreduce=-450", "windowreduce=|-3", "railingreduce=|-61.5", "chainreduce=|-88", "deckreduce=|-150"));
+        Assert.Null(b.TagError);
+        Assert.Equal(-60.0, b.Reduce["default"]); Assert.Equal(0.0, b.Reduce["shroud"]); Assert.Equal(-20.0, b.Reduce["guns"]); Assert.Equal(-300.0, b.Reduce["turrets"]);
+        Assert.Equal(-3.0, b.Reduce["window"]); Assert.Equal(0.0, b.Reduce["railing"]); Assert.Equal(0.0, b.Reduce["chain"]); Assert.Equal(-150.0, b.Reduce["deck"]);
+        // a tag's percent that is not finite is still the script's error, negative or not
+        Assert.StartsWith("VEHICLE ERROR: malformed turretreduce argument", BlenderVehicleRig.ParseArgs(Argv(null, "turretreduce=-inf")).TagError);
+    }
+
+    [Fact]
+    public void The_arctangent_follows_atan2_within_1e7()
+    {
+        double worst = 0.0;
+        for (int i = 1; i < 2000; i++)
+        {
+            double a = Math.PI * i / 2000.0;
+            foreach (double r in new[] { 1e-9, 0.37, 1.0, 5e6 })
+                worst = Math.Max(worst, Math.Abs(BlenderVehicleRig.AddAngle(r * Math.Sin(a), r * Math.Cos(a)) - a));
+        }
+        Assert.True(worst < 1e-7, worst.ToString("R"));
+        Assert.Equal(0.0, BlenderVehicleRig.AddAngle(0.0, 0.0)); Assert.Equal(0.0, BlenderVehicleRig.AddAngle(0.0, 2.0));
+        Assert.Equal(3.141592653589793, BlenderVehicleRig.AddAngle(0.0, -2.0)); Assert.Equal(1.5707963267948966, BlenderVehicleRig.AddAngle(1.0, 0.0));
+        // the script's own values (python: _add_angle(1.0, 1.0), _add_angle(0.3, -0.7)), to the bit: the two sides share the
+        // arithmetic, not a C runtime (math.atan2(0.3, -0.7) is 2.7367008673047097)
+        Assert.Equal(BitConverter.DoubleToInt64Bits(0.7853981634), BitConverter.DoubleToInt64Bits(BlenderVehicleRig.AddAngle(1.0, 1.0)));
+        Assert.Equal(BitConverter.DoubleToInt64Bits(2.736700864583387), BitConverter.DoubleToInt64Bits(BlenderVehicleRig.AddAngle(0.3, -0.7)));
+    }
+
+    /// <summary>An open tube of n flat sides, radius 1 and height 1: the vertices, the triangles, and the edges in the order the
+    /// corners first name them with each edge's faces (as the Python test builds them).</summary>
+    static void Tube(int n, out double[] P, out int[] FV, out int[] EV, out int[] EFn, out int[] EF1, out int[] EF2)
+    {
+        var p = new List<double>();
+        for (int z = 0; z < 2; z++) for (int i = 0; i < n; i++) { p.Add(Math.Cos(2 * Math.PI * i / n)); p.Add(Math.Sin(2 * Math.PI * i / n)); p.Add(z); }
+        var fv = new List<int>();
+        for (int i = 0; i < n; i++) { int j = (i + 1) % n; fv.AddRange(new[] { i, j, n + j, i, n + j, n + i }); }
+        P = p.ToArray(); FV = fv.ToArray();
+        Edges(FV, out EV, out EFn, out EF1, out EF2);
+    }
+
+    static void Edges(int[] FV, out int[] EV, out int[] EFn, out int[] EF1, out int[] EF2)
+    {
+        var ev = new List<int>(); var faces = new List<List<int>>(); var index = new Dictionary<(int, int), int>();
+        for (int f = 0; f < FV.Length / 3; f++)
+            for (int k = 0; k < 3; k++)
+            {
+                int a = FV[3 * f + k], b = FV[3 * f + (k + 1) % 3]; var key = (Math.Min(a, b), Math.Max(a, b));
+                if (!index.TryGetValue(key, out int e)) { e = faces.Count; index[key] = e; ev.Add(a); ev.Add(b); faces.Add(new List<int>()); }
+                faces[e].Add(f);
+            }
+        EV = ev.ToArray(); EFn = faces.Select(x => x.Count).ToArray();
+        EF1 = faces.Select(x => x.Count > 0 ? x[0] : -1).ToArray(); EF2 = faces.Select(x => x.Count > 1 ? x[1] : -1).ToArray();
+    }
+
+    static bool[] All(int n, bool v) => Enumerable.Repeat(v, n).ToArray();
+
+    [Fact]
+    public void An_eight_sided_tube_is_rounded_whole_or_not_at_all()
+    {
+        Tube(8, out var P, out var FV, out var EV, out var EFn, out var EF1, out var EF2);
+        int ne = EFn.Length;
+        var take = BlenderVehicleRig.AddPlan(P, FV, EV, EFn, EF1, EF2, All(ne, true), true, 1000, 1e-4, out var hard, out var mid);
+        var rims = Enumerable.Range(0, ne).Where(e => EFn[e] == 1).ToList();
+        var uprights = Enumerable.Range(0, ne).Where(e => Math.Abs(EV[2 * e] - EV[2 * e + 1]) == 8).ToList();
+        var diagonals = Enumerable.Range(0, ne).Where(e => !rims.Contains(e) && !uprights.Contains(e)).ToList();
+        Assert.Equal((16, 8, 8), (rims.Count, uprights.Count, diagonals.Count));
+        Assert.Equal(rims.Concat(diagonals).OrderBy(x => x), take);   // ascending: the operator's own order
+        foreach (int e in uprights) Assert.Equal(0, hard[e]);        // 45 degrees between two sides: smooth, and straight along the axis
+        foreach (int e in rims)
+        {
+            Assert.Equal(-1, hard[e]);                                // one face: an open border, no verdict to write
+            double r = Math.Sqrt(mid[3 * e] * mid[3 * e] + mid[3 * e + 1] * mid[3 * e + 1]);
+            Assert.InRange(r, 0.99, 1.0005);                          // the chord's middle is at 0.9239
+            Assert.True(mid[3 * e + 2] == 0.0 || mid[3 * e + 2] == 1.0);
+        }
+        foreach (int e in diagonals)
+        {
+            Assert.Equal(0, hard[e]);
+            Assert.InRange(Math.Sqrt(mid[3 * e] * mid[3 * e] + mid[3 * e + 1] * mid[3 * e + 1]), 0.99, 1.0005);
+            Assert.InRange(mid[3 * e + 2], 0.5 - 1e-12, 0.5 + 1e-12);
+        }
+        // a dial with three vertices left rounds nothing: three sides of eight would be a dent, not a rounder funnel
+        foreach (int budget in new[] { 0, 3, 23 })
+            Assert.Empty(BlenderVehicleRig.AddPlan(P, FV, EV, EFn, EF1, EF2, All(ne, true), true, budget, 1e-4, out _, out _));
+        Assert.Equal(24, BlenderVehicleRig.AddPlan(P, FV, EV, EFn, EF1, EF2, All(ne, true), true, 24, 1e-4, out _, out _).Count);
+        // a later pass reads the smooth flags instead of measuring: every edge hard = eight flat panels, only the outline rounds
+        var again = BlenderVehicleRig.AddPlan(P, FV, EV, EFn, EF1, EF2, All(ne, false), false, 1000, 1e-4, out var hard2, out _);
+        Assert.Null(hard2);
+        Assert.Equal(rims, again);
+    }
+
+    [Fact]
+    public void A_regular_dome_takes_whole_rings_when_the_pass_may_relax()
+    {
+        // 3 rings of 8 panels and an apex, welded: 25 vertices, 64 edges in eight classes of 8. "Down to half the threshold" makes
+        // one group of the five most bent classes: 40 edges or nothing. A pass that may relax groups within 25 %, then 10 %.
+        int n = 8; var P = new List<double>();
+        for (int k = 0; k < 3; k++)
+        {
+            double a = 30.0 * k * Math.PI / 180.0;
+            for (int i = 0; i < n; i++) { P.Add(Math.Cos(a) * Math.Cos(2 * Math.PI * i / n)); P.Add(Math.Cos(a) * Math.Sin(2 * Math.PI * i / n)); P.Add(Math.Sin(a)); }
+        }
+        P.AddRange(new[] { 0.0, 0.0, 1.0 });
+        var FV = new List<int>();
+        for (int k = 0; k < 2; k++)
+            for (int i = 0; i < n; i++) { int j = (i + 1) % n; FV.AddRange(new[] { k * n + i, k * n + j, (k + 1) * n + j, k * n + i, (k + 1) * n + j, (k + 1) * n + i }); }
+        for (int i = 0; i < n; i++) FV.AddRange(new[] { 2 * n + i, 2 * n + (i + 1) % n, 3 * n });
+        Edges(FV.ToArray(), out var EV, out var EFn, out var EF1, out var EF2);
+        string Class(int e)
+        {
+            int a = EV[2 * e], b = EV[2 * e + 1];
+            if (Math.Max(a, b) == 3 * n) return "spoke";
+            if (a / n == b / n) return "ring" + a / n;
+            return (a % n == b % n ? "up" : "diag") + Math.Min(a / n, b / n);
+        }
+        string Plan(int budget, bool relax) => string.Join(" ", BlenderVehicleRig.AddPlan(P.ToArray(), FV.ToArray(), EV, EFn, EF1, EF2, All(EFn.Length, true), true, budget, 1e-4, out _, out _, relax)
+            .GroupBy(Class).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => g.Key + ":" + g.Count()));
+        foreach (int budget in new[] { 8, 16, 25, 33, 39 }) Assert.Equal("", Plan(budget, false));
+        Assert.Equal("diag0:8 diag1:8 ring0:8 ring1:8 spoke:8", Plan(40, false));
+        Assert.Equal("", Plan(8, true));                          // the two most bent classes are 3 % apart: 16 or nothing
+        Assert.Equal("diag0:8 ring0:8", Plan(16, true));
+        Assert.Equal("diag0:8 diag1:8 ring0:8", Plan(25, true));
+        Assert.Equal("diag0:8 diag1:8 ring0:8 ring1:8", Plan(33, true));
+        Assert.Equal(Plan(40, false), Plan(40, true));            // where the first grouping fits, relaxing changes nothing
+        // the eight-sided tube's rim and diagonals are 5 % apart: still 24 or nothing, relaxed or not
+        Tube(8, out var tp, out var tf, out var tev, out var tn, out var t1, out var t2);
+        Assert.Empty(BlenderVehicleRig.AddPlan(tp, tf, tev, tn, t1, t2, All(tn.Length, true), true, 23, 1e-4, out _, out _, true));
+    }
+
+    [Fact]
+    public void A_box_keeps_its_edges_and_gains_nothing()
+    {
+        var P = new List<double>();
+        for (int z = 0; z < 2; z++) for (int y = 0; y < 2; y++) for (int x = 0; x < 2; x++) { P.Add(x); P.Add(y); P.Add(z); }
+        var quads = new[] { (0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5) };
+        var FV = new List<int>();
+        foreach (var (a, b, c, d) in quads) FV.AddRange(new[] { a, b, c, a, c, d });
+        Edges(FV.ToArray(), out var EV, out var EFn, out var EF1, out var EF2);
+        var take = BlenderVehicleRig.AddPlan(P.ToArray(), FV.ToArray(), EV, EFn, EF1, EF2, All(EFn.Length, true), true, 1000, 1e-4, out var hard, out _);
+        Assert.Empty(take);
+        Assert.Equal(12, hard.Count(h => h == 1));   // the box's edges, 90 degrees
+        Assert.Equal(6, hard.Count(h => h == 0));    // the six diagonals, flat
+    }
+
+    [Fact]
+    public void An_outline_rounds_through_a_shallow_turn_and_keeps_a_corner()
+    {
+        // a flat fan of eight triangles: the rim turns 45 degrees at every vertex - an outline, rounded; the spokes are flat
+        var P = new List<double> { 0, 0, 0 };
+        for (int i = 0; i < 8; i++) { P.Add(Math.Cos(Math.PI * i / 4)); P.Add(Math.Sin(Math.PI * i / 4)); P.Add(0); }
+        var FV = new List<int>();
+        for (int i = 0; i < 8; i++) FV.AddRange(new[] { 0, 1 + i, 1 + (i + 1) % 8 });
+        Edges(FV.ToArray(), out var EV, out var EFn, out var EF1, out var EF2);
+        var take = BlenderVehicleRig.AddPlan(P.ToArray(), FV.ToArray(), EV, EFn, EF1, EF2, All(EFn.Length, true), true, 1000, 1e-4, out _, out var mid);
+        Assert.Equal(Enumerable.Range(0, EFn.Length).Where(e => EFn[e] == 1), take);
+        foreach (int e in take) { Assert.True(Math.Sqrt(mid[3 * e] * mid[3 * e] + mid[3 * e + 1] * mid[3 * e + 1]) > 0.99); Assert.Equal(0.0, mid[3 * e + 2]); }
+        // a flat square of two triangles: every corner of its outline turns 90 degrees - kept, and nothing to add
+        var sq = new double[] { 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0 }; var sf = new[] { 0, 1, 2, 0, 2, 3 };
+        Edges(sf, out EV, out EFn, out EF1, out EF2);
+        Assert.Empty(BlenderVehicleRig.AddPlan(sq, sf, EV, EFn, EF1, EF2, All(EFn.Length, true), true, 1000, 1e-4, out _, out _));
+    }
+
+    /// <summary>The tube as a stage mesh: float positions, per-corner UVs (u around, v up), the edge list.</summary>
+    static BlenderRigAnim.MeshData TubeMesh(int n)
+    {
+        Tube(n, out var P, out var FV, out var EV, out _, out _, out _);
+        var d = new BlenderRigAnim.MeshData { Vertices = 2 * n, Positions = P.Select(x => (float)x).ToArray(), Faces = FV, FaceMaterial = new int[FV.Length / 3], FaceSharp = new bool[FV.Length / 3], Edges = EV };
+        for (int f = 0; f < d.FaceSharp.Length; f++) d.FaceSharp[f] = true;
+        var uv = new float[2 * FV.Length];
+        for (int c = 0; c < FV.Length; c++) { int v = FV[c]; uv[2 * c] = (v % n) / (float)n; uv[2 * c + 1] = v / n; }
+        d.UvAll.Add(uv); d.Uv = uv;
+        return d;
+    }
+
+    [Fact]
+    public void A_pass_cuts_the_edges_moves_the_new_vertices_and_leaves_triangles()
+    {
+        var d = TubeMesh(8); var before = (float[])d.Positions.Clone();
+        int added = BlenderVehicleRig.AddPass(ref d, true, 1000, 1e-4);
+        Assert.Equal(24, added); Assert.Equal(40, d.Vertices);
+        Assert.Null(d.PolyStart); Assert.Equal(3 * 48, d.Faces.Length);      // 16 rim cuts add a face each, 8 diagonal cuts two: 16 + 16 + 16
+        Assert.Equal(before, d.Positions.Take(before.Length).ToArray());     // the vertices the part had never move
+        for (int v = 16; v < 40; v++)
+        {
+            double r = Math.Sqrt((double)d.Positions[3 * v] * d.Positions[3 * v] + (double)d.Positions[3 * v + 1] * d.Positions[3 * v + 1]);
+            Assert.InRange(r, 0.99, 1.0005);                                 // every new vertex out on the round, none left on a chord
+        }
+        Assert.Null(d.EdgeSharp);                                            // sides 45 degrees apart: nothing marked hard
+        Assert.Equal(d.Faces.Length, d.Uv.Length / 2);
+        // a rim cut's new corner carries the middle of its edge's two corners: v stays 0 or 1 on the rim
+        for (int c = 0; c < d.Faces.Length; c++) if (d.Faces[c] >= 16 && (d.Positions[3 * d.Faces[c] + 2] == 0f || d.Positions[3 * d.Faces[c] + 2] == 1f)) Assert.Equal(d.Positions[3 * d.Faces[c] + 2], d.Uv[2 * c + 1]);
+        // the second pass reads the flags the first wrote and finds the 16-sided tube smooth again: more to add, and it fits
+        int more = BlenderVehicleRig.AddPass(ref d, false, 1000, 1e-4);
+        Assert.True(more > 0); Assert.Equal(40 + more, d.Vertices);
+        // a budget of nothing on a FIRST pass still writes the mesh back (the hard edges are marked there)
+        var box = TubeMesh(4); var same = box;
+        Assert.Equal(0, BlenderVehicleRig.AddPass(ref box, true, 0, 1e-4));
+        Assert.NotSame(same, box);
+        Assert.NotNull(box.EdgeSharp); Assert.Equal(4, box.EdgeSharp.Count(x => x));   // a four-sided tube: its four uprights, 90 degrees
+        var later = box;
+        Assert.Equal(0, BlenderVehicleRig.AddPass(ref box, false, 0, 1e-4));
+        Assert.Same(later, box);                                             // ... a later pass that adds nothing leaves it alone
+    }
+}

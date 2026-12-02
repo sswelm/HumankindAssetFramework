@@ -383,6 +383,18 @@ public class VehicleLabWindow : EditorWindow
     // Roles that SPIN (get a bone + the Spin action): wheels and both rotor kinds. Used for the Generate-enable gate,
     // the spin-section summary, Verify, and the "inside the wheel" test — so a rotorcraft with no Wheel parts still rigs.
     static bool IsSpinner(Role r) => r == Role.Wheel || r == Role.Rotor || r == Role.TailRotor;
+    // THE ADD PASS (2026-12-02, user: "the opposite of reduce and set a negative value to add vertices that smooth the object"):
+    // a weld tier's reduce dial runs down to -300; below zero the tier ADDS vertices and rounds the part (vehicle_rig.py
+    // _add_vertices, BlenderVehicleRig.AddVertices). The four rope tiers have no surface to round and stop at 0.
+    internal const float ReduceDialMin = -300f;
+    static bool IsRopeTier(Role r) => r == Role.Rigging || r == Role.Shroud || r == Role.Railing || r == Role.Chain;
+    /// <summary>Does this dial make its tier run? Above 0.5 it reduces; below -0.5 it adds, on a weld tier only.</summary>
+    static bool DialActive(Role r, float pct) => pct > 0.5f || (pct < -0.5f && !IsRopeTier(r));
+    const string AddDialTip = "\n\nNEGATIVE = ADD vertices instead (for a model that was optimised too far: a dome of flat panels, an " +
+        "eight-sided funnel or barrel). The part is welded and gets up to that many percent more vertices, spent where they round " +
+        "it most; the vertices it has never move. Edges folded more than 65° stay hard, a flat part gains nothing, and a ring is " +
+        "rounded whole or not at all, so a small dial can add nothing: the Generate log prints what was added.";
+    static GUIContent WeldDial(string label, string tip) => new GUIContent(label, tip + AddDialTip);
     // Visibility switch (probe's escape-ray verdict): All / External / Interior. Interior = never visible from any
     // outside direction — the strip candidates (mark them Ignore to reclaim triangle budget for visible surfaces).
     [SerializeField] int visFilter;
@@ -1077,15 +1089,16 @@ public class VehicleLabWindow : EditorWindow
                         "For a source whose winding ships partly INVERTED — you see through the near hull wall from outside while the far wall's interior renders. On: islands that provably face the hull's interior (inverted side planking) are REVERSED at export — no extra triangles; everything else keeps the artist's winding, as do marked Sail, Oar, Rudder and Preserve meshes. A Flip-marked part composes with this as an XOR (per island): where this fix flips, the Flip mark cancels it back. Sails are a ROLE (dropdown): mark the canvas instead of relying on any detection — marked sails are always double-sided and hide at idle. " +
                         "The ⟲ row marks show each part the fix WOULD reverse, on or off — computed at Probe with the same island scoring, against the whole model's axis (Generate re-judges each merged role mesh against its own axis). The probe judges in the Orientation dialed AT PROBE TIME (it is passed along and applied to the classification math), so after changing Orientation, re-Probe and the verdicts follow."), fixInsideOut);
                     EditorGUILayout.LabelField("  Reduction cuts marked parts at Generate (seams welded, then collapse; Rigging: dissolve + collapse) — the previews and the bake all see the slim mesh. The Generate log prints each part's real before/after.", EditorStyles.miniLabel);
+                    EditorGUILayout.LabelField("  A NEGATIVE dial adds vertices instead and rounds the part (a dome of flat panels, a faceted funnel): -50 = up to 50 % more. Not on Rigging, Shroud, Railing and Chain.", EditorStyles.miniLabel);
                     using (new EditorGUI.DisabledScope(nDef == 0))
-                        defaultReducePct = EditorGUILayout.Slider(new GUIContent("Default reduce (%)",
+                        defaultReducePct = EditorGUILayout.Slider(WeldDial("Default reduce (%)",
                             "The CATCH-ALL tier (2026-09-19): every part still marked Default — nothing chosen for it — " +
                             "cut by this one dial at Generate, exactly as Body parts are (seams welded, then collapse; no " +
                             "exemptions). A model whose thousand small fittings are all undecided slims in one move, " +
                             "without marking each one. Marking a part anything else takes it out of this tier. Every part is " +
                             "cut on its own, so a model with thousands of undecided shards spends real time in Blender here — " +
                             "watch the Generate log. 0 = untouched."),
-                            defaultReducePct, 0f, 95f);
+                            defaultReducePct, ReduceDialMin, 95f);
                     using (new EditorGUI.DisabledScope(nRig == 0))
                         riggingReducePct = EditorGUILayout.Slider(new GUIContent("Rigging reduce (%)",
                             "Percentage of vertices REMOVED from Rigging-marked parts at Generate (dissolve + collapse on the raw mesh — ropes thin to lines, at the " +
@@ -1114,91 +1127,91 @@ public class VehicleLabWindow : EditorWindow
                             "railings beside them. Mark parts Chain in the dropdown (or press N). 0 = untouched."),
                             chainReducePct, 0f, 95f);
                     using (new EditorGUI.DisabledScope(nTur == 0))
-                        turretReducePct = EditorGUILayout.Slider(new GUIContent("Turret reduce (%)",
+                        turretReducePct = EditorGUILayout.Slider(WeldDial("Turret reduce (%)",
                             "The Turret parts' own reduction tier (everything on the Turret bone). A ripped turret carries hatches, " +
                             "periscopes, bolts and vision blocks modelled for a close-up. Seams welded within each material, then " +
                             "collapse, at Generate (the dial counts welded vertices), before the Turret bone is measured, so its " +
                             "pivot comes from the reduced mesh. 0 = untouched."),
-                            turretReducePct, 0f, 95f);
+                            turretReducePct, ReduceDialMin, 95f);
                     using (new EditorGUI.DisabledScope(nGun == 0))
-                        gunReducePct = EditorGUILayout.Slider(new GUIContent("Gun reduce (%)",
+                        gunReducePct = EditorGUILayout.Slider(WeldDial("Gun reduce (%)",
                             "The Gun parts' own reduction tier (the barrel assembly on the Gun bone). CAD barrels, breeches and " +
                             "muzzle brakes are turned from dense rings for what reads as a tube at game distance. Seams welded " +
                             "within each material, then collapse, at Generate (the dial counts welded vertices), before the Gun " +
                             "bone is measured, so the recoil and the muzzle tip still come from the reduced tube. 0 = untouched."),
-                            gunReducePct, 0f, 95f);
+                            gunReducePct, ReduceDialMin, 95f);
                     using (new EditorGUI.DisabledScope(nWin == 0))
-                        windowReducePct = EditorGUILayout.Slider(new GUIContent("Window reduce (%)",
+                        windowReducePct = EditorGUILayout.Slider(WeldDial("Window reduce (%)",
                             "The Window parts' own reduction tier: glazing - portholes, bridge windows, windshields, skylights. Panes " +
                             "are often modelled as dense curved or bevelled sheets that read as a flat glint at game distance. Seams " +
                             "welded within each material, then collapse, at Generate (the dial counts welded vertices). 0 = untouched."),
-                            windowReducePct, 0f, 95f);
+                            windowReducePct, ReduceDialMin, 95f);
                     using (new EditorGUI.DisabledScope(nStr == 0))
-                        structureReducePct = EditorGUILayout.Slider(new GUIContent("Structure reduce (%)",
+                        structureReducePct = EditorGUILayout.Slider(WeldDial("Structure reduce (%)",
                             "The SECOND reduction tier: small-but-dense DETAIL geometry (railings, a carved bow figure) that " +
                             "is more visible than rigging, so it usually takes a gentler cut. Mark parts Structure in the " +
                             "dropdown; seams welded, then collapse, at Generate (the dial counts welded vertices), separate dial. 0 = untouched."),
-                            structureReducePct, 0f, 95f);
+                            structureReducePct, ReduceDialMin, 95f);
                     using (new EditorGUI.DisabledScope(nBod == 0))
-                        bodyReducePct = EditorGUILayout.Slider(new GUIContent("Body reduce (%)",
+                        bodyReducePct = EditorGUILayout.Slider(WeldDial("Body reduce (%)",
                             "The THIRD reduction tier: parts explicitly marked Body. Default 0 = untouched — the hull is the " +
                             "model's face, and the Factory's global 'Reduce to ~tris' is usually the smarter place to slim " +
                             "it. Use this only when the reviewed body geometry is itself needlessly dense at the source."),
-                            bodyReducePct, 0f, 95f);
+                            bodyReducePct, ReduceDialMin, 95f);
                     using (new EditorGUI.DisabledScope(nDck == 0))
-                        deckReducePct = EditorGUILayout.Slider(new GUIContent("Deck reduce (%)",
+                        deckReducePct = EditorGUILayout.Slider(WeldDial("Deck reduce (%)",
                             "The Deck parts' own dial - the decks: a few large flat faces the eye reads at once. Cut like Body " +
                             "(weld within each material, then the collapse) but separately, so a deck can keep its big faces while " +
                             "the hull and fittings take a harder cut (2026-11-27, the Saleg's Revenge: at Body 65 % its deck lost a " +
                             "wedge once the fuse had left out its hidden faces). Mark parts Deck in the dropdown (or press K). 0 = untouched."),
-                            deckReducePct, 0f, 95f);
+                            deckReducePct, ReduceDialMin, 95f);
                     using (new EditorGUI.DisabledScope(nOar == 0))
-                        oarReducePct = EditorGUILayout.Slider(new GUIContent("Oar reduce (%)",
+                        oarReducePct = EditorGUILayout.Slider(WeldDial("Oar reduce (%)",
                             "Cuts the Oar-marked meshes themselves (a galley's merged oar meshes can be very dense). " +
                             "Runs BEFORE the per-oar clustering and skinning, so the bones and weights land on the slim " +
                             "mesh; separate oars stay separate. Keep it gentle — the blades are thin sheets and over-" +
                             "cutting shows at the waterline. 0 = untouched."),
-                            oarReducePct, 0f, 95f);
+                            oarReducePct, ReduceDialMin, 95f);
                     using (new EditorGUI.DisabledScope(nSail == 0))
-                        sailReducePct = EditorGUILayout.Slider(new GUIContent("Sail reduce (%)",
+                        sailReducePct = EditorGUILayout.Slider(WeldDial("Sail reduce (%)",
                             "Cuts the Sail-marked canvas at the source. Worth a look because sails are exported DOUBLE-" +
                             "sided — every vertex kept here ships twice — but the canvas curvature is the sail's whole " +
                             "shape, so cut gently. 0 = untouched."),
-                            sailReducePct, 0f, 95f);
+                            sailReducePct, ReduceDialMin, 95f);
                     using (new EditorGUI.DisabledScope(nRud == 0))
-                        rudderReducePct = EditorGUILayout.Slider(new GUIContent("Rudder reduce (%)",
+                        rudderReducePct = EditorGUILayout.Slider(WeldDial("Rudder reduce (%)",
                             "Cuts the Rudder-marked parts at the source. Rudders are exported DOUBLE-sided — every kept " +
                             "vertex ships twice — so a dense rudder pays double; the cut runs before the doubling. " +
                             "0 = untouched."),
-                            rudderReducePct, 0f, 95f);
+                            rudderReducePct, ReduceDialMin, 95f);
                     using (new EditorGUI.DisabledScope(nWhl == 0))
-                        wheelReducePct = EditorGUILayout.Slider(new GUIContent("Wheel reduce (%)",
+                        wheelReducePct = EditorGUILayout.Slider(WeldDial("Wheel reduce (%)",
                             "Cuts the Wheel-marked parts at the source. CAD-style rims — bolted flanges, individual " +
                             "spokes — carry far more vertices than a spinning disc ever shows at game distance. Runs " +
                             "before the wheel clustering and axle inference, which read the slim mesh. Each part keeps " +
                             "at least 8 verts, so triangle-soup wheels (hundreds of tiny shards) cut less than the dial " +
                             "asks — the log prints the real total. 0 = untouched."),
-                            wheelReducePct, 0f, 95f);
+                            wheelReducePct, ReduceDialMin, 95f);
                     using (new EditorGUI.DisabledScope(nFlp == 0))
-                        flipReducePct = EditorGUILayout.Slider(new GUIContent("Flip reduce (%)",
+                        flipReducePct = EditorGUILayout.Slider(WeldDial("Flip reduce (%)",
                             "Cuts the Flip-marked parts at the source. Flip = winding reversed ONCE at export, on top " +
                             "of the inside-out fix: a part the fix flips wrongly (a deck, a stern overhang) lands back " +
                             "on its authored winding; with the fix off it corrects a part authored inside-out. " +
                             "0 = untouched."),
-                            flipReducePct, 0f, 95f);
+                            flipReducePct, ReduceDialMin, 95f);
                     // Detail before Preserve (user 2026-09-19): Preserve is the exception, and an exception reads last.
                     using (new EditorGUI.DisabledScope(nDet == 0))
-                        detailReducePct = EditorGUILayout.Slider(new GUIContent("Detail reduce (%)",
+                        detailReducePct = EditorGUILayout.Slider(WeldDial("Detail reduce (%)",
                             "Cuts the Detail-marked parts at the source — a plain reduction tier of its own, for " +
                             "ornament/trim geometry that wants a dial between Structure and Body. No exemptions: the " +
                             "winding fix and doubling treat Detail like Body. 0 = untouched."),
-                            detailReducePct, 0f, 95f);
+                            detailReducePct, ReduceDialMin, 95f);
                     using (new EditorGUI.DisabledScope(nPre == 0))
-                        preserveReducePct = EditorGUILayout.Slider(new GUIContent("Preserve reduce (%)",
+                        preserveReducePct = EditorGUILayout.Slider(WeldDial("Preserve reduce (%)",
                             "Cuts the Preserve-marked parts at the source. 0 (the default) keeps Preserve's promise — " +
                             "byte-identical geometry. A non-zero dial opts reduction in; every OTHER exemption (no " +
                             "winding fix, no doubling) always holds."),
-                            preserveReducePct, 0f, 95f);
+                            preserveReducePct, ReduceDialMin, 95f);
                 }
             }
 
@@ -1542,7 +1555,7 @@ public class VehicleLabWindow : EditorWindow
             // needs Flip surgery, facing fixes or reduction has no spinner/oar/wave — the old gate refused it
             // even though the mesh path handles a motion-less rig fine. Fast path excluded: geometry work is
             // inert there (the info box above says so).
-            bool TierActive(Role rr, float pct) => pct > 0.5f && list.Any(x => x.role == rr);
+            bool TierActive(Role rr, float pct) => DialActive(rr, pct) && list.Any(x => x.role == rr);
             bool reduceWork = TierActive(Role.Rigging, riggingReducePct) || TierActive(Role.Structure, structureReducePct)
                 || TierActive(Role.Body, bodyReducePct) || TierActive(Role.Oar, oarReducePct)
                 || TierActive(Role.Sail, sailReducePct) || TierActive(Role.Rudder, rudderReducePct)
@@ -1565,9 +1578,9 @@ public class VehicleLabWindow : EditorWindow
             // The rest of Vertices control (facing fixes + reduce dials) is INERT on the fast path — rigfast
             // exports the source mesh untouched. Not a reject (dials are passive), but say it (PR #28 review:
             // the section silently did nothing on this path since it existed).
-            if (FastPath && (doubleSided || fixInsideOut || riggingReducePct > 0f || structureReducePct > 0f || bodyReducePct > 0f
-                             || oarReducePct > 0f || sailReducePct > 0f || rudderReducePct > 0f || wheelReducePct > 0f
-                             || flipReducePct > 0f || preserveReducePct > 0f || detailReducePct > 0f || defaultReducePct > 0f || shroudReducePct > 0f || turretReducePct > 0f || gunReducePct > 0f || windowReducePct > 0f || railingReducePct > 0f || chainReducePct > 0f || deckReducePct > 0f))
+            if (FastPath && (doubleSided || fixInsideOut || riggingReducePct != 0f || structureReducePct != 0f || bodyReducePct != 0f
+                             || oarReducePct != 0f || sailReducePct != 0f || rudderReducePct != 0f || wheelReducePct != 0f
+                             || flipReducePct != 0f || preserveReducePct != 0f || detailReducePct != 0f || defaultReducePct != 0f || shroudReducePct != 0f || turretReducePct != 0f || gunReducePct != 0f || windowReducePct != 0f || railingReducePct != 0f || chainReducePct != 0f || deckReducePct != 0f))
                 EditorGUILayout.HelpBox("Vertices control (Double-sided, Fix inside-out, and every reduce dial) does not run " +
                     "on the source-skeleton fast path — rigfast exports the source geometry as-is. Disable Use source " +
                     "skeleton for facing fixes or reduction.", MessageType.Info);
@@ -2149,9 +2162,10 @@ public class VehicleLabWindow : EditorWindow
             {
                 long v = grp.Sum(p => (long)p.verts);
                 float dial = DialFor(grp.Key);
-                long proj = dial > 0 ? (long)(v * (1.0 - dial / 100.0)) : v;
+                bool adds = dial < 0 && !IsRopeTier(grp.Key);   // a weld tier at a negative dial ADDS: at most that many percent more
+                long proj = dial > 0 || adds ? (long)(v * (1.0 - dial / 100.0)) : v;
                 totalV += v; totalProj += proj;
-                report.Add(($"  {grp.Key}: {grp.Count()} part(s), {v:N0} verts" + (dial > 0 ? $" → ~{proj:N0} at {dial:0}% reduce" : ""), null));
+                report.Add(($"  {grp.Key}: {grp.Count()} part(s), {v:N0} verts" + (dial > 0 ? $" → ~{proj:N0} at {dial:0}% reduce" : adds ? $" → up to ~{proj:N0} at {dial:0}% (vertices added)" : ""), null));
             }
             long ignored = vlist.Where(p => p.role == Role.Ignore).Sum(p => (long)p.verts);
             if (ignored > 0) report.Add(($"  Ignore: {vlist.Count(p => p.role == Role.Ignore)} part(s), {ignored:N0} verts DELETED at generate", null));
@@ -2829,7 +2843,7 @@ public class VehicleLabWindow : EditorWindow
         // DEFAULT reduce (2026-09-19): the catch-all tier — every part still unmarked, cut like Body. Passed as a TAGGED
         // argument (the positional block is full at argv[75]), so an older script and a newer Lab still run together.
         string defaultFile = Path.Combine(projRoot, prevDir, baseName + "_default.txt").Replace('\\', '/');
-        File.WriteAllLines(defaultFile, defaultReducePct > 0f
+        File.WriteAllLines(defaultFile, defaultReducePct != 0f
             ? src.Where(p => p.role == Role.Default).Select(p => p.name).ToArray()
             : Array.Empty<string>());   // clear the previous list when this run has no Default reduction
         // SHROUD (2026-09-21): the standing rigging's own soup-pass tier — tagged like defaultreduce=. The names file is

@@ -12,6 +12,8 @@
 // it, a DECIMATE modifier at ratio max(0.02, target / vmid) - BlenderDecimate's collapse on the mesh as the modifier
 // converts it (face normals recomputed, the vertex normals the mesh reports) -, the evaluated mesh copied into a new
 // datablock named after the old one (meshes.new_from_object) and the old one removed; the lines per part and per tier.
+// A WELD tier at a NEGATIVE dial (below -0.5 %) runs the ADD pass instead (2026-12-02, AddVertices below): vertices are added,
+// not removed, and no decimate follows.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -41,16 +43,25 @@ public static partial class BlenderVehicleRig
         {
             var rnames = a.Names.TryGetValue(role, out var nl) ? nl : new List<string>();
             double pct = a.Reduce.TryGetValue(role, out double p) ? p : 0.0;
-            if (rnames.Count == 0 || pct <= 0.5) continue;
+            bool weld = label != "RIGGING" && label != "SHROUD" && label != "RAILING" && label != "CHAIN";
+            bool add = weld && pct < -0.5;   // a negative dial on a weld tier: the ADD pass (the rope tiers' dials stop at 0)
+            if (rnames.Count == 0 || (pct <= 0.5 && !add)) continue;
             // bpy.ops.object.mode_set: the operator call updates the view layer first - every object's bounds_eval is current again
             foreach (var so in s.Objects) { so.EvalMin = null; so.EvalMax = null; }
-            bool weld = label != "RIGGING" && label != "SHROUD" && label != "RAILING" && label != "CHAIN";
             var rows = new List<(BlenderRigAnim.SceneObject o, int v0, int vmid, int target, int v1, int vraw, bool weld, string name, float ratio)>();
             foreach (string rn in rnames)
             {
                 checkpoint?.Invoke();
                 if (!byName.TryGetValue(rn, out var o)) { s.Logs2.Add("VEHICLE WARN: " + label.ToLowerInvariant() + " part '" + rn + "' not found — skipped"); continue; }
                 int vraw = o.Mesh.Vertices;
+                if (add)
+                {
+                    AddVertices(o, pct, out int av0, out int av1, out int atarget, checkpoint);
+                    rows.Add((null, av0, av1, atarget, av1, vraw, weld, rn, 1f));
+                    Note(s, "a weld tier at a negative dial: the ADD pass");
+                    if (av1 > av0) Note(s, "the ADD pass added vertices");
+                    continue;
+                }
                 var sw = System.Diagnostics.Stopwatch.StartNew(); bool timing = Environment.GetEnvironmentVariable("VEHICLERIG_DEBUG_TIME") == "1";
                 var layers = new BlenderWeld.Layers();
                 var bm = FromMeshData(o.Mesh, layers, faceNormals: true, vertexNormals: false);
@@ -153,12 +164,374 @@ public static partial class BlenderVehicleRig
             foreach (var r in rows)
             {
                 rrV0 += r.v0; rrV1 += r.v1; rrN++;
-                if (r.weld) s.Logs2.Add("VEHICLE " + label + " '" + r.name + "': " + r.v0 + " -> " + r.v1 + " verts (welded from " + r.vraw + " raw; dial " + Py(pct, 0) + "% = target " + r.target + ")");
+                if (add) s.Logs2.Add("VEHICLE " + label + " '" + r.name + "': " + r.v0 + " -> " + r.v1 + " verts (welded from " + r.vraw + " raw; dial " + Py(pct, 0) + "% = target " + r.target + "; vertices added)");
+                else if (r.weld) s.Logs2.Add("VEHICLE " + label + " '" + r.name + "': " + r.v0 + " -> " + r.v1 + " verts (welded from " + r.vraw + " raw; dial " + Py(pct, 0) + "% = target " + r.target + ")");
                 else s.Logs2.Add("VEHICLE " + label + " '" + r.name + "': " + r.v0 + " -> " + r.v1 + " verts (dissolve pass: " + r.vmid + "; dial " + Py(pct, 0) + "% = target " + r.target + ")");
             }
-            if (rrN > 0) s.Logs2.Add("VEHICLE " + label + ": " + rrN + " part(s) reduced, " + rrV0 + " -> " + rrV1 + " verts total (" + Py(100.0 * (1.0 - (double)rrV1 / Math.Max(1L, rrV0)), 0) + "% cut)");
+            if (rrN > 0 && add) s.Logs2.Add("VEHICLE " + label + ": " + rrN + " part(s) smoothed, " + rrV0 + " -> " + rrV1 + " verts total (" + Py(100.0 * ((double)rrV1 / Math.Max(1L, rrV0) - 1.0), 0) + "% added)");
+            else if (rrN > 0) s.Logs2.Add("VEHICLE " + label + ": " + rrN + " part(s) reduced, " + rrV0 + " -> " + rrV1 + " verts total (" + Py(100.0 * (1.0 - (double)rrV1 / Math.Max(1L, rrV0)), 0) + "% cut)");
             Note(s, "the " + label + " tier");
         }
+    }
+
+    // ---------------------------------------------------------------- the ADD pass: a weld tier at a negative dial
+    // (2026-12-02, user: "the opposite of reduce and set a negative value to add vertices that smooth the object"; vehicle_rig.py's
+    // _add_vertices / _add_pass / _add_plan / _add_angle, where the reasons are written out). A model optimised too far - a turret
+    // dome of eight flat panels - gets vertices back: the file's custom normals are dropped, every coincident vertex is welded
+    // (across materials too), then up to eight passes split edges at a ROUNDED midpoint until the dial's count is reached; the
+    // original vertices never move. The midpoint of an edge of a smooth surface lies on the cubic through its two ends that leaves
+    // each end inside the surface there (the normal of the vertex's fan of faces, weighted by face area times corner angle); the
+    // midpoint of a hard edge - folded over 65 degrees, an open border, or shared by more than two faces - follows the outline the
+    // hard edges draw through its two ends, and a corner of that outline stays a corner. A pass takes the edges whose midpoint
+    // moves furthest, down to a quarter of its largest move, and with each of them the edges at its ends down to half the
+    // threshold, and theirs in turn; the threshold is the lowest one whose selection still fits the dial (when none fits and a
+    // quarter of the dial is still unspent: the edges within 25 %, then within 10 %). Everything in AddAngle
+    // and AddPlan is plain double arithmetic in the script's order (+ - * / and sqrt; the corner angle from a polynomial
+    // arctangent, not the C runtime's), so the two sides agree to the bit; the cut itself is bmesh.ops.subdivide_edges and the
+    // triangulation BEAUTY, both ported already (BlenderSubdivide, BlenderPolyfill).
+    internal const double AddCos = 0.42261826174069944;   // cos(65 degrees): an edge folded more than this stays hard
+    internal const double AddTol = 1e-4;                  // of the part's largest extent: a midpoint that moves less is not worth a vertex
+    internal const double AddBand = 0.25;                 // a pass spends only on edges within a quarter of its largest move ...
+    internal static readonly double[] AddWeak = { 0.5, 0.75, 0.9 };   // ... and takes the edges at their ends down to half the threshold with them - or, when no such group fits and the pass may relax, down to 75 %, then 90 %
+    internal const int AddPasses = 8;
+
+    /// <summary>vehicle_rig.py's _add_angle: the angle of the vector (c, s), s >= 0, in [0, pi] - a polynomial arctangent
+    /// (Abramowitz and Stegun 4.4.49, within 2e-8), the same arithmetic as the script's.</summary>
+    internal static double AddAngle(double s, double c)
+    {
+        double ac = c < 0.0 ? -c : c;
+        if (s <= 0.0) return c >= 0.0 ? 0.0 : 3.141592653589793;
+        double t;
+        if (s <= ac) t = s / ac; else t = ac / s;
+        double z = t * t;
+        double p = 0.0028662257;
+        p = p * z + -0.0161657367;
+        p = p * z + 0.0429096138;
+        p = p * z + -0.0752896400;
+        p = p * z + 0.1065626393;
+        p = p * z + -0.1420889944;
+        p = p * z + 0.1999355085;
+        p = p * z + -0.3333314528;
+        p = p * z + 1.0;
+        double a = t * p;
+        if (s > ac) a = 1.5707963267948966 - a;
+        return c >= 0.0 ? a : 3.141592653589793 - a;
+    }
+
+    /// <summary>vehicle_rig.py's _add_plan: one pass of the ADD pass on a mesh of triangles as plain arrays - P the vertices
+    /// (3 per vertex), FV each face's three vertices in corner order, EV each edge's two vertices, EFn / EF1 / EF2 each edge's
+    /// face count and its first two faces, smooth each edge's smooth flag (read on every pass but the first, which decides it).
+    /// relax lets the pass group the neighbours more narrowly when its first grouping does not fit the budget.
+    /// hard: on the first pass 1 / 0 for the hard verdict of every edge with two faces and -1 elsewhere, else null. Returns the
+    /// edges to cut in ascending order; mid holds the new vertex of each (3 per edge).</summary>
+    internal static List<int> AddPlan(double[] P, int[] FV, int[] EV, int[] EFn, int[] EF1, int[] EF2, bool[] smooth, bool first, int budget, double tol, out sbyte[] hard, out double[] mid, bool relax = false)
+    {
+        int nv = P.Length / 3, nf = FV.Length / 3, ne = EV.Length / 2;
+        var FN = new double[3 * nf]; var FNok = new bool[nf];
+        for (int f = 0; f < nf; f++)
+        {
+            int v0 = FV[3 * f], v1 = FV[3 * f + 1], v2 = FV[3 * f + 2];
+            double ax = P[3 * v1] - P[3 * v0], ay = P[3 * v1 + 1] - P[3 * v0 + 1], az = P[3 * v1 + 2] - P[3 * v0 + 2];
+            double bx = P[3 * v2] - P[3 * v0], by = P[3 * v2 + 1] - P[3 * v0 + 1], bz = P[3 * v2 + 2] - P[3 * v0 + 2];
+            double nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+            double ln = Math.Sqrt(nx * nx + ny * ny + nz * nz);
+            if (ln > 0.0) { double inv = 1.0 / ln; FN[3 * f] = nx * inv; FN[3 * f + 1] = ny * inv; FN[3 * f + 2] = nz * inv; FNok[f] = true; }
+        }
+        var crease = new bool[ne];
+        hard = null;
+        if (first) { hard = new sbyte[ne]; for (int e = 0; e < ne; e++) hard[e] = -1; }
+        for (int e = 0; e < ne; e++)
+        {
+            crease[e] = true;
+            if (EFn[e] != 2) continue;
+            if (first)
+            {
+                int f1 = EF1[e], f2 = EF2[e];
+                crease[e] = !FNok[f1] || !FNok[f2] || (FN[3 * f1] * FN[3 * f2] + FN[3 * f1 + 1] * FN[3 * f2 + 1] + FN[3 * f1 + 2] * FN[3 * f2 + 2]) < AddCos;
+                hard[e] = crease[e] ? (sbyte)1 : (sbyte)0;
+            }
+            else crease[e] = !smooth[e];
+        }
+        // the fans: a vertex's corners joined across its smooth edges; the lowest corner of a fan names it
+        var parent = new int[3 * nf];
+        for (int i = 0; i < parent.Length; i++) parent[i] = i;
+        int Find(int x)
+        {
+            int r = x;
+            while (parent[r] != r) r = parent[r];
+            while (parent[x] != r) { int nxt = parent[x]; parent[x] = r; x = nxt; }
+            return r;
+        }
+        int Corner(int fi, int vi) => 3 * fi + (FV[3 * fi] == vi ? 0 : FV[3 * fi + 1] == vi ? 1 : 2);
+        for (int e = 0; e < ne; e++)
+        {
+            if (crease[e]) continue;
+            int f1 = EF1[e], f2 = EF2[e];
+            for (int side = 0; side < 2; side++)
+            {
+                int vi = EV[2 * e + side];
+                int a = Find(Corner(f1, vi)), b = Find(Corner(f2, vi));
+                if (a < b) parent[b] = a; else if (b < a) parent[a] = b;
+            }
+        }
+        var acc = new double[9 * nf]; var accHas = new bool[3 * nf];
+        for (int f = 0; f < nf; f++)
+        {
+            if (!FNok[f]) continue;
+            for (int k = 0; k < 3; k++)
+            {
+                int v0 = FV[3 * f + k], v1 = FV[3 * f + (k + 1) % 3], v2 = FV[3 * f + (k + 2) % 3];
+                double ax = P[3 * v1] - P[3 * v0], ay = P[3 * v1 + 1] - P[3 * v0 + 1], az = P[3 * v1 + 2] - P[3 * v0 + 2];
+                double bx = P[3 * v2] - P[3 * v0], by = P[3 * v2 + 1] - P[3 * v0 + 1], bz = P[3 * v2 + 2] - P[3 * v0 + 2];
+                double nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+                double w = AddAngle(Math.Sqrt(nx * nx + ny * ny + nz * nz), ax * bx + ay * by + az * bz);
+                int r = Find(3 * f + k);
+                if (!accHas[r]) { acc[3 * r] = nx * w; acc[3 * r + 1] = ny * w; acc[3 * r + 2] = nz * w; accHas[r] = true; }
+                else { acc[3 * r] += nx * w; acc[3 * r + 1] += ny * w; acc[3 * r + 2] += nz * w; }
+            }
+        }
+        bool FanNormal(int fi, int vi, out double x, out double y, out double z)
+        {
+            x = y = z = 0.0;
+            int r = Find(Corner(fi, vi));
+            if (!accHas[r]) return false;
+            double ln = Math.Sqrt(acc[3 * r] * acc[3 * r] + acc[3 * r + 1] * acc[3 * r + 1] + acc[3 * r + 2] * acc[3 * r + 2]);
+            if (!(ln > 0.0)) return false;
+            double inv = 1.0 / ln;
+            x = acc[3 * r] * inv; y = acc[3 * r + 1] * inv; z = acc[3 * r + 2] * inv;
+            return true;
+        }
+        // the hard edges at each vertex, in edge order (an edge without a face is no outline)
+        var creAt = new List<int>[nv];
+        for (int e = 0; e < ne; e++)
+        {
+            if (!crease[e] || EFn[e] == 0) continue;
+            for (int side = 0; side < 2; side++)
+            {
+                int vi = EV[2 * e + side];
+                if (creAt[vi] == null) creAt[vi] = new List<int>();
+                creAt[vi].Add(e);
+            }
+        }
+        // the cosine of the turn at a from edge ej into edge ei: 1 = straight on
+        double Straightness(int a, int ei, int ej)
+        {
+            int b = EV[2 * ei] == a ? EV[2 * ei + 1] : EV[2 * ei];
+            int c = EV[2 * ej] == a ? EV[2 * ej + 1] : EV[2 * ej];
+            double dx = P[3 * b] - P[3 * a], dy = P[3 * b + 1] - P[3 * a + 1], dz = P[3 * b + 2] - P[3 * a + 2];
+            double ux = P[3 * a] - P[3 * c], uy = P[3 * a + 1] - P[3 * c + 1], uz = P[3 * a + 2] - P[3 * c + 2];
+            double den = Math.Sqrt(dx * dx + dy * dy + dz * dz) * Math.Sqrt(ux * ux + uy * uy + uz * uz);
+            if (!(den > 0.0)) return -2.0;
+            return (dx * ux + dy * uy + dz * uz) / den;
+        }
+        // the hard edge that carries ei on through a: each the other's straightest, and within the hard-edge angle
+        int Partner(int a, int ei)
+        {
+            var lst = creAt[a];
+            int best = -1; double bs = -2.0;
+            foreach (int ej in lst)
+            {
+                if (ej == ei) continue;
+                double s = Straightness(a, ei, ej);
+                if (s > bs) { bs = s; best = ej; }
+            }
+            if (best < 0 || bs < AddCos) return -1;
+            foreach (int ek in lst)
+            {
+                if (ek == best || ek == ei) continue;
+                double s = Straightness(a, best, ek);
+                if (s > bs || (s == bs && ek < ei)) return -1;
+            }
+            return best;
+        }
+        void CreaseTangent(int ei, int a, int b, double dx, double dy, double dz, double L, out double tx, out double ty, out double tz)
+        {
+            tx = dx; ty = dy; tz = dz;
+            int ej = Partner(a, ei);
+            if (ej < 0) return;
+            int c = EV[2 * ej] == a ? EV[2 * ej + 1] : EV[2 * ej];
+            double x = P[3 * b] - P[3 * c], y = P[3 * b + 1] - P[3 * c + 1], z = P[3 * b + 2] - P[3 * c + 2];
+            double lt = Math.Sqrt(x * x + y * y + z * z);
+            if (!(lt > 0.0)) return;
+            double k = L / lt;
+            tx = x * k; ty = y * k; tz = z * k;
+        }
+        void SurfaceTangent(bool has, double nx, double ny, double nz, double dx, double dy, double dz, double L, out double tx, out double ty, out double tz)
+        {
+            tx = dx; ty = dy; tz = dz;
+            if (!has) return;
+            double dn = dx * nx + dy * ny + dz * nz;
+            double x = dx - nx * dn, y = dy - ny * dn, z = dz - nz * dn;
+            double lt = Math.Sqrt(x * x + y * y + z * z);
+            if (!(lt > 1e-6 * L)) return;
+            double k = L / lt;
+            tx = x * k; ty = y * k; tz = z * k;
+        }
+        var dev = new double[ne]; mid = new double[3 * ne]; var cand = new List<int>();
+        for (int e = 0; e < ne; e++)
+        {
+            if (EFn[e] == 0) continue;
+            int a = EV[2 * e], b = EV[2 * e + 1];
+            double dx = P[3 * b] - P[3 * a], dy = P[3 * b + 1] - P[3 * a + 1], dz = P[3 * b + 2] - P[3 * a + 2];
+            double L = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+            if (!(L > 0.0)) continue;
+            double tax, tay, taz, tbx, tby, tbz;
+            if (crease[e])
+            {
+                CreaseTangent(e, a, b, dx, dy, dz, L, out tax, out tay, out taz);
+                CreaseTangent(e, b, a, -dx, -dy, -dz, L, out tbx, out tby, out tbz);
+                tbx = -tbx; tby = -tby; tbz = -tbz;
+            }
+            else
+            {
+                int f1 = EF1[e];
+                bool ha = FanNormal(f1, a, out double nax, out double nay, out double naz);
+                SurfaceTangent(ha, nax, nay, naz, dx, dy, dz, L, out tax, out tay, out taz);
+                bool hb = FanNormal(f1, b, out double nbx, out double nby, out double nbz);
+                SurfaceTangent(hb, nbx, nby, nbz, dx, dy, dz, L, out tbx, out tby, out tbz);
+            }
+            double ox = (tax - tbx) * 0.125, oy = (tay - tby) * 0.125, oz = (taz - tbz) * 0.125;
+            double dv = Math.Sqrt(ox * ox + oy * oy + oz * oz);
+            if (dv > tol)
+            {
+                dev[e] = dv;
+                mid[3 * e] = (P[3 * a] + P[3 * b]) * 0.5 + ox; mid[3 * e + 1] = (P[3 * a + 1] + P[3 * b + 1]) * 0.5 + oy; mid[3 * e + 2] = (P[3 * a + 2] + P[3 * b + 2]) * 0.5 + oz;
+                cand.Add(e);
+            }
+        }
+        var none = new List<int>();
+        if (cand.Count == 0) return none;
+        cand.Sort((x, y) => dev[x] != dev[y] ? (dev[x] > dev[y] ? -1 : 1) : x.CompareTo(y));
+        double lowest = dev[cand[0]] * AddBand;
+        var levels = new List<double>();
+        foreach (int e in cand) if (dev[e] >= lowest) levels.Add(dev[e]);
+        var at = new List<int>[nv];   // the candidates at each vertex
+        foreach (int e in cand)
+            for (int side = 0; side < 2; side++)
+            {
+                int vi = EV[2 * e + side];
+                if (at[vi] == null) at[vi] = new List<int>();
+                at[vi].Add(e);
+            }
+        var sel = new bool[ne]; var stack = new List<int>(); var picked = new List<int>();
+        int Select(double tau, double share)
+        {
+            double weak = tau * share;
+            foreach (int e in picked) sel[e] = false;
+            picked.Clear(); stack.Clear();
+            foreach (int e in cand) if (dev[e] >= tau) { sel[e] = true; picked.Add(e); stack.Add(e); }
+            while (stack.Count > 0)
+            {
+                int e = stack[stack.Count - 1]; stack.RemoveAt(stack.Count - 1);
+                for (int side = 0; side < 2; side++)
+                    foreach (int ej in at[EV[2 * e + side]])
+                        if (!sel[ej] && dev[ej] >= weak) { sel[ej] = true; picked.Add(ej); stack.Add(ej); }
+            }
+            return picked.Count;
+        }
+        List<int> best = null;
+        for (int si = 0; si < (relax ? AddWeak.Length : 1) && best == null; si++)
+        {
+            int lo = 0, hi = levels.Count - 1;
+            while (lo <= hi)   // the lowest threshold whose selection still fits the budget
+            {
+                int m = (lo + hi) / 2;
+                if (Select(levels[m], AddWeak[si]) <= budget) { best = new List<int>(picked); lo = m + 1; }
+                else hi = m - 1;
+            }
+        }
+        if (best == null) return none;
+        best.Sort();
+        return best;
+    }
+
+    /// <summary>vehicle_rig.py's _add_pass: one pass on a mesh of triangles - the plan, the cut, the new vertices moved, the
+    /// triangulation. Returns the vertices added; d is replaced when the pass wrote the mesh (it cut, or it was the first).</summary>
+    internal static int AddPass(ref BlenderRigAnim.MeshData d, bool first, int budget, double tol, bool relax = false)
+    {
+        var layers = new BlenderWeld.Layers();
+        var bm = FromMeshData(d, layers, faceNormals: true, vertexNormals: false);
+        int nv = bm.VertCount, ne = bm.EdgeCount, nf = bm.FaceCount;
+        if (bm.TotVert != nv || bm.TotEdge != ne || bm.TotFace != nf) throw new InvalidOperationException("the add pass: a mesh with dead slots");
+        var P = new double[3 * nv];
+        for (int i = 0; i < 3 * nv; i++) P[i] = bm.VCo[i];
+        var FV = new int[3 * nf];
+        for (int f = 0; f < nf; f++)
+        {
+            if (bm.FLen[f] != 3) throw new NotSupportedException("the add pass: a face of " + bm.FLen[f] + " corners");
+            int l = bm.FLFirst[f];
+            for (int k = 0; k < 3; k++) { FV[3 * f + k] = bm.LV[l]; l = bm.LNext[l]; }
+        }
+        // each edge's vertices, and its faces in the radial order (e.link_faces): how many, and the first two
+        var EV = new int[2 * ne]; var EFn = new int[ne]; var EF1 = new int[ne]; var EF2 = new int[ne]; var smooth = new bool[ne];
+        for (int e = 0; e < ne; e++)
+        {
+            EV[2 * e] = bm.EV1[e]; EV[2 * e + 1] = bm.EV2[e]; smooth[e] = (bm.EFlag[e] & BMesh.FlagSmooth) != 0;
+            int l0 = bm.EL[e]; EF1[e] = EF2[e] = -1;
+            if (l0 == BMesh.None) continue;
+            int l = l0, n = 0;
+            do { if (n == 0) EF1[e] = bm.LF[l]; else if (n == 1) EF2[e] = bm.LF[l]; n++; } while ((l = bm.LRadialNext[l]) != l0);
+            EFn[e] = n;
+        }
+        var take = AddPlan(P, FV, EV, EFn, EF1, EF2, smooth, first, budget, tol, out var hard, out var mid, relax);
+        if (hard != null)
+            for (int e = 0; e < ne; e++)
+            {
+                if (hard[e] == 1) bm.EFlag[e] = (byte)(bm.EFlag[e] & ~BMesh.FlagSmooth);
+                else if (hard[e] == 0) bm.EFlag[e] = (byte)(bm.EFlag[e] | BMesh.FlagSmooth);
+            }
+        if (take.Count > 0)
+        {
+            int n0 = bm.VertCount;
+            // the operator makes its new vertices in the order of its edges: take is ascending, so new vertex n0 + i is take[i]'s
+            BlenderSubdivide.SubdivideEdges(bm, layers, take);
+            if (bm.VertCount != n0 + take.Count) throw new InvalidOperationException("add pass: " + (bm.VertCount - n0) + " new vertices for " + take.Count + " edges");
+            for (int i = 0; i < take.Count; i++)
+                for (int k = 0; k < 3; k++) bm.VCo[3 * (n0 + i) + k] = (float)mid[3 * take[i] + k];
+            BlenderDissolve.FaceNormalsUpdateAll(bm);   // bm.normal_update(): the triangulation projects an n-gon along its normal
+            BlenderPolyfill.TriangulateAll(bm, layers);
+        }
+        if (take.Count > 0 || hard != null) d = ToMeshData(bm, layers, d);
+        return take.Count;
+    }
+
+    /// <summary>vehicle_rig.py's _add_vertices: a weld tier at a negative dial on one part - the welded count, the final count
+    /// and the dial's target.</summary>
+    static void AddVertices(BlenderRigAnim.SceneObject o, double pct, out int v0, out int v1, out int target, Action checkpoint)
+    {
+        // max(o.dimensions) or 1.0: the bounds as last evaluated, as the weld tiers read them
+        float[] mn, mx;
+        if (o.EvalMin != null) { mn = o.EvalMin; mx = o.EvalMax; } else LocalBox(o.Mesh, out mn, out mx);
+        float dim = 0f;
+        for (int k = 0; k < 3; k++) { float ext = (float)(mx[k] - mn[k]); if (ext > dim) dim = ext; }
+        double dimD = dim == 0f ? 1.0 : dim;
+        var src = o.Mesh;
+        if (src.CustomNormal != null) { src = CloneMesh(src); src.CustomNormal = null; }   // me.attributes.remove(custom_normal)
+        var layers = new BlenderWeld.Layers();
+        var bm = FromMeshData(src, layers, faceNormals: true, vertexNormals: false);
+        var all = new List<int>();
+        for (int v = 0; v < bm.VertCount; v++) if (bm.VAlive[v]) all.Add(v);
+        BlenderWeld.RemoveDoubles(bm, layers, all, (float)(dimD * 1e-5));
+        if (BlenderPolyfill.TriangulateAll(bm, layers) > 0) BlenderDissolve.FaceNormalsUpdateAll(bm);
+        var d = ToMeshData(bm, layers, src);
+        v0 = d.Vertices;
+        target = (int)(v0 * (1.0 - pct / 100.0));
+        bool first = true;
+        for (int pass = 0; pass < AddPasses; pass++)
+        {
+            if (!first && d.Vertices >= target) break;
+            checkpoint?.Invoke();
+            // the first pass always runs: it marks the hard edges, and every face is smooth below
+            int left = Math.Max(0, target - d.Vertices);
+            int added = AddPass(ref d, first, left, dimD * AddTol, 4L * left >= (long)target - v0);   // relax while a quarter of the dial is unspent
+            first = false;
+            if (added == 0) break;
+        }
+        for (int f = 0; f < d.FaceSharp.Length; f++) d.FaceSharp[f] = false;   // p.use_smooth = True
+        // bm.to_mesh only TAGS the mesh: Object.bound_box keeps the last evaluation's bounds until the next update
+        if (o.EvalMin == null) { LocalBox(o.Mesh, out var emn, out var emx); o.EvalMin = emn; o.EvalMax = emx; }
+        o.Mesh = d;
+        v1 = d.Vertices;
     }
 
     const int DissolveChunkFaces = 4000;

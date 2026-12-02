@@ -20,7 +20,7 @@ public class VehicleRigStage2Tests
     public void The_reduce_dials_are_clamped_as_python_clamps_them_and_a_bad_one_is_a_death()
     {
         var a = BlenderVehicleRig.ParseArgs(Argv(new Dictionary<int, string> { [50] = "75", [54] = "120", [61] = "-5", [62] = "nan", [64] = "inf", [70] = " 12.5 " }));
-        Assert.Equal(75.0, a.Reduce["rigging"]); Assert.Equal(95.0, a.Reduce["bodies"]); Assert.Equal(0.0, a.Reduce["oars"]);
+        Assert.Equal(75.0, a.Reduce["rigging"]); Assert.Equal(95.0, a.Reduce["bodies"]); Assert.Equal(-5.0, a.Reduce["oars"]);   // a weld dial below zero is kept since 2026-12-02 (the ADD pass; VehicleRigAddPassTests)
         Assert.Equal(0.0, a.Reduce["sails"]); Assert.Equal(95.0, a.Reduce["rudders"]); Assert.Equal(12.5, a.Reduce["detail"]); Assert.Equal(0.0, a.Reduce["wheels"]);
         Assert.Null(a.NamesDie);
         var argv = Argv(); argv.Add("gunreduce=30"); argv.Add("windowreduce=|99.5"); argv.Add("shroudreduce=|7"); argv.Add("railingreduce=|61.5"); argv.Add("chainreduce=|88"); argv.Add("deckreduce=|33");

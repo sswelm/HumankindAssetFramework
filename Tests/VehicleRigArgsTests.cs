@@ -80,6 +80,21 @@ public class VehicleRigArgsTests
     }
 
     [Fact]
+    public void A_negative_dial_sends_its_tag_as_a_positive_one_does()
+    {
+        // 2026-12-02: a weld tier's dial below zero ADDS vertices - the tags sent "only when the dial asks" must go out for it too
+        var a = Sample();
+        a.gunReducePct = -20f; a.turretReducePct = -100f; a.defaultReducePct = -60f; a.bodyReducePct = -50f;
+        var t = VehicleRigArgLine.RigArgv(a).Select(x => x.value).ToList();
+        Assert.Contains("gunreduce=-20", t); Assert.Contains("turretreduce=-100", t);
+        Assert.Contains(t, v => v.StartsWith("defaultreduce=", StringComparison.Ordinal) && v.EndsWith("|-60", StringComparison.Ordinal));
+        Assert.Equal("-50", t[54]);   // the positional Body dial, as the script reads argv[54]
+        a.gunReducePct = 0f; a.turretReducePct = 0f; a.defaultReducePct = 0f;
+        t = VehicleRigArgLine.RigArgv(a).Select(x => x.value).ToList();
+        Assert.DoesNotContain(t, v => v.StartsWith("gunreduce=", StringComparison.Ordinal) || v.StartsWith("turretreduce=", StringComparison.Ordinal) || v.StartsWith("defaultreduce=", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void The_second_model_brightness_and_placement_tags_appear_in_the_windows_order()
     {
         var a = Sample();

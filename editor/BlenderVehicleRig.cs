@@ -27,7 +27,7 @@ public static partial class BlenderVehicleRig
         public string Mode = "rig", Input = "", OutGlb = "", PreviewFbx = "";
         public double[] ModelRot = { 0.0, 0.0, 0.0 };
         public Dictionary<string, List<string>> Names = new Dictionary<string, List<string>>(StringComparer.Ordinal);   // by role key (the jobs writer's)
-        public Dictionary<string, double> Reduce = new Dictionary<string, double>(StringComparer.Ordinal);   // the reduce dial per role key, min(95, max(0, float)): 0 when absent
+        public Dictionary<string, double> Reduce = new Dictionary<string, double>(StringComparer.Ordinal);   // the reduce dial per role key, 0 when absent: -300..95 on a weld tier (negative = the ADD pass), 0..95 on the four rope tiers
         public HashSet<string> Marked = new HashSet<string>(StringComparer.Ordinal);   // every role list's names (the artifact purge spares them)
         public HashSet<string> Ignore = new HashSet<string>(StringComparer.Ordinal);
         public string Merge2;                       // the merge2= text, or null
@@ -172,7 +172,7 @@ public static partial class BlenderVehicleRig
             a.Reduce[role] = 0.0;
             if (!(argv.Count > idx && PyNonBlank(At(idx)))) continue;
             if (!TryPyFloat(At(idx), out double v)) { if (idx < namesFailureIndex) { namesFailureIndex = idx; a.NamesDie = "ValueError: could not convert string to float: " + PyStrRepr(At(idx)); } continue; }
-            a.Reduce[role] = PyClamp95(v);
+            a.Reduce[role] = role == "rigging" ? PyClamp95(v) : PyDial(v);   // rigging_reduce keeps min(95, max(0, x)); the others read _reduce_dial
         }
         a.TracksStatic = argv.Count > 16 && At(16).Trim() == "1";
         a.TreadLinks = !a.TracksStatic && argv.Any(x => VehicleProbe.Input.PyStrip(x) == "treadmode=links");
@@ -197,7 +197,7 @@ public static partial class BlenderVehicleRig
                 {
                     double pct = VehicleProbe.Input.PyFloat(spec);
                     if (double.IsNaN(pct) || double.IsInfinity(pct)) err = "not a finite percent: " + PyStrRepr(arg);
-                    else a.Reduce[tag == "gunreduce" ? "guns" : "turrets"] = PyClamp95(pct);
+                    else a.Reduce[tag == "gunreduce" ? "guns" : "turrets"] = PyDial(pct);
                 }
                 else if (tag == "windowreduce" || tag == "railingreduce" || tag == "chainreduce" || tag == "deckreduce")   // all four parse through the script's _tagged_names_pct
                 {
@@ -206,7 +206,7 @@ public static partial class BlenderVehicleRig
                     {
                         double pct = VehicleProbe.Input.PyFloat(spec.Substring(bar + 1));
                         if (double.IsNaN(pct) || double.IsInfinity(pct)) err = "not a finite percent: " + PyStrRepr(arg);
-                        else { a.Reduce[role] = PyClamp95(pct); if (PyNonBlank(namesText)) a.Names[role] = NameList(namesText); }
+                        else { a.Reduce[role] = tag == "railingreduce" || tag == "chainreduce" ? PyMax(0.0, PyDial(pct)) : PyDial(pct); if (PyNonBlank(namesText)) a.Names[role] = NameList(namesText); }   // a rope tier's caller lifts the dial to 0
                     }
                 }
                 else
@@ -215,7 +215,8 @@ public static partial class BlenderVehicleRig
                     else
                     {
                         if (PyNonBlank(namesText)) a.Names[role] = NameList(namesText);
-                        a.Reduce[role] = PyClamp95(VehicleProbe.Input.PyFloat(spec.Substring(bar + 1)));   // min(95, max(0, float(pct))): inf and nan pass here
+                        double tagged = VehicleProbe.Input.PyFloat(spec.Substring(bar + 1));   // inf and nan pass here
+                        a.Reduce[role] = tag == "shroudreduce" ? PyClamp95(tagged) : PyDial(tagged);   // shroud: min(95, max(0, x)); default: _reduce_dial
                     }
                 }
             }
@@ -368,6 +369,9 @@ public static partial class BlenderVehicleRig
     /// <summary>str.upper() for the axle override; only "X", "Y" and "Z" are told apart, and only x, y and z upper-case to those.</summary>
     static string PyUpper(string s) => s.ToUpperInvariant();
     static double PyClamp95(double v) { double m = v > 0.0 ? v : 0.0; return m < 95.0 ? m : 95.0; }
+    /// <summary>vehicle_rig.py's _reduce_dial(pct) at its default floor: nan is 0, else min(95.0, max(-300.0, pct)) - a weld tier's dial,
+    /// where a negative percent ADDS vertices (2026-12-02).</summary>
+    internal static double PyDial(double v) { if (double.IsNaN(v)) return 0.0; double m = v > -300.0 ? v : -300.0; return m < 95.0 ? m : 95.0; }
 
     /// <summary>int(str): whitespace around, a sign, digits with single underscores between them - nothing else.</summary>
     internal static bool TryPyInt(string t)

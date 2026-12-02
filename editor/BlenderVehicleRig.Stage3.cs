@@ -567,7 +567,7 @@ public static partial class BlenderVehicleRig
         {
             double pr = a.Reduce.TryGetValue("preserve", out var prv) ? prv : 0.0;
             s.Logs3.Add("VEHICLE PRESERVE: " + preserve.Count + " part(s) — no winding fix, no doubling" +
-                        (pr > 0.5 ? "; reduced by dial " + BlenderRigAnim.PyFixed(pr, 0) + "%" : "; shipped byte-identical (reduce dial 0)"));
+                        (pr > 0.5 ? "; reduced by dial " + BlenderRigAnim.PyFixed(pr, 0) + "%" : pr < -0.5 ? "; vertices added by dial " + BlenderRigAnim.PyFixed(pr, 0) + "%" : "; shipped byte-identical (reduce dial 0)"));
         }
         var flip = NameSet("flip", "flip");
         if (flip.Count > 0) s.Logs3.Add("VEHICLE FLIP: " + flip.Count + " part(s) — winding reversed once at export (XOR with the inside-out fix)");
