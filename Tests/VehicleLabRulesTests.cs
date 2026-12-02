@@ -532,6 +532,89 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(new[] { "Hull (Wheel)" }, VehicleLabRules.MarksNotCarried(roles, null, new[] { inherited }, new[] { child }, null));
         }
 
+        // ---- VehicleLabRecipeRules: which recipe a Save writes (2026-12-02, the Centurion's recipe overwritten by the Barbaros)
+        [Theory]
+        [InlineData("D:/m/Barbaros/BARBAROS_fused.glb", "BARBAROS_fused")]
+        [InlineData("D:\\m\\Barbaros\\BARBAROS_fused.GLB", "BARBAROS_fused")]
+        [InlineData("ss._great_eastern_transport_fever_2_mod.glb", "ss._great_eastern_transport_fever_2_mod")]   // the last dot only
+        [InlineData("", "vehicle")] [InlineData(null, "vehicle")] [InlineData("   ", "vehicle")]
+        [InlineData("D:/3DModels/Barbaros/", "vehicle")]                       // a folder: no ".json" recipe without a name
+        [InlineData("\"D:/m/ship one.glb\"", "ship one")]                      // pasted with Explorer's quotes: no exception out of Save
+        [InlineData("D:/m/a<b>c|d?e*.glb", "abcde")]
+        [InlineData("D:/m/.glb", ".glb")]                                      // a name that is all extension keeps it
+        [InlineData("D:/m/trailing..glb", "trailing")]
+        public void A_recipe_takes_its_models_file_name_and_never_an_empty_or_illegal_one(string src, string expected)
+            => Assert.Equal(expected, VehicleLabRecipeRules.OwnName(src));
+
+        [Theory]
+        // no recipe loaded, or nothing to compare with: not "changed"
+        [InlineData("", "D:/m/a.glb", "D:/m/b.glb", false)]
+        [InlineData("gone", null, "D:/m/other.glb", false)]
+        [InlineData("blank", "  ", "D:/m/other.glb", false)]
+        // a window without a source is on another source than the recipe's: saved unasked, the recipe would state none
+        // from then on
+        [InlineData("loaded", "D:/m/a.glb", "", true)] [InlineData("loaded", "D:/m/a.glb", null, true)] [InlineData("loaded", "D:/m/a.glb", "  ", true)]
+        // the same file, however it is spelled
+        [InlineData("khelandion_2", "D:/m/khelandion.glb", "D:/m/khelandion.glb", false)]
+        [InlineData("khelandion_2", "D:\\m\\Khelandion.glb", " \"d:/m/khelandion.glb\" ", false)]
+        // another file: a revised export and another vehicle look alike from here - the user is asked
+        [InlineData("rss_centurion_split_fused", "D:/3DModels/Pre Dreadnought/rss_centurion_split_fused.glb", "D:/3DModels/Barbaros/BARBAROS_FBX_fbx_split_fused.glb", true)]
+        [InlineData("khelandion_2", "D:/m/khelandion_split.glb", "D:/m/khelandion_split_fused.glb", true)]
+        [InlineData("scene", "D:/A/scene.gltf", "D:/B/scene.gltf", true)]      // the same file NAME in another folder is another file too
+        public void A_save_asks_when_the_loaded_recipe_is_for_another_file(string loaded, string loadedSource, string src, bool expected)
+            => Assert.Equal(expected, VehicleLabRecipeRules.SourceChanged(loaded, loadedSource, src));
+
+        [Fact]
+        public void A_same_name_model_gets_the_first_free_recipe_name()
+        {
+            Assert.Equal("Scene_3", VehicleLabRecipeRules.NewRecipeName("scene", "D:/B/Scene.gltf", f => f == "Scene_2.json"));
+            Assert.Equal("Scene", VehicleLabRecipeRules.NewRecipeName("other", "D:/B/Scene.gltf", f => true));
+            Assert.Equal(1, (int)VehicleLabRecipeRules.Choice.Cancel);   // DisplayDialogComplex's numbering: ok 0, cancel 1, alt 2
+            Assert.Equal(0, (int)VehicleLabRecipeRules.Choice.NewRecipe); Assert.Equal(2, (int)VehicleLabRecipeRules.Choice.Repoint);
+        }
+
+        [Fact]
+        public void The_dialog_takes_each_button_from_the_answer_it_gives()
+        {
+            // DisplayDialogComplex numbers its buttons ok 0, cancel 1, alt 2 - the Choice values; the window passes
+            // Button(0), Button(1), Button(2), so a label cannot sit on another answer's button
+            Assert.Equal("New recipe", VehicleLabRecipeRules.Button(VehicleLabRecipeRules.Choice.NewRecipe));
+            Assert.Equal("Cancel", VehicleLabRecipeRules.Button(VehicleLabRecipeRules.Choice.Cancel));
+            Assert.Equal("Re-point", VehicleLabRecipeRules.Button(VehicleLabRecipeRules.Choice.Repoint));
+            Assert.Equal("Cancel", VehicleLabRecipeRules.Button((VehicleLabRecipeRules.Choice)7));
+        }
+
+        [Theory]
+        // not probed this session (a loaded recipe's parts are its own), or probed from this very file: nothing to ask
+        [InlineData("", "D:/m/centurion.glb", null)] [InlineData(null, "D:/m/centurion.glb", null)]
+        [InlineData("Raw model\tD:/m/centurion.glb\t5\t7", "D:/m/centurion.glb", null)]
+        [InlineData("Raw model\tD:\\m\\Centurion.glb\t5\t7", " \"d:/m/centurion.glb\" ", null)]
+        [InlineData("Raw model\tD:/m/centurion.glb\tmissing", "D:/m/centurion.glb", null)]
+        [InlineData("Second model\tD:/m/other.glb\t5\t7", "D:/m/centurion.glb", null)]            // no first model in the stamp
+        // the parts were probed from another file than Raw model holds now: the file they came from
+        [InlineData("Raw model\tD:/m/barbaros.glb\t5\t7", "D:/m/centurion.glb", "D:/m/barbaros.glb")]
+        [InlineData("Raw model\tD:/m/barbaros.glb\t5\t7\nSecond model\tD:/m/centurion.glb\t1\t2", "D:/m/centurion.glb", "D:/m/barbaros.glb")]
+        [InlineData("Raw model\tD:/m/barbaros.glb\t5\t7", "", "D:/m/barbaros.glb")]
+        public void A_parts_list_probed_from_another_file_is_named(string stamp, string src, string expected)
+            => Assert.Equal(expected, VehicleLabRecipeRules.ProbedFromAnother(stamp, src));
+
+        [Fact]
+        public void The_probe_rule_reads_the_stamp_the_window_writes()
+        {
+            // the two rules live in two files: the stamp's format is VehicleLabRules', its reader VehicleLabRecipeRules'
+            string stamp = VehicleLabRules.SourceStamp(new[] { Src("Raw model", " D:/m/barbaros.glb ", 5, 7), Src("Second model", "D:/m/s.glb", 9, 9) });
+            Assert.Equal("D:/m/barbaros.glb", VehicleLabRecipeRules.ProbedFromAnother(stamp, "D:/m/centurion.glb"));
+            Assert.Null(VehicleLabRecipeRules.ProbedFromAnother(stamp, "D:/m/barbaros.glb"));
+        }
+
+        [Fact]
+        public void Repointing_keeps_older_backups_even_when_source_names_collide()
+        {
+            Assert.Equal("scene.json.Scene.2.bak~",
+                VehicleLabRecipeRules.RepointBackupName("scene", "D:/B/Scene.gltf", f => f == "scene.json.Scene.bak~"));
+            Assert.Equal("scene.json.unknown-source.bak~", VehicleLabRecipeRules.RepointBackupName("scene", null, f => false));
+        }
+
         [Theory]
         // above half a percent a tier reduces; below minus half it adds vertices, on a weld tier only (2026-12-02, the ADD pass)
         [InlineData(false, 0f, false)] [InlineData(false, 0.5f, false)] [InlineData(false, 0.6f, true)] [InlineData(false, 95f, true)]

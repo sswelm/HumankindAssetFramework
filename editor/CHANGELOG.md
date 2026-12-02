@@ -35,6 +35,37 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   - **Not changed:** the Fuser's list still shows a Split child with the vertex count of the whole mesh it was cut
     from, so "Hide parts under (verts)" does not hide such parts.
 
+- **Vehicle Lab: Save asks before it puts another model into a loaded recipe** (2026-12-02). With the Centurion's
+  recipe loaded, the reporter browsed to the Barbaros, marked its parts and pressed Save. The Lab saves under the name of
+  the recipe loaded last, so `rss_centurion_split_fused.json` became the Barbaros; a second Save replaced its `.bak~` as
+  well, and the Centurion's 3,194 marked parts were gone from the project (restored from a backup of 25 November).
+  Browsing to a new file with a recipe loaded is also the normal way to re-point a recipe at a revised export, and the
+  Lab cannot tell the two apart. So when **Raw model** is another file than the loaded recipe was saved for, Save now
+  asks once:
+  - **Re-point**: the same vehicle in a new file. The recipe keeps its name and takes the new model. Its old state is
+    kept as `<recipe>.json.bak~` as before, and also as `<recipe>.json.<old model>.bak~`, which the next Save does not
+    replace.
+  - **New recipe**: a different vehicle. Saved under the new model's own name; the loaded recipe and its backup stay
+    as they are. If a recipe of that name exists already, Save asks before replacing it. An Output GLB still left from
+    the other model is replaced by the usual suggestion beside the new model.
+  - **Cancel**: nothing is written.
+  After either answer the recipe on disk names the model in the window, and Save is silent again. A Save with the same
+  model is unchanged: no question, also for a recipe kept under a name of your own.
+  Also: a recipe removed with **Remove** no longer counts as read, so the next Save onto an existing recipe asks
+  first; a **Raw model** that is a folder saves `vehicle.json`, not a file called `.json`; a path pasted with quotes no
+  longer ends Save in an error; and a loaded recipe that cannot be read is asked about, not assumed to be this model's.
+  From two reviews of this fix, before it was merged:
+  - Two models with the same file name: **New recipe** saves under the first free numbered name (`scene_2.json`).
+  - A separate backup is **never replaced**: when its name is taken it is numbered (`... .2.bak~`), and a recipe that
+    states no source is kept as `<recipe>.json.unknown-source.bak~`.
+  - A recipe **changed on disk while Save asks** is left alone; Save stops and says so.
+  - Save also asks when the parts in the window were **probed from another file** than Raw model holds. Probing the
+    Barbaros and then putting the Centurion's path back gave a recipe and a window that agreed, so nothing was asked,
+    and the Centurion's recipe would have taken the Barbaros' parts.
+  - A **Raw model emptied** with a recipe loaded is asked about too. Saved unasked, the recipe stated no source.
+  - A recipe that **cannot be read at all** no longer replaces its `.bak~`, which may be the last good state; the
+    damaged file is kept in the separate backup only.
+
 - **Vehicle Lab: a negative reduce dial adds vertices and rounds the part** (2026-12-02, user on the battleship
   Barbaros: "this model was pre optimized and I think they reduced vertices too much which especially on the turrets
   looks awkward ... the opposite of reduce and set a negative value to add vertices that smooth the object"). Every

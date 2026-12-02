@@ -400,6 +400,24 @@ C# replaces the output after the new GLB is complete; cancellation preserves the
 every saved recipe both ways and checks its GLB, diagnostics, gun span sidecar and Lab golden. A named fallback is
 reported separately from a C# pass.
 
+**Save recipe** writes the recipe you loaded, or, for a model without one, a recipe named after the model file. When
+**Raw model** is another file than the loaded recipe was saved for, Save asks once what you mean:
+
+- **Re-point**: the same vehicle in a new file (a revised export, a split or fused file). The recipe keeps its name and
+  takes the new model; its old state is kept as `<recipe>.json.<old model>.bak~` beside the usual `.bak~`.
+  Save numbers the separate backup if that name is already taken. If the old source is missing from the recipe, the backup uses `unknown-source`.
+- **New recipe**: a different vehicle. It is saved under the new model's own name and the loaded recipe stays as it is.
+  If both models have the same filename, Save uses the first free numbered name, such as `scene_2.json`.
+- **Cancel**: nothing is written.
+
+A **Raw model** emptied while a recipe is loaded is asked about in the same way. A loaded recipe that cannot be read at
+all (damaged, or empty) is too; whichever answer writes over it, the damaged file is kept as
+`<recipe>.json.unknown-source.bak~` and the `.bak~` is left as it is, because that may be the last good state.
+
+Save asks one more thing, when the recipe and **Raw model** agree but the parts in the window were probed from another
+file (you probed one model and then put the path of another back): saving would store that file's parts in this
+model's recipe. Cancel and press **Probe** first, or choose **Save anyway**.
+
 Press **Verify**, resolve meaningful warnings, optionally **Save recipe**, then press **Generate rig**. The output path is
 copied to the clipboard and the generated animation appears in the preview. Re-run **Generate rig** after changing any
 role, orientation, axle, or motion control; Animation Lab otherwise keeps using the older GLB on disk.
@@ -533,7 +551,9 @@ reduction never has to choose what survives**:
    must be marked **Sail** or they hang in mid-air when the canvas strikes; mast fittings stay **Structure**.
 6. **Re-point, don't re-classify.** When a Workshop split (or any re-export) produces a new GLB: load the
    recipe, **Browse** to the new file (marked roles are kept), **Probe** (roles re-apply by part name — only the
-   new `_Part_NNN` rows need marking), Save. Every Save keeps a `.bak~` of what it overwrites.
+   new `_Part_NNN` rows need marking), Save and answer **Re-point** (Save asks once, because the recipe was saved
+   for another file). Every Save keeps a `.bak~` of what it overwrites, and a re-point keeps a second copy named after
+   the old file.
 
 Beyond the single-fragment ceiling, the engine-native path is multiple meshes per unit (each with its own
 16,320 budget, as vanilla's detailed units do) — the opt-in Multi-fragment split checkbox does this on **both**
