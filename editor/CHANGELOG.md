@@ -5,6 +5,10 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Fuser deck correction:** a covered face lying back-to-back on an opaque deck keeps its winding when the rest
+  of its sheet turns. A transparent patch in the same fuse group no longer prevents a down-facing deck from
+  turning up; transparent patches follow the same rule inside and outside the group.
+
 - **Model Fuser: a deck authored facing down is turned up, also where it lies below the belly line** (2026-12-01,
   user on the brig for the Bomb Ketch: "something seem to have gone wrong in the fusion step as the deck has become
   transparent"). The deck was see-through before the fuse: its faces point down in the download, where double-sided

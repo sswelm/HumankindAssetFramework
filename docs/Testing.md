@@ -5810,6 +5810,19 @@ turned).
 **What the tests do not pin.** The exact levelness (-0.8: any value between about -0.86 and -0.06 passes them),
 the rim cut at -0.5, and the size of the floor margin.
 
+**Follow-up review of PR #330.** Seven additional cases read the written mesh. Two put an opaque coplanar patch
+under a ceiling, in the same fuse group or outside it. The covered back faces did not vote, so they were not
+recorded as lying on a front; when the rest of the sheet voted to turn, both surfaces came out facing up. A
+confirmed deck turn now checks every down-facing face for a coplanar front before changing its winding. The ray
+has a finite range, a hair on either side of the face's plane, so a distant ceiling does not count as that front.
+Only a confirmed turn pays for these extra queries. A third case covers a sloping rim whose downward normal is
+too shallow to vote: it still keeps its winding where it lies back-to-back on a front.
+
+Four cases put a BLEND or MASK patch in the deck's plane, inside or outside its group. The two outside-group cases
+already passed; the two inside-group cases kept the deck facing down because the group's ray tree included
+transparent faces while the file's ray tree excluded them. Both trees now exclude those faces. The seven cases
+in `GlbFuseTests` comprise five regressions and two passing controls.
+
 **What this changes on purpose, against an earlier decision.**
 `A_level_plate_authored_facing_down_is_left_to_the_evidence` (2026-09-20, after the frigate's "flat blanket": two
 plates authored facing down over the boat deck, to be seen from below) asserted that this very fixture stays facing

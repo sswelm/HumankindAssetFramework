@@ -1966,6 +1966,64 @@ public class GlbFuseTests
         Assert.Equal(6, r.FacesRewound);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_coplanar_back_face_under_cover_keeps_its_winding_when_the_rest_of_its_deck_turns(bool patchInGroup)
+    {
+        // The middle plate lies on an up-facing patch AND under a ceiling. Three other plates vote to turn the sheet;
+        // being covered must not stop the middle plate from keeping its back-to-back winding with the patch.
+        var parts = new List<Part>();
+        for (int i = 0; i < 4; i++) parts.Add(Level("Deck", 10 * i, 10 * i + 10, 1, 5, 0.5f, down: true));
+        parts.Add(Level("Deck", 9, 21, 0.5f, 5.5f, 0.5f, down: false));
+        parts.Add(Level("Ceiling", 9, 21, 0.5f, 5.5f, 2f, down: false));
+        parts.Add(Level("Bottom", 0, 40, 0, 6, -5f, down: true));
+        parts.Add(Quad("Sail", 0, 20, 5, 40, 0));
+        var r = GlbDisconnectedParts.FuseNodes(BuildGlb(parts.ToArray()), Enumerable.Range(0, patchInGroup ? 5 : 4).ToArray(), 0.0005);
+        Assert.Contains(r.Details, d => d.StartsWith("decks wound down: 1", StringComparison.Ordinal));
+        var down = FusedFaces(r, "Deck_Fused").Where(f => f.n[1] < 0).ToList();
+        Assert.Equal(2, down.Count);
+        Assert.All(down, f => Assert.InRange(f.c[0], 10.0, 20.0));
+        Assert.Equal(6, r.FacesRewound);
+    }
+
+    [Theory]
+    [InlineData("BLEND", false)]
+    [InlineData("BLEND", true)]
+    [InlineData("MASK", false)]
+    [InlineData("MASK", true)]
+    public void A_transparent_coplanar_patch_does_not_hide_a_deck_in_either_fuse_group(string alphaMode, bool patchInGroup)
+    {
+        var deck = Level("Deck", 2, 18, 1, 5, 0.5f, down: true);
+        var patch = Level("Patch", 0, 20, 0, 6, 0.5f, down: false); patch.Material = 0;
+        var parts = ShipWithSails(deck).Concat(new[] { patch }).ToArray();
+        var source = Read(BuildGlb(parts));
+        source.Root["materials"][0]["alphaMode"] = alphaMode;
+        byte[] bytes = WriteGlb(source.Root, source.Bin);
+        var r = GlbDisconnectedParts.FuseNodes(bytes, patchInGroup ? new[] { 0, 3 } : new[] { 0 }, 0.0005);
+        Assert.Contains(r.Details, d => d.StartsWith("decks wound down: 1", StringComparison.Ordinal));
+        Assert.All(FusedNormals(r, "Deck_Fused"), n => Assert.True(n[1] > 0, "an alpha-tested or blended patch cannot supply an opaque deck front"));
+        Assert.Equal(2, r.FacesRewound);
+    }
+
+    [Fact]
+    public void A_sloping_rim_on_a_front_keeps_its_winding_without_voting_on_the_deck()
+    {
+        var deck = Level("Deck", 0, 10, 1, 5, 0.5f, down: true);
+        // The rim's downward normal is only 0.316 of its length: it does not vote, but it still lies back-to-back
+        // on a front. Its small area leaves the deck sheet level enough to turn.
+        var rim = new Part { Name = "Rim", Positions = new float[] { 10, 0.5f, 1, 10.01f, 0.53f, 1, 10.01f, 0.53f, 5, 10, 0.5f, 5 },
+            Indices = new[] { 0, 1, 2, 0, 2, 3 } };
+        var patch = new Part { Name = "Patch", Positions = new float[] { 9.999f, 0.497f, 0.5f, 10.011f, 0.533f, 0.5f, 10.011f, 0.533f, 5.5f, 9.999f, 0.497f, 5.5f },
+            Indices = new[] { 0, 2, 1, 0, 3, 2 } };
+        var parts = ShipWithSails(deck).Concat(new[] { rim, patch }).ToArray();
+        var r = GlbDisconnectedParts.FuseNodes(BuildGlb(parts), new[] { 0, 3 }, 0.0005);
+        Assert.True(r.Details.Any(d => d.StartsWith("decks wound down: 1", StringComparison.Ordinal)), string.Join("\n", r.Details));
+        var faces = FusedFaces(r, "Deck_Fused");
+        Assert.Equal(2, faces.Count(f => f.n[1] < 0));
+        Assert.Equal(2, r.FacesRewound);
+    }
+
     [Fact]
     public void The_underside_of_a_slab_is_not_turned_for_the_plate_that_reaches_past_its_top()
     {

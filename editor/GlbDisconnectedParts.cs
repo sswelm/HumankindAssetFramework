@@ -2587,8 +2587,9 @@ public static partial class GlbDisconnectedParts
         //     not stop its own ray. Built on first use: most groups never ask.
         //   * every other node of the file, as stored (the fuse's one ray tree, the hidden-twin pass's; alpha-tested
         //     and blended runs left out, this group's own nodes skipped where the tree holds them).
-        // Asked only of a face the column has found nothing over, so what stops the ray lies in the face's own plane,
-        // within the hair: twice the column's skin, the distance inside which the column sees nothing.
+        // The ray is bounded to a hair on either side of the face's plane: twice the column's skin. This also lets a
+        // covered face keep its winding when another part of its sheet votes to turn; a distant ceiling is not a
+        // coplanar front. Alpha-tested and blended faces cannot supply that front in either tree.
         bool[] flipAtJudge = null; TriBvh ownFronts = null; object ownFrontsGate = new object(); bool[] ownNodeSkip = null;
         bool LiesOnAFront(int f)
         {
@@ -2600,20 +2601,25 @@ public static partial class GlbDisconnectedParts
             {
                 if (ownFronts == null)
                 {
-                    var corners = new double[9 * faceCount];
-                    for (int g = 0; g < faceCount; g++) for (int k = 0; k < 3; k++)
+                    var corners = new double[9 * faceCount]; var nonOpaque = new bool[faceCount];
+                    var materialsAtJudge = root["materials"] as JArray;
+                    for (int g = 0; g < faceCount; g++)
                     {
-                        Vec3 v = P(g, flipAtJudge[g] && k > 0 ? 3 - k : k);
-                        corners[9 * g + 3 * k] = v.X; corners[9 * g + 3 * k + 1] = v.Y; corners[9 * g + 3 * k + 2] = v.Z;
+                        nonOpaque[g] = MaterialUsesAlpha(materialsAtJudge, mat[tris[g * 3]]);
+                        for (int k = 0; k < 3; k++)
+                        {
+                            Vec3 v = P(g, flipAtJudge[g] && k > 0 ? 3 - k : k);
+                            corners[9 * g + 3 * k] = v.X; corners[9 * g + 3 * k + 1] = v.Y; corners[9 * g + 3 * k + 2] = v.Z;
+                        }
                     }
                     var skipNodes = new bool[nodes.Count]; foreach (int ni in picked) if (ni >= 0 && ni < skipNodes.Length) skipNodes[ni] = true;
                     ownNodeSkip = skipNodes;
-                    System.Threading.Volatile.Write(ref ownFronts, new TriBvh(new[] { corners }, null, rounding));   // published last
+                    System.Threading.Volatile.Write(ref ownFronts, new TriBvh(new[] { corners }, nonOpaque, rounding));   // published last
                 }
                 own = ownFronts;
             }
-            if (own.Blocked(c.X, c.Y - hair, c.Z, 0, 1, 0)) return true;
-            return fileCache.RayTree().Blocked(c.X, c.Y - hair, c.Z, 0, 1, 0, ownNodeSkip, null);
+            if (own.Blocked(c.X, c.Y - hair, c.Z, 0, 1, 0, null, null, 2 * hair)) return true;
+            return fileCache.RayTree().Blocked(c.X, c.Y - hair, c.Z, 0, 1, 0, ownNodeSkip, null, 2 * hair);
         }
         // The same whole-model exposure question for the broadside. Build its length/height grid only when
         // a parity minority or a negative open-volume verdict would reverse a side plate.
@@ -3333,7 +3339,7 @@ public static partial class GlbDisconnectedParts
                     // volume is confident, a deck that carries its rim in its sheet (levelness short of -0.8).
                     if (!reverse && !reversalVetoed && upness < -0.8 && islandY > floorY + floorMargin)
                     {
-                        double openOver = 0, honest = 0, downArea = 0; int openFaces = 0, levelFaces = 0; List<int> onFront = null;
+                        double openOver = 0, honest = 0, downArea = 0; int openFaces = 0, levelFaces = 0;
                         foreach (int f in isl)
                         {
                             Vec3 nf = FaceNormal(f); double nl = FLen(nf);
@@ -3341,13 +3347,23 @@ public static partial class GlbDisconnectedParts
                             levelFaces++; downArea += 0.5 * nl;
                             if (twinBestG[f] >= 0 && twinProj[f] < 0) { honest += 0.5 * nl; continue; }   // material behind it: the underside of a slab, facing out of it
                             if (!Exposed(f, true)) continue;                                  // something over it: no evidence
-                            if (LiesOnAFront(f)) { if (onFront == null) onFront = new List<int>(); onFront.Add(f); continue; }   // it lies on a face that shows the sky its front: not open, and not to be turned
+                            if (LiesOnAFront(f)) continue;                                      // it lies on a front, not open to the sky
                             if (Exposed(f, false)) { honest += 0.5 * nl; continue; }          // the lowest thing there: plating that honestly faces down
                             openOver += 0.5 * nl; openFaces++;
                         }
                         if (openOver > 0 && openOver >= 3.0 * honest && 4.0 * openOver >= downArea)
                         {
-                            reverse = true; deckRule = true; keptOnFront = onFront;
+                            reverse = true; deckRule = true;
+                            // Voting only asks exposed faces. Once the sheet turns, preserve EVERY down-facing face
+                            // on an opaque front, including those under cover or with a twin behind them. Only a
+                            // confirmed turn pays for these additional queries.
+                            foreach (int f in isl)
+                            {
+                                Vec3 nf = FaceNormal(f); double nl = FLen(nf);
+                                if (nl < 1e-12 || nf.Y >= 0 || !LiesOnAFront(f)) continue;
+                                if (keptOnFront == null) keptOnFront = new List<int>();
+                                keptOnFront.Add(f);
+                            }
                             vetoNote = string.Format(System.Globalization.CultureInfo.InvariantCulture, " (a deck wound down: {0} of {1} down-facing faces, {2:0}% of that surface, lie open to the sky with the model beneath them)", openFaces, levelFaces, 100.0 * openOver / downArea);
                         }
                     }
