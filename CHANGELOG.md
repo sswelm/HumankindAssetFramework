@@ -49,6 +49,8 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   a sheet modelled as two coincident faces, exactly as the reduce tiers' weld does (12,008 of the Barbaros' 183,014
   faces under either weld, none on the gunhouses); a static .fbx with quads may reach the pass through two
   different triangulations on the two backends, as it would the reduce tiers (read from the code, not measured).
+  The PR review also corrected the script guard to allow the source-skeleton fast path (where dials are inert), and
+  made Verify and the advisor calculate their vertex projection with the rounded dial Generate receives.
 
 - **The temp sweep tests no longer fail a push because the shell is slow (2026-12-02).** This machine falls now
   and then into a state where `bash.exe` takes 0.5 to 0.9 s to start instead of 0.02 (a reboot clears it). The test's

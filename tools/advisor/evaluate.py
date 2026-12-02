@@ -365,7 +365,7 @@ def projection(parts, model, dials):
         rope = d in ("riggingReducePct", "shroudReducePct", "railingReducePct", "chainReducePct")
         pct = min(95.0, max(0.0 if rope else -100.0, pct))
         sent = float("%.1f" % pct)
-        verts += v * (1.0 - pct / 100.0) if sent > 0.5 or (sent < -0.5 and not rope) else v
+        verts += v * (1.0 - sent / 100.0) if sent > 0.5 or (sent < -0.5 and not rope) else v
     return verts if seen else None
 
 

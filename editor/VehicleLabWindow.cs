@@ -399,7 +399,7 @@ public class VehicleLabWindow : EditorWindow
     {
         if (!src.Any(p => ReduceDialOf(p.role) < 0f && DialActive(p.role, ReduceDialOf(p.role)))) return null;
         string script = HafPackageContext.ToolPath("vehicle_rig.py");
-        try { return VehicleLabRules.AddPassScriptRefusal(script, File.Exists(script) ? File.ReadAllText(script) : null); }
+        try { return VehicleLabRules.AddPassScriptRefusal(script, File.Exists(script) ? File.ReadAllText(script) : null, FastPath); }
         catch (IOException) { return null; }   // unreadable: the run reports it
     }
     const string AddDialTip = "\n\nNEGATIVE = ADD vertices instead (for a model that was optimised too far: a dome of flat panels, an " +

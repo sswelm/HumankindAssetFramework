@@ -211,6 +211,45 @@ public class VehicleRigAddPassTests
         return new BlenderRigAnim.MeshData { Vertices = 3 * n + 1, Positions = P.ToArray(), Faces = FV.ToArray(), FaceMaterial = new int[FV.Count / 3], FaceSharp = new bool[FV.Count / 3], Edges = EV };
     }
 
+    [Theory]
+    [InlineData(-1.0)]
+    [InlineData(-25.0)]
+    [InlineData(-100.0)]
+    public void A_closed_dome_stays_closed_with_consistent_winding_after_smoothing(double dial)
+    {
+        var d = DomeMesh();
+        int centre = d.Vertices++;
+        d.Positions = d.Positions.Concat(new[] { 0f, 0f, 0f }).ToArray();
+        var faces = d.Faces.ToList();
+        for (int i = 0; i < 8; i++) faces.AddRange(new[] { centre, (i + 1) % 8, i });
+        d.Faces = faces.ToArray(); d.FaceMaterial = new int[faces.Count / 3]; d.FaceSharp = new bool[faces.Count / 3];
+        Edges(d.Faces, out d.Edges, out _, out _, out _);
+        var o = new BlenderRigAnim.SceneObject { Name = "Closed dome", Type = "MESH", Mesh = d };
+        BlenderVehicleRig.AddVertices(o, dial, out int v0, out int v1, out int target, null);
+        if (dial == -100.0) Assert.True(v1 > v0);
+        Assert.InRange(v1, v0, target);
+
+        // A boundary or a same-direction pair exposes a hole or a flipped face, even when both backends agree on it.
+        var uses = new Dictionary<(int, int), (int count, int winding)>();
+        d = o.Mesh;
+        for (int f = 0; f < d.Faces.Length; f += 3)
+        {
+            int a = d.Faces[f], b = d.Faces[f + 1], c = d.Faces[f + 2];
+            double ax = d.Positions[3 * b] - d.Positions[3 * a], ay = d.Positions[3 * b + 1] - d.Positions[3 * a + 1], az = d.Positions[3 * b + 2] - d.Positions[3 * a + 2];
+            double bx = d.Positions[3 * c] - d.Positions[3 * a], by = d.Positions[3 * c + 1] - d.Positions[3 * a + 1], bz = d.Positions[3 * c + 2] - d.Positions[3 * a + 2];
+            double nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+            Assert.True(nx * nx + ny * ny + nz * nz > 1e-12, "a degenerate triangle after smoothing");
+            for (int k = 0; k < 3; k++)
+            {
+                int u = d.Faces[f + k], v = d.Faces[f + (k + 1) % 3];
+                var key = (Math.Min(u, v), Math.Max(u, v));
+                uses.TryGetValue(key, out var use);
+                uses[key] = (use.count + 1, use.winding + (u < v ? 1 : -1));
+            }
+        }
+        Assert.All(uses.Values, use => Assert.Equal((2, 0), use));
+    }
+
     [Fact]
     public void A_dial_nearly_spent_is_left_alone_and_a_dial_too_small_still_marks_the_hard_edges()
     {

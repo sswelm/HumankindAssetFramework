@@ -878,9 +878,15 @@ public static class VehicleLabRules
     /// and skipped by both backends, so it is not active here either.</summary>
     public static bool ReduceDialActive(bool ropeTier, float pct)
     {
+        double sent = SentReduceDial(pct);
+        return sent > 0.5 || (sent < -0.5 && !ropeTier);
+    }
+
+    // Keep the parsed value a double, as in Generate: converting back to float can change the integer vertex target.
+    static double SentReduceDial(float pct)
+    {
         var inv = System.Globalization.CultureInfo.InvariantCulture;
-        if (!float.TryParse(pct.ToString("0.#", inv), System.Globalization.NumberStyles.Float, inv, out float sent)) return false;
-        return sent > 0.5f || (sent < -0.5f && !ropeTier);
+        return double.TryParse(pct.ToString("0.#", inv), System.Globalization.NumberStyles.Float, inv, out double sent) ? sent : double.NaN;
     }
 
     /// <summary>Verify's projection of a role's probe vertices under its dial: fewer for a reduction; for a weld tier below zero
@@ -888,15 +894,17 @@ public static class VehicleLabRules
     /// the backends clamp it: -100..95, a rope tier 0..95.</summary>
     public static long ProjectedVerts(long verts, bool ropeTier, float pct)
     {
-        float dial = pct > 95f ? 95f : pct < (ropeTier ? 0f : -100f) ? (ropeTier ? 0f : -100f) : pct;
-        return ReduceDialActive(ropeTier, dial) ? (long)(verts * (1.0 - dial / 100.0)) : verts;
+        double sent = SentReduceDial(pct);
+        double dial = sent > 95.0 ? 95.0 : sent < (ropeTier ? 0.0 : -100.0) ? (ropeTier ? 0.0 : -100.0) : sent;
+        return dial > 0.5 || (dial < -0.5 && !ropeTier) ? (long)(verts * (1.0 - dial / 100.0)) : verts;
     }
 
     /// <summary>The Blender backend with a dial below zero needs a vehicle_rig.py that has the ADD pass. A project keeps its own
     /// copy of the script (Tools/, found before the package's), and an older copy clamps a negative dial to 0 without a word.
+    /// The source-skeleton fast path skips geometry work, so it needs no ADD pass even with saved negative dials.
     /// Null when the script is fine or cannot be read (a missing script is the run's own error).</summary>
-    public static string AddPassScriptRefusal(string scriptPath, string scriptText)
-        => scriptText != null && !scriptText.Contains("def _add_vertices(")
+    public static string AddPassScriptRefusal(string scriptPath, string scriptText, bool fastPath = false)
+        => !fastPath && scriptText != null && !scriptText.Contains("def _add_vertices(")
             ? "A reduce dial is below zero (add vertices), but the Blender script at " + scriptPath + " is older than that feature and would ignore the dial. Copy the package's Tools~/vehicle_rig.py over it, or pick the C# Generate backend."
             : null;
 

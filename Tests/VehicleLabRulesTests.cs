@@ -555,6 +555,22 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(1000, VehicleLabRules.ProjectedVerts(1000, false, -0.3f));
         }
 
+        [Theory]
+        [InlineData(-25.06f, 125099L)] // Generate truncates the double target 125099.99999999999.
+        [InlineData(-25.04f, 125000L)]
+        [InlineData(25.06f, 74900L)]
+        [InlineData(25.04f, 75000L)]
+        public void Verify_uses_the_dial_sent_to_Generate_for_the_vertex_count(float pct, long expected)
+            => Assert.Equal(expected, VehicleLabRules.ProjectedVerts(100000, false, pct));
+
+        [Fact]
+        public void An_old_blender_script_does_not_block_the_source_skeleton_path()
+        {
+            const string oldScript = "default_reduce = min(95.0, max(0.0, float(_dfpct)))\n";
+            Assert.NotNull(VehicleLabRules.AddPassScriptRefusal("vehicle_rig.py", oldScript));
+            Assert.Null(VehicleLabRules.AddPassScriptRefusal("vehicle_rig.py", oldScript, fastPath: true));
+        }
+
         [Fact]
         public void A_blender_script_from_before_the_add_pass_is_refused_by_name()
         {

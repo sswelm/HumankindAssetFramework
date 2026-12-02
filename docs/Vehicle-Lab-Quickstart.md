@@ -157,6 +157,7 @@ to -100. A negative value **adds** vertices to the parts of that role and rounds
   Check a part built from such sheets from both sides after Generate, or leave its dial at 0.
 - On the **Blender** backend the project's own copy of `vehicle_rig.py` (in `Tools/`) must be the one that has this
   pass. When it is older the Lab stops and names the file, because the old script would ignore the dial without a word.
+  The source-skeleton fast path skips geometry work, so saved negative dials do not require the newer script there.
 
 The part is welded across its materials first and shaded smooth between its hard edges; the normals stored in the file
 are dropped for it, because they describe the flat panels.
