@@ -1560,7 +1560,8 @@ _ADD_WEAK = (0.5, 0.75, 0.9)        # ... and takes the edges at their ends down
                                     # no such group fits and the pass may relax, down to 75 %, then 90 %
 _ADD_PASSES = 8
 def _add_angle(s, c):
-    """The angle of the vector (c, s), s >= 0, in [0, pi]: a polynomial arctangent (Abramowitz and Stegun 4.4.49, within 2e-8).
+    """The angle of the vector (c, s), s >= 0, in [0, pi]: a polynomial arctangent (Abramowitz and Stegun 4.4.49; the tests
+    hold it within 1e-7 of atan2).
     Not math.atan2: the C# port must reach the same bits, and a weight needs no more."""
     ac = -c if c < 0.0 else c
     if s <= 0.0:
@@ -1587,8 +1588,10 @@ def _add_plan(P, FV, EV, EF, smooth, first, budget, tol, relax=False):
     """One pass of the ADD pass on a mesh of triangles, as plain lists: P the vertices' (x, y, z); FV each face's three
     vertices in corner order; EV each edge's two vertices; EF each edge's faces; smooth each edge's smooth flag
     (read on every pass but the first, which decides it); relax lets the pass group the neighbours more narrowly when its
-    first grouping does not fit the budget. Returns (hard, take, mid): on the first pass the hard verdict of
-    every edge with two faces (None elsewhere), else None; the edges to cut in ascending order; and by edge the new vertex."""
+    first grouping does not fit the budget. Returns (hard, take, mid, need): on the first pass the hard verdict of
+    every edge with two faces (None elsewhere), else None; the edges to cut in ascending order; by edge the new vertex;
+    and, when there are edges to round but no group of them fits the budget, the size of the smallest group this pass
+    could have taken (0 otherwise)."""
     nf = len(FV); ne = len(EV)
     FN = []
     for vs in FV:
@@ -1738,7 +1741,7 @@ def _add_plan(P, FV, EV, EF, smooth, first, budget, tol, relax=False):
             mid[ei] = ((P[a][0] + P[b][0]) * 0.5 + ox, (P[a][1] + P[b][1]) * 0.5 + oy, (P[a][2] + P[b][2]) * 0.5 + oz)
             cand.append(ei)
     if not cand:
-        return hard, [], mid
+        return hard, [], mid, 0
     cand.sort(key=lambda ei: (-dev[ei], ei))
     lowest = dev[cand[0]] * _ADD_BAND
     levels = [dev[ei] for ei in cand if dev[ei] >= lowest]
@@ -1768,12 +1771,15 @@ def _add_plan(P, FV, EV, EF, smooth, first, budget, tol, relax=False):
                 hi = m - 1
         if best:
             break
-    return hard, (sorted(best) if best else []), mid
+    if not best:                            # the smallest step: the top edge with its narrowest group
+        return hard, [], mid, len(select(levels[0], (_ADD_WEAK if relax else _ADD_WEAK[:1])[-1]))
+    return hard, sorted(best), mid, 0
 def _add_pass(me, first, budget, tol, relax):
-    """One pass on a mesh of triangles: the plan, the cut, the new vertices moved, the triangulation. Returns the vertices added."""
+    """One pass on a mesh of triangles: the plan, the cut, the new vertices moved, the triangulation. Returns the vertices added
+    and, when none were, the size of the smallest step that did not fit (0: nothing to round)."""
     bm = bmesh.new(); bm.from_mesh(me)
     bm.verts.ensure_lookup_table(); bm.edges.ensure_lookup_table(); bm.faces.ensure_lookup_table()
-    hard, take, mid = _add_plan([(v.co[0], v.co[1], v.co[2]) for v in bm.verts],
+    hard, take, mid, need = _add_plan([(v.co[0], v.co[1], v.co[2]) for v in bm.verts],
                                 [[l.vert.index for l in f.loops] for f in bm.faces],
                                 [(e.verts[0].index, e.verts[1].index) for e in bm.edges], [[f.index for f in e.link_faces] for e in bm.edges],
                                 [e.smooth for e in bm.edges], first, budget, tol, relax)
@@ -1796,9 +1802,10 @@ def _add_pass(me, first, budget, tol, relax):
     if take or hard is not None:
         bm.to_mesh(me)
     bm.free()
-    return len(take)
+    return len(take), need
 def _add_vertices(o, pct):
-    """A weld tier at a negative dial on one part: returns (welded count, final count, target)."""
+    """A weld tier at a negative dial on one part: returns (welded count, final count, target, need) - need the size of the
+    smallest step when the part has edges to round and the dial was too small for any (0 otherwise)."""
     me = o.data
     dim = max(o.dimensions) or 1.0
     if "custom_normal" in me.attributes:    # the file's normals describe the flat panels: gone before anything is welded
@@ -1809,20 +1816,27 @@ def _add_vertices(o, pct):
     bm.to_mesh(me); bm.free()
     v0 = len(me.vertices)
     target = int(v0 * (1.0 - pct / 100.0))
-    first = True
+    first = True; need = 0
     for _ in range(_ADD_PASSES):
         if not first and len(me.vertices) >= target:
             break
         # the first pass always runs: it marks the hard edges, and every face is smooth below - a part too small for
         # its dial to add one vertex (target == v0) must still keep its edges hard
         left = max(0, target - len(me.vertices))
-        added = _add_pass(me, first, left, dim * _ADD_TOL, 4 * left >= target - v0)   # relax while a quarter of the dial is unspent
+        added, need = _add_pass(me, first, left, dim * _ADD_TOL, 4 * left >= target - v0)   # relax while a quarter of the dial is unspent
         first = False
         if added == 0:
             break
     for p in me.polygons:
         p.use_smooth = True
-    return v0, len(me.vertices), target
+    return v0, len(me.vertices), target, (need if len(me.vertices) == v0 else 0)
+def _add_dial_for(v0, need):
+    """The first whole dial (1..300, to be read as negative) whose target leaves room for `need` more vertices than v0 - by
+    the tier's own target formula - or 0 when even -300 does not."""
+    for p in range(1, 301):
+        if int(v0 * (1.0 - (-p) / 100.0)) - v0 >= need:
+            return p
+    return 0
 _lap("prep")
 # BATCHED DECIMATE (2026-09-13, the RMS Teutonic — 1,435 BODY shards, reduce 67s of a 76s Generate):
 # per-part `bpy.ops.object.modifier_apply` is a full operator round-trip PLUS a depsgraph sync against the
@@ -1845,14 +1859,15 @@ for _rlabel, _rnames, _rpct in (("DEFAULT", default_names, default_reduce), ("RI
         pass
     _rr_v0 = 0; _rr_v1 = 0; _rr_n = 0
     _rows = []      # (obj_or_None, v0, vmid, target, final_v1_or_None) — printed after the batch, in marking order
+    _needs = []     # an ADD tier: per row, the smallest step a part's dial was too small for (0: it added, or had nothing to round)
     for _rn in _rnames:
         _ro2 = _by_name.get(_rn)
         if _ro2 is None:
             print("VEHICLE WARN: %s part '%s' not found — skipped" % (_rlabel.lower(), _rn)); continue
         _vraw = len(_ro2.data.vertices)
         if _add:
-            _v0, _v1, _target = _add_vertices(_ro2, _rpct)
-            _rows.append((None, _v0, _v1, _target, _v1, _vraw, _weld)); continue
+            _v0, _v1, _target, _need = _add_vertices(_ro2, _rpct)
+            _rows.append((None, _v0, _v1, _target, _v1, _vraw, _weld)); _needs.append(_need); continue
         _rb = bmesh.new(); _rb.from_mesh(_ro2.data)
         if _weld:
             _dim = max(_ro2.dimensions) or 1.0
@@ -1911,11 +1926,19 @@ for _rlabel, _rnames, _rpct in (("DEFAULT", default_names, default_reduce), ("RI
             bpy.data.meshes.remove(_old)
             _rows[_ri] = (_ro2, _v0, _vmid, _target, len(_me2.vertices), _vraw, _weld)
     _rnames_ok = [n for n in _rnames if _by_name.get(n) is not None]
-    for (_ro2, _v0, _vmid, _target, _v1, _vraw, _weld), _rn in zip(_rows, _rnames_ok):
+    for _ri, ((_ro2, _v0, _vmid, _target, _v1, _vraw, _weld), _rn) in enumerate(zip(_rows, _rnames_ok)):
         _rr_v0 += _v0; _rr_v1 += _v1; _rr_n += 1
         if _add:
-            print("VEHICLE %s '%s': %d -> %d verts (welded from %d raw; dial %.0f%% = target %d; vertices added)"
-                  % (_rlabel, _rn, _v0, _v1, _vraw, _rpct, _target))
+            # what happened, in the part's own line: a dial that added nothing says why, and what the next step needs
+            if _v1 > _v0:
+                _how = "vertices added"
+            elif _needs[_ri] > 0:
+                _dial = _add_dial_for(_v0, _needs[_ri])
+                _how = "none added: the smallest step is %d vertices, %s" % (_needs[_ri], ("a dial of -%d%%" % _dial) if _dial else "more than the dial's -300% gives")
+            else:
+                _how = "none added: nothing to round"
+            print("VEHICLE %s '%s': %d -> %d verts (welded from %d raw; dial %.0f%% = target %d; %s)"
+                  % (_rlabel, _rn, _v0, _v1, _vraw, _rpct, _target, _how))
         elif _weld:
             print("VEHICLE %s '%s': %d -> %d verts (welded from %d raw; dial %.0f%% = target %d)"
                   % (_rlabel, _rn, _v0, _v1, _vraw, _rpct, _target))
@@ -2463,7 +2486,7 @@ for _pn9 in preserve_names:
     preserve_by_name.add(_po9.name)
 if preserve_by_name:
     print("VEHICLE PRESERVE: %d part(s) — no winding fix, no doubling%s" % (len(preserve_by_name),
-          ("; reduced by dial %.0f%%" % preserve_reduce) if preserve_reduce > 0.5 else ("; vertices added by dial %.0f%%" % preserve_reduce) if preserve_reduce < -0.5 else "; shipped byte-identical (reduce dial 0)"))
+          ("; reduced by dial %.0f%%" % preserve_reduce) if preserve_reduce > 0.5 else ("; through the ADD pass at dial %.0f%%" % preserve_reduce) if preserve_reduce < -0.5 else "; shipped byte-identical (reduce dial 0)"))
 
 # ---- FLIP parts: resolved to a name set — own mesh through the join so the unconditional post-reversal can
 # find them by name; everything else treats them like Body (reduced by their dial, global doubling applies).

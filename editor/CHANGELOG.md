@@ -10,23 +10,29 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   looks awkward ... the opposite of reduce and set a negative value to add vertices that smooth the object"). Every
   reduce dial except Rigging, Shroud, Railing and Chain now runs from -300 to 95. Below zero the tier adds vertices
   instead of removing them: **-50 = up to 50 % more** than the part has once its seams are welded. What it does:
-  - The vertices the part has never move, so it keeps its size. New vertices are put on the rounded surface between
-    them; UVs and vertex colours are blended at each new vertex.
+  - The vertices the part has never move, so it cannot shrink; a flat side bulges out to the round its corners lie on.
+    New vertices are put on the rounded surface between the old ones; UVs and vertex colours are blended at each.
   - An edge folded more than 65° stays hard (a box stays a box, a dome keeps the line at its foot); an eight-sided
     or six-sided tube becomes round.
-  - Vertices go where they round the part most, and a ring is rounded whole or not at all. A flat part gains nothing;
-    a small dial on a small part can add nothing. The Generate log says what was added:
-    `VEHICLE TURRET '<part>': 1722 -> 2141 verts (welded from 3813 raw; dial -25% = target 2152; vertices added)`.
+  - Vertices go where they round the part most, and a ring is rounded whole or not at all. A flat part gains nothing.
+    The Generate log says what was added: `VEHICLE TURRET 'Fused_T_Barbaros_Part_733': 1722 -> 2141 verts (welded
+    from 3813 raw; dial -25% = target 2152; vertices added)`.
+  - A small part on its own needs a much lower dial: an eight-sided tube of 16 vertices has a smallest step of 24, so
+    nothing happens above -150. The line then reads `none added: the smallest step is 24 vertices, a dial of -150%`.
   - The part is welded across its materials, shaded smooth between its hard edges, and loses the normals stored in
     the file (they describe the flat panels).
-  On the Barbaros the three gunhouses (573 welded vertices each) read as domes at -25. Verify's projection shows
-  `up to ~N` for a negative dial. Both Generate backends do the same, vertex for vertex. **A recipe saved with a
-  negative dial needs this version**: an older editor reads it as 0.
+  On the Barbaros the three gunhouses (one part, 1,722 welded vertices) read as domes at -25. Verify's projection
+  shows `at most ~N` for a negative dial, a ceiling on the probe's raw count; the Generate log has the real one. Both
+  Generate backends do the same, vertex for vertex. **A recipe saved with a negative dial needs this version**: an
+  older editor reads it as 0. On the Blender backend the project's own `Tools/vehicle_rig.py` must have the pass; the
+  Lab stops and names the file when it is older.
   Three things to know:
   - Two large plates that meet at less than 65° (a sloped glacis on a hull side) are rounded into each other. Leave
     such a part at 0, or cut it apart in the Model Cutter and give the halves their own roles.
   - The added vertices count against the unit's budget like any others.
   - The four rope tiers ignore a negative value.
+  - Like the reduce tiers, the pass's weld drops a face lying exactly on another one (the back of a doubled sheet):
+    none on the Barbaros' gunhouses, 861 of 2,178 faces on one of its undecided parts.
 
 - **Fuser deck correction:** a covered face lying back-to-back on an opaque deck keeps its winding when the rest
   of its sheet turns. A transparent patch in the same fuse group no longer prevents a down-facing deck from

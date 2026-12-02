@@ -34,8 +34,17 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     whatever order it is handed; the prototype moved them in the order of its own list.
   The arithmetic is plain doubles in a fixed order (the corner angle from a polynomial arctangent, not the C
   runtime's), so `BlenderVehicleRig.AddPlan` repeats the script to the bit; the cut and the triangulation are the
-  operators already ported (`BlenderSubdivide`, `BlenderPolyfill`). Eight `fx_a_` fixtures hold the two sides
+  operators already ported (`BlenderSubdivide`, `BlenderPolyfill`). Twelve `fx_a_` fixtures hold the two sides
   together in the vehicle_rig drill.
+  From the review of the pass (two readers, neither found an input where script and port part ways): a part's line
+  now ends in what happened - `vertices added`, `none added: the smallest step is N vertices, a dial of -P%`, or `none
+  added: nothing to round`; the Lab refuses a Blender run whose project script has no ADD pass (the old script clamps
+  the dial to 0 in silence); the gate and Verify read the dial as the argument line sends it (`VehicleLabRules`); and
+  fixtures for the roles the later stages read (oars, a wheel, a sail, a window, a Flip part), a needle face and a
+  doubled sheet. Known and left: an edge beside a face of no area stays a straight chord; the weld drops the back of
+  a sheet modelled as two coincident faces, exactly as the reduce tiers' weld does (12,008 of the Barbaros' 183,014
+  faces under either weld, none on the gunhouses); a static .fbx with quads may reach the pass through two
+  different triangulations on the two backends, as it would the reduce tiers (read from the code, not measured).
 
 - **Vehicle Lab: Generate re-probes a source that changed since Probe (2026-11-27).** On the Skarv, the Model
   Fuser re-fused the Raw model after a Probe, and the fused group `Fused_P_Material2_11` (marked Wheel) became

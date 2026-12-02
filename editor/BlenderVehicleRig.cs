@@ -142,8 +142,8 @@ public static partial class BlenderVehicleRig
             a.Names[role] = list;
         }
         a.Ignore = new HashSet<string>(a.Names["ignore"], StringComparer.Ordinal);
-        // the positional reduce dials, read among the names (vehicle_rig.py 871-922): min(95, max(0, float(x))) when present and
-        // non-blank, else 0; float() of a non-number dies there, like a missing names file
+        // the positional reduce dials, read among the names: rigging min(95, max(0, float(x))), the nine weld tiers _reduce_dial
+        // (-300..95, nan = 0) when present and non-blank, else 0; float() of a non-number dies there, like a missing names file
         // the other dials read among the names (vehicle_rig.py 802-860), in argv order: float() of 29, 30, 32, 34, 35, 38, 43, 44, 47 and
         // int(float()) of 33, 39, 40, 45 when present and non-blank - a value Python cannot parse dies where it is read
         foreach (var (idx, integral) in new[] { (29, false), (30, false), (32, false), (33, true), (34, false), (35, false), (38, false), (39, true), (40, true), (43, false), (44, false), (45, true), (47, false) })

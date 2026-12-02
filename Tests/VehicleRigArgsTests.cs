@@ -89,7 +89,8 @@ public class VehicleRigArgsTests
         Assert.Contains("gunreduce=-20", t); Assert.Contains("turretreduce=-100", t);
         Assert.Contains(t, v => v.StartsWith("defaultreduce=", StringComparison.Ordinal) && v.EndsWith("|-60", StringComparison.Ordinal));
         Assert.Equal("-50", t[54]);   // the positional Body dial, as the script reads argv[54]
-        a.gunReducePct = 0f; a.turretReducePct = 0f; a.defaultReducePct = 0f;
+        // 0 sends none of them - and neither does a value that is not a number (a tag both backends would refuse)
+        a.gunReducePct = 0f; a.turretReducePct = float.NaN; a.defaultReducePct = 0f;
         t = VehicleRigArgLine.RigArgv(a).Select(x => x.value).ToList();
         Assert.DoesNotContain(t, v => v.StartsWith("gunreduce=", StringComparison.Ordinal) || v.StartsWith("turretreduce=", StringComparison.Ordinal) || v.StartsWith("defaultreduce=", StringComparison.Ordinal));
     }

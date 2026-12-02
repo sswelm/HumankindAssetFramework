@@ -872,6 +872,34 @@ public static class VehicleLabRules
         return o;
     }
 
+    /// <summary>Does a reduce dial make its tier run at Generate? Judged on the value as the argument line SENDS it (one
+    /// decimal, VehicleRigArgLine's F1): above 0.5 the tier reduces; below -0.5 it adds vertices, on a weld tier only - the
+    /// four rope tiers (Rigging, Shroud, Railing, Chain) stop at 0 (2026-12-02, the ADD pass). A dial of 0.54 is sent as 0.5
+    /// and skipped by both backends, so it is not active here either.</summary>
+    public static bool ReduceDialActive(bool ropeTier, float pct)
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        if (!float.TryParse(pct.ToString("0.#", inv), System.Globalization.NumberStyles.Float, inv, out float sent)) return false;
+        return sent > 0.5f || (sent < -0.5f && !ropeTier);
+    }
+
+    /// <summary>Verify's projection of a role's probe vertices under its dial: fewer for a reduction; for a weld tier below zero
+    /// AT MOST this many (the tier counts welded vertices, the probe raw ones, and the dial is a ceiling). The dial is read as
+    /// the backends clamp it: -300..95, a rope tier 0..95.</summary>
+    public static long ProjectedVerts(long verts, bool ropeTier, float pct)
+    {
+        float dial = pct > 95f ? 95f : pct < (ropeTier ? 0f : -300f) ? (ropeTier ? 0f : -300f) : pct;
+        return ReduceDialActive(ropeTier, dial) ? (long)(verts * (1.0 - dial / 100.0)) : verts;
+    }
+
+    /// <summary>The Blender backend with a dial below zero needs a vehicle_rig.py that has the ADD pass. A project keeps its own
+    /// copy of the script (Tools/, found before the package's), and an older copy clamps a negative dial to 0 without a word.
+    /// Null when the script is fine or cannot be read (a missing script is the run's own error).</summary>
+    public static string AddPassScriptRefusal(string scriptPath, string scriptText)
+        => scriptText != null && !scriptText.Contains("def _add_vertices(")
+            ? "A reduce dial is below zero (add vertices), but the Blender script at " + scriptPath + " is older than that feature and would ignore the dial. Copy the package's Tools~/vehicle_rig.py over it, or pick the C# Generate backend."
+            : null;
+
     /// <summary>Geometry-only Generate work, which is unavailable on the source-skeleton fast path.</summary>
     public static bool HasGeometryWork(bool fastPath, bool facingRequested, bool flipMarked, bool twoSidedMarked, bool reductionRequested)
         => !fastPath && (facingRequested || flipMarked || twoSidedMarked || reductionRequested);

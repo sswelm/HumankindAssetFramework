@@ -388,12 +388,25 @@ public class VehicleLabWindow : EditorWindow
     // _add_vertices, BlenderVehicleRig.AddVertices). The four rope tiers have no surface to round and stop at 0.
     internal const float ReduceDialMin = -300f;
     static bool IsRopeTier(Role r) => r == Role.Rigging || r == Role.Shroud || r == Role.Railing || r == Role.Chain;
-    /// <summary>Does this dial make its tier run? Above 0.5 it reduces; below -0.5 it adds, on a weld tier only.</summary>
-    static bool DialActive(Role r, float pct) => pct > 0.5f || (pct < -0.5f && !IsRopeTier(r));
+    /// <summary>Does this dial make its tier run? Above 0.5 it reduces; below -0.5 it adds, on a weld tier only (VehicleLabRules).</summary>
+    static bool DialActive(Role r, float pct) => VehicleLabRules.ReduceDialActive(IsRopeTier(r), pct);
+    float ReduceDialOf(Role r) => r == Role.Rigging ? riggingReducePct : r == Role.Structure ? structureReducePct
+                                : r == Role.Body ? bodyReducePct : r == Role.Oar ? oarReducePct : r == Role.Sail ? sailReducePct
+                                : r == Role.Rudder ? rudderReducePct : r == Role.Wheel ? wheelReducePct : r == Role.Flip ? flipReducePct : r == Role.Preserve ? preserveReducePct : r == Role.Detail ? detailReducePct : r == Role.Default ? defaultReducePct : r == Role.Shroud ? shroudReducePct : r == Role.Turret ? turretReducePct : r == Role.Gun ? gunReducePct : r == Role.Window ? windowReducePct : r == Role.Railing ? railingReducePct : r == Role.Chain ? chainReducePct : r == Role.Deck ? deckReducePct : 0f;
+    /// <summary>A Generate about to run in Blender while a marked part's dial is below zero: the refusal when the script Blender
+    /// would run has no ADD pass (VehicleLabRules.AddPassScriptRefusal), else null.</summary>
+    string AddPassScriptRefusal(IEnumerable<Part> src)
+    {
+        if (!src.Any(p => ReduceDialOf(p.role) < 0f && DialActive(p.role, ReduceDialOf(p.role)))) return null;
+        string script = HafPackageContext.ToolPath("vehicle_rig.py");
+        try { return VehicleLabRules.AddPassScriptRefusal(script, File.Exists(script) ? File.ReadAllText(script) : null); }
+        catch (IOException) { return null; }   // unreadable: the run reports it
+    }
     const string AddDialTip = "\n\nNEGATIVE = ADD vertices instead (for a model that was optimised too far: a dome of flat panels, an " +
         "eight-sided funnel or barrel). The part is welded and gets up to that many percent more vertices, spent where they round " +
         "it most; the vertices it has never move. Edges folded more than 65° stay hard, a flat part gains nothing, and a ring is " +
-        "rounded whole or not at all, so a small dial can add nothing: the Generate log prints what was added.";
+        "rounded whole or not at all - so a small part on its own needs a much lower dial (a lone eight-sided tube: -150). The " +
+        "Generate log prints what was added, or the dial the smallest step needs.";
     static GUIContent WeldDial(string label, string tip) => new GUIContent(label, tip + AddDialTip);
     // Visibility switch (probe's escape-ray verdict): All / External / Interior. Interior = never visible from any
     // outside direction — the strip candidates (mark them Ignore to reclaim triangle budget for visible surfaces).
@@ -2154,18 +2167,18 @@ public class VehicleLabWindow : EditorWindow
         {
             report.Add(("", null));
             report.Add(("— Statistics (probe verts; projected = after the source-reduce dials) —", null));
-            float DialFor(Role r) => r == Role.Rigging ? riggingReducePct : r == Role.Structure ? structureReducePct
-                                   : r == Role.Body ? bodyReducePct : r == Role.Oar ? oarReducePct : r == Role.Sail ? sailReducePct
-                                   : r == Role.Rudder ? rudderReducePct : r == Role.Wheel ? wheelReducePct : r == Role.Flip ? flipReducePct : r == Role.Preserve ? preserveReducePct : r == Role.Detail ? detailReducePct : r == Role.Default ? defaultReducePct : r == Role.Shroud ? shroudReducePct : r == Role.Turret ? turretReducePct : r == Role.Gun ? gunReducePct : r == Role.Window ? windowReducePct : r == Role.Railing ? railingReducePct : r == Role.Chain ? chainReducePct : r == Role.Deck ? deckReducePct : 0f;
+            float DialFor(Role r) => ReduceDialOf(r);
             long totalV = 0, totalProj = 0;
             foreach (var grp in vlist.Where(p => p.role != Role.Ignore).GroupBy(p => p.role).OrderByDescending(g => g.Sum(p => (long)p.verts)))
             {
                 long v = grp.Sum(p => (long)p.verts);
                 float dial = DialFor(grp.Key);
-                bool adds = dial < 0 && !IsRopeTier(grp.Key);   // a weld tier at a negative dial ADDS: at most that many percent more
-                long proj = dial > 0 || adds ? (long)(v * (1.0 - dial / 100.0)) : v;
+                // as the backends read the dial: active past half a percent either way, a weld tier below zero ADDS (at most that
+                // many percent more - a ceiling, and on the probe's raw count where the tier counts welded vertices)
+                bool rope = IsRopeTier(grp.Key), active = DialActive(grp.Key, dial), adds = active && dial < 0;
+                long proj = VehicleLabRules.ProjectedVerts(v, rope, dial);
                 totalV += v; totalProj += proj;
-                report.Add(($"  {grp.Key}: {grp.Count()} part(s), {v:N0} verts" + (dial > 0 ? $" → ~{proj:N0} at {dial:0}% reduce" : adds ? $" → up to ~{proj:N0} at {dial:0}% (vertices added)" : ""), null));
+                report.Add(($"  {grp.Key}: {grp.Count()} part(s), {v:N0} verts" + (adds ? $" → at most ~{proj:N0} at {dial:0}% (vertices added; a ceiling on the probe's count - the Generate log has the welded one)" : active ? $" → ~{proj:N0} at {dial:0}% reduce" : ""), null));
             }
             long ignored = vlist.Where(p => p.role == Role.Ignore).Sum(p => (long)p.verts);
             if (ignored > 0) report.Add(($"  Ignore: {vlist.Count(p => p.role == Role.Ignore)} part(s), {ignored:N0} verts DELETED at generate", null));
@@ -2843,7 +2856,7 @@ public class VehicleLabWindow : EditorWindow
         // DEFAULT reduce (2026-09-19): the catch-all tier — every part still unmarked, cut like Body. Passed as a TAGGED
         // argument (the positional block is full at argv[75]), so an older script and a newer Lab still run together.
         string defaultFile = Path.Combine(projRoot, prevDir, baseName + "_default.txt").Replace('\\', '/');
-        File.WriteAllLines(defaultFile, defaultReducePct != 0f
+        File.WriteAllLines(defaultFile, defaultReducePct > 0f || defaultReducePct < 0f
             ? src.Where(p => p.role == Role.Default).Select(p => p.name).ToArray()
             : Array.Empty<string>());   // clear the previous list when this run has no Default reduction
         // SHROUD (2026-09-21): the standing rigging's own soup-pass tier — tagged like defaultreduce=. The names file is
@@ -2927,10 +2940,19 @@ public class VehicleLabWindow : EditorWindow
             {
                 lastGenerateFallback = result.UseBlender ?? "the C# run did not produce a file";
                 lastGenerateRoute = "csharp";
+                string staleFallback = AddPassScriptRefusal(src);
+                if (staleFallback != null) { status = "Generate stopped (the C# backend left this model to Blender: " + lastGenerateFallback + "). " + staleFallback; Debug.LogError("[VehicleLab] " + status); return; }
                 if (!RunBlender(lastRigArgLine, out stdout, lastGenerateFallback)) return;
             }
         }
-        else { lastGenerateRoute = "blender"; if (!RunBlender(lastRigArgLine, out stdout)) return; }   // argv[41]: double-sided; argv[42..45]: oar parts, sweep, dip, frames; argv[46]: inside-out fix; argv[47]: blade roll; argv[48]: sail parts; argv[49..50]: rigging parts, reduce %; argv[51..52]: structure parts, reduce %; argv[53..54]: body parts, reduce %; argv[55]: flag parts; argv[61..62]: oar reduce %, sail reduce %; argv[63]: preserve parts; argv[64]: rudder reduce %; argv[65]: wheel reduce %; argv[66..67]: flip parts, reduce %; argv[68]: preserve reduce %; argv[69..70]: detail parts, reduce %; argv[71..75]: fold sail at idle, fold frames, curl total, curl reverse, sag
+        else
+        {
+            lastGenerateRoute = "blender";
+            // a dial below zero and a project script from before the ADD pass: the old script clamps the dial to 0 and says nothing
+            string staleScript = AddPassScriptRefusal(src);
+            if (staleScript != null) { status = "Generate stopped. " + staleScript; Debug.LogError("[VehicleLab] " + status); return; }
+            if (!RunBlender(lastRigArgLine, out stdout)) return;
+        }   // argv[41]: double-sided; argv[42..45]: oar parts, sweep, dip, frames; argv[46]: inside-out fix; argv[47]: blade roll; argv[48]: sail parts; argv[49..50]: rigging parts, reduce %; argv[51..52]: structure parts, reduce %; argv[53..54]: body parts, reduce %; argv[55]: flag parts; argv[61..62]: oar reduce %, sail reduce %; argv[63]: preserve parts; argv[64]: rudder reduce %; argv[65]: wheel reduce %; argv[66..67]: flip parts, reduce %; argv[68]: preserve reduce %; argv[69..70]: detail parts, reduce %; argv[71..75]: fold sail at idle, fold frames, curl total, curl reverse, sag
         // SUCCESS = THE SCRIPT'S OWN FINAL MARKER (the documented Blender trap: it exits 0 even when the python
         // script crashes mid-way — without this gate a half-run printed a fake "DONE" with no file on disk).
         string done = stdout.Split('\n').FirstOrDefault(l => l.Contains("VEHICLE RIG DONE"));

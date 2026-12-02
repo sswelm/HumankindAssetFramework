@@ -248,13 +248,17 @@ done
 grep -qE "^MODEL [0-9]+ a wheel bone at its surface centroid \(wheelcentre=area\)" "$TMPD/s1.txt" && grep -qE "^MODEL [0-9]+ a wheel without surface area under wheelcentre=area" "$TMPD/s1.txt" \
   || { echo "FAIL — vehicle_rig drill: the C# never took the wheel centre branch (or its zero-area warning) on the fixtures"; exit 1; }
 # THE ADD PASS FIXTURES ARE COMPARED, NOT LEFT (2026-12-02, a weld tier at a negative dial adds vertices): the dome, the six tiers,
-# the dial too small for an even step, the rope tiers and the clamp, the edge of three faces, the extra layers, the scaled node and
-# Preserve must each come out equal through the export - every added vertex's float32 bits are in the stage rows and the GLB -, and
-# the C# must have taken the pass itself and added vertices in it (its MODEL notes): a leave by name here would be the pass unheld.
-for key in fx_a_dome fx_a_tiers fx_a_budget fx_a_rope fx_a_book fx_a_attributes fx_a_scaled fx_a_preserve; do
+# the dial too small for an even step, the rope tiers and the clamp, the edge of three faces, the extra layers, the scaled node,
+# Preserve, the oars and the wheel, the sail with a window and a Flip part, the needle face and the doubled sheet must each come out equal through the export - every added vertex's float32 bits are in the stage rows and the GLB; a leave
+# by name here would be the pass unheld. Equal LOG rows already mean the C# printed Blender's own "vertices added" lines; the MODEL
+# notes below are a second reading over the whole run (not per fixture), and the COVER rows say Blender's side took each outcome.
+for key in fx_a_dome fx_a_tiers fx_a_budget fx_a_rope fx_a_book fx_a_attributes fx_a_scaled fx_a_preserve fx_a_rowing fx_a_canvas fx_a_needle fx_a_sheet; do
   grep -qE "^EXPORT $key: equal - .* byte-identical GLB" "$TMPD/s1.txt" || { grep -E "^(FAIL|STAGE[0-9]) $key" "$TMPD/s1.txt" | head -3 | cut -c1-300; echo "FAIL — vehicle_rig drill: the ADD pass fixture $key is not equal to Blender through the export"; exit 1; }
 done
-grep -qE "^MODEL [0-9]+ a weld tier at a negative dial: the ADD pass" "$TMPD/s1.txt" && grep -qE "^MODEL [0-9]+ the ADD pass added vertices" "$TMPD/s1.txt"   || { echo "FAIL — vehicle_rig drill: the C# never took the ADD pass (or never added a vertex in it) on the fixtures"; exit 1; }
+grep -qE "^MODEL [0-9]+ a weld tier at a negative dial: the ADD pass" "$TMPD/s1.txt" && grep -qE "^MODEL [0-9]+ the ADD pass added vertices" "$TMPD/s1.txt"   || { echo "FAIL — vehicle_rig drill: the C# never took the ADD pass (or never added a vertex in it) in this run"; exit 1; }
+for what in "the ADD pass adding vertices (a weld tier at a negative dial)" "the ADD pass with a dial too small for the smallest step" "the ADD pass with nothing to round"; do
+  grep -F "$what" "$TMPD/cs.txt" | grep -qE "^COVER[[:space:]]+[1-9]" || { grep -F "$what" "$TMPD/cs.txt" | head -2; echo "FAIL — vehicle_rig drill: no fixture's Blender run shows '$what'"; exit 1; }
+done
 # THE FAST PATH IS COMPARED, NOT LEFT (2026-11-16): the source-skeleton fast path is modelled (BlenderVehicleRig.Fast.cs), so its
 # four export fixtures must come out equal - every VEHICLE line and the file's bytes - and its three refusals the script's exit.
 for key in fx_fast_wall_126 fx_fast_wall_127 fx_fast_two_x fx_fast_missing_placement; do

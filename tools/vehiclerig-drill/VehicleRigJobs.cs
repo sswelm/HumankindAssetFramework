@@ -59,7 +59,7 @@ static class VehicleRigJobs
                     var names = VehicleRigArgLine.NamesOf(r, role);
                     if (names.Any(n => n.IndexOf('\t') >= 0 || n.IndexOf('\n') >= 0)) throw new InvalidDataException("a part name holds a tab or a newline");
                     string path = Path.Combine(dir, key + "_" + role + ".txt").Replace('\\', '/');
-                    if (role == "default" && a.defaultReducePct == 0f) { if (File.Exists(path)) File.Delete(path); a.namesFiles[role] = path; continue; }   // the window writes it only when the dial asks
+                    if (role == "default" && !(a.defaultReducePct > 0f || a.defaultReducePct < 0f)) { if (File.Exists(path)) File.Delete(path); a.namesFiles[role] = path; continue; }   // the window writes it only when the dial asks
                     File.WriteAllLines(path, names, new UTF8Encoding(false));
                     a.namesFiles[role] = path;
                 }

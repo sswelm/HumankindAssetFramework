@@ -48,6 +48,7 @@ public static partial class BlenderVehicleRig
             if (rnames.Count == 0 || (pct <= 0.5 && !add)) continue;
             // bpy.ops.object.mode_set: the operator call updates the view layer first - every object's bounds_eval is current again
             foreach (var so in s.Objects) { so.EvalMin = null; so.EvalMax = null; }
+            var needs = new List<int>();   // an ADD tier: per row, the smallest step a part's dial was too small for
             var rows = new List<(BlenderRigAnim.SceneObject o, int v0, int vmid, int target, int v1, int vraw, bool weld, string name, float ratio)>();
             foreach (string rn in rnames)
             {
@@ -56,10 +57,11 @@ public static partial class BlenderVehicleRig
                 int vraw = o.Mesh.Vertices;
                 if (add)
                 {
-                    AddVertices(o, pct, out int av0, out int av1, out int atarget, checkpoint);
-                    rows.Add((null, av0, av1, atarget, av1, vraw, weld, rn, 1f));
+                    AddVertices(o, pct, out int av0, out int av1, out int atarget, out int aneed, checkpoint);
+                    rows.Add((null, av0, av1, atarget, av1, vraw, weld, rn, 1f)); needs.Add(aneed);
                     Note(s, "a weld tier at a negative dial: the ADD pass");
                     if (av1 > av0) Note(s, "the ADD pass added vertices");
+                    else Note(s, aneed > 0 ? "the ADD pass: a dial too small for the smallest step" : "the ADD pass: nothing to round");
                     continue;
                 }
                 var sw = System.Diagnostics.Stopwatch.StartNew(); bool timing = Environment.GetEnvironmentVariable("VEHICLERIG_DEBUG_TIME") == "1";
@@ -161,10 +163,18 @@ public static partial class BlenderVehicleRig
             if (rows.Any(r => r.o != null)) foreach (var so in s.Objects) { so.EvalMin = null; so.EvalMax = null; }
             if (s.Objects.Any(so => so.EvalMin != null)) Note(s, "a part's bound_box left stale by the tier (no evaluation after its to_mesh)");
             long rrV0 = 0, rrV1 = 0; int rrN = 0;
-            foreach (var r in rows)
+            for (int ri = 0; ri < rows.Count; ri++)
             {
+                var r = rows[ri];
                 rrV0 += r.v0; rrV1 += r.v1; rrN++;
-                if (add) s.Logs2.Add("VEHICLE " + label + " '" + r.name + "': " + r.v0 + " -> " + r.v1 + " verts (welded from " + r.vraw + " raw; dial " + Py(pct, 0) + "% = target " + r.target + "; vertices added)");
+                if (add)
+                {
+                    string how;
+                    if (r.v1 > r.v0) how = "vertices added";
+                    else if (needs[ri] > 0) { int dial = AddDialFor(r.v0, needs[ri]); how = "none added: the smallest step is " + needs[ri] + " vertices, " + (dial != 0 ? "a dial of -" + dial + "%" : "more than the dial's -300% gives"); }
+                    else how = "none added: nothing to round";
+                    s.Logs2.Add("VEHICLE " + label + " '" + r.name + "': " + r.v0 + " -> " + r.v1 + " verts (welded from " + r.vraw + " raw; dial " + Py(pct, 0) + "% = target " + r.target + "; " + how + ")");
+                }
                 else if (r.weld) s.Logs2.Add("VEHICLE " + label + " '" + r.name + "': " + r.v0 + " -> " + r.v1 + " verts (welded from " + r.vraw + " raw; dial " + Py(pct, 0) + "% = target " + r.target + ")");
                 else s.Logs2.Add("VEHICLE " + label + " '" + r.name + "': " + r.v0 + " -> " + r.v1 + " verts (dissolve pass: " + r.vmid + "; dial " + Py(pct, 0) + "% = target " + r.target + ")");
             }
@@ -194,9 +204,11 @@ public static partial class BlenderVehicleRig
     internal const double AddBand = 0.25;                 // a pass spends only on edges within a quarter of its largest move ...
     internal static readonly double[] AddWeak = { 0.5, 0.75, 0.9 };   // ... and takes the edges at their ends down to half the threshold with them - or, when no such group fits and the pass may relax, down to 75 %, then 90 %
     internal const int AddPasses = 8;
+    /// <summary>A test's counters for the fills the pass's cuts take (BlenderSubdivide.CensusSlots of them), or null.</summary>
+    [ThreadStatic] internal static int[] AddCensus;
 
     /// <summary>vehicle_rig.py's _add_angle: the angle of the vector (c, s), s >= 0, in [0, pi] - a polynomial arctangent
-    /// (Abramowitz and Stegun 4.4.49, within 2e-8), the same arithmetic as the script's.</summary>
+    /// (Abramowitz and Stegun 4.4.49; the tests hold it within 1e-7 of atan2), the same arithmetic as the script's.</summary>
     internal static double AddAngle(double s, double c)
     {
         double ac = c < 0.0 ? -c : c;
@@ -225,7 +237,13 @@ public static partial class BlenderVehicleRig
     /// hard: on the first pass 1 / 0 for the hard verdict of every edge with two faces and -1 elsewhere, else null. Returns the
     /// edges to cut in ascending order; mid holds the new vertex of each (3 per edge).</summary>
     internal static List<int> AddPlan(double[] P, int[] FV, int[] EV, int[] EFn, int[] EF1, int[] EF2, bool[] smooth, bool first, int budget, double tol, out sbyte[] hard, out double[] mid, bool relax = false)
+        => AddPlan(P, FV, EV, EFn, EF1, EF2, smooth, first, budget, tol, out hard, out mid, out _, relax);
+
+    /// <summary>... and need: when there are edges to round but no group of them fits the budget, the size of the smallest
+    /// group this pass could have taken (0 otherwise).</summary>
+    internal static List<int> AddPlan(double[] P, int[] FV, int[] EV, int[] EFn, int[] EF1, int[] EF2, bool[] smooth, bool first, int budget, double tol, out sbyte[] hard, out double[] mid, out int need, bool relax)
     {
+        need = 0;
         int nv = P.Length / 3, nf = FV.Length / 3, ne = EV.Length / 2;
         var FN = new double[3 * nf]; var FNok = new bool[nf];
         for (int f = 0; f < nf; f++)
@@ -440,14 +458,17 @@ public static partial class BlenderVehicleRig
                 else hi = m - 1;
             }
         }
-        if (best == null) return none;
+        if (best == null) { need = Select(levels[0], AddWeak[relax ? AddWeak.Length - 1 : 0]); return none; }   // the smallest step: the top edge with its narrowest group
         best.Sort();
         return best;
     }
 
     /// <summary>vehicle_rig.py's _add_pass: one pass on a mesh of triangles - the plan, the cut, the new vertices moved, the
     /// triangulation. Returns the vertices added; d is replaced when the pass wrote the mesh (it cut, or it was the first).</summary>
-    internal static int AddPass(ref BlenderRigAnim.MeshData d, bool first, int budget, double tol, bool relax = false)
+    internal static int AddPass(ref BlenderRigAnim.MeshData d, bool first, int budget, double tol, bool relax = false) => AddPass(ref d, first, budget, tol, relax, out _);
+
+    /// <summary>... and need: when the pass added none, the size of the smallest step that did not fit (0: nothing to round).</summary>
+    internal static int AddPass(ref BlenderRigAnim.MeshData d, bool first, int budget, double tol, bool relax, out int need)
     {
         var layers = new BlenderWeld.Layers();
         var bm = FromMeshData(d, layers, faceNormals: true, vertexNormals: false);
@@ -473,7 +494,7 @@ public static partial class BlenderVehicleRig
             do { if (n == 0) EF1[e] = bm.LF[l]; else if (n == 1) EF2[e] = bm.LF[l]; n++; } while ((l = bm.LRadialNext[l]) != l0);
             EFn[e] = n;
         }
-        var take = AddPlan(P, FV, EV, EFn, EF1, EF2, smooth, first, budget, tol, out var hard, out var mid, relax);
+        var take = AddPlan(P, FV, EV, EFn, EF1, EF2, smooth, first, budget, tol, out var hard, out var mid, out need, relax);
         if (hard != null)
             for (int e = 0; e < ne; e++)
             {
@@ -484,7 +505,7 @@ public static partial class BlenderVehicleRig
         {
             int n0 = bm.VertCount;
             // the operator makes its new vertices in the order of its edges: take is ascending, so new vertex n0 + i is take[i]'s
-            BlenderSubdivide.SubdivideEdges(bm, layers, take);
+            BlenderSubdivide.SubdivideEdges(bm, layers, take, AddCensus);
             if (bm.VertCount != n0 + take.Count) throw new InvalidOperationException("add pass: " + (bm.VertCount - n0) + " new vertices for " + take.Count + " edges");
             for (int i = 0; i < take.Count; i++)
                 for (int k = 0; k < 3; k++) bm.VCo[3 * (n0 + i) + k] = (float)mid[3 * take[i] + k];
@@ -497,8 +518,12 @@ public static partial class BlenderVehicleRig
 
     /// <summary>vehicle_rig.py's _add_vertices: a weld tier at a negative dial on one part - the welded count, the final count
     /// and the dial's target.</summary>
-    internal static void AddVertices(BlenderRigAnim.SceneObject o, double pct, out int v0, out int v1, out int target, Action checkpoint)
+    internal static void AddVertices(BlenderRigAnim.SceneObject o, double pct, out int v0, out int v1, out int target, Action checkpoint) => AddVertices(o, pct, out v0, out v1, out target, out _, checkpoint);
+
+    /// <summary>... and need: the size of the smallest step when the part has edges to round and the dial was too small for any.</summary>
+    internal static void AddVertices(BlenderRigAnim.SceneObject o, double pct, out int v0, out int v1, out int target, out int need, Action checkpoint)
     {
+        need = 0;
         // max(o.dimensions) or 1.0: the bounds as last evaluated, as the weld tiers read them
         float[] mn, mx;
         if (o.EvalMin != null) { mn = o.EvalMin; mx = o.EvalMax; } else LocalBox(o.Mesh, out mn, out mx);
@@ -523,7 +548,7 @@ public static partial class BlenderVehicleRig
             checkpoint?.Invoke();
             // the first pass always runs: it marks the hard edges, and every face is smooth below
             int left = Math.Max(0, target - d.Vertices);
-            int added = AddPass(ref d, first, left, dimD * AddTol, 4L * left >= (long)target - v0);   // relax while a quarter of the dial is unspent
+            int added = AddPass(ref d, first, left, dimD * AddTol, 4L * left >= (long)target - v0, out need);   // relax while a quarter of the dial is unspent
             first = false;
             if (added == 0) break;
         }
@@ -532,6 +557,16 @@ public static partial class BlenderVehicleRig
         if (o.EvalMin == null) { LocalBox(o.Mesh, out var emn, out var emx); o.EvalMin = emn; o.EvalMax = emx; }
         o.Mesh = d;
         v1 = d.Vertices;
+        if (v1 != v0) need = 0;
+    }
+
+    /// <summary>vehicle_rig.py's _add_dial_for: the first whole dial (1..300, read as negative) whose target leaves room for
+    /// `need` more vertices than v0, by the tier's own target formula; 0 when even -300 does not.</summary>
+    internal static int AddDialFor(int v0, int need)
+    {
+        for (int p = 1; p <= 300; p++)
+            if ((int)(v0 * (1.0 - (-p) / 100.0)) - v0 >= need) return p;
+        return 0;
     }
 
     const int DissolveChunkFaces = 4000;

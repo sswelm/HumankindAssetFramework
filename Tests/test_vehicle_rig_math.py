@@ -11,7 +11,7 @@ import unittest
 SCRIPT = Path(__file__).parents[1] / "editor" / "Tools~" / "vehicle_rig.py"
 SOURCE = SCRIPT.read_text(encoding="utf-8")
 TREE = ast.parse(SOURCE, filename=str(SCRIPT))
-PURE_NAMES = {"_fitted_cycle_count", "_oar_recovery_metrics", "_merge2_scale", "_tagged_reduce_pct", "_tagged_names_pct", "_rigid_link_budget", "_two_sided_origin", "_area_centroid", "_reduce_dial", "_add_angle", "_add_plan"}
+PURE_NAMES = {"_add_dial_for", "_fitted_cycle_count", "_oar_recovery_metrics", "_merge2_scale", "_tagged_reduce_pct", "_tagged_names_pct", "_rigid_link_budget", "_two_sided_origin", "_area_centroid", "_reduce_dial", "_add_angle", "_add_plan"}
 PURE_DEFS = [node for node in TREE.body if isinstance(node, ast.FunctionDef) and node.name in PURE_NAMES]
 if {node.name for node in PURE_DEFS} != PURE_NAMES:
     raise RuntimeError("Vehicle Lab pure helper contract changed; update this test deliberately")
@@ -218,7 +218,7 @@ class AddPassTests(unittest.TestCase):
     def test_an_eight_sided_tube_is_rounded_whole_or_not_at_all(self):
         plan = NAMESPACE["_add_plan"]
         P, FV = self._tube(8); EV, EF = self._mesh(P, FV)
-        hard, take, mid = plan(P, FV, EV, EF, [True] * len(EV), True, 1000, 1e-4)
+        hard, take, mid, need = plan(P, FV, EV, EF, [True] * len(EV), True, 1000, 1e-4)
         rims = [ei for ei, fs in enumerate(EF) if len(fs) == 1]
         uprights = [ei for ei, (a, b) in enumerate(EV) if abs(a - b) == 8]
         diagonals = [ei for ei in range(len(EV)) if ei not in rims and ei not in uprights]
@@ -286,7 +286,30 @@ class AddPassTests(unittest.TestCase):
         P, FV = self._tube(8); EV, EF = self._mesh(P, FV)
         self.assertEqual([], plan(P, FV, EV, EF, [True] * len(EV), True, 23, 1e-4, True)[1])
         # ... and the script relaxes only while a quarter of the dial is unspent
-        self.assertIn("added = _add_pass(me, first, left, dim * _ADD_TOL, 4 * left >= target - v0)", SOURCE)
+        self.assertIn("added, need = _add_pass(me, first, left, dim * _ADD_TOL, 4 * left >= target - v0)", SOURCE)
+
+    def test_a_dial_too_small_is_told_the_smallest_step_and_the_dial_it_needs(self):
+        plan = NAMESPACE["_add_plan"]; dial_for = NAMESPACE["_add_dial_for"]
+        P, FV = self._tube(8); EV, EF = self._mesh(P, FV)
+        for budget in (0, 8, 23):
+            self.assertEqual(([], 24), plan(P, FV, EV, EF, [True] * len(EV), True, budget, 1e-4, True)[1::2], budget)
+        self.assertEqual(0, plan(P, FV, EV, EF, [True] * len(EV), True, 24, 1e-4, True)[3])      # it fits: no step to name
+        # the dial that step needs, by the tier's own target formula: 16 welded vertices, 24 more = -150 %
+        self.assertEqual(150, dial_for(16, 24))
+        for v0, need in ((16, 24), (25, 16), (33, 8), (1722, 1), (7, 3), (1000, 2999), (1000, 3000)):
+            p = dial_for(v0, need)
+            self.assertTrue(1 <= p <= 300, (v0, need, p))
+            self.assertGreaterEqual(int(v0 * (1.0 - (-p) / 100.0)) - v0, need)
+            if p > 1:
+                self.assertLess(int(v0 * (1.0 - (-(p - 1)) / 100.0)) - v0, need)
+        self.assertEqual(0, dial_for(1000, 3001))                                                 # more than -300 % gives
+        # a flat part has nothing to round: no step either
+        P = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 1.0, 0.0), (0.0, 1.0, 0.0)]; FV = [[0, 1, 2], [0, 2, 3]]
+        EV, EF = self._mesh(P, FV)
+        self.assertEqual(([], 0), plan(P, FV, EV, EF, [True] * len(EV), True, 1000, 1e-4, True)[1::2])
+        # the three endings of a part's line
+        for text in ('_how = "vertices added"', '"none added: the smallest step is %d vertices, %s"', '_how = "none added: nothing to round"'):
+            self.assertIn(text, SOURCE)
 
     def test_a_box_keeps_its_edges_and_gains_nothing(self):
         plan = NAMESPACE["_add_plan"]
@@ -296,7 +319,7 @@ class AddPassTests(unittest.TestCase):
         for a, b, c, d in quads:
             FV += [[a, b, c], [a, c, d]]
         EV, EF = self._mesh(P, FV)
-        hard, take, mid = plan(P, FV, EV, EF, [True] * len(EV), True, 1000, 1e-4)
+        hard, take, mid, need = plan(P, FV, EV, EF, [True] * len(EV), True, 1000, 1e-4)
         self.assertEqual([], take)
         self.assertEqual(12, sum(1 for h in hard if h is True))                   # the box's edges, 90 degrees
         self.assertEqual(6, sum(1 for h in hard if h is False))                   # the six diagonals, flat
@@ -308,7 +331,7 @@ class AddPassTests(unittest.TestCase):
         P = [(0.0, 0.0, 0.0)] + [(math.cos(math.pi * i / 4), math.sin(math.pi * i / 4), 0.0) for i in range(8)]
         FV = [[0, 1 + i, 1 + (i + 1) % 8] for i in range(8)]
         EV, EF = self._mesh(P, FV)
-        hard, take, mid = plan(P, FV, EV, EF, [True] * len(EV), True, 1000, 1e-4)
+        hard, take, mid, need = plan(P, FV, EV, EF, [True] * len(EV), True, 1000, 1e-4)
         rim = [ei for ei, fs in enumerate(EF) if len(fs) == 1]
         self.assertEqual(sorted(rim), take)
         for ei in rim:
@@ -326,7 +349,7 @@ class AddPassTests(unittest.TestCase):
         P = P + [P[0]]                              # a vertex on vertex 0, and a sliver face between them
         FV = FV + [[0, 16, 1]]
         EV, EF = self._mesh(P, FV)
-        hard, take, mid = plan(P, FV, EV, EF, [True] * len(EV), True, 1000, 1e-4)
+        hard, take, mid, need = plan(P, FV, EV, EF, [True] * len(EV), True, 1000, 1e-4)
         zero = [ei for ei, (a, b) in enumerate(EV) if {a, b} == {0, 16}]
         self.assertEqual(1, len(zero))
         self.assertNotIn(zero[0], take)

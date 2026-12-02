@@ -100,10 +100,10 @@ public static class VehicleRigArgLine
         string bright = BrightText(a.srcFile2, a.model1Bright, a.model2Bright);
         if (bright != null) Q("bright=" + bright);
         if (a.flagFoldOn) Q("flagfold=" + F1(a.flagFoldDeg) + "|" + Math.Max(1, a.flagFoldFrames).ToString(Inv));
-        if (a.defaultReducePct != 0f) Q("defaultreduce=" + Names(a, "default") + "|" + F1(a.defaultReducePct));
+        if (a.defaultReducePct > 0f || a.defaultReducePct < 0f) Q("defaultreduce=" + Names(a, "default") + "|" + F1(a.defaultReducePct));
         Q("shroudreduce=" + Names(a, "shroud") + "|" + F1(a.shroudReducePct));
-        if (a.gunReducePct != 0f) Q("gunreduce=" + F1(a.gunReducePct));
-        if (a.turretReducePct != 0f) Q("turretreduce=" + F1(a.turretReducePct));
+        if (a.gunReducePct > 0f || a.gunReducePct < 0f) Q("gunreduce=" + F1(a.gunReducePct));
+        if (a.turretReducePct > 0f || a.turretReducePct < 0f) Q("turretreduce=" + F1(a.turretReducePct));
         Q("windowreduce=" + Names(a, "window") + "|" + F1(a.windowReducePct));
         Q("railingreduce=" + Names(a, "railing") + "|" + F1(a.railingReducePct));   // sent at every dial setting, like the two above: the names must reach the script's marked set
         if (a.chainMarked) Q("chainreduce=" + Names(a, "chain") + "|" + F1(a.chainReducePct));   // only when a part is marked, like twosided= (2026-11-25): every other recipe keeps its line

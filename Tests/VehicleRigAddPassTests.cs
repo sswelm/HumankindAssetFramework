@@ -255,6 +255,92 @@ public class VehicleRigAddPassTests
         Assert.Equal((16, 40, 40), (v0, v1, target)); Assert.Null(o.Mesh.CustomNormal); Assert.NotNull(withNormals.CustomNormal);
     }
 
+    [Fact]
+    public void A_dial_too_small_is_told_the_smallest_step_and_the_dial_it_needs()
+    {
+        Tube(8, out var P, out var FV, out var EV, out var EFn, out var EF1, out var EF2);
+        foreach (int budget in new[] { 0, 8, 23 })
+        {
+            Assert.Empty(BlenderVehicleRig.AddPlan(P, FV, EV, EFn, EF1, EF2, All(EFn.Length, true), true, budget, 1e-4, out _, out _, out int need, true));
+            Assert.Equal(24, need);
+        }
+        BlenderVehicleRig.AddPlan(P, FV, EV, EFn, EF1, EF2, All(EFn.Length, true), true, 24, 1e-4, out _, out _, out int none, true);
+        Assert.Equal(0, none);                                         // it fits: no step to name
+        Assert.Equal(150, BlenderVehicleRig.AddDialFor(16, 24));       // 16 welded vertices, 24 more: -150 %
+        foreach (var (v0, need) in new[] { (16, 24), (25, 16), (33, 8), (1722, 1), (7, 3), (1000, 2999), (1000, 3000) })
+        {
+            int p = BlenderVehicleRig.AddDialFor(v0, need);
+            Assert.InRange(p, 1, 300);
+            Assert.True((int)(v0 * (1.0 - (-p) / 100.0)) - v0 >= need);
+            if (p > 1) Assert.True((int)(v0 * (1.0 - (-(p - 1)) / 100.0)) - v0 < need);
+        }
+        Assert.Equal(0, BlenderVehicleRig.AddDialFor(1000, 3001));     // more than -300 % gives
+        // through the part's own entry: the tube at -50 has 8 to spend, the step is 24; a box has nothing to round
+        var o = new BlenderRigAnim.SceneObject { Name = "Tube", Type = "MESH", Mesh = TubeMesh(8) };
+        BlenderVehicleRig.AddVertices(o, -50.0, out int a0, out int a1, out int target, out int step, null);
+        Assert.Equal((16, 16, 24, 24), (a0, a1, target, step));
+        o = new BlenderRigAnim.SceneObject { Name = "Box", Type = "MESH", Mesh = TubeMesh(4) };
+        BlenderVehicleRig.AddVertices(o, -300.0, out a0, out a1, out target, out step, null);
+        Assert.Equal((8, 8, 0), (a0, a1, step));                       // four flat sides, square rims: every turn a corner, nothing to round and no step to name
+    }
+
+    /// <summary>tools/vehiclerig-drill/vehiclerig_fixtures.py's dome_needle: ring 1's first vertex twice, 0.001 apart, a sliver below and above.</summary>
+    static BlenderRigAnim.MeshData DomeNeedleMesh()
+    {
+        int n = 8; var P = new List<float>();
+        for (int k = 0; k < 3; k++)
+        {
+            double a = 30.0 * k * Math.PI / 180.0;
+            for (int i = 0; i < n; i++) { P.Add((float)(Math.Cos(a) * Math.Cos(2 * Math.PI * i / n))); P.Add((float)Math.Sin(a)); P.Add((float)(Math.Cos(a) * Math.Sin(2 * Math.PI * i / n))); }
+        }
+        int apex = 3 * n; P.AddRange(new[] { 0f, 1f, 0f });
+        int q = n, x = 3 * n + 1; P.AddRange(new[] { P[3 * q], P[3 * q + 1], P[3 * q + 2] + 0.001f });
+        var idx = new List<int>();
+        for (int k = 0; k < 2; k++)
+            for (int i = 0; i < n; i++)
+            {
+                int a = k * n + i, b = k * n + (i + 1) % n, c = (k + 1) * n + (i + 1) % n, d = (k + 1) * n + i;
+                if (i == 0) { if (k == 0) d = x; else a = x; }
+                idx.AddRange(new[] { a, c, b, a, d, c });
+            }
+        for (int i = 0; i < n; i++) idx.AddRange(new[] { 2 * n + i, apex, 2 * n + (i + 1) % n });
+        idx.AddRange(new[] { 0, q, x, q, 2 * n, x });
+        Edges(idx.ToArray(), out var EV, out _, out _, out _);
+        return new BlenderRigAnim.MeshData { Vertices = P.Count / 3, Positions = P.ToArray(), Faces = idx.ToArray(), FaceMaterial = new int[idx.Count / 3], FaceSharp = new bool[idx.Count / 3], Edges = EV };
+    }
+
+    [Fact]
+    public void A_needle_face_and_a_doubled_sheet_reach_the_fills_no_clean_mesh_takes()
+    {
+        // the needle: a sliver whose two long edges are both cut - two cut edges that parallel count as none, the face is left a
+        // pentagon and the n-gon triangulation finishes it. Every face a triangle afterwards, every position finite.
+        BlenderVehicleRig.AddCensus = new int[BlenderSubdivide.CensusSlots];
+        try
+        {
+            var o = new BlenderRigAnim.SceneObject { Name = "Cupola", Type = "MESH", Mesh = DomeNeedleMesh() };
+            BlenderVehicleRig.AddVertices(o, -300.0, out int v0, out int v1, out _, null);
+            Assert.Equal(26, v0); Assert.True(v1 > v0);
+            Assert.True(BlenderVehicleRig.AddCensus[BlenderSubdivide.CensusParallel] > 0, string.Join(",", BlenderVehicleRig.AddCensus));
+            Assert.Null(o.Mesh.PolyStart); Assert.Equal(0, o.Mesh.Faces.Length % 3);
+            Assert.DoesNotContain(o.Mesh.Positions, p => float.IsNaN(p) || float.IsInfinity(p));
+            // the doubled sheet: every triangle twice on the same vertices, so every edge holds four faces - all hard, the outline
+            // rule on a grid - and a cut face's fill meets its twin (the join of two new vertices refused, or made across the pair)
+            Array.Clear(BlenderVehicleRig.AddCensus, 0, BlenderVehicleRig.AddCensus.Length);
+            var P = new List<float>(); var idx = new List<int>();
+            for (int j = 0; j < 5; j++) { double a = 20.0 * j * Math.PI / 180.0; P.AddRange(new[] { (float)Math.Sin(a), 0f, (float)Math.Cos(a), (float)Math.Sin(a), 1f, (float)Math.Cos(a) }); }
+            for (int j = 0; j < 4; j++) idx.AddRange(new[] { 2 * j, 2 * j + 2, 2 * j + 3, 2 * j, 2 * j + 3, 2 * j + 1 });
+            int front = idx.Count;
+            for (int t = 0; t < front; t += 3) idx.AddRange(new[] { idx[t], idx[t + 2], idx[t + 1] });
+            Edges(idx.ToArray(), out var EV, out var EFn, out _, out _);
+            Assert.All(EFn, c => Assert.True(c == 2 || c == 4));           // the rim: a front and a back; inside: two of each
+            o = new BlenderRigAnim.SceneObject { Name = "Screen", Type = "MESH", Mesh = new BlenderRigAnim.MeshData { Vertices = 10, Positions = P.ToArray(), Faces = idx.ToArray(), FaceMaterial = new int[idx.Count / 3], FaceSharp = new bool[idx.Count / 3], Edges = EV } };
+            BlenderVehicleRig.AddVertices(o, -300.0, out v0, out v1, out _, null);
+            Assert.Equal(10, v0); Assert.True(v1 > v0, "the bent rims are an outline and round");
+            Assert.Null(o.Mesh.PolyStart); Assert.Equal(0, o.Mesh.Faces.Length % 3);
+        }
+        finally { BlenderVehicleRig.AddCensus = null; }
+    }
+
     /// <summary>The tube as a stage mesh: float positions, per-corner UVs (u around, v up), the edge list.</summary>
     static BlenderRigAnim.MeshData TubeMesh(int n)
     {
