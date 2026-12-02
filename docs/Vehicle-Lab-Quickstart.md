@@ -410,6 +410,14 @@ reported separately from a C# pass.
   If both models have the same filename, Save uses the first free numbered name, such as `scene_2.json`.
 - **Cancel**: nothing is written.
 
+A **Raw model** emptied while a recipe is loaded is asked about in the same way. A loaded recipe that cannot be read at
+all (damaged, or empty) is too; whichever answer writes over it, the damaged file is kept as
+`<recipe>.json.unknown-source.bak~` and the `.bak~` is left as it is, because that may be the last good state.
+
+Save asks one more thing, when the recipe and **Raw model** agree but the parts in the window were probed from another
+file (you probed one model and then put the path of another back): saving would store that file's parts in this
+model's recipe. Cancel and press **Probe** first, or choose **Save anyway**.
+
 Press **Verify**, resolve meaningful warnings, optionally **Save recipe**, then press **Generate rig**. The output path is
 copied to the clipboard and the generated animation appears in the preview. Re-run **Generate rig** after changing any
 role, orientation, axle, or motion control; Animation Lab otherwise keeps using the older GLB on disk.

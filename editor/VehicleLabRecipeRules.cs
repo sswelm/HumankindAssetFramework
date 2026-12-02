@@ -40,11 +40,31 @@ public static class VehicleLabRecipeRules
 
     static string Norm(string s) => (s ?? "").Trim().Trim('"').Trim().Replace((char)92, '/');   // 92: the backslash
 
-    /// <summary>Is the window on another source file than the loaded recipe states ON DISK? Not when no recipe is loaded,
-    /// when its file states no source (or is gone), or when the window has none.</summary>
+    /// <summary>Is the window on another source file than the loaded recipe states ON DISK? Not when no recipe is loaded or
+    /// when its file states no source (the window asks about that case itself). A window WITHOUT a source is another
+    /// source too (second review, 2026-12-02): a recipe saved with an emptied Raw model states none from then on.</summary>
     public static bool SourceChanged(string loadedRecipe, string loadedRecipeSource, string srcFile)
-        => !string.IsNullOrEmpty(loadedRecipe) && !string.IsNullOrWhiteSpace(loadedRecipeSource) && !string.IsNullOrWhiteSpace(srcFile)
-           && !SameSource(loadedRecipeSource, srcFile);
+        => !string.IsNullOrEmpty(loadedRecipe) && !string.IsNullOrWhiteSpace(loadedRecipeSource) && !SameSource(loadedRecipeSource, srcFile);
+
+    /// <summary>The button that gives an answer. The dialog is built from this (EditorUtility.DisplayDialogComplex numbers its
+    /// buttons ok 0, cancel 1, alt 2 - the Choice values), so a label cannot end up on another answer's button.</summary>
+    public static string Button(Choice c) => c == Choice.NewRecipe ? "New recipe" : c == Choice.Repoint ? "Re-point" : "Cancel";
+
+    /// <summary>The file the parts list was probed from when that is ANOTHER file than Raw model holds, else null (also for a
+    /// session that has not probed: a loaded recipe's parts are the recipe's own). <paramref name="probedStamp"/> is
+    /// VehicleLabRules.SourceStamp's text: one "label TAB path TAB ..." line per file, the first model's label "Raw model".
+    /// A file rewritten in place is not this rule's business (Generate re-probes it); a parts list from another PATH is: saved
+    /// as it is, the recipe pairs one model's parts with another's source, and no question about the recipe's source catches
+    /// it, because recipe and window agree (the Barbaros probed, then the Centurion's path put back).</summary>
+    public static string ProbedFromAnother(string probedStamp, string srcFile)
+    {
+        foreach (string line in (probedStamp ?? "").Split((char)10))
+        {
+            var f = line.Split((char)9);
+            if (f.Length >= 2 && f[0] == "Raw model") return SameSource(f[1], srcFile) ? null : f[1];
+        }
+        return null;
+    }
 
     /// <summary>Keep the model's name unless it would target the loaded recipe. For that collision, offer a free numbered name.</summary>
     public static string NewRecipeName(string loadedRecipe, string srcFile, Func<string, bool> exists)

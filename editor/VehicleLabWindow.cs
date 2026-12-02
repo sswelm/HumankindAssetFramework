@@ -2433,15 +2433,16 @@ public class VehicleLabWindow : EditorWindow
         string message =
             (loadedSource == null ? $"The loaded recipe '{loaded}' has no readable Raw model path.\n"
                                   : $"The loaded recipe '{loaded}' was saved for\n    {loadedSource}\n") +
-            $"Raw model is now\n    {source}\n\n" +
+            $"Raw model is now\n    {(string.IsNullOrWhiteSpace(source) ? "(empty)" : source)}\n\n" +
             $"Re-point: '{loaded}.json' takes this model. Its old state is kept in a separate backup.\n\n" +
             $"New recipe: save as '{newName}.json' and leave '{loaded}' as it is.";
-        return (VehicleLabRecipeRules.Choice)EditorUtility.DisplayDialogComplex("The loaded recipe is for another model file",
-            message, "New recipe", "Cancel", "Re-point");
+        // the buttons come from the rule that names the answers: DisplayDialogComplex returns ok 0, cancel 1, alt 2
+        return (VehicleLabRecipeRules.Choice)EditorUtility.DisplayDialogComplex("The loaded recipe is for another model file", message,
+            VehicleLabRecipeRules.Button((VehicleLabRecipeRules.Choice)0), VehicleLabRecipeRules.Button((VehicleLabRecipeRules.Choice)1), VehicleLabRecipeRules.Button((VehicleLabRecipeRules.Choice)2));
     }
 
-    bool ConfirmOverwrite(string title, string message)
-        => confirmOverwrite != null ? confirmOverwrite(title, message) : EditorUtility.DisplayDialog(title, message, "Overwrite", "Cancel");
+    bool ConfirmOverwrite(string title, string message, string yes = "Overwrite")
+        => confirmOverwrite != null ? confirmOverwrite(title, message) : EditorUtility.DisplayDialog(title, message, yes, "Cancel");
 
     // Keep the exact bytes for recovery, including files with malformed JSON. CheckedReplace compares the decoded text
     // using the same BOM detection as File.ReadAllText.
@@ -2498,6 +2499,21 @@ public class VehicleLabWindow : EditorWindow
             newRecipe = choice == VehicleLabRecipeRules.Choice.NewRecipe;
             if (newRecipe) name = newName;
         }
+        else
+        {
+            // THE SAME LOSS BY ANOTHER ROAD (second review, 2026-12-02): the Barbaros probed, then Raw model put back to the
+            // Centurion's path. Recipe and window agree, so the question above is not asked - and the Centurion's recipe
+            // would take the Barbaros' parts. The probe knows which file its parts came from.
+            string probedFrom = VehicleLabRecipeRules.ProbedFromAnother(probedSourceStamp, srcFile);
+            if (probedFrom != null && !ConfirmOverwrite("Save parts probed from another file?",
+                    $"The parts in this window were probed from\n    {probedFrom}\nbut Raw model is now\n    {(string.IsNullOrWhiteSpace(srcFile) ? "(empty)" : srcFile)}\n\n" +
+                    "Saving stores that file's parts and roles in a recipe for this one. Cancel and press Probe to list this model's " +
+                    "own parts first (roles carry over by name), or save them as they are.", "Save anyway"))
+            {
+                status = "Save cancelled. The parts were probed from " + probedFrom + ", not from Raw model; Probe first. No recipe was written.";
+                return;
+            }
+        }
 
         string path = PathFor(name + ".json");
         string previousText = loadedText;
@@ -2532,18 +2548,23 @@ public class VehicleLabWindow : EditorWindow
                 recipe.outGlb = folder + name + "_2_Spin.glb";
         }
 
-        string backup = null;
+        string backup = null; bool keptBak = false;
         if (previousBytes != null)
         {
-            var previousHead = newRecipe ? RecipeHeadForSave(previousText) : loadedHead;
-            if ((changed && !newRecipe) ||
+            var previousHead = newRecipe || string.IsNullOrEmpty(wasLoaded) ? RecipeHeadForSave(previousText) : loadedHead;
+            // A file that does not parse at all (damaged, conflict markers, empty) always gets a separate copy and does NOT
+            // replace the .bak~ (second review, 2026-12-02): the .bak~ may be the recipe's last good state, and the copy
+            // beside it already holds the damaged bytes.
+            bool unreadable = previousHead == null;
+            if (unreadable || (changed && !newRecipe) ||
                 (newRecipe && (string.IsNullOrWhiteSpace(previousHead?.srcFile) || !VehicleLabRecipeRules.SameSource(previousHead.srcFile, srcFile))))
             {
                 backup = VehicleLabRecipeRules.RepointBackupName(name, previousHead?.srcFile, PathTaken);
                 using (var stream = new FileStream(PathFor(backup), FileMode.CreateNew, FileAccess.Write))
                     stream.Write(previousBytes, 0, previousBytes.Length);
             }
-            File.WriteAllBytes(path + ".bak~", previousBytes);
+            keptBak = unreadable && File.Exists(path + ".bak~");
+            if (!keptBak) File.WriteAllBytes(path + ".bak~", previousBytes);
         }
 
         // If a file appeared or was changed during a dialog, stop instead of overwriting the version the user did not see.
@@ -2565,6 +2586,7 @@ public class VehicleLabWindow : EditorWindow
         if (newRecipe) status += $" as a new recipe. '{wasLoaded}' was left untouched.";
         if (outputChanged) status += " Output GLB is now " + outGlb + ".";
         if (backup != null) status += " The previous recipe is kept as " + backup + ".";
+        if (keptBak) status += " It could not be read, so the .bak~ was left as it was.";
         if (note != null) status += " " + note;
         try { AssetDatabase.Refresh(); }
         catch (Exception e) { status += " Unity could not refresh the asset list: " + e.Message; }

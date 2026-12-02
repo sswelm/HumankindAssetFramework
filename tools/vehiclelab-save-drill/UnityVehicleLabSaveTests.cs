@@ -55,11 +55,12 @@ public static class UnityVehicleLabSaveTests
 
             // the two questions, answered from here; -1 / null = "must not be asked" (an unexpected question fails the drill)
             int answer = -1, asked = 0; bool? overwrite = null; int confirmed = 0;
-            string askedSource = "?", offeredName = "";
+            string askedSource = "?", offeredName = "", confirmTitle = "";
             Action onQuestion = null;
             bool seams = Field("askOtherModel") != null;
-            if (seams)
+            void Seams()
             {
+                if (!seams) return;
                 Field("askOtherModel").SetValue(w, new Func<string, string, string, string, int>((loaded, loadedSource, source, newName) =>
                 {
                     asked++; askedSource = loadedSource; offeredName = newName;
@@ -69,11 +70,16 @@ public static class UnityVehicleLabSaveTests
                 }));
                 Field("confirmOverwrite").SetValue(w, new Func<string, string, bool>((title, message) =>
                 {
-                    confirmed++;
-                    if (overwrite == null) throw new InvalidOperationException("the Save asked to overwrite unexpectedly: " + message);
+                    confirmed++; confirmTitle = title;
+                    if (overwrite == null) throw new InvalidOperationException("the Save asked a yes/no question unexpectedly: " + title + " / " + message);
                     return overwrite.Value;
                 }));
             }
+            Seams();
+            // a window that has read nothing yet: what an editor restart or a reopened Lab hands the user
+            void Reopen() { UnityEngine.Object.DestroyImmediate(w); w = ScriptableObject.CreateInstance<VehicleLabWindow>(); Seams(); }
+            // every recipe file's TEXT (not its length: a Cancel that still moved one file onto another of the same size must show)
+            string Snapshot() => string.Join("|", Directory.GetFiles(dir).Where(x => !x.EndsWith(".meta", StringComparison.Ordinal)).OrderBy(x => x, StringComparer.Ordinal).Select(x => Path.GetFileName(x) + ":" + File.ReadAllText(x)));
             Check("0. this checkout has the Save's two questions", seams, "no askOtherModel field: the code before the fix");
 
             // 1. a fresh session saves under its source model's name, unasked
@@ -122,9 +128,9 @@ public static class UnityVehicleLabSaveTests
 
             // 7. CANCEL at the first question: nothing is written
             Load(A); Source(barbaros); Frames(41); answer = 1;
-            string all = string.Join("|", Directory.GetFiles(dir).OrderBy(x => x, StringComparer.Ordinal).Select(x => Path.GetFileName(x) + ":" + File.ReadAllText(x).Length));
+            string all = Snapshot();
             Save();
-            Check("7. Cancel writes nothing", all == string.Join("|", Directory.GetFiles(dir).OrderBy(x => x, StringComparer.Ordinal).Select(x => Path.GetFileName(x) + ":" + File.ReadAllText(x).Length)) && Loaded() == "rss_centurion_split_fused" && Status().StartsWith("Save cancelled", StringComparison.Ordinal), Status());
+            Check("7. Cancel writes nothing (every file's text as it was)", all == Snapshot() && Loaded() == "rss_centurion_split_fused" && Status().StartsWith("Save cancelled", StringComparison.Ordinal), Status());
 
             // 8. RE-POINT: the same vehicle in a new file ("re-point, don't re-classify"). The recipe keeps its name and takes
             // the new source; its old state is kept twice - the .bak~, and a backup the NEXT Save does not replace.
@@ -196,6 +202,69 @@ public static class UnityVehicleLabSaveTests
             Load(A);
             Check("15. a negative smoothing dial survives Save and Load",
                 (float)Field("turretReducePct").GetValue(w) == -25.5f, Status());
+            onQuestion = null;
+
+            // 16. an UNREADABLE recipe re-pointed: the damaged file gets its separate copy, and it must NOT become the .bak~ -
+            // that is the recipe's last good state (second review, 2026-12-02).
+            File.WriteAllText(File_("my_cruiser.json"), Text("my_cruiser.json.bak~"));
+            Load("my_cruiser.json");
+            File.WriteAllText(File_("my_cruiser.json"), damaged);
+            string goodBackup = Text("my_cruiser.json.bak~");
+            Source(revised); Frames(16); answer = 2; before = asked;
+            Save();
+            Check("16. an unreadable recipe re-pointed is readable again", asked == before + 1 && askedSource == null && FramesIn("my_cruiser.json") == 16 && SourceIn("my_cruiser.json") == revised && Loaded() == "my_cruiser", Status());
+            Check("16. ... its .bak~ still holds the last good state, and the damaged file is kept beside it", Text("my_cruiser.json.bak~") == goodBackup && FramesIn("my_cruiser.json.bak~") == 15 && Text("my_cruiser.json.unknown-source.bak~") == damaged && Status().Contains("left as it was"), Status());
+            // ... and an EMPTY recipe file is unreadable too (it parses to nothing without an error)
+            File.WriteAllText(File_("my_cruiser.json"), "");
+            answer = 1; before = asked; all = Snapshot(); Save();
+            Check("16. ... an empty recipe file is asked about as well, and Cancel leaves every file", asked == before + 1 && askedSource == null && all == Snapshot(), Status());
+            File.WriteAllText(File_("my_cruiser.json"), Text("my_cruiser.json.bak~"));
+            answer = -1;
+
+            // 17. THE OLD GUARD (2026-09-06): a window that has not read a recipe asks before it writes over it
+            Reopen();
+            Source(barbaros); Output("D:/models/Barbaros/BARBAROS_fused_Spin.glb"); Frames(71); overwrite = false; int yesNo = confirmed; all = Snapshot();
+            Save();
+            Check("17. a reopened window asks before it overwrites a recipe it has not read; declined, nothing changes", confirmed == yesNo + 1 && confirmTitle.StartsWith("Overwrite", StringComparison.Ordinal) && all == Snapshot() && Status().StartsWith("Save cancelled", StringComparison.Ordinal), confirmTitle + " | " + Status());
+            barbarosRecipe = Text(B); overwrite = true; Save();
+            Check("17. ... confirmed: written, the old state its .bak~", FramesIn(B) == 71 && Text(B + ".bak~") == barbarosRecipe && Loaded() == "BARBAROS_fused", Status());
+            overwrite = null;
+
+            // 18. NEW RECIPE keeps an Output GLB that is NOT the loaded recipe's (set by Browse or by hand)
+            Load(A); Source("D:/models/Other/other_ship.glb"); Output("D:/elsewhere/custom.glb"); Frames(72); answer = 0;
+            Save();
+            Check("18. a new recipe keeps an Output GLB of the user's own", Value("other_ship.json", "outGlb") == "D:/elsewhere/custom.glb" && (string)Field("outGlb").GetValue(w) == "D:/elsewhere/custom.glb" && Loaded() == "other_ship", Value("other_ship.json", "outGlb") + " | " + Status());
+            answer = -1;
+
+            // 19. one recipe re-pointed twice between models of the same file name: two separate backups ON DISK, the first intact
+            const string tank = "D:/TankA/scene.gltf", ship = "D:/ShipB/scene.gltf", plane = "D:/PlaneC/scene.gltf";
+            Reopen(); Source(tank); Output("D:/TankA/scene_Spin.glb"); Frames(81); Save();
+            string tankRecipe = Text("scene.json");
+            Source(ship); Frames(82); answer = 2; Save();
+            string shipRecipe = Text("scene.json");
+            Check("19. re-pointed to a model of the same file name: the first model's state is the separate backup", offeredName == "scene_2" && SourceIn("scene.json") == ship && Text("scene.json.scene.bak~") == tankRecipe && Text("scene.json.bak~") == tankRecipe, Status());
+            Source(plane); Frames(83); Save();
+            Check("19. ... re-pointed again: a second separate backup, the first one still the first model's", SourceIn("scene.json") == plane && Text("scene.json.scene.2.bak~") == shipRecipe && Text("scene.json.scene.bak~") == tankRecipe && Status().Contains("scene.json.scene.2.bak~"), Status());
+            answer = -1;
+
+            // 20. THE SAME LOSS BY ANOTHER ROAD: another model probed, then Raw model put back to the recipe's own path. Recipe
+            // and window agree, so the first question is not asked - the probe knows where its parts came from.
+            Load(A); string ownSource = SourceIn(A);
+            Field("probedSourceStamp").SetValue(w, "Raw model\t" + barbaros + "\t5\t7");
+            Frames(91); overwrite = false; before = asked; yesNo = confirmed; all = Snapshot();
+            Save();
+            Check("20. parts probed from another file than Raw model: the Save asks; declined, nothing changes", confirmed == yesNo + 1 && asked == before && confirmTitle.Contains("probed") && all == Snapshot() && Status().Contains(barbaros), confirmTitle + " | " + Status());
+            overwrite = true; Save();
+            Check("20. ... confirmed: saved", FramesIn(A) == 91 && confirmed == yesNo + 2, Status());
+            overwrite = null; Field("probedSourceStamp").SetValue(w, "Raw model\t" + ownSource + "\t5\t7");
+            Frames(92); Save();
+            Check("20. ... parts probed from Raw model itself: unasked", FramesIn(A) == 92 && confirmed == yesNo + 2 && asked == before, Status());
+            Field("probedSourceStamp").SetValue(w, "");
+
+            // 21. Raw model emptied with a recipe loaded: asked too (saved unasked, the recipe would state no source)
+            Source(""); answer = 1; all = Snapshot(); Save();
+            Check("21. an emptied Raw model is another source than the recipe's: asked, and Cancel writes nothing", asked == before + 1 && askedSource == ownSource && all == Snapshot(), Status());
+            answer = -1;
         }
         catch (Exception ex) { failed++; log.AppendLine("FAIL " + (ex is TargetInvocationException t && t.InnerException != null ? t.InnerException : ex)); }
         finally { if (w != null) UnityEngine.Object.DestroyImmediate(w); }

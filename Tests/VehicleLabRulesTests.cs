@@ -551,7 +551,9 @@ namespace HumankindAssetFramework.Tests
         [InlineData("", "D:/m/a.glb", "D:/m/b.glb", false)]
         [InlineData("gone", null, "D:/m/other.glb", false)]
         [InlineData("blank", "  ", "D:/m/other.glb", false)]
-        [InlineData("loaded", "D:/m/a.glb", "", false)]
+        // a window without a source is on another source than the recipe's: saved unasked, the recipe would state none
+        // from then on
+        [InlineData("loaded", "D:/m/a.glb", "", true)] [InlineData("loaded", "D:/m/a.glb", null, true)] [InlineData("loaded", "D:/m/a.glb", "  ", true)]
         // the same file, however it is spelled
         [InlineData("khelandion_2", "D:/m/khelandion.glb", "D:/m/khelandion.glb", false)]
         [InlineData("khelandion_2", "D:\\m\\Khelandion.glb", " \"d:/m/khelandion.glb\" ", false)]
@@ -569,6 +571,40 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal("Scene", VehicleLabRecipeRules.NewRecipeName("other", "D:/B/Scene.gltf", f => true));
             Assert.Equal(1, (int)VehicleLabRecipeRules.Choice.Cancel);   // DisplayDialogComplex's numbering: ok 0, cancel 1, alt 2
             Assert.Equal(0, (int)VehicleLabRecipeRules.Choice.NewRecipe); Assert.Equal(2, (int)VehicleLabRecipeRules.Choice.Repoint);
+        }
+
+        [Fact]
+        public void The_dialog_takes_each_button_from_the_answer_it_gives()
+        {
+            // DisplayDialogComplex numbers its buttons ok 0, cancel 1, alt 2 - the Choice values; the window passes
+            // Button(0), Button(1), Button(2), so a label cannot sit on another answer's button
+            Assert.Equal("New recipe", VehicleLabRecipeRules.Button(VehicleLabRecipeRules.Choice.NewRecipe));
+            Assert.Equal("Cancel", VehicleLabRecipeRules.Button(VehicleLabRecipeRules.Choice.Cancel));
+            Assert.Equal("Re-point", VehicleLabRecipeRules.Button(VehicleLabRecipeRules.Choice.Repoint));
+            Assert.Equal("Cancel", VehicleLabRecipeRules.Button((VehicleLabRecipeRules.Choice)7));
+        }
+
+        [Theory]
+        // not probed this session (a loaded recipe's parts are its own), or probed from this very file: nothing to ask
+        [InlineData("", "D:/m/centurion.glb", null)] [InlineData(null, "D:/m/centurion.glb", null)]
+        [InlineData("Raw model\tD:/m/centurion.glb\t5\t7", "D:/m/centurion.glb", null)]
+        [InlineData("Raw model\tD:\\m\\Centurion.glb\t5\t7", " \"d:/m/centurion.glb\" ", null)]
+        [InlineData("Raw model\tD:/m/centurion.glb\tmissing", "D:/m/centurion.glb", null)]
+        [InlineData("Second model\tD:/m/other.glb\t5\t7", "D:/m/centurion.glb", null)]            // no first model in the stamp
+        // the parts were probed from another file than Raw model holds now: the file they came from
+        [InlineData("Raw model\tD:/m/barbaros.glb\t5\t7", "D:/m/centurion.glb", "D:/m/barbaros.glb")]
+        [InlineData("Raw model\tD:/m/barbaros.glb\t5\t7\nSecond model\tD:/m/centurion.glb\t1\t2", "D:/m/centurion.glb", "D:/m/barbaros.glb")]
+        [InlineData("Raw model\tD:/m/barbaros.glb\t5\t7", "", "D:/m/barbaros.glb")]
+        public void A_parts_list_probed_from_another_file_is_named(string stamp, string src, string expected)
+            => Assert.Equal(expected, VehicleLabRecipeRules.ProbedFromAnother(stamp, src));
+
+        [Fact]
+        public void The_probe_rule_reads_the_stamp_the_window_writes()
+        {
+            // the two rules live in two files: the stamp's format is VehicleLabRules', its reader VehicleLabRecipeRules'
+            string stamp = VehicleLabRules.SourceStamp(new[] { Src("Raw model", " D:/m/barbaros.glb ", 5, 7), Src("Second model", "D:/m/s.glb", 9, 9) });
+            Assert.Equal("D:/m/barbaros.glb", VehicleLabRecipeRules.ProbedFromAnother(stamp, "D:/m/centurion.glb"));
+            Assert.Null(VehicleLabRecipeRules.ProbedFromAnother(stamp, "D:/m/barbaros.glb"));
         }
 
         [Fact]

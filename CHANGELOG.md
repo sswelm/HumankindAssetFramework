@@ -31,6 +31,18 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   The follow-up review added numbered names for same-name models, separate recovery copies for recipes without a source,
   and a check for edits made while Save asks for confirmation. The Unity drill also covers saving and loading a negative
   smoothing dial after merging PR 332.
+  A second read-only review, run in parallel on the reworked commit, found three more roads that Codex's round left
+  open; they are closed on top of it. (1) The question keys on the recipe's source against the window's, so the Barbaros
+  probed and the Centurion's path put back was not asked about - recipe and window agreed - and the recipe would have
+  taken the other model's parts: `ProbedFromAnother` reads the probe's own stamp (`probedSourceStamp`, which Generate
+  already uses), and Save asks. (2) `SourceChanged` did not count an EMPTY window source as another source: saved
+  unasked, the recipe stated none. (3) A recipe that does not parse was copied over its `.bak~` - possibly the last good
+  state - on the way to being rewritten; it now goes to the separate backup only, also for a fresh session whose own
+  recipe name holds such a file. The dialog's buttons are taken from `VehicleLabRecipeRules.Button` by answer, so a
+  label cannot move to another answer's button unnoticed (no test reaches the real dialog).
+  The drill now holds 41 checks; on Codex's head (fa7afe74) the same run fails 5, the three roads above. Its Cancel
+  check compared file LENGTHS; it compares every file's text now. Not exercised: the real dialogs, Remove, Browse, a
+  backup that cannot be written.
 
 - **Vehicle Lab: a negative reduce dial adds vertices - the ADD pass (2026-12-02).** The Barbaros arrived optimised
   too far: each gunhouse a dome of eight flat panels, 573 welded vertices. The user asked for "the opposite of reduce
