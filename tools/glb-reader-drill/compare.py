@@ -79,9 +79,14 @@ for name, b in blender.items():
     # Blender 5.1 makes ONE action per glTF animation (slotted actions), spanning its earliest first key to its latest
     # last key over every target; the C# side states the same span per animation. The SET of distinct spans (to the
     # frame) must match. (Blender before 4.4 made one action per animated object; this drill runs against 5.1.)
-    cd, bd = sorted(set(round(x * 24) / 24 for x in floats(c.get("sorteddurations", "")))), sorted(set(round(x * 24) / 24 for x in floats(b.get("durations", b.get("sorteddurations", "")))))
+    # The right side's spans: a BLENDER line states them as `durations` (its actions' frame ranges); a FILE line (the writer
+    # drill: the written copy read back) states them as `sorteddurations`, and ITS `durations` is another quantity - each
+    # animation's largest key time. Reading that one made a clip whose only key sits at frame 2 "differ" from itself
+    # (2026-12-02, the fused Barbaros: a one-key take left by the FBX; span 0.000, largest time 0.083).
+    spans = b.get("sorteddurations", b.get("durations", ""))
+    cd, bd = sorted(set(round(x * 24) / 24 for x in floats(c.get("sorteddurations", "")))), sorted(set(round(x * 24) / 24 for x in floats(spans)))
     if len(cd) != len(bd) or any(abs(x - y) > 1.0 / 24 + 1e-6 for x, y in zip(cd, bd)):
-        problems.append("distinct animation spans differ: C# %s vs Blender %s" % (c.get("sorteddurations"), b.get("durations")))
+        problems.append("distinct animation spans differ: C# %s vs %s %s" % (c.get("sorteddurations"), "Blender" if right_tag == "BLENDER" else "the other file", spans))
     if problems:
         print("FAIL %s: %s" % (short, "; ".join(problems))); fails += 1
     else:
