@@ -4937,6 +4937,12 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
       stood in the count.
     Each has a fixture now (the band's is the quarter it failed). None of the 34 ships shows any of them, and the
     final cut gives the two changed ships the same bytes as the first push.
+  - **A second review (Codex, 2026-12-02) found two more, in fixtures again.** A face lying on a front was kept
+    from the turn only where it had voted: a covered one, or a sloping one, turned with its sheet onto the front.
+    Every down-facing face of a turned sheet is asked now, with a ray that ends a hair over the face's plane, so a
+    ceiling far overhead is not that front. And a blended or alpha-tested patch in the deck's plane kept the deck
+    down when it was in the deck's fuse group and not when it was outside; such a patch is no front in either
+    case now. Nine cases; the 34 ships come out byte for byte as before that review.
   - **Against an earlier decision.** The fixture `A_level_plate_authored_facing_down_is_left_to_the_evidence`
     (2026-09-20, the frigate's plates authored facing down over the boat deck, "the flat blanket") asserted that
     this geometry stays down. It is the brig's geometry, and it now asserts the turn. On the brig the rule turns

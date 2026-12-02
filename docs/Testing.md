@@ -5801,11 +5801,14 @@ plating at the floor over a keel plank; a wall with a down-facing lip; the vote 
 copy of a doubled deck; a plate in the plane of a deck in three rows (inside it, 0.01 past its edge, at a non-zero
 weld); the same pair in two fuse groups; a deck of which one plate lies on a patch; the underside of a slab; the
 quarter in two rows; a deck with a finely cut ledge; an underside that reaches past its ceiling. One assertion was
-added to the sheet the score already turns. 31 defects planted in the rule one at a time, the fuse tests run on each: 29 are caught. The two let through: dropping `openOver > 0` from the
-verdict (the quarter already asks for it unless a sheet has no down-facing face at all; it guards the share's
-division), and winding the group's own ray tree as authored instead of as the direction pass found it (the
-question is asked only of a face with nothing over it, and no fixture has such a face that the parity pass had
-turned).
+added to the sheet the score already turns. Nine more cases came with the follow-up review below (230 fuse tests,
+3,499 in the suite). 41 defects planted in the rule as it stands after that review, one at a time, the fuse tests
+run on each: 38 are caught. The three let through: dropping `openOver > 0` from the verdict (the quarter already
+asks for it unless a sheet has no down-facing face at all; it guards the share's division); winding the group's own
+ray tree as authored instead of as the direction pass found it (no fixture has a face on a front that the parity
+pass had turned); and turning a face on a front where it also has a twin behind it (a twin behind lies off the
+face's plane and a front lies within a hair of it, so the two meet only in a band of two millionths of the model's
+height).
 
 **What the tests do not pin.** The exact levelness (-0.8: any value between about -0.86 and -0.06 passes them),
 the rim cut at -0.5, and the size of the floor margin.
@@ -5822,6 +5825,13 @@ Four cases put a BLEND or MASK patch in the deck's plane, inside or outside its 
 already passed; the two inside-group cases kept the deck facing down because the group's ray tree included
 transparent faces while the file's ray tree excluded them. Both trees now exclude those faces. The seven cases
 in `GlbFuseTests` comprise five regressions and two passing controls.
+
+Checked afterwards (2026-12-02): the suite's 3,497 at that commit reproduced; the 34 ships fused again, 32 byte for
+byte as master's and the brig and HMS Roberts byte for byte as the push before it. Ten defects planted on the
+follow-up's own lines: nine caught. The one let through was the ray's end in the tree of the group's own faces: in
+the two cases with a ceiling, the ceiling is never in the fuse group, and it covers only the plate that lies on the
+patch. `A_ceiling_far_over_a_covered_face_is_not_the_front_it_lies_on` (two rows: the ceiling in the group and
+outside it) reaches over a plate that lies on nothing, and that plate must turn with its sheet.
 
 **What this changes on purpose, against an earlier decision.**
 `A_level_plate_authored_facing_down_is_left_to_the_evidence` (2026-09-20, after the frigate's "flat blanket": two

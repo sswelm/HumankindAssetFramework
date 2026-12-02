@@ -1988,6 +1988,28 @@ public class GlbFuseTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_ceiling_far_over_a_covered_face_is_not_the_front_it_lies_on(bool ceilingInGroup)
+    {
+        // The ceiling reaches over the third plate too, which lies on nothing. The ray that asks for a front ends a
+        // hair over the face's plane, in the tree of the group's own faces as in the tree of the rest of the file:
+        // the third plate turns with its sheet, and only the plate on the patch keeps its winding.
+        var parts = new List<Part>();
+        for (int i = 0; i < 4; i++) parts.Add(Level("Deck", 10 * i, 10 * i + 10, 1, 5, 0.5f, down: true));
+        parts.Add(Level("Deck", 9, 21, 0.5f, 5.5f, 0.5f, down: false));
+        parts.Add(Level("Deck", 9, 31, 0.5f, 5.5f, 2f, down: false));
+        parts.Add(Level("Bottom", 0, 40, 0, 6, -5f, down: true));
+        parts.Add(Quad("Sail", 0, 20, 5, 40, 0));
+        var r = GlbDisconnectedParts.FuseNodes(BuildGlb(parts.ToArray()), Enumerable.Range(0, ceilingInGroup ? 6 : 5).ToArray(), 0.0005);
+        Assert.Contains(r.Details, d => d.StartsWith("decks wound down: 1", StringComparison.Ordinal));
+        var down = FusedFaces(r, "Deck_Fused").Where(f => f.n[1] < 0).ToList();
+        Assert.Equal(2, down.Count);
+        Assert.All(down, f => Assert.InRange(f.c[0], 10.0, 20.0));
+        Assert.Equal(6, r.FacesRewound);
+    }
+
+    [Theory]
     [InlineData("BLEND", false)]
     [InlineData("BLEND", true)]
     [InlineData("MASK", false)]
