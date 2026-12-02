@@ -34,7 +34,8 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   - Two large plates that meet at less than 65° (a sloped glacis on a hull side) are rounded into each other. Leave
     such a part at 0, or cut it apart in the Model Cutter and give the halves their own roles.
   - The added vertices count against the unit's budget like any others.
-  - The four rope tiers ignore a negative value.
+  - Rigging, Shroud, Railing and Chain only reduce. Their sliders share the other dials' track, so every zero sits
+    at the same place; left of zero they stay at 0.
   - Like the reduce tiers, the pass's weld drops a face lying exactly on another one (the back of a doubled sheet):
     none on the Barbaros' gunhouses, 861 of 2,178 faces on one of its undecided parts.
 

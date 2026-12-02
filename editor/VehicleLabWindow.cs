@@ -409,6 +409,12 @@ public class VehicleLabWindow : EditorWindow
         "tube more than the dial's -100 gives (fuse it with its neighbours). The Generate log prints what was added, or the " +
         "dial the smallest step needs.";
     static GUIContent WeldDial(string label, string tip) => new GUIContent(label, tip + AddDialTip);
+    // The four rope tiers only reduce. Their sliders are drawn on the weld tiers' track all the same (user, 2026-12-02: "why is
+    // railing reduce at 0 all the way to the left and not in the middle like all other reduce sliders?"), so every dial's 0
+    // sits at the same place; left of 0 the value stays 0.
+    const string RopeDialTip = "\n\nThis tier only reduces: left of 0 the dial stays at 0 (ropes, railings and chains have no surface to round).";
+    static float RopeDial(GUIContent label, float value)
+        => Mathf.Max(0f, EditorGUILayout.Slider(new GUIContent(label.text, label.tooltip + RopeDialTip), Mathf.Max(0f, value), ReduceDialMin, 95f));
     // Visibility switch (probe's escape-ray verdict): All / External / Interior. Interior = never visible from any
     // outside direction — the strip candidates (mark them Ignore to reclaim triangle budget for visible surfaces).
     [SerializeField] int visFilter;
@@ -1103,7 +1109,7 @@ public class VehicleLabWindow : EditorWindow
                         "For a source whose winding ships partly INVERTED — you see through the near hull wall from outside while the far wall's interior renders. On: islands that provably face the hull's interior (inverted side planking) are REVERSED at export — no extra triangles; everything else keeps the artist's winding, as do marked Sail, Oar, Rudder and Preserve meshes. A Flip-marked part composes with this as an XOR (per island): where this fix flips, the Flip mark cancels it back. Sails are a ROLE (dropdown): mark the canvas instead of relying on any detection — marked sails are always double-sided and hide at idle. " +
                         "The ⟲ row marks show each part the fix WOULD reverse, on or off — computed at Probe with the same island scoring, against the whole model's axis (Generate re-judges each merged role mesh against its own axis). The probe judges in the Orientation dialed AT PROBE TIME (it is passed along and applied to the classification math), so after changing Orientation, re-Probe and the verdicts follow."), fixInsideOut);
                     EditorGUILayout.LabelField("  Reduction cuts marked parts at Generate (seams welded, then collapse; Rigging: dissolve + collapse) — the previews and the bake all see the slim mesh. The Generate log prints each part's real before/after.", EditorStyles.miniLabel);
-                    EditorGUILayout.LabelField("  A NEGATIVE dial adds vertices instead and rounds the part (a dome of flat panels, a faceted funnel): -50 = up to 50 % more. Not on Rigging, Shroud, Railing and Chain.", EditorStyles.miniLabel);
+                    EditorGUILayout.LabelField("  A NEGATIVE dial adds vertices instead and rounds the part (a dome of flat panels, a faceted funnel): -50 = up to 50 % more, -100 at most. Rigging, Shroud, Railing and Chain only reduce: left of 0 they stay at 0.", EditorStyles.miniLabel);
                     using (new EditorGUI.DisabledScope(nDef == 0))
                         defaultReducePct = EditorGUILayout.Slider(WeldDial("Default reduce (%)",
                             "The CATCH-ALL tier (2026-09-19): every part still marked Default — nothing chosen for it — " +
@@ -1114,32 +1120,32 @@ public class VehicleLabWindow : EditorWindow
                             "watch the Generate log. 0 = untouched."),
                             defaultReducePct, ReduceDialMin, 95f);
                     using (new EditorGUI.DisabledScope(nRig == 0))
-                        riggingReducePct = EditorGUILayout.Slider(new GUIContent("Rigging reduce (%)",
+                        riggingReducePct = RopeDial(new GUIContent("Rigging reduce (%)",
                             "Percentage of vertices REMOVED from Rigging-marked parts at Generate (dissolve + collapse on the raw mesh — ropes thin to lines, at the " +
                             "source — every preview and the bake see the slim mesh). Rope/line geometry is dense but barely " +
                             "visible at game distance; mark it Rigging in the dropdown and dial how hard to cut. 0 = untouched."),
-                            riggingReducePct, 0f, 95f);
+                            riggingReducePct);
                     using (new EditorGUI.DisabledScope(nShr == 0))
-                        shroudReducePct = EditorGUILayout.Slider(new GUIContent("Shroud reduce (%)",
+                        shroudReducePct = RopeDial(new GUIContent("Shroud reduce (%)",
                             "The STANDING rigging's own dial — shrouds, stays, ratlines. Cut like Rigging (dissolve + collapse on the " +
                             "raw mesh, no weld: ropes thin to lines) but separately, because ratlines are the densest geometry on a " +
                             "sailing ship and usually want a harder cut than the running rigging. Shroud parts never ride the Sail " +
                             "bone: they hold the mast up and stay standing while the canvas gathers. 0 = untouched."),
-                            shroudReducePct, 0f, 95f);
+                            shroudReducePct);
                     using (new EditorGUI.DisabledScope(nRai == 0))
-                        railingReducePct = EditorGUILayout.Slider(new GUIContent("Railing reduce (%)",
+                        railingReducePct = RopeDial(new GUIContent("Railing reduce (%)",
                             "The Railing parts' own dial - deck railings, stanchions, guard wires, ladders. Hundreds of thin posts " +
                             "and lines that read as a faint line at game distance. Cut like Rigging and Shroud (dissolve + collapse on " +
                             "the raw mesh, no weld: posts thin to lines) but separately, so the railings can take a harder cut than " +
                             "the structure they stand on. Mark parts Railing in the dropdown (or press A). 0 = untouched."),
-                            railingReducePct, 0f, 95f);
+                            railingReducePct);
                     using (new EditorGUI.DisabledScope(nCha == 0))
-                        chainReducePct = EditorGUILayout.Slider(new GUIContent("Chain reduce (%)",
+                        chainReducePct = RopeDial(new GUIContent("Chain reduce (%)",
                             "The Chain parts' own dial - anchor chains and chain cables. Links by the hundred, each a tiny closed " +
                             "ring, that read as one thin line at game distance. Cut like Rigging, Shroud and Railing (dissolve + " +
                             "collapse on the raw mesh, no weld) but separately, so the chains can take a harder cut than the " +
                             "railings beside them. Mark parts Chain in the dropdown (or press N). 0 = untouched."),
-                            chainReducePct, 0f, 95f);
+                            chainReducePct);
                     using (new EditorGUI.DisabledScope(nTur == 0))
                         turretReducePct = EditorGUILayout.Slider(WeldDial("Turret reduce (%)",
                             "The Turret parts' own reduction tier (everything on the Turret bone). A ripped turret carries hatches, " +
