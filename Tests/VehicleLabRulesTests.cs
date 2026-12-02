@@ -560,6 +560,8 @@ namespace HumankindAssetFramework.Tests
         [InlineData(-25.04f, 125000L)]
         [InlineData(25.06f, 74900L)]
         [InlineData(25.04f, 75000L)]
+        [InlineData(-25.25f, 125300L)]
+        [InlineData(25.25f, 74700L)]
         public void Verify_uses_the_dial_sent_to_Generate_for_the_vertex_count(float pct, long expected)
             => Assert.Equal(expected, VehicleLabRules.ProjectedVerts(100000, false, pct));
 

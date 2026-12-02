@@ -251,7 +251,7 @@ class Metrics(unittest.TestCase):
 
     def test_projection_uses_the_dial_sent_to_generate(self):
         parts = [{"model": "m", "role": "Body", "recipe_verts": "100000", "verts": "1"}]
-        for dial, expected in ((-25.06, 125100), (-25.04, 125000), (25.06, 74900), (25.04, 75000)):
+        for dial, expected in ((-25.06, 125100), (-25.04, 125000), (25.06, 74900), (25.04, 75000), (-25.25, 125300), (25.25, 74700)):
             with self.subTest(dial=dial):
                 self.assertAlmostEqual(expected, evaluate.projection(parts, "m", {"bodyReducePct": dial}))
 

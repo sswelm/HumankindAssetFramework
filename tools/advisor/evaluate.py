@@ -39,6 +39,7 @@ import statistics
 import sys
 from collections import Counter, defaultdict
 from copy import deepcopy
+from decimal import Decimal, ROUND_HALF_UP
 
 # The Vehicle Lab's reduce tiers (VehicleLabWindow.Tier(...)): a role not listed is baked unreduced; Ignore is dropped.
 ROLE_DIAL = {"Default": "defaultReducePct", "Rigging": "riggingReducePct", "Shroud": "shroudReducePct", "Railing": "railingReducePct", "Chain": "chainReducePct", "Deck": "deckReducePct", "Structure": "structureReducePct",
@@ -364,7 +365,8 @@ def projection(parts, model, dials):
         # one decimal); a weld tier below zero ADDS (at most), the four rope tiers stop at 0
         rope = d in ("riggingReducePct", "shroudReducePct", "railingReducePct", "chainReducePct")
         pct = min(95.0, max(0.0 if rope else -100.0, pct))
-        sent = float("%.1f" % pct)
+        # VehicleRigArgLine's custom "0.#" format rounds exact halves away from zero (25.25 -> 25.3).
+        sent = float(Decimal(str(pct)).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
         verts += v * (1.0 - sent / 100.0) if sent > 0.5 or (sent < -0.5 and not rope) else v
     return verts if seen else None
 
