@@ -103,5 +103,43 @@ class CompareVehicleProbeTests(unittest.TestCase):
                     self.assertIn("duplicate " + kind, result.stdout)
 
 
+class CompareGlbCountsTests(unittest.TestCase):
+    """tools/glb-reader-drill/compare.py, the GLB reader and writer drills' comparison (the same gate's row protocol)."""
+    SCRIPT = Path(__file__).parents[1] / "tools" / "glb-reader-drill" / "compare.py"
+
+    @staticmethod
+    def file_row(name, durations, spans):
+        return ("FILE\t%s\ttris=2\tmaterials=1\tblendermaterials=1\tblenderimages=0\timages=0\tjoints=0\tanimations=1\tdurations=%s"
+                "\tbbox=0,0,0,1,1,1\tarea=1.00000\tcentroid=0.5,0.5,0.5\tnsum=0,0,1\tbones=\tsorteddurations=%s\n" % (name, durations, spans))
+
+    def compare(self, left, right, *flags):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = [Path(tmp) / "left.txt", Path(tmp) / "right.txt"]
+            for path, content in zip(paths, (left, right)):
+                path.write_text(content, encoding="utf-8")
+            result = subprocess.run([sys.executable, str(self.SCRIPT), *map(str, paths), *flags], capture_output=True, text=True)
+        self.assertNotIn("Traceback", result.stderr)
+        return result
+
+    def test_a_clip_that_starts_late_equals_its_own_written_copy(self):
+        # 2026-12-02, the fused Barbaros: one take whose only key sits at frame 2. Its span is 0, its largest key time
+        # 0.083. File against file the comparison read the right side's largest time and failed a file against itself.
+        row = self.file_row("D:/m/ship.glb", "0.083", "0.000")
+        result = self.compare(row, self.file_row("C:/t/written/ship.glb", "0.083", "0.000"), "--right-tag", "FILE", "--basename")
+        self.assertEqual(0, result.returncode, result.stdout)
+        # a written copy whose span really changed is still caught, and the message names the other FILE, not Blender
+        result = self.compare(row, self.file_row("C:/t/written/ship.glb", "0.583", "0.500"), "--right-tag", "FILE", "--basename")
+        self.assertEqual(1, result.returncode, result.stdout)
+        self.assertIn("distinct animation spans differ: C# 0.000 vs the other file 0.500", result.stdout)
+
+    def test_blenders_line_states_its_spans_as_durations(self):
+        blender = "BLENDER\tD:/m/ship.glb\ttris=2\tmaterials=1\timages=0\tjoints=0\tanimations=1\tms=5\tbbox=0,0,0,1,1,1\tarea=1.00000\tcentroid=0.5,0.5,0.5\tnsum=0,0,1\tbones=\tdurations=%s\n"
+        row = self.file_row("D:/m/ship.glb", "0.083", "0.000")
+        self.assertEqual(0, self.compare(row, blender % "0.000").returncode)
+        result = self.compare(row, blender % "0.500")
+        self.assertEqual(1, result.returncode, result.stdout)
+        self.assertIn("vs Blender 0.500", result.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

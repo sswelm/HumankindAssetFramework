@@ -28,6 +28,47 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   questions through two seams on the window: 25 checks pass, and on the code before the fix the same run fails 20, among
   them "the Centurion's recipe now names .../BARBAROS_fused.glb". The rule sits in a file of its own, outside the
   parity stamp's files.
+- **Vehicle Lab: a negative reduce dial adds vertices - the ADD pass (2026-12-02).** The Barbaros arrived optimised
+  too far: each gunhouse a dome of eight flat panels, 573 welded vertices. The user asked for "the opposite of reduce
+  ... a negative value to add vertices that smooth the object". A weld tier's dial now reads -100..95 (`_reduce_dial`;
+  the four rope tiers stay 0..95), and below -0.5 the tier runs `_add_vertices` instead of the weld and the decimate.
+  How it was chosen, on textured renders of the real ship:
+  - **The old vertices stay.** A model reduced by somebody else has its vertices on the surface it was cut from, so a
+    scheme that averages them (Loop, Catmull-Clark) would shrink the gunhouse off its deck. New vertices go on a cubic
+    between two old ones.
+  - **Blender's own smooth subdivide was not usable**: it bends every edge by its vertices' single normals, which
+    rounds a box and scallops a flat rim. Here a smooth edge follows the normals of its ends' fans of faces (weighted
+    by face area times corner angle), and a hard edge - over 65 degrees, an open border, more than two faces - follows
+    the outline the hard edges draw, corners kept.
+  - **A threshold alone dented the dome**: of a stack of thin rings at its foot, some fell above the cut and some
+    below. The selection now takes, with every edge above the threshold, the edges at its ends down to half of it, and
+    theirs in turn; the threshold is the lowest whose selection fits the dial.
+    On a small regular part that rule makes one group of nearly the whole part (a clean dome of 33 vertices got 8 of
+    its 33 at -100, an ellipsoid of 41 none). So a pass that finds no fitting group while a quarter of the dial is
+    still unspent groups within 25 %, then within 10 %: whole rings of eight on a regular dome. It is a fallback, not
+    the rule: with the narrower groups from the start, the Barbaros' gunhouse at -50 showed a faint crease along its
+    foot that the first rule does not.
+  - **The first prototype tore the turret apart.** `bmesh.ops.subdivide_edges` makes its new vertices in edge order
+    whatever order it is handed; the prototype moved them in the order of its own list.
+  The arithmetic is plain doubles in a fixed order (the corner angle from a polynomial arctangent, not the C
+  runtime's), so `BlenderVehicleRig.AddPlan` repeats the script to the bit; the cut and the triangulation are the
+  operators already ported (`BlenderSubdivide`, `BlenderPolyfill`). Twelve `fx_a_` fixtures hold the two sides
+  together in the vehicle_rig drill.
+  The dial ended at -300 for an afternoon. The user tried -25 on the gunhouses ("it already looks pretty smooth") and set
+  the end at -100: "considering the effect of -25 is huge, I think -100 should be the max smoothing setting". What that
+  costs: a small regular part on its own whose smallest step is more than its own vertex count (a lone eight-sided tube:
+  24 against 16) can no longer be rounded; its line says so, and fusing it with its neighbours is the way.
+  From the review of the pass (two readers, neither found an input where script and port part ways): a part's line
+  now ends in what happened - `vertices added`, `none added: the smallest step is N vertices, a dial of -P%`, or `none
+  added: nothing to round`; the Lab refuses a Blender run whose project script has no ADD pass (the old script clamps
+  the dial to 0 in silence); the gate and Verify read the dial as the argument line sends it (`VehicleLabRules`); and
+  fixtures for the roles the later stages read (oars, a wheel, a sail, a window, a Flip part), a needle face and a
+  doubled sheet. Known and left: an edge beside a face of no area stays a straight chord; the weld drops the back of
+  a sheet modelled as two coincident faces, exactly as the reduce tiers' weld does (12,008 of the Barbaros' 183,014
+  faces under either weld, none on the gunhouses); a static .fbx with quads may reach the pass through two
+  different triangulations on the two backends, as it would the reduce tiers (read from the code, not measured).
+  The PR review also corrected the script guard to allow the source-skeleton fast path (where dials are inert), and
+  made Verify and the advisor calculate their vertex projection with the rounded dial Generate receives.
 
 - **The temp sweep tests no longer fail a push because the shell is slow (2026-12-02).** This machine falls now
   and then into a state where `bash.exe` takes 0.5 to 0.9 s to start instead of 0.02 (a reboot clears it). The test's
@@ -43,6 +84,7 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     passes. Fourteen of fifteen planted defects caught; the fifteenth removed a check nothing reached. Six more
     cases (20). The other shell tests keep their fixed limits; they are named in
     [docs/Testing.md](docs/Testing.md).
+
 - **Vehicle Lab: Generate re-probes a source that changed since Probe (2026-11-27).** On the Skarv, the Model
   Fuser re-fused the Raw model after a Probe, and the fused group `Fused_P_Material2_11` (marked Wheel) became
   `Fused_P_Material2_11_Part_001`. Generate still used the probed names and stopped with `VEHICLE ERROR: part
