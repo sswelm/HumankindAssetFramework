@@ -193,6 +193,68 @@ public class VehicleRigAddPassTests
         Assert.Empty(BlenderVehicleRig.AddPlan(sq, sf, EV, EFn, EF1, EF2, All(EFn.Length, true), true, 1000, 1e-4, out _, out _));
     }
 
+    /// <summary>A welded dome as a stage mesh: 3 rings of n flat panels and an apex, radius 1 (25 vertices at n = 8).</summary>
+    static BlenderRigAnim.MeshData DomeMesh(int n = 8)
+    {
+        var P = new List<float>();
+        for (int k = 0; k < 3; k++)
+        {
+            double a = 30.0 * k * Math.PI / 180.0;
+            for (int i = 0; i < n; i++) { P.Add((float)(Math.Cos(a) * Math.Cos(2 * Math.PI * i / n))); P.Add((float)(Math.Cos(a) * Math.Sin(2 * Math.PI * i / n))); P.Add((float)Math.Sin(a)); }
+        }
+        P.AddRange(new[] { 0f, 0f, 1f });
+        var FV = new List<int>();
+        for (int k = 0; k < 2; k++)
+            for (int i = 0; i < n; i++) { int j = (i + 1) % n; FV.AddRange(new[] { k * n + i, k * n + j, (k + 1) * n + j, k * n + i, (k + 1) * n + j, (k + 1) * n + i }); }
+        for (int i = 0; i < n; i++) FV.AddRange(new[] { 2 * n + i, 2 * n + (i + 1) % n, 3 * n });
+        Edges(FV.ToArray(), out var EV, out _, out _, out _);
+        return new BlenderRigAnim.MeshData { Vertices = 3 * n + 1, Positions = P.ToArray(), Faces = FV.ToArray(), FaceMaterial = new int[FV.Count / 3], FaceSharp = new bool[FV.Count / 3], Edges = EV };
+    }
+
+    [Fact]
+    public void A_dial_nearly_spent_is_left_alone_and_a_dial_too_small_still_marks_the_hard_edges()
+    {
+        // the regular dome at -150: 37 vertices to spend. The first pass may relax (the whole dial is unspent) and takes four
+        // whole rings, 32. Five are left, less than a quarter of 37: the part is left as it is. A relaxed second pass would
+        // put those five into PART of a ring (the cut dome's rings no longer agree to the last bit) - the crease this rule is for.
+        var o = new BlenderRigAnim.SceneObject { Name = "Dome", Type = "MESH", Mesh = DomeMesh() };
+        BlenderVehicleRig.AddVertices(o, -150.0, out int v0, out int v1, out int target, null);
+        Assert.Equal((25, 57, 62), (v0, v1, target));
+        Assert.Equal(57, o.Mesh.Vertices); Assert.DoesNotContain(true, o.Mesh.FaceSharp);
+        var d = DomeMesh(); Assert.Equal(32, BlenderVehicleRig.AddPass(ref d, true, 37, 2e-4, true));
+        var strict = d; Assert.Equal(0, BlenderVehicleRig.AddPass(ref strict, false, 5, 2e-4, false));
+        var relaxed = d; Assert.Equal(5, BlenderVehicleRig.AddPass(ref relaxed, false, 5, 2e-4, true));   // what relaxing to the end would add
+        // -180: 45 to spend, the first grouping fits at once (40), and the 5 left are again under a quarter
+        o = new BlenderRigAnim.SceneObject { Name = "Dome", Type = "MESH", Mesh = DomeMesh() };
+        BlenderVehicleRig.AddVertices(o, -180.0, out v0, out v1, out target, null);
+        Assert.Equal((25, 65, 70), (v0, v1, target));
+        // -100: 25 to spend, three whole rings (24) in the relaxed first pass
+        o = new BlenderRigAnim.SceneObject { Name = "Dome", Type = "MESH", Mesh = DomeMesh() };
+        BlenderVehicleRig.AddVertices(o, -100.0, out v0, out v1, out target, null);
+        Assert.Equal((25, 49, 50), (v0, v1, target));
+        // a four-sided tube at -1: 8 vertices, a target of 8, nothing to spend - the first pass still runs, so the four
+        // uprights (90 degrees) are hard under the smooth faces instead of the whole part shading round
+        o = new BlenderRigAnim.SceneObject { Name = "Box", Type = "MESH", Mesh = TubeMesh(4) };
+        BlenderVehicleRig.AddVertices(o, -1.0, out v0, out v1, out target, null);
+        Assert.Equal((8, 8, 8), (v0, v1, target));
+        Assert.NotNull(o.Mesh.EdgeSharp); Assert.Equal(4, o.Mesh.EdgeSharp.Count(x => x)); Assert.DoesNotContain(true, o.Mesh.FaceSharp);
+        // the weld distance is 1e-5 of the part's largest extent (2 here): an apex twin 1e-5 away is the apex, one 1e-4 away is not
+        foreach (var (gap, welded) in new[] { (1e-5f, 25), (1e-4f, 26) })
+        {
+            var m = DomeMesh(); m.Positions = m.Positions.Concat(new[] { 0f, 0f, 1f + gap }).ToArray(); m.Vertices = 26;
+            m.Faces[m.Faces.Length - 1] = 25;   // the last panel's apex corner
+            Edges(m.Faces, out var ev, out _, out _, out _); m.Edges = ev;
+            o = new BlenderRigAnim.SceneObject { Name = "Dome", Type = "MESH", Mesh = m };
+            BlenderVehicleRig.AddVertices(o, -1.0, out v0, out v1, out target, null);
+            Assert.Equal(welded, v0);
+        }
+        // the file's custom normals are dropped with the first step
+        var withNormals = TubeMesh(8); withNormals.CustomNormal = new short[2 * withNormals.Faces.Length];
+        o = new BlenderRigAnim.SceneObject { Name = "Tube", Type = "MESH", Mesh = withNormals };
+        BlenderVehicleRig.AddVertices(o, -150.0, out v0, out v1, out target, null);
+        Assert.Equal((16, 40, 40), (v0, v1, target)); Assert.Null(o.Mesh.CustomNormal); Assert.NotNull(withNormals.CustomNormal);
+    }
+
     /// <summary>The tube as a stage mesh: float positions, per-corner UVs (u around, v up), the edge list.</summary>
     static BlenderRigAnim.MeshData TubeMesh(int n)
     {

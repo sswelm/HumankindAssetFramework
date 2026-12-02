@@ -497,7 +497,7 @@ public static partial class BlenderVehicleRig
 
     /// <summary>vehicle_rig.py's _add_vertices: a weld tier at a negative dial on one part - the welded count, the final count
     /// and the dial's target.</summary>
-    static void AddVertices(BlenderRigAnim.SceneObject o, double pct, out int v0, out int v1, out int target, Action checkpoint)
+    internal static void AddVertices(BlenderRigAnim.SceneObject o, double pct, out int v0, out int v1, out int target, Action checkpoint)
     {
         // max(o.dimensions) or 1.0: the bounds as last evaluated, as the weld tiers read them
         float[] mn, mx;
