@@ -730,7 +730,22 @@ windows. **Deep dive:**
   underside the score called inside-out and turned up, see-through from below; a deck wound the wrong way has the
   sky above it, and the room under a deck ends on the hull's bottom, which is low by construction). Only distances
   are read, never which way the thing above or below faces: a group's own faces carry whatever the passes have
-  already done to them, and the source's own winding is what is in question. A part *double-sided by duplication* (every
+  already done to them, and the source's own winding is what is in question. **A deck wound down that the score
+  would keep is turned up** (0.5.7): below the belly line a face pointing down points away from it, so a level
+  sheet authored facing down there read as outward and stayed see-through from above (a brig with its belly line
+  at 7.45 and its weather deck at 4.51). A level sheet facing down above the model's floor is therefore asked what
+  its down-facing faces show from above, against the whole model, each at its centroid. Nothing over a face and
+  something beneath it is a vote to turn; the other skin of a slab close behind it, or nothing over it and nothing
+  beneath it, a vote to keep. The sheet is turned when the surface voting to turn is three times the surface voting
+  to keep and at least a quarter of the sheet's down-facing surface. A face with anything else over it does not
+  vote (a sail overhead counts), nor does a rim; a face lying on one that already shows the sky its front does not
+  vote and keeps its winding when its sheet is turned; an underside just kept is not asked again. The sheet's line
+  reads `reversed whole (a deck wound down: N of M down-facing faces, P% of that surface, lie open to the sky with
+  the model beneath them)` and a `decks wound down:` line counts the sheets. A plate authored facing down on purpose
+  over a deck, to be seen from below, is the same picture and is turned up as well, as it already was above the
+  belly line: the Model Cutter's X mark removes one that is in the way, and the Vehicle Lab's Flip role turns a part
+  back. The rule does not reach a sheet under cover, a deck that carries its rim in its sheet, or one thick enough
+  for the volume to judge. A part *double-sided by duplication* (every
   face twice, wound both ways) is kept as two copies through the weld, so each is judged and emitted whole — welded
   together they made four-face edges everywhere and an importer then dropped one copy at random. **Hidden twins are left out** (0.5.7, at weld 0 only; with a non-zero weld the report says the pass was not run): where a face lies
   exactly on a face wound the other way — a ceiling under the deck laid on it, the inner copy of a doubled mast — and no

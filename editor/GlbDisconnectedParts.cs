@@ -1810,7 +1810,7 @@ public static partial class GlbDisconnectedParts
         public string LargestIslands, StitchedLine, RewoundByPart, Timing, FrameLine;
         public string MirroredLine;   // the mirrored-part check's verdicts (null unless the check ran with the option on)
         public string HiddenTwinsLine;   // what the hidden-twin pass removed and kept (null unless it found a candidate)
-        public string TwinsLine, TwinsRestoredLine, AsAuthoredLine, FromAboveLine, UndersideLine;   // doubled-face diagnostics (null unless found) - appended AFTER the summary, which the Workshop shows as Details[0] (review of PR #82, P3)
+        public string TwinsLine, TwinsRestoredLine, AsAuthoredLine, FromAboveLine, UndersideLine, DeckDownLine;   // doubled-face diagnostics (null unless found) - appended AFTER the summary, which the Workshop shows as Details[0] (review of PR #82, P3)
         public int MirroredJudgedUndo, MirroredJudgedKeep, MirroredParts;   // this group's evidence, pooled across the run by FuseGroups
         public int MirroredStillParts, MirroredStillFaces;   // option off: mirrored parts (and their faces) the gather reversed and no winding pass turned back
         public IList<int> NodeIndices; public string FusedName; public bool CheckMirrored;   // enough to re-plan the group once the run's verdict is known
@@ -2576,6 +2576,51 @@ public static partial class GlbDisconnectedParts
             if (v == 0) exposedMemo[at] = v = double.IsPositiveInfinity(Column(f, fromAbove, null)) ? (sbyte)1 : (sbyte)-1;
             return v > 0;
         }
+        // DOES THE FACE LIE ON A FRONT? (2026-12-01, review of PR #330.) The column above cannot say: what is nearer than
+        // its skin is no occluder to it, which is right for a face asking about itself and its own doubled copy, and wrong
+        // for a plate lying in the plane of a deck. So a ray goes straight up from a hair BENEATH the face's centroid,
+        // through two ray trees in which a ray stops only on a triangle that shows its front the way the ray goes - here,
+        // one facing up (TriBvh.Hits):
+        //   * the group's own faces, where the weld has put them and wound as they stood when the direction pass began
+        //     (`flipAtJudge`, taken before the first sheet is judged). Not as the sheets judged so far have left them:
+        //     the answer must not depend on which sheet came first. The asking face faces down in that tree, so it does
+        //     not stop its own ray. Built on first use: most groups never ask.
+        //   * every other node of the file, as stored (the fuse's one ray tree, the hidden-twin pass's; alpha-tested
+        //     and blended runs left out, this group's own nodes skipped where the tree holds them).
+        // The ray is bounded to a hair on either side of the face's plane: twice the column's skin. This also lets a
+        // covered face keep its winding when another part of its sheet votes to turn; a distant ceiling is not a
+        // coplanar front. Alpha-tested and blended faces cannot supply that front in either tree.
+        bool[] flipAtJudge = null; TriBvh ownFronts = null; object ownFrontsGate = new object(); bool[] ownNodeSkip = null;
+        bool LiesOnAFront(int f)
+        {
+            Vec3 c = FScale(FAdd(FAdd(P(f, 0), P(f, 1)), P(f, 2)), 1.0 / 3.0);
+            EnsureOccluders();
+            double hair = 2e-6 * Math.Max(1.0, modelTop - modelBottom);
+            TriBvh own = System.Threading.Volatile.Read(ref ownFronts);
+            if (own == null) lock (ownFrontsGate)
+            {
+                if (ownFronts == null)
+                {
+                    var corners = new double[9 * faceCount]; var nonOpaque = new bool[faceCount];
+                    var materialsAtJudge = root["materials"] as JArray;
+                    for (int g = 0; g < faceCount; g++)
+                    {
+                        nonOpaque[g] = MaterialUsesAlpha(materialsAtJudge, mat[tris[g * 3]]);
+                        for (int k = 0; k < 3; k++)
+                        {
+                            Vec3 v = P(g, flipAtJudge[g] && k > 0 ? 3 - k : k);
+                            corners[9 * g + 3 * k] = v.X; corners[9 * g + 3 * k + 1] = v.Y; corners[9 * g + 3 * k + 2] = v.Z;
+                        }
+                    }
+                    var skipNodes = new bool[nodes.Count]; foreach (int ni in picked) if (ni >= 0 && ni < skipNodes.Length) skipNodes[ni] = true;
+                    ownNodeSkip = skipNodes;
+                    System.Threading.Volatile.Write(ref ownFronts, new TriBvh(new[] { corners }, nonOpaque, rounding));   // published last
+                }
+                own = ownFronts;
+            }
+            if (own.Blocked(c.X, c.Y - hair, c.Z, 0, 1, 0, null, null, 2 * hair)) return true;
+            return fileCache.RayTree().Blocked(c.X, c.Y - hair, c.Z, 0, 1, 0, ownNodeSkip, null, 2 * hair);
+        }
         // The same whole-model exposure question for the broadside. Build its length/height grid only when
         // a parity minority or a negative open-volume verdict would reverse a side plate.
         static double Horizontal(Vec3 p, int axis) => axis == 0 ? p.X : p.Z;
@@ -2960,6 +3005,7 @@ public static partial class GlbDisconnectedParts
         // the twin statistics of every island, measured BEFORE any direction flip (an island turned earlier in the loop
         // would present same-way normals to its twin island — the inner skin saw an already-turned outer skin)
         var twinStats = new int[sheets.Count][];
+        var deckDownSheet = new bool[sheets.Count];   // sheets the deck-wound-down rule turned; each sheet writes its own entry
         var twinDist = new double[sheets.Count]; var twinStraight = new double[sheets.Count];   // for the sheet's report line: mean twin distance as a fraction of the reach, mean |along| / distance (1 = straight in front or behind) — a skin reads ≤ 0.35 and ~0.9, a neighbour 0.7+
         // ENCLOSURE evidence (review of 7307fe2: six inward cubes around a seventh across air gaps gave the centre a twin
         // behind every face): the twins behind a cavity shell all belong to ONE other island whose bounding box contains
@@ -3127,6 +3173,7 @@ public static partial class GlbDisconnectedParts
             // review of a043f8e). Only an enclosed island may veto a volume reversal.
             bool enclosed = twinBehind * 10 >= isl.Count * 9 && enclosingIsland[ii] >= 0;   // …AND one enclosing island holds those twins and boxes this one in
             bool reverse = false, asAuthored = false, reversalVetoed = false; string vetoNote = "";
+            bool deckRule = false; List<int> keptOnFront = null;   // the deck-wound-down rule turned this sheet; its faces that lie on a front and keep their winding
             if (notOrientable[ii]) { }   // kept as authored means KEPT: no whole-island reversal either — a volume or score read off a surface with no consistent winding is noise (review of 0097bd5: the reversed Möbius band came back "6 of 6 rewound")
             // the twin rule is a TIE-BREAKER (review of 9cacd9f): from inside a gap, air between two solids looks exactly
             // like a skin of material, so four cubes 5 mm apart read "twin in front" on every facing side. A closed
@@ -3243,6 +3290,83 @@ public static partial class GlbDisconnectedParts
                         else if (insideBelow > 0)
                             vetoNote = string.Format(System.Globalization.CultureInfo.InvariantCulture, " (not an underside: {0} of {1} down-facing faces have the hull's inside beneath them)", insideBelow, keepVotes + turnVotes);
                     }
+                    // A DECK WOUND DOWN THAT THE SCORE KEEPS (2026-12-01, the Bomb Ketch's brig, user: "the deck has
+                    // become transparent"). The mirror of the 2026-09-20 rule above: the belly line lies at 7.45 on a
+                    // ship whose weather deck lies at 4.51 (its masts and open sails are most of its height), and below
+                    // that line a face pointing DOWN points away from it - "outward", score +0.90, kept. The deck is
+                    // authored facing down under double-sided materials. Its volume reads +0.96 of agreement, which
+                    // would keep it too, on a thickness of 0.0082, under the 0.01 gate; it has no twin; and the last
+                    // resort left it as it was: 991 of the fused ship's 1,292 see-through ray cells from above (a grid
+                    // of 0.25). The comment below says a sheet showing its backs, "a deck authored down", is still
+                    // turned; below the belly line nothing turned it.
+                    // What a deck wound down shows is the view from above, against the whole model: its backs lie OPEN
+                    // TO THE SKY, and something lies BENEATH them - the hull it closes. Bottom plating has the decks
+                    // over it, or it is the lowest thing in its column (an open boat, a hold open to the sky): nothing
+                    // beneath, kept; and where it has a keel plank beneath it, it lies at the model's floor, which this
+                    // rule does not reach (by the sheet's mean height, as the underside rule above reads it; a sheet
+                    // level enough to be asked has no rim to speak of). So a level sheet facing down, above the floor,
+                    // that the score would keep is asked face by face, at the face's centroid:
+                    //   * nothing over it, something beneath it: a vote to turn;
+                    //   * the other skin of a slab close behind it (a twin BEHIND, the double-skin rule's evidence, read
+                    //     face by face), or nothing over it and nothing beneath it: a vote to keep;
+                    //   * it lies on a face that shows the sky its front (LiesOnAFront; a copy doubled on the same
+                    //     corners is the plainest case): no vote, and not turned with its sheet either - the pair
+                    //     already shows the sky a front, and the hidden-twin pass leaves the face out as before;
+                    //   * anything else over it: no vote. Covered is no evidence. A rim does not vote.
+                    // Turned when the surface voting to turn is three times the surface voting to keep AND a quarter of
+                    // the sheet's down-facing surface. By area: a deck is a few large faces.
+                    // WHAT THE DRILLS AND THE REVIEW OF PR #330 REFUSED, each a fixture now:
+                    //   * The Steam Frigate: a 40-face underside of a slab, 12 of its faces with the slab's top a hair
+                    //     behind them, turned whole on ONE face past the edge. Hence the twin's vote.
+                    //   * One open face turned a hundred covered ones where the slab's top lay beyond the twin reach or
+                    //     in another group, and where the slab's edge band was in the sheet the band came out facing
+                    //     INWARD (a platform's fascia). Hence the quarter. The brig's deck is open on 38 % of its
+                    //     surface, with sails over much of the rest; the reviewer's slabs on 1.5 to 7 %.
+                    //   * HMS Roberts: down-facing faces lying in the plane of an up-facing deck read as open, because
+                    //     the column does not see what is nearer than its skin. The hidden-twin pass undid the turn where
+                    //     the face lay wholly on a deck of its own group at weld 0, and nowhere else: 0.01 past the
+                    //     deck's edge, a deck in another group, any non-zero weld - each gave two surfaces facing the sky
+                    //     in one plane. Hence LiesOnAFront.
+                    //   * An UNDERSIDE the rule above has just kept is not asked again: its veto holds with up to a
+                    //     third of the sampled faces past the edge of their ceiling.
+                    //   * The veto below ("seen from above it shows more fronts than backs") counts FACES and took back
+                    //     the turn of a deck with a finely cut ledge. It is not asked of this rule's turn, which has
+                    //     asked the view from above itself, by area.
+                    // WHAT IT COSTS: a plate authored facing down ON PURPOSE over a deck, to be seen from below (the
+                    // frigate's "flat blanket"), is the same picture and is turned up, as it already was above the belly
+                    // line. The Model Cutter's X mark removes one that is in the way; the Vehicle Lab's Flip role turns
+                    // a part back. WHAT IT DOES NOT REACH: a sheet under cover (a sail overhead is cover), a sheet whose
+                    // volume is confident, a deck that carries its rim in its sheet (levelness short of -0.8).
+                    if (!reverse && !reversalVetoed && upness < -0.8 && islandY > floorY + floorMargin)
+                    {
+                        double openOver = 0, honest = 0, downArea = 0; int openFaces = 0, levelFaces = 0;
+                        foreach (int f in isl)
+                        {
+                            Vec3 nf = FaceNormal(f); double nl = FLen(nf);
+                            if (nl < 1e-12 || nf.Y > -0.5 * nl) continue;                     // a rim does not vote: the question is asked of the faces that face down
+                            levelFaces++; downArea += 0.5 * nl;
+                            if (twinBestG[f] >= 0 && twinProj[f] < 0) { honest += 0.5 * nl; continue; }   // material behind it: the underside of a slab, facing out of it
+                            if (!Exposed(f, true)) continue;                                  // something over it: no evidence
+                            if (LiesOnAFront(f)) continue;                                      // it lies on a front, not open to the sky
+                            if (Exposed(f, false)) { honest += 0.5 * nl; continue; }          // the lowest thing there: plating that honestly faces down
+                            openOver += 0.5 * nl; openFaces++;
+                        }
+                        if (openOver > 0 && openOver >= 3.0 * honest && 4.0 * openOver >= downArea)
+                        {
+                            reverse = true; deckRule = true;
+                            // Voting only asks exposed faces. Once the sheet turns, preserve EVERY down-facing face
+                            // on an opaque front, including those under cover or with a twin behind them. Only a
+                            // confirmed turn pays for these additional queries.
+                            foreach (int f in isl)
+                            {
+                                Vec3 nf = FaceNormal(f); double nl = FLen(nf);
+                                if (nl < 1e-12 || nf.Y >= 0 || !LiesOnAFront(f)) continue;
+                                if (keptOnFront == null) keptOnFront = new List<int>();
+                                keptOnFront.Add(f);
+                            }
+                            vetoNote = string.Format(System.Globalization.CultureInfo.InvariantCulture, " (a deck wound down: {0} of {1} down-facing faces, {2:0}% of that surface, lie open to the sky with the model beneath them)", openFaces, levelFaces, 100.0 * openOver / downArea);
+                        }
+                    }
                 }
                 // SEEN FROM ABOVE BEFORE REVERSED (2026-09-24, the Wespe's stern companionway, group G): a 47-face
                 // open well - walls facing into the well, floor and steps facing up, as the source has it - whose
@@ -3262,7 +3386,10 @@ public static partial class GlbDisconnectedParts
                 // wrongs cancelled (minority recoloured, then reversed back up); with the join kept, reversing it whole
                 // turned the kept faces down (18 cells). So the reversal skips the kept minority, and the veto below
                 // counts only the faces the reversal would turn.
-                if (reverse)
+                // NOT ASKED OF A DECK WOUND DOWN (2026-12-01, review of PR #330): that rule has just asked the view from
+                // above itself, by AREA, and this veto counts faces - a deck of two faces with a narrow ledge cut into six
+                // read six fronts against two backs, and the turn was taken back (64 of surface against 3.2).
+                if (reverse && !deckRule)
                 {
                     int upExposed = 0, downExposed = 0;
                     foreach (int f in isl)
@@ -3329,10 +3456,18 @@ public static partial class GlbDisconnectedParts
                 System.Threading.Interlocked.Increment(ref asAuthoredSheets);
             }
             if (reverse) foreach (int f in isl) { if (joinMinor[ii] >= 0 && parityOf[f] == joinMinor[ii]) continue; flip[f] = !flip[f]; }
+            if (reverse && deckRule)
+            {
+                // the faces of a deck wound down that lie on a front keep the winding they had (see the rule), and the sheet
+                // is marked for the count only here, where the verdict is final
+                if (keptOnFront != null) foreach (int f in keptOnFront) { if (joinMinor[ii] >= 0 && parityOf[f] == joinMinor[ii]) continue; flip[f] = !flip[f]; }
+                deckDownSheet[ii] = true;
+            }
             islandRule[ii] = string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0}, volume agreement {1:+0.00;-0.00} thickness {2:+0.0000;-0.0000}, inside-out score {3:+0.00;-0.00}, level {6:+0.00;-0.00} at y {7:0.##}{5}: {4}",
                 closed ? "closed" : "open", agreement, thickness, score, notOrientable[ii] ? "not judged" : reverse ? "reversed whole" + vetoNote : asAuthored ? "double wall, kept as authored" : reversalVetoed ? "kept" + vetoNote : "kept",
                 partnered > 0 ? string.Format(System.Globalization.CultureInfo.InvariantCulture, ", double skin {0:0}% twinned ({1} twin in front / {2} behind, at {3:0.00} of reach, {4:0.00} straight)", 100.0 * partnered / isl.Count, twinInFront, twinBehind, twinDist[ii], twinStraight[ii]) : "", upness, islandY);
         }
+        flipAtJudge = (bool[])flip.Clone();   // the winding the direction pass starts from, for LiesOnAFront: read by every sheet, changed by none
         System.Threading.Tasks.Parallel.For(0, sheets.Count, FuseParallel, JudgeSheet);
         Mark("direction");
         // TWINS KEEP THEIR AUTHORED WINDING (2026-09-24, the Wespe's gun, second cut). Kept apart, the two copies were
@@ -3414,6 +3549,12 @@ public static partial class GlbDisconnectedParts
             }
         }
         Mark("hidden twins");
+        {
+            // the sheets the deck-wound-down rule turned (each marked where its verdict was final)
+            int decksTurned = 0; foreach (bool turnedDeck in deckDownSheet) if (turnedDeck) decksTurned++;
+            if (decksTurned > 0) plan.DeckDownLine = string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                "decks wound down: {0} level sheet(s) facing down were turned up - their backs lay open to the sky with the model beneath them", decksTurned);
+        }
         for (int f = 0; f < faceCount; f++) if (flip[f] && !drop[f]) result.FacesRewound++;
         // MIRRORED PARTS STILL REVERSED (option off; review of the first cut, 2026-11-24). Counting the parts the box would
         // un-reverse said "846 parts face inward" for parts the passes above had already turned back: two mirrored closed
@@ -3640,6 +3781,7 @@ public static partial class GlbDisconnectedParts
         if (plan.AsAuthoredLine != null) result.Details.Add(plan.AsAuthoredLine);
         if (plan.FromAboveLine != null) result.Details.Add(plan.FromAboveLine);
         if (plan.UndersideLine != null) result.Details.Add(plan.UndersideLine);
+        if (plan.DeckDownLine != null) result.Details.Add(plan.DeckDownLine);
         if (plan.HiddenTwinsLine != null) result.Details.Add(plan.HiddenTwinsLine);
     }
 

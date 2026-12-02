@@ -187,7 +187,7 @@ public static partial class GlbDisconnectedParts
         //   models): welding crumples small parts into faces lying every way, and those stopped the rays of faces in
         //   plain view - on the Wespe at 2 permille, 298 of the 3,172 faces left out could still be seen from above 15
         //   degrees, one of them over 168 pixels; with fronts only, all seven of that face's points get out.
-        static bool Hits(double[] seg, int o, double ox, double oy, double oz, double dx, double dy, double dz)
+        static bool Hits(double[] seg, int o, double ox, double oy, double oz, double dx, double dy, double dz, double maxDistance)
         {
             double e1x = seg[o + 3] - seg[o], e1y = seg[o + 4] - seg[o + 1], e1z = seg[o + 5] - seg[o + 2];
             double e2x = seg[o + 6] - seg[o], e2y = seg[o + 7] - seg[o + 1], e2z = seg[o + 8] - seg[o + 2];
@@ -199,13 +199,15 @@ public static partial class GlbDisconnectedParts
             double u = (tx * px + ty * py + tz * pz) * inv; if (u < -1e-9 || u > 1 + 1e-9) return false;
             double qx = ty * e1z - tz * e1y, qy = tz * e1x - tx * e1z, qz = tx * e1y - ty * e1x;
             double v = (dx * qx + dy * qy + dz * qz) * inv; if (v < -1e-9 || u + v > 1 + 1e-9) return false;
-            return (e2x * qx + e2y * qy + e2z * qz) * inv > 0;
+            double distance = (e2x * qx + e2y * qy + e2z * qz) * inv;
+            return distance > 0 && distance <= maxDistance;
         }
 
         /// <summary>Does anything stop a ray from `o` along `d` - a triangle it meets that faces the way it goes (see Hits)?
         /// `skipSeg` leaves whole segments out (per segment),
-        /// `skipTri` triangles of the FIRST segment (per triangle); null = none.</summary>
-        public bool Blocked(double ox, double oy, double oz, double dx, double dy, double dz, bool[] skipSeg, bool[] skipTri)
+        /// `skipTri` triangles of the FIRST segment (per triangle); null = none. `maxDistance` limits the ray parameter
+        /// (a world-space distance for a unit direction); infinity preserves the unbounded visibility query.</summary>
+        public bool Blocked(double ox, double oy, double oz, double dx, double dy, double dz, bool[] skipSeg, bool[] skipTri, double maxDistance = double.PositiveInfinity)
         {
             if (Empty) return false;
             int[] st = Stack(); int sp = 0; st[sp++] = 0;
@@ -215,7 +217,7 @@ public static partial class GlbDisconnectedParts
             {
                 int node = st[--sp], b = 6 * node;
                 // the ray against the node's box (slabs), from its origin onwards
-                double t0 = 0, t1 = double.PositiveInfinity;
+                double t0 = 0, t1 = maxDistance;
                 if (flatX) { if (ox < Box[b] || ox > Box[b + 3]) continue; }
                 else { double ta = (Box[b] - ox) * ix, tb = (Box[b + 3] - ox) * ix; if (ta > tb) { double s = ta; ta = tb; tb = s; } if (ta > t0) t0 = ta; if (tb < t1) t1 = tb; if (t0 > t1) continue; }
                 if (flatY) { if (oy < Box[b + 1] || oy > Box[b + 4]) continue; }
@@ -228,7 +230,7 @@ public static partial class GlbDisconnectedParts
                 {
                     int s = RefSeg[i], t = RefTri[i];
                     if ((skipSeg != null && skipSeg[s]) || (skipTri != null && s == 0 && skipTri[t])) continue;
-                    if (Hits(segs[s], t * 9, ox, oy, oz, dx, dy, dz)) return true;
+                    if (Hits(segs[s], t * 9, ox, oy, oz, dx, dy, dz, maxDistance)) return true;
                 }
             }
             return false;
