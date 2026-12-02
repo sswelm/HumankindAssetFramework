@@ -21,10 +21,8 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
     fuse report's `timing:` lines say it.
   - **The summary line's first number is now the vertices the parts really have**: `5919 -> 5794 verts` where it
     read `1303005 -> 5794`. A group cut from a larger mesh ends its report with a `shared buffers:` line that says how
-    many more vertices the fuse kept for the weld. The Bake Tests' Workshop row records the first number, so two of
-    its goldens (`sikorsky_ilya_muromets_split`, `jurassic_the_hunted_gatling_gun_vehiclelab_roundwheels`) show red
-    until they are blessed again: delete the two files under `Tools/workshop_golden` and run the row. Nothing else in
-    those rows moved.
+    many more vertices the fuse kept for the weld. The Bake Tests' Workshop row keeps the number it always recorded
+    (the size of the vertex buffers the parts were read from), so **no golden has to be blessed again**.
   - **The lap/trim strip warning names other parts on such files.** It counted the buffer's other vertices as each
     part's own, so on the Barbaros every listed part read `100% verts shared`. It now names 379 parts there where it
     named 426; on 10 of the 34 ships the list changes, by 1 to 19 parts (seven ships fewer, three more). The warning
@@ -32,8 +30,12 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   - **The weld distance is still a share of the whole mesh's length for parts cut by Split**, not of the group's.
     That is what it has always been for such parts, though the dial said "each group's length"; the tooltip and the
     report's header now say so. Parts with vertices of their own are measured by their group, as before.
-  - **Not changed:** the Fuser's list still shows a Split child with the vertex count of the whole mesh it was cut
-    from, so "Hide parts under (verts)" does not hide such parts.
+  - **The Fuser's list counts the same way.** A row cut by Split shows the vertices its own triangles use, where it
+    showed the vertex count of the whole mesh it was cut from: the Barbaros' 2,035 rows summed to 192,945,005
+    vertices and now sum to 249,866. **"Hide parts under (verts)" therefore hides small Split parts now**, which it
+    never could. The slider keeps the value you left it at: at 1 nothing is hidden, above 1 such rows drop out of
+    the list (they stay in the file and still fuse or split if marked). A part the Workshop cannot split keeps its
+    buffer's count; a part without triangles shows 0 and is never hidden.
 
 - **Vehicle Lab: Save asks before it puts another model into a loaded recipe** (2026-12-02). With the Centurion's
   recipe loaded, the reporter browsed to the Barbaros, marked its parts and pressed Save. The Lab saves under the name of

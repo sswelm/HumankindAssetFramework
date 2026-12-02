@@ -3023,6 +3023,27 @@ public class GlbFuseTests
     }
 
     [Fact]
+    public void The_Workshop_filter_counts_an_unindexed_part_by_its_buffer()
+    {
+        // two triangles as six vertices with no index accessor, then the same buffer again through the next part's
+        // indices, which name four of the six: 6 + 4 for the row, as a fuse of that part reports
+        var soup = new Part { Name = "Soup", Positions = new float[] { 0, 0, 0,  1, 0, 0,  1, 1, 0,   0, 0, 0,  1, 1, 0,  0, 1, 0 }, Indices = new[] { 0, 1, 2, 3, 4, 5 } };
+        var src = Read(BuildGlb(soup, Quad("Next", 1, 2, 0, 1, 0)));
+        var primitives = (JArray)src.Root["meshes"][0]["primitives"];
+        ((JObject)primitives[0]).Remove("indices");
+        byte[] alone = WriteGlb(src.Root, src.Bin);
+        Assert.Equal(new[] { 6, 4 }, GlbDisconnectedParts.Analyze(alone).Select(p => p.Vertices).ToArray());
+        Assert.Equal(6, GlbDisconnectedParts.FuseNodes(alone, new[] { 0 }, 0.0).VerticesBefore);
+
+        var again = (JObject)primitives[0].DeepClone();
+        again["indices"] = src.Root["meshes"][1]["primitives"][0].Value<int>("indices");
+        primitives.Add(again);
+        byte[] both = WriteGlb(src.Root, src.Bin);
+        Assert.Equal(new[] { 10, 4 }, GlbDisconnectedParts.Analyze(both).Select(p => p.Vertices).ToArray());
+        Assert.Equal(10, GlbDisconnectedParts.FuseNodes(both, new[] { 0 }, 0.0).VerticesBefore);
+    }
+
+    [Fact]
     public void An_empty_fuse_does_not_materialize_unnamed_vertices()
     {
         var part = Quad("Empty", 0, 1, 0, 1, 0);

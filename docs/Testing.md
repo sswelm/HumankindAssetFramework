@@ -6100,6 +6100,27 @@ number, the first of `verts=`: 183 P 152602 -> 30006, the Ilya Muromets 689611 -
 holds the original source accessor count, `sikorsky_ilya_muromets_split` and
 `jurassic_the_hunted_gatling_gun_vehiclelab_roundwheels`. The review kept that input metric in the golden row.
 The Workshop list and fuse report show referenced vertices, and the golden still checks the emitted vertex count.
+The five differences above are therefore those of the commit before that review; with the row printing
+`SourceAccessorVertices` the drill on the reviewed head (33820d97, 46 sources by then) gives 8 pass, 18 fail and 20
+without a golden, as master does, with both goldens green; in all 15 failing rows that reach the FUSE line the first
+number is the golden's. `VerticesBefore` is under no golden since; the unit tests hold it.
+
+**The Workshop's list.** `Analyze` gives a row the vertices its primitives reference (`MeshPlan.ReferencedVertices`);
+a blocked part keeps the accessors' counts and a mesh without triangles shows 0. On copies of four Split files of the
+model library every row was compared with a count made outside the editor's code (per primitive the distinct values
+of its index accessor), and one-part fuses were sampled for the report's number:
+
+| File | Rows | Rows equal to the outside count | One-part fuses sampled, `VerticesBefore` equal | Sum of the list before | after |
+|---|---|---|---|---|---|
+| `BARBAROS_FBX_fbx_split` | 2,035 | 2,035 | 62 of 62 | 192,945,005 | 249,866 |
+| `sikorsky_ilya_muromets_split` | 165 | 165 | 83 of 83 | 689,611 | 61,858 |
+| `khelandion_2_split` | 149 | 149 | 75 of 75 | 5,202,111 | 393,646 |
+| `jurassic_the_hunted_gatling_gun_vehiclelab_roundwheels` | 8 | 8 | 8 of 8 | 11,201 | 8,747 |
+
+Not in those files: a blocked part, an unindexed primitive, a mesh whose primitives share one POSITION accessor (the
+Barbaros has 19 rows of several primitives, each on a buffer of its own).
+`The_Workshop_filter_counts_referenced_vertices_per_primitive` holds the shared, the blocked and the empty case,
+`The_Workshop_filter_counts_an_unindexed_part_by_its_buffer` the unindexed one. Not looked at in Unity: the list itself and its slider.
 
 **What reads the count.** The status line and the report file print `VerticesBefore`.
 The Vehicle Lab's role carry (`VehicleLabRules.FuseReportGroups`), `tools/recipe_migrate.py`

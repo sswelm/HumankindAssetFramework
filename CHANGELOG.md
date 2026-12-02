@@ -68,18 +68,34 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     which the 34 ships at weld 0 do not see either. The old gather is now kept behind a test-only switch
     (`GatherWholeAccessors`) as the oracle: 600 generated files are fused both ways and compared to the byte.
     All 55 planted defects (the first 16, 9 in the review's own new lines, the third reviewer's 30) were run against the finished tests, one build each: 50 fail at least one test, and the five that pass change no output in any run made (a comparison of -0.0, a choice between two orderings that agree, a division by a count of one, an array's size, a mark that another line also sets).
-  - **Two Workshop goldens hold the old count.** The Bake Tests' Workshop row records `verts=before->after`. Run
-    outside Unity on the 45 recipe sources, 39 of 44 rows are identical and five differ in that first number alone;
-    `sikorsky_ilya_muromets_split` (689611 -> 61858) and `jurassic_the_hunted_gatling_gun_vehiclelab_roundwheels`
-    (11201 -> 8747) had passing goldens and are red until the Unity row blesses them again.
+  - **The Workshop goldens keep their number.** The Bake Tests' Workshop row recorded `verts=before->after` from
+    `VerticesBefore`; run outside Unity on the 45 recipe sources, 39 of 44 rows were identical and five differed in
+    that first number alone, two of them with a passing golden (`sikorsky_ilya_muromets_split` 689611 -> 61858,
+    `jurassic_the_hunted_gatling_gun_vehiclelab_roundwheels` 11201 -> 8747). Codex's review (2e373c20) did not bless
+    them again: the result carries the old figure as `SourceAccessorVertices` (the gathered primitives' declared
+    POSITION counts) and the row prints that. Run again on the reviewed head (33820d97, 46 sources): 8 pass, 18 fail,
+    20 without a golden - master's standing, both goldens green, and in all 15 failing rows that reach the FUSE line
+    the first number is the golden's. `VerticesBefore` itself is under no golden now; `GlbFuseTests` holds it.
   - **Not decided here, and named.** (1) Whether a vertex of a part outside the group should weld the group at all.
     It does, as before; a test locks it with the numbers of the first cut beside it. (2) For a Split child the
     length is the mesh's, not the group's, though the dial said the group's: kept, because the twin reach and the lap
     distance were tuned on ships fused with it. The tooltip, the report's header and Editor-Tools say what it is.
-  - **Found and not changed.** The Fuser's list still counts a Split child as its whole buffer (the Barbaros' 2,035
-    rows sum to 192,945,005 vertices), so "Hide parts under (verts)" cannot hide one, and the list and the report now
-    disagree. A coordinate that is not a number, fused with the managed weld, allocates gigabytes on master's build
-    as on this one (the native kernels refuse it).
+  - **The Fuser's list, found by the first review and closed by Codex's (2e373c20).** The list counted a Split
+    child as its whole buffer (`MeasureNode` sums the accessors' counts: the Barbaros' 2,035 rows summed to
+    192,945,005 vertices), so "Hide parts under (verts)" could not hide one and the list disagreed with the report.
+    `Analyze` now takes the count from `AnalyzeMesh`: per primitive the distinct vertices its indices name, an
+    unindexed primitive its accessor's count; a blocked part keeps `MeasureNode`'s figure and a mesh without
+    triangles shows 0 (the filter never hides a 0). Checked on copies of four of the user's Split files (Barbaros,
+    Ilya Muromets, Khelandion, Gatling gun; 2,357 parts): every row equals a count made without the editor's code,
+    and 228 sampled one-part fuses report the same `VerticesBefore`. Those files hold no blocked part, no unindexed
+    primitive and no mesh whose primitives share one accessor; the unit test
+    `The_Workshop_filter_counts_referenced_vertices_per_primitive` holds the shared, the blocked and the empty case,
+    and `The_Workshop_filter_counts_an_unindexed_part_by_its_buffer` (added after it) the unindexed one, alone and
+    with an indexed primitive on the same buffer behind it. The same commit ends an empty fuse before it reads the
+    unnamed vertices, and replays the weld's ordered sums over the marked vertices only, in the same order (no
+    timing was taken; the 600 seeded files still come out to the byte).
+  - **Found and not changed.** A coordinate that is not a number, fused with the managed weld, allocates gigabytes
+    on master's build as on this one (the native kernels refuse it).
   - **Not shown.** Nothing was run in Unity or drawn in game: Unity's memory and time with the fix are unmeasured,
     and so is Mono. The harness is in scratch (`C:/tmp/haf-build/fusegather`), not in `tools/`.
 - **Vehicle Lab: Save asks before another model goes into a loaded recipe (2026-12-02).** Found by a failing drill, not

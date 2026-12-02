@@ -1169,9 +1169,10 @@ public abstract class ModelWorkshopWindow : EditorWindow
     long PreviewBytes()
     {
         long verts = 0, idx = 0;
-        // r.verts counts the whole POSITION accessor, which a split fragment SHARES with its parent — 13x too high on
-        // a real Khalandion split (PR 66 review). The extractor compacts to referenced vertices, and a part can never
-        // reference more than three per triangle, so the smaller of the two is the honest figure.
+        // r.verts counted the whole POSITION accessor, which a split fragment SHARES with its parent — 13x too high on
+        // a real Khalandion split (PR 66 review). Since 2026-12-02 it is the vertices the part's primitives reference
+        // (Analyze), which is what the extractor compacts to; the three-per-triangle bound stays for a blocked row,
+        // which still carries its accessors' counts.
         foreach (var r in rows) { verts += Math.Min(r.verts, 3L * r.tris); idx += 3L * r.tris; }
         return verts * 72L + idx * 8L;
     }
