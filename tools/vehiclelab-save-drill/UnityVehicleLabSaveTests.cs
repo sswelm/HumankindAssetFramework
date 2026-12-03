@@ -202,6 +202,18 @@ public static class UnityVehicleLabSaveTests
             Load(A);
             Check("15. a negative smoothing dial survives Save and Load",
                 (float)Field("turretReducePct").GetValue(w) == -25.5f, Status());
+            // 15b. a group's Two-sided box (2026-12-03): written by Save under the recipe reader's key, read back by Load -
+            // set against the window's state both ways, so a box that Save or Load skipped shows
+            Field("structureTwoSided").SetValue(w, true); Field("turretTwoSided").SetValue(w, false);
+            answer = -1;
+            Save();
+            bool savedBox = System.Text.RegularExpressions.Regex.IsMatch(Text(A) ?? "", "\"structureTwoSided\"\\s*:\\s*true") && System.Text.RegularExpressions.Regex.IsMatch(Text(A) ?? "", "\"turretTwoSided\"\\s*:\\s*false");
+            Field("structureTwoSided").SetValue(w, false); Field("turretTwoSided").SetValue(w, true);
+            Load(A);
+            Check("15b. a group's Two-sided box survives Save and Load, under the recipe reader's key",
+                savedBox && (bool)Field("structureTwoSided").GetValue(w) && !(bool)Field("turretTwoSided").GetValue(w)
+                && VehicleRigArgLine.RigArgsFromRecipe(Text(A)).twoSidedGroups.SetEquals(new[] { VehicleRigArgLine.RoleOfNamesFile["structure"] }), Status());
+            Field("structureTwoSided").SetValue(w, false);   // the later scenarios save with no box, as before this row
             onQuestion = null;
 
             // 16. an UNREADABLE recipe re-pointed: the damaged file gets its separate copy, and it must NOT become the .bak~ -

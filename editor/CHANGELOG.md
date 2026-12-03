@@ -5,6 +5,63 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Vehicle Lab: a Secondaries reduce group** (2026-12-03, user: "create an extra reduce group called secondaries").
+  The secondary armament - casemate guns, small mounts, their shields - had to share a dial with the main battery
+  (Gun, Turret) or with the superstructure. **Secondaries** is a role of its own (dropdown, or key `Y`) with its own
+  **Secondaries reduce (%)** dial in Vertices control.
+  - It cuts like Turret and Gun: seams welded within each material, then the collapse. Below zero it adds vertices,
+    like every weld dial. The dial ends in a **2-sided** box like its neighbours.
+  - Secondaries parts stay rigid with the hull. They get no bone: they do not turn, elevate or recoil.
+  - Not guessed from part names: mark the parts yourself. *Show only* and *Mark all shown as* list the role.
+  - Nothing changes for a saved recipe: the rig is told about the group only when a part is marked.
+  - On the Blender backend, a project's own older `Tools/vehicle_rig.py` would leave the parts uncut without a word.
+    Generate stops and names the file instead.
+  - The Model Fuser's *Leave out faces no camera can see* counts a Secondaries part as standing still.
+- **Vehicle Lab: Two-sided is now a box on a group's reduce dial** (2026-12-03, user: "right now 2 sided is a
+  separate group but I would like it to become a property per group which can be enabled with a checkbox after the
+  reduce percentage"). A part could be Two-sided or belong to a reduce group, not both: a see-through deckhouse marked
+  Two-sided lost its Structure dial. In **Vertices control**, the Default, Shroud, Railing, Chain, Turret, Gun,
+  Secondaries, Window, Structure, Body, Deck and Detail dials now end in a **2-sided** box. Checked, every part of the group keeps its role
+  (its reduce dial, its bone) and gets the Two-sided pass after the reduction: a copy of every face whose back can be
+  seen, on the same place, facing the other way.
+  - **The other dials show a greyed box that says why.** Sail and Rudder double every face already. Wheel
+    parts are looked up later as one mesh per bone (the spoke snap) and a two-sided part ships
+    as a mesh of its own. Rigging beside sails rides the Sail bone, where the canvas rule would double all of it.
+    Oar, Flip and Preserve are promises about the winding. For one such part, the **Two-sided** role is still there.
+  - **The Gun dial has the box too** (user: "the gun should definitely be able to be 2 sided, but only on the inside
+    of the barrel which is visible from outside"). That is the pass's own rule. On a hollow barrel of one wall it
+    copies the bore faces you can see through the muzzle and leaves the outside and the deep bore alone: on a test
+    tube of radius 0.1 and length 6, 59 of 128 wall faces, all within 1 of the muzzle. Under recoil the tube still
+    slides with the barrel; the breech clearance used to look the barrel up as one mesh by name and now counts a
+    two-sided tube with it (Blender script and C# backend). A muzzle brake marked Muzzle is in no reduce group and
+    gets no copy: mark it Gun.
+  - **Nothing changes for a saved recipe.** No box is checked until you check one, the Two-sided role works as before,
+    and the box is saved with the recipe (`structureTwoSided` and eleven like it).
+  - **What to expect.** Parts of a checked group are skipped by *Fix inside-out faces* and by the Double-sided switch
+    (the part list says so), and each ships as a mesh of its own. Fuse a model of hundreds of small parts first.
+  - **Measured on the Barbaros** (a copy of its recipe, through Blender, outside Unity): with the Structure, Turret and
+    Detail boxes checked, five more parts (73,128 vertices) went through the pass. 2,340 faces were doubled, 1,576 of
+    them on the turret, which had been through its -25 dial first and stayed on the Turret bone; one Structure part
+    gained nothing. The output went from 6 meshes to 10 and from 187,423 triangles to 189,763. Generate took 74 s
+    where it took 14 s. The C# Generate route was not timed.
+  - **Before checking the box of a large group** (from the review of the change, each measured or named as not):
+    - *Time.* Generate stops at five minutes. With the Body and Default boxes checked, the pass's stage took Blender
+      145 s on the España (14 parts) and 208 s on the Khelandion (7 parts), four runs at once. The window warns past
+      200 two-sided parts.
+    - *Fix inside-out faces.* The fix judges each joined mesh about its own axis, and two-sided parts leave their
+      bone's mesh. With those two boxes checked it wound 37 of 9,963 triangles of the Khelandion's remaining hull mesh
+      the other way than without them, and 594 of 67,858 of the España's. The window says so when both are on. A part
+      marked Two-sided, Rudder, Preserve or Flip always had this effect.
+    - *The Model Fuser's unseen faces.* A group opted in there loses its hidden faces, and the pass, which also looks
+      from below, can then double the shell that is left. Nothing becomes see-through. Reasoned, not measured.
+    - *The Default box* leaves the importer's bone-shape placeholder check as it is: a Default part with an
+      `Icosphere` name is still removed when it is one. On the Blender backend that needs the current
+      `Tools~/vehicle_rig.py`; an older copy in the project is refused by name.
+    - The header's `2-sided` now means a group's box; the Double-sided switch reads `double-sided` there.
+  - The rig script is unchanged: the box adds the group's parts to the list the Two-sided role already sends. That
+    list now travels in a file of its own (`<output>_twosidedparts.txt`); `<output>_twosided.txt` still lists the
+    role's parts alone, because it is read back as the role of a part.
+
 - **Model Fuser: a file cut by Split no longer fills the machine's memory** (2026-12-02, user on the Barbaros: "it
   almost caused a system crash despite CPU not getting higher than 30%"). The Model Cutter's Split writes each child
   as its own triangle list over the vertices of the mesh it was cut from, and the Fuser read that whole vertex buffer

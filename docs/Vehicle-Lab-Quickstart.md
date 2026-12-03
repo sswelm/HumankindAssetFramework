@@ -110,19 +110,72 @@ axle disagreement, unpaired wheels, turret outliers, and visible interior geomet
 | **Flag** | Banners/pennants — the **opposite of sails**: they fly at anchor and are struck below the keel while the ship moves (one Flag bone, held flipped through `Spin`). Double-sided. On a land unit the same strike makes the part **disappear into the terrain** while moving (a TOW's tripod); tick **Fold mode** in the Deploy section to fold it at its top hinge instead — see *Flag fold* below. |
 | **Rudder** | Double-sided and **always visible**, winding kept — for slabs the inside-out test cannot decide (a half-inverted rudder scores ~0; no flip can repair it). No bone, no clip. |
 | **Preserve** | Shipped as authored: never winding-flipped, never doubled (not even under the global Double-sided switch). Its **Preserve reduce (%)** dial (default 0 = byte-identical, the original promise) can opt reduction in. For parts every automatic pass keeps getting wrong. |
-| **Two-sided** | For a part that **mixes closed solids with single sheets** in one piece (a conning tower: thick walls, periscope tubes, and one wall that is a single sheet). Rudder doubles *every* face and pushes the copy inward by a fraction of the whole model, which fattens or shreds thin closed parts. Two-sided doubles **only the faces whose back can be seen** — from outside, or from an open pocket such as a cockpit — and puts the copy exactly on the original, like the pairs game rips ship. Every other face is left, and a face that already has an authored opposite twin is kept as it is. Nothing is reversed. The Generate log says how many (`VEHICLE two-sided '…'`). Rigid with the hull, no bone, no reduce dial. Runs through Blender (the C# route leaves the job by name). |
+| **Two-sided** | For a part that **mixes closed solids with single sheets** in one piece (a conning tower: thick walls, periscope tubes, and one wall that is a single sheet). Rudder doubles *every* face and pushes the copy inward by a fraction of the whole model, which fattens or shreds thin closed parts. Two-sided doubles **only the faces whose back can be seen** — from outside, or from an open pocket such as a cockpit — and puts the copy exactly on the original, like the pairs game rips ship. Every other face is left, and a face that already has an authored opposite twin is kept as it is. Nothing is reversed. The Generate log says how many (`VEHICLE two-sided '…'`). Rigid with the hull, no bone, no reduce dial. For a part that needs a reduce dial or a bone as well, or for a whole group, use the group's **2-sided** box (*Two-sided for a whole group* below). |
 | **Flip** (`F`) | Winding reversed **once** at export, applied on top of the inside-out fix — an XOR **per island**: islands the fix flipped land back on their authored winding, and with the fix off (or on islands the fix left alone) the mark alone reverses them. A part whose islands got *mixed* fix verdicts can't be fully repaired by Flip — split it in the Workshop, or use Rudder (double-sided) there. Own **Flip reduce (%)** dial. Mesh rig only (the fast path refuses it loudly). |
 | **Detail** | A plain reduction tier of its own (**Detail reduce (%)**) for ornament/trim geometry that wants a dial between Structure and Body. No exemptions — the winding fix and doubling treat it like Body. |
 | **Shroud** | The *standing* rigging — shrouds, stays, ratlines. Cut like Rigging (dissolve + collapse on the raw mesh, no weld) by its own **Shroud reduce (%)** dial, because ratlines are the densest geometry on a sailing ship and usually want a harder cut than the running rigging. Unlike Rigging it never rides the Sail bone: it holds the mast up and stays standing while the canvas gathers. Auto-guessed from `shroud` / `ratline` in a part name. |
 | **Railing** (`A`) | Deck railings, stanchions, guard wires, ladders — hundreds of thin posts and lines that read as a faint line at game distance. Cut like Rigging and Shroud (dissolve + collapse on the raw mesh, no weld) by its own **Railing reduce (%)** dial, so the railings can take a harder cut than the structure they stand on. Rigid with the hull; never on the Sail bone. Auto-guessed from `railing` / `handrail` / `stanchion` in a part name (these were guessed Structure before). |
 | **Chain** (`N`) | Anchor chains and chain cables — links by the hundred, each a tiny closed ring, that read as one thin line at game distance. Cut like Rigging, Shroud and Railing (dissolve + collapse on the raw mesh, no weld) by its own **Chain reduce (%)** dial, so the chains can take a harder cut than the railings beside them. Rigid with the hull; never on the Sail bone. Auto-guessed from `chain` in a part name. |
 | **Deck** (`K`) | The decks — a few large flat faces the eye reads at once. Cut like Body (seams welded within each material, then collapse) by its own **Deck reduce (%)** dial, so a deck can keep its big faces while the hull and fittings take a harder cut. A reduce percentage counts from what the part holds: after the Model Fuser's *Leave out faces no camera can see* the deck part is smaller, and the same percentage cuts into the visible deck (the Saleg's Revenge at 65 % lost a wedge of its deck; 60 % kept it). Rigid with the hull. Not guessed from names — mark it yourself. |
+| **Secondaries** (`Y`) | The secondary armament — casemate guns, small mounts and their shields: dense solid geometry that reads as a few shapes at game distance. Cut like Turret and Gun (seams welded within each material, then collapse) by its own **Secondaries reduce (%)** dial, so the small guns can take a harder cut than the main battery. Rigid with the hull: no bone of their own, they do not turn or recoil. Not guessed from names — mark it yourself. |
 | **Ignore** (`I`) | Deleted from the generated GLB. Use for genuinely invisible internals or unwanted variants. |
 | **Window** | Glazing — portholes, bridge windows, windshields, skylights — as a reduction tier of its own (**Window reduce (%)**): panes are often dense curved or bevelled sheets that read as a flat glint at game distance. Welded within each material, then collapsed, like Detail. Guessed from `window`, `windshield`, `windscreen`, `glass` in part names. |
 | **Default / Edgecase** (`D` / `E`) | Root-weighted review markers: undecided, or deliberately parked for another pass. Default has its own catch-all dial, **Default reduce (%)** — everything you never marked, cut in one move like Body. |
 
 Marking a part **Two-sided** alone enables Generate. Disable **Use source skeleton** for this repair: it needs mesh
 parts, and the source-skeleton fast path refuses it.
+
+### Two-sided for a whole group
+
+In **Vertices control**, most reduce dials end in a **2-sided** box. Check it and every part of that group is treated
+as the Two-sided role treats a part, while it **keeps its own role**: the Structure parts still take the Structure
+reduce dial, the Turret parts still turn with the Turret bone. Use it when a part needs both, or when a whole group
+is see-through.
+
+| Group | 2-sided box |
+|---|---|
+| Default, Shroud, Railing, Chain, Turret, Gun, Secondaries, Window, Structure, Body, Deck, Detail | Yes |
+| Sail, Rudder | Greyed, checked: the role already doubles every face |
+| Rigging, Oar, Wheel, Flip, Preserve | Greyed: hover the box for the reason. Mark a single part **Two-sided** instead where that fits |
+
+What a checked box does at Generate:
+
+- The reduction runs first, with the group's own dial. Then every face whose **back can be seen** gets a copy facing
+  the other way, on the same place. A closed solid gains nothing; open sheets, hollow shells and one-sided walls grow.
+- **Fix inside-out faces** and the **Double-sided** switch leave these parts alone, as they leave a Two-sided part
+  alone. A face wound inside-out shows its back and is doubled instead of turned. The ⟲ mark in the part list says
+  `a 2-sided group is skipped`.
+- Each part of a checked group ships as a mesh of its own, where it would otherwise be joined with the rest of its
+  bone. On a fused model that is a handful of meshes. On a model of hundreds of small parts, fuse first.
+- The pass casts rays from every face of the part, so it costs time. On the Barbaros, the Structure, Turret and
+  Detail boxes together (five parts, 73,128 vertices) took a Generate through Blender from 14 s to 74 s and added
+  2,340 triangles to 187,423.
+- A checked box alone enables Generate. On the source-skeleton fast path the boxes do nothing, like the dials.
+- **Gun.** A hollow barrel modelled as one wall is see-through down the bore. With the Gun box checked, only the bore
+  faces you can see through the muzzle get a copy; the outside of the barrel and the deep bore are left as they are.
+  On a test tube of radius 0.1 and length 6, closed at the breech, 59 of 128 wall faces were doubled: all of them down
+  to 0.4 from the muzzle, 11 of 16 between 0.4 and 1, none deeper. Under recoil the tube still slides with the barrel,
+  and the breech clearance warning measures it as before. A muzzle brake marked **Muzzle** is in no reduce group and
+  gets no copy: mark it Gun if its bore shows.
+- The Default box keeps the usual importer placeholder check. When a Default part has an Icosphere name,
+  this check needs the current `Tools~/vehicle_rig.py` on the Blender backend.
+
+Three things to know before checking the box of a large group (Body, Default):
+
+- **Time.** Generate stops at five minutes. With the Body and Default boxes checked, the pass's stage took Blender
+  145 s on the España (14 parts; 20 s without) and 208 s on the Khelandion (7 parts; 3 s without), four Blender runs
+  at once. The C# Generate backend was not timed. Past 200 two-sided parts the window warns.
+- **Fix inside-out faces.** The fix judges each joined mesh about its own axis, and two-sided parts leave their bone's
+  mesh. With the Body and Default boxes checked, the fix wound 37 of 9,963 triangles of the Khelandion's remaining hull
+  mesh the other way than without the boxes, and 594 of 67,858 of the España's. The window says so when both are on;
+  look the model over after Generate. (A part marked Two-sided, Rudder, Preserve or Flip always had this effect.)
+- **The Model Fuser's *Leave out faces no camera can see*.** A part of a checked group still counts as standing still
+  there, so an opted-in group loses its hidden faces (a hull's bottom). The two-sided pass looks from every direction,
+  also from below, and then finds the back of the remaining shell through the opening. Nothing becomes see-through,
+  but more is doubled than shows. This was reasoned from the two rules, not measured.
+
+The box is saved with the recipe. The **Two-sided** role stays for one part on its own, and every recipe that uses
+it works as before.
 
 ### A negative reduce dial adds vertices
 
@@ -579,7 +632,7 @@ and duplicate parts. Fix inside-out faces: on (128 parts flagged). Double-sided:
 through them up close; that is the source's own geometry, and doubling the hull would cost a fragment.
 
 **Reduction (%).** Rigging 90 · Shroud 85 · Structure 80 · Body 70 · Oar 63 · Sail 50 · Rudder 40 · Detail 10 ·
-Default, Turret, Gun, Window, Railing, Chain, Deck, Wheel, Flip, Preserve 0. Structure, Body and Deck are weld tiers (seams welded, then
+Default, Turret, Gun, Secondaries, Window, Railing, Chain, Deck, Wheel, Flip, Preserve 0. Structure, Body, Deck and Secondaries are weld tiers (seams welded, then
 collapse); Shroud, Rigging, Railing and Chain are soup tiers (dissolve first, then collapse) — the dissolve keeps a planked flat
 surface's edges straighter at the same percentage, so a deck that smears on Structure can go to Shroud instead
 (it stays rigid with the hull either way; only the reduction differs).

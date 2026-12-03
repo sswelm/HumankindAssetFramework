@@ -672,6 +672,22 @@ namespace HumankindAssetFramework.Tests
         }
 
         [Fact]
+        public void A_blender_script_from_before_the_Secondaries_group_is_refused_by_name()
+        {
+            const string oldScript = "    _dknames, deck_reduce = _tagged_names_pct(argv, \"deckreduce\")\n";
+            string refusal = VehicleLabRules.SecondariesScriptRefusal("C:/p/Tools/vehicle_rig.py", oldScript);
+            Assert.Contains("C:/p/Tools/vehicle_rig.py", refusal); Assert.Contains("Secondaries", refusal); Assert.Contains("C# Generate backend", refusal);
+            Assert.Null(VehicleLabRules.SecondariesScriptRefusal("C:/p/Tools/vehicle_rig.py", oldScript, fastPath: true));   // the fast path reduces nothing
+            Assert.Null(VehicleLabRules.SecondariesScriptRefusal("C:/p/Tools/vehicle_rig.py", null));                          // unreadable or missing: the run's own error
+            Assert.Null(VehicleLabRules.SecondariesScriptRefusal("C:/p/Tools/vehicle_rig.py", oldScript + "    _scnames, secondaries_reduce = _tagged_names_pct(argv, \"secondariesreduce\")\n"));
+            // the package's own script must pass its own check
+            var dir = new System.IO.DirectoryInfo(System.AppContext.BaseDirectory);
+            while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "editor", "Tools~", "vehicle_rig.py"))) dir = dir.Parent;
+            Assert.NotNull(dir);
+            Assert.Null(VehicleLabRules.SecondariesScriptRefusal("editor/Tools~/vehicle_rig.py", System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", "Tools~", "vehicle_rig.py"))));
+        }
+
+        [Fact]
         public void The_stamp_is_one_tab_separated_line_per_file_and_a_missing_file_says_so()
         {
             Assert.Equal("Raw model\tD:/m/a.glb\t5\t7\nSecond model\tD:/m/s.glb\tmissing",

@@ -42,7 +42,7 @@ from copy import deepcopy
 from decimal import Decimal, ROUND_HALF_UP
 
 # The Vehicle Lab's reduce tiers (VehicleLabWindow.Tier(...)): a role not listed is baked unreduced; Ignore is dropped.
-ROLE_DIAL = {"Default": "defaultReducePct", "Rigging": "riggingReducePct", "Shroud": "shroudReducePct", "Railing": "railingReducePct", "Chain": "chainReducePct", "Deck": "deckReducePct", "Structure": "structureReducePct",
+ROLE_DIAL = {"Default": "defaultReducePct", "Rigging": "riggingReducePct", "Shroud": "shroudReducePct", "Railing": "railingReducePct", "Chain": "chainReducePct", "Deck": "deckReducePct", "Secondaries": "secondariesReducePct", "Structure": "structureReducePct",
              "Body": "bodyReducePct", "Oar": "oarReducePct", "Sail": "sailReducePct", "Rudder": "rudderReducePct", "Wheel": "wheelReducePct",
              "Flip": "flipReducePct", "Preserve": "preserveReducePct", "Detail": "detailReducePct", "Turret": "turretReducePct",
              "Gun": "gunReducePct", "Window": "windowReducePct"}

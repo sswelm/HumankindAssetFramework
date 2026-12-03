@@ -7,10 +7,27 @@ The fixture's Tower is ONE mesh of five pieces, left to right along x (vehicleri
   an authored pair on one quad     -> kept as authored
   a sheet under a cover in a well  -> doubled, and ONLY by the open-pocket test: no straight line from its back leaves the well
 A copy lies on its original's own positions, wound the other way; nothing is reversed in place.
+
+The same Tower as a part of a GROUP whose Two-sided box is checked (2026-12-03: fx_two_sided_group, a Structure part;
+fx_two_sided_turret, a Turret part) must come out face for face as above, and keep its role: named in its group's own
+names file, skinned whole to its role's bone (the copies too). fx_two_sided_reduce is a free-standing sheet of 81
+vertices in a checked Structure group at dial 50: the tier cuts it first, the pass doubles every face the cut left.
+fx_two_sided_fix is the Structure Tower with Fix inside-out faces and Double-sided both on: neither may touch a two-sided
+mesh (the fix would reverse the inside-out cube, the doubling would copy every face), and both must run on the rest.
+fx_two_sided_many holds four two-sided meshes at once: that Tower, a Railing sheet at dial 50 (a soup tier), a Default
+sheet at dial 0 (named in the twosided= file alone: 25 vertices, 32 faces, all doubled) and a Turret dome at dial -100
+(the ADD pass first), each on its role's bone.
+fx_two_sided_gun is a hollow tube in a checked GUN group under recoil (2026-12-03, user: "the gun should definitely be
+able to be 2 sided, but only on the inside of the barrel which is visible from outside"): one wall wound outward, open at
+the muzzle, closed at the breech. The bore faces near the muzzle show their back through the muzzle and are doubled; the
+deep bore and the breech cap are left; no outside face is touched; the tube stays whole on the Barrel bone, and the breech
+clearance reads what it reads without the box. fx_two_sided_secondaries is a sheet in a checked SECONDARIES group (role
+28) at dial 50: the group's own tier cuts it, the pass doubles what is left.
 The expectations below come from that input and the role's contract, not from the script's output."""
 import bpy
 import contextlib
 import io
+import math
 import os
 import re
 import sys
@@ -18,7 +35,40 @@ import traceback
 
 script, jobs, work = sys.argv[sys.argv.index("--") + 1:]
 source = open(script, encoding="utf-8").read()
-expected = {"fx_two_sided", "fx_two_sided_small", "fx_two_sided_thin"}
+expected = {"fx_two_sided", "fx_two_sided_small", "fx_two_sided_thin", "fx_two_sided_group", "fx_two_sided_turret", "fx_two_sided_reduce",
+            "fx_two_sided_fix", "fx_two_sided_many", "fx_two_sided_artifact", "fx_two_sided_gun", "fx_two_sided_secondaries"}
+# a free-standing sheet of 81 vertices in a checked group at dial 50, by fixture: the part, its tier's label, and the names its group's list holds
+SHEET = {"fx_two_sided_reduce": ("Screen", "STRUCTURE", lambda argv: names_of(argv[51])),
+         "fx_two_sided_secondaries": ("Shield", "SECONDARIES", lambda argv: names_of(next(a for a in argv if a.startswith("secondariesreduce="))[len("secondariesreduce="):].rsplit("|", 1)[0]))}
+CLEARANCE = r"VEHICLE RECOIL (?:\*\*\* WARNING: at full recoil the breech reaches [^\n]*|breech clearance at full recoil: [^\n]*)"
+# the Tower's role by fixture: the argument its names travel in besides twosided= (None: the Two-sided role, no other list), its
+# bone, and every name the twosided= file holds, in the recipe's order
+TOWER = {"fx_two_sided": (None, "Root", ["Tower"]), "fx_two_sided_group": (51, "Root", ["Tower"]), "fx_two_sided_turret": (5, "Turret", ["Tower"]),
+         "fx_two_sided_fix": (51, "Root", ["Tower"]), "fx_two_sided_many": (51, "Root", ["Tower", "Rail", "Loose", "Cupola"])}
+TWO_LINE = r"VEHICLE two-sided 'Mesh___two__%s': (\d+) face\(s\) doubled \(the back shows\), (\d+) left; (\d+) authored twin\(s\) kept; (\d+) -> (\d+) verts"
+
+
+def two_line(text, part):
+    """The pass's line for a part: (doubled, left, twins, vertices before, vertices after)."""
+    m = re.search(TWO_LINE % part, text)
+    assert m, "no two-sided line for " + part
+    return tuple(int(x) for x in m.groups())
+
+
+def names_of(arg):
+    """A names argument's names: "@file" (one per line) or a ';' list."""
+    arg = arg.strip()
+    if arg.startswith("@"):
+        return [l.strip() for l in open(arg[1:], encoding="utf-8") if l.strip()]
+    return [n for n in arg.split(";") if n.strip()]
+
+
+def whole_on(o, bone):
+    """Every vertex of the mesh at weight 1 on this bone and on no other."""
+    groups = {g.index: g.name for g in o.vertex_groups}
+    for v in o.data.vertices:
+        held = [(groups[g.group], g.weight) for g in v.groups if g.weight > 0]
+        assert held == [(bone, 1.0)], "vertex %d of %s is on %r, expected only %s at 1" % (v.index, o.name, held, bone)
 seen = set()
 failed = False
 for row in open(jobs, encoding="utf-8"):
@@ -31,6 +81,7 @@ for row in open(jobs, encoding="utf-8"):
         assert key in expected and key not in seen, "unexpected or duplicate fixture: " + key
         seen.add(key)
         assert any(a.startswith("twosided=@") for a in argv), "the job carries no twosided= tag"
+        two_names = names_of(next(a for a in argv if a.startswith("twosided="))[9:])
         os.makedirs(work, exist_ok=True)
         argv[2], argv[3] = os.path.join(work, key + ".glb"), ""
         sys.argv = [script, "--"] + argv
@@ -39,7 +90,113 @@ for row in open(jobs, encoding="utf-8"):
             exec(compile(source, script, "exec"), g)
         assert os.path.getsize(argv[2]) > 0, "no GLB export"
         text = log.getvalue()
-        if key != "fx_two_sided":
+        if key == "fx_two_sided_artifact":
+            unmarked = next(a.split("=", 1)[1] for a in argv if a.startswith("twosidedunmarked="))
+            assert names_of(unmarked) == ["Icosphere.Helper", "Icosphere.Sheet"], names_of(unmarked)
+            assert "VEHICLE flatten: purged glTF importer bone-shape artifact: Icosphere.Helper" in text, text
+            assert "Mesh___two__Icosphere.Helper" not in bpy.data.objects
+            whole_on(bpy.data.objects["Mesh___two__Icosphere.Marked"], "Root")
+            whole_on(bpy.data.objects["Mesh___two__Icosphere.Sheet"], "Root")
+            assert two_line(text, r"Icosphere\.Sheet")[0] > 0
+            print("TWOSIDED PASS\t" + key, flush=True)
+            continue
+        if key in SHEET:
+            part, tier, own_names = SHEET[key]
+            assert two_names == [part] and own_names(argv) == [part], "the %s is not in both lists: twosided %r, its group %r" % (part, two_names, own_names(argv))
+            cut = re.search(r"VEHICLE %s '%s': (\d+) -> (\d+) verts \(welded from (\d+) raw; dial 50%% = target (\d+)\)" % (tier, part), text)
+            assert cut, "the %s tier did not cut the %s" % (tier, part)
+            c0, c1, raw, target = (int(x) for x in cut.groups())
+            assert (c0, raw) == (81, 81) and c1 < 81, "the %s tier at 50%% took the %s %d -> %d (from %d raw)" % (tier, part, c0, c1, raw)
+            dbl, left, twins, v0, v1 = two_line(text, part)
+            assert v0 == c1, "the pass met %d vertices, the cut left %d: it did not run on the reduced part" % (v0, c1)
+            assert dbl > 0 and (left, twins) == (0, 0) and v1 == 2 * v0, "a free-standing sheet: doubled/left/twins %r, %d -> %d verts" % ((dbl, left, twins), v0, v1)
+            o = bpy.data.objects["Mesh___two__" + part]
+            assert len(o.data.polygons) == 2 * dbl, "the %s holds %d faces after %d were doubled" % (part, len(o.data.polygons), dbl)
+            whole_on(o, "Root")
+            print("TWOSIDED PASS\t" + key, flush=True)
+            continue
+        if key == "fx_two_sided_gun":
+            # the tube keeps its role: in the Gun list and the twosided= file, whole on the Barrel bone the recoil split off
+            assert two_names == ["Tube"] and names_of(argv[11]) == ["Tube"], "the Tube is not in both lists: twosided %r, guns %r" % (two_names, names_of(argv[11]))
+            assert "VEHICLE BARREL bone split off for recoil: 1 tube part(s) slide" in text, "the recoil did not split the Barrel bone off"
+            assert "Mesh_Barrel" not in bpy.data.objects, "a Mesh_Barrel beside the two-sided tube: the tube was joined with its bone"
+            o = bpy.data.objects["Mesh___two__Tube"]
+            whole_on(o, "Barrel")
+            dbl, left, twins, v0, v1 = two_line(text, "Tube")
+            assert (dbl + left, twins, v0) == (136, 0, 73), "the pass met %d faces, %d twins, %d vertices; the tube is 128 wall and 8 cap triangles on 73" % (dbl + left, twins, v0)
+            # the fixture, in Blender's frame: the bore along +y from the breech (y 1.2) to the muzzle (y 7.2), the axis at x 0, z -1.05
+            RAD, MUZZLE, BREECH, AXIS_Z = 0.1, 7.2, 1.2, -1.05
+            mw = o.matrix_world
+            outside = []; inside = []; cap_out = 0; cap_in = 0
+            for f in o.data.polygons:
+                pw = [mw @ o.data.vertices[i].co for i in f.vertices]
+                c = sum(pw, pw[0] * 0) / len(pw)
+                n = (pw[1] - pw[0]).cross(pw[2] - pw[0]).normalized()
+                if all(abs(q.y - BREECH) < 1e-4 for q in pw):
+                    if n.y < 0: cap_out += 1
+                    else: cap_in += 1
+                    continue
+                radial = n.x * c.x + n.z * (c.z - AXIS_Z)
+                assert abs(radial) > 1e-6, "a wall face with no side"
+                (outside if radial > 0 else inside).append((c, n, MUZZLE - max(q.y for q in pw)))
+            # nothing on the outside changed, and the cap - six deep, facing away from the muzzle - got no copy
+            assert (len(outside), cap_out, cap_in) == (128, 8, 0), "outward wall faces / cap faces / cap copies = %r, expected (128, 8, 0)" % ((len(outside), cap_out, cap_in),)
+            assert len(inside) == dbl, "%d faces face the bore, the pass doubled %d" % (len(inside), dbl)
+            for c, n, depth in inside:   # a copy lies on its original, wound the other way
+                assert sum(1 for c2, n2, d2 in outside if (c2 - c).length < 1e-5 and n2.dot(n) < -0.999) == 1, "a bore face without its one original"
+            has_copy = [any((c2 - c).length < 1e-5 for c2, n2, d2 in inside) for c, n, depth in outside]
+            # the pass's directions, from its definition: a Fibonacci sphere of 64
+            dirs = []
+            for k in range(64):
+                z = 1.0 - 2.0 * (k + 0.5) / 64
+                rr = math.sqrt(max(0.0, 1.0 - z * z)); ph = k * math.pi * (3.0 - math.sqrt(5.0))
+                dirs.append((rr * math.cos(ph), rr * math.sin(ph), z))
+            # LEFT, certainly: a face 5 or more deep. The tube is closed but for the muzzle, so a line from the bore to the open
+            # air leaves through the muzzle: from depth D it leans at most atan(2 RAD / D) off the axis. The open-pocket test
+            # starts halfway along a line that stayed inside, so no nearer the muzzle than D / 2: atan(4 RAD / D). No direction of
+            # the 64 is that near the axis (the nearest is asserted, with a degree to spare), so no test can find these backs.
+            nearest = min(math.degrees(math.acos(max(-1.0, min(1.0, d[1])))) for d in dirs)
+            assert nearest > math.degrees(math.atan(4 * RAD / 5.0)) + 1.0, "the fixture's bound does not hold: a direction lies %.2f degrees off the bore" % nearest
+            deep = [i for i, (c, n, depth) in enumerate(outside) if depth >= 5.0 - 1e-6]
+            assert len(deep) == 16 and not any(has_copy[i] for i in deep), "the deep bore: %d faces, %d doubled; expected 16 and none" % (len(deep), sum(has_copy[i] for i in deep))
+            # DOUBLED, certainly: a face from whose centre one of the 64 directions, on its back side, runs through the muzzle
+            # well inside the opening (the bore is a convex prism: that line meets nothing on the way, and nothing lies beyond)
+            sure = []
+            for i, (c, n, depth) in enumerate(outside):
+                for d in dirs:
+                    if d[0] * n.x + d[1] * n.y + d[2] * n.z > -1e-3 or d[1] <= 1e-6:
+                        continue
+                    t = (MUZZLE - c.y) / d[1]
+                    if math.hypot(c.x + d[0] * t, c.z + d[2] * t - AXIS_Z) < RAD * math.cos(math.radians(22.5)) * 0.9:
+                        sure.append(i); break
+            assert len(sure) >= 16, "only %d faces certainly show their back: the fixture holds too little" % len(sure)
+            missed = [i for i in sure if not has_copy[i]]
+            assert not missed, "%d face(s) whose back shows through the muzzle were left (depths %s)" % (len(missed), sorted({round(outside[i][2], 2) for i in missed}))
+            assert 0 < dbl < 128, "the pass doubled %d of the 128 wall faces: neither none nor all" % dbl
+            by_depth = {}
+            for i, (c, n, depth) in enumerate(outside):
+                by_depth.setdefault(round(depth, 2), []).append(has_copy[i])
+            print("TWOSIDED INFO\t%s\tdoubled per ring, by depth from the muzzle: %s (certainly shown: %d, certainly hidden: %d)"
+                  % (key, ", ".join("%g: %d of %d" % (dp, sum(v), len(v)) for dp, v in sorted(by_depth.items())), len(sure), len(deep)), flush=True)
+            # the breech clearance: printed, measured against the hull's floor (the tube is no ground), and the line the same
+            # recipe prints with the box off - there the tube is Mesh_Barrel
+            clear = re.findall(CLEARANCE, text)
+            assert len(clear) == 1, "the breech clearance was printed %d time(s)" % len(clear)
+            # the hull is a box from 0 to 2: its floor, z 0, is the ground; the tube's lowest vertices lie at z -1.05 - 0.1, and a
+            # level slide about the breech leaves them there
+            assert "the breech reaches Z -1.15, 1.15 BELOW the model's lowest static point (Z 0.00)" in clear[0], "the clearance is not the tube against the hull's floor: " + clear[0]
+            plain = [a for a in argv if not a.startswith("twosided")]
+            plain[2] = os.path.join(work, key + "_plain.glb")
+            sys.argv = [script, "--"] + plain
+            plain_log = io.StringIO()
+            with contextlib.redirect_stdout(plain_log):
+                exec(compile(source, script, "exec"), {"__name__": "__main__", "__file__": script})
+            ptext = plain_log.getvalue()
+            assert "VEHICLE two-sided '" not in ptext and "Mesh_Barrel" in bpy.data.objects, "the run without the tag is not the plain gun"
+            assert re.findall(CLEARANCE, ptext) == clear, "the clearance with the box: %r; without: %r" % (clear, re.findall(CLEARANCE, ptext))
+            print("TWOSIDED PASS\t" + key, flush=True)
+            continue
+        if key not in TOWER:
             line = re.search(r"VEHICLE two-sided 'Mesh___two__Closed': (\d+) face\(s\) doubled \(the back shows\), (\d+) left; (\d+) authored twin\(s\) kept; (\d+) -> (\d+) verts", text)
             assert line, "no closed-solid two-sided line"
             assert tuple(int(x) for x in line.groups()) == (0, 12, 0, 8, 8), "a small closed solid was changed: " + line.group(0)
@@ -59,12 +216,49 @@ for row in open(jobs, encoding="utf-8"):
                 assert "VEHICLE ERROR: Two-sided needs mesh parts" in fast_log.getvalue(), fast_log.getvalue()
             print("TWOSIDED PASS\t" + key, flush=True)
             continue
+        # the Tower keeps its role: in its group's own names list (or, as the Two-sided role, in no other), on its role's bone
+        own_arg, bone, two_expected = TOWER[key]
+        assert two_names == two_expected, "the twosided= file names %r, expected %r" % (two_names, two_expected)
+        assert len(re.findall(r"VEHICLE two-sided '", text)) == len(two_expected), "the pass printed %d line(s) for %d two-sided part(s)" % (len(re.findall(r"VEHICLE two-sided '", text)), len(two_expected))
+        if key == "fx_two_sided_fix":
+            # both switches ran on the rest of the model, and neither touched the two-sided mesh (the Tower's own checks below
+            # hold that: a reversed inside-out cube or an inset copy of every face changes its counts)
+            assert argv[46].strip() == "1" and argv[41].strip() == "1", "the job does not ask for both switches: argv[46]=%r argv[41]=%r" % (argv[46], argv[41])
+            assert "VEHICLE inside-out fix:" in text and "VEHICLE double-sided:" in text, "a facing pass did not run"
+            assert "VEHICLE double-sided 'Mesh___two__" not in text, "the doubling took a two-sided mesh"
+            for other in ("Mesh_Root",):
+                assert ("VEHICLE double-sided '%s'" % other) in text, "the doubling did not take " + other
+        if key == "fx_two_sided_many":
+            # the Railing sheet: a soup tier at 50, then every face the cut left doubled
+            cut = re.search(r"VEHICLE RAILING 'Rail': (\d+) -> (\d+) verts \(dissolve pass: (\d+); dial 50% = target (\d+)\)", text)
+            assert cut, "the Railing tier did not cut the Rail"
+            r0, r1 = int(cut.group(1)), int(cut.group(2))
+            assert r0 == 81 and r1 < 81, "the Railing tier at 50%% took the Rail %d -> %d" % (r0, r1)
+            dbl, left, twins, v0, v1 = two_line(text, "Rail")
+            assert v0 == r1 and dbl > 0 and (left, twins) == (0, 0) and v1 == 2 * v0, "the Rail (cut to %d): doubled/left/twins %r, %d -> %d verts" % (r1, (dbl, left, twins), v0, v1)
+            assert names_of(next(a for a in argv if a.startswith("railingreduce="))[14:].rsplit("|", 1)[0]) == ["Rail"], "the Rail is not in the Railing list"
+            whole_on(bpy.data.objects["Mesh___two__Rail"], "Root")
+            # the Default sheet at dial 0: in no reduce tier and no other list, 25 vertices and 32 faces, every one doubled
+            assert not any(a.startswith("defaultreduce=") for a in argv), "a Default list travels at dial 0"
+            assert not re.search(r"VEHICLE \w+ 'Loose': \d+ -> \d+ verts", text), "a reduce tier took the Loose sheet"
+            assert two_line(text, "Loose") == (32, 0, 0, 25, 50), "the Loose sheet: %r, expected (32, 0, 0, 25, 50)" % (two_line(text, "Loose"),)
+            whole_on(bpy.data.objects["Mesh___two__Loose"], "Root")
+            # the Turret dome at -100: the ADD pass first, then the pass on what it made, on the Turret bone
+            add = re.search(r"VEHICLE TURRET 'Cupola': (\d+) -> (\d+) verts \(welded from (\d+) raw; dial -100% = target (\d+); vertices added\)", text)
+            assert add and int(add.group(2)) > int(add.group(1)), "the Turret tier added nothing to the Cupola"
+            dbl, left, twins, v0, v1 = two_line(text, "Cupola")
+            assert v0 == int(add.group(2)) and dbl > 0 and v1 > v0, "the Cupola (rounded to %s): %r" % (add.group(2), (dbl, left, twins, v0, v1))
+            assert names_of(argv[5]) == ["Cupola"], "the Cupola is not in the Turret list"
+            whole_on(bpy.data.objects["Mesh___two__Cupola"], "Turret")
+        assert own_arg is None or names_of(argv[own_arg]) == ["Tower"], "argv[%d] names %r, expected the Tower" % (own_arg, names_of(argv[own_arg]))
+        assert sum(1 for i in (5, 51, 53) if "Tower" in names_of(argv[i])) == (0 if own_arg is None else 1), "the Tower is in other than its own role's list"
         line = re.search(r"VEHICLE two-sided 'Mesh___two__Tower': (\d+) face\(s\) doubled \(the back shows\), (\d+) left; (\d+) authored twin\(s\) kept; (\d+) -> (\d+) verts", text)
         assert line, "no per-mesh two-sided line"
         dbl, left, twins, v0, v1 = (int(x) for x in line.groups())
         assert (dbl, left, twins) == (16, 16, 4), "doubled/left/twins = %r, expected (16, 16, 4)" % ((dbl, left, twins),)
         assert v1 - v0 == 16, "the copies added %d vertices, expected 16 (a cube's 8 and two quads' 4 each)" % (v1 - v0)
         o = bpy.data.objects["Mesh___two__Tower"]
+        whole_on(o, bone)
         mw = o.matrix_world
         faces = []
         for p in o.data.polygons:

@@ -931,6 +931,7 @@ public static partial class BlenderVehicleRig
             if (!groupAt.TryGetValue(key, out int gi)) { groupAt[key] = groups.Count; groups.Add((key, new List<BlenderRigAnim.SceneObject> { o })); }
             else groups[gi].members.Add(o);
         }
+        var twoOnBarrel = new HashSet<string>(StringComparer.Ordinal);   // _two_on_barrel: the two-sided meshes on the Barrel bone, by the name given below
         foreach (var (key, members) in groups)
         {
             var active = members[0];
@@ -944,6 +945,8 @@ public static partial class BlenderVehicleRig
             string want = "Mesh_" + key;
             if (active.Name != want) { names.ObjectPool.Remove(active.Name); active.Name = names.ObjectPool.Unique(want); }
             if (active.Name != want) Note(s, "a joined mesh's name taken (Mesh_<bone>.NNN)");
+            // a two-sided tube part (the Gun group's box, 2026-12-03) is a mesh of its own on the Barrel bone: stage 4's breech clearance counts it with Mesh_Barrel
+            if (key.StartsWith("__two__", StringComparison.Ordinal) && boneOf.TryGetValue(key.Substring(7), out var twoBone) && twoBone == "Barrel") twoOnBarrel.Add(active.Name);
         }
         s.Logs3.Add("VEHICLE join: " + groups.Count + " mesh(es), one per bone");
         // what stage 4 reads: the clusters and their bones, the joined meshes (objs = joined), the branches a later part ports
@@ -956,7 +959,7 @@ public static partial class BlenderVehicleRig
             Oars = oarStrokes, SailYard = sailYard, FlagAxis = flagAxis, WheelAxes = wheelAxes,
             Trails = trails, GunAxis = retainedGunAxis, GunBore = retainedGunBore,
             RecoilPivot = recoilPivot, RecoilAxis = recoilAxis, RecoilBore = recoilBore, RecoilCentre = recoilCentre,
-            RecoilSlide = recoilSlide, RecoilRadius = recoilRadius,
+            RecoilSlide = recoilSlide, RecoilRadius = recoilRadius, TwoOnBarrel = twoOnBarrel,
         };
         foreach (int id in clusterBoneIds) rs.ClusterBones.Add(boneNames[id - RigBoneBase]);
         rs.Tracks = trackInfos;

@@ -20,6 +20,7 @@ public class VehicleRigNamesFileTests
     [InlineData("railingreduce")]
     [InlineData("chainreduce")]
     [InlineData("deckreduce")]
+    [InlineData("secondariesreduce")]
     public void A_tagged_names_directory_is_the_scripts_error_instead_of_an_unhandled_exception(string tag)
     {
         string path = Path.Combine(Path.GetTempPath(), "haf-names-" + Guid.NewGuid().ToString("N"));
@@ -30,7 +31,7 @@ public class VehicleRigNamesFileTests
             Assert.Null(args.Unsupported);
             string detail = "[Errno 13] Permission denied: '" + path.Replace("\\", "\\\\") + "'";
             Assert.Equal("VEHICLE ERROR: malformed " + tag + " argument: " +
-                (tag == "windowreduce" || tag == "railingreduce" || tag == "chainreduce" || tag == "deckreduce" ? detail : tag + "=@" + path + "|20 (" + detail + ")"), args.TagError);
+                (tag == "windowreduce" || tag == "railingreduce" || tag == "chainreduce" || tag == "deckreduce" || tag == "secondariesreduce" ? detail : tag + "=@" + path + "|20 (" + detail + ")"), args.TagError);
         }
         finally { Directory.Delete(path); }
     }
@@ -42,6 +43,7 @@ public class VehicleRigNamesFileTests
     [InlineData("railingreduce")]
     [InlineData("chainreduce")]
     [InlineData("deckreduce")]
+    [InlineData("secondariesreduce")]
     public void A_tagged_non_UTF8_names_file_is_left_to_Blender_and_earlier_errors_still_win(string tag)
     {
         string path = Path.GetTempFileName();
@@ -94,5 +96,19 @@ public class VehicleRigNamesFileTests
         var argv = Argv("twosided=@C:/p/x_twosided.txt"); argv[34] = "bad pivot";
         args = BlenderVehicleRig.ParseArgs(argv);
         Assert.Null(args.Unsupported); Assert.Contains("bad pivot", args.NamesDie);
+    }
+
+    [Fact]
+    public void Default_two_sided_targets_are_not_marked_for_artifact_retention()
+    {
+        var argv = Argv("twosided=Icosphere.Helper;Icosphere.Explicit;Icosphere.Structure",
+            "twosidedunmarked=Icosphere.Helper;Icosphere.Structure");
+        argv[51] = "Icosphere.Structure";
+        var args = BlenderVehicleRig.ParseArgs(argv);
+
+        Assert.Equal(new[] { "Icosphere.Helper", "Icosphere.Explicit", "Icosphere.Structure" }, args.Names["twosided"]);
+        Assert.DoesNotContain("Icosphere.Helper", args.Marked);
+        Assert.Contains("Icosphere.Explicit", args.Marked);
+        Assert.Contains("Icosphere.Structure", args.Marked);
     }
 }

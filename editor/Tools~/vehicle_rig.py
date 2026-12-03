@@ -1071,6 +1071,17 @@ try:
     deck_names = namelist(_dknames) if _dknames.strip() else []
 except Exception as _e:
     print("VEHICLE ERROR: malformed deckreduce argument: %s" % _e); sys.exit(1)
+# SECONDARIES (2026-12-03, user: "create an extra reduce group called secondaries"): the secondary armament - casemate
+# guns, small mounts and their shields, dense solid geometry that reads as a few shapes at game distance. A WELD tier
+# like TURRET and GUN (weld within each material, then the collapse) with its own percentage, right after GUN. The
+# parts stay rigid with the hull: no bone of their own. The tag carries the names file and is sent only when a part is
+# marked, like deckreduce= above, so an unmarked recipe's argument line is unchanged.
+#   secondariesreduce=@<names file>|<percent>
+try:
+    _scnames, secondaries_reduce = _tagged_names_pct(argv, "secondariesreduce")
+    secondaries_names = namelist(_scnames) if _scnames.strip() else []
+except Exception as _e:
+    print("VEHICLE ERROR: malformed secondariesreduce argument: %s" % _e); sys.exit(1)
 # TWO-SIDED (tagged, 2026-11-14, user: "the double walling should be applied discriminately"): parts that mix closed
 # solids with single sheets in ONE welded mesh (a conning tower: thick walls, periscope tubes, and a wall that is one
 # sheet). Sail/Flag/Rudder double EVERY face and inset the copy by a fraction of the whole model, which fattens or
@@ -1080,6 +1091,10 @@ except Exception as _e:
 #   twosided=@<names file>
 _tsarg = next((a for a in argv if a.startswith("twosided=")), None)
 twosided_names = namelist(_tsarg[9:]) if _tsarg is not None and _tsarg[9:].strip() else []
+# Selecting Default for the pass does not explicitly mark its parts. Keep the artifact purge in charge of them.
+_ts_unmarked_arg = next((a for a in argv if a.startswith("twosidedunmarked=")), None)
+_ts_unmarked_spec = _ts_unmarked_arg[len("twosidedunmarked="):] if _ts_unmarked_arg is not None else ""
+twosided_unmarked = set(namelist(_ts_unmarked_spec)) if _ts_unmarked_spec.strip() else set()
 # SAIL IDLE FOLD (argv[71], 2026-09-09, vanilla-parity request): "1" = at idle the canvas FOLDS at the yard
 # (visible bundled sail, like the vanilla triaconter's brailed-up cloth) instead of the 180-degree strike below
 # the keel. ROTATION-ONLY by construction: the canvas is band-skinned to a Sail->SailF1->SailF2 chain and the
@@ -1338,8 +1353,9 @@ _role_marked = set()
 for _rl in (wheel_names, turret_names, track_names, gun_names, rotor_names, tailrotor_names, trail_names,
             muzzle_names, cradle_names, oar_names, sail_names, rigging_names, structure_names, body_names,
             flag_names, rudder_names, preserve_names, flip_names, detail_names, shroud_names, window_names, railing_names,
-            chain_names, deck_names, twosided_names):
+            chain_names, deck_names, secondaries_names):
     _role_marked.update(_rl)
+_role_marked.update(n for n in twosided_names if n not in twosided_unmarked)
 for _fo in mesh_objects():
     # the import-time Icosphere purge is conservative (skips skinned ones); on THIS path all skinning is
     # about to be cleared anyway, so a bone-shape placeholder with vertex groups is equally garbage — the
@@ -1850,7 +1866,7 @@ _lap("prep")
 _by_name = {}
 for _o in objs:
     _by_name.setdefault(_o.name, _o)   # first wins, matching find_opt's linear-scan order
-for _rlabel, _rnames, _rpct in (("DEFAULT", default_names, default_reduce), ("RIGGING", rigging_names, rigging_reduce), ("SHROUD", shroud_names, shroud_reduce), ("RAILING", railing_names, railing_reduce), ("CHAIN", chain_names, chain_reduce), ("STRUCTURE", structure_names, structure_reduce), ("BODY", body_names, body_reduce), ("DECK", deck_names, deck_reduce), ("OAR", oar_names, oar_reduce), ("SAIL", sail_names, sail_reduce), ("RUDDER", rudder_names, rudder_reduce), ("WHEEL", wheel_names, wheel_reduce), ("TURRET", turret_names, turret_reduce), ("GUN", gun_names, gun_reduce), ("WINDOW", window_names, window_reduce), ("FLIP", flip_names, flip_reduce), ("PRESERVE", preserve_names, preserve_reduce), ("DETAIL", detail_names, detail_reduce)):
+for _rlabel, _rnames, _rpct in (("DEFAULT", default_names, default_reduce), ("RIGGING", rigging_names, rigging_reduce), ("SHROUD", shroud_names, shroud_reduce), ("RAILING", railing_names, railing_reduce), ("CHAIN", chain_names, chain_reduce), ("STRUCTURE", structure_names, structure_reduce), ("BODY", body_names, body_reduce), ("DECK", deck_names, deck_reduce), ("OAR", oar_names, oar_reduce), ("SAIL", sail_names, sail_reduce), ("RUDDER", rudder_names, rudder_reduce), ("WHEEL", wheel_names, wheel_reduce), ("TURRET", turret_names, turret_reduce), ("GUN", gun_names, gun_reduce), ("SECONDARIES", secondaries_names, secondaries_reduce), ("WINDOW", window_names, window_reduce), ("FLIP", flip_names, flip_reduce), ("PRESERVE", preserve_names, preserve_reduce), ("DETAIL", detail_names, detail_reduce)):
     _weld = _rlabel not in ("RIGGING", "SHROUD", "RAILING", "CHAIN")   # all four are rope/post/link soup: no weld, dissolve + collapse on the raw mesh
     _add = _weld and _rpct < -0.5   # a negative dial on a weld tier: the ADD pass above (the rope tiers' dials stop at 0)
     if not _rnames or (_rpct <= 0.5 and not _add):
@@ -3501,6 +3517,7 @@ _lap("skinning")
 # the un-joined file). Rigid skinning is per-part anyway, so after weights are assigned the rig needs at most
 # ONE mesh per bone: hull -> one, each wheel -> one, turret -> one. Vertex groups merge by name on join, the
 # active object's armature modifier and parenting survive.
+_two_on_barrel = set()   # the two-sided meshes on the Barrel bone, by object name (filled by the join)
 def _join_per_bone():
     global objs
     groups = {}
@@ -3535,6 +3552,10 @@ def _join_per_bone():
             bpy.ops.object.join()
         m0 = bpy.context.view_layer.objects.active
         m0.name = "Mesh_" + bname
+        # a TWO-SIDED tube part (the Gun group's box, 2026-12-03) rides the Barrel bone as a mesh of its own: the
+        # breech clearance below counts it with Mesh_Barrel, by the name it was given here
+        if bname.startswith("__two__") and bone_of.get(bname[7:]) == "Barrel":
+            _two_on_barrel.add(m0.name)
         joined.append(m0)
     objs = joined
     print("VEHICLE join: %d mesh(es), one per bone" % len(objs))
@@ -4352,12 +4373,15 @@ if recoil_bone is not None and gun_axis is not None:
         # rides Barrel (Mesh_Barrel); the arm (recoil_bone) carries no mesh. This searched "Mesh_" + recoil_bone, so no rig
         # ever printed a clearance - and had one, _trun was bound only by the deploy block and the pose-bone quaternion it
         # rotated by lives in the bone's frame, not the world's (found 2026-10-18 porting e3; fixed 2026-11-07)
-        _barrel_mesh = "Mesh_Barrel"
+        # A tube part of a Gun group whose Two-sided box is checked is a mesh of its own on the same bone
+        # (Mesh___two__<part>, _two_on_barrel): it slides with the tube, so it is measured with it and is not ground
+        # (2026-12-03, user: "the gun should definitely be able to be 2 sided").
+        _barrel_meshes = {"Mesh_Barrel"} | _two_on_barrel
         _statics = [o for o in bpy.data.objects
-                    if o.type == 'MESH' and o.data.vertices and o.name != _barrel_mesh]
+                    if o.type == 'MESH' and o.data.vertices and o.name not in _barrel_meshes]
         if _statics:
             _ground = min(min((o.matrix_world @ _v.co).z for _v in o.data.vertices) for o in _statics)
-            _bar_objs = [o for o in bpy.data.objects if o.type == 'MESH' and o.name == _barrel_mesh]
+            _bar_objs = [o for o in bpy.data.objects if o.type == 'MESH' and o.name in _barrel_meshes]
             if _bar_objs:
                 # the barrel's own lowest point, deployed (the lift about the trunnion, in world space) and slid fully back
                 _trun = gun_axis[0]

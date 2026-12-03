@@ -74,7 +74,7 @@ public class VehicleLabWindow : EditorWindow
     // geometry on a sailing ship and want a harder cut than the running rigging. Unlike Rigging it never rides the
     // Sail bone: it holds the mast up, so it stays standing while the canvas gathers. ALWAYS APPENDED LAST: Part.role
     // is serialized as its integer, so inserting a value anywhere else renumbers every saved recipe's roles.
-    enum Role { Body, Wheel, Turret, Ignore, Default, Edgecase, Caterpillar, Gun, Rotor, TailRotor, Trail, Muzzle, Cradle, Oar, Sail, Rigging, Structure, Flag, Rudder, Preserve, Flip, Detail, Shroud, Window, Railing, TwoSided, Chain, Deck }   // TwoSided (2026-11-14, user: "the double walling should be applied discriminately"): a face whose back can be seen is doubled, every other face left - for a part that mixes closed solids with single sheets; appended last. Window (2026-09-25, user: "add the reducable part type Window"): glazing as a weld reduce tier of its own; appended last, see above. Railing (2026-11-12, user: "add Railing as a new reducible classification"): deck railings, stanchions, guard wires, ladders - a SOUP tier like Rigging and Shroud with its own dial; appended last
+    enum Role { Body, Wheel, Turret, Ignore, Default, Edgecase, Caterpillar, Gun, Rotor, TailRotor, Trail, Muzzle, Cradle, Oar, Sail, Rigging, Structure, Flag, Rudder, Preserve, Flip, Detail, Shroud, Window, Railing, TwoSided, Chain, Deck, Secondaries }   // TwoSided (2026-11-14, user: "the double walling should be applied discriminately"): a face whose back can be seen is doubled, every other face left - for a part that mixes closed solids with single sheets; appended last. Window (2026-09-25, user: "add the reducable part type Window"): glazing as a weld reduce tier of its own; appended last, see above. Railing (2026-11-12, user: "add Railing as a new reducible classification"): deck railings, stanchions, guard wires, ladders - a SOUP tier like Rigging and Shroud with its own dial; appended last
     [Serializable] class Part { public string name; public int verts; public Vector3 center, size; public Role role;
         public int vis = -1;   // probe's escape-ray verdict: 1 = external (visible from outside), 0 = interior (never visible — strippable), -1 = unclassified (pre-visibility probe)
         public string bone = "";   // rigged sources: the bone this shard is weighted to (probe 2026-08-20) — lets a BONE row highlight its shards
@@ -104,6 +104,8 @@ public class VehicleLabWindow : EditorWindow
 
     // The Generate-time fix skips these roles entirely (authored winding wins there) — the ⟲ row tag must agree.
     static bool FixSkipsRole(Role r) => r == Role.Sail || r == Role.Oar || r == Role.Flag || r == Role.Rudder || r == Role.Preserve || r == Role.TwoSided;
+    // ...and a part of a group whose Two-sided box is checked: it reaches the rig in the twosided= file, whose meshes the fix leaves alone.
+    bool FixSkips(Role r) => FixSkipsRole(r) || (!FastPath && GroupTwoSided(r));
 
     // Everything an assignment session builds is [SerializeField]: a DOMAIN RELOAD (any recompile) must never eat
     // the marked roles again — the field incident that motivated recipes in the first place.
@@ -168,8 +170,25 @@ public class VehicleLabWindow : EditorWindow
     [SerializeField] float windowReducePct = 0f;   // Window role (2026-09-25): glazing's own weld-tier dial, 0 = untouched
     [SerializeField] float railingReducePct = 0f;  // Railing role (2026-11-12): deck railings' own soup-pass dial, 0 = untouched
     [SerializeField] float deckReducePct = 0f;     // Deck role (2026-11-27, user: "could you add one additional Reduce group called Deck"): decks' own weld-tier dial, 0 = untouched
+    [SerializeField] float secondariesReducePct = 0f;   // Secondaries role (2026-12-03, user: "create an extra reduce group called secondaries"): the secondary armament's own weld-tier dial, 0 = untouched; enum 28, appended last
     [SerializeField] float chainReducePct = 0f;    // Chain role (2026-11-25, user: "an additional Reduce group called Chains"): anchor chains' own soup-pass dial, 0 = untouched
     [SerializeField] float defaultReducePct = 0f;  // Default role (2026-09-19): the catch-all — every part still unmarked, cut like Body
+    // TWO-SIDED AS A PROPERTY OF A GROUP (2026-12-03, user: "right now 2 sided is a separate group but I would like it to become
+    // a property per group which can be enabled with a checkbox after the reduce percentage"). A box after the group's reduce
+    // dial: the group's parts KEEP their role (its bone, its dial) and are named in the rig's twosided= file as well, so the
+    // faces whose back shows are doubled on them exactly as on a part of the Two-sided role. Which groups have a box, and why
+    // the others have none: VehicleRigArgLine.TwoSidedGroups (the recipe keys are these fields' names).
+    [SerializeField] bool defaultTwoSided, shroudTwoSided, railingTwoSided, chainTwoSided, turretTwoSided, windowTwoSided, structureTwoSided, bodyTwoSided, deckTwoSided, detailTwoSided, gunTwoSided, secondariesTwoSided;
+    bool GroupTwoSided(Role r) => r == Role.Default ? defaultTwoSided : r == Role.Shroud ? shroudTwoSided : r == Role.Railing ? railingTwoSided : r == Role.Chain ? chainTwoSided
+                                : r == Role.Turret ? turretTwoSided : r == Role.Window ? windowTwoSided : r == Role.Structure ? structureTwoSided : r == Role.Body ? bodyTwoSided
+                                : r == Role.Deck ? deckTwoSided : r == Role.Detail ? detailTwoSided : r == Role.Gun ? gunTwoSided
+                                : r == Role.Secondaries ? secondariesTwoSided : false;
+    /// <summary>The roles whose group has its Two-sided box checked, as the recipe reader holds them (VehicleRigArgLine.Recipe.twoSidedGroups).</summary>
+    HashSet<int> TwoSidedGroupRoles() => new HashSet<int>(VehicleRigArgLine.TwoSidedGroups.Select(g => g.role).Where(r => GroupTwoSided((Role)r)));
+    /// <summary>Every two-sided part of a list: the Two-sided role's and, on the mesh path, those of the checked groups (the one rule: VehicleRigArgLine.IsTwoSided).</summary>
+    IEnumerable<Part> TwoSidedParts(IEnumerable<Part> src) { var groups = TwoSidedGroupRoles(); bool fast = FastPath; return src.Where(p => VehicleRigArgLine.IsTwoSided((int)p.role, fast, groups)); }
+    string[] TwoSidedUnmarkedNames(IEnumerable<Part> src) => TwoSidedParts(src)
+        .Where(p => VehicleRigArgLine.IsTwoSidedUnmarked((int)p.role, p.name)).Select(p => p.name).ToArray();
     // SAIL IDLE FOLD (2026-09-09, vanilla parity): at idle the canvas FOLDS at the yard — visible brailed-up
     // cloth like the vanilla triaconter's — instead of flipping below the keel. Rotation-only by construction
     // (Sail->SailF1..F3 accordion; scale curves are the AW101 trap), rigging stays standing on the root
@@ -350,7 +369,7 @@ public class VehicleLabWindow : EditorWindow
         flatShareFor = inst;
     }
     [SerializeField] int partFilter;      // list filter: 0 = all; see FilterOptions (Unreviewed = Default + Edgecase)
-    static readonly string[] FilterOptions = { "None (all parts)", "Undecided (Default + Edgecase)", "Default", "Wheel", "Turret", "Body", "Ignore", "Edgecase", "Caterpillar", "Gun", "Rotor", "Tail rotor", "Trail", "Muzzle", "Cradle", "Oar", "Sail", "Rigging", "Structure", "Flag", "Rudder", "Preserve", "Flip", "Detail", "Shroud", "Window", "Railing", "Two-sided", "Chain", "Deck" };
+    static readonly string[] FilterOptions = { "None (all parts)", "Undecided (Default + Edgecase)", "Default", "Wheel", "Turret", "Body", "Ignore", "Edgecase", "Caterpillar", "Gun", "Rotor", "Tail rotor", "Trail", "Muzzle", "Cradle", "Oar", "Sail", "Rigging", "Structure", "Flag", "Rudder", "Preserve", "Flip", "Detail", "Shroud", "Window", "Railing", "Two-sided", "Chain", "Deck", "Secondaries" };
     bool MatchesFilter(Role r) => partFilter == 1 ? (r == Role.Default || r == Role.Edgecase)
                                 : partFilter == 2 ? r == Role.Default
                                 : partFilter == 3 ? r == Role.Wheel
@@ -379,7 +398,8 @@ public class VehicleLabWindow : EditorWindow
                                 : partFilter == 26 ? r == Role.Railing
                                 : partFilter == 27 ? r == Role.TwoSided
                                 : partFilter == 28 ? r == Role.Chain
-                                : partFilter == 29 ? r == Role.Deck : true;
+                                : partFilter == 29 ? r == Role.Deck
+                                : partFilter == 30 ? r == Role.Secondaries : true;
     // Roles that SPIN (get a bone + the Spin action): wheels and both rotor kinds. Used for the Generate-enable gate,
     // the spin-section summary, Verify, and the "inside the wheel" test — so a rotorcraft with no Wheel parts still rigs.
     static bool IsSpinner(Role r) => r == Role.Wheel || r == Role.Rotor || r == Role.TailRotor;
@@ -392,14 +412,25 @@ public class VehicleLabWindow : EditorWindow
     static bool DialActive(Role r, float pct) => VehicleLabRules.ReduceDialActive(IsRopeTier(r), pct);
     float ReduceDialOf(Role r) => r == Role.Rigging ? riggingReducePct : r == Role.Structure ? structureReducePct
                                 : r == Role.Body ? bodyReducePct : r == Role.Oar ? oarReducePct : r == Role.Sail ? sailReducePct
-                                : r == Role.Rudder ? rudderReducePct : r == Role.Wheel ? wheelReducePct : r == Role.Flip ? flipReducePct : r == Role.Preserve ? preserveReducePct : r == Role.Detail ? detailReducePct : r == Role.Default ? defaultReducePct : r == Role.Shroud ? shroudReducePct : r == Role.Turret ? turretReducePct : r == Role.Gun ? gunReducePct : r == Role.Window ? windowReducePct : r == Role.Railing ? railingReducePct : r == Role.Chain ? chainReducePct : r == Role.Deck ? deckReducePct : 0f;
-    /// <summary>A Generate about to run in Blender while a marked part's dial is below zero: the refusal when the script Blender
-    /// would run has no ADD pass (VehicleLabRules.AddPassScriptRefusal), else null.</summary>
-    string AddPassScriptRefusal(IEnumerable<Part> src)
+                                : r == Role.Rudder ? rudderReducePct : r == Role.Wheel ? wheelReducePct : r == Role.Flip ? flipReducePct : r == Role.Preserve ? preserveReducePct : r == Role.Detail ? detailReducePct : r == Role.Default ? defaultReducePct : r == Role.Shroud ? shroudReducePct : r == Role.Turret ? turretReducePct : r == Role.Gun ? gunReducePct : r == Role.Window ? windowReducePct : r == Role.Railing ? railingReducePct : r == Role.Chain ? chainReducePct : r == Role.Deck ? deckReducePct : r == Role.Secondaries ? secondariesReducePct : 0f;
+    /// <summary>Explain when the project's Blender script predates a requested geometry option.</summary>
+    string GenerateScriptRefusal(IEnumerable<Part> src, bool hasTwoSidedUnmarked)
     {
-        if (!src.Any(p => ReduceDialOf(p.role) < 0f && DialActive(p.role, ReduceDialOf(p.role)))) return null;
+        bool adds = !FastPath && src.Any(p => ReduceDialOf(p.role) < 0f && DialActive(p.role, ReduceDialOf(p.role)));
+        bool secondaries = !FastPath && DialActive(Role.Secondaries, secondariesReducePct) && src.Any(p => p.role == Role.Secondaries);
+        if (!adds && !hasTwoSidedUnmarked && !secondaries) return null;
         string script = HafPackageContext.ToolPath("vehicle_rig.py");
-        try { return VehicleLabRules.AddPassScriptRefusal(script, File.Exists(script) ? File.ReadAllText(script) : null, FastPath); }
+        try
+        {
+            if (!File.Exists(script)) return null;
+            string source = File.ReadAllText(script);
+            if (hasTwoSidedUnmarked && !source.Contains("twosidedunmarked="))
+                return "The Blender script at " + script + " is too old to distinguish Default 2-sided targets from explicit roles. " +
+                    "Update it from the package's Tools~/vehicle_rig.py, or pick the C# Generate backend.";
+            string oldForSecondaries = secondaries ? VehicleLabRules.SecondariesScriptRefusal(script, source) : null;   // a script from before the Secondaries group ignores its tag
+            if (oldForSecondaries != null) return oldForSecondaries;
+            return adds ? VehicleLabRules.AddPassScriptRefusal(script, source) : null;
+        }
         catch (IOException) { return null; }   // unreadable: the run reports it
     }
     const string AddDialTip = "\n\nNEGATIVE = ADD vertices instead (for a model that was optimised too far: a dome of flat panels, an " +
@@ -415,6 +446,32 @@ public class VehicleLabWindow : EditorWindow
     const string RopeDialTip = "\n\nThis tier only reduces: left of 0 the dial stays at 0 (ropes, railings and chains have no surface to round).";
     static float RopeDial(GUIContent label, float value)
         => Mathf.Max(0f, EditorGUILayout.Slider(new GUIContent(label.text, label.tooltip + RopeDialTip), Mathf.Max(0f, value), ReduceDialMin, 95f));
+    // THE GROUP'S TWO-SIDED BOX, after its reduce dial (2026-12-03). Every dial row ends in a box of this width - a live one, or
+    // a dead one saying why the group has none - so every dial keeps the same track.
+    const float TwoSidedBoxWidth = 66f;
+    const int TwoSidedManyParts = 200;   // past this many two-sided parts the window warns (see the HelpBox at the Generate button)
+    static bool TwoSidedBox(bool on, string group)
+    {
+        int indent = EditorGUI.indentLevel; EditorGUI.indentLevel = 0;   // a fixed-width cell: the section's indent would eat the label
+        on = EditorGUILayout.ToggleLeft(new GUIContent("2-sided",
+            "Two-sided for the whole " + group + " group. Its parts keep their role - their bone and this reduce dial - and at Generate, " +
+            "after the reduction, every face whose BACK can be seen (from outside, or from a pocket open to the outside) gets a copy " +
+            "facing the other way, on the same place. A face whose back is hidden is left alone, so a closed solid costs nothing: " +
+            "only open sheets, hollow shells and one-sided walls grow. It is the Two-sided role's pass; that role stays, for a single " +
+            "part on its own.\n\nA 2-sided part ships as a mesh of its own (it is not joined with the rest of its bone), and " +
+            "'Fix inside-out faces' and the Double-sided switch above leave it alone: a face wound inside-out shows its back and is " +
+            "doubled here instead. Fuse a model of hundreds of small parts first - hundreds of meshes slow the bake. Not on the " +
+            "source-skeleton fast path."), on, GUILayout.Width(TwoSidedBoxWidth));
+        EditorGUI.indentLevel = indent;
+        return on;
+    }
+    static void NoTwoSidedBox(bool always, string why)
+    {
+        int indent = EditorGUI.indentLevel; EditorGUI.indentLevel = 0;
+        using (new EditorGUI.DisabledScope(true))
+            EditorGUILayout.ToggleLeft(new GUIContent("2-sided", why), always, GUILayout.Width(TwoSidedBoxWidth));
+        EditorGUI.indentLevel = indent;
+    }
     // Visibility switch (probe's escape-ray verdict): All / External / Interior. Interior = never visible from any
     // outside direction — the strip candidates (mark them Ignore to reclaim triangle budget for visible surfaces).
     [SerializeField] int visFilter;
@@ -492,8 +549,10 @@ public class VehicleLabWindow : EditorWindow
         public float windowReducePct = 0f;     // Window-role decimation percentage (absent-key 0 == the do-nothing default)
         public float railingReducePct = 0f;    // Railing-role decimation percentage (absent-key 0 == the do-nothing default)
         public float deckReducePct = 0f;       // Deck-role decimation percentage (absent-key 0 == the do-nothing default)
+        public float secondariesReducePct = 0f;   // Secondaries-role decimation percentage (absent-key 0 == the do-nothing default)
         public float chainReducePct = 0f;      // Chain-role decimation percentage (absent-key 0 == the do-nothing default)
         public float defaultReducePct = 0f;    // Default-role decimation percentage (absent-key 0 == the do-nothing default)
+        public bool defaultTwoSided, shroudTwoSided, railingTwoSided, chainTwoSided, turretTwoSided, windowTwoSided, structureTwoSided, bodyTwoSided, deckTwoSided, detailTwoSided, gunTwoSided, secondariesTwoSided;   // a group's Two-sided box (absent-key false == every recipe before 2026-12-03); the keys are VehicleRigArgLine.TwoSidedGroups'
         public bool sailFoldIdle = false;      // idle sail FOLDS at the yard instead of hiding below the keel (absent-key false == the legacy strike)
         public int sailFoldFrames = 12;        // Furl clip span in fold mode — lets Pre/After-move PLAY the gather (absent-key 12)
         public float sailFoldAngleDeg = 270f;  // TOTAL curl over the three joints, hand-close style (absent-key 270 = foot lands at the beam)
@@ -902,7 +961,7 @@ public class VehicleLabWindow : EditorWindow
                     }
                 if (useSourceRig && boneParts.Count > 0)   // 2026-08-20: a user hunted for the turret's shards here — in this mode they are ONE row
                     EditorGUILayout.LabelField("Each row is one BONE of the shipped skeleton; all the shards skinned to it count as that row (the turret's parts = the Turret bone). Untick the fast path to list and mark individual parts.", EditorStyles.wordWrappedMiniLabel);
-                EditorGUILayout.LabelField("  Keys:  ↑/↓ = previous/next part   ·   W/T/B = Wheel/Turret/Body   ·   R = Rigging   ·   L = taiL rotor (spins about the lateral axis)   ·   G = Gun (rides the Turret; muzzle/socket anchor)   ·   C = Caterpillar (tread loop)   ·   O = Oar   ·   S = Structure   ·   F = Flip (reverse winding)   ·   P = Preserve (ship byte-identical)   ·   H = sHroud (standing rigging, soup-reduced)   ·   A = rAiling (deck railings, soup-reduced)   ·   N = chaiN (anchor chains, soup-reduced)   ·   K = decK (decks, own weld reduce)   ·   I = Ignore (DELETED)   ·   D = Default   ·   E = Edgecase", EditorStyles.miniLabel);
+                EditorGUILayout.LabelField("  Keys:  ↑/↓ = previous/next part   ·   W/T/B = Wheel/Turret/Body   ·   R = Rigging   ·   L = taiL rotor (spins about the lateral axis)   ·   G = Gun (rides the Turret; muzzle/socket anchor)   ·   C = Caterpillar (tread loop)   ·   O = Oar   ·   S = Structure   ·   F = Flip (reverse winding)   ·   P = Preserve (ship byte-identical)   ·   H = sHroud (standing rigging, soup-reduced)   ·   A = rAiling (deck railings, soup-reduced)   ·   N = chaiN (anchor chains, soup-reduced)   ·   K = decK (decks, own weld reduce)   ·   Y = secondarY (secondary armament, own weld reduce)   ·   I = Ignore (DELETED)   ·   D = Default   ·   E = Edgecase", EditorStyles.miniLabel);
                 // Keyboard review loop: ↑/↓ step the selection (zoom+highlight follows), W/T/B/I mark the selected
                 // part's role — the whole list can be reviewed without mousing between rows and dropdowns.
                 var ev = Event.current;
@@ -917,7 +976,7 @@ public class VehicleLabWindow : EditorWindow
                         GUIUtility.keyboardControl = 0;                    // a focused slider/popup must not swallow the arrows
                         ev.Use(); Repaint();
                     }
-                    else if (idx >= 0 && (ev.keyCode == KeyCode.W || ev.keyCode == KeyCode.T || ev.keyCode == KeyCode.B || ev.keyCode == KeyCode.I || ev.keyCode == KeyCode.D || ev.keyCode == KeyCode.E || ev.keyCode == KeyCode.C || ev.keyCode == KeyCode.G || ev.keyCode == KeyCode.R || ev.keyCode == KeyCode.L || ev.keyCode == KeyCode.O || ev.keyCode == KeyCode.S || ev.keyCode == KeyCode.H || ev.keyCode == KeyCode.A || ev.keyCode == KeyCode.N || ev.keyCode == KeyCode.K || ev.keyCode == KeyCode.F || ev.keyCode == KeyCode.P))
+                    else if (idx >= 0 && (ev.keyCode == KeyCode.W || ev.keyCode == KeyCode.T || ev.keyCode == KeyCode.B || ev.keyCode == KeyCode.I || ev.keyCode == KeyCode.D || ev.keyCode == KeyCode.E || ev.keyCode == KeyCode.C || ev.keyCode == KeyCode.G || ev.keyCode == KeyCode.R || ev.keyCode == KeyCode.L || ev.keyCode == KeyCode.O || ev.keyCode == KeyCode.S || ev.keyCode == KeyCode.H || ev.keyCode == KeyCode.A || ev.keyCode == KeyCode.N || ev.keyCode == KeyCode.K || ev.keyCode == KeyCode.Y || ev.keyCode == KeyCode.F || ev.keyCode == KeyCode.P))
                     {
                         shown[idx].role = ev.keyCode == KeyCode.W ? Role.Wheel
                                         : ev.keyCode == KeyCode.T ? Role.Turret
@@ -927,6 +986,7 @@ public class VehicleLabWindow : EditorWindow
                                         : ev.keyCode == KeyCode.A ? Role.Railing     // A = rAiling (2026-11-12): a warship carries railing sections by the dozen; R is Rigging
                                         : ev.keyCode == KeyCode.N ? Role.Chain       // N = chaiN (2026-11-25): an anchor chain is links by the hundred; C is Caterpillar
                                         : ev.keyCode == KeyCode.K ? Role.Deck        // K = decK (2026-11-27): D is Default
+                                        : ev.keyCode == KeyCode.Y ? Role.Secondaries // Y = secondarY (2026-12-03): S is Structure
                                         : ev.keyCode == KeyCode.E ? Role.Edgecase
                                         : ev.keyCode == KeyCode.C ? Role.Caterpillar
                                         : ev.keyCode == KeyCode.G ? Role.Gun
@@ -956,7 +1016,7 @@ public class VehicleLabWindow : EditorWindow
                         var st = isSel ? EditorStyles.whiteMiniLabel : EditorStyles.miniLabel;
                         // ⟲ = the inside-out fix would reverse island(s) of this part (probe verdict; struck through
                         // by role when the fix skips it — the mark shows the fix's REACH whether the toggle is on or off)
-                        string flipTag = p.flip > 0 ? (FixSkipsRole(p.role) ? "   (⟲ fix would flip, but this role is skipped)" : $"   ⟲ fix flips {(p.flip == 1 ? "it" : p.flip + " islands")}") : "";
+                        string flipTag = p.flip > 0 ? (FixSkips(p.role) ? (FixSkipsRole(p.role) ? "   (⟲ fix would flip, but this role is skipped)" : "   (⟲ fix would flip, but a 2-sided group is skipped)") : $"   ⟲ fix flips {(p.flip == 1 ? "it" : p.flip + " islands")}") : "";
                         string placedTag = IsPlaced(p) ? "   ⇄ placed" : "";
                         if (GUILayout.Button($"{(isSel ? "◉ " : "")}{p.name}   ({p.verts} verts, size {p.size.x:0.00}×{p.size.y:0.00}×{p.size.z:0.00}){flipTag}{placedTag}", st))
                             SelectPart(isSel ? "" : p.name);   // click again = back to full view
@@ -1099,13 +1159,15 @@ public class VehicleLabWindow : EditorWindow
                 int nRai = ActiveParts.Count(p => p.role == Role.Railing);
                 int nCha = ActiveParts.Count(p => p.role == Role.Chain);
                 int nDck = ActiveParts.Count(p => p.role == Role.Deck);
+                int nSec = ActiveParts.Count(p => p.role == Role.Secondaries);
                 int nDef = ActiveParts.Count(p => p.role == Role.Default);
-                string facingSummary = (doubleSided ? "2-sided" : null);
+                string facingSummary = (doubleSided ? "double-sided" : null);   // "2-sided" is a group's box now (the tiers below)
                 if (fixInsideOut) facingSummary = facingSummary == null ? "winding fix" : facingSummary + " · winding fix";
                 // Only tiers with parts marked make the header — five always-on entries would drown it.
                 string reduceSummary = null;
-                void Tier(int n, string label, float pct) { if (n > 0) reduceSummary = (reduceSummary == null ? "" : reduceSummary + " · ") + $"{n} {label} @ {pct:0}%"; }
-                Tier(nDef, "default", defaultReducePct); Tier(nRig, "rigging", riggingReducePct); Tier(nShr, "shroud", shroudReducePct); Tier(nRai, "railing", railingReducePct); Tier(nCha, "chain", chainReducePct); Tier(nStr, "structure", structureReducePct); Tier(nBod, "body", bodyReducePct); Tier(nDck, "deck", deckReducePct); Tier(nOar, "oar", oarReducePct); Tier(nSail, "sail", sailReducePct); Tier(nRud, "rudder", rudderReducePct); Tier(nWhl, "wheel", wheelReducePct); Tier(nFlp, "flip", flipReducePct); Tier(nPre, "preserve", preserveReducePct); Tier(nDet, "detail", detailReducePct); Tier(nTur, "turret", turretReducePct); Tier(nGun, "gun", gunReducePct); Tier(nWin, "window", windowReducePct);
+                var twoSidedGroupsNow = TwoSidedGroupRoles(); bool boxesCount = !FastPath;   // on the fast path the boxes are inert, like the dials
+                void Tier(int n, string label, float pct, Role? group = null) { if (n > 0) reduceSummary = (reduceSummary == null ? "" : reduceSummary + " · ") + $"{n} {label} @ {pct:0}%" + (boxesCount && group.HasValue && twoSidedGroupsNow.Contains((int)group.Value) ? " 2-sided" : ""); }
+                Tier(nDef, "default", defaultReducePct, Role.Default); Tier(nRig, "rigging", riggingReducePct); Tier(nShr, "shroud", shroudReducePct, Role.Shroud); Tier(nRai, "railing", railingReducePct, Role.Railing); Tier(nCha, "chain", chainReducePct, Role.Chain); Tier(nStr, "structure", structureReducePct, Role.Structure); Tier(nBod, "body", bodyReducePct, Role.Body); Tier(nDck, "deck", deckReducePct, Role.Deck); Tier(nOar, "oar", oarReducePct); Tier(nSail, "sail", sailReducePct); Tier(nRud, "rudder", rudderReducePct); Tier(nWhl, "wheel", wheelReducePct); Tier(nFlp, "flip", flipReducePct); Tier(nPre, "preserve", preserveReducePct); Tier(nDet, "detail", detailReducePct, Role.Detail); Tier(nTur, "turret", turretReducePct, Role.Turret); Tier(nGun, "gun", gunReducePct, Role.Gun); Tier(nSec, "secondaries", secondariesReducePct, Role.Secondaries); Tier(nWin, "window", windowReducePct, Role.Window);
                 if (Section(ref foldReduce, "Vertices control — facing & density at the source",
                         facingSummary == null && reduceSummary == null ? "geometry exported as authored"
                             : facingSummary == null ? reduceSummary
@@ -1113,7 +1175,7 @@ public class VehicleLabWindow : EditorWindow
                 {
                     doubleSided = EditorGUILayout.ToggleLeft(new GUIContent("  Double-sided (fix see-through parts)",
                         "The game culls backfaces, so single-sided / CAD parts (thin spokes, flat plates) render see-through from the wrong angle. On: the exported Spin GLB gets a reversed, slightly-inset copy of every face, making it genuinely two-sided at the source — the animated bake and both previews then just work. Doubles the triangle count; leave off for already-solid models. Marked Oar and Preserve meshes are never doubled — galley blades are authored as front/back pairs, and doubling them z-shimmers (Sail/Flag/Rudder are double-sided by their ROLE regardless of this switch)."), doubleSided);
-                    int flipAffected = list.Count(x => x.flip > 0 && !FixSkipsRole(x.role));
+                    int flipAffected = list.Count(x => x.flip > 0 && !FixSkips(x.role));
                     bool flipProbed = list.Any(x => x.flip >= 0);
                     fixInsideOut = EditorGUILayout.ToggleLeft(new GUIContent(
                         "  Fix inside-out faces" + (flipProbed ? $"   (⟲ would flip {flipAffected} part(s) — marked in the list)" : "   (re-Probe to see which parts it would flip)"),
@@ -1121,7 +1183,19 @@ public class VehicleLabWindow : EditorWindow
                         "The ⟲ row marks show each part the fix WOULD reverse, on or off — computed at Probe with the same island scoring, against the whole model's axis (Generate re-judges each merged role mesh against its own axis). The probe judges in the Orientation dialed AT PROBE TIME (it is passed along and applied to the classification math), so after changing Orientation, re-Probe and the verdicts follow."), fixInsideOut);
                     EditorGUILayout.LabelField("  Reduction cuts marked parts at Generate (seams welded, then collapse; Rigging: dissolve + collapse) — the previews and the bake all see the slim mesh. The Generate log prints each part's real before/after.", EditorStyles.miniLabel);
                     EditorGUILayout.LabelField("  A NEGATIVE dial adds vertices instead and rounds the part (a dome of flat panels, a faceted funnel): -50 = up to 50 % more, -100 at most. Rigging, Shroud, Railing and Chain only reduce: left of 0 they stay at 0.", EditorStyles.miniLabel);
+                    EditorGUILayout.LabelField("  2-sided (the box after a dial): the group's parts keep their role and dial, and every face whose BACK can be seen gets a copy facing the other way. A group without the box shows it greyed: hover it for the reason.", EditorStyles.miniLabel);
+                    // THE FIX AND A TWO-SIDED PART (review of PR 336, measured 2026-12-03). The fix judges every joined mesh about an axis
+                    // taken from that mesh's own vertices, and a two-sided part is a mesh of its own: what is left of its bone's mesh
+                    // has another axis, so the fix winds some of ITS faces differently. With the Body and Default boxes checked: 37 of
+                    // 9,963 triangles of the Khelandion's remaining hull mesh, 594 of 67,858 of the Espana's. (A Two-sided, Rudder,
+                    // Preserve or Flip part always did the same; a box does it for a whole group.)
+                    if (fixInsideOut && TwoSidedParts(list).Any())
+                        EditorGUILayout.HelpBox("Fix inside-out faces is on and " + TwoSidedParts(list).Count() + " part(s) are two-sided. The fix judges each joined mesh about its own axis, and a " +
+                            "two-sided part leaves its bone's mesh: the fix can then turn faces of the OTHER parts that it left alone before, or leave ones it turned " +
+                            "(the list's marks do not show this: they are judged about the whole model). Look the model over after Generate; mark a part Flip where a face turned.", MessageType.Info);
+                    using (new EditorGUILayout.HorizontalScope())
                     using (new EditorGUI.DisabledScope(nDef == 0))
+                    {
                         defaultReducePct = EditorGUILayout.Slider(WeldDial("Default reduce (%)",
                             "The CATCH-ALL tier (2026-09-19): every part still marked Default — nothing chosen for it — " +
                             "cut by this one dial at Generate, exactly as Body parts are (seams welded, then collapse; no " +
@@ -1130,92 +1204,160 @@ public class VehicleLabWindow : EditorWindow
                             "cut on its own, so a model with thousands of undecided shards spends real time in Blender here — " +
                             "watch the Generate log. 0 = untouched."),
                             defaultReducePct, ReduceDialMin, 95f);
+                        defaultTwoSided = TwoSidedBox(defaultTwoSided, "Default");
+                    }
+                    using (new EditorGUILayout.HorizontalScope())
                     using (new EditorGUI.DisabledScope(nRig == 0))
+                    {
                         riggingReducePct = RopeDial(new GUIContent("Rigging reduce (%)",
                             "Percentage of vertices REMOVED from Rigging-marked parts at Generate (dissolve + collapse on the raw mesh — ropes thin to lines, at the " +
                             "source — every preview and the bake see the slim mesh). Rope/line geometry is dense but barely " +
                             "visible at game distance; mark it Rigging in the dropdown and dial how hard to cut. 0 = untouched."),
                             riggingReducePct);
+                        NoTwoSidedBox(false, "Rigging has no 2-sided box: beside marked sails it rides the Sail bone, where the canvas rule would double every face of a 2-sided part. Mark a single part Two-sided instead.");
+                    }
+                    using (new EditorGUILayout.HorizontalScope())
                     using (new EditorGUI.DisabledScope(nShr == 0))
+                    {
                         shroudReducePct = RopeDial(new GUIContent("Shroud reduce (%)",
                             "The STANDING rigging's own dial — shrouds, stays, ratlines. Cut like Rigging (dissolve + collapse on the " +
                             "raw mesh, no weld: ropes thin to lines) but separately, because ratlines are the densest geometry on a " +
                             "sailing ship and usually want a harder cut than the running rigging. Shroud parts never ride the Sail " +
                             "bone: they hold the mast up and stay standing while the canvas gathers. 0 = untouched."),
                             shroudReducePct);
+                        shroudTwoSided = TwoSidedBox(shroudTwoSided, "Shroud");
+                    }
+                    using (new EditorGUILayout.HorizontalScope())
                     using (new EditorGUI.DisabledScope(nRai == 0))
+                    {
                         railingReducePct = RopeDial(new GUIContent("Railing reduce (%)",
                             "The Railing parts' own dial - deck railings, stanchions, guard wires, ladders. Hundreds of thin posts " +
                             "and lines that read as a faint line at game distance. Cut like Rigging and Shroud (dissolve + collapse on " +
                             "the raw mesh, no weld: posts thin to lines) but separately, so the railings can take a harder cut than " +
                             "the structure they stand on. Mark parts Railing in the dropdown (or press A). 0 = untouched."),
                             railingReducePct);
+                        railingTwoSided = TwoSidedBox(railingTwoSided, "Railing");
+                    }
+                    using (new EditorGUILayout.HorizontalScope())
                     using (new EditorGUI.DisabledScope(nCha == 0))
+                    {
                         chainReducePct = RopeDial(new GUIContent("Chain reduce (%)",
                             "The Chain parts' own dial - anchor chains and chain cables. Links by the hundred, each a tiny closed " +
                             "ring, that read as one thin line at game distance. Cut like Rigging, Shroud and Railing (dissolve + " +
                             "collapse on the raw mesh, no weld) but separately, so the chains can take a harder cut than the " +
                             "railings beside them. Mark parts Chain in the dropdown (or press N). 0 = untouched."),
                             chainReducePct);
+                        chainTwoSided = TwoSidedBox(chainTwoSided, "Chain");
+                    }
+                    using (new EditorGUILayout.HorizontalScope())
                     using (new EditorGUI.DisabledScope(nTur == 0))
+                    {
                         turretReducePct = EditorGUILayout.Slider(WeldDial("Turret reduce (%)",
                             "The Turret parts' own reduction tier (everything on the Turret bone). A ripped turret carries hatches, " +
                             "periscopes, bolts and vision blocks modelled for a close-up. Seams welded within each material, then " +
                             "collapse, at Generate (the dial counts welded vertices), before the Turret bone is measured, so its " +
                             "pivot comes from the reduced mesh. 0 = untouched."),
                             turretReducePct, ReduceDialMin, 95f);
+                        turretTwoSided = TwoSidedBox(turretTwoSided, "Turret");
+                    }
+                    using (new EditorGUILayout.HorizontalScope())
                     using (new EditorGUI.DisabledScope(nGun == 0))
+                    {
                         gunReducePct = EditorGUILayout.Slider(WeldDial("Gun reduce (%)",
                             "The Gun parts' own reduction tier (the barrel assembly on the Gun bone). CAD barrels, breeches and " +
                             "muzzle brakes are turned from dense rings for what reads as a tube at game distance. Seams welded " +
                             "within each material, then collapse, at Generate (the dial counts welded vertices), before the Gun " +
                             "bone is measured, so the recoil and the muzzle tip still come from the reduced tube. 0 = untouched."),
                             gunReducePct, ReduceDialMin, 95f);
+                        gunTwoSided = TwoSidedBox(gunTwoSided, "Gun");
+                    }
+                    using (new EditorGUILayout.HorizontalScope())
+                    using (new EditorGUI.DisabledScope(nSec == 0))
+                    {
+                        secondariesReducePct = EditorGUILayout.Slider(WeldDial("Secondaries reduce (%)",
+                            "The Secondaries parts' own dial - the secondary armament: casemate guns, small mounts and their shields, " +
+                            "dense solid geometry that reads as a few shapes at game distance. Cut like Turret and Gun (weld within " +
+                            "each material, then the collapse) but separately, so the small guns can take a harder cut than the main " +
+                            "battery. The parts stay rigid with the hull: no bone of their own. Mark parts Secondaries in the " +
+                            "dropdown (or press Y). 0 = untouched."),
+                            secondariesReducePct, ReduceDialMin, 95f);
+                        secondariesTwoSided = TwoSidedBox(secondariesTwoSided, "Secondaries");
+                    }
+                    using (new EditorGUILayout.HorizontalScope())
                     using (new EditorGUI.DisabledScope(nWin == 0))
+                    {
                         windowReducePct = EditorGUILayout.Slider(WeldDial("Window reduce (%)",
                             "The Window parts' own reduction tier: glazing - portholes, bridge windows, windshields, skylights. Panes " +
                             "are often modelled as dense curved or bevelled sheets that read as a flat glint at game distance. Seams " +
                             "welded within each material, then collapse, at Generate (the dial counts welded vertices). 0 = untouched."),
                             windowReducePct, ReduceDialMin, 95f);
+                        windowTwoSided = TwoSidedBox(windowTwoSided, "Window");
+                    }
+                    using (new EditorGUILayout.HorizontalScope())
                     using (new EditorGUI.DisabledScope(nStr == 0))
+                    {
                         structureReducePct = EditorGUILayout.Slider(WeldDial("Structure reduce (%)",
                             "The SECOND reduction tier: small-but-dense DETAIL geometry (railings, a carved bow figure) that " +
                             "is more visible than rigging, so it usually takes a gentler cut. Mark parts Structure in the " +
                             "dropdown; seams welded, then collapse, at Generate (the dial counts welded vertices), separate dial. 0 = untouched."),
                             structureReducePct, ReduceDialMin, 95f);
+                        structureTwoSided = TwoSidedBox(structureTwoSided, "Structure");
+                    }
+                    using (new EditorGUILayout.HorizontalScope())
                     using (new EditorGUI.DisabledScope(nBod == 0))
+                    {
                         bodyReducePct = EditorGUILayout.Slider(WeldDial("Body reduce (%)",
                             "The THIRD reduction tier: parts explicitly marked Body. Default 0 = untouched — the hull is the " +
                             "model's face, and the Factory's global 'Reduce to ~tris' is usually the smarter place to slim " +
                             "it. Use this only when the reviewed body geometry is itself needlessly dense at the source."),
                             bodyReducePct, ReduceDialMin, 95f);
+                        bodyTwoSided = TwoSidedBox(bodyTwoSided, "Body");
+                    }
+                    using (new EditorGUILayout.HorizontalScope())
                     using (new EditorGUI.DisabledScope(nDck == 0))
+                    {
                         deckReducePct = EditorGUILayout.Slider(WeldDial("Deck reduce (%)",
                             "The Deck parts' own dial - the decks: a few large flat faces the eye reads at once. Cut like Body " +
                             "(weld within each material, then the collapse) but separately, so a deck can keep its big faces while " +
                             "the hull and fittings take a harder cut (2026-11-27, the Saleg's Revenge: at Body 65 % its deck lost a " +
                             "wedge once the fuse had left out its hidden faces). Mark parts Deck in the dropdown (or press K). 0 = untouched."),
                             deckReducePct, ReduceDialMin, 95f);
+                        deckTwoSided = TwoSidedBox(deckTwoSided, "Deck");
+                    }
+                    using (new EditorGUILayout.HorizontalScope())
                     using (new EditorGUI.DisabledScope(nOar == 0))
+                    {
                         oarReducePct = EditorGUILayout.Slider(WeldDial("Oar reduce (%)",
                             "Cuts the Oar-marked meshes themselves (a galley's merged oar meshes can be very dense). " +
                             "Runs BEFORE the per-oar clustering and skinning, so the bones and weights land on the slim " +
                             "mesh; separate oars stay separate. Keep it gentle — the blades are thin sheets and over-" +
                             "cutting shows at the waterline. 0 = untouched."),
                             oarReducePct, ReduceDialMin, 95f);
+                        NoTwoSidedBox(false, "Oars are never doubled: blades are authored as front/back pairs.");
+                    }
+                    using (new EditorGUILayout.HorizontalScope())
                     using (new EditorGUI.DisabledScope(nSail == 0))
+                    {
                         sailReducePct = EditorGUILayout.Slider(WeldDial("Sail reduce (%)",
                             "Cuts the Sail-marked canvas at the source. Worth a look because sails are exported DOUBLE-" +
                             "sided — every vertex kept here ships twice — but the canvas curvature is the sail's whole " +
                             "shape, so cut gently. 0 = untouched."),
                             sailReducePct, ReduceDialMin, 95f);
+                        NoTwoSidedBox(true, "Always on: the Sail role doubles every face of the canvas.");
+                    }
+                    using (new EditorGUILayout.HorizontalScope())
                     using (new EditorGUI.DisabledScope(nRud == 0))
+                    {
                         rudderReducePct = EditorGUILayout.Slider(WeldDial("Rudder reduce (%)",
                             "Cuts the Rudder-marked parts at the source. Rudders are exported DOUBLE-sided — every kept " +
                             "vertex ships twice — so a dense rudder pays double; the cut runs before the doubling. " +
                             "0 = untouched."),
                             rudderReducePct, ReduceDialMin, 95f);
+                        NoTwoSidedBox(true, "Always on: the Rudder role doubles every face.");
+                    }
+                    using (new EditorGUILayout.HorizontalScope())
                     using (new EditorGUI.DisabledScope(nWhl == 0))
+                    {
                         wheelReducePct = EditorGUILayout.Slider(WeldDial("Wheel reduce (%)",
                             "Cuts the Wheel-marked parts at the source. CAD-style rims — bolted flanges, individual " +
                             "spokes — carry far more vertices than a spinning disc ever shows at game distance. Runs " +
@@ -1223,26 +1365,40 @@ public class VehicleLabWindow : EditorWindow
                             "at least 8 verts, so triangle-soup wheels (hundreds of tiny shards) cut less than the dial " +
                             "asks — the log prints the real total. 0 = untouched."),
                             wheelReducePct, ReduceDialMin, 95f);
+                        NoTwoSidedBox(false, "Wheel has no 2-sided box: the spoke snap looks a wheel up as one mesh by its bone, and a 2-sided part ships as a mesh of its own. See-through spokes: the Double-sided switch above.");
+                    }
+                    using (new EditorGUILayout.HorizontalScope())
                     using (new EditorGUI.DisabledScope(nFlp == 0))
+                    {
                         flipReducePct = EditorGUILayout.Slider(WeldDial("Flip reduce (%)",
                             "Cuts the Flip-marked parts at the source. Flip = winding reversed ONCE at export, on top " +
                             "of the inside-out fix: a part the fix flips wrongly (a deck, a stern overhang) lands back " +
                             "on its authored winding; with the fix off it corrects a part authored inside-out. " +
                             "0 = untouched."),
                             flipReducePct, ReduceDialMin, 95f);
+                        NoTwoSidedBox(false, "Flip has no 2-sided box: the role is one reversal of the winding, and a 2-sided part is never reversed.");
+                    }
                     // Detail before Preserve (user 2026-09-19): Preserve is the exception, and an exception reads last.
+                    using (new EditorGUILayout.HorizontalScope())
                     using (new EditorGUI.DisabledScope(nDet == 0))
+                    {
                         detailReducePct = EditorGUILayout.Slider(WeldDial("Detail reduce (%)",
                             "Cuts the Detail-marked parts at the source — a plain reduction tier of its own, for " +
                             "ornament/trim geometry that wants a dial between Structure and Body. No exemptions: the " +
                             "winding fix and doubling treat Detail like Body. 0 = untouched."),
                             detailReducePct, ReduceDialMin, 95f);
+                        detailTwoSided = TwoSidedBox(detailTwoSided, "Detail");
+                    }
+                    using (new EditorGUILayout.HorizontalScope())
                     using (new EditorGUI.DisabledScope(nPre == 0))
+                    {
                         preserveReducePct = EditorGUILayout.Slider(WeldDial("Preserve reduce (%)",
                             "Cuts the Preserve-marked parts at the source. 0 (the default) keeps Preserve's promise — " +
                             "byte-identical geometry. A non-zero dial opts reduction in; every OTHER exemption (no " +
                             "winding fix, no doubling) always holds."),
                             preserveReducePct, ReduceDialMin, 95f);
+                        NoTwoSidedBox(false, "Preserve has no 2-sided box: the role promises no doubling.");
+                    }
                 }
             }
 
@@ -1592,10 +1748,10 @@ public class VehicleLabWindow : EditorWindow
                 || TierActive(Role.Sail, sailReducePct) || TierActive(Role.Rudder, rudderReducePct)
                 || TierActive(Role.Wheel, wheelReducePct) || TierActive(Role.Flip, flipReducePct)
                 || TierActive(Role.Preserve, preserveReducePct) || TierActive(Role.Detail, detailReducePct)
-                || TierActive(Role.Default, defaultReducePct) || TierActive(Role.Shroud, shroudReducePct) || TierActive(Role.Turret, turretReducePct) || TierActive(Role.Gun, gunReducePct) || TierActive(Role.Window, windowReducePct) || TierActive(Role.Railing, railingReducePct) || TierActive(Role.Chain, chainReducePct) || TierActive(Role.Deck, deckReducePct);
-            bool twoSidedMarked = list.Any(x => x.role == Role.TwoSided);
+                || TierActive(Role.Default, defaultReducePct) || TierActive(Role.Shroud, shroudReducePct) || TierActive(Role.Turret, turretReducePct) || TierActive(Role.Gun, gunReducePct) || TierActive(Role.Window, windowReducePct) || TierActive(Role.Railing, railingReducePct) || TierActive(Role.Chain, chainReducePct) || TierActive(Role.Deck, deckReducePct) || TierActive(Role.Secondaries, secondariesReducePct);
+            bool twoSidedMarked = list.Any(x => x.role == Role.TwoSided);   // the ROLE: refused on the fast path. A checked group's box is inert there, like the dials
             bool geometryWork = VehicleLabRules.HasGeometryWork(FastPath, doubleSided || fixInsideOut,
-                list.Any(x => x.role == Role.Flip), twoSidedMarked, reduceWork);
+                list.Any(x => x.role == Role.Flip), TwoSidedParts(list).Any(), reduceWork);
             string fastTwoSided = VehicleLabRules.TwoSidedFastPathRefusal(FastPath, twoSidedMarked);
             bool wantSailFold = sailFoldIdle && list.Any(x => x.role == Role.Sail);
             bool fastSailFold = FastPath && wantSailFold;
@@ -1611,8 +1767,8 @@ public class VehicleLabWindow : EditorWindow
             // the section silently did nothing on this path since it existed).
             if (FastPath && (doubleSided || fixInsideOut || riggingReducePct != 0f || structureReducePct != 0f || bodyReducePct != 0f
                              || oarReducePct != 0f || sailReducePct != 0f || rudderReducePct != 0f || wheelReducePct != 0f
-                             || flipReducePct != 0f || preserveReducePct != 0f || detailReducePct != 0f || defaultReducePct != 0f || shroudReducePct != 0f || turretReducePct != 0f || gunReducePct != 0f || windowReducePct != 0f || railingReducePct != 0f || chainReducePct != 0f || deckReducePct != 0f))
-                EditorGUILayout.HelpBox("Vertices control (Double-sided, Fix inside-out, and every reduce dial) does not run " +
+                             || flipReducePct != 0f || preserveReducePct != 0f || detailReducePct != 0f || defaultReducePct != 0f || shroudReducePct != 0f || turretReducePct != 0f || gunReducePct != 0f || windowReducePct != 0f || railingReducePct != 0f || chainReducePct != 0f || deckReducePct != 0f || secondariesReducePct != 0f || TwoSidedGroupRoles().Count > 0))
+                EditorGUILayout.HelpBox("Vertices control (Double-sided, Fix inside-out, every reduce dial and every group's 2-sided box) does not run " +
                     "on the source-skeleton fast path — rigfast exports the source geometry as-is. Disable Use source " +
                     "skeleton for facing fixes or reduction.", MessageType.Info);
             if (fastPathOars)
@@ -1627,6 +1783,14 @@ public class VehicleLabWindow : EditorWindow
                     "exports the source geometry as-is. Disable Use source skeleton to flip mesh parts.", MessageType.Warning);
             if (fastTwoSided != null)
                 EditorGUILayout.HelpBox(fastTwoSided, MessageType.Warning);
+            // every two-sided part ships as a mesh of its own (the rig finds it by name), and the join per bone exists because
+            // thousands of meshes made the animated bake time out (vehicle_rig.py, _join_per_bone: 3,350 objects). The limit
+            // here is a judgment, not a measurement: a fused model has a few dozen parts, an unfused one hundreds or thousands.
+            int twoSidedCount = TwoSidedParts(list).Count();
+            if (twoSidedCount > TwoSidedManyParts)
+                EditorGUILayout.HelpBox(twoSidedCount + " parts are two-sided (the Two-sided role and the checked 2-sided boxes). Each ships as a mesh of its own instead of " +
+                    "being joined with its bone, and the pass casts rays from every face of each: Generate and the bake slow down, and Generate stops at five minutes. " +
+                    "Fuse the model in the Model Fuser first, or uncheck the box of the large group.", MessageType.Warning);
             if (fastWave)
                 EditorGUILayout.HelpBox("Wave rock doesn't run on the source-skeleton fast path — disable Use source " +
                     "skeleton to rig the mesh with a rocking hull.", MessageType.Warning);
@@ -2275,7 +2439,7 @@ public class VehicleLabWindow : EditorWindow
         // stroke into the next model) — reset to the live defaults, same values as a fresh window.
         doubleSided = false; fixInsideOut = false;
         oarSweepDeg = 24f; oarDipDeg = 18f; oarFrames = 24; oarBladeRollDeg = 0f; oarLiftDeg = 0f; oarRakeDeg = 0f; oarPivotPct = 30f; oarLengthPct = 100f;
-        riggingReducePct = 75f; structureReducePct = 50f; bodyReducePct = 0f; oarReducePct = 0f; sailReducePct = 0f; rudderReducePct = 0f; wheelReducePct = 0f; flipReducePct = 0f; preserveReducePct = 0f; defaultReducePct = 0f; detailReducePct = 0f; shroudReducePct = 0f; turretReducePct = 0f; gunReducePct = 0f; windowReducePct = 0f; railingReducePct = 0f; chainReducePct = 0f; deckReducePct = 0f; sailFoldIdle = false; sailFoldFrames = 12; sailFoldAngleDeg = 270f; sailFoldReverse = false; sailFoldSag = 0f; flagFoldOn = false; flagFoldDeg = 0f; flagFoldFrames = 12; srcFile2 = ""; model2Off = Vector3.zero; model2Rot = Vector3.zero; model2Scale = Vector3.one; model1Bright = 1f; model2Bright = 1f;
+        riggingReducePct = 75f; structureReducePct = 50f; bodyReducePct = 0f; oarReducePct = 0f; sailReducePct = 0f; rudderReducePct = 0f; wheelReducePct = 0f; flipReducePct = 0f; preserveReducePct = 0f; defaultReducePct = 0f; detailReducePct = 0f; shroudReducePct = 0f; turretReducePct = 0f; gunReducePct = 0f; windowReducePct = 0f; railingReducePct = 0f; chainReducePct = 0f; deckReducePct = 0f; secondariesReducePct = 0f; defaultTwoSided = shroudTwoSided = railingTwoSided = chainTwoSided = turretTwoSided = windowTwoSided = structureTwoSided = bodyTwoSided = deckTwoSided = detailTwoSided = gunTwoSided = secondariesTwoSided = false; sailFoldIdle = false; sailFoldFrames = 12; sailFoldAngleDeg = 270f; sailFoldReverse = false; sailFoldSag = 0f; flagFoldOn = false; flagFoldDeg = 0f; flagFoldFrames = 12; srcFile2 = ""; model2Off = Vector3.zero; model2Rot = Vector3.zero; model2Scale = Vector3.one; model1Bright = 1f; model2Bright = 1f;
         // …and the pre-0.5.4 generation dials the reset had ALWAYS skipped (review round 2): a tuned trail
         // spread, gun trunnion, recoil or tail-rotor trim silently carried into the next model too.
         spinEnabled = true; trailSpreadDeg = 35f; trailFrames = 12; gunPivot = 0.5f; gunDeployElev = 0f;
@@ -2404,7 +2568,7 @@ public class VehicleLabWindow : EditorWindow
         srcFile = srcFile, outGlb = outGlb, frames = frames, axisChoice = axisChoice, minVerts = minVerts, degrees = degrees,
         parts = parts, boneParts = boneParts, useSourceRig = useSourceRig, treadAdvCells = treadAdvCells, treadCellsPerLink = treadCellsPerLink,
         // orientation + tread isolation + wave rock — the rest of what the bake command consumes
-        tracksStatic = tracksStatic, treadMode = treadMode, wheelCentre = wheelCentre, spinEnabled = spinEnabled, doubleSided = doubleSided, fixInsideOut = fixInsideOut, oarSweepDeg = oarSweepDeg, oarDipDeg = oarDipDeg, oarFrames = oarFrames, oarBladeRollDeg = oarBladeRollDeg, oarLiftDeg = oarLiftDeg, oarRakeDeg = oarRakeDeg, oarPivotPct = oarPivotPct, oarLengthPct = oarLengthPct, riggingReducePct = riggingReducePct, structureReducePct = structureReducePct, bodyReducePct = bodyReducePct, oarReducePct = oarReducePct, sailReducePct = sailReducePct, rudderReducePct = rudderReducePct, wheelReducePct = wheelReducePct, flipReducePct = flipReducePct, preserveReducePct = preserveReducePct, detailReducePct = detailReducePct, defaultReducePct = defaultReducePct, shroudReducePct = shroudReducePct, turretReducePct = turretReducePct, gunReducePct = gunReducePct, windowReducePct = windowReducePct, railingReducePct = railingReducePct, chainReducePct = chainReducePct, deckReducePct = deckReducePct, sailFoldIdle = sailFoldIdle, sailFoldFrames = sailFoldFrames, sailFoldAngleDeg = sailFoldAngleDeg, sailFoldReverse = sailFoldReverse, sailFoldSag = sailFoldSag, flagFoldOn = flagFoldOn, flagFoldDeg = flagFoldDeg, flagFoldFrames = flagFoldFrames, srcFile2 = srcFile2, model2Off = model2Off, model2Rot = model2Rot, model2Scale = 1f, model2ScaleXYZ = model2Scale, model1Bright = model1Bright, model2Bright = model2Bright, tailAxisChoice = tailAxisChoice, tailYawAdj = tailYawAdj, tailPitchAdj = tailPitchAdj, modelRot = modelRot, waveEnabled = waveEnabled,
+        tracksStatic = tracksStatic, treadMode = treadMode, wheelCentre = wheelCentre, spinEnabled = spinEnabled, doubleSided = doubleSided, fixInsideOut = fixInsideOut, oarSweepDeg = oarSweepDeg, oarDipDeg = oarDipDeg, oarFrames = oarFrames, oarBladeRollDeg = oarBladeRollDeg, oarLiftDeg = oarLiftDeg, oarRakeDeg = oarRakeDeg, oarPivotPct = oarPivotPct, oarLengthPct = oarLengthPct, riggingReducePct = riggingReducePct, structureReducePct = structureReducePct, bodyReducePct = bodyReducePct, oarReducePct = oarReducePct, sailReducePct = sailReducePct, rudderReducePct = rudderReducePct, wheelReducePct = wheelReducePct, flipReducePct = flipReducePct, preserveReducePct = preserveReducePct, detailReducePct = detailReducePct, defaultReducePct = defaultReducePct, shroudReducePct = shroudReducePct, turretReducePct = turretReducePct, gunReducePct = gunReducePct, windowReducePct = windowReducePct, railingReducePct = railingReducePct, chainReducePct = chainReducePct, deckReducePct = deckReducePct, secondariesReducePct = secondariesReducePct, defaultTwoSided = defaultTwoSided, shroudTwoSided = shroudTwoSided, railingTwoSided = railingTwoSided, chainTwoSided = chainTwoSided, turretTwoSided = turretTwoSided, windowTwoSided = windowTwoSided, structureTwoSided = structureTwoSided, bodyTwoSided = bodyTwoSided, deckTwoSided = deckTwoSided, detailTwoSided = detailTwoSided, gunTwoSided = gunTwoSided, secondariesTwoSided = secondariesTwoSided, sailFoldIdle = sailFoldIdle, sailFoldFrames = sailFoldFrames, sailFoldAngleDeg = sailFoldAngleDeg, sailFoldReverse = sailFoldReverse, sailFoldSag = sailFoldSag, flagFoldOn = flagFoldOn, flagFoldDeg = flagFoldDeg, flagFoldFrames = flagFoldFrames, srcFile2 = srcFile2, model2Off = model2Off, model2Rot = model2Rot, model2Scale = 1f, model2ScaleXYZ = model2Scale, model1Bright = model1Bright, model2Bright = model2Bright, tailAxisChoice = tailAxisChoice, tailYawAdj = tailYawAdj, tailPitchAdj = tailPitchAdj, modelRot = modelRot, waveEnabled = waveEnabled,
         trailSpreadDeg = trailSpreadDeg, trailFrames = trailFrames, gunPivot = gunPivot, gunDeployElev = gunDeployElev, recoilDist = recoilDist, recoilFrames = recoilFrames, recoilLead = recoilLead,
         rockDegrees = rockDegrees, rockFrames = rockFrames, rockAxisChoice = rockAxisChoice, rockHeading = rockHeading,
         rockPitchDeg = rockPitchDeg, rockRollCycles = rockRollCycles, rockPitchCycles = rockPitchCycles, rockPitchPhase = rockPitchPhase,
@@ -2637,7 +2801,9 @@ public class VehicleLabWindow : EditorWindow
             oarLengthPct = r.oarLengthPct;         // DTO initializer 100 — an absent key cannot crush the oars
             riggingReducePct = r.riggingReducePct; structureReducePct = r.structureReducePct;
             bodyReducePct = r.bodyReducePct;   // DTO initializer 0 = do-nothing
-            oarReducePct = r.oarReducePct; sailReducePct = r.sailReducePct; rudderReducePct = r.rudderReducePct; wheelReducePct = r.wheelReducePct; flipReducePct = r.flipReducePct; defaultReducePct = r.defaultReducePct; shroudReducePct = r.shroudReducePct; turretReducePct = r.turretReducePct; gunReducePct = r.gunReducePct; windowReducePct = r.windowReducePct; railingReducePct = r.railingReducePct; chainReducePct = r.chainReducePct; deckReducePct = r.deckReducePct; preserveReducePct = r.preserveReducePct; detailReducePct = r.detailReducePct;   // same: absent-key 0 == untouched (Preserve: byte-identical)
+            oarReducePct = r.oarReducePct; sailReducePct = r.sailReducePct; rudderReducePct = r.rudderReducePct; wheelReducePct = r.wheelReducePct; flipReducePct = r.flipReducePct; defaultReducePct = r.defaultReducePct; shroudReducePct = r.shroudReducePct; turretReducePct = r.turretReducePct; gunReducePct = r.gunReducePct; windowReducePct = r.windowReducePct; railingReducePct = r.railingReducePct; chainReducePct = r.chainReducePct; deckReducePct = r.deckReducePct; secondariesReducePct = r.secondariesReducePct; preserveReducePct = r.preserveReducePct; detailReducePct = r.detailReducePct;   // same: absent-key 0 == untouched (Preserve: byte-identical)
+            defaultTwoSided = r.defaultTwoSided; shroudTwoSided = r.shroudTwoSided; railingTwoSided = r.railingTwoSided; chainTwoSided = r.chainTwoSided; turretTwoSided = r.turretTwoSided;
+            windowTwoSided = r.windowTwoSided; structureTwoSided = r.structureTwoSided; bodyTwoSided = r.bodyTwoSided; deckTwoSided = r.deckTwoSided; detailTwoSided = r.detailTwoSided; gunTwoSided = r.gunTwoSided; secondariesTwoSided = r.secondariesTwoSided;   // absent-key false == no group is two-sided
             sailFoldIdle = r.sailFoldIdle;   // absent-key false == the legacy strike below the keel
             sailFoldFrames = r.sailFoldFrames <= 0 ? 12 : r.sailFoldFrames; sailFoldAngleDeg = r.sailFoldAngleDeg <= 0f ? 270f : r.sailFoldAngleDeg;   // absent-key: initializer defaults; <=0 guards a hand-edited file
             sailFoldReverse = r.sailFoldReverse;   // absent-key false == the drill-verified default direction
@@ -3016,9 +3182,23 @@ public class VehicleLabWindow : EditorWindow
         // DECK (2026-11-27): the decks' own weld tier. The file is always written, the tag sent only when a part is marked (VehicleRigArgs.deckMarked).
         string deckFile = Path.Combine(projRoot, prevDir, baseName + "_deck.txt").Replace('\\', '/');
         File.WriteAllLines(deckFile, src.Where(p => p.role == Role.Deck).Select(p => p.name).ToArray());
-        // TWO-SIDED (2026-11-14): the file is always written, the tag sent only when a part is marked (VehicleRigArgs.twoSidedMarked).
+        // SECONDARIES (2026-12-03): the secondary armament's own weld tier. The file is always written, the tag sent only when a part is marked (VehicleRigArgs.secondariesMarked).
+        string secondariesFile = Path.Combine(projRoot, prevDir, baseName + "_secondaries.txt").Replace('\\', '/');
+        File.WriteAllLines(secondariesFile, src.Where(p => p.role == Role.Secondaries).Select(p => p.name).ToArray());
+        // TWO-SIDED (2026-11-14): the ROLE's list, always written and read back as the role of a part; the twosided= tag names the next file.
         string twoSidedFile = Path.Combine(projRoot, prevDir, baseName + "_twosided.txt").Replace('\\', '/');
         File.WriteAllLines(twoSidedFile, src.Where(p => p.role == Role.TwoSided).Select(p => p.name).ToArray());
+        // ...and the file the twosided= tag names (2026-12-03): the role's parts AND those of every group whose Two-sided box is
+        // checked. Its own file, because the role lists are read back as "the role of this part" (the probe's role recovery,
+        // the Workshop's unseen faces): a Structure part listed under two roles would be undecided there.
+        string twoSidedPartsFile = Path.Combine(projRoot, prevDir, baseName + "_twosidedparts.txt").Replace('\\', '/');
+        var twoSidedNames = TwoSidedParts(src).Select(p => p.name).ToArray();
+        if (twoSidedNames.Length > 0) File.WriteAllLines(twoSidedPartsFile, twoSidedNames);
+        else { try { if (File.Exists(twoSidedPartsFile)) File.Delete(twoSidedPartsFile); } catch { } twoSidedPartsFile = null; }   // none: no tag, and no stale list beside the output (one that cannot be deleted is harmless: nothing reads it without the tag)
+        string twoSidedUnmarkedFile = Path.Combine(projRoot, prevDir, baseName + "_twosidedunmarked.txt").Replace('\\', '/');
+        var unmarkedTwoSided = TwoSidedUnmarkedNames(src);
+        if (unmarkedTwoSided.Length > 0) File.WriteAllLines(twoSidedUnmarkedFile, unmarkedTwoSided);
+        else { try { File.Delete(twoSidedUnmarkedFile); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
         // DETAIL (2026-09-08): a plain reduction tier of its own — welds to the hull like Body.
         string detailFile = Path.Combine(projRoot, prevDir, baseName + "_detail.txt").Replace('\\', '/');
         File.WriteAllLines(detailFile, src.Where(p => p.role == Role.Detail).Select(p => p.name).ToArray());
@@ -3033,8 +3213,9 @@ public class VehicleLabWindow : EditorWindow
             { "wheels", wheelsFile }, { "turrets", turretsFile }, { "ignore", ignoreFile }, { "tracks", tracksFile }, { "guns", gunsFile }, { "rotors", rotorsFile },
             { "tailrotors", tailrotorsFile }, { "trails", trailsFile }, { "muzzles", muzzlesFile }, { "cradles", cradlesFile }, { "oars", oarsFile }, { "sails", sailsFile },
             { "rigging", riggingFile }, { "structure", structureFile }, { "bodies", bodiesFile }, { "flags", flagsFile }, { "rudders", ruddersFile }, { "preserve", preserveFile },
-            { "flip", flipFile }, { "detail", detailFile }, { "default", defaultFile }, { "shroud", shroudFile }, { "window", windowFile }, { "railing", railingFile }, { "twosided", twoSidedFile }, { "chain", chainFile }, { "deck", deckFile },
-        }, PartTxFile(projRoot, prevDir, baseName));
+            { "flip", flipFile }, { "detail", detailFile }, { "default", defaultFile }, { "shroud", shroudFile }, { "window", windowFile }, { "railing", railingFile }, { "twosided", twoSidedFile }, { "chain", chainFile }, { "deck", deckFile }, { "secondaries", secondariesFile },
+        }, PartTxFile(projRoot, prevDir, baseName), twoSidedPartsFile);
+        rigArgs.twoSidedUnmarkedFile = unmarkedTwoSided.Length > 0 ? twoSidedUnmarkedFile : null;
         lastRigArgLine = VehicleRigArgLine.RigArgLine(rigArgs);
         string stdout;
         bool generatedInProcess = false;
@@ -3079,7 +3260,7 @@ public class VehicleLabWindow : EditorWindow
             {
                 lastGenerateFallback = result.UseBlender ?? "the C# run did not produce a file";
                 lastGenerateRoute = "csharp";
-                string staleFallback = AddPassScriptRefusal(src);
+                string staleFallback = GenerateScriptRefusal(src, unmarkedTwoSided.Length > 0);
                 if (staleFallback != null) { status = "Generate stopped (the C# backend left this model to Blender: " + lastGenerateFallback + "). " + staleFallback; Debug.LogError("[VehicleLab] " + status); return; }
                 if (!RunBlender(lastRigArgLine, out stdout, lastGenerateFallback)) return;
             }
@@ -3088,7 +3269,7 @@ public class VehicleLabWindow : EditorWindow
         {
             lastGenerateRoute = "blender";
             // a dial below zero and a project script from before the ADD pass: the old script clamps the dial to 0 and says nothing
-            string staleScript = AddPassScriptRefusal(src);
+            string staleScript = GenerateScriptRefusal(src, unmarkedTwoSided.Length > 0);
             if (staleScript != null) { status = "Generate stopped. " + staleScript; Debug.LogError("[VehicleLab] " + status); return; }
             if (!RunBlender(lastRigArgLine, out stdout)) return;
         }   // argv[41]: double-sided; argv[42..45]: oar parts, sweep, dip, frames; argv[46]: inside-out fix; argv[47]: blade roll; argv[48]: sail parts; argv[49..50]: rigging parts, reduce %; argv[51..52]: structure parts, reduce %; argv[53..54]: body parts, reduce %; argv[55]: flag parts; argv[61..62]: oar reduce %, sail reduce %; argv[63]: preserve parts; argv[64]: rudder reduce %; argv[65]: wheel reduce %; argv[66..67]: flip parts, reduce %; argv[68]: preserve reduce %; argv[69..70]: detail parts, reduce %; argv[71..75]: fold sail at idle, fold frames, curl total, curl reverse, sag
@@ -3195,7 +3376,7 @@ public class VehicleLabWindow : EditorWindow
 
     // THE RIG ARGUMENTS FROM THE WINDOW'S FIELDS: every value the command line is made of, as loaded and normalised here; the
     // same class the drill's jobs writer fills from the recipe's JSON (VehicleRigArgLine.RigArgsFromRecipe).
-    VehicleRigArgs RigArgsFromFields(bool fast, string outGlbPath, string previewFbx, Dictionary<string, string> namesFiles, string partTxFile) => new VehicleRigArgs
+    VehicleRigArgs RigArgsFromFields(bool fast, string outGlbPath, string previewFbx, Dictionary<string, string> namesFiles, string partTxFile, string twoSidedFile) => new VehicleRigArgs
     {
         fast = fast, srcFile = srcFile, outGlb = outGlbPath, previewFbx = previewFbx, frames = frames, axisChoice = axisChoice, minVerts = minVerts, degrees = degrees,
         treadAdvCells = treadAdvCells, treadCellsPerLink = treadCellsPerLink, tracksStatic = tracksStatic, treadMode = treadMode, wheelCentre = wheelCentre, spinEnabled = spinEnabled,
@@ -3206,8 +3387,8 @@ public class VehicleLabWindow : EditorWindow
         oarSweepDeg = oarSweepDeg, oarDipDeg = oarDipDeg, oarFrames = oarFrames, oarBladeRollDeg = oarBladeRollDeg, oarLiftDeg = oarLiftDeg, oarRakeDeg = oarRakeDeg, oarPivotPct = oarPivotPct, oarLengthPct = oarLengthPct,
         riggingReducePct = riggingReducePct, structureReducePct = structureReducePct, bodyReducePct = bodyReducePct, oarReducePct = oarReducePct, sailReducePct = sailReducePct, rudderReducePct = rudderReducePct,
         wheelReducePct = wheelReducePct, flipReducePct = flipReducePct, preserveReducePct = preserveReducePct, detailReducePct = detailReducePct, shroudReducePct = shroudReducePct, turretReducePct = turretReducePct, gunReducePct = gunReducePct,
-        twoSidedMarked = ActiveParts.Any(p => p.role == Role.TwoSided), chainMarked = ActiveParts.Any(p => p.role == Role.Chain), deckMarked = ActiveParts.Any(p => p.role == Role.Deck),
-        windowReducePct = windowReducePct, railingReducePct = railingReducePct, chainReducePct = chainReducePct, deckReducePct = deckReducePct, defaultReducePct = defaultReducePct, sailFoldIdle = sailFoldIdle, sailFoldFrames = sailFoldFrames, sailFoldAngleDeg = sailFoldAngleDeg, sailFoldReverse = sailFoldReverse, sailFoldSag = sailFoldSag,
+        twoSidedFile = twoSidedFile, chainMarked = ActiveParts.Any(p => p.role == Role.Chain), deckMarked = ActiveParts.Any(p => p.role == Role.Deck), secondariesMarked = ActiveParts.Any(p => p.role == Role.Secondaries),
+        windowReducePct = windowReducePct, railingReducePct = railingReducePct, chainReducePct = chainReducePct, deckReducePct = deckReducePct, secondariesReducePct = secondariesReducePct, defaultReducePct = defaultReducePct, sailFoldIdle = sailFoldIdle, sailFoldFrames = sailFoldFrames, sailFoldAngleDeg = sailFoldAngleDeg, sailFoldReverse = sailFoldReverse, sailFoldSag = sailFoldSag,
         flagFoldOn = flagFoldOn, flagFoldDeg = flagFoldDeg, flagFoldFrames = flagFoldFrames, srcFile2 = srcFile2, model2OffX = model2Off.x, model2OffY = model2Off.y, model2OffZ = model2Off.z,
         model2RotX = model2Rot.x, model2RotY = model2Rot.y, model2RotZ = model2Rot.z, model2ScaleX = model2Scale.x, model2ScaleY = model2Scale.y, model2ScaleZ = model2Scale.z,
         model1Bright = model1Bright, model2Bright = model2Bright, namesFiles = namesFiles, partTxFile = partTxFile,
@@ -3238,10 +3419,16 @@ public class VehicleLabWindow : EditorWindow
         try
         {
             var reader = VehicleRigArgLine.RigArgsFromRecipe(File.ReadAllText(recipePath));
-            var mine = RigArgsFromFields(FastPath, lastOutGlb, "", new Dictionary<string, string>(), null);
+            var mine = RigArgsFromFields(FastPath, lastOutGlb, "", new Dictionary<string, string>(), null, null);
             var theirs = reader.args; theirs.outGlb = lastOutGlb; theirs.previewFbx = "";
             foreach (var role in VehicleRigArgLine.NamesRoles) { mine.namesFiles[role] = "@" + role; theirs.namesFiles[role] = "@" + role; }
             mine.partTxFile = parts.Any(IsPlaced) ? "placed" : null; theirs.partTxFile = VehicleRigArgLine.PlacementLines(reader).Length > 0 ? "placed" : null;
+            var two1 = TwoSidedParts(ActiveParts).Select(x => x.name).ToArray(); var two2 = VehicleRigArgLine.TwoSidedNames(reader);
+            mine.twoSidedFile = two1.Length > 0 ? "twosidedparts" : null; theirs.twoSidedFile = two2.Length > 0 ? "twosidedparts" : null;
+            var unmarked1 = TwoSidedUnmarkedNames(ActiveParts);
+            var unmarked2 = VehicleRigArgLine.TwoSidedUnmarkedNames(reader);
+            mine.twoSidedUnmarkedFile = unmarked1.Length > 0 ? "twosidedunmarked" : null;
+            theirs.twoSidedUnmarkedFile = unmarked2.Length > 0 ? "twosidedunmarked" : null;
             var a = VehicleRigArgLine.RigArgv(mine).Select(x => x.value).ToList(); var b = VehicleRigArgLine.RigArgv(theirs).Select(x => x.value).ToList();
             for (int i = 0; i < Math.Max(a.Count, b.Count); i++)
                 if (i >= a.Count || i >= b.Count || a[i] != b[i]) return $"argument {i}: the window says '{(i < a.Count ? a[i] : "(none)")}', the recipe reader '{(i < b.Count ? b[i] : "(none)")}'";
@@ -3251,6 +3438,8 @@ public class VehicleLabWindow : EditorWindow
                 var m2 = VehicleRigArgLine.NamesOf(reader, role);
                 if (!m1.SequenceEqual(m2)) return $"the '{role}' names file: the window lists {m1.Length} name(s), the recipe reader {m2.Length}";
             }
+            if (!two1.SequenceEqual(two2)) return $"the two-sided parts file: the window lists {two1.Length} name(s), the recipe reader {two2.Length}";
+            if (!unmarked1.SequenceEqual(unmarked2)) return "the two-sided artifact candidates differ";
             var p1 = parts.Where(IsPlaced).Select(x => VehicleLabRules.PartPlacementLine(x.name, x.offset.x, x.offset.y, x.offset.z, x.scale.x, x.scale.y, x.scale.z)).ToArray();
             if (!p1.SequenceEqual(VehicleRigArgLine.PlacementLines(reader))) return "the placement lines differ";
             return null;

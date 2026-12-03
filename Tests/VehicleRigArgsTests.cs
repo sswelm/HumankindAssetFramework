@@ -222,17 +222,21 @@ public class VehicleRigArgsTests
     public void Invalid_part_lists_are_not_silently_changed_to_empty_recipes(string json)
         => Assert.Throws<System.IO.InvalidDataException>(() => VehicleRigArgLine.RigArgsFromRecipe(json));
 
-    // 2026-11-14, the Two-sided role: the tag travels only when a part is marked, so every other recipe keeps its line.
+    // 2026-11-14, the Two-sided role: the tag travels only when a part is two-sided, so every other recipe keeps its line.
+    // 2026-12-03: it names its OWN file (every two-sided part, by role or by a group's box), never the role's names file -
+    // that one is read back as "the role of this part" and must list the role alone.
     [Fact]
-    public void The_twosided_tag_is_sent_only_when_a_part_is_marked()
+    public void The_twosided_tag_is_sent_only_when_a_part_is_two_sided_and_names_its_own_file()
     {
         var a = Sample();
+        Assert.Null(a.twoSidedFile);
         Assert.DoesNotContain(VehicleRigArgLine.RigArgv(a), x => x.value.StartsWith("twosided="));
-        a.twoSidedMarked = true; a.partTxFile = "C:/p/ship_parttx.txt";
+        a.twoSidedFile = "C:/p/ship_twosidedparts.txt"; a.partTxFile = "C:/p/ship_parttx.txt";
         var t = VehicleRigArgLine.RigArgv(a).ToList();
         Assert.Equal(("railingreduce=@C:/p/ship_railing.txt|0", true), t[78]);
-        Assert.Equal(("twosided=@C:/p/ship_twosided.txt", true), t[79]);
+        Assert.Equal(("twosided=@C:/p/ship_twosidedparts.txt", true), t[79]);
         Assert.Equal(("parttx=@C:/p/ship_parttx.txt", true), t[80]);
+        Assert.DoesNotContain(t, x => x.value.Contains("ship_twosided.txt"));   // the role's list travels in no argument
     }
 
     // 2026-11-25, the Chain role: its reduce tag (names file and dial) travels only when a part is marked, before twosided=.
@@ -242,11 +246,11 @@ public class VehicleRigArgsTests
         var a = Sample();
         a.chainReducePct = 40f;   // the dial alone sends nothing: without a marked part there is nothing to reduce
         Assert.DoesNotContain(VehicleRigArgLine.RigArgv(a), x => x.value.StartsWith("chainreduce="));
-        a.chainMarked = true; a.twoSidedMarked = true;
+        a.chainMarked = true; a.twoSidedFile = "C:/p/ship_twosidedparts.txt";
         var t = VehicleRigArgLine.RigArgv(a).ToList();
         Assert.Equal(("railingreduce=@C:/p/ship_railing.txt|0", true), t[78]);
         Assert.Equal(("chainreduce=@C:/p/ship_chain.txt|40", true), t[79]);
-        Assert.Equal(("twosided=@C:/p/ship_twosided.txt", true), t[80]);
+        Assert.Equal(("twosided=@C:/p/ship_twosidedparts.txt", true), t[80]);
         Assert.Equal(81, t.Count);
     }
 
@@ -270,11 +274,11 @@ public class VehicleRigArgsTests
         var a = Sample();
         a.deckReducePct = 35f;   // the dial alone sends nothing: without a marked part there is nothing to reduce
         Assert.DoesNotContain(VehicleRigArgLine.RigArgv(a), x => x.value.StartsWith("deckreduce="));
-        a.chainMarked = true; a.deckMarked = true; a.twoSidedMarked = true; a.chainReducePct = 40f;
+        a.chainMarked = true; a.deckMarked = true; a.twoSidedFile = "C:/p/ship_twosidedparts.txt"; a.chainReducePct = 40f;
         var t = VehicleRigArgLine.RigArgv(a).ToList();
         Assert.Equal(("chainreduce=@C:/p/ship_chain.txt|40", true), t[79]);
         Assert.Equal(("deckreduce=@C:/p/ship_deck.txt|35", true), t[80]);
-        Assert.Equal(("twosided=@C:/p/ship_twosided.txt", true), t[81]);
+        Assert.Equal(("twosided=@C:/p/ship_twosidedparts.txt", true), t[81]);
         Assert.Equal(82, t.Count);
     }
 
@@ -291,14 +295,169 @@ public class VehicleRigArgsTests
         Assert.Equal(0f, VehicleRigArgLine.RigArgsFromRecipe("{\"srcFile\":\"D:/m/a.glb\",\"outGlb\":\"D:/m/a_Spin.glb\",\"frames\":15,\"parts\":[]}").args.deckReducePct);
     }
 
+    // 2026-12-03, the Secondaries role (user: "create an extra reduce group called secondaries"): its reduce tag (names file and
+    // dial) travels only when a part is marked, after deckreduce= and before twosided=.
+    [Fact]
+    public void The_secondariesreduce_tag_is_sent_only_when_a_part_is_marked()
+    {
+        var a = Sample();
+        a.secondariesReducePct = 45f;   // the dial alone sends nothing: without a marked part there is nothing to reduce
+        Assert.DoesNotContain(VehicleRigArgLine.RigArgv(a), x => x.value.StartsWith("secondariesreduce="));
+        a.deckMarked = true; a.secondariesMarked = true; a.twoSidedFile = "C:/p/ship_twosidedparts.txt"; a.deckReducePct = 35f;
+        var t = VehicleRigArgLine.RigArgv(a).ToList();
+        Assert.Equal(("deckreduce=@C:/p/ship_deck.txt|35", true), t[79]);
+        Assert.Equal(("secondariesreduce=@C:/p/ship_secondaries.txt|45", true), t[80]);
+        Assert.Equal(("twosided=@C:/p/ship_twosidedparts.txt", true), t[81]);
+        Assert.Equal(82, t.Count);
+        a.secondariesReducePct = -30f;   // a weld tier: below zero the dial travels as it is (the ADD pass)
+        Assert.Contains(VehicleRigArgLine.RigArgv(a), x => x.value == "secondariesreduce=@C:/p/ship_secondaries.txt|-30");
+    }
+
+    [Theory]
+    [InlineData(28, true)][InlineData(7, false)][InlineData(27, false)]
+    public void A_recipe_with_a_Secondaries_part_asks_for_the_tag_and_reads_its_dial(int role, bool expected)
+    {
+        var r = VehicleRigArgLine.RigArgsFromRecipe("{\"srcFile\":\"D:/m/a.glb\",\"outGlb\":\"D:/m/a_Spin.glb\",\"frames\":15,\"secondariesReducePct\":42.5,\"parts\":[{\"name\":\"Hull\",\"role\":0},{\"name\":\"Casemate gun\",\"role\":" + role + "}]}");
+        Assert.Equal(expected, r.args.secondariesMarked);
+        Assert.Equal(42.5f, r.args.secondariesReducePct);
+        Assert.Equal(expected ? new[] { "Casemate gun" } : new string[0], VehicleRigArgLine.NamesOf(r, "secondaries"));
+        Assert.Equal(28, VehicleRigArgLine.RoleOfNamesFile["secondaries"]);
+        Assert.Equal("secondaries", VehicleRigArgLine.NamesRoles[VehicleRigArgLine.NamesRoles.Length - 1]);   // appended last: every older names file keeps its place
+        // a recipe saved before the role existed has no key: the dial is 0
+        Assert.Equal(0f, VehicleRigArgLine.RigArgsFromRecipe("{\"srcFile\":\"D:/m/a.glb\",\"outGlb\":\"D:/m/a_Spin.glb\",\"frames\":15,\"parts\":[]}").args.secondariesReducePct);
+    }
+
     [Theory]
     [InlineData(25, true)][InlineData(18, false)][InlineData(24, false)]
     public void A_recipe_with_a_Two_sided_part_asks_for_the_tag(int role, bool expected)
     {
         var r = VehicleRigArgLine.RigArgsFromRecipe("{\"srcFile\":\"D:/m/a.glb\",\"outGlb\":\"D:/m/a_Spin.glb\",\"frames\":15,\"parts\":[{\"name\":\"Hull\",\"role\":0},{\"name\":\"Tower\",\"role\":" + role + "}]}");
-        Assert.Equal(expected, r.args.twoSidedMarked);
+        Assert.Equal(expected ? new[] { "Tower" } : new string[0], VehicleRigArgLine.TwoSidedNames(r));   // the tag's file: its caller sends the tag when this is not empty
         Assert.Equal(expected ? new[] { "Tower" } : new string[0], VehicleRigArgLine.NamesOf(r, "twosided"));
         Assert.Equal(25, VehicleRigArgLine.RoleOfNamesFile["twosided"]);
+        Assert.Empty(r.twoSidedGroups);   // a recipe saved before the groups' boxes has no key: none is checked
+    }
+
+    // 2026-12-03, Two-sided as a property of a group (user: "I would like it to become a property per group which can be enabled
+    // with a checkbox after the reduce percentage"): a checked group's parts keep their role's names file - its bone, its dial -
+    // and are named in the tag's file as well, in the recipe's order, beside the parts of the Two-sided role.
+    const string GroupRecipe = "\"srcFile\":\"D:/m/a.glb\",\"outGlb\":\"D:/m/a_Spin.glb\",\"frames\":15,\"parts\":[{\"name\":\"Hull\",\"role\":0},{\"name\":\"Bridge\",\"role\":16}," +
+                               "{\"name\":\"Tower\",\"role\":25},{\"name\":\"Mast\",\"role\":16},{\"name\":\"Gun house\",\"role\":2},{\"name\":\"Barrel\",\"role\":7}]";
+
+    [Fact]
+    public void A_checked_group_names_its_parts_in_the_tags_file_and_they_keep_their_role()
+    {
+        var r = VehicleRigArgLine.RigArgsFromRecipe("{\"structureTwoSided\":true," + GroupRecipe + "}");
+        Assert.Equal(new[] { 16 }, r.twoSidedGroups);
+        Assert.Equal(new[] { "Bridge", "Tower", "Mast" }, VehicleRigArgLine.TwoSidedNames(r));          // the recipe's order, the role's part among them
+        Assert.Equal(new[] { "Bridge", "Mast" }, VehicleRigArgLine.NamesOf(r, "structure"));            // still Structure: the bone and the reduce dial
+        Assert.Equal(new[] { "Tower" }, VehicleRigArgLine.NamesOf(r, "twosided"));                      // the role's list holds the role alone
+        r = VehicleRigArgLine.RigArgsFromRecipe("{\"structureTwoSided\":false,\"turretTwoSided\":true,\"bodyTwoSided\":true," + GroupRecipe + "}");
+        Assert.Equal(new[] { "Hull", "Tower", "Gun house" }, VehicleRigArgLine.TwoSidedNames(r));
+        Assert.Equal(new[] { "Gun house" }, VehicleRigArgLine.NamesOf(r, "turrets"));
+        r = VehicleRigArgLine.RigArgsFromRecipe("{" + GroupRecipe + "}");
+        Assert.Equal(new[] { "Tower" }, VehicleRigArgLine.TwoSidedNames(r));
+        // the Gun group's box (2026-12-03, user: "the gun should definitely be able to be 2 sided"): the tube stays in the Gun list
+        r = VehicleRigArgLine.RigArgsFromRecipe("{\"gunTwoSided\":true," + GroupRecipe + "}");
+        Assert.Equal(new[] { 7 }, r.twoSidedGroups);
+        Assert.Equal(new[] { "Tower", "Barrel" }, VehicleRigArgLine.TwoSidedNames(r));
+        Assert.Equal(new[] { "Barrel" }, VehicleRigArgLine.NamesOf(r, "guns"));
+    }
+
+    [Fact]
+    public void Only_Default_artifact_candidates_need_the_unmarked_sidecar()
+    {
+        var r = VehicleRigArgLine.RigArgsFromRecipe(
+            "{\"defaultTwoSided\":true,\"structureTwoSided\":true,\"srcFile\":\"a.glb\",\"outGlb\":\"b.glb\",\"parts\":[" +
+            "{\"name\":\"Icosphere.Helper\",\"role\":4},{\"name\":\"B_Icosphere.Sheet\",\"role\":4}," +
+            "{\"name\":\"Hull\",\"role\":4},{\"name\":\"Icosphere.Explicit\",\"role\":25},{\"name\":\"Icosphere.Structure\",\"role\":16}]}");
+        Assert.Equal(new[] { "Icosphere.Helper", "B_Icosphere.Sheet", "Hull", "Icosphere.Explicit", "Icosphere.Structure" },
+            VehicleRigArgLine.TwoSidedNames(r));
+        Assert.Equal(new[] { "Icosphere.Helper", "B_Icosphere.Sheet" }, VehicleRigArgLine.TwoSidedUnmarkedNames(r));
+        var args = Sample();
+        args.twoSidedUnmarkedFile = "unmarked.txt";
+        Assert.DoesNotContain(VehicleRigArgLine.RigArgv(args), a => a.value.StartsWith("twosidedunmarked="));
+        args.twoSidedFile = "all.txt";
+        Assert.Contains(VehicleRigArgLine.RigArgv(args), a => a.value == "twosidedunmarked=@unmarked.txt");
+    }
+
+    [Fact]
+    public void Every_group_with_a_box_has_its_own_recipe_key_and_the_others_have_none()
+    {
+        var groups = VehicleRigArgLine.TwoSidedGroups;
+        Assert.Equal(new[] { "bodyTwoSided", "chainTwoSided", "deckTwoSided", "defaultTwoSided", "detailTwoSided", "gunTwoSided", "railingTwoSided", "secondariesTwoSided", "shroudTwoSided", "structureTwoSided", "turretTwoSided", "windowTwoSided" },
+                     groups.Select(g => g.key).OrderBy(k => k, System.StringComparer.Ordinal));
+        var roleOfKey = new System.Collections.Generic.Dictionary<string, string>
+        {
+            { "bodyTwoSided", "bodies" }, { "chainTwoSided", "chain" }, { "deckTwoSided", "deck" }, { "defaultTwoSided", "default" }, { "detailTwoSided", "detail" },
+            { "railingTwoSided", "railing" }, { "shroudTwoSided", "shroud" }, { "structureTwoSided", "structure" }, { "turretTwoSided", "turrets" }, { "windowTwoSided", "window" },
+            { "gunTwoSided", "guns" }, { "secondariesTwoSided", "secondaries" },
+        };
+        foreach (var (key, role) in groups)
+        {
+            Assert.Equal(VehicleRigArgLine.RoleOfNamesFile[roleOfKey[key]], role);   // the key's box is its own group's
+            var r = VehicleRigArgLine.RigArgsFromRecipe("{\"" + key + "\":true,\"srcFile\":\"a.glb\",\"outGlb\":\"a_Spin.glb\",\"parts\":[{\"name\":\"P\",\"role\":" + role + "},{\"name\":\"Q\",\"role\":" + (role == 0 ? 16 : 0) + "}]}");
+            Assert.Equal(new[] { "P" }, VehicleRigArgLine.TwoSidedNames(r));
+        }
+        // no box: the roles the rig could not carry through the pass unchanged in everything else (TwoSidedGroups' comment says why)
+        foreach (string none in new[] { "wheels", "rigging", "oars", "sails", "rudders", "flags", "flip", "preserve", "tracks", "ignore" })
+            Assert.DoesNotContain(groups, g => g.role == VehicleRigArgLine.RoleOfNamesFile[none]);
+        // a key that is no group's is not read as one
+        var odd = VehicleRigArgLine.RigArgsFromRecipe("{\"wheelTwoSided\":true,\"riggingTwoSided\":true,\"muzzleTwoSided\":true,\"srcFile\":\"a.glb\",\"outGlb\":\"a_Spin.glb\",\"parts\":[{\"name\":\"W\",\"role\":1},{\"name\":\"R\",\"role\":15},{\"name\":\"M\",\"role\":11}]}");
+        Assert.Empty(odd.twoSidedGroups); Assert.Empty(VehicleRigArgLine.TwoSidedNames(odd));
+    }
+
+    // The source-skeleton fast path exports the source geometry as it is: a group's box is as inert there as its reduce dial,
+    // while a bone part MARKED Two-sided is still named (the window refuses that Generate, VehicleLabRules.TwoSidedFastPathRefusal).
+    [Fact]
+    public void On_the_fast_path_a_groups_box_names_nothing()
+    {
+        string json = "{\"bodyTwoSided\":true,\"srcFile\":\"a.glb\",\"outGlb\":\"a_Spin.glb\",\"useSourceRig\":true,\"boneParts\":[{\"name\":\"b1\",\"role\":1},{\"name\":\"b2\",\"role\":0}],\"parts\":[{\"name\":\"P\",\"role\":0}]}";
+        var r = VehicleRigArgLine.RigArgsFromRecipe(json);
+        Assert.True(r.FastPath); Assert.Equal(new[] { 0 }, r.twoSidedGroups); Assert.Empty(VehicleRigArgLine.TwoSidedNames(r));
+        r = VehicleRigArgLine.RigArgsFromRecipe(json.Replace("\"name\":\"b2\",\"role\":0", "\"name\":\"b2\",\"role\":25"));
+        Assert.Equal(new[] { "b2" }, VehicleRigArgLine.TwoSidedNames(r));
+        r = VehicleRigArgLine.RigArgsFromRecipe(json.Replace("\"useSourceRig\":true", "\"useSourceRig\":false"));
+        Assert.False(r.FastPath); Assert.Equal(new[] { "P" }, VehicleRigArgLine.TwoSidedNames(r));
+    }
+
+    // The window's fields, its recipe and the reader go by the same twelve names: a box added to one and not the others would
+    // save a setting the drill's jobs never see (the Lab's gate rows hold the two fillings together, but only on saved recipes).
+    [Fact]
+    public void The_window_saves_loads_and_draws_every_groups_box_under_the_readers_key()
+    {
+        var dir = new System.IO.DirectoryInfo(System.AppContext.BaseDirectory);
+        while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "editor", "VehicleLabWindow.cs"))) dir = dir.Parent;
+        Assert.NotNull(dir);
+        string window = System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", "VehicleLabWindow.cs"));
+        // the window's Role enum, whose ints the reader's table holds
+        var roleNames = System.Text.RegularExpressions.Regex.Match(window, @"enum Role \{([^}]*)\}").Groups[1].Value.Split(',').Select(x => x.Trim()).ToArray();
+        Assert.Equal("Deck", roleNames[27]); Assert.Equal("Secondaries", roleNames[28]); Assert.Equal("Gun", roleNames[7]);
+        foreach (var (key, role) in VehicleRigArgLine.TwoSidedGroups)
+        {
+            Assert.Contains(key + " = " + key + ",", window);                                        // BuildRecipe: the field into the recipe
+            Assert.Contains(key + " = r." + key + ";", window);                                      // the load: the recipe into the field
+            Assert.Contains(key + " = TwoSidedBox(" + key + ", \"" + roleNames[role] + "\");", window);   // its box after its own group's dial
+            Assert.Matches(@"r == Role\." + roleNames[role] + @" \? " + key + @"\s*:", window);       // GroupTwoSided: the role to its field
+        }
+        Assert.Equal(VehicleRigArgLine.TwoSidedGroups.Length, System.Text.RegularExpressions.Regex.Matches(window, @"\w+TwoSided = TwoSidedBox\(").Count);   // and no box the reader does not know
+        // each box sits in its own group's dial row (a row is one braced block: no '}' between the dial's label and its box)
+        foreach (var (key, role) in VehicleRigArgLine.TwoSidedGroups)
+            Assert.Matches("\"" + roleNames[role] + @" reduce \(%\)""[^}]*?" + key + @" = TwoSidedBox\(", window);
+        // a new model starts with every box unchecked: one statement resets them all
+        string reset = System.Text.RegularExpressions.Regex.Match(window, @"(\w+TwoSided = )+false;").Value;
+        foreach (var (key, role) in VehicleRigArgLine.TwoSidedGroups) Assert.Contains(key + " = ", reset);
+        // Generate hands the rig the file of EVERY two-sided part, not the role's own list (which compiles as well)
+        Assert.Contains("PartTxFile(projRoot, prevDir, baseName), twoSidedPartsFile);", window);
+        Assert.Contains("File.WriteAllLines(twoSidedPartsFile, twoSidedNames);", window);
+        Assert.Contains("var twoSidedNames = TwoSidedParts(src).Select(p => p.name).ToArray();", window);
+        Assert.Contains("twoSidedFile = twoSidedFile, chainMarked", window);
+        // the Secondaries role: its dial saved and loaded under the reader's key, its names file written and handed over, its tag asked for
+        Assert.Contains("secondariesReducePct = secondariesReducePct,", window); Assert.Contains("secondariesReducePct = r.secondariesReducePct;", window);
+        Assert.Contains("File.WriteAllLines(secondariesFile, src.Where(p => p.role == Role.Secondaries).Select(p => p.name).ToArray());", window);
+        Assert.Contains("{ \"secondaries\", secondariesFile },", window);
+        Assert.Contains("secondariesMarked = ActiveParts.Any(p => p.role == Role.Secondaries),", window);
+        Assert.Contains("r == Role.Secondaries ? secondariesReducePct : 0f;", window);   // ReduceDialOf: the part list's column and the ADD refusal read it
     }
 
 }
