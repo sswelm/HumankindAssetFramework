@@ -156,7 +156,9 @@ What a checked box does at Generate:
   On a test tube of radius 0.1 and length 6, closed at the breech, 59 of 128 wall faces were doubled: all of them down
   to 0.4 from the muzzle, 11 of 16 between 0.4 and 1, none deeper. Under recoil the tube still slides with the barrel,
   and the breech clearance warning measures it as before. A muzzle brake marked **Muzzle** is in no reduce group and
-  gets no copy: mark it Gun if its bore shows.
+  gets no copy. Marking it Gun gives it one, but the muzzle tip (the fire origin) is then measured from the tube's
+  box and no longer pinned to the brake. On the Blender backend this needs the current `Tools~/vehicle_rig.py`; an
+  older copy in the project is refused by name when the box is checked with recoil on.
 - The Default box keeps the usual importer placeholder check. When a Default part has an Icosphere name,
   this check needs the current `Tools~/vehicle_rig.py` on the Blender backend.
 

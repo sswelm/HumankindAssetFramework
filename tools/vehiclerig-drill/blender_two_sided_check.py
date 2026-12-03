@@ -23,6 +23,10 @@ the muzzle, closed at the breech. The bore faces near the muzzle show their back
 deep bore and the breech cap are left; no outside face is touched; the tube stays whole on the Barrel bone, and the breech
 clearance reads what it reads without the box. fx_two_sided_secondaries is a sheet in a checked SECONDARIES group (role
 28) at dial 50: the group's own tier cuts it, the pass doubles what is left.
+fx_turret_floor (2026-12-03, user: "regarding turret, I think they should always be closed if it's detected they are
+open on the underside so you won't see the deck") is eleven Turret parts in the plain Mesh_Turret, one for each thing
+the floor's rule decides (vehiclerig_fixtures.py lists them): six get a floor - a level cut through their wall, facing
+up, in the wall's material and its corners' UVs - and five are left as they are.
 The expectations below come from that input and the role's contract, not from the script's output."""
 import bpy
 import contextlib
@@ -36,7 +40,20 @@ import traceback
 script, jobs, work = sys.argv[sys.argv.index("--") + 1:]
 source = open(script, encoding="utf-8").read()
 expected = {"fx_two_sided", "fx_two_sided_small", "fx_two_sided_thin", "fx_two_sided_group", "fx_two_sided_turret", "fx_two_sided_reduce",
-            "fx_two_sided_fix", "fx_two_sided_many", "fx_two_sided_artifact", "fx_two_sided_gun", "fx_two_sided_secondaries"}
+            "fx_two_sided_fix", "fx_two_sided_many", "fx_two_sided_artifact", "fx_two_sided_gun", "fx_two_sided_secondaries", "fx_turret_floor"}
+FLOOR_LINE = r"VEHICLE turret floor '%s': (\d+) of (\d+) open underside\(s\) closed with (\d+) face\(s\)(?: at ([\d, ]+)%% of the shell's height)?; (\d+) open ring\(s\); (\d+) -> (\d+) verts"
+# fx_turret_floor's shapes, 4 apart along x in this order: (name, the faces the input holds, its floor or None). A floor
+# is (triangles, outline points, the level's height above the shell's foot, the outline's area, the shell's height).
+#   wall faces = 2 per panel; a closed end = one fan of n; the floor of an outline of n points = n - 2 triangles
+FLOOR_SHAPES = [("Dome", 3 * 24 - 4 + 12, (10, 12, 0.4 - 0.02 * 1.2, 3.0, 1.2)),              # 2 % of the height under the ports at 0.4
+                ("Inside", 3 * 24 + 12, (10, 12, 0.1 * 1.2, 3.0, 1.2)),                       # no other opening: a tenth up
+                ("Cup", 2 * 24 + 12, None), ("Plate", 24 + 12, None),
+                ("Horseshoe", 16 + 8, (6, 8, 0.1 * 1.0, 7.0, 1.0)),                           # the U: 9 - 2 square units
+                ("Drain", 2 * 24 + 12, None), ("Box", 2 * 24 + 2 * 12, None),
+                ("Cracked", 4 * 240 - 2 + 120, (118, 120, 0.1 * 1.2, 60 * math.sin(math.radians(3.0)), 1.2)),   # the crack is no opening
+                ("LowPort", 3 * 24 - 2 + 12, (10, 12, 0.5 * 0.01, 3.0, 1.2)),                 # halfway between the ring and the port at 0.01
+                ("Twisted", 4 * 24 - 2 + 12, (10, 12, 0.1 * 1.6, 3.0, 1.6)),                  # the third level, a tenth up: the two above cross or fold back
+                ("Knot", 2 * 24 + 12, None)]
 # a free-standing sheet of 81 vertices in a checked group at dial 50, by fixture: the part, its tier's label, and the names its group's list holds
 SHEET = {"fx_two_sided_reduce": ("Screen", "STRUCTURE", lambda argv: names_of(argv[51])),
          "fx_two_sided_secondaries": ("Shield", "SECONDARIES", lambda argv: names_of(next(a for a in argv if a.startswith("secondariesreduce="))[len("secondariesreduce="):].rsplit("|", 1)[0]))}
@@ -98,6 +115,53 @@ for row in open(jobs, encoding="utf-8"):
             whole_on(bpy.data.objects["Mesh___two__Icosphere.Marked"], "Root")
             whole_on(bpy.data.objects["Mesh___two__Icosphere.Sheet"], "Root")
             assert two_line(text, r"Icosphere\.Sheet")[0] > 0
+            print("TWOSIDED PASS\t" + key, flush=True)
+            continue
+        if key == "fx_turret_floor":
+            names = [n for n, f, fl in FLOOR_SHAPES]
+            assert names_of(argv[5]) == names and two_names == ["Pennant"], "the Turret list is %r, the twosided= file %r" % (names_of(argv[5]), two_names)
+            o = bpy.data.objects["Mesh_Turret"]
+            whole_on(o, "Turret")
+            floors = [fl for n, f, fl in FLOOR_SHAPES if fl]
+            line = re.search(FLOOR_LINE % "Mesh_Turret", text)
+            assert line, "no turret floor line for Mesh_Turret"
+            closed, found, nfaces, at, rings, v0, v1 = line.groups()
+            # found open: the six with a floor and the Knot; rings: the Dome 3, the Cracked, LowPort and Twisted 2 each, the Box none, the rest 1
+            assert (int(closed), int(found), int(nfaces), int(rings)) == (6, 7, sum(fl[0] for fl in floors), 3 + 3 * 2 + 6), "closed/found/faces/rings = %r" % ((closed, found, nfaces, rings),)
+            assert int(v1) - int(v0) == sum(fl[1] for fl in floors), "the floors added %d vertices, their outlines hold %d points" % (int(v1) - int(v0), sum(fl[1] for fl in floors))
+            want_at = sorted(100.0 * fl[2] / fl[4] for fl in floors); got_at = sorted(int(x) for x in at.split(","))
+            assert len(got_at) == 6 and all(w - 1.001 <= g <= w + 0.001 for g, w in zip(got_at, want_at)), "the floors' heights %r, expected the whole percents of %r" % (got_at, want_at)
+            mw = o.matrix_world; uvl = o.data.uv_layers.active.data
+            shells = [[] for _ in FLOOR_SHAPES]
+            for f in o.data.polygons:
+                pw = [mw @ o.data.vertices[i].co for i in f.vertices]
+                c = sum(pw, pw[0] * 0) / len(pw)
+                shells[int(round(c.x / 4.0))].append((f, pw, (pw[1] - pw[0]).cross(pw[2] - pw[0])))
+            for (name, nfaces_in, fl), faces in zip(FLOOR_SHAPES, shells):
+                if fl is None:
+                    assert len(faces) == nfaces_in, "%s holds %d faces, its input %d: it was given a floor" % (name, len(faces), nfaces_in)
+                    continue
+                tris, points, height, area, h = fl
+                assert len(faces) == nfaces_in + tris, "%s holds %d faces, expected its %d and a floor of %d" % (name, len(faces), nfaces_in, tris)
+                level = [x for x in faces if all(abs(q.z - height) < 1e-3 for q in x[1])]
+                assert len(level) == tris, "%s: %d faces lie at the floor's height %.4f, expected %d" % (name, len(level), height, tris)
+                assert all(n.z > 0 and n.z > 0.999 * n.length for f, pw, n in level), name + ": a floor face does not face up"
+                got_area = sum(n.length for f, pw, n in level) / 2
+                assert abs(got_area - area) < 2e-3, "%s: the floor's area is %.4f, the outline's %s" % (name, got_area, area)
+                for f, pw, n in level:
+                    # the wall's material (the closed ends are Paint), and every corner a wall corner's UV: u a whole number of
+                    # panels, v the level under the cut (the image's v runs down: 1 - the level's number over the last's)
+                    assert o.material_slots[f.material_index].material.name.startswith("Steel"), name + ": a floor face is not in the wall's material"
+                    for li in f.loop_indices:
+                        u, v = uvl[li].uv
+                        panels = u * (120 if name == "Cracked" else 8 if name == "Horseshoe" else 12)
+                        assert abs(panels - round(panels)) < 1e-3 and abs(v - 1.0) < 1e-4, "%s: a floor corner's UV is (%.4f, %.4f), no wall corner's under the cut" % (name, u, v)
+                if name == "Horseshoe":
+                    # inside the U: no floor over the notch (x 1..2 from z 1 up, about the outline's own middle at 1.5)
+                    for f, pw, n in level:
+                        c = sum(pw, pw[0] * 0) / 3
+                        lx = c.x - 4.0 * 4 + 1.5; lz = -c.y + 1.5                     # Blender y = - glTF z
+                        assert not (1.0 < lx < 2.0 and lz > 1.0), "the Horseshoe's floor covers its notch at (%.2f, %.2f)" % (lx, lz)
             print("TWOSIDED PASS\t" + key, flush=True)
             continue
         if key in SHEET:
@@ -246,8 +310,13 @@ for row in open(jobs, encoding="utf-8"):
             # the Turret dome at -100: the ADD pass first, then the pass on what it made, on the Turret bone
             add = re.search(r"VEHICLE TURRET 'Cupola': (\d+) -> (\d+) verts \(welded from (\d+) raw; dial -100% = target (\d+); vertices added\)", text)
             assert add and int(add.group(2)) > int(add.group(1)), "the Turret tier added nothing to the Cupola"
+            # ...and, a dome with a brim open underneath on the Turret bone, its floor first: a tenth up, cut through the dome's
+            # lowest panels (the brim lies flat at the foot, under the cut), then the pass on what the floor left
+            floor = re.search(FLOOR_LINE % "Mesh___two__Cupola", text)
+            assert floor and floor.group(1, 2, 4, 5) == ("1", "1", "10", "1"), "the Cupola's floor: " + (floor.group(0) if floor else "no line")
+            assert int(floor.group(6)) == int(add.group(2)) and int(floor.group(7)) - int(floor.group(6)) == int(floor.group(3)) + 2, "the Cupola's floor: %s vertices in, %s out, %s faces" % floor.group(6, 7, 3)
             dbl, left, twins, v0, v1 = two_line(text, "Cupola")
-            assert v0 == int(add.group(2)) and dbl > 0 and v1 > v0, "the Cupola (rounded to %s): %r" % (add.group(2), (dbl, left, twins, v0, v1))
+            assert v0 == int(floor.group(7)) and dbl > 0 and v1 > v0, "the Cupola (rounded to %s, floored to %s): %r" % (add.group(2), floor.group(7), (dbl, left, twins, v0, v1))
             assert names_of(argv[5]) == ["Cupola"], "the Cupola is not in the Turret list"
             whole_on(bpy.data.objects["Mesh___two__Cupola"], "Turret")
         assert own_arg is None or names_of(argv[own_arg]) == ["Tower"], "argv[%d] names %r, expected the Tower" % (own_arg, names_of(argv[own_arg]))

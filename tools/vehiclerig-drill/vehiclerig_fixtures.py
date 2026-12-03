@@ -455,6 +455,55 @@ def box_with_double(r, name, material):
     return len(r.meshes) - 1
 
 
+def can(r, name, materials, n=12, levels=(0.0, 0.4, 0.8, 1.2), radii=None, top=True, bottom=False, holes=(), inward=False, outline=None, twisted=()):
+    """An upright shell (glTF y up) on materials[0]: between each two `levels` a ring of n wall panels (two triangles each)
+    around the outline - a circle of radius 1, or `outline`, n points (x, z) counter-clockwise (x towards z), scaled per
+    level by `radii` - with every ring's first vertex carried twice (the UV seam column: u = k / n, v = the level's number
+    over the last's). `top` / `bottom` close an end with a fan from the outline's mean point on materials[1]; `holes` leaves
+    panels (ring, panel) out; `twisted` names levels whose points 3 and 4 trade places (an outline that crosses itself);
+    `inward` winds every triangle the other way."""
+    ring = outline if outline is not None else [(math.cos(2 * math.pi * k / n), math.sin(2 * math.pi * k / n)) for k in range(n)]
+    pos = []; uv = []; idx = []; rows = []
+    for j, y in enumerate(levels):
+        sc = 1.0 if radii is None else radii[j]; pts = list(ring)
+        if j in twisted:
+            pts[3], pts[4] = pts[4], pts[3]
+        row = []
+        for k in range(n + 1):
+            row.append(len(pos)); pos.append((sc * pts[k % n][0], y, sc * pts[k % n][1])); uv.append((k / float(n), j / float(len(levels) - 1)))
+        rows.append(row)
+    for j in range(len(levels) - 1):
+        for k in range(n):
+            if (j, k) in holes:
+                continue
+            a0, a1, b0, b1 = rows[j][k], rows[j][k + 1], rows[j + 1][k], rows[j + 1][k + 1]
+            idx += [a0, b1, a1, a0, b0, b1]                  # outward for a counter-clockwise outline
+    cap_pos = []; cap_uv = []; cap_idx = []
+    for want, j in ((top, len(levels) - 1), (bottom, 0)):
+        if not want:
+            continue
+        sc = 1.0 if radii is None else radii[j]; pts = list(ring)
+        if j in twisted:
+            pts[3], pts[4] = pts[4], pts[3]
+        base = len(cap_pos); mx = sum(q[0] for q in pts) / n; mz = sum(q[1] for q in pts) / n
+        for k in range(n):
+            cap_pos.append((sc * pts[k][0], levels[j], sc * pts[k][1])); cap_uv.append((0.5 + 0.2 * pts[k][0], 0.5 + 0.2 * pts[k][1]))
+        cap_pos.append((sc * mx, levels[j], sc * mz)); cap_uv.append((0.5, 0.5))
+        for k in range(n):
+            tri = (base + n, base + (k + 1) % n, base + k) if j else (base + n, base + k, base + (k + 1) % n)   # the top faces up, the bottom down
+            cap_idx += list(tri)
+    if inward:
+        idx = [i for t in range(0, len(idx), 3) for i in (idx[t], idx[t + 2], idx[t + 1])]
+        cap_idx = [i for t in range(0, len(cap_idx), 3) for i in (cap_idx[t], cap_idx[t + 2], cap_idx[t + 1])]
+    prims = [{"attributes": {"POSITION": r.b.accessor(pos, "f", "VEC3"), "TEXCOORD_0": r.b.accessor(uv, "f", "VEC2", minmax=False)},
+              "indices": r.b.accessor(idx, "H", "SCALAR", minmax=False), "material": materials[0]}]
+    if cap_idx:
+        prims.append({"attributes": {"POSITION": r.b.accessor(cap_pos, "f", "VEC3"), "TEXCOORD_0": r.b.accessor(cap_uv, "f", "VEC2", minmax=False)},
+                      "indices": r.b.accessor(cap_idx, "H", "SCALAR", minmax=False), "material": materials[1]})
+    r.meshes.append({"name": name, "primitives": prims})
+    return len(r.meshes) - 1
+
+
 def raw_mesh(r, name, material, pos, idx):
     """A mesh of the given glTF positions and triangle indices (one primitive)."""
     prim = {"attributes": {"POSITION": r.b.accessor(pos, "f", "VEC3")}, "indices": r.b.accessor(idx, "H", "SCALAR", minmax=False), "material": material}
@@ -765,6 +814,35 @@ def two_sided_fixtures(out, models):
     r.node("Shield", mesh=flat_grid(r, "Shield", ma, 9, 9, bump=0.05), translation=[0., 3., 0.])
     recipe(out, "fx_two_sided_secondaries", r.write(models, "fx_two_sided_secondaries"), [("Hull", 0, {}), ("Shield", 28, {})], sub="recipes_twosided", frames=4,
            secondariesTwoSided=True, secondariesReducePct=50.0)
+    # THE TURRET FLOOR (2026-12-03, user: "regarding turret, I think they should always be closed if it's detected they
+    # are open on the underside so you won't see the deck"): eleven Turret parts, 4 apart along x, one for each thing the
+    # rule decides (blender_two_sided_check.py holds each to this list; the Pennant is the Two-sided part that gives the
+    # job its twosided= tag, the Turret parts join into the plain Mesh_Turret):
+    #   Dome       open below, two ports in its second ring (from 0.4 up): the floor just under the ports
+    #   Inside     the same without ports, wound inside-out: the floor a tenth up, and facing UP all the same
+    #   Cup        open ABOVE, closed below: its ring is no underside
+    #   Plate      a lid 0.05 high, open below: a flat plate, no underside
+    #   Horseshoe  a U-shaped wall, open below: an outline no fan from its middle could fill - the ear clipping does
+    #   Drain      closed above, narrowing to an opening of radius 0.3 below: under a quarter of its footprint box
+    #   Box        closed all round: no ring
+    #   Cracked    120 panels round, one panel of a ring 0.01 high missing (0.05 by 0.01): a crack, no opening to stay under
+    #   LowPort    a port from 0.01 up: nearer the ring than 2 % of the height, so the floor goes halfway between them
+    #   Twisted    its rings from 0.9 up cross themselves (two points trade places), a port there: the cut under the port
+    #              crosses itself, the one halfway down folds back on itself, the third - a tenth up - is clean
+    #   Knot       every ring crosses itself: found open, no level gives a floor, left open
+    r = Rig(); ma = r.material("Steel", (0.4, 0.4, 0.45)); mb = r.material("Paint", (0.3, 0.5, 0.7))
+    r.node("Hull", mesh=r.mesh("Hull", at=(-2, -3.0, -.8), material=ma), scale=[4, 1, 1.6])
+    horseshoe = [(0, 0), (3, 0), (3, 3), (2, 3), (2, 1), (1, 1), (1, 3), (0, 3)]
+    shapes = [("Dome", dict(holes=((1, 2), (1, 4)))), ("Inside", dict(inward=True)), ("Cup", dict(levels=(0.0, 0.5, 1.0), top=False, bottom=True)),
+              ("Plate", dict(levels=(0.0, 0.05))), ("Horseshoe", dict(n=8, levels=(0.0, 1.0), outline=[(x - 1.5, z - 1.5) for x, z in horseshoe])),
+              ("Drain", dict(levels=(0.0, 0.5, 1.0), radii=(0.3, 1.0, 1.0))), ("Box", dict(levels=(0.0, 0.5, 1.0), bottom=True)),
+              ("Cracked", dict(n=120, levels=(0.0, 0.3, 0.31, 0.8, 1.2), holes=((1, 5),))), ("LowPort", dict(levels=(0.0, 0.01, 0.5, 1.2), holes=((1, 3),))),
+              ("Twisted", dict(levels=(0.0, 0.3, 0.9, 1.3, 1.6), twisted=(2, 3), holes=((2, 8),))), ("Knot", dict(levels=(0.0, 0.6, 1.2), twisted=(0, 1, 2)))]
+    for i, (name, kw) in enumerate(shapes):
+        r.node(name, mesh=can(r, name, (ma, mb), **kw), translation=[4.0 * i, 0.0, 0.0])
+    r.node("Pennant", mesh=flat_grid(r, "Pennant", ma, 3, 3), translation=[-6.0, 3.0, 0.0])
+    recipe(out, "fx_turret_floor", r.write(models, "fx_turret_floor"), [("Hull", 0, {})] + [(name, 2, {}) for name, kw in shapes] + [("Pennant", 25, {})],
+           sub="recipes_twosided", frames=4)
     # A whole-model ray bias used to jump through these closed solids and double their faces.
     # The thin slab also catches a bias based only on the face's edge length.
     for key, scale in (("fx_two_sided_small", [.001, .001, .001]), ("fx_two_sided_thin", [1., 1., .0001])):

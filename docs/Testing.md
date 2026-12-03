@@ -3001,7 +3001,7 @@ tier must cut it, and the pass must double every face the cut left.
 Eleven `TWOSIDED PASS` rows are required. Planted on 2026-12-03, each refused by the fixture named: the clearance
 reading `Mesh_Barrel` alone again, the tube counted as ground, and the join not recording the tube (`fx_two_sided_gun`
 each time); the SECONDARIES tier taken out of the script (`fx_two_sided_secondaries`); the recipe reader without the two
-new boxes (both). Planted earlier, each refused by the fixtures named: Planted once, each refused by the fixtures named: the reduce tiers
+new boxes (both). Planted earlier, each refused by the fixtures named: the reduce tiers
 skipping a two-sided part (`fx_two_sided_reduce`, `fx_two_sided_many`); a two-sided part falling to the body bone
 (`fx_two_sided_turret`); the recipe reader ignoring the boxes, and a part of a group joined with its bone instead of kept as its
 own mesh (the three single-part group fixtures; planted before the last two existed); the fix's exemption off (`fx_two_sided_fix`:

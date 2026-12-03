@@ -34,7 +34,8 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
     tube of radius 0.1 and length 6, 59 of 128 wall faces, all within 1 of the muzzle. Under recoil the tube still
     slides with the barrel; the breech clearance used to look the barrel up as one mesh by name and now counts a
     two-sided tube with it (Blender script and C# backend). A muzzle brake marked Muzzle is in no reduce group and
-    gets no copy: mark it Gun.
+    gets no copy. Marking it Gun gives it one, but the muzzle tip is then measured from the tube's box and no longer
+    pinned to the brake.
   - **Nothing changes for a saved recipe.** No box is checked until you check one, the Two-sided role works as before,
     and the box is saved with the recipe (`structureTwoSided` and eleven like it).
   - **What to expect.** Parts of a checked group are skipped by *Fix inside-out faces* and by the Double-sided switch
@@ -58,7 +59,9 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
       `Icosphere` name is still removed when it is one. On the Blender backend that needs the current
       `Tools~/vehicle_rig.py`; an older copy in the project is refused by name.
     - The header's `2-sided` now means a group's box; the Double-sided switch reads `double-sided` there.
-  - The rig script is unchanged: the box adds the group's parts to the list the Two-sided role already sends. That
+  - The pass itself is unchanged: the box adds the group's parts to the list the Two-sided role already sends. (The
+    rig script did change for the Gun box's breech clearance and the Default box's placeholder check: a project that
+    keeps its own copy of `vehicle_rig.py` needs the current one, and Generate through Blender says so by name.) That
     list now travels in a file of its own (`<output>_twosidedparts.txt`); `<output>_twosided.txt` still lists the
     role's parts alone, because it is read back as the role of a part.
 

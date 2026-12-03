@@ -418,7 +418,8 @@ public class VehicleLabWindow : EditorWindow
     {
         bool adds = !FastPath && src.Any(p => ReduceDialOf(p.role) < 0f && DialActive(p.role, ReduceDialOf(p.role)));
         bool secondaries = !FastPath && DialActive(Role.Secondaries, secondariesReducePct) && src.Any(p => p.role == Role.Secondaries);
-        if (!adds && !hasTwoSidedUnmarked && !secondaries) return null;
+        bool gunBox = !FastPath && gunTwoSided && recoilDist > 0f && src.Any(p => p.role == Role.Gun);   // the breech clearance must find the two-sided tube
+        if (!adds && !hasTwoSidedUnmarked && !secondaries && !gunBox) return null;
         string script = HafPackageContext.ToolPath("vehicle_rig.py");
         try
         {
@@ -429,6 +430,8 @@ public class VehicleLabWindow : EditorWindow
                     "Update it from the package's Tools~/vehicle_rig.py, or pick the C# Generate backend.";
             string oldForSecondaries = secondaries ? VehicleLabRules.SecondariesScriptRefusal(script, source) : null;   // a script from before the Secondaries group ignores its tag
             if (oldForSecondaries != null) return oldForSecondaries;
+            string oldForGunBox = gunBox ? VehicleLabRules.GunBoxScriptRefusal(script, source) : null;
+            if (oldForGunBox != null) return oldForGunBox;
             return adds ? VehicleLabRules.AddPassScriptRefusal(script, source) : null;
         }
         catch (IOException) { return null; }   // unreadable: the run reports it
