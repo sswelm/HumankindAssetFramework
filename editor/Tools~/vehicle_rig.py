@@ -4610,12 +4610,16 @@ def _two_sided_pass(targets, everything):
 # shell's height and spanning at least a quarter of the shell's footprint box, on a shell that is no flat plate (its
 # height squared at least a hundredth of that box). Such a shell gets a FLOOR - not at the ring: a turret's rim is
 # usually sunk into the deck (the Barbaros: 0.1 to 0.2 units under the planks), and a floor there lies under the deck
-# the user wants gone. The floor is a CUT through the wall, level, just under the shell's lowest other opening (2 % of
-# the height under it, or halfway between ring and opening when that is too near; openings smaller than 5 % of the
-# height are cracks and do not count), or a tenth of the height above the ring when there is no other opening. So the
-# camera, which looks down through a port, meets the floor before the deck or the inside of the far wall. The cut must
-# be ONE closed outline that does not cross itself. Under a port it may not be, so up to three levels are tried, from
-# under the opening down to a tenth above the ring, and the first good cut is the floor; with none the shell is left.
+# the user wants gone. The floor is a CUT through the wall, level, AT the lowest point of the shell's lowest other
+# opening - the sill of its gun ports, which on a turret with a ring around its foot is the ring's top (user, after the
+# first floor lay 2 % under the sill: "the floor should be raised to the level of the turret ring, that way it should
+# cover the full surface") - or a tenth of the height above the ring when there is no other opening. Openings smaller
+# than 5 % of the height are cracks and do not count. A corner AT the level counts as above it, so the cut runs along
+# the sill and under the opening, never through it: the camera, which looks down through a port, meets the floor flush
+# with the sill, before the deck or the inside of the far wall. The cut must be ONE closed outline the ear clipping can
+# cut up (one that crosses itself leaves it without an ear to start from). At the sill it may not be, so up to three
+# levels are tried, from the sill down to a tenth above the ring, and the first good cut is the floor; with none the
+# shell is left.
 # The outline is cut into triangles by ear clipping (_turret_floor_ears: any outline, a horseshoe too), on vertices of
 # its own, wound to face UP; each triangle takes its material from the wall face its first corner was cut from, and
 # each corner its data (UVs, colours) from the wall corner under it, so the floor wears the wall's colour at that
@@ -4626,12 +4630,11 @@ def _two_sided_pass(targets, everything):
 def _turret_floor_ears(px, py):
     """A polygon, counter-clockwise and not crossing itself, as triangles (index triples, counter-clockwise), or None.
     An ear is a corner that turns left with no other point in or on its triangle; a point on the straight line between
-    its neighbours is dropped without a triangle. The triangles' area must come to the polygon's."""
-    _V = list(range(len(px))); _tris = []; _sum = 0.0; _a2 = 0.0
-    for _i in range(len(px)):
-        _j = (_i + 1) % len(px); _a2 += px[_i] * py[_j] - px[_j] * py[_i]
+    its neighbours is dropped without a triangle. (No sum of areas is checked: every ear takes exactly its own area off
+    the outline's shoelace sum, crossed or not, so that sum can tell nothing.)"""
+    _V = list(range(len(px))); _tris = []
     while len(_V) > 3:
-        _m = len(_V); _cut = -1; _flat = -1; _cr = 0.0
+        _m = len(_V); _cut = -1; _flat = -1
         for _i in range(_m):
             _a = _V[(_i + _m - 1) % _m]; _b = _V[_i]; _c = _V[(_i + 1) % _m]
             _cr = (px[_b] - px[_a]) * (py[_c] - py[_a]) - (px[_c] - px[_a]) * (py[_b] - py[_a])
@@ -4652,7 +4655,7 @@ def _turret_floor_ears(px, py):
             if _ok:
                 _cut = _i; break
         if _cut >= 0:
-            _tris.append((_V[(_cut + _m - 1) % _m], _V[_cut], _V[(_cut + 1) % _m])); _sum += _cr; del _V[_cut]
+            _tris.append((_V[(_cut + _m - 1) % _m], _V[_cut], _V[(_cut + 1) % _m])); del _V[_cut]
         elif _flat >= 0:
             del _V[_flat]
         else:
@@ -4662,10 +4665,8 @@ def _turret_floor_ears(px, py):
     if _cr < 0.0:
         return None
     if _cr > 0.0:
-        _tris.append((_a, _b, _c)); _sum += _cr
-    if not _tris or abs(_sum - _a2) > 1e-9 * _a2:
-        return None                                         # the outline crosses itself: its lobes do not add up
-    return _tris
+        _tris.append((_a, _b, _c))
+    return _tris if _tris else None
 
 def _turret_floor(o):
     _m = o.data; _mw = o.matrix_world
@@ -4765,10 +4766,7 @@ def _turret_floor(o):
         if _zp is None:
             _levels = [_zlo]
         else:
-            _zhi = _zp - 0.02 * _h
-            if _zhi <= _top:
-                _zhi = 0.5 * (_top + _zp)
-            _levels = [_zhi, 0.5 * (_zhi + _zlo), _zlo] if _zhi > _zlo else [_zhi]
+            _levels = [_zp, 0.5 * (_zp + _zlo), _zlo] if _zp > _zlo else [_zp]
         for _zf in _levels:
             if not (_zf > _top):
                 continue                                    # another opening reaches down to the ring: no level to cut at
@@ -4809,13 +4807,19 @@ def _turret_floor(o):
             # the outline's points, each once (a cut through a vertex gives the same point on every edge into it)
             _px = []; _py = []; _lp = []; _src = []
             for _k in _loop:
-                _za = _wk[_k[0]][2]; _t = (_zf - _za) / (_wk[_k[1]][2] - _za)
-                _x = _wk[_k[0]][0] + (_wk[_k[1]][0] - _wk[_k[0]][0]) * _t; _y = _wk[_k[0]][1] + (_wk[_k[1]][1] - _wk[_k[0]][1]) * _t
+                # an end of the edge AT the level is the point itself (a + (b - a) * 1 need not come to b, and the edges
+                # into one corner must give one point); else the point between its ends
+                _e = _k[1] if _wk[_k[1]][2] == _zf else _k[0] if _wk[_k[0]][2] == _zf else -1
+                if _e >= 0:
+                    _x = _wk[_e][0]; _y = _wk[_e][1]; _l3 = _lk[_e]
+                else:
+                    _za = _wk[_k[0]][2]; _t = (_zf - _za) / (_wk[_k[1]][2] - _za)
+                    _x = _wk[_k[0]][0] + (_wk[_k[1]][0] - _wk[_k[0]][0]) * _t; _y = _wk[_k[0]][1] + (_wk[_k[1]][1] - _wk[_k[0]][1]) * _t
+                    _l3 = (_lk[_k[0]][0] + (_lk[_k[1]][0] - _lk[_k[0]][0]) * _t, _lk[_k[0]][1] + (_lk[_k[1]][1] - _lk[_k[0]][1]) * _t,
+                           _lk[_k[0]][2] + (_lk[_k[1]][2] - _lk[_k[0]][2]) * _t)
                 if _px and _px[-1] == _x and _py[-1] == _y:
                     continue
-                _px.append(_x); _py.append(_y); _src.append(_segs[_k][0])
-                _lp.append((_lk[_k[0]][0] + (_lk[_k[1]][0] - _lk[_k[0]][0]) * _t, _lk[_k[0]][1] + (_lk[_k[1]][1] - _lk[_k[0]][1]) * _t,
-                            _lk[_k[0]][2] + (_lk[_k[1]][2] - _lk[_k[0]][2]) * _t))
+                _px.append(_x); _py.append(_y); _src.append(_segs[_k][0]); _lp.append(_l3)
             if len(_px) > 1 and _px[-1] == _px[0] and _py[-1] == _py[0]:
                 _px.pop(); _py.pop(); _lp.pop(); _src.pop()
             _n = len(_px)

@@ -95,7 +95,7 @@ axle disagreement, unpaired wheels, turret outliers, and visible interior geomet
 |---|---|
 | **Body** (`B`) | Reviewed, static geometry; weighted to Root. |
 | **Wheel** (`W`) | Spins about its inferred or selected axle; nearby wheel shards form one hub. Optional **Wheel reduce (%)** dial (CAD rims are dense for what reads as a spinning disc; runs before clustering). Rolling-contact speed scaling applies only to wheels that reach the ground — a propeller marked Wheel keeps the dialed speed. |
-| **Turret** (`T`) | Joins the shared Turret bone. Optional **Turret reduce (%)** dial (hatches, periscopes and vision blocks modelled for a close-up; welded within each material, then collapsed, before the Turret bone is measured, so its pivot comes from the reduced mesh; 0 = untouched). |
+| **Turret** (`T`) | Joins the shared Turret bone. Optional **Turret reduce (%)** dial (hatches, periscopes and vision blocks modelled for a close-up; welded within each material, then collapsed, before the Turret bone is measured, so its pivot comes from the reduced mesh; 0 = untouched). A turret that is open underneath gets a floor at Generate: see *A turret open underneath gets a floor* below. |
 | **Rotor** | Main rotor group; fused to one hub and spun about the mast axis. |
 | **Tail rotor** (`L`) | Tail fan group; fused to one hub with its own lateral axle and trim controls. |
 | **Caterpillar** (`C`) | Tread loop; enables the path-instanced rigid-link controls. |
@@ -124,6 +124,36 @@ axle disagreement, unpaired wheels, turret outliers, and visible interior geomet
 
 Marking a part **Two-sided** alone enables Generate. Disable **Use source skeleton** for this repair: it needs mesh
 parts, and the source-skeleton fast path refuses it.
+
+### A turret open underneath gets a floor
+
+A turret ripped from a game is often a shell with no floor. Through its gun ports the camera then sees the deck under
+it. At Generate, every Turret part is checked for this, shell by shell, and an open one gets a floor. There is no
+switch.
+
+- **What counts as open underneath:** a closed ring of open edges at the very bottom of the shell (its bottom tenth)
+  that spans at least a quarter of the shell's footprint. Gun ports, hatches and small cracks are not it and stay
+  open. A turret that is closed underneath, and a flat plate, are left as they are.
+- **Where the floor goes:** not at the rim. A turret's rim is usually sunk into the deck (on the Barbaros 0.1 to 0.2
+  units under the planks), and a floor there would lie under the deck. The floor is a level cut through the turret's
+  own wall, just under its lowest gun port; without a port, a tenth of the turret's height up. It faces up and wears
+  the wall's colour at that height.
+- **When no floor is made:** up to three heights are tried, from under the ports downward. If the wall's outline
+  crosses itself at each of them, the turret is left open and the Console line says so.
+- **The Console line:** `VEHICLE turret floor '<mesh>': 3 of 3 open underside(s) closed with 491 face(s) at 22, 22,
+  22% of the shell's height`.
+- **With the Turret 2-sided box:** the floor is made first, so the 2-sided pass no longer looks up into the turret
+  from below. On the Barbaros the turret part then had 1,030 faces doubled where it had 1,576.
+- **Not on the source-skeleton fast path,** which exports the source geometry as it is.
+- **Saved recipes:** a model whose turret is open underneath comes out different from before (more triangles on the
+  turret). Its Bake Tests goldens need blessing again.
+- **Blender backend:** needs the current `Tools~/vehicle_rig.py`. A project's own older copy makes no floor and says
+  nothing.
+
+Measured on a copy of the Barbaros recipe through Blender, with the Turret 2-sided box on: all three domes closed, 491
+floor triangles, and the output file 12 KB smaller (22,253,404 bytes against 22,265,040), because the 2-sided pass
+doubled 546 fewer faces. Rendered with one flat colour per mesh from the game's lowest camera angle, the deck showed through both
+ports before and the turret's own floor after.
 
 ### Two-sided for a whole group
 

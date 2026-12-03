@@ -217,14 +217,14 @@ public static partial class BlenderVehicleRig
 
     /// <summary>_turret_floor_ears(px, py): a polygon, counter-clockwise and not crossing itself, as triangles, or null. An ear is a
     /// corner that turns left with no other point in or on its triangle; a point on the straight line between its neighbours is
-    /// dropped without a triangle; the triangles' area must come to the polygon's. Doubles, in the script's order of operations.</summary>
+    /// dropped without a triangle. Doubles, in the script's order of operations. (No sum of areas is checked: every ear takes
+    /// exactly its own area off the outline's shoelace sum, crossed or not.)</summary>
     internal static List<(int a, int b, int c)> TurretFloorEars(IList<double> px, IList<double> py)
     {
-        int count = px.Count; var V = Enumerable.Range(0, count).ToList(); var tris = new List<(int, int, int)>(); double sum = 0.0, a2 = 0.0, cr;
-        for (int i = 0; i < count; i++) { int j = (i + 1) % count; a2 += px[i] * py[j] - px[j] * py[i]; }
+        var V = Enumerable.Range(0, px.Count).ToList(); var tris = new List<(int, int, int)>(); double cr;
         while (V.Count > 3)
         {
-            int m = V.Count, cut = -1, flat = -1; cr = 0.0;
+            int m = V.Count, cut = -1, flat = -1;
             for (int i = 0; i < m; i++)
             {
                 int a = V[(i + m - 1) % m], b = V[i], c = V[(i + 1) % m];
@@ -242,7 +242,7 @@ public static partial class BlenderVehicleRig
                 }
                 if (ok) { cut = i; break; }
             }
-            if (cut >= 0) { tris.Add((V[(cut + m - 1) % m], V[cut], V[(cut + 1) % m])); sum += cr; V.RemoveAt(cut); }
+            if (cut >= 0) { tris.Add((V[(cut + m - 1) % m], V[cut], V[(cut + 1) % m])); V.RemoveAt(cut); }
             else if (flat >= 0) V.RemoveAt(flat);
             else return null;
         }
@@ -250,18 +250,17 @@ public static partial class BlenderVehicleRig
             int a = V[0], b = V[1], c = V[2];
             cr = (px[b] - px[a]) * (py[c] - py[a]) - (px[c] - px[a]) * (py[b] - py[a]);
             if (cr < 0.0) return null;
-            if (cr > 0.0) { tris.Add((a, b, c)); sum += cr; }
+            if (cr > 0.0) tris.Add((a, b, c));
         }
-        if (tris.Count == 0 || Math.Abs(sum - a2) > 1e-9 * a2) return null;   // the outline crosses itself: its lobes do not add up
-        return tris;
+        return tris.Count > 0 ? tris : null;
     }
 
     /// <summary>_turret_floor(o) (2026-12-03, user: "regarding turret, I think they should always be closed if it's detected they are
     /// open on the underside so you won't see the deck"): every shell of a mesh on the Turret bone (faces joined through vertices on
     /// one position) with an OPEN UNDERSIDE - a closed ring of one-face edges in the bottom tenth of the shell's height, at least a
-    /// quarter of its footprint box, on a shell that is no flat plate - gets a FLOOR: a level cut through its wall just under its
-    /// lowest other opening (cracks under 5 % of the height do not count; a tenth up without one; up to three levels tried, the
-    /// first whose cut is one closed outline that does not cross itself), cut into triangles by TurretFloorEars on vertices of its
+    /// quarter of its footprint box, on a shell that is no flat plate - gets a FLOOR: a level cut through its wall AT the lowest
+    /// point of its lowest other opening, the sill of its ports (cracks under 5 % of the height do not count; a tenth up without
+    /// one; up to three levels tried, the first whose cut is one closed outline the ear clipping can cut up), cut into triangles by TurretFloorEars on vertices of its
     /// own, facing up, each triangle's material from the wall face its first corner was cut from and each corner's data from the wall
     /// corner under it. The script's function line for line: exact positions as keys, doubles, the same walks in the same order;
     /// bm.verts.new(co, example) and bm.faces.new(verts, example) as BM_vert_create / BM_face_create_verts make them (the edges
@@ -381,12 +380,7 @@ public static partial class BlenderVehicleRig
             }
             double zlo = top + 0.1 * h; double[] levels;
             if (!hasZp) levels = new[] { zlo };
-            else
-            {
-                double zhi = zp - 0.02 * h;
-                if (zhi <= top) zhi = 0.5 * (top + zp);
-                levels = zhi > zlo ? new[] { zhi, 0.5 * (zhi + zlo), zlo } : new[] { zhi };
-            }
+            else levels = zp > zlo ? new[] { zp, 0.5 * (zp + zlo), zlo } : new[] { zp };   // at the sill itself: a corner AT the level counts as above it
             foreach (double zf in levels)
             {
                 if (!(zf > top)) continue;   // another opening reaches down to the ring: no level to cut at
@@ -425,11 +419,19 @@ public static partial class BlenderVehicleRig
                 foreach (long k in loop)
                 {
                     int k0 = (int)(k >> 32), k1 = (int)(uint)k;   // the lower-numbered position first, as the script's key tuple
-                    double za = wk[k0][2], t = (zf - za) / (wk[k1][2] - za);
-                    double x = wk[k0][0] + (wk[k1][0] - wk[k0][0]) * t, y = wk[k0][1] + (wk[k1][1] - wk[k0][1]) * t;
+                    // an end of the edge AT the level is the point itself (a + (b - a) * 1 need not come to b, and the edges into one
+                    // corner must give one point); else the point between its ends
+                    int e = wk[k1][2] == zf ? k1 : wk[k0][2] == zf ? k0 : -1;
+                    double x, y; double[] l3;
+                    if (e >= 0) { x = wk[e][0]; y = wk[e][1]; l3 = lk[e]; }
+                    else
+                    {
+                        double za = wk[k0][2], t = (zf - za) / (wk[k1][2] - za);
+                        x = wk[k0][0] + (wk[k1][0] - wk[k0][0]) * t; y = wk[k0][1] + (wk[k1][1] - wk[k0][1]) * t;
+                        l3 = new[] { lk[k0][0] + (lk[k1][0] - lk[k0][0]) * t, lk[k0][1] + (lk[k1][1] - lk[k0][1]) * t, lk[k0][2] + (lk[k1][2] - lk[k0][2]) * t };
+                    }
                     if (px.Count > 0 && px[px.Count - 1] == x && py[py.Count - 1] == y) continue;
-                    px.Add(x); py.Add(y); src.Add(segs[k].lu);
-                    lp.Add(new[] { lk[k0][0] + (lk[k1][0] - lk[k0][0]) * t, lk[k0][1] + (lk[k1][1] - lk[k0][1]) * t, lk[k0][2] + (lk[k1][2] - lk[k0][2]) * t });
+                    px.Add(x); py.Add(y); src.Add(segs[k].lu); lp.Add(l3);
                 }
                 if (px.Count > 1 && px[px.Count - 1] == px[0] && py[py.Count - 1] == py[0]) { px.RemoveAt(px.Count - 1); py.RemoveAt(py.Count - 1); lp.RemoveAt(lp.Count - 1); src.RemoveAt(src.Count - 1); }
                 n = px.Count;

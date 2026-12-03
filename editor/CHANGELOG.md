@@ -5,6 +5,24 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Vehicle Lab: a turret that is open underneath gets a floor** (2026-12-03, user: "regarding turret, I think they
+  should always be closed if it's detected they are open on the underside so you won't see the deck"). A ripped turret
+  is often a shell with no floor, and through its gun ports the game shows the deck under it. Generate now checks every
+  Turret part, shell by shell, and closes the open ones. There is no switch.
+  - **Open underneath** means a closed ring of open edges in the shell's bottom tenth that spans at least a quarter of
+    its footprint. Gun ports, hatches and cracks stay open; a closed turret and a flat plate are left alone.
+  - **The floor is not at the rim.** The Barbaros' dome rims lie 0.1 to 0.2 units under the deck planks, so a floor
+    there would be under the deck. It is a level cut through the turret's own wall just under the lowest gun port
+    (without a port: a tenth of the height up), facing up, in the wall's colour.
+  - **Measured on a copy of the Barbaros recipe** (through Blender, outside Unity): 3 of 3 domes closed with 491
+    triangles at 22 % of their height. With the Turret 2-sided box on, that pass then doubled 1,030 faces of the
+    turret part where it had doubled 1,576. Rendered from the game's lowest camera angle with one colour per mesh,
+    the deck showed through both ports before and the turret's own floor after.
+  - **A saved recipe with such a turret comes out different** (the floor's triangles). Bless its Bake Tests goldens
+    again. Recipes without one are unchanged.
+  - **Both Generate backends** make the same floor, byte for byte. On the Blender backend a project's own older copy
+    of `vehicle_rig.py` makes none and says nothing: copy the package's over it.
+  - Not on the source-skeleton fast path.
 - **Vehicle Lab: a Secondaries reduce group** (2026-12-03, user: "create an extra reduce group called secondaries").
   The secondary armament - casemate guns, small mounts, their shields - had to share a dial with the main battery
   (Gun, Turret) or with the superstructure. **Secondaries** is a role of its own (dropdown, or key `Y`) with its own

@@ -3009,6 +3009,25 @@ own mesh (the three single-part group fixtures; planted before the last two exis
 (`fx_two_sided_many`). The first six jobs were in the stage comparison of 2026-12-03 before the review: 225 of 237 jobs equal
 to Blender through stage 5 and the GLB bytes, the 12 left by name being the fast path (5), FBX sources (3), unreadable names
 files (2), an infinite oar roll and a clip past 100,000 frames. With all eleven, the SECONDARIES tier's stage 2 fixture (`fx_c_secondaries`: the seam grid at 60 beside a Gun box at 50) and its malformed tag (`fx_x_secondariesreduce`), the run of 2026-12-03 after the Gun box and the Secondaries group: 232 of 244 jobs equal, 12 left.
+**The turret floor** (2026-12-03). `fx_turret_floor` holds eleven Turret parts in the plain `Mesh_Turret`, one for each
+thing the rule decides, and `blender_two_sided_check.py` holds Blender's result to that list: a dome with two ports
+(floor just under the ports), the same wound inside-out without ports (floor a tenth up, and facing up all the same), a
+cup open above, a lid 0.05 high, a horseshoe (an outline no fan fills: 6 triangles, none over the notch), a shell
+narrowing to a small opening, a closed box, a dome of 120 panels with a crack, a port 0.01 above the rim (floor halfway),
+a shell whose upper rings cross themselves (the two upper cuts fail, the third is the floor) and one whose every ring
+does (found open, left open). Per floor: the triangle count (the outline's points less two), every triangle facing up
+at the cut's height, the outline's area, the wall's material and a wall corner's UV on every corner. The Cupola of
+`fx_two_sided_many` holds the floor on a two-sided Turret mesh, made before the pass. Twelve `TWOSIDED PASS` rows are
+required. Planted on 2026-12-03, each refused by `fx_turret_floor` unless named: the bottom-tenth rule off; the quarter
+rule off; the plate rule off; cracks counted as openings; one level instead of three; the halfway rule off; the floor a
+fifth under the ports instead of 2 %; the outline not turned to face up (also `fx_two_sided_many`); straight-line points
+kept; the corner data not copied; the floor made after the Two-sided pass, and the two-sided Turret mesh not recorded
+(`fx_two_sided_many` each). A thirteenth plant - the ear clipping's check that its triangles' areas add up to the
+outline's - was refused by nothing, rightly: every ear takes exactly its own area off the outline's sum, so the check
+could not fire; it was removed. The ear clipping itself is held outside Blender on nine whole-number outlines, the same
+lists in `Tests/VehicleRigTurretFloorTests.cs` (the port) and `Tests/test_vehicle_rig_math.py` (the script). The C#
+stage against Blender, on a project of the Barbaros recipe alone and every fixture: 200 of 206 jobs equal, 6 left by
+name, all 149 exports byte-identical, the Barbaros with its three floors among them.
 The window's side: `Tests/VehicleRigArgsTests.cs` reads `VehicleLabWindow.cs` as text and holds every box's field, its save,
 load, reset and dial row to the reader's table, and Generate's argument to the file of every two-sided part (planted: the
 role's own list passed instead compiles and is refused). `tools/vehiclelab_save_unity_drill.sh` row 15b saves and loads a box in

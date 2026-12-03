@@ -1800,6 +1800,22 @@ dismissed.
 - **`BoneRotation` slot clobber** (`UniversalInject.Pose.cs`): on the `useDonorClip` path `ApplyRotorSpin` /
   `ApplyRotorTrim` / `ApplyGunElevation` write overlapping low slots — a rotor-spin + trim combo can clobber.
 
+## Vehicle Lab — the turret floor, left open (2026-12-03)
+
+- **Seen in renders, not in the game.** The floor on the Barbaros was judged in Blender renders with backface culling
+  (one colour per mesh, the game's lowest camera angle), not in Unity or in game.
+- **Only the Turret role.** A gun shield or a casemate marked Gun, Secondaries or Structure that is open underneath
+  gets no floor. The rule is not role-specific; it runs where `_on_turret` names the mesh.
+- **The floor's height is a rule, not a measurement.** Just under the lowest opening, or a tenth up. A turret sunk
+  deeper into the deck than that still shows the deck; finding the deck under a turret needs rays against the rest of
+  the model.
+- **A wall whose outline crosses itself at all three heights is left open,** and an outline that crosses itself can
+  in rare cases still be cut into (overlapping) triangles: the ear clipping has no test for crossing edges.
+- **A project's older `vehicle_rig.py` makes no floor and says nothing.** The refusals by name cover the features a
+  recipe asks for; this one is always on.
+- **A vertex position that is not a number** is one key per vertex in the script and one key for all in the port
+  (Python's `nan != nan`); no fixture holds such a mesh.
+
 ## Vehicle Lab — a group's Two-sided box, left open by the review of PR #336 (2026-12-03)
 
 - **The inside-out fix judges each joined mesh about its own axis.** A two-sided part is a mesh of its own, so the rest

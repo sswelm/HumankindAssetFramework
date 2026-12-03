@@ -45,15 +45,15 @@ FLOOR_LINE = r"VEHICLE turret floor '%s': (\d+) of (\d+) open underside\(s\) clo
 # fx_turret_floor's shapes, 4 apart along x in this order: (name, the faces the input holds, its floor or None). A floor
 # is (triangles, outline points, the level's height above the shell's foot, the outline's area, the shell's height).
 #   wall faces = 2 per panel; a closed end = one fan of n; the floor of an outline of n points = n - 2 triangles
-FLOOR_SHAPES = [("Dome", 3 * 24 - 4 + 12, (10, 12, 0.4 - 0.02 * 1.2, 3.0, 1.2)),              # 2 % of the height under the ports at 0.4
+FLOOR_SHAPES = [("Dome", 3 * 24 - 4 + 12, (10, 12, 0.4, 3.0, 1.2)),                           # at the sill of the ports, 0.4
                 ("Inside", 3 * 24 + 12, (10, 12, 0.1 * 1.2, 3.0, 1.2)),                       # no other opening: a tenth up
                 ("Cup", 2 * 24 + 12, None), ("Plate", 24 + 12, None),
                 ("Horseshoe", 16 + 8, (6, 8, 0.1 * 1.0, 7.0, 1.0)),                           # the U: 9 - 2 square units
                 ("Drain", 2 * 24 + 12, None), ("Box", 2 * 24 + 2 * 12, None),
                 ("Cracked", 4 * 240 - 2 + 120, (118, 120, 0.1 * 1.2, 60 * math.sin(math.radians(3.0)), 1.2)),   # the crack is no opening
-                ("LowPort", 3 * 24 - 2 + 12, (10, 12, 0.5 * 0.01, 3.0, 1.2)),                 # halfway between the ring and the port at 0.01
-                ("Twisted", 4 * 24 - 2 + 12, (10, 12, 0.1 * 1.6, 3.0, 1.6)),                  # the third level, a tenth up: the two above cross or fold back
-                ("Knot", 2 * 24 + 12, None)]
+                ("LowPort", 3 * 24 - 2 + 12, (10, 12, 0.01, 3.0, 1.2)),                       # at the sill of a port 0.01 above the ring: under a tenth up, the one level
+                ("Forked", 2 * 34, (2, 4, 0.1 * 1.5, 9.0, 1.5)),                              # the third level, a tenth up: one box of 3 by 3 (its straight-line points out); the two above are two outlines
+                ("Arch", 2 * 20, None)]                                                       # found open, no level to cut at
 # a free-standing sheet of 81 vertices in a checked group at dial 50, by fixture: the part, its tier's label, and the names its group's list holds
 SHEET = {"fx_two_sided_reduce": ("Screen", "STRUCTURE", lambda argv: names_of(argv[51])),
          "fx_two_sided_secondaries": ("Shield", "SECONDARIES", lambda argv: names_of(next(a for a in argv if a.startswith("secondariesreduce="))[len("secondariesreduce="):].rsplit("|", 1)[0]))}
@@ -126,8 +126,8 @@ for row in open(jobs, encoding="utf-8"):
             line = re.search(FLOOR_LINE % "Mesh_Turret", text)
             assert line, "no turret floor line for Mesh_Turret"
             closed, found, nfaces, at, rings, v0, v1 = line.groups()
-            # found open: the six with a floor and the Knot; rings: the Dome 3, the Cracked, LowPort and Twisted 2 each, the Box none, the rest 1
-            assert (int(closed), int(found), int(nfaces), int(rings)) == (6, 7, sum(fl[0] for fl in floors), 3 + 3 * 2 + 6), "closed/found/faces/rings = %r" % ((closed, found, nfaces, rings),)
+            # found open: the six with a floor and the Arch; rings: the Dome 3, the Cracked, LowPort, Forked and Arch 2 each, the Box none, the rest 1
+            assert (int(closed), int(found), int(nfaces), int(rings)) == (6, 7, sum(fl[0] for fl in floors), 3 + 4 * 2 + 5), "closed/found/faces/rings = %r" % ((closed, found, nfaces, rings),)
             assert int(v1) - int(v0) == sum(fl[1] for fl in floors), "the floors added %d vertices, their outlines hold %d points" % (int(v1) - int(v0), sum(fl[1] for fl in floors))
             want_at = sorted(100.0 * fl[2] / fl[4] for fl in floors); got_at = sorted(int(x) for x in at.split(","))
             assert len(got_at) == 6 and all(w - 1.001 <= g <= w + 0.001 for g, w in zip(got_at, want_at)), "the floors' heights %r, expected the whole percents of %r" % (got_at, want_at)
@@ -154,7 +154,7 @@ for row in open(jobs, encoding="utf-8"):
                     assert o.material_slots[f.material_index].material.name.startswith("Steel"), name + ": a floor face is not in the wall's material"
                     for li in f.loop_indices:
                         u, v = uvl[li].uv
-                        panels = u * (120 if name == "Cracked" else 8 if name == "Horseshoe" else 12)
+                        panels = 0.0 if name == "Forked" else u * (120 if name == "Cracked" else 8 if name == "Horseshoe" else 12)   # (the Forked's u is its own: only its v is held)
                         assert abs(panels - round(panels)) < 1e-3 and abs(v - 1.0) < 1e-4, "%s: a floor corner's UV is (%.4f, %.4f), no wall corner's under the cut" % (name, u, v)
                 if name == "Horseshoe":
                     # inside the U: no floor over the notch (x 1..2 from z 1 up, about the outline's own middle at 1.5)

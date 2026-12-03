@@ -234,8 +234,8 @@ grep -qE '^EXPORT fx_two_sided_artifact: equal - .* byte-identical GLB' "$TMPD/s
   { echo "FAIL — the Default Two-sided artifact fixture did not match Blender through export"; exit 1; }
 # THE GUN BOX AND THE SECONDARIES FIXTURES ARE COMPARED, NOT LEFT (review of the Gun box, 2026-12-03): a later leave by
 # name would pass the counts above while the two-sided tube on the Barrel bone (RigState.TwoOnBarrel) and the
-# SECONDARIES tier were no longer held to Blender
-for key in fx_two_sided_gun fx_two_sided_secondaries fx_c_secondaries; do
+# SECONDARIES tier were no longer held to Blender; the turret floor likewise (fx_turret_floor, and the Cupola's in fx_two_sided_many)
+for key in fx_two_sided_gun fx_two_sided_secondaries fx_c_secondaries fx_turret_floor fx_two_sided_many; do
   grep -qE "^EXPORT $key: equal - .* byte-identical GLB" "$TMPD/s1.txt" || { grep -E "^(FAIL|STAGE[0-9]) $key" "$TMPD/s1.txt" | head -3 | cut -c1-300; echo "FAIL — vehicle_rig drill: the fixture $key is not equal to Blender through the export"; exit 1; }
 done
 # every compared export is the COMPLETE file, byte for byte (review of #187: the row comparison passed a GLB whose bytes were never equal)
