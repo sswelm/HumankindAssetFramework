@@ -641,7 +641,7 @@ def rigid_tread_fixtures(out, models):
 
 
 def two_sided_fixtures(out, models):
-    """The Two-sided role (role 25, the twosided= tag): ONE Tower mesh of five pieces along x, above a hull - a closed cube
+    """The Two-sided role (role 25, the twosided= tag) and the groups' Two-sided boxes (the same tag): ONE Tower mesh of five pieces along x, above a hull - a closed cube
     wound outward, a closed cube wound inside-out, one free-standing sheet, an authored pair (a quad and its reverse on
     their own vertices at the same positions), and a small sheet facing down in a WELL: left, doubled, doubled, kept,
     doubled. The Well (a Body part) is four walls 2 high around the small sheet and a cover 0.1 above it that stops 0.3
@@ -679,7 +679,20 @@ def two_sided_fixtures(out, models):
     wquad((5, lo, -1.2), (5, hi, -1.2), (11, hi, -1.2), (11, lo, -1.2)); wquad((5, lo, 1.2), (11, lo, 1.2), (11, hi, 1.2), (5, hi, 1.2))
     wquad((7, 3.1, -1.0), (8.3, 3.1, -1.0), (8.3, 3.1, 1.0), (7, 3.1, 1.0))   # the cover
     r.node("Well", mesh=raw_mesh(r, "Well", ma, wpos, widx))
-    recipe(out, "fx_two_sided", r.write(models, "fx_two_sided"), [("Hull", 0, {}), ("Tower", 25, {}), ("Well", 0, {})], sub="recipes_twosided", frames=4)
+    tower = r.write(models, "fx_two_sided")
+    recipe(out, "fx_two_sided", tower, [("Hull", 0, {}), ("Tower", 25, {}), ("Well", 0, {})], sub="recipes_twosided", frames=4)
+    # TWO-SIDED AS A PROPERTY OF A GROUP (2026-12-03): the same Tower as a part of a group whose box is checked. It keeps
+    # its role - the Structure names file, the Turret bone - and is named in the twosided= file as well, so the pass must
+    # give the Tower above, face for face. (structureReducePct is 50 when a recipe has no key: 0 here, the dial is the
+    # next fixture's.)
+    recipe(out, "fx_two_sided_group", tower, [("Hull", 0, {}), ("Tower", 16, {}), ("Well", 0, {})], sub="recipes_twosided", frames=4, structureTwoSided=True, structureReducePct=0.0)
+    recipe(out, "fx_two_sided_turret", tower, [("Hull", 0, {}), ("Tower", 2, {}), ("Well", 0, {})], sub="recipes_twosided", frames=4, turretTwoSided=True)
+    # ...and with the group's dial active: the Structure tier cuts the part first, and the pass doubles what the cut left -
+    # a free-standing bumpy sheet, every face of which shows its back
+    r = Rig(); ma = r.material("Steel")
+    r.node("Hull", mesh=r.mesh("Hull", at=(-2, .7, -.8), material=ma), scale=[4, 1, 1.6])
+    r.node("Screen", mesh=flat_grid(r, "Screen", ma, 9, 9, bump=0.05), translation=[0., 3., 0.])
+    recipe(out, "fx_two_sided_reduce", r.write(models, "fx_two_sided_reduce"), [("Hull", 0, {}), ("Screen", 16, {})], sub="recipes_twosided", frames=4, structureTwoSided=True, structureReducePct=50.0)
     # A whole-model ray bias used to jump through these closed solids and double their faces.
     # The thin slab also catches a bias based only on the face's edge length.
     for key, scale in (("fx_two_sided_small", [.001, .001, .001]), ("fx_two_sided_thin", [1., 1., .0001])):

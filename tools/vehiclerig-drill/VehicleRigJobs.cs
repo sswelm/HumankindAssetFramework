@@ -63,6 +63,12 @@ static class VehicleRigJobs
                     File.WriteAllLines(path, names, new UTF8Encoding(false));
                     a.namesFiles[role] = path;
                 }
+                // every two-sided part - the role's and the checked groups' - in the file the twosided= tag names (the window: <base>_twosidedparts.txt)
+                var twoSided = VehicleRigArgLine.TwoSidedNames(r);
+                if (twoSided.Any(n => n.IndexOf('\t') >= 0 || n.IndexOf('\n') >= 0)) throw new InvalidDataException("a part name holds a tab or a newline");
+                string two = Path.Combine(dir, key + "_twosidedparts.txt").Replace('\\', '/');
+                if (twoSided.Length > 0) { File.WriteAllLines(two, twoSided, new UTF8Encoding(false)); a.twoSidedFile = two; }
+                else { if (File.Exists(two)) File.Delete(two); a.twoSidedFile = null; }
                 var placement = VehicleRigArgLine.PlacementLines(r);
                 string tx = Path.Combine(dir, key + "_parttx.txt").Replace('\\', '/');
                 if (placement.Length > 0) { File.WriteAllLines(tx, placement, new UTF8Encoding(false)); a.partTxFile = tx; }

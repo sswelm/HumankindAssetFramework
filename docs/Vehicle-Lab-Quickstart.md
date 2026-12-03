@@ -110,7 +110,7 @@ axle disagreement, unpaired wheels, turret outliers, and visible interior geomet
 | **Flag** | Banners/pennants — the **opposite of sails**: they fly at anchor and are struck below the keel while the ship moves (one Flag bone, held flipped through `Spin`). Double-sided. On a land unit the same strike makes the part **disappear into the terrain** while moving (a TOW's tripod); tick **Fold mode** in the Deploy section to fold it at its top hinge instead — see *Flag fold* below. |
 | **Rudder** | Double-sided and **always visible**, winding kept — for slabs the inside-out test cannot decide (a half-inverted rudder scores ~0; no flip can repair it). No bone, no clip. |
 | **Preserve** | Shipped as authored: never winding-flipped, never doubled (not even under the global Double-sided switch). Its **Preserve reduce (%)** dial (default 0 = byte-identical, the original promise) can opt reduction in. For parts every automatic pass keeps getting wrong. |
-| **Two-sided** | For a part that **mixes closed solids with single sheets** in one piece (a conning tower: thick walls, periscope tubes, and one wall that is a single sheet). Rudder doubles *every* face and pushes the copy inward by a fraction of the whole model, which fattens or shreds thin closed parts. Two-sided doubles **only the faces whose back can be seen** — from outside, or from an open pocket such as a cockpit — and puts the copy exactly on the original, like the pairs game rips ship. Every other face is left, and a face that already has an authored opposite twin is kept as it is. Nothing is reversed. The Generate log says how many (`VEHICLE two-sided '…'`). Rigid with the hull, no bone, no reduce dial. Runs through Blender (the C# route leaves the job by name). |
+| **Two-sided** | For a part that **mixes closed solids with single sheets** in one piece (a conning tower: thick walls, periscope tubes, and one wall that is a single sheet). Rudder doubles *every* face and pushes the copy inward by a fraction of the whole model, which fattens or shreds thin closed parts. Two-sided doubles **only the faces whose back can be seen** — from outside, or from an open pocket such as a cockpit — and puts the copy exactly on the original, like the pairs game rips ship. Every other face is left, and a face that already has an authored opposite twin is kept as it is. Nothing is reversed. The Generate log says how many (`VEHICLE two-sided '…'`). Rigid with the hull, no bone, no reduce dial. For a part that needs a reduce dial or a bone as well, or for a whole group, use the group's **2-sided** box (*Two-sided for a whole group* below). |
 | **Flip** (`F`) | Winding reversed **once** at export, applied on top of the inside-out fix — an XOR **per island**: islands the fix flipped land back on their authored winding, and with the fix off (or on islands the fix left alone) the mark alone reverses them. A part whose islands got *mixed* fix verdicts can't be fully repaired by Flip — split it in the Workshop, or use Rudder (double-sided) there. Own **Flip reduce (%)** dial. Mesh rig only (the fast path refuses it loudly). |
 | **Detail** | A plain reduction tier of its own (**Detail reduce (%)**) for ornament/trim geometry that wants a dial between Structure and Body. No exemptions — the winding fix and doubling treat it like Body. |
 | **Shroud** | The *standing* rigging — shrouds, stays, ratlines. Cut like Rigging (dissolve + collapse on the raw mesh, no weld) by its own **Shroud reduce (%)** dial, because ratlines are the densest geometry on a sailing ship and usually want a harder cut than the running rigging. Unlike Rigging it never rides the Sail bone: it holds the mast up and stays standing while the canvas gathers. Auto-guessed from `shroud` / `ratline` in a part name. |
@@ -123,6 +123,36 @@ axle disagreement, unpaired wheels, turret outliers, and visible interior geomet
 
 Marking a part **Two-sided** alone enables Generate. Disable **Use source skeleton** for this repair: it needs mesh
 parts, and the source-skeleton fast path refuses it.
+
+### Two-sided for a whole group
+
+In **Vertices control**, most reduce dials end in a **2-sided** box. Check it and every part of that group is treated
+as the Two-sided role treats a part, while it **keeps its own role**: the Structure parts still take the Structure
+reduce dial, the Turret parts still turn with the Turret bone. Use it when a part needs both, or when a whole group
+is see-through.
+
+| Group | 2-sided box |
+|---|---|
+| Default, Shroud, Railing, Chain, Turret, Window, Structure, Body, Deck, Detail | Yes |
+| Sail, Rudder | Greyed, checked: the role already doubles every face |
+| Rigging, Gun, Oar, Wheel, Flip, Preserve | Greyed: hover the box for the reason. Mark a single part **Two-sided** instead where that fits |
+
+What a checked box does at Generate:
+
+- The reduction runs first, with the group's own dial. Then every face whose **back can be seen** gets a copy facing
+  the other way, on the same place. A closed solid gains nothing; open sheets, hollow shells and one-sided walls grow.
+- **Fix inside-out faces** and the **Double-sided** switch leave these parts alone, as they leave a Two-sided part
+  alone. A face wound inside-out shows its back and is doubled instead of turned. The ⟲ mark in the part list says
+  `a 2-sided group is skipped`.
+- Each part of a checked group ships as a mesh of its own, where it would otherwise be joined with the rest of its
+  bone. On a fused model that is a handful of meshes. On a model of hundreds of small parts, fuse first.
+- The pass casts rays from every face of the part, so it costs time. On the Barbaros, the Structure, Turret and
+  Detail boxes together (five parts, 73,128 vertices) took a Generate through Blender from 14 s to 74 s and added
+  2,340 triangles to 187,423.
+- A checked box alone enables Generate. On the source-skeleton fast path the boxes do nothing, like the dials.
+
+The box is saved with the recipe. The **Two-sided** role stays for one part on its own, and every recipe that uses
+it works as before.
 
 ### A negative reduce dial adds vertices
 

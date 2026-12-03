@@ -5,6 +5,30 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Vehicle Lab: Two-sided is now a box on a group's reduce dial** (2026-12-03, user: "right now 2 sided is a
+  separate group but I would like it to become a property per group which can be enabled with a checkbox after the
+  reduce percentage"). A part could be Two-sided or belong to a reduce group, not both: a see-through deckhouse marked
+  Two-sided lost its Structure dial. In **Vertices control**, the Default, Shroud, Railing, Chain, Turret, Window,
+  Structure, Body, Deck and Detail dials now end in a **2-sided** box. Checked, every part of the group keeps its role
+  (its reduce dial, its bone) and gets the Two-sided pass after the reduction: a copy of every face whose back can be
+  seen, on the same place, facing the other way.
+  - **The other dials show a greyed box that says why.** Sail and Rudder double every face already. Wheel and Gun
+    parts are looked up later as one mesh per bone (the spoke snap, the recoil clearance) and a two-sided part ships
+    as a mesh of its own. Rigging beside sails rides the Sail bone, where the canvas rule would double all of it.
+    Oar, Flip and Preserve are promises about the winding. For one such part, the **Two-sided** role is still there.
+  - **Nothing changes for a saved recipe.** No box is checked until you check one, the Two-sided role works as before,
+    and the box is saved with the recipe (`structureTwoSided` and nine like it).
+  - **What to expect.** Parts of a checked group are skipped by *Fix inside-out faces* and by the Double-sided switch
+    (the part list says so), and each ships as a mesh of its own. Fuse a model of hundreds of small parts first.
+  - **Measured on the Barbaros** (a copy of its recipe, through Blender, outside Unity): with the Structure, Turret and
+    Detail boxes checked, five more parts (73,128 vertices) went through the pass. 2,340 faces were doubled, 1,576 of
+    them on the turret, which had been through its -25 dial first and stayed on the Turret bone; one Structure part
+    gained nothing. The output went from 6 meshes to 10 and from 187,423 triangles to 189,763. Generate took 74 s
+    where it took 14 s. The C# Generate route was not timed.
+  - The rig script is unchanged: the box adds the group's parts to the list the Two-sided role already sends. That
+    list now travels in a file of its own (`<output>_twosidedparts.txt`); `<output>_twosided.txt` still lists the
+    role's parts alone, because it is read back as the role of a part.
+
 - **Model Fuser: a file cut by Split no longer fills the machine's memory** (2026-12-02, user on the Barbaros: "it
   almost caused a system crash despite CPU not getting higher than 30%"). The Model Cutter's Split writes each child
   as its own triangle list over the vertices of the mesh it was cut from, and the Fuser read that whole vertex buffer

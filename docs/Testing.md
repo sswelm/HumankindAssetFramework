@@ -2972,7 +2972,13 @@ its own position, wound the other way; the pair untouched. The review of PR #283
 `fx_two_sided_thin`: a closed cube of side 0.001 and a slab of thickness 0.0001 beside a box 1,000 units away. Both must
 keep all 12 original triangles and 8 vertices, with no doubled faces. The ray bias must not skip an intervening wall;
 backward rays pull its origin back until this is true. The small-cube case also verifies that a direct `rigfast` call
-refuses the Two-sided repair instead of silently ignoring it. Three `TWOSIDED PASS` rows are required. Planted once, each refused: the
+refuses the Two-sided repair instead of silently ignoring it. Since 2026-12-03 a group's **2-sided** box sends its parts
+in the same tag, and three more fixtures hold that: `fx_two_sided_group` and `fx_two_sided_turret` are the same Tower as a
+Structure part and as a Turret part of a checked group. Each must come out face for face as the role's Tower, be named in its
+own group's names file and in the tag's file, and sit whole on its role's bone (`Root`, `Turret`), the copies included.
+`fx_two_sided_reduce` is a free-standing sheet of 81 vertices in a checked Structure group at dial 50: the Structure tier
+must cut it, the pass must meet the vertex count the cut left, and every remaining face must be doubled.
+Six `TWOSIDED PASS` rows are required. Planted once, each refused: the
 pass skipped, the twin rule off, the open-pocket test off (the well's sheet is then missed), the front side tested instead of the
 back, every face doubled, the copy not reversed, the copy moved.
 Pure tests also hold ray-origin retreat across several walls in both directions, and the Lab's Generate gate treats

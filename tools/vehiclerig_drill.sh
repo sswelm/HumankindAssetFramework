@@ -77,7 +77,9 @@ if [ "$rrc" -ne 0 ] || [ "$(grep -c '^RIGID PASS' "$TMPD/rigid.txt")" -ne 5 ] ||
   tail -50 "$TMPD/rigid.txt"; echo "FAIL — rigid tread motion / bone budget"; exit 1
 fi
 grep '^RIGID PASS' "$TMPD/rigid.txt"
-# The Two-sided role: run the fixture through the complete production script and hold the result to the INPUT (which
+# The Two-sided role, and a group's Two-sided box (2026-12-03: the same tag; three of the six fixtures are a Structure or
+# Turret part named by its group's box, one with its reduce dial active):
+# run the fixture through the complete production script and hold the result to the INPUT (which
 # faces a correct pass doubles - the contract, which no comparison of two implementations states). Since 2026-11-16 the
 # C# models the pass (BlenderVehicleRig.TwoSided.cs, BlenderBvh.cs), so the same jobs also join the stage comparison
 # below: every stage's rows and the exported GLB's bytes against Blender's.
@@ -86,12 +88,12 @@ grep '^RIGID PASS' "$TMPD/rigid.txt"
 oracle_blender two_sided "$TMPD/twosided_raw.txt" --dir twosided_exports --key "$SCRIPT" "$ROOT/tools/vehiclerig-drill/blender_two_sided_check.py" "$WTMP/twosided_jobs.txt" -- --background --python "$(cygpath -m "$ROOT/tools/vehiclerig-drill/blender_two_sided_check.py")" -- "$(cygpath -m "$SCRIPT")" "$WTMP/twosided_jobs.txt" "$WTMP/twosided_exports"
 trc=$?; oracle_check
 tr -d '\r' < "$TMPD/twosided_raw.txt" > "$TMPD/twosided.txt"
-if [ "$trc" -ne 0 ] || [ "$(grep -c '^TWOSIDED PASS' "$TMPD/twosided.txt")" -ne 3 ] || grep -q '^TWOSIDED FAIL' "$TMPD/twosided.txt"; then
+if [ "$trc" -ne 0 ] || [ "$(grep -c '^TWOSIDED PASS' "$TMPD/twosided.txt")" -ne 6 ] || grep -q '^TWOSIDED FAIL' "$TMPD/twosided.txt"; then
   tail -50 "$TMPD/twosided.txt"; echo "FAIL — the Two-sided role's export pass"; exit 1
 fi
 grep '^TWOSIDED PASS' "$TMPD/twosided.txt"
 tr -d '\r' < "$TMPD/twosided_jobs.txt" > "$TMPD/twosided_jobs_lf.txt"; cat "$TMPD/twosided_jobs_lf.txt" >> "$TMPD/jobs.txt"
-[ "$(grep -cE "^JOB	" "$TMPD/twosided_jobs_lf.txt")" -eq 3 ] || { echo "FAIL — the Two-sided fixtures gave other than 3 jobs for the stage comparison"; exit 1; }
+[ "$(grep -cE "^JOB	" "$TMPD/twosided_jobs_lf.txt")" -eq 6 ] || { echo "FAIL — the Two-sided fixtures gave other than 6 jobs for the stage comparison"; exit 1; }
 # THE RIGID-LINKS FIXTURES JOIN THE STAGE COMPARISON (d6, 2026-11-16): the C# models them (BlenderVehicleRig.Tread.cs), so the
 # five jobs the Blender-only check above ran are also held stage by stage and file by file. Two of them are the script's own
 # errors and carry the stage it dies in in their key: no four bones left for a track's links (stage 3), and a finished rig past
