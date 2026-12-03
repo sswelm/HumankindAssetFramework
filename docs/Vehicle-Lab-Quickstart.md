@@ -151,6 +151,23 @@ What a checked box does at Generate:
   2,340 triangles to 187,423.
 - A checked box alone enables Generate. On the source-skeleton fast path the boxes do nothing, like the dials.
 
+Four things to know before checking the box of a large group (Body, Default):
+
+- **Time.** Generate stops at five minutes. With the Body and Default boxes checked, the pass's stage took Blender
+  145 s on the España (14 parts; 20 s without) and 208 s on the Khelandion (7 parts; 3 s without), four Blender runs
+  at once. The C# Generate backend was not timed. Past 200 two-sided parts the window warns.
+- **Fix inside-out faces.** The fix judges each joined mesh about its own axis, and two-sided parts leave their bone's
+  mesh. With the Body and Default boxes checked, the fix wound 37 of 9,963 triangles of the Khelandion's remaining hull
+  mesh the other way than without the boxes, and 594 of 67,858 of the España's. The window says so when both are on;
+  look the model over after Generate. (A part marked Two-sided, Rudder, Preserve or Flip always had this effect.)
+- **The Model Fuser's *Leave out faces no camera can see*.** A part of a checked group still counts as standing still
+  there, so an opted-in group loses its hidden faces (a hull's bottom). The two-sided pass looks from every direction,
+  also from below, and then finds the back of the remaining shell through the opening. Nothing becomes see-through,
+  but more is doubled than shows. This was reasoned from the two rules, not measured.
+- **The Default box keeps a bone-shape placeholder.** A skinned `Icosphere` the importer left in the source is listed
+  as a Default part and normally removed at Generate. Named in a checked Default group it counts as marked and ships.
+  Mark it **Ignore**.
+
 The box is saved with the recipe. The **Two-sided** role stays for one part on its own, and every recipe that uses
 it works as before.
 

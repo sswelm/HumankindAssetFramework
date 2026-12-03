@@ -687,6 +687,25 @@ def two_sided_fixtures(out, models):
     # next fixture's.)
     recipe(out, "fx_two_sided_group", tower, [("Hull", 0, {}), ("Tower", 16, {}), ("Well", 0, {})], sub="recipes_twosided", frames=4, structureTwoSided=True, structureReducePct=0.0)
     recipe(out, "fx_two_sided_turret", tower, [("Hull", 0, {}), ("Tower", 2, {}), ("Well", 0, {})], sub="recipes_twosided", frames=4, turretTwoSided=True)
+    # ...with BOTH facing switches on (review of PR 336: no fixture held the two exemptions the docs and the part list
+    # promise). The inside-out fix would reverse the Tower's inside-out cube - judged about the Tower's own axis it faces
+    # inward on every side - and the doubling would add an inset copy of every face: a two-sided mesh is left by both.
+    recipe(out, "fx_two_sided_fix", tower, [("Hull", 0, {}), ("Tower", 16, {}), ("Well", 0, {})], sub="recipes_twosided", frames=4, structureTwoSided=True, structureReducePct=0.0,
+           fixInsideOut=True, doubleSided=True)
+    # SEVERAL two-sided meshes in one model, each from another kind of group (review of PR 336: every fixture had ONE target,
+    # and a box usually names several): the Tower in a checked Structure group; a sheet in a checked Railing group at dial 50
+    # (a SOUP tier: dissolve + collapse, then the pass); a sheet in a checked Default group at dial 0 (its name travels in the
+    # twosided= file ALONE: the Default list is written only for an active dial); a dome in a checked Turret group at dial
+    # -100 (the ADD pass, then the pass, on the Turret bone). The three stand far along x, off the Tower's rays.
+    r = Rig(); ma = r.material("Steel"); mb = r.material("Paint", (0.3, 0.5, 0.7))
+    r.node("Hull", mesh=r.mesh("Hull", at=(-2, .7, -.8), material=ma), scale=[4, 1, 1.6])
+    r.node("Tower", mesh=raw_mesh(r, "Tower", ma, pos, idx)); r.node("Well", mesh=raw_mesh(r, "Well", ma, wpos, widx))
+    r.node("Rail", mesh=flat_grid(r, "Rail", ma, 9, 9), translation=[40., 3., 0.])
+    r.node("Loose", mesh=flat_grid(r, "Loose", ma, 5, 5, bump=0.05), translation=[60., 3., 0.])
+    r.node("Cupola", mesh=dome(r, "Cupola", (ma, mb)), translation=[80., 3., 0.])
+    recipe(out, "fx_two_sided_many", r.write(models, "fx_two_sided_many"),
+           [("Hull", 0, {}), ("Tower", 16, {}), ("Well", 0, {}), ("Rail", 24, {}), ("Loose", 4, {}), ("Cupola", 2, {})], sub="recipes_twosided", frames=4,
+           structureTwoSided=True, structureReducePct=0.0, railingTwoSided=True, railingReducePct=50.0, defaultTwoSided=True, turretTwoSided=True, turretReducePct=-100.0)
     # ...and with the group's dial active: the Structure tier cuts the part first, and the pass doubles what the cut left -
     # a free-standing bumpy sheet, every face of which shows its back
     r = Rig(); ma = r.material("Steel")

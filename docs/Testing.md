@@ -2978,11 +2978,25 @@ Structure part and as a Turret part of a checked group. Each must come out face 
 own group's names file and in the tag's file, and sit whole on its role's bone (`Root`, `Turret`), the copies included.
 `fx_two_sided_reduce` is a free-standing sheet of 81 vertices in a checked Structure group at dial 50: the Structure tier
 must cut it, the pass must meet the vertex count the cut left, and every remaining face must be doubled.
-Six `TWOSIDED PASS` rows are required. Planted once, each refused by the fixtures named: the reduce tiers
-skipping a two-sided part (`fx_two_sided_reduce`); a two-sided part falling to the body bone (`fx_two_sided_turret`); the recipe
-reader ignoring the boxes, and a part of a group joined with its bone instead of kept as its own mesh (all three). The same six
-jobs are in the stage comparison: on 2026-12-03, 225 of 237 jobs equal to Blender through stage 5 and the GLB bytes, the 12 left
-by name being the fast path (5), FBX sources (3), unreadable names files (2), an infinite oar roll and a clip past 100,000 frames. Planted once, each refused: the
+The review of PR #336 adds two. `fx_two_sided_fix` is the Structure Tower with **Fix inside-out faces** and **Double-sided**
+both on: the fix would reverse the Tower's inside-out cube (judged about the Tower's own axis it faces inward) and the doubling
+would copy every face, so the Tower's counts hold both exemptions, and both passes must have run on the rest.
+`fx_two_sided_many` holds four two-sided meshes at once, one per kind of group: that Tower; a Railing sheet at dial 50 (a soup
+tier); a Default sheet at dial 0, named in the `twosided=` file alone (25 vertices, 32 faces, all doubled); a Turret dome at dial
+-100 (the ADD pass first), each on its role's bone.
+Eight `TWOSIDED PASS` rows are required. Planted once, each refused by the fixtures named: the reduce tiers
+skipping a two-sided part (`fx_two_sided_reduce`, `fx_two_sided_many`); a two-sided part falling to the body bone
+(`fx_two_sided_turret`); the recipe reader ignoring the boxes, and a part of a group joined with its bone instead of kept as its
+own mesh (the three single-part group fixtures; planted before the last two existed); the fix's exemption off (`fx_two_sided_fix`:
+4 doubled, 28 left); the doubling's exemption off (`fx_two_sided_fix`); the pass taking only the first target
+(`fx_two_sided_many`). The first six jobs were in the stage comparison of 2026-12-03 before the review: 225 of 237 jobs equal
+to Blender through stage 5 and the GLB bytes, the 12 left by name being the fast path (5), FBX sources (3), unreadable names
+files (2), an infinite oar roll and a clip past 100,000 frames.
+The window's side: `Tests/VehicleRigArgsTests.cs` reads `VehicleLabWindow.cs` as text and holds every box's field, its save,
+load, reset and dial row to the reader's table, and Generate's argument to the file of every two-sided part (planted: the
+role's own list passed instead compiles and is refused). `tools/vehiclelab_save_unity_drill.sh` row 15b saves and loads a box in
+the real window; `tools/riganim_unity_import_drill.sh` holds the window's arguments to the reader's on two recipes with boxes,
+one of them on the fast path (no saved recipe has a box yet, so the row over the saved recipes does not reach that branch). Planted once, each refused: the
 pass skipped, the twin rule off, the open-pocket test off (the well's sheet is then missed), the front side tested instead of the
 back, every face doubled, the copy not reversed, the copy moved.
 Pure tests also hold ray-origin retreat across several walls in both directions, and the Lab's Generate gate treats

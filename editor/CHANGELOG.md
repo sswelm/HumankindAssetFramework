@@ -25,6 +25,19 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
     them on the turret, which had been through its -25 dial first and stayed on the Turret bone; one Structure part
     gained nothing. The output went from 6 meshes to 10 and from 187,423 triangles to 189,763. Generate took 74 s
     where it took 14 s. The C# Generate route was not timed.
+  - **Before checking the box of a large group** (from the review of the change, each measured or named as not):
+    - *Time.* Generate stops at five minutes. With the Body and Default boxes checked, the pass's stage took Blender
+      145 s on the España (14 parts) and 208 s on the Khelandion (7 parts), four runs at once. The window warns past
+      200 two-sided parts.
+    - *Fix inside-out faces.* The fix judges each joined mesh about its own axis, and two-sided parts leave their
+      bone's mesh. With those two boxes checked it wound 37 of 9,963 triangles of the Khelandion's remaining hull mesh
+      the other way than without them, and 594 of 67,858 of the España's. The window says so when both are on. A part
+      marked Two-sided, Rudder, Preserve or Flip always had this effect.
+    - *The Model Fuser's unseen faces.* A group opted in there loses its hidden faces, and the pass, which also looks
+      from below, can then double the shell that is left. Nothing becomes see-through. Reasoned, not measured.
+    - *The Default box* keeps a skinned bone-shape placeholder (`Icosphere`) that Generate otherwise removes. Mark it
+      Ignore.
+    - The header's `2-sided` now means a group's box; the Double-sided switch reads `double-sided` there.
   - The rig script is unchanged: the box adds the group's parts to the list the Two-sided role already sends. That
     list now travels in a file of its own (`<output>_twosidedparts.txt`); `<output>_twosided.txt` still lists the
     role's parts alone, because it is read back as the role of a part.

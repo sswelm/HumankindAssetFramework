@@ -433,6 +433,7 @@ public class VehicleLabWindow : EditorWindow
     // THE GROUP'S TWO-SIDED BOX, after its reduce dial (2026-12-03). Every dial row ends in a box of this width - a live one, or
     // a dead one saying why the group has none - so every dial keeps the same track.
     const float TwoSidedBoxWidth = 66f;
+    const int TwoSidedManyParts = 200;   // past this many two-sided parts the window warns (see the HelpBox at the Generate button)
     static bool TwoSidedBox(bool on, string group)
     {
         int indent = EditorGUI.indentLevel; EditorGUI.indentLevel = 0;   // a fixed-width cell: the section's indent would eat the label
@@ -1141,7 +1142,7 @@ public class VehicleLabWindow : EditorWindow
                 int nCha = ActiveParts.Count(p => p.role == Role.Chain);
                 int nDck = ActiveParts.Count(p => p.role == Role.Deck);
                 int nDef = ActiveParts.Count(p => p.role == Role.Default);
-                string facingSummary = (doubleSided ? "2-sided" : null);
+                string facingSummary = (doubleSided ? "double-sided" : null);   // "2-sided" is a group's box now (the tiers below)
                 if (fixInsideOut) facingSummary = facingSummary == null ? "winding fix" : facingSummary + " · winding fix";
                 // Only tiers with parts marked make the header — five always-on entries would drown it.
                 string reduceSummary = null;
@@ -1163,7 +1164,16 @@ public class VehicleLabWindow : EditorWindow
                         "The ⟲ row marks show each part the fix WOULD reverse, on or off — computed at Probe with the same island scoring, against the whole model's axis (Generate re-judges each merged role mesh against its own axis). The probe judges in the Orientation dialed AT PROBE TIME (it is passed along and applied to the classification math), so after changing Orientation, re-Probe and the verdicts follow."), fixInsideOut);
                     EditorGUILayout.LabelField("  Reduction cuts marked parts at Generate (seams welded, then collapse; Rigging: dissolve + collapse) — the previews and the bake all see the slim mesh. The Generate log prints each part's real before/after.", EditorStyles.miniLabel);
                     EditorGUILayout.LabelField("  A NEGATIVE dial adds vertices instead and rounds the part (a dome of flat panels, a faceted funnel): -50 = up to 50 % more, -100 at most. Rigging, Shroud, Railing and Chain only reduce: left of 0 they stay at 0.", EditorStyles.miniLabel);
-                    EditorGUILayout.LabelField("  2-sided (the box after a dial): the group's parts keep their role and dial, and every face whose BACK can be seen gets a copy facing the other way. Greyed where a group has none (hover for why).", EditorStyles.miniLabel);
+                    EditorGUILayout.LabelField("  2-sided (the box after a dial): the group's parts keep their role and dial, and every face whose BACK can be seen gets a copy facing the other way. A group without the box shows it greyed: hover it for the reason.", EditorStyles.miniLabel);
+                    // THE FIX AND A TWO-SIDED PART (review of PR 336, measured 2026-12-03). The fix judges every joined mesh about an axis
+                    // taken from that mesh's own vertices, and a two-sided part is a mesh of its own: what is left of its bone's mesh
+                    // has another axis, so the fix winds some of ITS faces differently. With the Body and Default boxes checked: 37 of
+                    // 9,963 triangles of the Khelandion's remaining hull mesh, 594 of 67,858 of the Espana's. (A Two-sided, Rudder,
+                    // Preserve or Flip part always did the same; a box does it for a whole group.)
+                    if (fixInsideOut && TwoSidedParts(list).Any())
+                        EditorGUILayout.HelpBox("Fix inside-out faces is on and " + TwoSidedParts(list).Count() + " part(s) are two-sided. The fix judges each joined mesh about its own axis, and a " +
+                            "two-sided part leaves its bone's mesh: the fix can then turn faces of the OTHER parts that it left alone before, or leave ones it turned " +
+                            "(the list's marks do not show this: they are judged about the whole model). Look the model over after Generate; mark a part Flip where a face turned.", MessageType.Info);
                     using (new EditorGUILayout.HorizontalScope())
                     using (new EditorGUI.DisabledScope(nDef == 0))
                     {
@@ -1742,6 +1752,14 @@ public class VehicleLabWindow : EditorWindow
                     "exports the source geometry as-is. Disable Use source skeleton to flip mesh parts.", MessageType.Warning);
             if (fastTwoSided != null)
                 EditorGUILayout.HelpBox(fastTwoSided, MessageType.Warning);
+            // every two-sided part ships as a mesh of its own (the rig finds it by name), and the join per bone exists because
+            // thousands of meshes made the animated bake time out (vehicle_rig.py, _join_per_bone: 3,350 objects). The limit
+            // here is a judgment, not a measurement: a fused model has a few dozen parts, an unfused one hundreds or thousands.
+            int twoSidedCount = TwoSidedParts(list).Count();
+            if (twoSidedCount > TwoSidedManyParts)
+                EditorGUILayout.HelpBox(twoSidedCount + " parts are two-sided (the Two-sided role and the checked 2-sided boxes). Each ships as a mesh of its own instead of " +
+                    "being joined with its bone, and the pass casts rays from every face of each: Generate and the bake slow down, and Generate stops at five minutes. " +
+                    "Fuse the model in the Model Fuser first, or uncheck the box of the large group.", MessageType.Warning);
             if (fastWave)
                 EditorGUILayout.HelpBox("Wave rock doesn't run on the source-skeleton fast path — disable Use source " +
                     "skeleton to rig the mesh with a rocking hull.", MessageType.Warning);
@@ -3133,7 +3151,7 @@ public class VehicleLabWindow : EditorWindow
         // DECK (2026-11-27): the decks' own weld tier. The file is always written, the tag sent only when a part is marked (VehicleRigArgs.deckMarked).
         string deckFile = Path.Combine(projRoot, prevDir, baseName + "_deck.txt").Replace('\\', '/');
         File.WriteAllLines(deckFile, src.Where(p => p.role == Role.Deck).Select(p => p.name).ToArray());
-        // TWO-SIDED (2026-11-14): the file is always written, the tag sent only when a part is marked (VehicleRigArgs.twoSidedMarked).
+        // TWO-SIDED (2026-11-14): the ROLE's list, always written and read back as the role of a part; the twosided= tag names the next file.
         string twoSidedFile = Path.Combine(projRoot, prevDir, baseName + "_twosided.txt").Replace('\\', '/');
         File.WriteAllLines(twoSidedFile, src.Where(p => p.role == Role.TwoSided).Select(p => p.name).ToArray());
         // ...and the file the twosided= tag names (2026-12-03): the role's parts AND those of every group whose Two-sided box is
@@ -3142,7 +3160,7 @@ public class VehicleLabWindow : EditorWindow
         string twoSidedPartsFile = Path.Combine(projRoot, prevDir, baseName + "_twosidedparts.txt").Replace('\\', '/');
         var twoSidedNames = TwoSidedParts(src).Select(p => p.name).ToArray();
         if (twoSidedNames.Length > 0) File.WriteAllLines(twoSidedPartsFile, twoSidedNames);
-        else { try { if (File.Exists(twoSidedPartsFile)) File.Delete(twoSidedPartsFile); } catch (IOException) { } twoSidedPartsFile = null; }   // none: no tag, and no stale list beside the output
+        else { try { if (File.Exists(twoSidedPartsFile)) File.Delete(twoSidedPartsFile); } catch { } twoSidedPartsFile = null; }   // none: no tag, and no stale list beside the output (one that cannot be deleted is harmless: nothing reads it without the tag)
         // DETAIL (2026-09-08): a plain reduction tier of its own — welds to the hull like Body.
         string detailFile = Path.Combine(projRoot, prevDir, baseName + "_detail.txt").Replace('\\', '/');
         File.WriteAllLines(detailFile, src.Where(p => p.role == Role.Detail).Select(p => p.name).ToArray());

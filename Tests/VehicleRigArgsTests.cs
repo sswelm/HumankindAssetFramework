@@ -386,6 +386,17 @@ public class VehicleRigArgsTests
             Assert.Matches(@"r == Role\." + roleNames[role] + @" \? " + key + @"\s*:", window);       // GroupTwoSided: the role to its field
         }
         Assert.Equal(VehicleRigArgLine.TwoSidedGroups.Length, System.Text.RegularExpressions.Regex.Matches(window, @"\w+TwoSided = TwoSidedBox\(").Count);   // and no box the reader does not know
+        // each box sits in its own group's dial row (a row is one braced block: no '}' between the dial's label and its box)
+        foreach (var (key, role) in VehicleRigArgLine.TwoSidedGroups)
+            Assert.Matches("\"" + roleNames[role] + @" reduce \(%\)""[^}]*?" + key + @" = TwoSidedBox\(", window);
+        // a new model starts with every box unchecked: one statement resets all ten
+        string reset = System.Text.RegularExpressions.Regex.Match(window, @"(\w+TwoSided = )+false;").Value;
+        foreach (var (key, role) in VehicleRigArgLine.TwoSidedGroups) Assert.Contains(key + " = ", reset);
+        // Generate hands the rig the file of EVERY two-sided part, not the role's own list (which compiles as well)
+        Assert.Contains("PartTxFile(projRoot, prevDir, baseName), twoSidedPartsFile);", window);
+        Assert.Contains("File.WriteAllLines(twoSidedPartsFile, twoSidedNames);", window);
+        Assert.Contains("var twoSidedNames = TwoSidedParts(src).Select(p => p.name).ToArray();", window);
+        Assert.Contains("twoSidedFile = twoSidedFile, chainMarked", window);
     }
 
 }

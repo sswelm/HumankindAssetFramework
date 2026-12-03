@@ -1800,6 +1800,32 @@ dismissed.
 - **`BoneRotation` slot clobber** (`UniversalInject.Pose.cs`): on the `useDonorClip` path `ApplyRotorSpin` /
   `ApplyRotorTrim` / `ApplyGunElevation` write overlapping low slots — a rotor-spin + trim combo can clobber.
 
+## Vehicle Lab — a group's Two-sided box, left open by the review of PR #336 (2026-12-03)
+
+- **The inside-out fix judges each joined mesh about its own axis.** A two-sided part is a mesh of its own, so the rest
+  of its bone's mesh gets another axis (y: the box centre; z: the 25th percentile of height) and other verdicts. Measured
+  with the Body and Default boxes checked: 37 of 9,963 triangles of the Khelandion's remaining `Mesh_Root` wound the
+  other way than without the boxes, 594 of 67,858 of the España's. Which of the two windings shows correctly was not
+  looked at. A part marked Two-sided, Rudder, Preserve or Flip always did this; a box does it for a group. The window
+  says so when both are on. The fix: one axis per bone, taken over every mesh of that bone, in `vehicle_rig.py` and
+  `BlenderVehicleRig.Stage5.cs` together; it changes the output of every recipe with the fix on and such a part (the
+  España, the Khelandion), so their goldens with it.
+- **The two-sided pass looks from every direction, the game only from above.** After the Model Fuser's *Leave out
+  faces no camera can see*, an opted-in still part has lost its hidden faces; the pass then sees the back of the
+  remaining shell from below and doubles it. No hole (a face left out was seen from neither side), but triangles the
+  game never shows. Reasoned, not measured: no saved fuse has an opted-in group whose Lab group has a box. The fix
+  is in the pass (ask only from the game's cameras, `GlbDisconnectedParts.UnseenLowestCamera`), not in the Fuser:
+  keeping the part whole there costs its hidden faces instead.
+- **The Default box defeats the bone-shape purge.** `_role_marked` holds the `twosided=` names and never the Default
+  list, so a skinned Icosphere-signature placeholder listed as a Default part survives the flatten when the Default
+  box is checked, and ships as `Mesh___two__Icosphere…`. No fixture. The script cannot tell a Default part named by a
+  box from a part of the Two-sided role; a second tag could.
+- **Wheel, Gun and Rigging have no box.** `Mesh_<wheel bone>` (the spoke snap), `Mesh_Barrel` (the recoil clearance)
+  and the canvas rule on the Sail bone would each need to find a two-sided mesh by its bone instead of its name.
+- **Not measured:** the C# Generate backend's time with boxes checked (Blender: the pass's stage 145 s on the España
+  and 208 s on the Khelandion with Body and Default checked, against Generate's five-minute stop); how the box column
+  looks in the window; whether Unity shows a tooltip over the greyed boxes.
+
 ## Tech Requires All — open after PR #298 (2026-11-20)
 
 Recorded at the review of the feature (`Patches/TechRequireAllPatch.cs`).
