@@ -3011,20 +3011,21 @@ to Blender through stage 5 and the GLB bytes, the 12 left by name being the fast
 files (2), an infinite oar roll and a clip past 100,000 frames. With all eleven, the SECONDARIES tier's stage 2 fixture (`fx_c_secondaries`: the seam grid at 60 beside a Gun box at 50) and its malformed tag (`fx_x_secondariesreduce`), the run of 2026-12-03 after the Gun box and the Secondaries group: 232 of 244 jobs equal, 12 left.
 **The turret floor** (2026-12-03). `fx_turret_floor` holds eleven Turret parts in the plain `Mesh_Turret`, one for each
 thing the rule decides, and `blender_two_sided_check.py` holds Blender's result to that list: a dome with two ports
-(floor just under the ports), the same wound inside-out without ports (floor a tenth up, and facing up all the same), a
+(floor at the ports' sill), the same wound inside-out without ports (floor a tenth up, and facing up all the same), a
 cup open above, a lid 0.05 high, a horseshoe (an outline no fan fills: 6 triangles, none over the notch), a shell
-narrowing to a small opening, a closed box, a dome of 120 panels with a crack, a port 0.01 above the rim (floor halfway),
-a shell whose upper rings cross themselves (the two upper cuts fail, the third is the floor) and one whose every ring
-does (found open, left open). Per floor: the triangle count (the outline's points less two), every triangle facing up
+narrowing to a small opening, a closed box, a dome of 120 panels with a crack, a port 0.01 above the rim (floor at its
+sill, the one level tried), a box that forks into two prongs with a port in one (the cuts at the sill and halfway are
+two outlines, the third is the floor) and an arch of two legs under one roof (found open; the other opening lies at the
+ring's own level, so no level is left to cut at). Per floor: the triangle count (the outline's points less two), every triangle facing up
 at the cut's height, the outline's area, the wall's material and a wall corner's UV on every corner. The Cupola of
 `fx_two_sided_many` holds the floor on a two-sided Turret mesh, made before the pass. Twelve `TWOSIDED PASS` rows are
 required. Planted on 2026-12-03, each refused by `fx_turret_floor` unless named: the bottom-tenth rule off; the quarter
-rule off; the plate rule off; cracks counted as openings; one level instead of three; the halfway rule off; the floor a
-fifth under the ports instead of 2 %; the outline not turned to face up (also `fx_two_sided_many`); straight-line points
-kept; the corner data not copied; the floor made after the Two-sided pass, and the two-sided Turret mesh not recorded
-(`fx_two_sided_many` each). A thirteenth plant - the ear clipping's check that its triangles' areas add up to the
-outline's - was refused by nothing, rightly: every ear takes exactly its own area off the outline's sum, so the check
-could not fire; it was removed. The ear clipping itself is held outside Blender on nine whole-number outlines, the same
+rule off; the plate rule off; cracks counted as openings; one level instead of three; the floor a tenth of the height
+under the sill instead of at it; a cut through a corner computed instead of taken; the outline not turned to face up (also `fx_two_sided_many`); straight-line points kept; the corner data not
+copied; the floor made after the Two-sided pass, and the two-sided Turret mesh not recorded (`fx_two_sided_many` each).
+Two plants were refused by nothing, rightly, and what they removed is gone: the ear clipping's check that its triangles'
+areas add up to the outline's (every ear takes exactly its own area off the outline's sum, so it could not fire), and a
+guard against a level at the ring itself (a cut there meets no wall, so no floor comes of it either way: the arch). The ear clipping itself is held outside Blender on nine whole-number outlines, the same
 lists in `Tests/VehicleRigTurretFloorTests.cs` (the port) and `Tests/test_vehicle_rig_math.py` (the script). The C#
 stage against Blender, on a project of the Barbaros recipe alone and every fixture: 200 of 206 jobs equal, 6 left by
 name, all 149 exports byte-identical, the Barbaros with its three floors among them.

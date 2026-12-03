@@ -1806,11 +1806,12 @@ dismissed.
   (one colour per mesh, the game's lowest camera angle), not in Unity or in game.
 - **Only the Turret role.** A gun shield or a casemate marked Gun, Secondaries or Structure that is open underneath
   gets no floor. The rule is not role-specific; it runs where `_on_turret` names the mesh.
-- **The floor's height is a rule, not a measurement.** Just under the lowest opening, or a tenth up. A turret sunk
-  deeper into the deck than that still shows the deck; finding the deck under a turret needs rays against the rest of
-  the model.
-- **A wall whose outline crosses itself at all three heights is left open,** and an outline that crosses itself can
-  in rare cases still be cut into (overlapping) triangles: the ear clipping has no test for crossing edges.
+- **The floor's height is a rule, not a measurement.** At the sill of the lowest opening, or a tenth up. A turret
+  without ports that is sunk deeper into the deck than a tenth of its height still has its floor under the deck
+  (nothing looks in, though); finding the deck under a turret needs rays against the rest of the model.
+- **A wall whose cut is two outlines, or one the ear clipping cannot cut, at all three heights is left open.** An
+  outline that crosses itself can in some cases still be cut into (overlapping) triangles: the ear clipping has no
+  test for crossing edges, and no fixture holds such an outline (two that tried hung on rounding and were replaced).
 - **A project's older `vehicle_rig.py` makes no floor and says nothing.** The refusals by name cover the features a
   recipe asks for; this one is always on.
 - **A vertex position that is not a number** is one key per vertex in the script and one key for all in the port

@@ -136,24 +136,26 @@ switch.
   open. A turret that is closed underneath, and a flat plate, are left as they are.
 - **Where the floor goes:** not at the rim. A turret's rim is usually sunk into the deck (on the Barbaros 0.1 to 0.2
   units under the planks), and a floor there would lie under the deck. The floor is a level cut through the turret's
-  own wall, just under its lowest gun port; without a port, a tenth of the turret's height up. It faces up and wears
-  the wall's colour at that height.
-- **When no floor is made:** up to three heights are tried, from under the ports downward. If the wall's outline
-  crosses itself at each of them, the turret is left open and the Console line says so.
-- **The Console line:** `VEHICLE turret floor '<mesh>': 3 of 3 open underside(s) closed with 491 face(s) at 22, 22,
-  22% of the shell's height`.
+  own wall at the sill of its lowest gun port, flush with it. On a turret with a ring round its foot whose ports are
+  cut down to the ring, that is the ring's top. Without a port it lies a tenth of the turret's height up. It faces up
+  and wears the wall's colour at that height.
+- **When no floor is made:** up to three heights are tried, from the sill downward. If the wall's outline there is
+  more than one ring or cannot be cut into triangles at any of them, the turret is left open and the Console line
+  says so (`2 of 3 open underside(s) closed`).
+- **The Console line:** `VEHICLE turret floor '<mesh>': 3 of 3 open underside(s) closed with 150 face(s) at 24, 24,
+  24% of the shell's height`.
 - **With the Turret 2-sided box:** the floor is made first, so the 2-sided pass no longer looks up into the turret
-  from below. On the Barbaros the turret part then had 1,030 faces doubled where it had 1,576.
+  from below. On the Barbaros the turret part then had 900 faces doubled where it had 1,576.
 - **Not on the source-skeleton fast path,** which exports the source geometry as it is.
 - **Saved recipes:** a model whose turret is open underneath comes out different from before (more triangles on the
   turret). Its Bake Tests goldens need blessing again.
 - **Blender backend:** needs the current `Tools~/vehicle_rig.py`. A project's own older copy makes no floor and says
   nothing.
 
-Measured on a copy of the Barbaros recipe through Blender, with the Turret 2-sided box on: all three domes closed, 491
-floor triangles, and the output file 12 KB smaller (22,253,404 bytes against 22,265,040), because the 2-sided pass
-doubled 546 fewer faces. Rendered with one flat colour per mesh from the game's lowest camera angle, the deck showed through both
-ports before and the turret's own floor after.
+Measured on a copy of the Barbaros recipe through Blender, with the Turret 2-sided box on: all three domes closed with
+150 floor triangles at 24 % of their height, and the 2-sided pass doubling 676 fewer faces of the turret part. Rendered
+with one flat colour per mesh, from 30 and from 62 degrees above the horizon, the deck showed through both ports
+before and the turret's own floor, flush with the sill, after.
 
 ### Two-sided for a whole group
 

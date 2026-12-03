@@ -381,9 +381,8 @@ public static partial class BlenderVehicleRig
             double zlo = top + 0.1 * h; double[] levels;
             if (!hasZp) levels = new[] { zlo };
             else levels = zp > zlo ? new[] { zp, 0.5 * (zp + zlo), zlo } : new[] { zp };   // at the sill itself: a corner AT the level counts as above it
-            foreach (double zf in levels)
+            foreach (double zf in levels)   // (a level at the ring itself - another opening reaching down to it - cuts no wall: no floor)
             {
-                if (!(zf > top)) continue;   // another opening reaches down to the ring: no level to cut at
                 // the cut: every face of the shell with corners on both sides of the level gives one piece, from the edge that
                 // climbs through it (below -> not below) to the edge that comes back down
                 var segs = new Dictionary<long, (int lu, long kd)>(); var order = new List<long>(); bool bad = false;

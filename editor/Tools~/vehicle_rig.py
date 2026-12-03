@@ -4767,9 +4767,7 @@ def _turret_floor(o):
             _levels = [_zlo]
         else:
             _levels = [_zp, 0.5 * (_zp + _zlo), _zlo] if _zp > _zlo else [_zp]
-        for _zf in _levels:
-            if not (_zf > _top):
-                continue                                    # another opening reaches down to the ring: no level to cut at
+        for _zf in _levels:                                 # (a level at the ring itself - another opening reaching down to it - cuts no wall: no floor)
             # the cut: every face of the shell with corners on both sides of the level gives one piece, from the edge
             # that climbs through it (below -> not below) to the edge that comes back down
             _segs = {}; _order = []; _bad = False

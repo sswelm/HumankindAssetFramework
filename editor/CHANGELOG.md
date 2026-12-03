@@ -12,12 +12,14 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   - **Open underneath** means a closed ring of open edges in the shell's bottom tenth that spans at least a quarter of
     its footprint. Gun ports, hatches and cracks stay open; a closed turret and a flat plate are left alone.
   - **The floor is not at the rim.** The Barbaros' dome rims lie 0.1 to 0.2 units under the deck planks, so a floor
-    there would be under the deck. It is a level cut through the turret's own wall just under the lowest gun port
-    (without a port: a tenth of the height up), facing up, in the wall's colour.
-  - **Measured on a copy of the Barbaros recipe** (through Blender, outside Unity): 3 of 3 domes closed with 491
-    triangles at 22 % of their height. With the Turret 2-sided box on, that pass then doubled 1,030 faces of the
-    turret part where it had doubled 1,576. Rendered from the game's lowest camera angle with one colour per mesh,
-    the deck showed through both ports before and the turret's own floor after.
+    there would be under the deck. It is a level cut through the turret's own wall at the sill of the lowest gun
+    port, flush with it (user, on the first version, which lay a little lower: "the floor should be raised to the
+    level of the turret ring, that way it should cover the full surface"). Without a port: a tenth of the height up.
+    It faces up, in the wall's colour.
+  - **Measured on a copy of the Barbaros recipe** (through Blender, outside Unity): 3 of 3 domes closed with 150
+    triangles at 24 % of their height. With the Turret 2-sided box on, that pass then doubled 900 faces of the
+    turret part where it had doubled 1,576. Rendered with one colour per mesh from 30 and 62 degrees above the
+    horizon, the deck showed through both ports before and the turret's own floor, flush with the sill, after.
   - **A saved recipe with such a turret comes out different** (the floor's triangles). Bless its Bake Tests goldens
     again. Recipes without one are unchanged.
   - **Both Generate backends** make the same floor, byte for byte. On the Blender backend a project's own older copy
