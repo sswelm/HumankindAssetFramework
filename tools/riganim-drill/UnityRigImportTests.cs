@@ -357,6 +357,8 @@ public static class UnityRigImportTests
             "{\"srcFile\":\"C:/source.glb\",\"parts\":[{\"name\":\"P\",\"scale\":{\"x\":2}}],\"model2ScaleXYZ\":{\"x\":2}}",
             // a group's Two-sided box (2026-12-03; no saved recipe holds one yet): the window's two-sided parts and its tag against the reader's
             "{\"srcFile\":\"C:/source.glb\",\"structureTwoSided\":true,\"turretTwoSided\":true,\"parts\":[{\"name\":\"P\",\"role\":16},{\"name\":\"Q\",\"role\":25},{\"name\":\"R\",\"role\":0},{\"name\":\"T\",\"role\":2}]}",
+            // ...the Gun group's box and the Secondaries group (role 28) with its dial and its box, beside a Secondaries part's reduce tag
+            "{\"srcFile\":\"C:/source.glb\",\"gunTwoSided\":true,\"secondariesTwoSided\":true,\"secondariesReducePct\":40,\"recoilDist\":0.2,\"parts\":[{\"name\":\"Hull\",\"role\":0},{\"name\":\"Tube\",\"role\":7},{\"name\":\"Casemate\",\"role\":28},{\"name\":\"Brake\",\"role\":11}]}",
             // ...and on the source-skeleton fast path, where the boxes name nothing
             "{\"srcFile\":\"C:/source.glb\",\"bodyTwoSided\":true,\"useSourceRig\":true,\"boneParts\":[{\"name\":\"b1\",\"role\":1},{\"name\":\"b2\",\"role\":0}],\"parts\":[{\"name\":\"P\",\"role\":0}]}" };
         for (int i = 0; i < cases.Length; i++)

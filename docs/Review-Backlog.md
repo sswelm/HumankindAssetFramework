@@ -1816,8 +1816,12 @@ dismissed.
   game never shows. Reasoned, not measured: no saved fuse has an opted-in group whose Lab group has a box. The fix
   is in the pass (ask only from the game's cameras, `GlbDisconnectedParts.UnseenLowestCamera`), not in the Fuser:
   keeping the part whole there costs its hidden faces instead.
-- **Wheel, Gun and Rigging have no box.** `Mesh_<wheel bone>` (the spoke snap), `Mesh_Barrel` (the recoil clearance)
-  and the canvas rule on the Sail bone would each need to find a two-sided mesh by its bone instead of its name.
+- **Wheel and Rigging have no box.** `Mesh_<wheel bone>` (the spoke snap) and the canvas rule on the Sail bone would
+  each need to find a two-sided mesh by its bone instead of its name. (Gun had none for the recoil clearance's
+  `Mesh_Barrel`; it got its box on 2026-12-03, the clearance now counts the two-sided meshes on the Barrel bone.)
+- **Muzzle and Cradle parts have no dial and so no box.** A muzzle brake marked Muzzle rides the Barrel bone but is in
+  no reduce group; a hollow one stays one-sided unless the part is marked Gun (or Two-sided, which takes it off the
+  gun's bones).
 - **Not measured:** the C# Generate backend's time with boxes checked (Blender: the pass's stage 145 s on the España
   and 208 s on the Khelandion with Body and Default checked, against Generate's five-minute stop); how the box column
   looks in the window; whether Unity shows a tooltip over the greyed boxes.

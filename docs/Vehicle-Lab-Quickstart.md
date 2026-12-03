@@ -117,6 +117,7 @@ axle disagreement, unpaired wheels, turret outliers, and visible interior geomet
 | **Railing** (`A`) | Deck railings, stanchions, guard wires, ladders — hundreds of thin posts and lines that read as a faint line at game distance. Cut like Rigging and Shroud (dissolve + collapse on the raw mesh, no weld) by its own **Railing reduce (%)** dial, so the railings can take a harder cut than the structure they stand on. Rigid with the hull; never on the Sail bone. Auto-guessed from `railing` / `handrail` / `stanchion` in a part name (these were guessed Structure before). |
 | **Chain** (`N`) | Anchor chains and chain cables — links by the hundred, each a tiny closed ring, that read as one thin line at game distance. Cut like Rigging, Shroud and Railing (dissolve + collapse on the raw mesh, no weld) by its own **Chain reduce (%)** dial, so the chains can take a harder cut than the railings beside them. Rigid with the hull; never on the Sail bone. Auto-guessed from `chain` in a part name. |
 | **Deck** (`K`) | The decks — a few large flat faces the eye reads at once. Cut like Body (seams welded within each material, then collapse) by its own **Deck reduce (%)** dial, so a deck can keep its big faces while the hull and fittings take a harder cut. A reduce percentage counts from what the part holds: after the Model Fuser's *Leave out faces no camera can see* the deck part is smaller, and the same percentage cuts into the visible deck (the Saleg's Revenge at 65 % lost a wedge of its deck; 60 % kept it). Rigid with the hull. Not guessed from names — mark it yourself. |
+| **Secondaries** (`Y`) | The secondary armament — casemate guns, small mounts and their shields: dense solid geometry that reads as a few shapes at game distance. Cut like Turret and Gun (seams welded within each material, then collapse) by its own **Secondaries reduce (%)** dial, so the small guns can take a harder cut than the main battery. Rigid with the hull: no bone of their own, they do not turn or recoil. Not guessed from names — mark it yourself. |
 | **Ignore** (`I`) | Deleted from the generated GLB. Use for genuinely invisible internals or unwanted variants. |
 | **Window** | Glazing — portholes, bridge windows, windshields, skylights — as a reduction tier of its own (**Window reduce (%)**): panes are often dense curved or bevelled sheets that read as a flat glint at game distance. Welded within each material, then collapsed, like Detail. Guessed from `window`, `windshield`, `windscreen`, `glass` in part names. |
 | **Default / Edgecase** (`D` / `E`) | Root-weighted review markers: undecided, or deliberately parked for another pass. Default has its own catch-all dial, **Default reduce (%)** — everything you never marked, cut in one move like Body. |
@@ -133,9 +134,9 @@ is see-through.
 
 | Group | 2-sided box |
 |---|---|
-| Default, Shroud, Railing, Chain, Turret, Window, Structure, Body, Deck, Detail | Yes |
+| Default, Shroud, Railing, Chain, Turret, Gun, Secondaries, Window, Structure, Body, Deck, Detail | Yes |
 | Sail, Rudder | Greyed, checked: the role already doubles every face |
-| Rigging, Gun, Oar, Wheel, Flip, Preserve | Greyed: hover the box for the reason. Mark a single part **Two-sided** instead where that fits |
+| Rigging, Oar, Wheel, Flip, Preserve | Greyed: hover the box for the reason. Mark a single part **Two-sided** instead where that fits |
 
 What a checked box does at Generate:
 
@@ -150,6 +151,12 @@ What a checked box does at Generate:
   Detail boxes together (five parts, 73,128 vertices) took a Generate through Blender from 14 s to 74 s and added
   2,340 triangles to 187,423.
 - A checked box alone enables Generate. On the source-skeleton fast path the boxes do nothing, like the dials.
+- **Gun.** A hollow barrel modelled as one wall is see-through down the bore. With the Gun box checked, only the bore
+  faces you can see through the muzzle get a copy; the outside of the barrel and the deep bore are left as they are.
+  On a test tube of radius 0.1 and length 6, closed at the breech, 59 of 128 wall faces were doubled: all of them down
+  to 0.4 from the muzzle, 11 of 16 between 0.4 and 1, none deeper. Under recoil the tube still slides with the barrel,
+  and the breech clearance warning measures it as before. A muzzle brake marked **Muzzle** is in no reduce group and
+  gets no copy: mark it Gun if its bore shows.
 - The Default box keeps the usual importer placeholder check. When a Default part has an Icosphere name,
   this check needs the current `Tools~/vehicle_rig.py` on the Blender backend.
 
@@ -625,7 +632,7 @@ and duplicate parts. Fix inside-out faces: on (128 parts flagged). Double-sided:
 through them up close; that is the source's own geometry, and doubling the hull would cost a fragment.
 
 **Reduction (%).** Rigging 90 · Shroud 85 · Structure 80 · Body 70 · Oar 63 · Sail 50 · Rudder 40 · Detail 10 ·
-Default, Turret, Gun, Window, Railing, Chain, Deck, Wheel, Flip, Preserve 0. Structure, Body and Deck are weld tiers (seams welded, then
+Default, Turret, Gun, Secondaries, Window, Railing, Chain, Deck, Wheel, Flip, Preserve 0. Structure, Body, Deck and Secondaries are weld tiers (seams welded, then
 collapse); Shroud, Rigging, Railing and Chain are soup tiers (dissolve first, then collapse) — the dissolve keeps a planked flat
 surface's edges straighter at the same percentage, so a deck that smears on Structure can go to Shroud instead
 (it stays rigid with the hull either way; only the reduction differs).

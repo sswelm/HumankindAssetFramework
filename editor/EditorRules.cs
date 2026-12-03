@@ -908,6 +908,15 @@ public static class VehicleLabRules
             ? "A reduce dial is below zero (add vertices), but the Blender script at " + scriptPath + " is older than that feature and would ignore the dial. Copy the package's Tools~/vehicle_rig.py over it, or pick the C# Generate backend."
             : null;
 
+    /// <summary>The Blender backend with Secondaries parts on an active dial needs a vehicle_rig.py that reads the
+    /// secondariesreduce= tag (2026-12-03). A project keeps its own copy of the script (Tools/, found before the package's),
+    /// and an older copy ignores a tag it does not know: the parts would ship uncut without a word. The source-skeleton
+    /// fast path reduces nothing. Null when the script is fine or cannot be read (a missing script is the run's own error).</summary>
+    public static string SecondariesScriptRefusal(string scriptPath, string scriptText, bool fastPath = false)
+        => !fastPath && scriptText != null && !scriptText.Contains("\"secondariesreduce\"")
+            ? "Parts are marked Secondaries and their reduce dial is set, but the Blender script at " + scriptPath + " is older than that group and would leave them uncut. Copy the package's Tools~/vehicle_rig.py over it, or pick the C# Generate backend."
+            : null;
+
     /// <summary>Geometry-only Generate work, which is unavailable on the source-skeleton fast path.</summary>
     public static bool HasGeometryWork(bool fastPath, bool facingRequested, bool flipMarked, bool twoSidedMarked, bool reductionRequested)
         => !fastPath && (facingRequested || flipMarked || twoSidedMarked || reductionRequested);

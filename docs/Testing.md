@@ -2984,14 +2984,31 @@ would copy every face, so the Tower's counts hold both exemptions, and both pass
 `fx_two_sided_many` holds four two-sided meshes at once, one per kind of group: that Tower; a Railing sheet at dial 50 (a soup
 tier); a Default sheet at dial 0, named in the `twosided=` file alone (25 vertices, 32 faces, all doubled); a Turret dome at dial
 -100 (the ADD pass first), each on its role's bone.
-Eight `TWOSIDED PASS` rows are required. Planted once, each refused by the fixtures named: the reduce tiers
+Codex's review of PR #336 adds `fx_two_sided_artifact`: two skinned `Icosphere` meshes and a sheet, one sphere marked
+Two-sided, the others Default under a checked Default box. The importer's bone-shape purge must still remove the unmarked
+sphere and keep the marked one and the sheet (the names travel in `twosidedunmarked=`).
+`fx_two_sided_gun` (2026-12-03, the Gun group's box) is a hollow tube of one wall under recoil: radius 0.1, 6 long, eight
+panels a ring, open at the muzzle and closed at the breech, in a checked Gun group. The check derives from that geometry
+which bore faces certainly show their back through the muzzle (a line from the face's centre along one of the pass's 64
+directions leaves well inside the opening: 52 faces) and which certainly do not (5 or more deep: no direction lies near
+enough to the bore, 16 faces and the 8 of the breech cap). Blender doubled 59 of the 128 wall faces: every face down to
+0.4 from the muzzle (48), 11 of the 16 between 0.4 and 1, none deeper, none of the cap. No outside face changed, each
+copy lies on its original, and the tube sits whole on the `Barrel` bone. The breech clearance must print the line the
+same recipe prints with the box off (there the tube is `Mesh_Barrel`); the tube hangs below the hull's floor so that a
+tube counted as ground, or left out of the barrel, changes that line.
+`fx_two_sided_secondaries` is the 81-vertex sheet in a checked Secondaries group (role 28) at dial 50: the SECONDARIES
+tier must cut it, and the pass must double every face the cut left.
+Eleven `TWOSIDED PASS` rows are required. Planted on 2026-12-03, each refused by the fixture named: the clearance
+reading `Mesh_Barrel` alone again, the tube counted as ground, and the join not recording the tube (`fx_two_sided_gun`
+each time); the SECONDARIES tier taken out of the script (`fx_two_sided_secondaries`); the recipe reader without the two
+new boxes (both). Planted earlier, each refused by the fixtures named: Planted once, each refused by the fixtures named: the reduce tiers
 skipping a two-sided part (`fx_two_sided_reduce`, `fx_two_sided_many`); a two-sided part falling to the body bone
 (`fx_two_sided_turret`); the recipe reader ignoring the boxes, and a part of a group joined with its bone instead of kept as its
 own mesh (the three single-part group fixtures; planted before the last two existed); the fix's exemption off (`fx_two_sided_fix`:
 4 doubled, 28 left); the doubling's exemption off (`fx_two_sided_fix`); the pass taking only the first target
 (`fx_two_sided_many`). The first six jobs were in the stage comparison of 2026-12-03 before the review: 225 of 237 jobs equal
 to Blender through stage 5 and the GLB bytes, the 12 left by name being the fast path (5), FBX sources (3), unreadable names
-files (2), an infinite oar roll and a clip past 100,000 frames.
+files (2), an infinite oar roll and a clip past 100,000 frames. With all eleven, the SECONDARIES tier's stage 2 fixture (`fx_c_secondaries`: the seam grid at 60 beside a Gun box at 50) and its malformed tag (`fx_x_secondariesreduce`), the run of 2026-12-03 after the Gun box and the Secondaries group: 232 of 244 jobs equal, 12 left.
 The window's side: `Tests/VehicleRigArgsTests.cs` reads `VehicleLabWindow.cs` as text and holds every box's field, its save,
 load, reset and dial row to the reader's table, and Generate's argument to the file of every two-sided part (planted: the
 role's own list passed instead compiles and is refused). `tools/vehiclelab_save_unity_drill.sh` row 15b saves and loads a box in
@@ -3009,7 +3026,7 @@ of 506,759 rays; Rudder's all-doubled 23,516; a first per-face version that also
 
 **Step (c), stage 2 of item (5), the weld tiers (2026-10-15).** `editor/BlenderVehicleRig.Stage2.cs` + `editor/BlenderWeld.cs`
 are the script's SOURCE-SIDE reduction tiers in C#, held by `vehiclerig.exe --stages 2` after stage 1 on the same rows. Per
-tier (DEFAULT, RIGGING, SHROUD, RAILING, CHAIN, STRUCTURE, BODY, DECK, OAR, SAIL, RUDDER, WHEEL, GUN, WINDOW, FLIP, PRESERVE, DETAIL; skipped without
+tier (DEFAULT, RIGGING, SHROUD, RAILING, CHAIN, STRUCTURE, BODY, DECK, OAR, SAIL, RUDDER, WHEEL, GUN, SECONDARIES, WINDOW, FLIP, PRESERVE, DETAIL; skipped without
 names or at 0.5 % or less, the dials read as `min(95, max(0, float))` - a `nan` is 0, as Python's max keeps its first
 argument) and per named part (the first object of the name; a name the scene has not is the WARN): the mesh into a bmesh;
 the WELD tiers (all but RIGGING, SHROUD, RAILING and CHAIN) run `remove_doubles` within each material - the vertices whose corners all

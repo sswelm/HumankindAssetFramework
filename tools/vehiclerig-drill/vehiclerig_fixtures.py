@@ -31,6 +31,8 @@ Stage 2 (step (c), the weld tiers):
   fx_c_soup_chain    the same strip and grid in the CHAIN tier at 70 (role 26, names in the chainreduce= tag, which only a marked part sends)
   fx_c_deck          the fx_c_grid seam grid in the DECK tier at 60 beside a BODY box at 50 (role 27, names in the deckreduce= tag, which
                      only a marked part sends): a WELD tier, so the seam welds before the collapse, right after BODY
+  fx_c_secondaries   the same seam grid in the SECONDARIES tier at 60 beside a GUN box at 50 (role 28, names in the
+                     secondariesreduce= tag, which only a marked part sends): a WELD tier, right after GUN, on the body bone
   fx_c_soup_L        a flat L-shaped strip in the SHROUD tier at 50: the dissolve leaves a CONCAVE n-gon, so the ear clipping's
                      kd-tree of concave corners decides the ears; a lone flat quad beside it takes the quad rule
   fx_c_soup_attributes custom normals, vertex colours and two UV layers through the soup operators
@@ -216,7 +218,7 @@ Argument variants (recipes_exit, post-edited by --exits): fx_r_numeric_pct (the 
   fx_x_turret_quote / fx_x_turret_space hold Python's quote choice and non-ASCII whitespace escapes in malformed-tag errors.
 Exits and deaths (recipes_exit, keys renamed by --exits): fx_x_allignored (every part Ignored: the _guard crash), fx_x_bright (bright=1.5|x),
   fx_x_flagfold (flagfold=a|b), fx_x_defaultreduce (no '|'), fx_x_shroudreduce (a percent float() refuses), fx_x_gunreduce (likewise), fx_x_turretreduce (an infinite percent),
-  fx_x_windowreduce (no '|'), fx_x_railingreduce (a nan percent), fx_x_chainreduce (an infinite percent), fx_x_deckreduce (no '|'), fx_x_merge_missing (a second model path that is not there); fx_d_frames (argv[7] "15.0": int() dies),
+  fx_x_windowreduce (no '|'), fx_x_railingreduce (a nan percent), fx_x_chainreduce (an infinite percent), fx_x_deckreduce (no '|'), fx_x_secondariesreduce (a percent float() refuses), fx_x_merge_missing (a second model path that is not there); fx_d_frames (argv[7] "15.0": int() dies),
   fx_d_merge_offset (merge2 offset "a,0,0": float() dies), fx_d_names (a wheels file that is not there: namelist() dies)
 """
 import json, math, os, sys
@@ -726,6 +728,43 @@ def two_sided_fixtures(out, models):
     recipe(out, "fx_two_sided_artifact", r.write(models, "fx_two_sided_artifact"),
            [("Body", 0, {}), ("Icosphere.Helper", 4, {}), ("Icosphere.Marked", 25, {}), ("Icosphere.Sheet", 4, {})],
            sub="recipes_twosided", frames=4, defaultTwoSided=True)
+    # THE GUN GROUP'S BOX (2026-12-03, user: "the gun should definitely be able to be 2 sided, but only on the inside of the
+    # barrel which is visible from outside"): a hollow tube of ONE wall, wound outward, 6 long and 0.1 in radius - eight
+    # panels a ring, eight rings from the muzzle (depths 0, .1, .2, .4, 1, 2, 3.5, 5, 6), closed at the breech by a fan and
+    # open at the muzzle. Blender: the bore along +y from the breech at y 1.2 to the muzzle at y 7.2, the axis at z -1.05,
+    # so the tube's lowest vertices (z -1.15) lie BELOW the hull's floor (z 0: the box spans 0..2). Under recoil the tube rides the Barrel
+    # bone as a mesh of its own, and the breech clearance must still count it as the barrel and not as ground: counted as
+    # ground it lowers the ground to itself, left out of the barrel it leaves no barrel to measure.
+    # blender_two_sided_check.py derives which bore faces show their back from this description.
+    r = Rig(); ma = r.material("Steel", (0.4, 0.4, 0.45))
+    r.node("Hull", mesh=r.mesh("Hull", material=ma), scale=[2.0, 2.0, 2.0])
+    tpos = []; tidx = []; rad = 0.1; depths = (0.0, 0.1, 0.2, 0.4, 1.0, 2.0, 3.5, 5.0, 6.0)
+    for d in reversed(depths):                                  # ring 0 at the breech (glTF z -1.2), the last at the muzzle (z -7.2)
+        tpos.extend((rad * math.cos(math.radians(45 * k)), -1.05 + rad * math.sin(math.radians(45 * k)), -7.2 + d) for k in range(8))
+    for j in range(len(depths) - 1):
+        for k in range(8):
+            a0 = 8 * j + k; a1 = 8 * j + (k + 1) % 8; b0 = a0 + 8; b1 = a1 + 8   # a: nearer the breech, b: nearer the muzzle
+            tidx.extend((a0, b1, a1, a0, b0, b1))
+    cap = len(tpos); tpos.append((0.0, -1.05, -1.2))
+    for k in range(8):
+        tidx.extend((cap, k, (k + 1) % 8))
+    for t in range(0, len(tidx), 3):                            # every triangle faces away from the axis (the cap: away from the muzzle)
+        p0, p1, p2 = (tpos[i] for i in tidx[t:t + 3])
+        u = [p1[i] - p0[i] for i in range(3)]; v = [p2[i] - p0[i] for i in range(3)]
+        n = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+        c = [(p0[i] + p1[i] + p2[i]) / 3.0 for i in range(3)]
+        out_dir = (0.0, 0.0, 1.0) if t >= 3 * 16 * (len(depths) - 1) else (c[0], c[1] + 1.05, 0.0)
+        assert sum(n[i] * out_dir[i] for i in range(3)) > 0, "the tube fixture winds a triangle inward"
+    r.node("Tube", mesh=raw_mesh(r, "Tube", ma, tpos, tidx))
+    recipe(out, "fx_two_sided_gun", r.write(models, "fx_two_sided_gun"), [("Hull", 0, {}), ("Tube", 7, {})], sub="recipes_twosided", frames=4,
+           gunTwoSided=True, recoilDist=0.25, gunPivot=0.0)
+    # THE SECONDARIES GROUP (2026-12-03, role 28, the secondariesreduce= tag) with its box: a free-standing bumpy sheet in
+    # the tier at dial 50 - a WELD tier cuts it first, the pass doubles every face the cut left, on the body bone
+    r = Rig(); ma = r.material("Steel")
+    r.node("Hull", mesh=r.mesh("Hull", at=(-2, .7, -.8), material=ma), scale=[4, 1, 1.6])
+    r.node("Shield", mesh=flat_grid(r, "Shield", ma, 9, 9, bump=0.05), translation=[0., 3., 0.])
+    recipe(out, "fx_two_sided_secondaries", r.write(models, "fx_two_sided_secondaries"), [("Hull", 0, {}), ("Shield", 28, {})], sub="recipes_twosided", frames=4,
+           secondariesTwoSided=True, secondariesReducePct=50.0)
     # A whole-model ray bias used to jump through these closed solids and double their faces.
     # The thin slab also catches a bias based only on the face's edge length.
     for key, scale in (("fx_two_sided_small", [.001, .001, .001]), ("fx_two_sided_thin", [1., 1., .0001])):
@@ -775,7 +814,7 @@ def main(out):
     # the exits and deaths: plain recipes the --exits mode edits into the malformed shapes
     recipe(out, "fx_x_allignored", src, [("A", 3, {}), ("B", 3, {})], sub="recipes_exit")
     recipe(out, "fx_x_bright", src, [("A", 0, {}), ("B", 0, {})], sub="recipes_exit", model1Bright=1.5)
-    for k in ("fx_x_flagfold", "fx_x_defaultreduce", "fx_x_shroudreduce", "fx_x_gunreduce", "fx_x_turretreduce", "fx_x_turret_quote", "fx_x_turret_space", "fx_x_windowreduce", "fx_x_railingreduce", "fx_x_chainreduce", "fx_x_deckreduce", "fx_d_frames", "fx_d_names", "fx_d_infinite_count", "fx_d_nan_count", "fx_d_flagfold_infinite", "fx_d_reduce_before_names"):
+    for k in ("fx_x_flagfold", "fx_x_defaultreduce", "fx_x_shroudreduce", "fx_x_gunreduce", "fx_x_turretreduce", "fx_x_turret_quote", "fx_x_turret_space", "fx_x_windowreduce", "fx_x_railingreduce", "fx_x_chainreduce", "fx_x_deckreduce", "fx_x_secondariesreduce", "fx_d_frames", "fx_d_names", "fx_d_infinite_count", "fx_d_nan_count", "fx_d_flagfold_infinite", "fx_d_reduce_before_names"):
         recipe(out, k, src, [("A", 0, {}), ("B", 0, {})], sub="recipes_exit")
     for k in ("fx_x_merge_missing", "fx_d_merge_offset"):
         recipe(out, k, src, [("A", 0, {}), ("B", 0, {})], sub="recipes_exit", srcFile2=second)
@@ -833,6 +872,12 @@ def main(out):
     r = Rig(); ma = r.material("Paint", (0.3, 0.5, 0.7)); mb = r.material("Steel", (0.5, 0.5, 0.55))
     r.node("Deck", mesh=grid_seam(r, "Deck", ma)); r.node("Hull", mesh=box_split(r, "Hull", (ma, mb)), translation=[3.0, 0.0, 0.0])
     recipe(out, "fx_c_deck", r.write(models, "fx_c_deck"), [("Deck", 27, {}), ("Hull", 0, {})], deckReducePct=60.0, bodyReducePct=50.0)
+    # the SECONDARIES tier (2026-12-03): role 28, its names in the secondariesreduce= tag (sent because a part is marked); a WELD
+    # tier right after GUN - the Gun box beside it at 50 holds the order of the two lines
+    r = Rig(); ma = r.material("Paint", (0.3, 0.5, 0.7)); mb = r.material("Steel", (0.5, 0.5, 0.55))
+    r.node("Casemate", mesh=grid_seam(r, "Casemate", ma)); r.node("Tube", mesh=box_split(r, "Tube", (ma, mb)), translation=[3.0, 0.0, 0.0])
+    r.node("Hull", mesh=r.mesh("Hull", material=ma), translation=[-4.0, 0.0, 0.0])
+    recipe(out, "fx_c_secondaries", r.write(models, "fx_c_secondaries"), [("Casemate", 28, {}), ("Tube", 7, {}), ("Hull", 0, {})], secondariesReducePct=60.0, gunReducePct=50.0)
     # the ADD pass (2026-12-02): a weld tier at a negative dial adds vertices and rounds the part
     r = Rig(); ma = r.material("Paint", (0.3, 0.5, 0.7)); mb = r.material("Steel", (0.5, 0.5, 0.55))
     r.node("Hull", mesh=r.mesh("Hull", at=(-1.0, -1.5, -1.0), size=2.0, material=ma)); r.node("Cupola", mesh=dome(r, "Cupola", (ma, mb)), translation=[0.0, 0.5, 0.0])
@@ -1589,6 +1634,7 @@ EXITS = {
     "fx_x_railingreduce": ("EXIT", lambda a: set_tag(a, "railingreduce", "|nan")),
     "fx_x_chainreduce": ("EXIT", lambda a: set_tag(a, "chainreduce", "|inf")),
     "fx_x_deckreduce": ("EXIT", lambda a: set_tag(a, "deckreduce", "nopipe")),
+    "fx_x_secondariesreduce": ("EXIT", lambda a: set_tag(a, "secondariesreduce", "|abc")),
     "fx_x_merge_missing": ("EXIT", lambda a: set_tag(a, "merge2", "|".join([a[[t.startswith("merge2=") for t in a].index(True)][7:].split("|")[0] + ".missing.glb"] + a[[t.startswith("merge2=") for t in a].index(True)][7:].split("|")[1:]))),
     "fx_d_frames": ("DIES", lambda a: a.__setitem__(7, "15.0")),
     "fx_d_reduce_before_names": ("DIES", lambda a: (a.__setitem__(52, "half"), a.__setitem__(69, a[69] + ".missing.txt"))),

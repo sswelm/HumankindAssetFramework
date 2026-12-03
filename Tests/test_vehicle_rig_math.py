@@ -405,7 +405,7 @@ class ChainTierGuard(unittest.TestCase):
         cha = SOURCE.index('_tagged_names_pct(argv, "chainreduce")')
         two = SOURCE.index('a.startswith("twosided=")')
         self.assertLess(rai, cha); self.assertLess(cha, two)
-        self.assertIn("chain_names, deck_names):", SOURCE)   # DECK joined after CHAIN 2026-11-27
+        self.assertIn("chain_names, deck_names, secondaries_names):", SOURCE)   # DECK joined after CHAIN 2026-11-27, SECONDARIES after DECK 2026-12-03
         self.assertIn('("RAILING", railing_names, railing_reduce), ("CHAIN", chain_names, chain_reduce), ("STRUCTURE"', SOURCE)
         self.assertIn('_weld = _rlabel not in ("RIGGING", "SHROUD", "RAILING", "CHAIN")', SOURCE)
 
@@ -424,7 +424,7 @@ class DeckTierGuard(unittest.TestCase):
         dck = SOURCE.index('_tagged_names_pct(argv, "deckreduce")')
         two = SOURCE.index('a.startswith("twosided=")')
         self.assertLess(cha, dck); self.assertLess(dck, two)
-        self.assertIn("chain_names, deck_names):", SOURCE)
+        self.assertIn("chain_names, deck_names, secondaries_names):", SOURCE)
         self.assertIn('("BODY", body_names, body_reduce), ("DECK", deck_names, deck_reduce), ("OAR"', SOURCE)
         self.assertIn('_weld = _rlabel not in ("RIGGING", "SHROUD", "RAILING", "CHAIN")', SOURCE)   # DECK is not among them: it welds
 
@@ -432,6 +432,37 @@ class DeckTierGuard(unittest.TestCase):
         tag = NAMESPACE["_tagged_names_pct"]
         self.assertEqual(("@C:/p/x_deck.txt", 35.0), tag(["rig", "chainreduce=@c.txt|10", "deckreduce=@C:/p/x_deck.txt|35"], "deckreduce"))
         self.assertEqual(("", 0.0), tag(["rig", "chainreduce=@c.txt|10"], "deckreduce"))
+
+
+class SecondariesTierGuard(unittest.TestCase):
+    # 2026-12-03 (user: "create an extra reduce group called secondaries"): secondariesreduce=@<names>|<percent> is parsed right
+    # after deckreduce, its names join _role_marked, and the SECONDARIES tier runs right after GUN as a WELD tier.
+
+    def test_secondaries_is_parsed_after_deck_marked_and_a_weld_tier_after_gun(self):
+        dck = SOURCE.index('_tagged_names_pct(argv, "deckreduce")')
+        sec = SOURCE.index('_tagged_names_pct(argv, "secondariesreduce")')
+        two = SOURCE.index('a.startswith("twosided=")')
+        self.assertLess(dck, sec); self.assertLess(sec, two)
+        self.assertIn("chain_names, deck_names, secondaries_names):", SOURCE)
+        self.assertIn('("GUN", gun_names, gun_reduce), ("SECONDARIES", secondaries_names, secondaries_reduce), ("WINDOW"', SOURCE)
+        self.assertIn('_weld = _rlabel not in ("RIGGING", "SHROUD", "RAILING", "CHAIN")', SOURCE)   # SECONDARIES is not among them: it welds
+
+    def test_secondariesreduce_tag_carries_the_names_file_and_the_percent_and_is_nothing_when_absent(self):
+        tag = NAMESPACE["_tagged_names_pct"]
+        self.assertEqual(("@C:/p/x_secondaries.txt", 45.0), tag(["rig", "deckreduce=@d.txt|10", "secondariesreduce=@C:/p/x_secondaries.txt|45"], "secondariesreduce"))
+        self.assertEqual(("", 0.0), tag(["rig", "deckreduce=@d.txt|10"], "secondariesreduce"))
+
+    def test_a_two_sided_tube_on_the_Barrel_bone_is_measured_with_the_barrel(self):
+        # the Gun group's Two-sided box (2026-12-03): the join records the two-sided meshes on the Barrel bone by the name it
+        # gives them, and the breech clearance takes them for barrel, not for ground
+        join = SOURCE[SOURCE.index("def _join_per_bone():"):SOURCE.index("_guard(_join_per_bone)")]
+        self.assertIn('if bname.startswith("__two__") and bone_of.get(bname[7:]) == "Barrel":', join)
+        self.assertIn("_two_on_barrel.add(m0.name)", join)
+        self.assertLess(join.index('m0.name = "Mesh_" + bname'), join.index("_two_on_barrel.add(m0.name)"))
+        clear = SOURCE[SOURCE.index('_barrel_meshes = {"Mesh_Barrel"} | _two_on_barrel'):SOURCE.index("VEHICLE RECOIL *** WARNING: at full recoil")]
+        self.assertIn("o.name not in _barrel_meshes]", clear)
+        self.assertIn("o.name in _barrel_meshes]", clear)
+        self.assertNotIn("_barrel_mesh]", SOURCE)   # the single-name lookup is gone
 
 
 class TurretTierGuard(unittest.TestCase):

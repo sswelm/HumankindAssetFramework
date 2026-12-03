@@ -31,11 +31,11 @@ public class VehicleRigAddPassTests
         Assert.Equal(0.0, a.Reduce["rigging"]); Assert.Equal(-50.0, a.Reduce["structure"]); Assert.Equal(-100.0, a.Reduce["bodies"]); Assert.Equal(-0.5, a.Reduce["oars"]);
         Assert.Equal(0.0, a.Reduce["sails"]); Assert.Equal(-100.0, a.Reduce["rudders"]); Assert.Equal(-12.5, a.Reduce["wheels"]); Assert.Equal(-100.0, a.Reduce["flip"]);
         Assert.Equal(-1.0, a.Reduce["preserve"]); Assert.Equal(40.0, a.Reduce["detail"]);
-        // the tags: shroud, railing and chain are rope tiers; default, gun, turret, window and deck weld
-        var b = BlenderVehicleRig.ParseArgs(Argv(null, "defaultreduce=|-60", "shroudreduce=|-5", "gunreduce=-20", "turretreduce=-450", "windowreduce=|-3", "railingreduce=|-61.5", "chainreduce=|-88", "deckreduce=|-150"));
+        // the tags: shroud, railing and chain are rope tiers; default, gun, turret, window, deck and secondaries weld
+        var b = BlenderVehicleRig.ParseArgs(Argv(null, "defaultreduce=|-60", "shroudreduce=|-5", "gunreduce=-20", "turretreduce=-450", "windowreduce=|-3", "railingreduce=|-61.5", "chainreduce=|-88", "deckreduce=|-150", "secondariesreduce=|-40"));
         Assert.Null(b.TagError);
         Assert.Equal(-60.0, b.Reduce["default"]); Assert.Equal(0.0, b.Reduce["shroud"]); Assert.Equal(-20.0, b.Reduce["guns"]); Assert.Equal(-100.0, b.Reduce["turrets"]);
-        Assert.Equal(-3.0, b.Reduce["window"]); Assert.Equal(0.0, b.Reduce["railing"]); Assert.Equal(0.0, b.Reduce["chain"]); Assert.Equal(-100.0, b.Reduce["deck"]);
+        Assert.Equal(-3.0, b.Reduce["window"]); Assert.Equal(0.0, b.Reduce["railing"]); Assert.Equal(0.0, b.Reduce["chain"]); Assert.Equal(-100.0, b.Reduce["deck"]); Assert.Equal(-40.0, b.Reduce["secondaries"]);
         // a tag's percent that is not finite is still the script's error, negative or not
         Assert.StartsWith("VEHICLE ERROR: malformed turretreduce argument", BlenderVehicleRig.ParseArgs(Argv(null, "turretreduce=-inf")).TagError);
     }

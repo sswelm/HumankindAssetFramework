@@ -5,19 +5,38 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Vehicle Lab: a Secondaries reduce group** (2026-12-03, user: "create an extra reduce group called secondaries").
+  The secondary armament - casemate guns, small mounts, their shields - had to share a dial with the main battery
+  (Gun, Turret) or with the superstructure. **Secondaries** is a role of its own (dropdown, or key `Y`) with its own
+  **Secondaries reduce (%)** dial in Vertices control.
+  - It cuts like Turret and Gun: seams welded within each material, then the collapse. Below zero it adds vertices,
+    like every weld dial. The dial ends in a **2-sided** box like its neighbours.
+  - Secondaries parts stay rigid with the hull. They get no bone: they do not turn, elevate or recoil.
+  - Not guessed from part names: mark the parts yourself. *Show only* and *Mark all shown as* list the role.
+  - Nothing changes for a saved recipe: the rig is told about the group only when a part is marked.
+  - On the Blender backend, a project's own older `Tools/vehicle_rig.py` would leave the parts uncut without a word.
+    Generate stops and names the file instead.
+  - The Model Fuser's *Leave out faces no camera can see* counts a Secondaries part as standing still.
 - **Vehicle Lab: Two-sided is now a box on a group's reduce dial** (2026-12-03, user: "right now 2 sided is a
   separate group but I would like it to become a property per group which can be enabled with a checkbox after the
   reduce percentage"). A part could be Two-sided or belong to a reduce group, not both: a see-through deckhouse marked
-  Two-sided lost its Structure dial. In **Vertices control**, the Default, Shroud, Railing, Chain, Turret, Window,
-  Structure, Body, Deck and Detail dials now end in a **2-sided** box. Checked, every part of the group keeps its role
+  Two-sided lost its Structure dial. In **Vertices control**, the Default, Shroud, Railing, Chain, Turret, Gun,
+  Secondaries, Window, Structure, Body, Deck and Detail dials now end in a **2-sided** box. Checked, every part of the group keeps its role
   (its reduce dial, its bone) and gets the Two-sided pass after the reduction: a copy of every face whose back can be
   seen, on the same place, facing the other way.
-  - **The other dials show a greyed box that says why.** Sail and Rudder double every face already. Wheel and Gun
-    parts are looked up later as one mesh per bone (the spoke snap, the recoil clearance) and a two-sided part ships
+  - **The other dials show a greyed box that says why.** Sail and Rudder double every face already. Wheel
+    parts are looked up later as one mesh per bone (the spoke snap) and a two-sided part ships
     as a mesh of its own. Rigging beside sails rides the Sail bone, where the canvas rule would double all of it.
     Oar, Flip and Preserve are promises about the winding. For one such part, the **Two-sided** role is still there.
+  - **The Gun dial has the box too** (user: "the gun should definitely be able to be 2 sided, but only on the inside
+    of the barrel which is visible from outside"). That is the pass's own rule. On a hollow barrel of one wall it
+    copies the bore faces you can see through the muzzle and leaves the outside and the deep bore alone: on a test
+    tube of radius 0.1 and length 6, 59 of 128 wall faces, all within 1 of the muzzle. Under recoil the tube still
+    slides with the barrel; the breech clearance used to look the barrel up as one mesh by name and now counts a
+    two-sided tube with it (Blender script and C# backend). A muzzle brake marked Muzzle is in no reduce group and
+    gets no copy: mark it Gun.
   - **Nothing changes for a saved recipe.** No box is checked until you check one, the Two-sided role works as before,
-    and the box is saved with the recipe (`structureTwoSided` and nine like it).
+    and the box is saved with the recipe (`structureTwoSided` and eleven like it).
   - **What to expect.** Parts of a checked group are skipped by *Fix inside-out faces* and by the Double-sided switch
     (the part list says so), and each ships as a mesh of its own. Fuse a model of hundreds of small parts first.
   - **Measured on the Barbaros** (a copy of its recipe, through Blender, outside Unity): with the Structure, Turret and
@@ -35,8 +54,9 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
       marked Two-sided, Rudder, Preserve or Flip always had this effect.
     - *The Model Fuser's unseen faces.* A group opted in there loses its hidden faces, and the pass, which also looks
       from below, can then double the shell that is left. Nothing becomes see-through. Reasoned, not measured.
-    - *The Default box* keeps a skinned bone-shape placeholder (`Icosphere`) that Generate otherwise removes. Mark it
-      Ignore.
+    - *The Default box* leaves the importer's bone-shape placeholder check as it is: a Default part with an
+      `Icosphere` name is still removed when it is one. On the Blender backend that needs the current
+      `Tools~/vehicle_rig.py`; an older copy in the project is refused by name.
     - The header's `2-sided` now means a group's box; the Double-sided switch reads `double-sided` there.
   - The rig script is unchanged: the box adds the group's parts to the list the Two-sided role already sends. That
     list now travels in a file of its own (`<output>_twosidedparts.txt`); `<output>_twosided.txt` still lists the

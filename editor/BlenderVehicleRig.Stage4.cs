@@ -47,6 +47,7 @@ public static partial class BlenderVehicleRig
         public float[][] GunAxis, GunBore;
         public float[] RecoilPivot, RecoilAxis, RecoilBore, RecoilCentre;
         public double RecoilSlide, RecoilRadius;
+        public HashSet<string> TwoOnBarrel = new HashSet<string>(StringComparer.Ordinal);   // the two-sided meshes on the Barrel bone (a checked Gun group's tube parts), by object name
         public Dictionary<int, float[]> EvaluatedPose;
         public List<float[]> WheelAxes = new List<float[]>();
         public List<TrackInfo> Tracks = new List<TrackInfo>();   // the live treads, in track_infos' order
@@ -774,8 +775,11 @@ public static partial class BlenderVehicleRig
             // Mesh_Barrel, so no rig printed one): the lowest static vertex against the barrel's lowest point, deployed (the lift
             // about the trunnion as a world rotation) and slid fully back. The vector maths in float32 as mathutils does it -
             // (world @ co) - trun + back, rotated, + trun -; the difference and its print in double.
-            var statics = s.Objects.Where(o => o.Type == "MESH" && o.Mesh != null && o.Mesh.Vertices > 0 && o.Name != "Mesh_Barrel").ToList();
-            var barrels = s.Objects.Where(o => o.Type == "MESH" && o.Mesh != null && o.Name == "Mesh_Barrel").ToList();
+            // A tube part of a Gun group whose Two-sided box is checked is a mesh of its own on the same bone (Mesh___two__<part>,
+            // st.TwoOnBarrel): it slides with the tube, so it is measured with it and is not ground (2026-12-03).
+            bool OnBarrel(BlenderRigAnim.SceneObject o) => o.Name == "Mesh_Barrel" || st.TwoOnBarrel.Contains(o.Name);
+            var statics = s.Objects.Where(o => o.Type == "MESH" && o.Mesh != null && o.Mesh.Vertices > 0 && !OnBarrel(o)).ToList();
+            var barrels = s.Objects.Where(o => o.Type == "MESH" && o.Mesh != null && OnBarrel(o)).ToList();
             if (statics.Count > 0 && barrels.Count > 0)
             {
                 float ground = float.PositiveInfinity;

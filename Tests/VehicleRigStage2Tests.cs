@@ -23,9 +23,9 @@ public class VehicleRigStage2Tests
         Assert.Equal(75.0, a.Reduce["rigging"]); Assert.Equal(95.0, a.Reduce["bodies"]); Assert.Equal(-5.0, a.Reduce["oars"]);   // a weld dial below zero is kept since 2026-12-02 (the ADD pass; VehicleRigAddPassTests)
         Assert.Equal(0.0, a.Reduce["sails"]); Assert.Equal(95.0, a.Reduce["rudders"]); Assert.Equal(12.5, a.Reduce["detail"]); Assert.Equal(0.0, a.Reduce["wheels"]);
         Assert.Null(a.NamesDie);
-        var argv = Argv(); argv.Add("gunreduce=30"); argv.Add("windowreduce=|99.5"); argv.Add("shroudreduce=|7"); argv.Add("railingreduce=|61.5"); argv.Add("chainreduce=|88"); argv.Add("deckreduce=|33");
+        var argv = Argv(); argv.Add("gunreduce=30"); argv.Add("windowreduce=|99.5"); argv.Add("shroudreduce=|7"); argv.Add("railingreduce=|61.5"); argv.Add("chainreduce=|88"); argv.Add("deckreduce=|33"); argv.Add("secondariesreduce=|44.5");
         var b = BlenderVehicleRig.ParseArgs(argv);
-        Assert.Equal(30.0, b.Reduce["guns"]); Assert.Equal(95.0, b.Reduce["window"]); Assert.Equal(7.0, b.Reduce["shroud"]); Assert.Equal(61.5, b.Reduce["railing"]); Assert.Equal(88.0, b.Reduce["chain"]); Assert.Equal(33.0, b.Reduce["deck"]);
+        Assert.Equal(30.0, b.Reduce["guns"]); Assert.Equal(95.0, b.Reduce["window"]); Assert.Equal(7.0, b.Reduce["shroud"]); Assert.Equal(61.5, b.Reduce["railing"]); Assert.Equal(88.0, b.Reduce["chain"]); Assert.Equal(33.0, b.Reduce["deck"]); Assert.Equal(44.5, b.Reduce["secondaries"]);
         Assert.Null(b.TagError);
         argv.Add("defaultreduce=|x");
         Assert.StartsWith("VEHICLE ERROR: malformed defaultreduce argument", BlenderVehicleRig.ParseArgs(argv).TagError);
