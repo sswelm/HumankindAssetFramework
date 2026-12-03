@@ -2978,7 +2978,11 @@ Structure part and as a Turret part of a checked group. Each must come out face 
 own group's names file and in the tag's file, and sit whole on its role's bone (`Root`, `Turret`), the copies included.
 `fx_two_sided_reduce` is a free-standing sheet of 81 vertices in a checked Structure group at dial 50: the Structure tier
 must cut it, the pass must meet the vertex count the cut left, and every remaining face must be doubled.
-Six `TWOSIDED PASS` rows are required. Planted once, each refused: the
+Six `TWOSIDED PASS` rows are required. Planted once, each refused by the fixtures named: the reduce tiers
+skipping a two-sided part (`fx_two_sided_reduce`); a two-sided part falling to the body bone (`fx_two_sided_turret`); the recipe
+reader ignoring the boxes, and a part of a group joined with its bone instead of kept as its own mesh (all three). The same six
+jobs are in the stage comparison: on 2026-12-03, 225 of 237 jobs equal to Blender through stage 5 and the GLB bytes, the 12 left
+by name being the fast path (5), FBX sources (3), unreadable names files (2), an infinite oar roll and a clip past 100,000 frames. Planted once, each refused: the
 pass skipped, the twin rule off, the open-pocket test off (the well's sheet is then missed), the front side tested instead of the
 back, every face doubled, the copy not reversed, the copy moved.
 Pure tests also hold ray-origin retreat across several walls in both directions, and the Lab's Generate gate treats
