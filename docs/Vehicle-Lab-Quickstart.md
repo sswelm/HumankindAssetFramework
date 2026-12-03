@@ -237,6 +237,9 @@ takes the role its fuse-group members share, read from
 `<source>.fuse-report.txt`; a member split since the fuse votes with the part it was cut from. A group whose members
 disagree stays undecided, and the status names it with its members' roles. A group whose members are all Default
 decides nothing and is not named. The last Generate wins over the members, even when they were re-marked since.
+A role taken from the members is a guess: they carry the roles of the unfused file, and on the Khelandion galley only
+2 of the 9 parts that got a role this way matched what was last generated (five came back Ignored). The status counts
+those parts and the Console names each one with "(fuse group)" behind it; check them before Generate.
 A part the session already listed keeps the role it has, Default included, and **＜new model＞** starts from nothing.
 So after a probe that came back undecided, **Reload** the recipe before probing again. Not covered: a second model's
 fuse report (only the Raw model's is read), and source bones on the source-skeleton fast path.

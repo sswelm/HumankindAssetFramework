@@ -245,7 +245,11 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   to `Assets/FactorySource/VehicleLab` under the output's file name; a part not in them takes the role its fuse-group
   members share, from the fuse report beside the source. A group whose members disagree stays undecided and the
   status names it. On the galley, the first record
-  restores all 15 parts to their 2026-10-20 roles, and the fuse groups alone restore 9 and name the other 6. A part
+  restores all 15 parts to their 2026-10-20 roles. The fuse groups alone give 9 parts a role and name the other 6,
+  but only 2 of those 9 match the lists (measured 2026-11-26 and again 2026-12-03): a group's members carry the roles
+  of the unfused recipe, and five groups whose members were all Ignored, the rigging and both rudders among them,
+  come back Ignored. The lists are the record; a role from the fuse groups is a guess, counted in the status and
+  listed part by part in the Console. A part
   the session already listed keeps its role, Default included, and ＜new model＞ still starts from nothing.
   Probe checks list timestamps against the output GLB and checks the reported member count when reading fuse groups.
 - **Model Factory: the Multi-fragment split fills its pieces evenly** (2026-11-25, user report: the Heavy Monitor
