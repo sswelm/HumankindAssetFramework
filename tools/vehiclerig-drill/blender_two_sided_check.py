@@ -24,9 +24,10 @@ deep bore and the breech cap are left; no outside face is touched; the tube stay
 clearance reads what it reads without the box. fx_two_sided_secondaries is a sheet in a checked SECONDARIES group (role
 28) at dial 50: the group's own tier cuts it, the pass doubles what is left.
 fx_turret_floor (2026-12-03, user: "regarding turret, I think they should always be closed if it's detected they are
-open on the underside so you won't see the deck") is eleven Turret parts in the plain Mesh_Turret, one for each thing
-the floor's rule decides (vehiclerig_fixtures.py lists them): six get a floor - a level cut through their wall, facing
-up, in the wall's material and its corners' UVs - and five are left as they are.
+open on the underside so you won't see the deck") is fourteen Turret parts in the plain Mesh_Turret, one for each thing
+the floor's rule decides (vehiclerig_fixtures.py lists them): nine get a floor - a level cut through their wall, facing
+up, in their own wall's material, ONE UV on every corner (the middle of a wall face the cut runs through) and none of
+the wall's file normals - and five are left as they are.
 The expectations below come from that input and the role's contract, not from the script's output."""
 import bpy
 import contextlib
@@ -52,8 +53,11 @@ FLOOR_SHAPES = [("Dome", 3 * 24 - 4 + 12, (10, 12, 0.4, 3.0, 1.2)),             
                 ("Drain", 2 * 24 + 12, None), ("Box", 2 * 24 + 2 * 12, None),
                 ("Cracked", 4 * 240 - 2 + 120, (118, 120, 0.1 * 1.2, 60 * math.sin(math.radians(3.0)), 1.2)),   # the crack is no opening
                 ("LowPort", 3 * 24 - 2 + 12, (10, 12, 0.01, 3.0, 1.2)),                       # at the sill of a port 0.01 above the ring: under a tenth up, the one level
-                ("Forked", 2 * 34, (2, 4, 0.1 * 1.5, 9.0, 1.5)),                              # the third level, a tenth up: one box of 3 by 3 (its straight-line points out); the two above are two outlines
-                ("Arch", 2 * 20, None)]                                                       # found open, no level to cut at
+                ("Forked", 2 * 34, (2, 4, 0.1 * 1.5, 9.0, 1.5)),                              # the third level, a tenth up: one box of 3 by 3 (its straight-line points out); the two above (0.7, 0.425) are two outlines
+                ("Arch", 2 * 20, None),                                                       # found open, no level to cut at
+                ("Tub", 3 * 24, (10, 12, 0.1 * 1.2, 3.0, 1.2)),                               # open above too: the top is no port, a tenth up - no lid
+                ("TwoPorts", 4 * 24 - 4 + 12, (10, 12, 0.2, 3.0, 1.2)),                       # at the sill of the LOWER port
+                ("Split", 2 * 34, (2, 4, 0.5 * (0.6 + 0.1 * 1.5), 9.0, 1.5))]                 # the second level, halfway from the sill (0.6) to a tenth up: the sill's cut is two outlines
 # a free-standing sheet of 81 vertices in a checked group at dial 50, by fixture: the part, its tier's label, and the names its group's list holds
 SHEET = {"fx_two_sided_reduce": ("Screen", "STRUCTURE", lambda argv: names_of(argv[51])),
          "fx_two_sided_secondaries": ("Shield", "SECONDARIES", lambda argv: names_of(next(a for a in argv if a.startswith("secondariesreduce="))[len("secondariesreduce="):].rsplit("|", 1)[0]))}
@@ -126,11 +130,11 @@ for row in open(jobs, encoding="utf-8"):
             line = re.search(FLOOR_LINE % "Mesh_Turret", text)
             assert line, "no turret floor line for Mesh_Turret"
             closed, found, nfaces, at, rings, v0, v1 = line.groups()
-            # found open: the six with a floor and the Arch; rings: the Dome 3, the Cracked, LowPort, Forked and Arch 2 each, the Box none, the rest 1
-            assert (int(closed), int(found), int(nfaces), int(rings)) == (6, 7, sum(fl[0] for fl in floors), 3 + 4 * 2 + 5), "closed/found/faces/rings = %r" % ((closed, found, nfaces, rings),)
+            # found open: the nine with a floor and the Arch; rings: the Dome and TwoPorts 3 each, the Cracked, LowPort, Forked, Arch, Tub and Split 2 each, the Box none, the rest 1
+            assert (int(closed), int(found), int(nfaces), int(rings)) == (9, 10, sum(fl[0] for fl in floors), 2 * 3 + 6 * 2 + 5), "closed/found/faces/rings = %r" % ((closed, found, nfaces, rings),)
             assert int(v1) - int(v0) == sum(fl[1] for fl in floors), "the floors added %d vertices, their outlines hold %d points" % (int(v1) - int(v0), sum(fl[1] for fl in floors))
             want_at = sorted(100.0 * fl[2] / fl[4] for fl in floors); got_at = sorted(int(x) for x in at.split(","))
-            assert len(got_at) == 6 and all(w - 1.001 <= g <= w + 0.001 for g, w in zip(got_at, want_at)), "the floors' heights %r, expected the whole percents of %r" % (got_at, want_at)
+            assert len(got_at) == len(floors) and all(w - 1.001 <= g <= w + 0.001 for g, w in zip(got_at, want_at)), "the floors' heights %r, expected the whole percents of %r" % (got_at, want_at)
             mw = o.matrix_world; uvl = o.data.uv_layers.active.data
             shells = [[] for _ in FLOOR_SHAPES]
             for f in o.data.polygons:
@@ -148,14 +152,31 @@ for row in open(jobs, encoding="utf-8"):
                 assert all(n.z > 0 and n.z > 0.999 * n.length for f, pw, n in level), name + ": a floor face does not face up"
                 got_area = sum(n.length for f, pw, n in level) / 2
                 assert abs(got_area - area) < 2e-3, "%s: the floor's area is %.4f, the outline's %s" % (name, got_area, area)
+                # ONE colour: its own wall's material (the closed ends are Paint, the Horseshoe's wall Brass), and on every
+                # corner one UV - the middle of a wall face of this shell that the cut runs through (a corner below the
+                # level, a corner not below it); and no file normal: every corner looks straight up
+                wall_mat = "Brass" if name == "Horseshoe" else "Steel"
+                first = uvl[level[0][0].loop_indices[0]].uv.copy()
                 for f, pw, n in level:
-                    # the wall's material (the closed ends are Paint), and every corner a wall corner's UV: u a whole number of
-                    # panels, v the level under the cut (the image's v runs down: 1 - the level's number over the last's)
-                    assert o.material_slots[f.material_index].material.name.startswith("Steel"), name + ": a floor face is not in the wall's material"
+                    assert o.material_slots[f.material_index].material.name.startswith(wall_mat), name + ": a floor face is not in its wall's material " + wall_mat
                     for li in f.loop_indices:
-                        u, v = uvl[li].uv
-                        panels = 0.0 if name == "Forked" else u * (120 if name == "Cracked" else 8 if name == "Horseshoe" else 12)   # (the Forked's u is its own: only its v is held)
-                        assert abs(panels - round(panels)) < 1e-3 and abs(v - 1.0) < 1e-4, "%s: a floor corner's UV is (%.4f, %.4f), no wall corner's under the cut" % (name, u, v)
+                        assert (uvl[li].uv - first).length < 1e-6, "%s: the floor's corners carry different UVs, %r and %r" % (name, tuple(uvl[li].uv), tuple(first))
+                        cn = o.data.corner_normals[li].vector
+                        assert cn.z > 0.999, "%s: a floor corner's normal is (%.3f, %.3f, %.3f), not straight up" % (name, cn.x, cn.y, cn.z)
+                cut = [f for f, pw, n in faces if min(q.z for q in pw) < height - 1e-4 and max(q.z for q in pw) > height - 1e-4 and not all(abs(q.z - height) < 1e-3 for q in pw)]
+                mids = [sum((uvl[li].uv for li in f.loop_indices), first * 0) / len(f.loop_indices) for f in cut]
+                assert any((m - first).length < 1e-5 for m in mids), "%s: the floor's UV (%.4f, %.4f) is the middle of none of the %d wall faces the cut runs through" % (name, first.x, first.y, len(cut))
+                assert not any(o.material_slots[f.material_index].material.name.startswith("Paint") for f in cut), name + ": the cut runs through a closed end"
+                if name == "Dome":
+                    # the Dome's wall has a colour per vertex: the floor wears ONE of them, a wall corner's of a face the cut runs through
+                    ca = o.data.color_attributes
+                    assert len(ca) == 1, "the Turret mesh holds %d colour attributes, expected the Dome's one" % len(ca)
+                    def colour(f, k):
+                        return tuple(round(x, 4) for x in ca[0].data[f.loop_indices[k] if ca[0].domain == 'CORNER' else f.vertices[k]].color)
+                    worn = {colour(f, k) for f, pw, n in level for k in range(3)}
+                    assert len(worn) == 1, "the Dome's floor wears %d colours: %r" % (len(worn), sorted(worn)[:4])
+                    assert worn <= {colour(f, k) for f in cut for k in range(len(f.vertices))}, "the Dome's floor colour %r is no corner's of a wall face the cut runs through" % (worn,)
+                    assert len({colour(f, k) for f in cut for k in range(len(f.vertices))}) > 6, "the Dome's wall holds no colour per vertex: the check would hold nothing"
                 if name == "Horseshoe":
                     # inside the U: no floor over the notch (x 1..2 from z 1 up, about the outline's own middle at 1.5)
                     for f, pw, n in level:

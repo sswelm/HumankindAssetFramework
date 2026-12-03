@@ -455,12 +455,14 @@ def box_with_double(r, name, material):
     return len(r.meshes) - 1
 
 
-def can(r, name, materials, n=12, levels=(0.0, 0.4, 0.8, 1.2), radii=None, top=True, bottom=False, holes=(), inward=False, outline=None):
+def can(r, name, materials, n=12, levels=(0.0, 0.4, 0.8, 1.2), radii=None, top=True, bottom=False, holes=(), inward=False, outline=None, normals=False):
     """An upright shell (glTF y up) on materials[0]: between each two `levels` a ring of n wall panels (two triangles each)
     around the outline - a circle of radius 1, or `outline`, n points (x, z) counter-clockwise (x towards z), scaled per
     level by `radii` - with every ring's first vertex carried twice (the UV seam column: u = k / n, v = the level's number
     over the last's). `top` / `bottom` close an end with a fan from the outline's mean point on materials[1]; `holes` leaves
-    panels (ring, panel) out; `inward` winds every triangle the other way."""
+    panels (ring, panel) out; `inward` winds every triangle the other way; `normals` gives the wall file normals tilted 45
+    degrees up from the panels' own (so a corner that inherits a wall corner's normal data does not look straight up) and a
+    vertex colour of its own on every vertex (red rising with the vertex's number)."""
     ring = outline if outline is not None else [(math.cos(2 * math.pi * k / n), math.sin(2 * math.pi * k / n)) for k in range(n)]
     pos = []; uv = []; idx = []; rows = []
     for j, y in enumerate(levels):
@@ -490,8 +492,11 @@ def can(r, name, materials, n=12, levels=(0.0, 0.4, 0.8, 1.2), radii=None, top=T
     if inward:
         idx = [i for t in range(0, len(idx), 3) for i in (idx[t], idx[t + 2], idx[t + 1])]
         cap_idx = [i for t in range(0, len(cap_idx), 3) for i in (cap_idx[t], cap_idx[t + 2], cap_idx[t + 1])]
-    prims = [{"attributes": {"POSITION": r.b.accessor(pos, "f", "VEC3"), "TEXCOORD_0": r.b.accessor(uv, "f", "VEC2", minmax=False)},
-              "indices": r.b.accessor(idx, "H", "SCALAR", minmax=False), "material": materials[0]}]
+    wall_attrs = {"POSITION": r.b.accessor(pos, "f", "VEC3"), "TEXCOORD_0": r.b.accessor(uv, "f", "VEC2", minmax=False)}
+    if normals:
+        wall_attrs["NORMAL"] = r.b.accessor([_norm((p[0], math.hypot(p[0], p[2]), p[2])) for p in pos], "f", "VEC3", minmax=False)
+        wall_attrs["COLOR_0"] = r.b.accessor([(i / float(len(pos) - 1), .5, .25, 1.0) for i in range(len(pos))], "f", "VEC4", minmax=False)
+    prims = [{"attributes": wall_attrs, "indices": r.b.accessor(idx, "H", "SCALAR", minmax=False), "material": materials[0]}]
     if cap_idx:
         prims.append({"attributes": {"POSITION": r.b.accessor(cap_pos, "f", "VEC3"), "TEXCOORD_0": r.b.accessor(cap_uv, "f", "VEC2", minmax=False)},
                       "indices": r.b.accessor(cap_idx, "H", "SCALAR", minmax=False), "material": materials[1]})
@@ -829,10 +834,12 @@ def two_sided_fixtures(out, models):
     recipe(out, "fx_two_sided_secondaries", r.write(models, "fx_two_sided_secondaries"), [("Hull", 0, {}), ("Shield", 28, {})], sub="recipes_twosided", frames=4,
            secondariesTwoSided=True, secondariesReducePct=50.0)
     # THE TURRET FLOOR (2026-12-03, user: "regarding turret, I think they should always be closed if it's detected they
-    # are open on the underside so you won't see the deck"): eleven Turret parts, 4 apart along x, one for each thing the
+    # are open on the underside so you won't see the deck"): fourteen Turret parts, 4 apart along x, one for each thing the
     # rule decides (blender_two_sided_check.py holds each to this list; the Pennant is the Two-sided part that gives the
     # job its twosided= tag, the Turret parts join into the plain Mesh_Turret):
-    #   Dome       open below, two ports in its second ring (from 0.4 up): the floor at their sill
+    #   Dome       open below, two ports in its second ring (from 0.4 up): the floor at their sill. Its wall carries file
+    #              normals tilted 45 degrees and a colour per vertex: the floor takes none of the normals and ONE colour
+    #   (Horseshoe's wall is Brass, every other wall Steel: a floor wears its OWN wall's material)
     #   Inside     the same without ports, wound inside-out: the floor a tenth up, and facing UP all the same
     #   Cup        open ABOVE, closed below: its ring is no underside
     #   Plate      a lid 0.05 high, open below: a flat plate, no underside
@@ -841,32 +848,41 @@ def two_sided_fixtures(out, models):
     #   Box        closed all round: no ring
     #   Cracked    120 panels round, one panel of a ring 0.01 high missing (0.05 by 0.01): a crack, no opening to stay under
     #   LowPort    a port from 0.01 up, under a tenth of the height: the floor at its sill, the one level tried
-    #   Forked     a box 3 by 3 that splits, from 0.5 up, into two prongs with a ledge between them, a port in one prong
-    #              from 0.9: the cuts at the sill and halfway down are TWO outlines, the third - a tenth up - is one
+    #   Forked     a box 3 by 3 that splits, from 0.3 up, into two prongs with a ledge between them, a port in one prong
+    #              from 0.7: the cuts at the sill and halfway down are TWO outlines, the third - a tenth up - is one
     #   Arch       two legs under one roof: two openings underneath, each a third of the footprint - found open, but the
     #              other opening lies at the ring's own level, so there is no level to cut at: left open
-    r = Rig(); ma = r.material("Steel", (0.4, 0.4, 0.45)); mb = r.material("Paint", (0.3, 0.5, 0.7))
+    #   Tub        a ring wall open above AND below, no port (a gun tub): the open top lies in the upper half and is no
+    #              port, so the floor is a tenth up - not a lid on the top rim
+    #   TwoPorts   five levels, a port from 0.2 and another from 0.4: the floor at the sill of the LOWER one
+    #   Split      the Forked's shape splitting from 0.5 with its port from 0.6: the cut at the sill is two outlines, the
+    #              one HALFWAY down to a tenth is the floor
+    r = Rig(); ma = r.material("Steel", (0.4, 0.4, 0.45)); mb = r.material("Paint", (0.3, 0.5, 0.7)); mc = r.material("Brass", (0.7, 0.6, 0.2))
     r.node("Hull", mesh=r.mesh("Hull", at=(-2, -3.0, -.8), material=ma), scale=[4, 1, 1.6])
     horseshoe = [(0, 0), (3, 0), (3, 3), (2, 3), (2, 1), (1, 1), (1, 3), (0, 3)]
-    shapes = [("Dome", dict(holes=((1, 2), (1, 4)))), ("Inside", dict(inward=True)), ("Cup", dict(levels=(0.0, 0.5, 1.0), top=False, bottom=True)),
+    shapes = [("Dome", dict(holes=((1, 2), (1, 4)), normals=True)), ("Inside", dict(inward=True)), ("Cup", dict(levels=(0.0, 0.5, 1.0), top=False, bottom=True)),
               ("Plate", dict(levels=(0.0, 0.05))), ("Horseshoe", dict(n=8, levels=(0.0, 1.0), outline=[(x - 1.5, z - 1.5) for x, z in horseshoe])),
               ("Drain", dict(levels=(0.0, 0.5, 1.0), radii=(0.3, 1.0, 1.0))), ("Box", dict(levels=(0.0, 0.5, 1.0), bottom=True)),
               ("Cracked", dict(n=120, levels=(0.0, 0.3, 0.31, 0.8, 1.2), holes=((1, 5),))), ("LowPort", dict(levels=(0.0, 0.01, 0.5, 1.2), holes=((1, 3),))),
-              ("Forked", None), ("Arch", None)]
+              ("Forked", None), ("Arch", None), ("Tub", dict(top=False)), ("TwoPorts", dict(levels=(0.0, 0.2, 0.4, 0.6, 1.2), holes=((1, 2), (2, 7)))),
+              ("Split", None)]
     def wall(x0, z0, x1, z1, y0, y1, out):                  # an upright quad over the ground line (x0, z0) - (x1, z1), about the outline's middle at 1.5
         return ((x0 - 1.5, y0, z0 - 1.5), (x1 - 1.5, y0, z1 - 1.5), (x1 - 1.5, y1, z1 - 1.5), (x0 - 1.5, y1, z0 - 1.5), out)
     def slab(x0, x1, y, out):                               # a level quad x0..x1 over the whole depth
         return ((x0 - 1.5, y, -1.5), (x1 - 1.5, y, -1.5), (x1 - 1.5, y, 1.5), (x0 - 1.5, y, 1.5), out)
     L, R, F, B, UP, DOWN = (-1, 0, 0), (1, 0, 0), (0, 0, -1), (0, 0, 1), (0, 1, 0), (0, -1, 0)
-    forked = [wall(x, 0, x + 1, 0, 0.0, 0.5, F) for x in range(3)] + [wall(x, 3, x + 1, 3, 0.0, 0.5, B) for x in range(3)]
-    forked += [wall(0, 0, 0, 3, 0.0, 0.5, L), wall(3, 0, 3, 3, 0.0, 0.5, R), slab(1, 2, 0.5, UP)]
-    for x0, outer, inner in ((0, L, R), (2, R, L)):         # the prongs: x 0..1 and 2..3, three rings and a top each
-        xo, xi = (x0, x0 + 1) if x0 == 0 else (x0 + 1, x0)
-        for y0, y1 in ((0.5, 0.9), (0.9, 1.2), (1.2, 1.5)):
-            if not (x0 == 0 and y0 == 0.9):
-                forked.append(wall(xo, 0, xo, 3, y0, y1, outer))   # (the first prong's outer wall has its port from 0.9 to 1.2)
-            forked += [wall(xi, 0, xi, 3, y0, y1, inner), wall(x0, 0, x0 + 1, 0, y0, y1, F), wall(x0, 3, x0 + 1, 3, y0, y1, B)]
-        forked.append(slab(x0, x0 + 1, 1.5, UP))
+    def fork(split, port):                                  # a box 3 by 3 up to `split`, two prongs above it, a port from `port` to 1.2
+        quads = [wall(x, 0, x + 1, 0, 0.0, split, F) for x in range(3)] + [wall(x, 3, x + 1, 3, 0.0, split, B) for x in range(3)]
+        quads += [wall(0, 0, 0, 3, 0.0, split, L), wall(3, 0, 3, 3, 0.0, split, R), slab(1, 2, split, UP)]
+        for x0, outer, inner in ((0, L, R), (2, R, L)):     # the prongs: x 0..1 and 2..3, three rings and a top each
+            xo, xi = (x0, x0 + 1) if x0 == 0 else (x0 + 1, x0)
+            for y0, y1 in ((split, port), (port, 1.2), (1.2, 1.5)):
+                if not (x0 == 0 and y0 == port):
+                    quads.append(wall(xo, 0, xo, 3, y0, y1, outer))   # (the first prong's outer wall has its port)
+                quads += [wall(xi, 0, xi, 3, y0, y1, inner), wall(x0, 0, x0 + 1, 0, y0, y1, F), wall(x0, 3, x0 + 1, 3, y0, y1, B)]
+            quads.append(slab(x0, x0 + 1, 1.5, UP))
+        return quads
+    forked = fork(0.3, 0.7); split = fork(0.5, 0.6)
     arch = []
     for x0, outer, inner in ((0, L, R), (2, R, L)):         # the legs: x 0..1 and 2..3 from the ground to 1
         xo, xi = (x0, x0 + 1) if x0 == 0 else (x0 + 1, x0)
@@ -874,7 +890,8 @@ def two_sided_fixtures(out, models):
     arch += [slab(1, 2, 1.0, DOWN), wall(0, 0, 0, 3, 1.0, 1.5, L), wall(3, 0, 3, 3, 1.0, 1.5, R)]
     arch += [wall(x, 0, x + 1, 0, 1.0, 1.5, F) for x in range(3)] + [wall(x, 3, x + 1, 3, 1.0, 1.5, B) for x in range(3)] + [slab(x, x + 1, 1.5, UP) for x in range(3)]
     for i, (name, kw) in enumerate(shapes):
-        mesh = can(r, name, (ma, mb), **kw) if kw is not None else quad_shell(r, name, ma, forked if name == "Forked" else arch)
+        mesh = (can(r, name, (mc if name == "Horseshoe" else ma, mb), **kw) if kw is not None else
+                quad_shell(r, name, ma, {"Forked": forked, "Split": split, "Arch": arch}[name]))
         r.node(name, mesh=mesh, translation=[4.0 * i, 0.0, 0.0])
     r.node("Pennant", mesh=flat_grid(r, "Pennant", ma, 3, 3), translation=[-6.0, 3.0, 0.0])
     recipe(out, "fx_turret_floor", r.write(models, "fx_turret_floor"), [("Hull", 0, {})] + [(name, 2, {}) for name, kw in shapes] + [("Pennant", 25, {})],

@@ -137,13 +137,25 @@ switch.
 - **Where the floor goes:** not at the rim. A turret's rim is usually sunk into the deck (on the Barbaros 0.1 to 0.2
   units under the planks), and a floor there would lie under the deck. The floor is a level cut through the turret's
   own wall at the sill of its lowest gun port, flush with it. On a turret with a ring round its foot whose ports are
-  cut down to the ring, that is the ring's top. Without a port it lies a tenth of the turret's height up. It faces up
-  and wears the wall's colour at that height.
+  cut down to the ring, that is the ring's top. Without a port it lies a tenth of the shell's height above the open
+  rim.
+- **What counts as a port:** any other opening of the shell whose lowest point lies in the shell's lower half and
+  that is no crack (under 5 % of the height). An opening higher up - an open top, a hatch in the roof - is not a
+  port: a floor at its sill would be a lid on the turret. A gun tub, open above and below, gets its floor a tenth
+  up.
+- **Its colour:** one flat colour, the texture at the middle of one wall face the floor touches, in that wall's
+  material. It faces up and takes none of the wall's file normals.
 - **When no floor is made:** up to three heights are tried, from the sill downward. If the wall's outline there is
   more than one ring or cannot be cut into triangles at any of them, the turret is left open and the Console line
-  says so (`2 of 3 open underside(s) closed`).
+  says so (`2 of 3 open underside(s) closed`). A bottom ring the rule turns down is not counted at all, and the line
+  then reads `0 of 0`: a ring under a quarter of the footprint (a turret with a long barrel welded into the same
+  shell), a ring that climbs out of the bottom tenth (a gun slot cut down to the rim), and a shell whose every face
+  has a reversed twin (it has no open edge).
+- **Small parts too:** every shell of the Turret mesh is checked, so a bolt or vision block whose hidden underside
+  was deleted gets a floor of a few triangles nobody sees.
 - **The Console line:** `VEHICLE turret floor '<mesh>': 3 of 3 open underside(s) closed with 150 face(s) at 24, 24,
-  24% of the shell's height`.
+  24% of the shell's height; 10 open ring(s); 2141 -> 2297 verts` (one percentage per floor, counted from the
+  shell's lowest point).
 - **With the Turret 2-sided box:** the floor is made first, so the 2-sided pass no longer looks up into the turret
   from below. On the Barbaros the turret part then had 900 faces doubled where it had 1,576.
 - **Not on the source-skeleton fast path,** which exports the source geometry as it is.
@@ -155,7 +167,8 @@ switch.
 Measured on a copy of the Barbaros recipe through Blender, with the Turret 2-sided box on: all three domes closed with
 150 floor triangles at 24 % of their height, and the 2-sided pass doubling 676 fewer faces of the turret part. Rendered
 with one flat colour per mesh, from 30 and from 62 degrees above the horizon, the deck showed through both ports
-before and the turret's own floor, flush with the sill, after.
+before and the turret's own floor, flush with the sill, after. Rendered with its texture from straight above with
+the roof clipped away, each floor is one grey (texels 130, 128, 132 and 112, 109, 108).
 
 ### Two-sided for a whole group
 

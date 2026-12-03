@@ -4614,16 +4614,18 @@ def _two_sided_pass(targets, everything):
 # opening - the sill of its gun ports, which on a turret with a ring around its foot is the ring's top (user, after the
 # first floor lay 2 % under the sill: "the floor should be raised to the level of the turret ring, that way it should
 # cover the full surface") - or a tenth of the height above the ring when there is no other opening. Openings smaller
-# than 5 % of the height are cracks and do not count. A corner AT the level counts as above it, so the cut runs along
+# than 5 % of the height are cracks and do not count; neither does an opening whose lowest point lies in the shell's
+# UPPER HALF - an open top, a hatch in the roof: a floor at its sill is a lid on the turret (a gun tub got one on its
+# top rim, a roof with a hatch one in the roof's own plane). A corner AT the level counts as above it, so the cut runs along
 # the sill and under the opening, never through it: the camera, which looks down through a port, meets the floor flush
 # with the sill, before the deck or the inside of the far wall. The cut must be ONE closed outline the ear clipping can
 # cut up (one that crosses itself leaves it without an ear to start from). At the sill it may not be, so up to three
 # levels are tried, from the sill down to a tenth above the ring, and the first good cut is the floor; with none the
 # shell is left.
 # The outline is cut into triangles by ear clipping (_turret_floor_ears: any outline, a horseshoe too), on vertices of
-# its own, wound to face UP; each triangle takes its material from the wall face its first corner was cut from, and
-# each corner its data (UVs, colours) from the wall corner under it, so the floor wears the wall's colour at that
-# height. Always on, like the join: a turret closed underneath has no such ring and is left. Runs BEFORE the Two-sided
+# its own, wound to face UP. The floor is ONE colour: the wall face under the outline's first point gives the material,
+# the middle of its UVs is every corner's UV, and its corner there gives the corner colours and the vertices' data; the
+# wall's file normals are not taken (the floor is flat). Always on, like the join: a turret closed underneath has no such ring and is left. Runs BEFORE the Two-sided
 # pass, which then meets the floor instead of looking up into the shell from below, and after the inside-out fix, which
 # would judge the floor - an island of its own facing inward - by the hull's rule. Decided on exact positions, in
 # doubles; a cut's point is computed once per edge, from its lower-numbered position.
@@ -4728,7 +4730,7 @@ def _turret_floor(o):
             if _i == _i0:
                 break
         _rings.append((_chain, _ok, _find(_bound[_chain[0]][0])))
-    _floors = []; _at = []; _found = 0; _done = set()
+    _floors = []; _at = []; _found = 0; _done = set(); _shell = None
     for _ri in range(len(_rings)):
         _chain, _ok, _root = _rings[_ri]
         if not _ok or len(_chain) < 3 or _root in _done:
@@ -4760,6 +4762,8 @@ def _turret_floor(o):
                     if _p[_ax] > _hi[_ax]: _hi[_ax] = _p[_ax]
             if max(_hi[0] - _lo[0], _hi[1] - _lo[1], _hi[2] - _lo[2]) < 0.05 * _h:
                 continue                                    # a crack
+            if _lo[2] > _bx[4] + 0.5 * _h:
+                continue                                    # in the upper half: an open top or a hatch, no port - a floor at its sill is a lid
             if _zp is None or _lo[2] < _zp:
                 _zp = _lo[2]
         _zlo = _top + 0.1 * _h
@@ -4767,13 +4771,15 @@ def _turret_floor(o):
             _levels = [_zlo]
         else:
             _levels = [_zp, 0.5 * (_zp + _zlo), _zlo] if _zp > _zlo else [_zp]
+        if _shell is None:                                  # per shell its faces, in the mesh's order: made at the first open underside
+            _shell = {}
+            for _f in _bm.faces:
+                _shell.setdefault(_find(_kof[_f.loops[0].vert.index]), []).append(_f)
         for _zf in _levels:                                 # (a level at the ring itself - another opening reaching down to it - cuts no wall: no floor)
             # the cut: every face of the shell with corners on both sides of the level gives one piece, from the edge
             # that climbs through it (below -> not below) to the edge that comes back down
             _segs = {}; _order = []; _bad = False
-            for _f in _bm.faces:
-                if _find(_kof[_f.loops[0].vert.index]) != _root:
-                    continue
+            for _f in _shell[_root]:
                 _lu = None; _ld = None; _cross = 0
                 for _l in _f.loops:
                     _ba = _wk[_kof[_l.vert.index]][2] < _zf; _bb = _wk[_kof[_l.link_loop_next.vert.index]][2] < _zf
@@ -4849,12 +4855,27 @@ def _turret_floor(o):
             _floors.append((_tris, _lp, _src)); _at.append(int(100.0 * (_zf - _bx[4]) / _h))
             break
     _v0 = len(_bm.verts); _nf = 0
+    _uvl = list(_bm.loops.layers.uv); _cll = list(_bm.loops.layers.color) + list(_bm.loops.layers.float_color)
     for _tris, _lp, _src in _floors:
-        _nv = [_bm.verts.new(_lp[_q], _src[_q].vert) for _q in range(len(_lp))]
+        # ONE colour for the whole floor: the wall face under the outline's first point gives the material, the middle of
+        # its UVs every corner's UV, its corner there the corner colours and its vertex every vertex's data (weights,
+        # point colours). (A corner's own wall UV on each floor corner stretched the floor's triangles across the atlas,
+        # from island to island: a Barbaros floor spanned 0.24 of its texture's area, grey there by luck.) The file's
+        # normals are NOT taken: the floor is flat and faces up.
+        _one = _src[0]; _wf = _one.face; _mid = []
+        _nv = [_bm.verts.new(_lp[_q], _one.vert) for _q in range(len(_lp))]
+        for _ly in _uvl:
+            _su = 0.0; _sv = 0.0
+            for _l in _wf.loops:
+                _su += _l[_ly].uv.x; _sv += _l[_ly].uv.y
+            _mid.append((_su / len(_wf.loops), _sv / len(_wf.loops)))
         for _a, _b, _c in _tris:
-            _nfc = _bm.faces.new((_nv[_a], _nv[_b], _nv[_c]), _src[_a].face)
-            for _nl, _q in zip(_nfc.loops, (_a, _b, _c)):
-                _nl.copy_from(_src[_q])
+            _nfc = _bm.faces.new((_nv[_a], _nv[_b], _nv[_c]), _wf)
+            for _nl in _nfc.loops:
+                for _ly, _uvm in zip(_uvl, _mid):
+                    _nl[_ly].uv = _uvm
+                for _ly in _cll:
+                    _nl[_ly] = _one[_ly]
             _nf += 1
     _v1 = len(_bm.verts)
     if _floors:

@@ -261,10 +261,11 @@ public static partial class BlenderVehicleRig
     /// quarter of its footprint box, on a shell that is no flat plate - gets a FLOOR: a level cut through its wall AT the lowest
     /// point of its lowest other opening, the sill of its ports (cracks under 5 % of the height do not count; a tenth up without
     /// one; up to three levels tried, the first whose cut is one closed outline the ear clipping can cut up), cut into triangles by TurretFloorEars on vertices of its
-    /// own, facing up, each triangle's material from the wall face its first corner was cut from and each corner's data from the wall
-    /// corner under it. The script's function line for line: exact positions as keys, doubles, the same walks in the same order;
+    /// own, facing up; an opening whose lowest point lies in the shell's upper half - an open top, a hatch - is no port (a floor at
+    /// its sill is a lid). The floor is ONE colour: the wall face under the outline's first point gives the material, the middle of
+    /// its UVs every corner's UV, its corner there the corner colours and its vertex the vertices' data; the file's normals are not taken. The script's function line for line: exact positions as keys, doubles, the same walks in the same order;
     /// bm.verts.new(co, example) and bm.faces.new(verts, example) as BM_vert_create / BM_face_create_verts make them (the edges
-    /// ensured (v2 v0), (v0 v1), (v1 v2)), loop.copy_from as Layers.CopyLoop. A mesh with no floor is not written back.</summary>
+    /// ensured (v2 v0), (v0 v1), (v1 v2)). A mesh with no floor is not written back.</summary>
     static void TurretFloor(BlenderRigAnim.Stage1 s, BlenderRigAnim.SceneObject o, Action checkpoint)
     {
         checkpoint?.Invoke();
@@ -346,6 +347,7 @@ public static partial class BlenderVehicleRig
             rings.Add((chain, ok, Find(bound[chain[0]].a)));
         }
         var floors = new List<(List<(int a, int b, int c)> tris, List<double[]> lp, List<int> src)>(); var at = new List<int>(); int found = 0; var done = new HashSet<int>();
+        Dictionary<int, List<int>> shell = null;   // per shell its faces, in the mesh's order: made at the first open underside
         for (int ri = 0; ri < rings.Count; ri++)
         {
             checkpoint?.Invoke();
@@ -376,21 +378,33 @@ public static partial class BlenderVehicleRig
                     for (int ax = 0; ax < 3; ax++) { if (p[ax] < lo[ax]) lo[ax] = p[ax]; if (p[ax] > hi[ax]) hi[ax] = p[ax]; }
                 }
                 if (Math.Max(hi[0] - lo[0], Math.Max(hi[1] - lo[1], hi[2] - lo[2])) < 0.05 * h) continue;   // a crack
+                if (lo[2] > bx[4] + 0.5 * h) continue;   // in the upper half: an open top or a hatch, no port - a floor at its sill is a lid
                 if (!hasZp || lo[2] < zp) { zp = lo[2]; hasZp = true; }
             }
             double zlo = top + 0.1 * h; double[] levels;
             if (!hasZp) levels = new[] { zlo };
             else levels = zp > zlo ? new[] { zp, 0.5 * (zp + zlo), zlo } : new[] { zp };   // at the sill itself: a corner AT the level counts as above it
+            if (shell == null)
+            {
+                shell = new Dictionary<int, List<int>>();
+                for (int f = 0; f < bm.FaceCount; f++)
+                {
+                    if ((f & 127) == 0) checkpoint?.Invoke();
+                    int r = Find(kof[bm.LV[bm.FLFirst[f]]]);
+                    if (!shell.TryGetValue(r, out var fl)) shell[r] = fl = new List<int>();
+                    fl.Add(f);
+                }
+            }
+            var own = shell[root];
             foreach (double zf in levels)   // (a level at the ring itself - another opening reaching down to it - cuts no wall: no floor)
             {
                 // the cut: every face of the shell with corners on both sides of the level gives one piece, from the edge that
                 // climbs through it (below -> not below) to the edge that comes back down
                 var segs = new Dictionary<long, (int lu, long kd)>(); var order = new List<long>(); bool bad = false;
-                for (int f = 0; f < bm.FaceCount; f++)
+                for (int fi = 0; fi < own.Count; fi++)
                 {
-                    if ((f & 127) == 0) checkpoint?.Invoke();
-                    int l0 = bm.FLFirst[f], l = l0;
-                    if (Find(kof[bm.LV[l0]]) != root) continue;
+                    if ((fi & 127) == 0) checkpoint?.Invoke();
+                    int l0 = bm.FLFirst[own[fi]], l = l0;
                     int lu = BMesh.None, ld = BMesh.None, cross = 0;
                     do
                     {
@@ -469,12 +483,23 @@ public static partial class BlenderVehicleRig
         foreach (var (tris, lp, src) in floors)
         {
             checkpoint?.Invoke();
+            // ONE colour for the whole floor: the wall face under the outline's first point gives the material, the middle of its
+            // UVs (summed in doubles in the face's corner order, stored as floats) every corner's UV, its corner there the corner
+            // colours and its vertex every vertex's data. The file's normals are NOT taken: a new corner's shorts are 0, the
+            // corner's own normal.
+            int one = src[0], wf = bm.LF[one], example = bm.LV[one];   // bm.verts.new(co, example): the double coordinates stored as float32, the example's weights and point colours
             var nv = new int[lp.Count];
             for (int q = 0; q < lp.Count; q++)
             {
-                int example = bm.LV[src[q]];   // bm.verts.new(co, example): the double coordinates stored as float32, the example's weights and point colours
                 nv[q] = bm.VertCreate((float)lp[q][0], (float)lp[q][1], (float)lp[q][2]); vs.Add(example);
                 for (int i = 0; i < layers.PointColor.Count; i++) { var a = layers.PointColor[i]; Array.Copy(a, 4 * example, a, 4 * nv[q], 4); }
+            }
+            var mid = new float[layers.Uv.Count][];
+            for (int i = 0; i < layers.Uv.Count; i++)
+            {
+                var u = layers.Uv[i]; double su = 0.0, sv = 0.0; int cnt = 0, l0 = bm.FLFirst[wf], l = l0;
+                do { su += u[2 * l]; sv += u[2 * l + 1]; cnt++; l = bm.LNext[l]; } while (l != l0);
+                mid[i] = new[] { (float)(su / cnt), (float)(sv / cnt) };
             }
             foreach (var (ta, tb, tc) in tris)
             {
@@ -486,8 +511,14 @@ public static partial class BlenderVehicleRig
                     if (e == BMesh.None) e = bm.EdgeCreate(vtri[kPrev], vtri[k]);
                     etri[kPrev] = e;
                 }
-                bm.FaceCreate(vtri, etri, 3, bm.LF[src[ta]], slots);
-                layers.CopyLoop(src[ta], slots[0]); layers.CopyLoop(src[tb], slots[1]); layers.CopyLoop(src[tc], slots[2]);
+                bm.FaceCreate(vtri, etri, 3, wf, slots);
+                foreach (int slot in slots)
+                {
+                    layers.EnsureLoop(slot);
+                    for (int i = 0; i < layers.Uv.Count; i++) { layers.Uv[i][2 * slot] = mid[i][0]; layers.Uv[i][2 * slot + 1] = mid[i][1]; }
+                    foreach (var c in layers.CornerColor) for (int k = 0; k < 4; k++) c[4 * slot + k] = c[4 * one + k];
+                    if (layers.CustomNormal != null) { layers.CustomNormal[2 * slot] = 0; layers.CustomNormal[2 * slot + 1] = 0; }
+                }
                 nf++;
             }
         }

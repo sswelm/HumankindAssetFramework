@@ -1802,8 +1802,23 @@ dismissed.
 
 ## Vehicle Lab — the turret floor, left open (2026-12-03)
 
-- **Seen in renders, not in the game.** The floor on the Barbaros was judged in Blender renders with backface culling
-  (one colour per mesh, the game's lowest camera angle), not in Unity or in game.
+- **Seen in renders and in the user's Unity, not in the game.** The floor on the Barbaros was judged in Blender renders
+  with backface culling. The user looked at the sill-level floor in their Unity on 2026-12-03 ("looks good"); that
+  version still had a UV per corner. The one-colour floor (2026-12-04) was judged in a textured Blender render only.
+- **One colour is one texel.** The middle of one wall face; a face that happens to carry a rust streak or a painted
+  line colours the whole floor with it. Nothing averages the wall.
+- **An opening above the shell's half is never a port.** A turret whose only gun port starts above the half gets its
+  floor a tenth up, not at the sill; if its rim is sunk deeper than that, the deck still shows through the port.
+- **Small shells get floors.** A bolt or vision block with its hidden underside deleted is a shell open underneath:
+  it gets a floor nobody sees (400 such boxes: 800 triangles), after the Turret reduce dial has run, and the Console
+  line carries one percentage per floor. A size rule against the mesh's largest shell would stop it; none is made.
+- **`0 of 0` hides turned-down rings.** A bottom ring under a quarter of the footprint (a barrel welded into the
+  shell out to several radii), one that leaves the bottom tenth (a gun slot cut down to the rim), a shell with a
+  reversed twin on every face, and a zero-area triangle on the rim all read `0 of 0`; the line does not say a ring
+  was looked at and refused. None gives a wrong floor (review of the PR, on rebuilt shapes).
+- **Sliver triangles.** The straight-line rule drops a point when the sine of its turn is under a millionth; a point
+  just over it stays. The Barbaros' first floor holds two triangles of about a millionth of a unit in area, and one
+  of their vertices exports a normal that is not up. Too small to see; not removed.
 - **Only the Turret role.** A gun shield or a casemate marked Gun, Secondaries or Structure that is open underneath
   gets no floor. The rule is not role-specific; it runs where `_on_turret` names the mesh.
 - **The floor's height is a rule, not a measurement.** At the sill of the lowest opening, or a tenth up. A turret

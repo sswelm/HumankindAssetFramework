@@ -15,7 +15,16 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
     there would be under the deck. It is a level cut through the turret's own wall at the sill of the lowest gun
     port, flush with it (user, on the first version, which lay a little lower: "the floor should be raised to the
     level of the turret ring, that way it should cover the full surface"). Without a port: a tenth of the height up.
-    It faces up, in the wall's colour.
+  - **An opening in the shell's upper half is no port** (an open top, a hatch in the roof): a floor at its sill is a
+    lid. The first pushed version took any opening; a gun tub got its floor on its top rim and a roof with a hatch
+    got one in the roof's own plane (found by the review of the PR, on rebuilt shapes; the Barbaros has neither).
+  - **The floor is one flat colour:** the texture at the middle of one wall face it touches, in that wall's material,
+    facing up, without the wall's file normals. The first pushed version gave each floor corner the UV of the wall
+    corner under it, which stretched the floor's triangles across the atlas: each of the Barbaros' two larger floors spanned
+    0.24 of its texture's area (grey there, so it passed for a floor), and on a fixture with file normals a floor corner
+    looked 40 degrees off straight up.
+  - **Each shell is cut from its own faces only.** A turret of 53,000 triangles carrying 400 small boxes open
+    underneath took 6.6 s in this step and takes 0.25 s (Blender 5.1, measured); the output is the same.
   - **Measured on a copy of the Barbaros recipe** (through Blender, outside Unity): 3 of 3 domes closed with 150
     triangles at 24 % of their height. With the Turret 2-sided box on, that pass then doubled 900 faces of the
     turret part where it had doubled 1,576. Rendered with one colour per mesh from 30 and 62 degrees above the
