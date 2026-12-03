@@ -95,4 +95,18 @@ public class VehicleRigNamesFileTests
         args = BlenderVehicleRig.ParseArgs(argv);
         Assert.Null(args.Unsupported); Assert.Contains("bad pivot", args.NamesDie);
     }
+
+    [Fact]
+    public void Default_two_sided_targets_are_not_marked_for_artifact_retention()
+    {
+        var argv = Argv("twosided=Icosphere.Helper;Icosphere.Explicit;Icosphere.Structure",
+            "twosidedunmarked=Icosphere.Helper;Icosphere.Structure");
+        argv[51] = "Icosphere.Structure";
+        var args = BlenderVehicleRig.ParseArgs(argv);
+
+        Assert.Equal(new[] { "Icosphere.Helper", "Icosphere.Explicit", "Icosphere.Structure" }, args.Names["twosided"]);
+        Assert.DoesNotContain("Icosphere.Helper", args.Marked);
+        Assert.Contains("Icosphere.Explicit", args.Marked);
+        Assert.Contains("Icosphere.Structure", args.Marked);
+    }
 }

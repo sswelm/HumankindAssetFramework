@@ -405,7 +405,7 @@ class ChainTierGuard(unittest.TestCase):
         cha = SOURCE.index('_tagged_names_pct(argv, "chainreduce")')
         two = SOURCE.index('a.startswith("twosided=")')
         self.assertLess(rai, cha); self.assertLess(cha, two)
-        self.assertIn("chain_names, deck_names, twosided_names):", SOURCE)   # DECK joined after CHAIN 2026-11-27
+        self.assertIn("chain_names, deck_names):", SOURCE)   # DECK joined after CHAIN 2026-11-27
         self.assertIn('("RAILING", railing_names, railing_reduce), ("CHAIN", chain_names, chain_reduce), ("STRUCTURE"', SOURCE)
         self.assertIn('_weld = _rlabel not in ("RIGGING", "SHROUD", "RAILING", "CHAIN")', SOURCE)
 
@@ -424,7 +424,7 @@ class DeckTierGuard(unittest.TestCase):
         dck = SOURCE.index('_tagged_names_pct(argv, "deckreduce")')
         two = SOURCE.index('a.startswith("twosided=")')
         self.assertLess(cha, dck); self.assertLess(dck, two)
-        self.assertIn("chain_names, deck_names, twosided_names):", SOURCE)
+        self.assertIn("chain_names, deck_names):", SOURCE)
         self.assertIn('("BODY", body_names, body_reduce), ("DECK", deck_names, deck_reduce), ("OAR"', SOURCE)
         self.assertIn('_weld = _rlabel not in ("RIGGING", "SHROUD", "RAILING", "CHAIN")', SOURCE)   # DECK is not among them: it welds
 
@@ -496,8 +496,13 @@ class TwoSidedRoleGuard(unittest.TestCase):
     def test_the_tag_is_optional_and_its_names_are_marked(self):
         self.assertIn('_tsarg = next((a for a in argv if a.startswith("twosided=")), None)', SOURCE)
         self.assertIn('twosided_names = namelist(_tsarg[9:]) if _tsarg is not None and _tsarg[9:].strip() else []', SOURCE)
-        marked = SOURCE[SOURCE.index("_role_marked = set()"):]
-        self.assertIn("twosided_names):", marked[:marked.index("_role_marked.update(_rl)")])
+        block = SOURCE[SOURCE.index("_role_marked = set()"):SOURCE.index("for _fo in mesh_objects():")]
+        role_loop = ast.parse(block).body[1]
+        env = {n.id: [] for n in role_loop.iter.elts}
+        env.update(body_names=["Explicit body"], twosided_names=["Two-sided role", "Default helper", "Explicit body"],
+                   twosided_unmarked={"Default helper", "Explicit body"})
+        exec(block, env)
+        self.assertEqual({"Explicit body", "Two-sided role"}, env["_role_marked"])
 
     def test_a_marked_part_keeps_its_own_mesh_and_both_older_passes_leave_it(self):
         self.assertIn('_k = "__two__" + o.name', SOURCE)

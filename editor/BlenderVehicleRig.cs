@@ -242,8 +242,21 @@ public static partial class BlenderVehicleRig
             try { a.Names["twosided"] = NameList(two.Substring(9)); }
             catch (Exception e) when (NamesFileException(e)) { a.Unsupported = TwoSidedLeave; }
         }
-        // _role_marked: every role list but ignore (the tagged shroud/window/railing/chain/deck lists too); static tracks are emptied before it is built
-        foreach (var kv in a.Names) if (kv.Key != "ignore" && kv.Key != "default" && !(kv.Key == "tracks" && a.TracksStatic)) a.Marked.UnionWith(kv.Value);
+        // The Default checkbox targets geometry without marking it as a role. Keep the artifact check in charge of those names.
+        const string unmarkedTag = "twosidedunmarked=";
+        var unmarkedTwoSided = new HashSet<string>(StringComparer.Ordinal);
+        string unmarked = argv.FirstOrDefault(x => x.StartsWith(unmarkedTag, StringComparison.Ordinal));
+        if (unmarked != null && PyNonBlank(unmarked.Substring(unmarkedTag.Length)) &&
+            a.NamesDie == null && a.Unsupported == null && a.TagError == null)
+        {
+            try { unmarkedTwoSided.UnionWith(NameList(unmarked.Substring(unmarkedTag.Length))); }
+            catch (Exception e) when (NamesFileException(e)) { a.Unsupported = TwoSidedLeave; }
+        }
+        foreach (var kv in a.Names)
+        {
+            if (kv.Key == "ignore" || kv.Key == "default" || (kv.Key == "tracks" && a.TracksStatic)) continue;
+            a.Marked.UnionWith(kv.Key == "twosided" ? kv.Value.Where(n => !unmarkedTwoSided.Contains(n)) : kv.Value);
+        }
         string m2 = argv.FirstOrDefault(x => x.StartsWith("merge2=", StringComparison.Ordinal));
         if (m2 != null) a.Merge2 = m2.Substring(7);
         // the exits before the import, in the script's order: bright=, then flagfold=

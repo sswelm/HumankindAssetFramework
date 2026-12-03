@@ -69,6 +69,10 @@ static class VehicleRigJobs
                 string two = Path.Combine(dir, key + "_twosidedparts.txt").Replace('\\', '/');
                 if (twoSided.Length > 0) { File.WriteAllLines(two, twoSided, new UTF8Encoding(false)); a.twoSidedFile = two; }
                 else { if (File.Exists(two)) File.Delete(two); a.twoSidedFile = null; }
+                var unmarked = VehicleRigArgLine.TwoSidedUnmarkedNames(r);
+                string unmarkedPath = Path.Combine(dir, key + "_twosidedunmarked.txt").Replace('\\', '/');
+                if (unmarked.Length > 0) { File.WriteAllLines(unmarkedPath, unmarked, new UTF8Encoding(false)); a.twoSidedUnmarkedFile = unmarkedPath; }
+                else if (File.Exists(unmarkedPath)) File.Delete(unmarkedPath);
                 var placement = VehicleRigArgLine.PlacementLines(r);
                 string tx = Path.Combine(dir, key + "_parttx.txt").Replace('\\', '/');
                 if (placement.Length > 0) { File.WriteAllLines(tx, placement, new UTF8Encoding(false)); a.partTxFile = tx; }

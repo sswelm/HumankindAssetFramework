@@ -712,6 +712,20 @@ def two_sided_fixtures(out, models):
     r.node("Hull", mesh=r.mesh("Hull", at=(-2, .7, -.8), material=ma), scale=[4, 1, 1.6])
     r.node("Screen", mesh=flat_grid(r, "Screen", ma, 9, 9, bump=0.05), translation=[0., 3., 0.])
     recipe(out, "fx_two_sided_reduce", r.write(models, "fx_two_sided_reduce"), [("Hull", 0, {}), ("Screen", 16, {})], sub="recipes_twosided", frames=4, structureTwoSided=True, structureReducePct=50.0)
+    # Skin keeps a bone-shape candidate through import. The flatten must still purge it when only the Default
+    # checkbox selects it, while an explicit role protects the other sphere and the real sheet remains a target.
+    r = Rig(); arm, _, _, skin, mat = rigged(r)
+    for name, x in (("Icosphere.Helper", 3.0), ("Icosphere.Marked", 6.0)):
+        mesh = icosahedron(r, name)
+        prim = r.meshes[mesh]["primitives"][0]
+        prim["material"] = mat
+        prim["attributes"]["JOINTS_0"] = r.b.accessor([(0, 0, 0, 0)] * 12, "H", "VEC4", minmax=False)
+        prim["attributes"]["WEIGHTS_0"] = r.b.accessor([(1, 0, 0, 0)] * 12, "f", "VEC4", minmax=False)
+        r.node(name, arm, mesh=mesh, skin=skin, translation=[x, 0.0, 0.0])
+    r.node("Icosphere.Sheet", mesh=flat_grid(r, "Sheet", mat, 5, 5), translation=[9.0, 0.0, 0.0])
+    recipe(out, "fx_two_sided_artifact", r.write(models, "fx_two_sided_artifact"),
+           [("Body", 0, {}), ("Icosphere.Helper", 4, {}), ("Icosphere.Marked", 25, {}), ("Icosphere.Sheet", 4, {})],
+           sub="recipes_twosided", frames=4, defaultTwoSided=True)
     # A whole-model ray bias used to jump through these closed solids and double their faces.
     # The thin slab also catches a bias based only on the face's edge length.
     for key, scale in (("fx_two_sided_small", [.001, .001, .001]), ("fx_two_sided_thin", [1., 1., .0001])):

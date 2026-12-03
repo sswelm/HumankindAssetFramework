@@ -150,8 +150,10 @@ What a checked box does at Generate:
   Detail boxes together (five parts, 73,128 vertices) took a Generate through Blender from 14 s to 74 s and added
   2,340 triangles to 187,423.
 - A checked box alone enables Generate. On the source-skeleton fast path the boxes do nothing, like the dials.
+- The Default box keeps the usual importer placeholder check. When a Default part has an Icosphere name,
+  this check needs the current `Tools~/vehicle_rig.py` on the Blender backend.
 
-Four things to know before checking the box of a large group (Body, Default):
+Three things to know before checking the box of a large group (Body, Default):
 
 - **Time.** Generate stops at five minutes. With the Body and Default boxes checked, the pass's stage took Blender
   145 s on the España (14 parts; 20 s without) and 208 s on the Khelandion (7 parts; 3 s without), four Blender runs
@@ -164,9 +166,6 @@ Four things to know before checking the box of a large group (Body, Default):
   there, so an opted-in group loses its hidden faces (a hull's bottom). The two-sided pass looks from every direction,
   also from below, and then finds the back of the remaining shell through the opening. Nothing becomes see-through,
   but more is doubled than shows. This was reasoned from the two rules, not measured.
-- **The Default box keeps a bone-shape placeholder.** A skinned `Icosphere` the importer left in the source is listed
-  as a Default part and normally removed at Generate. Named in a checked Default group it counts as marked and ships.
-  Mark it **Ignore**.
 
 The box is saved with the recipe. The **Two-sided** role stays for one part on its own, and every recipe that uses
 it works as before.

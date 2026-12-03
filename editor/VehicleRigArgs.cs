@@ -42,6 +42,9 @@ public sealed class VehicleRigArgs
     /// Null when no part is two-sided: the tag is absent, so such a recipe keeps its argument line. Not the role's own
     /// names file (namesFiles["twosided"]): that one is read back as "the role of this part" and lists the role alone.</summary>
     public string twoSidedFile;
+    /// <summary>Default targets that look like possible bone-shape placeholders by name. Their geometry still
+    /// decides whether the rig keeps them, as it would without the group checkbox.</summary>
+    public string twoSidedUnmarkedFile;
     /// <summary>A part is marked Chain: the chainreduce= tag (its names file and the dial) is sent only then, so a recipe
     /// without the role keeps its argument line.</summary>
     public bool chainMarked;
@@ -112,6 +115,7 @@ public static class VehicleRigArgLine
         if (a.chainMarked) Q("chainreduce=" + Names(a, "chain") + "|" + F1(a.chainReducePct));   // only when a part is marked, like twosided= (2026-11-25): every other recipe keeps its line
         if (a.deckMarked) Q("deckreduce=" + Names(a, "deck") + "|" + F1(a.deckReducePct));   // the same: only when a part is marked Deck (2026-11-27)
         if (a.twoSidedFile != null) Q("twosided=@" + a.twoSidedFile);   // only when a part is two-sided, by its role or by its group's box: every other recipe keeps its line (2026-11-14; the groups 2026-12-03)
+        if (a.twoSidedFile != null && a.twoSidedUnmarkedFile != null) Q("twosidedunmarked=@" + a.twoSidedUnmarkedFile);
         if (a.treadMode == 1 && !a.tracksStatic && a.spinEnabled) Q("treadmode=links");   // absent = the conveyor, as every recipe before 2026-11-10
         if (a.wheelCentre == 1 && !a.fast) Q("wheelcentre=area");   // absent = the box centre, as every recipe before 2026-11-23; never on the fast path, which places no wheel bone
         if (a.partTxFile != null) Q("parttx=@" + a.partTxFile);
@@ -189,6 +193,13 @@ public static class VehicleRigArgLine
 
     /// <summary>The names of every two-sided part among the active list, in the recipe's order - the twosided= file's lines.</summary>
     public static string[] TwoSidedNames(Recipe r) => r.ActiveParts.Where(p => IsTwoSided(p.role, r.FastPath, r.twoSidedGroups)).Select(p => p.name).ToArray();
+
+    public static bool IsTwoSidedUnmarked(int role, string name)
+        => role == RoleOfNamesFile["default"] && name != null &&
+            (name.StartsWith("Icosphere", StringComparison.Ordinal) || name.StartsWith("B_Icosphere", StringComparison.Ordinal));
+
+    public static string[] TwoSidedUnmarkedNames(Recipe r) => r.ActiveParts.Where(p =>
+        IsTwoSided(p.role, r.FastPath, r.twoSidedGroups) && IsTwoSidedUnmarked(p.role, p.name)).Select(p => p.name).ToArray();
 
     public static bool IsPlaced(RecipePart p) => p.offX * p.offX + p.offY * p.offY + p.offZ * p.offZ > 1e-10f ||
         (p.scaleX - 1f) * (p.scaleX - 1f) + (p.scaleY - 1f) * (p.scaleY - 1f) + (p.scaleZ - 1f) * (p.scaleZ - 1f) > 1e-10f;

@@ -185,6 +185,8 @@ public class VehicleLabWindow : EditorWindow
     HashSet<int> TwoSidedGroupRoles() => new HashSet<int>(VehicleRigArgLine.TwoSidedGroups.Select(g => g.role).Where(r => GroupTwoSided((Role)r)));
     /// <summary>Every two-sided part of a list: the Two-sided role's and, on the mesh path, those of the checked groups (the one rule: VehicleRigArgLine.IsTwoSided).</summary>
     IEnumerable<Part> TwoSidedParts(IEnumerable<Part> src) { var groups = TwoSidedGroupRoles(); bool fast = FastPath; return src.Where(p => VehicleRigArgLine.IsTwoSided((int)p.role, fast, groups)); }
+    string[] TwoSidedUnmarkedNames(IEnumerable<Part> src) => TwoSidedParts(src)
+        .Where(p => VehicleRigArgLine.IsTwoSidedUnmarked((int)p.role, p.name)).Select(p => p.name).ToArray();
     // SAIL IDLE FOLD (2026-09-09, vanilla parity): at idle the canvas FOLDS at the yard — visible brailed-up
     // cloth like the vanilla triaconter's — instead of flipping below the keel. Rotation-only by construction
     // (Sail->SailF1..F3 accordion; scale curves are the AW101 trap), rigging stays standing on the root
@@ -408,13 +410,21 @@ public class VehicleLabWindow : EditorWindow
     float ReduceDialOf(Role r) => r == Role.Rigging ? riggingReducePct : r == Role.Structure ? structureReducePct
                                 : r == Role.Body ? bodyReducePct : r == Role.Oar ? oarReducePct : r == Role.Sail ? sailReducePct
                                 : r == Role.Rudder ? rudderReducePct : r == Role.Wheel ? wheelReducePct : r == Role.Flip ? flipReducePct : r == Role.Preserve ? preserveReducePct : r == Role.Detail ? detailReducePct : r == Role.Default ? defaultReducePct : r == Role.Shroud ? shroudReducePct : r == Role.Turret ? turretReducePct : r == Role.Gun ? gunReducePct : r == Role.Window ? windowReducePct : r == Role.Railing ? railingReducePct : r == Role.Chain ? chainReducePct : r == Role.Deck ? deckReducePct : 0f;
-    /// <summary>A Generate about to run in Blender while a marked part's dial is below zero: the refusal when the script Blender
-    /// would run has no ADD pass (VehicleLabRules.AddPassScriptRefusal), else null.</summary>
-    string AddPassScriptRefusal(IEnumerable<Part> src)
+    /// <summary>Explain when the project's Blender script predates a requested geometry option.</summary>
+    string GenerateScriptRefusal(IEnumerable<Part> src, bool hasTwoSidedUnmarked)
     {
-        if (!src.Any(p => ReduceDialOf(p.role) < 0f && DialActive(p.role, ReduceDialOf(p.role)))) return null;
+        bool adds = !FastPath && src.Any(p => ReduceDialOf(p.role) < 0f && DialActive(p.role, ReduceDialOf(p.role)));
+        if (!adds && !hasTwoSidedUnmarked) return null;
         string script = HafPackageContext.ToolPath("vehicle_rig.py");
-        try { return VehicleLabRules.AddPassScriptRefusal(script, File.Exists(script) ? File.ReadAllText(script) : null, FastPath); }
+        try
+        {
+            if (!File.Exists(script)) return null;
+            string source = File.ReadAllText(script);
+            if (hasTwoSidedUnmarked && !source.Contains("twosidedunmarked="))
+                return "The Blender script at " + script + " is too old to distinguish Default 2-sided targets from explicit roles. " +
+                    "Update it from the package's Tools~/vehicle_rig.py, or pick the C# Generate backend.";
+            return adds ? VehicleLabRules.AddPassScriptRefusal(script, source) : null;
+        }
         catch (IOException) { return null; }   // unreadable: the run reports it
     }
     const string AddDialTip = "\n\nNEGATIVE = ADD vertices instead (for a model that was optimised too far: a dome of flat panels, an " +
@@ -3161,6 +3171,10 @@ public class VehicleLabWindow : EditorWindow
         var twoSidedNames = TwoSidedParts(src).Select(p => p.name).ToArray();
         if (twoSidedNames.Length > 0) File.WriteAllLines(twoSidedPartsFile, twoSidedNames);
         else { try { if (File.Exists(twoSidedPartsFile)) File.Delete(twoSidedPartsFile); } catch { } twoSidedPartsFile = null; }   // none: no tag, and no stale list beside the output (one that cannot be deleted is harmless: nothing reads it without the tag)
+        string twoSidedUnmarkedFile = Path.Combine(projRoot, prevDir, baseName + "_twosidedunmarked.txt").Replace('\\', '/');
+        var unmarkedTwoSided = TwoSidedUnmarkedNames(src);
+        if (unmarkedTwoSided.Length > 0) File.WriteAllLines(twoSidedUnmarkedFile, unmarkedTwoSided);
+        else { try { File.Delete(twoSidedUnmarkedFile); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
         // DETAIL (2026-09-08): a plain reduction tier of its own — welds to the hull like Body.
         string detailFile = Path.Combine(projRoot, prevDir, baseName + "_detail.txt").Replace('\\', '/');
         File.WriteAllLines(detailFile, src.Where(p => p.role == Role.Detail).Select(p => p.name).ToArray());
@@ -3177,6 +3191,7 @@ public class VehicleLabWindow : EditorWindow
             { "rigging", riggingFile }, { "structure", structureFile }, { "bodies", bodiesFile }, { "flags", flagsFile }, { "rudders", ruddersFile }, { "preserve", preserveFile },
             { "flip", flipFile }, { "detail", detailFile }, { "default", defaultFile }, { "shroud", shroudFile }, { "window", windowFile }, { "railing", railingFile }, { "twosided", twoSidedFile }, { "chain", chainFile }, { "deck", deckFile },
         }, PartTxFile(projRoot, prevDir, baseName), twoSidedPartsFile);
+        rigArgs.twoSidedUnmarkedFile = unmarkedTwoSided.Length > 0 ? twoSidedUnmarkedFile : null;
         lastRigArgLine = VehicleRigArgLine.RigArgLine(rigArgs);
         string stdout;
         bool generatedInProcess = false;
@@ -3221,7 +3236,7 @@ public class VehicleLabWindow : EditorWindow
             {
                 lastGenerateFallback = result.UseBlender ?? "the C# run did not produce a file";
                 lastGenerateRoute = "csharp";
-                string staleFallback = AddPassScriptRefusal(src);
+                string staleFallback = GenerateScriptRefusal(src, unmarkedTwoSided.Length > 0);
                 if (staleFallback != null) { status = "Generate stopped (the C# backend left this model to Blender: " + lastGenerateFallback + "). " + staleFallback; Debug.LogError("[VehicleLab] " + status); return; }
                 if (!RunBlender(lastRigArgLine, out stdout, lastGenerateFallback)) return;
             }
@@ -3230,7 +3245,7 @@ public class VehicleLabWindow : EditorWindow
         {
             lastGenerateRoute = "blender";
             // a dial below zero and a project script from before the ADD pass: the old script clamps the dial to 0 and says nothing
-            string staleScript = AddPassScriptRefusal(src);
+            string staleScript = GenerateScriptRefusal(src, unmarkedTwoSided.Length > 0);
             if (staleScript != null) { status = "Generate stopped. " + staleScript; Debug.LogError("[VehicleLab] " + status); return; }
             if (!RunBlender(lastRigArgLine, out stdout)) return;
         }   // argv[41]: double-sided; argv[42..45]: oar parts, sweep, dip, frames; argv[46]: inside-out fix; argv[47]: blade roll; argv[48]: sail parts; argv[49..50]: rigging parts, reduce %; argv[51..52]: structure parts, reduce %; argv[53..54]: body parts, reduce %; argv[55]: flag parts; argv[61..62]: oar reduce %, sail reduce %; argv[63]: preserve parts; argv[64]: rudder reduce %; argv[65]: wheel reduce %; argv[66..67]: flip parts, reduce %; argv[68]: preserve reduce %; argv[69..70]: detail parts, reduce %; argv[71..75]: fold sail at idle, fold frames, curl total, curl reverse, sag
@@ -3386,6 +3401,10 @@ public class VehicleLabWindow : EditorWindow
             mine.partTxFile = parts.Any(IsPlaced) ? "placed" : null; theirs.partTxFile = VehicleRigArgLine.PlacementLines(reader).Length > 0 ? "placed" : null;
             var two1 = TwoSidedParts(ActiveParts).Select(x => x.name).ToArray(); var two2 = VehicleRigArgLine.TwoSidedNames(reader);
             mine.twoSidedFile = two1.Length > 0 ? "twosidedparts" : null; theirs.twoSidedFile = two2.Length > 0 ? "twosidedparts" : null;
+            var unmarked1 = TwoSidedUnmarkedNames(ActiveParts);
+            var unmarked2 = VehicleRigArgLine.TwoSidedUnmarkedNames(reader);
+            mine.twoSidedUnmarkedFile = unmarked1.Length > 0 ? "twosidedunmarked" : null;
+            theirs.twoSidedUnmarkedFile = unmarked2.Length > 0 ? "twosidedunmarked" : null;
             var a = VehicleRigArgLine.RigArgv(mine).Select(x => x.value).ToList(); var b = VehicleRigArgLine.RigArgv(theirs).Select(x => x.value).ToList();
             for (int i = 0; i < Math.Max(a.Count, b.Count); i++)
                 if (i >= a.Count || i >= b.Count || a[i] != b[i]) return $"argument {i}: the window says '{(i < a.Count ? a[i] : "(none)")}', the recipe reader '{(i < b.Count ? b[i] : "(none)")}'";
@@ -3396,6 +3415,7 @@ public class VehicleLabWindow : EditorWindow
                 if (!m1.SequenceEqual(m2)) return $"the '{role}' names file: the window lists {m1.Length} name(s), the recipe reader {m2.Length}";
             }
             if (!two1.SequenceEqual(two2)) return $"the two-sided parts file: the window lists {two1.Length} name(s), the recipe reader {two2.Length}";
+            if (!unmarked1.SequenceEqual(unmarked2)) return "the two-sided artifact candidates differ";
             var p1 = parts.Where(IsPlaced).Select(x => VehicleLabRules.PartPlacementLine(x.name, x.offset.x, x.offset.y, x.offset.z, x.scale.x, x.scale.y, x.scale.z)).ToArray();
             if (!p1.SequenceEqual(VehicleRigArgLine.PlacementLines(reader))) return "the placement lines differ";
             return null;

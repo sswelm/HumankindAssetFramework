@@ -1816,10 +1816,6 @@ dismissed.
   game never shows. Reasoned, not measured: no saved fuse has an opted-in group whose Lab group has a box. The fix
   is in the pass (ask only from the game's cameras, `GlbDisconnectedParts.UnseenLowestCamera`), not in the Fuser:
   keeping the part whole there costs its hidden faces instead.
-- **The Default box defeats the bone-shape purge.** `_role_marked` holds the `twosided=` names and never the Default
-  list, so a skinned Icosphere-signature placeholder listed as a Default part survives the flatten when the Default
-  box is checked, and ships as `Mesh___two__Icosphere…`. No fixture. The script cannot tell a Default part named by a
-  box from a part of the Two-sided role; a second tag could.
 - **Wheel, Gun and Rigging have no box.** `Mesh_<wheel bone>` (the spoke snap), `Mesh_Barrel` (the recoil clearance)
   and the canvas rule on the Sail bone would each need to find a two-sided mesh by its bone instead of its name.
 - **Not measured:** the C# Generate backend's time with boxes checked (Blender: the pass's stage 145 s on the España

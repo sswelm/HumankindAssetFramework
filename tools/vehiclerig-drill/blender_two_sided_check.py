@@ -29,7 +29,7 @@ import traceback
 script, jobs, work = sys.argv[sys.argv.index("--") + 1:]
 source = open(script, encoding="utf-8").read()
 expected = {"fx_two_sided", "fx_two_sided_small", "fx_two_sided_thin", "fx_two_sided_group", "fx_two_sided_turret", "fx_two_sided_reduce",
-            "fx_two_sided_fix", "fx_two_sided_many"}
+            "fx_two_sided_fix", "fx_two_sided_many", "fx_two_sided_artifact"}
 # the Tower's role by fixture: the argument its names travel in besides twosided= (None: the Two-sided role, no other list), its
 # bone, and every name the twosided= file holds, in the recipe's order
 TOWER = {"fx_two_sided": (None, "Root", ["Tower"]), "fx_two_sided_group": (51, "Root", ["Tower"]), "fx_two_sided_turret": (5, "Turret", ["Tower"]),
@@ -79,6 +79,16 @@ for row in open(jobs, encoding="utf-8"):
             exec(compile(source, script, "exec"), g)
         assert os.path.getsize(argv[2]) > 0, "no GLB export"
         text = log.getvalue()
+        if key == "fx_two_sided_artifact":
+            unmarked = next(a.split("=", 1)[1] for a in argv if a.startswith("twosidedunmarked="))
+            assert names_of(unmarked) == ["Icosphere.Helper", "Icosphere.Sheet"], names_of(unmarked)
+            assert "VEHICLE flatten: purged glTF importer bone-shape artifact: Icosphere.Helper" in text, text
+            assert "Mesh___two__Icosphere.Helper" not in bpy.data.objects
+            whole_on(bpy.data.objects["Mesh___two__Icosphere.Marked"], "Root")
+            whole_on(bpy.data.objects["Mesh___two__Icosphere.Sheet"], "Root")
+            assert two_line(text, r"Icosphere\.Sheet")[0] > 0
+            print("TWOSIDED PASS\t" + key, flush=True)
+            continue
         if key == "fx_two_sided_reduce":
             assert two_names == ["Screen"] and names_of(argv[51]) == ["Screen"], "the Screen is not in both lists: twosided %r, structure %r" % (two_names, names_of(argv[51]))
             cut = re.search(r"VEHICLE STRUCTURE 'Screen': (\d+) -> (\d+) verts \(welded from (\d+) raw; dial 50% = target (\d+)\)", text)

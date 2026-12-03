@@ -1080,6 +1080,10 @@ except Exception as _e:
 #   twosided=@<names file>
 _tsarg = next((a for a in argv if a.startswith("twosided=")), None)
 twosided_names = namelist(_tsarg[9:]) if _tsarg is not None and _tsarg[9:].strip() else []
+# Selecting Default for the pass does not explicitly mark its parts. Keep the artifact purge in charge of them.
+_ts_unmarked_arg = next((a for a in argv if a.startswith("twosidedunmarked=")), None)
+_ts_unmarked_spec = _ts_unmarked_arg[len("twosidedunmarked="):] if _ts_unmarked_arg is not None else ""
+twosided_unmarked = set(namelist(_ts_unmarked_spec)) if _ts_unmarked_spec.strip() else set()
 # SAIL IDLE FOLD (argv[71], 2026-09-09, vanilla-parity request): "1" = at idle the canvas FOLDS at the yard
 # (visible bundled sail, like the vanilla triaconter's brailed-up cloth) instead of the 180-degree strike below
 # the keel. ROTATION-ONLY by construction: the canvas is band-skinned to a Sail->SailF1->SailF2 chain and the
@@ -1338,8 +1342,9 @@ _role_marked = set()
 for _rl in (wheel_names, turret_names, track_names, gun_names, rotor_names, tailrotor_names, trail_names,
             muzzle_names, cradle_names, oar_names, sail_names, rigging_names, structure_names, body_names,
             flag_names, rudder_names, preserve_names, flip_names, detail_names, shroud_names, window_names, railing_names,
-            chain_names, deck_names, twosided_names):
+            chain_names, deck_names):
     _role_marked.update(_rl)
+_role_marked.update(n for n in twosided_names if n not in twosided_unmarked)
 for _fo in mesh_objects():
     # the import-time Icosphere purge is conservative (skips skinned ones); on THIS path all skinning is
     # about to be cleared anyway, so a bone-shape placeholder with vertex groups is equally garbage — the

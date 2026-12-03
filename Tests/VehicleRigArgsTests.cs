@@ -328,6 +328,23 @@ public class VehicleRigArgsTests
     }
 
     [Fact]
+    public void Only_Default_artifact_candidates_need_the_unmarked_sidecar()
+    {
+        var r = VehicleRigArgLine.RigArgsFromRecipe(
+            "{\"defaultTwoSided\":true,\"structureTwoSided\":true,\"srcFile\":\"a.glb\",\"outGlb\":\"b.glb\",\"parts\":[" +
+            "{\"name\":\"Icosphere.Helper\",\"role\":4},{\"name\":\"B_Icosphere.Sheet\",\"role\":4}," +
+            "{\"name\":\"Hull\",\"role\":4},{\"name\":\"Icosphere.Explicit\",\"role\":25},{\"name\":\"Icosphere.Structure\",\"role\":16}]}");
+        Assert.Equal(new[] { "Icosphere.Helper", "B_Icosphere.Sheet", "Hull", "Icosphere.Explicit", "Icosphere.Structure" },
+            VehicleRigArgLine.TwoSidedNames(r));
+        Assert.Equal(new[] { "Icosphere.Helper", "B_Icosphere.Sheet" }, VehicleRigArgLine.TwoSidedUnmarkedNames(r));
+        var args = Sample();
+        args.twoSidedUnmarkedFile = "unmarked.txt";
+        Assert.DoesNotContain(VehicleRigArgLine.RigArgv(args), a => a.value.StartsWith("twosidedunmarked="));
+        args.twoSidedFile = "all.txt";
+        Assert.Contains(VehicleRigArgLine.RigArgv(args), a => a.value == "twosidedunmarked=@unmarked.txt");
+    }
+
+    [Fact]
     public void Every_group_with_a_box_has_its_own_recipe_key_and_the_others_have_none()
     {
         var groups = VehicleRigArgLine.TwoSidedGroups;
