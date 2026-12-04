@@ -1684,6 +1684,38 @@ public static class UniversalBaker
         return list;
     }
 
+    /// <summary>CoincidentTwinShading on the static bake's combined mesh (positions, normals, one UV set, one submesh; the
+    /// baker's frame has z up): every reversed copy lying exactly on a face ends with that pair's ONE normal per corner, the
+    /// side the game's camera sees. A vertex shared with faces that keep their normal is split, so the mesh is rebuilt when
+    /// any was. Says what it did in one [Factory] line; a mesh without such a pair is not touched.</summary>
+    internal static void ShadeCoincidentTwinsAlike(Mesh mesh, string name)
+    {
+        if (mesh.subMeshCount != 1) return;
+        var v = mesh.vertices; var n = mesh.normals; var t = mesh.triangles; var uv = mesh.uv;
+        if (n == null || n.Length != v.Length || t.Length == 0) return;
+        var pos = new float[3 * v.Length]; var nor = new float[3 * v.Length];
+        for (int i = 0; i < v.Length; i++) { pos[3 * i] = v[i].x; pos[3 * i + 1] = v[i].y; pos[3 * i + 2] = v[i].z; nor[3 * i] = n[i].x; nor[3 * i + 1] = n[i].y; nor[3 * i + 2] = n[i].z; }
+        var res = CoincidentTwinShading.Apply(pos, nor, t, 2);
+        if (res.Pairs == 0) return;
+        string line = CoincidentTwinShading.Summary(res);
+        if (!res.Changed) { Debug.Log($"[Factory] {name} coincident twins: {line}"); return; }
+        int add = res.AddedFrom.Length; bool hasUV = uv != null && uv.Length == v.Length;
+        if (add > 0 && ((mesh.uv2 != null && mesh.uv2.Length > 0) || (mesh.colors32 != null && mesh.colors32.Length > 0)))
+        { Debug.LogWarning($"[Factory] {name} coincident twins: NOT shaded alike - the mesh carries a second UV set or colours this step does not copy ({line})"); return; }
+        var nn = new Vector3[v.Length + add];
+        for (int i = 0; i < nn.Length; i++) nn[i] = new Vector3(res.Normals[3 * i], res.Normals[3 * i + 1], res.Normals[3 * i + 2]);
+        if (add == 0) mesh.normals = nn;
+        else
+        {
+            var nv = new Vector3[v.Length + add]; var nu = new Vector2[hasUV ? v.Length + add : 0];
+            System.Array.Copy(v, nv, v.Length); if (hasUV) System.Array.Copy(uv, nu, v.Length);
+            for (int i = 0; i < add; i++) { nv[v.Length + i] = v[res.AddedFrom[i]]; if (hasUV) nu[v.Length + i] = uv[res.AddedFrom[i]]; }
+            mesh.Clear(); mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+            mesh.SetVertices(nv); mesh.SetNormals(nn); if (hasUV) mesh.SetUVs(0, nu); mesh.SetTriangles(res.Triangles, 0);
+        }
+        Debug.Log($"[Factory] {name} coincident twins: {line}");
+    }
+
     static void GeneratePreviewPrefab(string name, string resDir, string fbxRel, Texture2D atlas, Vector3 rotationEuler, List<Mesh> overrideMeshes = null)
     {
         try
@@ -2505,6 +2537,13 @@ public static class UniversalBaker
             mesh.Clear(); mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
             mesh.vertices = nv; if (hasUV) mesh.uv = nuv; mesh.triangles = nt;
         }
+
+        // --- 5.5) a reversed copy lying exactly on a face is shaded like that face (CoincidentTwinShading: the game draws the
+        // copy over the face it lies on, lit by its own, opposite normal - black and white triangles on a two-sided turret in
+        // game, 2026-12-04, while every Unity preview was clean). Needs the final normals; may add vertices, so before the rig.
+        if (cfg.normals == NormalsMode.Faceted || mesh.normals == null || mesh.normals.Length != mesh.vertexCount) mesh.RecalculateNormals();
+        ShadeCoincidentTwinsAlike(mesh, name);
+        Lap("coincident twins shaded alike");
 
         // --- 6) rig + bake skeleton (the proven vehicle rig) ---
         var root  = new GameObject(name + "_Model");
