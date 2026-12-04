@@ -3765,4 +3765,32 @@ public class GlbFuseTests
         var welded = GlbDisconnectedParts.FuseNodes(glb, new[] { 0, 1 }, 0.01, "Fused", false, true);
         Assert.Equal(0, welded.LayerFacesLifted); Assert.Contains(welded.Details, d => d.StartsWith("z-fighting: not looked for"));
     }
+
+    [Fact]
+    public void The_z_fighting_box_moves_a_face_the_fuse_rewound_by_its_own_vertices()
+    {
+        // (review of PR #339) a closed beam, 10 long, stored inside out, its top made of two quads on shared vertices. The
+        // fuse turns it whole. Its top's first quad then lies 0.3 of the gap over the top of a closed block, the deck,
+        // looking the same way: a layer on it (a block and not a sheet: a sheet with the stored beam under it the fuse
+        // turns over); the second quad hangs out past the deck's edge. A small sheet lies 1.6 gaps over the beam's far end:
+        // beyond the gap of the beam, lifted or not. The second look
+        // must see the beam where the first look put it: the pass was handed the corners in the turned order and the
+        // vertex numbers in the stored order, moved the wrong two corners of the hanging quad, and lifted the far sheet.
+        float g = 0.0006f * 14f;
+        var xy = new[] { 4f, 2,  9.9f, 2,  9.9f, 4,  4, 4,  14, 2,  14, 4 };
+        var at = new List<float>();
+        foreach (float z in new[] { -1f, 0.3f * g }) for (int k = 0; k < 6; k++) { at.Add(xy[2 * k]); at.Add(xy[2 * k + 1]); at.Add(z); }
+        int[] outward = { 6, 7, 8,  6, 8, 9,  7, 10, 11,  7, 11, 8,     0, 2, 1,  0, 3, 2,  1, 5, 4,  1, 2, 5,
+                          0, 1, 7,  0, 7, 6,  1, 4, 10,  1, 10, 7,      3, 8, 2,  3, 9, 8,  2, 11, 5,  2, 8, 11,
+                          0, 6, 9,  0, 9, 3,                            4, 5, 11,  4, 11, 10 };
+        var stored = new int[outward.Length];
+        for (int t = 0; t < outward.Length; t += 3) { stored[t] = outward[t]; stored[t + 1] = outward[t + 2]; stored[t + 2] = outward[t + 1]; }
+        var beam = new Part { Name = "Beam", Positions = at.ToArray(), Indices = stored };
+        byte[] glb = BuildGlb(Box("Deck", 10, 0, 0, -10, false), beam, Quad("Far", 12.5f, 13.9f, 2.2f, 3.8f, 1.9f * g));
+        var on = GlbDisconnectedParts.FuseNodes(glb, new[] { 0, 1, 2 }, 0.0, "Fused", false, true);
+        Assert.Contains(on.Details, d => d.Contains("1 closed shell(s) reversed whole"));
+        string line = on.Details.FirstOrDefault(d => d.StartsWith("z-fighting:")) ?? "(no line)";
+        Assert.True(line.Contains("the one on top lifted clear: 2 face(s) of 1 sheet(s), 4 vertices") && line.Contains("in 1 look(s); after it 0 face(s)"), line);
+        Assert.Equal(2, on.LayerFacesLifted);
+    }
 }

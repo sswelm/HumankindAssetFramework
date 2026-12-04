@@ -15,11 +15,11 @@ public class GlbFuseLayerTests
     {
         public List<double> C = new List<double>(); public List<int> T = new List<int>(); public int Vertices;
         /// <summary>A level quad [x0,x1] x [y0,y1] at height z looking up (or down), on four vertices of its own; returns its first face.</summary>
-        public int Quad(double x0, double x1, double y0, double y1, double z, bool down = false, double tilt = 0.0)
+        public int Quad(double x0, double x1, double y0, double y1, double z, bool down = false, double tilt = 0.0, bool otherDiagonal = false)
         {
             int f = T.Count / 3, v = Vertices; Vertices += 4;
             double[][] p = { new[] { x0, y0, z }, new[] { x1, y0, z + tilt * (x1 - x0) }, new[] { x1, y1, z + tilt * (x1 - x0) }, new[] { x0, y1, z } };
-            int[] order = down ? new[] { 0, 2, 1, 0, 3, 2 } : new[] { 0, 1, 2, 0, 2, 3 };
+            int[] order = down ? new[] { 0, 2, 1, 0, 3, 2 } : otherDiagonal ? new[] { 0, 1, 3, 1, 2, 3 } : new[] { 0, 1, 2, 0, 2, 3 };
             foreach (int k in order) { C.AddRange(p[k]); T.Add(v + k); }
             return f;
         }
@@ -130,12 +130,49 @@ public class GlbFuseLayerTests
     [Fact]
     public void Seven_layers_on_each_other_all_end_a_gap_apart()
     {
-        // each look lifts three layers deep and there are four looks: a stack of seven needs both
+        // each look lifts three layers deep: a stack of seven, largest first, needs a second look
         var m = new Model(); var q = new List<int>();
         for (int i = 0; i < 7; i++) q.Add(m.Quad(i, 14 - i, i, 14 - i, 0));
         var l = m.Run();
         for (int i = 0; i < 7; i++) Assert.Equal(i * Lifted, m.Rise(l, q[i]), 9);
         Assert.Equal((0, 0), (l.LeftPairs, l.LeftFaces));
+    }
+
+    [Theory]
+    [InlineData(5, 1.0, false)] [InlineData(5, 1.0, true)] [InlineData(5, 0.4, false)] [InlineData(5, 0.4, true)] [InlineData(8, 0.4, false)]
+    public void Nested_sheets_end_smallest_on_top(int count, double step, bool smallestFirst)
+    {
+        // five deep in either listing order; eight deep listed largest first, at sizes that are no whole numbers (review
+        // of PR #339: the smallest of eight ended at the BOTTOM under seven others - its share of surface, a sum of
+        // quarters, differed from the same sum taken whole in the last place). Deeper than five and listed smallest
+        // first, two layers can end at one height: the line then says how many faces still lie on another sheet.
+        var m = new Model(); var q = new int[count];
+        for (int k = 0; k < count; k++) { int i = smallestFirst ? count - 1 - k : k; double a = i * step / 2; q[i] = m.Quad(a, 14 - a, a, 14 - a, 0); }
+        var l = m.Run();
+        for (int i = 0; i < count; i++) Assert.Equal(i * Lifted, m.Rise(l, q[i]), 9);
+        Assert.Equal((0, 0), (l.LeftPairs, l.LeftFaces));
+    }
+
+    [Fact]
+    public void A_copy_of_a_sheet_with_its_faces_in_another_order_is_lifted_when_it_is_the_later_one()
+    {
+        // a sheet of 72 faces on shared vertices and its exact copy, the copy's faces listed in another order: the same
+        // shares, the same areas - to the last place or not, as the sums fall - so the later sheet rises, whichever is it.
+        foreach (bool copyFirst in new[] { false, true })
+        {
+            var m = new Model(); var first = new int[2];
+            for (int which = 0; which < 2; which++)
+            {
+                bool shuffled = (which == 0) == copyFirst; int v = m.Vertices; m.Vertices += 49; first[which] = m.T.Count / 3;
+                var faces = new List<int[]>();
+                for (int j = 0; j < 6; j++) for (int i = 0; i < 6; i++) { int a = 7 * j + i; faces.Add(new[] { a, a + 1, a + 8 }); faces.Add(new[] { a, a + 8, a + 7 }); }
+                for (int k = 0; k < 72; k++)
+                    foreach (int a in faces[shuffled ? k * 29 % 72 : k]) { m.C.Add(0.37 + 1.3 * (a % 7)); m.C.Add(0.11 + 0.7 * (a / 7)); m.C.Add(0.0); m.T.Add(v + a); }
+            }
+            var l = m.Run();
+            Assert.Equal(1, l.LayerPairs);
+            Assert.Equal(0.0, m.Rise(l, first[0]), 12); Assert.Equal(Lifted, m.Rise(l, first[1]), 9); Assert.Equal(72, l.FacesMoved);
+        }
     }
 
     [Fact]
@@ -157,6 +194,102 @@ public class GlbFuseLayerTests
         Assert.Equal(0.0, m.Rise(l, hull), 12);
     }
 
+    [Theory]
+    [InlineData(9.6258)] [InlineData(9.7)] [InlineData(11.31)] [InlineData(13.9)]
+    public void The_smaller_of_two_sheets_on_each_other_is_lifted_whatever_its_size_and_place_in_the_list(double side)
+    {
+        // (review of PR #339: the shares of surface were compared for plain inequality, and a sum taken in quarters differed
+        // from the same sum taken whole by one unit in the last place - the LARGE sheet rose over a small one of side 9.6258)
+        foreach (bool smallFirst in new[] { false, true })
+        {
+            var m = new Model(); double a = (14 - side) / 2; int big, small;
+            if (smallFirst) { small = m.Quad(a, a + side, a, a + side, 0); big = m.Quad(0, 14, 0, 14, 0); }
+            else { big = m.Quad(0, 14, 0, 14, 0); small = m.Quad(a, a + side, a, a + side, 0); }
+            var l = m.Run();
+            Assert.Equal(Lifted, m.Rise(l, small), 9); Assert.Equal(0.0, m.Rise(l, big), 12);
+        }
+    }
+
+    [Fact]
+    public void Of_two_equal_sheets_on_each_other_the_later_one_is_lifted()
+    {
+        // two unit quads on the same place, cut along opposite diagonals: every triangle's middle lies exactly on the other
+        // quad's diagonal - on an edge, in both of the other's triangles or in neither as the last place of a sum falls.
+        // A point on an edge is on no face; the shares are equal, the areas are equal: the later one. At 400 places.
+        for (int i = 0; i < 20; i++)
+            for (int j = 0; j < 20; j++)
+            {
+                double x = i * 0.137, y = j * 0.291;
+                var m = new Model(); int first = m.Quad(x, x + 1, y, y + 1, 0), later = m.Quad(x, x + 1, y, y + 1, 0, otherDiagonal: true);
+                var l = m.Run();
+                Assert.True(l.LayerPairs == 1 && m.Rise(l, first) == 0.0 && Math.Abs(m.Rise(l, later) - Lifted) < 1e-9, "at " + x + ", " + y + ": the first rose " + m.Rise(l, first) + ", the later " + m.Rise(l, later));
+            }
+    }
+
+    [Theory]
+    [InlineData(3e-6)] [InlineData(0.004)]
+    public void One_corner_a_hair_low_does_not_put_the_hull_on_top_of_the_band(double low)
+    {
+        // (review of PR #339: a band on a hull with one corner 0.000003 under it. That one corner's point counted as "the
+        // hull lies above", the measured order then overruled the shares, and the whole hull - area 100 - was lifted.)
+        // At 0.004 - a twenty-fifth of the gap - the point nearest that corner IS under the hull by more than the band of
+        // "on each other", the other three of each triangle are not: one point in four does not make an order.
+        var m = new Model(); int hull = m.Quad(0, 10, 0, 10, 0), band = m.Quad(2, 4, 2, 4, 0);
+        m.C[9 * band + 2] -= low; m.C[9 * (band + 1) + 2] -= low;      // corner 0 of the band, in both its triangles
+        var l = m.Run();
+        Assert.Equal(0.0, m.Rise(l, hull), 12); Assert.Equal(0.0, m.Rise(l, hull + 1), 12);
+        Assert.True(l.Shift[3 * m.T[3 * band + 1] + 2] > Gap, "the band was not lifted");
+        Assert.Equal(2, l.FacesMoved);
+    }
+
+    [Fact]
+    public void A_band_a_hundredth_of_the_gap_under_its_hull_is_on_it_and_is_the_one_lifted()
+    {
+        // within a fiftieth of the gap two sheets lie ON each other and the shares decide; the model's own order counts
+        // beyond that. (With the model's rounding as that band, this band - all of it 0.001 under the hull - made the
+        // hull the top layer.)
+        var m = new Model(); int hull = m.Quad(0, 10, 0, 10, 0), band = m.Quad(2, 4, 2, 4, -0.001);
+        var l = m.Run();
+        Assert.Equal(0.0, m.Rise(l, hull), 12); Assert.Equal(Lifted, m.Rise(l, band), 9);
+    }
+
+    [Fact]
+    public void A_face_wound_both_ways_on_shared_vertices_has_no_way_to_go_and_is_not_counted_as_moved()
+    {
+        // a hull seen from both sides (two sheets, back to back) and on it one triangle wound both ways on the same three
+        // vertices: each winding lies on the hull side that looks its way, and the two pull the vertices opposite ways.
+        var m = new Model(); m.Quad(0, 10, 0, 10, 0); m.Quad(0, 10, 0, 10, 0, down: true);
+        int v = m.Vertices; m.Vertices += 3;
+        double[][] p = { new[] { 2.0, 2, 0 }, new[] { 4.0, 2, 0 }, new[] { 2.0, 4, 0 } };
+        foreach (int k in new[] { 0, 1, 2, 1, 0, 2 }) { m.C.AddRange(p[k]); m.T.Add(v + k); }
+        var l = m.Run();
+        Assert.Equal(0, l.FacesMoved); Assert.Null(l.Shift); Assert.Equal(0, l.Rounds);
+        // with a plate beside it that does move: the plate's two faces are the faces moved, the triangle's are not
+        int plate = m.Quad(6, 8, 6, 8, 0);
+        l = m.Run();
+        Assert.Equal(Lifted, m.Rise(l, plate), 9); Assert.Equal(2, l.FacesMoved); Assert.Equal(0.0, l.Shift[3 * v + 2], 12);
+    }
+
+    [Fact]
+    public void A_second_look_moves_each_corner_by_its_own_vertex()
+    {
+        // the strip of two quads from above with every triangle handed over in the OTHER winding's corner order - corners and
+        // vertex numbers alike, as the fuse hands over a rewound face - and a sheet 1.6 gaps up over its far end. The strip
+        // looks down now, so it is no layer of the hull; turned back it is, and what the second look sees must be the strip
+        // where the first look put it: the far sheet stays. (Review of PR #339: corners in the final winding with vertex
+        // numbers in the source's order lifted that far sheet by 0.42 of the gap.)
+        var m = new Model(); int hull = m.Quad(0, 10, 0, 10, 0);
+        int v = m.Vertices; m.Vertices += 6;
+        double[][] p = { new[] { 8.0, 2, 0 }, new[] { 9.9, 2, 0 }, new[] { 9.9, 4, 0 }, new[] { 8.0, 4, 0 }, new[] { 14.0, 2, 0 }, new[] { 14.0, 4, 0 } };
+        int strip = m.T.Count / 3;
+        foreach (int k in new[] { 0, 1, 2, 0, 2, 3, 1, 4, 5, 1, 5, 2 }) { m.C.AddRange(p[k]); m.T.Add(v + k); }
+        int far = m.Quad(12.5, 13.9, 2.2, 3.8, 1.6 * Gap);
+        var l = m.Run();
+        Assert.Equal(Lifted, l.Shift[3 * v + 2], 9);
+        Assert.Equal(0.0, m.Rise(l, far), 12); Assert.Equal(0.0, m.Rise(l, hull), 12);
+        Assert.Equal((1, 0), (l.Rounds, l.LeftFaces));
+    }
+
     [Fact]
     public void The_line_says_what_was_found_lifted_and_left()
     {
@@ -164,7 +297,7 @@ public class GlbFuseLayerTests
         string line = GlbDisconnectedParts.LayerLiftLine(m.Run(), Gap);
         Assert.StartsWith("z-fighting: 1 pair(s) of sheets lay within 0.1 of each other looking the same way (4 face(s)); the one on top lifted clear: 2 face(s) of 1 sheet(s), 4 vertices, by up to 0.105, in 1 look(s); after it 0 face(s) of 0 pair(s) still lie within that of another sheet;", line);
         var none = new Model(); none.Quad(0, 10, 0, 10, 0);
-        Assert.Null(GlbDisconnectedParts.LayerLiftLine(none.Run(), Gap));
+        Assert.Equal("z-fighting: no two sheets of this group lie within 0.1 of each other looking the same way", GlbDisconnectedParts.LayerLiftLine(none.Run(), Gap));   // the box was ticked: the report says so
         Assert.Equal(0.0006, GlbDisconnectedParts.LayerGapOfLongest);
     }
 }

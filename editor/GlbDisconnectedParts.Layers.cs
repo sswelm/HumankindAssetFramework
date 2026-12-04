@@ -4,23 +4,37 @@
 // both, a hair apart or exactly on each other, and every renderer has to pick one per pixel - streaks and ragged edges
 // that change with the camera (the user, 2026-12-04, on the PreDreadnought's bow: "there is some Z fighting going on ...
 // it is also visible in the preview"; "we need an optional checkbox which can fix those z fighting issues when fusing").
-// Measured on that ship: in the download itself 21 square units of same-way faces lie within 0.0104 units (0.0005 game
-// units) of a face covering them, most of it one fuse group's lighter band on its darker hull at the bow; out to 0.09
-// units (0.004 game units, the gap the game needed between a face and its reversed copy) it is 118.
+// Measured on that ship (a census in Blender, parallel within 5 degrees, a face whose middle another covers): in the
+// fused file 13.1 square units of same-way faces lie within 0.0104 units (0.0005 game units) of a face covering them,
+// 6.2 of it one fuse group's lighter band on its darker hull at the bow; out to 0.08 units it is 74.2.
 //
 // THE RULE (the box ticked, weld 0). Faces joined through shared vertices are a SHEET. Where a face of one sheet lies
 // within `gap` of a face of another that looks the same way (5 degrees) and covers it (its middle, or one of three
 // points towards its corners), the two sheets are LAYERS, and one must end `gap` in front of the other:
-//   - the one that already lies in front, where the model says so by more than its rounding;
-//   - else - exactly on each other - the one more of whose surface lies on the other (a band lies on a hull, the hull
-//     does not lie on the band); the smaller of the two when that is even; the later one when that is even too.
-// The layer on top is lifted along its own faces' direction by what is missing to the gap, a layer on a lifted layer by
-// that much more (three deep in one look; the pass looks again on the moved corners, four times at most, and says what
-// is still within the gap at the end). Only the faces that lie on the other layer move, with their vertices; the rest of
-// their sheet follows at the shared vertices, by a hair. A sheet lying on ITSELF (a fold, a doubled face on shared
+//   - the one that already lies in front, where the model says so plainly: at most a tenth of what was measured lies
+//     ON the other (within a fiftieth of the gap), and one of the two is in front over at least twice the area the
+//     other is;
+//   - else the one more of whose own surface lies on the other (a band lies on a hull, the hull does not lie on the
+//     band); the smaller of the two when that is even; the later one when that is even too - "even" to a billionth.
+// The layer on top is lifted along its own faces' direction to a twentieth over the gap, a layer on a lifted layer by
+// that much more (three deep and 3.15 gaps at most in one look; the pass looks again on the moved corners, and lifts
+// at four looks at most, so a vertex can end up to 12.6 gaps from where it was; the line says what is still within the
+// gap at the end). Only the faces that lie on the other layer are moved, by their vertices: the rest of their sheet
+// follows at the shared vertices and changes shape there. A sheet lying on ITSELF (a fold, a doubled face on shared
 // vertices) is not parted here, and neither are faces looking OPPOSITE ways (a wall and its other side: the hidden-twin
 // pass above, and the bake's CoincidentTwinGap for the game).
 // `gap` is 0.06 % of the model's longest side: 0.004 game units on a ship baked to size 7.
+//
+// WHAT THE RULE GETS WRONG (review of PR #339, 2026-12-05; each ran, none is fixed - docs/Review-Backlog.md):
+//   - a hull stored in small sheets (loose triangles): a piece wholly under a band lies on it with ALL its surface,
+//     the band with a sliver, so the hull piece is lifted over the band;
+//   - two thin closed plates on each other: tops and bottoms say opposite things, and the plates are pushed into
+//     each other;
+//   - a hard-edged plate (its lid on vertices of its own) leaves its walls behind: a slit; a lip on shared vertices
+//     can be turned over by the plate rising past it;
+//   - a stack more than five deep comes out by the order its sheets are listed in; a ring of sheets is lifted in
+//     steps, not left; surfaces crossing at under 5 degrees are lifted into a step;
+//   - two faces of like size overlapping in part can pass between the four points and are not found.
 //
 // No Unity type and no reading of the file: PlanFuseCore hands over the final corners and gets back a shift per vertex.
 using System;
@@ -35,34 +49,37 @@ public static partial class GlbDisconnectedParts
     {
         /// <summary>3 per source vertex: how far it moves. Null when nothing does.</summary>
         public double[] Shift;
-        /// <summary>Pairs of sheets found lying on each other; sheets lifted; rings of sheets each on top of the next (left).</summary>
-        public int LayerPairs, Parted, Rings;
-        /// <summary>Faces that lie on another sheet's face (both layers counted); faces and vertices moved; sheets with a face moved.</summary>
+        /// <summary>Pairs of sheets found lying on each other at the first look; the most rings of sheets, each on top of the next, met in a look.</summary>
+        public int LayerPairs, Rings;
+        /// <summary>Faces that lie on another sheet's face at the first look (both layers counted); faces and vertices moved over all looks; sheets with a face moved.</summary>
         public int FacesFound, FacesMoved, VerticesMoved, SheetsMoved;
-        /// <summary>Faces lying on a face of their OWN sheet: found, not parted.</summary>
+        /// <summary>Faces lying on a face of their OWN sheet at the first look: found, not parted.</summary>
         public int OwnSheetFaces;
-        public double AreaMoved, HighestLift;
+        /// <summary>The farthest any vertex ended from where it was, over all looks.</summary>
+        public double HighestLift;
         /// <summary>Looks that lifted something (four at most); pairs of sheets and faces still within the gap after the last lift.</summary>
         public int Rounds, LeftPairs, LeftFaces;
         public long Ms;
     }
 
     /// <summary>corners: 9 per face (three corners, the FINAL winding); tris: 3 source vertices per face; drop: faces left
-    /// out of the output (they shape nothing). gap: the distance two layers must end apart; rounding: under this the model
-    /// does not say which of two faces lies in front.</summary>
+    /// out of the output (they shape nothing). gap: the distance two layers must end apart; rounding: the model's own
+    /// (two sheets within a fiftieth of the gap, or within this if it is more, lie ON each other).</summary>
     internal static LayerLift FindLayerLift(double[] corners, int[] tris, int vertexCount, bool[] drop, double gap, double rounding)
     {
         // ROUNDS. One look lifts each layer clear of what lay under it; that can carry it to within the gap of a sheet
         // that lay just over the gap above, and a face that follows a lifted neighbour at a shared vertex can come to lie
         // on something. So: look, lift, look again on the moved corners - four times at most - and say what is still
-        // within the gap after the last lift (LeftFaces: a ring of sheets, a sheet on itself, a fourth layer).
+        // within the gap after the last lift (LeftFaces: what four looks did not part - a deep stack listed the unlucky way
+        // round, layers a lift carried into each other). TRIS MUST NAME THE CORNERS IN THE CORNERS' ORDER: the second look
+        // moves corner i by the shift of tris[i] (a rewound face handed over with its source order moved two wrong corners).
         var now = (double[])corners.Clone(); LayerLift total = null; double[] shift = null;
         var movedFace = new HashSet<int>(); var movedVertex = new HashSet<int>(); var movedSheet = new HashSet<int>();
         for (int round = 0; round < 5; round++)
         {
             LayerLift one = LayerRound(now, tris, vertexCount, drop, gap, rounding, movedFace, movedSheet);
             if (total == null) total = one;
-            else { total.Ms += one.Ms; total.Rings = one.Rings; total.OwnSheetFaces = one.OwnSheetFaces; total.Parted += one.Parted; }
+            else { total.Ms += one.Ms; total.Rings = Math.Max(total.Rings, one.Rings); }
             total.LeftPairs = one.LayerPairs; total.LeftFaces = one.FacesFound;
             if (one.Shift == null || round == 4) break;
             total.Rounds = round + 1;
@@ -153,9 +170,12 @@ public static partial class GlbDisconnectedParts
         }
 
         // every face's four points against the faces near them
+        // ON EACH OTHER: within a fiftieth of the gap. (The model's rounding was the first band: one corner three roundings
+        // low - 0.000003 of the model's length - then counted as "the hull lies above the band" and lifted the whole hull.)
+        double band = Math.Max(rounding, gap / 50.0);
         const double SameWay = 0.9961946980917455;   // the cosine of 5 degrees: LAYERS. (At 20 degrees the pass took surfaces that cross at a shallow angle for layers - thousands of faces on the PreDreadnought, shifts of 0.8 units, a band's straight edge turned wavy: a crossing is geometry, not z-fighting.)
         var touches = new bool[nf];                  // the face lies on a face of ANOTHER sheet
-        var pairs = new Dictionary<(int, int), double[]>();   // (lower sheet number, higher): [area where the lower lies above, where the higher lies above, where they are on each other counted from the lower, from the higher, the least distance seen]
+        var pairs = new Dictionary<(int, int), double[]>();   // (lower sheet number, higher): [0] the area where the lower lies ABOVE the higher by more than the band, [1] where the higher lies above, [2] how much of the lower's own surface lies within the gap of the higher, [3] of the higher's within the gap of the lower, [4] the least distance seen, [5] the area where they lie ON each other (within the band)
         var partner = new List<int>[nf];             // per face: the other sheets it lies on
         double[] w = { 1.0 / 3, 1.0 / 3, 1.0 / 3, 2.0 / 3, 1.0 / 6, 1.0 / 6, 1.0 / 6, 2.0 / 3, 1.0 / 6, 1.0 / 6, 1.0 / 6, 2.0 / 3 };
         var own = new bool[nf];
@@ -173,18 +193,19 @@ public static partial class GlbDisconnectedParts
             double d20 = qx * e0x + qy * e0y + qz * e0z, d21 = qx * e1x + qy * e1y + qz * e1z, den = d00 * d11 - d01 * d01;
             if (!(den > 0.0)) return;
             double bv = (d11 * d20 - d01 * d21) / den, bw = (d00 * d21 - d01 * d20) / den;
-            if (bv < 0.0 || bw < 0.0 || bv + bw > 1.0) return;
+            if (bv < 1e-9 || bw < 1e-9 || bv + bw > 1.0 - 1e-9) return;   // (a point exactly on u's edge is not on u: two quads cut along opposite diagonals put every middle there)
             int st = sheet[t], su = sheet[u];
             if (st == su) { own[t] = true; return; }
             touches[t] = true; touches[u] = true;
             if (partner[t] == null) partner[t] = new List<int>(2); if (!partner[t].Contains(su)) partner[t].Add(su);
             if (partner[u] == null) partner[u] = new List<int>(2); if (!partner[u].Contains(st)) partner[u].Add(st);
             var key = st < su ? (st, su) : (su, st);
-            if (!pairs.TryGetValue(key, out var e)) pairs[key] = e = new[] { 0.0, 0.0, 0.0, 0.0, double.MaxValue, 0.0, 0.0, 0.0, 0.0 };
+            if (!pairs.TryGetValue(key, out var e)) pairs[key] = e = new[] { 0.0, 0.0, 0.0, 0.0, double.MaxValue, 0.0 };
             double share = area[t] / 4.0; bool tIsLow = st < su;
-            if (pd > rounding) { e[tIsLow ? 0 : 1] += share; e[tIsLow ? 7 : 8] += share; }   // t's sheet lies above u's here (slots 7/8: this much of the lower-/higher-numbered sheet's own surface seen above the other)
-            else if (pd < -rounding) { e[tIsLow ? 1 : 0] += share; e[tIsLow ? 5 : 6] += share; }   // u's sheet lies above t's (and this much of t's lies under it)
-            else e[tIsLow ? 2 : 3] += share;                       // on each other: this much of t's sheet lies on u's
+            e[tIsLow ? 2 : 3] += share;                            // this much of t's own sheet lies within the gap of u's
+            if (pd > band) e[tIsLow ? 0 : 1] += share;             // t's sheet lies above u's here
+            else if (pd < -band) e[tIsLow ? 1 : 0] += share;       // u's sheet lies above t's
+            else e[5] += share;                                    // on each other
             if (Math.Abs(pd) < e[4]) e[4] = Math.Abs(pd);
         }
         for (int t = 0; t < nf; t++)
@@ -211,23 +232,30 @@ public static partial class GlbDisconnectedParts
         foreach (var key in keys)
         {
             var e = pairs[key]; int lo = key.Item1, hi = key.Item2; bool loOnTop;
-            if (e[0] > 0.0 || e[1] > 0.0) loOnTop = e[0] > e[1] || (e[0] == e[1] && sheetArea[lo] <= sheetArea[hi]);
+            // the model's own order counts where it is plain: nearly none of the two lies ON the other, and one side has at
+            // least twice the other's area above. Else the one more of whose own surface lies on the other is on top (a band
+            // lies on a hull, the hull does not lie on the band), then the smaller, then the later - each "more" by more
+            // than a billionth, so that two equal sheets are not told apart by the order their areas were summed in.
+            double above = e[0] + e[1]; bool measured = above > 0.0 && e[5] <= 0.1 * (above + e[5]) && Math.Max(e[0], e[1]) >= 2.0 * Math.Min(e[0], e[1]);
+            if (measured) loOnTop = e[0] > e[1];
             else
             {
-                double fl = e[2] / sheetArea[lo], fh = e[3] / sheetArea[hi];   // how much of each lies on the other
-                if (fl != fh) loOnTop = fl > fh;
-                else if (sheetArea[lo] != sheetArea[hi]) loOnTop = sheetArea[lo] < sheetArea[hi];
+                double fl = e[2] / sheetArea[lo], fh = e[3] / sheetArea[hi];
+                if (Math.Abs(fl - fh) > 1e-9 * Math.Max(fl, fh)) loOnTop = fl > fh;
+                else if (Math.Abs(sheetArea[lo] - sheetArea[hi]) > 1e-9 * Math.Max(sheetArea[lo], sheetArea[hi])) loOnTop = sheetArea[lo] < sheetArea[hi];
                 else loOnTop = sheetFirst[lo] > sheetFirst[hi];
             }
             int top = loOnTop ? lo : hi, under = loOnTop ? hi : lo;
             // (to a twentieth over the gap: a layer lifted to the gap exactly would be found within it again at the next look)
-            double need = 1.05 * gap - (e[0] > 0.0 || e[1] > 0.0 ? Math.Min(e[4], gap) : 0.0);
-            if (!(need > 0.0)) continue;
+            double need = 1.05 * gap - (measured ? e[4] : 0.0);
             if (!over.TryGetValue(top, out var l)) over[top] = l = new List<(int, double)>();
             l.Add((under, need));
         }
-        // a layer's lift: what it needs over the highest layer under it; three layers deep in one look, and a ring of sheets
-        // each on top of the next is left as it is
+        // a layer's lift: what it needs over the highest layer under it, three layers deep in one look and 3.15 gaps at
+        // most (the next look takes a deeper stack further). A ring of sheets each on top of the next is cut where the
+        // walk comes back to the sheet it started from: that one counts as the bottom, the others are lifted off it in
+        // steps (counted in Rings). KNOWN: a height found at the depth limit is kept for the look, so a stack more than
+        // five deep can end with two layers at one height when its sheets are listed smallest first - LeftFaces says so.
         var lift = new Dictionary<int, double>(); var state = new Dictionary<int, int>();
         double Height(int s, int depth)
         {
@@ -240,10 +268,10 @@ public static partial class GlbDisconnectedParts
             return lift[s] = Math.Min(h, 3.15 * gap);
         }
         var tops = new List<int>(over.Keys); tops.Sort();
-        foreach (int s in tops) if (Height(s, 0) > 0.0) r.Parted++;
+        foreach (int s in tops) Height(s, 0);
 
         // the faces of a lifted sheet that lie on a sheet under it move, with their vertices, along their own direction
-        var acc = new double[3 * vertexCount]; var high = new double[vertexCount]; var movedSheets = new HashSet<int>();
+        var acc = new double[3 * vertexCount]; var high = new double[vertexCount]; var candidates = new List<int>();
         for (int f = 0; f < nf; f++)
         {
             if (!touches[f] || partner[f] == null) continue;
@@ -252,7 +280,7 @@ public static partial class GlbDisconnectedParts
             bool onAnUnder = false;
             foreach (var (under, need) in over[s]) if (partner[f].Contains(under)) { onAnUnder = true; break; }
             if (!onAnUnder) continue;
-            r.FacesMoved++; r.AreaMoved += area[f]; movedSheets.Add(s); movedFaces.Add(f); movedSheetsAll.Add(s);
+            candidates.Add(f);
             for (int c = 0; c < 3; c++)
             {
                 int v = tris[3 * f + c];
@@ -260,28 +288,33 @@ public static partial class GlbDisconnectedParts
                 if (h > high[v]) high[v] = h;
             }
         }
-        if (r.FacesMoved > 0)
+        if (candidates.Count > 0)
         {
-            r.Shift = new double[3 * vertexCount];
+            var shift = new double[3 * vertexCount]; var moved = new bool[vertexCount]; bool any = false;
             for (int v = 0; v < vertexCount; v++)
             {
                 if (!(high[v] > 0.0)) continue;
                 double l = Math.Sqrt(acc[3 * v] * acc[3 * v] + acc[3 * v + 1] * acc[3 * v + 1] + acc[3 * v + 2] * acc[3 * v + 2]);
-                if (!(l > 1e-9)) continue;
-                r.Shift[3 * v] = high[v] * acc[3 * v] / l; r.Shift[3 * v + 1] = high[v] * acc[3 * v + 1] / l; r.Shift[3 * v + 2] = high[v] * acc[3 * v + 2] / l;
-                r.VerticesMoved++; if (high[v] > r.HighestLift) r.HighestLift = high[v];
+                if (!(l > 1e-9)) continue;   // faces looking opposite ways on one vertex (a face wound both ways): no direction to go
+                shift[3 * v] = high[v] * acc[3 * v] / l; shift[3 * v + 1] = high[v] * acc[3 * v + 1] / l; shift[3 * v + 2] = high[v] * acc[3 * v + 2] / l;
+                moved[v] = true; any = true;
+            }
+            if (any)
+            {
+                r.Shift = shift;
+                foreach (int f in candidates)
+                    if (moved[tris[3 * f]] || moved[tris[3 * f + 1]] || moved[tris[3 * f + 2]]) { r.FacesMoved++; movedFaces.Add(f); movedSheetsAll.Add(sheet[f]); }
             }
         }
-        r.SheetsMoved = movedSheets.Count;
         r.Ms = clock.ElapsedMilliseconds;
         return r;
     }
 
     /// <summary>The pass's line for the fuse report and the Console.</summary>
-    internal static string LayerLiftLine(LayerLift l, double gap, Func<int, string> partOfFace = null)
+    internal static string LayerLiftLine(LayerLift l, double gap)
     {
         var c = System.Globalization.CultureInfo.InvariantCulture;
-        if (l.LayerPairs == 0 && l.OwnSheetFaces == 0) return null;
+        if (l.LayerPairs == 0 && l.OwnSheetFaces == 0) return string.Format(c, "z-fighting: no two sheets of this group lie within {0:0.####} of each other looking the same way", gap);
         string own = l.OwnSheetFaces > 0 ? string.Format(c, "; {0} face(s) lie on a face of their own sheet and are left", l.OwnSheetFaces) : "";
         if (l.FacesMoved == 0)
             return string.Format(c, "z-fighting: {0} pair(s) of sheets lie within {1:0.####} of each other looking the same way ({2} face(s)); none parted{3}{4}",

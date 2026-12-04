@@ -12,11 +12,17 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   change with the camera.
   - **Ticked** (Model Workshop, beside *Check mirrored parts*; off by default), the fuse looks, within each group, for
     a sheet lying within 0.06 % of the model's longest side of another sheet that looks the same way (within 5
-    degrees) and covers it, and lifts the one on top clear of the other by that much.
-  - **Which is on top:** the one that already lies in front where the model says so; exactly on each other, the one
-    more of whose surface lies on the other (the band, not the hull), then the smaller, then the later.
-  - **What moves:** only the faces that lie on the other sheet, with their vertices; the rest of their sheet follows
-    at the shared vertices. A stack is taken apart layer by layer. Nothing is removed.
+    degrees) and covers it, and lifts the one on top until it stands a twentieth more than that clear of the other.
+  - **Which is on top:** the one that already lies in front where the model says so plainly (at most a tenth of what
+    was measured lies within a fiftieth of the gap of the other, and one is in front over at least twice the area
+    the other is); else the one more of whose own surface lies on the other (a band on a hull), then the smaller,
+    then the later - each to a billionth.
+  - **What moves:** the faces that lie on the other sheet, by their vertices; the rest of their sheet follows at the
+    shared vertices and changes shape there. A stack is taken apart three layers deep per look, in at most four
+    looks; up to five deep that is exact, deeper it depends on the order of the sheets in the file, and the line
+    says what is left. Nothing is removed.
+  - **The report** has a line per group starting `z-fighting:` - what was found, lifted and left, or that no two
+    sheets lie on each other, or that the weld is not 0.
   - **Measured on the PreDreadnought** (21 groups): 4,054 faces lifted, by 0.09 units for most (0.004 game units at
     the ship's bake size). Same-way parallel faces lying within 0.0104 units of a face that covers them: 13.1
     square units before, 5.9 after, and the hull group's 6.2 at the bow - the report's place - are gone. The fuse
@@ -25,8 +31,20 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
     within 0.08 units: 44 of 74 square units remain); a sheet lying on itself (one large deck triangle there, 5.8
     square units); surfaces that CROSS at a shallow angle (the same ship's band and hull meet at 10 to 14 degrees:
     that is geometry, and a first cut that took 20 degrees for "the same way" moved thousands of faces by up to 0.8
-    units and turned the band's straight edge wavy); faces looking opposite ways (the hidden-twin pass, and the
-    bake's own gap for the game); a weld above 0.
+    units and turned the band's straight edge wavy; under 5 degrees a crossing IS taken for a layer and ends in
+    a step); faces looking opposite ways (the hidden-twin pass, and the bake's own gap for the game); a weld above 0.
+  - **Reviewed on 2026-12-05 before the merge** (an independent pass over the rule with shapes of its own). Fixed:
+    a face the fuse had rewound was moved by the wrong two of its corners in the second and later looks; which of
+    two sheets exactly on each other rose was decided by the last place of a sum (a small sheet of side 9.6258 on a
+    large one stayed under it; of two equal sheets "the later" was a coin flip); one corner 0.000003 of the model's
+    length low put a whole hull on top of its band; faces that had no direction to go were counted as lifted. On
+    the PreDreadnought the fixed pass lifts the same 4,054 faces and writes 25 of the file's 183,384 triangles
+    elsewhere than the build the user looked at in game, by 0.035 units at most (0.002 game units).
+  - **Known and not fixed** (each reproduced on a shape built for it; `docs/Review-Backlog.md`): a hull stored as
+    loose triangles is lifted over the band lying on it; two thin closed plates on each other are pushed into each
+    other; a plate with hard edges leaves its walls behind, a slit of up to the lift; a stack more than five deep
+    comes out by the order of its sheets; two faces of like size overlapping in part can go unfound. Look at the
+    fused model in the preview before baking.
   - **Seen in game by the user** after a fuse with the box ticked, a Generate and a bake the same evening: "it seems
     to work correctly, no more z fighting is seen in game". (Their fused file was byte-identical to the headless run
     measured here. In the baked game mesh, faces of another colour lying within 0.0005 game units of a face covering

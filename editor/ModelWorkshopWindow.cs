@@ -811,10 +811,12 @@ public abstract class ModelWorkshopWindow : EditorWindow
                 "Some models carry two surfaces in one place looking the same way: a painted band lying on the hull, a plate on a deck. " +
                 "The renderer must pick one per pixel, and you see streaks and ragged edges that change with the camera, in the previews and in game. " +
                 "Ticked, the fuse finds, within each group, a sheet lying within a hair of another (0.06 % of the model's longest side) and lifts the one " +
-                "on top clear of it by that much: the one that already lies in front, or - exactly on each other - the one more of whose surface lies " +
-                "on the other (the band, not the hull). Only the faces that lie on the other sheet move. Surfaces of two DIFFERENT groups are not " +
-                "looked at, a sheet lying on itself is left, and so are faces looking opposite ways (a wall and its other side). At weld 0 only. " +
-                "Off by default; with it off the fuse writes what it always wrote. The fuse report says what it lifted (a line starting 'z-fighting:')."), liftLayers);
+                "on top until it stands that far clear: the one that plainly lies in front already, or - on each other - the one more of whose own surface lies " +
+                "on the other (a band on a hull; a hull stored as loose triangles can come out on top of its band instead). The faces that lie on the other " +
+                "sheet are moved by their vertices, so their neighbours change shape, and a plate with hard edges leaves its walls behind. Surfaces of two " +
+                "DIFFERENT groups are not looked at, a sheet lying on itself is left, and so are faces looking opposite ways (a wall and its other side) " +
+                "and surfaces that cross at more than 5 degrees. At weld 0 only. Look at the result in the preview before you bake. " +
+                "Off by default; with it off the fused file is what it always was. Ticked, the fuse report has a line per group starting 'z-fighting:' - what was lifted, what is left, or that nothing was found."), liftLayers);
             // UNSEEN FACES (2026-11-27, Saleg's Revenge: "most of the guns bodies are still inside that are not visible"): opted
             // in PER GROUP (user: "an opt in per group ... I can just opt in the G (guns) group and it will not try to mess with
             // other groups"; "when filtered on group, there should be a check box for opt in") - the tick sits under the

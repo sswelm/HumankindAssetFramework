@@ -1828,7 +1828,7 @@ public static partial class GlbDisconnectedParts
         public int MirroredJudgedUndo, MirroredJudgedKeep, MirroredParts;   // this group's evidence, pooled across the run by FuseGroups
         public int MirroredStillParts, MirroredStillFaces;   // option off: mirrored parts (and their faces) the gather reversed and no winding pass turned back
         public IList<int> NodeIndices; public string FusedName; public bool CheckMirrored, LiftLayers;   // enough to re-plan the group once the run's verdict is known
-        public string LayersLine;   // what the z-fighting pass found and lifted (null unless the box is ticked and it found a pair of layers)
+        public string LayersLine;   // what the z-fighting pass found and lifted, or that it found nothing or did not look (null with the box off)
         public bool Empty;   // no triangles: nothing to append, the sources keep their meshes, Result.Changed stays false
     }
 
@@ -3769,17 +3769,20 @@ public static partial class GlbDisconnectedParts
                 plan.LayersLine = "z-fighting: not looked for - the weld is not 0, and welded parts no longer stand where the model shows them; fuse at weld 0 to have layers lifted clear";
             else
             {
-                var layerCorners = new double[9 * faceCount];
+                // the corners in the FINAL winding, and the vertex each of them is - in that same order (a rewound face has
+                // its second and third corner swapped: the pass moves corner i by the shift of the vertex named at i)
+                var layerCorners = new double[9 * faceCount]; var layerTris = new int[3 * faceCount];
                 for (int f = 0; f < faceCount; f++)
                     for (int c = 0; c < 3; c++)
                     {
-                        Vec3 v = P(f, flip[f] && c > 0 ? 3 - c : c);
+                        int corner = flip[f] && c > 0 ? 3 - c : c; Vec3 v = P(f, corner);
                         layerCorners[9 * f + 3 * c] = v.X; layerCorners[9 * f + 3 * c + 1] = v.Y; layerCorners[9 * f + 3 * c + 2] = v.Z;
+                        layerTris[3 * f + c] = tris[f * 3 + corner];
                     }
                 // a SHEET is what hangs together through the source's own vertex numbers. (Tried and dropped on the
                 // PreDreadnought: sheets by welded place and material. They join a band to the hull it touches wherever the
                 // two share a material, and what lies on its own sheet is left: 1,188 faces of one group, against 2.)
-                LayerLift layers = FindLayerLift(layerCorners, tris.ToArray(), pos.Count, drop, layerGap, rounding);
+                LayerLift layers = FindLayerLift(layerCorners, layerTris, pos.Count, drop, layerGap, rounding);
                 plan.LayersLine = LayerLiftLine(layers, layerGap);
                 result.LayerFacesLifted = layers.FacesMoved;
                 if (layers.Shift != null)
@@ -3791,7 +3794,7 @@ public static partial class GlbDisconnectedParts
                 }
             }
         }
-        Mark("layers");
+        if (liftLayers) Mark("layers");   // (with the box off the report's timing line is what it was)
         {
             // the sheets the deck-wound-down rule turned (each marked where its verdict was final)
             int decksTurned = 0; foreach (bool turnedDeck in deckDownSheet) if (turnedDeck) decksTurned++;

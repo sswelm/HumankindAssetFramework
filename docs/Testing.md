@@ -3011,7 +3011,7 @@ to Blender through stage 5 and the GLB bytes, the 12 left by name being the fast
 files (2), an infinite oar roll and a clip past 100,000 frames. With all eleven, the SECONDARIES tier's stage 2 fixture (`fx_c_secondaries`: the seam grid at 60 beside a Gun box at 50) and its malformed tag (`fx_x_secondariesreduce`), the run of 2026-12-03 after the Gun box and the Secondaries group: 232 of 244 jobs equal, 12 left.
 **The fuse's "Fix z-fighting" box** (2026-12-04, `editor/GlbDisconnectedParts.Layers.cs`). `Tests/GlbFuseLayerTests.cs`
 drives the pass on level quads built in the test, each a sheet of its own: a small sheet exactly on a large one (the
-small one lifted to a twentieth over the gap, the large one not, in either listing order); the large one a third of
+small one lifted to a twentieth over the gap, the large one not, in either listing order); the large one 0.3 of
 the gap ABOVE the small one (the model's own order: the large one rises, by the rest); three and seven sheets on each
 other (a gap apart each); a face looking the other way, a sheet crossing at 10 degrees, one beyond the gap and one edge
 to edge (no layers); two triangles on each other sharing a vertex (counted, left); a face the fuse leaves out (no
@@ -3025,7 +3025,27 @@ turned; the model's own order turned; a sheet on itself parted; left-out faces c
 no layer under a layer within one look (refused only once the seven-sheet stack existed); faces looking opposite ways
 taken; twice the gap taken; every touching face of a lifted sheet moved (refused only once the plate-over-strip shape
 existed); a lifted vertex written as one with the vertex that stayed; the weld guard off; the group job's box
-dropped. On the real ship (`C:/tmp/haf-build/turretgame/zf`: the Workshop's own fuse on a snapshot of
+dropped. **After the review of 2026-12-05** (an independent pass, shapes of its own; its findings are the tests'
+comments): a small sheet of side 9.6258, 9.7, 11.31 and 13.9 on a 14 x 14 one, in either order (the small one rises);
+two equal quads cut along opposite diagonals at 400 places (the later rises); a 72-face sheet and its copy with the
+faces in another order (the later rises, whichever is it); five nested sheets in either order and eight of sizes that
+are no whole numbers (smallest on top, none left); a band with one corner 0.000003 and 0.004 low, and a band 0.001
+under its hull throughout (the band rises, the hull stays); a triangle wound both ways on shared vertices on a hull
+seen from both sides (nothing moves, nothing is counted, and a plate beside it still counts its own two faces); a
+strip handed over in the turned corner order; and through the fuse itself
+(`The_z_fighting_box_moves_a_face_the_fuse_rewound_by_its_own_vertices`) a closed beam stored inside out whose top
+hangs out past the deck it lies on, with a sheet 1.6 gaps over its far end that must stay. 18 tests in
+`GlbFuseLayerTests` (26 rows) and two in `GlbFuseTests`. Planted that night, each refused, beside the thirteen above
+on the changed lines: the shares compared for plain inequality; the smaller rule turned; the later rule turned; a
+point ON an edge counted as inside (refused only once the 400 places existed - three places passed); the model's
+rounding as the band of "on each other"; one point in front enough for the model's own order (these two refused only
+once the 0.004 corner and the band under its hull existed - the 0.000003 corner alone is caught by either fix);
+faces counted as moved whose vertices did not (refused only once the plate beside the triangle existed); a vertex
+with no direction moved all the same; the "nothing found" line gone; the vertex numbers handed over in the stored
+order (refused only through the fuse, and only once the fixture was a shape the fuse really rewinds: a strip with
+one triangle wound the other way is "a join, left as authored", and a beam lying exactly on its deck is a reversed
+copy and keeps its stored winding). NOT tested: the re-plan of a group with mirrored parts carrying the box; the
+limits listed in the Review Backlog (their shapes are in `C:/tmp/haf-build/review-layers/Probe.cs`). On the real ship (`C:/tmp/haf-build/turretgame/zf`: the Workshop's own fuse on a snapshot of
 `BARBAROS_FBX_fbx_split.glb` and its sidecars through `fuse_lift.ps1`): box off, the output is the user's fused file byte
 for byte; box on, 4,054 faces lifted in 11 of 21 groups, nine of which end with no face within the gap of another
 sheet (the hull group keeps 148 faces of 63 pairs, one other 4 faces), 3.7 s against 2.1 s. An independent census in
@@ -3035,7 +3055,11 @@ before and 44.3 after, nearly all of it between different groups. The user fused
 the headless run's, byte for byte), Generated, baked and looked: "no more z fighting is seen in game". In that baked
 mesh the census of other-colour faces within 0.0005 game units of a face covering them gives 149 triangles for 294, and
 in the bow's last two tenths 0.008 square game units for 0.023. Renders with exact depth show no z-fighting before or
-after, so they are no evidence either way.
+after, so they are no evidence either way. The pass as fixed after the review, on the same snapshot: box off still the
+user's file byte for byte; box on, the same eleven lines but for one "by up to" (0.1788 for 0.1767) and ten lines "no
+two sheets" for the groups that had none; 25 of 183,384 triangles written elsewhere than in the file the user looked
+at (`glb_tri_diff.py`: 6 in group D by 0.035 units, 19 in group H by under 0.01), and the Blender census the same 5.9
+within 0.0104 units (44.4 for 44.3 within 0.08). That fixed file has not been looked at in game.
 **A reversed copy lying on a face, in game** (2026-12-04, `editor/CoincidentTwinGap.cs`, run by the static bake).
 `Tests/CoincidentTwinGapTests.cs` builds its shapes in the test and asks two things: every copy ends off the place it lay
 on along its own direction (the whole gap where its vertices are its own or its neighbours look its way, over half of it
