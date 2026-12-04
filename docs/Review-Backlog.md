@@ -1819,8 +1819,9 @@ dismissed.
 - **Sliver triangles.** The straight-line rule drops a point when the sine of its turn is under a millionth; a point
   just over it stays. The Barbaros' first floor holds two triangles of about a millionth of a unit in area, and one
   of their vertices exports a normal that is not up. Too small to see; not removed.
-- **Only the Turret role.** A gun shield or a casemate marked Gun, Secondaries or Structure that is open underneath
-  gets no floor. The rule is not role-specific; it runs where `_on_turret` names the mesh.
+- **Only the Turret role, and only with its 2-sided box** (the user's rule, 2026-12-04). A gun shield or a casemate
+  marked Gun, Secondaries or Structure that is open underneath gets no floor, box or not. The rule is not
+  role-specific; it runs where `_on_turret` names the mesh.
 - **The floor's height is a rule, not a measurement.** At the sill of the lowest opening, or a tenth up. A turret
   without ports that is sunk deeper into the deck than a tenth of its height still has its floor under the deck
   (nothing looks in, though); finding the deck under a turret needs rays against the rest of the model.

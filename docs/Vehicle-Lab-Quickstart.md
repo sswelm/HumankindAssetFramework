@@ -95,7 +95,7 @@ axle disagreement, unpaired wheels, turret outliers, and visible interior geomet
 |---|---|
 | **Body** (`B`) | Reviewed, static geometry; weighted to Root. |
 | **Wheel** (`W`) | Spins about its inferred or selected axle; nearby wheel shards form one hub. Optional **Wheel reduce (%)** dial (CAD rims are dense for what reads as a spinning disc; runs before clustering). Rolling-contact speed scaling applies only to wheels that reach the ground — a propeller marked Wheel keeps the dialed speed. |
-| **Turret** (`T`) | Joins the shared Turret bone. Optional **Turret reduce (%)** dial (hatches, periscopes and vision blocks modelled for a close-up; welded within each material, then collapsed, before the Turret bone is measured, so its pivot comes from the reduced mesh; 0 = untouched). A turret that is open underneath gets a floor at Generate: see *A turret open underneath gets a floor* below. |
+| **Turret** (`T`) | Joins the shared Turret bone. Optional **Turret reduce (%)** dial (hatches, periscopes and vision blocks modelled for a close-up; welded within each material, then collapsed, before the Turret bone is measured, so its pivot comes from the reduced mesh; 0 = untouched). With its **2-sided** box checked, a turret that is open underneath gets a floor at Generate: see *A turret open underneath gets a floor* below. |
 | **Rotor** | Main rotor group; fused to one hub and spun about the mast axis. |
 | **Tail rotor** (`L`) | Tail fan group; fused to one hub with its own lateral axle and trim controls. |
 | **Caterpillar** (`C`) | Tread loop; enables the path-instanced rigid-link controls. |
@@ -128,8 +128,11 @@ parts, and the source-skeleton fast path refuses it.
 ### A turret open underneath gets a floor
 
 A turret ripped from a game is often a shell with no floor. Through its gun ports the camera then sees the deck under
-it. At Generate, every Turret part is checked for this, shell by shell, and an open one gets a floor. There is no
-switch.
+it. With the **Turret group's 2-sided box** checked, Generate checks every Turret part for this, shell by shell, and
+an open one gets a floor.
+
+- **The 2-sided box is the switch.** Without it no floor is made and the Turret parts come out as before (the
+  author's rule, 2026-12-04: the floor belongs to the 2-sided option).
 
 - **What counts as open underneath:** a closed ring of open edges at the very bottom of the shell (its bottom tenth)
   that spans at least a quarter of the shell's footprint. Gun ports, hatches and small cracks are not it and stay
@@ -150,18 +153,19 @@ switch.
   then reads `0 of 0`: a ring under a quarter of the footprint (a turret with a long barrel welded into the same
   shell), a ring that climbs out of the bottom tenth (a gun slot cut down to the rim), and a shell whose every face
   has a reversed twin (it has no open edge).
-- **Small parts too:** every shell of the Turret mesh is checked, so a bolt or vision block whose hidden underside
+- **Small parts too:** every shell of a Turret part is checked, so a bolt or vision block whose hidden underside
   was deleted gets a floor of a few triangles nobody sees.
 - **The Console line:** `VEHICLE turret floor '<mesh>': 3 of 3 open underside(s) closed with 150 face(s) at 24, 24,
   24% of the shell's height; 10 open ring(s); 2141 -> 2297 verts` (one percentage per floor, counted from the
   shell's lowest point).
-- **With the Turret 2-sided box:** the floor is made first, so the 2-sided pass no longer looks up into the turret
+- **Before the 2-sided pass:** the floor is made first, so the pass no longer looks up into the turret
   from below. On the Barbaros the turret part then had 900 faces doubled where it had 1,576.
 - **Not on the source-skeleton fast path,** which exports the source geometry as it is.
-- **Saved recipes:** a model whose turret is open underneath comes out different from before (more triangles on the
-  turret). Its Bake Tests goldens need blessing again.
+- **Saved recipes:** a recipe with the Turret 2-sided box checked whose turret is open underneath comes out different
+  from before (the floor's triangles, fewer doubled faces). Its Bake Tests goldens need blessing again. A recipe
+  without the box is unchanged.
 - **Blender backend:** Generate stops and names the project script if it predates the floor and the recipe has a
-  Turret part. Copy the package's `Tools~/vehicle_rig.py` over the project copy or use the C# backend.
+  Turret part with the 2-sided box checked. Copy the package's `Tools~/vehicle_rig.py` over the project copy or use the C# backend.
 
 Measured on a copy of the Barbaros recipe through Blender, with the Turret 2-sided box on: all three domes closed with
 150 floor triangles at 24 % of their height, and the 2-sided pass doubling 676 fewer faces of the turret part. Rendered

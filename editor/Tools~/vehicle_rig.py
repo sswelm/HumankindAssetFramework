@@ -3518,7 +3518,7 @@ _lap("skinning")
 # ONE mesh per bone: hull -> one, each wheel -> one, turret -> one. Vertex groups merge by name on join, the
 # active object's armature modifier and parenting survive.
 _two_on_barrel = set()   # the two-sided meshes on the Barrel bone, by object name (filled by the join)
-_on_turret = set()       # the meshes on the Turret bone, by object name (filled by the join)
+_on_turret = set()       # the two-sided meshes on the Turret bone, by object name (filled by the join)
 def _join_per_bone():
     global objs
     groups = {}
@@ -3557,8 +3557,10 @@ def _join_per_bone():
         # breech clearance below counts it with Mesh_Barrel, by the name it was given here
         if bname.startswith("__two__") and bone_of.get(bname[7:]) == "Barrel":
             _two_on_barrel.add(m0.name)
-        # the meshes on the Turret bone - the bone's own, and a two-sided Turret part's - for the TURRET FLOOR at export
-        if bname == "Turret" or (bname.startswith("__two__") and bone_of.get(bname[7:]) == "Turret"):
+        # a TWO-SIDED part on the Turret bone (the Turret group's 2-sided box) - for the TURRET FLOOR at export. The
+        # plain Mesh_Turret gets none: the floor comes with that box (user 2026-12-04: "the turret floor should only
+        # be applied when the option 2 walled is enabled ... the 2 sided checkbox, otherwise it would not make sense")
+        if bname.startswith("__two__") and bone_of.get(bname[7:]) == "Turret":
             _on_turret.add(m0.name)
         joined.append(m0)
     objs = joined
@@ -4605,7 +4607,8 @@ def _two_sided_pass(targets, everything):
 
 # TURRET FLOOR (2026-12-03, user: "regarding turret, I think they should always be closed if it's detected they are open
 # on the underside so you won't see the deck"). A turret ripped as a shell has no floor: through its gun ports the game
-# shows the deck under it. Every mesh on the Turret bone is searched, shell by shell (faces joined through vertices on
+# shows the deck under it. With the Turret group's 2-sided box checked (and only then: user 2026-12-04, "the turret
+# floor should only be applied when the option 2 walled is enabled"), every two-sided mesh on the Turret bone is searched, shell by shell (faces joined through vertices on
 # one position), for an OPEN UNDERSIDE: a closed ring of edges that have one face each, lying in the bottom tenth of the
 # shell's height and spanning at least a quarter of the shell's footprint box, on a shell that is no flat plate (its
 # height squared at least a hundredth of that box). Such a shell gets a FLOOR - not at the ring: a turret's rim is
@@ -4625,7 +4628,7 @@ def _two_sided_pass(targets, everything):
 # The outline is cut into triangles by ear clipping (_turret_floor_ears: any outline, a horseshoe too), on vertices of
 # its own, wound to face UP. The floor is ONE colour: the wall face under the outline's first point gives the material,
 # the middle of its UVs is every corner's UV, and its corner there gives the corner colours and the vertices' data; the
-# wall's file normals are not taken (the floor is flat). Always on, like the join: a turret closed underneath has no such ring and is left. Runs BEFORE the Two-sided
+# wall's file normals are not taken (the floor is flat). No switch of its own beside the box: a turret closed underneath has no such ring and is left. Runs BEFORE the Two-sided
 # pass, which then meets the floor instead of looking up into the shell from below, and after the inside-out fix, which
 # would judge the floor - an island of its own facing inward - by the hull's rule. Decided on exact positions, in
 # doubles; a cut's point is computed once per edge, from its lower-numbered position.

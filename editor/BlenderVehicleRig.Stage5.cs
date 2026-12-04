@@ -283,7 +283,7 @@ public static partial class BlenderVehicleRig
     }
 
     /// <summary>_turret_floor(o) (2026-12-03, user: "regarding turret, I think they should always be closed if it's detected they are
-    /// open on the underside so you won't see the deck"): every shell of a mesh on the Turret bone (faces joined through vertices on
+    /// open on the underside so you won't see the deck"; 2026-12-04: only with the Turret group's 2-sided box): every shell of a two-sided mesh on the Turret bone (faces joined through vertices on
     /// one position) with an OPEN UNDERSIDE - a closed ring of one-face edges in the bottom tenth of the shell's height, at least a
     /// quarter of its footprint box, on a shell that is no flat plate - gets a FLOOR: a level cut through its wall AT the lowest
     /// point of its lowest other opening, the sill of its ports (cracks under 5 % of the height do not count; a tenth up without

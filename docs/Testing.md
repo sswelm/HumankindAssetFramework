@@ -3009,7 +3009,7 @@ own mesh (the three single-part group fixtures; planted before the last two exis
 (`fx_two_sided_many`). The first six jobs were in the stage comparison of 2026-12-03 before the review: 225 of 237 jobs equal
 to Blender through stage 5 and the GLB bytes, the 12 left by name being the fast path (5), FBX sources (3), unreadable names
 files (2), an infinite oar roll and a clip past 100,000 frames. With all eleven, the SECONDARIES tier's stage 2 fixture (`fx_c_secondaries`: the seam grid at 60 beside a Gun box at 50) and its malformed tag (`fx_x_secondariesreduce`), the run of 2026-12-03 after the Gun box and the Secondaries group: 232 of 244 jobs equal, 12 left.
-**The turret floor** (2026-12-03, new shapes and the colour checks added 2026-12-04). `fx_turret_floor` holds sixteen Turret parts in the plain `Mesh_Turret`, one for each
+**The turret floor** (2026-12-03, new shapes and the colour checks added 2026-12-04). `fx_turret_floor` holds seventeen Turret parts under the Turret group's 2-sided box, each a two-sided mesh of its own (`Mesh___two__<name>`), one for each
 thing the rule decides, and `blender_two_sided_check.py` holds Blender's result to that list: a dome with two ports
 (floor at the ports' sill), the same wound inside-out without ports (floor a tenth up, and facing up all the same), a
 cup open above, a lid 0.05 high, a horseshoe (an outline no fan fills: 6 triangles, none over the notch), a shell
@@ -3024,8 +3024,17 @@ is two outlines, the one halfway down is the floor). It also covers two missing 
 at the cut's height, the outline's area, its own wall's material (the horseshoe's wall is Brass, the others Steel), ONE UV
 on every corner - the middle of a wall face of that shell the cut runs through - and every corner's normal straight up. The
 dome's wall carries file normals tilted 45 degrees and a colour per vertex: its floor wears one of those colours. The Cupola of
-`fx_two_sided_many` holds the floor on a two-sided Turret mesh, made before the pass. Twelve `TWOSIDED PASS` rows are
-required. Planted on 2026-12-03, each refused by `fx_turret_floor` unless named: the bottom-tenth rule off; the quarter
+`fx_two_sided_many` holds the floor on a two-sided Turret mesh, made before the pass. Thirteen `TWOSIDED PASS` rows are
+required. **Only with the Turret group's 2-sided box** (2026-12-04, user: "the turret floor should only be applied when
+the option 2 walled is enabled ... the 2 sided checkbox, otherwise it would not make sense"): `fx_turret_floor_off` is
+the same model with the box off - its parts join into the plain `Mesh_Turret`, no floor line is printed and the mesh
+holds exactly its input's faces. The seventeenth part, the Battery, is ONE part of two shells (a Steel can with a port
+beside a Brass tub open above), and holds what the others, as meshes of their own, no longer do: each shell's floor cut
+from its own faces, at the height its own rings give, in its own wall's material. After that change every plant below
+was run again against the reworked check, 25 in all, each refused with a message of its own: the floor also on the plain
+Turret mesh (refused by `fx_turret_floor_off`), no floor at all, a shell cut from all the mesh's faces and a shell's
+height taken from another shell's rings (the Battery each), and the 21 others listed here. Run through Blender with the
+box off, a copy of the Barbaros recipe gives the same GLB, byte for byte, as the script from before the floor. Planted on 2026-12-03, each refused by `fx_turret_floor` unless named: the bottom-tenth rule off; the quarter
 rule off; the plate rule off; cracks counted as openings; one level instead of three; the floor a tenth of the height
 under the sill instead of at it; a cut through a corner computed instead of taken; the outline not turned to face up (also `fx_two_sided_many`); straight-line points kept; the corner data not
 copied; the floor made after the Two-sided pass, and the two-sided Turret mesh not recorded (`fx_two_sided_many` each).
@@ -3045,8 +3054,8 @@ ports are met in, and a position stored as -0.0 beside 0.0 (the port adds 0f to 
 it; a fixture's wall and cap come from the same expressions). The ear clipping itself is held outside Blender on ten whole-number outlines, the same
 lists in `Tests/VehicleRigTurretFloorTests.cs` (the port) and `Tests/test_vehicle_rig_math.py` (the script). The C#
 stage against Blender, on a scratch project of the Barbaros recipe alone and every fixture (not the gate's project,
-whose count is in the parity stamp's commit message; rerun 2026-12-04 after the colour change): 200 of 206 jobs equal,
-6 left by name, all 149 exports byte-identical, the Barbaros with its three floors among them.
+whose count is in the parity stamp's commit message; rerun 2026-12-04 after the 2-sided-box rule, with `fx_turret_floor_off` added): 201 of 207 jobs equal,
+6 left by name, all 150 exports byte-identical, the Barbaros with its three floors among them.
 The window's side: `Tests/VehicleRigArgsTests.cs` reads `VehicleLabWindow.cs` as text and holds every box's field, its save,
 load, reset and dial row to the reader's table, and Generate's argument to the file of every two-sided part (planted: the
 role's own list passed instead compiles and is refused). `tools/vehiclelab_save_unity_drill.sh` row 15b saves and loads a box in

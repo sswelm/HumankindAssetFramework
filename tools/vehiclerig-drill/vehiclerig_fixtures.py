@@ -834,9 +834,11 @@ def two_sided_fixtures(out, models):
     recipe(out, "fx_two_sided_secondaries", r.write(models, "fx_two_sided_secondaries"), [("Hull", 0, {}), ("Shield", 28, {})], sub="recipes_twosided", frames=4,
            secondariesTwoSided=True, secondariesReducePct=50.0)
     # THE TURRET FLOOR (2026-12-03, user: "regarding turret, I think they should always be closed if it's detected they
-    # are open on the underside so you won't see the deck"): sixteen Turret parts, 4 apart along x, one for each thing the
-    # rule decides (blender_two_sided_check.py holds each to this list; the Pennant is the Two-sided part that gives the
-    # job its twosided= tag, the Turret parts join into the plain Mesh_Turret):
+    # are open on the underside so you won't see the deck"): seventeen Turret parts, 4 apart along x, one for each thing the
+    # rule decides, under the Turret group's 2-sided box (blender_two_sided_check.py holds each to this list; every part
+    # is a two-sided mesh of its own, Mesh___two__<name>). fx_turret_floor_off is the same model with the box OFF: the
+    # parts join into the plain Mesh_Turret and NONE gets a floor (user 2026-12-04: "the turret floor should only be
+    # applied when the option 2 walled is enabled"); its Pennant is the Two-sided part that gives the job its twosided= tag:
     #   Dome       open below, two ports in its second ring (from 0.4 up): the floor at their sill. Its wall carries file
     #              normals tilted 45 degrees and a colour per vertex: the floor takes none of the normals and ONE colour
     #   (Horseshoe's wall is Brass, every other wall Steel: a floor wears its OWN wall's material)
@@ -859,6 +861,9 @@ def two_sided_fixtures(out, models):
     #              one HALFWAY down to a tenth is the floor
     #   Branched   two missing panels meet at one vertex; their forked boundary cannot set the sill
     #   Crossed    a positive-area outline that crosses itself; no valid floor
+    #   Battery    ONE part of TWO shells (as a ripped battery of turrets is one mesh): a Steel can of radius 0.5 with a
+    #              port from 0.4, and 2.4 beside it a Brass tub open above. Each shell gets its own floor, at its own
+    #              height, cut from its own wall and in its own wall's material
     r = Rig(); ma = r.material("Steel", (0.4, 0.4, 0.45)); mb = r.material("Paint", (0.3, 0.5, 0.7)); mc = r.material("Brass", (0.7, 0.6, 0.2))
     r.node("Hull", mesh=r.mesh("Hull", at=(-2, -3.0, -.8), material=ma), scale=[4, 1, 1.6])
     horseshoe = [(0, 0), (3, 0), (3, 3), (2, 3), (2, 1), (1, 1), (1, 3), (0, 3)]
@@ -897,8 +902,19 @@ def two_sided_fixtures(out, models):
         mesh = (can(r, name, (mc if name == "Horseshoe" else ma, mb), **kw) if kw is not None else
                 quad_shell(r, name, ma, {"Forked": forked, "Split": split, "Arch": arch}[name]))
         r.node(name, mesh=mesh, translation=[4.0 * i, 0.0, 0.0])
+    def ring_at(dx, rad):
+        return [(dx + rad * math.cos(2 * math.pi * k / 12), rad * math.sin(2 * math.pi * k / 12)) for k in range(12)]
+    battery = can(r, "Battery", (ma, mb), outline=ring_at(-1.2, 0.5), holes=((1, 2),))
+    tub = can(r, "BatteryTub", (mc, mb), outline=ring_at(1.2, 0.5), top=False)
+    assert tub == len(r.meshes) - 1
+    r.meshes[battery]["primitives"] += r.meshes[tub]["primitives"]; r.meshes.pop()      # one mesh, two shells
+    shapes.append(("Battery", None))
+    r.node("Battery", mesh=battery, translation=[4.0 * (len(shapes) - 1), 0.0, 0.0])
     r.node("Pennant", mesh=flat_grid(r, "Pennant", ma, 3, 3), translation=[-6.0, 3.0, 0.0])
-    recipe(out, "fx_turret_floor", r.write(models, "fx_turret_floor"), [("Hull", 0, {})] + [(name, 2, {}) for name, kw in shapes] + [("Pennant", 25, {})],
+    floor_model = r.write(models, "fx_turret_floor")
+    recipe(out, "fx_turret_floor", floor_model, [("Hull", 0, {})] + [(name, 2, {}) for name, kw in shapes] + [("Pennant", 25, {})],
+           sub="recipes_twosided", frames=4, turretTwoSided=True)
+    recipe(out, "fx_turret_floor_off", floor_model, [("Hull", 0, {})] + [(name, 2, {}) for name, kw in shapes] + [("Pennant", 25, {})],
            sub="recipes_twosided", frames=4)
     # A whole-model ray bias used to jump through these closed solids and double their faces.
     # The thin slab also catches a bias based only on the face's edge length.

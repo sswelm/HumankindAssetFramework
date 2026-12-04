@@ -419,7 +419,7 @@ public class VehicleLabWindow : EditorWindow
         bool adds = !FastPath && src.Any(p => ReduceDialOf(p.role) < 0f && DialActive(p.role, ReduceDialOf(p.role)));
         bool secondaries = !FastPath && DialActive(Role.Secondaries, secondariesReducePct) && src.Any(p => p.role == Role.Secondaries);
         bool gunBox = !FastPath && gunTwoSided && recoilDist > 0f && src.Any(p => p.role == Role.Gun);   // the breech clearance must find the two-sided tube
-        bool turretFloor = !FastPath && src.Any(p => p.role == Role.Turret);
+        bool turretFloor = !FastPath && turretTwoSided && src.Any(p => p.role == Role.Turret);   // the floor comes with the Turret group's 2-sided box
         if (!adds && !hasTwoSidedUnmarked && !secondaries && !gunBox && !turretFloor) return null;
         string script = HafPackageContext.ToolPath("vehicle_rig.py");
         try

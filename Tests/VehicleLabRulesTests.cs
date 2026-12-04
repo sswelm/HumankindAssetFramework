@@ -717,6 +717,13 @@ namespace HumankindAssetFramework.Tests
             Assert.Contains("C# Generate backend", refusal);
             Assert.Null(VehicleLabRules.TurretFloorScriptRefusal(script, null));
             Assert.Null(VehicleLabRules.TurretFloorScriptRefusal(script, "def _turret_floor(o):\n"));
+            // asked only when the floor will be made: the Turret group's 2-sided box, a Turret part, the mesh path
+            var dir = new System.IO.DirectoryInfo(System.AppContext.BaseDirectory);
+            while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "editor", "VehicleLabWindow.cs"))) dir = dir.Parent;
+            Assert.NotNull(dir);
+            string window = System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", "VehicleLabWindow.cs"));
+            Assert.Contains("bool turretFloor = !FastPath && turretTwoSided && src.Any(p => p.role == Role.Turret);", window);
+            Assert.Contains("string oldForTurretFloor = turretFloor ? VehicleLabRules.TurretFloorScriptRefusal(script, source) : null;", window);
         }
 
         [Fact]

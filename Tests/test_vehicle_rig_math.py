@@ -491,7 +491,8 @@ class TurretFloorGuard(unittest.TestCase):
 
     def test_the_floor_runs_on_the_turret_meshes_after_the_fix_and_before_the_two_sided_pass(self):
         join = SOURCE[SOURCE.index("def _join_per_bone():"):SOURCE.index("_guard(_join_per_bone)")]
-        self.assertIn('if bname == "Turret" or (bname.startswith("__two__") and bone_of.get(bname[7:]) == "Turret"):', join)
+        self.assertIn('        if bname.startswith("__two__") and bone_of.get(bname[7:]) == "Turret":\n            _on_turret.add(m0.name)', join)   # only with the Turret group's 2-sided box (user 2026-12-04)
+        self.assertNotIn('bname == "Turret"', join)
         self.assertIn("_on_turret.add(m0.name)", join)
         call = SOURCE.index("for _tfo in [o for o in bpy.context.scene.objects if o.type == 'MESH' and o.data.polygons and o.name in _on_turret]:")
         self.assertLess(SOURCE.index("if fix_inside_out:"), call)

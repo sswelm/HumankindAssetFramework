@@ -7,8 +7,11 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 - **Vehicle Lab: a turret that is open underneath gets a floor** (2026-12-03, user: "regarding turret, I think they
   should always be closed if it's detected they are open on the underside so you won't see the deck"). A ripped turret
-  is often a shell with no floor, and through its gun ports the game shows the deck under it. Generate now checks every
-  Turret part, shell by shell, and closes the open ones. There is no switch.
+  is often a shell with no floor, and through its gun ports the game shows the deck under it. With the Turret group's
+  **2-sided** box checked, Generate now checks every Turret part, shell by shell, and closes the open ones.
+  - **The 2-sided box is the switch** (2026-12-04, user: "the turret floor should only be applied when the option 2
+    walled is enabled ... the 2 sided checkbox, otherwise it would not make sense"). The versions pushed before made
+    the floor for every Turret part; without the box a Turret part now comes out exactly as before this entry.
   - **Open underneath** means a closed ring of open edges in the shell's bottom tenth that spans at least a quarter of
     its footprint. Gun ports, hatches and cracks stay open; a closed turret and a flat plate are left alone.
   - **The floor is not at the rim.** The Barbaros' dome rims lie 0.1 to 0.2 units under the deck planks, so a floor
@@ -29,11 +32,11 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
     triangles at 24 % of their height. With the Turret 2-sided box on, that pass then doubled 900 faces of the
     turret part where it had doubled 1,576. Rendered with one colour per mesh from 30 and 62 degrees above the
     horizon, the deck showed through both ports before and the turret's own floor, flush with the sill, after.
-  - **A saved recipe with such a turret comes out different** (the floor's triangles). Bless its Bake Tests goldens
-    again. Recipes without one are unchanged.
+  - **A saved recipe with the Turret 2-sided box and such a turret comes out different** (the floor's triangles,
+    fewer doubled faces). Bless its Bake Tests goldens again. Every other recipe is unchanged.
   - **Both Generate backends** make the same floor, byte for byte. A forked boundary cannot set the sill, and a
-    self-intersecting cut is skipped. When a recipe has Turret parts, Blender Generate names and refuses a project
-    copy of `vehicle_rig.py` that predates the floor.
+    self-intersecting cut is skipped. When a recipe has Turret parts under the 2-sided box, Blender Generate names
+    and refuses a project copy of `vehicle_rig.py` that predates the floor.
   - Not on the source-skeleton fast path.
 - **Vehicle Lab: a Secondaries reduce group** (2026-12-03, user: "create an extra reduce group called secondaries").
   The secondary armament - casemate guns, small mounts, their shields - had to share a dial with the main battery
