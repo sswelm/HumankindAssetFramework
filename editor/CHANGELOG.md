@@ -5,6 +5,30 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Model Workshop: an optional "Fix z-fighting" box for the fuse** (2026-12-04, user, on the PreDreadnought's bow:
+  "there is some Z fighting going on ... it is also visible in the preview"; "we need an optional checkbox which can
+  fix those z fighting issues when fusing"). Some models carry two surfaces in one place looking the same way - a
+  lighter band on the hull, a plate on a deck. Every renderer must pick one per pixel: streaks and ragged edges that
+  change with the camera.
+  - **Ticked** (Model Workshop, beside *Check mirrored parts*; off by default), the fuse looks, within each group, for
+    a sheet lying within 0.06 % of the model's longest side of another sheet that looks the same way (within 5
+    degrees) and covers it, and lifts the one on top clear of the other by that much.
+  - **Which is on top:** the one that already lies in front where the model says so; exactly on each other, the one
+    more of whose surface lies on the other (the band, not the hull), then the smaller, then the later.
+  - **What moves:** only the faces that lie on the other sheet, with their vertices; the rest of their sheet follows
+    at the shared vertices. A stack is taken apart layer by layer. Nothing is removed.
+  - **Measured on the PreDreadnought** (21 groups): 4,054 faces lifted, by 0.09 units for most (0.004 game units at
+    the ship's bake size). Same-way parallel faces lying within 0.0104 units of a face that covers them: 13.1
+    square units before, 5.9 after, and the hull group's 6.2 at the bow - the report's place - are gone. The fuse
+    took 3.7 s instead of 2.1 s. With the box off the fused file is byte-identical to before.
+  - **Not covered:** surfaces of two DIFFERENT fuse groups lying on each other (most of what is left on that ship
+    within 0.08 units: 44 of 74 square units remain); a sheet lying on itself (one large deck triangle there, 5.8
+    square units); surfaces that CROSS at a shallow angle (the same ship's band and hull meet at 10 to 14 degrees:
+    that is geometry, and a first cut that took 20 degrees for "the same way" moved thousands of faces by up to 0.8
+    units and turned the band's straight edge wavy); faces looking opposite ways (the hidden-twin pass, and the
+    bake's own gap for the game); a weld above 0.
+  - **Seen so far in renders with exact depth only,** which show no z-fighting before or after: whether the streaks
+    are gone has to be looked at in the Fuser's preview and in game.
 - **Model Factory: two-sided parts look right in game** (2026-12-04, user, on the PreDreadnought's turrets after the
   Turret 2-sided box: "it doesn't look that good in game"). The domes showed black and white triangle patches in game
   while the Factory preview was clean.

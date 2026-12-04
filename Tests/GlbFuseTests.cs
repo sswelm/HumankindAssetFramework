@@ -3741,4 +3741,28 @@ public class GlbFuseTests
         Assert.Equal(expected, GlbDisconnectedParts.DefaultFuseGroupWorkers);
         Assert.True(GlbDisconnectedParts.DefaultFuseGroupWorkers >= 2);
     }
+
+    [Fact]
+    public void The_z_fighting_box_lifts_a_plate_off_the_deck_it_lies_on_and_changes_nothing_when_off()
+    {
+        // 2026-12-04 (GlbDisconnectedParts.Layers.cs): a deck 10 x 10 and a plate 2 x 2 lying exactly on it, both looking
+        // the same way, as two parts of one group. The gap is 0.06 % of the model's longest side: 0.006 here.
+        // The plate sits in the deck's corner: one of its vertices is on the same place as a deck vertex, with the same
+        // normal and no UV - the fuse would write the two as ONE vertex, and must not once the plate's has moved.
+        byte[] glb = BuildGlb(Quad("Deck", 0, 10, 0, 10, 0), Quad("Plate", 0, 2, 0, 2, 0));
+        var plain = GlbDisconnectedParts.FuseNodes(glb, new[] { 0, 1 }, 0.0, "Fused", false);
+        var off = GlbDisconnectedParts.FuseNodes(glb, new[] { 0, 1 }, 0.0, "Fused", false, false);
+        Assert.Equal(plain.Bytes, off.Bytes); Assert.Equal(0, off.LayerFacesLifted); Assert.DoesNotContain(off.Details, d => d.StartsWith("z-fighting:"));
+        var on = GlbDisconnectedParts.FuseNodes(glb, new[] { 0, 1 }, 0.0, "Fused", false, true);
+        Assert.Equal(2, on.LayerFacesLifted); Assert.NotEqual(plain.Bytes, on.Bytes);
+        Assert.Contains(on.Details, d => d.StartsWith("z-fighting: 1 pair(s) of sheets lay within 0.006 of each other looking the same way (4 face(s)); the one on top lifted clear: 2 face(s) of 1 sheet(s), 4 vertices, by up to 0.0063, in 1 look(s); after it 0 face(s)"));
+        Assert.Equal(plain.OutputTriangles, on.OutputTriangles);
+        Assert.Equal(7, plain.VerticesAfter); Assert.Equal(8, on.VerticesAfter);   // the shared corner is two vertices now
+        // a group job carries the box like the single-group call
+        GlbDisconnectedParts.FuseGroups(glb, new List<GlbDisconnectedParts.FuseJob> { new GlbDisconnectedParts.FuseJob { NodeIndices = new[] { 0, 1 }, Name = "Fused", LiftLayers = true } }, 0.0, out var grouped);
+        Assert.Equal(2, grouped[0].LayerFacesLifted);
+        // at a weld above 0 the pass is not run, and says so
+        var welded = GlbDisconnectedParts.FuseNodes(glb, new[] { 0, 1 }, 0.01, "Fused", false, true);
+        Assert.Equal(0, welded.LayerFacesLifted); Assert.Contains(welded.Details, d => d.StartsWith("z-fighting: not looked for"));
+    }
 }

@@ -3009,6 +3009,30 @@ own mesh (the three single-part group fixtures; planted before the last two exis
 (`fx_two_sided_many`). The first six jobs were in the stage comparison of 2026-12-03 before the review: 225 of 237 jobs equal
 to Blender through stage 5 and the GLB bytes, the 12 left by name being the fast path (5), FBX sources (3), unreadable names
 files (2), an infinite oar roll and a clip past 100,000 frames. With all eleven, the SECONDARIES tier's stage 2 fixture (`fx_c_secondaries`: the seam grid at 60 beside a Gun box at 50) and its malformed tag (`fx_x_secondariesreduce`), the run of 2026-12-03 after the Gun box and the Secondaries group: 232 of 244 jobs equal, 12 left.
+**The fuse's "Fix z-fighting" box** (2026-12-04, `editor/GlbDisconnectedParts.Layers.cs`). `Tests/GlbFuseLayerTests.cs`
+drives the pass on level quads built in the test, each a sheet of its own: a small sheet exactly on a large one (the
+small one lifted to a twentieth over the gap, the large one not, in either listing order); the large one a third of
+the gap ABOVE the small one (the model's own order: the large one rises, by the rest); three and seven sheets on each
+other (a gap apart each); a face looking the other way, a sheet crossing at 10 degrees, one beyond the gap and one edge
+to edge (no layers); two triangles on each other sharing a vertex (counted, left); a face the fuse leaves out (no
+layer); a strip of two quads of which only the first lies on the hull (its far corners stay); a strip lifted off a
+hull whose second quad lies only under a plate (that quad's far corners stay); the report line.
+`GlbFuseTests.The_z_fighting_box_lifts_a_plate_off_the_deck_it_lies_on_and_changes_nothing_when_off` runs the fuse
+itself: box off = the same bytes as the call without the box; box on = two faces lifted, the line, a deck corner
+and the plate corner on it written as two vertices; the group job carries the box; at a weld above 0 the pass says
+it did not look. Planted on 2026-12-04, each refused: 26 degrees taken for the same way; the surface-share rule
+turned; the model's own order turned; a sheet on itself parted; left-out faces counted; the lift to the gap exactly;
+no layer under a layer within one look (refused only once the seven-sheet stack existed); faces looking opposite ways
+taken; twice the gap taken; every touching face of a lifted sheet moved (refused only once the plate-over-strip shape
+existed); a lifted vertex written as one with the vertex that stayed; the weld guard off; the group job's box
+dropped. On the real ship (`C:/tmp/haf-build/turretgame/zf`: the Workshop's own fuse on a snapshot of
+`BARBAROS_FBX_fbx_split.glb` and its sidecars through `fuse_lift.ps1`): box off, the output is the user's fused file byte
+for byte; box on, 4,054 faces lifted in 11 of 21 groups, nine of which end with no face within the gap of another
+sheet (the hull group keeps 148 faces of 63 pairs, one other 4 faces), 3.7 s against 2.1 s. An independent census in
+Blender (`overlap_parts2.py`, parallel within 5 degrees, a face whose middle another covers): within 0.0104 units 13.1
+square units before and 5.9 after, of which 5.8 is one deck triangle lying on its own sheet; within 0.08 units 74.2
+before and 44.3 after, nearly all of it between different groups. NOT established: that the streaks the user saw are
+gone - renders with exact depth show none before or after, so only the Fuser's preview and the game can say.
 **A reversed copy lying on a face, in game** (2026-12-04, `editor/CoincidentTwinGap.cs`, run by the static bake).
 `Tests/CoincidentTwinGapTests.cs` builds its shapes in the test and asks two things: every copy ends off the place it lay
 on along its own direction (the whole gap where its vertices are its own or its neighbours look its way, over half of it

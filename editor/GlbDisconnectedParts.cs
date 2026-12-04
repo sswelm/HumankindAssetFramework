@@ -35,6 +35,7 @@ public static partial class GlbDisconnectedParts
         public int VerticesBefore, VerticesAfter, IslandsBefore, IslandsAfter, FacesRewound;
         public long SourceAccessorVertices;   // fuse input size by declared POSITION counts, before limiting the gather to referenced vertices
         public int GhostVertices;   // a fuse only: vertices of the parts' buffers that no triangle of the group names, kept once each for the weld (they are in no other count and are never written)
+        public int LayerFacesLifted;     // faces the z-fighting pass moved clear of a sheet they lay on (GlbDisconnectedParts.Layers.cs; 0 unless its box is ticked)
         public int HiddenFacesRemoved;   // faces left out because they lay exactly on a face wound the other way where no camera above the horizon sees them (GlbDisconnectedParts.Covered.cs); SourceTriangles = OutputTriangles + this
         public readonly List<string> IslandLines = new List<string>();   // EVERY sheet's verdict, largest first (the report; Details keeps the largest six for the status)
         public int FusedNodeIndex = -1; public string FusedNodeName;   // the appended shell (a fuse only): the output sidecar names it with its group's letter
@@ -1575,9 +1576,12 @@ public static partial class GlbDisconnectedParts
     // groups: 130 s chained → the longest group's 12 s plus the writes. FuseNodes keeps the one-group API.
     public static Result FuseNodes(byte[] source, IList<int> nodeIndices, double weldFraction, string fusedName) => FuseNodes(source, nodeIndices, weldFraction, fusedName, false);
 
-    public static Result FuseNodes(byte[] source, IList<int> nodeIndices, double weldFraction, string fusedName, bool checkMirrored)
+    public static Result FuseNodes(byte[] source, IList<int> nodeIndices, double weldFraction, string fusedName, bool checkMirrored) => FuseNodes(source, nodeIndices, weldFraction, fusedName, checkMirrored, false);
+
+    /// <summary>liftLayers: the "Fix z-fighting" pass (GlbDisconnectedParts.Layers.cs).</summary>
+    public static Result FuseNodes(byte[] source, IList<int> nodeIndices, double weldFraction, string fusedName, bool checkMirrored, bool liftLayers)
     {
-        FusePlan plan = PlanFuse(source, nodeIndices, weldFraction, fusedName, checkMirrored);
+        FusePlan plan = PlanFuse(source, nodeIndices, weldFraction, fusedName, checkMirrored, null, null, liftLayers);
         if (plan.Empty) return plan.Result;
         Document document = Parse(source);
         JObject root = document.Root;
@@ -1595,7 +1599,7 @@ public static partial class GlbDisconnectedParts
     }
 
     /// <summary>One group of a multi-group fuse: the node indices and the fused part's name (null = "&lt;first part&gt;_Fused").</summary>
-    public sealed class FuseJob { public IList<int> NodeIndices; public string Name; public bool CheckMirrored; }
+    public sealed class FuseJob { public IList<int> NodeIndices; public string Name; public bool CheckMirrored; public bool LiftLayers; }
 
     /// <summary>
     /// PARITY REPAIR (2026-09-23, SMS Wespe). The parity walk gives every face of a sheet a colour by the first path
@@ -1716,7 +1720,7 @@ public static partial class GlbDisconnectedParts
             if (poll) onTick?.Invoke(done);
             foreach (int at in indices.OrderBy(k => k)) if (failed[at] != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failed[at]).Throw();
         }
-        RunScheduled(Enumerable.Range(0, jobs.Count).ToList(), at => PlanFuse(source, jobs[at].NodeIndices, weldFraction, jobs[at].Name, jobs[at].CheckMirrored, null, shared), true);
+        RunScheduled(Enumerable.Range(0, jobs.Count).ToList(), at => PlanFuse(source, jobs[at].NodeIndices, weldFraction, jobs[at].Name, jobs[at].CheckMirrored, null, shared, jobs[at].LiftLayers), true);
         // THE RUN'S MIRRORED VERDICT (2026-09-20, the frigate's deck). Pool every group's evidence: if the file clearly
         // stores its mirrored parts already facing outward, the groups that had too little evidence of their own are
         // re-planned with that answer. Only those groups are re-planned, and only when they hold mirrored parts.
@@ -1742,7 +1746,7 @@ public static partial class GlbDisconnectedParts
                 if (again.Count > 0)
                 {
                     var previous = plans.ToArray();   // the re-plans read the first plans' names and nodes, never what a re-plan wrote
-                    RunScheduled(again, at => PlanFuse(source, previous[at].NodeIndices, weldFraction, previous[at].FusedName, true, true, shared), false);
+                    RunScheduled(again, at => PlanFuse(source, previous[at].NodeIndices, weldFraction, previous[at].FusedName, true, true, shared, previous[at].LiftLayers), false);
                 }
             }
         }
@@ -1823,7 +1827,8 @@ public static partial class GlbDisconnectedParts
         public string TwinsLine, TwinsRestoredLine, AsAuthoredLine, FromAboveLine, UndersideLine, DeckDownLine;   // doubled-face diagnostics (null unless found) - appended AFTER the summary, which the Workshop shows as Details[0] (review of PR #82, P3)
         public int MirroredJudgedUndo, MirroredJudgedKeep, MirroredParts;   // this group's evidence, pooled across the run by FuseGroups
         public int MirroredStillParts, MirroredStillFaces;   // option off: mirrored parts (and their faces) the gather reversed and no winding pass turned back
-        public IList<int> NodeIndices; public string FusedName; public bool CheckMirrored;   // enough to re-plan the group once the run's verdict is known
+        public IList<int> NodeIndices; public string FusedName; public bool CheckMirrored, LiftLayers;   // enough to re-plan the group once the run's verdict is known
+        public string LayersLine;   // what the z-fighting pass found and lifted (null unless the box is ticked and it found a pair of layers)
         public bool Empty;   // no triangles: nothing to append, the sources keep their meshes, Result.Changed stays false
     }
 
@@ -1832,18 +1837,18 @@ public static partial class GlbDisconnectedParts
     // `runVerdict`: the whole fuse run's answer to "does this FILE store its mirrored parts already facing outward",
     // pooled by FuseGroups from every group's evidence and handed back to the groups that had none of their own.
     // null = decide from this group alone (a single-group fuse, where the group IS the run).
-    static FusePlan PlanFuse(byte[] source, IList<int> nodeIndices, double weldFraction, string fusedName, bool checkMirrored, bool? runVerdict, OccluderCache shared = null)
+    static FusePlan PlanFuse(byte[] source, IList<int> nodeIndices, double weldFraction, string fusedName, bool checkMirrored, bool? runVerdict, OccluderCache shared = null, bool liftLayers = false)
     {
         // The native column index pins the occluder and face corners (a quarter of a gigabyte on a 3.6-million-triangle ship)
         // and holds the C++ ladder: released when the plan ends, on every exit, not left to a finalizer (review of PR #202).
         var native = new List<IDisposable>();
-        try { return PlanFuseCore(source, nodeIndices, weldFraction, fusedName, checkMirrored, runVerdict, native, shared); }
+        try { return PlanFuseCore(source, nodeIndices, weldFraction, fusedName, checkMirrored, runVerdict, native, shared, liftLayers); }
         finally { foreach (var owned in native) owned.Dispose(); }
     }
 
     // `shared`: the file's occluders read once for every group of a FuseGroups run (GlbDisconnectedParts.Occluders.cs); null
     // for a single plan, which then reads them for itself.
-    static FusePlan PlanFuseCore(byte[] source, IList<int> nodeIndices, double weldFraction, string fusedName, bool checkMirrored, bool? runVerdict, List<IDisposable> native, OccluderCache shared)
+    static FusePlan PlanFuseCore(byte[] source, IList<int> nodeIndices, double weldFraction, string fusedName, bool checkMirrored, bool? runVerdict, List<IDisposable> native, OccluderCache shared, bool liftLayers = false)
     {
         if (source == null) throw new ArgumentNullException(nameof(source));
         if (nodeIndices == null || nodeIndices.Count == 0) throw new ArgumentException("Nothing to fuse — no node indices.", nameof(nodeIndices));
@@ -1863,7 +1868,7 @@ public static partial class GlbDisconnectedParts
         JArray meshes = root["meshes"] as JArray ?? throw new InvalidDataException("GLB has no meshes array.");
         byte[] originalData = fileCache.Bin;
         Accessors reader = new Accessors(root, originalData);
-        var plan = new FusePlan { NodeIndices = nodeIndices, FusedName = fusedName, CheckMirrored = checkMirrored }; Result result = plan.Result;
+        var plan = new FusePlan { NodeIndices = nodeIndices, FusedName = fusedName, CheckMirrored = checkMirrored, LiftLayers = liftLayers }; Result result = plan.Result;
         Mark("parse");
 
         // 1) gather every triangle of every chosen part in WORLD space, with normal / UV / material per vertex
@@ -3753,6 +3758,40 @@ public static partial class GlbDisconnectedParts
             }
         }
         Mark("hidden twins");
+        // Z-FIGHTING (2026-12-04, the PreDreadnought's bow band; GlbDisconnectedParts.Layers.cs): the box ticked, a sheet
+        // lying within a hair of another that looks the same way is lifted clear of it. On the FINAL winding and without
+        // the faces just left out; the vertices move, so before the normals and before anything is written.
+        double[] layerShift = null;
+        if (liftLayers)
+        {
+            double layerGap = LayerGapOfLongest * fileCache.Size(mn, mx);
+            if (weld > rounding)
+                plan.LayersLine = "z-fighting: not looked for - the weld is not 0, and welded parts no longer stand where the model shows them; fuse at weld 0 to have layers lifted clear";
+            else
+            {
+                var layerCorners = new double[9 * faceCount];
+                for (int f = 0; f < faceCount; f++)
+                    for (int c = 0; c < 3; c++)
+                    {
+                        Vec3 v = P(f, flip[f] && c > 0 ? 3 - c : c);
+                        layerCorners[9 * f + 3 * c] = v.X; layerCorners[9 * f + 3 * c + 1] = v.Y; layerCorners[9 * f + 3 * c + 2] = v.Z;
+                    }
+                // a SHEET is what hangs together through the source's own vertex numbers. (Tried and dropped on the
+                // PreDreadnought: sheets by welded place and material. They join a band to the hull it touches wherever the
+                // two share a material, and what lies on its own sheet is left: 1,188 faces of one group, against 2.)
+                LayerLift layers = FindLayerLift(layerCorners, tris.ToArray(), pos.Count, drop, layerGap, rounding);
+                plan.LayersLine = LayerLiftLine(layers, layerGap);
+                result.LayerFacesLifted = layers.FacesMoved;
+                if (layers.Shift != null)
+                {
+                    layerShift = layers.Shift;
+                    for (int v = 0; v < pos.Count; v++)
+                        if (layerShift[3 * v] != 0.0 || layerShift[3 * v + 1] != 0.0 || layerShift[3 * v + 2] != 0.0)
+                            pos[v] = new Vec3 { X = pos[v].X + layerShift[3 * v], Y = pos[v].Y + layerShift[3 * v + 1], Z = pos[v].Z + layerShift[3 * v + 2] };
+                }
+            }
+        }
+        Mark("layers");
         {
             // the sheets the deck-wound-down rule turned (each marked where its verdict was final)
             int decksTurned = 0; foreach (bool turnedDeck in deckDownSheet) if (turnedDeck) decksTurned++;
@@ -3878,7 +3917,8 @@ public static partial class GlbDisconnectedParts
             foreach (int r in group)
             {
                 bool uvSame = (!hasUv[v] && !hasUv[r]) || (hasUv[v] && hasUv[r] && Math.Abs(uv[2 * v] - uv[2 * r]) < 1e-4 && Math.Abs(uv[2 * v + 1] - uv[2 * r + 1]) < 1e-4);
-                if (uvSame && FDot(finalNormal[v], finalNormal[r]) > 0.999 && ExtrasSame(v, r)) { found = r; break; }
+                bool shiftSame = layerShift == null || (layerShift[3 * v] == layerShift[3 * r] && layerShift[3 * v + 1] == layerShift[3 * r + 1] && layerShift[3 * v + 2] == layerShift[3 * r + 2]);   // a lifted vertex and one that stayed are two places now
+                if (uvSame && shiftSame && FDot(finalNormal[v], finalNormal[r]) > 0.999 && ExtrasSame(v, r)) { found = r; break; }
             }
             if (found >= 0) { vertexMap[v] = vertexMap[found]; continue; }
             group.Add(v);
@@ -3987,6 +4027,7 @@ public static partial class GlbDisconnectedParts
         if (plan.UndersideLine != null) result.Details.Add(plan.UndersideLine);
         if (plan.DeckDownLine != null) result.Details.Add(plan.DeckDownLine);
         if (plan.HiddenTwinsLine != null) result.Details.Add(plan.HiddenTwinsLine);
+        if (plan.LayersLine != null) result.Details.Add(plan.LayersLine);
         // last of the fuse's own lines, and the one that says what the fuse HELD: the first line counts the vertices the triangles name,
         // and the Barbaros was diagnosed from a first line that read 86867 for a part of 751
         if (plan.SharedLine != null) result.Details.Add(plan.SharedLine);

@@ -1800,6 +1800,28 @@ dismissed.
 - **`BoneRotation` slot clobber** (`UniversalInject.Pose.cs`): on the `useDonorClip` path `ApplyRotorSpin` /
   `ApplyRotorTrim` / `ApplyGunElevation` write overlapping low slots — a rotor-spin + trim combo can clobber.
 
+## Model Workshop — the fuse's "Fix z-fighting" box, left open (2026-12-04)
+
+- **Not seen by the user yet.** Built and measured the same evening; the streaks at the PreDreadnought's bow must be
+  looked at in the Fuser's preview and in game with the box ticked.
+- **Within one group only.** Surfaces of two different fuse groups lying on each other are not looked at: on the
+  PreDreadnought that is most of what is left (the hull group on group A at the bow deck, 15 square units within
+  0.08 units; group V on the hull, 9.5). Each group is planned on its own; an order between groups needs the other
+  group's sheets.
+- **A sheet lying on itself is left** (one deck triangle of 5.8 square units on that ship; 2 to 1,500 faces per
+  group depending on how sheets are told apart). Sheets are what hangs together through the source's vertex
+  numbers; by welded place and material, a band was one sheet with the hull it touches.
+- **Crossing surfaces are left.** The bow band and the hull under it meet at 10 to 14 degrees. A constant lift does
+  not part them, and following the under-surface vertex by vertex changed the band's outline. Where two crossing
+  surfaces flicker along their line of intersection, the model needs a cut there, not a lift.
+- **The gap is the game's 0.004 units at a bake size of 7,** taken as 0.06 % of the model's longest side because
+  the fuse does not know the bake size. A model baked much smaller than that gets less than the tested gap.
+- **A lifted face stands off its neighbours** where they do not share its vertices (a hull stored as loose
+  triangles): a slit of the gap's width. Not looked at in game.
+- **The order of two sheets is one answer for the pair.** Where a large sheet lies above a small one here and under
+  it there, the larger measured area decides.
+- **The Workshop's bake row and gate fuse with the box off.** No golden was made with it on.
+
 ## Model Factory — a reversed copy lying on a face, left open (2026-12-04)
 
 - **Why the game misdraws two faces in one place is not known.** Equal normals on the two did not help; a gap did.

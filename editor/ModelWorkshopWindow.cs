@@ -129,6 +129,7 @@ public abstract class ModelWorkshopWindow : EditorWindow
     // they clearly agree the file stores mirrored parts already facing outward, undoes the glTF reversal that would turn
     // them inward (see GlbDisconnectedParts, step 3b). The fuse report and a warning say when it would help.
     [SerializeField] bool checkMirrored = false;
+    [SerializeField] bool liftLayers = false;   // the fuse's "Fix z-fighting" pass (GlbDisconnectedParts.Layers.cs): opt-in, per window like Check mirrored parts
     [SerializeField] List<string> unseenGroups = new List<string>();   // the fuse groups opted in to the unseen-faces pass (GlbDisconnectedParts.Unseen.cs), by letter
     List<string> UnseenGroupsInUse() => unseenGroups.Where(l => rows.Any(r => r.fuse == l)).Distinct().OrderBy(l => l).ToList();
     // the unseen-faces tick's text (the group's tick and the summary in the fuse options)
@@ -806,6 +807,14 @@ public abstract class ModelWorkshopWindow : EditorWindow
                 "part with the plain parts it is welded to and undoes the reversal only when they clearly agree the file is stored that way; " +
                 "mixed evidence changes nothing, and a file stored the standard way (the Teutonic) comes out byte-identical. Off by default. " +
                 "The fuse warns you when a group would need it."), checkMirrored);
+            liftLayers = EditorGUILayout.ToggleLeft(new GUIContent("Fix z-fighting (lift surfaces lying on each other)",
+                "Some models carry two surfaces in one place looking the same way: a painted band lying on the hull, a plate on a deck. " +
+                "The renderer must pick one per pixel, and you see streaks and ragged edges that change with the camera, in the previews and in game. " +
+                "Ticked, the fuse finds, within each group, a sheet lying within a hair of another (0.06 % of the model's longest side) and lifts the one " +
+                "on top clear of it by that much: the one that already lies in front, or - exactly on each other - the one more of whose surface lies " +
+                "on the other (the band, not the hull). Only the faces that lie on the other sheet move. Surfaces of two DIFFERENT groups are not " +
+                "looked at, a sheet lying on itself is left, and so are faces looking opposite ways (a wall and its other side). At weld 0 only. " +
+                "Off by default; with it off the fuse writes what it always wrote. The fuse report says what it lifted (a line starting 'z-fighting:')."), liftLayers);
             // UNSEEN FACES (2026-11-27, Saleg's Revenge: "most of the guns bodies are still inside that are not visible"): opted
             // in PER GROUP (user: "an opt in per group ... I can just opt in the G (guns) group and it will not try to mess with
             // other groups"; "when filtered on group, there should be a check box for opt in") - the tick sits under the
@@ -1927,7 +1936,7 @@ public abstract class ModelWorkshopWindow : EditorWindow
                 // fused parts are appended in the same order chaining would, so node indices and names come out the same
                 // the group letter leads the fused part's name — "Fused_B_Object_54" — so the Lab's list shows at a glance which
                 // group a shell came from and the fused parts sort together (user 2026-09-17)
-                var jobs = groups.Select(g => new GlbDisconnectedParts.FuseJob { NodeIndices = g.Select(r => r.nodeIndex).ToList(), Name = WorkshopRules.ShellName(g.Key, GroupName(g.Key), g.First().node), CheckMirrored = checkMirrored }).ToList();   // the group's name when it has one, else the first row's
+                var jobs = groups.Select(g => new GlbDisconnectedParts.FuseJob { NodeIndices = g.Select(r => r.nodeIndex).ToList(), Name = WorkshopRules.ShellName(g.Key, GroupName(g.Key), g.First().node), CheckMirrored = checkMirrored, LiftLayers = liftLayers }).ToList();   // the group's name when it has one, else the first row's
                 int total = jobs.Count; string letters = string.Join(" ", groups.Select(g => "⊕" + g.Key));
                 EditorUtility.DisplayProgressBar("Model Workshop", $"Fusing {total} group(s) in parallel: {letters}…", 0.2f);
                 GlbDisconnectedParts.FuseGroupWorkers = groupsAtOnce;   // the window's setting (0 = the default); the bytes do not depend on it
