@@ -5,6 +5,25 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Model Factory: two-sided parts look right in game** (2026-12-04, user, on the PreDreadnought's turrets after the
+  Turret 2-sided box: "it doesn't look that good in game"). The domes showed black and white triangle patches in game
+  while the Factory preview was clean.
+  - **Cause.** A two-sided wall is a face and a reversed copy on the same three positions. Unity draws the copy only
+    from behind. The game draws it over the face, lit by its own normal, the opposite one. Why the game does so is not
+    established.
+  - **Measured.** In the baked mesh 16 % of the visible turret surface had such a copy on it, and a render of the
+    game's own triangles with the copy on top gives the screenshot's patches. One bake with a different treatment on
+    each dome, looked at in game: copies given the outer face's normals were clean; copies moved 0.002 game units
+    inward were still patched.
+  - **The bake now makes every such pair agree.** Both faces end with the normals of the side the game's camera sees
+    (rays from the pair's middle towards 64 directions 30 to 75 degrees above the horizon). Pairs joined along edges
+    decide together, so one wall is never lit two ways. A sheet seen alike from both sides (a rail, a flag) keeps the
+    copy's normals, which is what the game showed before.
+  - **On the PreDreadnought:** 3,744 pairs in 184 sheets, 510 ms. Camera views of a pair lit from the wrong side:
+    97.1 % before, 2.8 % after; no choice of side gets under 2.4 %.
+  - **Re-bake** a model with two-sided parts that was baked before this. Console line:
+    `[Factory] <name> coincident twins: ...`. The Lab's output and Generate are unchanged.
+  - **Static bakes only.** A unit on the animated bake path is not covered.
 - **Vehicle Lab: a turret that is open underneath gets a floor** (2026-12-03, user: "regarding turret, I think they
   should always be closed if it's detected they are open on the underside so you won't see the deck"). A ripped turret
   is often a shell with no floor, and through its gun ports the game shows the deck under it. With the Turret group's

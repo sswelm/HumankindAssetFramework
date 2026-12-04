@@ -1800,6 +1800,23 @@ dismissed.
 - **`BoneRotation` slot clobber** (`UniversalInject.Pose.cs`): on the `useDonorClip` path `ApplyRotorSpin` /
   `ApplyRotorTrim` / `ApplyGunElevation` write overlapping low slots — a rotor-spin + trim combo can clobber.
 
+## Model Factory — a reversed copy lying on a face, left open (2026-12-04)
+
+- **Why the game draws the copy is not known.** A copy facing away from the camera should be culled. The baker's own
+  double-sided option says coincident faces misrender in game and moves its back shell 0.4 % of the unit's size inward;
+  a copy moved 0.002 game units inward (0.03 %) was still patched. Whether the game culls back faces at all was asked
+  with a dome whose copies were removed and not answered: the user looked at the other two.
+- **The animated bake path is not covered.** `ShadeCoincidentTwinsAlike` runs on the static bake's combined mesh
+  (positions, normals, one UV set, z up). A skinned unit with two-sided parts still shows the patches.
+- **A wall seen from both sides is lit for one.** Whatever the pair carries, the other side sees it lit from behind:
+  2.4 % of the PreDreadnought's camera views at best, 2.8 % as decided (sheets decide whole).
+- **The rebuild of the mesh in Unity is not under test.** The rule is; the baker's wrapper (a vertex split means
+  `Mesh.Clear` and the three channels set again) runs only in a bake. A mesh with a second UV set or colours is left
+  alone with a warning when a split is needed.
+- **Pairs must be exact.** Two faces a rounding apart are not a pair. Nothing counts near-pairs.
+- **A different material on the two faces** is the fuse's case (the hidden twin, PR #320), not this one: equal normals
+  do not make a brown copy grey.
+
 ## Vehicle Lab — the turret floor, left open (2026-12-03)
 
 - **Seen in renders and in the user's Unity, not in the game.** The floor on the Barbaros was judged in Blender renders

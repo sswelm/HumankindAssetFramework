@@ -3009,6 +3009,24 @@ own mesh (the three single-part group fixtures; planted before the last two exis
 (`fx_two_sided_many`). The first six jobs were in the stage comparison of 2026-12-03 before the review: 225 of 237 jobs equal
 to Blender through stage 5 and the GLB bytes, the 12 left by name being the fast path (5), FBX sources (3), unreadable names
 files (2), an infinite oar roll and a clip past 100,000 frames. With all eleven, the SECONDARIES tier's stage 2 fixture (`fx_c_secondaries`: the seam grid at 60 beside a Gun box at 50) and its malformed tag (`fx_x_secondariesreduce`), the run of 2026-12-03 after the Gun box and the Secondaries group: 232 of 244 jobs equal, 12 left.
+**A reversed copy lying on a face, in game** (2026-12-04, `editor/CoincidentTwinShading.cs`, run by the static bake).
+`Tests/CoincidentTwinShadingTests.cs` builds its shapes in the test, z up, and holds: a tent on a ground plate (its four
+copies take the outer faces' normals, in place, no vertex added); the same with one face authored looking in (that face
+takes its copy's normals, with the rest of its sheet); a free-standing upright wall (seen alike from both sides: the
+later faces' normals on every face, which is what the game showed before the rule); the same wall with one face roofed
+over on one side (counted alone that face decides one way and its neighbour the other: the sheet decides once); a copy
+on a vertex another face shares (the vertex is split, the other face keeps its normal); no pair, a same-way duplicate,
+and a second run on its own output (nothing changes); a position stored as -0; the 64 camera directions; the log
+sentence. Planted on 2026-12-04, each refused: the majority turned; ties given to the first face; each face deciding
+alone; the sheet's winding not followed; no vertex split; blocked rays counted as seeing; same-way duplicates paired; the
+wrong member rewritten. One plant was refused by nothing: -0 kept apart from 0 (a tuple of floats already holds them as
+one key on this runtime; the line that adds 0f stays for one that hashes bits). On the real ship
+(`C:/tmp/haf-build/turretgame/drill/TwinDrill.cs` on the Factory's extracted `PreDreadnought.obj`, 189,341 triangles):
+3,744 pairs in 184 sheets, every pair alike afterwards (a second run finds 3,744 alike), 510 ms; of 98,842 unblocked
+camera views of a pair, 97.1 % met the wrong side's normals before and 2.8 % after, where each pair alone on its better
+side would leave 2.4 %. What decided the rule was not a test here but the game: one bake of the Lab's output with a
+treatment per turret dome (`make_test_glb.py` in the same folder), looked at by the user in game. Unity's own call - the
+mesh rebuilt when a vertex is split - is not run by any test; the bake's Console line is its evidence.
 **The turret floor** (2026-12-03, new shapes and the colour checks added 2026-12-04). `fx_turret_floor` holds seventeen Turret parts under the Turret group's 2-sided box, each a two-sided mesh of its own (`Mesh___two__<name>`), one for each
 thing the rule decides, and `blender_two_sided_check.py` holds Blender's result to that list: a dome with two ports
 (floor at the ports' sill), the same wound inside-out without ports (floor a tenth up, and facing up all the same), a

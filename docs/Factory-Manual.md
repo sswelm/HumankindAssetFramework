@@ -474,6 +474,7 @@ strategic map.
 
 | Symptom | Cause → fix |
 |---|---|
+| **Black and white triangle patches in game, clean in the preview** | A reversed copy lies exactly on a face (the Vehicle Lab's **2-sided** boxes and Two-sided role make such copies; rips carry them) and the model was baked before 2026-12-04. **Re-bake** it: the bake now shades each copy like the face it lies on (Console: `[Factory] <name> coincident twins: ...`). Static bakes only. |
 | **Model invisible / see-through** | Single-sided/CAD mesh (backface-culled). **Animated:** tick **Double-sided** in the **Vehicle Lab** and regenerate the rig. **Static:** **Winding fix**. Or it overflowed the shared buffer → lower **Reduce to ~tris**. |
 | **Model tiny (a speck) or huge** | **Size** is the world length — set it to what looks right; the Console logs the scale. |
 | **Model upright on the static bake but upside-down (or pitched) on the animated bake** — or vice versa | The entry was last baked on the pre-unification **legacy axis frame** (static path: raw Y-up data + longest-axis auto-align, so Rotation meant something different per path). Since the 2026-09-12 axis unification there is ONE frame: just **re-bake** — the extraction re-runs automatically — and re-dial **Rotation** once (typically **(0, 0, 0)**); the same value then faces the model identically on the static and animated paths. |
