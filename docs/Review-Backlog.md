@@ -1805,7 +1805,8 @@ dismissed.
 - **Why the game misdraws two faces in one place is not known.** Equal normals on the two did not help; a gap did.
   Whether the game culls back faces at all was asked with a dome whose copies were removed and not answered.
 - **The gap is one tested value.** 0.002 game units between the two looked clean close up on a ship baked to size 7;
-  the bake uses 0.004. How it holds at the far end of the zoom, or on a unit baked much larger, is not measured. The
+  the bake uses 0.004, and that looked clean close up on both large turrets (size 7.1). How it holds at the far end of
+  the zoom, or on a unit baked much larger, is not measured. The
   baker's own double-sided option uses far more (0.4 % of the unit's size).
 - **The animated bake path is not covered.** `PartCoincidentTwins` runs on the static bake's combined mesh
   (positions, normals, one UV set). A skinned unit with two-sided parts still shows the patches.

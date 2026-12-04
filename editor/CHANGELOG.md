@@ -16,7 +16,8 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
     in place but given the outer faces' normals were still patched.
   - **The bake now pulls every such pair apart.** Each of the two faces moves 0.002 game units along its own facing
     direction, a gap of 0.004. Normals and UVs stay. On the PreDreadnought: 3,744 pairs, 12,634 vertices moved, 9
-    added, 54 ms; no pair left in one place.
+    added, 54 ms; no pair left in one place. Baked, rebuilt and looked at in game by the user the same day: "all
+    turrets now look much better".
   - **Re-bake** a model with two-sided parts that was baked before this. Console line:
     `[Factory] <name> coincident twins: ...`. The Lab's output and Generate are unchanged.
   - **Static bakes only.** A unit on the animated bake path is not covered.

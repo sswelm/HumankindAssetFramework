@@ -3026,8 +3026,10 @@ a second run finds no pair left; each face leads its twin by 0.004 at the median
 a test here: one bake of the Lab's output with a treatment per turret dome (`make_test_glb.py` in the same folder),
 looked at by the user. I read its two large domes the wrong way round at first - the clean one stands on the grey deck by
 the anchor chain and is the one whose copies were MOVED - and built the other treatment; the second look in game refused
-it. Unity's own call - the mesh rebuilt when a vertex is split - is not run by any test; the bake's Console line is its
-evidence.
+it. The third look, on a bake with this rule (its Console line gave the drill's own counts: 3,744 pairs, 12,634 vertices
+moved, 9 added; in the baked skeleton 6 coincident pairs remained of 3,750, all without area): both large turrets clean,
+"all turrets now look much better". Unity's own call - the mesh rebuilt when a vertex is split - is not run by any test;
+the bake's Console line is its evidence.
 **The turret floor** (2026-12-03, new shapes and the colour checks added 2026-12-04). `fx_turret_floor` holds seventeen Turret parts under the Turret group's 2-sided box, each a two-sided mesh of its own (`Mesh___two__<name>`), one for each
 thing the rule decides, and `blender_two_sided_check.py` holds Blender's result to that list: a dome with two ports
 (floor at the ports' sill), the same wound inside-out without ports (floor a tenth up, and facing up all the same), a
