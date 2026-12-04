@@ -3031,8 +3031,11 @@ for byte; box on, 4,054 faces lifted in 11 of 21 groups, nine of which end with 
 sheet (the hull group keeps 148 faces of 63 pairs, one other 4 faces), 3.7 s against 2.1 s. An independent census in
 Blender (`overlap_parts2.py`, parallel within 5 degrees, a face whose middle another covers): within 0.0104 units 13.1
 square units before and 5.9 after, of which 5.8 is one deck triangle lying on its own sheet; within 0.08 units 74.2
-before and 44.3 after, nearly all of it between different groups. NOT established: that the streaks the user saw are
-gone - renders with exact depth show none before or after, so only the Fuser's preview and the game can say.
+before and 44.3 after, nearly all of it between different groups. The user fused with the box ticked (their file:
+the headless run's, byte for byte), Generated, baked and looked: "no more z fighting is seen in game". In that baked
+mesh the census of other-colour faces within 0.0005 game units of a face covering them gives 149 triangles for 294, and
+in the bow's last two tenths 0.008 square game units for 0.023. Renders with exact depth show no z-fighting before or
+after, so they are no evidence either way.
 **A reversed copy lying on a face, in game** (2026-12-04, `editor/CoincidentTwinGap.cs`, run by the static bake).
 `Tests/CoincidentTwinGapTests.cs` builds its shapes in the test and asks two things: every copy ends off the place it lay
 on along its own direction (the whole gap where its vertices are its own or its neighbours look its way, over half of it

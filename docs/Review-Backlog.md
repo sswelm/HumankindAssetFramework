@@ -1802,8 +1802,9 @@ dismissed.
 
 ## Model Workshop — the fuse's "Fix z-fighting" box, left open (2026-12-04)
 
-- **Not seen by the user yet.** Built and measured the same evening; the streaks at the PreDreadnought's bow must be
-  looked at in the Fuser's preview and in game with the box ticked.
+- **Seen on one ship, at the report's place.** The user: "no more z fighting is seen in game" (the PreDreadnought,
+  the bow). What the box leaves there by its own rule - the crossing band, the other group's surfaces - did not show
+  in that look; other ships and the far end of the zoom are not looked at.
 - **Within one group only.** Surfaces of two different fuse groups lying on each other are not looked at: on the
   PreDreadnought that is most of what is left (the hull group on group A at the bow deck, 15 square units within
   0.08 units; group V on the hull, 9.5). Each group is planned on its own; an order between groups needs the other

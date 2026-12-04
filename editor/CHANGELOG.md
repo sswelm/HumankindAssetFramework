@@ -27,8 +27,10 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
     that is geometry, and a first cut that took 20 degrees for "the same way" moved thousands of faces by up to 0.8
     units and turned the band's straight edge wavy); faces looking opposite ways (the hidden-twin pass, and the
     bake's own gap for the game); a weld above 0.
-  - **Seen so far in renders with exact depth only,** which show no z-fighting before or after: whether the streaks
-    are gone has to be looked at in the Fuser's preview and in game.
+  - **Seen in game by the user** after a fuse with the box ticked, a Generate and a bake the same evening: "it seems
+    to work correctly, no more z fighting is seen in game". (Their fused file was byte-identical to the headless run
+    measured here. In the baked game mesh, faces of another colour lying within 0.0005 game units of a face covering
+    them went from 294 triangles to 149; my own renders have exact depth and show no z-fighting either way.)
 - **Model Factory: two-sided parts look right in game** (2026-12-04, user, on the PreDreadnought's turrets after the
   Turret 2-sided box: "it doesn't look that good in game"). The domes showed black and white triangle patches in game
   while the Factory preview was clean.
