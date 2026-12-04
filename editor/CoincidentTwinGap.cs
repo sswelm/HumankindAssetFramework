@@ -62,13 +62,11 @@ public static class CoincidentTwinGap
         " off " + (r.Moved == 1 ? "its face" : "their faces") + " along " + (r.Moved == 1 ? "its" : "their") + " own facing direction" + (r.Flat > 0 ? ", " + r.Flat + " without area left" : "") +
         "; the faces they lay on are untouched: " + r.VerticesMoved + " vertices moved, " + r.AddedFrom.Length + " added";
 
-    /// <summary>Move every reversed copy off the face it lies on (the first triangle drawn on those three positions). positions: 3 per vertex;
-    /// triangles: 3 vertex numbers each, in the order the mesh draws them. The input arrays are not written.</summary>
-    public static Result Apply(float[] positions, int[] triangles, float gap = Gap)
+    /// <summary>Find the reversed copies and their first faces, in triangle order.</summary>
+    internal static IEnumerable<(int Copy, int Face)> FindCopies(float[] positions, int[] triangles)
     {
         int nv = positions.Length / 3, nt = triangles.Length / 3;
-        var r = new Result { Positions = positions, Triangles = triangles, GapUsed = gap };
-        if (nt == 0) return r;
+        if (nt == 0) yield break;
         // one number per position (-0 and 0 are one place)
         var place = new Dictionary<(float, float, float), int>(); var pid = new int[nv];
         for (int v = 0; v < nv; v++)
@@ -79,32 +77,43 @@ public static class CoincidentTwinGap
         }
         // a place - three positions - belongs to the FIRST triangle drawn on it; every later triangle there wound the other
         // way is a copy (a later one wound the same way is a plain duplicate and stays with the first)
-        var firstWay = new Dictionary<(int, int, int), bool>();
-        var copy = new bool[nt]; var copies = new List<int>();
+        var first = new Dictionary<(int, int, int), (bool Way, int Face)>();
         for (int t = 0; t < nt; t++)
         {
             int a = pid[triangles[3 * t]], b = pid[triangles[3 * t + 1]], c = pid[triangles[3 * t + 2]];
             if (a == b || b == c || a == c) continue;   // two corners on one place: a line, and a line and its reverse are no pair
             if (b < a && b < c) { int s = a; a = b; b = c; c = s; } else if (c < a && c < b) { int s = a; a = c; c = b; b = s; }   // from the lowest place on, in its own winding
             bool way = b < c; var k = way ? (a, b, c) : (a, c, b);
-            if (!firstWay.TryGetValue(k, out bool w)) firstWay[k] = way;
-            else if (w != way) { copy[t] = true; copies.Add(t); }
+            if (!first.TryGetValue(k, out var owner)) first[k] = (way, t);
+            else if (owner.Way != way) yield return (t, owner.Face);
         }
+    }
+
+    /// <summary>Move every reversed copy off its first face. Positions have three values per vertex, and triangles have
+    /// three vertex indices each. The input arrays are not written.</summary>
+    public static Result Apply(float[] positions, int[] triangles, float gap = Gap)
+    {
+        int nv = positions.Length / 3, nt = triangles.Length / 3;
+        var r = new Result { Positions = positions, Triangles = triangles, GapUsed = gap };
+        var copies = new List<(int Copy, int Face)>(FindCopies(positions, triangles));
         r.Pairs = copies.Count;
         if (copies.Count == 0) return r;
 
         // each copy's own direction; per vertex the copies' corners on it, and whether anything else uses it
+        var copy = new bool[nt];
         var dir = new double[3 * nt]; var users = new List<int>[nv]; var kept = new bool[nv];
-        foreach (int t in copies)
+        foreach (var (t, _) in copies)
         {
             int a = triangles[3 * t], b = triangles[3 * t + 1], c = triangles[3 * t + 2];
             double ux = (double)positions[3 * b] - positions[3 * a], uy = (double)positions[3 * b + 1] - positions[3 * a + 1], uz = (double)positions[3 * b + 2] - positions[3 * a + 2];
             double vx = (double)positions[3 * c] - positions[3 * a], vy = (double)positions[3 * c + 1] - positions[3 * a + 1], vz = (double)positions[3 * c + 2] - positions[3 * a + 2];
             double gx = uy * vz - uz * vy, gy = uz * vx - ux * vz, gz = ux * vy - uy * vx, gl = Math.Sqrt(gx * gx + gy * gy + gz * gz);
-            if (!(gl > 0.0)) { copy[t] = false; r.Flat++; continue; }   // three places on one line: no direction, it stays
+            if (!(gl > 0.0)) { r.Flat++; continue; }   // three places on one line: no direction, it stays
+            copy[t] = true;
             dir[3 * t] = gx / gl; dir[3 * t + 1] = gy / gl; dir[3 * t + 2] = gz / gl; r.Moved++;
             for (int k = 0; k < 3; k++) { int v = triangles[3 * t + k]; if (users[v] == null) users[v] = new List<int>(); users[v].Add(3 * t + k); }
         }
+        if (r.Moved == 0) return r;
         for (int i = 0; i < triangles.Length; i++) if (!copy[i / 3]) kept[triangles[i]] = true;
         var outP = (float[])positions.Clone(); var outT = (int[])triangles.Clone();
         var addedFrom = new List<int>(); var addedP = new List<float>();

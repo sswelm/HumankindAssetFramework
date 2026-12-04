@@ -3038,8 +3038,11 @@ is the one whose copies were MOVED - and built the other treatment; the second l
 look was at a cut that moved both faces of a pair 0.002 each ("all turrets now look much better"). An independent
 review of that cut (the rule run on rebuilt shapes and on the ship) found it left pairs in one place on a welded box
 and at a cone's tip, opened 823 joins between a moved outer face and its neighbour and tilted 2,198 faces outside any
-pair; this cut, which moves only the copy, came out of it and has NOT been looked at in game yet. Unity's own call - the
-mesh rebuilt when a vertex is added - is not run by any test; the bake's Console line is its evidence.
+pair; this cut, which moves only the copy, came out of it and has yet to be checked in game. The review of PR #338
+also tested the extracted PreDreadnought in Unity. Polygon optimization swapped the first face on 681 of 3,744 pairs.
+With polygon order preserved, every pair kept the authored face first. The Tier 1 bake fixture
+(`BakeFeatureTest`) also checks a cube with reversed copies and Winding fix enabled. It expects two original
+outward faces at the cube top and two inward faces one gap below.
 **The turret floor** (2026-12-03, new shapes and the colour checks added 2026-12-04). `fx_turret_floor` holds seventeen Turret parts under the Turret group's 2-sided box, each a two-sided mesh of its own (`Mesh___two__<name>`), one for each
 thing the rule decides, and `blender_two_sided_check.py` holds Blender's result to that list: a dome with two ports
 (floor at the ports' sill), the same wound inside-out without ports (floor a tenth up, and facing up all the same), a

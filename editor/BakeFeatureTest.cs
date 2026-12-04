@@ -142,6 +142,19 @@ public static class BakeFeatureTest
                     m != null ? $"{inward} inward triangle(s) of {m.triangles.Length / 3}; {keel} on the keel plane (undecidable from the origin by design, not judged)" : r.error);
             }
 
+            // Bake a cube with its inward faces first and the reverses appended. Winding fix must repair
+            // the first faces and still leave a reverse for the gap pass to move inward.
+            {
+                string cubeTwin = WriteCube(tmp, "cubetwin", false, insideOut: true, twins: true);
+                var c = Cfg("windtwin", cubeTwin);
+                c.windingFix = true;
+                var m = Bake(c, used, out var r);
+                var (outer, inner) = m != null ? TopTwinFaces(m, mBase.bounds.max.z) : (0, 0);
+                Check(res, ref pass, ref fail, "winding fix leaves the authored cube top and parts its inward copies",
+                    m != null && r.ok && m.triangles.Length == 72 && outer == 2 && inner == 2,
+                    m != null ? $"{outer} outward faces at the cube top, {inner} inward faces one gap below" : r.error);
+            }
+
             // ---- MULTI-MESH SPLIT (2026-09-13, the Bremen): a bake over the 16,320-quad per-fragment ceiling
             //      must ship overflow chunks (_ModelMesh_B..) instead of silently not drawing the tail in-game.
             //      The 70,844-tri grid is about 35,400 quads -> 3 chunks (4 by halving, until 2026-11-25); assert every chunk fits,
@@ -502,11 +515,29 @@ public static class BakeFeatureTest
         return inward;
     }
 
+    static (int outer, int inner) TopTwinFaces(Mesh mesh, float top)
+    {
+        var vertices = mesh.vertices;
+        var triangles = mesh.triangles;
+        int outer = 0, inner = 0;
+        for (int i = 0; i < triangles.Length; i += 3)
+        {
+            var a = vertices[triangles[i]];
+            var b = vertices[triangles[i + 1]];
+            var c = vertices[triangles[i + 2]];
+            bool At(float z) => Mathf.Abs(a.z - z) < 1e-5f && Mathf.Abs(b.z - z) < 1e-5f && Mathf.Abs(c.z - z) < 1e-5f;
+            float direction = Vector3.Cross(b - a, c - a).z;
+            if (direction > 0 && At(top)) outer++;
+            if (direction < 0 && At(top - CoincidentTwinGap.Gap)) inner++;
+        }
+        return (outer, inner);
+    }
+
     // THE CUBE WAS INSIDE-OUT (found 2026-09-14 by the first winding row that asserted anything): every face of the
     // fixture as first written was wound inward under Unity's clockwise-front convention, and no row had ever looked
     // at facing, so it passed for months. Now the cube is wound OUTWARD by default; `insideOut` emits every face
     // reversed — the CAD-mesh shape windingFix exists for, and the only fixture on which its row can fail.
-    static string WriteCube(string dir, string name, bool twoMats, bool flatTga = false, bool insideOut = false)
+    static string WriteCube(string dir, string name, bool twoMats, bool flatTga = false, bool insideOut = false, bool twins = false)
     {
         var d = Path.Combine(dir, name);
         Directory.CreateDirectory(d);
@@ -524,12 +555,12 @@ public static class BakeFeatureTest
             new[]{1,2,3,4}, new[]{5,8,7,6}, new[]{1,4,8,5},   // group A (3 quads)
             new[]{2,6,7,3}, new[]{1,5,6,2}, new[]{4,3,7,8},   // group B (3 quads)
         };
-        void Emit(int from, int to)
+        void Emit(int from, int to, bool reverse = false)
         {
             for (int f = from; f < to; f++)
             {
                 var q = faces[f];
-                if (insideOut)
+                if (insideOut != reverse)
                 {   // the original emission order — inward under Unity's convention (see the note above WriteCube)
                     sb.AppendLine($"f {q[0]}/1 {q[1]}/2 {q[2]}/3");
                     sb.AppendLine($"f {q[0]}/1 {q[2]}/3 {q[3]}/4");
@@ -542,8 +573,8 @@ public static class BakeFeatureTest
         var mtl = new StringBuilder();
         if (twoMats)
         {
-            sb.AppendLine("usemtl matA"); Emit(0, 3);
-            sb.AppendLine("usemtl matB"); Emit(3, 6);
+            sb.AppendLine("usemtl matA"); Emit(0, 3); if (twins) Emit(0, 3, reverse: true);
+            sb.AppendLine("usemtl matB"); Emit(3, 6); if (twins) Emit(3, 6, reverse: true);
             string ext = flatTga ? "_albedo.tga" : "_albedo.png";
             mtl.AppendLine("newmtl matA"); mtl.AppendLine("map_Kd " + name + "A" + ext);
             mtl.AppendLine("newmtl matB"); mtl.AppendLine("map_Kd " + name + "B" + ext);
@@ -560,7 +591,7 @@ public static class BakeFeatureTest
         }
         else
         {
-            sb.AppendLine("usemtl mat"); Emit(0, 6);
+            sb.AppendLine("usemtl mat"); Emit(0, 6); if (twins) Emit(0, 6, reverse: true);
             mtl.AppendLine("newmtl mat"); mtl.AppendLine("map_Kd " + name + "_albedo.png");
             WriteAlbedo(Path.Combine(d, name + "_albedo.png"), new Color(1f, 0.55f, 0.2f));
         }

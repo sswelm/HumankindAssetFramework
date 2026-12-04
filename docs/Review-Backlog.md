@@ -1818,16 +1818,14 @@ dismissed.
   numbers, and the bake's quad report runs after this step.
 - **The animated bake path is not covered.** `PartCoincidentTwins` runs on the static bake's combined mesh
   (positions, normals, one UV set). A skinned unit with two-sided parts still shows the patches.
-- **The rebuild of the mesh in Unity is not under test.** The rule is; the baker's wrapper (an added vertex means
-  `Mesh.Clear` and the three channels set again) runs only in a bake. A mesh with a second UV set or colours is left
-  alone with a warning when a vertex is needed; other channels are not looked for, the static bake's mesh has none.
+- **The vertex split supports the static bake's mesh layout** (position, normal and a two-component UV set). The
+  helper reports and skips a split if the mesh has extra vertex streams that it cannot copy.
 - **Pairs must be exact.** Two faces a rounding apart are not a pair, and nothing counts near-pairs. A model whose
   copies already sit under 0.004 apart, but not on each other, is left as it is.
 - **Material is not looked at.** By the time this step runs every material is in one submesh, so a copy in another
   material than its face moves too. Dropping such a hidden twin is still the fuse's job (PR #320).
-- **With the Factory's own Winding fix on,** every inward copy is rewound outward before this step and there is
-  nothing left to move; its Double-sided option on a mesh without normals makes a back shell exactly on the front,
-  which this step now parts.
+- **The Factory's own Double-sided option** on a mesh without normals can make a back shell exactly on the front.
+  The gap pass separates such a shell too.
 - **Far from the origin a float's step passes the gap** (it is 0.004 from 32,768 units out, 0.008 from 65,536): a
   copy there moves by a whole float step or not at all, and the Console line counts its vertices either way. No bake
   is that large.

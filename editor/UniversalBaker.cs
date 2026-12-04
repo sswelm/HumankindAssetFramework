@@ -11,6 +11,7 @@ using System.Reflection;
 using UnityEditor;
 using UnityEngine;
 using Debug = UnityEngine.Debug;
+using VertexAttribute = UnityEngine.Rendering.VertexAttribute;
 
 public enum NormalsMode { KeepModel = 0, Recalculate = 1, Faceted = 2 }
 
@@ -27,7 +28,7 @@ public struct BakeConfig
     public int     convertGrid;     // GLB->OBJ: 0 = faithful (preserve UV seams), >0 = vertex-cluster decimate
     public bool    reuseExtracted;  // true = reuse the existing OBJ/albedo (skip re-import) — lets the modder hand-edit the extracted texture and keep it
     public bool    doubleSided;     // true = add a reversed back face to every triangle (single-sided/CAD repair) so backface-culled parts render in-game
-    public bool    windingFix;      // true = rewind faces outward from the origin (documented CAD winding fix) so single-sided meshes render, no geometry doubling
+    public bool    windingFix;      // true = rewind primary faces outward from the origin, keeping authored twins opposite
     public bool    multiMesh;       // true = a bake over the per-fragment quad ceiling splits into _ModelMesh_B.. chunks, on EITHER path (static since 2026-09-13, animated since 2026-09-20; opt-in, off = classic warn-and-clip). Costs vertices in the shared pawn vertex buffer: each chunk duplicates its seam, by as much as the cut decides (the frigate: +26% static, +1% animated).
     public bool    heightUV;        // true = override UVs with U=length, V=height so a vertical-gradient albedo maps by height (black skirt low, grey hull high)
     public float   albedoBrightness; // multiply the baked atlas RGB (1 = unchanged). >1 lifts a dark skin — the injection path ships FLAT albedo (donor PBR neutralized), so shiny/dark models read muddy in-game; this compensates at bake time
@@ -1684,37 +1685,123 @@ public static class UniversalBaker
         return list;
     }
 
+    static float[] FlattenPositions(Vector3[] vertices)
+    {
+        var positions = new float[3 * vertices.Length];
+        for (int i = 0; i < vertices.Length; i++)
+        {
+            positions[3 * i] = vertices[i].x;
+            positions[3 * i + 1] = vertices[i].y;
+            positions[3 * i + 2] = vertices[i].z;
+        }
+        return positions;
+    }
+
+    internal static GameObject LoadStaticSource(string path, NormalsMode normals, float smoothing)
+    {
+        var source = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+        if (source == null || !(AssetImporter.GetAtPath(path) is ModelImporter importer)) return source;
+
+        var wantNormals = normals == NormalsMode.Recalculate ? ModelImporterNormals.Calculate : ModelImporterNormals.Import;
+        // The gap pass uses the first face as the authored surface. Polygon optimization can move a Lab copy
+        // ahead of that face. Preserve source polygon order on extracted models that actually have reverses.
+        bool preserveOrder = importer.optimizeMeshPolygons && source.GetComponentsInChildren<MeshFilter>().Any(filter =>
+        {
+            var mesh = filter.sharedMesh;
+            return mesh != null && CoincidentTwinGap.FindCopies(FlattenPositions(mesh.vertices), mesh.triangles).Any();
+        });
+        if (importer.importNormals != wantNormals || Mathf.Abs(importer.normalSmoothingAngle - smoothing) > 0.5f ||
+            importer.weldVertices || importer.importTangents != ModelImporterTangents.None || preserveOrder)
+        {
+            importer.importNormals = wantNormals;
+            importer.normalSmoothingAngle = smoothing;
+            importer.weldVertices = false;   // keep the converter's UV seams
+            importer.importTangents = ModelImporterTangents.None;   // runtime ignores normal maps
+            if (preserveOrder) importer.optimizeMeshPolygons = false;
+            importer.SaveAndReimport();
+            source = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+        }
+        return source;
+    }
+
+    internal static int FixStaticWinding(Mesh mesh)
+    {
+        var vertices = mesh.vertices;
+        var triangles = mesh.triangles;
+        var copies = CoincidentTwinGap.FindCopies(FlattenPositions(vertices), triangles).ToList();
+        var flipped = new bool[triangles.Length / 3];
+        int nextCopy = 0, count = 0;
+        for (int triangle = 0; triangle < flipped.Length; triangle++)
+        {
+            int i = 3 * triangle;
+            bool flip;
+            if (nextCopy < copies.Count && copies[nextCopy].Copy == triangle)
+            {
+                // A reversed copy follows the winding repair of the face it belongs to.
+                flip = flipped[copies[nextCopy].Face];
+                nextCopy++;
+            }
+            else
+            {
+                var a = vertices[triangles[i]];
+                var b = vertices[triangles[i + 1]];
+                var c = vertices[triangles[i + 2]];
+                flip = Vector3.Dot(Vector3.Cross(b - a, c - a), a + b + c) < 0f;
+            }
+            if (!flip) continue;
+            (triangles[i + 1], triangles[i + 2]) = (triangles[i + 2], triangles[i + 1]);
+            flipped[triangle] = true;
+            count++;
+        }
+        mesh.SetTriangles(triangles, 0);
+        return count;
+    }
+
     /// <summary>CoincidentTwinGap on the static bake's combined mesh (positions, normals, one UV set, one submesh): every
     /// reversed copy lying exactly on a face is moved CoincidentTwinGap.Gap off it along its own facing direction, because
     /// the game misdraws two faces in one place. The face it lay on, and every face that is no copy, keeps its vertices
     /// and positions; a vertex the copy shares with them is split, so the mesh is rebuilt when any was. Says what it did
     /// in one [Factory] line; a mesh without such a copy is not touched.</summary>
-    internal static void PartCoincidentTwins(Mesh mesh, string name)
+    internal static bool PartCoincidentTwins(Mesh mesh, string name)
     {
-        if (mesh.subMeshCount != 1) return;
-        var v = mesh.vertices; var t = mesh.triangles;
-        if (t.Length == 0) return;
-        var pos = new float[3 * v.Length];
-        for (int i = 0; i < v.Length; i++) { pos[3 * i] = v[i].x; pos[3 * i + 1] = v[i].y; pos[3 * i + 2] = v[i].z; }
-        var res = CoincidentTwinGap.Apply(pos, t);
-        if (res.Pairs == 0) return;
+        if (mesh.subMeshCount != 1 || mesh.GetTopology(0) != MeshTopology.Triangles) return false;
+        var t = mesh.triangles;
+        if (t.Length == 0) return false;
+        int vertexCount = mesh.vertexCount;
+        var res = CoincidentTwinGap.Apply(FlattenPositions(mesh.vertices), t);
+        if (res.Pairs == 0) return false;
         string line = CoincidentTwinGap.Summary(res);
+        if (!res.Changed)
+        {
+            Debug.Log($"[Factory] {name} coincident twins: {line}");
+            return false;
+        }
         int add = res.AddedFrom.Length;
-        if (add > 0 && ((mesh.uv2 != null && mesh.uv2.Length > 0) || (mesh.colors32 != null && mesh.colors32.Length > 0)))
-        { Debug.LogWarning($"[Factory] {name} coincident twins: NOT parted - the mesh carries a second UV set or colours this step does not copy ({line})"); return; }
-        var nv = new Vector3[v.Length + add];
+        if (add > 0 && mesh.GetVertexAttributes().Any(attr => attr.attribute != VertexAttribute.Position &&
+            attr.attribute != VertexAttribute.Normal && (attr.attribute != VertexAttribute.TexCoord0 || attr.dimension != 2)))
+        {
+            Debug.LogWarning($"[Factory] {name} coincident twins: left reversed triangles in place because splitting vertices would lose mesh attributes.");
+            return false;
+        }
+        var nv = new Vector3[vertexCount + add];
         for (int i = 0; i < nv.Length; i++) nv[i] = new Vector3(res.Positions[3 * i], res.Positions[3 * i + 1], res.Positions[3 * i + 2]);
         if (add == 0) mesh.vertices = nv;
         else
         {
-            var n = mesh.normals; var uv = mesh.uv; bool hasN = n != null && n.Length == v.Length, hasUV = uv != null && uv.Length == v.Length;
+            var n = mesh.normals; var uv = mesh.uv; bool hasN = n.Length == vertexCount, hasUV = uv.Length == vertexCount;
             var nn = new Vector3[hasN ? nv.Length : 0]; var nu = new Vector2[hasUV ? nv.Length : 0];
-            if (hasN) System.Array.Copy(n, nn, v.Length); if (hasUV) System.Array.Copy(uv, nu, v.Length);
-            for (int i = 0; i < add; i++) { if (hasN) nn[v.Length + i] = n[res.AddedFrom[i]]; if (hasUV) nu[v.Length + i] = uv[res.AddedFrom[i]]; }
+            if (hasN) Array.Copy(n, nn, vertexCount);
+            if (hasUV) Array.Copy(uv, nu, vertexCount);
+            for (int i = 0; i < add; i++)
+            {
+                if (hasN) nn[vertexCount + i] = n[res.AddedFrom[i]];
+                if (hasUV) nu[vertexCount + i] = uv[res.AddedFrom[i]];
+            }
             mesh.Clear(); mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
             mesh.SetVertices(nv); if (hasN) mesh.SetNormals(nn); if (hasUV) mesh.SetUVs(0, nu); mesh.SetTriangles(res.Triangles, 0);
         }
         Debug.Log($"[Factory] {name} coincident twins: {line}");
+        return true;
     }
 
     static void GeneratePreviewPrefab(string name, string resDir, string fbxRel, Texture2D atlas, Vector3 rotationEuler, List<Mesh> overrideMeshes = null)
@@ -2211,22 +2298,9 @@ public static class UniversalBaker
             if (AssetDatabase.LoadAssetAtPath<GameObject>(objPath) == null) return Fail("no importable model at " + resDir);
         }
 
-        // --- 1) import normals per mode (Recalculate => Calculate + smoothing; else Import the model's own) ---
-        //     CRITICAL: weldVertices = false. Unity's model importer defaults to welding coincident verts, which merges
-        //     the UV-seam vertices our converter deliberately split — re-scrambling the skin (the whole "wrong texture"
-        //     bug). The converter keeps seams (grid 0); this stops Unity from undoing that on re-import.
-        var wantImport = cfg.normals == NormalsMode.Recalculate ? ModelImporterNormals.Calculate : ModelImporterNormals.Import;
-        if (AssetImporter.GetAtPath(objPath) is ModelImporter imp &&
-            (imp.importNormals != wantImport || Mathf.Abs(imp.normalSmoothingAngle - smoothing) > 0.5f
-             || imp.weldVertices || imp.importTangents != ModelImporterTangents.None))
-        {
-            imp.importNormals = wantImport; imp.normalSmoothingAngle = smoothing;
-            imp.weldVertices = false;
-            imp.importTangents = ModelImporterTangents.None;   // normal maps are neutralized at runtime -> tangents are dead weight (16 bytes/vert in mesh + skeleton, plus extra vert splits). Drop them.
-            imp.SaveAndReimport();
-        }
-
-        var src = AssetDatabase.LoadAssetAtPath<GameObject>(objPath);
+        // --- 1) configure imported normals, keep UV seams and preserve the order of coincident pairs ---
+        var src = LoadStaticSource(objPath, cfg.normals, smoothing);
+        if (src == null) return Fail("no importable model at " + objPath);
         string fsResDir = Path.Combine(Directory.GetParent(Application.dataPath).FullName, resDir);
 
         // --- MULTI-MATERIAL detection: gather the model's materials in submesh order. The game draws one atlas per
@@ -2454,7 +2528,8 @@ public static class UniversalBaker
         Debug.Log($"[Factory] {name}: verts={mesh.vertexCount}, rawBox={dims}, size={size}, offset={cfg.positionOffset}, normals={cfg.normals}");
 
         // --- 3.4) winding fix (optional): CAD/"sketch" meshes have inconsistent face winding, so the engine culls half
-        // their faces and parts render invisible (e.g. a hovercraft skirt). Rewind every triangle OUTWARD. Measured from
+        // their faces and parts render invisible (e.g. a hovercraft skirt). Rewind primary faces OUTWARD, keeping each
+        // authored twin opposite its own face. Measured from
         // the ORIGIN, which after step 3 sits BELOW the raised model — so "outward" points horizontally out for low
         // side-walls like the skirt (not downward, as a model-CENTRE reference wrongly would). This is the exact test
         // from the retired HovercraftModel builder (Dot(geoNormal, a+b+c) < 0 => flip). Lighter than double-sided (no
@@ -2462,16 +2537,9 @@ public static class UniversalBaker
         // for genuinely non-convex thin shells.
         if (cfg.windingFix)
         {
-            var wv = mesh.vertices; var wt = mesh.triangles; int flipped = 0;
-            for (int i = 0; i < wt.Length; i += 3)
-            {
-                int a = wt[i], b = wt[i + 1], c = wt[i + 2];
-                Vector3 geo = Vector3.Cross(wv[b] - wv[a], wv[c] - wv[a]);
-                if (Vector3.Dot(geo, wv[a] + wv[b] + wv[c]) < 0f) { wt[i + 1] = c; wt[i + 2] = b; flipped++; }
-            }
-            mesh.SetTriangles(wt, 0);
-            mesh.RecalculateNormals();   // normals follow the new winding so shading AND the engine's culling agree
-            Debug.Log($"[Factory] {name} winding-fixed {flipped}/{wt.Length / 3} tris outward");
+            int flipped = FixStaticWinding(mesh);
+            if (cfg.doubleSided) mesh.RecalculateNormals();   // the legacy back shell needs normals for its offset
+            Debug.Log($"[Factory] {name} winding fix flipped {flipped}/{mesh.GetIndexCount(0) / 3} tris");
         }
 
         // --- 3.45) height-based UVs (optional): override the mesh UVs with U = position along the length (Y after align),
@@ -2541,9 +2609,14 @@ public static class UniversalBaker
 
         // --- 5.5) a reversed copy lying exactly on a face is moved a hair off it (CoincidentTwinGap: the game misdraws two
         // faces in one place - black and white triangles on a two-sided turret in game, 2026-12-04, while every Unity
-        // preview was clean). May add vertices, so before the rig. The normals are made final first: a face keeps its own.
-        if (cfg.normals == NormalsMode.Faceted || mesh.normals == null || mesh.normals.Length != mesh.vertexCount) mesh.RecalculateNormals();
-        PartCoincidentTwins(mesh, name);
+        // preview was clean). May add vertices, so before the rig. Compute faceted normals on their original faces.
+        // For a welded pair, defer rebuilding missing normals or normals after winding repair until the two sides
+        // have separate vertices and their normals can no longer cancel on a shared corner.
+        bool faceted = cfg.normals == NormalsMode.Faceted;
+        if (faceted) mesh.RecalculateNormals();
+        bool parted = PartCoincidentTwins(mesh, name);
+        if (!faceted && ((cfg.windingFix && (!cfg.doubleSided || parted)) || !mesh.HasVertexAttribute(VertexAttribute.Normal)))
+            mesh.RecalculateNormals();
         Lap("coincident twins parted");
 
         // --- 6) rig + bake skeleton (the proven vehicle rig) ---
@@ -2558,7 +2631,6 @@ public static class UniversalBaker
         mesh.boneWeights = Enumerable.Repeat(new BoneWeight { boneIndex0 = 0, weight0 = 1f }, mesh.vertexCount).ToArray();
         mesh.bindposes = new[] { bind };
         mesh.RecalculateBounds();
-        if (cfg.normals == NormalsMode.Faceted || mesh.normals == null || mesh.normals.Length != mesh.vertexCount) mesh.RecalculateNormals();
         mesh.RecalculateTangents();
         // MULTI-MESH SPLIT (2026-09-13, the Bremen): the engine's 16,320-quad draw ceiling is per FRAGMENT
         // (the pawn compute shader's 255x64 stride is compiled in — raising it shreds pawns; unit-mesh-render-clamp

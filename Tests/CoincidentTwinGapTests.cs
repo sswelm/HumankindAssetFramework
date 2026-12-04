@@ -258,6 +258,18 @@ public class CoincidentTwinGapTests
     }
 
     [Fact]
+    public void A_flat_pair_reports_the_pair_without_rebuilding_its_arrays()
+    {
+        var positions = new float[] { 0, 0, 0, 1, 0, 0, 2, 0, 0 };
+        var triangles = new[] { 0, 1, 2, 1, 0, 2 };
+        var result = CoincidentTwinGap.Apply(positions, triangles);
+        Assert.Equal((1, 0, 1), (result.Pairs, result.Moved, result.Flat));
+        Assert.False(result.Changed);
+        Assert.Same(positions, result.Positions);
+        Assert.Same(triangles, result.Triangles);
+    }
+
+    [Fact]
     public void It_is_the_LATER_triangle_that_moves_whichever_way_it_looks()
     {
         // the copy listed FIRST: the place is its own, and the face meant as the front, listed second, is what moves -
