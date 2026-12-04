@@ -11,7 +11,7 @@ import unittest
 SCRIPT = Path(__file__).parents[1] / "editor" / "Tools~" / "vehicle_rig.py"
 SOURCE = SCRIPT.read_text(encoding="utf-8")
 TREE = ast.parse(SOURCE, filename=str(SCRIPT))
-PURE_NAMES = {"_add_dial_for", "_fitted_cycle_count", "_oar_recovery_metrics", "_merge2_scale", "_tagged_reduce_pct", "_tagged_names_pct", "_rigid_link_budget", "_two_sided_origin", "_area_centroid", "_reduce_dial", "_add_angle", "_add_plan", "_turret_floor_ears"}
+PURE_NAMES = {"_add_dial_for", "_fitted_cycle_count", "_oar_recovery_metrics", "_merge2_scale", "_tagged_reduce_pct", "_tagged_names_pct", "_rigid_link_budget", "_two_sided_origin", "_area_centroid", "_reduce_dial", "_add_angle", "_add_plan", "_turret_floor_edges_meet", "_turret_floor_ears"}
 PURE_DEFS = [node for node in TREE.body if isinstance(node, ast.FunctionDef) and node.name in PURE_NAMES]
 if {node.name for node in PURE_DEFS} != PURE_NAMES:
     raise RuntimeError("Vehicle Lab pure helper contract changed; update this test deliberately")
@@ -473,7 +473,8 @@ class TurretFloorGuard(unittest.TestCase):
     CASES = [("0,0 1,0 1,1 0,1", "3,0,1 1,2,3"), ("0,0 2,0 0,2", "0,1,2"),
              ("0,0 3,0 3,3 2,3 2,1 1,1 1,3 0,3", "1,2,3 1,3,4 0,1,4 0,4,5 7,0,5 5,6,7"),
              ("0,0 8,0 8,4 7,4 7,1 5,1 5,4 4,4 4,1 2,1 2,4 0,4", "1,2,3 1,3,4 0,1,4 0,4,5 5,6,7 5,7,8 0,5,8 0,8,9 11,0,9 9,10,11"),
-             ("0,0 1,0 2,0 2,2 0,2", "4,0,1 4,1,2 2,3,4"), ("0,0 4,0 4,4 2,4 2,6 2,4 0,4", "6,0,1 1,2,5 1,5,6"),
+             ("0,0 1,0 2,0 2,2 0,2", "4,0,1 4,1,2 2,3,4"),
+             ("0,0 4,0 4,4 2,4 2,6 2,4 0,4", "none"), ("0,0 3,0 4,2 0,4 2,1 3,4", "none"),
              ("0,0 1,1 1,0 0,1", "none"), ("0,0 0,1 1,1 1,0", "none"), ("0,0 1,0 2,0", "none")]
 
     def test_an_outline_is_cut_into_the_same_triangles_as_the_port(self):

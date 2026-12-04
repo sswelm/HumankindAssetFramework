@@ -31,8 +31,9 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
     horizon, the deck showed through both ports before and the turret's own floor, flush with the sill, after.
   - **A saved recipe with such a turret comes out different** (the floor's triangles). Bless its Bake Tests goldens
     again. Recipes without one are unchanged.
-  - **Both Generate backends** make the same floor, byte for byte. On the Blender backend a project's own older copy
-    of `vehicle_rig.py` makes none and says nothing: copy the package's over it.
+  - **Both Generate backends** make the same floor, byte for byte. A forked boundary cannot set the sill, and a
+    self-intersecting cut is skipped. When a recipe has Turret parts, Blender Generate names and refuses a project
+    copy of `vehicle_rig.py` that predates the floor.
   - Not on the source-skeleton fast path.
 - **Vehicle Lab: a Secondaries reduce group** (2026-12-03, user: "create an extra reduce group called secondaries").
   The secondary armament - casemate guns, small mounts, their shields - had to share a dial with the main battery

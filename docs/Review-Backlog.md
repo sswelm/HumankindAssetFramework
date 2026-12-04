@@ -1824,11 +1824,7 @@ dismissed.
 - **The floor's height is a rule, not a measurement.** At the sill of the lowest opening, or a tenth up. A turret
   without ports that is sunk deeper into the deck than a tenth of its height still has its floor under the deck
   (nothing looks in, though); finding the deck under a turret needs rays against the rest of the model.
-- **A wall whose cut is two outlines, or one the ear clipping cannot cut, at all three heights is left open.** An
-  outline that crosses itself can in some cases still be cut into (overlapping) triangles: the ear clipping has no
-  test for crossing edges, and no fixture holds such an outline (two that tried hung on rounding and were replaced).
-- **A project's older `vehicle_rig.py` makes no floor and says nothing.** The refusals by name cover the features a
-  recipe asks for; this one is always on.
+- **A wall is left open if every attempted height has multiple outlines or an outline that cannot be triangulated.**
 - **A vertex position that is not a number** is one key per vertex in the script and one key for all in the port
   (Python's `nan != nan`); no fixture holds such a mesh.
 

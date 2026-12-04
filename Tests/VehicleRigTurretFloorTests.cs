@@ -22,11 +22,13 @@ public class VehicleRigTurretFloorTests
     // a horseshoe and a comb: outlines no fan from the middle fills
     [InlineData("0,0 3,0 3,3 2,3 2,1 1,1 1,3 0,3", "1,2,3 1,3,4 0,1,4 0,4,5 7,0,5 5,6,7")]
     [InlineData("0,0 8,0 8,4 7,4 7,1 5,1 5,4 4,4 4,1 2,1 2,4 0,4", "1,2,3 1,3,4 0,1,4 0,4,5 5,6,7 5,7,8 0,5,8 0,8,9 11,0,9 9,10,11")]
-    // a point on the straight line between its neighbours is never an ear's tip; a spike out and back is dropped without a triangle
+    // a point on the straight line between its neighbours is never an ear's tip
     [InlineData("0,0 1,0 2,0 2,2 0,2", "4,0,1 4,1,2 2,3,4")]
-    [InlineData("0,0 4,0 4,4 2,4 2,6 2,4 0,4", "6,0,1 1,2,5 1,5,6")]
-    // an outline that crosses itself, one wound clockwise, and three points on a line give no floor
+    // A doubled-back spike, a positive-area crossing ear clipping used to accept, and a bow tie
+    [InlineData("0,0 4,0 4,4 2,4 2,6 2,4 0,4", "none")]
+    [InlineData("0,0 3,0 4,2 0,4 2,1 3,4", "none")]
     [InlineData("0,0 1,1 1,0 0,1", "none")]
+    // A clockwise outline and three points on a line
     [InlineData("0,0 0,1 1,1 1,0", "none")]
     [InlineData("0,0 1,0 2,0", "none")]
     public void An_outline_is_cut_into_the_scripts_triangles(string outline, string expected)

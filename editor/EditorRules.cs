@@ -927,6 +927,12 @@ public static class VehicleLabRules
             ? "The Gun group's 2-sided box is checked with recoil on, but the Blender script at " + scriptPath + " is older than that box: its breech clearance would not measure a two-sided tube and could miss a barrel that punches through the ground. Copy the package's Tools~/vehicle_rig.py over it, or pick the C# Generate backend."
             : null;
 
+    /// <summary>A project script predating the floor would silently skip it on Turret parts.</summary>
+    public static string TurretFloorScriptRefusal(string scriptPath, string scriptText)
+        => scriptText != null && !scriptText.Contains("def _turret_floor(o):")
+            ? "The Blender script at " + scriptPath + " is older than the Turret floor and would leave open Turret parts unclosed. Copy the package's Tools~/vehicle_rig.py over it, or pick the C# Generate backend."
+            : null;
+
     /// <summary>Geometry-only Generate work, which is unavailable on the source-skeleton fast path.</summary>
     public static bool HasGeometryWork(bool fastPath, bool facingRequested, bool flipMarked, bool twoSidedMarked, bool reductionRequested)
         => !fastPath && (facingRequested || flipMarked || twoSidedMarked || reductionRequested);

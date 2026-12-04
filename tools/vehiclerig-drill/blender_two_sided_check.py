@@ -24,10 +24,10 @@ deep bore and the breech cap are left; no outside face is touched; the tube stay
 clearance reads what it reads without the box. fx_two_sided_secondaries is a sheet in a checked SECONDARIES group (role
 28) at dial 50: the group's own tier cuts it, the pass doubles what is left.
 fx_turret_floor (2026-12-03, user: "regarding turret, I think they should always be closed if it's detected they are
-open on the underside so you won't see the deck") is fourteen Turret parts in the plain Mesh_Turret, one for each thing
-the floor's rule decides (vehiclerig_fixtures.py lists them): nine get a floor - a level cut through their wall, facing
+open on the underside so you won't see the deck") is sixteen Turret parts in the plain Mesh_Turret, one for each thing
+the floor's rule decides (vehiclerig_fixtures.py lists them): ten get a floor - a level cut through their wall, facing
 up, in their own wall's material, ONE UV on every corner (the middle of a wall face the cut runs through) and none of
-the wall's file normals - and five are left as they are.
+the wall's file normals - and six are left as they are.
 The expectations below come from that input and the role's contract, not from the script's output."""
 import bpy
 import contextlib
@@ -57,7 +57,9 @@ FLOOR_SHAPES = [("Dome", 3 * 24 - 4 + 12, (10, 12, 0.4, 3.0, 1.2)),             
                 ("Arch", 2 * 20, None),                                                       # found open, no level to cut at
                 ("Tub", 3 * 24, (10, 12, 0.1 * 1.2, 3.0, 1.2)),                               # open above too: the top is no port, a tenth up - no lid
                 ("TwoPorts", 4 * 24 - 4 + 12, (10, 12, 0.2, 3.0, 1.2)),                       # at the sill of the LOWER port
-                ("Split", 2 * 34, (2, 4, 0.5 * (0.6 + 0.1 * 1.5), 9.0, 1.5))]                 # the second level, halfway from the sill (0.6) to a tenth up: the sill's cut is two outlines
+                ("Split", 2 * 34, (2, 4, 0.5 * (0.6 + 0.1 * 1.5), 9.0, 1.5)),                 # the second level, halfway down from the sill
+                ("Branched", 3 * 24 - 4 + 12, (10, 12, 0.1 * 1.2, 3.0, 1.2)),                # two holes meet at a fork; a tenth up
+                ("Crossed", 3 * 12, None)]                                                     # a cut through crossed walls must stay open
 # a free-standing sheet of 81 vertices in a checked group at dial 50, by fixture: the part, its tier's label, and the names its group's list holds
 SHEET = {"fx_two_sided_reduce": ("Screen", "STRUCTURE", lambda argv: names_of(argv[51])),
          "fx_two_sided_secondaries": ("Shield", "SECONDARIES", lambda argv: names_of(next(a for a in argv if a.startswith("secondariesreduce="))[len("secondariesreduce="):].rsplit("|", 1)[0]))}
@@ -130,8 +132,9 @@ for row in open(jobs, encoding="utf-8"):
             line = re.search(FLOOR_LINE % "Mesh_Turret", text)
             assert line, "no turret floor line for Mesh_Turret"
             closed, found, nfaces, at, rings, v0, v1 = line.groups()
-            # found open: the nine with a floor and the Arch; rings: the Dome and TwoPorts 3 each, the Cracked, LowPort, Forked, Arch, Tub and Split 2 each, the Box none, the rest 1
-            assert (int(closed), int(found), int(nfaces), int(rings)) == (9, 10, sum(fl[0] for fl in floors), 2 * 3 + 6 * 2 + 5), "closed/found/faces/rings = %r" % ((closed, found, nfaces, rings),)
+            # The Arch and Crossed have open undersides whose cuts cannot be triangulated.
+            assert (int(closed), int(found), int(nfaces)) == (len(floors), len(floors) + 2, sum(fl[0] for fl in floors)), "closed/found/faces = %r" % ((closed, found, nfaces),)
+            assert int(rings) == 23 + 5 + 2, "expected 23 original walks, 5 from Branched and 2 from Crossed; got " + rings
             assert int(v1) - int(v0) == sum(fl[1] for fl in floors), "the floors added %d vertices, their outlines hold %d points" % (int(v1) - int(v0), sum(fl[1] for fl in floors))
             want_at = sorted(100.0 * fl[2] / fl[4] for fl in floors); got_at = sorted(int(x) for x in at.split(","))
             assert len(got_at) == len(floors) and all(w - 1.001 <= g <= w + 0.001 for g, w in zip(got_at, want_at)), "the floors' heights %r, expected the whole percents of %r" % (got_at, want_at)

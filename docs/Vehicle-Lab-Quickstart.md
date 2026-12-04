@@ -139,14 +139,13 @@ switch.
   own wall at the sill of its lowest gun port, flush with it. On a turret with a ring round its foot whose ports are
   cut down to the ring, that is the ring's top. Without a port it lies a tenth of the shell's height above the open
   rim.
-- **What counts as a port:** any other opening of the shell whose lowest point lies in the shell's lower half and
-  that is no crack (under 5 % of the height). An opening higher up - an open top, a hatch in the roof - is not a
-  port: a floor at its sill would be a lid on the turret. A gun tub, open above and below, gets its floor a tenth
-  up.
+- **What counts as a port:** another closed ring of open edges whose lowest point lies in the shell's lower half
+  and whose largest span is at least 5 % of the shell's height. Broken boundaries, small cracks and openings in
+  the upper half are skipped when choosing the floor height. A gun tub open above and below gets its floor a tenth up.
 - **Its colour:** one flat colour, the texture at the middle of one wall face the floor touches, in that wall's
   material. It faces up and takes none of the wall's file normals.
 - **When no floor is made:** up to three heights are tried, from the sill downward. If the wall's outline there is
-  more than one ring or cannot be cut into triangles at any of them, the turret is left open and the Console line
+  more than one ring, crosses or touches itself, or cannot be cut into triangles at any of them, the turret is left open and the Console line
   says so (`2 of 3 open underside(s) closed`). A bottom ring the rule turns down is not counted at all, and the line
   then reads `0 of 0`: a ring under a quarter of the footprint (a turret with a long barrel welded into the same
   shell), a ring that climbs out of the bottom tenth (a gun slot cut down to the rim), and a shell whose every face
@@ -161,8 +160,8 @@ switch.
 - **Not on the source-skeleton fast path,** which exports the source geometry as it is.
 - **Saved recipes:** a model whose turret is open underneath comes out different from before (more triangles on the
   turret). Its Bake Tests goldens need blessing again.
-- **Blender backend:** needs the current `Tools~/vehicle_rig.py`. A project's own older copy makes no floor and says
-  nothing.
+- **Blender backend:** Generate stops and names the project script if it predates the floor and the recipe has a
+  Turret part. Copy the package's `Tools~/vehicle_rig.py` over the project copy or use the C# backend.
 
 Measured on a copy of the Barbaros recipe through Blender, with the Turret 2-sided box on: all three domes closed with
 150 floor triangles at 24 % of their height, and the 2-sided pass doubling 676 fewer faces of the turret part. Rendered

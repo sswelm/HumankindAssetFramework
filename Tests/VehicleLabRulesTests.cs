@@ -708,6 +708,18 @@ namespace HumankindAssetFramework.Tests
         }
 
         [Fact]
+        public void A_blender_script_from_before_the_Turret_floor_is_refused_by_name()
+        {
+            const string script = "C:/p/Tools/vehicle_rig.py";
+            string refusal = VehicleLabRules.TurretFloorScriptRefusal(script, "_on_turret = set()\n");
+            Assert.Contains(script, refusal);
+            Assert.Contains("Turret floor", refusal);
+            Assert.Contains("C# Generate backend", refusal);
+            Assert.Null(VehicleLabRules.TurretFloorScriptRefusal(script, null));
+            Assert.Null(VehicleLabRules.TurretFloorScriptRefusal(script, "def _turret_floor(o):\n"));
+        }
+
+        [Fact]
         public void The_stamp_is_one_tab_separated_line_per_file_and_a_missing_file_says_so()
         {
             Assert.Equal("Raw model\tD:/m/a.glb\t5\t7\nSecond model\tD:/m/s.glb\tmissing",

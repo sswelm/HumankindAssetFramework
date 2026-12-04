@@ -215,12 +215,11 @@ public static partial class BlenderVehicleRig
         return result;
     }
 
-    /// <summary>_turret_floor_ears(px, py): a polygon, counter-clockwise and not crossing itself, as triangles, or null. An ear is a
-    /// corner that turns left with no other point in or on its triangle; a point on the straight line between its neighbours is
-    /// dropped without a triangle. Doubles, in the script's order of operations. (No sum of areas is checked: every ear takes
-    /// exactly its own area off the outline's shoelace sum, crossed or not.)</summary>
-    internal static List<(int a, int b, int c)> TurretFloorEars(IList<double> px, IList<double> py)
+    /// <summary>_turret_floor_ears(px, py): triangulate a simple counter-clockwise outline, or return null.
+    /// An ear turns left and contains no other point in or on its triangle. Doubles, in the script's order.</summary>
+    internal static List<(int a, int b, int c)> TurretFloorEars(IList<double> px, IList<double> py, Action checkpoint = null)
     {
+        if (px.Count < 3 || TurretFloorEdgesMeet(px, py, checkpoint)) return null;
         var V = Enumerable.Range(0, px.Count).ToList(); var tris = new List<(int, int, int)>(); double cr;
         while (V.Count > 3)
         {
@@ -253,6 +252,34 @@ public static partial class BlenderVehicleRig
             if (cr > 0.0) tris.Add((a, b, c));
         }
         return tris.Count > 0 ? tris : null;
+    }
+
+    static bool TurretFloorEdgesMeet(IList<double> px, IList<double> py, Action checkpoint)
+    {
+        int n = px.Count;
+        // Check non-neighbouring edges whose boxes overlap. A crossing, a self-touch or a collinear overlap
+        // makes the interior ambiguous, even if ear clipping would return positive-area triangles.
+        var edges = Enumerable.Range(0, n).Select(a =>
+        {
+            int b = (a + 1) % n;
+            return (a, b, minX: Math.Min(px[a], px[b]), maxX: Math.Max(px[a], px[b]),
+                minY: Math.Min(py[a], py[b]), maxY: Math.Max(py[a], py[b]));
+        }).OrderBy(e => e.minX).ToArray();
+        double Side(int a, int b, int c) => (px[b] - px[a]) * (py[c] - py[a]) - (px[c] - px[a]) * (py[b] - py[a]);
+        bool SameSide(double a, double b) => (a > 0 && b > 0) || (a < 0 && b < 0);
+        for (int i = 0; i < n; i++)
+        {
+            if ((i & 127) == 0) checkpoint?.Invoke();
+            var first = edges[i];
+            for (int j = i + 1; j < n && edges[j].minX <= first.maxX; j++)
+            {
+                var second = edges[j];
+                if (first.b == second.a || first.a == second.b || first.maxY < second.minY || second.maxY < first.minY) continue;
+                if (!SameSide(Side(first.a, first.b, second.a), Side(first.a, first.b, second.b)) &&
+                    !SameSide(Side(second.a, second.b, first.a), Side(second.a, second.b, first.b))) return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>_turret_floor(o) (2026-12-03, user: "regarding turret, I think they should always be closed if it's detected they are
@@ -331,7 +358,9 @@ public static partial class BlenderVehicleRig
             }
         }
         // the open rings: each walk along edges of one face, from the first not yet walked; ok = it closed without a fork
-        var used = new bool[bound.Count]; var rings = new List<(List<int> chain, bool ok, int root)>();
+        var used = new bool[bound.Count]; var rings = new List<(List<int> chain, int root)>();
+        var ringsByShell = new Dictionary<int, List<List<int>>>();
+        int walks = 0;
         for (int i0 = 0; i0 < bound.Count; i0++)
         {
             if (used[i0]) continue;
@@ -344,15 +373,19 @@ public static partial class BlenderVehicleRig
                 i = nx[0];
                 if (i == i0) break;
             }
-            rings.Add((chain, ok, Find(bound[chain[0]].a)));
+            walks++;
+            if (!ok || chain.Count < 3) continue;
+            int root = Find(bound[chain[0]].a);
+            rings.Add((chain, root));
+            if (!ringsByShell.TryGetValue(root, out var ownRings)) ringsByShell[root] = ownRings = new List<List<int>>();
+            ownRings.Add(chain);
         }
         var floors = new List<(List<(int a, int b, int c)> tris, List<double[]> lp, List<int> src)>(); var at = new List<int>(); int found = 0; var done = new HashSet<int>();
         Dictionary<int, List<int>> shell = null;   // per shell its faces, in the mesh's order: made at the first open underside
-        for (int ri = 0; ri < rings.Count; ri++)
+        foreach (var (chain, root) in rings)
         {
             checkpoint?.Invoke();
-            var (chain, ok, root) = rings[ri];
-            if (!ok || chain.Count < 3 || done.Contains(root)) continue;
+            if (done.Contains(root)) continue;
             var bx = box[root];
             double h = bx[5] - bx[4], foot = (bx[1] - bx[0]) * (bx[3] - bx[2]);
             if (!(h > 0.0 && h * h >= 0.01 * foot)) continue;   // a flat plate has an outline, not an underside
@@ -368,11 +401,11 @@ public static partial class BlenderVehicleRig
             found++; done.Add(root);
             // the floor's height: under the lowest other opening of this shell that is no crack
             bool hasZp = false; double zp = 0.0;
-            for (int rj = 0; rj < rings.Count; rj++)
+            foreach (var other in ringsByShell[root])
             {
-                if (rj == ri || rings[rj].root != root) continue;
-                var p = wk[bound[rings[rj].chain[0]].a]; var lo = new[] { p[0], p[1], p[2] }; var hi = new[] { p[0], p[1], p[2] };
-                foreach (int q in rings[rj].chain)
+                if (other == chain) continue;
+                var p = wk[bound[other[0]].a]; var lo = new[] { p[0], p[1], p[2] }; var hi = new[] { p[0], p[1], p[2] };
+                foreach (int q in other)
                 {
                     p = wk[bound[q].a];
                     for (int ax = 0; ax < 3; ax++) { if (p[ax] < lo[ax]) lo[ax] = p[ax]; if (p[ax] > hi[ax]) hi[ax] = p[ax]; }
@@ -467,8 +500,8 @@ public static partial class BlenderVehicleRig
                     }
                     else q++;
                 }
-                var tris = TurretFloorEars(px, py);
-                if (tris == null) continue;   // the outline crosses itself at this level
+                var tris = TurretFloorEars(px, py, checkpoint);
+                if (tris == null) continue;
                 floors.Add((tris, lp, src)); at.Add((int)(100.0 * (zf - bx[4]) / h));
                 break;
             }
@@ -525,7 +558,7 @@ public static partial class BlenderVehicleRig
         int v1 = bm.TotVert;
         if (floors.Count > 0) o.Mesh = FinishBm(bm, layers, d, vs);
         s.Logs5.Add("VEHICLE turret floor '" + o.Name + "': " + floors.Count + " of " + found + " open underside(s) closed with " + nf + " face(s)" +
-            (at.Count > 0 ? " at " + string.Join(", ", at) + "% of the shell's height" : "") + "; " + rings.Count + " open ring(s); " + v0 + " -> " + v1 + " verts");
+            (at.Count > 0 ? " at " + string.Join(", ", at) + "% of the shell's height" : "") + "; " + walks + " open ring(s); " + v0 + " -> " + v1 + " verts");
     }
 
     static bool PrepareExportMaterials(BlenderRigAnim.Stage1 s, Args a, out HafModel combined, out BlenderNames.Result names)

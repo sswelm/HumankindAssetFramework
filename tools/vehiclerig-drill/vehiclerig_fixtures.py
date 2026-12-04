@@ -834,7 +834,7 @@ def two_sided_fixtures(out, models):
     recipe(out, "fx_two_sided_secondaries", r.write(models, "fx_two_sided_secondaries"), [("Hull", 0, {}), ("Shield", 28, {})], sub="recipes_twosided", frames=4,
            secondariesTwoSided=True, secondariesReducePct=50.0)
     # THE TURRET FLOOR (2026-12-03, user: "regarding turret, I think they should always be closed if it's detected they
-    # are open on the underside so you won't see the deck"): fourteen Turret parts, 4 apart along x, one for each thing the
+    # are open on the underside so you won't see the deck"): sixteen Turret parts, 4 apart along x, one for each thing the
     # rule decides (blender_two_sided_check.py holds each to this list; the Pennant is the Two-sided part that gives the
     # job its twosided= tag, the Turret parts join into the plain Mesh_Turret):
     #   Dome       open below, two ports in its second ring (from 0.4 up): the floor at their sill. Its wall carries file
@@ -857,15 +857,19 @@ def two_sided_fixtures(out, models):
     #   TwoPorts   five levels, a port from 0.2 and another from 0.4: the floor at the sill of the LOWER one
     #   Split      the Forked's shape splitting from 0.5 with its port from 0.6: the cut at the sill is two outlines, the
     #              one HALFWAY down to a tenth is the floor
+    #   Branched   two missing panels meet at one vertex; their forked boundary cannot set the sill
+    #   Crossed    a positive-area outline that crosses itself; no valid floor
     r = Rig(); ma = r.material("Steel", (0.4, 0.4, 0.45)); mb = r.material("Paint", (0.3, 0.5, 0.7)); mc = r.material("Brass", (0.7, 0.6, 0.2))
     r.node("Hull", mesh=r.mesh("Hull", at=(-2, -3.0, -.8), material=ma), scale=[4, 1, 1.6])
     horseshoe = [(0, 0), (3, 0), (3, 3), (2, 3), (2, 1), (1, 1), (1, 3), (0, 3)]
+    crossed = [(0, 0), (3, 0), (4, 2), (0, 4), (2, 1), (3, 4)]
     shapes = [("Dome", dict(holes=((1, 2), (1, 4)), normals=True)), ("Inside", dict(inward=True)), ("Cup", dict(levels=(0.0, 0.5, 1.0), top=False, bottom=True)),
               ("Plate", dict(levels=(0.0, 0.05))), ("Horseshoe", dict(n=8, levels=(0.0, 1.0), outline=[(x - 1.5, z - 1.5) for x, z in horseshoe])),
               ("Drain", dict(levels=(0.0, 0.5, 1.0), radii=(0.3, 1.0, 1.0))), ("Box", dict(levels=(0.0, 0.5, 1.0), bottom=True)),
               ("Cracked", dict(n=120, levels=(0.0, 0.3, 0.31, 0.8, 1.2), holes=((1, 5),))), ("LowPort", dict(levels=(0.0, 0.01, 0.5, 1.2), holes=((1, 3),))),
               ("Forked", None), ("Arch", None), ("Tub", dict(top=False)), ("TwoPorts", dict(levels=(0.0, 0.2, 0.4, 0.6, 1.2), holes=((1, 2), (2, 7)))),
-              ("Split", None)]
+              ("Split", None), ("Branched", dict(holes=((1, 2), (2, 3)))),
+              ("Crossed", dict(n=6, top=False, outline=[(x - 2, z - 2) for x, z in crossed]))]
     def wall(x0, z0, x1, z1, y0, y1, out):                  # an upright quad over the ground line (x0, z0) - (x1, z1), about the outline's middle at 1.5
         return ((x0 - 1.5, y0, z0 - 1.5), (x1 - 1.5, y0, z1 - 1.5), (x1 - 1.5, y1, z1 - 1.5), (x0 - 1.5, y1, z0 - 1.5), out)
     def slab(x0, x1, y, out):                               # a level quad x0..x1 over the whole depth

@@ -4629,11 +4629,38 @@ def _two_sided_pass(targets, everything):
 # pass, which then meets the floor instead of looking up into the shell from below, and after the inside-out fix, which
 # would judge the floor - an island of its own facing inward - by the hull's rule. Decided on exact positions, in
 # doubles; a cut's point is computed once per edge, from its lower-numbered position.
+def _turret_floor_edges_meet(px, py):
+    """Test non-neighbouring edges for a crossing, a self-touch or a collinear overlap."""
+    n = len(px)
+    edges = []
+    for a in range(n):
+        b = (a + 1) % n
+        edges.append((min(px[a], px[b]), max(px[a], px[b]), min(py[a], py[b]), max(py[a], py[b]), a, b))
+    edges.sort(key=lambda edge: edge[0])
+
+    def side(a, b, c):
+        return (px[b] - px[a]) * (py[c] - py[a]) - (px[c] - px[a]) * (py[b] - py[a])
+
+    def same_side(a, b):
+        return (a > 0 and b > 0) or (a < 0 and b < 0)
+
+    for i, (_, max_x, min_y, max_y, a, b) in enumerate(edges):
+        for j in range(i + 1, n):
+            other_min_x, _, other_min_y, other_max_y, c, d = edges[j]
+            if other_min_x > max_x:
+                break
+            if b == c or a == d or max_y < other_min_y or other_max_y < min_y:
+                continue
+            if not same_side(side(a, b, c), side(a, b, d)) and not same_side(side(c, d, a), side(c, d, b)):
+                return True
+    return False
+
+
 def _turret_floor_ears(px, py):
-    """A polygon, counter-clockwise and not crossing itself, as triangles (index triples, counter-clockwise), or None.
-    An ear is a corner that turns left with no other point in or on its triangle; a point on the straight line between
-    its neighbours is dropped without a triangle. (No sum of areas is checked: every ear takes exactly its own area off
-    the outline's shoelace sum, crossed or not, so that sum can tell nothing.)"""
+    """Triangulate a simple counter-clockwise outline, or return None.
+    An ear turns left and contains no other point in or on its triangle."""
+    if len(px) < 3 or _turret_floor_edges_meet(px, py):
+        return None
     _V = list(range(len(px))); _tris = []
     while len(_V) > 3:
         _m = len(_V); _cut = -1; _flat = -1
@@ -4713,8 +4740,8 @@ def _turret_floor(o):
             if _w[1] > _bx[3]: _bx[3] = _w[1]
             if _w[2] < _bx[4]: _bx[4] = _w[2]
             if _w[2] > _bx[5]: _bx[5] = _w[2]
-    # the open rings: each walk along edges of one face, from the first not yet walked; `ok` = it closed without a fork
-    _used = [False] * len(_bound); _rings = []
+    # Walk the one-face edges. Only closed rings can supply an underside or a port.
+    _used = [False] * len(_bound); _rings = []; _rings_by_shell = {}; _walks = 0
     for _i0 in range(len(_bound)):
         if _used[_i0]:
             continue
@@ -4729,11 +4756,15 @@ def _turret_floor(o):
             _i = _nx[0]
             if _i == _i0:
                 break
-        _rings.append((_chain, _ok, _find(_bound[_chain[0]][0])))
+        _walks += 1
+        if not _ok or len(_chain) < 3:
+            continue
+        _root = _find(_bound[_chain[0]][0])
+        _rings.append((_chain, _root))
+        _rings_by_shell.setdefault(_root, []).append(_chain)
     _floors = []; _at = []; _found = 0; _done = set(); _shell = None
-    for _ri in range(len(_rings)):
-        _chain, _ok, _root = _rings[_ri]
-        if not _ok or len(_chain) < 3 or _root in _done:
+    for _chain, _root in _rings:
+        if _root in _done:
             continue
         _bx = _box[_root]
         _h = _bx[5] - _bx[4]; _foot = (_bx[1] - _bx[0]) * (_bx[3] - _bx[2])
@@ -4751,11 +4782,11 @@ def _turret_floor(o):
         _found += 1; _done.add(_root)
         # the floor's height: under the lowest other opening of this shell that is no crack
         _zp = None
-        for _rj in range(len(_rings)):
-            if _rj == _ri or _rings[_rj][2] != _root:
+        for _other in _rings_by_shell[_root]:
+            if _other is _chain:
                 continue
-            _p = _wk[_bound[_rings[_rj][0][0]][0]]; _lo = [_p[0], _p[1], _p[2]]; _hi = [_p[0], _p[1], _p[2]]
-            for _q in _rings[_rj][0]:
+            _p = _wk[_bound[_other[0]][0]]; _lo = [_p[0], _p[1], _p[2]]; _hi = [_p[0], _p[1], _p[2]]
+            for _q in _other:
                 _p = _wk[_bound[_q][0]]
                 for _ax in range(3):
                     if _p[_ax] < _lo[_ax]: _lo[_ax] = _p[_ax]
@@ -4851,7 +4882,7 @@ def _turret_floor(o):
                     _q += 1
             _tris = _turret_floor_ears(_px, _py)
             if _tris is None:
-                continue                                    # the outline crosses itself at this level
+                continue
             _floors.append((_tris, _lp, _src)); _at.append(int(100.0 * (_zf - _bx[4]) / _h))
             break
     _v0 = len(_bm.verts); _nf = 0
@@ -4882,7 +4913,7 @@ def _turret_floor(o):
         _bm.to_mesh(_m)
     _bm.free()
     print("VEHICLE turret floor '%s': %d of %d open underside(s) closed with %d face(s)%s; %d open ring(s); %d -> %d verts"
-          % (o.name, len(_floors), _found, _nf, (" at %s%% of the shell's height" % ", ".join(str(_x) for _x in _at)) if _at else "", len(_rings), _v0, _v1))
+          % (o.name, len(_floors), _found, _nf, (" at %s%% of the shell's height" % ", ".join(str(_x) for _x in _at)) if _at else "", _walks, _v0, _v1))
 
 for _tfo in [o for o in bpy.context.scene.objects if o.type == 'MESH' and o.data.polygons and o.name in _on_turret]:
     _turret_floor(_tfo)

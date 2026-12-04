@@ -3009,7 +3009,7 @@ own mesh (the three single-part group fixtures; planted before the last two exis
 (`fx_two_sided_many`). The first six jobs were in the stage comparison of 2026-12-03 before the review: 225 of 237 jobs equal
 to Blender through stage 5 and the GLB bytes, the 12 left by name being the fast path (5), FBX sources (3), unreadable names
 files (2), an infinite oar roll and a clip past 100,000 frames. With all eleven, the SECONDARIES tier's stage 2 fixture (`fx_c_secondaries`: the seam grid at 60 beside a Gun box at 50) and its malformed tag (`fx_x_secondariesreduce`), the run of 2026-12-03 after the Gun box and the Secondaries group: 232 of 244 jobs equal, 12 left.
-**The turret floor** (2026-12-03, three shapes and the colour checks added 2026-12-04). `fx_turret_floor` holds fourteen Turret parts in the plain `Mesh_Turret`, one for each
+**The turret floor** (2026-12-03, new shapes and the colour checks added 2026-12-04). `fx_turret_floor` holds sixteen Turret parts in the plain `Mesh_Turret`, one for each
 thing the rule decides, and `blender_two_sided_check.py` holds Blender's result to that list: a dome with two ports
 (floor at the ports' sill), the same wound inside-out without ports (floor a tenth up, and facing up all the same), a
 cup open above, a lid 0.05 high, a horseshoe (an outline no fan fills: 6 triangles, none over the notch), a shell
@@ -3018,7 +3018,9 @@ sill, the one level tried), a box that forks into two prongs with a port in one 
 two outlines, the third is the floor), an arch of two legs under one roof (found open; the other opening lies at the
 ring's own level, so no level is left to cut at), a tub open above and below (its open top is no port: floor a tenth up,
 no lid), a shell with ports from two heights (floor at the lower sill) and the forked box splitting higher (the sill's cut
-is two outlines, the one halfway down is the floor). Per floor: the triangle count (the outline's points less two), every triangle facing up
+is two outlines, the one halfway down is the floor). It also covers two missing wall panels with a forked boundary
+(floor a tenth up) and a positive-area outline that crosses itself (left open). Per floor: the triangle count
+(the outline's points less two), every triangle facing up
 at the cut's height, the outline's area, its own wall's material (the horseshoe's wall is Brass, the others Steel), ONE UV
 on every corner - the middle of a wall face of that shell the cut runs through - and every corner's normal straight up. The
 dome's wall carries file normals tilted 45 degrees and a colour per vertex: its floor wears one of those colours. The Cupola of
@@ -3039,8 +3041,8 @@ as its example instead of one vertex for the whole floor. A Turret mesh is whole
 are per corner, so the two give the same bytes; a mesh with a colour per POINT would differ, and no fixture holds one.
 Not held by any shape, by the review's count (2026-12-04): the sizes of the thresholds (a tenth, a quarter, a hundredth,
 5 %, a half, the millionth of the straight-line rule) beyond the shapes that sit far on either side of them, the order two
-ports are met in, a ring that forks, and a position stored as -0.0 beside 0.0 (the port adds 0f to each coordinate for
-it; a fixture's wall and cap come from the same expressions). The ear clipping itself is held outside Blender on nine whole-number outlines, the same
+ports are met in, and a position stored as -0.0 beside 0.0 (the port adds 0f to each coordinate for
+it; a fixture's wall and cap come from the same expressions). The ear clipping itself is held outside Blender on ten whole-number outlines, the same
 lists in `Tests/VehicleRigTurretFloorTests.cs` (the port) and `Tests/test_vehicle_rig_math.py` (the script). The C#
 stage against Blender, on a scratch project of the Barbaros recipe alone and every fixture (not the gate's project,
 whose count is in the parity stamp's commit message; rerun 2026-12-04 after the colour change): 200 of 206 jobs equal,

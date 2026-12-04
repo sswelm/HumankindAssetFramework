@@ -419,7 +419,8 @@ public class VehicleLabWindow : EditorWindow
         bool adds = !FastPath && src.Any(p => ReduceDialOf(p.role) < 0f && DialActive(p.role, ReduceDialOf(p.role)));
         bool secondaries = !FastPath && DialActive(Role.Secondaries, secondariesReducePct) && src.Any(p => p.role == Role.Secondaries);
         bool gunBox = !FastPath && gunTwoSided && recoilDist > 0f && src.Any(p => p.role == Role.Gun);   // the breech clearance must find the two-sided tube
-        if (!adds && !hasTwoSidedUnmarked && !secondaries && !gunBox) return null;
+        bool turretFloor = !FastPath && src.Any(p => p.role == Role.Turret);
+        if (!adds && !hasTwoSidedUnmarked && !secondaries && !gunBox && !turretFloor) return null;
         string script = HafPackageContext.ToolPath("vehicle_rig.py");
         try
         {
@@ -432,6 +433,8 @@ public class VehicleLabWindow : EditorWindow
             if (oldForSecondaries != null) return oldForSecondaries;
             string oldForGunBox = gunBox ? VehicleLabRules.GunBoxScriptRefusal(script, source) : null;
             if (oldForGunBox != null) return oldForGunBox;
+            string oldForTurretFloor = turretFloor ? VehicleLabRules.TurretFloorScriptRefusal(script, source) : null;
+            if (oldForTurretFloor != null) return oldForTurretFloor;
             return adds ? VehicleLabRules.AddPassScriptRefusal(script, source) : null;
         }
         catch (IOException) { return null; }   // unreadable: the run reports it
