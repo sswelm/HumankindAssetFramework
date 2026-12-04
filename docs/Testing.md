@@ -3009,6 +3009,40 @@ own mesh (the three single-part group fixtures; planted before the last two exis
 (`fx_two_sided_many`). The first six jobs were in the stage comparison of 2026-12-03 before the review: 225 of 237 jobs equal
 to Blender through stage 5 and the GLB bytes, the 12 left by name being the fast path (5), FBX sources (3), unreadable names
 files (2), an infinite oar roll and a clip past 100,000 frames. With all eleven, the SECONDARIES tier's stage 2 fixture (`fx_c_secondaries`: the seam grid at 60 beside a Gun box at 50) and its malformed tag (`fx_x_secondariesreduce`), the run of 2026-12-03 after the Gun box and the Secondaries group: 232 of 244 jobs equal, 12 left.
+**A reversed copy lying on a face, in game** (2026-12-04, `editor/CoincidentTwinGap.cs`, run by the static bake).
+`Tests/CoincidentTwinGapTests.cs` builds its shapes in the test and asks two things: every copy ends off the place it lay
+on along its own direction (the whole gap where its vertices are its own or its neighbours look its way, over half of it
+anywhere), and every triangle that is no copy keeps its vertex numbers and positions to the bit. It holds: a tent and
+its copies on vertices of their own; a flat sheet of copies on shared vertices beside a wall with a neighbour (the
+copies move as one, nothing else moves); a copy on the SAME vertices as its face (a vertex each for the copy); a welded
+box and its reverse, the copies on the box's vertices or on their own (three directions per corner, the whole gap on
+all twelve); a steep cone of eight faces (each copy gets the tip to itself) and a shallow one of sixteen (one sheet, the
+tip moves along the mean of its copies, straight down the axis); two copies 40 degrees apart on one edge (split); one
+place with a face, three reverses and a same-way duplicate (all three reverses move, the duplicate stays); a copy
+without area (counted, left, and its neighbours part all the same) and a triangle with two corners on one place (not
+counted); the copy listed before its face (the later one moves, whichever it is); no copy, and the input arrays never
+written; a position stored as -0; the gap's value and the log sentence in its three forms. Planted on 2026-12-04, each
+refused: the 30 degrees turned into "any angle under 90" (the first cut's rule), into 60 degrees, and into "never
+together"; a copy moving a vertex others use; same-way triangles taken for copies; only the first reverse on a place
+moved; a copy without area moved; lines counted; the move turned backwards; the mean not normalised; the first copy's
+direction used for the group's; a copy's own direction not normalised; the input positions written. A fourteenth - the
+output aliasing the caller's triangle array - was refused by nothing until a shape that renumbers a corner was added
+to that test. On the real ship (`C:/tmp/haf-build/turretgame/v3/GapDrill.cs` on the Factory's extracted
+`PreDreadnought.obj`, scaled to the bake's size, 189,341 triangles): 3,744 copies moved, 6,393 vertices moved, 185
+added, 47 to 62 ms; a second run finds none left on a face; every copy is at least 0.00381 off its face (0.00389 at
+the first percentile, 0.004 at the median); of the other 185,597 triangles none has a corner renumbered or moved; 7,593
+of the copies' 11,232 corners still share a vertex with another copy. What decided the rule was the game: one bake of
+the Lab's output with a treatment per turret dome (`make_test_glb.py` in the folder above), looked at by the user. I
+read its two large domes the wrong way round at first - the clean one stands on the grey deck by the anchor chain and
+is the one whose copies were MOVED - and built the other treatment; the second look in game refused it. The third
+look was at a cut that moved both faces of a pair 0.002 each ("all turrets now look much better"). An independent
+review of that cut (the rule run on rebuilt shapes and on the ship) found it left pairs in one place on a welded box
+and at a cone's tip, opened 823 joins between a moved outer face and its neighbour and tilted 2,198 faces outside any
+pair; this cut, which moves only the copy, came out of it and has yet to be checked in game. The review of PR #338
+also tested the extracted PreDreadnought in Unity. Polygon optimization swapped the first face on 681 of 3,744 pairs.
+With polygon order preserved, every pair kept the authored face first. The Tier 1 bake fixture
+(`BakeFeatureTest`) also checks a cube with reversed copies and Winding fix enabled. It expects two original
+outward faces at the cube top and two inward faces one gap below.
 **The turret floor** (2026-12-03, new shapes and the colour checks added 2026-12-04). `fx_turret_floor` holds seventeen Turret parts under the Turret group's 2-sided box, each a two-sided mesh of its own (`Mesh___two__<name>`), one for each
 thing the rule decides, and `blender_two_sided_check.py` holds Blender's result to that list: a dome with two ports
 (floor at the ports' sill), the same wound inside-out without ports (floor a tenth up, and facing up all the same), a

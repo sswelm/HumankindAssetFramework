@@ -1800,6 +1800,36 @@ dismissed.
 - **`BoneRotation` slot clobber** (`UniversalInject.Pose.cs`): on the `useDonorClip` path `ApplyRotorSpin` /
   `ApplyRotorTrim` / `ApplyGunElevation` write overlapping low slots — a rotor-spin + trim combo can clobber.
 
+## Model Factory — a reversed copy lying on a face, left open (2026-12-04)
+
+- **Why the game misdraws two faces in one place is not known.** Equal normals on the two did not help; a gap did.
+  Whether the game culls back faces at all was asked with a dome whose copies were removed and not answered.
+- **The gap is one tested value.** 0.002 game units between the two looked clean close up on a ship baked to size 7,
+  and 0.004 (both faces moved 0.002) on the same ship at size 7.1. How it holds at the far end of the zoom, or on a
+  unit baked much larger, is not measured. The baker's own double-sided option uses far more (0.4 % of the unit's
+  size, at least 0.002).
+- **The gap is not scaled to the model.** Half the PreDreadnought's triangles have an edge under 0.002 at size 7, so a
+  copy moves farther than it is wide. Copies move whole where they look one way; where a sheet of copies bends less
+  than 30 degrees its small triangles are sheared. That is the inside of the part, seen through a port at most.
+- **It is the LATER triangle that moves.** The Lab's Two-sided pass appends its copies, so there it is the copy. A
+  model that lists a reversed copy BEFORE the face meant to be seen has that face moved 0.004 off its neighbours.
+- **The sheet of copies opens at creases.** Copies more than 30 degrees apart on one vertex get a vertex each: 185
+  vertices added on the PreDreadnought. Each can also cost a quad: the engine pairs triangles by shared vertex
+  numbers, and the bake's quad report runs after this step.
+- **The animated bake path is not covered.** `PartCoincidentTwins` runs on the static bake's combined mesh
+  (positions, normals, one UV set). A skinned unit with two-sided parts still shows the patches.
+- **The vertex split supports the static bake's mesh layout** (position, normal and a two-component UV set). The
+  helper reports and skips a split if the mesh has extra vertex streams that it cannot copy.
+- **Pairs must be exact.** Two faces a rounding apart are not a pair, and nothing counts near-pairs. A model whose
+  copies already sit under 0.004 apart, but not on each other, is left as it is.
+- **Material is not looked at.** By the time this step runs every material is in one submesh, so a copy in another
+  material than its face moves too. Dropping such a hidden twin is still the fuse's job (PR #320).
+- **The Factory's own Double-sided option** on a mesh without normals can make a back shell exactly on the front.
+  The gap pass separates such a shell too.
+- **Far from the origin a float's step passes the gap** (it is 0.004 from 32,768 units out, 0.008 from 65,536): a
+  copy there moves by a whole float step or not at all, and the Console line counts its vertices either way. No bake
+  is that large.
+
 ## Vehicle Lab — the turret floor, left open (2026-12-03)
 
 - **Seen in renders and in the user's Unity, not in the game.** The floor on the Barbaros was judged in Blender renders

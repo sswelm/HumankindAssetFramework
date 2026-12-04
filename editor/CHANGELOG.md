@@ -5,6 +5,35 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Model Factory: two-sided parts look right in game** (2026-12-04, user, on the PreDreadnought's turrets after the
+  Turret 2-sided box: "it doesn't look that good in game"). The domes showed black and white triangle patches in game
+  while the Factory preview was clean.
+  - **Cause.** A two-sided wall is a face and a reversed copy on the same three positions. Unity draws the copy only
+    from behind. The game misdraws the two when they lie in one place. Why is not established; the baker's own
+    double-sided option already keeps its back shell off the front one.
+  - **Measured.** In the baked mesh 16 % of the visible turret surface had such a copy on it. One bake with a
+    different treatment on each dome, looked at in game: copies moved 0.002 game units inward were clean; copies left
+    in place but given the outer faces' normals were still patched.
+  - **The bake now moves every such copy off its face.** A place belongs to the first triangle drawn on it; every
+    later one wound the other way moves 0.004 game units along its own facing direction. The first face, and every
+    face that is no copy, keeps its vertices and positions to the bit. Copies that share a vertex and look within 30
+    degrees of each other move together; one that looks elsewhere gets a vertex of its own there. Normals and UVs
+    stay.
+  - **On the PreDreadnought:** 3,744 copies moved, 6,393 vertices moved, 185 added, about 50 ms. Every copy ends at
+    least 0.0038 off its face; a second run finds none left on one. None of the other 185,597 triangles is moved or
+    renumbered.
+  - **Static import preserves polygon order on meshes with reversed copies.** Unity's polygon optimization put the
+    copy first on 681 PreDreadnought pairs. **Winding fix** keeps each copy facing opposite its original so the bake
+    can separate the two faces after winding repair.
+  - **Re-bake** a model with two-sided parts that was baked before this. Console line:
+    `[Factory] <name> coincident twins: ...`. The Lab's output and Generate are unchanged.
+  - **Static bakes only.** A unit on the animated bake path is not covered.
+  - **Two wrong turns on the way.** I first read the test's two domes the wrong way round and built the other
+    treatment (equal normals) into the bake; the user's next look in game showed the patches unchanged. The cut after
+    that moved BOTH faces of a pair 0.002 each, and the user saw it in game: "all turrets now look much better". A
+    review of that cut then measured what moving the outer face cost on the ship (823 joins to neighbouring faces
+    opened by 0.002, 2,198 faces outside any pair tilted by a moved corner) and found shapes it did not part at all
+    (a welded box and its reverse, a cone's tip). Only the copy moves now.
 - **Vehicle Lab: a turret that is open underneath gets a floor** (2026-12-03, user: "regarding turret, I think they
   should always be closed if it's detected they are open on the underside so you won't see the deck"). A ripped turret
   is often a shell with no floor, and through its gun ports the game shows the deck under it. With the Turret group's
