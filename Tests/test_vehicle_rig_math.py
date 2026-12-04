@@ -11,7 +11,7 @@ import unittest
 SCRIPT = Path(__file__).parents[1] / "editor" / "Tools~" / "vehicle_rig.py"
 SOURCE = SCRIPT.read_text(encoding="utf-8")
 TREE = ast.parse(SOURCE, filename=str(SCRIPT))
-PURE_NAMES = {"_add_dial_for", "_fitted_cycle_count", "_oar_recovery_metrics", "_merge2_scale", "_tagged_reduce_pct", "_tagged_names_pct", "_rigid_link_budget", "_two_sided_origin", "_area_centroid", "_reduce_dial", "_add_angle", "_add_plan"}
+PURE_NAMES = {"_add_dial_for", "_fitted_cycle_count", "_oar_recovery_metrics", "_merge2_scale", "_tagged_reduce_pct", "_tagged_names_pct", "_rigid_link_budget", "_two_sided_origin", "_area_centroid", "_reduce_dial", "_add_angle", "_add_plan", "_turret_floor_edges_meet", "_turret_floor_ears"}
 PURE_DEFS = [node for node in TREE.body if isinstance(node, ast.FunctionDef) and node.name in PURE_NAMES]
 if {node.name for node in PURE_DEFS} != PURE_NAMES:
     raise RuntimeError("Vehicle Lab pure helper contract changed; update this test deliberately")
@@ -463,6 +463,41 @@ class SecondariesTierGuard(unittest.TestCase):
         self.assertIn("o.name not in _barrel_meshes]", clear)
         self.assertIn("o.name in _barrel_meshes]", clear)
         self.assertNotIn("_barrel_mesh]", SOURCE)   # the single-name lookup is gone
+
+
+class TurretFloorGuard(unittest.TestCase):
+    # 2026-12-03 (user: "regarding turret, I think they should always be closed if it's detected they are open on the underside
+    # so you won't see the deck"): the floor's ear clipping on whole-number outlines - every product and sum exact, one answer.
+    # Tests/VehicleRigTurretFloorTests.cs holds BlenderVehicleRig.TurretFloorEars to the SAME lists. The floor itself needs
+    # Blender (fx_turret_floor in the vehicle_rig drill); the last test keeps the wiring around it.
+    CASES = [("0,0 1,0 1,1 0,1", "3,0,1 1,2,3"), ("0,0 2,0 0,2", "0,1,2"),
+             ("0,0 3,0 3,3 2,3 2,1 1,1 1,3 0,3", "1,2,3 1,3,4 0,1,4 0,4,5 7,0,5 5,6,7"),
+             ("0,0 8,0 8,4 7,4 7,1 5,1 5,4 4,4 4,1 2,1 2,4 0,4", "1,2,3 1,3,4 0,1,4 0,4,5 5,6,7 5,7,8 0,5,8 0,8,9 11,0,9 9,10,11"),
+             ("0,0 1,0 2,0 2,2 0,2", "4,0,1 4,1,2 2,3,4"),
+             ("0,0 4,0 4,4 2,4 2,6 2,4 0,4", "none"), ("0,0 3,0 4,2 0,4 2,1 3,4", "none"),
+             ("0,0 1,1 1,0 0,1", "none"), ("0,0 0,1 1,1 1,0", "none"), ("0,0 1,0 2,0", "none")]
+
+    def test_an_outline_is_cut_into_the_same_triangles_as_the_port(self):
+        ears = NAMESPACE["_turret_floor_ears"]
+        for outline, expected in self.CASES:
+            pts = [tuple(float(c) for c in p.split(",")) for p in outline.split(" ")]
+            got = ears([p[0] for p in pts], [p[1] for p in pts])
+            self.assertEqual(expected, "none" if got is None else " ".join("%d,%d,%d" % t for t in got), outline)
+
+    def test_the_port_holds_the_same_cases(self):
+        port = (SCRIPT.parents[2] / "Tests" / "VehicleRigTurretFloorTests.cs").read_text(encoding="utf-8")
+        for outline, expected in self.CASES:
+            self.assertIn('[InlineData("%s", "%s")]' % (outline, expected), port)
+
+    def test_the_floor_runs_on_the_turret_meshes_after_the_fix_and_before_the_two_sided_pass(self):
+        join = SOURCE[SOURCE.index("def _join_per_bone():"):SOURCE.index("_guard(_join_per_bone)")]
+        self.assertIn('        if bname.startswith("__two__") and bone_of.get(bname[7:]) == "Turret":\n            _on_turret.add(m0.name)', join)   # only with the Turret group's 2-sided box (user 2026-12-04)
+        self.assertNotIn('bname == "Turret"', join)
+        self.assertIn("_on_turret.add(m0.name)", join)
+        call = SOURCE.index("for _tfo in [o for o in bpy.context.scene.objects if o.type == 'MESH' and o.data.polygons and o.name in _on_turret]:")
+        self.assertLess(SOURCE.index("if fix_inside_out:"), call)
+        self.assertLess(call, SOURCE.index('_two_targets = [o for o in _dall if o.name.startswith("Mesh___two__")]'))
+        self.assertLess(SOURCE.index("def _turret_floor(o):"), call)
 
 
 class TurretTierGuard(unittest.TestCase):

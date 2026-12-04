@@ -5,6 +5,39 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Vehicle Lab: a turret that is open underneath gets a floor** (2026-12-03, user: "regarding turret, I think they
+  should always be closed if it's detected they are open on the underside so you won't see the deck"). A ripped turret
+  is often a shell with no floor, and through its gun ports the game shows the deck under it. With the Turret group's
+  **2-sided** box checked, Generate now checks every Turret part, shell by shell, and closes the open ones.
+  - **The 2-sided box is the switch** (2026-12-04, user: "the turret floor should only be applied when the option 2
+    walled is enabled ... the 2 sided checkbox, otherwise it would not make sense"). The versions pushed before made
+    the floor for every Turret part; without the box a Turret part now comes out exactly as before this entry.
+  - **Open underneath** means a closed ring of open edges in the shell's bottom tenth that spans at least a quarter of
+    its footprint. Gun ports, hatches and cracks stay open; a closed turret and a flat plate are left alone.
+  - **The floor is not at the rim.** The Barbaros' dome rims lie 0.1 to 0.2 units under the deck planks, so a floor
+    there would be under the deck. It is a level cut through the turret's own wall at the sill of the lowest gun
+    port, flush with it (user, on the first version, which lay a little lower: "the floor should be raised to the
+    level of the turret ring, that way it should cover the full surface"). Without a port: a tenth of the height up.
+  - **An opening in the shell's upper half is no port** (an open top, a hatch in the roof): a floor at its sill is a
+    lid. The first pushed version took any opening; a gun tub got its floor on its top rim and a roof with a hatch
+    got one in the roof's own plane (found by the review of the PR, on rebuilt shapes; the Barbaros has neither).
+  - **The floor is one flat colour:** the texture at the middle of one wall face it touches, in that wall's material,
+    facing up, without the wall's file normals. The first pushed version gave each floor corner the UV of the wall
+    corner under it, which stretched the floor's triangles across the atlas: each of the Barbaros' two larger floors spanned
+    0.24 of its texture's area (grey there, so it passed for a floor), and on a fixture with file normals a floor corner
+    looked 40 degrees off straight up.
+  - **Each shell is cut from its own faces only.** A turret of 53,000 triangles carrying 400 small boxes open
+    underneath took 6.6 s in this step and takes 0.25 s (Blender 5.1, measured); the output is the same.
+  - **Measured on a copy of the Barbaros recipe** (through Blender, outside Unity): 3 of 3 domes closed with 150
+    triangles at 24 % of their height. With the Turret 2-sided box on, that pass then doubled 900 faces of the
+    turret part where it had doubled 1,576. Rendered with one colour per mesh from 30 and 62 degrees above the
+    horizon, the deck showed through both ports before and the turret's own floor, flush with the sill, after.
+  - **A saved recipe with the Turret 2-sided box and such a turret comes out different** (the floor's triangles,
+    fewer doubled faces). Bless its Bake Tests goldens again. Every other recipe is unchanged.
+  - **Both Generate backends** make the same floor, byte for byte. A forked boundary cannot set the sill, and a
+    self-intersecting cut is skipped. When a recipe has Turret parts under the 2-sided box, Blender Generate names
+    and refuses a project copy of `vehicle_rig.py` that predates the floor.
+  - Not on the source-skeleton fast path.
 - **Vehicle Lab: a Secondaries reduce group** (2026-12-03, user: "create an extra reduce group called secondaries").
   The secondary armament - casemate guns, small mounts, their shields - had to share a dial with the main battery
   (Gun, Turret) or with the superstructure. **Secondaries** is a role of its own (dropdown, or key `Y`) with its own
@@ -34,7 +67,8 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
     tube of radius 0.1 and length 6, 59 of 128 wall faces, all within 1 of the muzzle. Under recoil the tube still
     slides with the barrel; the breech clearance used to look the barrel up as one mesh by name and now counts a
     two-sided tube with it (Blender script and C# backend). A muzzle brake marked Muzzle is in no reduce group and
-    gets no copy: mark it Gun.
+    gets no copy. Marking it Gun gives it one, but the muzzle tip is then measured from the tube's box and no longer
+    pinned to the brake.
   - **Nothing changes for a saved recipe.** No box is checked until you check one, the Two-sided role works as before,
     and the box is saved with the recipe (`structureTwoSided` and eleven like it).
   - **What to expect.** Parts of a checked group are skipped by *Fix inside-out faces* and by the Double-sided switch
@@ -58,7 +92,9 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
       `Icosphere` name is still removed when it is one. On the Blender backend that needs the current
       `Tools~/vehicle_rig.py`; an older copy in the project is refused by name.
     - The header's `2-sided` now means a group's box; the Double-sided switch reads `double-sided` there.
-  - The rig script is unchanged: the box adds the group's parts to the list the Two-sided role already sends. That
+  - The pass itself is unchanged: the box adds the group's parts to the list the Two-sided role already sends. (The
+    rig script did change for the Gun box's breech clearance and the Default box's placeholder check: a project that
+    keeps its own copy of `vehicle_rig.py` needs the current one, and Generate through Blender says so by name.) That
     list now travels in a file of its own (`<output>_twosidedparts.txt`); `<output>_twosided.txt` still lists the
     role's parts alone, because it is read back as the role of a part.
 

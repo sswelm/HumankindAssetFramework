@@ -88,12 +88,12 @@ grep '^RIGID PASS' "$TMPD/rigid.txt"
 oracle_blender two_sided "$TMPD/twosided_raw.txt" --dir twosided_exports --key "$SCRIPT" "$ROOT/tools/vehiclerig-drill/blender_two_sided_check.py" "$WTMP/twosided_jobs.txt" -- --background --python "$(cygpath -m "$ROOT/tools/vehiclerig-drill/blender_two_sided_check.py")" -- "$(cygpath -m "$SCRIPT")" "$WTMP/twosided_jobs.txt" "$WTMP/twosided_exports"
 trc=$?; oracle_check
 tr -d '\r' < "$TMPD/twosided_raw.txt" > "$TMPD/twosided.txt"
-if [ "$trc" -ne 0 ] || [ "$(grep -c '^TWOSIDED PASS' "$TMPD/twosided.txt")" -ne 11 ] || grep -q '^TWOSIDED FAIL' "$TMPD/twosided.txt"; then
+if [ "$trc" -ne 0 ] || [ "$(grep -c '^TWOSIDED PASS' "$TMPD/twosided.txt")" -ne 13 ] || grep -q '^TWOSIDED FAIL' "$TMPD/twosided.txt"; then
   tail -50 "$TMPD/twosided.txt"; echo "FAIL — the Two-sided role's export pass"; exit 1
 fi
 grep '^TWOSIDED PASS' "$TMPD/twosided.txt"
 tr -d '\r' < "$TMPD/twosided_jobs.txt" > "$TMPD/twosided_jobs_lf.txt"; cat "$TMPD/twosided_jobs_lf.txt" >> "$TMPD/jobs.txt"
-[ "$(grep -cE "^JOB	" "$TMPD/twosided_jobs_lf.txt")" -eq 11 ] || { echo "FAIL — the Two-sided fixtures gave other than 11 jobs for the stage comparison"; exit 1; }
+[ "$(grep -cE "^JOB	" "$TMPD/twosided_jobs_lf.txt")" -eq 13 ] || { echo "FAIL — the Two-sided fixtures gave other than 13 jobs for the stage comparison"; exit 1; }
 # THE RIGID-LINKS FIXTURES JOIN THE STAGE COMPARISON (d6, 2026-11-16): the C# models them (BlenderVehicleRig.Tread.cs), so the
 # five jobs the Blender-only check above ran are also held stage by stage and file by file. Two of them are the script's own
 # errors and carry the stage it dies in in their key: no four bones left for a track's links (stage 3), and a finished rig past
@@ -232,6 +232,12 @@ n_export=$(echo "$X5" | awk '{print $3}'); n_bytes=$(echo "$X5" | awk '{print $7
 [ -n "$n_export" ] && [ "$n_export" -gt 0 ] && [ "$n_export" = "$n_inprocess" ] || { echo "FAIL — not every supported export was written by the Generate wrapper ($X5)"; exit 1; }
 grep -qE '^EXPORT fx_two_sided_artifact: equal - .* byte-identical GLB' "$TMPD/s1.txt" ||
   { echo "FAIL — the Default Two-sided artifact fixture did not match Blender through export"; exit 1; }
+# THE GUN BOX AND THE SECONDARIES FIXTURES ARE COMPARED, NOT LEFT (review of the Gun box, 2026-12-03): a later leave by
+# name would pass the counts above while the two-sided tube on the Barrel bone (RigState.TwoOnBarrel) and the
+# SECONDARIES tier were no longer held to Blender; the turret floor likewise (fx_turret_floor, its absence without the Turret box in fx_turret_floor_off, and the Cupola's in fx_two_sided_many)
+for key in fx_two_sided_gun fx_two_sided_secondaries fx_c_secondaries fx_turret_floor fx_turret_floor_off fx_two_sided_many; do
+  grep -qE "^EXPORT $key: equal - .* byte-identical GLB" "$TMPD/s1.txt" || { grep -E "^(FAIL|STAGE[0-9]) $key" "$TMPD/s1.txt" | head -3 | cut -c1-300; echo "FAIL — vehicle_rig drill: the fixture $key is not equal to Blender through the export"; exit 1; }
+done
 # every compared export is the COMPLETE file, byte for byte (review of #187: the row comparison passed a GLB whose bytes were never equal)
 [ "$n_bytes" = "$n_export" ] || { echo "FAIL — vehicle_rig drill: $n_bytes of $n_export exported GLBs are byte-identical to Blender's ($X5)"; exit 1; }
 # THE TREAD FIXTURES ARE COMPARED, NOT LEFT (d6, 2026-11-16): the tread rig is modelled (BlenderVehicleRig.Tread.cs) - the carrier

@@ -917,6 +917,23 @@ public static class VehicleLabRules
             ? "Parts are marked Secondaries and their reduce dial is set, but the Blender script at " + scriptPath + " is older than that group and would leave them uncut. Copy the package's Tools~/vehicle_rig.py over it, or pick the C# Generate backend."
             : null;
 
+    /// <summary>The Blender backend with the Gun group's Two-sided box under recoil needs a vehicle_rig.py whose breech
+    /// clearance counts a two-sided tube as the barrel (2026-12-03). An older copy in the project looks up Mesh_Barrel
+    /// alone: with every tube part a mesh of its own it prints no clearance and no "will punch through the ground"
+    /// warning, or measures a muzzle brake alone against a ground that includes the tube. The GLB is the same; the
+    /// warning is lost without a word. Null when the script is fine or cannot be read.</summary>
+    public static string GunBoxScriptRefusal(string scriptPath, string scriptText, bool fastPath = false)
+        => !fastPath && scriptText != null && !scriptText.Contains("_two_on_barrel")
+            ? "The Gun group's 2-sided box is checked with recoil on, but the Blender script at " + scriptPath + " is older than that box: its breech clearance would not measure a two-sided tube and could miss a barrel that punches through the ground. Copy the package's Tools~/vehicle_rig.py over it, or pick the C# Generate backend."
+            : null;
+
+    /// <summary>A project script predating the floor would silently skip it on two-sided Turret parts (asked only when the
+    /// Turret group's 2-sided box is checked: the floor comes with that box).</summary>
+    public static string TurretFloorScriptRefusal(string scriptPath, string scriptText)
+        => scriptText != null && !scriptText.Contains("def _turret_floor(o):")
+            ? "The Blender script at " + scriptPath + " is older than the Turret floor (which comes with the Turret group's 2-sided box) and would leave open Turret parts unclosed. Copy the package's Tools~/vehicle_rig.py over it, or pick the C# Generate backend."
+            : null;
+
     /// <summary>Geometry-only Generate work, which is unavailable on the source-skeleton fast path.</summary>
     public static bool HasGeometryWork(bool fastPath, bool facingRequested, bool flipMarked, bool twoSidedMarked, bool reductionRequested)
         => !fastPath && (facingRequested || flipMarked || twoSidedMarked || reductionRequested);

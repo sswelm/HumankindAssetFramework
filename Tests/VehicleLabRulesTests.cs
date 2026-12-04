@@ -687,6 +687,45 @@ namespace HumankindAssetFramework.Tests
             Assert.Null(VehicleLabRules.SecondariesScriptRefusal("editor/Tools~/vehicle_rig.py", System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", "Tools~", "vehicle_rig.py"))));
         }
 
+        // review of the Gun box (2026-12-03): an older project script loses the breech clearance of a two-sided tube without a word
+        [Fact]
+        public void A_blender_script_from_before_the_Gun_box_is_refused_by_name()
+        {
+            const string oldScript = "        _barrel_mesh = \"Mesh_Barrel\"\n";
+            string refusal = VehicleLabRules.GunBoxScriptRefusal("C:/p/Tools/vehicle_rig.py", oldScript);
+            Assert.Contains("C:/p/Tools/vehicle_rig.py", refusal); Assert.Contains("breech clearance", refusal); Assert.Contains("C# Generate backend", refusal);
+            Assert.Null(VehicleLabRules.GunBoxScriptRefusal("C:/p/Tools/vehicle_rig.py", oldScript, fastPath: true));
+            Assert.Null(VehicleLabRules.GunBoxScriptRefusal("C:/p/Tools/vehicle_rig.py", null));
+            Assert.Null(VehicleLabRules.GunBoxScriptRefusal("C:/p/Tools/vehicle_rig.py", "_barrel_meshes = {\"Mesh_Barrel\"} | _two_on_barrel\n"));
+            var dir = new System.IO.DirectoryInfo(System.AppContext.BaseDirectory);
+            while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "editor", "VehicleLabWindow.cs"))) dir = dir.Parent;
+            Assert.NotNull(dir);
+            Assert.Null(VehicleLabRules.GunBoxScriptRefusal("editor/Tools~/vehicle_rig.py", System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", "Tools~", "vehicle_rig.py"))));
+            // the window asks only for a checked Gun box under recoil with a Gun part, off the fast path
+            string window = System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", "VehicleLabWindow.cs"));
+            Assert.Contains("bool gunBox = !FastPath && gunTwoSided && recoilDist > 0f && src.Any(p => p.role == Role.Gun);", window);
+            Assert.Contains("string oldForGunBox = gunBox ? VehicleLabRules.GunBoxScriptRefusal(script, source) : null;", window);
+        }
+
+        [Fact]
+        public void A_blender_script_from_before_the_Turret_floor_is_refused_by_name()
+        {
+            const string script = "C:/p/Tools/vehicle_rig.py";
+            string refusal = VehicleLabRules.TurretFloorScriptRefusal(script, "_on_turret = set()\n");
+            Assert.Contains(script, refusal);
+            Assert.Contains("Turret floor", refusal);
+            Assert.Contains("C# Generate backend", refusal);
+            Assert.Null(VehicleLabRules.TurretFloorScriptRefusal(script, null));
+            Assert.Null(VehicleLabRules.TurretFloorScriptRefusal(script, "def _turret_floor(o):\n"));
+            // asked only when the floor will be made: the Turret group's 2-sided box, a Turret part, the mesh path
+            var dir = new System.IO.DirectoryInfo(System.AppContext.BaseDirectory);
+            while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "editor", "VehicleLabWindow.cs"))) dir = dir.Parent;
+            Assert.NotNull(dir);
+            string window = System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", "VehicleLabWindow.cs"));
+            Assert.Contains("bool turretFloor = !FastPath && turretTwoSided && src.Any(p => p.role == Role.Turret);", window);
+            Assert.Contains("string oldForTurretFloor = turretFloor ? VehicleLabRules.TurretFloorScriptRefusal(script, source) : null;", window);
+        }
+
         [Fact]
         public void The_stamp_is_one_tab_separated_line_per_file_and_a_missing_file_says_so()
         {

@@ -95,7 +95,7 @@ axle disagreement, unpaired wheels, turret outliers, and visible interior geomet
 |---|---|
 | **Body** (`B`) | Reviewed, static geometry; weighted to Root. |
 | **Wheel** (`W`) | Spins about its inferred or selected axle; nearby wheel shards form one hub. Optional **Wheel reduce (%)** dial (CAD rims are dense for what reads as a spinning disc; runs before clustering). Rolling-contact speed scaling applies only to wheels that reach the ground — a propeller marked Wheel keeps the dialed speed. |
-| **Turret** (`T`) | Joins the shared Turret bone. Optional **Turret reduce (%)** dial (hatches, periscopes and vision blocks modelled for a close-up; welded within each material, then collapsed, before the Turret bone is measured, so its pivot comes from the reduced mesh; 0 = untouched). |
+| **Turret** (`T`) | Joins the shared Turret bone. Optional **Turret reduce (%)** dial (hatches, periscopes and vision blocks modelled for a close-up; welded within each material, then collapsed, before the Turret bone is measured, so its pivot comes from the reduced mesh; 0 = untouched). With its **2-sided** box checked, a turret that is open underneath gets a floor at Generate: see *A turret open underneath gets a floor* below. |
 | **Rotor** | Main rotor group; fused to one hub and spun about the mast axis. |
 | **Tail rotor** (`L`) | Tail fan group; fused to one hub with its own lateral axle and trim controls. |
 | **Caterpillar** (`C`) | Tread loop; enables the path-instanced rigid-link controls. |
@@ -124,6 +124,54 @@ axle disagreement, unpaired wheels, turret outliers, and visible interior geomet
 
 Marking a part **Two-sided** alone enables Generate. Disable **Use source skeleton** for this repair: it needs mesh
 parts, and the source-skeleton fast path refuses it.
+
+### A turret open underneath gets a floor
+
+A turret ripped from a game is often a shell with no floor. Through its gun ports the camera then sees the deck under
+it. With the **Turret group's 2-sided box** checked, Generate checks every Turret part for this, shell by shell, and
+an open one gets a floor.
+
+- **The 2-sided box is the switch.** Without it no floor is made and the Turret parts come out as before (the
+  author's rule, 2026-12-04: the floor belongs to the 2-sided option).
+
+- **What counts as open underneath:** a closed ring of open edges at the very bottom of the shell (its bottom tenth)
+  that spans at least a quarter of the shell's footprint. Gun ports, hatches and small cracks are not it and stay
+  open. A turret that is closed underneath, and a flat plate, are left as they are.
+- **Where the floor goes:** not at the rim. A turret's rim is usually sunk into the deck (on the Barbaros 0.1 to 0.2
+  units under the planks), and a floor there would lie under the deck. The floor is a level cut through the turret's
+  own wall at the sill of its lowest gun port, flush with it. On a turret with a ring round its foot whose ports are
+  cut down to the ring, that is the ring's top. Without a port it lies a tenth of the shell's height above the open
+  rim.
+- **What counts as a port:** another closed ring of open edges whose lowest point lies in the shell's lower half
+  and whose largest span is at least 5 % of the shell's height. Broken boundaries, small cracks and openings in
+  the upper half are skipped when choosing the floor height. A gun tub open above and below gets its floor a tenth up.
+- **Its colour:** one flat colour, the texture at the middle of one wall face the floor touches, in that wall's
+  material. It faces up and takes none of the wall's file normals.
+- **When no floor is made:** up to three heights are tried, from the sill downward. If the wall's outline there is
+  more than one ring, crosses or touches itself, or cannot be cut into triangles at any of them, the turret is left open and the Console line
+  says so (`2 of 3 open underside(s) closed`). A bottom ring the rule turns down is not counted at all, and the line
+  then reads `0 of 0`: a ring under a quarter of the footprint (a turret with a long barrel welded into the same
+  shell), a ring that climbs out of the bottom tenth (a gun slot cut down to the rim), and a shell whose every face
+  has a reversed twin (it has no open edge).
+- **Small parts too:** every shell of a Turret part is checked, so a bolt or vision block whose hidden underside
+  was deleted gets a floor of a few triangles nobody sees.
+- **The Console line:** `VEHICLE turret floor '<mesh>': 3 of 3 open underside(s) closed with 150 face(s) at 24, 24,
+  24% of the shell's height; 10 open ring(s); 2141 -> 2297 verts` (one percentage per floor, counted from the
+  shell's lowest point).
+- **Before the 2-sided pass:** the floor is made first, so the pass no longer looks up into the turret
+  from below. On the Barbaros the turret part then had 900 faces doubled where it had 1,576.
+- **Not on the source-skeleton fast path,** which exports the source geometry as it is.
+- **Saved recipes:** a recipe with the Turret 2-sided box checked whose turret is open underneath comes out different
+  from before (the floor's triangles, fewer doubled faces). Its Bake Tests goldens need blessing again. A recipe
+  without the box is unchanged.
+- **Blender backend:** Generate stops and names the project script if it predates the floor and the recipe has a
+  Turret part with the 2-sided box checked. Copy the package's `Tools~/vehicle_rig.py` over the project copy or use the C# backend.
+
+Measured on a copy of the Barbaros recipe through Blender, with the Turret 2-sided box on: all three domes closed with
+150 floor triangles at 24 % of their height, and the 2-sided pass doubling 676 fewer faces of the turret part. Rendered
+with one flat colour per mesh, from 30 and from 62 degrees above the horizon, the deck showed through both ports
+before and the turret's own floor, flush with the sill, after. Rendered with its texture from straight above with
+the roof clipped away, each floor is one grey (texels 130, 128, 132 and 112, 109, 108).
 
 ### Two-sided for a whole group
 
@@ -156,7 +204,9 @@ What a checked box does at Generate:
   On a test tube of radius 0.1 and length 6, closed at the breech, 59 of 128 wall faces were doubled: all of them down
   to 0.4 from the muzzle, 11 of 16 between 0.4 and 1, none deeper. Under recoil the tube still slides with the barrel,
   and the breech clearance warning measures it as before. A muzzle brake marked **Muzzle** is in no reduce group and
-  gets no copy: mark it Gun if its bore shows.
+  gets no copy. Marking it Gun gives it one, but the muzzle tip (the fire origin) is then measured from the tube's
+  box and no longer pinned to the brake. On the Blender backend this needs the current `Tools~/vehicle_rig.py`; an
+  older copy in the project is refused by name when the box is checked with recoil on.
 - The Default box keeps the usual importer placeholder check. When a Default part has an Icosphere name,
   this check needs the current `Tools~/vehicle_rig.py` on the Blender backend.
 

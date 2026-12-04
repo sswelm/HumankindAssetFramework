@@ -215,6 +215,352 @@ public static partial class BlenderVehicleRig
         return result;
     }
 
+    /// <summary>_turret_floor_ears(px, py): triangulate a simple counter-clockwise outline, or return null.
+    /// An ear turns left and contains no other point in or on its triangle. Doubles, in the script's order.</summary>
+    internal static List<(int a, int b, int c)> TurretFloorEars(IList<double> px, IList<double> py, Action checkpoint = null)
+    {
+        if (px.Count < 3 || TurretFloorEdgesMeet(px, py, checkpoint)) return null;
+        var V = Enumerable.Range(0, px.Count).ToList(); var tris = new List<(int, int, int)>(); double cr;
+        while (V.Count > 3)
+        {
+            int m = V.Count, cut = -1, flat = -1;
+            for (int i = 0; i < m; i++)
+            {
+                int a = V[(i + m - 1) % m], b = V[i], c = V[(i + 1) % m];
+                cr = (px[b] - px[a]) * (py[c] - py[a]) - (px[c] - px[a]) * (py[b] - py[a]);
+                if (cr == 0.0) { if (flat < 0) flat = i; continue; }
+                if (cr < 0.0) continue;
+                bool ok = true;
+                for (int j = 0; j < m; j++)
+                {
+                    int p = V[j];
+                    if (p == a || p == b || p == c) continue;
+                    if ((px[b] - px[a]) * (py[p] - py[a]) - (px[p] - px[a]) * (py[b] - py[a]) >= 0.0 &&
+                        (px[c] - px[b]) * (py[p] - py[b]) - (px[p] - px[b]) * (py[c] - py[b]) >= 0.0 &&
+                        (px[a] - px[c]) * (py[p] - py[c]) - (px[p] - px[c]) * (py[a] - py[c]) >= 0.0) { ok = false; break; }
+                }
+                if (ok) { cut = i; break; }
+            }
+            if (cut >= 0) { tris.Add((V[(cut + m - 1) % m], V[cut], V[(cut + 1) % m])); V.RemoveAt(cut); }
+            else if (flat >= 0) V.RemoveAt(flat);
+            else return null;
+        }
+        {
+            int a = V[0], b = V[1], c = V[2];
+            cr = (px[b] - px[a]) * (py[c] - py[a]) - (px[c] - px[a]) * (py[b] - py[a]);
+            if (cr < 0.0) return null;
+            if (cr > 0.0) tris.Add((a, b, c));
+        }
+        return tris.Count > 0 ? tris : null;
+    }
+
+    static bool TurretFloorEdgesMeet(IList<double> px, IList<double> py, Action checkpoint)
+    {
+        int n = px.Count;
+        // Check non-neighbouring edges whose boxes overlap. A crossing, a self-touch or a collinear overlap
+        // makes the interior ambiguous, even if ear clipping would return positive-area triangles.
+        var edges = Enumerable.Range(0, n).Select(a =>
+        {
+            int b = (a + 1) % n;
+            return (a, b, minX: Math.Min(px[a], px[b]), maxX: Math.Max(px[a], px[b]),
+                minY: Math.Min(py[a], py[b]), maxY: Math.Max(py[a], py[b]));
+        }).OrderBy(e => e.minX).ToArray();
+        double Side(int a, int b, int c) => (px[b] - px[a]) * (py[c] - py[a]) - (px[c] - px[a]) * (py[b] - py[a]);
+        bool SameSide(double a, double b) => (a > 0 && b > 0) || (a < 0 && b < 0);
+        for (int i = 0; i < n; i++)
+        {
+            if ((i & 127) == 0) checkpoint?.Invoke();
+            var first = edges[i];
+            for (int j = i + 1; j < n && edges[j].minX <= first.maxX; j++)
+            {
+                var second = edges[j];
+                if (first.b == second.a || first.a == second.b || first.maxY < second.minY || second.maxY < first.minY) continue;
+                if (!SameSide(Side(first.a, first.b, second.a), Side(first.a, first.b, second.b)) &&
+                    !SameSide(Side(second.a, second.b, first.a), Side(second.a, second.b, first.b))) return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>_turret_floor(o) (2026-12-03, user: "regarding turret, I think they should always be closed if it's detected they are
+    /// open on the underside so you won't see the deck"; 2026-12-04: only with the Turret group's 2-sided box): every shell of a two-sided mesh on the Turret bone (faces joined through vertices on
+    /// one position) with an OPEN UNDERSIDE - a closed ring of one-face edges in the bottom tenth of the shell's height, at least a
+    /// quarter of its footprint box, on a shell that is no flat plate - gets a FLOOR: a level cut through its wall AT the lowest
+    /// point of its lowest other opening, the sill of its ports (cracks under 5 % of the height do not count; a tenth up without
+    /// one; up to three levels tried, the first whose cut is one closed outline the ear clipping can cut up), cut into triangles by TurretFloorEars on vertices of its
+    /// own, facing up; an opening whose lowest point lies in the shell's upper half - an open top, a hatch - is no port (a floor at
+    /// its sill is a lid). The floor is ONE colour: the wall face under the outline's first point gives the material, the middle of
+    /// its UVs every corner's UV, its corner there the corner colours and its vertex the vertices' data; the file's normals are not taken. The script's function line for line: exact positions as keys, doubles, the same walks in the same order;
+    /// bm.verts.new(co, example) and bm.faces.new(verts, example) as BM_vert_create / BM_face_create_verts make them (the edges
+    /// ensured (v2 v0), (v0 v1), (v1 v2)). A mesh with no floor is not written back.</summary>
+    static void TurretFloor(BlenderRigAnim.Stage1 s, BlenderRigAnim.SceneObject o, Action checkpoint)
+    {
+        checkpoint?.Invoke();
+        var d = o.Mesh; var layers = new BlenderWeld.Layers(); var bm = FromMeshData(d, layers, true, false, checkpoint);
+        var vs = Enumerable.Range(0, d.Vertices).ToList();
+        var it = VehicleProbe.ToRowMajor(o.World);
+        var key = new Dictionary<(float, float, float), int>(); var kof = new int[bm.VertCount]; var wk = new List<double[]>(); var lk = new List<double[]>();
+        for (int v = 0; v < bm.VertCount; v++)
+        {
+            float x = bm.VCo[3 * v], y = bm.VCo[3 * v + 1], z = bm.VCo[3 * v + 2];
+            var k = (x + 0f, y + 0f, z + 0f);   // a Python tuple holds -0.0 and 0.0 as one key
+            if (!key.TryGetValue(k, out int id))
+            {
+                id = key.Count; key[k] = id;
+                wk.Add(new double[] { MulPointRow(it, 0, x, y, z), MulPointRow(it, 1, x, y, z), MulPointRow(it, 2, x, y, z) }); lk.Add(new double[] { x, y, z });
+            }
+            kof[v] = id;
+        }
+        var par = Enumerable.Range(0, key.Count).ToArray();
+        int Find(int x) { while (par[x] != x) { par[x] = par[par[x]]; x = par[x]; } return x; }
+        long EKey(int a, int b) => a < b ? ((long)a << 32) | (uint)b : ((long)b << 32) | (uint)a;
+        var uses = new Dictionary<long, int>();
+        for (int f = 0; f < bm.FaceCount; f++)
+        {
+            if ((f & 127) == 0) checkpoint?.Invoke();
+            int l0 = bm.FLFirst[f], l = l0, r0 = Find(kof[bm.LV[l0]]);
+            do
+            {
+                int a = kof[bm.LV[l]], b = kof[bm.LV[bm.LNext[l]]], ra = Find(a);
+                if (ra != r0) par[ra] = r0;
+                if (a != b) { long e = EKey(a, b); uses[e] = (uses.TryGetValue(e, out int n) ? n : 0) + 1; }
+                l = bm.LNext[l];
+            } while (l != l0);
+        }
+        var bound = new List<(int a, int b)>(); var outOf = new Dictionary<int, List<int>>();
+        for (int f = 0; f < bm.FaceCount; f++)
+        {
+            int l0 = bm.FLFirst[f], l = l0;
+            do
+            {
+                int a = kof[bm.LV[l]], b = kof[bm.LV[bm.LNext[l]]];
+                if (a != b && uses[EKey(a, b)] == 1)
+                {
+                    if (!outOf.TryGetValue(a, out var list)) outOf[a] = list = new List<int>();
+                    list.Add(bound.Count); bound.Add((a, b));
+                }
+                l = bm.LNext[l];
+            } while (l != l0);
+        }
+        var box = new Dictionary<int, double[]>();   // per shell: the world box of its positions
+        for (int k = 0; k < wk.Count; k++)
+        {
+            int r = Find(k); var w = wk[k];
+            if (!box.TryGetValue(r, out var bx)) box[r] = new[] { w[0], w[0], w[1], w[1], w[2], w[2] };
+            else
+            {
+                if (w[0] < bx[0]) bx[0] = w[0];
+                if (w[0] > bx[1]) bx[1] = w[0];
+                if (w[1] < bx[2]) bx[2] = w[1];
+                if (w[1] > bx[3]) bx[3] = w[1];
+                if (w[2] < bx[4]) bx[4] = w[2];
+                if (w[2] > bx[5]) bx[5] = w[2];
+            }
+        }
+        // the open rings: each walk along edges of one face, from the first not yet walked; ok = it closed without a fork
+        var used = new bool[bound.Count]; var rings = new List<(List<int> chain, int root)>();
+        var ringsByShell = new Dictionary<int, List<List<int>>>();
+        int walks = 0;
+        for (int i0 = 0; i0 < bound.Count; i0++)
+        {
+            if (used[i0]) continue;
+            var chain = new List<int>(); int i = i0; bool ok = true;
+            while (true)
+            {
+                if (used[i]) { ok = false; break; }
+                used[i] = true; chain.Add(i);
+                if (!outOf.TryGetValue(bound[i].b, out var nx) || nx.Count != 1) { ok = false; break; }
+                i = nx[0];
+                if (i == i0) break;
+            }
+            walks++;
+            if (!ok || chain.Count < 3) continue;
+            int root = Find(bound[chain[0]].a);
+            rings.Add((chain, root));
+            if (!ringsByShell.TryGetValue(root, out var ownRings)) ringsByShell[root] = ownRings = new List<List<int>>();
+            ownRings.Add(chain);
+        }
+        var floors = new List<(List<(int a, int b, int c)> tris, List<double[]> lp, List<int> src)>(); var at = new List<int>(); int found = 0; var done = new HashSet<int>();
+        Dictionary<int, List<int>> shell = null;   // per shell its faces, in the mesh's order: made at the first open underside
+        foreach (var (chain, root) in rings)
+        {
+            checkpoint?.Invoke();
+            if (done.Contains(root)) continue;
+            var bx = box[root];
+            double h = bx[5] - bx[4], foot = (bx[1] - bx[0]) * (bx[3] - bx[2]);
+            if (!(h > 0.0 && h * h >= 0.01 * foot)) continue;   // a flat plate has an outline, not an underside
+            int n = chain.Count; double top = wk[bound[chain[0]].a][2], a2 = 0.0;
+            for (int q = 0; q < n; q++)
+            {
+                var p = wk[bound[chain[q]].a]; var pn = wk[bound[chain[(q + 1) % n]].a];
+                if (p[2] > top) top = p[2];
+                a2 += p[0] * pn[1] - pn[0] * p[1];
+            }
+            if (top > bx[4] + 0.1 * h) continue;                 // not at the bottom: a port, a hatch
+            if (Math.Abs(a2) < 0.5 * foot || a2 == 0.0) continue;   // under a quarter of the footprint box
+            found++; done.Add(root);
+            // the floor's height: under the lowest other opening of this shell that is no crack
+            bool hasZp = false; double zp = 0.0;
+            foreach (var other in ringsByShell[root])
+            {
+                if (other == chain) continue;
+                var p = wk[bound[other[0]].a]; var lo = new[] { p[0], p[1], p[2] }; var hi = new[] { p[0], p[1], p[2] };
+                foreach (int q in other)
+                {
+                    p = wk[bound[q].a];
+                    for (int ax = 0; ax < 3; ax++) { if (p[ax] < lo[ax]) lo[ax] = p[ax]; if (p[ax] > hi[ax]) hi[ax] = p[ax]; }
+                }
+                if (Math.Max(hi[0] - lo[0], Math.Max(hi[1] - lo[1], hi[2] - lo[2])) < 0.05 * h) continue;   // a crack
+                if (lo[2] > bx[4] + 0.5 * h) continue;   // in the upper half: an open top or a hatch, no port - a floor at its sill is a lid
+                if (!hasZp || lo[2] < zp) { zp = lo[2]; hasZp = true; }
+            }
+            double zlo = top + 0.1 * h; double[] levels;
+            if (!hasZp) levels = new[] { zlo };
+            else levels = zp > zlo ? new[] { zp, 0.5 * (zp + zlo), zlo } : new[] { zp };   // at the sill itself: a corner AT the level counts as above it
+            if (shell == null)
+            {
+                shell = new Dictionary<int, List<int>>();
+                for (int f = 0; f < bm.FaceCount; f++)
+                {
+                    if ((f & 127) == 0) checkpoint?.Invoke();
+                    int r = Find(kof[bm.LV[bm.FLFirst[f]]]);
+                    if (!shell.TryGetValue(r, out var fl)) shell[r] = fl = new List<int>();
+                    fl.Add(f);
+                }
+            }
+            var own = shell[root];
+            foreach (double zf in levels)   // (a level at the ring itself - another opening reaching down to it - cuts no wall: no floor)
+            {
+                // the cut: every face of the shell with corners on both sides of the level gives one piece, from the edge that
+                // climbs through it (below -> not below) to the edge that comes back down
+                var segs = new Dictionary<long, (int lu, long kd)>(); var order = new List<long>(); bool bad = false;
+                for (int fi = 0; fi < own.Count; fi++)
+                {
+                    if ((fi & 127) == 0) checkpoint?.Invoke();
+                    int l0 = bm.FLFirst[own[fi]], l = l0;
+                    int lu = BMesh.None, ld = BMesh.None, cross = 0;
+                    do
+                    {
+                        bool ba = wk[kof[bm.LV[l]]][2] < zf, bb = wk[kof[bm.LV[bm.LNext[l]]]][2] < zf;
+                        if (ba != bb) { cross++; if (ba) lu = l; else ld = l; }
+                        l = bm.LNext[l];
+                    } while (l != l0);
+                    if (cross == 0) continue;
+                    if (cross != 2 || lu == BMesh.None || ld == BMesh.None) { bad = true; break; }
+                    long ku = EKey(kof[bm.LV[lu]], kof[bm.LV[bm.LNext[lu]]]), kd = EKey(kof[bm.LV[ld]], kof[bm.LV[bm.LNext[ld]]]);
+                    if (segs.ContainsKey(ku)) { bad = true; break; }   // two faces climb through one edge: not one skin
+                    segs[ku] = (lu, kd); order.Add(ku);
+                }
+                if (bad || order.Count < 3) continue;
+                var loop = new List<long>(); long kk = order[0];
+                while (true)
+                {
+                    if (!segs.TryGetValue(kk, out var sg) || loop.Count >= order.Count) { bad = true; break; }
+                    loop.Add(kk); kk = sg.kd;
+                    if (kk == order[0]) break;
+                }
+                if (bad || loop.Count != order.Count) continue;   // the cut is not one closed outline
+                // the outline's points, each once (a cut through a vertex gives the same point on every edge into it)
+                var px = new List<double>(); var py = new List<double>(); var lp = new List<double[]>(); var src = new List<int>();
+                foreach (long k in loop)
+                {
+                    int k0 = (int)(k >> 32), k1 = (int)(uint)k;   // the lower-numbered position first, as the script's key tuple
+                    // an end of the edge AT the level is the point itself (a + (b - a) * 1 need not come to b, and the edges into one
+                    // corner must give one point); else the point between its ends
+                    int e = wk[k1][2] == zf ? k1 : wk[k0][2] == zf ? k0 : -1;
+                    double x, y; double[] l3;
+                    if (e >= 0) { x = wk[e][0]; y = wk[e][1]; l3 = lk[e]; }
+                    else
+                    {
+                        double za = wk[k0][2], t = (zf - za) / (wk[k1][2] - za);
+                        x = wk[k0][0] + (wk[k1][0] - wk[k0][0]) * t; y = wk[k0][1] + (wk[k1][1] - wk[k0][1]) * t;
+                        l3 = new[] { lk[k0][0] + (lk[k1][0] - lk[k0][0]) * t, lk[k0][1] + (lk[k1][1] - lk[k0][1]) * t, lk[k0][2] + (lk[k1][2] - lk[k0][2]) * t };
+                    }
+                    if (px.Count > 0 && px[px.Count - 1] == x && py[py.Count - 1] == y) continue;
+                    px.Add(x); py.Add(y); src.Add(segs[k].lu); lp.Add(l3);
+                }
+                if (px.Count > 1 && px[px.Count - 1] == px[0] && py[py.Count - 1] == py[0]) { px.RemoveAt(px.Count - 1); py.RemoveAt(py.Count - 1); lp.RemoveAt(lp.Count - 1); src.RemoveAt(src.Count - 1); }
+                n = px.Count;
+                if (n < 3) continue;
+                a2 = 0.0;
+                for (int q = 0; q < n; q++) a2 += px[q] * py[(q + 1) % n] - px[(q + 1) % n] * py[q];
+                if (a2 == 0.0) continue;
+                if (a2 < 0.0) { px.Reverse(); py.Reverse(); lp.Reverse(); src.Reverse(); }   // clockwise seen from above: turned, so the triangles face up
+                // a point on the straight line between its neighbours adds only a sliver: out, when the sine of its turn is under a
+                // millionth and it does not fold back
+                for (int q = 0; px.Count > 3 && q < px.Count;)
+                {
+                    int m2 = px.Count, a = (q + m2 - 1) % m2, c = (q + 1) % m2;
+                    double ux = px[q] - px[a], uy = py[q] - py[a], vx = px[c] - px[q], vy = py[c] - py[q];
+                    double cr = ux * vy - uy * vx;
+                    if (cr * cr <= 1e-12 * (ux * ux + uy * uy) * (vx * vx + vy * vy) && ux * vx + uy * vy > 0.0)
+                    {
+                        px.RemoveAt(q); py.RemoveAt(q); lp.RemoveAt(q); src.RemoveAt(q);
+                        if (q > 0) q--;   // its predecessor may be straight now
+                    }
+                    else q++;
+                }
+                var tris = TurretFloorEars(px, py, checkpoint);
+                if (tris == null) continue;
+                floors.Add((tris, lp, src)); at.Add((int)(100.0 * (zf - bx[4]) / h));
+                break;
+            }
+        }
+        int v0 = bm.TotVert, nf = 0;
+        if (floors.Count > 0)
+        {
+            int added = floors.Sum(fl => fl.lp.Count);
+            for (int i = 0; i < layers.PointColor.Count; i++) { var a = layers.PointColor[i]; Array.Resize(ref a, 4 * (d.Vertices + added)); layers.PointColor[i] = a; }
+        }
+        var vtri = new int[3]; var etri = new int[3]; var slots = new int[3];
+        foreach (var (tris, lp, src) in floors)
+        {
+            checkpoint?.Invoke();
+            // ONE colour for the whole floor: the wall face under the outline's first point gives the material, the middle of its
+            // UVs (summed in doubles in the face's corner order, stored as floats) every corner's UV, its corner there the corner
+            // colours and its vertex every vertex's data. The file's normals are NOT taken: a new corner's shorts are 0, the
+            // corner's own normal.
+            int one = src[0], wf = bm.LF[one], example = bm.LV[one];   // bm.verts.new(co, example): the double coordinates stored as float32, the example's weights and point colours
+            var nv = new int[lp.Count];
+            for (int q = 0; q < lp.Count; q++)
+            {
+                nv[q] = bm.VertCreate((float)lp[q][0], (float)lp[q][1], (float)lp[q][2]); vs.Add(example);
+                for (int i = 0; i < layers.PointColor.Count; i++) { var a = layers.PointColor[i]; Array.Copy(a, 4 * example, a, 4 * nv[q], 4); }
+            }
+            var mid = new float[layers.Uv.Count][];
+            for (int i = 0; i < layers.Uv.Count; i++)
+            {
+                var u = layers.Uv[i]; double su = 0.0, sv = 0.0; int cnt = 0, l0 = bm.FLFirst[wf], l = l0;
+                do { su += u[2 * l]; sv += u[2 * l + 1]; cnt++; l = bm.LNext[l]; } while (l != l0);
+                mid[i] = new[] { (float)(su / cnt), (float)(sv / cnt) };
+            }
+            foreach (var (ta, tb, tc) in tris)
+            {
+                vtri[0] = nv[ta]; vtri[1] = nv[tb]; vtri[2] = nv[tc];
+                // BM_face_create_verts: the three edges ensured (NO_DOUBLE) in the order (v2 v0), (v0 v1), (v1 v2)
+                for (int k = 0, kPrev = 2; k < 3; kPrev = k++)
+                {
+                    int e = bm.EdgeExists(vtri[kPrev], vtri[k]);
+                    if (e == BMesh.None) e = bm.EdgeCreate(vtri[kPrev], vtri[k]);
+                    etri[kPrev] = e;
+                }
+                bm.FaceCreate(vtri, etri, 3, wf, slots);
+                foreach (int slot in slots)
+                {
+                    layers.EnsureLoop(slot);
+                    for (int i = 0; i < layers.Uv.Count; i++) { layers.Uv[i][2 * slot] = mid[i][0]; layers.Uv[i][2 * slot + 1] = mid[i][1]; }
+                    foreach (var c in layers.CornerColor) for (int k = 0; k < 4; k++) c[4 * slot + k] = c[4 * one + k];
+                    if (layers.CustomNormal != null) { layers.CustomNormal[2 * slot] = 0; layers.CustomNormal[2 * slot + 1] = 0; }
+                }
+                nf++;
+            }
+        }
+        int v1 = bm.TotVert;
+        if (floors.Count > 0) o.Mesh = FinishBm(bm, layers, d, vs);
+        s.Logs5.Add("VEHICLE turret floor '" + o.Name + "': " + floors.Count + " of " + found + " open underside(s) closed with " + nf + " face(s)" +
+            (at.Count > 0 ? " at " + string.Join(", ", at) + "% of the shell's height" : "") + "; " + walks + " open ring(s); " + v0 + " -> " + v1 + " verts");
+    }
+
     static bool PrepareExportMaterials(BlenderRigAnim.Stage1 s, Args a, out HafModel combined, out BlenderNames.Result names)
     {
         combined = new HafModel(); var mapped = new Dictionary<(int, int, bool), string>(); var order = new List<string>();
@@ -335,6 +681,9 @@ public static partial class BlenderVehicleRig
         int flipped = 0;
         foreach (var o in meshes.Where(o => o.Name.StartsWith("Mesh___flip__", StringComparison.Ordinal))) { o.Mesh = FinishMesh(o.Mesh, false, true, null, out _, out _, checkpoint: checkpoint); flipped++; }
         if (flipped > 0) s.Logs5.Add("VEHICLE FLIP applied: " + flipped + " part(s) winding reversed once" + (a.FixInsideOut ? " (on top of the inside-out fix — cancelling where it flipped)" : ""));
+        // the turret floor (2026-12-03): a shell on the Turret bone that is open underneath gets a floor, before the Two-sided pass
+        // measures against the model (the script's loop over scene.objects: the meshes in order)
+        foreach (var o in meshes.Where(o => st.OnTurret.Contains(o.Name)).ToList()) TurretFloor(s, o, checkpoint);
         // the Two-sided parts first: the model they are measured against holds no copies yet
         var twoTargets = meshes.Where(o => o.Name.StartsWith("Mesh___two__", StringComparison.Ordinal)).ToList();
         if (twoTargets.Count > 0) TwoSidedPass(s, twoTargets, meshes, checkpoint);

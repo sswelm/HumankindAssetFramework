@@ -3518,6 +3518,7 @@ _lap("skinning")
 # ONE mesh per bone: hull -> one, each wheel -> one, turret -> one. Vertex groups merge by name on join, the
 # active object's armature modifier and parenting survive.
 _two_on_barrel = set()   # the two-sided meshes on the Barrel bone, by object name (filled by the join)
+_on_turret = set()       # the two-sided meshes on the Turret bone, by object name (filled by the join)
 def _join_per_bone():
     global objs
     groups = {}
@@ -3556,6 +3557,11 @@ def _join_per_bone():
         # breech clearance below counts it with Mesh_Barrel, by the name it was given here
         if bname.startswith("__two__") and bone_of.get(bname[7:]) == "Barrel":
             _two_on_barrel.add(m0.name)
+        # a TWO-SIDED part on the Turret bone (the Turret group's 2-sided box) - for the TURRET FLOOR at export. The
+        # plain Mesh_Turret gets none: the floor comes with that box (user 2026-12-04: "the turret floor should only
+        # be applied when the option 2 walled is enabled ... the 2 sided checkbox, otherwise it would not make sense")
+        if bname.startswith("__two__") and bone_of.get(bname[7:]) == "Turret":
+            _on_turret.add(m0.name)
         joined.append(m0)
     objs = joined
     print("VEHICLE join: %d mesh(es), one per bone" % len(objs))
@@ -4599,6 +4605,321 @@ def _two_sided_pass(targets, everything):
         print("VEHICLE two-sided '%s': %d face(s) doubled (the back shows), %d left; %d authored twin(s) kept; %d -> %d verts"
               % (_o.name, len(_both), _nf - len(_both), _twinned, _v0, len(_m.vertices)))
 
+# TURRET FLOOR (2026-12-03, user: "regarding turret, I think they should always be closed if it's detected they are open
+# on the underside so you won't see the deck"). A turret ripped as a shell has no floor: through its gun ports the game
+# shows the deck under it. With the Turret group's 2-sided box checked (and only then: user 2026-12-04, "the turret
+# floor should only be applied when the option 2 walled is enabled"), every two-sided mesh on the Turret bone is searched, shell by shell (faces joined through vertices on
+# one position), for an OPEN UNDERSIDE: a closed ring of edges that have one face each, lying in the bottom tenth of the
+# shell's height and spanning at least a quarter of the shell's footprint box, on a shell that is no flat plate (its
+# height squared at least a hundredth of that box). Such a shell gets a FLOOR - not at the ring: a turret's rim is
+# usually sunk into the deck (the Barbaros: 0.1 to 0.2 units under the planks), and a floor there lies under the deck
+# the user wants gone. The floor is a CUT through the wall, level, AT the lowest point of the shell's lowest other
+# opening - the sill of its gun ports, which on a turret with a ring around its foot is the ring's top (user, after the
+# first floor lay 2 % under the sill: "the floor should be raised to the level of the turret ring, that way it should
+# cover the full surface") - or a tenth of the height above the ring when there is no other opening. Openings smaller
+# than 5 % of the height are cracks and do not count; neither does an opening whose lowest point lies in the shell's
+# UPPER HALF - an open top, a hatch in the roof: a floor at its sill is a lid on the turret (a gun tub got one on its
+# top rim, a roof with a hatch one in the roof's own plane). A corner AT the level counts as above it, so the cut runs along
+# the sill and under the opening, never through it: the camera, which looks down through a port, meets the floor flush
+# with the sill, before the deck or the inside of the far wall. The cut must be ONE closed outline the ear clipping can
+# cut up (one that crosses itself leaves it without an ear to start from). At the sill it may not be, so up to three
+# levels are tried, from the sill down to a tenth above the ring, and the first good cut is the floor; with none the
+# shell is left.
+# The outline is cut into triangles by ear clipping (_turret_floor_ears: any outline, a horseshoe too), on vertices of
+# its own, wound to face UP. The floor is ONE colour: the wall face under the outline's first point gives the material,
+# the middle of its UVs is every corner's UV, and its corner there gives the corner colours and the vertices' data; the
+# wall's file normals are not taken (the floor is flat). No switch of its own beside the box: a turret closed underneath has no such ring and is left. Runs BEFORE the Two-sided
+# pass, which then meets the floor instead of looking up into the shell from below, and after the inside-out fix, which
+# would judge the floor - an island of its own facing inward - by the hull's rule. Decided on exact positions, in
+# doubles; a cut's point is computed once per edge, from its lower-numbered position.
+def _turret_floor_edges_meet(px, py):
+    """Test non-neighbouring edges for a crossing, a self-touch or a collinear overlap."""
+    n = len(px)
+    edges = []
+    for a in range(n):
+        b = (a + 1) % n
+        edges.append((min(px[a], px[b]), max(px[a], px[b]), min(py[a], py[b]), max(py[a], py[b]), a, b))
+    edges.sort(key=lambda edge: edge[0])
+
+    def side(a, b, c):
+        return (px[b] - px[a]) * (py[c] - py[a]) - (px[c] - px[a]) * (py[b] - py[a])
+
+    def same_side(a, b):
+        return (a > 0 and b > 0) or (a < 0 and b < 0)
+
+    for i, (_, max_x, min_y, max_y, a, b) in enumerate(edges):
+        for j in range(i + 1, n):
+            other_min_x, _, other_min_y, other_max_y, c, d = edges[j]
+            if other_min_x > max_x:
+                break
+            if b == c or a == d or max_y < other_min_y or other_max_y < min_y:
+                continue
+            if not same_side(side(a, b, c), side(a, b, d)) and not same_side(side(c, d, a), side(c, d, b)):
+                return True
+    return False
+
+
+def _turret_floor_ears(px, py):
+    """Triangulate a simple counter-clockwise outline, or return None.
+    An ear turns left and contains no other point in or on its triangle."""
+    if len(px) < 3 or _turret_floor_edges_meet(px, py):
+        return None
+    _V = list(range(len(px))); _tris = []
+    while len(_V) > 3:
+        _m = len(_V); _cut = -1; _flat = -1
+        for _i in range(_m):
+            _a = _V[(_i + _m - 1) % _m]; _b = _V[_i]; _c = _V[(_i + 1) % _m]
+            _cr = (px[_b] - px[_a]) * (py[_c] - py[_a]) - (px[_c] - px[_a]) * (py[_b] - py[_a])
+            if _cr == 0.0:
+                if _flat < 0: _flat = _i
+                continue
+            if _cr < 0.0:
+                continue
+            _ok = True
+            for _j in range(_m):
+                _p = _V[_j]
+                if _p == _a or _p == _b or _p == _c:
+                    continue
+                if ((px[_b] - px[_a]) * (py[_p] - py[_a]) - (px[_p] - px[_a]) * (py[_b] - py[_a]) >= 0.0 and
+                        (px[_c] - px[_b]) * (py[_p] - py[_b]) - (px[_p] - px[_b]) * (py[_c] - py[_b]) >= 0.0 and
+                        (px[_a] - px[_c]) * (py[_p] - py[_c]) - (px[_p] - px[_c]) * (py[_a] - py[_c]) >= 0.0):
+                    _ok = False; break
+            if _ok:
+                _cut = _i; break
+        if _cut >= 0:
+            _tris.append((_V[(_cut + _m - 1) % _m], _V[_cut], _V[(_cut + 1) % _m])); del _V[_cut]
+        elif _flat >= 0:
+            del _V[_flat]
+        else:
+            return None
+    _a, _b, _c = _V
+    _cr = (px[_b] - px[_a]) * (py[_c] - py[_a]) - (px[_c] - px[_a]) * (py[_b] - py[_a])
+    if _cr < 0.0:
+        return None
+    if _cr > 0.0:
+        _tris.append((_a, _b, _c))
+    return _tris if _tris else None
+
+def _turret_floor(o):
+    _m = o.data; _mw = o.matrix_world
+    _bm = bmesh.new(); _bm.from_mesh(_m); _bm.verts.index_update()
+    _key = {}; _kof = []; _wk = []; _lk = []
+    for _v in _bm.verts:
+        _c = _v.co; _k = (_c.x, _c.y, _c.z)
+        if _k not in _key:
+            _key[_k] = len(_key); _w = _mw @ _c; _wk.append((_w.x, _w.y, _w.z)); _lk.append(_k)
+        _kof.append(_key[_k])
+    _par = list(range(len(_key)))
+    def _find(_x):
+        while _par[_x] != _x:
+            _par[_x] = _par[_par[_x]]; _x = _par[_x]
+        return _x
+    _uses = {}
+    for _f in _bm.faces:
+        _r0 = _find(_kof[_f.loops[0].vert.index])
+        for _l in _f.loops:
+            _a = _kof[_l.vert.index]; _b = _kof[_l.link_loop_next.vert.index]
+            _ra = _find(_a)
+            if _ra != _r0:
+                _par[_ra] = _r0
+            if _a != _b:
+                _e = (_a, _b) if _a < _b else (_b, _a)
+                _uses[_e] = _uses.get(_e, 0) + 1
+    _bound = []; _out = {}
+    for _f in _bm.faces:
+        for _l in _f.loops:
+            _a = _kof[_l.vert.index]; _b = _kof[_l.link_loop_next.vert.index]
+            if _a != _b and _uses[(_a, _b) if _a < _b else (_b, _a)] == 1:
+                _out.setdefault(_a, []).append(len(_bound)); _bound.append((_a, _b))
+    _box = {}                                               # per shell: the world box of its positions
+    for _k in range(len(_wk)):
+        _r = _find(_k); _w = _wk[_k]; _bx = _box.get(_r)
+        if _bx is None:
+            _box[_r] = [_w[0], _w[0], _w[1], _w[1], _w[2], _w[2]]
+        else:
+            if _w[0] < _bx[0]: _bx[0] = _w[0]
+            if _w[0] > _bx[1]: _bx[1] = _w[0]
+            if _w[1] < _bx[2]: _bx[2] = _w[1]
+            if _w[1] > _bx[3]: _bx[3] = _w[1]
+            if _w[2] < _bx[4]: _bx[4] = _w[2]
+            if _w[2] > _bx[5]: _bx[5] = _w[2]
+    # Walk the one-face edges. Only closed rings can supply an underside or a port.
+    _used = [False] * len(_bound); _rings = []; _rings_by_shell = {}; _walks = 0
+    for _i0 in range(len(_bound)):
+        if _used[_i0]:
+            continue
+        _chain = []; _i = _i0; _ok = True
+        while True:
+            if _used[_i]:
+                _ok = False; break                          # ran into an earlier walk: no simple ring
+            _used[_i] = True; _chain.append(_i)
+            _nx = _out.get(_bound[_i][1], ())
+            if len(_nx) != 1:
+                _ok = False; break                          # the boundary forks or ends here
+            _i = _nx[0]
+            if _i == _i0:
+                break
+        _walks += 1
+        if not _ok or len(_chain) < 3:
+            continue
+        _root = _find(_bound[_chain[0]][0])
+        _rings.append((_chain, _root))
+        _rings_by_shell.setdefault(_root, []).append(_chain)
+    _floors = []; _at = []; _found = 0; _done = set(); _shell = None
+    for _chain, _root in _rings:
+        if _root in _done:
+            continue
+        _bx = _box[_root]
+        _h = _bx[5] - _bx[4]; _foot = (_bx[1] - _bx[0]) * (_bx[3] - _bx[2])
+        if not (_h > 0.0 and _h * _h >= 0.01 * _foot):
+            continue                                        # a flat plate has an outline, not an underside
+        _n = len(_chain); _top = _wk[_bound[_chain[0]][0]][2]; _a2 = 0.0
+        for _q in range(_n):
+            _p = _wk[_bound[_chain[_q]][0]]; _pn = _wk[_bound[_chain[(_q + 1) % _n]][0]]
+            if _p[2] > _top: _top = _p[2]
+            _a2 += _p[0] * _pn[1] - _pn[0] * _p[1]
+        if _top > _bx[4] + 0.1 * _h:
+            continue                                        # not at the bottom: a port, a hatch
+        if abs(_a2) < 0.5 * _foot or _a2 == 0.0:
+            continue                                        # under a quarter of the footprint box (the ring's area is |a2| / 2)
+        _found += 1; _done.add(_root)
+        # the floor's height: under the lowest other opening of this shell that is no crack
+        _zp = None
+        for _other in _rings_by_shell[_root]:
+            if _other is _chain:
+                continue
+            _p = _wk[_bound[_other[0]][0]]; _lo = [_p[0], _p[1], _p[2]]; _hi = [_p[0], _p[1], _p[2]]
+            for _q in _other:
+                _p = _wk[_bound[_q][0]]
+                for _ax in range(3):
+                    if _p[_ax] < _lo[_ax]: _lo[_ax] = _p[_ax]
+                    if _p[_ax] > _hi[_ax]: _hi[_ax] = _p[_ax]
+            if max(_hi[0] - _lo[0], _hi[1] - _lo[1], _hi[2] - _lo[2]) < 0.05 * _h:
+                continue                                    # a crack
+            if _lo[2] > _bx[4] + 0.5 * _h:
+                continue                                    # in the upper half: an open top or a hatch, no port - a floor at its sill is a lid
+            if _zp is None or _lo[2] < _zp:
+                _zp = _lo[2]
+        _zlo = _top + 0.1 * _h
+        if _zp is None:
+            _levels = [_zlo]
+        else:
+            _levels = [_zp, 0.5 * (_zp + _zlo), _zlo] if _zp > _zlo else [_zp]
+        if _shell is None:                                  # per shell its faces, in the mesh's order: made at the first open underside
+            _shell = {}
+            for _f in _bm.faces:
+                _shell.setdefault(_find(_kof[_f.loops[0].vert.index]), []).append(_f)
+        for _zf in _levels:                                 # (a level at the ring itself - another opening reaching down to it - cuts no wall: no floor)
+            # the cut: every face of the shell with corners on both sides of the level gives one piece, from the edge
+            # that climbs through it (below -> not below) to the edge that comes back down
+            _segs = {}; _order = []; _bad = False
+            for _f in _shell[_root]:
+                _lu = None; _ld = None; _cross = 0
+                for _l in _f.loops:
+                    _ba = _wk[_kof[_l.vert.index]][2] < _zf; _bb = _wk[_kof[_l.link_loop_next.vert.index]][2] < _zf
+                    if _ba != _bb:
+                        _cross += 1
+                        if _ba: _lu = _l
+                        else: _ld = _l
+                if _cross == 0:
+                    continue
+                if _cross != 2 or _lu is None or _ld is None:
+                    _bad = True; break
+                _a = _kof[_lu.vert.index]; _b = _kof[_lu.link_loop_next.vert.index]; _ku = (_a, _b) if _a < _b else (_b, _a)
+                _a = _kof[_ld.vert.index]; _b = _kof[_ld.link_loop_next.vert.index]; _kd = (_a, _b) if _a < _b else (_b, _a)
+                if _ku in _segs:
+                    _bad = True; break                      # two faces climb through one edge: not one skin
+                _segs[_ku] = (_lu, _kd); _order.append(_ku)
+            if _bad or len(_order) < 3:
+                continue
+            _loop = []; _k = _order[0]
+            while True:
+                _s = _segs.get(_k)
+                if _s is None or len(_loop) >= len(_order):
+                    _bad = True; break
+                _loop.append(_k); _k = _s[1]
+                if _k == _order[0]:
+                    break
+            if _bad or len(_loop) != len(_order):
+                continue                                    # the cut is not one closed outline
+            # the outline's points, each once (a cut through a vertex gives the same point on every edge into it)
+            _px = []; _py = []; _lp = []; _src = []
+            for _k in _loop:
+                # an end of the edge AT the level is the point itself (a + (b - a) * 1 need not come to b, and the edges
+                # into one corner must give one point); else the point between its ends
+                _e = _k[1] if _wk[_k[1]][2] == _zf else _k[0] if _wk[_k[0]][2] == _zf else -1
+                if _e >= 0:
+                    _x = _wk[_e][0]; _y = _wk[_e][1]; _l3 = _lk[_e]
+                else:
+                    _za = _wk[_k[0]][2]; _t = (_zf - _za) / (_wk[_k[1]][2] - _za)
+                    _x = _wk[_k[0]][0] + (_wk[_k[1]][0] - _wk[_k[0]][0]) * _t; _y = _wk[_k[0]][1] + (_wk[_k[1]][1] - _wk[_k[0]][1]) * _t
+                    _l3 = (_lk[_k[0]][0] + (_lk[_k[1]][0] - _lk[_k[0]][0]) * _t, _lk[_k[0]][1] + (_lk[_k[1]][1] - _lk[_k[0]][1]) * _t,
+                           _lk[_k[0]][2] + (_lk[_k[1]][2] - _lk[_k[0]][2]) * _t)
+                if _px and _px[-1] == _x and _py[-1] == _y:
+                    continue
+                _px.append(_x); _py.append(_y); _src.append(_segs[_k][0]); _lp.append(_l3)
+            if len(_px) > 1 and _px[-1] == _px[0] and _py[-1] == _py[0]:
+                _px.pop(); _py.pop(); _lp.pop(); _src.pop()
+            _n = len(_px)
+            if _n < 3:
+                continue
+            _a2 = 0.0
+            for _q in range(_n):
+                _a2 += _px[_q] * _py[(_q + 1) % _n] - _px[(_q + 1) % _n] * _py[_q]
+            if _a2 == 0.0:
+                continue
+            if _a2 < 0.0:                                   # clockwise seen from above: turned, so the triangles face up
+                _px.reverse(); _py.reverse(); _lp.reverse(); _src.reverse()
+            # a point on the straight line between its neighbours adds only a sliver (the diagonal of a flat wall panel
+            # gives one on every panel): out, when the sine of its turn is under a millionth and it does not fold back
+            _q = 0
+            while len(_px) > 3 and _q < len(_px):
+                _m2 = len(_px); _a = (_q + _m2 - 1) % _m2; _c = (_q + 1) % _m2
+                _ux = _px[_q] - _px[_a]; _uy = _py[_q] - _py[_a]; _vx = _px[_c] - _px[_q]; _vy = _py[_c] - _py[_q]
+                _cr = _ux * _vy - _uy * _vx
+                if _cr * _cr <= 1e-12 * (_ux * _ux + _uy * _uy) * (_vx * _vx + _vy * _vy) and _ux * _vx + _uy * _vy > 0.0:
+                    del _px[_q]; del _py[_q]; del _lp[_q]; del _src[_q]
+                    if _q > 0:
+                        _q -= 1                             # its predecessor may be straight now
+                else:
+                    _q += 1
+            _tris = _turret_floor_ears(_px, _py)
+            if _tris is None:
+                continue
+            _floors.append((_tris, _lp, _src)); _at.append(int(100.0 * (_zf - _bx[4]) / _h))
+            break
+    _v0 = len(_bm.verts); _nf = 0
+    _uvl = list(_bm.loops.layers.uv); _cll = list(_bm.loops.layers.color) + list(_bm.loops.layers.float_color)
+    for _tris, _lp, _src in _floors:
+        # ONE colour for the whole floor: the wall face under the outline's first point gives the material, the middle of
+        # its UVs every corner's UV, its corner there the corner colours and its vertex every vertex's data (weights,
+        # point colours). (A corner's own wall UV on each floor corner stretched the floor's triangles across the atlas,
+        # from island to island: a Barbaros floor spanned 0.24 of its texture's area, grey there by luck.) The file's
+        # normals are NOT taken: the floor is flat and faces up.
+        _one = _src[0]; _wf = _one.face; _mid = []
+        _nv = [_bm.verts.new(_lp[_q], _one.vert) for _q in range(len(_lp))]
+        for _ly in _uvl:
+            _su = 0.0; _sv = 0.0
+            for _l in _wf.loops:
+                _su += _l[_ly].uv.x; _sv += _l[_ly].uv.y
+            _mid.append((_su / len(_wf.loops), _sv / len(_wf.loops)))
+        for _a, _b, _c in _tris:
+            _nfc = _bm.faces.new((_nv[_a], _nv[_b], _nv[_c]), _wf)
+            for _nl in _nfc.loops:
+                for _ly, _uvm in zip(_uvl, _mid):
+                    _nl[_ly].uv = _uvm
+                for _ly in _cll:
+                    _nl[_ly] = _one[_ly]
+            _nf += 1
+    _v1 = len(_bm.verts)
+    if _floors:
+        _bm.to_mesh(_m)
+    _bm.free()
+    print("VEHICLE turret floor '%s': %d of %d open underside(s) closed with %d face(s)%s; %d open ring(s); %d -> %d verts"
+          % (o.name, len(_floors), _found, _nf, (" at %s%% of the shell's height" % ", ".join(str(_x) for _x in _at)) if _at else "", _walks, _v0, _v1))
+
+for _tfo in [o for o in bpy.context.scene.objects if o.type == 'MESH' and o.data.polygons and o.name in _on_turret]:
+    _turret_floor(_tfo)
 _dall = [o for o in bpy.context.scene.objects if o.type == 'MESH' and o.data.polygons]
 _two_targets = [o for o in _dall if o.name.startswith("Mesh___two__")]
 if _two_targets:
