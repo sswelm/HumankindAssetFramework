@@ -1685,9 +1685,10 @@ public static class UniversalBaker
     }
 
     /// <summary>CoincidentTwinGap on the static bake's combined mesh (positions, normals, one UV set, one submesh): every
-    /// reversed copy lying exactly on a face is pulled a hair off it - each of the two moves CoincidentTwinGap.Step along its
-    /// own facing direction - because the game misdraws two faces in one place. A vertex both use is split, so the mesh is
-    /// rebuilt when any was. Says what it did in one [Factory] line; a mesh without such a pair is not touched.</summary>
+    /// reversed copy lying exactly on a face is moved CoincidentTwinGap.Gap off it along its own facing direction, because
+    /// the game misdraws two faces in one place. The face it lay on, and every face that is no copy, keeps its vertices
+    /// and positions; a vertex the copy shares with them is split, so the mesh is rebuilt when any was. Says what it did
+    /// in one [Factory] line; a mesh without such a copy is not touched.</summary>
     internal static void PartCoincidentTwins(Mesh mesh, string name)
     {
         if (mesh.subMeshCount != 1) return;
@@ -2538,7 +2539,7 @@ public static class UniversalBaker
             mesh.vertices = nv; if (hasUV) mesh.uv = nuv; mesh.triangles = nt;
         }
 
-        // --- 5.5) a reversed copy lying exactly on a face is pulled a hair off it (CoincidentTwinGap: the game misdraws two
+        // --- 5.5) a reversed copy lying exactly on a face is moved a hair off it (CoincidentTwinGap: the game misdraws two
         // faces in one place - black and white triangles on a two-sided turret in game, 2026-12-04, while every Unity
         // preview was clean). May add vertices, so before the rig. The normals are made final first: a face keeps its own.
         if (cfg.normals == NormalsMode.Faceted || mesh.normals == null || mesh.normals.Length != mesh.vertexCount) mesh.RecalculateNormals();
