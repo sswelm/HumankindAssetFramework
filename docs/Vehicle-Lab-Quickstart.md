@@ -193,11 +193,11 @@ What a checked box does at Generate:
 - **Fix inside-out faces** and the **Double-sided** switch leave these parts alone, as they leave a Two-sided part
   alone. A face wound inside-out shows its back and is doubled instead of turned. The ⟲ mark in the part list says
   `a 2-sided group is skipped`.
-- **In game the copy is lit like the face it lies on.** The game draws a copy over the face it lies on, so a copy
-  with its own, opposite normal showed as black and white triangles on a two-sided turret while every Unity preview
-  was clean. The Factory's bake now gives both the normals of the side the game's camera sees and says so in the
-  Console (`[Factory] <name> coincident twins: ...`). A model baked before 2026-12-04 needs a **re-bake**; no new
-  Generate is needed. Static bakes only; the [Factory Manual](Factory-Manual.md)'s troubleshooting table has the symptom.
+- **In game the copy must not lie exactly on its face.** The game misdraws two faces in one place: a two-sided turret
+  showed black and white triangles in game while every Unity preview was clean. The Factory's bake now pulls each
+  pair a hair apart (0.004 game units) and says so in the Console (`[Factory] <name> coincident twins: ...`). A
+  model baked before 2026-12-04 needs a **re-bake**; no new Generate is needed. Static bakes only; the
+  [Factory Manual](Factory-Manual.md)'s troubleshooting table has the symptom.
 - Each part of a checked group ships as a mesh of its own, where it would otherwise be joined with the rest of its
   bone. On a fused model that is a handful of meshes. On a model of hundreds of small parts, fuse first.
 - The pass casts rays from every face of the part, so it costs time. On the Barbaros, the Structure, Turret and

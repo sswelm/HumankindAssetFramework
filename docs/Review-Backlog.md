@@ -1802,20 +1802,20 @@ dismissed.
 
 ## Model Factory — a reversed copy lying on a face, left open (2026-12-04)
 
-- **Why the game draws the copy is not known.** A copy facing away from the camera should be culled. The baker's own
-  double-sided option says coincident faces misrender in game and moves its back shell 0.4 % of the unit's size inward;
-  a copy moved 0.002 game units inward (0.03 %) was still patched. Whether the game culls back faces at all was asked
-  with a dome whose copies were removed and not answered: the user looked at the other two.
-- **The animated bake path is not covered.** `ShadeCoincidentTwinsAlike` runs on the static bake's combined mesh
-  (positions, normals, one UV set, z up). A skinned unit with two-sided parts still shows the patches.
-- **A wall seen from both sides is lit for one.** Whatever the pair carries, the other side sees it lit from behind:
-  2.4 % of the PreDreadnought's camera views at best, 2.8 % as decided (sheets decide whole).
+- **Why the game misdraws two faces in one place is not known.** Equal normals on the two did not help; a gap did.
+  Whether the game culls back faces at all was asked with a dome whose copies were removed and not answered.
+- **The gap is one tested value.** 0.002 game units between the two looked clean close up on a ship baked to size 7;
+  the bake uses 0.004. How it holds at the far end of the zoom, or on a unit baked much larger, is not measured. The
+  baker's own double-sided option uses far more (0.4 % of the unit's size).
+- **The animated bake path is not covered.** `PartCoincidentTwins` runs on the static bake's combined mesh
+  (positions, normals, one UV set). A skinned unit with two-sided parts still shows the patches.
 - **The rebuild of the mesh in Unity is not under test.** The rule is; the baker's wrapper (a vertex split means
   `Mesh.Clear` and the three channels set again) runs only in a bake. A mesh with a second UV set or colours is left
   alone with a warning when a split is needed.
-- **Pairs must be exact.** Two faces a rounding apart are not a pair. Nothing counts near-pairs.
-- **A different material on the two faces** is the fuse's case (the hidden twin, PR #320), not this one: equal normals
-  do not make a brown copy grey.
+- **Pairs must be exact.** Two faces a rounding apart are not a pair, and nothing counts near-pairs. A model whose
+  copies already sit under 0.004 apart, but not on each other, is left as it is.
+- **Neighbours move along.** A face outside any pair that shares a moved vertex tilts by up to 0.002.
+- **A different material on the two faces** is the fuse's case (the hidden twin, PR #320).
 
 ## Vehicle Lab — the turret floor, left open (2026-12-03)
 
