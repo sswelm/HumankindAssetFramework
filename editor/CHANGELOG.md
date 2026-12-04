@@ -21,7 +21,7 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
     stay.
   - **On the PreDreadnought:** 3,744 copies moved, 6,393 vertices moved, 185 added, about 50 ms. Every copy ends at
     least 0.0038 off its face; a second run finds none left on one. None of the other 185,597 triangles is moved or
-    renumbered.
+    renumbered. Baked, rebuilt and looked at by the user: "in game it looks also good".
   - **Static import preserves polygon order on meshes with reversed copies.** Unity's polygon optimization put the
     copy first on 681 PreDreadnought pairs. **Winding fix** keeps each copy facing opposite its original so the bake
     can separate the two faces after winding repair.

@@ -1805,7 +1805,7 @@ dismissed.
 - **Why the game misdraws two faces in one place is not known.** Equal normals on the two did not help; a gap did.
   Whether the game culls back faces at all was asked with a dome whose copies were removed and not answered.
 - **The gap is one tested value.** 0.002 game units between the two looked clean close up on a ship baked to size 7,
-  and 0.004 (both faces moved 0.002) on the same ship at size 7.1. How it holds at the far end of the zoom, or on a
+  and 0.004 (both faces moved 0.002, then the copy alone) on the same ship at size 7.1. How it holds at the far end of the zoom, or on a
   unit baked much larger, is not measured. The baker's own double-sided option uses far more (0.4 % of the unit's
   size, at least 0.002).
 - **The gap is not scaled to the model.** Half the PreDreadnought's triangles have an edge under 0.002 at size 7, so a

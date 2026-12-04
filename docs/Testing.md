@@ -3038,7 +3038,7 @@ is the one whose copies were MOVED - and built the other treatment; the second l
 look was at a cut that moved both faces of a pair 0.002 each ("all turrets now look much better"). An independent
 review of that cut (the rule run on rebuilt shapes and on the ship) found it left pairs in one place on a welded box
 and at a cone's tip, opened 823 joins between a moved outer face and its neighbour and tilted 2,198 faces outside any
-pair; this cut, which moves only the copy, came out of it and has yet to be checked in game. The review of PR #338
+pair; this cut, which moves only the copy, came out of it. The user baked it with the polygon order preserved (Console: 3,923 copies moved, 6,579 vertices moved, 202 added, on a model Generated again since), rebuilt and looked: "in game it looks also good". In that baked mesh, of the pairs at the rim of a doubled patch, the member left in place continues its neighbour's surface in 1,784 and is wound against it in none (`C:/tmp/haf-build/turretgame/bake5/whichmoved.py`; planted on an earlier bake with the authored faces moved instead, it names 554). The review of PR #338
 also tested the extracted PreDreadnought in Unity. Polygon optimization swapped the first face on 681 of 3,744 pairs.
 With polygon order preserved, every pair kept the authored face first. The Tier 1 bake fixture
 (`BakeFeatureTest`) also checks a cube with reversed copies and Winding fix enabled. It expects two original
