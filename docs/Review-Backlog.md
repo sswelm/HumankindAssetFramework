@@ -1840,16 +1840,9 @@ dismissed.
   slit all round. A plate 0.2 of the gap over a deck with a lip half a gap high on shared vertices: the plate rises
   past the lip's top and the lip's wall is turned over. A hull stored as loose triangles: a slit at every lifted
   triangle. None of this was looked at in game.
-- **Two thin closed plates on each other are pushed into each other.** Tops say the upper is above, bottoms say the
-  lower is in front, the areas cancel and the shares decide: two 10 x 10 boxes half a gap thick, a tenth of the gap
-  apart, both end about 1.4 gaps thick and one's lid stands inside the other, differently for each listing order.
-- **The order of two sheets is one answer for the pair.** Where a large sheet lies above a small one here and under
-  it there, the model's order counts only when one side has twice the other's area; else the shares decide.
-- **Deep stacks and rings.** Up to five sheets on each other come out a gap apart in either listing order (tested).
-  Seven listed smallest first end with two at one height and 4 faces reported left; twelve with 14. A vertex can end
-  up to 12.6 gaps from where it was (four lifting looks of 3.15). A ring - A on B, B on C, C on A at three places -
-  is lifted in steps (2.25, 1.5 and 0.75 of the gap where 0.75 each would do) and counted; a ring of four is not
-  seen as one, the depth limit stops the walk first.
+- **Unresolved layer orders.** Conflicting height measurements leave a pair unresolved. A circular order also
+  blocks sheets that depend on it. Up to twelve nested sheets are tested in both listing orders. A vertex can end
+  up to 12.6 gaps from where it was (four lifts of 3.15), so deeper stacks can still have layers within the gap.
 - **Layers of like size overlapping in part can go unfound.** A face is tested at its middle and three points
   towards its corners: two triangles of 50 square units on each other over 9.5 of them give no pair. A small face on
   a large one is always found.

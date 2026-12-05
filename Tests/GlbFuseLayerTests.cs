@@ -139,18 +139,92 @@ public class GlbFuseLayerTests
     }
 
     [Theory]
-    [InlineData(5, 1.0, false)] [InlineData(5, 1.0, true)] [InlineData(5, 0.4, false)] [InlineData(5, 0.4, true)] [InlineData(8, 0.4, false)]
+    [InlineData(5, 1.0, false)] [InlineData(5, 1.0, true)] [InlineData(5, 0.4, false)] [InlineData(5, 0.4, true)]
+    [InlineData(8, 0.4, false)] [InlineData(8, 0.4, true)] [InlineData(12, 0.4, true)] [InlineData(12, 0.4, false)]
     public void Nested_sheets_end_smallest_on_top(int count, double step, bool smallestFirst)
     {
-        // five deep in either listing order; eight deep listed largest first, at sizes that are no whole numbers (review
-        // of PR #339: the smallest of eight ended at the BOTTOM under seven others - its share of surface, a sum of
-        // quarters, differed from the same sum taken whole in the last place). Deeper than five and listed smallest
-        // first, two layers can end at one height: the line then says how many faces still lie on another sheet.
+        // The bounded lift is the same in either listing order, even after several looks.
         var m = new Model(); var q = new int[count];
         for (int k = 0; k < count; k++) { int i = smallestFirst ? count - 1 - k : k; double a = i * step / 2; q[i] = m.Quad(a, 14 - a, a, 14 - a, 0); }
         var l = m.Run();
         for (int i = 0; i < count; i++) Assert.Equal(i * Lifted, m.Rise(l, q[i]), 9);
         Assert.Equal((0, 0), (l.LeftPairs, l.LeftFaces));
+    }
+
+    [Fact]
+    public void A_circular_order_is_left_while_a_separate_stack_still_moves()
+    {
+        var m = new Model();
+        void Sheet(double ax, double ay, double az, double bx, double by, double bz, double peakX, double peakY)
+        {
+            int a = m.Quad(ax, ax + 2, ay, ay + 2, az);
+            int b = m.Quad(bx, bx + 2, by, by + 2, bz);
+            m.C.AddRange(new[] { ax, ay, az, bx, by, bz, peakX, peakY, 500.0 });
+            m.T.AddRange(new[] { m.T[3 * a], m.T[3 * b], m.Vertices++ });
+        }
+        // A over B at the origin, B over C at (20, 0), and C over A at (10, 20).
+        Sheet(0, 0, 0.03, 10, 20, 0, 5, 10);
+        Sheet(0, 0, 0, 20, 0, 0.03, 10, -5);
+        Sheet(20, 0, 0, 10, 20, 0.03, 15, 10);
+        int cycleVertices = m.Vertices;
+        m.Quad(40, 50, 0, 10, 0);
+        int plate = m.Quad(42, 44, 2, 4, 0);
+        var l = m.Run();
+        Assert.All(l.Shift.Take(3 * cycleVertices), shift => Assert.Equal(0.0, shift));
+        Assert.Equal(Lifted, m.Rise(l, plate), 9);
+        Assert.Equal((3, 3, 12), (l.BlockedSheets, l.LeftPairs, l.LeftFaces));
+        Assert.Contains("3 sheet(s) blocked by a circular order", GlbDisconnectedParts.LayerLiftLine(l, Gap));
+    }
+
+    [Fact]
+    public void Shallower_than_five_degrees_can_still_be_a_crossing()
+    {
+        var m = new Model();
+        m.Quad(0, 10, 0, 10, 0);
+        m.Quad(2, 4, 2, 4, -0.03, tilt: 0.03);
+        var l = m.Run();
+        Assert.Equal((1, 1, 1), (l.LayerPairs, l.ConflictingPairs, l.LeftPairs));
+        Assert.Null(l.Shift);
+    }
+
+    [Fact]
+    public void Opposing_faces_of_thin_closed_plates_cannot_set_a_layer_order()
+    {
+        var m = new Model();
+        void Box(double bottom, double top)
+        {
+            int v = m.Vertices;
+            m.Vertices += 8;
+            double[][] points = { new[] { 0.0, 0, bottom }, new[] { 10.0, 0, bottom }, new[] { 10.0, 10, bottom }, new[] { 0.0, 10, bottom },
+                                  new[] { 0.0, 0, top }, new[] { 10.0, 0, top }, new[] { 10.0, 10, top }, new[] { 0.0, 10, top } };
+            foreach (int i in new[] { 4, 5, 6, 4, 6, 7, 0, 2, 1, 0, 3, 2, 0, 1, 5, 0, 5, 4,
+                                      1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7 })
+            {
+                m.C.AddRange(points[i]);
+                m.T.Add(v + i);
+            }
+        }
+        Box(0, 0.05);
+        Box(0.06, 0.11);
+        var l = m.Run();
+        Assert.Equal(1, l.ConflictingPairs);
+        Assert.Null(l.Shift);
+        Assert.Contains("1 pair(s) with conflicting heights", GlbDisconnectedParts.LayerLiftLine(l, Gap));
+    }
+
+    [Fact]
+    public void A_sample_counts_once_against_overlapping_faces_of_the_same_sheet()
+    {
+        var m = new Model();
+        int baseFace = m.Quad(0, 10, 0, 10, 0);
+        int overlay = m.Quad(1.65, 8.35, 1.65, 8.35, 0);
+        m.C.AddRange(m.C.Skip(9 * overlay).ToArray());
+        m.T.AddRange(m.T.Skip(3 * overlay).ToArray());
+        // All four samples per base face hit each of two coincident patches of the overlay.
+        // The double hit used to give the base a coverage fraction of two and put it on top.
+        var l = m.Run();
+        Assert.Equal(0.0, m.Rise(l, baseFace), 12);
+        Assert.Equal(Lifted, m.Rise(l, overlay), 9);
     }
 
     [Fact]

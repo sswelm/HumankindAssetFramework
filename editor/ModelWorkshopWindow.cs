@@ -812,7 +812,8 @@ public abstract class ModelWorkshopWindow : EditorWindow
                 "The renderer must pick one per pixel, and you see streaks and ragged edges that change with the camera, in the previews and in game. " +
                 "Ticked, the fuse finds, within each group, a sheet lying within a hair of another (0.06 % of the model's longest side) and lifts the one " +
                 "on top until it stands that far clear: the one that plainly lies in front already, or - on each other - the one more of whose own surface lies " +
-                "on the other (a band on a hull; a hull stored as loose triangles can come out on top of its band instead). The faces that lie on the other " +
+                "on the other (a band on a hull; a hull stored as loose triangles can come out on top of its band instead). Conflicting heights and circular " +
+                "layer orders are reported and skipped. The faces that lie on the other " +
                 "sheet are moved by their vertices, so their neighbours change shape, and a plate with hard edges leaves its walls behind. Surfaces of two " +
                 "DIFFERENT groups are not looked at, a sheet lying on itself is left, and so are faces looking opposite ways (a wall and its other side) " +
                 "and surfaces that cross at more than 5 degrees. At weld 0 only. Look at the result in the preview before you bake. " +
