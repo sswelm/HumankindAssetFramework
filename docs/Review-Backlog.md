@@ -1825,10 +1825,16 @@ dismissed.
   Which sheet is on top, when the two lie ON each other, is the one more of whose own surface lies on the other. A
   hull piece wholly under a band has all of its surface there, the band a sliver: a 10 x 10 hull of 200 loose
   triangles under a 5 x 3 band - the band stays and 46 hull triangles rise, the 16 wholly under the band above it.
-  The line reads as a success. NOT checked on the PreDreadnought: which of band and hull ended on top at the bow.
-  The user's look in game found no z-fighting there; nobody has compared the colours of that patch with the model
-  before the fuse. A fix needs sheets that do not fall apart at loose triangles (by welded place the band joined
-  the hull: tried, dropped) or an order taken from the whole neighbourhood.
+  The line reads as a success. On the PreDreadnought, by colour (`who_on_top.py`, 2026-12-05: every face the box
+  moved, the face that stayed under its middle, the base colour of both from the file's texture): where a moved face
+  has one under it, the moved face is the darker over 7.8 square units, the lighter over 0.1 and alike over 15.2.
+  In the hull group the darker-over-lighter faces are one level patch at the bow deck's height, 23 faces of 5.7
+  square units, small (median 0.04) on larger (0.15); of its six largest, four already stood 0.006 to 0.035 units
+  above the face under them in the download and two lay exactly on it. So there the box put on top what the model
+  already had on top where it said so. Whether dark over light is what the modeller meant in that patch only a look
+  can say, and the user's look in game was for streaks, not for colour. A fix needs sheets that do not fall apart
+  at loose triangles (by welded place the band joined the hull: tried, dropped) or an order taken from the whole
+  neighbourhood.
 - **A lifted face leaves its neighbours** where they do not share its vertices, and bends them where they do. A
   plate that is a hard-edged box 0.3 of the gap thick on a deck: the lid rises 0.75 of the gap, the walls stay, a
   slit all round. A plate 0.2 of the gap over a deck with a lip half a gap high on shared vertices: the plate rises

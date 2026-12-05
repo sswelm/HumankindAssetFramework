@@ -3059,7 +3059,12 @@ after, so they are no evidence either way. The pass as fixed after the review, o
 user's file byte for byte; box on, the same eleven lines but for one "by up to" (0.1788 for 0.1767) and ten lines "no
 two sheets" for the groups that had none; 25 of 183,384 triangles written elsewhere than in the file the user looked
 at (`glb_tri_diff.py`: 6 in group D by 0.035 units, 19 in group H by under 0.01), and the Blender census the same 5.9
-within 0.0104 units (44.4 for 44.3 within 0.08). That fixed file has not been looked at in game.
+within 0.0104 units (44.4 for 44.3 within 0.08). That fixed file has not been looked at in game. WHICH layer the
+box lifts there, by colour (`who_on_top.py`: the base colour of each moved face and of the staying face under its
+middle): 5,062 triangles stand elsewhere than with the box off (the 4,054 lifted and the neighbours that follow at
+shared vertices); of 222 square units moved, 199 have no staying same-way face under their middle (the followers, and
+lifted faces covered only away from their middle), 7.8 are darker than what is under them, 0.1 lighter, 15.2 alike. The hull group's 5.7 darker-over-lighter are one
+patch at the bow deck's height; four of its six largest faces already stood above the face under them.
 **A reversed copy lying on a face, in game** (2026-12-04, `editor/CoincidentTwinGap.cs`, run by the static bake).
 `Tests/CoincidentTwinGapTests.cs` builds its shapes in the test and asks two things: every copy ends off the place it lay
 on along its own direction (the whole gap where its vertices are its own or its neighbours look its way, over half of it
