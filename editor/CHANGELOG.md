@@ -5,12 +5,22 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Model Workshop: "Fix z-fighting" is ticked per fuse group** (2026-12-05, the Sultanhisar torpedo boat; user:
+  "something is going seriously wrong in the fuse step with the railing", then "we need to apply the Z fighting more
+  targeted on a selection group rather than globally"). The window-wide box lifted, in the railing group (313 parts),
+  2,455 faces by up to 0.15 units - the rails are 0.019 thick and the pass's gap 0.024 - and 2,133 of the group's
+  15,072 triangles moved further than a rail is thick: stretched flags at every rail/post junction. The box is gone;
+  the tick now sits under the group's name (View mode → one group), beside *Leave out faces no camera can see*, and
+  the fuse options list the ticked groups. A group not ticked fuses exactly as with the box off, a ticked one exactly
+  as with it on (on the Sultanhisar with A and U ticked: those two meshes byte-equal to the box-on fuse, the other 15
+  to the box-off one). Like the unseen-faces ticks, they are kept with the window and cleared when another file is
+  opened; a window that had the old box ticked starts with no group ticked.
 - **Model Workshop: an optional "Fix z-fighting" box for the fuse** (2026-12-04, user, on the PreDreadnought's bow:
   "there is some Z fighting going on ... it is also visible in the preview"; "we need an optional checkbox which can
   fix those z fighting issues when fusing"). Some models carry two surfaces in one place looking the same way - a
   lighter band on the hull, a plate on a deck. Every renderer must pick one per pixel: streaks and ragged edges that
   change with the camera.
-  - **Ticked** (Model Workshop, beside *Check mirrored parts*; off by default), the fuse looks, within each group, for
+  - **Ticked** (Model Workshop; off by default; per group since the entry above), the fuse looks, within each group, for
     a sheet lying within 0.06 % of the model's longest side of another sheet that looks the same way (within 5
     degrees) and covers it, and lifts the one on top until it stands a twentieth more than that clear of the other.
   - **Which is on top:** the one that already lies in front where the measurements agree and at most a tenth lie

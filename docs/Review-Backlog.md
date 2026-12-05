@@ -1802,6 +1802,13 @@ dismissed.
 
 ## Model Workshop — the fuse's "Fix z-fighting" box, left open (2026-12-04)
 
+- **Thin parts are torn (2026-12-05, the Sultanhisar's railing).** Rails 0.019 thick against a gap of 0.024: the
+  pass lifted 2,455 faces of the railing group by up to 0.15 units in four looks, 2,133 of its 15,072 triangles moved
+  further than a rail is thick, and every rail/post junction grew a stretched flag. Answered by making the tick per
+  group (the user leaves the railing's group unticked), NOT by the rule: a ticked group of thin parts is torn the same
+  way. A rule fix would leave alone sheets thinner than the gap, or move a connected piece whole instead of the faces
+  lying on the other sheet. Drill and renders: `C:/tmp/haf-build/sultan` (`fuse_letters.ps1`, `tri_move.py`,
+  `render_rail.py`, `mesh_eq.py`).
 - **Seen on one ship, at the report's place.** The user: "no more z fighting is seen in game" (the PreDreadnought,
   the bow). What the box leaves there by its own rule - the crossing band, the other group's surfaces - did not show
   in that look; other ships and the far end of the zoom are not looked at. That look was at the pass BEFORE the
