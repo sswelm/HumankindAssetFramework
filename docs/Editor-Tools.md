@@ -630,7 +630,9 @@ windows. **Deep dive:**
   the ocean liner's hull welded to its deck. Select the part's row, press **Plane cut**: the preview swaps to
   just that part, two-colored **from the source file's own bytes** — the yellow triangles are exactly what
   becomes `_CutA`, grey becomes `_CutB`. Two **cut rules**: *Flat plane* (pick the axis — Y is "up" in most
-  GLBs, so Y = a horizontal deck-off-hull slice; X/Z are vertical — and slide the position) and *Horizontal
+  GLBs, so Y = a horizontal deck-off-hull slice; X/Z are vertical — and slide the position; *Along the part*
+  cuts straight across the part's own long axis, for an angled shaft, mast or barrel; the two **Lean** sliders tip
+  the plane from square to any angle, and Position then runs between the part's two ends along the tipped plane's normal) and *Horizontal
   surfaces* (a triangle goes to `_CutA` when its FACE lies flatter than the **Max tilt** dial — the deck
   separates from the bow plating by orientation, where no flat plane can trace the boundary; the **Only above**
   floor keeps the equally-horizontal hull BOTTOM out of the deck piece). Whole triangles either way: nothing is

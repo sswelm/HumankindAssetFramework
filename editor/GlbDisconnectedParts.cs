@@ -1387,6 +1387,99 @@ public static partial class GlbDisconnectedParts
             "plane cut on axis " + "XYZ"[axis] + " at " + planeValue.ToString("0.###"));
     }
 
+    // ANY-ANGLE PLANE (2026-12-05, user: "I can currently only cut on a X, Y or Z axis and not diagonally when in this
+    // case the propeller is angled"): the same whole-triangle rule with the plane's normal free. A triangle goes to
+    // _CutA when its centroid's height along the unit normal is at or above planeValue. PlaneSideA is the ONE judge:
+    // the preview feeds it ExtractPart's float positions, this writer the same float-snapped coordinates, so what
+    // shows yellow is what _CutA gets. The axis overload above stays as it was: an axis cut with no lean takes it,
+    // and its outputs and settings identity are unchanged.
+    public static Result CutNodeByPlane(byte[] source, int nodeIndex, double[] normal, double planeValue)
+    {
+        double[] n = UnitVector(normal);
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        return CutNode(source, nodeIndex,
+            (pa, pb, pc) => PlaneSideA(pa.X, pa.Y, pa.Z, pb.X, pb.Y, pb.Z, pc.X, pc.Y, pc.Z, n, planeValue),
+            string.Format(inv, "plane cut along ({0:0.###}, {1:0.###}, {2:0.###}) at {3:0.###}", n[0], n[1], n[2], planeValue));
+    }
+
+    public static bool PlaneSideA(double ax, double ay, double az, double bx, double by, double bz, double cx, double cy, double cz, double[] n, double planeValue)
+        => (ax + bx + cx) / 3.0 * n[0] + (ay + by + cy) / 3.0 * n[1] + (az + bz + cz) / 3.0 * n[2] >= planeValue;
+
+    public static double[] UnitVector(double[] v)
+    {
+        if (v == null || v.Length != 3) throw new ArgumentException("A plane normal has three components.", nameof(v));
+        double len = Math.Sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        if (!(len > 1e-12) || double.IsInfinity(len)) throw new ArgumentException("The plane normal has no direction.", nameof(v));
+        return new[] { v[0] / len, v[1] / len, v[2] / len };
+    }
+
+    // Where a part's triangle centroids lie along a direction, by PlaneSideA's own arithmetic: the range the Position
+    // slider spans for a tilted plane. Vertices would not do: a face lying square to the normal at the bottom has a
+    // centroid that rounds a hair under its corners, and 0 % then showed it grey.
+    public static void ProjectedRange(float[] positions, int[] triangles, double[] n, out double lo, out double hi)
+    {
+        lo = double.PositiveInfinity; hi = double.NegativeInfinity;
+        for (int t = 0; t + 2 < triangles.Length; t += 3)
+        {
+            int a = triangles[t] * 3, b = triangles[t + 1] * 3, c = triangles[t + 2] * 3;
+            double d = ((double)positions[a] + positions[b] + positions[c]) / 3.0 * n[0] + ((double)positions[a + 1] + positions[b + 1] + positions[c + 1]) / 3.0 * n[1]
+                     + ((double)positions[a + 2] + positions[b + 2] + positions[c + 2]) / 3.0 * n[2];
+            if (d < lo) lo = d; if (d > hi) hi = d;
+        }
+    }
+
+    // THE PART'S LONG AXIS (2026-12-05, the angled propeller shaft): the direction its surface spreads furthest, the
+    // principal axis of the triangles' centroids weighted by area (weighting by vertex would let a dense hub outvote a
+    // long plain shaft). Sign: the largest component positive, so the yellow side does not flip between calls. Null for
+    // a part with no area.
+    public static double[] LongAxis(float[] positions, int[] triangles)
+    {
+        double w = 0, mx = 0, my = 0, mz = 0;
+        var cen = new double[triangles.Length / 3 * 4];   // cx, cy, cz, area
+        for (int t = 0, k = 0; t + 2 < triangles.Length; t += 3, k += 4)
+        {
+            int a = triangles[t] * 3, b = triangles[t + 1] * 3, c = triangles[t + 2] * 3;
+            double ux = positions[b] - (double)positions[a], uy = positions[b + 1] - (double)positions[a + 1], uz = positions[b + 2] - (double)positions[a + 2];
+            double vx = positions[c] - (double)positions[a], vy = positions[c + 1] - (double)positions[a + 1], vz = positions[c + 2] - (double)positions[a + 2];
+            double nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+            double area = 0.5 * Math.Sqrt(nx * nx + ny * ny + nz * nz);
+            cen[k] = ((double)positions[a] + positions[b] + positions[c]) / 3.0;
+            cen[k + 1] = ((double)positions[a + 1] + positions[b + 1] + positions[c + 1]) / 3.0;
+            cen[k + 2] = ((double)positions[a + 2] + positions[b + 2] + positions[c + 2]) / 3.0;
+            cen[k + 3] = area;
+            w += area; mx += area * cen[k]; my += area * cen[k + 1]; mz += area * cen[k + 2];
+        }
+        if (!(w > 0)) return null;
+        mx /= w; my /= w; mz /= w;
+        var cov = new double[3, 3];
+        for (int k = 0; k + 3 < cen.Length; k += 4)
+        {
+            double dx = cen[k] - mx, dy = cen[k + 1] - my, dz = cen[k + 2] - mz, a = cen[k + 3];
+            cov[0, 0] += a * dx * dx; cov[0, 1] += a * dx * dy; cov[0, 2] += a * dx * dz;
+            cov[1, 1] += a * dy * dy; cov[1, 2] += a * dy * dz; cov[2, 2] += a * dz * dz;
+        }
+        cov[1, 0] = cov[0, 1]; cov[2, 0] = cov[0, 2]; cov[2, 1] = cov[1, 2];
+        // power iteration from the covariance's strongest column: never orthogonal to the dominant direction
+        int col = 0; double best = -1;
+        for (int j = 0; j < 3; j++) { double s = cov[0, j] * cov[0, j] + cov[1, j] * cov[1, j] + cov[2, j] * cov[2, j]; if (s > best) { best = s; col = j; } }
+        if (!(best > 0)) return null;
+        var v = new[] { cov[0, col], cov[1, col], cov[2, col] };
+        for (int it = 0; it < 500; it++)
+        {
+            var nv = new double[3];
+            for (int i = 0; i < 3; i++) nv[i] = cov[i, 0] * v[0] + cov[i, 1] * v[1] + cov[i, 2] * v[2];
+            double len = Math.Sqrt(nv[0] * nv[0] + nv[1] * nv[1] + nv[2] * nv[2]);
+            if (!(len > 0)) break;
+            for (int i = 0; i < 3; i++) nv[i] /= len;
+            double change = Math.Abs(nv[0] - v[0]) + Math.Abs(nv[1] - v[1]) + Math.Abs(nv[2] - v[2]);
+            v = nv;
+            if (change < 1e-13) break;
+        }
+        int big = Math.Abs(v[0]) >= Math.Abs(v[1]) ? (Math.Abs(v[0]) >= Math.Abs(v[2]) ? 0 : 2) : (Math.Abs(v[1]) >= Math.Abs(v[2]) ? 1 : 2);
+        if (v[big] < 0) { v[0] = -v[0]; v[1] = -v[1]; v[2] = -v[2]; }
+        return UnitVector(v);
+    }
+
     // FACING CUT (the Bremen deck, round 2): the deck is HORIZONTAL and the bow plating is not — no flat plane
     // can trace that boundary, the surface orientation can. A triangle goes to _CutA when its world-space face
     // normal tilts less than maxTiltDeg away from the up axis (|n·up| >= cos, so a deck's underside counts as
