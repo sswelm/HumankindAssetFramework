@@ -14,7 +14,9 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   the fuse options list the ticked groups. A group not ticked fuses exactly as with the box off, a ticked one exactly
   as with it on (on the Sultanhisar with A and U ticked: those two meshes byte-equal to the box-on fuse, the other 15
   to the box-off one). Like the unseen-faces ticks, they are kept with the window and cleared when another file is
-  opened; a window that had the old box ticked starts with no group ticked.
+  opened; a window that had the old box ticked starts with no group ticked. A tick belongs to its letter while the
+  group has a member: emptying the group clears it, and Load groups clears it unless one of its parts keeps the
+  letter, so a letter reused for another group starts unticked (review of PR #340).
 - **Model Workshop: an optional "Fix z-fighting" box for the fuse** (2026-12-04, user, on the PreDreadnought's bow:
   "there is some Z fighting going on ... it is also visible in the preview"; "we need an optional checkbox which can
   fix those z fighting issues when fusing"). Some models carry two surfaces in one place looking the same way - a
