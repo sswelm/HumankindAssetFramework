@@ -657,8 +657,10 @@ windows. **Deep dive:**
   Sultanhisar's railing, 2026-12-05, which is why the tick is per group). (0.5.7: some models carry two surfaces in one
   place looking the same way; within each ticked group the fuse lifts the one on top until it stands 0.06 % of the
   model's longest side clear of the other - the one plainly in front already, or, on each other, the one more of whose
-  own surface lies on the other; only surfaces within 5 degrees of parallel, and only at weld 0; every group's report
-  has a line starting `z-fighting:`, including conflicting heights and sheets blocked by a circular order. Look at the result in the preview before baking:
+  own surface lies on the other; only surfaces within 5 degrees of parallel, and only at weld 0. The report lists
+  findings for each opted-in group under `z-fighting:`, including conflicting heights and circular orders. Emptying
+  a group clears its opt-in. Loading saved groups also clears it if the letter has no member in common. Look at the
+  result in the preview before baking:
   a hull stored as loose triangles can come out on top of its band, and a plate with hard edges leaves its walls
   behind - the limits are listed in the Review Backlog),
   tick **Check mirrored parts** if one side of a symmetric hull comes out see-through (0.5.7: some files store their

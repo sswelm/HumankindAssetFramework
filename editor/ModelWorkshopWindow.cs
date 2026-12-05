@@ -565,7 +565,7 @@ public abstract class ModelWorkshopWindow : EditorWindow
                 }
                 else if (Fusing && idx >= 0 && shown[idx].blocked == null && ev.keyCode >= KeyCode.A && ev.keyCode <= KeyCode.Z)
                 {
-                    shown[idx].fuse = ((char)('A' + (ev.keyCode - KeyCode.A))).ToString(); shown[idx].delete = false;
+                    AssignFuseGroup(shown[idx], ((char)('A' + (ev.keyCode - KeyCode.A))).ToString()); shown[idx].delete = false;
                     AdvanceIfHidden(idx);
                     GUIUtility.keyboardControl = 0;
                     ev.Use(); Repaint();
@@ -575,7 +575,7 @@ public abstract class ModelWorkshopWindow : EditorWindow
                 // clears the other marks (a deleted part is neither split nor fused); Insert marks for split in the Splitter
                 else if (idx >= 0 && ev.keyCode == KeyCode.Delete)
                 {
-                    Row d = shown[idx]; d.delete = !d.delete; if (d.delete) { d.split = false; d.tear = false; d.fuse = ""; }
+                    Row d = shown[idx]; d.delete = !d.delete; if (d.delete) { d.split = false; d.tear = false; AssignFuseGroup(d, ""); }
                     AdvanceIfHidden(idx);
                     GUIUtility.keyboardControl = 0;
                     ev.Use(); Repaint();
@@ -596,7 +596,7 @@ public abstract class ModelWorkshopWindow : EditorWindow
                 }
                 else if (idx >= 0 && (ev.keyCode == KeyCode.Alpha0 || ev.keyCode == KeyCode.Keypad0 || ev.keyCode == KeyCode.Minus || ev.keyCode == KeyCode.KeypadMinus || ev.keyCode == KeyCode.Backspace))   // '-' too: it is what the popup shows for "no mark" (user 2026-09-16)
                 {
-                    if (Fusing) shown[idx].fuse = ""; else shown[idx].split = false;
+                    if (Fusing) AssignFuseGroup(shown[idx], ""); else shown[idx].split = false;
                     shown[idx].tear = false;   // "no mark" means no Tear mark either (review of PR #85, second round)
                     shown[idx].delete = false;
                     AdvanceIfHidden(idx);
@@ -635,7 +635,11 @@ public abstract class ModelWorkshopWindow : EditorWindow
                         {
                             int fi = r.delete ? DeleteEntry : string.IsNullOrEmpty(r.fuse) ? 0 : Mathf.Clamp(r.fuse[0] - 'A' + 1, 0, DeleteEntry - 1);
                             int fj = EditorGUILayout.Popup(fi, FuseLabels, GUILayout.Width(62));
-                            if (fj != fi) { r.delete = fj == DeleteEntry; r.fuse = fj <= 0 || fj == DeleteEntry ? "" : ((char)('A' + fj - 1)).ToString(); }
+                            if (fj != fi)
+                            {
+                                r.delete = fj == DeleteEntry;
+                                AssignFuseGroup(r, fj <= 0 || fj == DeleteEntry ? "" : ((char)('A' + fj - 1)).ToString());
+                            }
                         }
                     if (r.nodeIndex == selectedIdx && (r.split != splitBefore || r.tear != tearBefore || r.fuse != fuseBefore || r.delete != deleteBefore)) advanceFrom = ri;   // the mouse path of the A–Z / Space keys
                     bool isSel = selectedIdx == r.nodeIndex;
@@ -861,8 +865,7 @@ public abstract class ModelWorkshopWindow : EditorWindow
                 using (new EditorGUI.DisabledScope(!File.Exists(FuseSidecarPath(srcFile) ?? "")))
                     if (GUILayout.Button(new GUIContent("Load groups", "Reads the ⊕ letters back from the sidecar next to the source, by part name and node index (a name shared by several parts is refused unless the index settles it)."), GUILayout.Width(100)))
                     {
-                        int n = ApplyFuseSidecar(rows, out int refused);
-                        int m = ApplyMarksSidecar(rows, out int refusedMarks);
+                        var (n, m, refused, refusedMarks) = LoadSavedGroups();
                         status = $"Groupings loaded: {n} part(s) marked from {FuseSidecarPath(srcFile)}" + (refused > 0 ? $" — {refused} line(s) fit no single part (see the console)" : "")
                                + (m > 0 ? $"; {m} mark(s) from {MarksSidecarPath(srcFile)}" : "") + (refusedMarks > 0 ? $" — {refusedMarks} mark line(s) fit no single part" : "");
                     }
@@ -1034,14 +1037,18 @@ public abstract class ModelWorkshopWindow : EditorWindow
         // read as they are for any other file newly opened here.
         string stamp = StampOf(srcFile);
         bool sameSource = WorkshopRules.RowsStillDescribe(probedFile, probedStamp, srcFile, stamp);
-        if (!sameSource) { unseenGroups.Clear(); zfightGroups.Clear(); }
+        if (!sameSource) unseenGroups.Clear();
         bool sameFile = rows.Count > 0 && sameSource;
         bool rewritten = rows.Count > 0 && SamePath(probedFile, srcFile) && !sameFile;   // …and say so: the marks did not vanish, the file did
         // P2 OF THE REVIEW OF PR #97: the ⊕ letters go on a fresh load, and their NAMES must go with them. They are
         // the file's groups' names, read from its sidecar; ApplyFuseSidecar below adds the ones it finds and removes
         // none, so a group the new file leaves unnamed kept the old file's name — on the fused shell and in the
         // sidecar the next Fuse writes.
-        if (!sameFile) groupLabels.Clear();
+        if (!sameFile)
+        {
+            groupLabels.Clear();
+            zfightGroups.Clear();
+        }
         var kept = new HashSet<int>(sameFile ? rows.Where(r => r.split).Select(r => r.nodeIndex) : Enumerable.Empty<int>());
         var keptDelete = new HashSet<int>(sameFile ? rows.Where(r => r.delete).Select(r => r.nodeIndex) : Enumerable.Empty<int>());   // the deletion marks survive a re-Probe as the checks do
         var keptTear = new HashSet<int>(sameFile ? rows.Where(r => r.tear).Select(r => r.nodeIndex) : Enumerable.Empty<int>());       // and the Tear marks (2026-09-25, user: "it appears Tear is not saved" - a re-Probe dropped them)
@@ -1919,6 +1926,27 @@ public abstract class ModelWorkshopWindow : EditorWindow
             return letters.Count;
         }
         catch (Exception e) { Debug.LogWarning("[Workshop] could not read the fuse groupings sidecar: " + e.Message); return 0; }
+    }
+
+    void AssignFuseGroup(Row row, string letter)
+    {
+        string previous = row.fuse;
+        row.fuse = letter;
+        // An emptied letter can be reused for a different group, which must start with repair off.
+        if (previous != letter && zfightGroups.Contains(previous) && !rows.Any(part => part.fuse == previous))
+            zfightGroups.Remove(previous);
+    }
+
+    (int groups, int marks, int refusedGroups, int refusedMarks) LoadSavedGroups()
+    {
+        var previous = rows.Where(row => zfightGroups.Contains(row.fuse)).ToDictionary(row => row.nodeIndex, row => row.fuse);
+        int groups = ApplyFuseSidecar(rows, out int refusedGroups);
+        int marks = ApplyMarksSidecar(rows, out int refusedMarks);
+        // A sidecar can reuse a letter in one operation without ever showing it empty.
+        var retained = new HashSet<string>(rows.Where(row => previous.TryGetValue(row.nodeIndex, out string letter) &&
+            row.fuse == letter).Select(row => row.fuse));
+        zfightGroups.RemoveAll(letter => !retained.Contains(letter));
+        return (groups, marks, refusedGroups, refusedMarks);
     }
 
     // Every ⊕ group becomes its own shell, chained through one in-memory GLB: FuseNodes never removes or reorders
