@@ -650,12 +650,17 @@ windows. **Deep dive:**
   ships; above 0 a warning box under it says so, and after a fuse the status leads with the groups that lost faces
   or surface compared with weld 0 (the six worst; each group has its own warning in the console and the report) —
   at 2.288‰ four of the RSS Centurion's 23 groups, the anchor chains among them, kept none of their surface),
-  tick **Fix z-fighting (lift surfaces lying on each other)** if a band, a plate or a painted panel flickers in
-  streaks against the surface it lies on, in the preview and in game (0.5.7: some models carry two surfaces in one
-  place looking the same way; within each group the fuse lifts the one on top until it stands 0.06 % of the
+  tick **Fix z-fighting (⊕X): lift surfaces lying on each other** on a group (View mode → the group; the tick sits under
+  the group's name, and the fuse options list the ticked groups) if a band, a plate or a painted panel of that group flickers in
+  streaks against the surface it lies on, in the preview and in game. Leave it off for groups of thin parts - railings,
+  wires, rigging, ladders: parts thinner than the gap are lifted apart and their joins torn into flags (the
+  Sultanhisar's railing, 2026-12-05, which is why the tick is per group). (0.5.7: some models carry two surfaces in one
+  place looking the same way; within each ticked group the fuse lifts the one on top until it stands 0.06 % of the
   model's longest side clear of the other - the one plainly in front already, or, on each other, the one more of whose
-  own surface lies on the other; only surfaces within 5 degrees of parallel, and only at weld 0; every group's report
-  has a line starting `z-fighting:`, including conflicting heights and sheets blocked by a circular order. Look at the result in the preview before baking:
+  own surface lies on the other; only surfaces within 5 degrees of parallel, and only at weld 0. The report lists
+  findings for each opted-in group under `z-fighting:`, including conflicting heights and circular orders. Emptying
+  a group clears its opt-in. Loading saved groups also clears it if the letter has no member in common. Look at the
+  result in the preview before baking:
   a hull stored as loose triangles can come out on top of its band, and a plate with hard edges leaves its walls
   behind - the limits are listed in the Review Backlog),
   tick **Check mirrored parts** if one side of a symmetric hull comes out see-through (0.5.7: some files store their

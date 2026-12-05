@@ -3009,7 +3009,10 @@ own mesh (the three single-part group fixtures; planted before the last two exis
 (`fx_two_sided_many`). The first six jobs were in the stage comparison of 2026-12-03 before the review: 225 of 237 jobs equal
 to Blender through stage 5 and the GLB bytes, the 12 left by name being the fast path (5), FBX sources (3), unreadable names
 files (2), an infinite oar roll and a clip past 100,000 frames. With all eleven, the SECONDARIES tier's stage 2 fixture (`fx_c_secondaries`: the seam grid at 60 beside a Gun box at 50) and its malformed tag (`fx_x_secondariesreduce`), the run of 2026-12-03 after the Gun box and the Secondaries group: 232 of 244 jobs equal, 12 left.
-**The fuse's "Fix z-fighting" box** (2026-12-04, `editor/GlbDisconnectedParts.Layers.cs`). `Tests/GlbFuseLayerTests.cs`
+**The fuse's "Fix z-fighting" box** (2026-12-04, `editor/GlbDisconnectedParts.Layers.cs`; ticked per group since
+2026-12-05 - the window sets `FuseJob.LiftLayers` from the group's tick, which the fuse already took per job; drilled
+on the Sultanhisar with A and U ticked: those two meshes byte-equal to an all-ticked fuse, the other 15 to an
+unticked one). `Tests/GlbFuseLayerTests.cs`
 drives the pass on level quads built in the test, each a sheet of its own: a small sheet exactly on a large one (the
 small one lifted to a twentieth over the gap, the large one not, in either listing order); the large one 0.3 of
 the gap ABOVE the small one (the model's own order: the large one rises, by the rest); three and seven sheets on each

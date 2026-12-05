@@ -129,7 +129,24 @@ public abstract class ModelWorkshopWindow : EditorWindow
     // they clearly agree the file stores mirrored parts already facing outward, undoes the glTF reversal that would turn
     // them inward (see GlbDisconnectedParts, step 3b). The fuse report and a warning say when it would help.
     [SerializeField] bool checkMirrored = false;
-    [SerializeField] bool liftLayers = false;   // the fuse's "Fix z-fighting" pass (GlbDisconnectedParts.Layers.cs): opt-in, per window like Check mirrored parts
+    // FIX Z-FIGHTING PER GROUP (2026-12-05, the Sultanhisar's railing: the window-wide box lifted 2,455 faces of the
+    // rail group by up to 0.15 - more than a rail is thick - and tore flags at every rail/post junction; user: "apply
+    // the Z fighting more targeted on a selection group rather than globally"). Opted in by letter like the unseen faces.
+    [SerializeField] List<string> zfightGroups = new List<string>();   // the fuse groups opted in to the "Fix z-fighting" pass (GlbDisconnectedParts.Layers.cs), by letter
+    List<string> ZfightGroupsInUse() => zfightGroups.Where(l => rows.Any(r => r.fuse == l)).Distinct().OrderBy(l => l).ToList();
+    const string ZfightTooltip =
+        "Some models carry two surfaces in one place looking the same way: a painted band lying on the hull, a plate on a deck. " +
+        "The renderer must pick one per pixel, and you see streaks and ragged edges that change with the camera, in the previews and in game. " +
+        "Ticked for a group, the fuse finds, within that group, a sheet lying within a hair of another (0.06 % of the model's longest side) and lifts the one " +
+        "on top until it stands that far clear: the one that plainly lies in front already, or - on each other - the one more of whose own surface lies " +
+        "on the other (a band on a hull; a hull stored as loose triangles can come out on top of its band instead). Conflicting heights and circular " +
+        "layer orders are reported and skipped. The faces that lie on the other " +
+        "sheet are moved by their vertices, so their neighbours change shape, and a plate with hard edges leaves its walls behind. Surfaces of two " +
+        "DIFFERENT groups are not looked at, a sheet lying on itself is left, and so are faces looking opposite ways (a wall and its other side) " +
+        "and surfaces that cross at more than 5 degrees. At weld 0 only. Look at the result in the preview before you bake.\n\n" +
+        "Leave it OFF for groups of thin parts - railings, wires, rigging, ladders: parts thinner than that hair are lifted apart and their joins " +
+        "torn into flags (the Sultanhisar's railing). Groups not ticked fuse exactly as before; a ticked group's fuse report has a line starting " +
+        "'z-fighting:' - what was lifted, what is left, or that nothing was found.";
     [SerializeField] List<string> unseenGroups = new List<string>();   // the fuse groups opted in to the unseen-faces pass (GlbDisconnectedParts.Unseen.cs), by letter
     List<string> UnseenGroupsInUse() => unseenGroups.Where(l => rows.Any(r => r.fuse == l)).Distinct().OrderBy(l => l).ToList();
     // the unseen-faces tick's text (the group's tick and the summary in the fuse options)
@@ -486,6 +503,10 @@ public abstract class ModelWorkshopWindow : EditorWindow
                 bool optedIn = unseenGroups.Contains(showOnlyLetter);
                 bool optIn = EditorGUILayout.ToggleLeft(new GUIContent($"Leave out faces no camera can see (⊕{showOnlyLetter})", UnseenTooltip), optedIn);
                 if (optIn != optedIn) { if (optIn) unseenGroups.Add(showOnlyLetter); else unseenGroups.RemoveAll(l => l == showOnlyLetter); }
+                // ...and to the z-fighting pass (2026-12-05: per group, so a railing group is left alone while the hull's is lifted)
+                bool liftWas = zfightGroups.Contains(showOnlyLetter);
+                bool liftNow = EditorGUILayout.ToggleLeft(new GUIContent($"Fix z-fighting (⊕{showOnlyLetter}): lift surfaces lying on each other", ZfightTooltip), liftWas);
+                if (liftNow != liftWas) { if (liftNow) zfightGroups.Add(showOnlyLetter); else zfightGroups.RemoveAll(l => l == showOnlyLetter); }
             }
             bool Passes(Row r)
             {
@@ -544,7 +565,7 @@ public abstract class ModelWorkshopWindow : EditorWindow
                 }
                 else if (Fusing && idx >= 0 && shown[idx].blocked == null && ev.keyCode >= KeyCode.A && ev.keyCode <= KeyCode.Z)
                 {
-                    shown[idx].fuse = ((char)('A' + (ev.keyCode - KeyCode.A))).ToString(); shown[idx].delete = false;
+                    AssignFuseGroup(shown[idx], ((char)('A' + (ev.keyCode - KeyCode.A))).ToString()); shown[idx].delete = false;
                     AdvanceIfHidden(idx);
                     GUIUtility.keyboardControl = 0;
                     ev.Use(); Repaint();
@@ -554,7 +575,7 @@ public abstract class ModelWorkshopWindow : EditorWindow
                 // clears the other marks (a deleted part is neither split nor fused); Insert marks for split in the Splitter
                 else if (idx >= 0 && ev.keyCode == KeyCode.Delete)
                 {
-                    Row d = shown[idx]; d.delete = !d.delete; if (d.delete) { d.split = false; d.tear = false; d.fuse = ""; }
+                    Row d = shown[idx]; d.delete = !d.delete; if (d.delete) { d.split = false; d.tear = false; AssignFuseGroup(d, ""); }
                     AdvanceIfHidden(idx);
                     GUIUtility.keyboardControl = 0;
                     ev.Use(); Repaint();
@@ -575,7 +596,7 @@ public abstract class ModelWorkshopWindow : EditorWindow
                 }
                 else if (idx >= 0 && (ev.keyCode == KeyCode.Alpha0 || ev.keyCode == KeyCode.Keypad0 || ev.keyCode == KeyCode.Minus || ev.keyCode == KeyCode.KeypadMinus || ev.keyCode == KeyCode.Backspace))   // '-' too: it is what the popup shows for "no mark" (user 2026-09-16)
                 {
-                    if (Fusing) shown[idx].fuse = ""; else shown[idx].split = false;
+                    if (Fusing) AssignFuseGroup(shown[idx], ""); else shown[idx].split = false;
                     shown[idx].tear = false;   // "no mark" means no Tear mark either (review of PR #85, second round)
                     shown[idx].delete = false;
                     AdvanceIfHidden(idx);
@@ -614,7 +635,11 @@ public abstract class ModelWorkshopWindow : EditorWindow
                         {
                             int fi = r.delete ? DeleteEntry : string.IsNullOrEmpty(r.fuse) ? 0 : Mathf.Clamp(r.fuse[0] - 'A' + 1, 0, DeleteEntry - 1);
                             int fj = EditorGUILayout.Popup(fi, FuseLabels, GUILayout.Width(62));
-                            if (fj != fi) { r.delete = fj == DeleteEntry; r.fuse = fj <= 0 || fj == DeleteEntry ? "" : ((char)('A' + fj - 1)).ToString(); }
+                            if (fj != fi)
+                            {
+                                r.delete = fj == DeleteEntry;
+                                AssignFuseGroup(r, fj <= 0 || fj == DeleteEntry ? "" : ((char)('A' + fj - 1)).ToString());
+                            }
                         }
                     if (r.nodeIndex == selectedIdx && (r.split != splitBefore || r.tear != tearBefore || r.fuse != fuseBefore || r.delete != deleteBefore)) advanceFrom = ri;   // the mouse path of the A–Z / Space keys
                     bool isSel = selectedIdx == r.nodeIndex;
@@ -807,17 +832,9 @@ public abstract class ModelWorkshopWindow : EditorWindow
                 "part with the plain parts it is welded to and undoes the reversal only when they clearly agree the file is stored that way; " +
                 "mixed evidence changes nothing, and a file stored the standard way (the Teutonic) comes out byte-identical. Off by default. " +
                 "The fuse warns you when a group would need it."), checkMirrored);
-            liftLayers = EditorGUILayout.ToggleLeft(new GUIContent("Fix z-fighting (lift surfaces lying on each other)",
-                "Some models carry two surfaces in one place looking the same way: a painted band lying on the hull, a plate on a deck. " +
-                "The renderer must pick one per pixel, and you see streaks and ragged edges that change with the camera, in the previews and in game. " +
-                "Ticked, the fuse finds, within each group, a sheet lying within a hair of another (0.06 % of the model's longest side) and lifts the one " +
-                "on top until it stands that far clear: the one that plainly lies in front already, or - on each other - the one more of whose own surface lies " +
-                "on the other (a band on a hull; a hull stored as loose triangles can come out on top of its band instead). Conflicting heights and circular " +
-                "layer orders are reported and skipped. The faces that lie on the other " +
-                "sheet are moved by their vertices, so their neighbours change shape, and a plate with hard edges leaves its walls behind. Surfaces of two " +
-                "DIFFERENT groups are not looked at, a sheet lying on itself is left, and so are faces looking opposite ways (a wall and its other side) " +
-                "and surfaces that cross at more than 5 degrees. At weld 0 only. Look at the result in the preview before you bake. " +
-                "Off by default; with it off the fused file is what it always was. Ticked, the fuse report has a line per group starting 'z-fighting:' - what was lifted, what is left, or that nothing was found."), liftLayers);
+            var zfightOn = ZfightGroupsInUse();
+            EditorGUILayout.LabelField(new GUIContent("Fix z-fighting: " + (zfightOn.Count == 0 ? "no group (tick it on a group: View mode → the group)" : string.Join(" ", zfightOn.Select(l => "⊕" + l))),
+                "Ticked per group: View mode → one group, then the tick under the group's name. " + ZfightTooltip), EditorStyles.miniLabel);
             // UNSEEN FACES (2026-11-27, Saleg's Revenge: "most of the guns bodies are still inside that are not visible"): opted
             // in PER GROUP (user: "an opt in per group ... I can just opt in the G (guns) group and it will not try to mess with
             // other groups"; "when filtered on group, there should be a check box for opt in") - the tick sits under the
@@ -848,8 +865,7 @@ public abstract class ModelWorkshopWindow : EditorWindow
                 using (new EditorGUI.DisabledScope(!File.Exists(FuseSidecarPath(srcFile) ?? "")))
                     if (GUILayout.Button(new GUIContent("Load groups", "Reads the ⊕ letters back from the sidecar next to the source, by part name and node index (a name shared by several parts is refused unless the index settles it)."), GUILayout.Width(100)))
                     {
-                        int n = ApplyFuseSidecar(rows, out int refused);
-                        int m = ApplyMarksSidecar(rows, out int refusedMarks);
+                        var (n, m, refused, refusedMarks) = LoadSavedGroups();
                         status = $"Groupings loaded: {n} part(s) marked from {FuseSidecarPath(srcFile)}" + (refused > 0 ? $" — {refused} line(s) fit no single part (see the console)" : "")
                                + (m > 0 ? $"; {m} mark(s) from {MarksSidecarPath(srcFile)}" : "") + (refusedMarks > 0 ? $" — {refusedMarks} mark line(s) fit no single part" : "");
                     }
@@ -1028,7 +1044,11 @@ public abstract class ModelWorkshopWindow : EditorWindow
         // the file's groups' names, read from its sidecar; ApplyFuseSidecar below adds the ones it finds and removes
         // none, so a group the new file leaves unnamed kept the old file's name — on the fused shell and in the
         // sidecar the next Fuse writes.
-        if (!sameFile) groupLabels.Clear();
+        if (!sameFile)
+        {
+            groupLabels.Clear();
+            zfightGroups.Clear();
+        }
         var kept = new HashSet<int>(sameFile ? rows.Where(r => r.split).Select(r => r.nodeIndex) : Enumerable.Empty<int>());
         var keptDelete = new HashSet<int>(sameFile ? rows.Where(r => r.delete).Select(r => r.nodeIndex) : Enumerable.Empty<int>());   // the deletion marks survive a re-Probe as the checks do
         var keptTear = new HashSet<int>(sameFile ? rows.Where(r => r.tear).Select(r => r.nodeIndex) : Enumerable.Empty<int>());       // and the Tear marks (2026-09-25, user: "it appears Tear is not saved" - a re-Probe dropped them)
@@ -1908,6 +1928,27 @@ public abstract class ModelWorkshopWindow : EditorWindow
         catch (Exception e) { Debug.LogWarning("[Workshop] could not read the fuse groupings sidecar: " + e.Message); return 0; }
     }
 
+    void AssignFuseGroup(Row row, string letter)
+    {
+        string previous = row.fuse;
+        row.fuse = letter;
+        // An emptied letter can be reused for a different group, which must start with repair off.
+        if (previous != letter && zfightGroups.Contains(previous) && !rows.Any(part => part.fuse == previous))
+            zfightGroups.Remove(previous);
+    }
+
+    (int groups, int marks, int refusedGroups, int refusedMarks) LoadSavedGroups()
+    {
+        var previous = rows.Where(row => zfightGroups.Contains(row.fuse)).ToDictionary(row => row.nodeIndex, row => row.fuse);
+        int groups = ApplyFuseSidecar(rows, out int refusedGroups);
+        int marks = ApplyMarksSidecar(rows, out int refusedMarks);
+        // A sidecar can reuse a letter in one operation without ever showing it empty.
+        var retained = new HashSet<string>(rows.Where(row => previous.TryGetValue(row.nodeIndex, out string letter) &&
+            row.fuse == letter).Select(row => row.fuse));
+        zfightGroups.RemoveAll(letter => !retained.Contains(letter));
+        return (groups, marks, refusedGroups, refusedMarks);
+    }
+
     // Every ⊕ group becomes its own shell, chained through one in-memory GLB: FuseNodes never removes or reorders
     // nodes (fused sources only lose their mesh; the fused part is appended), so group B's node indices stay valid
     // in group A's output. One write at the end; the source file is never touched.
@@ -1939,7 +1980,7 @@ public abstract class ModelWorkshopWindow : EditorWindow
                 // fused parts are appended in the same order chaining would, so node indices and names come out the same
                 // the group letter leads the fused part's name — "Fused_B_Object_54" — so the Lab's list shows at a glance which
                 // group a shell came from and the fused parts sort together (user 2026-09-17)
-                var jobs = groups.Select(g => new GlbDisconnectedParts.FuseJob { NodeIndices = g.Select(r => r.nodeIndex).ToList(), Name = WorkshopRules.ShellName(g.Key, GroupName(g.Key), g.First().node), CheckMirrored = checkMirrored, LiftLayers = liftLayers }).ToList();   // the group's name when it has one, else the first row's
+                var jobs = groups.Select(g => new GlbDisconnectedParts.FuseJob { NodeIndices = g.Select(r => r.nodeIndex).ToList(), Name = WorkshopRules.ShellName(g.Key, GroupName(g.Key), g.First().node), CheckMirrored = checkMirrored, LiftLayers = zfightGroups.Contains(g.Key) }).ToList();   // the group's name when it has one, else the first row's
                 int total = jobs.Count; string letters = string.Join(" ", groups.Select(g => "⊕" + g.Key));
                 EditorUtility.DisplayProgressBar("Model Workshop", $"Fusing {total} group(s) in parallel: {letters}…", 0.2f);
                 GlbDisconnectedParts.FuseGroupWorkers = groupsAtOnce;   // the window's setting (0 = the default); the bytes do not depend on it
