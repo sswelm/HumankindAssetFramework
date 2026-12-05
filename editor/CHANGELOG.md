@@ -21,10 +21,10 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
     passes. Conflicting heights and circular layer orders are reported and skipped.
   - **The report** has a line per group starting `z-fighting:` - what was found, lifted and left, or that no two
     sheets lie on each other, or that the weld is not 0.
-  - **Measured on the PreDreadnought** (21 groups): 4,054 faces lifted, by 0.09 units for most (0.004 game units at
+  - **Measured on the PreDreadnought** (21 groups): 4,048 faces lifted, by 0.09 units for most (0.004 game units at
     the ship's bake size). Same-way parallel faces lying within 0.0104 units of a face that covers them: 13.1
     square units before, 5.9 after, and the hull group's 6.2 at the bow - the report's place - are gone. The fuse
-    took 3.7 s instead of 2.1 s. With the box off the fused file is byte-identical to before.
+    took 3.6 s instead of 2.2 s. With the box off the fused file is byte-identical to before.
   - **Not covered:** surfaces of two DIFFERENT fuse groups lying on each other (most of what is left on that ship
     within 0.08 units: 44 of 74 square units remain); a sheet lying on itself (one large deck triangle there, 5.8
     square units); surfaces that CROSS at a shallow angle (the same ship's band and hull meet at 10 to 14 degrees:
@@ -37,7 +37,11 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
     large one stayed under it; of two equal sheets "the later" was a coin flip); one corner 0.000003 of the model's
     length low put a whole hull on top of its band; faces that had no direction to go were counted as lifted. On
     the PreDreadnought the fixed pass lifts the same 4,054 faces and writes 25 of the file's 183,384 triangles
-    elsewhere than the build the user looked at in game, by 0.035 units at most (0.002 game units).
+    elsewhere than the build the user looked at in game, by 0.035 units at most (0.002 game units). A second
+    review the same day (stacks from the bottom up; contradicting pairs and circles left and said; one vote a point
+    and sheet) lifts 4,048 faces and writes 294 triangles elsewhere than that build, by 0.18 units at most (0.008
+    game units); the hull group ends with 46 faces within the gap of another sheet for 148, and one pair of another
+    group is left as contradicting (7 faces).
   - **Known limits** (`docs/Review-Backlog.md`): a hull stored as loose triangles can rise over its band. A plate
     with hard edges can leave a slit. Two faces of like size overlapping in part can go unfound. Look at the
     fused model in the preview before baking.

@@ -227,6 +227,64 @@ public class GlbFuseLayerTests
         Assert.Equal(Lifted, m.Rise(l, overlay), 9);
     }
 
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void A_stack_deeper_than_four_lifts_reach_stops_at_their_limit_and_the_line_says_what_is_left(bool smallestFirst)
+    {
+        // sixteen nested sheets on each other: a look lifts by 3.15 gaps at most and four looks lift, so twelve layers
+        // are parted (review of Codex's push to PR #339, 2026-12-05: with the limit of a look planted away the whole
+        // stack went up 15.75 gaps in one look and no test said so). The last four end at one height, and are said.
+        const int count = 16;
+        var m = new Model(); var q = new int[count];
+        for (int k = 0; k < count; k++) { int i = smallestFirst ? count - 1 - k : k; double a = i * 0.4 / 2; q[i] = m.Quad(a, 14 - a, a, 14 - a, 0); }
+        var l = m.Run();
+        for (int i = 0; i < count; i++) Assert.Equal(Math.Min(i, 12) * Lifted, m.Rise(l, q[i]), 9);
+        Assert.Equal(12 * Lifted, l.HighestLift, 9);
+        Assert.Equal((4, 6, 8), (l.Rounds, l.LeftPairs, l.LeftFaces));
+        Assert.Contains("in 4 look(s); after it 8 face(s) of 6 pair(s) still lie within that of another sheet", GlbDisconnectedParts.LayerLiftLine(l, Gap));
+    }
+
+    [Fact]
+    public void A_point_under_two_faces_of_one_sheet_counts_the_nearer_and_the_three_end_a_gap_apart()
+    {
+        // one sheet above AND below the hull at the hull face's middle: a patch 0.3 of the gap over it, and 0.8 of the
+        // gap under it a long sliver whose own four points lie outside the hull (joined to the patch by an upright
+        // face). The middle point counts the nearer face, so the patch is in front and its sheet rises - the sliver
+        // with it, to 0.05 of the gap under the hull; the next look lifts the hull off the sliver, the third the patch
+        // off the hull. (Counting the farther face, planted, the pair contradicts itself and nothing moves.)
+        var m = new Model();
+        int hull = m.Quad(0, 10, 0, 10, 0);
+        int patchVertex = m.Vertices, patch = m.Quad(6, 7.4, 2.8, 3.9, 0.03);
+        int sliverVertex = m.Vertices; m.Vertices += 3;
+        m.C.AddRange(new[] { 6.667, -200, -0.08, 7.0, 3.9, -0.08, 6.33, 3.9, -0.08 }); m.T.AddRange(new[] { sliverVertex, sliverVertex + 1, sliverVertex + 2 });
+        int foot = m.Vertices++;
+        m.C.AddRange(new[] { 6, 2.8, 0.03, 7.0, 3.9, -0.08, 6, 2.8, -5.0 }); m.T.AddRange(new[] { patchVertex, sliverVertex + 1, foot });
+        var l = m.Run();
+        Assert.Equal((1, 0, 3, 0, 0), (l.LayerPairs, l.ConflictingPairs, l.Rounds, l.LeftPairs, l.LeftFaces));
+        Assert.Equal(0.1, m.Rise(l, hull), 9); Assert.Equal(0.0, l.Shift[3 * 3 + 2], 12);   // the hull face under the patch; its neighbour's own corner stays
+        Assert.Equal(0.175, m.Rise(l, patch + 1), 9);
+        for (int k = 0; k < 3; k++) Assert.Equal(0.075, l.Shift[3 * (sliverVertex + k) + 2], 9);
+        // patch 0.205, hull 0.1, sliver -0.005: a gap and a twentieth between each two
+    }
+
+    [Fact]
+    public void A_contradiction_that_a_lift_brings_about_is_counted_and_said()
+    {
+        // a plate on a hull, and over the plate a strip just beyond the gap: level at 1.01 gaps over one half, rising
+        // to 1.17 over the other. The first look sees one pair and lifts the plate 1.05 gaps - to over the strip's
+        // level half and under its rising half. The second look finds that pair, contradicting itself, and leaves it.
+        var m = new Model();
+        int hull = m.Quad(0, 10, 0, 10, 0), plate = m.Quad(2, 6, 2, 6, 0);
+        int s = m.Vertices; m.Vertices += 6;
+        double[][] p = { new[] { 2.0, 2, 0.101 }, new[] { 4.0, 2, 0.101 }, new[] { 4.0, 6, 0.101 }, new[] { 2.0, 6, 0.101 }, new[] { 6.0, 2, 0.117 }, new[] { 6.0, 6, 0.117 } };
+        foreach (int k in new[] { 0, 1, 2, 0, 2, 3, 1, 4, 5, 1, 5, 2 }) { m.C.AddRange(p[k]); m.T.Add(s + k); }
+        var l = m.Run();
+        Assert.Equal(Lifted, m.Rise(l, plate), 9); Assert.Equal(0.0, m.Rise(l, hull), 12);
+        for (int k = 0; k < 6; k++) Assert.Equal(0.0, l.Shift[3 * (s + k) + 2], 12);
+        Assert.Equal((1, 1, 1, 1, 6), (l.LayerPairs, l.ConflictingPairs, l.Rounds, l.LeftPairs, l.LeftFaces));
+        Assert.Contains("after it 6 face(s) of 1 pair(s) still lie within that of another sheet; 1 pair(s) with conflicting heights", GlbDisconnectedParts.LayerLiftLine(l, Gap));
+    }
+
     [Fact]
     public void A_copy_of_a_sheet_with_its_faces_in_another_order_is_lifted_when_it_is_the_later_one()
     {

@@ -1805,8 +1805,8 @@ dismissed.
 - **Seen on one ship, at the report's place.** The user: "no more z fighting is seen in game" (the PreDreadnought,
   the bow). What the box leaves there by its own rule - the crossing band, the other group's surfaces - did not show
   in that look; other ships and the far end of the zoom are not looked at. That look was at the pass BEFORE the
-  review's fixes of 2026-12-05; the fixed pass writes 25 of that ship's 183,384 triangles elsewhere (0.035 units at
-  most) and has not been looked at in game.
+  two reviews of 2026-12-05; the pass as it stands writes 294 of that ship's 183,384 triangles elsewhere (0.18 units
+  at most, 0.008 game units) and has not been looked at in game.
 - **Within one group only.** Surfaces of two different fuse groups lying on each other are not looked at: on the
   PreDreadnought that is most of what is left (the hull group on group A at the bow deck, 15 square units within
   0.08 units; group V on the hull, 9.5). Each group is planned on its own; an order between groups needs the other
@@ -1814,11 +1814,13 @@ dismissed.
 - **A sheet lying on itself is left** (one deck triangle of 5.8 square units on that ship; 2 to 1,500 faces per
   group depending on how sheets are told apart). Sheets are what hangs together through the source's vertex
   numbers; by welded place and material, a band was one sheet with the hull it touches.
-- **Crossing surfaces are left above 5 degrees, lifted below.** The bow band and the hull under it meet at 10 to 14
+- **Crossing surfaces are left.** The bow band and the hull under it meet at 10 to 14
   degrees. A constant lift does not part them, and following the under-surface vertex by vertex changed the band's
   outline. Where two crossing surfaces flicker along their line of intersection, the model needs a cut there, not a
-  lift. Under 5 degrees a crossing is taken for a layer: a flat strip crossing a flat hull at 1 degree ends with a
-  step of two gaps where it was lifted and none where it was not (review, 2026-12-05).
+  lift. Under 5 degrees a pair of sheets seen in front of each other at different points is left whole and said in
+  the line (`pair(s) with conflicting heights`; one pair on the PreDreadnought, 7 faces). By the rule that is also
+  a band lying plainly on its hull that dips under it at one sampled point by over a fiftieth of the gap: the whole
+  pair stays as it was.
 - **The gap is the game's 0.004 units at a bake size of 7,** taken as 0.06 % of the model's longest side because
   the fuse does not know the bake size. A model baked much smaller than that gets less than the tested gap.
 - **A hull stored in small sheets is lifted over its band** (review, 2026-12-05; ran on built shapes, not fixed).
@@ -1842,7 +1844,10 @@ dismissed.
   triangle. None of this was looked at in game.
 - **Unresolved layer orders.** Conflicting height measurements leave a pair unresolved. A circular order also
   blocks sheets that depend on it. Up to twelve nested sheets are tested in both listing orders. A vertex can end
-  up to 12.6 gaps from where it was (four lifts of 3.15), so deeper stacks can still have layers within the gap.
+  up to 12.6 gaps from where it was (four lifts of 3.15), so deeper stacks can still have layers within the gap
+  (sixteen nested, tested: twelve parted, the last four at one height, said in the line). A sheet over AND under
+  another at one point counts by its nearer face there and rises whole, its under-lying face with it; later looks
+  part the three by lifting the other sheet (tested: a 10 x 10 hull face rose a gap for a patch and a sliver).
 - **Layers of like size overlapping in part can go unfound.** A face is tested at its middle and three points
   towards its corners: two triangles of 50 square units on each other over 9.5 of them give no pair. A small face on
   a large one is always found.

@@ -3069,6 +3069,25 @@ The follow-up review tests circular orders beside a resolvable stack, shallow cr
 overlapping faces that used to count one sample twice, and up to twelve stacked sheets in either listing order.
 On the PreDreadnought, the box-off GLB is still byte-identical to the previous run. With the box on, Blender
 measured the same 5.857 square units within 0.0104 units, down from 13.135 with the box off.
+That push re-run (2026-12-05, the same snapshot and harness): box off, the user's file byte for byte. Box on, 4,048
+faces lifted (4,054 before the push) in the same 11 groups, nine of which end with no face within the gap of another
+sheet. Group G (761 pairs) keeps 46 faces of 15 pairs where it kept 148 of 63, its highest lift 0.67 units for 0.61;
+group H lifts 126 faces for 132, in one look for four, keeps 7 faces and says `1 pair(s) with conflicting heights`;
+the other nineteen lines are the same. 288 of 183,384 triangles stand elsewhere than after the first review (269 in
+G: median 0.04 units, 0.09 at most; 19 in H: 0.18 at most, the pair now left), 294 elsewhere than in the file the user
+looked at in game. The Blender census is 5.857 within 0.0104 units as before and 44.5 for 44.4 within 0.08 (the pair
+left in H). The colour check gives the same 7.8 darker, 0.1 lighter and 15.2 alike, on 5,043 triangles standing
+elsewhere than with the box off (195.6 square units, 172.5 of them with no staying face under their middle). This
+file has not been looked at in game either. Planted against that push's rules, ten: seven refused at once (a
+contradicting pair lifted all the same; not counted; a circle's sheets taken for bottoms; the blocked count gone; a
+sheet's height from its last support instead of its highest; the points' votes not cleared between points; every
+face of a neighbouring sheet voting), three only once a shape existed for each - the limit of 3.15 gaps a look
+(sixteen nested sheets: twelve parted, the last four at one height and said), which of two faces of one sheet over a
+point counts (a patch over the hull face's middle and a sliver under it), and the count of contradictions from a
+later look (a strip just beyond the gap that the lifted plate ends half over and half under). NOT held by a test:
+the count of sheets blocked by a circle that only a later look finds. Of the 23 earlier plants 21 are refused as
+before and two name code that is gone (the two-to-one majority - its plant in the new wording is refused - and the
+depth of the walk). 25 tests in `GlbFuseLayerTests` (37 rows), two in `GlbFuseTests`, 3,677 in all.
 **A reversed copy lying on a face, in game** (2026-12-04, `editor/CoincidentTwinGap.cs`, run by the static bake).
 `Tests/CoincidentTwinGapTests.cs` builds its shapes in the test and asks two things: every copy ends off the place it lay
 on along its own direction (the whole gap where its vertices are its own or its neighbours look its way, over half of it
