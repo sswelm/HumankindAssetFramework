@@ -1800,12 +1800,72 @@ dismissed.
 - **`BoneRotation` slot clobber** (`UniversalInject.Pose.cs`): on the `useDonorClip` path `ApplyRotorSpin` /
   `ApplyRotorTrim` / `ApplyGunElevation` write overlapping low slots — a rotor-spin + trim combo can clobber.
 
+## Model Workshop — the fuse's "Fix z-fighting" box, left open (2026-12-04)
+
+- **Seen on one ship, at the report's place.** The user: "no more z fighting is seen in game" (the PreDreadnought,
+  the bow). What the box leaves there by its own rule - the crossing band, the other group's surfaces - did not show
+  in that look; other ships and the far end of the zoom are not looked at. That look was at the pass BEFORE the
+  two reviews of 2026-12-05; the pass as it stands writes 294 of that ship's 183,384 triangles elsewhere (0.18 units
+  at most, 0.008 game units) and has not been looked at in game.
+- **Within one group only.** Surfaces of two different fuse groups lying on each other are not looked at: on the
+  PreDreadnought that is most of what is left (the hull group on group A at the bow deck, 15 square units within
+  0.08 units; group V on the hull, 9.5). Each group is planned on its own; an order between groups needs the other
+  group's sheets.
+- **A sheet lying on itself is left** (one deck triangle of 5.8 square units on that ship; 2 to 1,500 faces per
+  group depending on how sheets are told apart). Sheets are what hangs together through the source's vertex
+  numbers; by welded place and material, a band was one sheet with the hull it touches.
+- **Crossing surfaces are left.** The bow band and the hull under it meet at 10 to 14
+  degrees. A constant lift does not part them, and following the under-surface vertex by vertex changed the band's
+  outline. Where two crossing surfaces flicker along their line of intersection, the model needs a cut there, not a
+  lift. Under 5 degrees a pair of sheets seen in front of each other at different points is left whole and said in
+  the line (`pair(s) with conflicting heights`; one pair on the PreDreadnought, 7 faces). By the rule that is also
+  a band lying plainly on its hull that dips under it at one sampled point by over a fiftieth of the gap: the whole
+  pair stays as it was.
+- **The gap is the game's 0.004 units at a bake size of 7,** taken as 0.06 % of the model's longest side because
+  the fuse does not know the bake size. A model baked much smaller than that gets less than the tested gap.
+- **A hull stored in small sheets is lifted over its band** (review, 2026-12-05; ran on built shapes, not fixed).
+  Which sheet is on top, when the two lie ON each other, is the one more of whose own surface lies on the other. A
+  hull piece wholly under a band has all of its surface there, the band a sliver: a 10 x 10 hull of 200 loose
+  triangles under a 5 x 3 band - the band stays and 46 hull triangles rise, the 16 wholly under the band above it.
+  The line reads as a success. On the PreDreadnought, by colour (`who_on_top.py`, 2026-12-05: every face the box
+  moved, the face that stayed under its middle, the base colour of both from the file's texture): where a moved face
+  has one under it, the moved face is the darker over 7.8 square units, the lighter over 0.1 and alike over 15.2.
+  In the hull group the darker-over-lighter faces are one level patch at the bow deck's height, 23 faces of 5.7
+  square units, small (median 0.04) on larger (0.15); of its six largest, four already stood 0.006 to 0.035 units
+  above the face under them in the download and two lay exactly on it. So there the box put on top what the model
+  already had on top where it said so. Whether dark over light is what the modeller meant in that patch only a look
+  can say, and the user's look in game was for streaks, not for colour. A fix needs sheets that do not fall apart
+  at loose triangles (by welded place the band joined the hull: tried, dropped) or an order taken from the whole
+  neighbourhood.
+- **A lifted face leaves its neighbours** where they do not share its vertices, and bends them where they do. A
+  plate that is a hard-edged box 0.3 of the gap thick on a deck: the lid rises 0.75 of the gap, the walls stay, a
+  slit all round. A plate 0.2 of the gap over a deck with a lip half a gap high on shared vertices: the plate rises
+  past the lip's top and the lip's wall is turned over. A hull stored as loose triangles: a slit at every lifted
+  triangle. None of this was looked at in game.
+- **Unresolved layer orders.** Conflicting height measurements leave a pair unresolved. A circular order also
+  blocks sheets that depend on it. Up to twelve nested sheets are tested in both listing orders. A vertex can end
+  up to 12.6 gaps from where it was (four lifts of 3.15), so deeper stacks can still have layers within the gap
+  (sixteen nested, tested: twelve parted, the last four at one height, said in the line). A sheet over AND under
+  another at one point counts by its nearer face there and rises whole, its under-lying face with it; later looks
+  part the three by lifting the other sheet (tested: a 10 x 10 hull face rose a gap for a patch and a sliver).
+- **Layers of like size overlapping in part can go unfound.** A face is tested at its middle and three points
+  towards its corners: two triangles of 50 square units on each other over 9.5 of them give no pair. A small face on
+  a large one is always found.
+- **Cost grows with the square of the face count in very large groups.** The search grid is 96 cells a side whatever
+  the count: 32,000 faces 0.1 s, 238,000 1.6 s, 1,064,000 23 s (reviewer's timings, one hull and 20 bands). A face
+  spanning more than 4,096 cells is tested against every sample: 8,000 such faces beside 100,000 others, 30 s. The
+  PreDreadnought's 21 groups take 1.5 s together.
+- **A group planned twice runs the pass twice** (the re-plan after a mirrored-parts verdict keeps the box; no test
+  has a group that is re-planned with the box ticked). `FuseFile` cannot pass the box and has no caller.
+- **The fuse report file does not record the box itself**, only its lines: with the box ticked every group has one.
+- **The Workshop's bake row and gate fuse with the box off.** No golden was made with it on.
+
 ## Model Factory — a reversed copy lying on a face, left open (2026-12-04)
 
 - **Why the game misdraws two faces in one place is not known.** Equal normals on the two did not help; a gap did.
   Whether the game culls back faces at all was asked with a dome whose copies were removed and not answered.
 - **The gap is one tested value.** 0.002 game units between the two looked clean close up on a ship baked to size 7,
-  and 0.004 (both faces moved 0.002) on the same ship at size 7.1. How it holds at the far end of the zoom, or on a
+  and 0.004 (both faces moved 0.002, then the copy alone) on the same ship at size 7.1. How it holds at the far end of the zoom, or on a
   unit baked much larger, is not measured. The baker's own double-sided option uses far more (0.4 % of the unit's
   size, at least 0.002).
 - **The gap is not scaled to the model.** Half the PreDreadnought's triangles have an edge under 0.002 at size 7, so a

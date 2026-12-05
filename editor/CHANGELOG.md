@@ -5,6 +5,50 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Model Workshop: an optional "Fix z-fighting" box for the fuse** (2026-12-04, user, on the PreDreadnought's bow:
+  "there is some Z fighting going on ... it is also visible in the preview"; "we need an optional checkbox which can
+  fix those z fighting issues when fusing"). Some models carry two surfaces in one place looking the same way - a
+  lighter band on the hull, a plate on a deck. Every renderer must pick one per pixel: streaks and ragged edges that
+  change with the camera.
+  - **Ticked** (Model Workshop, beside *Check mirrored parts*; off by default), the fuse looks, within each group, for
+    a sheet lying within 0.06 % of the model's longest side of another sheet that looks the same way (within 5
+    degrees) and covers it, and lifts the one on top until it stands a twentieth more than that clear of the other.
+  - **Which is on top:** the one that already lies in front where the measurements agree and at most a tenth lie
+    within a fiftieth of the gap. For near-coincident sheets the fuse compares covered surface share, then size,
+    then source order. Each sample contributes once per neighbouring sheet.
+  - **What moves:** the faces that lie on the other sheet, by their vertices; the rest of their sheet follows at the
+    shared vertices and changes shape there. The fuse resolves stacks from the bottom up with up to four lifting
+    passes. Conflicting heights and circular layer orders are reported and skipped.
+  - **The report** has a line per group starting `z-fighting:` - what was found, lifted and left, or that no two
+    sheets lie on each other, or that the weld is not 0.
+  - **Measured on the PreDreadnought** (21 groups): 4,048 faces lifted, by 0.09 units for most (0.004 game units at
+    the ship's bake size). Same-way parallel faces lying within 0.0104 units of a face that covers them: 13.1
+    square units before, 5.9 after, and the hull group's 6.2 at the bow - the report's place - are gone. The fuse
+    took 3.6 s instead of 2.2 s. With the box off the fused file is byte-identical to before.
+  - **Not covered:** surfaces of two DIFFERENT fuse groups lying on each other (most of what is left on that ship
+    within 0.08 units: 44 of 74 square units remain); a sheet lying on itself (one large deck triangle there, 5.8
+    square units); surfaces that CROSS at a shallow angle (the same ship's band and hull meet at 10 to 14 degrees:
+    that is geometry, and a first cut that took 20 degrees for "the same way" moved thousands of faces by up to 0.8
+    units and turned the band's straight edge wavy); faces looking opposite ways (the hidden-twin pass, and the bake's
+    own gap for the game); a weld above 0.
+  - **Reviewed on 2026-12-05 before the merge** (an independent pass over the rule with shapes of its own). Fixed:
+    a face the fuse had rewound was moved by the wrong two of its corners in the second and later looks; which of
+    two sheets exactly on each other rose was decided by the last place of a sum (a small sheet of side 9.6258 on a
+    large one stayed under it; of two equal sheets "the later" was a coin flip); one corner 0.000003 of the model's
+    length low put a whole hull on top of its band; faces that had no direction to go were counted as lifted. On
+    the PreDreadnought the fixed pass lifts the same 4,054 faces and writes 25 of the file's 183,384 triangles
+    elsewhere than the build the user looked at in game, by 0.035 units at most (0.002 game units). A second
+    review the same day (stacks from the bottom up; contradicting pairs and circles left and said; one vote a point
+    and sheet) lifts 4,048 faces and writes 294 triangles elsewhere than that build, by 0.18 units at most (0.008
+    game units); the hull group ends with 46 faces within the gap of another sheet for 148, and one pair of another
+    group is left as contradicting (7 faces).
+  - **Known limits** (`docs/Review-Backlog.md`): a hull stored as loose triangles can rise over its band. A plate
+    with hard edges can leave a slit. Two faces of like size overlapping in part can go unfound. Look at the
+    fused model in the preview before baking.
+  - **Seen in game by the user** after a fuse with the box ticked, a Generate and a bake the same evening: "it seems
+    to work correctly, no more z fighting is seen in game". (Their fused file was byte-identical to the headless run
+    measured here. In the baked game mesh, faces of another colour lying within 0.0005 game units of a face covering
+    them went from 294 triangles to 149; my own renders have exact depth and show no z-fighting either way.)
 - **Model Factory: two-sided parts look right in game** (2026-12-04, user, on the PreDreadnought's turrets after the
   Turret 2-sided box: "it doesn't look that good in game"). The domes showed black and white triangle patches in game
   while the Factory preview was clean.
@@ -21,7 +65,7 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
     stay.
   - **On the PreDreadnought:** 3,744 copies moved, 6,393 vertices moved, 185 added, about 50 ms. Every copy ends at
     least 0.0038 off its face; a second run finds none left on one. None of the other 185,597 triangles is moved or
-    renumbered.
+    renumbered. Baked, rebuilt and looked at by the user: "in game it looks also good".
   - **Static import preserves polygon order on meshes with reversed copies.** Unity's polygon optimization put the
     copy first on 681 PreDreadnought pairs. **Winding fix** keeps each copy facing opposite its original so the bake
     can separate the two faces after winding repair.

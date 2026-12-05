@@ -33,6 +33,7 @@
     <Compile Include="..\editor\GlbDisconnectedParts.Compact.cs" Link="GlbDisconnectedParts.Compact.cs" />
     <Compile Include="..\editor\GlbDisconnectedParts.Occluders.cs" Link="GlbDisconnectedParts.Occluders.cs" />
     <Compile Include="..\editor\GlbDisconnectedParts.Covered.cs" Link="GlbDisconnectedParts.Covered.cs" />
+    <Compile Include="..\editor\GlbDisconnectedParts.Layers.cs" Link="GlbDisconnectedParts.Layers.cs" />
     <Compile Include="..\editor\GlbDisconnectedParts.Weld.cs" Link="GlbDisconnectedParts.Weld.cs" />
     <Compile Include="..\editor\GlbDisconnectedParts.Unseen.cs" Link="GlbDisconnectedParts.Unseen.cs" />
     <Compile Include="..\editor\VehicleLabNameGuess.cs" Link="VehicleLabNameGuess.cs" />

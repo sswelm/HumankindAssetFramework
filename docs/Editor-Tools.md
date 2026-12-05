@@ -650,6 +650,14 @@ windows. **Deep dive:**
   ships; above 0 a warning box under it says so, and after a fuse the status leads with the groups that lost faces
   or surface compared with weld 0 (the six worst; each group has its own warning in the console and the report) —
   at 2.288‰ four of the RSS Centurion's 23 groups, the anchor chains among them, kept none of their surface),
+  tick **Fix z-fighting (lift surfaces lying on each other)** if a band, a plate or a painted panel flickers in
+  streaks against the surface it lies on, in the preview and in game (0.5.7: some models carry two surfaces in one
+  place looking the same way; within each group the fuse lifts the one on top until it stands 0.06 % of the
+  model's longest side clear of the other - the one plainly in front already, or, on each other, the one more of whose
+  own surface lies on the other; only surfaces within 5 degrees of parallel, and only at weld 0; every group's report
+  has a line starting `z-fighting:`, including conflicting heights and sheets blocked by a circular order. Look at the result in the preview before baking:
+  a hull stored as loose triangles can come out on top of its band, and a plate with hard edges leaves its walls
+  behind - the limits are listed in the Review Backlog),
   tick **Check mirrored parts** if one side of a symmetric hull comes out see-through (0.5.7: some files store their
   mirrored parts already facing outward, and the glTF reversal then turns them inward; the fuse checks them against
   the plain parts they touch and acts only on a clear verdict; with the box off, the status after a fuse leads with
