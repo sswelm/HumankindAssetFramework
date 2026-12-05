@@ -2237,7 +2237,16 @@ public abstract class ModelWorkshopWindow : EditorWindow
                 foreach (var w in rr.Warnings) Debug.LogWarning("[Workshop] delete: " + w);
                 if (rr.Changed) { bytes = rr.Bytes; deletedLine = rr.Details[0]; }
             }
-            if ((result == null || !result.Changed) && (torn == null || !torn.Changed) && deletedLine == null && renamedLine == null) { status = "Nothing changed — the checked parts produced no split, no tear, nothing was deleted and every part already had a unique name (see warnings in the console)."; return; }
+            if ((result == null || !result.Changed) && (torn == null || !torn.Changed) && deletedLine == null && renamedLine == null)
+            {
+                // the reports are logged HERE too: the success path logs them only after writing, so "see the console"
+                // used to point at an empty console (2026-12-05, a centreline propeller marked Tear: no file, no reason)
+                if (result != null) { foreach (var w in result.Warnings) Debug.LogWarning("[Workshop] " + w); Debug.Log($"[Workshop] split, nothing written: {string.Join(" | ", result.Details)}"); }
+                if (torn != null) { foreach (var w in torn.Warnings) Debug.LogWarning("[Workshop] tear: " + w); Debug.Log($"[Workshop] tear, nothing written: {string.Join(" | ", torn.Details)}"); }
+                status = "Nothing written — the checked parts produced no split, no tear, nothing was deleted and every part already had a unique name (the reports are in the console)."
+                       + (torn != null ? " Tear cuts a part only where the other side of the centreline shows that piece as a separate island: a part on the centreline (a single propeller, a mast, a funnel) mirrors onto itself and is never cut. Use Plane cut for it." : "");
+                return;
+            }
             // the ⊕ letters and the marks travel with the output, passed down to the _Part_NNN children — agreed BEFORE anything is written
             var plan = PlanOutputSidecars(bytes, outGlb, WorkshopRules.SplitSettings(mergePct, picked, toTear));
             if (plan == null) { status = "Split cancelled — nothing was written; the output on disk and the work beside it are as they were."; return; }
