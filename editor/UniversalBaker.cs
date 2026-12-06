@@ -33,6 +33,7 @@ public struct BakeConfig
     public bool    heightUV;        // true = override UVs with U=length, V=height so a vertical-gradient albedo maps by height (black skirt low, grey hull high)
     public float   albedoBrightness; // multiply the baked atlas RGB (1 = unchanged). >1 lifts a dark skin — the injection path ships FLAT albedo (donor PBR neutralized), so shiny/dark models read muddy in-game; this compensates at bake time
     public float   albedoSaturation; // scale colour vividness around per-pixel luminance (1 = unchanged, 0 = greyscale, >1 = punchier). Fixes desaturated albedos (game lighting can't add colour back)
+    public bool    opaqueAlbedo;     // the Factory's "Solid atlas (ignore texture alpha)": the atlas is opaque whatever alpha the source albedos carry (BakerRules.KeepsAlpha)
     public bool    keepBlack;        // MULTI-MATERIAL only: skip the near-black->grey remap so an intentionally black material (glossy canopy, dark cockpit) stays black. Default false = neutralize (hides UV dead-zones / packing gaps)
     public MaterialMode materialMode; // Auto/Single/Multi atlas mode. The animated path uses this to decide single vs packed multi-material atlas (previously animated was always single).
     public int     atlasMaxDim;      // longest side of the baked atlas in px (256 / 512 / 1024 / 2048). Smaller = smaller shipped _Atlas.asset. A unit is ~80px at map zoom so 512-1024 is plenty; 0 = default (512)
@@ -947,7 +948,7 @@ public static class UniversalBaker
         List<Mesh> previewMeshes = null;
         Texture2D atlas = multiMat
             ? BuildMultiAtlasAndRemap(fbxGo, orderedAlb, name, cfg, out previewMeshes)   // pack + remap the skinned mesh UVs in place (SetPrefab below reads them)
-            : BuildAtlas(resDir, name, cfg.albedoBrightness, cfg.albedoSaturation);
+            : BuildAtlas(resDir, name, cfg.albedoBrightness, cfg.albedoSaturation, cfg.opaqueAlbedo);
         if (glbRoute && multiMat) PersistNativeRigMeshes(fbxGo, animDir, name);
         atlas = FinalizeAtlas(atlas, name, cfg.atlasMaxDim);   // cap resolution + DXT1-compress (keeps the shipped _Atlas.asset small)
         string atlasPath = "Assets/Resources/" + name + "_Atlas.asset";
@@ -2361,7 +2362,7 @@ public static class UniversalBaker
                 if (a == null || srcHasAlpha) continue;
                 var sp = a.GetPixels32(); int tr = 0, seen = 0;
                 for (int i = 0; i < sp.Length; i += 97) { seen++; if (sp[i].a < 250) tr++; }
-                if (tr > seen / 100) srcHasAlpha = true;   // >1% transparent samples = intentional alpha, not noise
+                if (BakerRules.KeepsAlpha(cfg.opaqueAlbedo, tr, seen)) srcHasAlpha = true;   // >1% transparent samples = intentional alpha, not noise - unless the entry asks for a solid atlas
             }
             packedAtlas = new Texture2D(2, 2, TextureFormat.RGBA32, false) { name = name + "_Atlas" };
             atlasRects = packedAtlas.PackTextures(albs, 2, cfg.atlasMaxDim > 0 ? cfg.atlasMaxDim : AtlasMaxDimDefault);   // cap packing at the final size (was 4096) — no need to pack huge then shrink
@@ -2587,7 +2588,7 @@ public static class UniversalBaker
         }
 
         // --- 4) atlas (multi-material: the packed atlas built above; single: pick the one extracted albedo) ---
-        var atlas = multiMat ? packedAtlas : BuildAtlas(resDir, name, cfg.albedoBrightness, cfg.albedoSaturation);
+        var atlas = multiMat ? packedAtlas : BuildAtlas(resDir, name, cfg.albedoBrightness, cfg.albedoSaturation, cfg.opaqueAlbedo);
         atlas = FinalizeAtlas(atlas, name, cfg.atlasMaxDim);   // cap resolution + DXT1-compress so the shipped _Atlas.asset isn't 100s of MB
         // delete-first like the animated path: CreateAsset over an existing _Atlas.asset can keep the STALE atlas (old
         // skin) on a re-bake -- the same in-place-overwrite trap the mesh/prefab/skeleton delete-first block below fixes.
@@ -3200,7 +3201,7 @@ public static class UniversalBaker
         return atlas;
     }
 
-    static Texture2D BuildAtlas(string resDir, string name, float brightness, float saturation)
+    static Texture2D BuildAtlas(string resDir, string name, float brightness, float saturation, bool opaqueAlbedo = false)
     {
         // Read the extracted albedo straight off disk. With "Reuse extracted files" on, this is the modder's hand-edited
         // copy (e.g. a texture fix done in paint.net), so their edits flow into the atlas untouched.
@@ -3228,7 +3229,7 @@ public static class UniversalBaker
             // there: >1% transparent samples = intentional alpha; opaque sources keep the exact old behavior.
             int tr = 0, seen = 0;
             for (int i = 0; i < px.Length; i += 97) { seen++; if (px[i].a < 250) tr++; }
-            bool srcHasAlpha = tr > seen / 100;
+            bool srcHasAlpha = BakerRules.KeepsAlpha(opaqueAlbedo, tr, seen);
             if (!srcHasAlpha) for (int i = 0; i < px.Length; i++) px[i].a = 255;
             else Debug.Log($"[Factory] {name}: source albedo carries transparency — atlas keeps alpha (cutout foliage etc.).");
             atlas.SetPixels32(px); atlas.Apply();
@@ -3357,7 +3358,7 @@ public static class UniversalBaker
             if (a == null || srcHasAlpha) continue;
             var sp = a.GetPixels32(); int tr = 0, seen = 0;
             for (int i = 0; i < sp.Length; i += 97) { seen++; if (sp[i].a < 250) tr++; }
-            if (tr > seen / 100) srcHasAlpha = true;   // >1% transparent samples = intentional alpha, not noise
+            if (BakerRules.KeepsAlpha(cfg.opaqueAlbedo, tr, seen)) srcHasAlpha = true;   // >1% transparent samples = intentional alpha, not noise - unless the entry asks for a solid atlas
         }
         var atlas = new Texture2D(2, 2, TextureFormat.RGBA32, false) { name = name + "_Atlas" };
         // the submesh -> cell names (see the ladder note below) are needed BEFORE packing now: tiled materials are
