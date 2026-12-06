@@ -917,6 +917,14 @@ public static class VehicleLabRules
             ? "Parts are marked Secondaries and their reduce dial is set, but the Blender script at " + scriptPath + " is older than that group and would leave them uncut. Copy the package's Tools~/vehicle_rig.py over it, or pick the C# Generate backend."
             : null;
 
+    /// <summary>The Blender backend with parts marked Secondary wheel needs a vehicle_rig.py that reads the secwheels= tag
+    /// (2026-12-06). An older project copy ignores it: the wheels would stand still, and a tail or front wheel beside a tread
+    /// would still become its idler or sprocket. Null when the script is fine or cannot be read.</summary>
+    public static string SecWheelsScriptRefusal(string scriptPath, string scriptText)
+        => scriptText != null && !scriptText.Contains("secwheels=")
+            ? "Parts are marked Secondary wheel, but the Blender script at " + scriptPath + " is older than that role: they would not spin and a tread could still wrap them. Copy the package's Tools~/vehicle_rig.py over it, or pick the C# Generate backend."
+            : null;
+
     /// <summary>The Blender backend with the Gun group's Two-sided box under recoil needs a vehicle_rig.py whose breech
     /// clearance counts a two-sided tube as the barrel (2026-12-03). An older copy in the project looks up Mesh_Barrel
     /// alone: with every tube part a mesh of its own it prints no clearance and no "will punch through the ground"

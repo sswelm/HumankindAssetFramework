@@ -98,6 +98,28 @@ public class VehicleRigNamesFileTests
         Assert.Null(args.Unsupported); Assert.Contains("bad pivot", args.NamesDie);
     }
 
+    // 2026-12-06, the Secondary wheel role: secwheels= names wheels the script spins like any other and keeps out of every tread.
+    // The names join the wheels after them, once each; a file that cannot be read is left to Blender (the script dies of
+    // Python's own error there); an earlier death or malformed tag is the script's own stop.
+    [Fact]
+    public void A_secwheels_tag_adds_its_parts_to_the_wheels_once()
+    {
+        var argv = Argv("secwheels=Tail;Road;Steer;Tail"); argv[4] = "Road;Sprocket";
+        var args = BlenderVehicleRig.ParseArgs(argv);
+        Assert.Null(args.Unsupported); Assert.Null(args.TagError); Assert.Null(args.NamesDie);
+        Assert.Equal(new[] { "Tail", "Steer" }, args.Names["secwheels"]);   // explicitly listed Wheel parts keep their tread eligibility
+        Assert.Equal(new[] { "Road", "Sprocket", "Tail", "Steer" }, args.Names["wheels"]);
+        Assert.Contains("Steer", args.Marked);
+
+        args = BlenderVehicleRig.ParseArgs(Argv("secwheels=@C:/p/no_such_folder/x_secwheels.txt"));
+        Assert.Equal(BlenderVehicleRig.SecWheelsLeave, args.Unsupported); Assert.Empty(args.Names["secwheels"]);
+        Assert.Empty(BlenderVehicleRig.ParseArgs(Argv()).Names["secwheels"]);
+        Assert.Empty(BlenderVehicleRig.ParseArgs(Argv("secwheels=  ")).Names["secwheels"]);
+
+        args = BlenderVehicleRig.ParseArgs(Argv("defaultreduce=nopipe", "secwheels=@C:/p/x_secwheels.txt"));
+        Assert.Null(args.Unsupported); Assert.Contains("not enough values to unpack", args.TagError);
+    }
+
     [Fact]
     public void Default_two_sided_targets_are_not_marked_for_artifact_retention()
     {

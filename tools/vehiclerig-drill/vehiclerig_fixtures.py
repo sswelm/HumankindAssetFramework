@@ -136,6 +136,10 @@ Stage 3 (step (d), part d3: the turret, the gun assembly, the trails):
                      (their under-bands measured, the WrapGF / WrapGR weights), past a return roller above it (the upper-rear
                      slope) - so the three ramp regions hold vertices; no station on the straights, so still no link pitch; one
                      wheel on the other side (the side filter)
+  fx_r_tracks_tail / fx_links_tail  the Secondary wheel role (secwheels=, 2026-12-06): a tail wheel behind the track (the Mk I's) and, on the
+                     ribbon belt, a half-track's front wheel before it - the rearmost and frontmost wheels on the track's side, kept
+                     out of its sprocket, idler, road and return wheels (the "secondary wheels" line) and spun as ordinary wheels;
+                     the conveyor's carriers and the rigid links; fx_r_tracks_tail_static the static tracks' geometric carriers
   fx_r_tracks_inverted  the 8-vertex belt wound inside-out under Fix inside-out: the tread's island of polygons is REVERSED
   fx_r_tracks_double / fx_r_tracks_insideout / fx_r_tracks_twosided / fx_r_tracks_roads_double  the finishing passes with a moving tread,
                      whose mesh holds polygons after its subdivision: Double-sided (the shell of a polygon mesh), Fix inside-out (its
@@ -609,7 +613,7 @@ def boxes_in_one(r, name, material, count):
     return len(r.meshes) - 1
 
 
-def tracked_roads(out, models, key="fx_r_tracks_roads", lugs=False, **fields):
+def tracked_roads(out, models, key="fx_r_tracks_roads", lugs=False, tail=False, **fields):
     """fx_r_tracks_roads: a ribbon belt round a sprocket, two road wheels, an idler and under a return roller (glTF: x forward, y up, z the side).
     `lugs` gives the sprocket, the idler and the first and last road wheel - the four wheels the tread's wrap bones copy - a
     small off-centre shard each, marked Wheel: it joins its wheel's cluster and pulls the cluster's surface centroid off the
@@ -620,9 +624,12 @@ def tracked_roads(out, models, key="fx_r_tracks_roads", lugs=False, **fields):
     # name, x, y (up), diameter, side
     wheels = (("Sprocket", 1.5, 0.9, 0.7, 1.2), ("Idler", -1.5, 0.9, 0.6, 1.2), ("RoadF", 1.3, 0.3, 0.4, 1.2), ("RoadR", -1.3, 0.3, 0.4, 1.2),
               ("Roller", 0.0, 1.1, 0.3, 1.2), ("Other", 0.0, 0.4, 0.5, -1.2))
+    if tail:   # marked Secondary wheel (29): a steering tail wheel behind the belt (the Mk I's) and a half-track's front wheel before it,
+        # the rearmost and the frontmost wheel on the belt's side
+        wheels += (("Tail", -2.6, 0.3, 0.9, 1.2), ("Steer", 2.7, 0.3, 0.6, 1.2))  # the tail is larger than the sprocket
     for name, x, y, d, side in wheels:
         r.node(name, mesh=r.mesh(name, at=(-0.5, -0.5, -0.5), material=ma), translation=[x, y, side], scale=[d, d, 0.25])
-        parts.append((name, 1, {}))
+        parts.append((name, 29 if name in ("Tail", "Steer") else 1, {}))
         if lugs and name in ("Sprocket", "Idler", "RoadF", "RoadR"):   # the four wheels the tread's wrap bones copy
             r.node(name + "Lug", mesh=r.mesh(name + "Lug", at=(-0.5, -0.5, -0.5), material=ma), translation=[x + 0.12, y + 0.08, side], scale=[0.1, 0.1, 0.25])
             parts.append((name + "Lug", 1, {}))
@@ -650,7 +657,7 @@ def rigid_tread_fixtures(out, models):
     """A pitched, closed belt (not the eight-vertex carrier fallback), with and without auxiliary roles."""
     for key, trails in (("fx_links", 0), ("fx_links_dense", 70), ("fx_links_tight", 108),
                         ("fx_links_full", 120), ("fx_links_fallback", 108), ("fx_r_tracks_hybrid", 0),
-                        ("fx_r_tracks_hybrid_centre", 0), ("fx_links_centre", 0)):
+                        ("fx_r_tracks_hybrid_centre", 0), ("fx_links_centre", 0), ("fx_links_tail", 0)):
         centre = key.endswith("_centre")   # wheelcentre=area on live tracks: each wheel gets an off-centre shard in its cluster
         r = Rig(); ma = r.material("Steel")
         r.node("Hull", mesh=r.mesh("Hull", at=(-2, .7, -.8), material=ma), scale=[4, 1, 1.6])
@@ -664,6 +671,10 @@ def rigid_tread_fixtures(out, models):
                 idx += [j, k, k + 32, j, k + 32, j + 32]
             name = "W%d" % i
             r.node(name, mesh=raw_mesh(r, name, ma, pos, idx)); parts.append((name, 1, {}))
+            if key == "fx_links_tail" and x < 0:   # a tail wheel behind each belt, marked Secondary wheel (29): the rearmost on its side
+                tpos = [(-3.0 + .4 * math.cos(2 * math.pi * j / 32), .4 + .4 * math.sin(2 * math.pi * j / 32), side + w)
+                        for w in (-.1, .1) for j in range(32)]
+                r.node("Tail%d" % i, mesh=raw_mesh(r, "Tail%d" % i, ma, tpos, idx)); parts.append(("Tail%d" % i, 29, {}))
             if centre:
                 r.node(name + "Lug", mesh=r.mesh(name + "Lug", at=(-.5, -.5, -.5), material=ma), translation=[x + .2, .7, side], scale=[.15, .15, .2])
                 parts.append((name + "Lug", 1, {}))
@@ -706,6 +717,10 @@ def rigid_tread_fixtures(out, models):
         if key == "fx_links_centre":
             # rigid links under the wheel centre: a job of the stage comparison only (the rigid-links check keeps its five)
             recipe(out, key, r.write(models, key), parts, treadMode=1, frames=4, wheelCentre=1)
+            continue
+        if key == "fx_links_tail":
+            # rigid links with a wheel behind each track: a job of the stage comparison only
+            recipe(out, key, r.write(models, key), parts, treadMode=1, frames=4)
             continue
         recipe(out, key, r.write(models, key), parts, sub="recipes_rigid", treadMode=1, frames=4)
 
@@ -1397,6 +1412,10 @@ def main(out):
     # the wheel centre on a TRACKED vehicle (2026-11-23): the tread's wrap bones copy the sprocket's, the idler's and the road
     # wheels' bones, which no longer sit at the clusters' box centres - every reader of a wheel bone against a cluster centre shows
     tracked_roads(out, models, key="fx_r_tracks_centre", lugs=True, wheelCentre=1)
+    # the Secondary wheel role (2026-12-06, the Mk I heavy tank's tail wheels, a half-track's front wheels): marked wheels beside the
+    # track spin as wheels and are never its sprocket, idler, road or return wheels
+    tracked_roads(out, models, key="fx_r_tracks_tail", tail=True)
+    tracked_roads(out, models, key="fx_r_tracks_tail_static", tail=True, tracksStatic=True)   # the static tracks' wrap carriers skip them too
     rigid_tread_fixtures(out, models)
     two_sided_fixtures(out, models)
     # Stage 4 e3: Deploy direction/elevation and Recoil timing/stance; no frame_set in either action.

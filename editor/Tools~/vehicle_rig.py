@@ -1095,6 +1095,25 @@ twosided_names = namelist(_tsarg[9:]) if _tsarg is not None and _tsarg[9:].strip
 _ts_unmarked_arg = next((a for a in argv if a.startswith("twosidedunmarked=")), None)
 _ts_unmarked_spec = _ts_unmarked_arg[len("twosidedunmarked="):] if _ts_unmarked_arg is not None else ""
 twosided_unmarked = set(namelist(_ts_unmarked_spec)) if _ts_unmarked_spec.strip() else set()
+# SECONDARY WHEELS (tagged, 2026-12-06, user: "an extra group called secondary wheel, which rotate like a wheel but are
+# ignored for the track"): wheels beside a tread that the tread must never wrap - the Mk I heavy tank's steering tail
+# wheels a metre behind its tracks, a half-track's front wheels before them. As the rearmost (or frontmost) wheel on its
+# side such a wheel became the tread's idler (or sprocket): the belt path was built round it and the loop came out
+# 1.5 units too long on the Mk I. They are wheels in everything else - one bone per cluster, the spin, the rolling-contact
+# speed, the wheel reduce dial -, so their names join wheel_names here; a cluster made of them alone is flagged and left
+# out of every tread's wheels (_tread_wheels, including the static-tracks carriers). The tag carries the names file and is
+# sent only when a part is marked, so an unmarked recipe's argument line is unchanged.
+#   secwheels=@<names file>
+_swarg = next((a for a in argv if a.startswith("secwheels=")), None)
+secwheel_names = []
+if _swarg is not None and _swarg[10:].strip():
+    _seen_wheels = set(wheel_names)
+    for _n in namelist(_swarg[10:]):   # a part already listed as Wheel keeps its tread eligibility
+        if _n in _seen_wheels:
+            continue
+        _seen_wheels.add(_n)
+        wheel_names.append(_n)
+        secwheel_names.append(_n)
 # SAIL IDLE FOLD (argv[71], 2026-09-09, vanilla-parity request): "1" = at idle the canvas FOLDS at the yard
 # (visible bundled sail, like the vanilla triaconter's brailed-up cloth) instead of the 180-degree strike below
 # the keel. ROTATION-ONLY by construction: the canvas is band-skinned to a Sail->SailF1->SailF2 chain and the
@@ -1992,6 +2011,14 @@ for m, c, s, wn in wheel_info:
         clusters.append({"m": m, "c": c, "s": s, "names": [wn]})
     else:
         home["names"].append(wn)
+# a wheel made of Secondary wheel parts alone carries no tread (see secwheels= above); one shard of another role in its
+# cluster keeps it a tread's wheel
+if secwheel_names:
+    _sw_set = set(secwheel_names)
+    for cl in clusters:
+        cl["offtrack"] = all(n in _sw_set for n in cl["names"])
+    print("VEHICLE secondary wheels: %d of %d wheel(s) spin but carry no tread: %s"
+          % (sum(1 for cl in clusters if cl["offtrack"]), len(clusters), ", ".join(cl["names"][0] for cl in clusters if cl["offtrack"])))
 
 # ROTOR / TAIL ROTOR: each group fuses to ONE hub bone at its COMBINED-bbox centre (the mast), NOT by proximity —
 # a rotor's blades are far apart but must revolve as one disc. Axle = the group's thinnest combined extent, which is
@@ -2369,14 +2396,23 @@ for _ti, _tn in enumerate(trail_names):
 # vanilla pair/impair recipe in full. Use SMALL Spin degrees (~one sprocket tooth, 30°) so the advance ≈ one
 # link pitch. Requires the animated bake with `Keep bone translations` ON (conversion path).
 track_infos = []   # (partName, sideBotBone, sideTopBone, frontCluster, rearCluster)
+# THE TREAD'S OWN WHEELS: this side's wheels, the Secondary wheels left out (secwheels= above; 2026-12-06, the Mk I's
+# tail wheels were its idlers); no wheel on this side keeps every tread wheel, as before. Kept per track and read again
+# by the skinning below (_track_cls).
+_track_cls = {}
+_tread_wheels = [cl for cl in clusters if not cl.get("offtrack")]
+_tread_drive_d = max((cl["m"] for cl in _tread_wheels), default=0.0)
 for i, tn in enumerate(track_names):
     o = find(tn)
+    if not _tread_wheels and any(cl.get("offtrack") for cl in clusters):
+        _why = "Moving treads need a Wheel cluster. Mark the tread's wheels as Wheel or enable Static tracks."
+        print("VEHICLE ERROR: " + _why)
+        raise RuntimeError(_why)
     c, s = world_bbox(o)
     side = "L" if c.y >= 0 else "R"
-    # this side's wheel clusters -> frontmost = sprocket, rearmost = idler (wrap carriers)
-    side_cls = [cl for cl in clusters if (cl["c"].y >= 0) == (c.y >= 0)]
-    if not side_cls:
-        side_cls = clusters
+    # this track's wheel clusters -> frontmost = sprocket, rearmost = idler (wrap carriers)
+    side_cls = [cl for cl in _tread_wheels if (cl["c"].y >= 0) == (c.y >= 0)] or _tread_wheels
+    _track_cls[tn] = side_cls
     front_cl = max(side_cls, key=lambda cl: cl["c"].x) if side_cls else None
     rear_cl = min(side_cls, key=lambda cl: cl["c"].x) if side_cls else None
     names = []
@@ -2844,7 +2880,7 @@ for o in objs:
         # naturally match — sprocket/idler wraps rotate with those wheels; the DIAGONAL RAMPS between them and
         # the first/last ROAD wheel slide along their own slope; top/bottom straights shuttle horizontally.
         # (v3's every-wheel carriers created shear boundaries mid-run — reverted.)
-        _side_cls = [cl for cl in clusters if (cl["c"].y >= 0) == (_tc.y >= 0)] or clusters
+        _side_cls = _track_cls[_tn]
         # wrap arcs ride the DEDICATED wrap bones (small tread quantum), never the visible wheel bones
         _sprb = _wrapfb if _fcl is not None else _botb
         _idlb = _wraprb if _rcl is not None else _botb
@@ -2930,7 +2966,7 @@ for o in objs:
         # advance-length UPSTREAM of the exit tangent, or rotating verts get carried PAST the exit during
         # the loop (the tread visibly drooped BELOW the front road wheel and slacked off the idler top)
         _pm = _link_pitch.get(_tn, 0.0)
-        _adv_est = _pm if 0.04 <= _pm <= 0.3 else math.pi * max(cl["m"] for cl in clusters) * (abs(degrees) / 3.0) / 360.0
+        _adv_est = _pm if 0.04 <= _pm <= 0.3 else math.pi * max(cl["m"] for cl in _tread_wheels) * (abs(degrees) / 3.0) / 360.0
         # speed match must use the radius the TREAD RIDES AT (the measured band), not the wheel rim — road
         # wheels/idler stand well off their rims, so rim-based rotation ran the wrap 20-60% faster than the
         # conveyor. Stored per wrap bone for the keying pass.
@@ -3895,7 +3931,8 @@ def _wheel_symmetry(_bname):
     return 0
 
 
-_dd_ref = max((cl["m"] for cl in clusters), default=0.0)
+_dd_ref = (_tread_drive_d if (track_infos or had_static_tracks) and _tread_drive_d > 1e-6
+           else max((cl["m"] for cl in clusters), default=0.0))
 # WRAP CARRIERS (sprocket + idler) are NOT ground-rollers: they carry the belt wrapping them at nearly the
 # SAME band radius (the track stands far off the small idler's rim), so a wrap-driven wheel turns at the
 # wrap's angular speed — near-identical for both. Rim-ratio scaling made the idler visibly outpace the
@@ -3922,7 +3959,7 @@ for _j5 in _link_jobs.values():
 # that actually HAVE (static) tracks: a wheeled car's front/rear wheels are ordinary rollers, not carriers.
 if had_static_tracks and not _wrap_carrier_idx and clusters:
     for _side_pos in (True, False):
-        _scls = [cl for cl in clusters if (cl["c"].y >= 0) == _side_pos]
+        _scls = [cl for cl in _tread_wheels if (cl["c"].y >= 0) == _side_pos]
         if not _scls:
             continue
         _fcl = max(_scls, key=lambda cl: cl["c"].x)
@@ -4029,7 +4066,7 @@ if _airborne:
 # distance per loop (the wrap arcs need no keys — they're skinned to the rotating sprocket/idler bones). Use
 # small Spin degrees (~one sprocket tooth, 30°) so the advance ≈ one link pitch and the loop snap is invisible.
 if track_infos and clusters:
-    _drive_d = max(cl["m"] for cl in clusters)                     # largest wheel = drive sprocket diameter
+    _drive_d = _tread_drive_d                                      # largest tread wheel = drive sprocket diameter
     # The tread system runs its OWN quantum, decoupled from the visible wheels (fold-finder verdict: the 60 deg
     # wheel quantum gave a 0.42 advance that OVERSHOT the ~0.34 front ramp — panels folded inside-out). Wheels
     # keep the user's spoke-symmetric <degrees>; wraps+shuttles run a third of it, so the advance stays inside
