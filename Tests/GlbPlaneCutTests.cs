@@ -352,6 +352,32 @@ public class GlbPlaneCutTests
     }
 
     [Fact]
+    public void The_lowest_preview_centroid_stays_yellow_in_the_writer()
+    {
+        byte[] source = BuildGlb(Strip);
+        var geo = GlbDisconnectedParts.ExtractPart(source, 0);
+        // A unit direction rounded slightly long, as can happen after LeanNormal.
+        double[] normal = { 0.6000000000000001, 0.8000000000000002, 0.0 };
+        GlbDisconnectedParts.ProjectedRange(geo.Positions, geo.Triangles, normal, out double lo, out _);
+        Assert.False(GlbDisconnectedParts.CutNodeByPlane(source, 0, normal, lo).Changed);
+    }
+
+    [Fact]
+    public void The_long_axis_depends_on_the_surface_even_with_only_one_or_two_triangles()
+    {
+        float[] positions = { 0f, 0f, 0f, 4f, 0f, 0f, 0f, 1f, 0f, 4f, 1f, 0f };
+        foreach (int[] triangles in new[] { new[] { 0, 1, 2, 1, 3, 2 }, new[] { 0, 1, 3, 0, 3, 2 } })
+        {
+            double[] axis = GlbDisconnectedParts.LongAxis(positions, triangles);
+            Assert.Equal(1.0, axis[0], 12);
+            Assert.Equal(0.0, axis[1], 12);
+        }
+        double[] single = GlbDisconnectedParts.LongAxis(positions, new[] { 0, 1, 2 });
+        Assert.NotNull(single);
+        Assert.InRange(single[0], 0.99, 1.0);
+    }
+
+    [Fact]
     public void The_long_axis_follows_a_part_lying_at_an_angle()
     {
         // a 20 x 1 strip of 20 quads, turned 30 degrees about Z and lifted: the long axis is (cos30, sin30, 0), sign positive
