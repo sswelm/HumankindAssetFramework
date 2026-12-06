@@ -2273,20 +2273,32 @@ public abstract class ModelWorkshopWindow : EditorWindow
             GlbDisconnectedParts.Result torn = toTear.Count > 0 ? GlbDisconnectedParts.Tear(bytes, toTear, mergePct / 100.0) : null;
             if (torn != null && torn.Changed) bytes = torn.Bytes;
             string deletedLine = null;
-            if (toDelete.Count > 0)   // after the split: the split only appends, so the marked indices still name their nodes
+            // Split and Tear only append nodes, so the deletion marks still name their original nodes.
+            var deleted = toDelete.Count > 0 ? GlbDisconnectedParts.RemoveMeshes(bytes, toDelete) : null;
+            if (deleted != null)
             {
-                var rr = GlbDisconnectedParts.RemoveMeshes(bytes, toDelete);
-                foreach (var w in rr.Warnings) Debug.LogWarning("[Workshop] delete: " + w);
-                if (rr.Changed) { bytes = rr.Bytes; deletedLine = rr.Details[0]; }
+                foreach (var w in deleted.Warnings) Debug.LogWarning("[Workshop] delete: " + w);
+                if (deleted.Changed) { bytes = deleted.Bytes; deletedLine = deleted.Details[0]; }
             }
             if ((result == null || !result.Changed) && (torn == null || !torn.Changed) && deletedLine == null && renamedLine == null)
             {
-                // the reports are logged HERE too: the success path logs them only after writing, so "see the console"
-                // used to point at an empty console (2026-12-05, a centreline propeller marked Tear: no file, no reason)
-                if (result != null) { foreach (var w in result.Warnings) Debug.LogWarning("[Workshop] " + w); Debug.Log($"[Workshop] split, nothing written: {string.Join(" | ", result.Details)}"); }
-                if (torn != null) { foreach (var w in torn.Warnings) Debug.LogWarning("[Workshop] tear: " + w); Debug.Log($"[Workshop] tear, nothing written: {string.Join(" | ", torn.Details)}"); }
-                status = "Nothing written — the checked parts produced no split, no tear, nothing was deleted and every part already had a unique name (the reports are in the console)."
-                       + (torn != null ? " Tear cuts a part only where the other side of the centreline shows that piece as a separate island: a part on the centreline (a single propeller, a mast, a funnel) mirrors onto itself and is never cut. Use Plane cut for it." : "");
+                bool reported = deleted?.Warnings.Count > 0;
+                foreach (var (operation, report) in new[] { ("split", result), ("tear", torn) })
+                {
+                    if (report == null) continue;
+                    foreach (var warning in report.Warnings) Debug.LogWarning($"[Workshop] {operation}: {warning}");
+                    if (report.Details.Count > 0)
+                        Debug.Log($"[Workshop] {operation}, nothing written: {string.Join(" | ", report.Details)}");
+                    reported |= report.Warnings.Count > 0 || report.Details.Count > 0;
+                }
+                status = "Nothing written."
+                       + (result != null ? " Split produced no pieces." : "")
+                       + (torn != null ? " Tear produced no pieces." : "")
+                       + (deleted != null ? " No parts were deleted." : "")
+                       + (reported ? " See the Console for details." : "")
+                       + (torn != null && torn.Warnings.Count == 0 && torn.Details.Count > 0
+                           ? "\nTear looks for separate islands across the model's centreline. If the part needs a flat cut, select it and use Plane cut."
+                           : "");
                 return;
             }
             // the ⊕ letters and the marks travel with the output, passed down to the _Part_NNN children — agreed BEFORE anything is written
