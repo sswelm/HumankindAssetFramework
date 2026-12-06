@@ -687,6 +687,20 @@ namespace HumankindAssetFramework.Tests
             Assert.Null(VehicleLabRules.SecondariesScriptRefusal("editor/Tools~/vehicle_rig.py", System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", "Tools~", "vehicle_rig.py"))));
         }
 
+        // 2026-12-06: an older project script ignores secwheels= - the Secondary wheels would stand still and a tread could still wrap them
+        [Fact]
+        public void A_blender_script_from_before_the_Secondary_wheel_role_is_refused_by_name()
+        {
+            const string oldScript = "_tsarg = next((a for a in argv if a.startswith(\"twosided=\")), None)\n";
+            string refusal = VehicleLabRules.SecWheelsScriptRefusal("C:/p/Tools/vehicle_rig.py", oldScript);
+            Assert.Contains("C:/p/Tools/vehicle_rig.py", refusal); Assert.Contains("Secondary wheel", refusal); Assert.Contains("C# Generate backend", refusal);
+            Assert.Null(VehicleLabRules.SecWheelsScriptRefusal("C:/p/Tools/vehicle_rig.py", null));   // unreadable or missing: the run's own error
+            var dir = new System.IO.DirectoryInfo(System.AppContext.BaseDirectory);
+            while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "editor", "Tools~", "vehicle_rig.py"))) dir = dir.Parent;
+            Assert.NotNull(dir);
+            Assert.Null(VehicleLabRules.SecWheelsScriptRefusal("editor/Tools~/vehicle_rig.py", System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", "Tools~", "vehicle_rig.py"))));
+        }
+
         // review of the Gun box (2026-12-03): an older project script loses the breech clearance of a two-sided tube without a word
         [Fact]
         public void A_blender_script_from_before_the_Gun_box_is_refused_by_name()

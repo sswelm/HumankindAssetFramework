@@ -150,6 +150,12 @@ casemate guns like the Jagdpanzer hang off Root; recoil can split the tube onto 
 builds the tread the way the industry's
 "curve/path-based instancing" recipe does, translated to bakeable skeletal form:
 
+A wheel beside the tread that the tread does not wrap - a steering tail wheel behind it (the Mk I heavy tank), a
+half-track's front wheels before it - is marked **Secondary wheel** (2026-12-06), not Wheel: it spins and rolls like a
+wheel but never becomes the tread's sprocket, idler, road wheel or return roller. The tread takes the frontmost wheel on
+its side as the sprocket and the rearmost as the idler, so a Wheel-marked tail wheel became the Mk I's idler and the belt
+path was built round it: the loop came out 18.85 for a 17.3 band and the extra length bunched up at the rear.
+
 1. **Link pitch is measured from the mesh** — circular autocorrelation of the cleat x-positions along the
    bottom run finds the physical link length (Jagdpanzer: 0.498) and its strong sub-grids.
 2. **Long tread edges are subdivided** (shape-preserving midpoint cuts) so the low-poly band can articulate.

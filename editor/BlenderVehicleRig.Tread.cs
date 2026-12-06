@@ -28,7 +28,8 @@ public static partial class BlenderVehicleRig
         public string[] Bones;                      // Bot, Top, RampF, RampR, RampRT, WrapF, WrapR, WrapGF, WrapGR
         public int Front = -1, Rear = -1, RoadF = -1, RoadR = -1;   // cluster indices, -1 for None
         public float[] Centre;                      // the part's world box centre at bone time
-        public double Pitch, Fund;                  // _link_pitch, _link_fund
+        public List<int> SideCls;                   // this track's wheel clusters (_track_cls): its side's that reach into its length
+        public double Pitch, Fund;                 // _link_pitch, _link_fund
         public float[] FDir = { -1f, 0f, 0f }, RDir = { -1f, 0f, 0f }, RtDir = { 1f, 0f, 0f };   // _tread_dirs
         public Dictionary<string, double> BandRot = new Dictionary<string, double>(StringComparer.Ordinal);   // _band_rot by wrap bone
         public bool Skinned;                        // the skinning ran (a part the scene no longer holds never does)
@@ -138,9 +139,7 @@ public static partial class BlenderVehicleRig
         checkpoint?.Invoke();
 
         // ---- the regions
-        bool sidePos = tc[1] >= 0;
-        var sideCls = Enumerable.Range(0, clusters.Count).Where(k => (clusters[k].c[1] >= 0) == sidePos).ToList();
-        if (sideCls.Count == 0) sideCls = Enumerable.Range(0, clusters.Count).ToList();
+        var sideCls = t.SideCls;   // this track's wheels, chosen at bone time (vehicle_rig.py _track_cls)
         string sprb = hasF ? wrapfb : botb, idlb = hasR ? wraprb : botb;
         int roadF = t.RoadF, roadR = t.RoadR;
         float[] RimDir(int ca, int cb, double asign, double bsign)

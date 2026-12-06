@@ -1095,6 +1095,20 @@ twosided_names = namelist(_tsarg[9:]) if _tsarg is not None and _tsarg[9:].strip
 _ts_unmarked_arg = next((a for a in argv if a.startswith("twosidedunmarked=")), None)
 _ts_unmarked_spec = _ts_unmarked_arg[len("twosidedunmarked="):] if _ts_unmarked_arg is not None else ""
 twosided_unmarked = set(namelist(_ts_unmarked_spec)) if _ts_unmarked_spec.strip() else set()
+# SECONDARY WHEELS (tagged, 2026-12-06, user: "an extra group called secondary wheel, which rotate like a wheel but are
+# ignored for the track"): wheels beside a tread that the tread must never wrap - the Mk I heavy tank's steering tail
+# wheels a metre behind its tracks, a half-track's front wheels before them. As the rearmost (or frontmost) wheel on its
+# side such a wheel became the tread's idler (or sprocket): the belt path was built round it and the loop came out
+# 1.5 units too long on the Mk I. They are wheels in everything else - one bone per cluster, the spin, the rolling-contact
+# speed, the wheel reduce dial -, so their names join wheel_names here; a cluster made of them alone is flagged and left
+# out of every tread's wheels (_track_wheel_clusters, the static-tracks carriers). The tag carries the names file and is
+# sent only when a part is marked, so an unmarked recipe's argument line is unchanged.
+#   secwheels=@<names file>
+_swarg = next((a for a in argv if a.startswith("secwheels=")), None)
+secwheel_names = namelist(_swarg[10:]) if _swarg is not None and _swarg[10:].strip() else []
+for _n in secwheel_names:   # after the wheels, once each (a name the Wheel role also lists stays a Wheel's)
+    if _n not in wheel_names:
+        wheel_names.append(_n)
 # SAIL IDLE FOLD (argv[71], 2026-09-09, vanilla-parity request): "1" = at idle the canvas FOLDS at the yard
 # (visible bundled sail, like the vanilla triaconter's brailed-up cloth) instead of the 180-degree strike below
 # the keel. ROTATION-ONLY by construction: the canvas is band-skinned to a Sail->SailF1->SailF2 chain and the
@@ -1992,6 +2006,14 @@ for m, c, s, wn in wheel_info:
         clusters.append({"m": m, "c": c, "s": s, "names": [wn]})
     else:
         home["names"].append(wn)
+# a wheel made of Secondary wheel parts alone carries no tread (see secwheels= above); one shard of another role in its
+# cluster keeps it a tread's wheel
+if secwheel_names:
+    _sw_set = set(secwheel_names)
+    for cl in clusters:
+        cl["offtrack"] = all(n in _sw_set for n in cl["names"])
+    print("VEHICLE secondary wheels: %d of %d wheel(s) spin but carry no tread: %s"
+          % (sum(1 for cl in clusters if cl["offtrack"]), len(clusters), ", ".join(cl["names"][0] for cl in clusters if cl["offtrack"])))
 
 # ROTOR / TAIL ROTOR: each group fuses to ONE hub bone at its COMBINED-bbox centre (the mast), NOT by proximity —
 # a rotor's blades are far apart but must revolve as one disc. Axle = the group's thinnest combined extent, which is
@@ -2369,14 +2391,21 @@ for _ti, _tn in enumerate(trail_names):
 # vanilla pair/impair recipe in full. Use SMALL Spin degrees (~one sprocket tooth, 30°) so the advance ≈ one
 # link pitch. Requires the animated bake with `Keep bone translations` ON (conversion path).
 track_infos = []   # (partName, sideBotBone, sideTopBone, frontCluster, rearCluster)
+# THE TREAD'S OWN WHEELS: this side's wheels, the Secondary wheels left out (secwheels= above; 2026-12-06, the Mk I's
+# tail wheels were its idlers); no wheel on this side keeps every tread wheel, as before. Kept per track and read again
+# by the skinning below (_track_cls).
+_track_cls = {}
+def _track_wheel_clusters(tc, cls):
+    own = [cl for cl in cls if not cl.get("offtrack")]
+    side = [cl for cl in own if (cl["c"].y >= 0) == (tc.y >= 0)]
+    return side or own
 for i, tn in enumerate(track_names):
     o = find(tn)
     c, s = world_bbox(o)
     side = "L" if c.y >= 0 else "R"
-    # this side's wheel clusters -> frontmost = sprocket, rearmost = idler (wrap carriers)
-    side_cls = [cl for cl in clusters if (cl["c"].y >= 0) == (c.y >= 0)]
-    if not side_cls:
-        side_cls = clusters
+    # this track's wheel clusters -> frontmost = sprocket, rearmost = idler (wrap carriers)
+    side_cls = _track_wheel_clusters(c, clusters)
+    _track_cls[tn] = side_cls
     front_cl = max(side_cls, key=lambda cl: cl["c"].x) if side_cls else None
     rear_cl = min(side_cls, key=lambda cl: cl["c"].x) if side_cls else None
     names = []
@@ -2844,7 +2873,7 @@ for o in objs:
         # naturally match — sprocket/idler wraps rotate with those wheels; the DIAGONAL RAMPS between them and
         # the first/last ROAD wheel slide along their own slope; top/bottom straights shuttle horizontally.
         # (v3's every-wheel carriers created shear boundaries mid-run — reverted.)
-        _side_cls = [cl for cl in clusters if (cl["c"].y >= 0) == (_tc.y >= 0)] or clusters
+        _side_cls = _track_cls[_tn]   # this track's wheels: its side's, no Secondary wheel (see _track_wheel_clusters)
         # wrap arcs ride the DEDICATED wrap bones (small tread quantum), never the visible wheel bones
         _sprb = _wrapfb if _fcl is not None else _botb
         _idlb = _wraprb if _rcl is not None else _botb
@@ -3922,7 +3951,7 @@ for _j5 in _link_jobs.values():
 # that actually HAVE (static) tracks: a wheeled car's front/rear wheels are ordinary rollers, not carriers.
 if had_static_tracks and not _wrap_carrier_idx and clusters:
     for _side_pos in (True, False):
-        _scls = [cl for cl in clusters if (cl["c"].y >= 0) == _side_pos]
+        _scls = [cl for cl in clusters if (cl["c"].y >= 0) == _side_pos and not cl.get("offtrack")]   # Secondary wheels carry no tread
         if not _scls:
             continue
         _fcl = max(_scls, key=lambda cl: cl["c"].x)

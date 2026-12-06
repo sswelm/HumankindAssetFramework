@@ -99,6 +99,7 @@ axle disagreement, unpaired wheels, turret outliers, and visible interior geomet
 | **Rotor** | Main rotor group; fused to one hub and spun about the mast axis. |
 | **Tail rotor** (`L`) | Tail fan group; fused to one hub with its own lateral axle and trim controls. |
 | **Caterpillar** (`C`) | Tread loop; enables the path-instanced rigid-link controls. |
+| **Secondary wheel** | A wheel beside a tread that the tread never wraps: the Mk I's steering tail wheels behind its tracks, a half-track's front wheels before them. It spins exactly like a **Wheel** (its own bone, the rolling speed, the Wheel reduce dial) but is never a tread's sprocket, idler, road wheel or return roller - left as Wheel, the rearmost or frontmost wheel on a side becomes the tread's idler or sprocket and the belt is built round it (on the Mk I the track came out 1.5 units too long and bunched up at the rear). The Console lists them: `VEHICLE secondary wheels: N of M wheel(s) spin but carry no tread`. Dropdown only. |
 | **Gun** (`G`) | Barrel assembly on the Gun bone; rides the Turret when one exists. Optional **Gun reduce (%)** dial (CAD barrels are turned from dense rings for what reads as a tube; welded within each material, then collapsed, before the Gun bone is measured). |
 | **Cradle** | Gun support that elevates with the tube but remains fixed during recoil. |
 | **Muzzle** | Muzzle brake/flash-hider; refines the measured muzzle end and follows the tube (`Gun`, or `Barrel` when recoil creates that split). |

@@ -34,6 +34,7 @@ public static partial class BlenderVehicleRig
     public sealed class RigState
     {
         public List<(double m, float[] c, float[] sz, List<string> names, float[] axle, bool rotor, bool tail)> Clusters;
+        public HashSet<int> OffTrack = new HashSet<int>();   // the Secondary wheels' clusters (cl["offtrack"]): they carry no tread
         public List<string> ClusterBones = new List<string>();
         public List<BlenderRigAnim.SceneObject> Objs;
         public BlenderRigAnim.SceneObject Arm;
@@ -416,7 +417,7 @@ public static partial class BlenderVehicleRig
         {
             foreach (bool sidePos in new[] { true, false })
             {
-                var scls = Enumerable.Range(0, clusters.Count).Where(i => (clusters[i].c[1] >= 0) == sidePos).ToList();
+                var scls = Enumerable.Range(0, clusters.Count).Where(i => (clusters[i].c[1] >= 0) == sidePos && !st.OffTrack.Contains(i)).ToList();   // Secondary wheels carry no tread
                 if (scls.Count == 0) continue;
                 int fcl = scls[0], rcl = scls[0];
                 foreach (int i in scls) { if (clusters[i].c[0] > clusters[fcl].c[0]) fcl = i; if (clusters[i].c[0] < clusters[rcl].c[0]) rcl = i; }

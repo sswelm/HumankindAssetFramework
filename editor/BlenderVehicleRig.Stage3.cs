@@ -113,6 +113,16 @@ public static partial class BlenderVehicleRig
             else clusters[home].names.Add(wn);
         }
         if (clusters.Count > 0) Note(s, "wheel clusters");
+        // the Secondary wheels (vehicle_rig.py cl["offtrack"], 2026-12-06): a wheel made of secwheels= parts alone carries no tread
+        var offTrack = new HashSet<int>();
+        if (a.Names.TryGetValue("secwheels", out var secWheels) && secWheels.Count > 0)
+        {
+            var swSet = new HashSet<string>(secWheels, StringComparer.Ordinal);
+            for (int k = 0; k < clusters.Count; k++) if (clusters[k].names.All(swSet.Contains)) offTrack.Add(k);
+            s.Logs3.Add("VEHICLE secondary wheels: " + offTrack.Count + " of " + clusters.Count + " wheel(s) spin but carry no tread: "
+                        + string.Join(", ", Enumerable.Range(0, clusters.Count).Where(offTrack.Contains).Select(k => clusters[k].names[0])));
+            Note(s, "secondary wheels");
+        }
 
         // ---- ROTOR / TAIL ROTOR (d4, vehicle_rig.py 1545-1608): each group ONE cluster after the wheels, its axle precomputed
         foreach (var (role, isTail) in new[] { ("rotors", false), ("tailrotors", true) })
@@ -453,9 +463,11 @@ public static partial class BlenderVehicleRig
             var o = Find(liveTracks[i]); if (o == null) return;
             WorldBbox(o, out var c, out var sz);
             bool pos = c[1] >= 0; string side = pos ? "L" : "R";
-            var sideCls = Enumerable.Range(0, clusters.Count).Where(k => (clusters[k].c[1] >= 0) == pos).ToList();
-            if (sideCls.Count == 0) sideCls = Enumerable.Range(0, clusters.Count).ToList();
-            var ti = new TrackInfo { Part = liveTracks[i], Centre = (float[])c.Clone(), Bones = new string[9] };
+            // the tread's own wheels (vehicle_rig.py _track_wheel_clusters): this side's, the Secondary wheels left out; none on this side keeps them all
+            var ownCls = Enumerable.Range(0, clusters.Count).Where(k => !offTrack.Contains(k)).ToList();
+            var sideCls = ownCls.Where(k => (clusters[k].c[1] >= 0) == pos).ToList();
+            if (sideCls.Count == 0) sideCls = ownCls;
+            var ti = new TrackInfo { Part = liveTracks[i], Centre = (float[])c.Clone(), Bones = new string[9], SideCls = sideCls };
             foreach (int k in sideCls)   // max / min by the centre's x: the first on a tie
             {
                 if (ti.Front < 0 || clusters[k].c[0] > clusters[ti.Front].c[0]) ti.Front = k;
@@ -954,7 +966,7 @@ public static partial class BlenderVehicleRig
         // what stage 4 reads: the clusters and their bones, the joined meshes (objs = joined), the branches a later part ports
         var rs = new RigState
         {
-            Clusters = clusters, Objs = groups.Select(g => g.members[0]).ToList(), Arm = armObj, BodyBone = bodyBone,
+            Clusters = clusters, OffTrack = offTrack, Objs = groups.Select(g => g.members[0]).ToList(), Arm = armObj, BodyBone = bodyBone,
             OarBones = oarParts.Count > 0 ? boneNames.Count(n => n.StartsWith("Oar_", StringComparison.Ordinal)) : 0,
             TrailBones = boneNames.Count(n => n.StartsWith("Trail_", StringComparison.Ordinal)),
             SailClip = sailFound.Count > 0, FlagClip = flagFound.Count > 0, Recoil = boneNames.Contains("RecoilArm"),

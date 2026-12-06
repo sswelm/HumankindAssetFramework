@@ -322,9 +322,36 @@ public class VehicleRigArgsTests
         Assert.Equal(42.5f, r.args.secondariesReducePct);
         Assert.Equal(expected ? new[] { "Casemate gun" } : new string[0], VehicleRigArgLine.NamesOf(r, "secondaries"));
         Assert.Equal(28, VehicleRigArgLine.RoleOfNamesFile["secondaries"]);
-        Assert.Equal("secondaries", VehicleRigArgLine.NamesRoles[VehicleRigArgLine.NamesRoles.Length - 1]);   // appended last: every older names file keeps its place
+        Assert.Equal("secondaries", VehicleRigArgLine.NamesRoles[VehicleRigArgLine.NamesRoles.Length - 2]);   // appended in turn: every older names file keeps its place
         // a recipe saved before the role existed has no key: the dial is 0
         Assert.Equal(0f, VehicleRigArgLine.RigArgsFromRecipe("{\"srcFile\":\"D:/m/a.glb\",\"outGlb\":\"D:/m/a_Spin.glb\",\"frames\":15,\"parts\":[]}").args.secondariesReducePct);
+    }
+
+    // 2026-12-06, the Secondary wheel role (user: "an extra group called secondary wheel, which rotate like a wheel but are ignored for
+    // the track"): its names file travels as secwheels= only when a part is marked, after twosided= - every other recipe keeps its line.
+    [Fact]
+    public void The_secwheels_tag_is_sent_only_when_a_part_is_marked()
+    {
+        var a = Sample();
+        Assert.DoesNotContain(VehicleRigArgLine.RigArgv(a), x => x.value.StartsWith("secwheels="));
+        a.secWheelsMarked = true; a.twoSidedFile = "C:/p/ship_twosidedparts.txt"; a.treadMode = 1;
+        var t = VehicleRigArgLine.RigArgv(a).ToList();
+        int two = t.FindIndex(x => x.value.StartsWith("twosided=")), sec = t.FindIndex(x => x.value.StartsWith("secwheels="));
+        Assert.Equal(("secwheels=@C:/p/ship_secwheels.txt", true), t[sec]);
+        Assert.Equal(two + 1, sec);
+        Assert.Equal("treadmode=links", t[sec + 1].value);
+    }
+
+    [Theory]
+    [InlineData(29, true)][InlineData(1, false)][InlineData(28, false)]
+    public void A_recipe_with_a_Secondary_wheel_part_asks_for_the_tag_and_keeps_it_out_of_the_wheels_file(int role, bool expected)
+    {
+        var r = VehicleRigArgLine.RigArgsFromRecipe("{\"srcFile\":\"D:/m/a.glb\",\"outGlb\":\"D:/m/a_Spin.glb\",\"frames\":15,\"parts\":[{\"name\":\"Road\",\"role\":1},{\"name\":\"Tail\",\"role\":" + role + "}]}");
+        Assert.Equal(expected, r.args.secWheelsMarked);
+        Assert.Equal(expected ? new[] { "Tail" } : new string[0], VehicleRigArgLine.NamesOf(r, "secwheels"));
+        Assert.Equal(role == 1 ? new[] { "Road", "Tail" } : new[] { "Road" }, VehicleRigArgLine.NamesOf(r, "wheels"));   // one role per part: the script adds them to its wheels
+        Assert.Equal(29, VehicleRigArgLine.RoleOfNamesFile["secwheels"]);
+        Assert.Equal("secwheels", VehicleRigArgLine.NamesRoles[VehicleRigArgLine.NamesRoles.Length - 1]);   // appended last
     }
 
     [Theory]
@@ -432,7 +459,7 @@ public class VehicleRigArgsTests
         string window = System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", "VehicleLabWindow.cs"));
         // the window's Role enum, whose ints the reader's table holds
         var roleNames = System.Text.RegularExpressions.Regex.Match(window, @"enum Role \{([^}]*)\}").Groups[1].Value.Split(',').Select(x => x.Trim()).ToArray();
-        Assert.Equal("Deck", roleNames[27]); Assert.Equal("Secondaries", roleNames[28]); Assert.Equal("Gun", roleNames[7]);
+        Assert.Equal("Deck", roleNames[27]); Assert.Equal("Secondaries", roleNames[28]); Assert.Equal("SecondaryWheel", roleNames[29]); Assert.Equal("Gun", roleNames[7]);
         foreach (var (key, role) in VehicleRigArgLine.TwoSidedGroups)
         {
             Assert.Contains(key + " = " + key + ",", window);                                        // BuildRecipe: the field into the recipe
@@ -458,6 +485,11 @@ public class VehicleRigArgsTests
         Assert.Contains("{ \"secondaries\", secondariesFile },", window);
         Assert.Contains("secondariesMarked = ActiveParts.Any(p => p.role == Role.Secondaries),", window);
         Assert.Contains("r == Role.Secondaries ? secondariesReducePct : 0f;", window);   // ReduceDialOf: the part list's column and the ADD refusal read it
+        // the Secondary wheel role: its names file written and handed over, its tag asked for, a spinner the Lab counts as a wheel
+        Assert.Contains("File.WriteAllLines(secWheelsFile, src.Where(p => p.role == Role.SecondaryWheel).Select(p => p.name).ToArray());", window);
+        Assert.Contains("{ \"secwheels\", secWheelsFile },", window);
+        Assert.Contains("secWheelsMarked = ActiveParts.Any(p => p.role == Role.SecondaryWheel),", window);
+        Assert.Contains("static bool IsSpinner(Role r) => r == Role.Wheel || r == Role.SecondaryWheel ||", window);
     }
 
 }

@@ -5,6 +5,20 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Vehicle Lab: a Secondary wheel role** (2026-12-06, the Mk I heavy tank; user: "an extra group called secondary wheel,
+  which rotate like a wheel but are ignored for the track"; "also very useful for half tracks"). A tread takes the frontmost
+  wheel on its side as its sprocket and the rearmost as its idler. The Mk I's steering tail wheels stand a metre behind its
+  tracks: marked Wheel, the tail wheel became the idler, the belt was built round it (18.85 for a 17.3 track) and the extra
+  length bunched up across the hull's rear; a half-track's front wheels do the same at the front. **Secondary wheel**
+  (dropdown) marks such a wheel.
+  - It is a wheel in everything else: its own bone, the spin, the rolling-contact speed on the ground, the Wheel reduce
+    dial. A tread never uses it as its sprocket, idler, road wheel or return roller, and neither do Static tracks.
+  - The Console lists them: `VEHICLE secondary wheels: N of M wheel(s) spin but carry no tread: <parts>`. A wheel made
+    of Secondary wheel parts alone counts; one part of another role in its cluster keeps it a tread's wheel.
+  - Both Generate backends do it. A project's own copy of `vehicle_rig.py` from before the role is refused by name with
+    the Blender backend: it would ignore the role, so the wheels would not spin and the tread could still wrap them.
+  - A recipe without the role keeps its argument line (the `secwheels=` tag is sent only when a part is marked).
+
 - **Model Workshop: the plane cut lies at any angle** (2026-12-05, the Dragonne's propellers; user: "I can currently
   only cut on a X, Y or Z axis and not diagonally when in this case the propeller is angled"). The flat-plane rule
   gains a fourth axis, **Along the part**: square to the part's long axis (the principal direction of its surface,

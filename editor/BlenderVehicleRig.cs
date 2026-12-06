@@ -22,6 +22,7 @@ public static partial class BlenderVehicleRig
     /// <summary>Why a job whose Two-sided names file cannot be read is left to Blender: the script dies of Python's own
     /// error there, which is not modelled for this tag.</summary>
     public const string TwoSidedLeave = "the Two-sided role (twosided=): a names file that cannot be read";
+    public const string SecWheelsLeave = "the Secondary wheel role (secwheels=): a names file that cannot be read";
     public sealed class Args
     {
         public string Mode = "rig", Input = "", OutGlb = "", PreviewFbx = "";
@@ -252,6 +253,16 @@ public static partial class BlenderVehicleRig
             try { unmarkedTwoSided.UnionWith(NameList(unmarked.Substring(unmarkedTag.Length))); }
             catch (Exception e) when (NamesFileException(e)) { a.Unsupported = TwoSidedLeave; }
         }
+        // secwheels=@<names file> (2026-12-06, the Secondary wheel role): `namelist(arg[10:]) if arg[10:].strip() else []`, right after
+        // twosidedunmarked=; the names join the wheels after them, once each - a cluster of them alone carries no tread (Stage3 OffTrack)
+        a.Names["secwheels"] = new List<string>();
+        string sec = argv.FirstOrDefault(x => x.StartsWith("secwheels=", StringComparison.Ordinal));
+        if (sec != null && PyNonBlank(sec.Substring(10)) && a.NamesDie == null && a.Unsupported == null && a.TagError == null)
+        {
+            try { a.Names["secwheels"] = NameList(sec.Substring(10)); }
+            catch (Exception e) when (NamesFileException(e)) { a.Unsupported = SecWheelsLeave; }
+        }
+        foreach (var n in a.Names["secwheels"]) if (!a.Names["wheels"].Contains(n)) a.Names["wheels"].Add(n);
         foreach (var kv in a.Names)
         {
             if (kv.Key == "ignore" || kv.Key == "default" || (kv.Key == "tracks" && a.TracksStatic)) continue;
