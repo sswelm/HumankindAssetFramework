@@ -168,8 +168,8 @@ public static partial class GlbDisconnectedParts
         // Power iteration on a 3x3 covariance; with a non-zero (ox,oy,oz) every step (seed included) is projected
         // orthogonal to it, so the iteration converges to the dominant eigenvector of the orthogonal subspace
         // (= PC2 when given PC1). Returns the variance along the converged direction (Rayleigh quotient).
-        static double PowerIterate(double[,] c, double sx, double sy, double sz, double ox, double oy, double oz,
-                                   out double vx, out double vy, out double vz)
+        public static double PowerIterate(double[,] c, double sx, double sy, double sz, double ox, double oy, double oz,
+                                          out double vx, out double vy, out double vz, int iterations = 24)
         {
             bool ortho = ox != 0 || oy != 0 || oz != 0;
             vx = sx; vy = sy; vz = sz;
@@ -187,7 +187,7 @@ public static partial class GlbDisconnectedParts
             double len = Math.Sqrt(vx * vx + vy * vy + vz * vz);
             if (len < 1e-12) { vx = 1; vy = 0; vz = 0; len = 1; }
             vx /= len; vy /= len; vz /= len;
-            for (int i = 0; i < 24; i++)
+            for (int i = 0; i < iterations; i++)
             {
                 double nx = c[0, 0] * vx + c[0, 1] * vy + c[0, 2] * vz;
                 double ny = c[1, 0] * vx + c[1, 1] * vy + c[1, 2] * vz;
@@ -1385,6 +1385,114 @@ public static partial class GlbDisconnectedParts
         return CutNode(source, nodeIndex,
             (pa, pb, pc) => (pa[axis] + pb[axis] + pc[axis]) / 3.0 >= planeValue,
             "plane cut on axis " + "XYZ"[axis] + " at " + planeValue.ToString("0.###"));
+    }
+
+    // ANY-ANGLE PLANE (2026-12-05, user: "I can currently only cut on a X, Y or Z axis and not diagonally when in this
+    // case the propeller is angled"): the same whole-triangle rule with the plane's normal free. A triangle goes to
+    // _CutA when its centroid's height along the unit normal is at or above planeValue. PlaneSideA is the ONE judge:
+    // the preview feeds it ExtractPart's float positions, this writer the same float-snapped coordinates, so what
+    // shows yellow is what _CutA gets. The axis overload above stays as it was: an axis cut with no lean takes it,
+    // and its outputs and settings identity are unchanged.
+    public static Result CutNodeByPlane(byte[] source, int nodeIndex, double[] normal, double planeValue)
+    {
+        double[] n = UnitVector(normal);
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        return CutNode(source, nodeIndex,
+            (pa, pb, pc) => PlaneSideA(pa.X, pa.Y, pa.Z, pb.X, pb.Y, pb.Z, pc.X, pc.Y, pc.Z, n, planeValue),
+            string.Format(inv, "plane cut along ({0:0.###}, {1:0.###}, {2:0.###}) at {3:0.###}", n[0], n[1], n[2], planeValue));
+    }
+
+    public static bool PlaneSideA(double ax, double ay, double az, double bx, double by, double bz, double cx, double cy, double cz, double[] n, double planeValue)
+        => ProjectCentroid(ax, ay, az, bx, by, bz, cx, cy, cz, n) >= planeValue;
+
+    static double ProjectCentroid(double ax, double ay, double az, double bx, double by, double bz, double cx, double cy, double cz, double[] n)
+        => (ax + bx + cx) / 3.0 * n[0] + (ay + by + cy) / 3.0 * n[1] + (az + bz + cz) / 3.0 * n[2];
+
+    public static double[] UnitVector(double[] v)
+    {
+        if (v == null || v.Length != 3) throw new ArgumentException("A plane normal has three components.", nameof(v));
+        double len = Math.Sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        if (!(len > 1e-12) || double.IsInfinity(len)) throw new ArgumentException("The plane normal has no direction.", nameof(v));
+        // Keep a preview's already normalized components when its length differs from 1 only by rounding.
+        if (Math.Abs(len - 1.0) <= 4.440892098500626e-16) len = 1.0;
+        return new[] { v[0] / len, v[1] / len, v[2] / len };
+    }
+
+    // Where a part's triangle centroids lie along a direction, by PlaneSideA's own arithmetic: the range the Position
+    // slider spans for a tilted plane. Vertices would not do: a face lying square to the normal at the bottom has a
+    // centroid that rounds a hair under its corners, and 0 % then showed it grey.
+    public static void ProjectedRange(float[] positions, int[] triangles, double[] n, out double lo, out double hi)
+    {
+        lo = double.PositiveInfinity; hi = double.NegativeInfinity;
+        for (int t = 0; t + 2 < triangles.Length; t += 3)
+        {
+            int a = triangles[t] * 3, b = triangles[t + 1] * 3, c = triangles[t + 2] * 3;
+            double d = ProjectCentroid(positions[a], positions[a + 1], positions[a + 2], positions[b], positions[b + 1], positions[b + 2],
+                                       positions[c], positions[c + 1], positions[c + 2], n);
+            if (d < lo) lo = d; if (d > hi) hi = d;
+        }
+    }
+
+    // The principal axis of the surface, weighted by area. The largest component is positive so the preview and output
+    // use a consistent sign. A part with no area has no axis.
+    public static double[] LongAxis(float[] positions, int[] triangles)
+    {
+        if (triangles.Length < 3) return null;
+        Vec3 Point(int index)
+        {
+            int i = triangles[index] * 3;
+            return new Vec3 { X = positions[i], Y = positions[i + 1], Z = positions[i + 2] };
+        }
+        Vec3 origin = Point(0), mean = default;
+        double totalArea = 0;
+        var areas = new double[triangles.Length / 3];
+        for (int t = 0; t < areas.Length; t++)
+        {
+            Vec3 a = FSub(Point(3 * t), origin), b = FSub(Point(3 * t + 1), origin), c = FSub(Point(3 * t + 2), origin);
+            double area = 0.5 * FLen(FCross(FSub(b, a), FSub(c, a)));
+            areas[t] = area;
+            totalArea += area;
+            mean = FAdd(mean, FScale(FAdd(FAdd(a, b), c), area / 3.0));
+        }
+        if (!(totalArea > 0) || double.IsInfinity(totalArea)) return null;
+        mean = FAdd(origin, FScale(mean, 1.0 / totalArea));
+        var cov = new double[3, 3];
+        void Accumulate(Vec3 a, Vec3 b, double area)
+        {
+            Vec3 d = FScale(FAdd(a, b), 0.5);
+            cov[0, 0] += area * d.X * d.X; cov[0, 1] += area * d.X * d.Y; cov[0, 2] += area * d.X * d.Z;
+            cov[1, 1] += area * d.Y * d.Y; cov[1, 2] += area * d.Y * d.Z; cov[2, 2] += area * d.Z * d.Z;
+        }
+        // Three equally weighted edge midpoints integrate the quadratic moments over each triangle exactly.
+        for (int t = 0; t < areas.Length; t++)
+        {
+            Vec3 a = FSub(Point(3 * t), mean), b = FSub(Point(3 * t + 1), mean), c = FSub(Point(3 * t + 2), mean);
+            double weight = areas[t] / 3.0;
+            Accumulate(a, b, weight);
+            Accumulate(b, c, weight);
+            Accumulate(c, a, weight);
+        }
+        double scale = Math.Max(cov[0, 0], Math.Max(cov[1, 1], cov[2, 2]));
+        if (!(scale > 0) || double.IsInfinity(scale)) return null;
+        cov[1, 0] = cov[0, 1]; cov[2, 0] = cov[0, 2]; cov[2, 1] = cov[1, 2];
+        for (int i = 0; i < 3; i++)
+            for (int j = 0; j < 3; j++)
+                cov[i, j] /= scale;
+        // At least one coordinate axis has a component in the dominant direction.
+        double[] v = null;
+        double best = 0;
+        for (int axis = 0; axis < 3; axis++)
+        {
+            double variance = Component.PowerIterate(cov, axis == 0 ? 1 : 0, axis == 1 ? 1 : 0, axis == 2 ? 1 : 0,
+                                                     0, 0, 0, out double x, out double y, out double z, iterations: 500);
+            if (variance <= best) continue;
+            best = variance;
+            v = new[] { x, y, z };
+        }
+        if (v == null) return null;
+        int big = Math.Abs(v[0]) >= Math.Abs(v[1]) ? (Math.Abs(v[0]) >= Math.Abs(v[2]) ? 0 : 2) : (Math.Abs(v[1]) >= Math.Abs(v[2]) ? 1 : 2);
+        if (v[big] < 0) { v[0] = -v[0]; v[1] = -v[1]; v[2] = -v[2]; }
+        return UnitVector(v);
     }
 
     // FACING CUT (the Bremen deck, round 2): the deck is HORIZONTAL and the bow plating is not — no flat plane

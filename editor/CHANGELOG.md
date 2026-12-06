@@ -5,6 +5,20 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Model Workshop: the plane cut lies at any angle** (2026-12-05, the Dragonne's propellers; user: "I can currently
+  only cut on a X, Y or Z axis and not diagonally when in this case the propeller is angled"). The flat-plane rule
+  gains a fourth axis, **Along the part**: square to the part's long axis (the principal direction of its surface,
+  area-weighted, so a dense propeller hub does not outvote a long plain shaft). It also gains two **Lean** sliders
+  that tip the plane from square to any angle (toward the other two world axes, or up/down and sideways for the
+  long axis). Position runs between the part's ends along the tipped normal. The preview and the writer judge each
+  triangle by one shared rule on the same float coordinates, so yellow is still exactly `_CutA`. An axis cut with no
+  lean writes the same bytes as before and keeps its old settings identity, so existing outputs keep their marks.
+- **Model Workshop: Split says why it wrote nothing** (2026-12-05, the same propellers marked Tear). When the checked
+  parts produced no split, no tear and no deletion, the status pointed at "warnings in the console" that were only
+  logged after a write. Now that path logs the split's and the tear's warnings and details (and the deletion's
+  warnings). The status reads *Nothing written*, names what produced nothing (Split, Tear, deletion), and points at
+  the Console only when something was logged there. When Tear ran cleanly and cut nothing, it adds that Tear looks
+  for separate islands across the model's centreline, and that a part needing a flat cut takes Plane cut.
 - **Model Workshop: "Fix z-fighting" is ticked per fuse group** (2026-12-05, the Sultanhisar torpedo boat; user:
   "something is going seriously wrong in the fuse step with the railing", then "we need to apply the Z fighting more
   targeted on a selection group rather than globally"). The window-wide box lifted, in the railing group (313 parts),

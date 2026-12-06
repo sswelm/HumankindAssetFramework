@@ -275,6 +275,166 @@ public class GlbPlaneCutTests
         Assert.Equal(5.0, geo.Max[2], 3);
     }
 
+    // ---- ANY-ANGLE PLANE (2026-12-05, the angled propeller shaft: "I can currently only cut on a X, Y or Z axis") ----
+
+    [Fact]
+    public void A_diagonal_plane_takes_what_no_axis_plane_at_that_place_takes()
+    {
+        // Strip centroids (x,y): (1/3,1/3) (2/3,2/3) (4/3,1/3) (5/3,2/3). Along (1,1)/sqrt2 they sit at 0.47 0.94 1.18 1.65,
+        // so a diagonal plane at 0.8 takes three; the X plane at 0.8 takes the two right-hand ones.
+        byte[] source = BuildGlb(Strip);
+        double r = Math.Sqrt(0.5);
+        var diag = GlbDisconnectedParts.CutNodeByPlane(source, 0, new[] { 1.0, 1.0, 0.0 }, 0.8);   // not unit on purpose: the cut normalises
+        JObject root = ReadJson(diag.Bytes); var nodes = (JArray)root["nodes"];
+        Assert.Equal(3, TriangleCount(root, (JObject)nodes[1]));
+        Assert.Equal(1, TriangleCount(root, (JObject)nodes[2]));
+        root = ReadJson(GlbDisconnectedParts.CutNodeByPlane(source, 0, 0, 0.8).Bytes); nodes = (JArray)root["nodes"];
+        Assert.Equal(2, TriangleCount(root, (JObject)nodes[1]));   // premise: the axis plane at the same value differs
+        Assert.Contains("(0.707, 0.707, 0)", diag.Details[0]);
+        Assert.Equal(r, GlbDisconnectedParts.UnitVector(new[] { 3.0, 3.0, 0.0 })[0], 15);
+        Assert.Throws<ArgumentException>(() => GlbDisconnectedParts.CutNodeByPlane(source, 0, new[] { 0.0, 0.0, 0.0 }, 0.8));
+    }
+
+    [Fact]
+    public void A_normal_along_a_world_axis_writes_the_axis_cut_byte_for_byte()
+    {
+        byte[] source = BuildGlb(Facing, translationY: 0.1);
+        for (int axis = 0; axis < 3; axis++)
+        {
+            var geo = GlbDisconnectedParts.ExtractPart(source, 0);
+            var n = new double[3]; n[axis] = 1;
+            foreach (double plane in new[] { geo.Min[axis], (geo.Min[axis] + geo.Max[axis]) / 2, 1.0, 2.0 })
+            {
+                var byAxis = GlbDisconnectedParts.CutNodeByPlane(source, 0, axis, plane);
+                var byNormal = GlbDisconnectedParts.CutNodeByPlane(source, 0, n, plane);
+                Assert.Equal(byAxis.Changed, byNormal.Changed);
+                if (byAxis.Changed) Assert.Equal(byAxis.Bytes, byNormal.Bytes);
+            }
+        }
+    }
+
+    [Fact]
+    public void The_preview_rule_and_the_writer_agree_on_a_tilted_plane_including_its_ends()
+    {
+        // ExtractPart's float positions through PlaneSideA (the preview) against the written _CutA, for tilted normals, a
+        // parent chain and the 0.1 translation whose float rounds above its double; at 0 % every face shows yellow and
+        // the writer must refuse, as it does for the axis cut.
+        foreach (byte[] source in new[] { BuildGlb(Facing, translationY: 0.1), BuildGlb(Strip, underParent: true) })
+        {
+            int node = ((JArray)ReadJson(source)["nodes"]).Count - 1;
+            var geo = GlbDisconnectedParts.ExtractPart(source, node);
+            foreach (double[] baseDir in new[] { new[] { 0.0, 1.0, 0.0 }, new[] { 1.0, 0.0, 0.0 }, new[] { 0.3, 0.8, -0.5 } })
+                foreach (var (leanA, leanB) in new[] { (0.0, 0.0), (30.0, 0.0), (-17.5, 41.0), (90.0, 0.0) })
+                {
+                    double[] n = WorkshopRules.LeanNormal(baseDir, leanA, leanB, out _, out _);
+                    GlbDisconnectedParts.ProjectedRange(geo.Positions, geo.Triangles, n, out double lo, out double hi);
+                    foreach (double pct in new[] { 0.0, 0.25, 0.5, 0.75, 1.0 })
+                    {
+                        double plane = lo + (hi - lo) * pct;
+                        int shown = 0;
+                        for (int t = 0; t < geo.Triangles.Length; t += 3)
+                        {
+                            int a = geo.Triangles[t] * 3, b = geo.Triangles[t + 1] * 3, c = geo.Triangles[t + 2] * 3;
+                            float[] p = geo.Positions;
+                            if (GlbDisconnectedParts.PlaneSideA(p[a], p[a + 1], p[a + 2], p[b], p[b + 1], p[b + 2], p[c], p[c + 1], p[c + 2], n, plane)) shown++;
+                        }
+                        var result = GlbDisconnectedParts.CutNodeByPlane(source, node, n, plane);
+                        int total = geo.Triangles.Length / 3;
+                        if (pct == 0.0) Assert.Equal(total, shown);   // 0 % sits ON the lowest centroid, by the same arithmetic: every face shows yellow
+                        if (shown == 0 || shown == total) { Assert.False(result.Changed); continue; }
+                        Assert.True(result.Changed);
+                        JObject root = ReadJson(result.Bytes); var nodes = (JArray)root["nodes"];
+                        var cutA = nodes.OfType<JObject>().Single(x => ((string)x["name"]).EndsWith("_CutA"));
+                        Assert.Equal(shown, TriangleCount(root, cutA));
+                    }
+                }
+        }
+    }
+
+    [Fact]
+    public void The_lowest_preview_centroid_stays_yellow_in_the_writer()
+    {
+        byte[] source = BuildGlb(Strip);
+        var geo = GlbDisconnectedParts.ExtractPart(source, 0);
+        // A unit direction rounded slightly long, as can happen after LeanNormal.
+        double[] normal = { 0.6000000000000001, 0.8000000000000002, 0.0 };
+        GlbDisconnectedParts.ProjectedRange(geo.Positions, geo.Triangles, normal, out double lo, out _);
+        Assert.False(GlbDisconnectedParts.CutNodeByPlane(source, 0, normal, lo).Changed);
+    }
+
+    [Fact]
+    public void The_long_axis_depends_on_the_surface_even_with_only_one_or_two_triangles()
+    {
+        float[] positions = { 0f, 0f, 0f, 4f, 0f, 0f, 0f, 1f, 0f, 4f, 1f, 0f };
+        foreach (int[] triangles in new[] { new[] { 0, 1, 2, 1, 3, 2 }, new[] { 0, 1, 3, 0, 3, 2 } })
+        {
+            double[] axis = GlbDisconnectedParts.LongAxis(positions, triangles);
+            Assert.Equal(1.0, axis[0], 12);
+            Assert.Equal(0.0, axis[1], 12);
+        }
+        double[] single = GlbDisconnectedParts.LongAxis(positions, new[] { 0, 1, 2 });
+        Assert.NotNull(single);
+        Assert.InRange(single[0], 0.99, 1.0);
+    }
+
+    [Fact]
+    public void The_long_axis_follows_a_part_lying_at_an_angle()
+    {
+        // a 20 x 1 strip of 20 quads, turned 30 degrees about Z and lifted: the long axis is (cos30, sin30, 0), sign positive
+        var pos = new List<float>(); var tris = new List<int>();
+        double ang = 30 * Math.PI / 180, ca = Math.Cos(ang), sa = Math.Sin(ang);
+        void V(double x, double y) { pos.Add((float)(x * ca - y * sa + 4)); pos.Add((float)(x * sa + y * ca - 2)); pos.Add(7f); }
+        for (int i = 0; i <= 20; i++) { V(i, 0); V(i, 1); }
+        for (int i = 0; i < 20; i++) { int a = i * 2; tris.AddRange(new[] { a, a + 2, a + 1, a + 2, a + 3, a + 1 }); }
+        double[] axis = GlbDisconnectedParts.LongAxis(pos.ToArray(), tris.ToArray());
+        double angle = Math.Acos(Math.Min(1, axis[0] * ca + axis[1] * sa)) * 180 / Math.PI;
+        Assert.InRange(angle, 0, 0.5);
+        Assert.Equal(1.0, axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2], 12);
+        // the same strip listed backwards gives the same direction, not its opposite
+        var rev = new List<int>(); for (int t = tris.Count - 3; t >= 0; t -= 3) rev.AddRange(new[] { tris[t], tris[t + 1], tris[t + 2] });
+        double[] again = GlbDisconnectedParts.LongAxis(pos.ToArray(), rev.ToArray());
+        Assert.True(axis[0] * again[0] + axis[1] * again[1] + axis[2] * again[2] > 0.999999);
+        Assert.Null(GlbDisconnectedParts.LongAxis(new[] { 0f, 0f, 0f, 1f, 0f, 0f, 2f, 0f, 0f }, new[] { 0, 1, 2 }));   // no area, no axis
+    }
+
+    [Fact]
+    public void Lean_tips_the_normal_toward_the_named_directions()
+    {
+        double r = Math.Sqrt(0.5);
+        double[] n = WorkshopRules.LeanNormal(new[] { 1.0, 0, 0 }, 45, 0, out string a, out string b);
+        Assert.Equal(("toward Y", "toward Z"), (a, b));
+        Assert.Equal(r, n[0], 12); Assert.Equal(r, n[1], 12); Assert.Equal(0, n[2], 12);
+        n = WorkshopRules.LeanNormal(new[] { 0, 1.0, 0 }, 0, 90, out a, out b);
+        Assert.Equal(("toward X", "toward Z"), (a, b));
+        Assert.Equal(0, n[0], 12); Assert.Equal(0, n[1], 12); Assert.Equal(1, n[2], 12);
+        Assert.Equal(new[] { 0.0, 0, 1 }, WorkshopRules.LeanNormal(new[] { 0, 0, 1.0 }, 0, 0, out a, out b));
+        Assert.Equal(("toward X", "toward Y"), (a, b));
+        // a long axis lying level: leaning A tips it up, the base comes back at 0/0, and every result is a unit vector
+        double[] shaft = { 0.8, 0, 0.6 };
+        n = WorkshopRules.LeanNormal(shaft, 0, 0, out a, out b);
+        Assert.Equal(("up / down", "sideways"), (a, b));
+        for (int i = 0; i < 3; i++) Assert.Equal(shaft[i], n[i], 12);
+        n = WorkshopRules.LeanNormal(shaft, 30, 0, out _, out _);
+        Assert.Equal(0.5, n[1], 12);
+        foreach (var (x, y) in new[] { (12.0, -80.0), (-90.0, 33.0), (61.0, 61.0) })
+        {
+            n = WorkshopRules.LeanNormal(new[] { 0.1, 0.99, 0.2 }, x, y, out a, out _);
+            Assert.Equal("toward Z", a);   // nearly vertical: up is no lean direction
+            Assert.Equal(1.0, n[0] * n[0] + n[1] * n[1] + n[2] * n[2], 12);
+        }
+    }
+
+    [Fact]
+    public void A_tilted_cut_has_its_own_identity_and_an_axis_cut_keeps_the_old_one()
+    {
+        string old = WorkshopRules.CutSettings(28, 0, 1, 0.3, 45);
+        Assert.Equal(old, WorkshopRules.CutSettings(28, 0, 1, 0.3, 45, null));
+        string tilted = WorkshopRules.CutSettings(28, 0, 3, 0.3, 45, new[] { 0.6, 0.8, 0.0 });
+        Assert.StartsWith("cut;node=28;rule=0;axis=3;", tilted);
+        Assert.EndsWith(";n=0.6,0.8,0", tilted);
+        Assert.NotEqual(tilted, WorkshopRules.CutSettings(28, 0, 3, 0.3, 45, new[] { 0.6, 0.8, 1e-17 }));
+    }
+
     // ---- helpers (the GlbDisconnectedPartsTests builder, plus rotation / shared-node options) ----
 
     // `underParent` (2026-09-14): the mesh node becomes the CHILD of a root carrying translation (0,0,5) + rotation

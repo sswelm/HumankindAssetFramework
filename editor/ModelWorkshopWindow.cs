@@ -204,7 +204,9 @@ public abstract class ModelWorkshopWindow : EditorWindow
     // island splitter to do). The cut preview is built from the SOURCE GLB's own bytes (ExtractPart — the same
     // world-space data the turntable is built from since 2026-09-19), so the two-color partition on screen is
     // exactly the triangle partition the cut writes — no axis-convention mapping to get wrong. ----
-    [SerializeField] int cutAxis = 1;      // source-file world axis: 0=X 1=Y (up in standard glTF) 2=Z
+    [SerializeField] int cutAxis = 1;      // source-file world axis: 0=X 1=Y (up in standard glTF) 2=Z; 3 = along the part (its long axis, flat plane only)
+    [SerializeField] float cutLeanA = 0f, cutLeanB = 0f;   // flat plane: the plane's normal tipped from the axis, in degrees (WorkshopRules.LeanNormal)
+    double[] cutLongAxis;                  // the cut part's long axis (GlbDisconnectedParts.LongAxis), null when it has no area
     [SerializeField] float cutPct = 50f;
     [SerializeField] int cutRule = 0;      // 0 = flat plane; 1 = horizontal surfaces (facing) — deck vs bow plating
     [SerializeField] float cutTiltDeg = 45f;   // facing rule: a face counts as horizontal when tilted less than this from level
@@ -716,24 +718,45 @@ public abstract class ModelWorkshopWindow : EditorWindow
                         "Horizontal surfaces: a triangle goes to _CutA when its FACE lies flatter than the tilt limit — the deck " +
                         "separates from the bow plating by orientation, where no flat plane can trace the boundary."),
                         cutRule, new[] { "Flat plane", "Horizontal surfaces (deck vs sides)" });
-                    int newAxis = EditorGUILayout.Popup(new GUIContent(cutRule == 0 ? "Cut axis" : "Up axis",
+                    int selectedAxis = newRule == 1 && cutAxis == 3 ? 1 : cutAxis;   // the facing rule judges against a world up axis
+                    int newAxis = EditorGUILayout.Popup(new GUIContent(newRule == 0 ? "Cut axis" : "Up axis",
                         "World axis in the SOURCE file's own frame. On a standard glTF ship Y is up: for the plane rule that means a " +
                         "horizontal cut (deck off hull), X/Z are vertical cuts (bow section, side); for the facing rule it defines " +
-                        "which way 'level' faces. Watch the preview — the colors are the actual partition."),
-                        cutAxis, new[] { "X", "Y  (up, in most GLBs)", "Z" });
+                        "which way 'level' faces. 'Along the part' cuts straight across the part's own long axis — an angled " +
+                        "shaft, mast or gun barrel. Watch the preview — the colors are the actual partition."),
+                        selectedAxis, newRule == 0 && cutLongAxis != null
+                            ? new[] { "X", "Y  (up, in most GLBs)", "Z", "Along the part  (across its long axis)" }
+                            : new[] { "X", "Y  (up, in most GLBs)", "Z" });
+                    float newLeanA = cutLeanA, newLeanB = cutLeanB;
+                    if (newRule == 0)
+                    {
+                        WorkshopRules.LeanNormal(CutBaseDir(newAxis), 0, 0, out string leanA, out string leanB);
+                        const string leanTip = "Tips the plane away from square to the axis, so it can lie at any angle. 0 and 0 = square to the axis. Live: watch the colours.";
+                        using (new EditorGUILayout.HorizontalScope())
+                        {
+                            newLeanA = EditorGUILayout.Slider(new GUIContent($"Lean {leanA} (°)", leanTip), cutLeanA, -90f, 90f);
+                            if (GUILayout.Button(new GUIContent("0", "Back to square"), GUILayout.Width(22))) newLeanA = 0f;
+                        }
+                        using (new EditorGUILayout.HorizontalScope())
+                        {
+                            newLeanB = EditorGUILayout.Slider(new GUIContent($"Lean {leanB} (°)", leanTip), cutLeanB, -90f, 90f);
+                            if (GUILayout.Button(new GUIContent("0", "Back to square"), GUILayout.Width(22))) newLeanB = 0f;
+                        }
+                    }
                     float newTilt = cutTiltDeg;
-                    if (cutRule == 1)
+                    if (newRule == 1)
                         newTilt = EditorGUILayout.Slider(new GUIContent("Max tilt (°)",
                             "How far from level a face may lean and still count as horizontal (deck camber, sheer). Undersides count " +
                             "too — a deck's ceiling is as horizontal as its planking. 45 is a good start; lower = stricter deck. " +
                             "At 0 only mathematically perfect level faces pass — float noise can drop even those, so prefer 1-2 as the practical minimum."),
                             cutTiltDeg, 0f, 85f);
-                    float newPct = EditorGUILayout.Slider(new GUIContent(cutRule == 0 ? "Position (%)" : "Only above (%)",
-                        cutRule == 0 ? "Where the plane sits between the part's two ends on that axis. Live: what shows yellow is exactly what _CutA gets."
+                    float newPct = EditorGUILayout.Slider(new GUIContent(newRule == 0 ? "Position (%)" : "Only above (%)",
+                        newRule == 0 ? "Where the plane sits along its normal. Angled cuts use the lowest and highest triangle centroids. Yellow shows what _CutA gets."
                                      : "Height floor: horizontal faces BELOW this stay in _CutB — keeps the equally-horizontal hull BOTTOM out of the deck piece. 0 = judge the whole part by facing alone."),
                         cutPct, 0f, 100f);
-                    if (newRule != cutRule || newAxis != cutAxis || !Mathf.Approximately(newPct, cutPct) || !Mathf.Approximately(newTilt, cutTiltDeg))
-                    { cutRule = newRule; cutAxis = newAxis; cutPct = newPct; cutTiltDeg = newTilt; UpdateCutPartition(); }
+                    if (newRule != cutRule || newAxis != cutAxis || !Mathf.Approximately(newPct, cutPct) || !Mathf.Approximately(newTilt, cutTiltDeg)
+                        || newLeanA != cutLeanA || newLeanB != cutLeanB)
+                    { cutRule = newRule; cutAxis = newAxis; cutPct = newPct; cutTiltDeg = newTilt; cutLeanA = newLeanA; cutLeanB = newLeanB; UpdateCutPartition(); }
                     EditorGUILayout.LabelField($"   _CutA (yellow): {cutTrisA:N0} tris  ·  _CutB (grey): {cutTrisB:N0} tris — the boundary follows the existing triangulation", EditorStyles.miniLabel);
                     using (new EditorGUILayout.HorizontalScope())
                     {
@@ -1283,6 +1306,8 @@ public abstract class ModelWorkshopWindow : EditorWindow
         ExitCutMode();
         try { cutGeo = GlbDisconnectedParts.ExtractPart(File.ReadAllBytes(srcFile), row.nodeIndex); }
         catch (Exception e) { status = $"Plane cut unavailable for '{row.node}': {e.Message}"; cutGeo = null; return; }
+        cutLongAxis = GlbDisconnectedParts.LongAxis(cutGeo.Positions, cutGeo.Triangles);
+        if (cutAxis == 3 && cutLongAxis == null) cutAxis = 1;   // a part with no area has no long axis
         cutMesh = new Mesh { hideFlags = HideFlags.HideAndDontSave, indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
         var verts = new Vector3[cutGeo.Positions.Length / 3];
         float csx = unmirror ? -1f : 1f;
@@ -1330,7 +1355,7 @@ public abstract class ModelWorkshopWindow : EditorWindow
         cutGO = null;
         if (cutMesh != null) DestroyImmediate(cutMesh);
         cutMesh = null;
-        cutGeo = null; cutNormalsDone = false;
+        cutGeo = null; cutLongAxis = null; cutNormalsDone = false;
         SetInstVisible(true);
         boundsValid = false;
     }
@@ -1342,12 +1367,27 @@ public abstract class ModelWorkshopWindow : EditorWindow
         if (on) UpdatePreviewVisibility();
     }
 
-    double CutPlaneValue() => cutGeo.Min[cutAxis] + (cutGeo.Max[cutAxis] - cutGeo.Min[cutAxis]) * Mathf.Clamp(cutPct, 0f, 100f) / 100.0;
+    double[] CutBaseDir(int axis) => axis == 3 && cutLongAxis != null ? cutLongAxis : new[] { axis == 0 ? 1.0 : 0.0, axis == 1 ? 1.0 : 0.0, axis == 2 ? 1.0 : 0.0 };
+
+    // the flat plane's normal when it is NOT a plain world axis (the long axis, or any lean); null = the axis cut as it
+    // always was, whose writer, preview rule and settings identity stay untouched
+    double[] CutTiltedNormal() =>
+        cutRule != 0 || (cutAxis < 3 && cutLeanA == 0f && cutLeanB == 0f) ? null
+        : WorkshopRules.LeanNormal(CutBaseDir(cutAxis), cutLeanA, cutLeanB, out _, out _);
+
+    double CutPlaneValue(double[] n)
+    {
+        if (n == null) return cutGeo.Min[cutAxis] + (cutGeo.Max[cutAxis] - cutGeo.Min[cutAxis]) * Mathf.Clamp(cutPct, 0f, 100f) / 100.0;
+        GlbDisconnectedParts.ProjectedRange(cutGeo.Positions, cutGeo.Triangles, n, out double lo, out double hi);
+        if (cutPct >= 100f) return hi;
+        return lo + (hi - lo) * Mathf.Clamp(cutPct, 0f, 100f) / 100.0;
+    }
 
     void UpdateCutPartition()
     {
         if (cutGeo == null || cutMesh == null) return;
-        double v = CutPlaneValue();
+        double[] tilted = CutTiltedNormal();
+        double v = CutPlaneValue(tilted);
         double cosLimit = Math.Cos(Mathf.Clamp(cutTiltDeg, 0f, 90f) * Math.PI / 180.0);
         var a = new List<int>(); var b = new List<int>();
         int[] t = cutGeo.Triangles; float[] p = cutGeo.Positions;
@@ -1355,9 +1395,9 @@ public abstract class ModelWorkshopWindow : EditorWindow
         {
             // the same rules as GlbDisconnectedParts.CutNodeByPlane/ByFacing, on the same world-space data
             int i0 = t[i] * 3, i1 = t[i + 1] * 3, i2 = t[i + 2] * 3;
-            double c = (p[i0 + cutAxis] + p[i1 + cutAxis] + p[i2 + cutAxis]) / 3.0;
             bool sideA;
-            if (cutRule == 0) sideA = c >= v;
+            if (tilted != null) sideA = GlbDisconnectedParts.PlaneSideA(p[i0], p[i0 + 1], p[i0 + 2], p[i1], p[i1 + 1], p[i1 + 2], p[i2], p[i2 + 1], p[i2 + 2], tilted, v);
+            else if (cutRule == 0) sideA = (p[i0 + cutAxis] + p[i1 + cutAxis] + p[i2 + cutAxis]) / 3.0 >= v;
             else
             {
                 double ux = p[i1] - p[i0], uy = p[i1 + 1] - p[i0 + 1], uz = p[i1 + 2] - p[i0 + 2];
@@ -1365,6 +1405,7 @@ public abstract class ModelWorkshopWindow : EditorWindow
                 double nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
                 double len = Math.Sqrt(nx * nx + ny * ny + nz * nz);
                 double up = len < 1e-30 ? 0 : (cutAxis == 0 ? nx : cutAxis == 1 ? ny : nz) / len;
+                double c = (p[i0 + cutAxis] + p[i1 + cutAxis] + p[i2 + cutAxis]) / 3.0;
                 sideA = Math.Abs(up) >= cosLimit && c >= v;
             }
             var side = sideA ? a : b;
@@ -1386,11 +1427,12 @@ public abstract class ModelWorkshopWindow : EditorWindow
         {
             EditorUtility.DisplayProgressBar("Model Workshop", "Cutting…", 0.4f);
             GlbDisconnectedParts.GuardPaths(srcFile, outGlb);   // the file entry points used to guard; this path writes the bytes itself
-            double plane = CutPlaneValue();
+            double[] tilted = CutTiltedNormal();
+            double plane = CutPlaneValue(tilted);
             byte[] original = File.ReadAllBytes(srcFile);
             var unseenWarning = GlbDisconnectedParts.ReadUnseenWarning(srcFile, original);
-            var result = cutRule == 0
-                ? GlbDisconnectedParts.CutNodeByPlane(original, cutGeo.NodeIndex, cutAxis, plane)
+            var result = tilted != null ? GlbDisconnectedParts.CutNodeByPlane(original, cutGeo.NodeIndex, tilted, plane)
+                : cutRule == 0 ? GlbDisconnectedParts.CutNodeByPlane(original, cutGeo.NodeIndex, cutAxis, plane)
                 : GlbDisconnectedParts.CutNodeByFacing(original, cutGeo.NodeIndex, cutAxis, cutTiltDeg, plane);
             if (unseenWarning == null) original = null;
             if (!result.Changed) { status = "Nothing changed — the cut leaves every triangle on one side."; return; }
@@ -1405,7 +1447,7 @@ public abstract class ModelWorkshopWindow : EditorWindow
                 if (rr.Changed) { bytes = rr.Bytes; deletedLine = rr.Details[0]; }
             }
             // the ⊕ letters and the marks travel with the output, passed down to the _CutA/_CutB children (users 2026-09-16 and 2026-09-26; review of 0097bd5) — agreed BEFORE anything is written
-            var plan = PlanOutputSidecars(bytes, outGlb, WorkshopRules.CutSettings(cutGeo.NodeIndex, cutRule, cutAxis, plane, cutTiltDeg));
+            var plan = PlanOutputSidecars(bytes, outGlb, WorkshopRules.CutSettings(cutGeo.NodeIndex, cutRule, cutAxis, plane, cutTiltDeg, tilted));
             if (plan == null) { status = "Plane cut cancelled — nothing was written; the output on disk and the work beside it are as they were."; return; }
             if (plan.Error != null) { status = "Plane cut stopped before writing: the letters and marks for the output could not be planned (" + plan.Error + "). Nothing was written — writing the output without them would have left the old sidecars beside a file they no longer describe."; return; }
             string staged = StageOutputSidecars(plan);

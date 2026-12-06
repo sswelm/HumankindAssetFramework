@@ -1554,6 +1554,58 @@ public static class WorkshopRules
              + ";at=" + planeValue.ToString("R", inv) + ";tilt=" + tiltDeg.ToString("R", inv);   // round-trip: the exact doubles the cut used
     }
 
+    /// <summary>
+    /// A plane at any angle (2026-12-05): the cut's identity with its unit normal. A null normal (an axis cut with no
+    /// lean) is the axis identity above, character for character, so outputs cut before the lean existed keep theirs.
+    /// </summary>
+    public static string CutSettings(int nodeIndex, int rule, int axis, double planeValue, double tiltDeg, double[] normal)
+    {
+        string s = CutSettings(nodeIndex, rule, axis, planeValue, tiltDeg);
+        if (normal == null) return s;
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        return s + ";n=" + string.Join(",", normal.Select(c => c.ToString("R", inv)));
+    }
+
+    /// <summary>
+    /// LEAN (2026-12-05, user: "I can currently only cut on a X, Y or Z axis and not diagonally"): the base direction
+    /// tipped by two angles toward two directions square to it, so the plane can face any way. For a world axis the two
+    /// are the other world axes in order (X: toward Y, toward Z); for any other base (the part's long axis) the first is
+    /// world up (Y) made square to it, Z when the base is nearly vertical, and the second is base x first. The result is
+    /// a unit vector: base cos(a)cos(b) + first sin(a)cos(b) + second sin(b). <paramref name="first"/> and
+    /// <paramref name="second"/> name the directions for the sliders.
+    /// </summary>
+    public static double[] LeanNormal(double[] baseDir, double leanDegA, double leanDegB, out string first, out string second)
+    {
+        double len = Math.Sqrt(baseDir[0] * baseDir[0] + baseDir[1] * baseDir[1] + baseDir[2] * baseDir[2]);
+        var n0 = new[] { baseDir[0] / len, baseDir[1] / len, baseDir[2] / len };
+        double[] u, w;
+        int worldAxis = -1;
+        for (int i = 0; i < 3; i++) if (Math.Abs(n0[i]) == 1.0) worldAxis = i;
+        if (worldAxis >= 0)
+        {
+            int ia = (worldAxis + 1) % 3, ib = (worldAxis + 2) % 3;
+            if (ia > ib) { int t = ia; ia = ib; ib = t; }
+            u = new double[3]; u[ia] = 1; w = new double[3]; w[ib] = 1;
+            first = "toward " + "XYZ"[ia]; second = "toward " + "XYZ"[ib];
+        }
+        else
+        {
+            var up = Math.Abs(n0[1]) < 0.9 ? new[] { 0.0, 1.0, 0.0 } : new[] { 0.0, 0.0, 1.0 };
+            first = Math.Abs(n0[1]) < 0.9 ? "up / down" : "toward Z";
+            double d = up[0] * n0[0] + up[1] * n0[1] + up[2] * n0[2];
+            u = new[] { up[0] - d * n0[0], up[1] - d * n0[1], up[2] - d * n0[2] };
+            double ul = Math.Sqrt(u[0] * u[0] + u[1] * u[1] + u[2] * u[2]);
+            u = new[] { u[0] / ul, u[1] / ul, u[2] / ul };
+            w = new[] { n0[1] * u[2] - n0[2] * u[1], n0[2] * u[0] - n0[0] * u[2], n0[0] * u[1] - n0[1] * u[0] };
+            second = "sideways";
+        }
+        double a = leanDegA * Math.PI / 180.0, b = leanDegB * Math.PI / 180.0;
+        double ca = Math.Cos(a) * Math.Cos(b), sa = Math.Sin(a) * Math.Cos(b), sb = Math.Sin(b);
+        var n = new[] { n0[0] * ca + u[0] * sa + w[0] * sb, n0[1] * ca + u[1] * sa + w[1] * sb, n0[2] * ca + u[2] * sa + w[2] * sb };
+        double nl = Math.Sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+        return new[] { n[0] / nl, n[1] / nl, n[2] / nl };
+    }
+
     /// <summary>The identity a stated source carries: its last field, when that is a SHA-1; else "" (older markers stated a name, or a name and a size, and those prove nothing).</summary>
     public static string StatedIdentity(string statedSource)
     {
