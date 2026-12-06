@@ -107,7 +107,7 @@ public class VehicleRigNamesFileTests
         var argv = Argv("secwheels=Tail;Road;Steer;Tail"); argv[4] = "Road;Sprocket";
         var args = BlenderVehicleRig.ParseArgs(argv);
         Assert.Null(args.Unsupported); Assert.Null(args.TagError); Assert.Null(args.NamesDie);
-        Assert.Equal(new[] { "Tail", "Road", "Steer", "Tail" }, args.Names["secwheels"]);
+        Assert.Equal(new[] { "Tail", "Steer" }, args.Names["secwheels"]);   // explicitly listed Wheel parts keep their tread eligibility
         Assert.Equal(new[] { "Road", "Sprocket", "Tail", "Steer" }, args.Names["wheels"]);
         Assert.Contains("Steer", args.Marked);
 

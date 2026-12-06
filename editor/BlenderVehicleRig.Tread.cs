@@ -64,7 +64,8 @@ public static partial class BlenderVehicleRig
 
     /// <summary>The skinning of one tread part. Returns null, or why the part is left to Blender. The part's mesh is replaced
     /// by the subdivided one, its groups and weights set; t receives the pitch, the flow directions and the band radii.</summary>
-    static string TreadSkin(BlenderRigAnim.Stage1 s, BlenderRigAnim.SceneObject o, TrackInfo t, IList<(double m, float[] c)> clusters, Args a, List<string> log,
+    static string TreadSkin(BlenderRigAnim.Stage1 s, BlenderRigAnim.SceneObject o, TrackInfo t, IList<(double m, float[] c)> clusters,
+                            double driveDiameter, Args a, List<string> log,
                             int clusterBones, bool turrets, bool guns, int trackCount, int rigidBudget, Action checkpoint)
     {
         checkpoint?.Invoke();
@@ -198,7 +199,7 @@ public static partial class BlenderVehicleRig
         }
         var (rfC, rfR, fullGf, fadeGf, rotGf) = UnderBand(roadF);
         var (rrC, rrR, fullGr, fadeGr, rotGr) = UnderBand(roadR);
-        double advEst = 0.04 <= pitch && pitch <= 0.3 ? pitch : Math.PI * PyMaxOf(clusters.Select(c => c.m)) * (Math.Abs(a.Degrees) / 3.0) / 360.0;
+        double advEst = 0.04 <= pitch && pitch <= 0.3 ? pitch : Math.PI * driveDiameter * (Math.Abs(a.Degrees) / 3.0) / 360.0;
         t.BandRot[wrapfb] = rotF; t.BandRot[wraprb] = rotR; t.BandRot[wrapgfb] = rotGf; t.BandRot[wrapgrb] = rotGr;
         log.Add("VEHICLE tread '" + o.Name + "' wrap bands: sprocket " + Py(fullF, 2) + "/" + Py(fadeF, 2) + " (r=" + Py(sprR, 2) + "), idler " + Py(fullR, 2) + "/" + Py(fadeR, 2) + " (r=" + Py(idlR, 2)
                     + "), roadF " + Py(fullGf, 2) + "/" + Py(fadeGf, 2) + " (r=" + Py(rfR, 2) + "), roadR " + Py(fullGr, 2) + "/" + Py(fadeGr, 2) + " (r=" + Py(rrR, 2) + ")");

@@ -458,15 +458,23 @@ public static partial class BlenderVehicleRig
         // wrap bones laid on the sprocket's, the idler's and the first and last road wheel's cluster bones (head, tail and roll copied)
         var trackInfos = new List<TrackInfo>();
         var liveTracks = !a.TracksStatic && a.Names.TryGetValue("tracks", out var trackList) ? trackList : new List<string>();
+        var treadWheels = Enumerable.Range(0, clusters.Count).Where(k => !offTrack.Contains(k)).ToList();
+        double treadDriveDiameter = PyMaxOf(treadWheels.Select(k => clusters[k].m));
         for (int i = 0; i < liveTracks.Count; i++)
         {
             var o = Find(liveTracks[i]); if (o == null) return;
+            if (treadWheels.Count == 0 && offTrack.Count > 0)
+            {
+                const string reason = "Moving treads need a Wheel cluster. Mark the tread's wheels as Wheel or enable Static tracks.";
+                s.Logs3.Add("VEHICLE ERROR: " + reason);
+                s.Dies = "RuntimeError: " + reason;
+                return;
+            }
             WorldBbox(o, out var c, out var sz);
             bool pos = c[1] >= 0; string side = pos ? "L" : "R";
-            // the tread's own wheels (vehicle_rig.py _track_wheel_clusters): this side's, the Secondary wheels left out; none on this side keeps them all
-            var ownCls = Enumerable.Range(0, clusters.Count).Where(k => !offTrack.Contains(k)).ToList();
-            var sideCls = ownCls.Where(k => (clusters[k].c[1] >= 0) == pos).ToList();
-            if (sideCls.Count == 0) sideCls = ownCls;
+            // Use this side's tread wheels when available; the other side is the fallback.
+            var sideCls = treadWheels.Where(k => (clusters[k].c[1] >= 0) == pos).ToList();
+            if (sideCls.Count == 0) sideCls = treadWheels;
             var ti = new TrackInfo { Part = liveTracks[i], Centre = (float[])c.Clone(), Bones = new string[9], SideCls = sideCls };
             foreach (int k in sideCls)   // max / min by the centre's x: the first on a tie
             {
@@ -814,7 +822,8 @@ public static partial class BlenderVehicleRig
         {
             if (oarParts.Contains(o.Name) || !trackByName.TryGetValue(o.Name, out var track)) continue;
             var tlog = new List<string>(); treadLogs[o.Name] = tlog;
-            var why = TreadSkin(s, o, track, clusters.Select(cl => (cl.m, cl.c)).ToList(), a, tlog, clusterBoneIds.Count, turretsAny, gunsAny, liveTracks.Count, rigidBudget, checkpoint);
+            var why = TreadSkin(s, o, track, clusters.Select(cl => (cl.m, cl.c)).ToList(), treadDriveDiameter, a, tlog,
+                                clusterBoneIds.Count, turretsAny, gunsAny, liveTracks.Count, rigidBudget, checkpoint);
             if (why != null) { s.Fallback = "stage 3: " + why; return; }
             if (track.Death != null) { treadDeathPart = o.Name; break; }   // the script dies at this part's turn in the skinning loop
             if (track.Job != null) linkJobs.Add(track.Job);
@@ -966,7 +975,8 @@ public static partial class BlenderVehicleRig
         // what stage 4 reads: the clusters and their bones, the joined meshes (objs = joined), the branches a later part ports
         var rs = new RigState
         {
-            Clusters = clusters, OffTrack = offTrack, Objs = groups.Select(g => g.members[0]).ToList(), Arm = armObj, BodyBone = bodyBone,
+            Clusters = clusters, OffTrack = offTrack, TreadDriveDiameter = treadDriveDiameter,
+            Objs = groups.Select(g => g.members[0]).ToList(), Arm = armObj, BodyBone = bodyBone,
             OarBones = oarParts.Count > 0 ? boneNames.Count(n => n.StartsWith("Oar_", StringComparison.Ordinal)) : 0,
             TrailBones = boneNames.Count(n => n.StartsWith("Trail_", StringComparison.Ordinal)),
             SailClip = sailFound.Count > 0, FlagClip = flagFound.Count > 0, Recoil = boneNames.Contains("RecoilArm"),

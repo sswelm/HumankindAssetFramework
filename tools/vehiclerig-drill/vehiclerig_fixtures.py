@@ -626,7 +626,7 @@ def tracked_roads(out, models, key="fx_r_tracks_roads", lugs=False, tail=False, 
               ("Roller", 0.0, 1.1, 0.3, 1.2), ("Other", 0.0, 0.4, 0.5, -1.2))
     if tail:   # marked Secondary wheel (29): a steering tail wheel behind the belt (the Mk I's) and a half-track's front wheel before it,
         # the rearmost and the frontmost wheel on the belt's side
-        wheels += (("Tail", -2.6, 0.3, 0.6, 1.2), ("Steer", 2.7, 0.3, 0.6, 1.2))
+        wheels += (("Tail", -2.6, 0.3, 0.9, 1.2), ("Steer", 2.7, 0.3, 0.6, 1.2))  # the tail is larger than the sprocket
     for name, x, y, d, side in wheels:
         r.node(name, mesh=r.mesh(name, at=(-0.5, -0.5, -0.5), material=ma), translation=[x, y, side], scale=[d, d, 0.25])
         parts.append((name, 29 if name in ("Tail", "Steer") else 1, {}))

@@ -23,7 +23,43 @@ public class VehicleRigTreadTests
 
     static BlenderVehicleRig.Args TrackedArgs(params string[] tags)
     {
-        var a = Args(tags); Mark(a, "wheels", "W0", "W1", "W2", "W3"); Mark(a, "tracks", "Belt"); return a;
+        var a = Args(tags, wheelNames: "W0;W1;W2;W3"); Mark(a, "tracks", "Belt"); return a;
+    }
+
+    [Fact]
+    public void An_oversized_secondary_wheel_spins_without_changing_the_tread_advance_or_weights()
+    {
+        var baseline = Stages(Tracked(), TrackedArgs(), 4);
+        var model = Tracked();
+        Box(model, "Tail", -4, 0, 1.2f, 1.4f, 1.4f, .25f);   // larger than the 0.8 sprocket
+        var withTail = Stages(model, TrackedArgs("secwheels=Tail"), 4);
+        Assert.Null(withTail.Fallback);
+        string Advance(BlenderRigAnim.Stage1 s) => Assert.Single(s.Logs4.Where(l => l.StartsWith("VEHICLE tread 'Belt' advance:", StringComparison.Ordinal)));
+        Assert.Contains("quantum fallback", Advance(baseline));
+        Assert.Equal(Advance(baseline), Advance(withTail));
+        var originalBelt = Mesh(baseline, "Mesh___track__Belt");
+        var belt = Mesh(withTail, "Mesh___track__Belt");
+        Assert.Equal(originalBelt.DefNr.SelectMany(w => w), belt.DefNr.SelectMany(w => w));
+        Assert.Equal(originalBelt.DefWeight.SelectMany(w => w), belt.DefWeight.SelectMany(w => w));
+
+        var rig = (BlenderVehicleRig.RigState)withTail.VehicleState;
+        int tail = Assert.Single(rig.OffTrack);
+        Assert.Equal("Tail", Assert.Single(rig.Clusters[tail].names));
+        var spin = Assert.Single(withTail.Actions.Where(x => x.Name == "Spin"));
+        Assert.Contains(spin.Slots.SelectMany(slot => slot.FCurves),
+            curve => curve.Bone == rig.ClusterBones[tail] && curve.Keys.Last().Value != curve.Keys.First().Value);
+    }
+
+    [Fact]
+    public void Moving_treads_with_only_secondary_wheels_explain_which_role_is_needed()
+    {
+        var a = Args(new[] { "secwheels=W0;W1;W2;W3" });
+        Mark(a, "tracks", "Belt");
+        var s = Stages(Tracked(), a, 2);
+        BlenderVehicleRig.RunStage3(s, a);
+        Assert.Null(s.Fallback);
+        Assert.StartsWith("RuntimeError: Moving treads need a Wheel cluster.", s.Dies);
+        Assert.Contains("Mark the tread's wheels as Wheel or enable Static tracks.", s.Logs3.Last());
     }
 
     [Fact]
@@ -403,9 +439,10 @@ public class VehicleRigTreadTests
     }
     static BlenderRigAnim.MeshData Mesh(BlenderRigAnim.Stage1 s, string name) => Assert.Single(s.Objects.Where(o => o.Name == name)).Mesh;
     static HafModel Model() { var m = new HafModel { Scene = 0 }; m.Scenes.Add(new HafScene()); return m; }
-    static BlenderVehicleRig.Args Args(string[] tags = null, bool tracksStatic = false)
+    static BlenderVehicleRig.Args Args(string[] tags = null, bool tracksStatic = false, string wheelNames = "")
     {
         var argv = Enumerable.Repeat("", 76).ToList(); argv[0] = "rig"; argv[1] = "scene.glb"; argv[2] = "out.glb"; argv[7] = "15"; argv[8] = "-360"; argv[17] = "0"; argv[21] = "0";
+        argv[4] = wheelNames;
         if (tracksStatic) argv[16] = "1";
         if (tags != null) argv.AddRange(tags);
         return BlenderVehicleRig.ParseArgs(argv);

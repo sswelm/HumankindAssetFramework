@@ -259,10 +259,15 @@ public static partial class BlenderVehicleRig
         string sec = argv.FirstOrDefault(x => x.StartsWith("secwheels=", StringComparison.Ordinal));
         if (sec != null && PyNonBlank(sec.Substring(10)) && a.NamesDie == null && a.Unsupported == null && a.TagError == null)
         {
-            try { a.Names["secwheels"] = NameList(sec.Substring(10)); }
+            try
+            {
+                var wheels = a.Names["wheels"];
+                var seen = new HashSet<string>(wheels, StringComparer.Ordinal);
+                foreach (string name in NameList(sec.Substring(10)))
+                    if (seen.Add(name)) { wheels.Add(name); a.Names["secwheels"].Add(name); }
+            }
             catch (Exception e) when (NamesFileException(e)) { a.Unsupported = SecWheelsLeave; }
         }
-        foreach (var n in a.Names["secwheels"]) if (!a.Names["wheels"].Contains(n)) a.Names["wheels"].Add(n);
         foreach (var kv in a.Names)
         {
             if (kv.Key == "ignore" || kv.Key == "default" || (kv.Key == "tracks" && a.TracksStatic)) continue;

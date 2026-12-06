@@ -35,6 +35,7 @@ public static partial class BlenderVehicleRig
     {
         public List<(double m, float[] c, float[] sz, List<string> names, float[] axle, bool rotor, bool tail)> Clusters;
         public HashSet<int> OffTrack = new HashSet<int>();   // the Secondary wheels' clusters (cl["offtrack"]): they carry no tread
+        public double TreadDriveDiameter;                  // largest tread-eligible wheel, for the conveyor and ground-wheel speed
         public List<string> ClusterBones = new List<string>();
         public List<BlenderRigAnim.SceneObject> Objs;
         public BlenderRigAnim.SceneObject Arm;
@@ -401,8 +402,9 @@ public static partial class BlenderVehicleRig
 
         // ---- the WHEELS: rolling contact, the spoke-symmetry snap, the rotors keyed every frame
         var clusters = st.Clusters;
-        double ddRef = 0.0; bool firstM = true;
-        foreach (var cl in clusters) { if (firstM || cl.m > ddRef) ddRef = cl.m; firstM = false; }   // max((cl["m"] ...), default=0.0)
+        bool hadStatic = a.TracksStatic && a.Names.TryGetValue("tracks", out var tl) && tl.Count > 0;
+        double ddRef = (st.Tracks.Count > 0 || hadStatic) && st.TreadDriveDiameter > 1e-6
+            ? st.TreadDriveDiameter : PyMaxOf(clusters.Select(cl => cl.m));
         var carrier = new HashSet<int>(); var idler = new HashSet<int>();
         double beltAdv = 0.0;
         foreach (var tr in st.Tracks) if (tr.Job != null) beltAdv = PyMax(beltAdv, tr.Job.AdvCells * tr.Job.CellL);
@@ -412,7 +414,6 @@ public static partial class BlenderVehicleRig
             if (tr.Front >= 0) carrier.Add(tr.Front);
             if (tr.Rear >= 0) { carrier.Add(tr.Rear); idler.Add(tr.Rear); }
         }
-        bool hadStatic = a.TracksStatic && a.Names.TryGetValue("tracks", out var tl) && tl.Count > 0;
         if (hadStatic && carrier.Count == 0 && clusters.Count > 0)
         {
             foreach (bool sidePos in new[] { true, false })
@@ -533,7 +534,7 @@ public static partial class BlenderVehicleRig
         // carriers slide by the advance along their region's flow, in the bone's own frame; two keys each, 0 and the clip's end
         if (st.Tracks.Count > 0 && clusters.Count > 0)
         {
-            double driveD = PyMaxOf(clusters.Select(c => c.m)), convDeg = degrees / 3.0;
+            double driveD = st.TreadDriveDiameter, convDeg = degrees / 3.0;
             double advance = Math.PI * driveD * (Math.Abs(convDeg) / 360.0);
             float flow = degrees >= 0 ? 1f : -1f; double sign = degrees >= 0 ? 1.0 : -1.0;
             // the evaluated pose the later stages read is the one of the LAST frame_set here, before what is assigned after it
