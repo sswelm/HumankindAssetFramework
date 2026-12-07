@@ -2359,7 +2359,7 @@ public static class UniversalBaker
             bool srcHasAlpha = false;
             foreach (var a in albs)
             {
-                if (a == null || srcHasAlpha) continue;
+                if (cfg.opaqueAlbedo || a == null || srcHasAlpha) continue;
                 var sp = a.GetPixels32(); int tr = 0, seen = 0;
                 for (int i = 0; i < sp.Length; i += 97) { seen++; if (sp[i].a < 250) tr++; }
                 if (BakerRules.KeepsAlpha(cfg.opaqueAlbedo, tr, seen)) srcHasAlpha = true;   // >1% transparent samples = intentional alpha, not noise - unless the entry asks for a solid atlas
@@ -3188,12 +3188,11 @@ public static class UniversalBaker
         }
         if ((w % 4) == 0 && (h % 4) == 0)   // block compression needs multiple-of-4 dims; tiny odd atlases stay uncompressed
         {
-            // ALPHA-AWARE compression: DXT1 has NO alpha channel — it silently flattened alpha-cutout foliage
-            // (leaf cards baked as solid triangles, the beech-tree hunt). Sources with real transparency keep it
-            // via DXT5; fully-opaque atlases keep the smaller DXT1.
+            // Choose the format from the finished pixels. Source sampling already decided whether to keep alpha;
+            // stepping through the packed pixels again can miss an entire small translucent material.
             bool hasAlpha = false;
             var apx = atlas.GetPixels32();
-            for (int i = 0; i < apx.Length; i += 97) if (apx[i].a < 250) { hasAlpha = true; break; }
+            for (int i = 0; i < apx.Length; i++) if (apx[i].a != byte.MaxValue) { hasAlpha = true; break; }
             EditorUtility.CompressTexture(atlas, hasAlpha ? TextureFormat.DXT5 : TextureFormat.DXT1, TextureCompressionQuality.Normal);
             atlas.Apply(false, false);
         }
@@ -3201,7 +3200,7 @@ public static class UniversalBaker
         return atlas;
     }
 
-    static Texture2D BuildAtlas(string resDir, string name, float brightness, float saturation, bool opaqueAlbedo = false)
+    static Texture2D BuildAtlas(string resDir, string name, float brightness, float saturation, bool opaqueAlbedo)
     {
         // Read the extracted albedo straight off disk. With "Reuse extracted files" on, this is the modder's hand-edited
         // copy (e.g. a texture fix done in paint.net), so their edits flow into the atlas untouched.
@@ -3228,7 +3227,8 @@ public static class UniversalBaker
             // flattening cutout foliage into solid triangles and steering FinalizeAtlas to DXT1. Same rule as
             // there: >1% transparent samples = intentional alpha; opaque sources keep the exact old behavior.
             int tr = 0, seen = 0;
-            for (int i = 0; i < px.Length; i += 97) { seen++; if (px[i].a < 250) tr++; }
+            if (!opaqueAlbedo)
+                for (int i = 0; i < px.Length; i += 97) { seen++; if (px[i].a < 250) tr++; }
             bool srcHasAlpha = BakerRules.KeepsAlpha(opaqueAlbedo, tr, seen);
             if (!srcHasAlpha) for (int i = 0; i < px.Length; i++) px[i].a = 255;
             else Debug.Log($"[Factory] {name}: source albedo carries transparency — atlas keeps alpha (cutout foliage etc.).");
@@ -3355,7 +3355,7 @@ public static class UniversalBaker
         bool srcHasAlpha = false;
         foreach (var a in albs)
         {
-            if (a == null || srcHasAlpha) continue;
+            if (cfg.opaqueAlbedo || a == null || srcHasAlpha) continue;
             var sp = a.GetPixels32(); int tr = 0, seen = 0;
             for (int i = 0; i < sp.Length; i += 97) { seen++; if (sp[i].a < 250) tr++; }
             if (BakerRules.KeepsAlpha(cfg.opaqueAlbedo, tr, seen)) srcHasAlpha = true;   // >1% transparent samples = intentional alpha, not noise - unless the entry asks for a solid atlas
