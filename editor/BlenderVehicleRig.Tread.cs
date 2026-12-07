@@ -514,6 +514,11 @@ public static partial class BlenderVehicleRig
         if (a.TreadLinks)
         {
             instanced = TreadInstanceLinks(o, d0, d, log, pts, S, L, NC, nl, kph, cellL, bestOff, out cellOf, checkpoint);
+            if (instanced == null)
+            {
+                string err = "tread '" + o.Name + "' has an empty rigid-link template. Check the band geometry, lower Tread detail, or use Conveyor.";
+                log.Add("VEHICLE ERROR: " + err); t.Death = "RuntimeError: " + err; return null;
+            }
             nv = instanced.Vertices;
         }
         var arcs = arcRaw.Select(r => (a: r.a * L / LP, b: r.b * L / LP)).Where(r => r.b - r.a >= cellL).ToList();
@@ -718,7 +723,8 @@ public static partial class BlenderVehicleRig
             if (first || z < tz) { tz = z; tj = j; first = false; }
         }
         int nf0 = bo.TotFace, nv0 = bo.TotVert;
-        var tpl = new List<(int q, List<int> keep, List<(int v, double ds, double hv)> lv)>();
+        cellOf = null;
+        var vcell = new Dictionary<int, int>();
         for (int q = 0; q < kph; q++)
         {
             // A CLEAN CELL (vehicle_rig.py, 2026-12-06): the template takes its cell's faces and its two neighbours', keeps those reaching
@@ -803,20 +809,44 @@ public static partial class BlenderVehicleRig
                 var on = new HashSet<int>();
                 for (int v = 0; v < bo.VertCount; v++)
                 {
-                    if (!bo.VAlive[v]) continue;
+                    if (!bo.VAlive[v] || vcell.ContainsKey(v)) continue;
                     var x = Side(v, end); sd[v] = x;
-                    if (Math.Abs(x.o) <= 1e-5 && Math.Abs(x.h) <= hlim) { on.Add(v); endl[v] = (end.k * hl, x.h); }
+                    if (Math.Abs(x.o) <= 1e-5 && Math.Abs(x.h - slope * end.k * hl) <= hlim) { on.Add(v); endl[v] = (end.k * hl, x.h); }
+                }
+                bool Crosses(double a, double b) => (a > 1e-5 && b < -1e-5) || (a < -1e-5 && b > 1e-5);
+                // One face can meet the plane in several disjoint segments. Triangulate just those
+                // faces before cutting their edges, so each piece has at most one segment to split.
+                int baseFaces = bo.FaceCount;
+                for (int f = 0; f < baseFaces; f++)
+                {
+                    if ((f & 255) == 0) checkpoint?.Invoke();
+                    if (!bo.FAlive[f] || bo.FLen[f] < 4 || !sd.ContainsKey(bo.LV[bo.FLFirst[f]])) continue;
+                    loops.Clear(); bo.LoopsOfFace(f, loops);
+                    int contacts = 0; bool positive = false, negative = false;
+                    foreach (int l in loops)
+                    {
+                        int v = bo.LV[l], next = bo.LV[bo.LNext[l]];
+                        double side = sd[v].o;
+                        positive |= side > 1e-5; negative |= side < -1e-5;
+                        if (Math.Abs(side) <= 1e-5 || Crosses(side, sd[next].o)) contacts++;
+                    }
+                    if (positive && negative && contacts > 2)
+                    {
+                        BlenderDissolve.FaceNormalUpdate(bo, f);
+                        BlenderPolyfill.TriangulateFace(bo, layersO, f);
+                    }
                 }
                 int nE = bo.EdgeCount;
                 for (int e = 0; e < nE; e++)
                 {
                     if (!bo.EAlive[e]) continue;
                     int va = bo.EV1[e], vb = bo.EV2[e];
-                    var (oa, ha) = sd[va]; var (ob, hb) = sd[vb];
-                    if (!((oa > 1e-5 && ob < -1e-5) || (oa < -1e-5 && ob > 1e-5))) continue;
+                    if (!sd.TryGetValue(va, out var a) || !sd.TryGetValue(vb, out var b)) continue;
+                    var (oa, ha) = a; var (ob, hb) = b;
+                    if (!Crosses(oa, ob)) continue;
                     double t = oa / (oa - ob);
                     double hc = ha + (hb - ha) * t;
-                    if (Math.Abs(hc) > hlim) continue;
+                    if (Math.Abs(hc - slope * end.k * hl) > hlim) continue;
                     int nvx = BlenderSubdivide.EdgeSplit(bo, layersO, e, va, (float)t, out _);
                     on.Add(nvx); endl[nvx] = (end.k * hl, hc); ncut++;
                 }
@@ -832,16 +862,15 @@ public static partial class BlenderVehicleRig
             var lb = new Dictionary<int, (double ds, double hv)>();
             for (int v = 0; v < bo.VertCount; v++)
             {
-                if (!bo.VAlive[v]) continue;
-                if (endl.TryGetValue(v, out var ev)) lb[v] = ev;
-                else if (Side(v, ends[0]).o <= 1e-5 && Side(v, ends[1]).o <= 1e-5) lb[v] = PLocal(bo, v);
+                if (!bo.VAlive[v] || vcell.ContainsKey(v) || Side(v, ends[0]).o > 1e-5 || Side(v, ends[1]).o > 1e-5) continue;
+                lb[v] = endl.TryGetValue(v, out var ev) ? ev : PLocal(bo, v);
             }
             var keep = new List<int>();
             for (int f = 0; f < bo.FaceCount; f++)
             {
                 if (!bo.FAlive[f]) continue;
                 loops.Clear(); bo.LoopsOfFace(f, loops);
-                if (loops.All(l => lb.TryGetValue(bo.LV[l], out var x) && Math.Abs(x.hv) <= hlim)) keep.Add(f);
+                if (loops.All(l => lb.TryGetValue(bo.LV[l], out var x) && Math.Abs(x.hv - slope * x.ds) <= hlim)) keep.Add(f);
             }
             log.Add("VEHICLE tread '" + o.Name + "' rigid template cell " + sci + ": " + keep.Count + " face(s) cut from the band at the cell's ends (" + ncut
                     + " edge(s) cut), slope " + Py(slope, 4) + " levelled");
@@ -858,12 +887,8 @@ public static partial class BlenderVehicleRig
                     lv.Add((v, Math.Max(-hl, Math.Min(hl, dd)), hh - slope * dd));
                 }
             }
-            tpl.Add((q, keep, lv));
-        }
-        var orig = new List<int>(); for (int v = 0; v < bo.VertCount; v++) if (bo.VAlive[v]) orig.Add(v);
-        var vcell = new Dictionary<int, int>();
-        foreach (var (q, keep, lv) in tpl)
-        {
+            // Emit this cell before another plane can split its source faces. The remaining cuts
+            // skip vertices belonging to completed copies.
             for (int j = 0; j < nl; j++)
             {
                 int ci = j * kph + q;
@@ -878,10 +903,11 @@ public static partial class BlenderVehicleRig
                 }
             }
         }
-        foreach (int v in orig)
+        if (vcell.Count == 0) return null;
+        for (int v = 0; v < bo.VertCount; v++)
         {
             if ((v & 255) == 0) checkpoint?.Invoke();
-            if (bo.VAlive[v]) bo.VertKill(v);   // bmesh.ops.delete(geom=the original vertices, context='VERTS')
+            if (bo.VAlive[v] && !vcell.ContainsKey(v)) bo.VertKill(v);
         }
         var cells = new List<int>(); for (int v = 0; v < bo.VertCount; v++) if (bo.VAlive[v]) cells.Add(vcell[v]);
         cellOf = cells.ToArray();

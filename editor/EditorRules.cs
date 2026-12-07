@@ -964,7 +964,7 @@ public static class VehicleLabRules
     static readonly System.Text.RegularExpressions.Regex TreadSubdividedLine =
         new System.Text.RegularExpressions.Regex(@"VEHICLE tread '(.+?)' subdivided: (\d+) -> (\d+) verts");
     static readonly System.Text.RegularExpressions.Regex TreadInstancedLine =
-        new System.Text.RegularExpressions.Regex(@"VEHICLE tread '(.+?)' RIGID LINKS instanced: .*?the band as modelled (\d+) -> (\d+) verts");
+        new System.Text.RegularExpressions.Regex(@"VEHICLE tread '(.+?)' RIGID LINKS instanced: .*?; (?:the band as modelled )?\d+ -> (\d+) verts");
 
     /// <summary>A Generate log's treads: the band's vertices into the tread step, the tread's out of it (a rigid-links tread's
     /// instanced band, else its subdivided one), summed over the treads; null when the log has no tread (static tracks, none).</summary>
@@ -974,18 +974,19 @@ public static class VehicleLabRules
         foreach (string line in (log ?? "").Split('\n'))
         {
             var m = TreadSubdividedLine.Match(line);
-            if (m.Success) { inOf[m.Groups[1].Value] = long.Parse(m.Groups[2].Value); outOf[m.Groups[1].Value] = long.Parse(m.Groups[3].Value); continue; }
+            if (m.Success && int.TryParse(m.Groups[2].Value, out int before) && int.TryParse(m.Groups[3].Value, out int after))
+            {
+                inOf[m.Groups[1].Value] = before;
+                outOf[m.Groups[1].Value] = after;
+                continue;
+            }
             m = TreadInstancedLine.Match(line);
-            if (m.Success && inOf.ContainsKey(m.Groups[1].Value)) outOf[m.Groups[1].Value] = long.Parse(m.Groups[3].Value);
+            if (m.Success && inOf.ContainsKey(m.Groups[1].Value) && int.TryParse(m.Groups[2].Value, out int instanced))
+                outOf[m.Groups[1].Value] = instanced;
         }
         if (inOf.Count == 0) return null;
         return (inOf.Values.Sum(), inOf.Keys.Sum(k => outOf[k]), inOf.Count);
     }
-
-    /// <summary>Verify's projection of the Caterpillar parts through the tread step: the dials' projection scaled by what the last
-    /// Generate measured (out / in); unchanged when nothing was measured.</summary>
-    public static long ProjectedTreadVerts(long projected, long inVerts, long outVerts) =>
-        inVerts > 0 ? (long)Math.Round(projected * (double)outVerts / inVerts) : projected;
 
     /// <summary>The Blender backend with a dial below zero needs a vehicle_rig.py that has the ADD pass. A project keeps its own
     /// copy of the script (Tools/, found before the package's), and an older copy clamps a negative dial to 0 without a word.

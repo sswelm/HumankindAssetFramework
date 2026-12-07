@@ -247,10 +247,9 @@ public class VehicleLabWindow : EditorWindow
         "0.5 — one bone per TWO links", "0.25 — one bone per FOUR links (coarsest)" };
     [SerializeField] bool tracksStatic = false; // isolation switch: rig tread loops rigid to the hull (no link bones, no conveyor)
     [SerializeField] int treadMode = 0;         // 0 = hybrid conveyor (the tread since 2026-07), 1 = rigid links (instanced, full circuit - 2026-11-10)
-    // the tread step's count at the last Generate (VehicleLabRules.TreadVertsOfLog), for Verify's projection: it holds for this
-    // model in this tread mode only (2026-12-07)
-    [SerializeField] string treadMeasureSrc = "", treadMeasureAt = "";
-    [SerializeField] int treadMeasureMode = -1, treadMeasureCount;
+    // Counts from the last successful Generate with these source files and rig inputs.
+    [SerializeField] string treadMeasureKey = "", treadMeasureAt = "";
+    [SerializeField] int treadMeasureCount;
     [SerializeField] long treadMeasureIn, treadMeasureOut;
     static readonly string[] TreadModeNames = { "Conveyor (cells + shuttles, short loop)", "Rigid links (instanced, full circuit)" };
     [SerializeField] int wheelCentre = 0;       // 0 = a wheel bone at its anchor's box centre (every recipe before 2026-11-23), 1 = at the cluster's surface centroid (a screw with an odd blade count)
@@ -2356,8 +2355,12 @@ public class VehicleLabWindow : EditorWindow
         int edge = vlist.Count(p => p.role == Role.Edgecase);
         if (undecided > 0) { report.Add(($"⚠ {undecided} part(s) still undecided (Default).", null)); warn = true; }
         if (edge > 0) report.Add(($"• {edge} Edgecase part(s) — rig static (like Body), safe.", null));
-        // DOUBLE-SIDED at the source doubles every face of the model (2026-12-07: half of the Mk I's 79,444 quads); the statistics count it
-        if (doubleSided) { report.Add(("⚠ Double-sided (fix see-through parts) is ON: every face is doubled at export (counted in the statistics below). Mark only the see-through parts Two-sided instead.", null)); warn = true; }
+        bool backs = doubleSided && !FastPath;
+        if (backs)
+        {
+            report.Add(("⚠ Double-sided (fix see-through parts) is on. The rig adds back faces to eligible parts. Mark individual see-through parts Two-sided to limit this cost.", null));
+            warn = true;
+        }
         if (!warn) report.Add(("Looks sane — ready to generate the rig.", null));
 
         // STATISTICS (2026-09-06 user request: "when I press verify I expect it to list all statistics like
@@ -2367,11 +2370,13 @@ public class VehicleLabWindow : EditorWindow
         // exact shipped numbers.
         {
             report.Add(("", null));
-            report.Add(("— Statistics (probe verts; projected = after the source-reduce dials) —", null));
+            report.Add(("— Statistics (probe and projected vertices) —", null));
             float DialFor(Role r) => ReduceDialOf(r);
             long totalV = 0, totalProj = 0, doubledV = 0; bool treadUnknown = false;
-            // the tread step's measure from the last Generate, when it was of this model in this tread mode
-            bool treadMeasured = !tracksStatic && treadMeasureSrc == srcFile && treadMeasureMode == treadMode && treadMeasureIn > 0;
+            bool movingTreads = !FastPath && !tracksStatic && spinEnabled;
+            bool treadMeasured = movingTreads && treadMeasureIn > 0
+                && treadMeasureCount == vlist.Count(p => p.role == Role.Caterpillar)
+                && treadMeasureKey == TreadMeasurementKey();
             foreach (var grp in vlist.Where(p => p.role != Role.Ignore).GroupBy(p => p.role).OrderByDescending(g => g.Sum(p => (long)p.verts)))
             {
                 long v = grp.Sum(p => (long)p.verts);
@@ -2382,33 +2387,34 @@ public class VehicleLabWindow : EditorWindow
                 long proj = VehicleLabRules.ProjectedVerts(v, rope, dial);
                 string line = $"  {grp.Key}: {grp.Count()} part(s), {v:N0} verts" + (adds ? $" → at most ~{proj:N0} at {dial:0}% (vertices added; a ceiling on the probe's count - the Generate log has the welded one)" : active ? $" → ~{proj:N0} at {dial:0}% reduce" : "");
                 // THE TREAD STEP (2026-12-07): it rebuilds the Caterpillar band after the dials - a count only a Generate measures
-                if (grp.Key == Role.Caterpillar && !tracksStatic)
+                if (grp.Key == Role.Caterpillar && movingTreads)
                 {
                     if (treadMeasured)
                     {
-                        proj = VehicleLabRules.ProjectedTreadVerts(proj, treadMeasureIn, treadMeasureOut);
-                        line += $" → ~{proj:N0} after the tread step ({treadMeasureCount} tread(s), {(treadMode == 1 ? "Rigid links" : "Conveyor")}: {treadMeasureIn:N0} → {treadMeasureOut:N0} measured at the last Generate, {treadMeasureAt})";
+                        proj = treadMeasureOut;
+                        line += $" → {proj:N0} after the tread step ({treadMeasureIn:N0} → {treadMeasureOut:N0} measured at the last Generate, {treadMeasureAt})";
                     }
                     else
                     {
                         treadUnknown = true;
-                        line += $" - the tread step rebuilds these at Generate ({(treadMode == 1 ? "Rigid links copy one link round the loop" : "Conveyor subdivides the band for its wrap arcs")}): NOT in the projection until a Generate measures it";
+                        line += " — Generate with the current settings to measure the tread step.";
                     }
                 }
-                // DOUBLE-SIDED at the source doubles every face of every part but Oar, Preserve and Two-sided ones (vehicle_rig.py _dtargets)
-                if (doubleSided && grp.Key != Role.Oar && grp.Key != Role.Preserve && grp.Key != Role.TwoSided) doubledV += proj;
+                // Match the global back-shell pass's exclusions.
+                if (backs && grp.Key != Role.Oar && grp.Key != Role.Preserve && grp.Key != Role.TwoSided) doubledV += proj;
                 totalV += v; totalProj += proj;
                 report.Add((line, null));
             }
             long ignored = vlist.Where(p => p.role == Role.Ignore).Sum(p => (long)p.verts);
             if (ignored > 0) report.Add(($"  Ignore: {vlist.Count(p => p.role == Role.Ignore)} part(s), {ignored:N0} verts DELETED at generate", null));
-            if (doubleSided)
+            if (backs)
             {
-                report.Add(($"  Double-sided: every face doubled at export: +~{doubledV:N0} verts", null));
+                report.Add(($"  Double-sided adds ~{doubledV:N0} verts for the back faces of eligible parts.", null));
                 totalProj += doubledV;
             }
-            report.Add(($"  TOTAL: {totalV:N0} verts → projected ~{totalProj:N0} after the dials{(doubleSided ? ", the doubling" : "")}{(treadMeasured ? " and the tread step" : "")}"
-                        + $"{(treadUnknown ? " - the tread step NOT counted (Generate once to measure it)" : "")} (Sail/Flag/Rudder doubling and seam splits add on top; the RIG DONE line has the exact export).", null));
+            report.Add(($"  TOTAL: {totalV:N0} verts → projected ~{totalProj:N0}"
+                        + $"{(treadUnknown ? " before the tread step" : "")}. {(backs ? "" : "Automatic back faces for sails, flags and rudders can add vertices. ")}"
+                        + "The Generate log reports the geometry sent to export.", null));
         }
 
         Debug.Log("[VehicleLab] Verify:\n" + string.Join("\n", report.Select(r => r.text)));
@@ -3264,6 +3270,7 @@ public class VehicleLabWindow : EditorWindow
         }, PartTxFile(projRoot, prevDir, baseName), twoSidedPartsFile);
         rigArgs.twoSidedUnmarkedFile = unmarkedTwoSided.Length > 0 ? twoSidedUnmarkedFile : null;
         lastRigArgLine = VehicleRigArgLine.RigArgLine(rigArgs);
+        string measurementKey = TreadMeasurementKey();
         string stdout;
         bool generatedInProcess = false;
         if (BlenderVehicleRigInProcess.UseCSharp(generateRoute, EditorPrefs.GetString(GenerateRouteDefaultPref, BlenderVehicleRigInProcess.FactoryDefaultRoute)))
@@ -3331,7 +3338,7 @@ public class VehicleLabWindow : EditorWindow
         }
         {
             var tread = VehicleLabRules.TreadVertsOfLog(stdout);
-            treadMeasureSrc = srcFile; treadMeasureMode = tracksStatic ? -1 : treadMode; treadMeasureAt = DateTime.Now.ToString("HH:mm");
+            treadMeasureKey = measurementKey; treadMeasureAt = DateTime.Now.ToString("HH:mm");
             treadMeasureIn = tread?.inVerts ?? 0; treadMeasureOut = tread?.outVerts ?? 0; treadMeasureCount = tread?.treads ?? 0;
         }
         // THE GUN SPAN SIDECAR (2026-09-26, review of PR #92): the rigger's own breech/muzzle measurement, kept beside
@@ -3569,6 +3576,22 @@ public class VehicleLabWindow : EditorWindow
     // The preview against Unity's import of the Blender preview FBX is a Bake Tests row (VehicleProbePreviewGateTest).
     static bool IsGltf(string p) => HafModelLoader.CanRead(p);   // .glb/.gltf, and .fbx through the native reader (6e)
     bool CanProbeInProcess => IsGltf(srcFile) && (string.IsNullOrWhiteSpace(srcFile2) || IsGltf(srcFile2));
+
+    string TreadMeasurementKey()
+    {
+        if (FastPath || tracksStatic || !spinEnabled || !parts.Any(p => p.role == Role.Caterpillar)) return "";
+        // Use the same input fields as Generate, with output paths omitted. The part names, roles and
+        // placements normally travel in separate files, so include their contents in the key.
+        string inputs = Newtonsoft.Json.JsonConvert.SerializeObject(new
+        {
+            Sources = CurrentSourceStamp(),
+            Args = RigArgsFromFields(false, "", "", new Dictionary<string, string>(), null, null),
+            Parts = parts.Select(p => new { p.name, p.role, p.offset.x, p.offset.y, p.offset.z, Scale = new[] { p.scale.x, p.scale.y, p.scale.z } }),
+            TwoSided = TwoSidedUnmarkedNames(parts),
+        });
+        using (var hash = System.Security.Cryptography.SHA256.Create())
+            return Convert.ToBase64String(hash.ComputeHash(System.Text.Encoding.UTF8.GetBytes(inputs)));
+    }
 
     /// <summary>The source files as they are on disk now, in the shape Probe records (VehicleLabRules.SourceStamp): the Raw
     /// model, and the Second model when one is set. Labels are the fields' names in the window.</summary>

@@ -292,6 +292,48 @@ public class VehicleRigTreadTests
         Assert.Equal(16, mesh.FaceMaterial.Count(m => m == 1));
     }
 
+    [Fact]
+    public void Rigid_subcells_keep_both_arms_of_a_concave_face_crossing_their_boundary()
+    {
+        var distances = Enumerable.Range(0, 513).Select(i => i / 32.0).ToArray();
+        var path = distances.Take(512).Select(s => s < 6 ? new[] { (float)s, 0f, 0f }
+            : s < 8 ? new[] { 6f, 0f, (float)(s - 6) }
+            : s < 14 ? new[] { (float)(14 - s), 0f, 2f }
+            : new[] { 0f, 0f, (float)(16 - s) }).ToArray();
+        // The C-shaped polygon crosses the X=3 cutting plane four times. Beyond it, the two arms are separate.
+        var polygon = new[] { (1.5f, 0f), (3.5f, 0f), (3.5f, .4f), (1.8f, .4f),
+                              (1.8f, .6f), (3.5f, .6f), (3.5f, 1f), (1.5f, 1f) };
+        var source = new BlenderRigAnim.MeshData
+        {
+            Vertices = polygon.Length,
+            Positions = polygon.SelectMany(p => new[] { p.Item1, p.Item2, .15f }).ToArray(),
+            Faces = Enumerable.Range(0, polygon.Length).ToArray(),
+            PolyStart = new[] { 0, polygon.Length },
+            Edges = Enumerable.Range(0, polygon.Length).SelectMany(v => new[] { v, (v + 1) % polygon.Length }).ToArray(),
+            FaceMaterial = new[] { 1 },
+        };
+        var mesh = BlenderVehicleRig.TreadInstanceLinks(new BlenderRigAnim.SceneObject { Name = "Belt" }, source, source,
+            new List<string>(), path, distances, 16, 16, 8, 2, 1, 0, out var cells, null);
+        Assert.NotNull(mesh);
+        Assert.Equal(16, cells.Distinct().Count());
+        var areas = new double[16];
+        for (int f = 0; f < mesh.FaceCount; f++)
+        {
+            int start = mesh.CornerStart(f), count = mesh.CornerCount(f);
+            int cell = cells[mesh.Faces[start]];
+            double twiceArea = 0;
+            for (int k = 0; k < count; k++)
+            {
+                int a = mesh.Faces[start + k], b = mesh.Faces[start + (k + 1) % count];
+                Assert.Equal(cell, cells[a]);
+                twiceArea += mesh.Positions[3 * a] * mesh.Positions[3 * b + 1] - mesh.Positions[3 * b] * mesh.Positions[3 * a + 1];
+            }
+            areas[cell] += Math.Abs(twiceArea) * .5;
+        }
+        Assert.Equal(.8, areas[2], 5);
+        Assert.Equal(.4, areas[3], 5);
+    }
+
     [Theory]
     [InlineData(false)] [InlineData(true)]
     public void Rigid_link_skinning_can_stop_after_subdivision_before_instancing_finishes(bool cancel)

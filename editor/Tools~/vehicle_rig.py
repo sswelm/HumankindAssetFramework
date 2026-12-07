@@ -3338,7 +3338,8 @@ for o in objs:
                     _cand = [_j for _j in range(_nl) if _nfl[_j] >= 0.9 * max(_nfl)]
                 _tj = min(_cand, key=lambda _j: (sum(_frame_of[_j * _kph + _q][1].z for _q in range(_kph)), _j))
                 _nf0, _nv0 = len(_bo.faces), len(_bo.verts)
-                _tpl = []
+                _vcell = {}
+
                 for _q in range(_kph):
                     _tc = _tj * _kph + _q
                     # A CLEAN CELL (2026-12-06, the Mk I heavy tank: a flat band with painted plates came out as tiles with
@@ -3412,21 +3413,41 @@ for o in objs:
                         return (_k * (_rx * _t.x + _rz * _t.z), _rz * _t.x - _rx * _t.z)
                     _endl = {}
                     _ncut = 0
+                    def _crosses(_a, _b):
+                        return (_a > 1e-5 and _b < -1e-5) or (_a < -1e-5 and _b > 1e-5)
+
                     for _end in _ends:
-                        _sd = {_v: _side(_v, _end) for _v in _bo.verts}
+                        _sd = {_v: _side(_v, _end) for _v in _bo.verts if _v not in _vcell}
                         _on = set()
+                        _slope_at_end = _slope * _end[0] * _hl
                         for _v, (_o, _h) in _sd.items():
-                            if abs(_o) <= 1e-5 and abs(_h) <= _hlim:
+                            if abs(_o) <= 1e-5 and abs(_h - _slope_at_end) <= _hlim:
                                 _on.add(_v); _endl[_v] = (_end[0] * _hl, _h)
+                        # Triangulate only faces with multiple crossings before cutting the diagonals too.
+                        _complex_faces = []
+                        for _f in _bo.faces:
+                            if len(_f.verts) < 4 or _f.verts[0] not in _sd:
+                                continue
+                            _sides = [_sd[_l.vert][0] for _l in _f.loops]
+                            if max(_sides) <= 1e-5 or min(_sides) >= -1e-5:
+                                continue
+                            _contacts = sum(abs(_a) <= 1e-5 or _crosses(_a, _sides[(_i + 1) % len(_sides)]) for _i, _a in enumerate(_sides))
+                            if _contacts > 2:
+                                _f.normal_update()
+                                _complex_faces.append(_f)
+                        if _complex_faces:
+                            _bml.ops.triangulate(_bo, faces=_complex_faces, quad_method='BEAUTY', ngon_method='BEAUTY')
                         for _e in list(_bo.edges):
                             _va, _vb = _e.verts[0], _e.verts[1]
+                            if _va not in _sd or _vb not in _sd:
+                                continue
                             _oa, _ha = _sd[_va]
                             _ob, _hb = _sd[_vb]
-                            if not ((_oa > 1e-5 and _ob < -1e-5) or (_oa < -1e-5 and _ob > 1e-5)):
+                            if not _crosses(_oa, _ob):
                                 continue
                             _t = _oa / (_oa - _ob)
                             _hc = _ha + (_hb - _ha) * _t
-                            if abs(_hc) > _hlim:
+                            if abs(_hc - _slope_at_end) > _hlim:
                                 continue
                             _ne, _nvx = _bml.utils.edge_split(_e, _va, _t)
                             _on.add(_nvx); _endl[_nvx] = (_end[0] * _hl, _hc); _ncut += 1
@@ -3436,11 +3457,10 @@ for o in objs:
                                 _bml.utils.face_split(_f, _lo[0].vert, _lo[1].vert)
                     _lb = {}
                     for _v in _bo.verts:
-                        if _v in _endl:
-                            _lb[_v] = _endl[_v]
-                        elif _side(_v, _ends[0])[0] <= 1e-5 and _side(_v, _ends[1])[0] <= 1e-5:
-                            _lb[_v] = _plocal(_v)
-                    _keep = [_f for _f in _bo.faces if all(_v in _lb and abs(_lb[_v][1]) <= _hlim for _v in _f.verts)]
+                        if _v in _vcell or _side(_v, _ends[0])[0] > 1e-5 or _side(_v, _ends[1])[0] > 1e-5:
+                            continue
+                        _lb[_v] = _endl[_v] if _v in _endl else _plocal(_v)
+                    _keep = [_f for _f in _bo.faces if all(_v in _lb and abs(_lb[_v][1] - _slope * _lb[_v][0]) <= _hlim for _v in _f.verts)]
                     print("VEHICLE tread '%s' rigid template cell %d: %d face(s) cut from the band at the cell's ends (%d edge(s) cut), slope %.4f levelled"
                           % (o.name, _tc, len(_keep), _ncut, _slope))
                     if not _keep:
@@ -3450,10 +3470,7 @@ for o in objs:
                         for _v in _f.verts:
                             _d, _h = _lb[_v]
                             _lv[_v] = (max(-_hl, min(_hl, _d)), _h - _slope * _d)
-                    _tpl.append((_q, _keep, _lv))
-                _orig_verts = list(_bo.verts)
-                _vcell = {}
-                for _q, _keep, _lv in _tpl:
+                    # Copy before later cell cuts can change these face loops.
                     for _j in range(_nl):
                         _ci = _j * _kph + _q
                         _dup = _bml.ops.duplicate(_bo, geom=_keep)
@@ -3464,7 +3481,11 @@ for o in objs:
                             _new = _mid + _dc * _ds + _nc * _hv
                             _nv.co.x, _nv.co.z = _new.x, _new.z
                             _vcell[_nv] = _ci
-                _bml.ops.delete(_bo, geom=_orig_verts, context='VERTS')
+                if not _vcell:
+                    _error = "tread '%s' has an empty rigid-link template. Check the band geometry, lower Tread detail, or use Conveyor." % o.name
+                    print("VEHICLE ERROR: " + _error)
+                    raise RuntimeError(_error)
+                _bml.ops.delete(_bo, geom=[_v for _v in _bo.verts if _v not in _vcell], context='VERTS')
                 _bo.verts.ensure_lookup_table(); _bo.verts.index_update()
                 _cell_of = [_vcell[_v] for _v in _bo.verts]
                 _bo.normal_update()

@@ -656,8 +656,9 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal((640L, 6948L, 3), t.Value);
             Assert.Null(VehicleLabRules.TreadVertsOfLog("VEHICLE RIG DONE: 2 wheel part(s)"));   // static tracks: no tread step
             Assert.Null(VehicleLabRules.TreadVertsOfLog(null));
-            Assert.Equal(1120L, VehicleLabRules.ProjectedTreadVerts(100, 270, 3024));           // the dials' projection through the measured ratio
-            Assert.Equal(100L, VehicleLabRules.ProjectedTreadVerts(100, 0, 0));                 // nothing measured: unchanged
+            var older = VehicleLabRules.TreadVertsOfLog(log +
+                "\nVEHICLE tread 'Belt' RIGID LINKS instanced: 8 link(s) x 1 cell(s), each a copy of link 0 (10 of the band's 120 faces); 900 -> 504 verts, 120 -> 90 faces");
+            Assert.Equal((640L, 6552L, 3), older.Value);
         }
 
         [Theory]
