@@ -956,6 +956,240 @@ public class GlbFuseTests
         Assert.DoesNotContain(off.Warnings, w => w.Contains("Check mirrored parts"));
     }
 
+    // ---- the parts' own normals (2026-12-07, a T-28 whose 72 parts all sit under one mirrored node) ----
+    // A mirrored strip (scale -1 on X, so world x -1..0) of `quads` quads along Y, each on its own four vertices so every
+    // quad's normals can be set alone. storedUp true = the file stores it ALREADY facing +Z after the mirror (wound -Z in
+    // its own space: a reader's reversal turns it to -Z); false = the standard way (the reversal is what brings it to
+    // +Z). The first `normalsWithStored` quads carry normals that point the way the STORED faces do in the world, the
+    // rest the other way: a pre-flipped part is (true, all of them), a standard part (false, 0).
+    static Part NormalStrip(string name, float z, int quads, bool storedUp, int normalsWithStored)
+    {
+        var pos = new List<float>(); var nrm = new List<float>(); var idx = new List<int>();
+        for (int k = 0; k < quads; k++)
+        {
+            int b = k * 4;
+            pos.AddRange(new[] { 0f, k, z, 1f, k, z, 1f, k + 1f, z, 0f, k + 1f, z });
+            idx.AddRange(storedUp ? new[] { b, b + 2, b + 1, b, b + 3, b + 2 } : new[] { b, b + 1, b + 2, b, b + 2, b + 3 });
+            float nz = (storedUp ? 1f : -1f) * (k < normalsWithStored ? 1f : -1f);   // a mirror across X leaves a Z normal as it is
+            for (int v = 0; v < 4; v++) nrm.AddRange(new[] { 0f, 0f, nz });
+        }
+        return new Part { Name = name, Positions = pos.ToArray(), Indices = idx.ToArray(), Normals = nrm.ToArray(), Scale = new double[] { -1, 1, 1 } };
+    }
+
+    // A part the fuse left on its own node, read the way a glTF reader shows it: the node's scale applied, and the
+    // winding reversed when that scale mirrors. Returns how many of its triangles face +Z and how many -Z.
+    // the stored index order of a primitive (0, 1, 2, ... where it has none), ushort or uint
+    static int[] StoredOrder(Glb g, JObject prim)
+    {
+        if (prim["indices"] == null) return Enumerable.Range(0, g.Root["accessors"][((JObject)prim["attributes"]).Value<int>("POSITION")].Value<int>("count")).ToArray();
+        var a = (JObject)g.Root["accessors"][prim.Value<int>("indices")]; var v = (JObject)g.Root["bufferViews"][a.Value<int>("bufferView")];
+        int off = (v.Value<int?>("byteOffset") ?? 0) + (a.Value<int?>("byteOffset") ?? 0); bool wide = a.Value<int>("componentType") == 5125;
+        return Enumerable.Range(0, a.Value<int>("count")).Select(i => wide ? (int)BitConverter.ToUInt32(g.Bin, off + i * 4) : BitConverter.ToUInt16(g.Bin, off + i * 2)).ToArray();
+    }
+
+    // one loose part's data as the file holds it: positions, normals and index order of its first primitive
+    static (float[] positions, float[] normals, int[] order) LooseData(byte[] glb, string nodeName)
+    {
+        var g = Read(glb); var prim = (JObject)g.Primitives(g.Node(nodeName))[0]; var attrs = (JObject)prim["attributes"];
+        return (g.Floats(attrs.Value<int>("POSITION"), 3), attrs["NORMAL"] == null ? null : g.Floats(attrs.Value<int>("NORMAL"), 3), StoredOrder(g, prim));
+    }
+
+    static (int up, int down) LooseFacing(byte[] glb, string nodeName)
+    {
+        var g = Read(glb); JObject node = g.Node(nodeName); int up = 0, down = 0;
+        double sx = 1, sy = 1, sz = 1;
+        if (node["scale"] is JArray sc) { sx = (double)sc[0]; sy = (double)sc[1]; sz = (double)sc[2]; }
+        bool mirrored = sx * sy * sz < 0;
+        foreach (JObject prim in g.Primitives(node))
+        {
+            float[] p = g.Floats(((JObject)prim["attributes"]).Value<int>("POSITION"), 3);
+            int[] ix = StoredOrder(g, prim);
+            for (int t = 0; t < ix.Length; t += 3)
+            {
+                double ax = p[ix[t] * 3] * sx, ay = p[ix[t] * 3 + 1] * sy;
+                double bx = p[ix[t + 1] * 3] * sx - ax, by = p[ix[t + 1] * 3 + 1] * sy - ay;
+                double cx = p[ix[t + 2] * 3] * sx - ax, cy = p[ix[t + 2] * 3 + 1] * sy - ay;
+                double nz = (bx * cy - by * cx) * (mirrored ? -1 : 1);
+                if (nz > 0) up++; else if (nz < 0) down++;
+            }
+        }
+        return (up, down);
+    }
+
+    static int MeshOf(byte[] glb, string nodeName) => Read(glb).Node(nodeName).Value<int>("mesh");
+
+    [Fact]
+    public void A_file_whose_every_part_is_mirrored_asks_each_part_its_own_normals()
+    {
+        // The T-28: no plain part anywhere, so no seam can judge. Its parts answer for themselves - 64 stored facing
+        // outward (normals with the stored faces), 8 the standard way - and 37 of them are in no fuse group at all.
+        var c0 = Strip("C0", 0, 1, 30, inward: true); c0.Scale = new double[] { -1, 1, 1 };   // pre-flipped, but it carries no normals
+        var l2 = Strip("L2", 0, 1, 60, inward: true); l2.Scale = new double[] { -1, 1, 1 };
+        byte[] glb = BuildGlb(
+            NormalStrip("A0", 0, 3, storedUp: true, normalsWithStored: 3),     // 0  group A: stored facing outward
+            NormalStrip("A1", 10, 3, storedUp: false, normalsWithStored: 0),   // 1  group A: the standard way
+            NormalStrip("B0", 20, 3, storedUp: true, normalsWithStored: 3),    // 2  group B
+            c0,                                                                 // 3  group C
+            NormalStrip("L0", 40, 3, storedUp: true, normalsWithStored: 3),    // 4  in no group: stored facing outward
+            NormalStrip("L1", 50, 3, storedUp: false, normalsWithStored: 0),   // 5  in no group: the standard way
+            l2,                                                                 // 6  in no group, no normals
+            NormalStrip("L3", 70, 10, storedUp: true, normalsWithStored: 8));  // 7  in no group: eight quads in ten is no answer
+        List<GlbDisconnectedParts.FuseJob> Jobs(bool check) => new List<GlbDisconnectedParts.FuseJob> {
+            new GlbDisconnectedParts.FuseJob { NodeIndices = new[] { 0, 1 }, Name = "Fused_A", CheckMirrored = check },
+            new GlbDisconnectedParts.FuseJob { NodeIndices = new[] { 2 }, Name = "Fused_B", CheckMirrored = check },
+            new GlbDisconnectedParts.FuseJob { NodeIndices = new[] { 3 }, Name = "Fused_C", CheckMirrored = check } };
+
+        // the box off: every pre-flipped strip is written reversed, the groups whose parts can answer say so, nothing loose is touched
+        byte[] offBytes = GlbDisconnectedParts.FuseGroups(glb, Jobs(false), 0.0, out var off);
+        Assert.Equal(6, FacesDown(offBytes, "Fused_A")); Assert.Equal(6, FacesDown(offBytes, "Fused_A", z => z < 5f));
+        Assert.Equal(6, FacesDown(offBytes, "Fused_B")); Assert.Equal(6, FacesDown(offBytes, "Fused_C"));
+        Assert.Equal(1, off[0].MirroredCheckWouldUndo); Assert.Equal(1, off[0].MirroredStillReversedParts); Assert.Equal(6, off[0].MirroredStillReversedFaces);
+        Assert.Equal(1, off[1].MirroredCheckWouldUndo); Assert.Equal(6, off[1].MirroredStillReversedFaces);
+        Assert.Equal(0, off[2].MirroredCheckWouldUndo); Assert.Equal(0, off[2].MirroredStillReversedFaces);
+        foreach (int gi in new[] { 0, 1 })
+            Assert.Single(off[gi].Warnings, w => w.StartsWith("1 mirrored part(s) carry normals that point the way their stored faces do", StringComparison.Ordinal)
+                && w.Contains("6 mirrored face(s) are still reversed") && w.Contains("Check mirrored parts"));
+        Assert.DoesNotContain(off[2].Warnings, w => w.Contains("Check mirrored parts"));
+        Assert.DoesNotContain(off.SelectMany(r => r.Details), d => d.StartsWith("mirrored parts", StringComparison.Ordinal));
+        foreach (string name in new[] { "L0", "L1", "L2" }) Assert.Equal(LooseData(glb, name).order, LooseData(offBytes, name).order);
+        Assert.Equal((0, 6), LooseFacing(offBytes, "L0"));   // what a reader makes of the pre-flipped loose part: its back
+
+        // the box on
+        byte[] onBytes = GlbDisconnectedParts.FuseGroups(glb, Jobs(true), 0.0, out var on);
+        Assert.Equal(0, FacesDown(onBytes, "Fused_A")); Assert.Equal(0, FacesDown(onBytes, "Fused_B"));
+        Assert.Equal(6, FacesDown(onBytes, "Fused_C"));   // no normals: no answer, the glTF rule stays
+        Assert.Contains(on[0].Details, d => d.StartsWith("mirrored parts checked", StringComparison.Ordinal) && d.Contains("no plain part to compare its 2 mirrored part(s) with")
+            && d.Contains("each part's own normals answered: 1 part(s)") && d.Contains("undone (A0); 1 keep it"));
+        Assert.Contains(on[1].Details, d => d.Contains("each part's own normals answered: 1 part(s)") && d.Contains("undone (B0); 0 keep it"));
+        Assert.Contains(on[2].Details, d => d.StartsWith("mirrored parts checked", StringComparison.Ordinal) && d.Contains("own normals answered: 0 part(s)") && d.EndsWith("undone; 1 keep it", StringComparison.Ordinal));
+        foreach (var r in on) { Assert.Equal(0, r.MirroredCheckWouldUndo); Assert.Equal(0, r.MirroredStillReversedFaces); }
+        Assert.DoesNotContain(on.SelectMany(r => r.Warnings), w => w.Contains("Check mirrored parts"));
+        // the loose parts: the one that says "stored facing outward" reads that way now, on a mesh of its own; the others are as they were
+        Assert.Equal((6, 0), LooseFacing(onBytes, "L0"));
+        Assert.Equal((6, 0), LooseFacing(onBytes, "L1"));
+        Assert.Equal((0, 6), LooseFacing(onBytes, "L2"));
+        Assert.Equal((0, 20), LooseFacing(onBytes, "L3"));
+        foreach (string name in new[] { "L1", "L2", "L3" }) Assert.Equal(LooseData(glb, name).order, LooseData(onBytes, name).order);
+        var before = LooseData(glb, "L0"); var after = LooseData(onBytes, "L0");
+        Assert.Equal(Enumerable.Range(0, before.order.Length).Select(i => before.order[i % 3 == 0 ? i : i % 3 == 1 ? i + 1 : i - 1]), after.order);   // every triangle a, c, b
+        Assert.Equal(before.positions, after.positions); Assert.Equal(before.normals, after.normals);                                               // vertices and normals untouched
+        Assert.Equal(-1.0, (double)Read(onBytes).Node("L0")["scale"][0]);                                                                          // and the node still mirrors
+        Assert.Single(on.SelectMany(r => r.Details), d => d.StartsWith("mirrored parts outside every group: 1 of 4", StringComparison.Ordinal) && d.Contains("6 face(s)") && d.Contains("(L0)"));
+        Assert.Contains(on[2].Details, d => d.StartsWith("mirrored parts outside every group", StringComparison.Ordinal));   // of the file: said on the last group
+    }
+
+    [Fact]
+    public void A_group_fused_alone_asks_the_normals_too_and_nine_faces_in_ten_must_agree()
+    {
+        byte[] lone = BuildGlb(NormalStrip("N", 0, 3, storedUp: true, normalsWithStored: 3));
+        var off = GlbDisconnectedParts.FuseNodes(lone, new[] { 0 }, 0.0, null, false);
+        Assert.Equal(6, FacesDown(off.Bytes, "N_Fused"));
+        Assert.Equal(1, off.MirroredCheckWouldUndo); Assert.Equal(1, off.MirroredStillReversedParts); Assert.Equal(6, off.MirroredStillReversedFaces);
+        Assert.Single(off.Warnings, w => w.Contains("carry normals that point the way their stored faces do") && w.Contains("Check mirrored parts"));
+        var on = GlbDisconnectedParts.FuseNodes(lone, new[] { 0 }, 0.0, null, true);
+        Assert.Equal(0, FacesDown(on.Bytes, "N_Fused"));
+        Assert.Contains(on.Details, d => d.Contains("each part's own normals answered: 1 part(s)"));
+        Assert.Equal(0, on.MirroredCheckWouldUndo); Assert.DoesNotContain(on.Warnings, w => w.Contains("Check mirrored parts"));
+
+        // ten quads: nine of them with the stored faces is an answer, eight is not (and then nothing is said or changed)
+        var nine = GlbDisconnectedParts.FuseNodes(BuildGlb(NormalStrip("N", 0, 10, storedUp: true, normalsWithStored: 9)), new[] { 0 }, 0.0, null, true);
+        Assert.Equal(0, FacesDown(nine.Bytes, "N_Fused"));
+        byte[] eightGlb = BuildGlb(NormalStrip("N", 0, 10, storedUp: true, normalsWithStored: 8));
+        var eight = GlbDisconnectedParts.FuseNodes(eightGlb, new[] { 0 }, 0.0, null, true);
+        Assert.Equal(20, FacesDown(eight.Bytes, "N_Fused"));
+        Assert.Contains(eight.Details, d => d.StartsWith("mirrored parts checked", StringComparison.Ordinal) && d.Contains("own normals answered: 0 part(s)") && d.Contains("1 keep it"));
+        var eightOff = GlbDisconnectedParts.FuseNodes(eightGlb, new[] { 0 }, 0.0, null, false);
+        Assert.Equal(0, eightOff.MirroredCheckWouldUndo); Assert.DoesNotContain(eightOff.Warnings, w => w.Contains("Check mirrored parts"));
+
+        // a standard part says "the reversal is right" and is written exactly as with the box off
+        byte[] std = BuildGlb(NormalStrip("N", 0, 3, storedUp: false, normalsWithStored: 0));
+        var stdOff = GlbDisconnectedParts.FuseNodes(std, new[] { 0 }, 0.0, null, false); var stdOn = GlbDisconnectedParts.FuseNodes(std, new[] { 0 }, 0.0, null, true);
+        Assert.Equal(0, FacesDown(stdOn.Bytes, "N_Fused")); Assert.Equal(stdOff.Bytes, stdOn.Bytes);
+        Assert.Equal(0, stdOff.MirroredCheckWouldUndo); Assert.DoesNotContain(stdOff.Warnings, w => w.Contains("Check mirrored parts"));
+    }
+
+    [Fact]
+    public void A_file_with_a_plain_part_is_not_asked_its_normals()
+    {
+        // A ship: three mirrored strips welded to plain ones say "the glTF reversal is right". A part whose normals say
+        // otherwise keeps the reversal, in a group and loose, and the file is written as it always was.
+        var parts = MirrorPairs(false, false, false).ToList();                                      // nodes 0..5
+        parts.Add(NormalStrip("N", 40, 3, storedUp: true, normalsWithStored: 3));                   // 6: in the group
+        parts.Add(NormalStrip("L", 50, 3, storedUp: true, normalsWithStored: 3));                   // 7: loose
+        byte[] glb = BuildGlb(parts.ToArray());
+        List<GlbDisconnectedParts.FuseJob> Jobs(bool check) => new List<GlbDisconnectedParts.FuseJob> {
+            new GlbDisconnectedParts.FuseJob { NodeIndices = AllNodes(7), Name = "Fused_A", CheckMirrored = check } };
+        byte[] offBytes = GlbDisconnectedParts.FuseGroups(glb, Jobs(false), 0.0, out var off);
+        byte[] onBytes = GlbDisconnectedParts.FuseGroups(glb, Jobs(true), 0.0, out var on);
+        Assert.Equal(offBytes, onBytes);
+        Assert.Equal(6, FacesDown(onBytes, "Fused_A", z => z > 39f));
+        Assert.Equal(LooseData(glb, "L").order, LooseData(onBytes, "L").order); Assert.Equal((0, 6), LooseFacing(onBytes, "L"));
+        Assert.DoesNotContain(on[0].Details, d => d.Contains("own normals") || d.StartsWith("mirrored parts outside", StringComparison.Ordinal));
+        Assert.Contains(on[0].Details, d => d.StartsWith("mirrored parts checked", StringComparison.Ordinal) && d.Contains("confirm the glTF reversal"));
+        Assert.DoesNotContain(off[0].Warnings, w => w.Contains("Check mirrored parts"));
+        var alone = GlbDisconnectedParts.FuseNodes(glb, AllNodes(7), 0.0, null, true);                // the same seven as a single-group fuse
+        Assert.Equal(6, FacesDown(alone.Bytes, "P0_Fused", z => z > 39f));
+        Assert.DoesNotContain(alone.Details, d => d.Contains("own normals"));
+
+        // ONE plain part is enough, wherever it is and though no seam judges anything: a plain quad far from two mirrored
+        // strips that both say "stored facing outward", one in the group and one loose. As it was: nothing changes.
+        byte[] one = BuildGlb(NormalStrip("N", 0, 3, storedUp: true, normalsWithStored: 3), NormalStrip("L", 10, 3, storedUp: true, normalsWithStored: 3),
+            Quad("Far", 500, 501, 0, 1, 0));
+        List<GlbDisconnectedParts.FuseJob> One(bool check) => new List<GlbDisconnectedParts.FuseJob> {
+            new GlbDisconnectedParts.FuseJob { NodeIndices = new[] { 0 }, Name = "Fused_A", CheckMirrored = check } };
+        byte[] oneOff = GlbDisconnectedParts.FuseGroups(one, One(false), 0.0, out var oneOffResults);
+        byte[] oneOn = GlbDisconnectedParts.FuseGroups(one, One(true), 0.0, out var oneOnResults);
+        Assert.Equal(oneOff, oneOn);
+        Assert.Equal(6, FacesDown(oneOn, "Fused_A")); Assert.Equal((0, 6), LooseFacing(oneOn, "L"));
+        Assert.Contains(oneOnResults[0].Details, d => d.StartsWith("mirrored parts checked", StringComparison.Ordinal) && d.Contains("0 of 1 mirrored part(s) judged") && d.Contains("nothing changed"));
+        Assert.Equal(0, oneOffResults[0].MirroredCheckWouldUndo); Assert.DoesNotContain(oneOffResults[0].Warnings, w => w.Contains("Check mirrored parts"));
+        // ...and with the plain quad mirrored too the same file IS asked (the quad carries no normals: it has no answer)
+        var far = Quad("Far", 500, 501, 0, 1, 0); far.Scale = new double[] { -1, 1, 1 };
+        byte[] none = BuildGlb(NormalStrip("N", 0, 3, storedUp: true, normalsWithStored: 3), NormalStrip("L", 10, 3, storedUp: true, normalsWithStored: 3), far);
+        byte[] noneOn = GlbDisconnectedParts.FuseGroups(none, One(true), 0.0, out _);
+        Assert.Equal(0, FacesDown(noneOn, "Fused_A")); Assert.Equal((6, 0), LooseFacing(noneOn, "L"));
+    }
+
+    [Fact]
+    public void A_loose_mirrored_part_is_turned_on_a_copy_of_its_mesh()
+    {
+        // the mesh of "L" is drawn by a second mirrored node as well; "S" stores its triangles without indices; and the
+        // whole model hangs under ONE mirrored node, as the T-28 does (the parts carry no scale of their own)
+        var soup = new Part { Name = "S",
+            Positions = new[] { 0f, 0, 80, 1f, 1, 80, 1f, 0, 80,   0f, 0, 80, 0f, 1, 80, 1f, 1, 80 },   // wound -Z in its own space: stored facing +Z after the mirror
+            Normals = Enumerable.Range(0, 6).SelectMany(_ => new[] { 0f, 0f, 1f }).ToArray() };
+        var g = Read(BuildGlb(
+            NormalStrip("G", 0, 3, storedUp: true, normalsWithStored: 3),     // 0: the one fuse group
+            NormalStrip("L", 40, 3, storedUp: true, normalsWithStored: 3),    // 1
+            Quad("L_again", 0, 1, 0, 1, 0),                                   // 2: re-pointed at L's mesh below
+            soup));                                                           // 3
+        var nodes = (JArray)g.Root["nodes"];
+        foreach (JObject n in nodes) n.Remove("scale");
+        nodes[2]["mesh"] = 1; nodes[2]["translation"] = new JArray(0, 100, 0);
+        ((JObject)g.Root["meshes"][3]["primitives"][0]).Remove("indices");
+        nodes.Add(new JObject { ["name"] = "MirrorRoot", ["scale"] = new JArray(-1, 1, 1), ["children"] = new JArray(0, 1, 2, 3) });
+        g.Root["scenes"][0]["nodes"] = new JArray(4);
+        byte[] glb = WriteGlb(g.Root, g.Bin);
+
+        byte[] fused = GlbDisconnectedParts.FuseGroups(glb, new List<GlbDisconnectedParts.FuseJob> {
+            new GlbDisconnectedParts.FuseJob { NodeIndices = new[] { 0 }, Name = "Fused_G", CheckMirrored = true } }, 0.0, out var results);
+        Assert.Equal(0, FacesDown(fused, "Fused_G"));
+        // each loose part: every triangle a, c, b - under the mirrored root a reader turns that back to the stored facing
+        foreach (string name in new[] { "L", "L_again", "S" })
+        {
+            var before = LooseData(glb, name); var after = LooseData(fused, name);
+            Assert.Equal(Enumerable.Range(0, before.order.Length).Select(i => before.order[i % 3 == 0 ? i : i % 3 == 1 ? i + 1 : i - 1]), after.order);
+            Assert.Equal(before.positions, after.positions); Assert.Equal(before.normals, after.normals);
+        }
+        Assert.Equal(MeshOf(fused, "L"), MeshOf(fused, "L_again"));                    // one copy for both instances
+        Assert.Contains(results[0].Details, d => d.StartsWith("mirrored parts outside every group: 3 of 3", StringComparison.Ordinal) && d.Contains("their 8 face(s)"));   // six of the shared mesh, written once, and the soup's two
+        // the box off: the same file is left alone and its group says what is still reversed
+        byte[] off = GlbDisconnectedParts.FuseGroups(glb, new List<GlbDisconnectedParts.FuseJob> {
+            new GlbDisconnectedParts.FuseJob { NodeIndices = new[] { 0 }, Name = "Fused_G" } }, 0.0, out var offResults);
+        foreach (string name in new[] { "L", "L_again", "S" }) Assert.Equal(LooseData(glb, name).order, LooseData(off, name).order);
+        Assert.Equal(6, FacesDown(off, "Fused_G")); Assert.Equal(6, offResults[0].MirroredStillReversedFaces);
+    }
+
     [Fact]
     public void Mixed_evidence_changes_nothing()
     {
