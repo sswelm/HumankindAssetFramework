@@ -139,6 +139,33 @@ public static class ModelPreview
                     if (tex != null) mat.mainTexture = tex;
                 }
             }
+            // a BLEND material that is not glass is drawn solid (PreviewRules.BlendDrawsSolid): after the texture, whose alpha decides
+            if (hm.AlphaMode == "BLEND" && mat.HasProperty("_Mode"))
+            {
+                int partial = 0, sampled = 0;
+                if (mat.mainTexture is Texture2D shown)
+                {
+                    try
+                    {
+                        var px = shown.GetPixels32();
+                        int step = Math.Max(1, px.Length / 262144) | 1;   // about a quarter of a million texels, on an odd stride so no column is favoured
+                        for (int i = 0; i < px.Length; i += step) { sampled++; if (PreviewRules.PartialAlpha(px[i].a)) partial++; }
+                    }
+                    catch (UnityException) { partial = 1; sampled = 1; }   // a texture that cannot be read: not known to be solid, drawn as before
+                }
+                if (PreviewRules.BlendDrawsSolid(hm.BaseColorFactor[3], partial, sampled))
+                {
+                    mat.SetFloat("_Mode", 1f);
+                    mat.SetOverrideTag("RenderType", "TransparentCutout");
+                    mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.One);
+                    mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.Zero);
+                    mat.SetInt("_ZWrite", 1);
+                    mat.SetFloat("_Cutoff", 0.5f);
+                    mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+                    mat.EnableKeyword("_ALPHATEST_ON");
+                    mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
+                }
+            }
         }
         else if (tint != 1f) mat.color = new Color(tint, tint, tint, 1f);
         materials[index] = mat;
