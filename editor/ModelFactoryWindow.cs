@@ -1354,6 +1354,11 @@ public class ModelFactoryWindow : EditorWindow
             "MULTI-MATERIAL models only. By default the bake repaints near-black atlas regions neutral grey to hide UV " +
             "dead-zones and packing gaps (which would render as black patches). That also flattens an INTENTIONALLY black " +
             "material — a glossy canopy, a dark cockpit — to grey. Tick this to keep true black on such a model. Re-bake to apply."), cur.keepBlack);
+        cur.opaqueAlbedo = EditorGUILayout.Toggle(new GUIContent("Solid atlas (ignore texture alpha)",
+            "The game draws a texture's alpha as see-through, and the bake keeps a source texture's alpha when it has any. " +
+            "Some textures carry alpha that was never meant as transparency - a cut-out (MASK) material whose visible pixels all " +
+            "pass its cutoff, a gloss map stored in alpha - and the unit then comes out partly see-through in game. Tick this to " +
+            "bake a fully opaque atlas. Leave it off for real transparency (leaf cards, glass). Re-bake to apply."), cur.opaqueAlbedo);
         if (cur.atlasMaxDim <= 0) cur.atlasMaxDim = 512;   // default / migrate old registries
         cur.atlasMaxDim = EditorGUILayout.IntPopup(new GUIContent("Atlas size",
             "Longest side of the baked atlas, in pixels. The atlas is DXT1-compressed and saved to the shipped _Atlas.asset, " +
@@ -2161,7 +2166,7 @@ public class ModelFactoryWindow : EditorWindow
         rotationEuler = cur.rotation, positionOffset = cur.position, size = cur.size,
         normals = (NormalsMode)cur.normalsMode, smoothingAngle = cur.smoothingAngle, convertGrid = cur.convertGrid,
         reuseExtracted = cur.reuseExtracted, doubleSided = cur.doubleSided, windingFix = cur.windingFix, multiMesh = cur.multiMesh, heightUV = cur.heightUV, targetTris = cur.targetTris,
-        albedoBrightness = cur.albedoBrightness, albedoSaturation = cur.albedoSaturation, keepBlack = cur.keepBlack, materialMode = cur.materialMode,
+        albedoBrightness = cur.albedoBrightness, albedoSaturation = cur.albedoSaturation, keepBlack = cur.keepBlack, opaqueAlbedo = cur.opaqueAlbedo, materialMode = cur.materialMode,
         atlasMaxDim = cur.atlasMaxDim <= 0 ? 512 : cur.atlasMaxDim,
         stripParts = cur.stripParts,
         animated = cur.animated, animClip = (cur.animClip ?? "").Trim(), animateBones = (cur.animateBones ?? "").Trim(), staticParts = (cur.staticParts ?? "").Trim(), localNodeAnim = cur.localNodeAnim, animUnitFix = cur.animUnitFix, convertRig = cur.convertRig, autoGroundWheels = cur.autoGroundWheels, keepTranslations = cur.keepTranslations, socketBones = (cur.socketBones ?? "").Trim(),
@@ -2259,7 +2264,7 @@ public class ModelFactoryWindow : EditorWindow
         cur.rotation = form.rotation; cur.position = form.position; cur.size = form.size; cur.waterOffset = form.waterOffset;
         cur.normalsMode = form.normalsMode; cur.smoothingAngle = form.smoothingAngle; cur.convertGrid = form.convertGrid;
         cur.reuseExtracted = form.reuseExtracted; cur.doubleSided = form.doubleSided; cur.windingFix = form.windingFix; cur.multiMesh = form.multiMesh; cur.heightUV = form.heightUV;
-        cur.albedoBrightness = form.albedoBrightness; cur.albedoSaturation = form.albedoSaturation; cur.keepBlack = form.keepBlack;
+        cur.albedoBrightness = form.albedoBrightness; cur.albedoSaturation = form.albedoSaturation; cur.keepBlack = form.keepBlack; cur.opaqueAlbedo = form.opaqueAlbedo;
         cur.materialMode = form.materialMode; cur.atlasMaxDim = form.atlasMaxDim; cur.targetTris = form.targetTris;
         cur.stripParts = form.stripParts; cur.hideMeshes = form.hideMeshes;
         // BAKED GUIDs (skel/atlas/clip) are deliberately NOT overlaid from the form (review finding 5, 2026-09-07):
