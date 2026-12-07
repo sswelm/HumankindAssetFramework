@@ -247,6 +247,11 @@ public class VehicleLabWindow : EditorWindow
         "0.5 — one bone per TWO links", "0.25 — one bone per FOUR links (coarsest)" };
     [SerializeField] bool tracksStatic = false; // isolation switch: rig tread loops rigid to the hull (no link bones, no conveyor)
     [SerializeField] int treadMode = 0;         // 0 = hybrid conveyor (the tread since 2026-07), 1 = rigid links (instanced, full circuit - 2026-11-10)
+    // the tread step's count at the last Generate (VehicleLabRules.TreadVertsOfLog), for Verify's projection: it holds for this
+    // model in this tread mode only (2026-12-07)
+    [SerializeField] string treadMeasureSrc = "", treadMeasureAt = "";
+    [SerializeField] int treadMeasureMode = -1, treadMeasureCount;
+    [SerializeField] long treadMeasureIn, treadMeasureOut;
     static readonly string[] TreadModeNames = { "Conveyor (cells + shuttles, short loop)", "Rigid links (instanced, full circuit)" };
     [SerializeField] int wheelCentre = 0;       // 0 = a wheel bone at its anchor's box centre (every recipe before 2026-11-23), 1 = at the cluster's surface centroid (a screw with an odd blade count)
     static readonly string[] WheelCentreNames = { "Box centre (round wheels)", "Surface centroid (screws, propellers)" };
@@ -2362,7 +2367,9 @@ public class VehicleLabWindow : EditorWindow
             report.Add(("", null));
             report.Add(("— Statistics (probe verts; projected = after the source-reduce dials) —", null));
             float DialFor(Role r) => ReduceDialOf(r);
-            long totalV = 0, totalProj = 0;
+            long totalV = 0, totalProj = 0, doubledV = 0; bool treadUnknown = false;
+            // the tread step's measure from the last Generate, when it was of this model in this tread mode
+            bool treadMeasured = !tracksStatic && treadMeasureSrc == srcFile && treadMeasureMode == treadMode && treadMeasureIn > 0;
             foreach (var grp in vlist.Where(p => p.role != Role.Ignore).GroupBy(p => p.role).OrderByDescending(g => g.Sum(p => (long)p.verts)))
             {
                 long v = grp.Sum(p => (long)p.verts);
@@ -2371,12 +2378,35 @@ public class VehicleLabWindow : EditorWindow
                 // many percent more - a ceiling, and on the probe's raw count where the tier counts welded vertices)
                 bool rope = IsRopeTier(grp.Key), active = DialActive(grp.Key, dial), adds = active && dial < 0;
                 long proj = VehicleLabRules.ProjectedVerts(v, rope, dial);
+                string line = $"  {grp.Key}: {grp.Count()} part(s), {v:N0} verts" + (adds ? $" → at most ~{proj:N0} at {dial:0}% (vertices added; a ceiling on the probe's count - the Generate log has the welded one)" : active ? $" → ~{proj:N0} at {dial:0}% reduce" : "");
+                // THE TREAD STEP (2026-12-07): it rebuilds the Caterpillar band after the dials - a count only a Generate measures
+                if (grp.Key == Role.Caterpillar && !tracksStatic)
+                {
+                    if (treadMeasured)
+                    {
+                        proj = VehicleLabRules.ProjectedTreadVerts(proj, treadMeasureIn, treadMeasureOut);
+                        line += $" → ~{proj:N0} after the tread step ({treadMeasureCount} tread(s), {(treadMode == 1 ? "Rigid links" : "Conveyor")}: {treadMeasureIn:N0} → {treadMeasureOut:N0} measured at the last Generate, {treadMeasureAt})";
+                    }
+                    else
+                    {
+                        treadUnknown = true;
+                        line += $" - the tread step rebuilds these at Generate ({(treadMode == 1 ? "Rigid links copy one link round the loop" : "Conveyor subdivides the band for its wrap arcs")}): NOT in the projection until a Generate measures it";
+                    }
+                }
+                // DOUBLE-SIDED at the source doubles every face of every part but Oar, Preserve and Two-sided ones (vehicle_rig.py _dtargets)
+                if (doubleSided && grp.Key != Role.Oar && grp.Key != Role.Preserve && grp.Key != Role.TwoSided) doubledV += proj;
                 totalV += v; totalProj += proj;
-                report.Add(($"  {grp.Key}: {grp.Count()} part(s), {v:N0} verts" + (adds ? $" → at most ~{proj:N0} at {dial:0}% (vertices added; a ceiling on the probe's count - the Generate log has the welded one)" : active ? $" → ~{proj:N0} at {dial:0}% reduce" : ""), null));
+                report.Add((line, null));
             }
             long ignored = vlist.Where(p => p.role == Role.Ignore).Sum(p => (long)p.verts);
             if (ignored > 0) report.Add(($"  Ignore: {vlist.Count(p => p.role == Role.Ignore)} part(s), {ignored:N0} verts DELETED at generate", null));
-            report.Add(($"  TOTAL: {totalV:N0} verts → projected ~{totalProj:N0} after the dials (doubling for Sail/Flag/Rudder and seam splits add on top; the RIG DONE line has the exact export).", null));
+            if (doubleSided)
+            {
+                report.Add(($"  ⚠ Double-sided (fix see-through parts) is ON: every face is doubled at export: +~{doubledV:N0} verts. Mark only see-through parts Two-sided instead.", null));
+                totalProj += doubledV; warn = true;
+            }
+            report.Add(($"  TOTAL: {totalV:N0} verts → projected ~{totalProj:N0} after the dials{(doubleSided ? ", the doubling" : "")}{(treadMeasured ? " and the tread step" : "")}"
+                        + $"{(treadUnknown ? " - the tread step NOT counted (Generate once to measure it)" : "")} (Sail/Flag/Rudder doubling and seam splits add on top; the RIG DONE line has the exact export).", null));
         }
 
         Debug.Log("[VehicleLab] Verify:\n" + string.Join("\n", report.Select(r => r.text)));
@@ -3296,6 +3326,11 @@ public class VehicleLabWindow : EditorWindow
             status = "Vehicleize FAILED — Blender crashed mid-run (no completion marker" + (File.Exists(lastOutGlb) ? "" : ", no output file") + "). Full Blender output in the Console.";
             Debug.LogError("[VehicleLab] rig run did not complete. Full output:\n" + stdout);
             return;
+        }
+        {
+            var tread = VehicleLabRules.TreadVertsOfLog(stdout);
+            treadMeasureSrc = srcFile; treadMeasureMode = tracksStatic ? -1 : treadMode; treadMeasureAt = DateTime.Now.ToString("HH:mm");
+            treadMeasureIn = tread?.inVerts ?? 0; treadMeasureOut = tread?.outVerts ?? 0; treadMeasureCount = tread?.treads ?? 0;
         }
         // THE GUN SPAN SIDECAR (2026-09-26, review of PR #92): the rigger's own breech/muzzle measurement, kept beside
         // the output so the Animation Lab's pivot preview reads it instead of re-deriving a span that disagrees.

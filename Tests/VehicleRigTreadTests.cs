@@ -235,6 +235,14 @@ public class VehicleRigTreadTests
         Assert.Equal(new[] { "Root", "Wheel_00", "Wheel_01", "Wheel_02", "Wheel_03" }.Concat(links), bones);   // no carriers, no shuttles
         Assert.True(bones.Count <= 126);
         Assert.Contains(s.Logs3, l => l.StartsWith("VEHICLE tread 'Belt' RIGID LINKS instanced: " + links.Count + " link(s) x 1 cell(s), each a copy of link ", StringComparison.Ordinal));
+        // A LEAN LINK (2026-12-07): the template is cut from the band as modelled, not from the band the tread step subdivided to
+        // measure it (the Mk I: 42 links of 1,728 triangles from a 312-triangle band)
+        string log3 = string.Join("\n", s.Logs3);
+        var sub = System.Text.RegularExpressions.Regex.Match(log3, @"VEHICLE tread 'Belt' subdivided: (\d+) -> (\d+) verts");
+        var inst = System.Text.RegularExpressions.Regex.Match(log3, @"VEHICLE tread 'Belt' RIGID LINKS instanced: .*the band as modelled (\d+) -> (\d+) verts");
+        Assert.True(sub.Success && inst.Success);
+        Assert.Equal(sub.Groups[1].Value, inst.Groups[1].Value);
+        Assert.NotEqual(sub.Groups[1].Value, sub.Groups[2].Value);   // the fixture's band IS subdivided: the check above tells the two apart
         var mesh = Mesh(s, "Mesh___track__Belt");
         Assert.Null(mesh.CustomNormal);
         Assert.All(Enumerable.Range(0, mesh.Vertices), v => Assert.Equal(new[] { 1f }, mesh.DefWeight[v]));
@@ -274,7 +282,7 @@ public class VehicleRigTreadTests
             Edges = new[] { 0, 1, 1, 2, 2, 0, 3, 4, 4, 5, 5, 3, 6, 7, 7, 8, 8, 6 },
             FaceMaterial = new[] { 0, 0, 1 },
         };
-        var mesh = BlenderVehicleRig.TreadInstanceLinks(new BlenderRigAnim.SceneObject { Name = "Belt" }, source,
+        var mesh = BlenderVehicleRig.TreadInstanceLinks(new BlenderRigAnim.SceneObject { Name = "Belt" }, source, source,
             new List<string>(), path, distances, 16, 16, 16, 1, 1, 0, out var cells, null);
         var inCell = Enumerable.Range(0, cells.Length).Where(v => cells[v] == 2).ToArray();
         Assert.All(inCell, v => Assert.Equal(.2f, mesh.Positions[3 * v + 2], 5));

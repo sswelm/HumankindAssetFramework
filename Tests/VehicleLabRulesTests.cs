@@ -638,6 +638,28 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(1000, VehicleLabRules.ProjectedVerts(1000, false, -0.3f));
         }
 
+        [Fact]
+        public void Verify_reads_the_tread_step_from_the_last_Generate_rigid_links_by_their_instanced_band()
+        {
+            // the Mk I's two rigid-links treads (2026-12-07) and a conveyor tread beside them: rigid links count the instanced band,
+            // the conveyor its subdivided one; other lines (and a stray instanced line of no subdivided tread) are not treads
+            string log = string.Join("\n",
+                "VEHICLE tread 'Fused_L' link pitch: 0.198, physical link 0.414 (from 56 bottom-run verts)",
+                "VEHICLE tread 'Fused_L' subdivided: 270 -> 5348 verts (edge target 0.060)",
+                "VEHICLE tread 'Fused_L' RIGID LINKS instanced: 42 link(s) x 1 cell(s), each a copy of link 22; the band as modelled 270 -> 3024 verts, 312 -> 2520 faces",
+                "VEHICLE tread 'Fused_R' subdivided: 270 -> 5348 verts (edge target 0.060)\r",
+                "VEHICLE tread 'Fused_R' RIGID LINKS instanced: 42 link(s) x 1 cell(s), each a copy of link 22; the band as modelled 270 -> 3024 verts, 312 -> 2520 faces\r",
+                "VEHICLE tread 'Belt' subdivided: 100 -> 900 verts (edge target 0.060)",
+                "VEHICLE tread 'Ghost' RIGID LINKS instanced: 4 link(s) x 1 cell(s), each a copy of link 0; the band as modelled 9 -> 99 verts, 9 -> 99 faces");
+            var t = VehicleLabRules.TreadVertsOfLog(log);
+            Assert.NotNull(t);
+            Assert.Equal((640L, 6948L, 3), t.Value);
+            Assert.Null(VehicleLabRules.TreadVertsOfLog("VEHICLE RIG DONE: 2 wheel part(s)"));   // static tracks: no tread step
+            Assert.Null(VehicleLabRules.TreadVertsOfLog(null));
+            Assert.Equal(1120L, VehicleLabRules.ProjectedTreadVerts(100, 270, 3024));           // the dials' projection through the measured ratio
+            Assert.Equal(100L, VehicleLabRules.ProjectedTreadVerts(100, 0, 0));                 // nothing measured: unchanged
+        }
+
         [Theory]
         [InlineData(-25.06f, 125099L)] // Generate truncates the double target 125099.99999999999.
         [InlineData(-25.04f, 125000L)]

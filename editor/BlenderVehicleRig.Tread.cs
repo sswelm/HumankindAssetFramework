@@ -288,7 +288,7 @@ public static partial class BlenderVehicleRig
 
         if (fund > 0.03)
         {
-            var why = TreadLinkCells(o, t, clusters, a, log, d, fund, clusterBones, turrets, guns, trackCount, highCls,
+            var why = TreadLinkCells(o, t, clusters, a, log, d0, d, fund, clusterBones, turrets, guns, trackCount, highCls,
                                      hasF, hasR, sprC, sprR, idlC, idlR, rotF, rotR, rrC, rrR, rotGr, rfC, rfR, rotGf, rigidBudget, out var instanced, checkpoint);
             if (why != null) return why;
             if (t.Death != null) return null;   // the script died here: its lines are logged, nothing after them counts
@@ -359,7 +359,7 @@ public static partial class BlenderVehicleRig
     /// the tread's own centre line (the vertices' mean per sample, smoothed over one link each side); the loop cut into cells at
     /// the phase that crosses the fewest edges; the cells on a wrap arc (and the advance's margin around it) each get a bone, the
     /// straight runs one shuttle bone. Python doubles; the path's points are float32 Vectors.</summary>
-    static string TreadLinkCells(BlenderRigAnim.SceneObject o, TrackInfo t, IList<(double m, float[] c)> clusters, Args a, List<string> log, BlenderRigAnim.MeshData d, double fund,
+    static string TreadLinkCells(BlenderRigAnim.SceneObject o, TrackInfo t, IList<(double m, float[] c)> clusters, Args a, List<string> log, BlenderRigAnim.MeshData d0, BlenderRigAnim.MeshData d, double fund,
                                  int clusterBones, bool turrets, bool guns, int trackCount, List<int> highCls, bool hasF, bool hasR,
                                  float[] sprC, double sprR, float[] idlC, double idlR, double rotF, double rotR, float[] rrC, double rrR, double rotGr, float[] rfC, double rfR, double rotGf,
                                  int rigidBudget, out BlenderRigAnim.MeshData instanced, Action checkpoint)
@@ -513,7 +513,7 @@ public static partial class BlenderVehicleRig
         for (int v = 0; v < nv; v++) cellOf[v] = Math.Min(NC - 1, (int)(PyMod(sOf[v] + bestOff, L) / cellL));
         if (a.TreadLinks)
         {
-            instanced = TreadInstanceLinks(o, d, log, pts, S, L, NC, nl, kph, cellL, bestOff, out cellOf, checkpoint);
+            instanced = TreadInstanceLinks(o, d0, d, log, pts, S, L, NC, nl, kph, cellL, bestOff, out cellOf, checkpoint);
             nv = instanced.Vertices;
         }
         var arcs = arcRaw.Select(r => (a: r.a * L / LP, b: r.b * L / LP)).Where(r => r.b - r.a >= cellL).ToList();
@@ -662,11 +662,13 @@ public static partial class BlenderVehicleRig
     /// link with the most faces whose chord is a cell long (the lowest of those) is the source; its vertices, measured in their own
     /// cell's frame, are laid into every cell's frame on a duplicate of the faces; the original vertices are deleted. The result
     /// has no custom normals (the source's describe the bent band).</summary>
-    internal static BlenderRigAnim.MeshData TreadInstanceLinks(BlenderRigAnim.SceneObject o, BlenderRigAnim.MeshData d, List<string> log, float[][] pts, double[] S, double L,
+    internal static BlenderRigAnim.MeshData TreadInstanceLinks(BlenderRigAnim.SceneObject o, BlenderRigAnim.MeshData d0, BlenderRigAnim.MeshData d, List<string> log, float[][] pts, double[] S, double L,
                                                       int NC, int nl, int kph, double cellL, double bestOff, out int[] cellOf, Action checkpoint)
     {
         const int M = 512;
-        var layers = new BlenderWeld.Layers(); var bm = FromMeshData(d, layers, faceNormals: false, vertexNormals: false);
+        var layers = new BlenderWeld.Layers(); var bm = FromMeshData(d, layers, faceNormals: false, vertexNormals: false);   // the subdivided band: measures
+        // the band as modelled (vehicle_rig.py's _band0, taken before the subdivision): the template is CUT from it
+        var layersO = new BlenderWeld.Layers(); var bo = FromMeshData(d0, layersO, faceNormals: false, vertexNormals: false);
         double hl = 0.5 * cellL;
         float[] Pe(double sq)
         {
@@ -715,9 +717,8 @@ public static partial class BlenderVehicleRig
             double z = PySum(Enumerable.Range(0, kph).Select(q => (double)fMid[j * kph + q][2]));
             if (first || z < tz) { tz = z; tj = j; first = false; }
         }
-        int nf0 = bm.TotFace, nv0 = bm.TotVert;
-        var orig = new List<int>(); for (int v = 0; v < bm.VertCount; v++) if (bm.VAlive[v]) orig.Add(v);
-        var vcell = new Dictionary<int, int>();
+        int nf0 = bo.TotFace, nv0 = bo.TotVert;
+        var tpl = new List<(int q, List<int> keep, List<(int v, double ds, double hv)> lv)>();
         for (int q = 0; q < kph; q++)
         {
             // A CLEAN CELL (vehicle_rig.py, 2026-12-06): the template takes its cell's faces and its two neighbours', keeps those reaching
@@ -729,6 +730,17 @@ public static partial class BlenderVehicleRig
             // Restrict projection to the nearby path so a vertex cannot jump to the opposite run.
             var near0 = new List<int>();
             for (int m = 0; m < M; m++) if (Math.Abs(PyMod(S[m] - sc0 + 0.5 * L, L) - 0.5 * L) <= 2.5 * cellL) near0.Add(m);
+            // _plocal: a vertex in path coordinates - along the path from the cell's centre, above it (the nearest path point near the cell)
+            (double ds, double hv) PLocal(BMesh mb, int v)
+            {
+                double vx = mb.VCo[3 * v], vz = mb.VCo[3 * v + 2], bd = 1e18; int bmi = 0;
+                foreach (int m in near0) { double ax = pts[m][0] - vx, az = pts[m][2] - vz, dd = ax * ax + az * az; if (dd < bd) { bd = dd; bmi = m; } }
+                var tp = Sub(pts[(bmi + 1) % M], pts[((bmi - 1) % M + M) % M]);
+                tp = VecLength(tp) > 1e-9 ? Normalized(tp) : new[] { 1f, 0f, 0f };
+                var rel = new[] { (float)(vx - pts[bmi][0]), 0f, (float)(vz - pts[bmi][2]) };
+                double ds = PyMod(S[bmi] + Dot(rel, tp) - sc0 + 0.5 * L, L) - 0.5 * L;
+                return (ds, Dot(rel, new[] { -tp[2], 0f, tp[0] }));
+            }
             var local = new List<(int v, double ds, double hv)>(); var seen = new HashSet<int>();
             foreach (int f in src)
             {
@@ -737,13 +749,8 @@ public static partial class BlenderVehicleRig
                 {
                     int v = bm.LV[l];
                     if (!seen.Add(v)) continue;
-                    double vx = bm.VCo[3 * v], vz = bm.VCo[3 * v + 2], bd = 1e18; int bmi = 0;
-                    foreach (int m in near0) { double ax = pts[m][0] - vx, az = pts[m][2] - vz, dd = ax * ax + az * az; if (dd < bd) { bd = dd; bmi = m; } }
-                    var tp = Sub(pts[(bmi + 1) % M], pts[((bmi - 1) % M + M) % M]);
-                    tp = VecLength(tp) > 1e-9 ? Normalized(tp) : new[] { 1f, 0f, 0f };
-                    var rel = new[] { (float)(vx - pts[bmi][0]), 0f, (float)(vz - pts[bmi][2]) };
-                    double ds = PyMod(S[bmi] + Dot(rel, tp) - sc0 + 0.5 * L, L) - 0.5 * L;
-                    local.Add((v, ds, Dot(rel, new[] { -tp[2], 0f, tp[0] })));
+                    var pl = PLocal(bm, v);
+                    local.Add((v, pl.ds, pl.hv));
                 }
             }
             // A neighbouring face can span the whole cell with every vertex outside it.
@@ -768,20 +775,105 @@ public static partial class BlenderVehicleRig
                 double sxx = PySum(ins.Select(x => (x.ds - mds) * (x.ds - mds)));
                 slope = sxx > 1e-12 ? PySum(ins.Select(x => (x.ds - mds) * (x.hv - mhv))) / sxx : 0.0;
             }
-            // Remove the slope at the original position before pulling the vertex to an end.
-            local = local.Select(x => (x.v, Math.Max(-hl, Math.Min(hl, x.ds)), x.hv - slope * x.ds)).ToList();
-            log.Add("VEHICLE tread '" + o.Name + "' rigid template cell " + sci + ": " + src.Count + " face(s) of cells " + (((sci - 1) % NC + NC) % NC) + ".." + ((sci + 1) % NC)
-                    + ", slope " + Py(slope, 4) + " levelled, " + local.Count(x => Math.Abs(x.ds) >= hl) + " vertex(es) pulled to the ends");
+            // the band's height range over the cell, levelled: what lies past it (plus a quarter cell) is another run
+            double hlim = local.Max(x => Math.Abs(x.hv - slope * x.ds)) + 0.25 * cellL;
+            // A LEAN LINK (vehicle_rig.py, 2026-12-07): the template is cut from the band as modelled. Each end of the cell is the plane
+            // through the path's point there, square to the path; a face crossing it is split exactly on it (BM_edge_split, BM_face_split),
+            // the pieces between the two planes are the link, measured in path coordinates; the cut vertices sit on the ends exactly.
+            var ends = new List<(int k, float[] p, float[] t)>();
+            foreach (int k in new[] { 1, -1 })
+            {
+                double sq = PyMod(sc0 + k * hl, L);
+                int b = Math.Min(M - 1, Math.Max(0, BisectRight(S, sq) - 1)), b2 = (b + 1) % M;
+                var tq = Sub(pts[b2], pts[b]);
+                tq = VecLength(tq) > 1e-9 ? Normalized(tq) : new[] { 1f, 0f, 0f };
+                ends.Add((k, Pe(sc0 + k * hl), tq));
+            }
+            (double o, double h) Side(int v, (int k, float[] p, float[] t) end)   // (past the end: > 0, height above the path at the end)
+            {
+                double rx = (double)bo.VCo[3 * v] - end.p[0], rz = (double)bo.VCo[3 * v + 2] - end.p[2];
+                return (end.k * (rx * end.t[0] + rz * end.t[2]), rz * end.t[0] - rx * end.t[2]);
+            }
+            var endl = new Dictionary<int, (double ds, double hv)>();
+            int ncut = 0;
+            foreach (var end in ends)
+            {
+                checkpoint?.Invoke();
+                var sd = new Dictionary<int, (double o, double h)>();
+                var on = new HashSet<int>();
+                for (int v = 0; v < bo.VertCount; v++)
+                {
+                    if (!bo.VAlive[v]) continue;
+                    var x = Side(v, end); sd[v] = x;
+                    if (Math.Abs(x.o) <= 1e-5 && Math.Abs(x.h) <= hlim) { on.Add(v); endl[v] = (end.k * hl, x.h); }
+                }
+                int nE = bo.EdgeCount;
+                for (int e = 0; e < nE; e++)
+                {
+                    if (!bo.EAlive[e]) continue;
+                    int va = bo.EV1[e], vb = bo.EV2[e];
+                    var (oa, ha) = sd[va]; var (ob, hb) = sd[vb];
+                    if (!((oa > 1e-5 && ob < -1e-5) || (oa < -1e-5 && ob > 1e-5))) continue;
+                    double t = oa / (oa - ob);
+                    double hc = ha + (hb - ha) * t;
+                    if (Math.Abs(hc) > hlim) continue;
+                    int nvx = BlenderSubdivide.EdgeSplit(bo, layersO, e, va, (float)t, out _);
+                    on.Add(nvx); endl[nvx] = (end.k * hl, hc); ncut++;
+                }
+                int nF = bo.FaceCount;
+                for (int f = 0; f < nF; f++)
+                {
+                    if (!bo.FAlive[f]) continue;
+                    loops.Clear(); bo.LoopsOfFace(f, loops);
+                    var lo = loops.Where(l => on.Contains(bo.LV[l])).ToList();
+                    if (lo.Count == 2 && !bo.LoopIsAdjacent(lo[0], lo[1])) BlenderSubdivide.FaceSplit(bo, layersO, f, lo[0], lo[1]);
+                }
+            }
+            var lb = new Dictionary<int, (double ds, double hv)>();
+            for (int v = 0; v < bo.VertCount; v++)
+            {
+                if (!bo.VAlive[v]) continue;
+                if (endl.TryGetValue(v, out var ev)) lb[v] = ev;
+                else if (Side(v, ends[0]).o <= 1e-5 && Side(v, ends[1]).o <= 1e-5) lb[v] = PLocal(bo, v);
+            }
+            var keep = new List<int>();
+            for (int f = 0; f < bo.FaceCount; f++)
+            {
+                if (!bo.FAlive[f]) continue;
+                loops.Clear(); bo.LoopsOfFace(f, loops);
+                if (loops.All(l => lb.TryGetValue(bo.LV[l], out var x) && Math.Abs(x.hv) <= hlim)) keep.Add(f);
+            }
+            log.Add("VEHICLE tread '" + o.Name + "' rigid template cell " + sci + ": " + keep.Count + " face(s) cut from the band at the cell's ends (" + ncut
+                    + " edge(s) cut), slope " + Py(slope, 4) + " levelled");
+            if (keep.Count == 0) continue;
+            var lv = new List<(int v, double ds, double hv)>(); var lvSeen = new HashSet<int>();
+            foreach (int f in keep)
+            {
+                loops.Clear(); bo.LoopsOfFace(f, loops);
+                foreach (int l in loops)
+                {
+                    int v = bo.LV[l];
+                    if (!lvSeen.Add(v)) continue;
+                    var (dd, hh) = lb[v];
+                    lv.Add((v, Math.Max(-hl, Math.Min(hl, dd)), hh - slope * dd));
+                }
+            }
+            tpl.Add((q, keep, lv));
+        }
+        var orig = new List<int>(); for (int v = 0; v < bo.VertCount; v++) if (bo.VAlive[v]) orig.Add(v);
+        var vcell = new Dictionary<int, int>();
+        foreach (var (q, keep, lv) in tpl)
+        {
             for (int j = 0; j < nl; j++)
             {
                 int ci = j * kph + q;
                 checkpoint?.Invoke();
-                var vm = DuplicateFaces(bm, layers, src, checkpoint);
-                foreach (var (v, ds, hv) in local)
+                var vm = DuplicateFaces(bo, layersO, keep, checkpoint);
+                foreach (var (v, ds, hv) in lv)
                 {
                     int nv = vm[v];
                     var p = Add(Add(fMid[ci], Scale(fDc[ci], (float)ds)), Scale(fNc[ci], (float)hv));
-                    bm.VCo[3 * nv] = p[0]; bm.VCo[3 * nv + 2] = p[2];
+                    bo.VCo[3 * nv] = p[0]; bo.VCo[3 * nv + 2] = p[2];
                     vcell[nv] = ci;
                 }
             }
@@ -789,14 +881,14 @@ public static partial class BlenderVehicleRig
         foreach (int v in orig)
         {
             if ((v & 255) == 0) checkpoint?.Invoke();
-            if (bm.VAlive[v]) bm.VertKill(v);   // bmesh.ops.delete(geom=the original vertices, context='VERTS')
+            if (bo.VAlive[v]) bo.VertKill(v);   // bmesh.ops.delete(geom=the original vertices, context='VERTS')
         }
-        var cells = new List<int>(); for (int v = 0; v < bm.VertCount; v++) if (bm.VAlive[v]) cells.Add(vcell[v]);
+        var cells = new List<int>(); for (int v = 0; v < bo.VertCount; v++) if (bo.VAlive[v]) cells.Add(vcell[v]);
         cellOf = cells.ToArray();
-        int nf1 = bm.TotFace, nv1 = bm.TotVert;
-        var r = ToMeshDataPolygons(bm, layers, d);
+        int nf1 = bo.TotFace, nv1 = bo.TotVert;
+        var r = ToMeshDataPolygons(bo, layersO, d0);
         r.CustomNormal = null;   // the custom_normal attribute is removed
-        log.Add("VEHICLE tread '" + o.Name + "' RIGID LINKS instanced: " + nl + " link(s) x " + kph + " cell(s), each a copy of link " + tj + " (" + nfl[tj] + " of the band's " + nf0 + " faces); "
+        log.Add("VEHICLE tread '" + o.Name + "' RIGID LINKS instanced: " + nl + " link(s) x " + kph + " cell(s), each a copy of link " + tj + "; the band as modelled "
                 + nv0 + " -> " + nv1 + " verts, " + nf0 + " -> " + nf1 + " faces");
         return r;
     }
