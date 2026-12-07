@@ -854,9 +854,9 @@ public abstract class ModelWorkshopWindow : EditorWindow
                 "inward: see-through (the Confederate frigate's hull, 94.8 % back-facing from one side). Ticked, the fuse compares every mirrored " +
                 "part with the plain parts it is welded to and undoes the reversal only when they clearly agree the file is stored that way; " +
                 "mixed evidence changes nothing, and a file stored the standard way (the Teutonic) comes out byte-identical. A model mirrored as " +
-                "a whole has no plain part to compare with (a T-28 whose 72 parts sit under one mirrored node): when fewer than three mirrored " +
-                "parts could be judged, each part answers by its own normals - normals that point the way its stored faces do mean it is stored " +
-                "facing outward - and the mirrored parts in no group are turned the same way. Off by default. " +
+                "a whole has no plain part to compare with (a T-28 whose 72 parts sit under one mirrored node): in such a file each part " +
+                "answers by its own normals - normals that point the way its stored faces do mean it is stored facing outward - and the " +
+                "mirrored parts in no group are turned the same way. Off by default. " +
                 "The fuse warns you when a group would need it."), checkMirrored);
             var zfightOn = ZfightGroupsInUse();
             EditorGUILayout.LabelField(new GUIContent("Fix z-fighting: " + (zfightOn.Count == 0 ? "no group (tick it on a group: View mode → the group)" : string.Join(" ", zfightOn.Select(l => "⊕" + l))),

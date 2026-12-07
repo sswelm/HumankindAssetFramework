@@ -6349,3 +6349,136 @@ and its gather 58 s summed over the groups, while paging (its own report's `timi
 still writes shared buffers. The Vehicle Lab's probe and Blender's importer were not examined for the same cost. The
 editor's steps after `FuseGroups` (the unseen-faces pass, the sidecars) were not run. The harness is in scratch
 (`C:/tmp/haf-build/fusegather`: `tools/` and the reviewers' `review/*-work/`), not in `tools/`.
+
+### A model mirrored as a whole
+
+"Check mirrored parts" asks each mirrored part's own normals when the file has no plain part to compare it with, and
+turns the mirrored parts no fuse group names the same way (`editor/GlbDisconnectedParts.cs`: 3b of `PlanFuseCore`,
+`UnmirrorLooseParts`, `EveryMeshNodeMirrored`; 2026-12-07). The report was a T-28 from Sketchfab
+(`t-28_early_with_kt-27.glb`, 72 mesh nodes, 38,074 triangles with an area) that came out of the Fuser and the Vehicle Lab with
+its turret, wheels and half its tracks see-through, the box ticked.
+
+**The count.** Rays from ten directions (above, below, the four sides, four obliques from above) on a 0.09 grid, read
+from the GLB itself; a cell is see-through when no face at the first hit faces the ray, so a surface doubled by
+duplication is solid. A mirrored node's triangles are read reversed, as glTF asks, unless the row says "as stored".
+73,052 cells hit in all. Scripts: `C:/tmp/haf-build/t28` (`census_dir.py`, `census_sum.py`); every fuse outside Unity
+with a frozen copy of the test DLL (`fuse_report2.ps1`), from a snapshot of the user's files taken before the first
+measurement.
+
+| file | see-through cells of 73,052 |
+|---|---|
+| the download, read as glTF asks | 69,342 |
+| the download, as stored | 2,812 |
+| fused by master, the box ticked (the user's file: the same ten numbers) | 12,974 |
+| the Vehicle Lab's Spin output of the user's file | 12,974 |
+| fused by this change, the box ticked | 186 |
+| fused by this change, the box off | 12,974 (the bytes of master's) |
+
+By fused part, master against this change, the box ticked:
+
+| part | cells | master | this change |
+|---|---|---|---|
+| turret (T, 1 part) | 8,131 | 6,586 | 0 |
+| hull (H, 23 parts) | 46,751 | 1,614 | 162 |
+| tracks (C and D) | 9,958 | 767 | 24 |
+| secondary turrets (S, 7 parts) | 3,458 | 3 | 0 |
+| gun (G, 2 parts) | 713 | 0 | 0 |
+| the 37 parts in no group (36 wheels) | 4,041 | 4,004 | 0 |
+
+**The cause.** Every one of the 72 mesh nodes has a negative world determinant: one ancestor mirrors the whole
+model. Both materials are double-sided, so the file's own viewer shows no winding. The check judged
+`0 of 35 mirrored part(s)`: it needs a mirrored part welded to a plain one. With every part left reversed, the
+direction passes turned 19,902 of the 27,398 grouped faces back and left the turret's largest island as it stood
+(`1275 faces ... volume agreement -0.12 thickness -0.0062, inside-out score -0.19 ...: kept`).
+
+**The parts' own normals, checked against the count.** Per part: do the stored normals agree with the stored winding
+in the mesh's own space? Under a mirrored node, normals that OPPOSE it point the way the stored faces do in the world
+(`normals_vs_winding.py`; every part of the file is at 0 % or 100 %, within 6 faces). Against that, per part, the
+cells in which a camera's first hit shows the stored front or the stored back (`census_part.py`, ten directions, a
+grid of the longest side / 160, cells where both facings lie at the hit left out):
+
+| model | mirrored parts, normals oppose | stored front / back | mirrored parts, normals agree | stored front / back | plain parts |
+|---|---|---|---|---|---|
+| T-28 | 64 | 67,019 / 6 | 8 | 0 / 2,729 | 0 |
+| SS Romanic (split) | 856 | 11,114 / 51 | 0 | | 940 |
+| Confederate frigate | 268 | 5,173 / 6 | 0 | | 693 |
+| RSS Centurion | 912 | 1,360 / 0 | 0 | | 1,249 |
+| España | 1,855 | 1,070 / 3 | 0 | | 2,348 |
+| SNS Dragon (81 more without normals) | 931 | 233 / 0 | 0 | | 1,847 |
+| Schnellboot S100 | 0 | | 16 | 24 / 6,876 | 126 |
+| RMS Teutonic | 687 | 3,301 / 6,317 | 2 | 4 / 0 | 746 |
+
+Seven of the eight agree with the rule; the Teutonic does not (its plain parts show the stored back in 3,228 cells of
+9,903 as well). The Romanic and the Teutonic each have a second file with a sidecar that was not counted; the other 29
+files with a fuse sidecar have no mirrored part (`corpus_normals.py`).
+
+**The first trigger was refused by the corpus.** First cut: ask the normals whenever the seams of the whole fuse
+judge fewer than three mirrored parts. Each of the 39 files with a fuse sidecar under `D:/3DModels` was fused from a
+snapshot by master's build and by the cut, the box on and off (`corpus.sh`, `out/corpus-t1`). Box on: 37 written to
+the same bytes, the T-28 and the España different. The España's fuse judges 1 of its 930 grouped mirrored parts, so
+the cut un-reversed all 930 and rewrote the 925 loose ones; the count is 28 of 26,185 cells before and after at a
+grid of 34.8, and 281 of 318,244 before and after at a grid of 10. Box off: all 39 the same bytes, and six España
+groups gained a warning about faces that do not show. The trigger is now a property of the file: no plain mesh part.
+
+**The narrowed build** (frozen copy, sha256 `460d4f6a4ebc711c`): the same 39 files, box on and off (`out/corpus-t2`).
+Box on: 38 written to the same bytes, the T-28 different. Box off: all 39 the same bytes. Report lines, timings
+aside: none differs on the 38 in either mode; the T-28's box-off report gains five groups' warnings and counts. The
+T-28 of that run carries the groups the user saved after the first snapshot was taken (four parts moved from the
+hull's group to the turret's, one more in the hull's): master 12,957 see-through cells of 73,052, this change 186.
+The tables above are the earlier groups.
+
+**The Vehicle Lab, walked to its end outside Unity.** A scratch program against a frozen copy of the test DLL
+(`C:/tmp/haf-build/t28/consumer`: `LabDump.cs`, `lab_census.py`, `compare_facing.py`) ran the Lab's reader and rig on
+the old and the new fused file, with no roles marked (no recipe of this tank is saved):
+
+| stage | old fused file | new fused file |
+|---|---|---|
+| `BlenderVehicleRig.RunStage1` (import, flatten, transform_apply) | 12,974 | 186 |
+| `BlenderVehicleRigInProcess.Run`, the written Spin GLB | 12,974 | 186 |
+| the probe's part meshes (`VehicleProbe.Run`), as the preview drew them before this change | 8,970 | 4,190 |
+| the same meshes in the order the preview emits now | 12,974 | 186 |
+
+The rig reverses the triangles of all 37 mirrored parts (10,676 of 10,676) and leaves the 6 fused ones as stored; the
+probe kept all 43 as stored, so the preview before Generate showed a mirrored part's other side. `PartMesh.Mirrored`
+is true for exactly those 37, and with it applied 38,074 of 38,074 triangles face as the rig's stage-1 triangles do,
+in both files. The preview gate test (`VehicleProbePreviewGateTest.Parts`) summed each part's facing from the stored
+order under the node's transform on both sides; the Blender preview FBX keeps mirrored nodes as negative scales
+(`rms_teutonic_probe.fbx`: 689 of 1,436 nodes), so the two agreed while Unity drew them differently. It now takes
+the drawn side.
+
+**The review, before the first push.** A reviewer with a worktree of its own wrote 48 fixtures against the commit,
+each expectation taken from the input and the contract; 15 failed. Fixed: a child index written as `1.0` or `"1"`
+was a child to the fuse's matrix reader and not to the new parity, so a plain part (mirrored twice) was taken for a
+mirrored one and written inside out - both now read the token the same way, and a loose part is turned only when the
+world determinant agrees; a loose part with a mode or an extension written as text, or accessors that declare two
+thousand million vertices, failed a fuse master completes (three cases, the box on) - whatever a loose part holds, it
+is left alone and the fuse goes on, and a declared count sizes nothing; a node with a scale of `"1e999"` failed the
+fuse with the box off too; a plain skinned node, or a plain node whose mesh is lines only, switched the normals off
+though the fuse can never take either into a group - a part is now a node with a triangle mesh and no skin; two nodes
+that share a mesh under different mirrors got the first one's answer - each answers for itself, the copy is shared;
+with the box off nothing named the loose parts - the last group's warnings do. Left open, in the
+[Review Backlog](Review-Backlog.md#model-workshop--check-mirrored-parts-by-the-parts-own-normals-left-open-2026-12-07):
+a second fuse of the output can turn a repaired loose part back; the box-off warning counts faces still reversed, not
+faces the box would change. 44 of the fixtures are kept (`Tests/GlbFuseTests.Review.cs`); held among them: indices of
+every width and more than 65,535 vertices, morph targets, a mesh shared with a grouped part, a rotated and unevenly
+scaled mirror at the nine-in-ten bar, the same bytes on a second run and with 1 or 8 workers, the compaction line
+last. **The reviewed build** (frozen copy, sha256 `f8de1dbcb4969126`) writes the T-28 to the bytes of the narrowed
+build with the box on and to master's with it off, and the corpus again: box on 38 of the 39 files to master's bytes
+(the T-28 different), box off all 39, no report line of the 38 different in either mode (`out/corpus-t4`; one comment
+was added to the source after that build).
+
+**Tests.** `PartMesh.Mirrored` is asserted in `NativeKernelsTests` (a mirroring matrix, a plain one, a mirroring
+bake of the second model, where the flip is in the triangles and the flag stays off). Four in `GlbFuseTests` and the
+reviewer's 44, 339 in the three fuse classes (291 before); the four: a file whose every part is mirrored
+(three groups and four loose parts: stored outward, standard, without normals, eight quads in ten), box on and off; a
+group fused alone and the nine-in-ten bar; a file with a plain part (a ship, and one plain quad far from everything)
+written to the same bytes with the box on and off; loose parts under one mirrored root (a mesh two nodes share, a
+primitive without indices). Twenty-one defects planted one at a time in the rule (`plants.py`): nineteen caught, by one to eighteen of those
+tests each. The two not caught are the two tests of "does this loose node mirror" (the parity up the parent chain, the
+world determinant): each holds every fixture without the other; planted away together, four tests fail.
+
+**Not shown.** Nothing was run in Unity: the Fuser's window, the unseen-faces pass and the sidecars after the fuse,
+the Lab's window, `VehicleProbePreview.Build` and the preview gate test (both Unity only: the three changed lines
+there are compiled by `tools/editor_compile_check.sh` and reasoned, not run), and the unit in game. The Generate above
+had no roles marked, no inside-out fix and no Double-sided. The count samples ten directions; a face seen only from
+another one is not in it.

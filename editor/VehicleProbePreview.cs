@@ -40,13 +40,17 @@ public static class VehicleProbePreview
                 norms[i] = nv;
                 uvs[i] = pm.Uv != null && pm.Uv.Length >= pm.Count * 2 ? new Vector2(pm.Uv[i * 2], 1f - pm.Uv[i * 2 + 1]) : Vector2.zero;   // glTF's origin is top-left, Unity's bottom-left
             }
-            // one submesh per material, in the order the faces first use them; the winding reversed for the frame's mirror
+            // one submesh per material, in the order the faces first use them; the winding reversed for the frame's mirror -
+            // and once more for a part whose own node mirrors (2026-12-07): Generate flips such a part's faces, and the
+            // preview drew it as stored, so a mirrored wheel showed its front here and its back in the generated unit
+            // (measured outside Unity on a T-28's 37 mirrored parts: the probe's meshes 0 see-through cells of the wheels'
+            // 529, Generate's 525) - or, once the Fuser had turned those parts, its back here and its front there.
             var order = new List<int>(); var subs = new Dictionary<int, List<int>>();
             for (int f = 0; f < pm.Tris.Length / 3; f++)
             {
                 int mat = pm.TriMaterial != null && f < pm.TriMaterial.Length ? pm.TriMaterial[f] : -1;
                 if (!subs.TryGetValue(mat, out var tri)) { subs[mat] = tri = new List<int>(); order.Add(mat); }
-                tri.Add(pm.Tris[f * 3]); tri.Add(pm.Tris[f * 3 + 2]); tri.Add(pm.Tris[f * 3 + 1]);
+                tri.Add(pm.Tris[f * 3]); tri.Add(pm.Tris[f * 3 + (pm.Mirrored ? 1 : 2)]); tri.Add(pm.Tris[f * 3 + (pm.Mirrored ? 2 : 1)]);
             }
             mesh.SetVertices(verts);
             mesh.SetUVs(0, uvs);

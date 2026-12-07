@@ -1800,6 +1800,64 @@ dismissed.
 - **`BoneRotation` slot clobber** (`UniversalInject.Pose.cs`): on the `useDonorClip` path `ApplyRotorSpin` /
   `ApplyRotorTrim` / `ApplyGunElevation` write overlapping low slots — a rotor-spin + trim combo can clobber.
 
+## Model Workshop — "Check mirrored parts" by the parts' own normals, left open (2026-12-07)
+
+- **Not seen in Unity.** The rule was measured on files outside Unity (the T-28: 12,974 -> 186 see-through cells of
+  73,052 from ten directions; `C:/tmp/haf-build/t28`: `census_dir.py`, `census_sum.py`, `fuse_report2.ps1`), and so
+  was the Lab's Generate on both files (`consumer/LabDump.cs`: the same two numbers). The user has not yet fused with
+  it in the Model Fuser, opened the result in the Vehicle Lab or looked at the unit in game.
+- **The Lab's preview and its gate test changed without Unity.** `VehicleProbePreview.Build` reverses a part whose
+  node mirrors and `VehicleProbePreviewGateTest.Parts` turns the sign under a mirroring transform: three lines that
+  only Unity runs. What was run is the order the preview would emit, against the rig (38,074 of 38,074 triangles).
+  First thing to do in Unity: Tools > HAF > Bake Tests, the row "In-process probe preview" (the three Teutonic
+  recipes are the ones with mirrored nodes in their preview FBX). On a ship with loose mirrored parts the preview
+  before Generate now shows them as Generate makes them, which on the five ships below is inside out.
+- **A skinned part under a mirrored armature root is still drawn the other way round.** `PartMesh.Mirrored` is off
+  for a skinned part (its matrix in the probe is the armature's), the rig's flip at transform_apply has no such
+  exception: on a hand-made file the rig turned the skinned tetrahedron and the preview did not
+  (`consumer/fx/skinned_mirror.glb`). As before this change. Blender was not run on it and no real source of that
+  shape is known.
+- **A model mirrored as a whole that has ONE plain part is not covered.** The rule asks the normals only of a file
+  whose every mesh part is mirrored. A part mirrored a second time under the mirrored root is plain, and with it the
+  file is back to "0 of N judged, nothing changed". The wider trigger was built first and refused by the corpus: "the
+  fuse judged fewer than three parts by their seams" is also true of the España (1 of 930 grouped mirrored parts
+  judged, 2,348 plain parts in the file). There it un-reversed 930 grouped parts and rewrote 925 loose ones, changed
+  the file, and changed none of the 318,244 cells seen from the ten directions (281 see-through before and after);
+  with the box off it added a warning to six groups about faces that do not show. Frozen build of that
+  cut: `C:/tmp/haf-build/t28/bin-new`, its run in `out/corpus-t1`.
+- **A ship with plain parts is as it was.** Its grouped mirrored parts follow the seams' verdict and its mirrored
+  parts in NO group keep the glTF reversal whatever that verdict is. On five ships the mirrored parts carry normals
+  that say "stored facing outward" and the stored faces agree (`census_part.py`, cells showing the stored front /
+  back from ten directions: SS Romanic 11,114 / 51, the Confederate frigate 5,173 / 6, RSS Centurion 1,360 / 0,
+  España 1,070 / 3, SNS Dragon 233 / 0; the Schnellboot's 16 standard parts 24 / 6,876). Turning the loose ones needs
+  a drill per ship: the Lab recipes of those ships were made against the parts as they are (inside-out fix, Flip).
+- **A file whose normals lie.** The Teutonic's mirrored parts carry normals that point with the stored faces, and the
+  stored faces show their back twice as often as their front (3,301 / 6,317; a third of its plain parts are inside
+  out too: 6,675 / 3,228). It has plain parts, so it is not asked. A file like it with no plain part would be.
+- **A part without normals has no answer** and keeps the reversal, in a group or loose (the SNS Dragon has 81 such
+  mirrored parts). In a group the fuse's direction passes still judge it; loose, nothing does.
+- **The Fuser's preview draws every part as stored**, without the reversal a reader applies to a mirrored node. A
+  loose part this rule turned therefore looks inside out in the Fuser when the output is opened there, and right in
+  the Vehicle Lab; a pre-flipped SOURCE looks solid there and see-through in the Lab (the Centurion, 2026-11-24). A
+  preview that reverses mirrored nodes as the Lab does would show both as they will be.
+- **A second fuse of the output can turn a repaired loose part back** (the review's fixture, not kept as a test:
+  it fails). A wholly mirrored file with three or more parts that carry NO normals and are stored facing outward: the
+  first fuse turns the loose parts that can answer and leaves those three as they are, so its output holds both
+  conventions. Fused again with the three in a group beside a fused shell, their seams tell the fuse "this file
+  stores its mirrored parts facing outward", and a loose part the first run repaired follows that verdict and is
+  turned inside out. The T-28 has no such part (all 37 loose parts answered). A cure in the seam check: a part
+  without seam evidence whose own normals say "standard" keeps the reversal - a change to every ship's fuse, to be
+  drilled on the corpus first.
+- **The box-off warning counts faces still reversed, not faces the box would change.** A strip under a closed box:
+  the box un-reverses it and the open-sheet pass turns it straight back, both outputs the same bytes, and the box-off
+  run still says "6 mirrored face(s) are still reversed ... Try 'Check mirrored parts'".
+- **`FuseNodes` chained group by group no longer ends where `FuseGroups` ends** on a file with no plain part: after
+  the first call the fused part is a plain part, and only `FuseGroups` turns the loose parts. The editor calls
+  `FuseGroups`; the summary comment says so.
+- **Not examined:** a loose node with `EXT_mesh_gpu_instancing`, Draco or meshopt data (Draco is left alone by a
+  test of the primitive, the others by nothing in particular); jobs of one fuse that differ in the box (one job with
+  it on turns every loose part); anything under Unity's Mono.
+
 ## Model Workshop — the fuse's "Fix z-fighting" box, left open (2026-12-04)
 
 - **Thin parts are torn (2026-12-05, the Sultanhisar's railing).** Rails 0.019 thick against a gap of 0.024: the

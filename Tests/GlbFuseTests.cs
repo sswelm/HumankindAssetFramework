@@ -11,7 +11,7 @@ using Xunit;
 // rule has exactly one thing to prove. Outputs are read back from the written bytes, never from the inputs.
 // one collection with the native kernel tests: the native/managed comparison below flips HafNativeKernels.Available
 [Collection("native kernels switch")]
-public class GlbFuseTests
+public partial class GlbFuseTests
 {
     // ---- fixtures ----
 
@@ -1049,7 +1049,9 @@ public class GlbFuseTests
         foreach (int gi in new[] { 0, 1 })
             Assert.Single(off[gi].Warnings, w => w.StartsWith("1 mirrored part(s) carry normals that point the way their stored faces do", StringComparison.Ordinal)
                 && w.Contains("6 mirrored face(s) are still reversed") && w.Contains("Check mirrored parts"));
-        Assert.DoesNotContain(off[2].Warnings, w => w.Contains("Check mirrored parts"));
+        // the last group cannot answer for its own part (no normals), and carries the warning of the FILE: the loose part the box would turn
+        Assert.Single(off[2].Warnings, w => w.Contains("Check mirrored parts"));
+        Assert.Single(off[2].Warnings, w => w.StartsWith("1 mirrored part(s) outside every group carry normals", StringComparison.Ordinal) && w.Contains("their 6 face(s)") && w.Contains("(L0)"));
         Assert.DoesNotContain(off.SelectMany(r => r.Details), d => d.StartsWith("mirrored parts", StringComparison.Ordinal));
         foreach (string name in new[] { "L0", "L1", "L2" }) Assert.Equal(LooseData(glb, name).order, LooseData(offBytes, name).order);
         Assert.Equal((0, 6), LooseFacing(offBytes, "L0"));   // what a reader makes of the pre-flipped loose part: its back
@@ -1058,10 +1060,10 @@ public class GlbFuseTests
         byte[] onBytes = GlbDisconnectedParts.FuseGroups(glb, Jobs(true), 0.0, out var on);
         Assert.Equal(0, FacesDown(onBytes, "Fused_A")); Assert.Equal(0, FacesDown(onBytes, "Fused_B"));
         Assert.Equal(6, FacesDown(onBytes, "Fused_C"));   // no normals: no answer, the glTF rule stays
-        Assert.Contains(on[0].Details, d => d.StartsWith("mirrored parts checked", StringComparison.Ordinal) && d.Contains("no plain part to compare its 2 mirrored part(s) with")
-            && d.Contains("each part's own normals answered: 1 part(s)") && d.Contains("undone (A0); 1 keep it"));
-        Assert.Contains(on[1].Details, d => d.Contains("each part's own normals answered: 1 part(s)") && d.Contains("undone (B0); 0 keep it"));
-        Assert.Contains(on[2].Details, d => d.StartsWith("mirrored parts checked", StringComparison.Ordinal) && d.Contains("own normals answered: 0 part(s)") && d.EndsWith("undone; 1 keep it", StringComparison.Ordinal));
+        Assert.Contains(on[0].Details, d => d.StartsWith("mirrored parts checked", StringComparison.Ordinal) && d.Contains("no plain part to compare a mirrored part with, so each of this group's 2 answered by its own normals")
+            && d.Contains("own normals: 1 part(s)") && d.Contains("undone (A0); 1 keep it"));
+        Assert.Contains(on[1].Details, d => d.Contains("own normals: 1 part(s)") && d.Contains("undone (B0); 0 keep it"));
+        Assert.Contains(on[2].Details, d => d.StartsWith("mirrored parts checked", StringComparison.Ordinal) && d.Contains("own normals: 0 part(s)") && d.EndsWith("undone; 1 keep it", StringComparison.Ordinal));
         foreach (var r in on) { Assert.Equal(0, r.MirroredCheckWouldUndo); Assert.Equal(0, r.MirroredStillReversedFaces); }
         Assert.DoesNotContain(on.SelectMany(r => r.Warnings), w => w.Contains("Check mirrored parts"));
         // the loose parts: the one that says "stored facing outward" reads that way now, on a mesh of its own; the others are as they were
@@ -1088,7 +1090,7 @@ public class GlbFuseTests
         Assert.Single(off.Warnings, w => w.Contains("carry normals that point the way their stored faces do") && w.Contains("Check mirrored parts"));
         var on = GlbDisconnectedParts.FuseNodes(lone, new[] { 0 }, 0.0, null, true);
         Assert.Equal(0, FacesDown(on.Bytes, "N_Fused"));
-        Assert.Contains(on.Details, d => d.Contains("each part's own normals answered: 1 part(s)"));
+        Assert.Contains(on.Details, d => d.Contains("own normals: 1 part(s)"));
         Assert.Equal(0, on.MirroredCheckWouldUndo); Assert.DoesNotContain(on.Warnings, w => w.Contains("Check mirrored parts"));
 
         // ten quads: nine of them with the stored faces is an answer, eight is not (and then nothing is said or changed)
@@ -1097,7 +1099,7 @@ public class GlbFuseTests
         byte[] eightGlb = BuildGlb(NormalStrip("N", 0, 10, storedUp: true, normalsWithStored: 8));
         var eight = GlbDisconnectedParts.FuseNodes(eightGlb, new[] { 0 }, 0.0, null, true);
         Assert.Equal(20, FacesDown(eight.Bytes, "N_Fused"));
-        Assert.Contains(eight.Details, d => d.StartsWith("mirrored parts checked", StringComparison.Ordinal) && d.Contains("own normals answered: 0 part(s)") && d.Contains("1 keep it"));
+        Assert.Contains(eight.Details, d => d.StartsWith("mirrored parts checked", StringComparison.Ordinal) && d.Contains("own normals: 0 part(s)") && d.Contains("1 keep it"));
         var eightOff = GlbDisconnectedParts.FuseNodes(eightGlb, new[] { 0 }, 0.0, null, false);
         Assert.Equal(0, eightOff.MirroredCheckWouldUndo); Assert.DoesNotContain(eightOff.Warnings, w => w.Contains("Check mirrored parts"));
 
@@ -1182,7 +1184,7 @@ public class GlbFuseTests
             Assert.Equal(before.positions, after.positions); Assert.Equal(before.normals, after.normals);
         }
         Assert.Equal(MeshOf(fused, "L"), MeshOf(fused, "L_again"));                    // one copy for both instances
-        Assert.Contains(results[0].Details, d => d.StartsWith("mirrored parts outside every group: 3 of 3", StringComparison.Ordinal) && d.Contains("their 8 face(s)"));   // six of the shared mesh, written once, and the soup's two
+        Assert.Contains(results[0].Details, d => d.StartsWith("mirrored parts outside every group: 3 of 3", StringComparison.Ordinal) && d.Contains("their 14 face(s)"));   // six for each node of the shared mesh, and the soup's two
         // the box off: the same file is left alone and its group says what is still reversed
         byte[] off = GlbDisconnectedParts.FuseGroups(glb, new List<GlbDisconnectedParts.FuseJob> {
             new GlbDisconnectedParts.FuseJob { NodeIndices = new[] { 0 }, Name = "Fused_G" } }, 0.0, out var offResults);
