@@ -5,6 +5,8 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Model Workshop:** Repaired loose mirrored parts keep their winding through later fuses, splits and cuts. The Workshop preview shows their corrected facing. Preview materials keep their authored blend mode when a texture's alpha cannot be read.
+
 - **Previews: a model whose materials are flagged transparent is drawn solid unless it really is glass** (2026-12-07,
   the same T-28; user, after the fuse below had put its faces right: "did you realy fix anything, everything is still
   transparent after the fusor"). Both materials of that download are glTF `alphaMode: BLEND`, and every preview (Model

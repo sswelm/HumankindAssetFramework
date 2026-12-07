@@ -153,7 +153,9 @@ public static class ModelPreview
                     }
                     catch (UnityException) { partial = 1; sampled = 1; }   // a texture that cannot be read: not known to be solid, drawn as before
                 }
-                if (PreviewRules.BlendDrawsSolid(hm.BaseColorFactor[3], partial, sampled))
+                // A missing or undecodable image gives no evidence about the authored coverage.
+                bool missingTexture = textured && hm.BaseColorTexture >= 0 && sampled == 0;
+                if (!missingTexture && PreviewRules.BlendDrawsSolid(hm.BaseColorFactor[3], partial, sampled))
                 {
                     mat.SetFloat("_Mode", 1f);
                     mat.SetOverrideTag("RenderType", "TransparentCutout");

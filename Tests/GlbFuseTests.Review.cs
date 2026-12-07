@@ -676,6 +676,46 @@ public partial class GlbFuseTests
         RvSameFacing(RvFaces(both, "L0", true), RvFaces(second, "L0", true), "L0 after two runs");
     }
 
+    [Fact]
+    public void Review_pooled_seam_evidence_does_not_reverse_a_previously_repaired_loose_part()
+    {
+        var parts = new List<Part>();
+        for (int i = 0; i < 3; i++)
+            parts.Add(MirrorOf(Strip("P" + i, -1, 0, 10 * i, inward: false)));
+        for (int i = 0; i < 3; i++)
+            parts.Add(MirrorOf(Strip("M" + i, 0, 1, 10 * i, inward: true)));
+        parts.Add(NormalStrip("L", 40, 3, storedUp: true, normalsWithStored: 3));
+
+        byte[] source = BuildGlb(parts.ToArray());
+        byte[] first = RvFuse(source, true, new[] { 0, 1, 2 });
+        RvAssertTurned(source, first, "L");
+        Assert.False(GlbDisconnectedParts.ExtractAll(source, previewMaterials: true).Single(g => g.NodeName == "L").PreviewReversesWinding);
+        Assert.True(GlbDisconnectedParts.ExtractAll(first, previewMaterials: true).Single(g => g.NodeName == "L").PreviewReversesWinding);
+
+        // Fuse each group against the same source. Only the first group sees the seam verdict;
+        // the repair must survive when that verdict would otherwise reach the second group.
+        var jobs = new List<GlbDisconnectedParts.FuseJob>
+        {
+            new GlbDisconnectedParts.FuseJob { NodeIndices = new[] { 3, 4, 5, 7 }, Name = "Seams", CheckMirrored = true },
+            new GlbDisconnectedParts.FuseJob { NodeIndices = new[] { 6 }, Name = "Repaired", CheckMirrored = true },
+        };
+        byte[] second = GlbDisconnectedParts.FuseGroups(first, jobs, 0.0, out var results);
+        Assert.Contains(results[0].Details, d => d.Contains("3 of 3 judged"));
+        Assert.Equal(0, FacesDown(second, "Repaired"));
+    }
+
+    [Fact]
+    public void Review_a_singular_transform_chain_cannot_mirror()
+    {
+        var nodes = new JArray
+        {
+            new JObject { ["scale"] = new JArray(-1, 1, 1), ["children"] = new JArray(1) },
+            new JObject { ["scale"] = new JArray(1, 1, 0), ["children"] = new JArray(2) },
+            new JObject { ["scale"] = new JArray(-1, 1, 1) },
+        };
+        Assert.Equal(new[] { true, false, false }, RvMirroredNodes(nodes));
+    }
+
     // ---------------------------------------------------------------- 6. odd node lists: nothing new may throw
 
     // G (the group, mirrored) and L (loose, mirrored) plus nodes no fuse of G ever had to read
@@ -695,6 +735,7 @@ public partial class GlbFuseTests
         yield return Odd("camera_translation_date", d => d.Nodes.Add(new JObject { ["name"] = "Cam", ["translation"] = new JArray(0, 0, new JValue(new DateTime(2026, 12, 7))) }));
         yield return Odd("zero_scale_child_of_a_mirror", d => { d.Nodes[1]["scale"] = new JArray(1, 1, 0); d.Nodes.Add(new JObject { ["name"] = "R", ["scale"] = new JArray(-1, 1, 1), ["children"] = new JArray(1) }); });
         yield return Odd("loose_mesh_under_a_cycle", d => { d.Nodes.Add(new JObject { ["name"] = "P", ["children"] = new JArray(1, 3) }); d.Nodes.Add(new JObject { ["name"] = "Q", ["children"] = new JArray(2) }); });
+        yield return Odd("loose_mesh_index_overflows_int", d => d.Nodes.Add(new JObject { ["name"] = "Gone", ["mesh"] = 4294967296L, ["scale"] = new JArray(-1, 1, 1) }));
         yield return Odd("loose_mesh_index_out_of_range", d => d.Nodes.Add(new JObject { ["name"] = "Gone", ["mesh"] = 99, ["scale"] = new JArray(-1, 1, 1) }));
         yield return Odd("loose_extensions_is_text", d => d.Prim(1)["extensions"] = "none");
         yield return Odd("loose_mode_is_text", d => d.Prim(1)["mode"] = "triangles");

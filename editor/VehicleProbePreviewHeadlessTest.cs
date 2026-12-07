@@ -95,6 +95,13 @@ public static class VehicleProbePreviewHeadlessTest
         var solid = Make();
         Require(solid.GetFloat("_Mode") == 1f && solid.renderQueue == 2450 && solid.GetInt("_ZWrite") == 1 && solid.GetFloat("_Cutoff") == 0.5f &&
             solid.IsKeywordEnabled("_ALPHATEST_ON") && !solid.IsKeywordEnabled("_ALPHAPREMULTIPLY_ON"), "a BLEND material that is not glass is drawn solid");
+        hm.BaseColorTexture = 0;
+        m.Textures.Add(new HafTexture { Source = 0 });
+        m.Images.Add(new HafImage { Bytes = new byte[] { 1, 2, 3 } });
+        var unresolved = Make();
+        Require(unresolved.GetFloat("_Mode") == 3f && unresolved.GetInt("_ZWrite") == 0,
+            "unreadable coverage keeps the BLEND mode");
+        hm.BaseColorTexture = -1;
         hm.BaseColorFactor = new double[] { 0.1f, 0.2f, 0.8f, 0.25f };
         hm.AlphaMode = "MASK"; hm.AlphaCutoff = 0.35f;
         var mask = Make();

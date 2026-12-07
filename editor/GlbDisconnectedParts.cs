@@ -901,7 +901,7 @@ public static partial class GlbDisconnectedParts
                     var sourcePrimitive = (JObject)primitives[primitiveIndex];
                     var splitPrimitive = (JObject)sourcePrimitive.DeepClone();
                     int componentType = SourceIndexType(root, sourcePrimitive, reader.Count(sourcePrimitive["attributes"].Value<int>("POSITION")));
-                    splitPrimitive["indices"] = AppendIndices(root, bin, partIndices, componentType);
+                    splitPrimitive["indices"] = AppendIndices(root, bin, partIndices, componentType, HasCorrectedMirrorWinding(root, sourcePrimitive));
                     partPrimitives.Add(splitPrimitive);
                     result.OutputTriangles += partIndices.Count / 3;
                 }
@@ -1043,6 +1043,7 @@ public static partial class GlbDisconnectedParts
         public float[][] PrimitiveColour;  // each primitive's material base colour factor, RGB (1,1,1 when the material has none)
         public int[] PrimitiveMaterial;    // each primitive's material index into the file's materials, or -1 (the preview's look: ModelPreview.MaterialFor)
         public bool[] PrimitiveHasUv;      // the base colour texture's UV set is available on this primitive
+        public bool PreviewReversesWinding; // a previously repaired mirror needs glTF winding in the Workshop preview
         public float[] Uvs;                // the preview's base colour UVs in glTF orientation, or null when no primitive has them
         public readonly double[] Min = { double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity };
         public readonly double[] Max = { double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity };
@@ -1346,6 +1347,7 @@ public static partial class GlbDisconnectedParts
         geo.Positions = positions.ToArray();
         geo.Triangles = triangles;
         geo.Uvs = anyUv ? uvs.ToArray() : null;
+        geo.PreviewReversesWinding = previewMaterials && Det3(world) < 0 && HasCorrectedMirrorWinding(root, primitives);
         return geo;
     }
 
@@ -1597,7 +1599,7 @@ public static partial class GlbDisconnectedParts
                 var sourcePrimitive = (JObject)primitives[pi];
                 var splitPrimitive = (JObject)sourcePrimitive.DeepClone();
                 int componentType = SourceIndexType(root, sourcePrimitive, reader.Count(sourcePrimitive["attributes"].Value<int>("POSITION")));
-                splitPrimitive["indices"] = AppendIndices(root, bin, partIndices, componentType);
+                splitPrimitive["indices"] = AppendIndices(root, bin, partIndices, componentType, HasCorrectedMirrorWinding(root, sourcePrimitive));
                 partPrimitives.Add(splitPrimitive);
                 result.OutputTriangles += partIndices.Count / 3;
             }
@@ -1964,6 +1966,20 @@ public static partial class GlbDisconnectedParts
     // primitive that is not triangles) is left exactly as it is. The only plain mesh nodes of such a file are the fused
     // parts just written, and they are passed over. Not done for a file that has a plain part (every ship so far):
     // there the loose parts are as they always were. Returns the report line, null when no part changed.
+    const string CorrectedMirrorWinding = "hafMirroredWindingCorrected";
+
+    // The correction belongs to these index bytes, even when several nodes share the original mesh.
+    static bool HasCorrectedMirrorWinding(JObject root, JToken primitive)
+    {
+        int index = CosmeticIndex(primitive["indices"]);
+        return root["accessors"] is JArray accessors && index >= 0 && index < accessors.Count
+            && accessors[index]?["extras"] is JObject extras
+            && extras[CorrectedMirrorWinding]?.Type == JTokenType.Boolean && extras.Value<bool>(CorrectedMirrorWinding);
+    }
+
+    static bool HasCorrectedMirrorWinding(JObject root, JArray primitives) =>
+        primitives.Count > 0 && primitives.All(p => p is JObject && HasCorrectedMirrorWinding(root, p));
+
     static string UnmirrorLooseParts(JObject root, JArray nodes, JArray meshes, Accessors reader, List<byte> bin, bool write, out int partsToTurn, out long facesToTurn)
     {
         partsToTurn = 0; facesToTurn = 0;
@@ -1990,6 +2006,7 @@ public static partial class GlbDisconnectedParts
                 double[] world = NodeWorldMatrix(nodes, ni);
                 if (!(Det3(world) < 0)) continue;   // the gather's own test: the parity above and this must both say "mirrored"
                 mirrored++;
+                if (HasCorrectedMirrorWinding(root, primitives)) continue;
                 double[] normalMatrix = NormalMatrix(world);
                 foreach (JToken token in primitives)
                 {
@@ -2002,19 +2019,26 @@ public static partial class GlbDisconnectedParts
                     bool indexed = primitive["indices"] != null; int indexAcc = indexed ? primitive.Value<int>("indices") : -1;
                     int indexCount = indexed ? reader.Count(indexAcc) : vertCount;
                     if (indexCount <= 0 || indexCount % 3 != 0 || indexCount > bin.Count) { readable = false; break; }
+                    // Validate the declared ends before using counts to size buffers.
+                    reader.Position(posAcc, (uint)vertCount - 1);
+                    reader.Vector(nAcc, (uint)vertCount - 1, 3, element);
+                    if (indexed) reader.Index(indexAcc, (uint)indexCount - 1);
                     if (stamp.Length < vertCount) { p = new Vec3[vertCount]; n = new Vec3[vertCount]; stamp = new int[vertCount]; serial = 0; }
                     serial++;
                     var list = new List<uint>(indexCount);
+                    void ReadVertex(uint vertex)
+                    {
+                        if (stamp[vertex] == serial) return;
+                        stamp[vertex] = serial;
+                        p[vertex] = XForm(world, reader.Position(posAcc, vertex));
+                        reader.Vector(nAcc, vertex, 3, element);
+                        n[vertex] = XFormDir(normalMatrix, new Vec3 { X = element[0], Y = element[1], Z = element[2] });
+                    }
                     for (uint i = 0; i + 2 < indexCount; i += 3)
                     {
                         uint a = indexed ? reader.Index(indexAcc, i) : i, b = indexed ? reader.Index(indexAcc, i + 1) : i + 1, c = indexed ? reader.Index(indexAcc, i + 2) : i + 2;
                         if (a >= vertCount || b >= vertCount || c >= vertCount) { readable = false; break; }
-                        foreach (uint v in new[] { a, b, c })
-                            if (stamp[v] != serial)
-                            {
-                                stamp[v] = serial; p[v] = XForm(world, reader.Position(posAcc, v));
-                                reader.Vector(nAcc, v, 3, element); n[v] = XFormDir(normalMatrix, new Vec3 { X = element[0], Y = element[1], Z = element[2] });
-                            }
+                        ReadVertex(a); ReadVertex(b); ReadVertex(c);
                         list.Add(a); list.Add(c); list.Add(b);   // the order a reader's reversal would make of it: the face the gather judges
                         double side = FDot(FCross(FSub(p[c], p[a]), FSub(p[b], p[a])), FAdd(FAdd(n[a], n[b]), n[c]));
                         if (!(side > 0.0) && !(side < 0.0)) continue;
@@ -2027,12 +2051,13 @@ public static partial class GlbDisconnectedParts
             catch (Exception e) when (!(e is OutOfMemoryException) && !(e is StackOverflowException)) { readable = false; }
             if (!readable || asked == 0 || opposed * 10 < asked * 9) continue;
             partsToTurn++; facesToTurn += faces;
-            names.Add((string)node["name"] ?? ("node " + ni));
+            names.Add(node["name"]?.Type == JTokenType.String ? node.Value<string>("name") : "node " + ni);
             if (!write) continue;
             if (!copyOf.TryGetValue(mi, out int copyIndex))
             {
                 var copy = (JObject)mesh.DeepClone(); var copyPrimitives = (JArray)copy["primitives"];
-                for (int k = 0; k < copyPrimitives.Count; k++) ((JObject)copyPrimitives[k])["indices"] = AppendIndices(root, bin, turned[k], indexTypes[k]);
+                for (int k = 0; k < copyPrimitives.Count; k++)
+                    copyPrimitives[k]["indices"] = AppendIndices(root, bin, turned[k], indexTypes[k], correctedMirror: true);
                 copyOf[mi] = copyIndex = meshes.Count; meshes.Add(copy);
             }
             node["mesh"] = copyIndex;
@@ -2051,16 +2076,33 @@ public static partial class GlbDisconnectedParts
     // A part the fuse could take into a group: a node with a mesh that has a TRIANGLES primitive, and no skin. A plain
     // skinned node or a mesh of lines can never be the plain neighbour the seam check asks for (the fuse refuses both),
     // so neither makes a mirrored model "a file with a plain part" (review, 2026-12-07).
+    static bool TryMeshIndex(JToken token, out int index)
+    {
+        index = -1;
+        if (token == null || token.Type == JTokenType.Null) return false;
+        try { index = token.Value<int>(); return true; }
+        catch (Exception e) when (e is ArgumentException || e is InvalidCastException || e is InvalidOperationException
+                                  || e is FormatException || e is OverflowException) { return false; }
+    }
+
     static bool IsStaticTrianglePart(JToken token, JArray meshes, out int meshIndex)
     {
         meshIndex = -1;
-        if (!(token is JObject node) || node["mesh"] == null || node["skin"] != null) return false;
-        JToken mt = node["mesh"]; if (mt.Type != JTokenType.Integer) return false;
-        int mi = mt.Value<int>();
-        if (meshes == null || mi < 0 || mi >= meshes.Count || !(meshes[mi] is JObject mesh) || !(mesh["primitives"] is JArray primitives)) return false;
-        foreach (JToken pt in primitives)
-            if (pt is JObject prim && (prim["mode"] == null || (prim["mode"].Type == JTokenType.Integer && prim["mode"].Value<int>() == 4))) { meshIndex = mi; return true; }
-        return false;
+        if (!(token is JObject node) || node["skin"] != null || !TryMeshIndex(node["mesh"], out int mi)) return false;
+        try
+        {
+            if (node["extensions"]?["EXT_mesh_gpu_instancing"] != null) return false;
+            if (meshes == null || mi < 0 || mi >= meshes.Count || !(meshes[mi] is JObject mesh)
+                || !(mesh["primitives"] is JArray primitives) || !TrianglesOnly(primitives).Any())
+                return false;
+            meshIndex = mi;
+            return true;
+        }
+        catch (Exception e) when (e is ArgumentException || e is InvalidCastException || e is InvalidOperationException
+                                  || e is FormatException || e is OverflowException)
+        {
+            return false;
+        }
     }
 
     // Which nodes mirror: an odd number of negative determinants from the node up to its root (the determinant of a
@@ -2076,23 +2118,42 @@ public static partial class GlbDisconnectedParts
                     int ci; try { ci = kid.Value<int>(); } catch (Exception) { ci = -1; }   // 1.0 and "1" are a child 1 to NodeWorldMatrix, so they are here (review)
                     if (ci >= 0 && ci < n && parent[ci] < 0) parent[ci] = i;   // the first parent that names it, as NodeWorldMatrix reads it
                 }
-        var own = new sbyte[n];   // 1 = this node's own matrix mirrors, 0 = it does not, -1 = it cannot be read
+        const sbyte unresolved = -3, visiting = -2, invalid = -1;
+        var parity = Enumerable.Repeat(unresolved, n).ToArray();
+        var chain = new List<int>();
         for (int i = 0; i < n; i++)
         {
-            try { own[i] = (sbyte)(nodes[i] is JObject node && Det3(LocalMatrix(node)) < 0 ? 1 : 0); }
-            catch (Exception e) when (!(e is OutOfMemoryException) && !(e is StackOverflowException)) { own[i] = -1; }   // a node no fuse ever read must not stop one (review: a scale of "1e999")
+            if (parity[i] != unresolved) continue;
+            chain.Clear();
+            int walk = i;
+            while (walk >= 0 && parity[walk] == unresolved)
+            {
+                parity[walk] = visiting;
+                chain.Add(walk);
+                walk = parent[walk];
+            }
+            sbyte inherited = walk < 0 ? (sbyte)0 : parity[walk];
+            for (int k = chain.Count - 1; k >= 0; k--)
+            {
+                int at = chain[k];
+                if (inherited >= 0)
+                {
+                    try
+                    {
+                        double determinant = Det3(LocalMatrix(nodes[at] as JObject));
+                        if (determinant == 0 || double.IsNaN(determinant) || double.IsInfinity(determinant)) inherited = invalid;
+                        else if (determinant < 0) inherited ^= 1;
+                    }
+                    catch (Exception e) when (!(e is OutOfMemoryException) && !(e is StackOverflowException))
+                    {
+                        inherited = invalid;
+                    }
+                }
+                parity[at] = inherited >= 0 ? inherited : invalid;
+            }
         }
         var mirrored = new bool[n];
-        for (int i = 0; i < n; i++)
-        {
-            bool odd = false, readable = true; int steps = 0;
-            for (int walk = i; walk >= 0; walk = parent[walk])
-            {
-                if (++steps > n || own[walk] < 0) { readable = false; break; }   // a cycle, or a matrix that is not one
-                if (own[walk] == 1) odd = !odd;
-            }
-            mirrored[i] = readable && odd;
-        }
+        for (int i = 0; i < n; i++) mirrored[i] = parity[i] == 1;
         return mirrored;
     }
 
@@ -2186,6 +2247,7 @@ public static partial class GlbDisconnectedParts
         var tris = new List<int>(totalIndices);
         var partNames = new List<string>();
         var partMirrored = new List<bool>();   // per part: its world transform mirrors (the gather reversed its winding)
+        var partCorrected = new List<bool>();  // this part already has standard indices from a previous fuse
         var fusedMeshes = new HashSet<int>();
         foreach (int ni in picked)
         {
@@ -2201,6 +2263,7 @@ public static partial class GlbDisconnectedParts
             // (0.0254, -0.0254, 0.0254) node, and without this every port island came in inverted (2026-09-15).
             bool mirrored = Det3(world) < 0;
             partNames.Add(nodeName); partMirrored.Add(mirrored); fusedMeshes.Add(mi);
+            partCorrected.Add(mirrored && HasCorrectedMirrorWinding(root, primitives));
             foreach (JObject primitive in TrianglePrimitives(primitives))
             {
                 if (primitive["targets"] != null) throw new InvalidDataException("'" + nodeName + "' has morph targets — fuse static parts only.");
@@ -2715,6 +2778,7 @@ public static partial class GlbDisconnectedParts
         if (partMirrored.Contains(true))
         {
             int nParts = partNames.Count;
+            bool CanUndo(int p) => partMirrored[p] && !partCorrected[p];
             var decided = new bool[nParts]; var undo = new bool[nParts];
             int Part(int face) => partOf[tris[face * 3]];
             bool Walk(int face, long key) { for (int e = 0; e < 3; e++) if (fEdgeKeys[face * 3 + e] == key) return fEdgeDir[face * 3 + e]; return false; }
@@ -2744,12 +2808,12 @@ public static partial class GlbDisconnectedParts
                         double la = FLen(na), lb = FLen(nb);
                         if (la > 1e-12 && lb > 1e-12 && FDot(na, nb) / (la * lb) > 0.9) same = false;
                     }
-                    bool refF = !partMirrored[pf] || decided[pf], refG = !partMirrored[pg] || decided[pg];
-                    if (partMirrored[pf] && !decided[pf] && refG) { if (same) conflict[pf]++; else agree[pf]++; }
-                    if (partMirrored[pg] && !decided[pg] && refF) { if (same) conflict[pg]++; else agree[pg]++; }
+                    bool refF = !CanUndo(pf) || decided[pf], refG = !CanUndo(pg) || decided[pg];
+                    if (CanUndo(pf) && !decided[pf] && refG) { if (same) conflict[pf]++; else agree[pf]++; }
+                    if (CanUndo(pg) && !decided[pg] && refF) { if (same) conflict[pg]++; else agree[pg]++; }
                 }
                 for (int p = 0; p < nParts; p++)
-                    if (partMirrored[p] && !decided[p] && agree[p] + conflict[p] >= 3)
+                    if (CanUndo(p) && !decided[p] && agree[p] + conflict[p] >= 3)
                     { decided[p] = true; undo[p] = conflict[p] > agree[p]; progress = true; }
             }
             // A VERDICT ONLY WHEN THE GROUP GIVES A CLEAR ONE. How mirrored parts are stored is a property of the program
@@ -2764,13 +2828,13 @@ public static partial class GlbDisconnectedParts
             int judgedUndo = 0, judgedKeep = 0;
             for (int p = 0; p < nParts; p++) if (decided[p]) { if (undo[p]) judgedUndo++; else judgedKeep++; }
             int judgedAll = judgedUndo + judgedKeep;
-            plan.MirroredJudgedUndo = judgedUndo; plan.MirroredJudgedKeep = judgedKeep; plan.MirroredParts = partMirrored.Count(m => m);
+            plan.MirroredJudgedUndo = judgedUndo; plan.MirroredJudgedKeep = judgedKeep; plan.MirroredParts = Enumerable.Range(0, nParts).Count(CanUndo);
             // with the option off: the parts it would un-reverse if the file's verdict holds - every mirrored part but a
             // judged dissenter. Whether the winding passes below turn them back anyway is counted at the end (see there).
             if (!checkMirrored)
             {
                 boxWouldUnreverse = new bool[nParts];
-                for (int p = 0; p < nParts; p++) boxWouldUnreverse[p] = partMirrored[p] && !(decided[p] && !undo[p]);
+                for (int p = 0; p < nParts; p++) boxWouldUnreverse[p] = CanUndo(p) && !(decided[p] && !undo[p]);
             }
             // A GROUP OFTEN CANNOT SEE THE ANSWER. How mirrored parts are stored is a property of the FILE, but the
             // evidence (a mirrored part welded to a plain one) lives wherever it happens to live: on the frigate, group
@@ -2800,7 +2864,7 @@ public static partial class GlbDisconnectedParts
                 for (int f = 0; f < faceCount; f++)
                 {
                     int va = tris[f * 3], vb = tris[f * 3 + 1], vc = tris[f * 3 + 2]; int p = partOf[va];
-                    if (!partMirrored[p]) continue;
+                    if (!CanUndo(p)) continue;
                     Vec3? na = nrm[va], nb = nrm[vb], nc = nrm[vc];
                     if (!na.HasValue || !nb.HasValue || !nc.HasValue) continue;
                     double side = FDot(FCross(FSub(pos[vb], pos[va]), FSub(pos[vc], pos[va])), FAdd(FAdd(na.Value, nb.Value), nc.Value));
@@ -2808,7 +2872,7 @@ public static partial class GlbDisconnectedParts
                     asked[p]++; if (side < 0.0) opposed[p]++;
                 }
                 for (int p = 0; p < nParts; p++)
-                    if (partMirrored[p] && asked[p] > 0 && (long)opposed[p] * 10 >= (long)asked[p] * 9) { normalsUndo[p] = true; normalsUndoCount++; }
+                    if (CanUndo(p) && asked[p] > 0 && (long)opposed[p] * 10 >= (long)asked[p] * 9) { normalsUndo[p] = true; normalsUndoCount++; }
             }
             bool byNormals = !clear && normalsUndoCount > 0;   // (no plain part: nothing was judged, so no verdict of seams exists to be clear)
             if (!checkMirrored && byNormals) normalsWouldUnreverse = normalsUndo;
@@ -2816,7 +2880,7 @@ public static partial class GlbDisconnectedParts
             if (clear)
                 for (int p = 0; p < nParts; p++)
                 {
-                    if (!partMirrored[p] || (decided[p] && !undo[p])) continue;   // a judged dissenter keeps the glTF rule
+                    if (!CanUndo(p) || (decided[p] && !undo[p])) continue;   // a judged dissenter keeps the glTF rule
                     undoSet.Add(p); undoNames.Add(partNames[p]);
                     if (!decided[p]) byConvention++;
                 }
@@ -4345,7 +4409,8 @@ public static partial class GlbDisconnectedParts
         }
         foreach (int ni in picked) { var n = (JObject)nodes[ni]; n.Remove("mesh"); }
         foreach (int other in Enumerable.Range(0, nodes.Count))
-            if (!picked.Contains(other) && other != newNodeIndex && (nodes[other] as JObject)?["mesh"] != null && plan.FusedMeshes.Contains(nodes[other].Value<int>("mesh")))
+            if (!picked.Contains(other) && other != newNodeIndex
+                && TryMeshIndex((nodes[other] as JObject)?["mesh"], out int otherMesh) && plan.FusedMeshes.Contains(otherMesh))
                 result.Warnings.Add("Node " + other + " shares a fused part's mesh and keeps the ORIGINAL geometry (instanced part).");
         result.NodesSplit = picked.Count; result.MeshesSplit = plan.FusedMeshes.Count; result.ChildPartsCreated = 1;
         result.FusedNodeIndex = newNodeIndex; result.FusedNodeName = newNodeName;
@@ -5168,7 +5233,7 @@ public static partial class GlbDisconnectedParts
         return root["accessors"][accessorIndex].Value<int>("componentType");
     }
 
-    static int AppendIndices(JObject root, List<byte> bin, List<uint> indices, int componentType)
+    static int AppendIndices(JObject root, List<byte> bin, List<uint> indices, int componentType, bool correctedMirror = false)
     {
         while ((bin.Count & 3) != 0) bin.Add(0);
         int byteOffset = bin.Count;
@@ -5188,6 +5253,7 @@ public static partial class GlbDisconnectedParts
         int accessorIndex = accessors.Count;
         accessors.Add(new JObject { ["bufferView"] = viewIndex, ["componentType"] = componentType,
             ["count"] = indices.Count, ["type"] = "SCALAR", ["min"] = new JArray(min), ["max"] = new JArray(max) });
+        if (correctedMirror) accessors[accessorIndex]["extras"] = new JObject { [CorrectedMirrorWinding] = true };
         return accessorIndex;
     }
 

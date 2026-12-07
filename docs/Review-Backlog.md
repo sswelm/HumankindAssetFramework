@@ -1844,18 +1844,9 @@ dismissed.
   out too: 6,675 / 3,228). It has plain parts, so it is not asked. A file like it with no plain part would be.
 - **A part without normals has no answer** and keeps the reversal, in a group or loose (the SNS Dragon has 81 such
   mirrored parts). In a group the fuse's direction passes still judge it; loose, nothing does.
-- **The Fuser's preview draws every part as stored**, without the reversal a reader applies to a mirrored node. A
-  loose part this rule turned therefore looks inside out in the Fuser when the output is opened there, and right in
-  the Vehicle Lab; a pre-flipped SOURCE looks solid there and see-through in the Lab (the Centurion, 2026-11-24). A
-  preview that reverses mirrored nodes as the Lab does would show both as they will be.
-- **A second fuse of the output can turn a repaired loose part back** (the review's fixture, not kept as a test:
-  it fails). A wholly mirrored file with three or more parts that carry NO normals and are stored facing outward: the
-  first fuse turns the loose parts that can answer and leaves those three as they are, so its output holds both
-  conventions. Fused again with the three in a group beside a fused shell, their seams tell the fuse "this file
-  stores its mirrored parts facing outward", and a loose part the first run repaired follows that verdict and is
-  turned inside out. The T-28 has no such part (all 37 loose parts answered). A cure in the seam check: a part
-  without seam evidence whose own normals say "standard" keeps the reversal - a change to every ship's fuse, to be
-  drilled on the corpus first.
+- **The Fuser's preview of uncorrected mirrors** keeps their stored winding. Parts repaired by the Fuser carry
+  winding metadata with their indices, so a reopened output previews them the same way as Vehicle Lab. The metadata
+  also protects the repair on a later fuse and follows the indices through Workshop splits and cuts.
 - **The box-off warning counts faces still reversed, not faces the box would change.** A strip under a closed box:
   the box un-reverses it and the open-sheet pass turns it straight back, both outputs the same bytes, and the box-off
   run still says "6 mirrored face(s) are still reversed ... Try 'Check mirrored parts'".
