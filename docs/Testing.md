@@ -4620,6 +4620,18 @@ source islands for 1,843 (five
 noise-split pieces joined) and is the one golden to re-bless in Unity (delete it, run twice). The dragon's preview FBX
 stays as named above.
 
+**In the push gate since 2026-12-07** (critical review: the Bake Tests had not run for 22 days, and the drill then
+failed 19 of 53 sources). `tools/check.sh` runs `workshop_golden_drill.sh --gate` on every push (about 6 minutes, no
+Unity, no Blender; SKIP without the project). `--gate` reports a source re-cut since its golden as NOT JUDGED rather
+than FAIL - a moved input says nothing about the code being pushed; run by hand it is still a FAIL. Of the 19: 14 were
+#320's hidden twins (each equal to its golden at #320's parent d433d3e4, different at its merge 7786d8b0), 3 re-cut
+sources, and 2 "split child not one island" (Barbaros, hms_roberts): island analysis judged a child by its own few
+vertices while the Split had judged it with the parent's weld cells, and a child indexes its parent's POSITION
+accessor - AnalyzeMesh now sizes the weld cells by that accessor's declared extent, widened by the vertices' own
+(`A_split_child_keeps_the_weld_cells_of_the_buffer_it_was_cut_from`); every other source's candidate stayed
+byte-identical. The goldens were re-blessed by the Unity row itself, run in batch mode from this branch's editor
+package against the project's goldens (round 1 captured 45, round 2 passed 53 of 53); the .NET drill then passed 53 of 53.
+
 The in-editor tests all run from **one window** — `Tools ▸ HAF ▸ Bake Tests…` (Smoke / Features / Conversion rows,
 each with a plain-language explanation, live per-row PASS/FAIL, and a durable `Logs/haf_bake_tests_report.txt` per
 run; see [Factory-Manual.md](Factory-Manual.md) §11 — including what SKIPPED means, what a fresh
