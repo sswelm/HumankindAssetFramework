@@ -522,6 +522,15 @@ public static class BackupRules
 /// <summary>Bake-pipeline decisions (UniversalBaker calls these; BakerRulesTests locks them).</summary>
 public static class BakerRules
 {
+    // A SOLID ATLAS ON REQUEST (2026-12-06, the Mk I heavy tank: "could you make this a checkbox?"). The atlas keeps its
+    // alpha when more than 1% of a source albedo's sampled texels are under 250 - right for a leaf card or a glass, whose
+    // alpha the game draws as coverage. But an albedo can carry alpha the model never meant as transparency: the Mk I's
+    // track is glTF alphaMode MASK at cutoff 0.3 and every texel the track samples sits at 0.33-0.73, so it is solid in the
+    // source and was drawn 45% see-through in the game. The registry's opaqueAlbedo (the Factory's "Solid atlas (ignore
+    // texture alpha)") makes the atlas opaque whatever the sources carry.
+    /// <summary>Does the atlas keep the sources' alpha? `transparent` of `seen` sampled texels are under 250.</summary>
+    public static bool KeepsAlpha(bool opaqueAlbedo, int transparent, int seen) => !opaqueAlbedo && transparent > seen / 100;
+
     // THE GAPS OF A PACKED ATLAS ARE OPAQUE (2026-11-28, the SchnellBoat in game: "the forward deck seemed to look as if it
     // is made from water"). PackTextures leaves the space between cells at alpha 0; with one transparent source (a glass
     // at alpha 0.46) the atlas keeps its alpha, and those gaps stayed transparent - 43.7% of that boat's 1024 atlas. At full

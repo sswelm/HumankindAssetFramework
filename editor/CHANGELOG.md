@@ -5,6 +5,13 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Model Factory: a "Solid atlas (ignore texture alpha)" box** (2026-12-06, the Mk I heavy tank; user: "could you make this
+  a checkbox?"). The game draws a texture's alpha as see-through, and the bake keeps a source texture's alpha whenever more
+  than 1% of it is not opaque. The Mk I's track texture carries alpha it never meant as transparency (a glTF cut-out at 0.3
+  whose visible pixels all pass it), and its tracks came out about 45% see-through in game. Ticked, the box bakes a fully
+  opaque atlas (DXT1) whatever alpha the sources carry; off, real transparency (leaf cards, glass) is kept as before.
+  Saved per model in the registry (`opaqueAlbedo`); an entry saved before it reads off. Re-bake to apply.
+
 - **Vehicle Lab: a Secondary wheel role** (2026-12-06, the Mk I heavy tank; user: "an extra group called secondary wheel,
   which rotate like a wheel but are ignored for the track"; "also very useful for half tracks"). A tread takes the frontmost
   wheel on its side as its sprocket and the rearmost as its idler. The Mk I's steering tail wheels stand a metre behind its

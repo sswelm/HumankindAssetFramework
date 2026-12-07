@@ -250,6 +250,30 @@ public static class BakeFeatureTest
                 else { Skip(res, "flat .tga swatches", "baked atlas not CPU-readable"); skip++; }
             }
 
+            // Tiny translucent materials can survive packing yet land entirely between the final alpha samples.
+            // A real bake must keep the swatch's alpha by default and discard it when Solid atlas is ticked.
+            {
+                string cubeAlpha = WriteCube(tmp, "cubealpha", true);
+                var swatch = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                try
+                {
+                    swatch.SetPixels32(Enumerable.Repeat(new Color32(206, 87, 53, 120), 4).ToArray());
+                    swatch.Apply();
+                    File.WriteAllBytes(Path.Combine(Path.GetDirectoryName(cubeAlpha), "cubealphaB_albedo.png"), swatch.EncodeToPNG());
+                }
+                finally { UnityEngine.Object.DestroyImmediate(swatch); }
+
+                var transparent = BakeAtlas(Cfg("atlas_alpha", cubeAlpha), used);
+                Check(res, ref pass, ref fail, "A tiny translucent material keeps atlas alpha",
+                    transparent != null && transparent.format == TextureFormat.DXT5,
+                    transparent != null ? transparent.format.ToString() : "no atlas");
+                var solid = Cfg("atlas_solid", cubeAlpha); solid.opaqueAlbedo = true;
+                var opaque = BakeAtlas(solid, used);
+                Check(res, ref pass, ref fail, "Solid atlas makes the same bake opaque",
+                    opaque != null && opaque.format == TextureFormat.DXT1,
+                    opaque != null ? opaque.format.ToString() : "no atlas");
+            }
+
             // ---- albedoBrightness (best-effort pixel read): brighter atlas than baseline ----
             {
                 var tB = BakeAtlas(Cfg("lum_base", cube1), used);

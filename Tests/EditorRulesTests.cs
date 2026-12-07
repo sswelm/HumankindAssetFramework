@@ -8,6 +8,38 @@ using Xunit;
 // failed to protect single-material hand-edits.
 public class BakerRulesTests
 {
+    // The Factory's "Solid atlas (ignore texture alpha)" (2026-12-06, the Mk I heavy tank's track: glTF MASK alpha the game drew
+    // 45% see-through): the atlas keeps alpha only when the box is off AND more than 1% of the sampled texels are under 250.
+    [Fact]
+    public void A_solid_atlas_ignores_the_sources_alpha_and_otherwise_more_than_one_percent_keeps_it()
+    {
+        Assert.True(BakerRules.KeepsAlpha(false, 2, 100));     // 2 % transparent: real transparency, kept
+        Assert.False(BakerRules.KeepsAlpha(false, 1, 100));    // 1 %: noise, the atlas is opaque
+        Assert.False(BakerRules.KeepsAlpha(false, 0, 0));
+        Assert.False(BakerRules.KeepsAlpha(true, 100, 100));   // every texel transparent, the box ticked: opaque
+        Assert.False(BakerRules.KeepsAlpha(true, 2, 100));
+    }
+
+    // Every alpha decision of the bake goes through the rule with the entry's box - the static and animated multi-material atlases
+    // and the single-texture one - and the Factory draws the box, hands it to the bake and keeps it when the Lab saves.
+    [Fact]
+    public void Every_atlas_path_reads_the_solid_atlas_box()
+    {
+        var dir = new System.IO.DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "editor", "UniversalBaker.cs"))) dir = dir.Parent;
+        Assert.NotNull(dir);
+        string Read(string f) => System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", f));
+        string baker = Read("UniversalBaker.cs"), window = Read("ModelFactoryWindow.cs");
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(baker, @"if \(BakerRules\.KeepsAlpha\(cfg\.opaqueAlbedo, tr, seen\)\) srcHasAlpha = true;").Count);
+        Assert.Contains("bool srcHasAlpha = BakerRules.KeepsAlpha(opaqueAlbedo, tr, seen);", baker);
+        Assert.DoesNotContain("tr > seen / 100", baker);   // no alpha decision left outside the rule
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(baker, @"BuildAtlas\(resDir, name, cfg\.albedoBrightness, cfg\.albedoSaturation, cfg\.opaqueAlbedo\)").Count);
+        Assert.Contains("cur.opaqueAlbedo = EditorGUILayout.Toggle(", window);
+        Assert.Contains("opaqueAlbedo = cur.opaqueAlbedo,", window);              // ConfigFor: the entry into the bake
+        Assert.Contains("cur.opaqueAlbedo = form.opaqueAlbedo;", window);        // RebaseLabOwnedOnRegistry: the Factory owns it
+        Assert.Contains("public bool opaqueAlbedo = false;", Read("ModelRegistry.cs"));   // an entry saved before the box reads off
+    }
+
     // The gaps of a packed atlas are made opaque (2026-11-28, the SchnellBoat drawn see-through in game): InsideCells marks
     // the texels a packed cell covers - by texel centre, rows bottom-up like PackTextures' rects - and nothing else.
     [Fact]
