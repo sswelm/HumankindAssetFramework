@@ -11,7 +11,7 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   end and was missing at the other, so on a flat band with painted plates the copies came out as tiles with gaps between them
   and ragged ends, each tilted 4 degrees (the band's slope against the smoothed path). Molded links hid it: the cut falls in
   their gaps. The template now takes its cell's faces and its two neighbours', keeps those reaching inside the cell, takes
-  the band's own slope out and pulls every vertex back to the cell's two ends - every copy spans its link exactly, and the
+  the band's own slope out before pulling vertices back to the cell's two ends, and the
   Console names it: `rigid template cell N: ... slope ... levelled, ... vertex(es) pulled to the ends`. On the Mk I the
   top-run links went from 3.8-4.2 to under 0.5 degrees against the path, the gaps closed, at about 5% more faces.
   Re-Generate a rigid-links tread to pick it up.

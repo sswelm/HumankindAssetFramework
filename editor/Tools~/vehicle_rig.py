@@ -3319,11 +3319,7 @@ for o in objs:
                     _pa, _pb = _pe(_sc0 - _hl), _pe(_sc0 + _hl)
                     _chord = (_pb - _pa).length
                     _dc = (_pb - _pa); _dc = _dc.normalized() if _dc.length > 1e-9 else Vector((1, 0, 0))
-                    # the path samples a vertex of this cell may project onto: its own stretch and a cell either side
-                    # (the nearest sample of the WHOLE path put vertices near the sprocket, where the ramp and the top
-                    # run pass close by, on the other branch and threw them a unit away)
-                    _near = [_m for _m in range(_M) if abs(((_S[_m] - _sc0 + 0.5 * _L) % _L) - 0.5 * _L) <= 1.5 * _cellL]
-                    _frame_of[_ci] = (_sc0, (_pa + _pb) * 0.5, _dc, Vector((-_dc.z, 0.0, _dc.x)), _near, _chord)
+                    _frame_of[_ci] = (_sc0, (_pa + _pb) * 0.5, _dc, Vector((-_dc.z, 0.0, _dc.x)), _chord)
                 _faces_of = {}
                 for _f in _bm.faces:
                     _c = _f.calc_center_median()
@@ -3332,7 +3328,7 @@ for o in objs:
                 # the cells: no arc under them) and lowest (the ground run, where the artist modelled what is seen)
                 _nfl = [sum(len(_faces_of.get(_j * _kph + _q, ())) for _q in range(_kph)) for _j in range(_nl)]
                 _cand = [_j for _j in range(_nl) if _nfl[_j] >= 0.9 * max(_nfl)
-                         and all(abs(_frame_of[_j * _kph + _q][5] - _cellL) <= 0.005 * _cellL for _q in range(_kph))]
+                         and all(abs(_frame_of[_j * _kph + _q][4] - _cellL) <= 0.005 * _cellL for _q in range(_kph))]
                 if not _cand:
                     _cand = [_j for _j in range(_nl) if _nfl[_j] >= 0.9 * max(_nfl)]
                 _tj = min(_cand, key=lambda _j: (sum(_frame_of[_j * _kph + _q][1].z for _q in range(_kph)), _j))
@@ -3340,8 +3336,6 @@ for o in objs:
                 _orig_verts = list(_bm.verts)
                 _vcell = {}
                 for _q in range(_kph):
-                    if not _faces_of.get(_tj * _kph + _q):
-                        continue
                     _tc = _tj * _kph + _q
                     # A CLEAN CELL (2026-12-06, the Mk I heavy tank: a flat band with painted plates came out as tiles with
                     # gaps between them, ragged ends and a 4-degree tilt). The faces whose CENTRE lies in the cell do not fill
@@ -3350,7 +3344,10 @@ for o in objs:
                     # So the template takes its cell's faces AND its neighbours', keeps every face reaching inside the cell,
                     # and below pulls each vertex back to the cell's two ends: every copy spans the cell exactly.
                     _src = [_f for _cq in ((_tc - 1) % _NC, _tc, (_tc + 1) % _NC) for _f in _faces_of.get(_cq, [])]
-                    _sc0, _mid0, _dc0, _nc0, _near0, _ = _frame_of[_tc]
+                    if not _src:
+                        continue
+                    _sc0, _, _, _, _ = _frame_of[_tc]
+                    # Restrict projection to the nearby path so a vertex cannot jump to the opposite run.
                     _near0 = [_m for _m in range(_M) if abs(((_S[_m] - _sc0 + 0.5 * _L) % _L) - 0.5 * _L) <= 2.5 * _cellL]   # the neighbours' vertices too
                     # the template cell's vertices in path coordinates: along the path from the cell's centre, above it
                     _local = {}
@@ -3369,10 +3366,14 @@ for o in objs:
                             _rel = Vector((_v.co.x - _pts[_bmi].x, 0.0, _v.co.z - _pts[_bmi].z))
                             _ds = ((_S[_bmi] + _rel.dot(_tp) - _sc0 + 0.5 * _L) % _L) - 0.5 * _L
                             _local[_v] = (_ds, _rel.dot(Vector((-_tp.z, 0.0, _tp.x))))
-                    # the faces reaching inside the cell (a vertex strictly between its ends); the rest lie wholly beyond
-                    # (and every face of the cell itself, whose centre is inside: a face longer than the cell spans both ends)
+                    # A neighbouring face can span the whole cell with every vertex outside it.
                     _own = set(_faces_of.get(_tc, []))
-                    _src = [_f for _f in _src if _f in _own or any(abs(_local[_v][0]) < _hl for _v in _f.verts)]
+                    def _reaches_cell(_f):
+                        _along = [_local[_v][0] for _v in _f.verts]
+                        return min(_along) < _hl and max(_along) > -_hl
+                    _src = [_f for _f in _src if _f in _own or _reaches_cell(_f)]
+                    if not _src:
+                        continue
                     _kept = set(_src)
                     _local = {_v: _dh for _v, _dh in _local.items() if any(_f in _kept for _f in _v.link_faces)}
                     # LEVEL: the band's own slope against the path, fitted over the vertices inside the cell, is taken out
@@ -3385,14 +3386,15 @@ for o in objs:
                         _slope = sum((_d - _mds) * (_h - _mhv) for _d, _h in _ins) / _sxx if _sxx > 1e-12 else 0.0
                     for _v, (_ds, _hv) in list(_local.items()):
                         _dsc = max(-_hl, min(_hl, _ds))   # the cell's ends: a face across one ends on it
-                        _local[_v] = (_dsc, _hv - _slope * _dsc)
+                        # Remove the slope at the original position before pulling the vertex to an end.
+                        _local[_v] = (_dsc, _hv - _slope * _ds)
                     print("VEHICLE tread '%s' rigid template cell %d: %d face(s) of cells %d..%d, slope %.4f levelled, %d vertex(es) pulled to the ends"
                           % (o.name, _tc, len(_src), (_tc - 1) % _NC, (_tc + 1) % _NC, _slope, sum(1 for _d, _h in _local.values() if abs(_d) >= _hl)))
                     for _j in range(_nl):
                         _ci = _j * _kph + _q
                         _dup = _bml.ops.duplicate(_bm, geom=_src)
                         _vm = _dup["vert_map"]
-                        _, _mid, _dc, _nc, _, _ = _frame_of[_ci]
+                        _, _mid, _dc, _nc, _ = _frame_of[_ci]
                         for _v, (_ds, _hv) in _local.items():
                             _nv = _vm[_v]
                             _new = _mid + _dc * _ds + _nc * _hv

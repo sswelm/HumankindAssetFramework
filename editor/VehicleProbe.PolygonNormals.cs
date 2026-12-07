@@ -34,8 +34,14 @@ public static partial class VehicleProbe
         var offsets = new int[nv + 1];
         for (int c = 0; c < nc; c++) offsets[cornerVerts[c] + 1]++;
         for (int v = 0; v < nv; v++) offsets[v + 1] += offsets[v];
-        var fill = (int[])offsets.Clone(); var vf = new int[nc];
-        for (int c = 0; c < nc; c++) vf[fill[cornerVerts[c]]++] = faceOf[c];   // the corners in order: each vertex's faces ascending
+        var fill = (int[])offsets.Clone(); var incident = new int[nc];
+        for (int c = 0; c < nc; c++)
+        {
+            int v = cornerVerts[c], at = fill[v]++;
+            // In face order, repeated occurrences of a vertex in the same face reuse its first corner.
+            int previous = at > offsets[v] ? incident[at - 1] : c;
+            incident[at] = faceOf[previous] == faceOf[c] ? previous : c;
+        }
         var res = new float[nv * 3];
         for (int v = 0; v < nv; v++)
         {
@@ -43,8 +49,7 @@ public static partial class VehicleProbe
             if (offsets[v] == offsets[v + 1]) { sx = P[v * 3]; sy = P[v * 3 + 1]; sz = P[v * 3 + 2]; }
             else for (int at = offsets[v]; at < offsets[v + 1]; at++)
             {
-                int f = vf[at], begin = faceOffsets[f], end = faceOffsets[f + 1];
-                int c = begin; while (cornerVerts[c] != v) c++;   // face_find_corner_from_vert: the first corner of the vertex
+                int c = incident[at], f = faceOf[c], begin = faceOffsets[f], end = faceOffsets[f + 1];
                 int vp = cornerVerts[c == begin ? end - 1 : c - 1], vn = cornerVerts[c + 1 == end ? begin : c + 1];
                 float pdx = (float)(P[vp * 3] - P[v * 3]), pdy = (float)(P[vp * 3 + 1] - P[v * 3 + 1]), pdz = (float)(P[vp * 3 + 2] - P[v * 3 + 2]);
                 float ndx = (float)(P[vn * 3] - P[v * 3]), ndy = (float)(P[vn * 3 + 1] - P[v * 3 + 1]), ndz = (float)(P[vn * 3 + 2] - P[v * 3 + 2]);
