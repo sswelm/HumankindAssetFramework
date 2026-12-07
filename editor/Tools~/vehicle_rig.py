@@ -2794,6 +2794,7 @@ _tread_dirs = {}   # part -> (frontRampFlowDir, rearRampFlowDir) for degrees>0, 
 _band_rot = {}     # wrap bone -> radius the tread band rides at (for conveyor-pace rotation keying)
 _link_pitch = {}   # part -> measured track-link pitch (conveyor advance = one pitch -> invisible restart)
 _link_fund = {}    # part -> physical link length (autocorrelation fundamental) for rigid link cells
+_band0 = {}        # part -> the band before the subdivision (bmesh), rigid links only: their template is cut from it
 _link_jobs = {}    # part -> path-instanced rigid-link job (cells, ring path, rest transforms)
 if tread_links:
     # All role bones exist now. Only the actual legacy carriers will be removed when
@@ -2867,6 +2868,9 @@ for o in objs:
         _wrap_rs = [(_c["m"] * 0.5) for _c in (_fcl, _rcl) if _c is not None and _c.get("m", 0.0) > 1e-6]
         _thr = max(0.06, 0.35 * min(_wrap_rs)) if _wrap_rs else 0.15
         _nv0 = len(o.data.vertices)
+        if tread_links:
+            # the band as modelled: rigid links cut their template from it (below); the subdivided band only measures
+            _band0[o.name] = bmesh.new(); _band0[o.name].from_mesh(o.data)
         _bm = bmesh.new(); _bm.from_mesh(o.data)
         for _pass in range(3):
             _long = [e for e in _bm.edges if (e.verts[0].co - e.verts[1].co).length > _thr]
@@ -3295,7 +3299,8 @@ for o in objs:
                 # loop is a copy of it, each vertex keeping its distance ALONG the path from its cell's centre and its
                 # height ABOVE the path, laid out on its cell's chord. The original band's faces are then removed.
                 import bmesh as _bml
-                _bm = _bml.new(); _bm.from_mesh(o.data)
+                _bm = _bml.new(); _bm.from_mesh(o.data)   # the subdivided band: measures (cells, the template link, its slope)
+                _bo = _band0.pop(o.name)                  # the band as modelled: the template is CUT from it
                 _hl = 0.5 * _cellL
 
                 def _pe(_sq):
@@ -3332,9 +3337,9 @@ for o in objs:
                 if not _cand:
                     _cand = [_j for _j in range(_nl) if _nfl[_j] >= 0.9 * max(_nfl)]
                 _tj = min(_cand, key=lambda _j: (sum(_frame_of[_j * _kph + _q][1].z for _q in range(_kph)), _j))
-                _nf0, _nv0 = len(_bm.faces), len(_bm.verts)
-                _orig_verts = list(_bm.verts)
+                _nf0, _nv0 = len(_bo.faces), len(_bo.verts)
                 _vcell = {}
+
                 for _q in range(_kph):
                     _tc = _tj * _kph + _q
                     # A CLEAN CELL (2026-12-06, the Mk I heavy tank: a flat band with painted plates came out as tiles with
@@ -3350,22 +3355,24 @@ for o in objs:
                     # Restrict projection to the nearby path so a vertex cannot jump to the opposite run.
                     _near0 = [_m for _m in range(_M) if abs(((_S[_m] - _sc0 + 0.5 * _L) % _L) - 0.5 * _L) <= 2.5 * _cellL]   # the neighbours' vertices too
                     # the template cell's vertices in path coordinates: along the path from the cell's centre, above it
+                    def _plocal(_v):
+                        _bd, _bmi = 1e18, 0
+                        for _m in _near0:
+                            _pp = _pts[_m]
+                            _dd = (_pp.x - _v.co.x) * (_pp.x - _v.co.x) + (_pp.z - _v.co.z) * (_pp.z - _v.co.z)
+                            if _dd < _bd:
+                                _bd, _bmi = _dd, _m
+                        _tp = _pts[(_bmi + 1) % _M] - _pts[(_bmi - 1) % _M]
+                        _tp = _tp.normalized() if _tp.length > 1e-9 else Vector((1, 0, 0))
+                        _rel = Vector((_v.co.x - _pts[_bmi].x, 0.0, _v.co.z - _pts[_bmi].z))
+                        _ds = ((_S[_bmi] + _rel.dot(_tp) - _sc0 + 0.5 * _L) % _L) - 0.5 * _L
+                        return (_ds, _rel.dot(Vector((-_tp.z, 0.0, _tp.x))))
                     _local = {}
                     for _f in _src:
                         for _v in _f.verts:
                             if _v in _local:
                                 continue
-                            _bd, _bmi = 1e18, 0
-                            for _m in _near0:
-                                _pp = _pts[_m]
-                                _dd = (_pp.x - _v.co.x) * (_pp.x - _v.co.x) + (_pp.z - _v.co.z) * (_pp.z - _v.co.z)
-                                if _dd < _bd:
-                                    _bd, _bmi = _dd, _m
-                            _tp = _pts[(_bmi + 1) % _M] - _pts[(_bmi - 1) % _M]
-                            _tp = _tp.normalized() if _tp.length > 1e-9 else Vector((1, 0, 0))
-                            _rel = Vector((_v.co.x - _pts[_bmi].x, 0.0, _v.co.z - _pts[_bmi].z))
-                            _ds = ((_S[_bmi] + _rel.dot(_tp) - _sc0 + 0.5 * _L) % _L) - 0.5 * _L
-                            _local[_v] = (_ds, _rel.dot(Vector((-_tp.z, 0.0, _tp.x))))
+                            _local[_v] = _plocal(_v)
                     # A neighbouring face can span the whole cell with every vertex outside it.
                     _own = set(_faces_of.get(_tc, []))
                     def _reaches_cell(_f):
@@ -3384,34 +3391,112 @@ for o in objs:
                         _mds = sum(_d for _d, _h in _ins) / len(_ins); _mhv = sum(_h for _d, _h in _ins) / len(_ins)
                         _sxx = sum((_d - _mds) * (_d - _mds) for _d, _h in _ins)
                         _slope = sum((_d - _mds) * (_h - _mhv) for _d, _h in _ins) / _sxx if _sxx > 1e-12 else 0.0
-                    for _v, (_ds, _hv) in list(_local.items()):
-                        _dsc = max(-_hl, min(_hl, _ds))   # the cell's ends: a face across one ends on it
-                        # Remove the slope at the original position before pulling the vertex to an end.
-                        _local[_v] = (_dsc, _hv - _slope * _ds)
-                    print("VEHICLE tread '%s' rigid template cell %d: %d face(s) of cells %d..%d, slope %.4f levelled, %d vertex(es) pulled to the ends"
-                          % (o.name, _tc, len(_src), (_tc - 1) % _NC, (_tc + 1) % _NC, _slope, sum(1 for _d, _h in _local.values() if abs(_d) >= _hl)))
+                    # the band's height range over the cell, levelled: what lies past it (plus a quarter cell) is another run
+                    _hlim = max(abs(_hv - _slope * _ds) for _ds, _hv in _local.values()) + 0.25 * _cellL
+                    # A LEAN LINK (2026-12-07, the Mk I's 312-triangle band became 42 links of 1,728 triangles): the subdivided
+                    # band above exists to MEASURE; the template is cut from the band as modelled. Each end of the cell is the
+                    # plane through the path's point there, square to the path: every face crossing it is split exactly on it
+                    # (UVs and colours blended at the cut) and the pieces between the two planes are the link. Its vertices
+                    # take the path coordinates as above (the band straightened along a curved belly); the cut ones sit on
+                    # the ends exactly, so the copies meet end to end.
+                    _ends = []
+                    for _k in (1, -1):
+                        _sq = (_sc0 + _k * _hl) % _L
+                        _b = min(_M - 1, max(0, _bs.bisect_right(_S, _sq) - 1)); _b2 = (_b + 1) % _M
+                        _tq = _pts[_b2] - _pts[_b]
+                        _tq = _tq.normalized() if _tq.length > 1e-9 else Vector((1, 0, 0))
+                        _ends.append((_k, _pe(_sc0 + _k * _hl), _tq))
+
+                    def _side(_v, _end):   # (past the end: > 0, height above the path at the end)
+                        _k, _p, _t = _end
+                        _rx, _rz = _v.co.x - _p.x, _v.co.z - _p.z
+                        return (_k * (_rx * _t.x + _rz * _t.z), _rz * _t.x - _rx * _t.z)
+                    _endl = {}
+                    _ncut = 0
+                    def _crosses(_a, _b):
+                        return (_a > 1e-5 and _b < -1e-5) or (_a < -1e-5 and _b > 1e-5)
+
+                    for _end in _ends:
+                        _sd = {_v: _side(_v, _end) for _v in _bo.verts if _v not in _vcell}
+                        _on = set()
+                        _slope_at_end = _slope * _end[0] * _hl
+                        for _v, (_o, _h) in _sd.items():
+                            if abs(_o) <= 1e-5 and abs(_h - _slope_at_end) <= _hlim:
+                                _on.add(_v); _endl[_v] = (_end[0] * _hl, _h)
+                        # Triangulate only faces with multiple crossings before cutting the diagonals too.
+                        _complex_faces = []
+                        for _f in _bo.faces:
+                            if len(_f.verts) < 4 or _f.verts[0] not in _sd:
+                                continue
+                            _sides = [_sd[_l.vert][0] for _l in _f.loops]
+                            if max(_sides) <= 1e-5 or min(_sides) >= -1e-5:
+                                continue
+                            _contacts = sum(abs(_a) <= 1e-5 or _crosses(_a, _sides[(_i + 1) % len(_sides)]) for _i, _a in enumerate(_sides))
+                            if _contacts > 2:
+                                _f.normal_update()
+                                _complex_faces.append(_f)
+                        if _complex_faces:
+                            _bml.ops.triangulate(_bo, faces=_complex_faces, quad_method='BEAUTY', ngon_method='BEAUTY')
+                        for _e in list(_bo.edges):
+                            _va, _vb = _e.verts[0], _e.verts[1]
+                            if _va not in _sd or _vb not in _sd:
+                                continue
+                            _oa, _ha = _sd[_va]
+                            _ob, _hb = _sd[_vb]
+                            if not _crosses(_oa, _ob):
+                                continue
+                            _t = _oa / (_oa - _ob)
+                            _hc = _ha + (_hb - _ha) * _t
+                            if abs(_hc - _slope_at_end) > _hlim:
+                                continue
+                            _ne, _nvx = _bml.utils.edge_split(_e, _va, _t)
+                            _on.add(_nvx); _endl[_nvx] = (_end[0] * _hl, _hc); _ncut += 1
+                        for _f in list(_bo.faces):
+                            _lo = [_l for _l in _f.loops if _l.vert in _on]
+                            if len(_lo) == 2 and _lo[0].link_loop_next is not _lo[1] and _lo[0].link_loop_prev is not _lo[1]:
+                                _bml.utils.face_split(_f, _lo[0].vert, _lo[1].vert)
+                    _lb = {}
+                    for _v in _bo.verts:
+                        if _v in _vcell or _side(_v, _ends[0])[0] > 1e-5 or _side(_v, _ends[1])[0] > 1e-5:
+                            continue
+                        _lb[_v] = _endl[_v] if _v in _endl else _plocal(_v)
+                    _keep = [_f for _f in _bo.faces if all(_v in _lb and abs(_lb[_v][1] - _slope * _lb[_v][0]) <= _hlim for _v in _f.verts)]
+                    print("VEHICLE tread '%s' rigid template cell %d: %d face(s) cut from the band at the cell's ends (%d edge(s) cut), slope %.4f levelled"
+                          % (o.name, _tc, len(_keep), _ncut, _slope))
+                    if not _keep:
+                        continue
+                    _lv = {}
+                    for _f in _keep:
+                        for _v in _f.verts:
+                            _d, _h = _lb[_v]
+                            _lv[_v] = (max(-_hl, min(_hl, _d)), _h - _slope * _d)
+                    # Copy before later cell cuts can change these face loops.
                     for _j in range(_nl):
                         _ci = _j * _kph + _q
-                        _dup = _bml.ops.duplicate(_bm, geom=_src)
+                        _dup = _bml.ops.duplicate(_bo, geom=_keep)
                         _vm = _dup["vert_map"]
                         _, _mid, _dc, _nc, _ = _frame_of[_ci]
-                        for _v, (_ds, _hv) in _local.items():
+                        for _v, (_ds, _hv) in _lv.items():
                             _nv = _vm[_v]
                             _new = _mid + _dc * _ds + _nc * _hv
                             _nv.co.x, _nv.co.z = _new.x, _new.z
                             _vcell[_nv] = _ci
-                _bml.ops.delete(_bm, geom=_orig_verts, context='VERTS')
-                _bm.verts.ensure_lookup_table(); _bm.verts.index_update()
-                _cell_of = [_vcell[_v] for _v in _bm.verts]
-                _bm.normal_update()
-                _nf1, _nv1 = len(_bm.faces), len(_bm.verts)
-                _bm.to_mesh(o.data); _bm.free()
+                if not _vcell:
+                    _error = "tread '%s' has an empty rigid-link template. Check the band geometry, lower Tread detail, or use Conveyor." % o.name
+                    print("VEHICLE ERROR: " + _error)
+                    raise RuntimeError(_error)
+                _bml.ops.delete(_bo, geom=[_v for _v in _bo.verts if _v not in _vcell], context='VERTS')
+                _bo.verts.ensure_lookup_table(); _bo.verts.index_update()
+                _cell_of = [_vcell[_v] for _v in _bo.verts]
+                _bo.normal_update()
+                _nf1, _nv1 = len(_bo.faces), len(_bo.verts)
+                _bo.to_mesh(o.data); _bo.free(); _bm.free()
                 _cn = o.data.attributes.get("custom_normal")   # the source's custom normals describe the bent band
                 if _cn is not None:
                     o.data.attributes.remove(_cn)
                 o.data.update()
-                print("VEHICLE tread '%s' RIGID LINKS instanced: %d link(s) x %d cell(s), each a copy of link %d (%d of the band's %d faces); %d -> %d verts, %d -> %d faces"
-                      % (o.name, _nl, _kph, _tj, _nfl[_tj], _nf0, _nv0, _nv1, _nf0, _nf1))
+                print("VEHICLE tread '%s' RIGID LINKS instanced: %d link(s) x %d cell(s), each a copy of link %d; the band as modelled %d -> %d verts, %d -> %d faces"
+                      % (o.name, _nl, _kph, _tj, _nv0, _nv1, _nf0, _nf1))
             # HYBRID LINK/SHUTTLE SPLIT (treadize v2, the user's "smart chains" design): on a STRAIGHT segment
             # every link moves identically, so ONE translating shuttle bone carries the whole run — per-link
             # bones only on the wheel-wrap ARCS plus a one-advance TRANSITION margin on each side (so links

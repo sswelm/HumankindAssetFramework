@@ -957,6 +957,37 @@ public static class VehicleLabRules
         return dial > 0.5 || (dial < -0.5 && !ropeTier) ? (long)(verts * (1.0 - dial / 100.0)) : verts;
     }
 
+    // THE TREAD'S OWN COUNT (2026-12-07, user: "the verify step doesn't seem to correctly estimate" - Verify projected ~5,493
+    // vertices for a Mk I that exported 79,444 quads). The tread step rebuilds the Caterpillar band after the dials: the conveyor
+    // subdivides it for its wrap arcs, rigid links copy one link round the loop. Only a Generate knows that count, so Verify reads
+    // the rig's own lines from the last one: per tread, the band's vertices going in and the tread's coming out.
+    static readonly System.Text.RegularExpressions.Regex TreadSubdividedLine =
+        new System.Text.RegularExpressions.Regex(@"VEHICLE tread '(.+?)' subdivided: (\d+) -> (\d+) verts");
+    static readonly System.Text.RegularExpressions.Regex TreadInstancedLine =
+        new System.Text.RegularExpressions.Regex(@"VEHICLE tread '(.+?)' RIGID LINKS instanced: .*?; (?:the band as modelled )?\d+ -> (\d+) verts");
+
+    /// <summary>A Generate log's treads: the band's vertices into the tread step, the tread's out of it (a rigid-links tread's
+    /// instanced band, else its subdivided one), summed over the treads; null when the log has no tread (static tracks, none).</summary>
+    public static (long inVerts, long outVerts, int treads)? TreadVertsOfLog(string log)
+    {
+        var inOf = new Dictionary<string, long>(); var outOf = new Dictionary<string, long>();
+        foreach (string line in (log ?? "").Split('\n'))
+        {
+            var m = TreadSubdividedLine.Match(line);
+            if (m.Success && int.TryParse(m.Groups[2].Value, out int before) && int.TryParse(m.Groups[3].Value, out int after))
+            {
+                inOf[m.Groups[1].Value] = before;
+                outOf[m.Groups[1].Value] = after;
+                continue;
+            }
+            m = TreadInstancedLine.Match(line);
+            if (m.Success && inOf.ContainsKey(m.Groups[1].Value) && int.TryParse(m.Groups[2].Value, out int instanced))
+                outOf[m.Groups[1].Value] = instanced;
+        }
+        if (inOf.Count == 0) return null;
+        return (inOf.Values.Sum(), inOf.Keys.Sum(k => outOf[k]), inOf.Count);
+    }
+
     /// <summary>The Blender backend with a dial below zero needs a vehicle_rig.py that has the ADD pass. A project keeps its own
     /// copy of the script (Tools/, found before the package's), and an older copy clamps a negative dial to 0 without a word.
     /// The source-skeleton fast path skips geometry work, so it needs no ADD pass even with saved negative dials.

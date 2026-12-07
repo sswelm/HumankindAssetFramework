@@ -5,6 +5,22 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Vehicle Lab: Rigid links are cut from the band as modelled** (2026-12-07, the Mk I heavy tank; user: "but why does the
+  animated tracks increase the quads?"). The tread step subdivides a band to 6 cm edges so a conveyor can bend round the
+  wheels, and Rigid links took their template link from that subdivided band: the Mk I's 312-triangle band became 42
+  links of 1,728 triangles, 145,152 triangles for the two tracks of a 152,392-triangle model, six draw fragments. The
+  subdivided band now only measures (the cells, the template link, its slope); the link is cut from the source faces at
+  its cell's two ends where the cut is square to the path. Concave faces with multiple crossings are triangulated
+  before the cut, and each cell is copied before the next cut. The Mk I's tracks: 144
+  triangles a link, 6,048 a track instead of 72,576; the Jagdpanzer's 2,160 instead of 16,227. The links look the same
+  and still meet end to end; a link of a band modelled as long flat faces is now those flat faces (the subdivided template
+  added a small bulge in the middle of each, from its extra vertices measured against the curved path). **Generate
+  again** to get it; the conveyor did not change.
+- **Vehicle Lab: Verify counts the tread step and Double-sided.** Verify uses the measured tread vertices from the
+  last successful Generate when all marked treads were measured and the sources, markings and rig settings still
+  match. Before a matching run, the projection stops before the tread step. Double-sided adds estimated back-face
+  vertices for the eligible parts on the mesh-rig path.
+
 - **Model Factory: a "Bake surface detail" box** (2026-12-07, the Mk I heavy tank; user: "the web version somehow looks
   to have more contrast/detail compared to the preview", "making it look more like this"). Sketchfab draws a model with its
   ambient-occlusion map, its normal map and its metal reflections; the game takes the colour texture alone, so the same
