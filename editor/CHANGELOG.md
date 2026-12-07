@@ -10,7 +10,9 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   again silently dropped them. They now ride in `<source>.fuse.txt` as `#opt|A|zfight` / `#opt|A|unseen` lines (a
   comment to older windows), written by Save groups and every Fuse, read back when the file is opened and by Load
   groups; the fused and split outputs' sidecars carry the ticks of the letters they hand on. Drilled in the real
-  windows by `tools/workshop_ticks_unity_drill.sh` (13 checks; 10 fail on the code before).
+  windows by `tools/workshop_ticks_unity_drill.sh` (17 checks). The saved ticks REPLACE the window's when a sidecar
+  is read (a file opened, the Splitter's re-Probe, Load groups), so an untick or a re-lettering saved in the Fuser
+  reaches the next cut, and a group that empties drops both ticks.
 - **Vehicle Lab: Rigid links are cut from the band as modelled** (2026-12-07, the Mk I heavy tank; user: "but why does the
   animated tracks increase the quads?"). The tread step subdivides a band to 6 cm edges so a conveyor can bend round the
   wheels, and Rigid links took their template link from that subdivided band: the Mk I's 312-triangle band became 42

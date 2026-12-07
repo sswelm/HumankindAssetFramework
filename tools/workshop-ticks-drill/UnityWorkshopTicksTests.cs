@@ -148,6 +148,29 @@ public static class UnityWorkshopTicksTests
             Set(f2, "srcFile", other);
             Call(f2, "Analyze");
             Check("7 another file: no ticks carried over", Show(Z(f2)) == "[]" && Show(U(f2)) == "[]", $"z={Show(Z(f2))} unseen={Show(U(f2))}");
+
+            // 8-11 (review of PR #349): the sidecar REPLACES the window's ticks, it does not add to them. The Splitter
+            // re-reads it on every re-Probe and has no checkboxes, so a tick it held from before reached the next cut.
+            // 8. an untick saved in the Fuser reaches the Splitter's re-Probe
+            Z(f3).Remove("A"); Call(f3, "WriteFuseSidecar", ship);
+            Call(s1, "Analyze");
+            Check("8 Splitter re-Probe: an untick saved in the Fuser meanwhile is off", Show(Z(s1)) == "[]" && Show(U(s1)) == "[B]", $"z={Show(Z(s1))} unseen={Show(U(s1))}");
+            // 9. the Fuser re-letters the groups: Hull+Deck become C (ticked), the Mast takes A (unticked), B is gone
+            SetLetter(f3, "Hull", "C"); SetLetter(f3, "Deck", "C"); SetLetter(f3, "Mast", "A");
+            Z(f3).Clear(); U(f3).Clear(); Z(f3).Add("C");
+            Call(f3, "WriteFuseSidecar", ship);
+            Call(s1, "Analyze");
+            Check("9 Splitter re-Probe after re-lettering: the ticks follow the file's letters", Show(Z(s1)) == "[C]" && Show(U(s1)) == "[]" && Letter(s1, "Mast") == "A",
+                $"z={Show(Z(s1))} unseen={Show(U(s1))} Mast={Letter(s1, "Mast")}");
+            // 10. Load groups goes back to what is saved: ticks tried in memory since are dropped
+            Z(f3).Add("A"); U(f3).Add("A");
+            Call(f3, "LoadSavedGroups");
+            Check("10 Load groups: ticks set in memory since the save are dropped", Show(Z(f3)) == "[C]" && Show(U(f3)) == "[]", $"z={Show(Z(f3))} unseen={Show(U(f3))}");
+            // 11. a letter that empties drops BOTH ticks (the unseen one is saved now, so it would reach the sidecar)
+            U(f3).Add("A");
+            object mast = null; foreach (object r in Rows(f3)) if (Field(r, "node") == "Mast") mast = r;
+            Call(f3, "AssignFuseGroup", mast, "C");
+            Check("11 a letter that empties drops its unseen-faces tick", !U(f3).Contains("A"), $"unseen={Show(U(f3))}");
         }
         catch (Exception e) { failed++; log.AppendLine("FAIL harness: " + (e is TargetInvocationException t && t.InnerException != null ? t.InnerException : e)); }
         finally { foreach (var w in open) if (w != null) UnityEngine.Object.DestroyImmediate(w); }

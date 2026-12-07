@@ -1973,11 +1973,15 @@ public abstract class ModelWorkshopWindow : EditorWindow
             var letters = WorkshopRules.ResolveFuseSidecar(WorkshopRules.MigrateSidecarNames(had, target.Select(r => (r.nodeIndex, r.fileName, r.node)).ToList(), problems), target.Select(r => new KeyValuePair<int, string>(r.nodeIndex, r.node)).ToList(), problems);
             foreach (var r in target) if (letters.TryGetValue(r.nodeIndex, out string letter)) r.fuse = letter;
             // ...and their ticks, for the letters a row now carries (a tick of a letter no part has would wait for an
-            // unrelated group that reuses the letter later)
+            // unrelated group that reuses the letter later). The file REPLACES the ticks, it does not add to them
+            // (review of PR #349): every caller reads it as the authority (a file newly opened, the Splitter's
+            // re-Probe, Load groups), so an untick saved in the Fuser meanwhile, or a letter the Fuser gave to another
+            // group, must not keep a tick the window held from before.
             var options = WorkshopRules.ParseGroupOptions(had);
             var inUse = new HashSet<string>(target.Select(r => r.fuse).Where(l => !string.IsNullOrEmpty(l)), StringComparer.Ordinal);
-            foreach (string l in options[WorkshopRules.OptZfight].Where(inUse.Contains)) { zfightFromFile.Add(l); if (!zfightGroups.Contains(l)) zfightGroups.Add(l); }
-            foreach (string l in options[WorkshopRules.OptUnseen].Where(inUse.Contains)) if (!unseenGroups.Contains(l)) unseenGroups.Add(l);
+            zfightGroups.Clear(); unseenGroups.Clear();
+            foreach (string l in options[WorkshopRules.OptZfight].Where(inUse.Contains).OrderBy(l => l, StringComparer.Ordinal)) { zfightFromFile.Add(l); zfightGroups.Add(l); }
+            foreach (string l in options[WorkshopRules.OptUnseen].Where(inUse.Contains).OrderBy(l => l, StringComparer.Ordinal)) unseenGroups.Add(l);
             foreach (string p in problems) Debug.LogWarning("[Workshop] fuse groupings sidecar: " + p);
             refused = problems.Count;
             return letters.Count;
@@ -1990,8 +1994,12 @@ public abstract class ModelWorkshopWindow : EditorWindow
         string previous = row.fuse;
         row.fuse = letter;
         // An emptied letter can be reused for a different group, which must start with repair off.
-        if (previous != letter && zfightGroups.Contains(previous) && !rows.Any(part => part.fuse == previous))
+        // Both ticks: the unseen one is saved with the groups now, so a stale one would reach the sidecar.
+        if (previous != letter && !string.IsNullOrEmpty(previous) && !rows.Any(part => part.fuse == previous))
+        {
             zfightGroups.Remove(previous);
+            unseenGroups.Remove(previous);
+        }
     }
 
     (int groups, int marks, int refusedGroups, int refusedMarks) LoadSavedGroups()
