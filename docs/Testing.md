@@ -6477,8 +6477,14 @@ primitive without indices). Twenty-one defects planted one at a time in the rule
 tests each. The two not caught are the two tests of "does this loose node mirror" (the parity up the parent chain, the
 world determinant): each holds every fixture without the other; planted away together, four tests fail.
 
-**Not shown.** Nothing was run in Unity: the Fuser's window, the unseen-faces pass and the sidecars after the fuse,
-the Lab's window, `VehicleProbePreview.Build` and the preview gate test (both Unity only: the three changed lines
-there are compiled by `tools/editor_compile_check.sh` and reasoned, not run), and the unit in game. The Generate above
+**Seen in Unity, once.** The user fused the tank with the change in the Model Fuser (17:07 and 17:20, the same
+bytes; counted: 186) and probed it in the Vehicle Lab. It looked as see-through as before: both materials are
+`alphaMode: BLEND` and the previews drew BLEND without depth, whatever the facing (`face_alpha.py`: the body's faces
+sample a mean alpha of 254.7, the tracks' 199 to 204). With `PreviewRules.BlendDrawsSolid` in the editor the user's
+screenshots show the tank solid in the Fuser and in the Lab, its 36 mirrored wheels included.
+
+**Not shown.** In Unity: Generate on the new file, the unseen-faces pass and the sidecars beyond that one fuse, the
+preview gate test and the headless preview test (Unity only: compiled by `tools/editor_compile_check.sh` and
+reasoned, not run), and the unit in game. The Generate above
 had no roles marked, no inside-out fix and no Double-sided. The count samples ten directions; a face seen only from
 another one is not in it.

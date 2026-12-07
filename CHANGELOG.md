@@ -46,8 +46,16 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     malformed loose parts and one odd node failed fuses master completes; a plain skinned node switched the rule off.
     All fixed, 44 fixtures kept. Two findings are left open and written down: a second fuse of the output can turn a
     repaired part back when three parts without normals vote, and the box-off warning counts faces, not changes.
-  - **After:** 186 see-through cells of 73,052, turret and loose parts 0. Not run: anything inside Unity (the two
-    windows, the preview, the Bake Tests) and the game. What is left open is in the
+  - **The user fused it, and the Lab looked the same.** "the tank is still transparent after fusing", then "did you
+    realy fix anything". The file they had fused counted 186 cells; I had said "fixed" from the count without looking
+    at what the preview draws. Both materials are `alphaMode: BLEND`, which the very first look at the file had
+    printed, and `ModelPreview.MaterialFor` drew BLEND without depth: the interior painted over the deck, whichever
+    way the faces point. The faces sample opaque texture (mean alpha 254.7). `PreviewRules.BlendDrawsSolid`: a BLEND
+    material is cut out at half coverage with depth unless its factor or a quarter of its texels are really partial.
+    With it in their editor: "it looks solit both in the fusor and vehical lab". A count of the file is not a look
+    at the preview; say which of the two a claim rests on.
+  - **After:** 186 see-through cells of 73,052, turret and loose parts 0; seen solid by the user in the Fuser and in
+    the Lab's preview. Not run: Generate inside Unity, the Bake Tests, the game. What is left open is in the
     [Review Backlog](docs/Review-Backlog.md#model-workshop--check-mirrored-parts-by-the-parts-own-normals-left-open-2026-12-07).
 - **Model Fuser: a shared vertex buffer is held once, not once per part (2026-12-02).** The report was a second
   fuse of the Barbaros after a crash: "it almost caused a system crash despite CPU not getting higher than 30% but I

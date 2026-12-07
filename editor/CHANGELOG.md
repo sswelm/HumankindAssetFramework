@@ -5,6 +5,18 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Previews: a model whose materials are flagged transparent is drawn solid unless it really is glass** (2026-12-07,
+  the same T-28; user, after the fuse below had put its faces right: "did you realy fix anything, everything is still
+  transparent after the fusor"). Both materials of that download are glTF `alphaMode: BLEND`, and every preview (Model
+  Reader, Fuser, the Lab before and after Generate) drew a BLEND material without writing depth: whatever lies behind a
+  wall is painted over it, so the tank looked see-through whichever way its faces pointed - the fused file that shows
+  its back in 186 of 73,052 cells looked exactly like the one that showed it in 12,957. Its body texture is opaque on
+  99.4 % of its pixels (the faces sample a mean alpha of 254.7); its track texture is cut out (22 % clear, 72 % solid).
+  A BLEND material is now drawn cut out at half coverage, with depth, unless its alpha is really partial: a base-colour
+  factor under 0.98, or more than a quarter of the texture's texels between clear and solid. Glass stays blended.
+  The user, with both changes in the editor: "it looks solit both in the fusor and vehical lab". The game is not the
+  preview: the bake takes texture alpha as coverage, so tracks like these (60 % of their surface samples a partial
+  alpha) can come out partly see-through there - the Factory's "Solid atlas (ignore texture alpha)" is the switch.
 - **Model Fuser: "Check mirrored parts" answers for a model that is mirrored as a whole** (2026-12-07, a T-28 from
   Sketchfab; user: "the fusor seem to have had trouble prevenintg the tank getting transparent"). All 72 parts of that
   download sit under one mirrored node. The check compares a mirrored part with the plain parts it is welded to, and
@@ -48,8 +60,10 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   - **To get it:** tick **Check mirrored parts**, Fuse again, open the new file in the Vehicle Lab and Generate.
   - **What was run and what was not.** Everything above was measured outside Unity, on a snapshot of the files: the
     fuse, and the Lab's C# Generate on the old and the new fused file with no roles marked (12,974 and 186 cells,
-    the ten numbers of the count). Not run: the Fuser's and the Lab's windows, the preview inside Unity, the Bake
-    Tests, the game.
+    the ten numbers of the count). The user then fused the tank with it in the Model Fuser (the report's lines as
+    above, 36 loose parts turned; the file counted again: 186) and probed it in the Vehicle Lab: with the preview
+    change of the entry above, solid, wheels and turret included. Not run: Generate inside Unity, the Bake Tests,
+    the game.
   - **Not changed:** a ship whose loose mirrored parts face inward (they are as they were); a model mirrored as a
     whole that still has a plain part somewhere; and the Fuser's own preview, which draws every part as stored, so a
     loose part turned by this rule looks inside out there and right in the Lab.
