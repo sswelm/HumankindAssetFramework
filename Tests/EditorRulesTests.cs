@@ -67,9 +67,9 @@ public class BakerRulesTests
         Assert.NotNull(dir);
         string Read(string f) => System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", f));
         string baker = Read("UniversalBaker.cs"), window = Read("ModelFactoryWindow.cs"), registry = Read("ModelRegistry.cs");
-        Assert.Contains("ApplySurfaceDetailAll(orderedAlb, cfg, fsResDir, name);", baker);                   // the animated atlas
-        Assert.Contains("ApplySurfaceDetailAll(matList.Select((mm, i) =>", baker);                             // the static atlas
-        Assert.Contains("if (detail.HasValue && DetailAsked(detail.Value))", baker);                           // the single texture
+        Assert.Contains("ApplySurfaceDetailAll(orderedAlb, cfg, animatedDetail, name);", baker);                   // the animated atlas
+        Assert.Contains("ApplySurfaceDetail(albs[i], DetailMaterialIndex(staticDetail", baker);                             // the static atlas
+        Assert.Contains("ApplySurfaceDetail(atlas, mi, detail, cfg, name, key);", baker);                           // the single texture
         Assert.Contains("cur.bakeSurfaceDetail = EditorGUILayout.Toggle(", window);
         foreach (string f in new[] { "occlusionStrength", "reliefStrength", "sheenStrength" })
         {
@@ -95,9 +95,9 @@ public class BakerRulesTests
         string Read(string f) => System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", f));
         string baker = Read("UniversalBaker.cs"), window = Read("ModelFactoryWindow.cs");
         Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(baker, @"if \(BakerRules\.KeepsAlpha\(cfg\.opaqueAlbedo, tr, seen\)\) srcHasAlpha = true;").Count);
-        Assert.Contains("bool srcHasAlpha = BakerRules.KeepsAlpha(opaqueAlbedo, tr, seen);", baker);
+        Assert.Contains("bool srcHasAlpha = BakerRules.KeepsAlpha(cfg.opaqueAlbedo, tr, seen);", baker);
         Assert.DoesNotContain("tr > seen / 100", baker);   // no alpha decision left outside the rule
-        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(baker, @"BuildAtlas\(resDir, name, cfg\.albedoBrightness, cfg\.albedoSaturation, cfg\.opaqueAlbedo, cfg\)").Count);
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(baker, @"BuildAtlas\(resDir, name, cfg, (?:animatedDetail, preferCanonical: true|staticDetail)\)").Count);
         Assert.Contains("cur.opaqueAlbedo = EditorGUILayout.Toggle(", window);
         Assert.Contains("opaqueAlbedo = cur.opaqueAlbedo,", window);              // ConfigFor: the entry into the bake
         Assert.Contains("cur.opaqueAlbedo = form.opaqueAlbedo;", window);        // RebaseLabOwnedOnRegistry: the Factory owns it

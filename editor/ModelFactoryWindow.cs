@@ -1368,7 +1368,7 @@ public class ModelFactoryWindow : EditorWindow
         if (cur.bakeSurfaceDetail)
         {
             EditorGUI.indentLevel++;
-            cur.occlusionStrength = EditorGUILayout.Slider(new GUIContent("Occlusion", "The ambient-occlusion map: darkens grooves, gaps and the undersides of overlapping parts. 1 = the whole map, 0 = off. It darkens the model a little overall."), cur.occlusionStrength, 0f, 1f);
+            cur.occlusionStrength = EditorGUILayout.Slider(new GUIContent("Occlusion", "The ambient-occlusion map: darkens grooves, gaps and the undersides of overlapping parts. 1 uses the material's authored strength, 0 switches occlusion off."), cur.occlusionStrength, 0f, 1f);
             cur.reliefStrength = EditorGUILayout.Slider(new GUIContent("Relief (normal map)", "The normal map lit from the upper front: an edge facing the light brightens, one facing away darkens, flat surfaces stay as they are. The light is fixed in the texture - it reads as surface detail, not as the sun. 0 = off."), cur.reliefStrength, 0f, 1f);
             cur.sheenStrength = EditorGUILayout.Slider(new GUIContent("Metal sheen", "Where the metal map says shiny bare metal (tank tracks, gun barrels), the colour is pulled toward a light silver grey - the reflection a viewer draws on steel. 0 = off."), cur.sheenStrength, 0f, 1f);
             EditorGUI.indentLevel--;
