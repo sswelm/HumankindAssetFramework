@@ -2356,6 +2356,8 @@ public class VehicleLabWindow : EditorWindow
         int edge = vlist.Count(p => p.role == Role.Edgecase);
         if (undecided > 0) { report.Add(($"⚠ {undecided} part(s) still undecided (Default).", null)); warn = true; }
         if (edge > 0) report.Add(($"• {edge} Edgecase part(s) — rig static (like Body), safe.", null));
+        // DOUBLE-SIDED at the source doubles every face of the model (2026-12-07: half of the Mk I's 79,444 quads); the statistics count it
+        if (doubleSided) { report.Add(("⚠ Double-sided (fix see-through parts) is ON: every face is doubled at export (counted in the statistics below). Mark only the see-through parts Two-sided instead.", null)); warn = true; }
         if (!warn) report.Add(("Looks sane — ready to generate the rig.", null));
 
         // STATISTICS (2026-09-06 user request: "when I press verify I expect it to list all statistics like
@@ -2402,8 +2404,8 @@ public class VehicleLabWindow : EditorWindow
             if (ignored > 0) report.Add(($"  Ignore: {vlist.Count(p => p.role == Role.Ignore)} part(s), {ignored:N0} verts DELETED at generate", null));
             if (doubleSided)
             {
-                report.Add(($"  ⚠ Double-sided (fix see-through parts) is ON: every face is doubled at export: +~{doubledV:N0} verts. Mark only see-through parts Two-sided instead.", null));
-                totalProj += doubledV; warn = true;
+                report.Add(($"  Double-sided: every face doubled at export: +~{doubledV:N0} verts", null));
+                totalProj += doubledV;
             }
             report.Add(($"  TOTAL: {totalV:N0} verts → projected ~{totalProj:N0} after the dials{(doubleSided ? ", the doubling" : "")}{(treadMeasured ? " and the tread step" : "")}"
                         + $"{(treadUnknown ? " - the tread step NOT counted (Generate once to measure it)" : "")} (Sail/Flag/Rudder doubling and seam splits add on top; the RIG DONE line has the exact export).", null));
