@@ -90,6 +90,19 @@ public static class VehicleProbePreviewHeadlessTest
         var bright = Make(2f);
         Require(Mathf.Abs(bright.color.r - blend.color.r * 2f) < 0.00001f && bright.color.a == blend.color.a,
             "brightness leaves alpha unchanged");
+        // a BLEND material whose alpha is not partial (factor 1, no texture) is drawn solid: cut out at half coverage, depth written
+        hm.BaseColorFactor = new double[] { 0.1f, 0.2f, 0.8f, 1f };
+        var solid = Make();
+        Require(solid.GetFloat("_Mode") == 1f && solid.renderQueue == 2450 && solid.GetInt("_ZWrite") == 1 && solid.GetFloat("_Cutoff") == 0.5f &&
+            solid.IsKeywordEnabled("_ALPHATEST_ON") && !solid.IsKeywordEnabled("_ALPHAPREMULTIPLY_ON"), "a BLEND material that is not glass is drawn solid");
+        hm.BaseColorTexture = 0;
+        m.Textures.Add(new HafTexture { Source = 0 });
+        m.Images.Add(new HafImage { Bytes = new byte[] { 1, 2, 3 } });
+        var unresolved = Make();
+        Require(unresolved.GetFloat("_Mode") == 3f && unresolved.GetInt("_ZWrite") == 0,
+            "unreadable coverage keeps the BLEND mode");
+        hm.BaseColorTexture = -1;
+        hm.BaseColorFactor = new double[] { 0.1f, 0.2f, 0.8f, 0.25f };
         hm.AlphaMode = "MASK"; hm.AlphaCutoff = 0.35f;
         var mask = Make();
         Require(mask.color.a == 0.25f && mask.GetFloat("_Mode") == 1f && mask.renderQueue == 2450 &&

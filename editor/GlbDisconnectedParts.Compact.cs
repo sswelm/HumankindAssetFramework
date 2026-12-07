@@ -111,7 +111,7 @@ public static partial class GlbDisconnectedParts
         {
             JToken mt = node["mesh"];
             if (mt == null || mt.Type == JTokenType.Null) continue;
-            int mi = mt.Value<int>();
+            if (!TryMeshIndex(mt, out int mi)) throw new CompactionRefused("a node has an invalid mesh index");
             if (mi < 0 || mi >= meshes.Count) throw new CompactionRefused("a node references mesh " + mi.ToString(inv) + ", which does not exist");
             liveMesh[mi] = true;
         }
