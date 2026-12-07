@@ -662,7 +662,10 @@ windows. **Deep dive:**
   model's longest side clear of the other - the one plainly in front already, or, on each other, the one more of whose
   own surface lies on the other; only surfaces within 5 degrees of parallel, and only at weld 0. The report lists
   findings for each opted-in group under `z-fighting:`, including conflicting heights and circular orders. Emptying
-  a group clears its opt-in. Loading saved groups also clears it if the letter has no member in common. Look at the
+  a group clears its opt-in. Loading saved groups also clears it if the letter has no member in common. The tick is
+  saved with the groups (Save groups and every Fuse, as `#opt|X|zfight` in `<source>.fuse.txt`; the unseen-faces tick as
+  `#opt|X|unseen`) and comes back when the file is opened again or with Load groups; the fused and split outputs'
+  sidecars carry the ticks of the letters they hand on. Look at the
   result in the preview before baking:
   a hull stored as loose triangles can come out on top of its band, and a plate with hard edges leaves its walls
   behind - the limits are listed in the Review Backlog),

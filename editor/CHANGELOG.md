@@ -5,6 +5,12 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Model Workshop: the per-group ticks are saved with the groups** (2026-12-07, critical review). "Fix z-fighting"
+  and "Leave out faces no camera can see" lived only in the window, so reopening a ship (or the editor) and fusing it
+  again silently dropped them. They now ride in `<source>.fuse.txt` as `#opt|A|zfight` / `#opt|A|unseen` lines (a
+  comment to older windows), written by Save groups and every Fuse, read back when the file is opened and by Load
+  groups; the fused and split outputs' sidecars carry the ticks of the letters they hand on. Drilled in the real
+  windows by `tools/workshop_ticks_unity_drill.sh` (13 checks; 10 fail on the code before).
 - **Vehicle Lab: Rigid links are cut from the band as modelled** (2026-12-07, the Mk I heavy tank; user: "but why does the
   animated tracks increase the quads?"). The tread step subdivides a band to 6 cm edges so a conveyor can bend round the
   wheels, and Rigid links took their template link from that subdivided band: the Mk I's 312-triangle band became 42
