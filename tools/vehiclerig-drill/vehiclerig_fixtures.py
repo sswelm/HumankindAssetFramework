@@ -144,6 +144,10 @@ Stage 3 (step (d), part d3: the turret, the gun assembly, the trails):
   fx_r_tracks_double / fx_r_tracks_insideout / fx_r_tracks_twosided / fx_r_tracks_roads_double  the finishing passes with a moving tread,
                      whose mesh holds polygons after its subdivision: Double-sided (the shell of a polygon mesh), Fix inside-out (its
                      islands), a Two-sided sheet beside it (the tread's loop triangles in the tree), and both passes on the ribbon belt
+  fx_links_pace      rigid links under treadpace=wheels (the recipe's treadFollowWheels, 2026-12-07): the loop in the whole number of
+                     spin cycles nearest the drive wheel's rim travel, where the speed dial counts quarter molded links
+  fx_links_roller / fx_r_tracks_hybrid_roller  a return roller per side whose top lies under the line between its neighbours' band
+                     tops, on rigid links and on the conveyor: left out of the belt path (it made a loop of links round itself)
   fx_r_tracks_hybrid the rigid-links fixtures' pitched belts (120 stations: a link pitch IS found) on the conveyor, no treadmode: the
                      link cells - a bone per wrap cell, a shuttle bone per straight run, the nine carriers removed; the cell
                      clamp; every link bone keyed on every frame along the measured path
@@ -657,7 +661,8 @@ def rigid_tread_fixtures(out, models):
     """A pitched, closed belt (not the eight-vertex carrier fallback), with and without auxiliary roles."""
     for key, trails in (("fx_links", 0), ("fx_links_dense", 70), ("fx_links_tight", 108),
                         ("fx_links_full", 120), ("fx_links_fallback", 108), ("fx_r_tracks_hybrid", 0),
-                        ("fx_r_tracks_hybrid_centre", 0), ("fx_links_centre", 0), ("fx_links_tail", 0)):
+                        ("fx_r_tracks_hybrid_centre", 0), ("fx_links_centre", 0), ("fx_links_tail", 0),
+                        ("fx_links_pace", 0), ("fx_links_roller", 0), ("fx_r_tracks_hybrid_roller", 0)):
         centre = key.endswith("_centre")   # wheelcentre=area on live tracks: each wheel gets an off-centre shard in its cluster
         r = Rig(); ma = r.material("Steel")
         r.node("Hull", mesh=r.mesh("Hull", at=(-2, .7, -.8), material=ma), scale=[4, 1, 1.6])
@@ -678,6 +683,13 @@ def rigid_tread_fixtures(out, models):
             if centre:
                 r.node(name + "Lug", mesh=r.mesh(name + "Lug", at=(-.5, -.5, -.5), material=ma), translation=[x + .2, .7, side], scale=[.15, .15, .2])
                 parts.append((name + "Lug", 1, {}))
+        if key.endswith("_roller"):
+            # a return roller per side whose top (0.92 and the belt's stand-off) lies under the line between the two wheels'
+            # band tops (1.15): the belt cannot bear on it, the path passes over it (2026-12-07, the T-28's outer rollers)
+            for i, side in enumerate((-1.1, 1.1)):
+                rpos = [(.12 * math.cos(2 * math.pi * j / 32), .8 + .12 * math.sin(2 * math.pi * j / 32), side + w)
+                        for w in (-.1, .1) for j in range(32)]
+                r.node("Roller%d" % i, mesh=raw_mesh(r, "Roller%d" % i, ma, rpos, idx)); parts.append(("Roller%d" % i, 1, {}))
         radius = .55; length = 6 + 2 * math.pi * radius; stations = 120
         for side, name in ((-1.1, "BeltL"), (1.1, "BeltR")):
             if key == "fx_links_fallback" and name == "BeltR":
@@ -717,6 +729,18 @@ def rigid_tread_fixtures(out, models):
         if key == "fx_links_centre":
             # rigid links under the wheel centre: a job of the stage comparison only (the rigid-links check keeps its five)
             recipe(out, key, r.write(models, key), parts, treadMode=1, frames=4, wheelCentre=1)
+            continue
+        if key == "fx_r_tracks_hybrid_roller":
+            # the conveyor with the roller the belt cannot bear on: a job of the stage comparison
+            recipe(out, key, r.write(models, key), parts, frames=4)
+            continue
+        if key == "fx_links_roller":
+            # rigid links with that roller: a job of the stage comparison only
+            recipe(out, key, r.write(models, key), parts, treadMode=1, frames=4)
+            continue
+        if key == "fx_links_pace":
+            # rigid links at the wheels' pace (treadpace=wheels): a job of the stage comparison only
+            recipe(out, key, r.write(models, key), parts, treadMode=1, frames=4, treadFollowWheels=True)
             continue
         if key == "fx_links_tail":
             # rigid links with a wheel behind each track: a job of the stage comparison only

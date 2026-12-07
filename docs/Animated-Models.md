@@ -235,7 +235,10 @@ copied onto each, every copy rides its own bone along the same belt-around-pulle
 on the chord), there are no shuttles, and the clip runs one full circuit in a whole number of spin cycles: every
 link ends where it began, nothing snaps. On the Jagdpanzer: 27 links per track, 84 bones, a 540-frame clip, zero
 edges between bones, zero stretch, exact loop closure. *Tread detail* asks for bones per link as far as the 126-bone
-wall allows (the Jagdpanzer's 28 wheels leave room for one); *Tread speed* sets the advance per spin cycle. The cost:
+wall allows (the Jagdpanzer's 28 wheels leave room for one); *Tread speed* sets the advance per spin cycle, in quarter molded links - or, with **Tracks keep pace with the wheels**
+ticked (2026-12-07, recipe `treadFollowWheels`, argument `treadpace=wheels`), the drive wheel's rim does: the advance
+is pi x the largest tread wheel's diameter x |Spin degrees| / 360, fitted to a whole number of cycles per circuit, and
+*Spin degrees* is the one speed dial (the T-28: 0.4 a cycle at the dial's top, 5.2 with the box). The cost:
 a longer clip, a polygon round each wheel (one flat facet per link), and the hand-modelled look of the band where it
 sat - the wraps and the sag are the template's now. The conveyor stays the default and nothing about it changed.
 **Not ported:** the tread stage is Blender's (the C# Generate leaves any running tread to the script), and the new

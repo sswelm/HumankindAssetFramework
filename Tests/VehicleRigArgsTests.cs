@@ -144,6 +144,39 @@ public class VehicleRigArgsTests
         Assert.Equal(expected, r.args.treadMode);
     }
 
+    /// <summary>The rigid links' pace (2026-12-07, a T-28 whose track crawled with the speed dial at its top): a tagged argument
+    /// beside treadmode=links and nowhere else - the conveyor has no such pace, and tracks that do not run have none at all.</summary>
+    [Fact]
+    public void The_wheels_pace_is_a_tag_only_beside_rigid_links_that_run()
+    {
+        bool Tag(VehicleRigArgs x) => VehicleRigArgLine.RigArgv(x).Any(v => v.value == "treadpace=wheels");
+        var a = Sample(); a.tracksStatic = false; a.spinEnabled = true; a.treadMode = 1;
+        Assert.False(a.treadFollowWheels); Assert.False(Tag(a));          // a recipe that does not name it keeps the dial's pace
+        a.treadFollowWheels = true; Assert.True(Tag(a));
+        Assert.Equal(1, VehicleRigArgLine.RigArgv(a).Count(v => v.value.StartsWith("treadpace=", StringComparison.Ordinal)));
+        // the tag is the only difference, and it follows treadmode=links
+        var follow = VehicleRigArgLine.RigArgv(a).Select(v => v.value).ToList();
+        Assert.Equal(follow.IndexOf("treadmode=links") + 1, follow.IndexOf("treadpace=wheels"));
+        a.treadFollowWheels = false;
+        Assert.Equal(VehicleRigArgLine.RigArgv(a).Select(v => v.value).ToList(), follow.Where(v => v != "treadpace=wheels").ToList());
+        a.treadFollowWheels = true;
+        a.treadMode = 0; Assert.False(Tag(a));                             // the conveyor
+        a.treadMode = 1; a.tracksStatic = true; Assert.False(Tag(a));      // static tracks
+        a.tracksStatic = false; a.spinEnabled = false; Assert.False(Tag(a));
+    }
+
+    [Theory]
+    [InlineData("", false)]
+    [InlineData(",\"treadFollowWheels\":false", false)]
+    [InlineData(",\"treadFollowWheels\":true", true)]
+    [InlineData(",\"treadFollowWheels\":1", false)]        // not a boolean: the dial, never a guess
+    [InlineData(",\"treadFollowWheels\":null", false)]
+    public void A_recipe_names_the_wheels_pace_or_keeps_the_dial(string field, bool expected)
+    {
+        var r = VehicleRigArgLine.RigArgsFromRecipe("{\"srcFile\":\"D:/m/a.glb\",\"outGlb\":\"D:/m/a_Spin.glb\",\"frames\":15,\"axisChoice\":0,\"minVerts\":1,\"degrees\":60.0,\"treadMode\":1" + field + ",\"parts\":[{\"name\":\"P\",\"verts\":8,\"role\":1}]}");
+        Assert.Equal(expected, r.args.treadFollowWheels);
+    }
+
     /// <summary>The wheel centre travels as a tagged argument, and only when it is the surface centroid: every recipe before
     /// 2026-11-23 gives the argument line it always gave.</summary>
     [Fact]

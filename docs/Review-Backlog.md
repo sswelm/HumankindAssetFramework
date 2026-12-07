@@ -1800,6 +1800,32 @@ dismissed.
 - **`BoneRotation` slot clobber** (`UniversalInject.Pose.cs`): on the `useDonorClip` path `ApplyRotorSpin` /
   `ApplyRotorTrim` / `ApplyGunElevation` write overlapping low slots — a rotor-spin + trim combo can clobber.
 
+## Vehicle Lab — rigid links' pace and the roller rule, left open (2026-12-07)
+
+- **Not seen moving.** `treadpace=wheels` and the roller rule were checked on files outside Unity
+  ([Testing](Testing.md#rigid-links-at-the-wheels-pace-and-a-roller-under-the-belts-line)). The Lab's preview and the
+  game have not shown them yet. At a Spin of -360 in 15 frames the T-28's belt moves half a merged link and two molded
+  pitches per frame: it may read as a shimmer. The cure the box offers is a smaller *Spin degrees*, which slows the
+  wheels with the track.
+- **Only the road wheels roll with the belt.** The sprocket and the idler keep the dialed degrees (their rims are
+  within 5 % of the belt on the T-28 because the pace is taken from the larger of them). The return rollers count as
+  "above the ground band" and keep the dialed degrees too: 1.3 of rim travel against a belt of 5.2 on the T-28.
+- **The dial is still two links at most.** With the box off, *Tread speed* tops out where it did. A pace between the
+  dial's top and the wheels' needs the box and a smaller Spin angle; there is no belt-only speed between them.
+- **The Jagdpanzer changes on its next Generate** (27 -> 25 links per track, the loop round its roller at x 1.52
+  gone). Its unit in game was made from the old file and is as it was until it is generated and baked again.
+- **A roller is dropped by the tangent test alone.** A top roller that the modelled band really wraps from below (a
+  tensioner) would also be left out; the path then follows the band's own centre line there, smoothed over one link
+  each side. No model with a tensioner has been tried.
+- **43 links of 0.72 on the T-28** is the bone wall: 36 wheel bones leave 43 per track for 171 molded links, so every
+  link is a flat piece four molded links long and the small road wheels show a polygon. Two wheels that share an
+  axle line could share a bone; not built.
+- **Twelve plants, ten caught** (`C:/tmp/haf-build/t28/tread/plants.py`, one line each in the C# rules and the
+  argument builder). Not caught, both in the roller rule: the limit to TOP rollers (no fixture has a sprocket, idler
+  or road-wheel circle with a turn over half a round, so nothing shows what the limit protects) and the guard that
+  stops at two circles (no fixture has a belt of one wheel and one roller). The "longest turn first" order is not
+  planted: every fixture has one such roller per track, the T-28 two that do not touch.
+
 ## Model Workshop — "Check mirrored parts" by the parts' own normals, left open (2026-12-07)
 
 - **Unity validation.** Batch mode fused the T-28's six saved groups in a scratch project and verified the winding

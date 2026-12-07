@@ -288,7 +288,7 @@ public static partial class BlenderVehicleRig
 
         if (fund > 0.03)
         {
-            var why = TreadLinkCells(o, t, clusters, a, log, d0, d, fund, clusterBones, turrets, guns, trackCount, highCls,
+            var why = TreadLinkCells(o, t, clusters, a, log, d0, d, fund, driveDiameter, clusterBones, turrets, guns, trackCount, highCls,
                                      hasF, hasR, sprC, sprR, idlC, idlR, rotF, rotR, rrC, rrR, rotGr, rfC, rfR, rotGf, rigidBudget, out var instanced, checkpoint);
             if (why != null) return why;
             if (t.Death != null) return null;   // the script died here: its lines are logged, nothing after them counts
@@ -359,7 +359,7 @@ public static partial class BlenderVehicleRig
     /// the tread's own centre line (the vertices' mean per sample, smoothed over one link each side); the loop cut into cells at
     /// the phase that crosses the fewest edges; the cells on a wrap arc (and the advance's margin around it) each get a bone, the
     /// straight runs one shuttle bone. Python doubles; the path's points are float32 Vectors.</summary>
-    static string TreadLinkCells(BlenderRigAnim.SceneObject o, TrackInfo t, IList<(double m, float[] c)> clusters, Args a, List<string> log, BlenderRigAnim.MeshData d0, BlenderRigAnim.MeshData d, double fund,
+    static string TreadLinkCells(BlenderRigAnim.SceneObject o, TrackInfo t, IList<(double m, float[] c)> clusters, Args a, List<string> log, BlenderRigAnim.MeshData d0, BlenderRigAnim.MeshData d, double fund, double driveDiameter,
                                  int clusterBones, bool turrets, bool guns, int trackCount, List<int> highCls, bool hasF, bool hasR,
                                  float[] sprC, double sprR, float[] idlC, double idlR, double rotF, double rotR, float[] rrC, double rrR, double rotGr, float[] rfC, double rfR, double rotGf,
                                  int rigidBudget, out BlenderRigAnim.MeshData instanced, Action checkpoint)
@@ -367,23 +367,44 @@ public static partial class BlenderVehicleRig
         instanced = null;
         int nv = d.Vertices;
         double sto = PyMax2(0.03, idlR > 0.0 && rotR > idlR ? rotR - idlR : 0.08);
-        var circ = new List<(double x, double z, double r)>();
-        if (hasF && rotF > 0.02) circ.Add((sprC[0], sprC[2], rotF));
+        var circ = new List<(double x, double z, double r)>(); var isTop = new List<bool>();
+        if (hasF && rotF > 0.02) { circ.Add((sprC[0], sprC[2], rotF)); isTop.Add(false); }
         foreach (int k in highCls.Select((k, i) => (k, i)).OrderBy(q => -(double)clusters[q.k].c[0]).ThenBy(q => q.i).Select(q => q.k))   // the top rollers, front to rear (a stable sort)
-            circ.Add((clusters[k].c[0], clusters[k].c[2], clusters[k].m * 0.5 + sto));
-        if (hasR && rotR > 0.02) circ.Add((idlC[0], idlC[2], rotR));
-        if (rrR > 0.0 && rotGr > 0.02) circ.Add((rrC[0], rrC[2], rotGr));
-        if (rfR > 0.0 && rotGf > 0.02) circ.Add((rfC[0], rfC[2], rotGf));
+        { circ.Add((clusters[k].c[0], clusters[k].c[2], clusters[k].m * 0.5 + sto)); isTop.Add(true); }
+        if (hasR && rotR > 0.02) { circ.Add((idlC[0], idlC[2], rotR)); isTop.Add(false); }
+        if (rrR > 0.0 && rotGr > 0.02) { circ.Add((rrC[0], rrC[2], rotGr)); isTop.Add(false); }
+        if (rfR > 0.0 && rotGf > 0.02) { circ.Add((rfC[0], rfC[2], rotGf)); isTop.Add(false); }
         int ncr = circ.Count;
         if (ncr < 2) return "the tread's link-cell rig on fewer than two band circles (d6) is not modelled yet";
-        var norms = new (double x, double z)[ncr];
-        for (int i = 0; i < ncr; i++)
+        (double x, double z)[] norms;
+        while (true)
         {
-            var (x1, z1, r1) = circ[i]; var (x2, z2, r2) = circ[(i + 1) % ncr];
-            double dxb = x2 - x1, dzb = z2 - z1, db = PyHypot(dxb, dzb); if (db == 0.0) db = 1e-9;
-            double exb = dxb / db, ezb = dzb / db;
-            double cpb = PyMax2(-1.0, PyMin2(1.0, (r1 - r2) / db)), spb = Math.Sqrt(1.0 - cpb * cpb);
-            norms[i] = (exb * cpb + ezb * spb, ezb * cpb - exb * spb);
+            norms = new (double x, double z)[ncr];
+            for (int i = 0; i < ncr; i++)
+            {
+                var (x1, z1, r1) = circ[i]; var (x2, z2, r2) = circ[(i + 1) % ncr];
+                double dxb = x2 - x1, dzb = z2 - z1, db = PyHypot(dxb, dzb); if (db == 0.0) db = 1e-9;
+                double exb = dxb / db, ezb = dzb / db;
+                double cpb = PyMax2(-1.0, PyMin2(1.0, (r1 - r2) / db)), spb = Math.Sqrt(1.0 - cpb * cpb);
+                norms[i] = (exb * cpb + ezb * spb, ezb * cpb - exb * spb);
+            }
+            // A TOP ROLLER THE BELT CANNOT BEAR ON (2026-12-07, a T-28: "something weird going on at some of the wheels"):
+            // a roller under the line between its neighbours' tops asks the belt for a bend the other way, and the arc
+            // below, which only turns one way, answers with all but a full turn - a loop of links round the roller. Such a
+            // roller is left out of the belt, the one with the longest turn first (leaving it out moves its neighbours'
+            // lines); the band's own centre line, which the path is pulled onto further down, still dips to it.
+            int reflex = -1; double reflexSweep = Math.PI;
+            for (int i = 0; i < ncr && ncr > 2; i++)
+            {
+                if (!isTop[i]) continue;
+                var na = norms[(i - 1 + ncr) % ncr]; var nd = norms[i];
+                double a0b = BlenderTrig.Atan2(na.z, na.x), a1b = BlenderTrig.Atan2(nd.z, nd.x);
+                while (a1b < a0b - 1e-9) a1b += 2 * Math.PI;
+                if (a1b - a0b > reflexSweep) { reflex = i; reflexSweep = a1b - a0b; }
+            }
+            if (reflex < 0) break;
+            log.Add("VEHICLE tread '" + o.Name + "' top roller at x=" + Py(circ[reflex].x, 2) + " lies under the belt's line between its neighbours: the path passes over it (no wrap round it)");
+            circ.RemoveAt(reflex); isTop.RemoveAt(reflex); ncr = circ.Count;
         }
         var raw = new List<float[]>(); var cum = new List<double> { 0.0 }; var arcRaw = new List<(double a, double b)>();
         void RawAdd(float[] p) { if (raw.Count > 0) cum.Add(cum[cum.Count - 1] + VecLength(Sub(p, raw[raw.Count - 1]))); raw.Add(p); }
@@ -552,9 +573,19 @@ public static partial class BlenderVehicleRig
         if (a.TreadLinks)
         {
             // the whole loop in a whole number of spin cycles, each advancing about what the conveyor's dial asks (quarter links)
-            job.CircuitCycles = Math.Max(1, (int)PyRound(L / PyMax2(1e-6, a.TreadAdvCells * fund / 4.0)));
+            // - or, under treadpace=wheels, what the drive wheel's rim travels in a cycle at the dialed Spin degrees
+            // (2026-12-07, a T-28 at the dial's top: "the tracks even at highest speed are moving at a snail pace" - the
+            // dial counts quarter MOLDED links, 0.33 a cycle on a 0.166 pitch, beside a rim that travels 5.2), never
+            // slower than the dial's first step
+            double pace = a.TreadAdvCells * fund / 4.0;
+            double wheelPace = a.TreadFollowWheels ? Math.PI * driveDiameter * (Math.Abs(a.Degrees) / 360.0) : 0.0;
+            if (wheelPace > 0.0) pace = PyMax2(wheelPace, fund / 4.0);
+            job.CircuitCycles = Math.Max(1, (int)PyRound(L / PyMax2(1e-6, pace)));
             job.AdvCells = (L / job.CircuitCycles) / cellL;
             log.Add("VEHICLE tread '" + o.Name + "' RIGID LINKS: " + job.Cells.Count + " link bones, one per link, no shuttles (link " + Py(cellL, 3) + ", loop " + Py(L, 2) + ", cut phase " + Py(bestOff, 3) + ")");
+            if (wheelPace > 0.0)
+                log.Add("VEHICLE tread '" + o.Name + "' RIGID LINKS pace: the wheels' (drive d=" + Py(driveDiameter, 2) + " at " + Py(a.Degrees, 1) + " deg: " + Py(wheelPace, 3)
+                        + " per spin cycle), the loop in " + job.CircuitCycles + " cycle(s)");
             return null;
         }
         log.Add("VEHICLE tread '" + o.Name + "' HYBRID v2: " + job.Cells.Count + " link bones on wraps + " + job.Runs.Count + " shuttle run(s) covering " + shuttle.Count + " cells (cell "

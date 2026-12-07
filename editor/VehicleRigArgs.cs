@@ -25,6 +25,11 @@ public sealed class VehicleRigArgs
     /// 1 = rigid links (every link a copy of one template link on its own bone, a full circuit - the T-62's shape).
     /// Reaches the script as the tagged argument <c>treadmode=links</c>, only when the tracks run at all.</summary>
     public int treadMode;
+    /// <summary>Rigid links only: the belt runs at the rim speed of the drive wheel (the largest wheel on the tread) at the
+    /// dialed Spin degrees, where the speed dial counts quarter molded links per spin cycle. Reaches the script as the
+    /// tagged argument <c>treadpace=wheels</c>, only beside <c>treadmode=links</c>; absent (every recipe before
+    /// 2026-12-07) the dial sets the pace.</summary>
+    public bool treadFollowWheels;
     /// <summary>Where a wheel bone sits across its axle: 0 = the anchor part's box centre (every recipe before 2026-11-23),
     /// 1 = the cluster's surface centroid - a screw or propeller with an odd number of blades, whose box is not centred on
     /// its shaft. Reaches the script as the tagged argument <c>wheelcentre=area</c>; absent at 0 and on the source-skeleton
@@ -125,6 +130,7 @@ public static class VehicleRigArgLine
         if (a.twoSidedFile != null && a.twoSidedUnmarkedFile != null) Q("twosidedunmarked=@" + a.twoSidedUnmarkedFile);
         if (a.secWheelsMarked) Q("secwheels=" + Names(a, "secwheels"));   // only when a part is marked Secondary wheel (2026-12-06): every other recipe keeps its line
         if (a.treadMode == 1 && !a.tracksStatic && a.spinEnabled) Q("treadmode=links");   // absent = the conveyor, as every recipe before 2026-11-10
+        if (a.treadMode == 1 && a.treadFollowWheels && !a.tracksStatic && a.spinEnabled) Q("treadpace=wheels");   // absent = the speed dial, as every recipe before 2026-12-07; rigid links only
         if (a.wheelCentre == 1 && !a.fast) Q("wheelcentre=area");   // absent = the box centre, as every recipe before 2026-11-23; never on the fast path, which places no wheel bone
         if (a.partTxFile != null) Q("parttx=@" + a.partTxFile);
         return t;
@@ -236,6 +242,7 @@ public static class VehicleRigArgLine
         int tac = Int(o, "treadAdvCells", 3); a.treadAdvCells = tac > 0 ? tac : 3;
         float tcl = Flt(o, "treadCellsPerLink", 4f); a.treadCellsPerLink = tcl > 0f ? tcl : 4f;
         a.treadMode = Int(o, "treadMode", 0) == 1 ? 1 : 0;
+        a.treadFollowWheels = Bool(o, "treadFollowWheels", false);
         a.wheelCentre = Int(o, "wheelCentre", 0) == 1 ? 1 : 0;
         var mr = Vec(o, "modelRot", 0, 0, 0); a.modelRotX = mr[0]; a.modelRotY = mr[1]; a.modelRotZ = mr[2];
         a.tracksStatic = Bool(o, "tracksStatic", false); a.spinEnabled = Bool(o, "spinEnabled", true); a.doubleSided = Bool(o, "doubleSided", false); a.fixInsideOut = Bool(o, "fixInsideOut", false);

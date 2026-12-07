@@ -263,6 +263,102 @@ public class VehicleRigTreadTests
         Assert.Contains(s.Logs4, l => l.StartsWith("VEHICLE tread 'Belt' RIGID LINKS circuit: " + links.Count + " link bones, the whole loop ", StringComparison.Ordinal));
     }
 
+    /// <summary>The rigid links' pace (2026-12-07, a T-28 with the speed dial at its top: "the tracks even at highest speed are
+    /// moving at a snail pace"): under treadpace=wheels the loop takes the whole number of spin cycles nearest to what the drive
+    /// wheel's rim travels in one at the dialed Spin degrees; without the tag, and on the conveyor, the dial's pace as before.</summary>
+    [Theory]
+    [InlineData("-360")] [InlineData("180")] [InlineData("-45")]
+    public void Rigid_links_keep_pace_with_the_drive_wheel_when_asked(string degrees)
+    {
+        BlenderVehicleRig.Args Deg(params string[] tags)
+        {
+            var argv = Enumerable.Repeat("", 76).ToList(); argv[0] = "rig"; argv[1] = "scene.glb"; argv[2] = "out.glb"; argv[7] = "15"; argv[8] = degrees; argv[17] = "0"; argv[21] = "0";
+            argv[4] = "W0;W1;W2;W3"; argv[12] = "8"; argv.AddRange(tags);
+            var a = BlenderVehicleRig.ParseArgs(argv); Mark(a, "tracks", "Belt"); return a;
+        }
+        BlenderVehicleRig.TreadJob Job(BlenderRigAnim.Stage1 st) => Assert.Single(((BlenderVehicleRig.RigState)st.VehicleState).Tracks).Job;
+        var dialArgs = Deg("treadmode=links"); Assert.False(dialArgs.TreadFollowWheels);
+        var m1 = Tracked(); Ladder(m1); var dial = Stages(m1, dialArgs, 4);
+        var wheelArgs = Deg("treadmode=links", "treadpace=wheels"); Assert.True(wheelArgs.TreadFollowWheels);
+        var m2 = Tracked(); Ladder(m2); var wheels = Stages(m2, wheelArgs, 4);
+        Assert.Null(dial.Fallback); Assert.Null(wheels.Fallback);
+        Assert.DoesNotContain(dial.Logs3, l => l.Contains("RIGID LINKS pace:"));
+
+        var rig = (BlenderVehicleRig.RigState)wheels.VehicleState; var job = Job(wheels);
+        Assert.Equal(0.8, rig.TreadDriveDiameter, 6);                                          // W0/W1, the belt's own wheels
+        double rim = Math.PI * rig.TreadDriveDiameter * (Math.Abs(wheelArgs.Degrees) / 360.0);
+        int cycles = Math.Max(1, (int)Math.Round(job.L / rim, MidpointRounding.ToEven));
+        Assert.Equal(cycles, job.CircuitCycles);
+        Assert.Equal(15 * cycles, wheels.FrameEnd);
+        Assert.Equal(Job(dial).L, job.L);                                                       // the same belt, another pace
+        Assert.True(job.CircuitCycles < Job(dial).CircuitCycles, "the dial's top is two molded links a cycle: slower than any of these rims");
+        Assert.Equal(job.L / cycles, job.AdvCells * job.CellL, 9);                             // what the ground wheels roll against
+        Assert.Contains(wheels.Logs3, l => l.StartsWith("VEHICLE tread 'Belt' RIGID LINKS pace: the wheels' (drive d=0.80 at ", StringComparison.Ordinal)
+                                           && l.EndsWith("the loop in " + cycles + " cycle(s)", StringComparison.Ordinal));
+        // every link is back at its own place on the last frame, as at the dial's pace
+        var curves = wheels.Actions.Single(x => x.Name == "Spin").Slots.SelectMany(sl => sl.FCurves).Where(fc => fc.Bone.StartsWith("Track_00_R_L", StringComparison.Ordinal) && fc.Prop == "location").ToList();
+        Assert.NotEmpty(curves);
+        Assert.All(curves, fc => { Assert.Equal(wheels.FrameEnd + 1, fc.Keys.Count); Assert.Equal(fc.Keys[0].Value, fc.Keys[fc.Keys.Count - 1].Value, 4); });
+    }
+
+    [Fact]
+    public void The_wheels_pace_is_only_for_rigid_links_and_never_slower_than_the_dials_first_step()
+    {
+        // the conveyor and static tracks: the tag is inert
+        Assert.False(TrackedArgs("treadpace=wheels").TreadFollowWheels);
+        var stat = Args(new[] { "treadmode=links", "treadpace=wheels" }, tracksStatic: true); Assert.False(stat.TreadFollowWheels);
+        var m0 = Tracked(); Ladder(m0); var conveyor = Stages(m0, TrackedArgs(), 4);
+        var m1 = Tracked(); Ladder(m1); var tagged = Stages(m1, TrackedArgs("treadpace=wheels"), 4);
+        Assert.Equal(conveyor.FrameEnd, tagged.FrameEnd);
+        Assert.Equal(conveyor.Logs3, tagged.Logs3); Assert.Equal(conveyor.Logs4, tagged.Logs4);
+
+        // a Spin of a hundredth of a degree: the rim travels next to nothing, the loop takes what the dial's first step takes
+        BlenderVehicleRig.Args Slow(string dialStep, params string[] tags)
+        {
+            var argv = Enumerable.Repeat("", 76).ToList(); argv[0] = "rig"; argv[1] = "scene.glb"; argv[2] = "out.glb"; argv[7] = "15"; argv[8] = "0.01"; argv[17] = "0"; argv[21] = "0";
+            argv[4] = "W0;W1;W2;W3"; argv[12] = dialStep; argv.AddRange(tags);
+            var a = BlenderVehicleRig.ParseArgs(argv); Mark(a, "tracks", "Belt"); return a;
+        }
+        BlenderVehicleRig.TreadJob Job(BlenderRigAnim.Stage1 st) => Assert.Single(((BlenderVehicleRig.RigState)st.VehicleState).Tracks).Job;
+        var m2 = Tracked(); Ladder(m2); var first = Stages(m2, Slow("1", "treadmode=links"), 3);
+        var m3 = Tracked(); Ladder(m3); var crawl = Stages(m3, Slow("8", "treadmode=links", "treadpace=wheels"), 3);
+        Assert.Equal(Job(first).CircuitCycles, Job(crawl).CircuitCycles);
+    }
+
+    /// <summary>A top roller the belt cannot bear on (2026-12-07, the T-28's first and last return rollers: "something weird going
+    /// on at some of the wheels"). The belt path is tangent lines and arcs round the wheels in turn; a roller whose top lies under
+    /// the line between its neighbours asked for a bend the other way and got all but a full turn - a loop of links round it. It is
+    /// left out of the path; a roller that stands proud of that line is wrapped as before.</summary>
+    [Theory]
+    [InlineData(0.15f, true)]     // its top under the line between the two wheels' tops: passed over
+    [InlineData(1.00f, false)]    // proud of it (the wheels' band circles reach 0.72): the belt bends over the roller
+    public void A_top_roller_under_the_belts_line_is_passed_over(float height, bool under)
+    {
+        BlenderRigAnim.Stage1 Run(bool roller)
+        {
+            var m = Tracked(); Ladder(m);
+            if (roller) Box(m, "R0", 0f, height, 1.2f, .2f, .2f, .25f);
+            var a = Args(new[] { "treadmode=links" }, wheelNames: roller ? "W0;W1;W2;W3;R0" : "W0;W1;W2;W3"); Mark(a, "tracks", "Belt");
+            return Stages(m, a, 3);
+        }
+        BlenderVehicleRig.TreadJob Job(BlenderRigAnim.Stage1 st) => Assert.Single(((BlenderVehicleRig.RigState)st.VehicleState).Tracks).Job;
+        var plain = Run(false); var with = Run(true);
+        Assert.Null(plain.Fallback); Assert.Null(with.Fallback);
+        Assert.DoesNotContain(plain.Logs3, l => l.Contains("top roller at"));
+        if (under)
+        {
+            Assert.Contains(with.Logs3, l => l == "VEHICLE tread 'Belt' top roller at x=0.00 lies under the belt's line between its neighbours: the path passes over it (no wrap round it)");
+            Assert.Equal(Job(plain).L, Job(with).L, 6);          // the belt of the model without the roller: no loop round it
+        }
+        else
+        {
+            Assert.DoesNotContain(with.Logs3, l => l.Contains("top roller at"));
+            // (the finished path is pulled onto the band's own centre line, and this band has no vertices up there: its length says
+            // only that no loop was made - a loop adds a full turn of the roller's circle)
+            Assert.InRange(Job(with).L, Job(plain).L - 0.05, Job(plain).L + 0.5);
+        }
+    }
+
     [Fact]
     public void The_rigid_template_levels_its_ends_and_keeps_a_face_that_crosses_the_entire_cell()
     {

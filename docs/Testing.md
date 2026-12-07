@@ -6488,3 +6488,48 @@ preview gate test and the headless preview test (Unity only: compiled by `tools/
 reasoned, not run), and the unit in game. The Generate above
 had no roles marked, no inside-out fix and no Double-sided. The count samples ten directions; a face seen only from
 another one is not in it.
+
+### Rigid links at the wheels' pace, and a roller under the belt's line
+
+Two changes to the tread rig, in `editor/Tools~/vehicle_rig.py` and its C# port together
+(`editor/BlenderVehicleRig.Tread.cs`: `TreadLinkCells`; 2026-12-07), from a T-28 (`t-28_early_with_kt-27_fused.glb`,
+36 wheels, two tracks of 171 molded links) generated with Rigid links, Spin -360 in 15 frames, Tread speed 8.
+
+**The harness.** The Lab's Generate outside Unity (`C:/tmp/haf-build/t28/tread`: `build.sh` compiles the drill's file
+list with `inproc.cs`, `make_recipe.py` writes a recipe from the Lab's own names files, `VehicleRigJobs.exe` turns it
+into the job). Before any change it wrote the user's `_Spin.glb` byte for byte. Blender runs the script on the same job
+(`run_bl.py`); `bones.py` lists the link bones' rest places; `render_tread.py` renders chosen frames.
+
+| | loop | links per track | spin cycles | frames | advance per cycle |
+|---|---|---|---|---|---|
+| as reported (Tread speed 8) | 34.60 | 43 | 86 | 1,290 | 0.402 |
+| roller rule, Tread speed 8 | 31.11 | 43 | 77 | 1,155 | 0.404 |
+| roller rule, `treadpace=wheels` | 31.11 | 43 | 6 | 90 | 5.185 (rim 5.201) |
+
+**The pace.** From the reported run's log: link pitch 0.166, drive wheel d=1.66, road wheels rolling at -60 degrees a
+cycle (the belt's pace), sprocket, idler and the eight return rollers at the dialed -360. With the tag the road wheels
+roll at -840.
+
+**The roller.** In the reported file the link bones double back twice per side (rest places, links 4-6 round x 5.7
+and 18-20 round x -3.4); the log of the new run names those two rollers per track, and no step between neighbouring
+links is shorter than 0.6 of a link. Renders at frames 7, 40, 67 and 100: the top run lies over all four rollers.
+
+**Blender against C#, bytes of the exported GLB:** the T-28 at both paces, and the new drill fixtures `fx_links_pace`,
+`fx_links_roller` and `fx_r_tracks_hybrid_roller` (the conveyor): equal. Against the build before the change the three
+fixtures differ, as they should.
+
+**The saved recipes with tracks, old build against new (C#):** Bredley_Low, GB86_Mark_I_Male,
+GB86_Mark_I_Male_split_fused, mark_i_male, mk_i_heavy_tank byte-identical. jagdpanzer_iv_late_prod3 differs: a top
+roller at x 1.52 on each track was looped the same way (one link doubling back there in the old file); loop 13.37 ->
+12.29, 27 -> 25 links.
+
+**Tests.** `VehicleRigTreadTests`: the pace at three Spin angles (cycles = the nearest whole number to loop / rim
+travel, every link back at its place on the last frame), the tag inert on the conveyor and on static tracks, the floor
+at the dial's first step, a roller under the line (the belt's length equals the model's without the roller) and one
+proud of it (no log line, no loop). `VehicleRigArgsTests`: the tag only beside `treadmode=links` on tracks that run;
+the recipe key. Planted once: the roller rule switched off fails the roller test.
+
+**Not shown.** Nothing here ran in Unity or in the game. How the faster track READS is not judged: at -360 in 15 frames
+the T-28's belt moves 0.35 per frame, half a merged link and two molded pitches, which a display can show as a
+shimmer or a slow crawl. The Jagdpanzer's new file was compared by its bones and one render with its skirts on; its
+top run is not visible in that render.

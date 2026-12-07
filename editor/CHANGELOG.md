@@ -5,6 +5,32 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Vehicle Lab, Rigid links: the track can keep pace with the wheels, and no longer loops round a low return roller**
+  (2026-12-07, the T-28; user: "the tracks even at highest speed are moving at a snail pace", then "there is also
+  something weird going on at some of the wheels").
+  - **Tracks keep pace with the wheels** (a box under *Tread type*, Rigid links only, saved in the recipe as
+    `treadFollowWheels`). Ticked, the track runs at the rim speed of the drive wheel (the largest wheel on the tread)
+    at the dialed *Spin degrees*; for a slower or faster track, change *Spin degrees*. *Tread speed* is greyed out
+    then. The loop still takes a whole number of spin loops, so the pace lands within a few percent of the rim's;
+    Generate prints both (`RIGID LINKS pace:`).
+  - **Why the dial's top was a crawl.** *Tread speed* counts quarter MOLDED links per spin loop, two links at most.
+    The T-28's track has 171 links of 0.166: 0.4 a loop, beside a sprocket whose rim travels 5.2 in the same loop.
+    The whole circuit took 1,290 frames; ticked it takes 90, and the road wheels roll with it (-840 degrees a loop
+    where they turned -60).
+  - **It is on for a new model and off for a recipe saved before today**, which keeps the pace it was made with (the
+    Jagdpanzer and the four Mk I recipes). Tick the box and Generate to change one.
+  - **A return roller the track only sags onto made a loop of links round itself.** The belt's path is drawn tangent
+    to each wheel in turn. A top roller that lies under the line between its neighbours' tops asks for a bend the
+    other way, and the path answered with almost a full turn round the roller: on the T-28 at the first and the last
+    roller of each side, three links doubling back. Such a roller is now left out of the path (the path still
+    follows the band's own sag) and Generate says so (`top roller at x=... lies under the belt's line`). On both
+    tread types.
+  - **One saved recipe changes without being asked:** the Jagdpanzer has such a roller behind its skirts (at x 1.52).
+    Its loop goes from 13.37 to 12.29 and its links from 27 to 25 per track the next time it is generated. The other
+    five tracked recipes come out byte for byte as before.
+  - **Not judged yet:** how the faster track reads in the Lab's preview and in game. At a Spin of -360 in 15 frames the
+    T-28's track moves about half a link per frame; if it shimmers, lower *Spin degrees*.
+
 - **Model Workshop:** Repaired loose mirrored parts keep their winding through later fuses, splits and cuts. The Workshop preview shows their corrected facing. Preview materials keep their authored blend mode when a texture's alpha cannot be read.
 
 - **Previews: a model whose materials are flagged transparent is drawn solid unless it really is glass** (2026-12-07,
