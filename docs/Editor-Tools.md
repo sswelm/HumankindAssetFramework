@@ -670,7 +670,9 @@ windows. **Deep dive:**
   mirrored parts already facing outward, and the glTF reversal then turns them inward; the fuse checks them against
   the plain parts they touch and acts only on a clear verdict; with the box off, the status after a fuse leads with
   the groups whose mirrored parts are still reversed in the output and how many faces, and the Fuser's own preview will not show it,
-  because it draws the source as stored),
+  because it draws the source as stored; a model mirrored as a whole - every part under one mirrored node, so no
+  plain part to check against - is answered by each part's own normals instead, the mirrored parts in no group
+  included, and the report then says each of the group's parts "answered by its own normals"),
   tick **Leave out faces no camera can see** on a group to drop what lies inside it (0.5.7, per group, off by default:
   set **View mode** to the group and the tick sits under its name; the fuse options list the groups ticked.
   Opening a different model or replacing the file clears these choices): after the

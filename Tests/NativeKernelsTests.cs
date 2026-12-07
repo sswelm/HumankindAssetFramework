@@ -221,6 +221,15 @@ public class NativeKernelsTests
         Assert.Equal(Bits(a.PreviewNormal), Bits(b.PreviewNormal)); Assert.Equal(Bits(a.Local), Bits(b.Local));
         Assert.Equal(a.Tris, b.Tris);
         Assert.NotEqual(Bits(a.Normal), Bits(a.PreviewNormal));
+        // that matrix mirrors (determinant < 0): the part says so, with its triangles left in the stored order - Generate flips such
+        // a part's faces and the Lab's preview must draw it the same way (2026-12-07, a T-28's 37 mirrored wheels and fittings)
+        Assert.True(a.Mirrored); Assert.True(b.Mirrored);
+        Assert.Equal(Enumerable.Range(0, count - 2).SelectMany(t => new[] { t, t + 1, t + 2 }), a.Tris);
+        var plain = new float[] { 1.3f, 0.2f, 0f, 4f, 0.1f, 0.9f, 0f, -2f, 0f, 0.3f, 1.7f, 0.5f, 0f, 0f, 0f, 1f };
+        Assert.False(VehicleProbe.BuildPartMesh(m, 0, -1, null, null, plain, null).Mirrored);
+        // the second model's mirror is baked: its faces are flipped in Tris itself, so the flag stays off (one flip, not two)
+        var baked = VehicleProbe.BuildPartMesh(m, 0, -1, null, null, plain, mb);
+        Assert.False(baked.Mirrored); Assert.NotEqual(a.Tris, baked.Tris);
     }
 
     static int[] Bits(float[] v) => v.Select(x => BitConverter.ToInt32(BitConverter.GetBytes(x), 0)).ToArray();

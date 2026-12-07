@@ -853,7 +853,10 @@ public abstract class ModelWorkshopWindow : EditorWindow
                 "fuse does that. Some files store their mirrored parts ALREADY facing outward, and the reversal then turns that whole side " +
                 "inward: see-through (the Confederate frigate's hull, 94.8 % back-facing from one side). Ticked, the fuse compares every mirrored " +
                 "part with the plain parts it is welded to and undoes the reversal only when they clearly agree the file is stored that way; " +
-                "mixed evidence changes nothing, and a file stored the standard way (the Teutonic) comes out byte-identical. Off by default. " +
+                "mixed evidence changes nothing, and a file stored the standard way (the Teutonic) comes out byte-identical. A model mirrored as " +
+                "a whole has no plain part to compare with (a T-28 whose 72 parts sit under one mirrored node): in such a file each part " +
+                "answers by its own normals - normals that point the way its stored faces do mean it is stored facing outward - and the " +
+                "mirrored parts in no group are turned the same way. Off by default. " +
                 "The fuse warns you when a group would need it."), checkMirrored);
             var zfightOn = ZfightGroupsInUse();
             EditorGUILayout.LabelField(new GUIContent("Fix z-fighting: " + (zfightOn.Count == 0 ? "no group (tick it on a group: View mode → the group)" : string.Join(" ", zfightOn.Select(l => "⊕" + l))),
@@ -1138,6 +1141,7 @@ public abstract class ModelWorkshopWindow : EditorWindow
     // numbers in a left-handed frame AND calls a clockwise triangle front-facing, and the two conventions cancel, so
     // facing survives the copy. The IMAGE does not: the preview is a mirror of the model, so screen-left is the
     // file's starboard. The sliders and the mirror finder work in FILE coordinates and stay correct.
+    // Previously repaired loose parts use the glTF-facing order recorded with their rewritten indices.
     // ---- preview build (2026-09-19): straight from the GLB, one object per mesh-carrying NODE. Until now the Vehicle
     // Lab's Blender probe exported an FBX that Unity imported (24 s of a 214 MB ship's probe) and the rows found their
     // renderers by NAME — a file that names all 113 of its nodes "Material2" (the Salegs Revenge) lit the whole ship for
@@ -1189,7 +1193,8 @@ public abstract class ModelWorkshopWindow : EditorWindow
                 {
                     int start = s < g.PrimitiveStart.Length ? g.PrimitiveStart[s] : 0, end = s + 1 < g.PrimitiveStart.Length ? g.PrimitiveStart[s + 1] : g.Triangles.Length;
                     var tri = new int[Math.Max(0, end - start)]; Array.Copy(g.Triangles, start, tri, 0, tri.Length);
-                    if (unmirror) for (int t = 0; t + 2 < tri.Length; t += 3) { int tmp = tri[t + 1]; tri[t + 1] = tri[t + 2]; tri[t + 2] = tmp; }
+                    if (unmirror ^ g.PreviewReversesWinding)
+                        for (int t = 0; t + 2 < tri.Length; t += 3) { int tmp = tri[t + 1]; tri[t + 1] = tri[t + 2]; tri[t + 2] = tmp; }
                     mesh.SetTriangles(tri, s, false);
                     int mi = g.PrimitiveMaterial != null && s < g.PrimitiveMaterial.Length ? g.PrimitiveMaterial[s] : -1;
                     bool textured = g.PrimitiveHasUv != null && s < g.PrimitiveHasUv.Length && g.PrimitiveHasUv[s];
