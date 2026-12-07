@@ -1,8 +1,8 @@
 # tools/parity-stamp.txt - written by tools/check.sh after a PASS of the parity mode (HAF_GATE=parity:
 # tools/blender_parity.sh or the Bake Tests row), not by hand. The digest is over the blob ids of every file
 # the parity drills compile, run or read (tools/check-parity-stamp.sh --list); the push compares it.
-digest 9afd8c2d452a9a88508b527b13f06d71164cb3b14843931128f6c09eb288873f
+digest 9b16d24859b4844743f0a608261236fff6fc74fccc20cebe735f8dbcdfdf67a7
 files 208
-commit b8539198f171a32bbe22d9ee7be0ee2a8d6a4a87
-date 2026-12-07T08:55:05Z
+commit d574065683c7a09cca82340b734503d91c016476
+date 2026-12-07T11:58:19Z
 oracle live
