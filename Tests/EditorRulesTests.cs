@@ -20,6 +20,42 @@ public class BakerRulesTests
         Assert.False(BakerRules.KeepsAlpha(true, 2, 100));
     }
 
+    // "Bake ambient occlusion" (2026-12-07, the Mk I heavy tank): glbconv names an extracted albedo by its glTF material index, and
+    // the occlusion multiplies each channel by (1 - s + s x ao/255).
+    [Fact]
+    public void An_extracted_albedos_key_names_its_material_and_the_occlusion_darkens_by_the_strength()
+    {
+        Assert.Equal(0, BakerRules.MaterialIndexOfKey("mat0_GB_Mark_I_track_mtr"));
+        Assert.Equal(12, BakerRules.MaterialIndexOfKey("mat12_hull"));
+        Assert.Equal(-1, BakerRules.MaterialIndexOfKey("matnone_x"));      // glbconv's "matnone" for a part without material
+        Assert.Equal(-1, BakerRules.MaterialIndexOfKey("GB_Mark_I_mtr"));  // the single-albedo naming carries no index
+        Assert.Equal(-1, BakerRules.MaterialIndexOfKey(null));
+        Assert.Equal(200, BakerRules.Occlude(200, 255, 1f));                // open: untouched
+        Assert.Equal(100, BakerRules.Occlude(200, 128, 1f));                // half-occluded at full strength: 200 x 128/255 = 100.4
+        Assert.Equal(150, BakerRules.Occlude(200, 128, 0.5f));              // half strength: 200 x (0.5 + 0.5 x 0.502) = 150.2
+        Assert.Equal(0, BakerRules.Occlude(200, 0, 1f));
+        Assert.Equal(200, BakerRules.Occlude(200, 0, 0f));                  // strength 0: off
+        Assert.Equal(0, BakerRules.Occlude(200, 0, 7f));                    // the strength is clamped to 1
+    }
+
+    [Fact]
+    public void Every_atlas_path_runs_the_occlusion_pass_and_the_Factory_keeps_the_box()
+    {
+        var dir = new System.IO.DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "editor", "UniversalBaker.cs"))) dir = dir.Parent;
+        Assert.NotNull(dir);
+        string Read(string f) => System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", f));
+        string baker = Read("UniversalBaker.cs"), window = Read("ModelFactoryWindow.cs"), registry = Read("ModelRegistry.cs");
+        Assert.Contains("ApplyOcclusionAll(orderedAlb, cfg, fsResDir, name);", baker);                       // the animated atlas
+        Assert.Contains("ApplyOcclusionAll(matList.Select((mm, i) =>", baker);                                 // the static atlas
+        Assert.Contains("if (occlusion != null && occlusion.bakeOcclusion && occlusion.occlusionStrength > 0f)", baker);   // the single texture
+        Assert.Contains("cur.bakeOcclusion = EditorGUILayout.Toggle(", window);
+        Assert.Contains("bakeOcclusion = cur.bakeOcclusion, occlusionStrength = cur.occlusionStrength,", window);              // ConfigFor
+        Assert.Contains("cur.bakeOcclusion = form.bakeOcclusion; cur.occlusionStrength = form.occlusionStrength;", window);   // the Lab's save keeps it
+        Assert.Contains("public bool bakeOcclusion = false;", registry);   // an entry saved before the box reads off
+        Assert.Contains("public float occlusionStrength = 1f;", registry);
+    }
+
     // Every alpha decision of the bake goes through the rule with the entry's box - the static and animated multi-material atlases
     // and the single-texture one - and the Factory draws the box, hands it to the bake and keeps it when the Lab saves.
     [Fact]
@@ -33,7 +69,7 @@ public class BakerRulesTests
         Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(baker, @"if \(BakerRules\.KeepsAlpha\(cfg\.opaqueAlbedo, tr, seen\)\) srcHasAlpha = true;").Count);
         Assert.Contains("bool srcHasAlpha = BakerRules.KeepsAlpha(opaqueAlbedo, tr, seen);", baker);
         Assert.DoesNotContain("tr > seen / 100", baker);   // no alpha decision left outside the rule
-        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(baker, @"BuildAtlas\(resDir, name, cfg\.albedoBrightness, cfg\.albedoSaturation, cfg\.opaqueAlbedo\)").Count);
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(baker, @"BuildAtlas\(resDir, name, cfg\.albedoBrightness, cfg\.albedoSaturation, cfg\.opaqueAlbedo, cfg\)").Count);
         Assert.Contains("cur.opaqueAlbedo = EditorGUILayout.Toggle(", window);
         Assert.Contains("opaqueAlbedo = cur.opaqueAlbedo,", window);              // ConfigFor: the entry into the bake
         Assert.Contains("cur.opaqueAlbedo = form.opaqueAlbedo;", window);        // RebaseLabOwnedOnRegistry: the Factory owns it

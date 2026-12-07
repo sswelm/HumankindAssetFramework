@@ -531,6 +531,27 @@ public static class BakerRules
     /// <summary>Does the atlas keep the sources' alpha? `transparent` of `seen` sampled texels are under 250.</summary>
     public static bool KeepsAlpha(bool opaqueAlbedo, int transparent, int seen) => !opaqueAlbedo && transparent > seen / 100;
 
+    // AMBIENT OCCLUSION BAKED INTO THE ALBEDO (2026-12-07, the Mk I heavy tank: "the web version looks to have more contrast" -
+    // Sketchfab renders its glTF occlusion map, the game takes the albedo alone, and the grooves between the track's links went
+    // flat). The Factory's "Bake ambient occlusion" multiplies each material's occlusion (the glTF map's RED channel) into its
+    // albedo before packing: colour x (1 - s + s x ao).
+    /// <summary>The glTF material index of an extracted albedo's key: glbconv names a material "mat&lt;index&gt;_&lt;name&gt;"
+    /// (its MTL newmtl and the albedo file); -1 for any other key.</summary>
+    public static int MaterialIndexOfKey(string key)
+    {
+        if (string.IsNullOrEmpty(key)) return -1;
+        var m = System.Text.RegularExpressions.Regex.Match(key, @"^mat(\d+)_");
+        return m.Success && int.TryParse(m.Groups[1].Value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int i) ? i : -1;
+    }
+
+    /// <summary>One colour channel with the occlusion multiplied in: c x (1 - s + s x ao/255), rounded, s clamped to 0..1.</summary>
+    public static byte Occlude(byte channel, byte ao, float strength)
+    {
+        double s = strength < 0f ? 0.0 : strength > 1f ? 1.0 : strength;
+        int v = (int)Math.Round(channel * (1.0 - s + s * (ao / 255.0)), MidpointRounding.AwayFromZero);
+        return (byte)(v < 0 ? 0 : v > 255 ? 255 : v);
+    }
+
     // THE GAPS OF A PACKED ATLAS ARE OPAQUE (2026-11-28, the SchnellBoat in game: "the forward deck seemed to look as if it
     // is made from water"). PackTextures leaves the space between cells at alpha 0; with one transparent source (a glass
     // at alpha 0.46) the atlas keeps its alpha, and those gaps stayed transparent - 43.7% of that boat's 1024 atlas. At full

@@ -5,6 +5,16 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Model Factory: a "Bake ambient occlusion" box** (2026-12-07, the Mk I heavy tank; user: "the web version somehow looks
+  to have more contrast/detail compared to the preview"). Sketchfab draws a model's glTF occlusion map - the dark in the
+  grooves between track links, under overlapping plates, round rivets - and the game takes the colour texture alone, so
+  that depth was lost. Ticked, the bake multiplies every material's occlusion map (its red channel) into the colour before
+  the atlas is packed: colour x (1 - s + s x ao), with **Occlusion strength** s (default 1). The extracted files are left
+  as they are, so a re-bake never applies it twice. GLB and glTF sources (a re-bake with the Model file empty reads the
+  source of the extraction on disk); the Console names each material it darkened and each it left (no map, another UV
+  set, a texture transform, an FBX source). It darkens the model overall: lower the strength or raise Albedo brightness.
+  Saved per model (`bakeOcclusion`, `occlusionStrength`); an entry saved before it reads off.
+
 - **Model Factory: a "Solid atlas (ignore texture alpha)" box** (2026-12-06, the Mk I heavy tank; user: "could you make this
   a checkbox?"). The game draws a texture's alpha as see-through, and the bake keeps a source texture's alpha whenever more
   than 1% of it is not opaque. The Mk I's track texture carries alpha it never meant as transparency (a glTF cut-out at 0.3
