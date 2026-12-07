@@ -270,21 +270,28 @@ public static partial class GlbDisconnectedParts
 
         public int Count(int accessorIndex) => Resolve(accessorIndex).Count;
 
-        // The accessor's declared min/max (glTF requires them on POSITION), widened into min/max; false when absent or
-        // not three finite numbers each. Read from the JSON, so a child that indexes its parent's buffer costs nothing.
-        public bool WidenByDeclaredBounds(int accessorIndex, double[] min, double[] max)
+        // The extent of every position the accessor holds, widened into min/max. MEASURED, not the declared min/max
+        // (review of PR #351): those are the stored integers of a quantized accessor (+-32767 for a normalized SHORT
+        // whose positions decode to at most 1), and a writer's finite junk (1e30) would have put every vertex in one
+        // weld cell. Decoded exactly as Position decodes a vertex; non-finite positions are skipped. Cached per accessor,
+        // so the children a Split cut out of one buffer measure it once per reader.
+        readonly Dictionary<int, double[]> extents = new Dictionary<int, double[]>();
+        public void WidenByExtent(int accessorIndex, double[] min, double[] max)
         {
-            var a = accessorIndex >= 0 && accessorIndex < accessors.Count ? accessors[accessorIndex] as JObject : null;
-            if (!(a?["min"] is JArray lo) || !(a["max"] is JArray hi) || lo.Count != 3 || hi.Count != 3) return false;
-            var l = new double[3]; var h = new double[3];
-            for (int i = 0; i < 3; i++)
+            if (!extents.TryGetValue(accessorIndex, out double[] e))
             {
-                if (lo[i].Type != JTokenType.Float && lo[i].Type != JTokenType.Integer || hi[i].Type != JTokenType.Float && hi[i].Type != JTokenType.Integer) return false;
-                l[i] = lo[i].Value<double>(); h[i] = hi[i].Value<double>();
-                if (double.IsNaN(l[i]) || double.IsInfinity(l[i]) || double.IsNaN(h[i]) || double.IsInfinity(h[i]) || l[i] > h[i]) return false;
+                e = new[] { double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity, double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity };
+                int count = Count(accessorIndex);
+                for (int i = 0; i < count; i++)
+                {
+                    Vec3 v = Position(accessorIndex, (uint)i);
+                    if (double.IsNaN(v.X) || double.IsInfinity(v.X) || double.IsNaN(v.Y) || double.IsInfinity(v.Y) || double.IsNaN(v.Z) || double.IsInfinity(v.Z)) continue;
+                    for (int axis = 0; axis < 3; axis++) { e[axis] = Math.Min(e[axis], v[axis]); e[axis + 3] = Math.Max(e[axis + 3], v[axis]); }
+                }
+                extents[accessorIndex] = e;
             }
-            for (int i = 0; i < 3; i++) { min[i] = Math.Min(min[i], l[i]); max[i] = Math.Max(max[i], h[i]); }
-            return true;
+            if (e[0] > e[3]) return;   // no finite position
+            for (int axis = 0; axis < 3; axis++) { min[axis] = Math.Min(min[axis], e[axis]); max[axis] = Math.Max(max[axis], e[axis + 3]); }
         }
 
         public Vec3 Position(int accessorIndex, uint index)
@@ -4734,11 +4741,12 @@ public static partial class GlbDisconnectedParts
         // THE SIZE IS THE VERTEX BUFFER'S (2026-12-07): a part a Split cut out indexes its parent's POSITION accessor,
         // and measured by its own few vertices it got finer cells than the parent the Split judged it with - a 2-triangle
         // Barbaros child read as two islands at 1.7 of its own cells, an hms_roberts child at exactly 1.0 (the Workshop
-        // golden drill's "split child not one island"). The accessor's declared extent, widened by the vertices' own
-        // (never narrower than they are), gives a child the cells its parent had; a mesh using its whole buffer is as before.
+        // golden drill's "split child not one island"). The extent of the whole POSITION accessor, measured (review of
+        // PR #351: not its declared min/max), widened by the vertices' own, gives a child the cells its parent had; a
+        // mesh using its whole buffer is as before.
         double[] wMin = (double[])min.Clone(), wMax = (double[])max.Clone();
         foreach (JToken p in primitives)
-            if ((p as JObject)?["attributes"]?["POSITION"] is JToken pa && pa.Type == JTokenType.Integer) reader.WidenByDeclaredBounds(pa.Value<int>(), wMin, wMax);
+            if ((p as JObject)?["attributes"]?["POSITION"] is JToken pa && pa.Type == JTokenType.Integer) reader.WidenByExtent(pa.Value<int>(), wMin, wMax);
         double diagonal = Math.Sqrt(Math.Pow(max[0] - min[0], 2) + Math.Pow(max[1] - min[1], 2) + Math.Pow(max[2] - min[2], 2));   // the distance merge below stays on the mesh's own
         double weldDiagonal = Math.Sqrt(Math.Pow(wMax[0] - wMin[0], 2) + Math.Pow(wMax[1] - wMin[1], 2) + Math.Pow(wMax[2] - wMin[2], 2));
         double[] epsilon = WeldCells(wMin, wMax, weldDiagonal);

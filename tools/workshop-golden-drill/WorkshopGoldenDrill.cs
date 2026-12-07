@@ -95,11 +95,14 @@ public static class WorkshopGoldenDrill
                 }
             }
             Console.WriteLine(verdict);
-            Note(progress, verdict.Split('\n')[0]);
+            if (!gate || !verdict.StartsWith("PASS ")) Note(progress, verdict.Split('\n')[0]);   // on every push, only what needs a look (the gate notes the step)
         }
         Console.WriteLine($"DONE pass={pass} fail={fail} nogolden={nogolden}{(gate ? $" notjudged={moved}" : "")} skip={skip} of {pass + fail + nogolden + moved + skip}");
         if (fail > 0) return 1;
-        if (pass + nogolden + moved == 0) return 3;
+        // NOTHING COMPARED is a SKIP, never a PASS (review of PR #351): every source re-cut since its golden (NOT JUDGED),
+        // or no golden at all (an empty or missing workshop_golden) used to exit 0 and read as "every judged source equals
+        // its golden" in the gate.
+        if (pass == 0) return 3;
         return 0;
     }
 

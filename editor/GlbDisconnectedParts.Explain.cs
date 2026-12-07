@@ -64,7 +64,11 @@ public static partial class GlbDisconnectedParts
                 islands.Add(pts);
             }
             double diagonal = Math.Sqrt(Math.Pow(max[0] - min[0], 2) + Math.Pow(max[1] - min[1], 2) + Math.Pow(max[2] - min[2], 2));
-            double[] cell = WeldCells(min, max, diagonal);
+            // the cells AnalyzeMesh judged with: sized by the whole POSITION accessor, as a split child's are (review of PR #351)
+            double[] wMin = (double[])min.Clone(), wMax = (double[])max.Clone();
+            foreach (JToken p in primitives)
+                if ((p as JObject)?["attributes"]?["POSITION"] is JToken pa && pa.Type == JTokenType.Integer) reader.WidenByExtent(pa.Value<int>(), wMin, wMax);
+            double[] cell = WeldCells(wMin, wMax, Math.Sqrt(Math.Pow(wMax[0] - wMin[0], 2) + Math.Pow(wMax[1] - wMin[1], 2) + Math.Pow(wMax[2] - wMin[2], 2)));
             double[] ulp = Enumerable.Range(0, 3).Select(axis => {
                 double magnitude = Math.Max(Math.Abs(min[axis]), Math.Abs(max[axis]));
                 return magnitude > 0 ? Math.Pow(2, Math.Floor(Math.Log(magnitude, 2)) - 23) : 0;

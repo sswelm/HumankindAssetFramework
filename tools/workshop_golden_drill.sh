@@ -79,11 +79,18 @@ ARGS=(--goldens "$(cygpath -m "$GOLDENS")" --out "$(cygpath -m "$OUT")")
 [ -z "$PROGRESS" ] || ARGS+=(--progress "$(cygpath -m "$PROGRESS")")
 [ -z "$ONLY" ] || ARGS+=(--only "$ONLY")
 ARGS+=("${GATE[@]}")
-"$TMPD/drill.exe" "${ARGS[@]}" "${SOURCES[@]}"; rc=$?
+"$TMPD/drill.exe" "${ARGS[@]}" "${SOURCES[@]}" | tee "$TMPD/drill.out"; rc=${PIPESTATUS[0]}
 echo "candidates: $OUT"
+# the last line is the one the gate log shows above its [PASS]: what was NOT compared is said there, not only in the DONE line
+DONE_LINE=$(grep -a '^DONE ' "$TMPD/drill.out" | tail -1 | tr -d '\r')
+n_of() { printf '%s\n' "$DONE_LINE" | sed -nE "s/.* $1=([0-9]+).*/\1/p"; }
+NJ=$(n_of notjudged); NG=$(n_of nogolden); NP=$(n_of pass)
+UNJ=""
+[ "${NJ:-0}" -gt 0 ] && UNJ+="; ${NJ} NOT JUDGED (re-cut since their golden: re-bless them in the Unity row)"
+[ "${NG:-0}" -gt 0 ] && UNJ+="; ${NG} without a golden"
 case "$rc" in
-  0) echo "PASS — every judged recipe source equals its golden (Workshop row outside Unity; a golden is blessed by the Unity row only)" ;;
-  3) echo "SKIP — no recipe source could be judged" ;;
+  0) echo "PASS — ${NP:-every} judged recipe source(s) equal their golden${UNJ} (Workshop row outside Unity; a golden is blessed by the Unity row only)" ;;
+  3) echo "SKIP — no recipe source was compared with a golden${UNJ}" ;;
   *) echo "FAIL — a Workshop row differs from its golden or broke an invariant (rc=$rc)" ;;
 esac
 exit "$rc"
