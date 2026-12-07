@@ -222,6 +222,9 @@ n_exit=$(grep -cE "^(JOB|FAST)	(EXIT|DIES):" "$TMPD/jobs.txt")
 t3=$(date +%s)
 tr -d '\r' < "$TMPD/s1_raw.txt" > "$TMPD/s1.txt"
 grep -E "^FAIL|^MODEL" "$TMPD/s1.txt"
+# each job a stage model leaves to Blender, BY NAME (2026-12-07: the full run counted "13 left by name" and only the
+# MODEL lines' reasons were printed, so which of the nine big recipes was left could not be told from the log)
+grep -E "^STAGE[1-5] .*: left to Blender by name" "$TMPD/s1.txt" | sed -E 's/^STAGE([1-5]) /LEFTJOB stage \1 /'
 S1=$(grep -E "^STAGES 5 jobs" "$TMPD/s1.txt" | tail -1); echo "$S1"
 [ -n "$S1" ] || { tail -5 "$TMPD/s1.txt"; echo "FAIL — vehicle_rig drill: the stage models gave no total (rc=$s1rc)"; exit 1; }
 [ "$s1rc" -eq 0 ] || { echo "FAIL — vehicle_rig drill: a stage model differs from Blender, or leaves a dumped job to it"; exit 1; }
