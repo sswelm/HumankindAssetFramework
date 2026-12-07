@@ -220,6 +220,10 @@ removes each cause, and three renders of a full circuit shaped it:
 3. *Every link is a copy of ONE complete link* of the ground run - the source band has stretches with next to no
    geometry (hidden under the side skirts), and a full circuit carries them into view.
 
+For flat bands such as the Mk I heavy tank's painted track, the template uses its cell's faces and the neighboring
+faces that overlap it. A face can span the cell even when all its vertices are outside. The baker removes the band's
+slope at each vertex's original position, then pulls overhanging vertices back to the cell ends.
+
 So the loop is cut into its molded links (the pattern's period, so a copy fits every place), the template link is
 copied onto each, every copy rides its own bone along the same belt-around-pulleys path (pins on the path, the link
 on the chord), there are no shuttles, and the clip runs one full circuit in a whole number of spin cycles: every
