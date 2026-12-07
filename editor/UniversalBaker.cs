@@ -3205,7 +3205,7 @@ public static class UniversalBaker
         return atlas;
     }
 
-    static Texture2D BuildAtlas(string resDir, string name, float brightness, float saturation, bool opaqueAlbedo = false, BakeConfig occlusion = null)
+    static Texture2D BuildAtlas(string resDir, string name, float brightness, float saturation, bool opaqueAlbedo = false, BakeConfig? occlusion = null)
     {
         // Read the extracted albedo straight off disk. With "Reuse extracted files" on, this is the modder's hand-edited
         // copy (e.g. a texture fix done in paint.net), so their edits flow into the atlas untouched.
@@ -3225,15 +3225,16 @@ public static class UniversalBaker
         {
             atlas = new Texture2D(2, 2, TextureFormat.RGBA32, false) { name = name + "_Atlas" };
             atlas.LoadImage(File.ReadAllBytes(albedo));
-            if (occlusion != null && occlusion.bakeOcclusion && occlusion.occlusionStrength > 0f)
+            if (occlusion.HasValue && occlusion.Value.bakeOcclusion && occlusion.Value.occlusionStrength > 0f)
             {
+                var oc = occlusion.Value;
                 // the one albedo: its material index from glbconv's name, else the source's only material
                 string stem = Path.GetFileNameWithoutExtension(albedo), key = stem.StartsWith(name + "_", StringComparison.Ordinal) ? stem.Substring(name.Length + 1) : stem;
-                string path = OcclusionSourcePath(occlusion, fsDir, name);
+                string path = OcclusionSourcePath(oc, fsDir, name);
                 var src = path != null && File.Exists(path) ? LoadOcclusionSource(path, name) : null;
                 int mi = BakerRules.MaterialIndexOfKey(key);
                 if (mi < 0 && src != null && (src.J["materials"] as Newtonsoft.Json.Linq.JArray)?.Count == 1) mi = 0;
-                string note = src == null ? "no source model to read the occlusion map from" : ApplyOcclusion(atlas, mi, src, occlusion.occlusionStrength, name, key);
+                string note = src == null ? "no source model to read the occlusion map from" : ApplyOcclusion(atlas, mi, src, oc.occlusionStrength, name, key);
                 if (note != null) Debug.Log($"[Factory] {name}: 'Bake ambient occlusion': {note}.");
             }
             var px = atlas.GetPixels32();

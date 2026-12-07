@@ -48,7 +48,7 @@ public class BakerRulesTests
         string baker = Read("UniversalBaker.cs"), window = Read("ModelFactoryWindow.cs"), registry = Read("ModelRegistry.cs");
         Assert.Contains("ApplyOcclusionAll(orderedAlb, cfg, fsResDir, name);", baker);                       // the animated atlas
         Assert.Contains("ApplyOcclusionAll(matList.Select((mm, i) =>", baker);                                 // the static atlas
-        Assert.Contains("if (occlusion != null && occlusion.bakeOcclusion && occlusion.occlusionStrength > 0f)", baker);   // the single texture
+        Assert.Contains("if (occlusion.HasValue && occlusion.Value.bakeOcclusion && occlusion.Value.occlusionStrength > 0f)", baker);   // the single texture
         Assert.Contains("cur.bakeOcclusion = EditorGUILayout.Toggle(", window);
         Assert.Contains("bakeOcclusion = cur.bakeOcclusion, occlusionStrength = cur.occlusionStrength,", window);              // ConfigFor
         Assert.Contains("cur.bakeOcclusion = form.bakeOcclusion; cur.occlusionStrength = form.occlusionStrength;", window);   // the Lab's save keeps it
