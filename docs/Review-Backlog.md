@@ -1820,6 +1820,11 @@ dismissed.
 - **43 links of 0.72 on the T-28** is the bone wall: 36 wheel bones leave 43 per track for 171 molded links, so every
   link is a flat piece four molded links long and the small road wheels show a polygon. Two wheels that share an
   axle line could share a bone; not built.
+- **The vehicle_rig parity drill runs at its step limit.** The seven runs before this change took 1,444 to 1,789 s
+  against `HAF_STEP_TIMEOUT` = 1,800 (Blender's share about 1,100 s, four at a time). With three fixtures added, one
+  of them a 628-frame circuit, it was killed at 1,801 s with every comparison so far equal and the C# side unfinished.
+  That fixture now runs at the wheels' pace (12 frames) and this change's parity run was made with the limit at
+  2,700 s. The default is as it was: the next fixture, or a busy machine, will meet it again.
 - **Twelve plants, ten caught** (`C:/tmp/haf-build/t28/tread/plants.py`, one line each in the C# rules and the
   argument builder). Not caught, both in the roller rule: the limit to TOP rollers (no fixture has a sprocket, idler
   or road-wheel circle with a turn over half a round, so nothing shows what the limit protects) and the guard that

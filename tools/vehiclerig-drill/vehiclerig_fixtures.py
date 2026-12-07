@@ -147,7 +147,7 @@ Stage 3 (step (d), part d3: the turret, the gun assembly, the trails):
   fx_links_pace      rigid links under treadpace=wheels (the recipe's treadFollowWheels, 2026-12-07): the loop in the whole number of
                      spin cycles nearest the drive wheel's rim travel, where the speed dial counts quarter molded links
   fx_links_roller / fx_r_tracks_hybrid_roller  a return roller per side whose top lies under the line between its neighbours' band
-                     tops, on rigid links and on the conveyor: left out of the belt path (it made a loop of links round itself)
+                     tops, on rigid links (at the wheels' pace) and on the conveyor: left out of the belt path (it made a loop of links round itself)
   fx_r_tracks_hybrid the rigid-links fixtures' pitched belts (120 stations: a link pitch IS found) on the conveyor, no treadmode: the
                      link cells - a bone per wrap cell, a shuttle bone per straight run, the nine carriers removed; the cell
                      clamp; every link bone keyed on every frame along the measured path
@@ -735,8 +735,9 @@ def rigid_tread_fixtures(out, models):
             recipe(out, key, r.write(models, key), parts, frames=4)
             continue
         if key == "fx_links_roller":
-            # rigid links with that roller: a job of the stage comparison only
-            recipe(out, key, r.write(models, key), parts, treadMode=1, frames=4)
+            # rigid links with that roller: a job of the stage comparison only. At the wheels' pace, which makes its circuit 12
+            # frames where the dial's makes it 628 (the drill ran 1,801 s against a step limit of 1,800 with the long one)
+            recipe(out, key, r.write(models, key), parts, treadMode=1, frames=4, treadFollowWheels=True)
             continue
         if key == "fx_links_pace":
             # rigid links at the wheels' pace (treadpace=wheels): a job of the stage comparison only
