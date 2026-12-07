@@ -220,6 +220,11 @@ removes each cause, and three renders of a full circuit shaped it:
 3. *Every link is a copy of ONE complete link* of the ground run - the source band has stretches with next to no
    geometry (hidden under the side skirts), and a full circuit carries them into view.
 
+A template is CLEAN since 2026-12-07 (the Mk I heavy tank, a flat band with painted plates that came out as tiles with gaps
+and a 4-degree tilt): it takes its cell's faces and its two neighbours', keeps those reaching inside the cell, takes the
+band's own slope against the path out, and pulls every vertex back to the cell's two ends - so every copy spans its link
+exactly, whatever the triangulation at the cut.
+
 So the loop is cut into its molded links (the pattern's period, so a copy fits every place), the template link is
 copied onto each, every copy rides its own bone along the same belt-around-pulleys path (pins on the path, the link
 on the chord), there are no shuttles, and the clip runs one full circuit in a whole number of spin cycles: every

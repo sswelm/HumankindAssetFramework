@@ -22,6 +22,42 @@ using System.Collections.Generic;
 
 public static partial class VehicleProbe
 {
+    /// <summary>normals_calc_verts of a polygon mesh (BlenderVertexNormals' polygon twin): per vertex its faces in index order (a face
+    /// as often as it holds the vertex), each face normal weighted by the angle at the vertex's FIRST corner in that face (between
+    /// the directions to the previous and the next corner, safe_acos_approx), summed in float32 and normalized; a vertex of no
+    /// face points along its position. P has as many vertices as the mesh (3 floats each).</summary>
+    internal static float[] PolygonVertexNormals(float[] P, int[] cornerVerts, int[] faceOffsets, float[] FN)
+    {
+        int nv = P.Length / 3, nf = faceOffsets.Length - 1, nc = cornerVerts.Length;
+        var faceOf = new int[nc];
+        for (int f = 0; f < nf; f++) for (int c = faceOffsets[f]; c < faceOffsets[f + 1]; c++) faceOf[c] = f;
+        var offsets = new int[nv + 1];
+        for (int c = 0; c < nc; c++) offsets[cornerVerts[c] + 1]++;
+        for (int v = 0; v < nv; v++) offsets[v + 1] += offsets[v];
+        var fill = (int[])offsets.Clone(); var vf = new int[nc];
+        for (int c = 0; c < nc; c++) vf[fill[cornerVerts[c]]++] = faceOf[c];   // the corners in order: each vertex's faces ascending
+        var res = new float[nv * 3];
+        for (int v = 0; v < nv; v++)
+        {
+            float sx = 0f, sy = 0f, sz = 0f;
+            if (offsets[v] == offsets[v + 1]) { sx = P[v * 3]; sy = P[v * 3 + 1]; sz = P[v * 3 + 2]; }
+            else for (int at = offsets[v]; at < offsets[v + 1]; at++)
+            {
+                int f = vf[at], begin = faceOffsets[f], end = faceOffsets[f + 1];
+                int c = begin; while (cornerVerts[c] != v) c++;   // face_find_corner_from_vert: the first corner of the vertex
+                int vp = cornerVerts[c == begin ? end - 1 : c - 1], vn = cornerVerts[c + 1 == end ? begin : c + 1];
+                float pdx = (float)(P[vp * 3] - P[v * 3]), pdy = (float)(P[vp * 3 + 1] - P[v * 3 + 1]), pdz = (float)(P[vp * 3 + 2] - P[v * 3 + 2]);
+                float ndx = (float)(P[vn * 3] - P[v * 3]), ndy = (float)(P[vn * 3 + 1] - P[v * 3 + 1]), ndz = (float)(P[vn * 3 + 2] - P[v * 3 + 2]);
+                Normalize3(ref pdx, ref pdy, ref pdz); Normalize3(ref ndx, ref ndy, ref ndz);
+                float factor = SafeAcosApprox(Dot3(pdx, pdy, pdz, ndx, ndy, ndz));
+                sx = (float)(sx + (float)(FN[f * 3] * factor)); sy = (float)(sy + (float)(FN[f * 3 + 1] * factor)); sz = (float)(sz + (float)(FN[f * 3 + 2] * factor));
+            }
+            Normalize3(ref sx, ref sy, ref sz);
+            res[v * 3] = sx; res[v * 3 + 1] = sy; res[v * 3 + 2] = sz;
+        }
+        return res;
+    }
+
     /// <summary>normal_calc_ngon over every polygon: corners in face order, Newell's sum starting from the last corner.</summary>
     internal static float[] PolygonFaceNormals(float[] P, int[] cornerVerts, int[] faceOffsets)
     {
@@ -273,8 +309,18 @@ public static partial class VehicleProbe
         var FN = PolygonFaceNormals(P, cornerVerts, faceOffsets);
         if (custom == null)
         {
-            bool all = true;
-            for (int f = 0; f < nf; f++) if (!sharpFace[f]) { all = false; break; }
+            bool all = true, anySharp = false;
+            for (int f = 0; f < nf; f++) { if (!sharpFace[f]) all = false; else anySharp = true; }
+            // Mesh::normals_domain() is POINT when no face and no edge is sharp (and no custom normals): every corner takes its VERTEX's
+            // normal (normals_calc_verts over every face at the vertex). The fan walk gives the same only where one fan meets the vertex;
+            // at a bow-tie vertex (two sheets touching in one point - the Mk I heavy tank's rigid links, 2026-12-06) it gives each fan
+            // its own normal and the export split the vertex where Blender's kept one.
+            if (!anySharp && (sharpEdges == null || sharpEdges.Count == 0))
+            {
+                var VN = PolygonVertexNormals(P, cornerVerts, faceOffsets, FN);
+                for (int c = 0; c < nc; c++) { int v = cornerVerts[c]; cn[c * 3] = VN[v * 3]; cn[c * 3 + 1] = VN[v * 3 + 1]; cn[c * 3 + 2] = VN[v * 3 + 2]; }
+                return cn;
+            }
             if (all && (sharpEdges == null || sharpEdges.Count == 0))
             {
                 for (int f = 0; f < nf; f++) for (int c = faceOffsets[f]; c < faceOffsets[f + 1]; c++) { cn[c * 3] = FN[f * 3]; cn[c * 3 + 1] = FN[f * 3 + 1]; cn[c * 3 + 2] = FN[f * 3 + 2]; }

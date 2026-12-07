@@ -5,6 +5,21 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Vehicle Lab: Rigid links fill every link exactly** (2026-12-07, the Mk I heavy tank; user: "the tracks look lightly
+  angled - in the original model they look interlocked", "I can look through the caterpillar"). Every link is a copy of one
+  template link, and the template was the faces whose centre lies in its cell: a face across a cell end stuck out past one
+  end and was missing at the other, so on a flat band with painted plates the copies came out as tiles with gaps between them
+  and ragged ends, each tilted 4 degrees (the band's slope against the smoothed path). Molded links hid it: the cut falls in
+  their gaps. The template now takes its cell's faces and its two neighbours', keeps those reaching inside the cell, takes
+  the band's own slope out and pulls every vertex back to the cell's two ends - every copy spans its link exactly, and the
+  Console names it: `rigid template cell N: ... slope ... levelled, ... vertex(es) pulled to the ends`. On the Mk I the
+  top-run links went from 3.8-4.2 to under 0.5 degrees against the path, the gaps closed, at about 5% more faces.
+  Re-Generate a rigid-links tread to pick it up.
+- **C# Generate: a mesh with no sharp face or edge gets Blender's vertex normals** (2026-12-07). Blender gives every corner
+  its vertex's normal when no face and no edge is sharp; the C# walked the corner fans, the same thing except where two
+  sheets touch in one vertex. The Mk I's rigid links have one such vertex per link, and the C# export split each where
+  Blender's kept one (a byte difference the parity drill caught on the user's recipes; no visible change).
+
 - **Vehicle Lab: a Secondary wheel role** (2026-12-06, the Mk I heavy tank; user: "an extra group called secondary wheel,
   which rotate like a wheel but are ignored for the track"; "also very useful for half tracks"). A tread takes the frontmost
   wheel on its side as its sprocket and the rearmost as its idler. The Mk I's steering tail wheels stand a metre behind its

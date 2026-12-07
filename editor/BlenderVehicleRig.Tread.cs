@@ -722,8 +722,14 @@ public static partial class BlenderVehicleRig
         var vcell = new Dictionary<int, int>();
         for (int q = 0; q < kph; q++)
         {
-            if (!facesOf.TryGetValue(tj * kph + q, out var src) || src.Count == 0) continue;
-            int sci = tj * kph + q; double sc0 = fSc0[sci]; var near0 = fNear[sci];
+            if (!facesOf.TryGetValue(tj * kph + q, out var ownList) || ownList.Count == 0) continue;
+            // A CLEAN CELL (vehicle_rig.py, 2026-12-06): the template takes its cell's faces and its two neighbours', keeps those reaching
+            // inside the cell, levels the band's own slope and pulls every vertex back to the cell's two ends - every copy spans its cell exactly
+            int sci = tj * kph + q; double sc0 = fSc0[sci];
+            var src = new List<int>();
+            foreach (int cq in new[] { ((sci - 1) % NC + NC) % NC, sci, (sci + 1) % NC }) if (facesOf.TryGetValue(cq, out var cl)) src.AddRange(cl);
+            var near0 = new List<int>();
+            for (int m = 0; m < M; m++) if (Math.Abs(PyMod(S[m] - sc0 + 0.5 * L, L) - 0.5 * L) <= 2.5 * cellL) near0.Add(m);
             var local = new List<(int v, double ds, double hv)>(); var seen = new HashSet<int>();
             foreach (int f in src)
             {
@@ -741,6 +747,29 @@ public static partial class BlenderVehicleRig
                     local.Add((v, ds, Dot(rel, new[] { -tp[2], 0f, tp[0] })));
                 }
             }
+            // the faces reaching inside the cell (a vertex strictly between its ends) and every face of the cell itself
+            var own = new HashSet<int>(ownList); var dsOf = new Dictionary<int, double>(); foreach (var (v, ds, _) in local) dsOf[v] = ds;
+            src = src.Where(f =>
+            {
+                if (own.Contains(f)) return true;
+                var fl = new List<int>(); bm.LoopsOfFace(f, fl);
+                return fl.Any(l => Math.Abs(dsOf[bm.LV[l]]) < hl);
+            }).ToList();
+            var keptVerts = new HashSet<int>();
+            foreach (int f in src) { var fl = new List<int>(); bm.LoopsOfFace(f, fl); foreach (int l in fl) keptVerts.Add(bm.LV[l]); }
+            local = local.Where(x => keptVerts.Contains(x.v)).ToList();
+            // LEVEL: the band's own slope against the path, fitted over the vertices inside the cell (Python's sum: PySum)
+            var ins = local.Where(x => Math.Abs(x.ds) <= hl).ToList();
+            double slope = 0.0;
+            if (ins.Count > 0)
+            {
+                double mds = PySum(ins.Select(x => x.ds)) / ins.Count, mhv = PySum(ins.Select(x => x.hv)) / ins.Count;
+                double sxx = PySum(ins.Select(x => (x.ds - mds) * (x.ds - mds)));
+                slope = sxx > 1e-12 ? PySum(ins.Select(x => (x.ds - mds) * (x.hv - mhv))) / sxx : 0.0;
+            }
+            local = local.Select(x => { double dsc = Math.Max(-hl, Math.Min(hl, x.ds)); return (x.v, dsc, x.hv - slope * dsc); }).ToList();
+            log.Add("VEHICLE tread '" + o.Name + "' rigid template cell " + sci + ": " + src.Count + " face(s) of cells " + (((sci - 1) % NC + NC) % NC) + ".." + ((sci + 1) % NC)
+                    + ", slope " + Py(slope, 4) + " levelled, " + local.Count(x => Math.Abs(x.ds) >= hl) + " vertex(es) pulled to the ends");
             for (int j = 0; j < nl; j++)
             {
                 int ci = j * kph + q;

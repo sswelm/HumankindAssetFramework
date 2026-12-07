@@ -3340,10 +3340,18 @@ for o in objs:
                 _orig_verts = list(_bm.verts)
                 _vcell = {}
                 for _q in range(_kph):
-                    _src = _faces_of.get(_tj * _kph + _q, [])
-                    if not _src:
+                    if not _faces_of.get(_tj * _kph + _q):
                         continue
-                    _sc0, _mid0, _dc0, _nc0, _near0, _ = _frame_of[_tj * _kph + _q]
+                    _tc = _tj * _kph + _q
+                    # A CLEAN CELL (2026-12-06, the Mk I heavy tank: a flat band with painted plates came out as tiles with
+                    # gaps between them, ragged ends and a 4-degree tilt). The faces whose CENTRE lies in the cell do not fill
+                    # it: a face across a cell end sticks out past one end and is missing at the other, so neighbouring
+                    # copies neither meet nor match - on molded links the cut lands in the gaps between links and hides it.
+                    # So the template takes its cell's faces AND its neighbours', keeps every face reaching inside the cell,
+                    # and below pulls each vertex back to the cell's two ends: every copy spans the cell exactly.
+                    _src = [_f for _cq in ((_tc - 1) % _NC, _tc, (_tc + 1) % _NC) for _f in _faces_of.get(_cq, [])]
+                    _sc0, _mid0, _dc0, _nc0, _near0, _ = _frame_of[_tc]
+                    _near0 = [_m for _m in range(_M) if abs(((_S[_m] - _sc0 + 0.5 * _L) % _L) - 0.5 * _L) <= 2.5 * _cellL]   # the neighbours' vertices too
                     # the template cell's vertices in path coordinates: along the path from the cell's centre, above it
                     _local = {}
                     for _f in _src:
@@ -3361,6 +3369,25 @@ for o in objs:
                             _rel = Vector((_v.co.x - _pts[_bmi].x, 0.0, _v.co.z - _pts[_bmi].z))
                             _ds = ((_S[_bmi] + _rel.dot(_tp) - _sc0 + 0.5 * _L) % _L) - 0.5 * _L
                             _local[_v] = (_ds, _rel.dot(Vector((-_tp.z, 0.0, _tp.x))))
+                    # the faces reaching inside the cell (a vertex strictly between its ends); the rest lie wholly beyond
+                    # (and every face of the cell itself, whose centre is inside: a face longer than the cell spans both ends)
+                    _own = set(_faces_of.get(_tc, []))
+                    _src = [_f for _f in _src if _f in _own or any(abs(_local[_v][0]) < _hl for _v in _f.verts)]
+                    _kept = set(_src)
+                    _local = {_v: _dh for _v, _dh in _local.items() if any(_f in _kept for _f in _v.link_faces)}
+                    # LEVEL: the band's own slope against the path, fitted over the vertices inside the cell, is taken out
+                    # (a template whose surface rose 4 degrees along the smoothed path laid every copy 4 degrees tilted)
+                    _ins = [_dh for _dh in _local.values() if abs(_dh[0]) <= _hl]
+                    _slope = 0.0
+                    if _ins:
+                        _mds = sum(_d for _d, _h in _ins) / len(_ins); _mhv = sum(_h for _d, _h in _ins) / len(_ins)
+                        _sxx = sum((_d - _mds) * (_d - _mds) for _d, _h in _ins)
+                        _slope = sum((_d - _mds) * (_h - _mhv) for _d, _h in _ins) / _sxx if _sxx > 1e-12 else 0.0
+                    for _v, (_ds, _hv) in list(_local.items()):
+                        _dsc = max(-_hl, min(_hl, _ds))   # the cell's ends: a face across one ends on it
+                        _local[_v] = (_dsc, _hv - _slope * _dsc)
+                    print("VEHICLE tread '%s' rigid template cell %d: %d face(s) of cells %d..%d, slope %.4f levelled, %d vertex(es) pulled to the ends"
+                          % (o.name, _tc, len(_src), (_tc - 1) % _NC, (_tc + 1) % _NC, _slope, sum(1 for _d, _h in _local.values() if abs(_d) >= _hl)))
                     for _j in range(_nl):
                         _ci = _j * _kph + _q
                         _dup = _bml.ops.duplicate(_bm, geom=_src)
