@@ -5,6 +5,21 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Model Factory: a "Bake surface detail" box** (2026-12-07, the Mk I heavy tank; user: "the web version somehow looks
+  to have more contrast/detail compared to the preview", "making it look more like this"). Sketchfab draws a model with its
+  ambient-occlusion map, its normal map and its metal reflections; the game takes the colour texture alone, so the same
+  model looked flat and washed out. Ticked, the bake paints the three into every material's colour before the atlas is
+  packed, each with its own strength (0 = off, 1 = default):
+  - **Occlusion**: the occlusion map darkens grooves, gaps and the undersides of overlapping parts. The dial scales the material's own occlusion strength.
+  - **Relief (normal map)**: the normal map lit from the upper front - an edge facing the light brightens, one facing away
+    darkens, a flat surface stays as it is. The light is fixed in the texture: it reads as surface detail, not as the sun.
+  - **Metal sheen**: where the metal map says shiny bare metal (tracks, barrels), the colour is pulled toward a silver grey.
+  The maps come from the GLB/glTF used to extract the albedo, including the prepared material order for static models.
+  A re-bake with the Model file empty uses the recorded extraction source when it is still available and current.
+  The bake preserves dark detail in shaded atlas cells and leaves the extracted textures untouched. The Console lists
+  the maps it applied and gives a reason when it skips a map or cannot verify the source. These settings are saved per
+  model and default to off for older entries.
+
 - **Vehicle Lab: Rigid links fill every link exactly** (2026-12-07, the Mk I heavy tank; user: "the tracks look lightly
   angled - in the original model they look interlocked", "I can look through the caterpillar"). Every link is a copy of one
   template link, and the template was the faces whose centre lies in its cell: a face across a cell end stuck out past one

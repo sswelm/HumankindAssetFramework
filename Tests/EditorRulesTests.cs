@@ -20,6 +20,70 @@ public class BakerRulesTests
         Assert.False(BakerRules.KeepsAlpha(true, 2, 100));
     }
 
+    // "Bake ambient occlusion" (2026-12-07, the Mk I heavy tank): glbconv names an extracted albedo by its glTF material index, and
+    // the occlusion multiplies each channel by (1 - s + s x ao/255).
+    [Fact]
+    public void An_extracted_albedos_key_names_its_material_and_the_occlusion_darkens_by_the_strength()
+    {
+        Assert.Equal(0, BakerRules.MaterialIndexOfKey("mat0_GB_Mark_I_track_mtr"));
+        Assert.Equal(12, BakerRules.MaterialIndexOfKey("mat12_hull"));
+        Assert.Equal(-1, BakerRules.MaterialIndexOfKey("matnone_x"));      // glbconv's "matnone" for a part without material
+        Assert.Equal(-1, BakerRules.MaterialIndexOfKey("GB_Mark_I_mtr"));  // the single-albedo naming carries no index
+        Assert.Equal(-1, BakerRules.MaterialIndexOfKey(null));
+        Assert.Equal(200, BakerRules.Occlude(200, 255, 1f));                // open: untouched
+        Assert.Equal(100, BakerRules.Occlude(200, 128, 1f));                // half-occluded at full strength: 200 x 128/255 = 100.4
+        Assert.Equal(150, BakerRules.Occlude(200, 128, 0.5f));              // half strength: 200 x (0.5 + 0.5 x 0.502) = 150.2
+        Assert.Equal(0, BakerRules.Occlude(200, 0, 1f));
+        Assert.Equal(200, BakerRules.Occlude(200, 0, 0f));                  // strength 0: off
+        Assert.Equal(0, BakerRules.Occlude(200, 0, 7f));                    // the strength is clamped to 1
+    }
+
+    // The relief (the normal map lit from the upper front) leaves a flat normal alone, brightens a texel leaning toward the light and
+    // darkens one leaning away; the sheen pulls shiny metal toward a silver grey (217) and leaves rough or non-metal texels alone.
+    [Fact]
+    public void The_relief_leaves_flat_normals_alone_and_the_sheen_only_touches_shiny_metal()
+    {
+        Assert.Equal(1.0, BakerRules.ReliefFactor(128, 128, 255, 1f, 1f), 2);            // (0, 0, 1) as stored: flat (128 is 0.004 off zero)
+        double toward = BakerRules.ReliefFactor(200, 210, 200, 1f, 1f), away = BakerRules.ReliefFactor(60, 50, 200, 1f, 1f);
+        Assert.True(toward > 1.02 && toward <= 1.11, "toward the light: " + toward);     // at most 1 + 0.6 x (1 - flat.L)
+        Assert.True(away < 0.85 && away >= 0.5, "away from the light: " + away);         // at least 1 - 0.6 x flat.L
+        Assert.Equal(1.0, BakerRules.ReliefFactor(60, 50, 200, 1f, 0f));                 // strength 0: off
+        Assert.True(BakerRules.ReliefFactor(60, 50, 200, 0.5f, 1f) > away);              // the map's own scale halves the lean
+        Assert.Equal(1.0, BakerRules.ReliefFactor(128, 128, 128, 0f, 1f), 2);            // a zero-length normal counts as flat
+        Assert.Equal(100, BakerRules.Scale(100, 1.0)); Assert.Equal(255, BakerRules.Scale(200, 2.0)); Assert.Equal(51, BakerRules.Scale(100, 0.507));
+
+        Assert.Equal(100, BakerRules.Sheen(100, 0, 0, 1f));        // no metal: untouched
+        Assert.Equal(100, BakerRules.Sheen(100, 255, 255, 1f));    // rough metal: untouched
+        Assert.Equal(141, BakerRules.Sheen(100, 255, 0, 1f));      // shiny metal: 100 x 0.65 + 0.35 x 217 = 140.95
+        Assert.Equal(120, BakerRules.Sheen(100, 255, 0, 0.5f));    // half strength: 100 x 0.825 + 0.175 x 217 = 120.475
+        Assert.Equal(100, BakerRules.Sheen(100, 255, 0, 0f));
+    }
+
+    [Fact]
+    public void Every_atlas_path_runs_the_surface_detail_pass_and_the_Factory_keeps_the_box_and_its_dials()
+    {
+        var dir = new System.IO.DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "editor", "UniversalBaker.cs"))) dir = dir.Parent;
+        Assert.NotNull(dir);
+        string Read(string f) => System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", f));
+        string baker = Read("UniversalBaker.cs"), window = Read("ModelFactoryWindow.cs"), registry = Read("ModelRegistry.cs");
+        Assert.Contains("ApplySurfaceDetailAll(orderedAlb, cfg, animatedDetail, name);", baker);                   // the animated atlas
+        Assert.Contains("ApplySurfaceDetail(albs[i], DetailMaterialIndex(staticDetail", baker);                             // the static atlas
+        Assert.Contains("ApplySurfaceDetail(atlas, mi, detail, cfg, name, key);", baker);                           // the single texture
+        Assert.Contains("cur.bakeSurfaceDetail = EditorGUILayout.Toggle(", window);
+        foreach (string f in new[] { "occlusionStrength", "reliefStrength", "sheenStrength" })
+        {
+            Assert.Contains("cur." + f + " = EditorGUILayout.Slider(", window);                                // its slider
+            Assert.Contains(f + " = cur." + f + ",", window);                                                  // ConfigFor: the entry into the bake
+            Assert.Contains("cur." + f + " = form." + f + ";", window);                                        // the Lab's save keeps it
+            Assert.Contains("public float " + f + " = 1f;", registry);
+            Assert.Contains("cfg." + f + " > 0f", baker);                                                      // 0 switches that part off
+        }
+        Assert.Contains("bakeSurfaceDetail = cur.bakeSurfaceDetail,", window);
+        Assert.Contains("cur.bakeSurfaceDetail = form.bakeSurfaceDetail;", window);
+        Assert.Contains("public bool bakeSurfaceDetail = false;", registry);   // an entry saved before the box reads off
+    }
+
     // Every alpha decision of the bake goes through the rule with the entry's box - the static and animated multi-material atlases
     // and the single-texture one - and the Factory draws the box, hands it to the bake and keeps it when the Lab saves.
     [Fact]
@@ -31,9 +95,9 @@ public class BakerRulesTests
         string Read(string f) => System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", f));
         string baker = Read("UniversalBaker.cs"), window = Read("ModelFactoryWindow.cs");
         Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(baker, @"if \(BakerRules\.KeepsAlpha\(cfg\.opaqueAlbedo, tr, seen\)\) srcHasAlpha = true;").Count);
-        Assert.Contains("bool srcHasAlpha = BakerRules.KeepsAlpha(opaqueAlbedo, tr, seen);", baker);
+        Assert.Contains("bool srcHasAlpha = BakerRules.KeepsAlpha(cfg.opaqueAlbedo, tr, seen);", baker);
         Assert.DoesNotContain("tr > seen / 100", baker);   // no alpha decision left outside the rule
-        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(baker, @"BuildAtlas\(resDir, name, cfg\.albedoBrightness, cfg\.albedoSaturation, cfg\.opaqueAlbedo\)").Count);
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(baker, @"BuildAtlas\(resDir, name, cfg, (?:animatedDetail, preferCanonical: true|staticDetail)\)").Count);
         Assert.Contains("cur.opaqueAlbedo = EditorGUILayout.Toggle(", window);
         Assert.Contains("opaqueAlbedo = cur.opaqueAlbedo,", window);              // ConfigFor: the entry into the bake
         Assert.Contains("cur.opaqueAlbedo = form.opaqueAlbedo;", window);        // RebaseLabOwnedOnRegistry: the Factory owns it

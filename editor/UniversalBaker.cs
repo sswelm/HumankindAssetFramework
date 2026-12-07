@@ -3,6 +3,7 @@
 // size, normals mode, smoothing angle, conversion grid) and bakes an Amplitude Skeleton (+ atlas) for the runtime
 // UniversalInject patch. Generalizes StealthCruiserModel; every "thing we did to make it work" is a parameter here.
 
+using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -33,6 +34,8 @@ public struct BakeConfig
     public bool    heightUV;        // true = override UVs with U=length, V=height so a vertical-gradient albedo maps by height (black skirt low, grey hull high)
     public float   albedoBrightness; // multiply the baked atlas RGB (1 = unchanged). >1 lifts a dark skin — the injection path ships FLAT albedo (donor PBR neutralized), so shiny/dark models read muddy in-game; this compensates at bake time
     public float   albedoSaturation; // scale colour vividness around per-pixel luminance (1 = unchanged, 0 = greyscale, >1 = punchier). Fixes desaturated albedos (game lighting can't add colour back)
+    public bool    bakeSurfaceDetail; // the Factory's "Bake surface detail": each material's glTF occlusion, normal and metal maps baked into its albedo before packing
+    public float   occlusionStrength, reliefStrength, sheenStrength; // 0..1 each (BakerRules.Occlude / ReliefFactor / Sheen); 0 = that part off
     public bool    opaqueAlbedo;     // the Factory's "Solid atlas (ignore texture alpha)": the atlas is opaque whatever alpha the source albedos carry (BakerRules.KeepsAlpha)
     public bool    keepBlack;        // MULTI-MATERIAL only: skip the near-black->grey remap so an intentionally black material (glossy canopy, dark cockpit) stays black. Default false = neutralize (hides UV dead-zones / packing gaps)
     public MaterialMode materialMode; // Auto/Single/Multi atlas mode. The animated path uses this to decide single vs packed multi-material atlas (previously animated was always single).
@@ -617,6 +620,8 @@ public static class UniversalBaker
             // so a hand-edited texture survives geometry re-slims. A missing albedo is always (re)extracted.
             if (cfg.keepTexture && File.Exists(albedoOut))
             { Debug.Log($"[Factory] {name}: keeping the existing extracted albedo (hand-edit protection)."); albedoOut = ""; }
+            string albedoStamp = Path.Combine(fsDir, name + ".albedo.src");
+            DateTime oldAlbedoTime = File.Exists(albedoOut) ? File.GetLastWriteTimeUtc(albedoOut) : DateTime.MinValue;
             bool keepMats = cfg.materialMode != MaterialMode.Single;   // Auto/Multi keep the material slots so the atlas step can pack them (Single collapses to 1, the old default)
             // state roles for rig_anim's argv[9]: "move=<clip>[;after=<clip>]" — one shared rest, one FBX per role
             string stateRoles = RigAnimStateRoles(cfg);
@@ -693,6 +698,11 @@ public static class UniversalBaker
                 return Fail(LastRigAnimError.Length > 0
                     ? "Blender animated slim failed: " + LastRigAnimError
                     : "Blender animated slim failed (see console). Is the model rigged with the named animation clip(s)?");
+            if (File.Exists(albedoOut) && File.GetLastWriteTimeUtc(albedoOut) != oldAlbedoTime)
+            {
+                try { File.WriteAllText(albedoStamp, DetailStamp(cfg.modelFile)); }
+                catch (IOException e) { Debug.LogWarning($"[Factory] {name}: could not record the extracted albedo's source ({e.Message})."); }
+            }
             AssetDatabase.Refresh();   // the role folders are new on disk — let Unity discover them before importing
             try { File.WriteAllText(slimArgsFull, rigFellBack ? slimArgsKeyFallback : slimArgsKey); } catch { }   // restore the success stamp only after the slim completes (the fallback key when the port declined)
         }
@@ -781,8 +791,7 @@ public static class UniversalBaker
             // the Cloth submesh never got an atlas rect (sail sampled Bark / unmapped grey). Stamp the extraction
             // with its source path+mtime and re-extract on any mismatch.
             string stampPath = mtlPath + ".src";
-            string stamp = cfg.modelFile.Replace('\\', '/') + "|" + File.GetLastWriteTimeUtc(cfg.modelFile).Ticks
-                + "|" + HafModelLoader.CacheRevision;
+            string stamp = DetailStamp(cfg.modelFile) + "|" + HafModelLoader.CacheRevision;
             // FRESHNESS BY STAMP, PRESENCE BY EITHER SHAPE (review finding 2, 2026-09-07). glbconv writes an MTL
             // only for MULTI-material sources, so the old "MTL exists and is newer" freshness test read PERMANENTLY
             // stale for a 1-material GLB — the hygiene below then deleted <name>_albedo.png and re-ran glbconv on
@@ -817,6 +826,9 @@ public static class UniversalBaker
                 // already deleted every extracted albedo, so continuing from here bakes a flat-grey atlas and
                 // reports SUCCESS — the old warning even promised a "single atlas" fallback whose inputs were
                 // just deleted. Silent wrong output is the one failure class this project does not tolerate.
+                // glbconv supersedes the rig's canonical albedo and its provenance.
+                string singleStamp = Path.Combine(fsResDir, name + ".albedo.src");
+                if (File.Exists(singleStamp)) DeleteWithMeta(singleStamp);
                 string extractionSource = cfg.modelFile, temporaryFbxGlb = null;
                 try
                 {
@@ -852,6 +864,28 @@ public static class UniversalBaker
             Debug.LogWarning($"[Factory] {name}: the extraction lists {orderedAlb.Count} materials but Material mode is " +
                              "Single — baking ONE atlas that every part samples whole. If parts come out mis-coloured, " +
                              "set Material mode to Multi (or Auto) and re-bake.");
+
+        DetailSource animatedDetail = null;
+        bool[] animatedShaded = null;
+        if (DetailAsked(cfg))
+        {
+            string mtlStamp = Path.Combine(fsResDir, name + ".mtl.src");
+            string stamp = Path.Combine(fsResDir, name + ".albedo.src");
+            // Auto with one material can use the glbconv extraction, which stamps even without an MTL.
+            if (multiMat || (!File.Exists(stamp) && cfg.materialMode != MaterialMode.Single)) stamp = mtlStamp;
+            string detailPath;
+            if (multiMat || File.Exists(stamp))
+                detailPath = StampedDetailSource(stamp, cfg.modelFile, name);
+            else if (cfg.keepTexture)
+            {
+                detailPath = null;
+                Debug.LogWarning($"[Factory] {name}: 'Bake surface detail' could not identify the source of the kept albedo.");
+            }
+            else
+                detailPath = string.IsNullOrWhiteSpace(cfg.modelFile) ? CachedSourcePath(slimArgsFull) : cfg.modelFile;
+            if (!string.IsNullOrEmpty(detailPath)) animatedDetail = LoadDetailSource(detailPath, name);
+            if (multiMat && animatedDetail != null) animatedShaded = ApplySurfaceDetailAll(orderedAlb, cfg, animatedDetail, name);
+        }
 
         Lap("1) rig slim (in process or Blender) + role imports");
         // --- 2) import the rig: the FBX through Unity's ModelImporter (Generic rig, animation, the Scale Factor), or the GLB
@@ -947,8 +981,8 @@ public static class UniversalBaker
         //        (fsResDir / orderedAlb / multiMat were computed up front so the importer could gate tangent-stripping.) ---
         List<Mesh> previewMeshes = null;
         Texture2D atlas = multiMat
-            ? BuildMultiAtlasAndRemap(fbxGo, orderedAlb, name, cfg, out previewMeshes)   // pack + remap the skinned mesh UVs in place (SetPrefab below reads them)
-            : BuildAtlas(resDir, name, cfg.albedoBrightness, cfg.albedoSaturation, cfg.opaqueAlbedo);
+            ? BuildMultiAtlasAndRemap(fbxGo, orderedAlb, name, cfg, animatedShaded, out previewMeshes)   // pack + remap the skinned mesh UVs in place (SetPrefab below reads them)
+            : BuildAtlas(resDir, name, cfg, animatedDetail, preferCanonical: true);
         if (glbRoute && multiMat) PersistNativeRigMeshes(fbxGo, animDir, name);
         atlas = FinalizeAtlas(atlas, name, cfg.atlasMaxDim);   // cap resolution + DXT1-compress (keeps the shipped _Atlas.asset small)
         string atlasPath = "Assets/Resources/" + name + "_Atlas.asset";
@@ -2180,7 +2214,10 @@ public static class UniversalBaker
             "v3",   // extractor-convention stamp: v3 = single Z-up frame + skinned bind-pose evaluation (2026-09-12)
             BlenderPrep.CacheRevision + (HafModelLoader.CanRead(cfg.modelFile) ? ":" + HafModelLoader.CacheRevision : ""));   // C# prep and either reader invalidate reused extracts; the Python script's mtime cannot see them
         string extractArgsFull = Path.Combine(projRoot, resDir, name + ".extract.args.txt");
-        bool argsChanged = cachedFull != null && (!File.Exists(extractArgsFull) || File.ReadAllText(extractArgsFull) != extractArgsKey);
+        string cachedArgs = File.Exists(extractArgsFull) ? File.ReadAllText(extractArgsFull) : null;
+        bool argsChanged = cachedFull != null && cachedArgs != extractArgsKey;
+        using var preparedSource = new StaticPreparation(name);
+        string staticDetailPath = null;
         if (argsChanged) Debug.Log($"[Factory] {name}: an extract input or C# prep revision changed — re-extracting.");
 
         // --- 0) (re)import the model. Skipped only when "Reuse extracted files" is on, the files exist, AND none of
@@ -2204,20 +2241,11 @@ public static class UniversalBaker
             {
                 int effTarget = cfg.doubleSided ? Mathf.Max(1, cfg.targetTris / 2) : cfg.targetTris;
                 if (wantReduce && cfg.doubleSided) Debug.Log($"[Factory] reduce target {cfg.targetTris} -> {effTarget} tris (double-sided halves it; it doubles the baked geometry)");
-                string prepped = Path.Combine(Path.GetTempPath(), name + "_prepped.glb");
-                // THE PREP IN C# for a .glb/.gltf source (2026-10-08, step 5 of replacing Blender; PrepInProcess below): the
-                // file prep_model.py would write, as far as the converter reads it - the push gate holds it to Blender's
-                // through the converter itself. Whatever it cannot make as Blender does it NAMES, and Blender does that one.
-                if (!PrepInProcess(srcFile, prepped, wantStrip ? cfg.stripParts : "", wantReduce ? effTarget : 0, out string useBlender))
-                {
-                    if (!BlenderAvailable()) return Fail("model prep (strip / reduce): " + useBlender +
-                        ". That leaves this model to Blender, which is not installed (it is auto-detected, or set EditorPrefs 'HAF.BlenderPath').");
-                    Debug.Log("[Factory] model prep: using Blender because " + useBlender + ".");
-                    if (!PrepViaBlender(srcFile, prepped, wantStrip ? cfg.stripParts : "", wantReduce ? effTarget : 0))
-                        return Fail("model prep (strip / reduce) failed (see console)");
-                }
-                srcFile = prepped;
+                if (!preparedSource.Run(srcFile, cfg.stripParts, wantReduce ? effTarget : 0, out string error))
+                    return Fail(error);
+                srcFile = preparedSource.Path;
             }
+            if (IsDetailSource(cfg.modelFile)) staticDetailPath = srcFile;
             string ext = Path.GetExtension(srcFile).ToLowerInvariant();
             // THE FBX IN C# (step 6e of the native FBX reader, 2026-11-02): an .fbx read by the native reader - the model Blender's
             // FBX import and glTF export would write - becomes a GLB and takes the .glb path below; one the reader leaves by name
@@ -2280,6 +2308,28 @@ public static class UniversalBaker
             catch { /* best-effort: a missing/failed stamp just forces a harmless re-extract next bake */ }
             AssetDatabase.Refresh();
         }
+        else if (DetailAsked(cfg))
+        {
+            string[] args = cachedArgs?.Split('|');
+            string original = args?.Length > 4 ? args[0] : null;
+            // With Model file empty the saved settings describe the OBJ on disk.
+            if (IsDetailSource(original) && File.Exists(original) && File.GetLastWriteTimeUtc(original) <= cacheTime
+                && int.TryParse(args[3], out int target))
+            {
+                staticDetailPath = original;
+                if (!string.IsNullOrWhiteSpace(args[2]) || target > 0)
+                {
+                    if (args[4] == "1" && target > 0) target = Mathf.Max(1, target / 2);
+                    if (preparedSource.Run(original, args[2], target, out string error)) staticDetailPath = preparedSource.Path;
+                    else
+                    {
+                        Debug.LogWarning($"[Factory] {name}: could not recover the extracted material table ({error}).");
+                        staticDetailPath = null;
+                    }
+                }
+            }
+        }
+        var staticDetail = DetailAsked(cfg) ? LoadDetailSource(staticDetailPath, name) : null;
         // Force a SYNCHRONOUS import of the freshly-copied model before loading it. AssetDatabase.Refresh() can defer the
         // import to a later editor tick, so LoadAssetAtPath returns null on a first bake — the "no importable model"
         // failure seen on FBX. ForceSynchronousImport guarantees the imported GameObject exists right now.
@@ -2326,8 +2376,17 @@ public static class UniversalBaker
         TileSpan[] tileSpans = null;   // per matList index: the material's UV span and the repeats baked into its cell (tiled materials)
         if (multiMat)
         {
-            var albs = matList.Select(mm => LoadReadableAlbedo(fsResDir, mm)).ToArray();
-            flatSwatch = albs.Select(a => a != null && a.width <= 8 && a.height <= 8).ToArray();
+            var albs = new Texture2D[matList.Count];
+            bool[] shaded = staticDetail != null ? new bool[matList.Count] : null;
+            for (int i = 0; i < matList.Count; i++)
+            {
+                var material = matList[i];
+                albs[i] = LoadReadableAlbedo(fsResDir, material, out string albedoPath);
+                if (staticDetail == null || albedoPath == null || Path.GetExtension(albedoPath).Equals(".tga", StringComparison.OrdinalIgnoreCase)) continue;
+                string materialKey = material.name;
+                shaded[i] = ApplySurfaceDetail(albs[i], DetailMaterialIndex(staticDetail, materialKey, indexed: true), staticDetail, cfg, name, materialKey);
+            }
+            flatSwatch = albs.Select((a, i) => (shaded == null || !shaded[i]) && a != null && a.width <= 8 && a.height <= 8).ToArray();
             // TILED MATERIALS: the UV span of every material over the source meshes (its in-line triangles: BakerRules.SpanCounts), measured before packing
             tileSpans = matList.Select(_ => new TileSpan()).ToArray();
             foreach (var mf0 in src.GetComponentsInChildren<MeshFilter>())
@@ -2367,23 +2426,7 @@ public static class UniversalBaker
             packedAtlas = new Texture2D(2, 2, TextureFormat.RGBA32, false) { name = name + "_Atlas" };
             atlasRects = packedAtlas.PackTextures(albs, 2, cfg.atlasMaxDim > 0 ? cfg.atlasMaxDim : AtlasMaxDimDefault);   // cap packing at the final size (was 4096) — no need to pack huge then shrink
             foreach (var a in albs) if (a != null) UnityEngine.Object.DestroyImmediate(a);   // E8: free the packed source albedos — Unity objects don't GC, so they leak (tens of MB) per bake until a domain reload
-            // Force opaque AND (unless keepBlack) repaint near-black regions neutral grey. Two sources of near-black:
-            // (a) unused UV "dead-zones" inside a source albedo (e.g. the zeppelin hull texture's black corner that the
-            // hull top samples), and (b) the gaps PackTextures leaves between packed islands — faces whose UVs land on
-            // either render BLACK. BUT this can't tell those from an INTENTIONALLY black material (a glossy canopy, a
-            // dark cockpit), which it would flatten to grey. keepBlack skips the remap for models that want true black.
-            // With srcHasAlpha, alpha is PRESERVED (FinalizeAtlas then picks DXT5) and transparent pixels skip the
-            // repaint — a transparent-black leaf texel is correct, the cutout discards it.
-            var apx = packedAtlas.GetPixels32();
-            AdjustAlbedo(apx, cfg.albedoBrightness, cfg.albedoSaturation);   // optional brightness/saturation lift (baked in)
-            if (srcHasAlpha) OpaqueGaps(apx, packedAtlas.width, packedAtlas.height, atlasRects);   // the cells' gaps: no material's pixels (BakerRules.InsideCells)
-            for (int i = 0; i < apx.Length; i++)
-            {
-                if (!srcHasAlpha) apx[i].a = 255;
-                else if (apx[i].a < 250) continue;   // transparent texel: keep as-is (cutout territory)
-                if (!cfg.keepBlack && apx[i].r < 32 && apx[i].g < 32 && apx[i].b < 32) { apx[i].r = 160; apx[i].g = 160; apx[i].b = 168; }
-            }
-            packedAtlas.SetPixels32(apx); packedAtlas.Apply();
+            FinishPackedAlbedo(packedAtlas, atlasRects, srcHasAlpha, cfg, shaded);
             if (srcHasAlpha) Debug.Log($"[Factory] {name}: source albedo carries transparency — atlas keeps alpha (cutout foliage etc.).");
             Debug.Log($"[Factory] {name} MULTI-MATERIAL: {matList.Count} materials [{string.Join(", ", matList.Select(mm => mm.name))}] -> packed atlas {packedAtlas.width}x{packedAtlas.height}");
         }
@@ -2588,7 +2631,7 @@ public static class UniversalBaker
         }
 
         // --- 4) atlas (multi-material: the packed atlas built above; single: pick the one extracted albedo) ---
-        var atlas = multiMat ? packedAtlas : BuildAtlas(resDir, name, cfg.albedoBrightness, cfg.albedoSaturation, cfg.opaqueAlbedo);
+        var atlas = multiMat ? packedAtlas : BuildAtlas(resDir, name, cfg, staticDetail);
         atlas = FinalizeAtlas(atlas, name, cfg.atlasMaxDim);   // cap resolution + DXT1-compress so the shipped _Atlas.asset isn't 100s of MB
         // delete-first like the animated path: CreateAsset over an existing _Atlas.asset can keep the STALE atlas (old
         // skin) on a re-bake -- the same in-place-overwrite trap the mesh/prefab/skeleton delete-first block below fixes.
@@ -2926,10 +2969,10 @@ public static class UniversalBaker
 
     // A readable albedo for one material, for multi-material atlas packing. Prefer the extracted png on disk whose name
     // matches the material's texture (so hand-edits still flow in); else copy the imported texture; else a grey tile.
-    static Texture2D LoadReadableAlbedo(string fsDir, Material mat)
+    static Texture2D LoadReadableAlbedo(string fsDir, Material mat, out string png)
     {
         string texName = mat != null && mat.mainTexture != null ? mat.mainTexture.name : (mat != null ? mat.name : null);
-        string png = null;
+        png = null;
         if (Directory.Exists(fsDir) && !string.IsNullOrEmpty(texName))
         {
             // Match png/jpg/jpeg (decodable by Texture2D.LoadImage) plus .tga — glbconv's solid-colour swatches, which
@@ -2967,6 +3010,29 @@ public static class UniversalBaker
         int made = 0;
         for (int i = 0; i < apx.Length && i < inside.Length; i++) if (!inside[i] && apx[i].a < 255) { apx[i].a = 255; made++; }
         if (made > 0) Debug.Log($"[Factory] atlas gaps made opaque: {made:N0} texels ({100.0 * made / apx.Length:0.#}% of the atlas) - only the materials' own transparency is kept");
+    }
+
+    static void FinishPackedAlbedo(Texture2D atlas, Rect[] rects, bool srcHasAlpha, BakeConfig cfg, bool[] shaded)
+    {
+        var pixels = atlas.GetPixels32();
+        AdjustAlbedo(pixels, cfg.albedoBrightness, cfg.albedoSaturation);
+        if (srcHasAlpha) OpaqueGaps(pixels, atlas.width, atlas.height, rects);
+        // Keep intentional dark detail where maps were baked. Continue neutralizing dark unused areas and
+        // gaps elsewhere, and maintain the original alpha handling.
+        bool[] shadedPixels = null;
+        if (!cfg.keepBlack && shaded != null && shaded.Any(value => value))
+            shadedPixels = BakerRules.InsideCells(atlas.width, atlas.height, rects
+                .Where((rect, i) => shaded[i]).Select(rect => new double[] { rect.x, rect.y, rect.width, rect.height }).ToList());
+        for (int i = 0; i < pixels.Length; i++)
+        {
+            if (!srcHasAlpha) pixels[i].a = 255;
+            else if (pixels[i].a < 250) continue;
+            if (!cfg.keepBlack && !(shadedPixels != null && shadedPixels[i])
+                && pixels[i].r < 32 && pixels[i].g < 32 && pixels[i].b < 32)
+                pixels[i] = new Color32(160, 160, 168, pixels[i].a);
+        }
+        atlas.SetPixels32(pixels);
+        atlas.Apply();
     }
 
     // ---- TILED MATERIALS (2026-09-17): see BakerRules.TileRepeats. Per atlas cell: the material's UV span, whether each
@@ -3200,7 +3266,7 @@ public static class UniversalBaker
         return atlas;
     }
 
-    static Texture2D BuildAtlas(string resDir, string name, float brightness, float saturation, bool opaqueAlbedo)
+    static Texture2D BuildAtlas(string resDir, string name, BakeConfig cfg, DetailSource detail, bool preferCanonical = false)
     {
         // Read the extracted albedo straight off disk. With "Reuse extracted files" on, this is the modder's hand-edited
         // copy (e.g. a texture fix done in paint.net), so their edits flow into the atlas untouched.
@@ -3208,28 +3274,58 @@ public static class UniversalBaker
         // Pick the canonical albedo png. Exclude sidecar copies (a hand-made "-backup", or the converter's ".orig") and
         // prefer the shortest matching name so "<mat>_albedo.png" wins over "<mat>_albedo-backup.png" regardless of
         // directory order — a stray backup used to sort first ('-' < '.') and silently get baked instead.
-        string albedo = Directory.Exists(fsDir)
+        var candidates = Directory.Exists(fsDir)
             ? Directory.GetFiles(fsDir)
                 .Where(p => { var e = Path.GetExtension(p).ToLowerInvariant(); return e == ".png" || e == ".jpg" || e == ".jpeg"; })
                 .Where(p => { var f = Path.GetFileNameWithoutExtension(p).ToLowerInvariant(); return f.Contains("albedo") && !f.Contains("backup") && !f.Contains("orig"); })
                 .OrderBy(p => Path.GetFileName(p).Length)
-                .FirstOrDefault()
-            : null;
+                .ToArray()
+            : Array.Empty<string>();
+        string albedo = candidates.FirstOrDefault();
+        int singleUsed = -1;
+        if (detail != null && preferCanonical)
+        {
+            string canonical = Path.Combine(fsDir, name + "_albedo.png");
+            if (File.Exists(canonical)) albedo = canonical;
+        }
+        else if (detail != null)
+        {
+            // glbconv exports albedos for unused material definitions too. A single-material OBJ
+            // with a spare material must use the texture attached to its geometry.
+            singleUsed = SingleGeometryMaterial(detail);
+            if (singleUsed >= 0 && detail.J["materials"]?[singleUsed] is JObject mat)
+            {
+                string expected = name + "_" + DetailMaterialLabel(mat) + "_albedo";
+                albedo = candidates.FirstOrDefault(p => Path.GetFileNameWithoutExtension(p) == expected) ?? albedo;
+            }
+        }
         Texture2D atlas;
         if (albedo != null && File.Exists(albedo))
         {
             atlas = new Texture2D(2, 2, TextureFormat.RGBA32, false) { name = name + "_Atlas" };
-            atlas.LoadImage(File.ReadAllBytes(albedo));
+            byte[] albedoBytes = File.ReadAllBytes(albedo);
+            bool loaded = atlas.LoadImage(albedoBytes);
+            if (detail != null && loaded)
+            {
+                string stem = Path.GetFileNameWithoutExtension(albedo);
+                string key = stem.Substring(stem.StartsWith(name + "_", StringComparison.Ordinal) ? name.Length + 1 : 0);
+                if (key.EndsWith("_albedo", StringComparison.Ordinal)) key = key.Substring(0, key.Length - "_albedo".Length);
+                int mi = stem == name + "_albedo"
+                    ? DetailMaterialFromAlbedo(detail, albedoBytes)
+                    : DetailMaterialIndex(detail, key, indexed: false);
+                if (singleUsed < 0 || mi == singleUsed) ApplySurfaceDetail(atlas, mi, detail, cfg, name, key);
+                else Debug.LogWarning($"[Factory] {name}: 'Bake surface detail' could not match the extracted albedo to the material used by the mesh.");
+            }
             var px = atlas.GetPixels32();
-            AdjustAlbedo(px, brightness, saturation);   // optional brightness/saturation lift (baked in)
+            AdjustAlbedo(px, cfg.albedoBrightness, cfg.albedoSaturation);   // optional brightness/saturation lift (baked in)
             // Cutout-alpha detection (review finding 4, 2026-09-07): the beech-tree fix covered only the static
             // multi-material branch — this shared single-material path still forced a=255 on every texel,
             // flattening cutout foliage into solid triangles and steering FinalizeAtlas to DXT1. Same rule as
             // there: >1% transparent samples = intentional alpha; opaque sources keep the exact old behavior.
             int tr = 0, seen = 0;
-            if (!opaqueAlbedo)
+            if (!cfg.opaqueAlbedo)
                 for (int i = 0; i < px.Length; i += 97) { seen++; if (px[i].a < 250) tr++; }
-            bool srcHasAlpha = BakerRules.KeepsAlpha(opaqueAlbedo, tr, seen);
+            bool srcHasAlpha = BakerRules.KeepsAlpha(cfg.opaqueAlbedo, tr, seen);
             if (!srcHasAlpha) for (int i = 0; i < px.Length; i++) px[i].a = 255;
             else Debug.Log($"[Factory] {name}: source albedo carries transparency — atlas keeps alpha (cutout foliage etc.).");
             atlas.SetPixels32(px); atlas.Apply();
@@ -3246,8 +3342,332 @@ public static class UniversalBaker
         return atlas;
     }
 
-    // Read the glbconv MTL and return its materials IN ORDER, each with its base-colour albedo loaded. The MTL is the
-    // authoritative material list/order for the atlas (submesh order matches it). Empty list => single-material fallback.
+    // ---- SURFACE DETAIL BAKED INTO THE ALBEDO (2026-12-07, the Mk I heavy tank: "the web version looks to have more contrast/detail",
+    // "making it look more like this") ----
+    // Sketchfab draws a glTF material with its occlusion map, its normal map and its metal reflections; the game takes the albedo
+    // alone and the model went flat. The Factory's "Bake surface detail" bakes the three into each material's albedo before packing:
+    //   occlusion  colour x (1 - s + s x ao)                       the occlusionTexture's RED channel (BakerRules.Occlude)
+    //   relief     colour x (1 + s x 0.6 x (n.L - flat.L))         the normalTexture lit from the upper front (BakerRules.ReliefFactor)
+    //   sheen      colour toward a silver grey by metallic x (1 - roughness)   the metallicRoughnessTexture's B and G (BakerRules.Sheen)
+    // Each map is read from the source GLB/glTF by the albedo's glTF material index and sampled at the albedo texel's normalized
+    // position (glbconv writes the albedo as the source image's own bytes, so the maps share its UV frame). Left out by name, map by
+    // map: no such map, a map on another UV set than the colour, a KHR_texture_transform on either, an image that cannot be read;
+    // and whole: FBX sources (their extraction runs through a temporary GLB), flat-colour swatches.
+    sealed class DetailSource
+    {
+        public JObject J;
+        public string Path;
+        public long BinOffset;
+        public long BinLength;
+
+        public byte[] ReadImage(JObject texInfo)
+        {
+            var texture = J["textures"][(int)texInfo["index"]];
+            var image = J["images"][(int)texture["source"]];
+            if (image["bufferView"] == null)
+                return ReadUri((string)image["uri"]);
+            var view = J["bufferViews"][(int)image["bufferView"]];
+            int bufferIndex = (int)view["buffer"];
+            var buffer = J["buffers"][bufferIndex];
+            int offset = (int?)view["byteOffset"] ?? 0, length = (int)view["byteLength"];
+            int declared = (int)buffer["byteLength"];
+            if (offset < 0 || length < 0 || (long)offset + length > declared)
+                throw new InvalidDataException("image buffer view exceeds its declared buffer");
+            string uri = (string)buffer["uri"];
+            if (uri == null)
+            {
+                if (bufferIndex != 0 || declared > BinLength)
+                    throw new InvalidDataException("image buffer has no matching GLB BIN chunk");
+                return ReadRange(Path, BinOffset + offset, length);
+            }
+            if (!uri.StartsWith("data:", StringComparison.Ordinal))
+                return ReadRange(LocalPath(uri), offset, length);
+            var bytes = ReadUri(uri);
+            if ((long)offset + length > bytes.Length)
+                throw new InvalidDataException("image buffer view exceeds its data URI");
+            var result = new byte[length];
+            Buffer.BlockCopy(bytes, offset, result, 0, length);
+            return result;
+        }
+
+        string LocalPath(string uri) => System.IO.Path.Combine(System.IO.Path.GetDirectoryName(Path), Uri.UnescapeDataString(uri));
+
+        byte[] ReadUri(string uri)
+        {
+            if (string.IsNullOrEmpty(uri)) throw new InvalidDataException("image has no URI");
+            if (!uri.StartsWith("data:", StringComparison.Ordinal)) return File.ReadAllBytes(LocalPath(uri));
+            int comma = uri.IndexOf(',');
+            if (comma < 0 || !uri.Substring(0, comma).EndsWith(";base64", StringComparison.Ordinal))
+                throw new InvalidDataException("image data URI must be base64");
+            return Convert.FromBase64String(uri.Substring(comma + 1));
+        }
+
+        static byte[] ReadRange(string path, long offset, int length)
+        {
+            using (var reader = new BinaryReader(File.OpenRead(path)))
+            {
+                if (offset + length > reader.BaseStream.Length)
+                    throw new InvalidDataException("image buffer view exceeds the file");
+                reader.BaseStream.Position = offset;
+                var bytes = reader.ReadBytes(length);
+                if (bytes.Length != length) throw new EndOfStreamException("truncated image buffer view");
+                return bytes;
+            }
+        }
+    }
+
+    static bool IsDetailSource(string path)
+    {
+        string ext = Path.GetExtension(path);
+        return string.Equals(ext, ".glb", StringComparison.OrdinalIgnoreCase) || string.Equals(ext, ".gltf", StringComparison.OrdinalIgnoreCase);
+    }
+
+    static DetailSource LoadDetailSource(string modelFile, string name)
+    {
+        if (string.IsNullOrEmpty(modelFile) || !File.Exists(modelFile))
+        {
+            Debug.LogWarning($"[Factory] {name}: 'Bake surface detail' found no source model for the extracted albedo.");
+            return null;
+        }
+        if (!IsDetailSource(modelFile))
+        {
+            Debug.LogWarning($"[Factory] {name}: 'Bake surface detail' requires a GLB or glTF source.");
+            return null;
+        }
+        try
+        {
+            var src = new DetailSource { Path = Path.GetFullPath(modelFile) };
+            if (string.Equals(Path.GetExtension(modelFile), ".gltf", StringComparison.OrdinalIgnoreCase))
+            {
+                src.J = GlbReader.ParseObject(File.ReadAllText(modelFile));
+                return src;
+            }
+            // Read only the JSON. Large models can hold hundreds of megabytes of geometry in BIN.
+            using (var reader = new BinaryReader(File.OpenRead(modelFile)))
+            {
+                var stream = reader.BaseStream;
+                if (reader.ReadUInt32() != 0x46546C67u || reader.ReadUInt32() != 2u)
+                    throw new InvalidDataException("expected a glTF 2.0 binary container");
+                long length = reader.ReadUInt32();
+                if (length != stream.Length) throw new InvalidDataException("GLB length does not match the file");
+                while (stream.Position < length)
+                {
+                    uint chunkLength = reader.ReadUInt32(), type = reader.ReadUInt32();
+                    long end = stream.Position + chunkLength;
+                    if (end > length) throw new InvalidDataException("truncated GLB chunk");
+                    if (type == 0x4E4F534Au && src.J == null)
+                        src.J = GlbReader.ParseObject(System.Text.Encoding.UTF8.GetString(reader.ReadBytes(checked((int)chunkLength))));
+                    else if (type == 0x004E4942u && src.BinOffset == 0)
+                    {
+                        src.BinOffset = stream.Position;
+                        src.BinLength = chunkLength;
+                    }
+                    stream.Position = end;
+                }
+            }
+            if (src.J == null) throw new InvalidDataException("no JSON chunk");
+            return src;
+        }
+        catch (Exception e) when (!(e is OperationCanceledException))
+        {
+            Debug.LogWarning($"[Factory] {name}: 'Bake surface detail' could not read '{Path.GetFileName(modelFile)}' ({e.Message}).");
+            return null;
+        }
+    }
+
+    static string DetailStamp(string source) =>
+        source.Replace('\\', '/') + "|" + File.GetLastWriteTimeUtc(source).Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    static string CachedSourcePath(string stamp) =>
+        File.Exists(stamp) ? File.ReadAllText(stamp).Split('|')[0] : null;
+
+    static string StampedDetailSource(string stamp, string modelFile, string name)
+    {
+        if (File.Exists(stamp))
+        {
+            string[] parts = File.ReadAllText(stamp).Split('|');
+            string original = parts[0];
+            if (parts.Length >= 2 && File.Exists(original)
+                && (string.IsNullOrWhiteSpace(modelFile) || string.Equals(Path.GetFullPath(original), Path.GetFullPath(modelFile), StringComparison.OrdinalIgnoreCase))
+                && long.TryParse(parts[1], out long ticks) && ticks == File.GetLastWriteTimeUtc(original).Ticks)
+                return original;
+        }
+        Debug.LogWarning($"[Factory] {name}: the extracted albedo source could not be verified. 'Bake surface detail' was skipped for the kept files.");
+        return null;
+    }
+
+    static string DetailMaterialLabel(JObject material) =>
+        new string(((string)material["name"] ?? "mat").Select(ch => char.IsLetterOrDigit(ch) || ch == '_' ? ch : '_').ToArray());
+
+    static int SingleGeometryMaterial(DetailSource src)
+    {
+        if (!(src.J["meshes"] is JArray meshes) || !(src.J["nodes"] is JArray nodes)) return -1;
+        int? material = null;
+        foreach (int mesh in nodes.Select(n => (int?)n["mesh"] ?? -1).Where(i => i >= 0 && i < meshes.Count).Distinct())
+        {
+            if (!(meshes[mesh]["primitives"] is JArray primitives)) continue;
+            foreach (var primitive in primitives)
+            {
+                int mode = (int?)primitive["mode"] ?? 4;
+                if (mode < 4 || mode > 6 || primitive["attributes"]?["POSITION"] == null) continue;
+                int index = (int?)primitive["material"] ?? -1;
+                if (material.HasValue && material.Value != index) return -1;
+                material = index;
+            }
+        }
+        return material ?? -1;
+    }
+
+    // glbconv prefixes indexed keys, and uses the sanitized name alone in its single-atlas extraction.
+    static int DetailMaterialIndex(DetailSource src, string key, bool indexed)
+    {
+        var mats = src.J["materials"] as JArray;
+        if (mats == null) return -1;
+        int keyIndex = BakerRules.MaterialIndexOfKey(key);
+        if (indexed && (keyIndex < 0 || keyIndex >= mats.Count)) return -1;
+        int found = -1;
+        for (int i = indexed ? keyIndex : 0; i < (indexed ? keyIndex + 1 : mats.Count); i++)
+        {
+            if (!(mats[i] is JObject mat)) continue;
+            string label = DetailMaterialLabel(mat);
+            string indexedLabel = "mat" + i + "_" + label;
+            if (key != indexedLabel && (indexed || key != label)) continue;
+            if (found >= 0) return -1;
+            found = i;
+        }
+        return found;
+    }
+
+    // A slim rig can export an unnamed albedo from a multi-material model. Resolve it by the actual
+    // image when possible, and skip shared images whose material cannot be identified.
+    static int DetailMaterialFromAlbedo(DetailSource src, byte[] albedo)
+    {
+        if (!(src.J["materials"] is JArray mats)) return -1;
+        var textured = Enumerable.Range(0, mats.Count)
+            .Where(i => mats[i]?["pbrMetallicRoughness"]?["baseColorTexture"] is JObject).ToArray();
+        if (textured.Length == 1) return textured[0];
+        int found = -1;
+        foreach (int i in textured)
+        {
+            var info = (JObject)mats[i]["pbrMetallicRoughness"]["baseColorTexture"];
+            try
+            {
+                if (!albedo.SequenceEqual(src.ReadImage(info))) continue;
+            }
+            catch (Exception e) when (e is IOException || e is ArgumentException || e is FormatException || e is InvalidOperationException)
+            {
+                continue;
+            }
+            if (found >= 0) return -1;
+            found = i;
+        }
+        return found;
+    }
+
+    /// <summary>One of a material's maps, decoded and resampled to the albedo's size (bilinear, edges clamped); null with `why`.</summary>
+    static Color32[] ReadDetailMap(DetailSource src, Newtonsoft.Json.Linq.JObject texInfo, int colourSet, bool colourTransform, string what, int w, int h, out string size, out string why)
+    {
+        size = null; why = null;
+        if (texInfo == null) { why = "no " + what + " map"; return null; }
+        var t = new Texture2D(2, 2, TextureFormat.RGBA32, false, true);
+        try
+        {
+            int set = (int?)texInfo["texCoord"] ?? 0;
+            if (set != colourSet) { why = $"its {what} map is on UV set {set}, the colour on {colourSet}"; return null; }
+            if (colourTransform || texInfo["extensions"]?["KHR_texture_transform"] != null) { why = $"a texture transform on the colour or the {what} map"; return null; }
+            if (!t.LoadImage(src.ReadImage(texInfo))) { why = $"its {what} image could not be decoded"; return null; }
+            size = t.width + "x" + t.height;
+            var sp = t.GetPixels32(); int sw = t.width, sh = t.height;
+            if (sw == w && sh == h) return sp;
+            var res = new Color32[w * h];
+            for (int y = 0; y < h; y++)
+            {
+                float fy = Mathf.Clamp((y + 0.5f) * sh / h - 0.5f, 0f, sh - 1); int y0 = (int)fy, y1 = Mathf.Min(y0 + 1, sh - 1); float ty = fy - y0;
+                for (int x = 0; x < w; x++)
+                {
+                    float fx = Mathf.Clamp((x + 0.5f) * sw / w - 0.5f, 0f, sw - 1); int x0 = (int)fx, x1 = Mathf.Min(x0 + 1, sw - 1); float tx = fx - x0;
+                    Color32 a = sp[y0 * sw + x0], b = sp[y0 * sw + x1], c = sp[y1 * sw + x0], d = sp[y1 * sw + x1];
+                    byte Mix(byte p, byte q, byte r, byte u) => (byte)Mathf.Clamp(Mathf.RoundToInt((p * (1f - tx) + q * tx) * (1f - ty) + (r * (1f - tx) + u * tx) * ty), 0, 255);
+                    res[y * w + x] = new Color32(Mix(a.r, b.r, c.r, d.r), Mix(a.g, b.g, c.g, d.g), Mix(a.b, b.b, c.b, d.b), 255);
+                }
+            }
+            return res;
+        }
+        catch (Exception e) when (!(e is OperationCanceledException))
+        {
+            why = $"its {what} image could not be read ({e.Message})";
+            return null;
+        }
+        finally { UnityEngine.Object.DestroyImmediate(t); }
+    }
+
+    /// <summary>Bake material `mi`'s occlusion, relief and sheen into `alb` (readable RGBA32), each at its strength; the Console
+    /// names what was baked and what was left out.</summary>
+    static bool ApplySurfaceDetail(Texture2D alb, int mi, DetailSource src, BakeConfig cfg, string name, string label)
+    {
+        if (alb == null) return false;
+        var mats = src.J["materials"] as Newtonsoft.Json.Linq.JArray;
+        if (mi < 0 || mats == null || mi >= mats.Count) { Debug.Log($"[Factory] {name}: 'Bake surface detail', material {label}: no material {mi} in the source - left as it is."); return false; }
+        var mat = mats[mi] as JObject;
+        var pbr = mat?["pbrMetallicRoughness"] as JObject;
+        var col = pbr?["baseColorTexture"] as JObject;
+        if (col == null) return false;   // flat-colour swatch, or a colour source without a known UV frame
+        int colSet = (int?)col["texCoord"] ?? 0;
+        bool colTx = col["extensions"]?["KHR_texture_transform"] != null;
+        int w = alb.width, h = alb.height; var px = alb.GetPixels32();
+        var done = new List<string>(); var left = new List<string>();
+        if (cfg.occlusionStrength > 0f)
+        {
+            var info = mat["occlusionTexture"] as JObject;
+            float strength = Mathf.Clamp01((float?)info?["strength"] ?? 1f) * Mathf.Clamp01(cfg.occlusionStrength);
+            var m = ReadDetailMap(src, info, colSet, colTx, "occlusion", w, h, out string size, out string why);
+            if (m == null) left.Add(why);
+            else if (strength > 0f)
+            {
+                for (int i = 0; i < px.Length; i++) { var c = px[i]; byte a = m[i].r; px[i] = new Color32(BakerRules.Occlude(c.r, a, strength), BakerRules.Occlude(c.g, a, strength), BakerRules.Occlude(c.b, a, strength), c.a); }
+                done.Add($"occlusion {strength:0.##} (map {size})");
+            }
+        }
+        if (cfg.reliefStrength > 0f)
+        {
+            var info = mat["normalTexture"] as Newtonsoft.Json.Linq.JObject; float scale = (float?)info?["scale"] ?? 1f;
+            var m = ReadDetailMap(src, info, colSet, colTx, "normal", w, h, out string size, out string why);
+            if (m == null) left.Add(why);
+            else
+            {
+                for (int i = 0; i < px.Length; i++) { var c = px[i]; double f = BakerRules.ReliefFactor(m[i].r, m[i].g, m[i].b, scale, cfg.reliefStrength); px[i] = new Color32(BakerRules.Scale(c.r, f), BakerRules.Scale(c.g, f), BakerRules.Scale(c.b, f), c.a); }
+                done.Add($"relief {cfg.reliefStrength:0.##} (map {size})");
+            }
+        }
+        if (cfg.sheenStrength > 0f)
+        {
+            float mf = (float?)pbr?["metallicFactor"] ?? 1f, rf = (float?)pbr?["roughnessFactor"] ?? 1f;
+            var m = ReadDetailMap(src, pbr?["metallicRoughnessTexture"] as Newtonsoft.Json.Linq.JObject, colSet, colTx, "metal/roughness", w, h, out string size, out string why);
+            if (m == null) left.Add(why);
+            else
+            {
+                for (int i = 0; i < px.Length; i++)
+                {
+                    var c = px[i]; byte metal = (byte)Mathf.Clamp(Mathf.RoundToInt(m[i].b * mf), 0, 255), rough = (byte)Mathf.Clamp(Mathf.RoundToInt(m[i].g * rf), 0, 255);
+                    px[i] = new Color32(BakerRules.Sheen(c.r, metal, rough, cfg.sheenStrength), BakerRules.Sheen(c.g, metal, rough, cfg.sheenStrength), BakerRules.Sheen(c.b, metal, rough, cfg.sheenStrength), c.a);
+                }
+                done.Add($"sheen {cfg.sheenStrength:0.##} (map {size})");
+            }
+        }
+        if (done.Count > 0) { alb.SetPixels32(px); alb.Apply(); Debug.Log($"[Factory] {name}: surface detail baked into material {label}: {string.Join(", ", done)}; albedo {w}x{h}"); }
+        if (left.Count > 0) Debug.Log($"[Factory] {name}: 'Bake surface detail', material {label}: {string.Join("; ", left)} - left out.");
+        return done.Count > 0;
+    }
+
+    static bool DetailAsked(BakeConfig cfg) => cfg.bakeSurfaceDetail && (cfg.occlusionStrength > 0f || cfg.reliefStrength > 0f || cfg.sheenStrength > 0f);
+
+    /// <summary>The bake's surface-detail pass over its albedos (key = glbconv's "mat&lt;index&gt;_name"), when the entry asks for it.</summary>
+    static bool[] ApplySurfaceDetailAll(List<KeyValuePair<string, Texture2D>> albs, BakeConfig cfg, DetailSource src, string name)
+    {
+        return albs.Select(kv => ApplySurfaceDetail(kv.Value, DetailMaterialIndex(src, kv.Key, indexed: true), src, cfg, name, kv.Key)).ToArray();
+    }
+
+    // MTL order determines atlas order. An empty list selects the single-texture fallback.
     static List<KeyValuePair<string, Texture2D>> LoadOrderedAlbedos(string fsResDir, string name)
     {
         var list = new List<KeyValuePair<string, Texture2D>>();
@@ -3333,7 +3753,7 @@ public static class UniversalBaker
     // so each part samples its own texture. The mesh is CLONED (we never mutate the imported asset) and re-assigned to the
     // renderer, so the skeleton bake (SetPrefab, run after this) reads the remapped UVs. Submesh->rect is matched by material
     // base-name, falling back to submesh index (submesh order == MTL order for a glbconv/rig_anim pair from the same GLB).
-    static Texture2D BuildMultiAtlasAndRemap(GameObject fbxGo, List<KeyValuePair<string, Texture2D>> orderedAlb, string name, BakeConfig cfg, out List<Mesh> remappedPreviewMeshes)
+    static Texture2D BuildMultiAtlasAndRemap(GameObject fbxGo, List<KeyValuePair<string, Texture2D>> orderedAlb, string name, BakeConfig cfg, bool[] shaded, out List<Mesh> remappedPreviewMeshes)
     {
         remappedPreviewMeshes = new List<Mesh>();
         var albs = orderedAlb.Select(kv => kv.Value).ToArray();
@@ -3348,7 +3768,7 @@ public static class UniversalBaker
         // does it. Detected by size (<=8 px per side, precisely what glbconv writes for factor-only materials);
         // hand-editing an extracted swatch into a larger real texture automatically returns that part to normal
         // UV mapping.
-        var flatSwatch = albs.Select(a => a != null && a.width <= 8 && a.height <= 8).ToArray();
+        var flatSwatch = albs.Select((a, i) => (shaded == null || !shaded[i]) && a != null && a.width <= 8 && a.height <= 8).ToArray();
         // Cutout-alpha detection, MIRRORING the static multi branch (review finding 4, 2026-09-07: the beech-tree
         // fix landed only there — this path still forced a=255, flattening animated cutout foliage into solid
         // triangles and steering FinalizeAtlas to DXT1). Opaque sources keep the exact old behavior.
@@ -3390,16 +3810,7 @@ public static class UniversalBaker
         foreach (string line in PointSwatches(albs, tileSpans, flatSwatch, orderedAlb.Select(kv => kv.Key).ToArray())) Debug.Log($"[Factory] {name} point-UV material {line}");
         foreach (string line in PreTileAlbedos(albs, tileSpans, flatSwatch, orderedAlb.Select(kv => kv.Key).ToArray())) Debug.Log($"[Factory] {name} tiled material {line}");
         var rects = atlas.PackTextures(albs, 2, cfg.atlasMaxDim > 0 ? cfg.atlasMaxDim : AtlasMaxDimDefault);
-        var apx = atlas.GetPixels32();
-        AdjustAlbedo(apx, cfg.albedoBrightness, cfg.albedoSaturation);
-        if (srcHasAlpha) OpaqueGaps(apx, atlas.width, atlas.height, rects);   // the cells' gaps: no material's pixels (BakerRules.InsideCells)
-        for (int i = 0; i < apx.Length; i++)
-        {
-            if (!srcHasAlpha) apx[i].a = 255;
-            else if (apx[i].a < 250) continue;   // transparent texel: keep as-is (cutout territory)
-            if (!cfg.keepBlack && apx[i].r < 32 && apx[i].g < 32 && apx[i].b < 32) { apx[i].r = 160; apx[i].g = 160; apx[i].b = 168; }
-        }
-        atlas.SetPixels32(apx); atlas.Apply();
+        FinishPackedAlbedo(atlas, rects, srcHasAlpha, cfg, shaded);
         if (srcHasAlpha) Debug.Log($"[Factory] {name}: source albedo carries transparency — atlas keeps alpha (cutout foliage etc.).");
         Debug.Log($"[Factory] {name} ANIMATED MULTI-MATERIAL: {albs.Length} materials [{string.Join(", ", orderedAlb.Select(kv => kv.Key))}] -> packed atlas {atlas.width}x{atlas.height}");
         foreach (var a in albs) if (a != null) UnityEngine.Object.DestroyImmediate(a);   // E8: free the packed source albedos (packing copied them into the atlas); only orderedAlb's KEYS are used below
@@ -3614,6 +4025,32 @@ public static class UniversalBaker
     /// True when the prepared file is written; false with the reason Blender has to do it - a shape BlenderPrep names
     /// (Result.Fallback), an input the C# reader refuses, or anything that went wrong here: Blender's prep is the
     /// reference, so a failure of this path never fails the bake. Logs what prep_model.py logs.</summary>
+    sealed class StaticPreparation : IDisposable
+    {
+        public readonly string Path;
+
+        public StaticPreparation(string name) =>
+            Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), name + "_" + Guid.NewGuid().ToString("N") + "_prepped.glb");
+
+        public bool Run(string source, string strip, int target, out string error)
+        {
+            error = null;
+            if (PrepInProcess(source, Path, strip ?? "", target, out string useBlender)) return true;
+            if (!BlenderAvailable())
+            {
+                error = "model prep (strip / reduce): " + useBlender +
+                    ". That leaves this model to Blender, which is not installed (it is auto-detected, or set EditorPrefs 'HAF.BlenderPath').";
+                return false;
+            }
+            Debug.Log("[Factory] model prep: using Blender because " + useBlender + ".");
+            if (PrepViaBlender(source, Path, strip ?? "", target)) return true;
+            error = "model prep (strip / reduce) failed (see console)";
+            return false;
+        }
+
+        public void Dispose() => DeleteTemporaryFbxGlb(Path);
+    }
+
     internal static bool PrepInProcess(string src, string outGlb, string substrings, int targetTris, out string useBlender)
     {
         useBlender = null; LastPrepSourceTris = -1;

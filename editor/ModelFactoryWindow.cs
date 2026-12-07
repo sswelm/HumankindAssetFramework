@@ -1359,6 +1359,20 @@ public class ModelFactoryWindow : EditorWindow
             "Some textures carry alpha that was never meant as transparency - a cut-out (MASK) material whose visible pixels all " +
             "pass its cutoff, a gloss map stored in alpha - and the unit then comes out partly see-through in game. Tick this to " +
             "bake a fully opaque atlas. Leave it off for real transparency (leaf cards, glass). Re-bake to apply."), cur.opaqueAlbedo);
+        cur.bakeSurfaceDetail = EditorGUILayout.Toggle(new GUIContent("Bake surface detail",
+            "Many models (most from Sketchfab) carry three maps besides their colour: ambient occlusion (dark in grooves and under " +
+            "overlapping plates), a normal map (the relief of rivets, seams and plate edges) and a metal map. A viewer like Sketchfab " +
+            "draws all three; the game takes the colour texture alone, so the model looks flat and washed out. Ticked, the bake " +
+            "paints the three into every material's colour, each at its strength below. GLB/glTF sources only; the Console names " +
+            "what it baked into each material and what it left out. Re-bake to apply."), cur.bakeSurfaceDetail);
+        if (cur.bakeSurfaceDetail)
+        {
+            EditorGUI.indentLevel++;
+            cur.occlusionStrength = EditorGUILayout.Slider(new GUIContent("Occlusion", "The ambient-occlusion map: darkens grooves, gaps and the undersides of overlapping parts. 1 uses the material's authored strength, 0 switches occlusion off."), cur.occlusionStrength, 0f, 1f);
+            cur.reliefStrength = EditorGUILayout.Slider(new GUIContent("Relief (normal map)", "The normal map lit from the upper front: an edge facing the light brightens, one facing away darkens, flat surfaces stay as they are. The light is fixed in the texture - it reads as surface detail, not as the sun. 0 = off."), cur.reliefStrength, 0f, 1f);
+            cur.sheenStrength = EditorGUILayout.Slider(new GUIContent("Metal sheen", "Where the metal map says shiny bare metal (tank tracks, gun barrels), the colour is pulled toward a light silver grey - the reflection a viewer draws on steel. 0 = off."), cur.sheenStrength, 0f, 1f);
+            EditorGUI.indentLevel--;
+        }
         if (cur.atlasMaxDim <= 0) cur.atlasMaxDim = 512;   // default / migrate old registries
         cur.atlasMaxDim = EditorGUILayout.IntPopup(new GUIContent("Atlas size",
             "Longest side of the baked atlas, in pixels. The atlas is DXT1-compressed and saved to the shipped _Atlas.asset, " +
@@ -2166,7 +2180,7 @@ public class ModelFactoryWindow : EditorWindow
         rotationEuler = cur.rotation, positionOffset = cur.position, size = cur.size,
         normals = (NormalsMode)cur.normalsMode, smoothingAngle = cur.smoothingAngle, convertGrid = cur.convertGrid,
         reuseExtracted = cur.reuseExtracted, doubleSided = cur.doubleSided, windingFix = cur.windingFix, multiMesh = cur.multiMesh, heightUV = cur.heightUV, targetTris = cur.targetTris,
-        albedoBrightness = cur.albedoBrightness, albedoSaturation = cur.albedoSaturation, keepBlack = cur.keepBlack, opaqueAlbedo = cur.opaqueAlbedo, materialMode = cur.materialMode,
+        albedoBrightness = cur.albedoBrightness, albedoSaturation = cur.albedoSaturation, keepBlack = cur.keepBlack, opaqueAlbedo = cur.opaqueAlbedo, bakeSurfaceDetail = cur.bakeSurfaceDetail, occlusionStrength = cur.occlusionStrength, reliefStrength = cur.reliefStrength, sheenStrength = cur.sheenStrength, materialMode = cur.materialMode,
         atlasMaxDim = cur.atlasMaxDim <= 0 ? 512 : cur.atlasMaxDim,
         stripParts = cur.stripParts,
         animated = cur.animated, animClip = (cur.animClip ?? "").Trim(), animateBones = (cur.animateBones ?? "").Trim(), staticParts = (cur.staticParts ?? "").Trim(), localNodeAnim = cur.localNodeAnim, animUnitFix = cur.animUnitFix, convertRig = cur.convertRig, autoGroundWheels = cur.autoGroundWheels, keepTranslations = cur.keepTranslations, socketBones = (cur.socketBones ?? "").Trim(),
@@ -2264,7 +2278,7 @@ public class ModelFactoryWindow : EditorWindow
         cur.rotation = form.rotation; cur.position = form.position; cur.size = form.size; cur.waterOffset = form.waterOffset;
         cur.normalsMode = form.normalsMode; cur.smoothingAngle = form.smoothingAngle; cur.convertGrid = form.convertGrid;
         cur.reuseExtracted = form.reuseExtracted; cur.doubleSided = form.doubleSided; cur.windingFix = form.windingFix; cur.multiMesh = form.multiMesh; cur.heightUV = form.heightUV;
-        cur.albedoBrightness = form.albedoBrightness; cur.albedoSaturation = form.albedoSaturation; cur.keepBlack = form.keepBlack; cur.opaqueAlbedo = form.opaqueAlbedo;
+        cur.albedoBrightness = form.albedoBrightness; cur.albedoSaturation = form.albedoSaturation; cur.keepBlack = form.keepBlack; cur.opaqueAlbedo = form.opaqueAlbedo; cur.bakeSurfaceDetail = form.bakeSurfaceDetail; cur.occlusionStrength = form.occlusionStrength; cur.reliefStrength = form.reliefStrength; cur.sheenStrength = form.sheenStrength;
         cur.materialMode = form.materialMode; cur.atlasMaxDim = form.atlasMaxDim; cur.targetTris = form.targetTris;
         cur.stripParts = form.stripParts; cur.hideMeshes = form.hideMeshes;
         // BAKED GUIDs (skel/atlas/clip) are deliberately NOT overlaid from the form (review finding 5, 2026-09-07):
