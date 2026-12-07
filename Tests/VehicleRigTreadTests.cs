@@ -255,6 +255,35 @@ public class VehicleRigTreadTests
         Assert.Contains(s.Logs4, l => l.StartsWith("VEHICLE tread 'Belt' RIGID LINKS circuit: " + links.Count + " link bones, the whole loop ", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void The_rigid_template_levels_its_ends_and_keeps_a_face_that_crosses_the_entire_cell()
+    {
+        // A 6 by 2 rectangular path. The source faces lie on the bottom straight, sloping relative to it.
+        var distances = Enumerable.Range(0, 513).Select(i => i / 32.0).ToArray();
+        var path = distances.Take(512).Select(s => s < 6 ? new[] { (float)s, 0f, 0f }
+            : s < 8 ? new[] { 6f, 0f, (float)(s - 6) }
+            : s < 14 ? new[] { (float)(14 - s), 0f, 2f }
+            : new[] { 0f, 0f, (float)(16 - s) }).ToArray();
+        var corners = new[] { (1.75f, 0f), (2.25f, .4f), (2.75f, 0f), (2.4f, 0f), (2.8f, .4f), (3.35f, 0f),
+            (1.1f, .6f), (1.1f, 1f), (3.2f, .8f) };
+        var source = new BlenderRigAnim.MeshData
+        {
+            Vertices = corners.Length,
+            Positions = corners.SelectMany(p => new[] { p.Item1, p.Item2, .2f + .2f * (p.Item1 - 2.5f) }).ToArray(),
+            Faces = Enumerable.Range(0, corners.Length).ToArray(),
+            Edges = new[] { 0, 1, 1, 2, 2, 0, 3, 4, 4, 5, 5, 3, 6, 7, 7, 8, 8, 6 },
+            FaceMaterial = new[] { 0, 0, 1 },
+        };
+        var mesh = BlenderVehicleRig.TreadInstanceLinks(new BlenderRigAnim.SceneObject { Name = "Belt" }, source,
+            new List<string>(), path, distances, 16, 16, 16, 1, 1, 0, out var cells, null);
+        var inCell = Enumerable.Range(0, cells.Length).Where(v => cells[v] == 2).ToArray();
+        Assert.All(inCell, v => Assert.Equal(.2f, mesh.Positions[3 * v + 2], 5));
+        Assert.Equal(2f, inCell.Min(v => mesh.Positions[3 * v]), 5);
+        Assert.Equal(3f, inCell.Max(v => mesh.Positions[3 * v]), 5);
+        // The extra face has a centre in cell 1 and all three vertices lie outside cell 2.
+        Assert.Equal(16, mesh.FaceMaterial.Count(m => m == 1));
+    }
+
     [Theory]
     [InlineData(false)] [InlineData(true)]
     public void Rigid_link_skinning_can_stop_after_subdivision_before_instancing_finishes(bool cancel)
