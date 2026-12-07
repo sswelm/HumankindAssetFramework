@@ -33,8 +33,8 @@ public struct BakeConfig
     public bool    heightUV;        // true = override UVs with U=length, V=height so a vertical-gradient albedo maps by height (black skirt low, grey hull high)
     public float   albedoBrightness; // multiply the baked atlas RGB (1 = unchanged). >1 lifts a dark skin — the injection path ships FLAT albedo (donor PBR neutralized), so shiny/dark models read muddy in-game; this compensates at bake time
     public float   albedoSaturation; // scale colour vividness around per-pixel luminance (1 = unchanged, 0 = greyscale, >1 = punchier). Fixes desaturated albedos (game lighting can't add colour back)
-    public bool    bakeOcclusion;    // the Factory's "Bake ambient occlusion": every material's glTF occlusion map multiplied into its albedo before packing
-    public float   occlusionStrength; // 0..1: colour x (1 - s + s x ao); 1 = the full map
+    public bool    bakeSurfaceDetail; // the Factory's "Bake surface detail": each material's glTF occlusion, normal and metal maps baked into its albedo before packing
+    public float   occlusionStrength, reliefStrength, sheenStrength; // 0..1 each (BakerRules.Occlude / ReliefFactor / Sheen); 0 = that part off
     public bool    opaqueAlbedo;     // the Factory's "Solid atlas (ignore texture alpha)": the atlas is opaque whatever alpha the source albedos carry (BakerRules.KeepsAlpha)
     public bool    keepBlack;        // MULTI-MATERIAL only: skip the near-black->grey remap so an intentionally black material (glossy canopy, dark cockpit) stays black. Default false = neutralize (hides UV dead-zones / packing gaps)
     public MaterialMode materialMode; // Auto/Single/Multi atlas mode. The animated path uses this to decide single vs packed multi-material atlas (previously animated was always single).
@@ -841,7 +841,7 @@ public static class UniversalBaker
             }
         }
         var orderedAlb = LoadOrderedAlbedos(fsResDir, name);   // MTL-ordered (materialName -> albedo texture)
-        ApplyOcclusionAll(orderedAlb, cfg, fsResDir, name);   // 'Bake ambient occlusion': before any packing, tiling or brightness
+        ApplySurfaceDetailAll(orderedAlb, cfg, fsResDir, name);   // 'Bake surface detail': before any packing, tiling or brightness
         // Need >1 REAL albedo to pack a multi-material atlas. Multi/Auto with 0-1 albedos (e.g. a fresh extraction that
         // didn't regenerate the per-material albedos, or a misconfig) falls back to a single atlas instead of building a
         // blank 2x2 and spamming "no atlas rect — left unmapped" for every submesh. Multi still forces multi whenever
@@ -2330,7 +2330,7 @@ public static class UniversalBaker
         if (multiMat)
         {
             var albs = matList.Select(mm => LoadReadableAlbedo(fsResDir, mm)).ToArray();
-            ApplyOcclusionAll(matList.Select((mm, i) => new KeyValuePair<string, Texture2D>(mm != null ? mm.name : "", albs[i])), cfg, fsResDir, name);
+            ApplySurfaceDetailAll(matList.Select((mm, i) => new KeyValuePair<string, Texture2D>(mm != null ? mm.name : "", albs[i])), cfg, fsResDir, name);
             flatSwatch = albs.Select(a => a != null && a.width <= 8 && a.height <= 8).ToArray();
             // TILED MATERIALS: the UV span of every material over the source meshes (its in-line triangles: BakerRules.SpanCounts), measured before packing
             tileSpans = matList.Select(_ => new TileSpan()).ToArray();
@@ -3204,7 +3204,7 @@ public static class UniversalBaker
         return atlas;
     }
 
-    static Texture2D BuildAtlas(string resDir, string name, float brightness, float saturation, bool opaqueAlbedo, BakeConfig? occlusion = null)
+    static Texture2D BuildAtlas(string resDir, string name, float brightness, float saturation, bool opaqueAlbedo, BakeConfig? detail = null)
     {
         // Read the extracted albedo straight off disk. With "Reuse extracted files" on, this is the modder's hand-edited
         // copy (e.g. a texture fix done in paint.net), so their edits flow into the atlas untouched.
@@ -3224,17 +3224,17 @@ public static class UniversalBaker
         {
             atlas = new Texture2D(2, 2, TextureFormat.RGBA32, false) { name = name + "_Atlas" };
             atlas.LoadImage(File.ReadAllBytes(albedo));
-            if (occlusion.HasValue && occlusion.Value.bakeOcclusion && occlusion.Value.occlusionStrength > 0f)
+            if (detail.HasValue && DetailAsked(detail.Value))
             {
-                var oc = occlusion.Value;
                 // the one albedo: its material index from glbconv's name, else the source's only material
+                var dc = detail.Value;
                 string stem = Path.GetFileNameWithoutExtension(albedo), key = stem.StartsWith(name + "_", StringComparison.Ordinal) ? stem.Substring(name.Length + 1) : stem;
-                string path = OcclusionSourcePath(oc, fsDir, name);
-                var src = path != null && File.Exists(path) ? LoadOcclusionSource(path, name) : null;
+                string path = DetailSourcePath(dc, fsDir, name);
+                var src = path != null && File.Exists(path) ? LoadDetailSource(path, name) : null;
                 int mi = BakerRules.MaterialIndexOfKey(key);
                 if (mi < 0 && src != null && (src.J["materials"] as Newtonsoft.Json.Linq.JArray)?.Count == 1) mi = 0;
-                string note = src == null ? "no source model to read the occlusion map from" : ApplyOcclusion(atlas, mi, src, oc.occlusionStrength, name, key);
-                if (note != null) Debug.Log($"[Factory] {name}: 'Bake ambient occlusion': {note}.");
+                if (src == null) Debug.LogWarning($"[Factory] {name}: 'Bake surface detail' found no source model to read the maps from - baked without.");
+                else ApplySurfaceDetail(atlas, mi, src, dc, name, key);
             }
             var px = atlas.GetPixels32();
             AdjustAlbedo(px, brightness, saturation);   // optional brightness/saturation lift (baked in)
@@ -3264,21 +3264,26 @@ public static class UniversalBaker
 
     // Read the glbconv MTL and return its materials IN ORDER, each with its base-colour albedo loaded. The MTL is the
     // authoritative material list/order for the atlas (submesh order matches it). Empty list => single-material fallback.
-    // ---- AMBIENT OCCLUSION BAKED INTO THE ALBEDO (2026-12-07, the Mk I heavy tank: Sketchfab draws the glTF occlusion map, the
-    // game takes the albedo alone, and the grooves between the track's links went flat) ----
-    // The source GLB's material `index` carries an occlusionTexture: its image (the RED channel) is sampled at every albedo texel's
-    // normalized position (glbconv writes the albedo as the source image's own bytes, so both images share the UV frame) and
-    // multiplied in: colour x (1 - s + s x ao). Left out by name: FBX sources (their extraction runs through a temporary GLB),
-    // an occlusion map on another UV set than the colour, a KHR_texture_transform on either, an unreadable image.
-    sealed class OcclusionSource { public Newtonsoft.Json.Linq.JObject J; public byte[] Bin; public string Dir; }
+    // ---- SURFACE DETAIL BAKED INTO THE ALBEDO (2026-12-07, the Mk I heavy tank: "the web version looks to have more contrast/detail",
+    // "making it look more like this") ----
+    // Sketchfab draws a glTF material with its occlusion map, its normal map and its metal reflections; the game takes the albedo
+    // alone and the model went flat. The Factory's "Bake surface detail" bakes the three into each material's albedo before packing:
+    //   occlusion  colour x (1 - s + s x ao)                       the occlusionTexture's RED channel (BakerRules.Occlude)
+    //   relief     colour x (1 + s x 0.6 x (n.L - flat.L))         the normalTexture lit from the upper front (BakerRules.ReliefFactor)
+    //   sheen      colour toward a silver grey by metallic x (1 - roughness)   the metallicRoughnessTexture's B and G (BakerRules.Sheen)
+    // Each map is read from the source GLB/glTF by the albedo's glTF material index and sampled at the albedo texel's normalized
+    // position (glbconv writes the albedo as the source image's own bytes, so the maps share its UV frame). Left out by name, map by
+    // map: no such map, a map on another UV set than the colour, a KHR_texture_transform on either, an image that cannot be read;
+    // and whole: FBX sources (their extraction runs through a temporary GLB), flat-colour swatches.
+    sealed class DetailSource { public Newtonsoft.Json.Linq.JObject J; public byte[] Bin; public string Dir; }
 
-    static OcclusionSource LoadOcclusionSource(string modelFile, string name)
+    static DetailSource LoadDetailSource(string modelFile, string name)
     {
         string ext = Path.GetExtension(modelFile ?? "").ToLowerInvariant();
-        if (ext != ".glb" && ext != ".gltf") { Debug.LogWarning($"[Factory] {name}: 'Bake ambient occlusion' reads the occlusion maps from a GLB or glTF source; '{Path.GetFileName(modelFile)}' is not one - baked without."); return null; }
+        if (ext != ".glb" && ext != ".gltf") { Debug.LogWarning($"[Factory] {name}: 'Bake surface detail' reads the occlusion, normal and metal maps from a GLB or glTF source; '{Path.GetFileName(modelFile)}' is not one - baked without."); return null; }
         try
         {
-            var src = new OcclusionSource { Dir = Path.GetDirectoryName(modelFile) };
+            var src = new DetailSource { Dir = Path.GetDirectoryName(modelFile) };
             var bytes = File.ReadAllBytes(modelFile);
             if (ext == ".gltf") { src.J = Newtonsoft.Json.Linq.JObject.Parse(System.Text.Encoding.UTF8.GetString(bytes)); return src; }
             if (bytes.Length < 20 || BitConverter.ToUInt32(bytes, 0) != 0x46546C67u) throw new InvalidDataException("not a GLB");
@@ -3295,30 +3300,34 @@ public static class UniversalBaker
         }
         catch (Exception e) when (!(e is OperationCanceledException))
         {
-            Debug.LogWarning($"[Factory] {name}: 'Bake ambient occlusion' could not read '{Path.GetFileName(modelFile)}' ({e.Message}) - baked without.");
+            Debug.LogWarning($"[Factory] {name}: 'Bake surface detail' could not read '{Path.GetFileName(modelFile)}' ({e.Message}) - baked without.");
             return null;
         }
     }
 
-    /// <summary>Multiply material `mi`'s occlusion into `alb` (readable RGBA32). Returns a Console note, or null when it did.</summary>
-    static string ApplyOcclusion(Texture2D alb, int mi, OcclusionSource src, float strength, string name, string label)
+    /// <summary>The source the detail maps are read from: the entry's model file, or - a re-bake with the Model file empty - the
+    /// source the extraction on disk was made from (its stamp, &lt;name&gt;.mtl.src: "&lt;path&gt;|&lt;ticks&gt;|...").</summary>
+    static string DetailSourcePath(BakeConfig cfg, string fsResDir, string name)
     {
-        if (alb == null || src == null) return null;
-        if (alb.width <= 8 && alb.height <= 8) return null;   // a flat-colour swatch: no texture, nothing to occlude
-        var mats = src.J["materials"] as Newtonsoft.Json.Linq.JArray;
-        if (mi < 0 || mats == null || mi >= mats.Count) return $"material {label}: no material {mi} in the source - baked without occlusion";
-        var mat = (Newtonsoft.Json.Linq.JObject)mats[mi];
-        var occ = mat["occlusionTexture"] as Newtonsoft.Json.Linq.JObject;
-        if (occ == null) return $"material {label}: no occlusion map";
-        var col = mat["pbrMetallicRoughness"]?["baseColorTexture"] as Newtonsoft.Json.Linq.JObject;
-        int occSet = (int?)occ["texCoord"] ?? 0, colSet = col != null ? ((int?)col["texCoord"] ?? 0) : 0;
-        if (occSet != colSet) return $"material {label}: its occlusion map is on UV set {occSet}, the colour on {colSet} - baked without occlusion";
-        if (occ["extensions"]?["KHR_texture_transform"] != null || col?["extensions"]?["KHR_texture_transform"] != null)
-            return $"material {label}: a texture transform on the colour or the occlusion map - baked without occlusion";
+        if (!string.IsNullOrWhiteSpace(cfg.modelFile)) return cfg.modelFile;
+        string stamp = Path.Combine(fsResDir, name + ".mtl.src");
+        if (!File.Exists(stamp)) return null;
+        string first = File.ReadAllText(stamp).Trim(); int bar = first.IndexOf('|');
+        return bar > 0 ? first.Substring(0, bar) : null;
+    }
+
+    /// <summary>One of a material's maps, decoded and resampled to the albedo's size (bilinear, edges clamped); null with `why`.</summary>
+    static Color32[] ReadDetailMap(DetailSource src, Newtonsoft.Json.Linq.JObject texInfo, int colourSet, bool colourTransform, string what, int w, int h, out string size, out string why)
+    {
+        size = null; why = null;
+        if (texInfo == null) { why = "no " + what + " map"; return null; }
+        int set = (int?)texInfo["texCoord"] ?? 0;
+        if (set != colourSet) { why = $"its {what} map is on UV set {set}, the colour on {colourSet}"; return null; }
+        if (colourTransform || texInfo["extensions"]?["KHR_texture_transform"] != null) { why = $"a texture transform on the colour or the {what} map"; return null; }
         byte[] img;
         try
         {
-            var tex = src.J["textures"][(int)occ["index"]]; var image = src.J["images"][(int)tex["source"]];
+            var tex = src.J["textures"][(int)texInfo["index"]]; var image = src.J["images"][(int)tex["source"]];
             if (image["bufferView"] != null)
             {
                 var bv = src.J["bufferViews"][(int)image["bufferView"]];
@@ -3332,55 +3341,95 @@ public static class UniversalBaker
                 else img = File.ReadAllBytes(Path.Combine(src.Dir, Uri.UnescapeDataString(uri)));
             }
         }
-        catch (Exception e) when (!(e is OperationCanceledException)) { return $"material {label}: its occlusion image could not be read ({e.Message}) - baked without occlusion"; }
-        var ao = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+        catch (Exception e) when (!(e is OperationCanceledException)) { why = $"its {what} image could not be read ({e.Message})"; return null; }
+        var t = new Texture2D(2, 2, TextureFormat.RGBA32, false);
         try
         {
-            if (!ao.LoadImage(img)) return $"material {label}: its occlusion image could not be decoded - baked without occlusion";
-            var px = alb.GetPixels32(); int w = alb.width, h = alb.height;
-            var apx = ao.GetPixels32(); int aw = ao.width, ah = ao.height;   // the occlusion's RED channel, sampled bilinear (edges clamped)
+            if (!t.LoadImage(img)) { why = $"its {what} image could not be decoded"; return null; }
+            size = t.width + "x" + t.height;
+            var sp = t.GetPixels32(); int sw = t.width, sh = t.height;
+            if (sw == w && sh == h) return sp;
+            var res = new Color32[w * h];
             for (int y = 0; y < h; y++)
             {
-                float fy = Mathf.Clamp((y + 0.5f) * ah / h - 0.5f, 0f, ah - 1); int y0 = (int)fy, y1 = Mathf.Min(y0 + 1, ah - 1); float ty = fy - y0;
+                float fy = Mathf.Clamp((y + 0.5f) * sh / h - 0.5f, 0f, sh - 1); int y0 = (int)fy, y1 = Mathf.Min(y0 + 1, sh - 1); float ty = fy - y0;
                 for (int x = 0; x < w; x++)
                 {
-                    float fx = Mathf.Clamp((x + 0.5f) * aw / w - 0.5f, 0f, aw - 1); int x0 = (int)fx, x1 = Mathf.Min(x0 + 1, aw - 1); float tx = fx - x0;
-                    float top = apx[y0 * aw + x0].r * (1f - tx) + apx[y0 * aw + x1].r * tx, bot = apx[y1 * aw + x0].r * (1f - tx) + apx[y1 * aw + x1].r * tx;
-                    byte a = (byte)Mathf.Clamp(Mathf.RoundToInt(top * (1f - ty) + bot * ty), 0, 255);
-                    var c = px[y * w + x];
-                    px[y * w + x] = new Color32(BakerRules.Occlude(c.r, a, strength), BakerRules.Occlude(c.g, a, strength), BakerRules.Occlude(c.b, a, strength), c.a);
+                    float fx = Mathf.Clamp((x + 0.5f) * sw / w - 0.5f, 0f, sw - 1); int x0 = (int)fx, x1 = Mathf.Min(x0 + 1, sw - 1); float tx = fx - x0;
+                    Color32 a = sp[y0 * sw + x0], b = sp[y0 * sw + x1], c = sp[y1 * sw + x0], d = sp[y1 * sw + x1];
+                    byte Mix(byte p, byte q, byte r, byte u) => (byte)Mathf.Clamp(Mathf.RoundToInt((p * (1f - tx) + q * tx) * (1f - ty) + (r * (1f - tx) + u * tx) * ty), 0, 255);
+                    res[y * w + x] = new Color32(Mix(a.r, b.r, c.r, d.r), Mix(a.g, b.g, c.g, d.g), Mix(a.b, b.b, c.b, d.b), 255);
                 }
             }
-            alb.SetPixels32(px); alb.Apply();
-            Debug.Log($"[Factory] {name}: ambient occlusion baked into material {label} at strength {strength:0.##} (occlusion map {ao.width}x{ao.height}, albedo {w}x{h})");
-            return null;
+            return res;
         }
-        finally { UnityEngine.Object.DestroyImmediate(ao); }
+        finally { UnityEngine.Object.DestroyImmediate(t); }
     }
 
-    /// <summary>The source the occlusion maps are read from: the entry's model file, or - a re-bake with the Model file empty - the
-    /// source the extraction on disk was made from (its stamp, &lt;name&gt;.mtl.src: "&lt;path&gt;|&lt;ticks&gt;|...").</summary>
-    static string OcclusionSourcePath(BakeConfig cfg, string fsResDir, string name)
+    /// <summary>Bake material `mi`'s occlusion, relief and sheen into `alb` (readable RGBA32), each at its strength; the Console
+    /// names what was baked and what was left out.</summary>
+    static void ApplySurfaceDetail(Texture2D alb, int mi, DetailSource src, BakeConfig cfg, string name, string label)
     {
-        if (!string.IsNullOrWhiteSpace(cfg.modelFile)) return cfg.modelFile;
-        string stamp = Path.Combine(fsResDir, name + ".mtl.src");
-        if (!File.Exists(stamp)) return null;
-        string first = File.ReadAllText(stamp).Trim(); int bar = first.IndexOf('|');
-        return bar > 0 ? first.Substring(0, bar) : null;
-    }
-
-    /// <summary>The bake's occlusion pass over its albedos (key = glbconv's "mat&lt;index&gt;_name"), when the entry asks for it.</summary>
-    static void ApplyOcclusionAll(IEnumerable<KeyValuePair<string, Texture2D>> albs, BakeConfig cfg, string fsResDir, string name)
-    {
-        if (!cfg.bakeOcclusion || cfg.occlusionStrength <= 0f) return;
-        string path = OcclusionSourcePath(cfg, fsResDir, name);
-        if (path == null || !File.Exists(path)) { Debug.LogWarning($"[Factory] {name}: 'Bake ambient occlusion' found no source model to read the occlusion maps from - baked without."); return; }
-        var src = LoadOcclusionSource(path, name); if (src == null) return;
-        foreach (var kv in albs)
+        if (alb == null || src == null) return;
+        if (alb.width <= 8 && alb.height <= 8) return;   // a flat-colour swatch: no texture, nothing to shade
+        var mats = src.J["materials"] as Newtonsoft.Json.Linq.JArray;
+        if (mi < 0 || mats == null || mi >= mats.Count) { Debug.Log($"[Factory] {name}: 'Bake surface detail', material {label}: no material {mi} in the source - left as it is."); return; }
+        var mat = (Newtonsoft.Json.Linq.JObject)mats[mi];
+        var pbr = mat["pbrMetallicRoughness"] as Newtonsoft.Json.Linq.JObject;
+        var col = pbr?["baseColorTexture"] as Newtonsoft.Json.Linq.JObject;
+        int colSet = col != null ? ((int?)col["texCoord"] ?? 0) : 0; bool colTx = col?["extensions"]?["KHR_texture_transform"] != null;
+        int w = alb.width, h = alb.height; var px = alb.GetPixels32();
+        var done = new List<string>(); var left = new List<string>();
+        if (cfg.occlusionStrength > 0f)
         {
-            string note = ApplyOcclusion(kv.Value, BakerRules.MaterialIndexOfKey(kv.Key), src, cfg.occlusionStrength, name, kv.Key);
-            if (note != null) Debug.Log($"[Factory] {name}: 'Bake ambient occlusion': {note}.");
+            var m = ReadDetailMap(src, mat["occlusionTexture"] as Newtonsoft.Json.Linq.JObject, colSet, colTx, "occlusion", w, h, out string size, out string why);
+            if (m == null) left.Add(why);
+            else
+            {
+                for (int i = 0; i < px.Length; i++) { var c = px[i]; byte a = m[i].r; px[i] = new Color32(BakerRules.Occlude(c.r, a, cfg.occlusionStrength), BakerRules.Occlude(c.g, a, cfg.occlusionStrength), BakerRules.Occlude(c.b, a, cfg.occlusionStrength), c.a); }
+                done.Add($"occlusion {cfg.occlusionStrength:0.##} (map {size})");
+            }
         }
+        if (cfg.reliefStrength > 0f)
+        {
+            var info = mat["normalTexture"] as Newtonsoft.Json.Linq.JObject; float scale = (float?)info?["scale"] ?? 1f;
+            var m = ReadDetailMap(src, info, colSet, colTx, "normal", w, h, out string size, out string why);
+            if (m == null) left.Add(why);
+            else
+            {
+                for (int i = 0; i < px.Length; i++) { var c = px[i]; double f = BakerRules.ReliefFactor(m[i].r, m[i].g, m[i].b, scale, cfg.reliefStrength); px[i] = new Color32(BakerRules.Scale(c.r, f), BakerRules.Scale(c.g, f), BakerRules.Scale(c.b, f), c.a); }
+                done.Add($"relief {cfg.reliefStrength:0.##} (map {size})");
+            }
+        }
+        if (cfg.sheenStrength > 0f)
+        {
+            float mf = (float?)pbr?["metallicFactor"] ?? 1f, rf = (float?)pbr?["roughnessFactor"] ?? 1f;
+            var m = ReadDetailMap(src, pbr?["metallicRoughnessTexture"] as Newtonsoft.Json.Linq.JObject, colSet, colTx, "metal/roughness", w, h, out string size, out string why);
+            if (m == null) left.Add(why);
+            else
+            {
+                for (int i = 0; i < px.Length; i++)
+                {
+                    var c = px[i]; byte metal = (byte)Mathf.Clamp(Mathf.RoundToInt(m[i].b * mf), 0, 255), rough = (byte)Mathf.Clamp(Mathf.RoundToInt(m[i].g * rf), 0, 255);
+                    px[i] = new Color32(BakerRules.Sheen(c.r, metal, rough, cfg.sheenStrength), BakerRules.Sheen(c.g, metal, rough, cfg.sheenStrength), BakerRules.Sheen(c.b, metal, rough, cfg.sheenStrength), c.a);
+                }
+                done.Add($"sheen {cfg.sheenStrength:0.##} (map {size})");
+            }
+        }
+        if (done.Count > 0) { alb.SetPixels32(px); alb.Apply(); Debug.Log($"[Factory] {name}: surface detail baked into material {label}: {string.Join(", ", done)}; albedo {w}x{h}"); }
+        if (left.Count > 0) Debug.Log($"[Factory] {name}: 'Bake surface detail', material {label}: {string.Join("; ", left)} - left out.");
+    }
+
+    static bool DetailAsked(BakeConfig cfg) => cfg.bakeSurfaceDetail && (cfg.occlusionStrength > 0f || cfg.reliefStrength > 0f || cfg.sheenStrength > 0f);
+
+    /// <summary>The bake's surface-detail pass over its albedos (key = glbconv's "mat&lt;index&gt;_name"), when the entry asks for it.</summary>
+    static void ApplySurfaceDetailAll(IEnumerable<KeyValuePair<string, Texture2D>> albs, BakeConfig cfg, string fsResDir, string name)
+    {
+        if (!DetailAsked(cfg)) return;
+        string path = DetailSourcePath(cfg, fsResDir, name);
+        if (path == null || !File.Exists(path)) { Debug.LogWarning($"[Factory] {name}: 'Bake surface detail' found no source model to read the maps from - baked without."); return; }
+        var src = LoadDetailSource(path, name); if (src == null) return;
+        foreach (var kv in albs) ApplySurfaceDetail(kv.Value, BakerRules.MaterialIndexOfKey(kv.Key), src, cfg, name, kv.Key);
     }
 
     static List<KeyValuePair<string, Texture2D>> LoadOrderedAlbedos(string fsResDir, string name)

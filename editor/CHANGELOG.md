@@ -5,15 +5,19 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
-- **Model Factory: a "Bake ambient occlusion" box** (2026-12-07, the Mk I heavy tank; user: "the web version somehow looks
-  to have more contrast/detail compared to the preview"). Sketchfab draws a model's glTF occlusion map - the dark in the
-  grooves between track links, under overlapping plates, round rivets - and the game takes the colour texture alone, so
-  that depth was lost. Ticked, the bake multiplies every material's occlusion map (its red channel) into the colour before
-  the atlas is packed: colour x (1 - s + s x ao), with **Occlusion strength** s (default 1). The extracted files are left
-  as they are, so a re-bake never applies it twice. GLB and glTF sources (a re-bake with the Model file empty reads the
-  source of the extraction on disk); the Console names each material it darkened and each it left (no map, another UV
-  set, a texture transform, an FBX source). It darkens the model overall: lower the strength or raise Albedo brightness.
-  Saved per model (`bakeOcclusion`, `occlusionStrength`); an entry saved before it reads off.
+- **Model Factory: a "Bake surface detail" box** (2026-12-07, the Mk I heavy tank; user: "the web version somehow looks
+  to have more contrast/detail compared to the preview", "making it look more like this"). Sketchfab draws a model with its
+  ambient-occlusion map, its normal map and its metal reflections; the game takes the colour texture alone, so the same
+  model looked flat and washed out. Ticked, the bake paints the three into every material's colour before the atlas is
+  packed, each with its own strength (0 = off, 1 = default):
+  - **Occlusion**: the occlusion map (its red channel) darkens grooves, gaps and the undersides of overlapping parts.
+  - **Relief (normal map)**: the normal map lit from the upper front - an edge facing the light brightens, one facing away
+    darkens, a flat surface stays as it is. The light is fixed in the texture: it reads as surface detail, not as the sun.
+  - **Metal sheen**: where the metal map says shiny bare metal (tracks, barrels), the colour is pulled toward a silver grey.
+  The maps are read from the source GLB/glTF (a re-bake with the Model file empty reads the source of the extraction on
+  disk); the extracted files stay as they are, so a re-bake never applies it twice. The Console names what it baked into
+  each material and what it left out (no such map, another UV set, a texture transform, an FBX source). Saved per model
+  (`bakeSurfaceDetail`, `occlusionStrength`, `reliefStrength`, `sheenStrength`); an entry saved before it reads off.
 
 - **Vehicle Lab: Rigid links fill every link exactly** (2026-12-07, the Mk I heavy tank; user: "the tracks look lightly
   angled - in the original model they look interlocked", "I can look through the caterpillar"). Every link is a copy of one

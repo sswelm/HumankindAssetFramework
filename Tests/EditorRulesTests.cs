@@ -38,22 +38,50 @@ public class BakerRulesTests
         Assert.Equal(0, BakerRules.Occlude(200, 0, 7f));                    // the strength is clamped to 1
     }
 
+    // The relief (the normal map lit from the upper front) leaves a flat normal alone, brightens a texel leaning toward the light and
+    // darkens one leaning away; the sheen pulls shiny metal toward a silver grey (217) and leaves rough or non-metal texels alone.
     [Fact]
-    public void Every_atlas_path_runs_the_occlusion_pass_and_the_Factory_keeps_the_box()
+    public void The_relief_leaves_flat_normals_alone_and_the_sheen_only_touches_shiny_metal()
+    {
+        Assert.Equal(1.0, BakerRules.ReliefFactor(128, 128, 255, 1f, 1f), 2);            // (0, 0, 1) as stored: flat (128 is 0.004 off zero)
+        double toward = BakerRules.ReliefFactor(200, 210, 200, 1f, 1f), away = BakerRules.ReliefFactor(60, 50, 200, 1f, 1f);
+        Assert.True(toward > 1.02 && toward <= 1.11, "toward the light: " + toward);     // at most 1 + 0.6 x (1 - flat.L)
+        Assert.True(away < 0.85 && away >= 0.5, "away from the light: " + away);         // at least 1 - 0.6 x flat.L
+        Assert.Equal(1.0, BakerRules.ReliefFactor(60, 50, 200, 1f, 0f));                 // strength 0: off
+        Assert.True(BakerRules.ReliefFactor(60, 50, 200, 0.5f, 1f) > away);              // the map's own scale halves the lean
+        Assert.Equal(1.0, BakerRules.ReliefFactor(128, 128, 128, 0f, 1f), 2);            // a zero-length normal counts as flat
+        Assert.Equal(100, BakerRules.Scale(100, 1.0)); Assert.Equal(255, BakerRules.Scale(200, 2.0)); Assert.Equal(51, BakerRules.Scale(100, 0.507));
+
+        Assert.Equal(100, BakerRules.Sheen(100, 0, 0, 1f));        // no metal: untouched
+        Assert.Equal(100, BakerRules.Sheen(100, 255, 255, 1f));    // rough metal: untouched
+        Assert.Equal(141, BakerRules.Sheen(100, 255, 0, 1f));      // shiny metal: 100 x 0.65 + 0.35 x 217 = 140.95
+        Assert.Equal(120, BakerRules.Sheen(100, 255, 0, 0.5f));    // half strength: 100 x 0.825 + 0.175 x 217 = 120.475
+        Assert.Equal(100, BakerRules.Sheen(100, 255, 0, 0f));
+    }
+
+    [Fact]
+    public void Every_atlas_path_runs_the_surface_detail_pass_and_the_Factory_keeps_the_box_and_its_dials()
     {
         var dir = new System.IO.DirectoryInfo(AppContext.BaseDirectory);
         while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "editor", "UniversalBaker.cs"))) dir = dir.Parent;
         Assert.NotNull(dir);
         string Read(string f) => System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", f));
         string baker = Read("UniversalBaker.cs"), window = Read("ModelFactoryWindow.cs"), registry = Read("ModelRegistry.cs");
-        Assert.Contains("ApplyOcclusionAll(orderedAlb, cfg, fsResDir, name);", baker);                       // the animated atlas
-        Assert.Contains("ApplyOcclusionAll(matList.Select((mm, i) =>", baker);                                 // the static atlas
-        Assert.Contains("if (occlusion.HasValue && occlusion.Value.bakeOcclusion && occlusion.Value.occlusionStrength > 0f)", baker);   // the single texture
-        Assert.Contains("cur.bakeOcclusion = EditorGUILayout.Toggle(", window);
-        Assert.Contains("bakeOcclusion = cur.bakeOcclusion, occlusionStrength = cur.occlusionStrength,", window);              // ConfigFor
-        Assert.Contains("cur.bakeOcclusion = form.bakeOcclusion; cur.occlusionStrength = form.occlusionStrength;", window);   // the Lab's save keeps it
-        Assert.Contains("public bool bakeOcclusion = false;", registry);   // an entry saved before the box reads off
-        Assert.Contains("public float occlusionStrength = 1f;", registry);
+        Assert.Contains("ApplySurfaceDetailAll(orderedAlb, cfg, fsResDir, name);", baker);                   // the animated atlas
+        Assert.Contains("ApplySurfaceDetailAll(matList.Select((mm, i) =>", baker);                             // the static atlas
+        Assert.Contains("if (detail.HasValue && DetailAsked(detail.Value))", baker);                           // the single texture
+        Assert.Contains("cur.bakeSurfaceDetail = EditorGUILayout.Toggle(", window);
+        foreach (string f in new[] { "occlusionStrength", "reliefStrength", "sheenStrength" })
+        {
+            Assert.Contains("cur." + f + " = EditorGUILayout.Slider(", window);                                // its slider
+            Assert.Contains(f + " = cur." + f + ",", window);                                                  // ConfigFor: the entry into the bake
+            Assert.Contains("cur." + f + " = form." + f + ";", window);                                        // the Lab's save keeps it
+            Assert.Contains("public float " + f + " = 1f;", registry);
+            Assert.Contains("cfg." + f + " > 0f", baker);                                                      // 0 switches that part off
+        }
+        Assert.Contains("bakeSurfaceDetail = cur.bakeSurfaceDetail,", window);
+        Assert.Contains("cur.bakeSurfaceDetail = form.bakeSurfaceDetail;", window);
+        Assert.Contains("public bool bakeSurfaceDetail = false;", registry);   // an entry saved before the box reads off
     }
 
     // Every alpha decision of the bake goes through the rule with the entry's box - the static and animated multi-material atlases

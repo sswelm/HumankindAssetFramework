@@ -1359,15 +1359,18 @@ public class ModelFactoryWindow : EditorWindow
             "Some textures carry alpha that was never meant as transparency - a cut-out (MASK) material whose visible pixels all " +
             "pass its cutoff, a gloss map stored in alpha - and the unit then comes out partly see-through in game. Tick this to " +
             "bake a fully opaque atlas. Leave it off for real transparency (leaf cards, glass). Re-bake to apply."), cur.opaqueAlbedo);
-        cur.bakeOcclusion = EditorGUILayout.Toggle(new GUIContent("Bake ambient occlusion",
-            "Many models (most from Sketchfab) carry an ambient-occlusion map: dark in grooves, gaps and under overlapping plates. " +
-            "Viewers like Sketchfab draw it; the game takes the colour texture alone, so that depth is lost and the model looks flat. " +
-            "Ticked, the bake multiplies every material's occlusion map into its colour. GLB/glTF sources only. It darkens the model: " +
-            "lower the strength, or raise Albedo brightness. Re-bake to apply."), cur.bakeOcclusion);
-        if (cur.bakeOcclusion)
+        cur.bakeSurfaceDetail = EditorGUILayout.Toggle(new GUIContent("Bake surface detail",
+            "Many models (most from Sketchfab) carry three maps besides their colour: ambient occlusion (dark in grooves and under " +
+            "overlapping plates), a normal map (the relief of rivets, seams and plate edges) and a metal map. A viewer like Sketchfab " +
+            "draws all three; the game takes the colour texture alone, so the model looks flat and washed out. Ticked, the bake " +
+            "paints the three into every material's colour, each at its strength below. GLB/glTF sources only; the Console names " +
+            "what it baked into each material and what it left out. Re-bake to apply."), cur.bakeSurfaceDetail);
+        if (cur.bakeSurfaceDetail)
         {
             EditorGUI.indentLevel++;
-            cur.occlusionStrength = EditorGUILayout.Slider(new GUIContent("Occlusion strength", "How much of the occlusion map: 1 = all of it, 0.5 = half as dark in the grooves."), cur.occlusionStrength, 0f, 1f);
+            cur.occlusionStrength = EditorGUILayout.Slider(new GUIContent("Occlusion", "The ambient-occlusion map: darkens grooves, gaps and the undersides of overlapping parts. 1 = the whole map, 0 = off. It darkens the model a little overall."), cur.occlusionStrength, 0f, 1f);
+            cur.reliefStrength = EditorGUILayout.Slider(new GUIContent("Relief (normal map)", "The normal map lit from the upper front: an edge facing the light brightens, one facing away darkens, flat surfaces stay as they are. The light is fixed in the texture - it reads as surface detail, not as the sun. 0 = off."), cur.reliefStrength, 0f, 1f);
+            cur.sheenStrength = EditorGUILayout.Slider(new GUIContent("Metal sheen", "Where the metal map says shiny bare metal (tank tracks, gun barrels), the colour is pulled toward a light silver grey - the reflection a viewer draws on steel. 0 = off."), cur.sheenStrength, 0f, 1f);
             EditorGUI.indentLevel--;
         }
         if (cur.atlasMaxDim <= 0) cur.atlasMaxDim = 512;   // default / migrate old registries
@@ -2177,7 +2180,7 @@ public class ModelFactoryWindow : EditorWindow
         rotationEuler = cur.rotation, positionOffset = cur.position, size = cur.size,
         normals = (NormalsMode)cur.normalsMode, smoothingAngle = cur.smoothingAngle, convertGrid = cur.convertGrid,
         reuseExtracted = cur.reuseExtracted, doubleSided = cur.doubleSided, windingFix = cur.windingFix, multiMesh = cur.multiMesh, heightUV = cur.heightUV, targetTris = cur.targetTris,
-        albedoBrightness = cur.albedoBrightness, albedoSaturation = cur.albedoSaturation, keepBlack = cur.keepBlack, opaqueAlbedo = cur.opaqueAlbedo, bakeOcclusion = cur.bakeOcclusion, occlusionStrength = cur.occlusionStrength, materialMode = cur.materialMode,
+        albedoBrightness = cur.albedoBrightness, albedoSaturation = cur.albedoSaturation, keepBlack = cur.keepBlack, opaqueAlbedo = cur.opaqueAlbedo, bakeSurfaceDetail = cur.bakeSurfaceDetail, occlusionStrength = cur.occlusionStrength, reliefStrength = cur.reliefStrength, sheenStrength = cur.sheenStrength, materialMode = cur.materialMode,
         atlasMaxDim = cur.atlasMaxDim <= 0 ? 512 : cur.atlasMaxDim,
         stripParts = cur.stripParts,
         animated = cur.animated, animClip = (cur.animClip ?? "").Trim(), animateBones = (cur.animateBones ?? "").Trim(), staticParts = (cur.staticParts ?? "").Trim(), localNodeAnim = cur.localNodeAnim, animUnitFix = cur.animUnitFix, convertRig = cur.convertRig, autoGroundWheels = cur.autoGroundWheels, keepTranslations = cur.keepTranslations, socketBones = (cur.socketBones ?? "").Trim(),
@@ -2275,7 +2278,7 @@ public class ModelFactoryWindow : EditorWindow
         cur.rotation = form.rotation; cur.position = form.position; cur.size = form.size; cur.waterOffset = form.waterOffset;
         cur.normalsMode = form.normalsMode; cur.smoothingAngle = form.smoothingAngle; cur.convertGrid = form.convertGrid;
         cur.reuseExtracted = form.reuseExtracted; cur.doubleSided = form.doubleSided; cur.windingFix = form.windingFix; cur.multiMesh = form.multiMesh; cur.heightUV = form.heightUV;
-        cur.albedoBrightness = form.albedoBrightness; cur.albedoSaturation = form.albedoSaturation; cur.keepBlack = form.keepBlack; cur.opaqueAlbedo = form.opaqueAlbedo; cur.bakeOcclusion = form.bakeOcclusion; cur.occlusionStrength = form.occlusionStrength;
+        cur.albedoBrightness = form.albedoBrightness; cur.albedoSaturation = form.albedoSaturation; cur.keepBlack = form.keepBlack; cur.opaqueAlbedo = form.opaqueAlbedo; cur.bakeSurfaceDetail = form.bakeSurfaceDetail; cur.occlusionStrength = form.occlusionStrength; cur.reliefStrength = form.reliefStrength; cur.sheenStrength = form.sheenStrength;
         cur.materialMode = form.materialMode; cur.atlasMaxDim = form.atlasMaxDim; cur.targetTris = form.targetTris;
         cur.stripParts = form.stripParts; cur.hideMeshes = form.hideMeshes;
         // BAKED GUIDs (skel/atlas/clip) are deliberately NOT overlaid from the form (review finding 5, 2026-09-07):

@@ -547,9 +547,37 @@ public static class BakerRules
     /// <summary>One colour channel with the occlusion multiplied in: c x (1 - s + s x ao/255), rounded, s clamped to 0..1.</summary>
     public static byte Occlude(byte channel, byte ao, float strength)
     {
-        double s = strength < 0f ? 0.0 : strength > 1f ? 1.0 : strength;
+        double s = Clamp01(strength);
         int v = (int)Math.Round(channel * (1.0 - s + s * (ao / 255.0)), MidpointRounding.AwayFromZero);
         return (byte)(v < 0 ? 0 : v > 255 ? 255 : v);
+    }
+
+    static double Clamp01(float x) => x < 0f ? 0.0 : x > 1f ? 1.0 : x;
+    static byte Byte(double v) { int i = (int)Math.Round(v, MidpointRounding.AwayFromZero); return (byte)(i < 0 ? 0 : i > 255 ? 255 : i); }
+
+    // RELIEF (2026-12-07, "make it look more like" Sketchfab): the tangent-space normal map lit from the upper front - the edge
+    // of a rivet or a plate facing the light brightens, the one facing away darkens - and a flat normal is left as it is.
+    static readonly double ReliefLx = 0.35 / Math.Sqrt(0.35 * 0.35 + 0.45 * 0.45 + 0.82 * 0.82), ReliefLy = 0.45 / Math.Sqrt(0.35 * 0.35 + 0.45 * 0.45 + 0.82 * 0.82), ReliefLz = 0.82 / Math.Sqrt(0.35 * 0.35 + 0.45 * 0.45 + 0.82 * 0.82);
+    /// <summary>The relief factor of one normal-map texel (bytes as stored: x, y, z mapped from -1..1; glTF's +Y up), with the map's
+    /// scale on x and y: 1 + s x 0.6 x (n.L - flat.L), L the upper-front light, clamped n.L &gt;= 0. A flat normal gives 1.</summary>
+    public static double ReliefFactor(byte nr, byte ng, byte nb, float normalScale, float strength)
+    {
+        double x = (nr / 255.0 * 2 - 1) * normalScale, y = (ng / 255.0 * 2 - 1) * normalScale, z = nb / 255.0 * 2 - 1;
+        double len = Math.Sqrt(x * x + y * y + z * z);
+        double ndl = len > 1e-9 ? Math.Max(0.0, (x * ReliefLx + y * ReliefLy + z * ReliefLz) / len) : ReliefLz;
+        return 1.0 + Clamp01(strength) * 0.6 * (ndl - ReliefLz);
+    }
+
+    /// <summary>One colour channel times a factor, rounded and clamped.</summary>
+    public static byte Scale(byte channel, double factor) => Byte(channel * factor);
+
+    // METAL SHEEN: where the metallic-roughness map says shiny metal (metallic x (1 - roughness), glTF's B and G), the colour is
+    // pulled toward a light silver grey - the environment reflection a viewer draws on bare steel and the game's flat albedo loses.
+    /// <summary>One colour channel with the sheen blended in: c x (1 - k) + k x 217, k = 0.35 x s x metallic x (1 - roughness).</summary>
+    public static byte Sheen(byte channel, byte metallic, byte roughness, float strength)
+    {
+        double k = 0.35 * Clamp01(strength) * (metallic / 255.0) * (1.0 - roughness / 255.0);
+        return Byte(channel * (1.0 - k) + k * 217.0);
     }
 
     // THE GAPS OF A PACKED ATLAS ARE OPAQUE (2026-11-28, the SchnellBoat in game: "the forward deck seemed to look as if it
