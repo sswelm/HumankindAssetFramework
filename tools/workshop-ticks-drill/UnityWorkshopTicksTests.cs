@@ -144,6 +144,19 @@ public static class UnityWorkshopTicksTests
             Check("6 the split wrote its output", File.Exists(split), (string)Get(s1, "status"));
             Check("6 the split output's sidecar holds the ticks of the letters it carries", splitSide.Contains("#opt|B|unseen") && splitSide.Contains("#opt|A|zfight"), splitSide.Replace("\n", " / "));
 
+            // Re-plan the same split after editing the output's groups. A survives on Hull and uses the output's
+            // settings, including an explicit untick. B comes from the source because the output kept no B rows.
+            string[] oldSplit = File.ReadAllLines(split + ".fuse.txt");
+            string[] splitHeader = oldSplit.Where(line => line.StartsWith("#", StringComparison.Ordinal) &&
+                !line.StartsWith("#opt|", StringComparison.Ordinal)).ToArray();
+            string hullEntry = oldSplit.Single(line => line.StartsWith("A|", StringComparison.Ordinal) && line.EndsWith("|Hull", StringComparison.Ordinal));
+            File.WriteAllLines(split + ".fuse.txt", splitHeader.Concat(new[] { hullEntry, "#opt|A|unseen", "#opt|B|zfight" }));
+            var splitPlan = Call(s1, "PlanOutputSidecars", File.ReadAllBytes(split), split, "ticks-drill");
+            string[] rerun = (string[])splitPlan?.GetType().GetField("Letters").GetValue(splitPlan) ?? Array.Empty<string>();
+            string[] rerunTicks = rerun.Where(line => line.StartsWith("#opt|", StringComparison.Ordinal)).ToArray();
+            Check("6 re-split keeps a surviving output group's tick and untick and inherits new groups from the source",
+                rerunTicks.SequenceEqual(new[] { "#opt|A|unseen", "#opt|B|unseen" }), string.Join(", ", rerunTicks));
+
             // 7. another file opened in a window that held ticks: they do not follow it
             Set(f2, "srcFile", other);
             Call(f2, "Analyze");
@@ -167,10 +180,42 @@ public static class UnityWorkshopTicksTests
             Call(f3, "LoadSavedGroups");
             Check("10 Load groups: ticks set in memory since the save are dropped", Show(Z(f3)) == "[C]" && Show(U(f3)) == "[]", $"z={Show(Z(f3))} unseen={Show(U(f3))}");
             // 11. a letter that empties drops BOTH ticks (the unseen one is saved now, so it would reach the sidecar)
-            U(f3).Add("A");
+            Z(f3).Add("A"); U(f3).Add("A");
             object mast = null; foreach (object r in Rows(f3)) if (Field(r, "node") == "Mast") mast = r;
             Call(f3, "AssignFuseGroup", mast, "C");
-            Check("11 a letter that empties drops its unseen-faces tick", !U(f3).Contains("A"), $"unseen={Show(U(f3))}");
+            Check("11 a letter that empties drops both ticks", !Z(f3).Contains("A") && !U(f3).Contains("A"), $"z={Show(Z(f3))} unseen={Show(U(f3))}");
+
+            // Save groups with no letters removes the sidecar. The existing Splitter should see the clear on Probe.
+            foreach (object r in Rows(f3)) Call(f3, "AssignFuseGroup", r, "");
+            Call(f3, "WriteFuseSidecar", ship);
+            Call(s1, "Analyze");
+            Check("12 Splitter re-Probe clears both ticks when the group file is removed",
+                !File.Exists(ship + ".fuse.txt") && string.IsNullOrEmpty(Letter(s1, "Mast")) && Z(s1).Count == 0 && U(s1).Count == 0,
+                $"Mast={Letter(s1, "Mast")} z={Show(Z(s1))} unseen={Show(U(s1))}");
+
+            // A partial sidecar must not enable an option on an in-memory group with the same letter as a missing part.
+            SetLetter(f3, "Mast", "A");
+            File.WriteAllLines(ship + ".fuse.txt", new[] { WorkshopRules.SidecarHeader, "#opt|A|zfight", "#opt|A|unseen", "A|2|Missing", "C|0|Hull" });
+            Call(f3, "LoadSavedGroups");
+            Check("13 unmatched saved groups cannot enable options on an in-memory group with the same letter",
+                Letter(f3, "Mast") == "A" && Letter(f3, "Hull") == "C" && Z(f3).Count == 0 && U(f3).Count == 0,
+                $"Mast={Letter(f3, "Mast")} Hull={Letter(f3, "Hull")} z={Show(Z(f3))} unseen={Show(U(f3))}");
+
+            // Marks and groups load together. A saved Delete wins and empties A; an unsaved Delete is replaced by
+            // the restored letter when there is no corresponding saved mark.
+            File.WriteAllLines(other + ".fuse.txt", new[] { WorkshopRules.SidecarHeader, "#opt|A|zfight", "#opt|A|unseen", "A|2|Mast" });
+            File.WriteAllLines(other + ".marks.txt", new[] { WorkshopRules.SidecarHeader, "X|2|Mast" });
+            var marked = Open<ModelFuserWindow>(other, "");
+            object markedMast = Rows(marked).Cast<object>().Single(r => Field(r, "node") == "Mast");
+            bool MastDeleted() => (bool)RowType.GetField("delete").GetValue(markedMast);
+            Check("14 a saved Delete mark that empties a group clears both loaded ticks",
+                MastDeleted() && string.IsNullOrEmpty(Letter(marked, "Mast")) && Z(marked).Count == 0 && U(marked).Count == 0,
+                $"delete={MastDeleted()} Mast={Letter(marked, "Mast")} z={Show(Z(marked))} unseen={Show(U(marked))}");
+            File.Delete(other + ".marks.txt");
+            Call(marked, "LoadSavedGroups");
+            Check("15 restoring a saved group replaces an unsaved Delete mark on its member",
+                !MastDeleted() && Letter(marked, "Mast") == "A" && Show(Z(marked)) == "[A]" && Show(U(marked)) == "[A]",
+                $"delete={MastDeleted()} Mast={Letter(marked, "Mast")} z={Show(Z(marked))} unseen={Show(U(marked))}");
         }
         catch (Exception e) { failed++; log.AppendLine("FAIL harness: " + (e is TargetInvocationException t && t.InnerException != null ? t.InnerException : e)); }
         finally { foreach (var w in open) if (w != null) UnityEngine.Object.DestroyImmediate(w); }

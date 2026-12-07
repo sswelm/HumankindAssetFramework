@@ -4015,9 +4015,10 @@ window and through Load groups, that a saved untick stays off, that a Fuse write
 output (and the output opens ticked), that a Split's output carries them, and that another file opened in the window
 gets none. Checks 8-11 (the review of PR #349) hold that the sidecar REPLACES the window's ticks: the Splitter's
 re-Probe after an untick saved in the Fuser and after a re-lettering, Load groups over ticks tried in memory since the
-save, and a letter that empties dropping its unseen-faces tick. 17 checks; with `HAF_EDITOR_ROOT` at master, the first
-13 had 10 fail (the critical review of 2026-12-07: the ticks lived only in the window); at the PR's first version
-(50317397), checks 8-11 fail. Not part of the gate (a batch Unity start).
+save, and a letter that empties dropping both ticks. The drill also exercises the re-split sidecar plan with existing
+output groups, a re-Probe after Save groups removes the source sidecar, unmatched entries sharing an in-memory
+group's letter, and how saved and unsaved Delete marks interact with restored groups. Run these 22 checks separately
+from the gate because they start Unity in batch mode. Use `HAF_EDITOR_ROOT` to compare with a prior checkout.
 
 **Vehicle Lab Save (2026-12-02):** `bash tools/vehiclelab_save_unity_drill.sh` presses the real window's Save in a
 temporary Unity project and answers its questions through the window's seams (`askOtherModel`,

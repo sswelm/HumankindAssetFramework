@@ -45,7 +45,7 @@ for f in "$EROOT"/editor/*.cs; do printf '"%s/editor/%s"\n' "$WEROOT" "${f##*/}"
 printf '"%s/tools/workshop-ticks-drill/UnityWorkshopTicksTests.cs"\n' "$WROOT" >> "$TMPD/compile.rsp"
 dotnet "$UNITY/DotNetSdkRoslyn/csc.dll" "@$WTMP/compile.rsp" > "$TMPD/compile.log" 2>&1
 rc=$?; [ "$rc" -eq 0 ] || { cat "$TMPD/compile.log"; echo 'FAIL — the ticks harness did not compile'; exit 1; }
-"$EDITOR" -batchmode -nographics -projectPath "$WTMP/project" -executeMethod UnityWorkshopTicksTests.Run -hafTicksOutput "$WTMP/result.txt" -logFile "$WTMP/unity.log"
+"$EDITOR" -batchmode -nographics -quit -projectPath "$WTMP/project" -executeMethod UnityWorkshopTicksTests.Run -hafTicksOutput "$WTMP/result.txt" -logFile "$WTMP/unity.log"
 rc=$?
 [ -f "$TMPD/result.txt" ] || { tail -30 "$TMPD/unity.log"; echo 'FAIL — the ticks harness did not run'; exit 1; }
 cat "$TMPD/result.txt"
