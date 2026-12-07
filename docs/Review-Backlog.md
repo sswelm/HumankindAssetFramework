@@ -1802,24 +1802,15 @@ dismissed.
 
 ## Model Workshop — "Check mirrored parts" by the parts' own normals, left open (2026-12-07)
 
-- **Not seen in Unity.** The rule was measured on files outside Unity (the T-28: 12,974 -> 186 see-through cells of
-  73,052 from ten directions; `C:/tmp/haf-build/t28`: `census_dir.py`, `census_sum.py`, `fuse_report2.ps1`), and so
-  was the Lab's Generate on both files (`consumer/LabDump.cs`: the same two numbers). The user then fused with it
-  and probed the result in the Vehicle Lab (2026-12-07: "it looks solit both in the fusor and vehical lab", once the
-  previews drew its BLEND materials with depth). Not done: Generate inside Unity on the new file, the unit in game.
-- **The Lab's preview and its gate test changed without Unity.** `VehicleProbePreview.Build` reverses a part whose
-  node mirrors and `VehicleProbePreviewGateTest.Parts` turns the sign under a mirroring transform: three lines that
-  only Unity runs. What was run is the order the preview would emit, against the rig (38,074 of 38,074 triangles).
-  The user's Lab screenshot of the new fused tank shows its 36 mirrored wheels solid, which is the preview half seen
-  once. Still to do in Unity: Tools > HAF > Bake Tests, the row "In-process probe preview" (the three Teutonic
-  recipes are the ones with mirrored nodes in their preview FBX). On a ship with loose mirrored parts the preview
-  before Generate now shows them as Generate makes them, which on the five ships below is inside out.
-- **A BLEND material drawn solid: the bar is a guess, and the headless preview test is unrun.** "A quarter of the
-  texels partial" separates this tank's two textures (0.45 % and 5.7 %) from glass by a wide margin, on one model. A
-  decal sheet or a canopy texture that is half opaque frame and half tinted glass sits near it. The rule is unit
-  tested (`PreviewRulesTests`); `ModelPreview.MaterialFor`'s new branch and its assertion in
-  `VehicleProbePreviewHeadlessTest` run only in Unity. The game does not follow the preview: the bake keeps texture
-  alpha as coverage (`BakerRules.KeepsAlpha`), and this tank's tracks sample a partial alpha on 60 % of their surface.
+- **Unity validation.** Batch mode fused the T-28's six saved groups in a scratch project and verified the winding
+  and depth-writing materials in the Workshop preview, including its 36 repaired loose parts. A cut preserved the
+  corrected winding on both children. Vehicle Lab Generate exported the fused tank with a test wheel and turret
+  recipe. The preview headless test and the Teutonic preview comparison passed, with matching facing on all
+  78 judged parts. The in-game check remains open.
+- **BLEND cutoff evidence.** The one-quarter threshold for partially transparent texels separates this tank's two
+  textures (0.45% and 5.7%) from glass. A decal sheet or a canopy texture with both opaque and tinted areas can sit
+  near that threshold. The bake uses texture alpha for coverage, and this tank's tracks sample partial alpha on
+  60% of their surface. In-game material appearance remains to be checked.
 - **A skinned part under a mirrored armature root is still drawn the other way round.** `PartMesh.Mirrored` is off
   for a skinned part (its matrix in the probe is the armature's), the rig's flip at transform_apply has no such
   exception: on a hand-made file the rig turned the skinned tetrahedron and the preview did not
@@ -1855,7 +1846,7 @@ dismissed.
   `FuseGroups`; the summary comment says so.
 - **Not examined:** a loose node with `EXT_mesh_gpu_instancing`, Draco or meshopt data (Draco is left alone by a
   test of the primitive, the others by nothing in particular); jobs of one fuse that differ in the box (one job with
-  it on turns every loose part); anything under Unity's Mono.
+  it on turns every loose part).
 
 ## Model Workshop — the fuse's "Fix z-fighting" box, left open (2026-12-04)
 
