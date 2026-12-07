@@ -9,7 +9,9 @@
 # the project's goldens, Tools/workshop_golden. Nothing is written into the project: candidates go to --out (a temp
 # dir by default), a missing golden is NOGOLDEN, a child that is not one island is named.
 #
-#   bash tools/workshop_golden_drill.sh [--only a,b] [--out <dir>]
+#   bash tools/workshop_golden_drill.sh [--only a,b] [--out <dir>] [--gate]
+#   --gate                              the push gate's mode: a source re-cut since its golden was captured is NOT JUDGED
+#                                       (it says nothing about the code being pushed) and does not fail; by hand it is a FAIL
 #   HAF_EDITOR_ROOT=<another checkout>  compiles THAT checkout's editor/ (the drill and stubs stay this one's):
 #                                       run at two commits, the diff between them is the commits' doing
 #   HAF_UNITY_PROJECT=<project>         the modding project (default C:/Repo/ENCReload)
@@ -37,10 +39,11 @@ for cand in "$ROOT/References/Newtonsoft.Json.dll" "$PROJECT/Assets/Plugins/Json
 done
 [ -n "$NEWTONSOFT" ] || { echo "SKIP — Newtonsoft.Json.dll not found (References/ via fetch-refs); the Workshop row was NOT run"; exit 3; }
 
-ONLY=""; OUT=""
+ONLY=""; OUT=""; GATE=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --only) ONLY="$2"; shift 2 ;;
+    --gate) GATE=(--gate); shift ;;   # the push gate: a source re-cut since its golden is NOT JUDGED, not a FAIL
     --out) OUT="$2"; shift 2 ;;
     *) echo "unknown argument: $1"; exit 2 ;;
   esac
@@ -75,6 +78,7 @@ PROGRESS="${HAF_PROGRESS:-$ROOT/../PROGRESS.md}"
 ARGS=(--goldens "$(cygpath -m "$GOLDENS")" --out "$(cygpath -m "$OUT")")
 [ -z "$PROGRESS" ] || ARGS+=(--progress "$(cygpath -m "$PROGRESS")")
 [ -z "$ONLY" ] || ARGS+=(--only "$ONLY")
+ARGS+=("${GATE[@]}")
 "$TMPD/drill.exe" "${ARGS[@]}" "${SOURCES[@]}"; rc=$?
 echo "candidates: $OUT"
 case "$rc" in

@@ -270,6 +270,23 @@ public static partial class GlbDisconnectedParts
 
         public int Count(int accessorIndex) => Resolve(accessorIndex).Count;
 
+        // The accessor's declared min/max (glTF requires them on POSITION), widened into min/max; false when absent or
+        // not three finite numbers each. Read from the JSON, so a child that indexes its parent's buffer costs nothing.
+        public bool WidenByDeclaredBounds(int accessorIndex, double[] min, double[] max)
+        {
+            var a = accessorIndex >= 0 && accessorIndex < accessors.Count ? accessors[accessorIndex] as JObject : null;
+            if (!(a?["min"] is JArray lo) || !(a["max"] is JArray hi) || lo.Count != 3 || hi.Count != 3) return false;
+            var l = new double[3]; var h = new double[3];
+            for (int i = 0; i < 3; i++)
+            {
+                if (lo[i].Type != JTokenType.Float && lo[i].Type != JTokenType.Integer || hi[i].Type != JTokenType.Float && hi[i].Type != JTokenType.Integer) return false;
+                l[i] = lo[i].Value<double>(); h[i] = hi[i].Value<double>();
+                if (double.IsNaN(l[i]) || double.IsInfinity(l[i]) || double.IsNaN(h[i]) || double.IsInfinity(h[i]) || l[i] > h[i]) return false;
+            }
+            for (int i = 0; i < 3; i++) { min[i] = Math.Min(min[i], l[i]); max[i] = Math.Max(max[i], h[i]); }
+            return true;
+        }
+
         public Vec3 Position(int accessorIndex, uint index)
         {
             Layout a = Resolve(accessorIndex);
@@ -4710,12 +4727,21 @@ public static partial class GlbDisconnectedParts
         double[] min = { double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity };
         double[] max = { double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity };
         foreach (Vertex vertex in vertices) UpdateBounds(min, max, vertex.Position);
-        double diagonal = Math.Sqrt(Math.Pow(max[0] - min[0], 2) + Math.Pow(max[1] - min[1], 2) + Math.Pow(max[2] - min[2], 2));
         // Float32 precision is axis-specific. A large X offset must not turn a real gap along a precise Y axis into
         // a weld: at X=100,000,000 the X ulp is 8, while a 0.02-unit Y gap is still exactly representable. The
         // cross-axis noise allowance is capped by mesh size; the 26 neighbouring cells make the distance test
         // independent of grid boundaries.
-        double[] epsilon = WeldCells(min, max, diagonal);
+        // THE SIZE IS THE VERTEX BUFFER'S (2026-12-07): a part a Split cut out indexes its parent's POSITION accessor,
+        // and measured by its own few vertices it got finer cells than the parent the Split judged it with - a 2-triangle
+        // Barbaros child read as two islands at 1.7 of its own cells, an hms_roberts child at exactly 1.0 (the Workshop
+        // golden drill's "split child not one island"). The accessor's declared extent, widened by the vertices' own
+        // (never narrower than they are), gives a child the cells its parent had; a mesh using its whole buffer is as before.
+        double[] wMin = (double[])min.Clone(), wMax = (double[])max.Clone();
+        foreach (JToken p in primitives)
+            if ((p as JObject)?["attributes"]?["POSITION"] is JToken pa && pa.Type == JTokenType.Integer) reader.WidenByDeclaredBounds(pa.Value<int>(), wMin, wMax);
+        double diagonal = Math.Sqrt(Math.Pow(max[0] - min[0], 2) + Math.Pow(max[1] - min[1], 2) + Math.Pow(max[2] - min[2], 2));   // the distance merge below stays on the mesh's own
+        double weldDiagonal = Math.Sqrt(Math.Pow(wMax[0] - wMin[0], 2) + Math.Pow(wMax[1] - wMin[1], 2) + Math.Pow(wMax[2] - wMin[2], 2));
+        double[] epsilon = WeldCells(wMin, wMax, weldDiagonal);
         double invX = 1 / epsilon[0], invY = 1 / epsilon[1], invZ = 1 / epsilon[2];
         // The cells through the fuse's flat grid (GlbDisconnectedParts.Weld.cs) instead of a Dictionary of a List per cell
         // (2026-10-27): the grid is keyed on the positions scaled into cell units, so its cells are the very

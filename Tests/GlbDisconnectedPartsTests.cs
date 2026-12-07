@@ -598,6 +598,33 @@ public class GlbDisconnectedPartsTests
         Assert.Equal("Nope: no mesh node of that name", GlbDisconnectedParts.ExplainIslands(bytes, "Nope"));
     }
 
+    [Fact]
+    public void A_split_child_keeps_the_weld_cells_of_the_buffer_it_was_cut_from()
+    {
+        // 2026-12-07, the Workshop golden drill's "split child not one island" (Barbaros, hms_roberts): a child indexes its
+        // parent's POSITION accessor, and judged by its own few vertices it got finer weld cells than the Split used. Here
+        // a pair 1e-4 apart at x = 10 lies in a buffer reaching x = 1001 (ulp 6.1e-5, cells 2.4e-4): one island for the
+        // Split; by the pair's own extent (cells 3.8e-6) it was 26 cells apart, two islands.
+        float[] pos = TwoTrianglesSharingAnEdge(10f, 1e-4f).Concat(new[] { 1000f, 0f, 0f, 1001f, 0f, 0f, 1000f, 1f, 0f }).ToArray();
+        void Declared(JObject root) { var a = (JObject)root["accessors"][0]; a["min"] = new JArray(10.0, 0.0, 0.0); a["max"] = new JArray(1001.0, 1.0, 0.0); }
+        var bytes = BuildGlb(pos, edit: Declared);
+        Assert.Equal(2, GlbDisconnectedParts.Analyze(bytes)[0].Islands);   // the near pair and the far triangle
+        var split = GlbDisconnectedParts.Split(bytes);
+        var children = GlbDisconnectedParts.Analyze(split.Bytes).Where(p => p.NodeName.Contains("_Part_")).ToList();
+        Assert.Equal(2, children.Count);
+        Assert.All(children, c => Assert.Equal(1, c.Islands));
+        Assert.Contains(children, c => c.Triangles == 2);
+        // a file without declared bounds: the child is judged by its own vertices, as before (no way to see the buffer's size)
+        var bare = GlbDisconnectedParts.Split(BuildGlb(pos));
+        Assert.Contains(GlbDisconnectedParts.Analyze(bare.Bytes), p => p.NodeName.Contains("_Part_") && p.Triangles == 2 && p.Islands == 2);
+        // declared bounds narrower than the vertices never narrow the cells, and junk is ignored
+        foreach (Action<JObject> junk in new Action<JObject>[] {
+            r => { var a = (JObject)r["accessors"][0]; a["min"] = new JArray(10.0, 0.0, 0.0); a["max"] = new JArray(10.5, 0.5, 0.0); },
+            r => { var a = (JObject)r["accessors"][0]; a["min"] = new JArray("x", 0.0, 0.0); a["max"] = new JArray(1001.0, 1.0, 0.0); },
+            r => { var a = (JObject)r["accessors"][0]; a["min"] = new JArray(10.0, 0.0); a["max"] = new JArray(1001.0, 1.0); } })
+            Assert.Equal(2, GlbDisconnectedParts.Analyze(BuildGlb(pos, edit: junk))[0].Islands);
+    }
+
     [Theory]
     [InlineData(0.02f)]
     [InlineData(16f)]

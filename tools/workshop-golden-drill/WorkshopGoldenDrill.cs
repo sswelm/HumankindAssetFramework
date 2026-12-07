@@ -26,7 +26,7 @@ public static class WorkshopGoldenDrill
 {
     public static int Main(string[] args)
     {
-        string goldens = null, outDir = null, progress = null; bool detail = true;
+        string goldens = null, outDir = null, progress = null; bool detail = true, gate = false;
         var sources = new List<string>(); var only = new HashSet<string>(StringComparer.OrdinalIgnoreCase); var verify = new List<string>();
         for (int i = 0; i < args.Length; i++)
         {
@@ -38,6 +38,9 @@ public static class WorkshopGoldenDrill
                 case "--progress": progress = args[++i]; break;
                 case "--only": foreach (var n in args[++i].Split(',')) if (n.Trim().Length > 0) only.Add(n.Trim()); break;
                 case "--no-detail": detail = false; break;
+                // the push gate (2026-12-07): a source re-cut since its golden says nothing about the code being pushed, so it is
+                // NOT JUDGED there, beside the sources with no golden; run by hand it stays a FAIL, to be re-blessed in the Unity row
+                case "--gate": gate = true; break;
                 default: sources.Add(args[i]); break;
             }
         }
@@ -46,7 +49,7 @@ public static class WorkshopGoldenDrill
         Console.WriteLine($"runtime: {(Environment.Is64BitProcess ? "64" : "32")}-bit {(Type.GetType("Mono.Runtime") != null ? "Mono" : ".NET Framework")} {Environment.Version} — not Unity's Mono; a golden is blessed only by the Unity row");
         Console.WriteLine("kernels: " + HafNativeKernels.Status);   // the fuse's column and twin census run natively when this says so
         Console.WriteLine($"goldens: {(goldens != null && Directory.Exists(goldens) ? goldens : "(none — every source reads NOGOLDEN)")}");
-        int pass = 0, fail = 0, nogolden = 0, skip = 0;
+        int pass = 0, fail = 0, nogolden = 0, skip = 0, moved = 0;
         foreach (string src0 in sources)
         {
             string src = src0.Replace('\\', '/'); string name = Path.GetFileNameWithoutExtension(src);
@@ -82,6 +85,7 @@ public static class WorkshopGoldenDrill
                     var v = BakeGoldenRules.Judge(File.ReadAllLines(goldFile), snap, inputs, out string reason, out bool legacy);
                     if (v == BakeGoldenRules.GoldenVerdict.Match) { verdict = $"PASS {name} ({took}; {snap.Last()}){(legacy ? " [legacy golden: no provenance header yet]" : "")}"; pass++; }
                     else if (v == BakeGoldenRules.GoldenVerdict.Edited) { verdict = $"FAIL {name} ({took}) — {reason}"; fail++; }
+                    else if (v == BakeGoldenRules.GoldenVerdict.InputChanged && gate) { verdict = $"NOTJUDGED {name} ({took}) — {reason}; re-bless it in the Unity row (delete the golden, run twice)"; moved++; }
                     else { verdict = $"FAIL {name} ({took}) — the Workshop's result CHANGED vs golden: {reason}"; fail++; }
                 }
                 if (outDir != null)
@@ -93,9 +97,9 @@ public static class WorkshopGoldenDrill
             Console.WriteLine(verdict);
             Note(progress, verdict.Split('\n')[0]);
         }
-        Console.WriteLine($"DONE pass={pass} fail={fail} nogolden={nogolden} skip={skip} of {pass + fail + nogolden + skip}");
+        Console.WriteLine($"DONE pass={pass} fail={fail} nogolden={nogolden}{(gate ? $" notjudged={moved}" : "")} skip={skip} of {pass + fail + nogolden + moved + skip}");
         if (fail > 0) return 1;
-        if (pass + nogolden == 0) return 3;
+        if (pass + nogolden + moved == 0) return 3;
         return 0;
     }
 
