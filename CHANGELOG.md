@@ -5114,6 +5114,44 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Authoring tools
 
+- **Vehicle Lab, Rigid links: the wheels can set the track's pace; a roller under the belt's line is passed over
+  (2026-12-07).** Reported on the T-28 right after its faces were fixed: "the tracks even at highest speed are moving
+  at a snail pace", and with a crop of a return roller, "there is also something weird going on at some of the wheels".
+  - **The pace, measured from the Generate's own log.** The dial's link is the log's `physical link 0.202` (not its `link pitch 0.166`), loop 34.60, speed dial at 8: the
+    dial asks 8 quarter links = 0.404 per spin cycle, 0.402 once the loop is fitted to whole cycles (86, 1,290 frames).
+    The same log: drive wheel d=1.66, so its rim travels 5.2 per cycle at -360 degrees; the road wheels rolled at the
+    belt's pace (-60), the sprocket, the idler and the eight return rollers at the dialed -360. Thirteen to one.
+  - **The fix is a choice, not a wider dial:** `treadpace=wheels` (the Lab's box *Tracks keep pace with the wheels*,
+    recipe `treadFollowWheels`) sets the advance per cycle to pi x the drive diameter x |Spin degrees| / 360, fitted to
+    whole cycles, never slower than the dial's first step. T-28: 6 cycles, 90 frames, 5.185 per cycle against a rim of
+    5.201. Absent, every recipe keeps its pace. The dial's unit is the molded link, so its top means a different
+    speed on every model; the rim does not.
+  - **The roller, read from the generated file.** The link bones' rest places double back twice per side: links 4-6
+    at x 5.7 and links 18-20 at x -3.4, the first and the last of four return rollers. The belt path is tangents and
+    one-way arcs round the wheels in order; a roller under the line between its neighbours' tops gives a turn just
+    under zero, which the arc reads as just under a full round. Left out of the path (the longest turn first), the
+    loop is 31.11 instead of 34.60 and no link doubles back; renders of the wheel-paced file at frames 7, 40 and 67 and of the dial-paced one at 100 show the top run
+    lying over all four rollers.
+  - **Checked both ways.** The recipe built from the Lab's own names files reproduces the user's `_Spin.glb` byte for
+    byte before the change. After it, the C# rig and Blender write the same bytes for the T-28 at both paces and for
+    three new drill fixtures. Of the six saved recipes with tracks five are byte-identical; the Jagdpanzer had the
+    same loop behind its skirts (27 -> 25 links). Numbers and what is left open:
+    [Testing](docs/Testing.md#rigid-links-at-the-wheels-pace-and-a-roller-under-the-belts-line),
+    [Review Backlog](docs/Review-Backlog.md#vehicle-lab--rigid-links-pace-and-the-roller-rule-left-open-2026-12-07).
+  - **Review of the PR (2026-12-08, two reviewers; Blender and C# equal on all 60 comparable fixtures of theirs).** What
+    they found was in both implementations. (1) A rigid-link belt ran ONE circuit per clip whatever the clip's length:
+    with the wave rock's 120 frames over a 45-frame circuit, 38 % of the wheels' pace. The belt now runs the whole
+    number of circuits nearest the pace it was asked for, one per spin cycle at most. (2) The ground wheels rolled
+    against each track's own cycle count while the clip took the largest: two tracks rounding to 2 and 3 cycles put
+    the wheels at 1.5 times the belt. They roll against the advance as keyed. (3) "The drive wheel" was the largest
+    cluster of the vehicle, a roof part marked Rotor included; the pace reads the tread's own front and rear wheel.
+    (4) A small road wheel short of the band made the roller's loop from below; the rule covers road wheels, never
+    the two carriers. (5) A Lab window open across the update would have shown the box ticked on an already loaded
+    old recipe (the window's default was on, the recipe's off). (6) My numbers "0.33 a cycle on a 0.166 pitch" were
+    wrong: the dial's unit is the 0.202 link, 0.404 asked. (7) No test pinned that the belt moves at the pace: a belt
+    standing still passed. The fixes leave the T-28's file and all six saved recipes byte for byte as the first push
+    made them.
+
 - **The Model Fuser turns a deck authored facing down, also where it lies below the belly line (2026-12-01).**
   Reported on the brig fused for the Bomb Ketch, with the Vehicle Lab's preview: "something seem to have gone wrong
   in the fusion step as the deck has become transparent".

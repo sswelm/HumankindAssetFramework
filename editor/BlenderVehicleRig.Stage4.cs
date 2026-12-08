@@ -407,7 +407,37 @@ public static partial class BlenderVehicleRig
             ? st.TreadDriveDiameter : PyMaxOf(clusters.Select(cl => cl.m));
         var carrier = new HashSet<int>(); var idler = new HashSet<int>();
         double beltAdv = 0.0;
-        foreach (var tr in st.Tracks) if (tr.Job != null) beltAdv = PyMax(beltAdv, tr.Job.AdvCells * tr.Job.CellL);
+        var rigidAdvances = new List<(TrackInfo track, double advance)>();
+        // what the ground wheels roll against: each belt's advance per spin cycle AS KEYED (rigid links: LinkAdvance - the job's own
+        // figure only while the clip is that track's one circuit, which keeps every file from before 2026-12-08 as it was)
+        foreach (var tr in st.Tracks)
+            if (tr.Job != null)
+            {
+                double keyed = tr.Job.AdvCells * tr.Job.CellL;
+                if (a.TreadLinks)
+                {
+                    double advance = LinkAdvance(tr.Job, spinRepeats, out int circuits);
+                    if (circuits != 1 || tr.Job.CircuitCycles != Math.Max(1, spinRepeats)) keyed = advance;
+                    rigidAdvances.Add((tr, keyed));
+                }
+                beltAdv = PyMax(beltAdv, keyed);
+            }
+        double WheelBeltAdvance(int ci)
+        {
+            double advance = beltAdv, nearest = double.PositiveInfinity;
+            if (rigidAdvances.Count < 2) return advance;
+            var centre = clusters[ci].c;
+            foreach (var belt in rigidAdvances)
+            {
+                if (!belt.track.SideCls.Contains(ci)) continue;
+                double dx = (double)centre[0] - belt.track.Centre[0], dy = (double)centre[1] - belt.track.Centre[1];
+                double distance = dx * dx + dy * dy;
+                if (distance >= nearest) continue;
+                nearest = distance;
+                advance = belt.advance;
+            }
+            return advance;
+        }
         // the live treads' wrap carriers: each tread's frontmost and rearmost cluster, the rear one the idler
         foreach (var tr in st.Tracks)
         {
@@ -470,7 +500,8 @@ public static partial class BlenderVehicleRig
             else if (ddRef > 1e-6 && bi < clusters.Count && clusters[bi].m > 1e-6 && !carrier.Contains(bi) && !clusters[bi].rotor)
             {
                 // against a belt of link bones the wheels roll at the belt's advance per loop; without one, the drive wheel's rim ratio
-                if (beltAdv > 1e-6) degI = (beltAdv / (clusters[bi].m * 0.5)) * (180.0 / Math.PI) * (degrees >= 0 ? 1.0 : -1.0);
+                double advance = WheelBeltAdvance(bi);
+                if (advance > 1e-6) degI = (advance / (clusters[bi].m * 0.5)) * (180.0 / Math.PI) * (degrees >= 0 ? 1.0 : -1.0);
                 else degI = degrees * (ddRef / clusters[bi].m);
                 degI *= a.RoadSpeedMul;
                 if (Math.Abs(a.RoadSpeedMul - 1.0) < 1e-6)
@@ -560,7 +591,8 @@ public static partial class BlenderVehicleRig
                     // Euler and scale read back from it), location and rotation keyed; a straight run's shuttle bone slides
                     var job = t.Job; string L2(int ci) => job.Prefix + "L" + ci.ToString("00", CultureInfo.InvariantCulture);
                     double advLink = -job.AdvCells * job.CellL * (degrees >= 0 ? 1.0 : -1.0);
-                    if (a.TreadLinks) advLink = -(job.L / Math.Max(1, spinRepeats)) * (degrees >= 0 ? 1.0 : -1.0);
+                    int circuits = 1;
+                    if (a.TreadLinks) advLink = -LinkAdvance(job, spinRepeats, out circuits) * (degrees >= 0 ? 1.0 : -1.0);
                     var qprev = new Dictionary<int, float[]>();
                     var names2 = job.Cells.Select(L2).Concat(job.Runs.Select((r, ri) => job.Prefix + "S" + ri.ToString("00", CultureInfo.InvariantCulture))).ToList();
                     if (names2.Any(n => !st.BoneId.ContainsKey(n))) { s.Fallback = "stage 4: the tread's link bone under another name is not modelled yet"; return; }
@@ -634,7 +666,7 @@ public static partial class BlenderVehicleRig
                     }
                     if (a.TreadLinks)
                     {
-                        s.Logs4.Add("VEHICLE tread '" + t.Part + "' RIGID LINKS circuit: " + job.Cells.Count + " link bones, the whole loop " + BlenderRigAnim.PyFixed(job.L, 2) + " in " + clip + " frames (" + BlenderRigAnim.PyFixed(Math.Abs(advLink), 3) + " per spin cycle)");
+                        s.Logs4.Add("VEHICLE tread '" + t.Part + "' RIGID LINKS circuit: " + job.Cells.Count + " link bones, the whole loop " + BlenderRigAnim.PyFixed(job.L, 2) + (circuits > 1 ? " " + circuits + " times" : "") + " in " + clip + " frames (" + BlenderRigAnim.PyFixed(Math.Abs(advLink), 3) + " per spin cycle)");
                         Note(s, "rigid links: every link keyed round the whole loop");
                         continue;
                     }
@@ -941,6 +973,19 @@ public static partial class BlenderVehicleRig
 
     /// <summary>Python's round() of a float to an int: half to even.</summary>
     static double PyRound(double x) => Math.Round(x, MidpointRounding.ToEven);
+
+    /// <summary>A rigid-link belt's advance per spin cycle as the clip keys it. Every link must be back at its own place on the
+    /// last frame, so the belt runs a WHOLE number of circuits over the clip: the number nearest the pace that was asked, one at
+    /// least and one per spin cycle at most. One circuit is the clip of a tread alone (the clip is then as long as its circuit);
+    /// more when something else made the clip longer - a wave rock of 120 frames over a 45-frame circuit ran the belt at 38 % of
+    /// the wheels' pace (review, 2026-12-08) - or when a second, longer track did.</summary>
+    internal static double LinkAdvance(TreadJob job, int spinRepeats, out int circuits)
+    {
+        int R = Math.Max(1, spinRepeats);
+        double cx = R * job.Pace / PyMax2(1e-9, job.L);
+        circuits = cx >= R ? R : (cx > 1.0 ? (int)PyRound(cx) : 1);
+        return circuits == 1 ? job.L / R : job.L * circuits / R;
+    }
 
     /// <summary>'%+.0f': the sign always shown.</summary>
     static string PySigned(string fixedText) => fixedText.StartsWith("-", StringComparison.Ordinal) ? fixedText : "+" + fixedText;

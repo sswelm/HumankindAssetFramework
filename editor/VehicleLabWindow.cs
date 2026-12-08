@@ -246,12 +246,13 @@ public class VehicleLabWindow : EditorWindow
         "4 — quarter link (smoothest, most bones)", "2 — half link", "1 — one bone per link",
         "0.5 — one bone per TWO links", "0.25 — one bone per FOUR links (coarsest)" };
     [SerializeField] bool tracksStatic = false; // isolation switch: rig tread loops rigid to the hull (no link bones, no conveyor)
-    [SerializeField] int treadMode = 0;         // 0 = hybrid conveyor (the tread since 2026-07), 1 = rigid links (instanced, full circuit - 2026-11-10)
+    [SerializeField] int treadMode = 1;         // 0 = hybrid conveyor (the tread since 2026-07), 1 = rigid links (instanced, full circuit - 2026-11-10). A NEW model starts on rigid links since 2026-12-08 (user: the conveyor "was always a compromise ... up close you would notice the jerking"); a recipe without the key is the conveyor it was made with
     // Counts from the last successful Generate with these source files and rig inputs.
     [SerializeField] string treadMeasureKey = "", treadMeasureAt = "";
     [SerializeField] int treadMeasureCount;
     [SerializeField] long treadMeasureIn, treadMeasureOut;
     static readonly string[] TreadModeNames = { "Conveyor (cells + shuttles, short loop)", "Rigid links (instanced, full circuit)" };
+    [SerializeField] bool treadFollowWheels = false;  // rigid links: the belt at the drive wheel's rim speed (2026-12-07). On for a new model (NewModel, and OnEnable on a window that holds nothing); a rigid-links recipe saved before it loads as off (its dial's pace). The initializer is OFF because a window that was open across the update has no stored value for a new field and would take the initializer: a loaded Jagdpanzer would have shown the box ticked (review, 2026-12-08)
     [SerializeField] int wheelCentre = 0;       // 0 = a wheel bone at its anchor's box centre (every recipe before 2026-11-23), 1 = at the cluster's surface centroid (a screw with an odd blade count)
     static readonly string[] WheelCentreNames = { "Box centre (round wheels)", "Surface centroid (screws, propellers)" };
     [SerializeField] bool spinEnabled = true;   // MASTER spin switch (2026-08-19, user request: disabling spin on a wheeled vehicle meant unmarking every wheel — the wave-checkbox lesson again). Off = generate with 0 spin degrees + static tracks; bones/markings all kept.
@@ -428,7 +429,8 @@ public class VehicleLabWindow : EditorWindow
         bool gunBox = !FastPath && gunTwoSided && recoilDist > 0f && src.Any(p => p.role == Role.Gun);   // the breech clearance must find the two-sided tube
         bool turretFloor = !FastPath && turretTwoSided && src.Any(p => p.role == Role.Turret);   // the floor comes with the Turret group's 2-sided box
         bool secWheels = src.Any(p => p.role == Role.SecondaryWheel);   // an older script ignores secwheels=: the wheels would neither spin nor leave the tread
-        if (!adds && !hasTwoSidedUnmarked && !secondaries && !gunBox && !turretFloor && !secWheels) return null;
+        bool treadPace = treadMode == 1 && treadFollowWheels && !tracksStatic && spinEnabled && src.Any(p => p.role == Role.Caterpillar);   // an older script ignores treadpace=wheels: the dial's pace with the dial greyed out
+        if (!adds && !hasTwoSidedUnmarked && !secondaries && !gunBox && !turretFloor && !secWheels && !treadPace) return null;
         string script = HafPackageContext.ToolPath("vehicle_rig.py");
         try
         {
@@ -441,6 +443,8 @@ public class VehicleLabWindow : EditorWindow
             if (oldForSecondaries != null) return oldForSecondaries;
             string oldForSecWheels = secWheels ? VehicleLabRules.SecWheelsScriptRefusal(script, source) : null;
             if (oldForSecWheels != null) return oldForSecWheels;
+            string oldForTreadPace = treadPace ? VehicleLabRules.TreadPaceScriptRefusal(script, source) : null;
+            if (oldForTreadPace != null) return oldForTreadPace;
             string oldForGunBox = gunBox ? VehicleLabRules.GunBoxScriptRefusal(script, source) : null;
             if (oldForGunBox != null) return oldForGunBox;
             string oldForTurretFloor = turretFloor ? VehicleLabRules.TurretFloorScriptRefusal(script, source) : null;
@@ -536,6 +540,7 @@ public class VehicleLabWindow : EditorWindow
         public int recoilLead = 0;         // held frames before the kick
         public bool tracksStatic = false;
         public int treadMode = 0;
+        public bool treadFollowWheels = false;   // absent-field = the speed dial sets the pace, as before 2026-12-07
         public int wheelCentre = 0;        // absent-field = the box centre, as before
         public bool spinEnabled = true;    // default true: recipes that predate the field keep their spin (absent-field = old behavior)
         public bool doubleSided = false;   // source double-siding (absent-field = old behavior: off)
@@ -663,7 +668,12 @@ public class VehicleLabWindow : EditorWindow
     Dictionary<Renderer, Material[]> checkerOriginals;
     static Material highlightMat;
 
-    void OnEnable() { EditorApplication.update += Tick; lastTick = EditorApplication.timeSinceStartup; }
+    void OnEnable()
+    {
+        EditorApplication.update += Tick; lastTick = EditorApplication.timeSinceStartup;
+        // a window that holds nothing yet is a new model in waiting: the wheels' pace, as NewModel sets it
+        if (string.IsNullOrEmpty(srcFile) && string.IsNullOrEmpty(loadedRecipe) && parts.Count == 0 && boneParts.Count == 0) treadFollowWheels = true;
+    }
     void OnDisable()
     {
         EditorApplication.update -= Tick;
@@ -1145,7 +1155,10 @@ public class VehicleLabWindow : EditorWindow
                     using (new EditorGUI.DisabledScope(tracksStatic))
                     {
                         treadMode = EditorGUILayout.Popup(new GUIContent("Tread type", "HOW THE TRACK RUNS. Conveyor: the tread since 2026-07 - rigid cells with link bones on the wheel wraps, the straight runs sliding as shuttles, a short loop that restarts onto itself. Rigid links: learned from the T-62 - one complete link of the ground run is copied onto every place of the loop, each copy flat on its own bone, and the clip runs ONE FULL CIRCUIT, so nothing stretches and nothing snaps back (a longer clip, a polygon round each wheel). Tread detail then asks for bones per link, as far as the 126-bone wall allows; Tread speed sets the pace. Switch back any time - the choice is saved in the recipe."), treadMode == 1 ? 1 : 0, TreadModeNames);
-                        treadAdvCells = EditorGUILayout.IntSlider(new GUIContent("Tread speed (cells/loop)", "Belt advance per Spin loop, in cells (cell size set by Tread detail below). At detail 4: 4 cells = one full link — the belt matches the big wrap wheels exactly; 3 = slightly slower. Restarts stay invisible at any value (the pattern maps onto the cleat sub-grid)."), treadAdvCells, 1, 8);
+                        using (new EditorGUI.DisabledScope(treadMode != 1))
+                            treadFollowWheels = EditorGUILayout.Toggle(new GUIContent("Tracks keep pace with the wheels", "RIGID LINKS ONLY. Ticked: the track runs at the rim speed of its own front or rear wheel, whichever is larger, at the Spin degrees dialed above, so the teeth and the links travel together - for a slower or faster track, change Spin degrees. The whole loop still takes a whole number of spin loops, so the pace is the nearest such step to the rim's (0.3 % off on a T-28 that takes six loops, more on a short track that takes fewer); Generate prints both. At Spin degrees 0 there is no rim travel and Tread speed sets the pace. Unticked: Tread speed below sets the pace, in quarter MOLDED links per spin loop - at most two links a loop, which on a finely linked track is a crawl beside wheels that turn a full round (a T-28, 2026-12-07: 0.4 a loop against a rim travelling 5.2). A recipe saved before this box loads with it unticked and keeps its pace."), treadFollowWheels);
+                        using (new EditorGUI.DisabledScope(treadMode == 1 && treadFollowWheels && Mathf.Abs(degrees) > 1e-6f))
+                            treadAdvCells = EditorGUILayout.IntSlider(new GUIContent("Tread speed (cells/loop)", "Belt advance per Spin loop, in cells (cell size set by Tread detail below). At detail 4: 4 cells = one full link — the belt matches the big wrap wheels exactly; 3 = slightly slower. Restarts stay invisible at any value (the pattern maps onto the cleat sub-grid). Greyed out under Rigid links with 'Tracks keep pace with the wheels' ticked: the wheels set the pace there."), treadAdvCells, 1, 8);
                         int di = System.Array.IndexOf(TreadDetailValues, treadCellsPerLink); if (di < 0) di = 0;
                         di = EditorGUILayout.Popup(new GUIContent("Tread detail (cells/link)", "THE BONES DIAL: how many rigid tread pieces per molded track link. Above 1 splits links (smoother wheel wraps, more bones); below 1 MERGES links (one bone carries 2 or 4 links — the escape hatch for finely-molded tracks like the Bradley's 0.186 pitch, where even one-per-link is 75 bones a side). Tread speed is in these cells; the pattern still maps at every restart."), di, TreadDetailLabels);
                         treadCellsPerLink = TreadDetailValues[di];
@@ -2483,7 +2496,7 @@ public class VehicleLabWindow : EditorWindow
         srcFile = ""; outGlb = ""; lastOutGlb = ""; loadedRecipe = ""; recipeReadThisSession = false; savedRecipeJson = "";
         parts.Clear(); boneParts.Clear(); useSourceRig = false; probedSourceStamp = ""; autoReprobeBlockers.Clear();
         frames = 15; degrees = -360f; axisChoice = 0;
-        treadAdvCells = 3; treadCellsPerLink = 4f; tracksStatic = false; treadMode = 0; wheelCentre = 0;
+        treadAdvCells = 3; treadCellsPerLink = 4f; tracksStatic = false; treadMode = 1; treadFollowWheels = true; wheelCentre = 0;
         rockDegrees = 0f; rockFrames = 120; rockAxisChoice = 0; rockHeading = 0f; rockPitchDeg = 2.4f; rockRollCycles = 1; rockPitchCycles = 1; rockPitchPhase = 90f; waveEnabled = false; foldSpin = true; foldWave = false; foldOrient = false; foldParts = true; foldOars = false; foldReduce = false; foldTrails = false; modelRot = Vector3.zero;
         // 0.5.4/0.5.5 fields (review find 2026-09-06: "new model" silently carried a 95% reduce or a tuned
         // stroke into the next model) — reset to the live defaults, same values as a fresh window.
@@ -2618,7 +2631,7 @@ public class VehicleLabWindow : EditorWindow
         srcFile = srcFile, outGlb = outGlb, frames = frames, axisChoice = axisChoice, minVerts = minVerts, degrees = degrees,
         parts = parts, boneParts = boneParts, useSourceRig = useSourceRig, treadAdvCells = treadAdvCells, treadCellsPerLink = treadCellsPerLink,
         // orientation + tread isolation + wave rock — the rest of what the bake command consumes
-        tracksStatic = tracksStatic, treadMode = treadMode, wheelCentre = wheelCentre, spinEnabled = spinEnabled, doubleSided = doubleSided, fixInsideOut = fixInsideOut, oarSweepDeg = oarSweepDeg, oarDipDeg = oarDipDeg, oarFrames = oarFrames, oarBladeRollDeg = oarBladeRollDeg, oarLiftDeg = oarLiftDeg, oarRakeDeg = oarRakeDeg, oarPivotPct = oarPivotPct, oarLengthPct = oarLengthPct, riggingReducePct = riggingReducePct, structureReducePct = structureReducePct, bodyReducePct = bodyReducePct, oarReducePct = oarReducePct, sailReducePct = sailReducePct, rudderReducePct = rudderReducePct, wheelReducePct = wheelReducePct, flipReducePct = flipReducePct, preserveReducePct = preserveReducePct, detailReducePct = detailReducePct, defaultReducePct = defaultReducePct, shroudReducePct = shroudReducePct, turretReducePct = turretReducePct, gunReducePct = gunReducePct, windowReducePct = windowReducePct, railingReducePct = railingReducePct, chainReducePct = chainReducePct, deckReducePct = deckReducePct, secondariesReducePct = secondariesReducePct, defaultTwoSided = defaultTwoSided, shroudTwoSided = shroudTwoSided, railingTwoSided = railingTwoSided, chainTwoSided = chainTwoSided, turretTwoSided = turretTwoSided, windowTwoSided = windowTwoSided, structureTwoSided = structureTwoSided, bodyTwoSided = bodyTwoSided, deckTwoSided = deckTwoSided, detailTwoSided = detailTwoSided, gunTwoSided = gunTwoSided, secondariesTwoSided = secondariesTwoSided, sailFoldIdle = sailFoldIdle, sailFoldFrames = sailFoldFrames, sailFoldAngleDeg = sailFoldAngleDeg, sailFoldReverse = sailFoldReverse, sailFoldSag = sailFoldSag, flagFoldOn = flagFoldOn, flagFoldDeg = flagFoldDeg, flagFoldFrames = flagFoldFrames, srcFile2 = srcFile2, model2Off = model2Off, model2Rot = model2Rot, model2Scale = 1f, model2ScaleXYZ = model2Scale, model1Bright = model1Bright, model2Bright = model2Bright, tailAxisChoice = tailAxisChoice, tailYawAdj = tailYawAdj, tailPitchAdj = tailPitchAdj, modelRot = modelRot, waveEnabled = waveEnabled,
+        tracksStatic = tracksStatic, treadMode = treadMode, treadFollowWheels = treadFollowWheels, wheelCentre = wheelCentre, spinEnabled = spinEnabled, doubleSided = doubleSided, fixInsideOut = fixInsideOut, oarSweepDeg = oarSweepDeg, oarDipDeg = oarDipDeg, oarFrames = oarFrames, oarBladeRollDeg = oarBladeRollDeg, oarLiftDeg = oarLiftDeg, oarRakeDeg = oarRakeDeg, oarPivotPct = oarPivotPct, oarLengthPct = oarLengthPct, riggingReducePct = riggingReducePct, structureReducePct = structureReducePct, bodyReducePct = bodyReducePct, oarReducePct = oarReducePct, sailReducePct = sailReducePct, rudderReducePct = rudderReducePct, wheelReducePct = wheelReducePct, flipReducePct = flipReducePct, preserveReducePct = preserveReducePct, detailReducePct = detailReducePct, defaultReducePct = defaultReducePct, shroudReducePct = shroudReducePct, turretReducePct = turretReducePct, gunReducePct = gunReducePct, windowReducePct = windowReducePct, railingReducePct = railingReducePct, chainReducePct = chainReducePct, deckReducePct = deckReducePct, secondariesReducePct = secondariesReducePct, defaultTwoSided = defaultTwoSided, shroudTwoSided = shroudTwoSided, railingTwoSided = railingTwoSided, chainTwoSided = chainTwoSided, turretTwoSided = turretTwoSided, windowTwoSided = windowTwoSided, structureTwoSided = structureTwoSided, bodyTwoSided = bodyTwoSided, deckTwoSided = deckTwoSided, detailTwoSided = detailTwoSided, gunTwoSided = gunTwoSided, secondariesTwoSided = secondariesTwoSided, sailFoldIdle = sailFoldIdle, sailFoldFrames = sailFoldFrames, sailFoldAngleDeg = sailFoldAngleDeg, sailFoldReverse = sailFoldReverse, sailFoldSag = sailFoldSag, flagFoldOn = flagFoldOn, flagFoldDeg = flagFoldDeg, flagFoldFrames = flagFoldFrames, srcFile2 = srcFile2, model2Off = model2Off, model2Rot = model2Rot, model2Scale = 1f, model2ScaleXYZ = model2Scale, model1Bright = model1Bright, model2Bright = model2Bright, tailAxisChoice = tailAxisChoice, tailYawAdj = tailYawAdj, tailPitchAdj = tailPitchAdj, modelRot = modelRot, waveEnabled = waveEnabled,
         trailSpreadDeg = trailSpreadDeg, trailFrames = trailFrames, gunPivot = gunPivot, gunDeployElev = gunDeployElev, recoilDist = recoilDist, recoilFrames = recoilFrames, recoilLead = recoilLead,
         rockDegrees = rockDegrees, rockFrames = rockFrames, rockAxisChoice = rockAxisChoice, rockHeading = rockHeading,
         rockPitchDeg = rockPitchDeg, rockRollCycles = rockRollCycles, rockPitchCycles = rockPitchCycles, rockPitchPhase = rockPitchPhase,
@@ -2835,7 +2848,7 @@ public class VehicleLabWindow : EditorWindow
             // rock and vice-versa — no leak between models). off/zero is the safe neutral for a pre-2026-08-01 recipe;
             // the counted fields guard against a missing-key 0 the way treadAdvCells does.
             generateRoute = BlenderVehicleRigInProcess.NormalizeRoute(r.generateRoute);
-            modelRot = r.modelRot; tracksStatic = r.tracksStatic; treadMode = r.treadMode == 1 ? 1 : 0; wheelCentre = r.wheelCentre == 1 ? 1 : 0; spinEnabled = r.spinEnabled; doubleSided = r.doubleSided; fixInsideOut = r.fixInsideOut;
+            modelRot = r.modelRot; tracksStatic = r.tracksStatic; treadMode = r.treadMode == 1 ? 1 : 0; treadFollowWheels = r.treadFollowWheels || (r.treadMode != 1 && !json.Contains("\"treadFollowWheels\"")) /* a conveyor recipe from before the box has no rigid-links pace to keep: switched to Rigid links it takes the wheels' (the Bradley crawled through a 1,584-frame circuit first, 2026-12-08); the tag is only sent with Rigid links, so its arguments are what they were */; wheelCentre = r.wheelCentre == 1 ? 1 : 0; spinEnabled = r.spinEnabled; doubleSided = r.doubleSided; fixInsideOut = r.fixInsideOut;
             // MEASURED (review finding 10, Unity 2021.3.1f1 batch probe 2026-09-07): JsonUtility.FromJson DOES
             // run field initializers — a key absent from an old recipe keeps the DTO initializer, which is that
             // field's live default by construction. The Has() ternaries that duplicated each default here were
@@ -3382,7 +3395,7 @@ public class VehicleLabWindow : EditorWindow
         // surface the BONE TOTAL prominently (user request): the budget lines are the difference between a
         // clean unit and the bone-index-wall / twitch-ceiling diseases — they were buried in the Console until now
         string bones = stdout.Split('\n').FirstOrDefault(l => l.Contains("VEHICLE armature:"))?.Trim() ?? "";
-        string hybrid = string.Join("\n", stdout.Split('\n').Where(l => l.Contains("HYBRID v2") || l.Contains("CELL CLAMP")).Select(l => l.Trim()));
+        string hybrid = string.Join("\n", stdout.Split('\n').Where(l => l.Contains("HYBRID v2") || l.Contains("CELL CLAMP") || l.Contains("RIGID LINKS pace:") || l.Contains("RIGID LINKS circuit:") || l.Contains("(no wrap round it)")).Select(l => l.Trim()).Distinct());
         string bakeRecipe = hasRotor
             ? "Animation Lab ▸ State-driven OFF (a rotor spins CONTINUOUSLY), Idle/reference = Spin (full), Convert raw rig ON, " +
               "Fix 100× OFF, Keep bone translations ✓. Bake.  (It is a flyer: the bake grounds it like any model — dial its flying height with Position z.)"
@@ -3438,7 +3451,7 @@ public class VehicleLabWindow : EditorWindow
     VehicleRigArgs RigArgsFromFields(bool fast, string outGlbPath, string previewFbx, Dictionary<string, string> namesFiles, string partTxFile, string twoSidedFile) => new VehicleRigArgs
     {
         fast = fast, srcFile = srcFile, outGlb = outGlbPath, previewFbx = previewFbx, frames = frames, axisChoice = axisChoice, minVerts = minVerts, degrees = degrees,
-        treadAdvCells = treadAdvCells, treadCellsPerLink = treadCellsPerLink, tracksStatic = tracksStatic, treadMode = treadMode, wheelCentre = wheelCentre, spinEnabled = spinEnabled,
+        treadAdvCells = treadAdvCells, treadCellsPerLink = treadCellsPerLink, tracksStatic = tracksStatic, treadMode = treadMode, treadFollowWheels = treadFollowWheels, wheelCentre = wheelCentre, spinEnabled = spinEnabled,
         waveEnabled = waveEnabled, rockDegrees = rockDegrees, rockFrames = rockFrames, rockAxisChoice = rockAxisChoice, rockHeading = rockHeading, rockPitchDeg = rockPitchDeg,
         rockPitchCycles = rockPitchCycles, rockRollCycles = rockRollCycles, rockPitchPhase = rockPitchPhase, modelRotX = modelRot.x, modelRotY = modelRot.y, modelRotZ = modelRot.z,
         tailAxisChoice = tailAxisChoice, tailYawAdj = tailYawAdj, tailPitchAdj = tailPitchAdj, trailSpreadDeg = trailSpreadDeg, trailFrames = trailFrames,

@@ -1814,6 +1814,52 @@ dismissed.
 - **`BoneRotation` slot clobber** (`UniversalInject.Pose.cs`): on the `useDonorClip` path `ApplyRotorSpin` /
   `ApplyRotorTrim` / `ApplyGunElevation` write overlapping low slots — a rotor-spin + trim combo can clobber.
 
+## Vehicle Lab — rigid links' pace and the roller rule, left open (2026-12-07)
+
+- **Not seen in game.** The Lab's preview has shown both on the T-28 and the Bradley (2026-12-08, the user's words in
+  [Testing](Testing.md#rigid-links-at-the-wheels-pace-and-a-roller-under-the-belts-line)); the game has not. At a Spin
+  of -360 in 15 frames the T-28's belt moves half a merged link per frame: it may read as a shimmer. The cure the box
+  offers is a smaller *Spin degrees*, which slows the wheels with the track.
+- **The fit to whole cycles can be far off on a short loop.** The belt runs a whole number of circuits per clip, so
+  its pace is off the rim's by up to 1 in 2n at n cycles per circuit: 0.3 % on the T-28 (6), 4 % on the Mk I (9), 17 %
+  on a fixture at two and a half cycles. Two tracks of different length share one clip and each runs its own whole
+  number: their paces differ by their lengths. A wave rock sets the clip's length and the belt fits circuits into
+  it (13 % fast on the review's fixture). Links that are all copies of one template would loop as well after a whole
+  number of LINKS instead of circuits, which would make the fit as fine as a link; not built.
+- **A Spin clip sliced by step multiplies the motion per key.** `Spin[1..N/2]`-style slices take every Nth frame: on
+  the paced T-28 a step of 2 is a whole link per key and 112 degrees of road wheel. The user's move clip is the full
+  Spin; a sliced one has not been tried at this pace.
+- **Older than this change, seen by the review:** a part marked Rotor can be taken as a top roller of a track (its
+  loop 11.37 instead of 9.45 on the review's fixture); exactly one road wheel under a belt is put into the path twice
+  (as front and as rear road wheel: loop 10.31 instead of 9.45 when it reaches the band, and two log lines when it
+  does not).
+- **Only the road wheels roll with the belt.** The sprocket and the idler keep the dialed degrees (their rims are
+  within 5 % of the belt on the T-28 because the pace is taken from the larger of them). The return rollers count as
+  "above the ground band" and keep the dialed degrees too: 1.3 of rim travel against a belt of 5.2 on the T-28.
+- **The dial is still two links at most.** With the box off, *Tread speed* tops out where it did. A pace between the
+  dial's top and the wheels' needs the box and a smaller Spin angle; there is no belt-only speed between them.
+- **The Jagdpanzer changes on its next Generate** (27 -> 25 links per track, the loop round its roller at x 1.52
+  gone). Its unit in game was made from the old file and is as it was until it is generated and baked again.
+- **A roller is dropped by the tangent test alone.** A top roller that the modelled band really wraps from below (a
+  tensioner) would also be left out; the path then follows the band's own centre line there, smoothed over one link
+  each side. No model with a tensioner has been tried.
+- **43 links of 0.72 on the T-28** is the bone wall: 36 wheel bones leave 43 per track for 154 molded links, so every
+  link is a flat piece 3.6 molded links long and the small road wheels show a polygon. Two wheels that share an
+  axle line could share a bone; not built.
+- **The vehicle_rig parity drill runs at its step limit.** The seven runs before this change took 1,444 to 1,789 s
+  against `HAF_STEP_TIMEOUT` = 1,800 (Blender's share about 1,100 s, four at a time). With three fixtures added, one
+  of them a 628-frame circuit, it was killed at 1,801 s with every comparison so far equal and the C# side unfinished.
+  That fixture now runs at the wheels' pace (12 frames) and this change's parity run was made with the limit at
+  2,700 s. The default is as it was: the next fixture, or a busy machine, will meet it again.
+- **Plants.** First push: twelve single-line defects in the C# rules and the argument builder, ten caught
+  (`C:/tmp/haf-build/t28/tread/plants.py`). The review then showed three that passed everything (a belt standing
+  still, two circuits per clip, the clip of the shorter circuit). After its fixes, ten more (`plants2.py`): eight
+  caught. Not caught by a unit test: the clip taking the SHORTER track's cycle count (it needs two tracks; the tests'
+  model has one), the carriers being open to the roller rule (no model has a sprocket or idler with a turn over half
+  a round), and from the first round the guard that stops at two circles (the review's `rv_two_circles3` shows it:
+  the belt collapses to one circle; it is not in the drill). "The longest turn first" changes no output on any
+  fixture of the review's, only the order of two log lines.
+
 ## Model Workshop — "Check mirrored parts" by the parts' own normals, left open (2026-12-07)
 
 - **Unity validation.** Batch mode fused the T-28's six saved groups in a scratch project and verified the winding

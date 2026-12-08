@@ -266,6 +266,7 @@ done
 # skinning, the link bones, the rigid links -, so each of its fixtures must come out equal through the export - a leave here,
 # however well named, is coverage lost - and the two rigid-links errors must be the script's own deaths.
 for key in fx_r_tracks_fallback fx_r_tracks_recoil fx_r_tracks_roads fx_r_tracks_hybrid fx_links fx_links_dense fx_links_tight \
+           fx_links_pace fx_links_roller fx_r_tracks_hybrid_roller fx_links_pace_rock fx_links_road_short fx_links_pace_asymmetric \
            fx_r_tracks_double fx_r_tracks_insideout fx_r_tracks_inverted fx_r_tracks_twosided fx_r_tracks_roads_double; do
   grep -qE "^EXPORT $key: equal - .* byte-identical GLB" "$TMPD/s1.txt" || { grep -E "^(FAIL|STAGE[0-9]) $key" "$TMPD/s1.txt" | head -3 | cut -c1-300; echo "FAIL — vehicle_rig drill: the tread fixture $key is not equal to Blender through the export (d6)"; exit 1; }
 done

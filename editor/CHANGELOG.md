@@ -5,6 +5,41 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Vehicle Lab, Rigid links: the track can keep pace with the wheels, and no longer loops round a low return roller**
+  (2026-12-07, the T-28; user: "the tracks even at highest speed are moving at a snail pace", then "there is also
+  something weird going on at some of the wheels").
+  - **Tracks keep pace with the wheels** (a box under *Tread type*, Rigid links only, saved in the recipe as
+    `treadFollowWheels`). Ticked, the track runs at the rim speed of its own front or rear wheel (the larger of the two)
+    at the dialed *Spin degrees*; for a slower or faster track, change *Spin degrees*. *Tread speed* is greyed out
+    then. The loop still takes a whole number of spin loops, so the pace is the nearest such step to the rim's (0.3 % off on the T-28);
+    Generate prints the rim's travel (`RIGID LINKS pace:`) and the track's (`RIGID LINKS circuit:`), now in the
+    status box as well as the Console. With the wave rock on, the clip is the rock's length and the track runs the
+    loop as many whole times as comes nearest the pace.
+  - **Why the dial's top was a crawl.** *Tread speed* counts quarter MOLDED links per spin loop, two links at most.
+    The T-28's track has 171 links of 0.202: 0.4 a loop, beside a sprocket whose rim travels 5.2 in the same loop.
+    The whole circuit took 1,290 frames; ticked it takes 90, and the road wheels roll with it (-840 degrees a loop
+    where they turned -60).
+  - **It is on for a new model and off for a Rigid-links recipe saved before today**, which keeps the pace it was
+    made with (the Jagdpanzer and the four Mk I recipes). Tick the box and Generate to change one. A Conveyor recipe
+    from before the box has no such pace to keep: switched to Rigid links it takes the wheels' pace.
+  - **A return roller the track only sags onto made a loop of links round itself.** The belt's path is drawn tangent
+    to each wheel in turn. A top roller that lies under the line between its neighbours' tops asks for a bend the
+    other way, and the path answered with almost a full turn round the roller: on the T-28 at the first and the last
+    roller of each side, three links doubling back. Such a roller is now left out of the path (the path still
+    follows the band's own sag) and Generate says so (`top roller at x=... lies under the belt's line`). On both
+    tread types. A road wheel that does not reach the band's line is passed under in the same way.
+  - **One saved recipe changes without being asked:** the Jagdpanzer has such a roller behind its skirts (at x 1.52).
+    Its loop goes from 13.37 to 12.29 and its links from 27 to 25 per track the next time it is generated. The other
+    five tracked recipes come out byte for byte as before.
+  - **A new model starts on Rigid links** (2026-12-08; it started on the Conveyor). Saved recipes keep the type they
+    name; one without the key is the conveyor it was made with. The Conveyor is still there under *Tread type*.
+  - **With the Blender backend** the Lab refuses a project copy of `vehicle_rig.py` from before the box, which
+    would run the track at the dial's pace under a greyed-out dial.
+  - **Pace fitting** compares the advance at neighbouring cycle counts. Road wheels use their own rigid belt's
+    keyed advance when the two tracks travel at different speeds.
+  - **Seen** in the Lab's preview on the T-28 ("tread speed is now directly linked to wheel speed", "the wheels look
+    fine now, no more pile up") and the Bradley ("it looks significantly better"). **Not seen:** the game. At a Spin
+    of -360 in 15 frames the T-28's track moves about half a link per frame; if it shimmers, lower *Spin degrees*.
 - **Model Workshop: the per-group ticks are saved with the groups** (2026-12-07, critical review). "Fix z-fighting"
   and "Leave out faces no camera can see" lived only in the window, so reopening a ship (or the editor) and fusing it
   again silently dropped them. They now ride in `<source>.fuse.txt` as `#opt|A|zfight` / `#opt|A|unseen` lines (a

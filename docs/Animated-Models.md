@@ -233,19 +233,25 @@ template was taken from the subdivided band: the Mk I's 312-triangle band became
 So the loop is cut into its molded links (the pattern's period, so a copy fits every place), the template link is
 copied onto each, every copy rides its own bone along the same belt-around-pulleys path (pins on the path, the link
 on the chord), there are no shuttles, and the clip runs one full circuit in a whole number of spin cycles: every
-link ends where it began, nothing snaps. On the Jagdpanzer: 27 links per track, 84 bones, a 540-frame clip, zero
+link ends where it began, nothing snaps. On the Jagdpanzer: 27 links per track, 84 bones, a 540-frame clip (25 links, 80 bones and 495 frames from its next
+Generate: the roller rule of 2026-12-07 takes a loop round one roller out of its path), zero
 edges between bones, zero stretch, exact loop closure. *Tread detail* asks for bones per link as far as the 126-bone
-wall allows (the Jagdpanzer's 28 wheels leave room for one); *Tread speed* sets the advance per spin cycle. The cost:
+wall allows (the Jagdpanzer's 28 wheels leave room for one). *Tread speed* sets the advance per spin cycle in quarter
+molded links. With **Tracks keep pace with the wheels** ticked (recipe `treadFollowWheels`, argument `treadpace=wheels`),
+each belt targets the rim travel of its larger front or rear wheel, using π × diameter × |Spin degrees| / 360.
+Generate picks the closest advance that fits whole spin cycles per circuit. Road wheels follow the advance keyed
+for their own belt, including when the two belts run at different speeds. The T-28 advances 0.4 per spin cycle at
+the *Tread speed* dial's highest setting and about 5.2 with wheel pacing. The cost:
 a longer clip, a polygon round each wheel (one flat facet per link), and the hand-modelled look of the band where it
-sat - the wraps and the sag are the template's now. The conveyor stays the default and nothing about it changed.
-**Ported:** the tread stage, Rigid links included, runs in the C# Generate since 2026-11-16 (`BlenderVehicleRig.Tread.cs`);
-the few tread shapes it still leaves to Blender are listed in [Capabilities.md](Capabilities.md) (a moving tread also
-marked Two-sided or Flip, a polygon tread with a shell for its Sail/Flag/Rudder role and Double-sided off, a tread
-without a sprocket/idler cluster), and the status names the backend and the reason. The new mode has pitched-belt
-fixtures the parity drill holds Blender and C# to holding rigid motion, loop closure and the 126-bone limit, including
+sat. A new model starts on Rigid links with the wheels' pace. Saved recipes retain their tread type, with Conveyor
+as the default for recipes without a tread type.
+
+C# Generate supports both tread types. The status shows the backend and any fallback reason for the shapes listed
+in [Capabilities.md](Capabilities.md). The parity drill checks rigid motion, loop closure and the 126-bone limit, including
 auxiliary animated roles and carrier fallback. Allocation counts every existing role bone; fewer than four available
-link bones per track, or an over-budget finished rig, refuses export with an error. It remains a prototype to judge
-in the game.
+link bones per track, or an over-budget finished rig, refuses export with an error. Seen in game on the Jagdpanzer
+(2026-11-11, its skirts hide most of the track) and the Mk I (2026-12-07); on the T-28 and the Bradley, whose tracks
+are in plain view, in the Lab's preview only (2026-12-08).
 
 **Status (2026-07-26):** IN-GAME: the tread renders complete and the conveyor plays (the 211-translation-curve
 move clip verified in the shipped clip data and on the map) after the five-layer spike-plague fix chain — see

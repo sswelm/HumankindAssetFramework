@@ -1014,6 +1014,14 @@ public static class VehicleLabRules
             ? "Parts are marked Secondary wheel, but the Blender script at " + scriptPath + " is older than that role: they would not spin and a tread could still wrap them. Copy the package's Tools~/vehicle_rig.py over it, or pick the C# Generate backend."
             : null;
 
+    /// <summary>The Blender backend with "Tracks keep pace with the wheels" needs a vehicle_rig.py that knows the tagged
+    /// argument treadpace=wheels (2026-12-07). An older project copy ignores it: the track runs at the speed dial's pace
+    /// while the Lab shows the dial greyed out. Null when the script is fine or cannot be read.</summary>
+    public static string TreadPaceScriptRefusal(string scriptPath, string scriptText)
+        => scriptText != null && !scriptText.Contains("treadpace=wheels")
+            ? "'Tracks keep pace with the wheels' is ticked, but the Blender script at " + scriptPath + " is older than that box: the track would run at Tread speed's pace instead. Copy the package's Tools~/vehicle_rig.py over it, or pick the C# Generate backend."
+            : null;
+
     /// <summary>The Blender backend with the Gun group's Two-sided box under recoil needs a vehicle_rig.py whose breech
     /// clearance counts a two-sided tube as the barrel (2026-12-03). An older copy in the project looks up Mesh_Barrel
     /// alone: with every tube part a mesh of its own it prints no clearance and no "will punch through the ground"
