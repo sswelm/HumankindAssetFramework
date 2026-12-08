@@ -432,6 +432,9 @@ Compaction PASS on 224 files. The drill prints each named deferral as `LEFTJOB s
 that each record names a distinct submitted job and that the records agree with the comparator totals. The damaged
 evidence checks use the same records to select a job that reached all five stages. The default sample remains
 40 MB. The measured full vehicle rig run took 2,273 s, above the default parity step limit of 1,800 s.
+On 2026-12-08, the merged branch covered all 57 saved recipes and 209 fixtures with the Vehicle Rig size cap
+raised. The comparator reported 253 matching jobs, 202 byte-identical GLBs and 13 named deferrals. The report
+showed `ship_u_split_fused` matching through stage 4, with the JPEG alpha export limit at stage 5.
 (b) stage 1 DONE 2026-10-15: `editor/BlenderVehicleRig.cs` + `vehiclerig.exe --stages 1` in the drill - the arguments,
 the import (rig_anim's `ImportScene`, factored out), the bone-shape purge, the brightness line, the second-model merge,
 the flatten, the loose split, the placements, the ignored parts, the orientation and transform_apply; 22 of the 24
