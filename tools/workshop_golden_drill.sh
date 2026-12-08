@@ -9,7 +9,8 @@
 # the project's goldens, Tools/workshop_golden. Nothing is written into the project: candidates go to --out (a temp
 # dir by default), a missing golden is NOGOLDEN, a child that is not one island is named.
 #
-#   bash tools/workshop_golden_drill.sh [--only a,b] [--out <dir>]
+#   bash tools/workshop_golden_drill.sh [--only a,b] [--out <dir>] [--gate]
+#   --gate                              reports changed source hashes as NOT JUDGED, even if the Workshop counts match
 #   HAF_EDITOR_ROOT=<another checkout>  compiles THAT checkout's editor/ (the drill and stubs stay this one's):
 #                                       run at two commits, the diff between them is the commits' doing
 #   HAF_UNITY_PROJECT=<project>         the modding project (default C:/Repo/ENCReload)
@@ -18,7 +19,7 @@
 # frigate's fuse does not fit it. It is NOT Unity's 64-bit Mono: a count that differs between the two is a float
 # precision question (Mono evaluates an uncast float product in double), and a golden is blessed by the Unity row
 # only. Exit 0 PASS, 1 FAIL, 3 SKIP (no project, no recipe sources on disk) — SKIP is not PASS.
-set -u
+set -uo pipefail
 UNITY="${UNITY:-C:/Program Files/Unity 2021.3.1f1/Editor/Data}"
 PROJECT="${HAF_UNITY_PROJECT:-C:/Repo/ENCReload}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -37,11 +38,12 @@ for cand in "$ROOT/References/Newtonsoft.Json.dll" "$PROJECT/Assets/Plugins/Json
 done
 [ -n "$NEWTONSOFT" ] || { echo "SKIP — Newtonsoft.Json.dll not found (References/ via fetch-refs); the Workshop row was NOT run"; exit 3; }
 
-ONLY=""; OUT=""
+ONLY=""; OUT=""; GATE=()
 while [ $# -gt 0 ]; do
   case "$1" in
-    --only) ONLY="$2"; shift 2 ;;
-    --out) OUT="$2"; shift 2 ;;
+    --only) [ "$#" -ge 2 ] || { echo 'Missing value for --only'; exit 2; }; ONLY="$2"; shift 2 ;;
+    --gate) GATE=(--gate); shift ;;   # the push gate: a source re-cut since its golden is NOT JUDGED, not a FAIL
+    --out) [ "$#" -ge 2 ] || { echo 'Missing value for --out'; exit 2; }; OUT="$2"; shift 2 ;;
     *) echo "unknown argument: $1"; exit 2 ;;
   esac
 done
@@ -66,7 +68,12 @@ echo "editor sources: $EDITOR_ROOT ($(git -C "$EDITOR_ROOT" rev-parse --short HE
 
 # ---- the sources: every Vehicle Lab recipe's .glb
 [ -d "$PROJECT" ] || { echo "SKIP — no modding project at $PROJECT (HAF_UNITY_PROJECT); the Workshop row was NOT run"; exit 3; }
-mapfile -t SOURCES < <(python "$ROOT/tools/vehicle-probe-drill/recipe_check.py" --list "$PROJECT" | tr -d '\r' | grep -i '\.glb$' | awk '!seen[tolower($0)]++')
+RECIPE_LIST=$(python "$ROOT/tools/vehicle-probe-drill/recipe_check.py" --list "$PROJECT") || { echo "FAIL — could not list Workshop recipe sources from $PROJECT"; exit 1; }
+if printf '%s\n' "$RECIPE_LIST" | grep '^FAIL '; then
+  echo "FAIL — could not read every Workshop recipe under $PROJECT"
+  exit 1
+fi
+mapfile -t SOURCES < <(printf '%s\n' "$RECIPE_LIST" | tr -d '\r' | grep -i '\.glb$' | awk '!seen[tolower($0)]++')
 [ "${#SOURCES[@]}" -gt 0 ] || { echo "SKIP — no recipe names a .glb source under $PROJECT; the Workshop row was NOT run"; exit 3; }
 GOLDENS="$PROJECT/Tools/workshop_golden"
 [ -n "$OUT" ] || OUT="$TMPD/candidates"
@@ -75,11 +82,25 @@ PROGRESS="${HAF_PROGRESS:-$ROOT/../PROGRESS.md}"
 ARGS=(--goldens "$(cygpath -m "$GOLDENS")" --out "$(cygpath -m "$OUT")")
 [ -z "$PROGRESS" ] || ARGS+=(--progress "$(cygpath -m "$PROGRESS")")
 [ -z "$ONLY" ] || ARGS+=(--only "$ONLY")
-"$TMPD/drill.exe" "${ARGS[@]}" "${SOURCES[@]}"; rc=$?
+ARGS+=("${GATE[@]}")
+"$TMPD/drill.exe" "${ARGS[@]}" "${SOURCES[@]}" | tee "$TMPD/drill.out"
+statuses=("${PIPESTATUS[@]}")
+rc=${statuses[0]}
+[ "${statuses[1]}" -eq 0 ] || { echo 'FAIL — could not save the Workshop drill summary'; exit 1; }
 echo "candidates: $OUT"
+# the last line is the one the gate log shows above its [PASS]: what was NOT compared is said there, not only in the DONE line
+DONE_LINE=$(grep -a '^DONE ' "$TMPD/drill.out" | tail -1 | tr -d '\r')
+n_of() { printf '%s\n' "$DONE_LINE" | sed -nE "s/.* $1=([0-9]+).*/\1/p"; }
+NJ=$(n_of notjudged); NG=$(n_of nogolden); NP=$(n_of pass); NS=$(n_of skip)
+UNJ=""
+[ "${NJ:-0}" -gt 0 ] && UNJ+="; ${NJ} NOT JUDGED (re-cut since their golden: re-bless them in the Unity row)"
+[ "${NG:-0}" -gt 0 ] && UNJ+="; ${NG} without a golden"
+[ "${NS:-0}" -gt 0 ] && UNJ+="; ${NS} missing on disk"
 case "$rc" in
-  0) echo "PASS — every judged recipe source equals its golden (Workshop row outside Unity; a golden is blessed by the Unity row only)" ;;
-  3) echo "SKIP — no recipe source could be judged" ;;
+  0)
+    [ "${NP:-0}" -gt 0 ] || { echo 'FAIL — the Workshop drill did not report a matching golden'; exit 1; }
+    echo "PASS — ${NP} judged recipe source(s) equal their golden${UNJ} (Workshop row outside Unity; a golden is blessed by the Unity row only)" ;;
+  3) echo "SKIP — no recipe source was compared with a golden${UNJ}" ;;
   *) echo "FAIL — a Workshop row differs from its golden or broke an invariant (rc=$rc)" ;;
 esac
 exit "$rc"

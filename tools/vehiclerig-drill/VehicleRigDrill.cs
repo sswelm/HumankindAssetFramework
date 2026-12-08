@@ -652,6 +652,19 @@ static class StageDrill
 
     sealed class SecondLeave : Exception { public SecondLeave(string message) : base(message) { } }   // the second model (merge2) left by name
 
+    internal static string FormatNamedDeferral(int stage, string key, string reason) =>
+        $"LEFTJOB\t{stage}\t{key}\t{reason.Replace("\r", "\\r").Replace("\n", "\\n").Replace("\t", "\\t")}";
+
+    static bool LeaveToBlender(int stage, string key, string reason)
+    {
+        if (stage > 1) Equal--;   // Stage 1 already counted this job as provisionally equal.
+        Left++;
+        if (stage == 3) Left3++;
+        if (stage == 4) Left4++;
+        Console.WriteLine(FormatNamedDeferral(stage, key, reason));
+        return true;
+    }
+
     public static bool Compare(VehicleRigDump d, string key, int stages)
     {
         Compared++;
@@ -692,7 +705,7 @@ static class StageDrill
                 || model.Fallback.StartsWith("the source-skeleton fast path", StringComparison.Ordinal)
                 || (args.Unsupported != null && model.Fallback == args.Unsupported);
             if (!named) { Console.WriteLine($"FAIL {key}: stage 1 model leaves this job to Blender: {model.Fallback}"); return false; }
-            Left++; Console.WriteLine($"STAGE1 {key}: left to Blender by name: {model.Fallback}"); return true;
+            return LeaveToBlender(1, key, model.Fallback);
         }
         if (model.FastExport != null)
         {
@@ -812,7 +825,7 @@ static class StageDrill
                 Census["LEFT: " + model.Fallback] = (Census.TryGetValue("LEFT: " + model.Fallback, out int c) ? c : 0) + 1;
                 bool named3 = model.Fallback.StartsWith("stage 3: the ", StringComparison.Ordinal) && model.Fallback.EndsWith(" is not modelled yet", StringComparison.Ordinal);
                 if (!named3) { Console.WriteLine($"FAIL {key}: stage 3 model leaves this job to Blender: {model.Fallback}"); return false; }
-                Equal--; Left++; Left3++; Console.WriteLine($"STAGE3 {key}: left to Blender by name: {model.Fallback}"); return true;
+                return LeaveToBlender(3, key, model.Fallback);
             }
             if (problems.Count == 0)
             {
@@ -852,7 +865,7 @@ static class StageDrill
                 Census["LEFT: " + model.Fallback] = (Census.TryGetValue("LEFT: " + model.Fallback, out int c) ? c : 0) + 1;
                 bool named4 = model.Fallback.StartsWith("stage 4: the ", StringComparison.Ordinal) && model.Fallback.EndsWith(" is not modelled yet", StringComparison.Ordinal);
                 if (!named4) { Console.WriteLine($"FAIL {key}: stage 4 model leaves this job to Blender: {model.Fallback}"); return false; }
-                Equal--; Left++; Left4++; Console.WriteLine($"STAGE4 {key}: left to Blender by name: {model.Fallback}"); return true;
+                return LeaveToBlender(4, key, model.Fallback);
             }
             if (problems.Count == 0)
             {
@@ -883,10 +896,10 @@ static class StageDrill
                 else if (!d.LogsOfStop.SequenceEqual(model.Logs5)) problems.Add("stage 5 model: the death's VEHICLE lines differ: here [" + string.Join(" | ", model.Logs5) + "], Blender [" + string.Join(" | ", d.LogsOfStop) + "]");
                 else { RowsEqual += model.Logs5.Count; Console.WriteLine($"STAGE5 {key}: equal - dies: {model.Dies}"); }
             }
-            else if (model.Fallback != null)
+            else if (problems.Count == 0 && model.Fallback != null)
             {
                 if (!NamedStage5Deferral(model.Fallback)) problems.Add("stage 5 model: " + model.Fallback);
-                else { Equal--; Left++; Console.WriteLine("STAGE5 " + key + ": left to Blender by name: " + model.Fallback); return true; }
+                else return LeaveToBlender(5, key, model.Fallback);
             }
             else if (problems.Count == 0 && d.Stages.TryGetValue(5, out var s5))
             {

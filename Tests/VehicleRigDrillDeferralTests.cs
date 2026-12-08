@@ -3,6 +3,14 @@ using Xunit;
 // The drill's stage 5 "left by name" gate (review of #187): the named deferrals pass, a refusal of the model's own consistency fails.
 public class VehicleRigDrillDeferralTests
 {
+    [Fact]
+    public void Deferral_records_keep_the_stage_key_and_reason_in_separate_fields()
+    {
+        const string key = "Épave: left to Blender by name";
+        string record = StageDrill.FormatNamedDeferral(5, key, "material 'Paint\tPanel\r\nBright': export limit");
+        Assert.Equal(new[] { "LEFTJOB", "5", key, @"material 'Paint\tPanel\r\nBright': export limit" }, record.Split('\t'));
+    }
+
     [Theory]
     [InlineData("stage 5: the export of brightness-edited image bytes is not modelled yet")]
     [InlineData("stage 5: the FBX preview export is not modelled yet")]

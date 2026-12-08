@@ -1544,6 +1544,50 @@ public static class WorkshopRules
         }
         return names;
     }
+    // GROUP OPTIONS (2026-12-07, critical review: the per-group "Fix z-fighting" and unseen-faces ticks lived only in the
+    // window, so a re-fuse after reopening the file silently dropped them): each ticked group rides in the groupings
+    // sidecar as "#opt|A|zfight" or "#opt|A|unseen", beside its "#name" line. A comment to every reader before this one,
+    // so an older window reads the letters and ignores the ticks. An option this window does not know is ignored too.
+    public const string OptZfight = "zfight", OptUnseen = "unseen";
+    public static string GroupOptionLine(string letter, string option) => "#opt|" + letter + "|" + option;
+    public static Dictionary<string, HashSet<string>> ParseGroupOptions(IEnumerable<string> lines)
+    {
+        var byOption = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal)
+            { [OptZfight] = new HashSet<string>(StringComparer.Ordinal), [OptUnseen] = new HashSet<string>(StringComparer.Ordinal) };
+        foreach (string raw in lines ?? new string[0])
+        {
+            string line = raw?.Trim() ?? "";
+            if (!line.StartsWith("#opt|", StringComparison.Ordinal)) continue;
+            string[] t = line.Substring("#opt|".Length).Split('|');
+            if (t.Length != 2 || t[0].Length != 1 || t[0][0] < 'A' || t[0][0] > 'Z') continue;
+            if (byOption.TryGetValue(t[1].Trim(), out HashSet<string> letters)) letters.Add(t[0]);
+        }
+        return byOption;
+    }
+    // the "#opt" lines for the letters in use that are ticked, in letter order, z-fighting before unseen faces
+    public static List<string> GroupOptionLines(IEnumerable<string> lettersInUse, Func<string, bool> zfight, Func<string, bool> unseen)
+    {
+        var outLines = new List<string>();
+        foreach (string l in new SortedSet<string>((lettersInUse ?? new string[0]).Where(x => !string.IsNullOrEmpty(x)), StringComparer.Ordinal))
+        {
+            if (zfight != null && zfight(l)) outLines.Add(GroupOptionLine(l, OptZfight));
+            if (unseen != null && unseen(l)) outLines.Add(GroupOptionLine(l, OptUnseen));
+        }
+        return outLines;
+    }
+    // the letters a set of sidecar lines carries ("<letter>|..." entries, comments skipped)
+    public static List<string> SidecarLetters(IEnumerable<string> lines)
+    {
+        var letters = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (string raw in lines ?? new string[0])
+        {
+            string line = raw?.Trim() ?? ""; int bar = line.IndexOf('|');
+            if (line.StartsWith("#", StringComparison.Ordinal) || bar != 1) continue;
+            letters.Add(line.Substring(0, 1));
+        }
+        return letters.ToList();
+    }
+
     // the fused shell's name: the group's name when it has one (spaces to underscores, no '|'), else the first part's
     public static string ShellName(string letter, string groupName, string firstPart)
     {
@@ -2378,7 +2422,8 @@ public static class BakeGoldenRules
     /// The verdict on a golden file against this run's lines. `inputs` are the hashes of what the run depended on
     /// (the source bytes, the recipe); `legacy` is true for a golden without a header. `reason` names the first
     /// difference and, for a header golden, the capture stamp - the commits since it are the suspects.
-    public static GoldenVerdict Judge(IEnumerable<string> goldenFile, IEnumerable<string> got, IDictionary<string, string> inputs, out string reason, out bool legacy)
+    public static GoldenVerdict Judge(IEnumerable<string> goldenFile, IEnumerable<string> got, IDictionary<string, string> inputs,
+        out string reason, out bool legacy, bool requireMatchingInputs = false)
     {
         var file = (goldenFile ?? new string[0]).ToList();
         GoldenHeader header = ParseHeader(file); legacy = header == null;
@@ -2396,15 +2441,17 @@ public static class BakeGoldenRules
             return GoldenVerdict.Edited;
         }
         string diff = Diff(body, got);
-        if (diff == null) { reason = null; return GoldenVerdict.Match; }
+        if (diff == null && !requireMatchingInputs) { reason = null; return GoldenVerdict.Match; }
         string stamp = legacy ? " (a legacy golden: no capture stamp)" : $" (golden captured {header.Captured} at editor {header.Editor})";
         if (header != null && inputs != null)
             foreach (var kv in inputs.OrderBy(k => k.Key, StringComparer.Ordinal))
                 if (header.Inputs.TryGetValue(kv.Key, out string was) && was != "-" && !string.IsNullOrEmpty(kv.Value) && was != kv.Value)
                 {
-                    reason = $"{diff}; the {kv.Key} changed since the golden was captured ({was} then, {kv.Value} now){stamp}: stale by input, not by code";
+                    string change = $"the {kv.Key} changed since the golden was captured ({was} then, {kv.Value} now){stamp}";
+                    reason = diff == null ? change : diff + "; " + change + ": stale by input, not by code";
                     return GoldenVerdict.InputChanged;
                 }
+        if (diff == null) { reason = null; return GoldenVerdict.Match; }
         reason = diff + stamp;
         return GoldenVerdict.Changed;
     }

@@ -661,8 +661,12 @@ windows. **Deep dive:**
   place looking the same way; within each ticked group the fuse lifts the one on top until it stands 0.06 % of the
   model's longest side clear of the other - the one plainly in front already, or, on each other, the one more of whose
   own surface lies on the other; only surfaces within 5 degrees of parallel, and only at weld 0. The report lists
-  findings for each opted-in group under `z-fighting:`, including conflicting heights and circular orders. Emptying
-  a group clears its opt-in. Loading saved groups also clears it if the letter has no member in common. Look at the
+  findings for each opted-in group under `z-fighting:`, including conflicting heights and circular orders. **Save
+  groups** and a successful Fuse with groups write the ticks to `<source>.fuse.txt` as `#opt|X|zfight` and
+  `#opt|X|unseen`. Opening the source or using **Load groups** restores ticks for groups with at least one matched
+  part. Emptying a group clears both ticks. Fused, split and cut outputs carry the ticks with their groups. When
+  splitting or cutting over an existing output, a retained output group keeps its own settings, including unticked
+  options. Look at the
   result in the preview before baking:
   a hull stored as loose triangles can come out on top of its band, and a plate with hard edges leaves its walls
   behind - the limits are listed in the Review Backlog),

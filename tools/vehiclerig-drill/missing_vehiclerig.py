@@ -12,16 +12,16 @@ out = sys.argv[1]
 os.makedirs(out, exist_ok=True)
 jobs = [l.rstrip("\r") for l in open(sys.argv[2], encoding="utf-8").read().split("\n") if l.startswith("JOB\t") or l.startswith("FAST\t")]
 lines = None; stage3_lines = None; e2_seeds = {}; e3_seeds = {}; s5_seeds = {}
-# The jobs the stage models LEAVE to Blender by name (the drill's own stage output, VEHICLERIG_STAGES_OUT): a left job is
-# compared at no stage, so a tamper written on it reaches no model and passes. 2026-11-16: the first qualifying block was
-# a new saved recipe carrying a role the C# left by name, and S1_LOG_dropped was "accepted".
+# A job left to Blender may skip the stage a tamper targets. Use the same records the drill reports so each
+# damaged copy starts from a job compared at all five stages.
 left_keys = set()
-_stages_out = os.environ.get("VEHICLERIG_STAGES_OUT", "")
-if _stages_out and os.path.exists(_stages_out):
-    for _l in open(_stages_out, encoding="utf-8", errors="replace"):
-        _m = re.match(r"STAGE\d+ (.+?): left to Blender", _l)
-        if _m:
-            left_keys.add(_m.group(1))
+stages_out = os.environ.get("VEHICLERIG_STAGES_OUT")
+if stages_out:
+    with open(stages_out, encoding="utf-8") as stage_output:
+        for line in stage_output:
+            if line.startswith("LEFTJOB\t"):
+                _, stage, key, reason = line.rstrip("\r\n").split("\t")
+                left_keys.add(key)
 for d in sys.argv[3:]:
     rows = [l.rstrip("\r") for l in open(d, encoding="utf-8").read().split("\n") if l.strip()]
     starts = [i for i, l in enumerate(rows) if l.startswith("JOB\t")] + [len(rows)]

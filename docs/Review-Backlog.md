@@ -421,6 +421,20 @@ complete and consistent, 45 tamper kinds refused; `docs/Testing.md` has the meas
 curve path per slot (the dugout canoe's 'Take 001'), so the FC and K rows carry the slot. The census says which branches
 need a fixture before their port: the modifier bake, the script's own exits and deaths (no recipe takes them), and the
 roles the plan lists with one or no recipe. Next: (b) stage 1.
+(a) FULL run 2026-12-07 (critical review: the nine recipes over the 40 MB default sample - Saleg's Revenge, ship_u,
+Thornycroft, submarine_diver, ss_romanic, Wespe, Bremen, the 1861 CSN ship, ozhiga - bake through the C# route by default
+and had not been held to Blender since this 10-14 run). `FULL=1` with live Blender at master 950473b5: vehicle_rig PASS,
+56 of 56 recipes, 252 of 265 jobs equal to Blender row for row through stage 5 and the GLB export (the default sample:
+244 of 256), 38 min; of the nine, eight equal and **ship_u** equal through stage 4, its export left by name (a JPEG whose
+alpha is read: the C# keeps the JPEG, Blender writes it again as PNG - the documented difference, Vehicle-Lab-Quickstart).
+rig_anim PASS, 26 of 26 animated recipes, 162 of 171 jobs equal (default: 21 recipes, 157 of 166); the five added equal.
+Compaction PASS on 224 files. The drill prints each named deferral as `LEFTJOB stage N <key>: <reason>` and checks
+that each record names a distinct submitted job and that the records agree with the comparator totals. The damaged
+evidence checks use the same records to select a job that reached all five stages. The default sample remains
+40 MB. The measured full vehicle rig run took 2,273 s, above the default parity step limit of 1,800 s.
+On 2026-12-08, the merged branch covered all 57 saved recipes and 209 fixtures with the Vehicle Rig size cap
+raised. The comparator reported 253 matching jobs, 202 byte-identical GLBs and 13 named deferrals. The report
+showed `ship_u_split_fused` matching through stage 4, with the JPEG alpha export limit at stage 5.
 (b) stage 1 DONE 2026-10-15: `editor/BlenderVehicleRig.cs` + `vehiclerig.exe --stages 1` in the drill - the arguments,
 the import (rig_anim's `ImportScene`, factored out), the bone-shape purge, the brightness line, the second-model merge,
 the flatten, the loose split, the placements, the ignored parts, the orientation and transform_apply; 22 of the 24

@@ -38,6 +38,13 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   - **Seen** in the Lab's preview on the T-28 ("tread speed is now directly linked to wheel speed", "the wheels look
     fine now, no more pile up") and the Bradley ("it looks significantly better"). **Not seen:** the game. At a Spin
     of -360 in 15 frames the T-28's track moves about half a link per frame; if it shimmers, lower *Spin degrees*.
+- **Model Workshop: the per-group ticks are saved with the groups** (2026-12-07, critical review). "Fix z-fighting"
+  and "Leave out faces no camera can see" lived only in the window, so reopening a ship (or the editor) and fusing it
+  again silently dropped them. They now ride in `<source>.fuse.txt` as `#opt|A|zfight` / `#opt|A|unseen` lines (a
+  comment to older windows). Save groups and Fuse with groups write them. Opening the file or choosing Load groups
+  restores them for matched groups, and the Splitter refreshes them on every Probe. A group that empties drops
+  both ticks. Fused, split and cut outputs carry the ticks with their groups, and a retained output group keeps
+  its own settings on a re-split or cut. `tools/workshop_ticks_unity_drill.sh` checks this in the editor.
 
 - **Model Workshop:** Repaired loose mirrored parts keep their winding through later fuses, splits and cuts. The Workshop preview shows their corrected facing. Preview materials keep their authored blend mode when a texture's alpha cannot be read.
 

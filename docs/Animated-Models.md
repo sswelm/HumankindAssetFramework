@@ -241,9 +241,11 @@ ticked (2026-12-07, recipe `treadFollowWheels`, argument `treadpace=wheels`), th
 is pi x the largest tread wheel's diameter x |Spin degrees| / 360, fitted to a whole number of cycles per circuit, and
 *Spin degrees* is the one speed dial (the T-28: 0.4 a cycle at the dial's top, 5.2 with the box). The cost:
 a longer clip, a polygon round each wheel (one flat facet per link), and the hand-modelled look of the band where it
-sat - the wraps and the sag are the template's now. The conveyor was the default for a new model until 2026-12-08; since then a new model starts on Rigid links with the wheels' pace, and a saved recipe keeps the type it names (no key: the conveyor).
-**Ported** since 2026-11-16: the C# Generate runs the tread stage for both types, held to the script by the vehicle_rig
-drill. The mode has pitched-belt Blender fixtures holding rigid motion, loop closure and the 126-bone limit, including
+sat. A new model starts on Rigid links with the wheels' pace. Saved recipes retain their tread type, with Conveyor
+as the default for recipes without a tread type.
+
+C# Generate supports both tread types. The status shows the backend and any fallback reason for the shapes listed
+in [Capabilities.md](Capabilities.md). The parity drill checks rigid motion, loop closure and the 126-bone limit, including
 auxiliary animated roles and carrier fallback. Allocation counts every existing role bone; fewer than four available
 link bones per track, or an over-budget finished rig, refuses export with an error. Seen in game on the Jagdpanzer
 (2026-11-11, its skirts hide most of the track) and the Mk I (2026-12-07); on the T-28 and the Bradley, whose tracks
