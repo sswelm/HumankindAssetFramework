@@ -2801,6 +2801,24 @@ _link_pitch = {}   # part -> measured track-link pitch (conveyor advance = one p
 _link_fund = {}    # part -> physical link length (autocorrelation fundamental) for rigid link cells
 _band0 = {}        # part -> the band before the subdivision (bmesh), rigid links only: their template is cut from it
 _link_jobs = {}    # part -> path-instanced rigid-link job (cells, ring path, rest transforms)
+
+
+def _tread_circuit_cycles(length, pace, wheel_pace):
+    pace = max(1e-6, pace)
+    cycles = length / pace
+    if cycles <= 1.0:
+        return 1
+    rounded = round(cycles)
+    if not wheel_pace:
+        return rounded
+    fewer = math.floor(cycles)
+    more = fewer + 1
+    # Compare speed errors directly. Adjacent cycle counts are not evenly spaced in speed.
+    fast_error = length / fewer - pace
+    slow_error = pace - length / more
+    return fewer if fast_error < slow_error else more if slow_error < fast_error else rounded
+
+
 if tread_links:
     # All role bones exist now. Only the actual legacy carriers will be removed when
     # link jobs are installed; wheels alone omit trails, recoil, oars, sails, etc.
@@ -3582,6 +3600,7 @@ for o in objs:
             _wheel_pace = math.pi * _pace_d * (abs(degrees) / 360.0) if tread_follow_wheels else 0.0
             if _wheel_pace > 0.0:
                 _tread_pace = max(_wheel_pace, _fund_p / 4.0)
+            _circuit_cycles = _tread_circuit_cycles(_L, _tread_pace, _wheel_pace > 0.0)
             _link_jobs[_tn] = {
                 "prefix": _botb[:-3], "NC": _NC, "cellL": _cellL, "L": _L, "S": _S, "pts": _pts,
                 # ONLY cells that actually own vertices get bones (the side-skirt-hidden tread stretch has NO
@@ -3599,8 +3618,8 @@ for o in objs:
                 # - or, under treadpace=wheels, what the drive wheel's rim travels in a cycle at the dialed Spin degrees,
                 # never slower than the dial's first step (_tread_pace above)
                 "pace": _tread_pace,   # the advance per spin cycle that was asked, before the fit to whole cycles
-                "circuit_cycles": max(1, int(round(_L / max(1e-6, _tread_pace)))),
-                "adv_cells": ((_L / max(1, int(round(_L / max(1e-6, _tread_pace))))) / _cellL) if tread_links else tread_adv_cells,
+                "circuit_cycles": _circuit_cycles,
+                "adv_cells": ((_L / _circuit_cycles) / _cellL) if tread_links else tread_adv_cells,
                 "aux": list(_tnames),   # legacy carrier bones — unused in link mode, deleted to fit the bone cap
                 "s_rest": [((_ci + 0.5) * _cellL - _best_off) % _L for _ci in range(_NC)],
             }
@@ -4125,7 +4144,8 @@ for _ti3 in track_infos:
 # BELT — surface speed = the belt's advance per loop (BELT-CONTINUITY; the old drive-wheel rim ratio is
 # only right for belt-less vehicles, where the shared surface is the ground).
 _belt_adv = 0.0
-for _j5 in _link_jobs.values():
+_rigid_advances = {}
+for _tn5, _j5 in _link_jobs.items():
     # what the ground wheels roll against: each belt's advance per spin cycle AS KEYED (rigid links: _link_advance - the job's
     # own figure only while the clip is that track's one circuit, which keeps every file from before 2026-12-08 as it was)
     _keyed5 = _j5["adv_cells"] * _j5["cellL"]
@@ -4133,7 +4153,26 @@ for _j5 in _link_jobs.values():
         _la5, _lc5 = _link_advance(_j5, _spin_repeats)
         if _lc5 != 1 or _j5["circuit_cycles"] != max(1, _spin_repeats):
             _keyed5 = _la5
+        _rigid_advances[_tn5] = _keyed5
     _belt_adv = max(_belt_adv, _keyed5)
+
+
+def _wheel_belt_advance(_cluster):
+    _advance5, _nearest5 = _belt_adv, math.inf
+    if len(_rigid_advances) < 2:
+        return _advance5
+    _centre5 = _cluster["c"]
+    for _tn5, _, _, _, _tc5, _, _ in track_infos:
+        if _tn5 not in _rigid_advances or not any(_wheel is _cluster for _wheel in _track_cls[_tn5]):
+            continue
+        _dx5, _dy5 = _centre5.x - _tc5.x, _centre5.y - _tc5.y
+        _distance5 = _dx5 * _dx5 + _dy5 * _dy5
+        if _distance5 >= _nearest5:
+            continue
+        _nearest5, _advance5 = _distance5, _rigid_advances[_tn5]
+    return _advance5
+
+
 # STATIC-TRACKS fallback (2026-07-27, the returning idler skip): with the tread pipeline skipped there are no
 # track_infos, so the sprocket/idler were never classified — the idler fell into the rolling-contact branch,
 # ran at drive-wheel speed and popped once per loop again. The classification is purely GEOMETRIC (frontmost/
@@ -4199,8 +4238,9 @@ for _bi2, bname in enumerate(cluster_bones):
         # (ROTORS excluded: rolling-contact size-scaling makes a smaller wheel spin faster to match ground speed —
         #  right for wheels, wrong for a rotor. Rotors keep the base `degrees`, so main + tail spin at the SAME rate.)
         _r_i = clusters[_bi2]["m"] * 0.5
-        if _belt_adv > 1e-6:
-            _deg_i = math.degrees(_belt_adv / _r_i) * (1.0 if degrees >= 0 else -1.0)
+        _adv_i = _wheel_belt_advance(clusters[_bi2])
+        if _adv_i > 1e-6:
+            _deg_i = math.degrees(_adv_i / _r_i) * (1.0 if degrees >= 0 else -1.0)
         else:
             _deg_i = degrees * (_dd_ref / clusters[_bi2]["m"])
         _deg_i *= road_speed_mul

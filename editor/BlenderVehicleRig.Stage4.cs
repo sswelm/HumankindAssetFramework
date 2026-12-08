@@ -407,15 +407,37 @@ public static partial class BlenderVehicleRig
             ? st.TreadDriveDiameter : PyMaxOf(clusters.Select(cl => cl.m));
         var carrier = new HashSet<int>(); var idler = new HashSet<int>();
         double beltAdv = 0.0;
+        var rigidAdvances = new List<(TrackInfo track, double advance)>();
         // what the ground wheels roll against: each belt's advance per spin cycle AS KEYED (rigid links: LinkAdvance - the job's own
         // figure only while the clip is that track's one circuit, which keeps every file from before 2026-12-08 as it was)
         foreach (var tr in st.Tracks)
             if (tr.Job != null)
             {
                 double keyed = tr.Job.AdvCells * tr.Job.CellL;
-                if (a.TreadLinks) { double la = LinkAdvance(tr.Job, spinRepeats, out int lc); if (lc != 1 || tr.Job.CircuitCycles != Math.Max(1, spinRepeats)) keyed = la; }
+                if (a.TreadLinks)
+                {
+                    double advance = LinkAdvance(tr.Job, spinRepeats, out int circuits);
+                    if (circuits != 1 || tr.Job.CircuitCycles != Math.Max(1, spinRepeats)) keyed = advance;
+                    rigidAdvances.Add((tr, keyed));
+                }
                 beltAdv = PyMax(beltAdv, keyed);
             }
+        double WheelBeltAdvance(int ci)
+        {
+            double advance = beltAdv, nearest = double.PositiveInfinity;
+            if (rigidAdvances.Count < 2) return advance;
+            var centre = clusters[ci].c;
+            foreach (var belt in rigidAdvances)
+            {
+                if (!belt.track.SideCls.Contains(ci)) continue;
+                double dx = (double)centre[0] - belt.track.Centre[0], dy = (double)centre[1] - belt.track.Centre[1];
+                double distance = dx * dx + dy * dy;
+                if (distance >= nearest) continue;
+                nearest = distance;
+                advance = belt.advance;
+            }
+            return advance;
+        }
         // the live treads' wrap carriers: each tread's frontmost and rearmost cluster, the rear one the idler
         foreach (var tr in st.Tracks)
         {
@@ -478,7 +500,8 @@ public static partial class BlenderVehicleRig
             else if (ddRef > 1e-6 && bi < clusters.Count && clusters[bi].m > 1e-6 && !carrier.Contains(bi) && !clusters[bi].rotor)
             {
                 // against a belt of link bones the wheels roll at the belt's advance per loop; without one, the drive wheel's rim ratio
-                if (beltAdv > 1e-6) degI = (beltAdv / (clusters[bi].m * 0.5)) * (180.0 / Math.PI) * (degrees >= 0 ? 1.0 : -1.0);
+                double advance = WheelBeltAdvance(bi);
+                if (advance > 1e-6) degI = (advance / (clusters[bi].m * 0.5)) * (180.0 / Math.PI) * (degrees >= 0 ? 1.0 : -1.0);
                 else degI = degrees * (ddRef / clusters[bi].m);
                 degI *= a.RoadSpeedMul;
                 if (Math.Abs(a.RoadSpeedMul - 1.0) < 1e-6)

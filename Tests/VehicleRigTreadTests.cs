@@ -336,6 +336,50 @@ public class VehicleRigTreadTests
         Assert.Equal(circuits, c);
     }
 
+    [Theory]
+    [InlineData(9.6, 6.6, 2, 1)]
+    [InlineData(9.6, 8.0, 1, 1)]
+    [InlineData(9.6, 3.2, 3, 3)]
+    [InlineData(9.6, 20.0, 1, 1)]
+    public void Wheel_pace_fits_the_closest_speed_while_the_dial_keeps_its_cycle_fit(double length, double pace,
+        int wheelCycles, int dialCycles)
+    {
+        Assert.Equal(wheelCycles, BlenderVehicleRig.TreadCircuitCycles(length, pace, true));
+        Assert.Equal(dialCycles, BlenderVehicleRig.TreadCircuitCycles(length, pace, false));
+    }
+
+    [Fact]
+    public void Road_wheels_follow_the_rigid_belt_on_their_own_side()
+    {
+        var m = Tracked();
+        Ladder(m);
+        Box(m, "OppositeBelt", 0, -.3f, -1.25f, 4, .1f, .2f);
+        Ladder(m, "OppositeBelt", -1f);
+        Box(m, "GroundRight", 0, -.8f, 1.25f, .4f, .4f, .25f);
+        Box(m, "GroundLeft", 0, -.8f, -1.25f, .4f, .4f, .25f);
+        var a = Args(new[] { "treadmode=links", "treadpace=wheels" }, wheelNames: "W0;W1;W2;W3;GroundRight;GroundLeft");
+        a.RoadSpeedMul = 1.1;   // Disable spoke snapping so the keyed wheel rotation exposes its exact input speed.
+        Mark(a, "tracks", "Belt", "OppositeBelt");
+        var stage = Stages(m, a, 4);
+        Assert.Null(stage.Fallback);
+        var rig = (BlenderVehicleRig.RigState)stage.VehicleState;
+        int repeats = stage.FrameEnd / 15;
+        var curves = stage.Actions.Single(action => action.Name == "Spin").Slots.SelectMany(slot => slot.FCurves).ToList();
+        double Expected(int ci)
+        {
+            var belt = Assert.Single(rig.Tracks.Where(track => track.SideCls.Contains(ci))).Job;
+            return BlenderVehicleRig.LinkAdvance(belt, repeats, out _) * a.RoadSpeedMul * repeats / (rig.Clusters[ci].m * 0.5);
+        }
+        double Actual(int ci) => Math.Abs(curves.Single(curve => curve.Bone == rig.ClusterBones[ci] &&
+            curve.Prop == "rotation_euler" && curve.Index == 1).Keys.Last().Value);
+        int right = rig.Clusters.FindIndex(cluster => cluster.names.Contains("GroundRight"));
+        int left = rig.Clusters.FindIndex(cluster => cluster.names.Contains("GroundLeft"));
+        Assert.True(right >= 0 && left >= 0);
+        Assert.NotEqual(Expected(right), Expected(left), 2);
+        Assert.Equal(Expected(right), Actual(right), 4);
+        Assert.Equal(Expected(left), Actual(left), 4);
+    }
+
     /// <summary>The wave rock makes the clip longer than the belt's circuit: the belt keeps the wheels' pace by running the loop
     /// more than once, and the ground wheels roll against what the belt really does.</summary>
     [Fact]
@@ -712,13 +756,13 @@ public class VehicleRigTreadTests
     }
 
     /// <summary>Replaces the belt: a ladder of 41 rungs along x (pitch 0.1) at the bottom, and a top rail far above so the rungs are "the bottom run".</summary>
-    static void Ladder(HafModel m)
+    static void Ladder(HafModel m, string name = "Belt", float side = 1f)
     {
         var pts = new List<float>(); var idx = new List<int>();
-        for (int i = 0; i <= 40; i++) foreach (float w in new[] { 1.15f, 1.35f }) pts.AddRange(new[] { -2f + .1f * i, -.35f, w });
+        for (int i = 0; i <= 40; i++) foreach (float w in new[] { 1.15f, 1.35f }) pts.AddRange(new[] { -2f + .1f * i, -.35f, w * side });
         for (int i = 0; i < 40; i++) { int q = 2 * i; idx.AddRange(new[] { q, q + 2, q + 1, q + 1, q + 2, q + 3 }); }
-        int top = pts.Count / 3; pts.AddRange(new[] { -2f, .45f, 1.15f, 2f, .45f, 1.15f, 0f, .45f, 1.35f }); idx.AddRange(new[] { top, top + 1, top + 2 });
-        var belt = m.Meshes.Single(me => me.Name == "Belt").Primitives[0]; belt.Positions = pts.ToArray(); belt.Indices = idx.ToArray();
+        int top = pts.Count / 3; pts.AddRange(new[] { -2f, .45f, 1.15f * side, 2f, .45f, 1.15f * side, 0f, .45f, 1.35f * side }); idx.AddRange(new[] { top, top + 1, top + 2 });
+        var belt = m.Meshes.Single(me => me.Name == name).Primitives[0]; belt.Positions = pts.ToArray(); belt.Indices = idx.ToArray();
     }
 
     static BlenderRigAnim.Stage1 Stages(HafModel m, BlenderVehicleRig.Args a, int upTo)

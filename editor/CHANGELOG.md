@@ -35,6 +35,8 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
     name; one without the key is the conveyor it was made with. The Conveyor is still there under *Tread type*.
   - **With the Blender backend** the Lab refuses a project copy of `vehicle_rig.py` from before the box, which
     would run the track at the dial's pace under a greyed-out dial.
+  - **Pace fitting** compares the advance at neighbouring cycle counts. Road wheels use their own rigid belt's
+    keyed advance when the two tracks travel at different speeds.
   - **Seen** in the Lab's preview on the T-28 ("tread speed is now directly linked to wheel speed", "the wheels look
     fine now, no more pile up") and the Bradley ("it looks significantly better"). **Not seen:** the game. At a Spin
     of -360 in 15 frames the T-28's track moves about half a link per frame; if it shimmers, lower *Spin degrees*.

@@ -236,10 +236,12 @@ on the chord), there are no shuttles, and the clip runs one full circuit in a wh
 link ends where it began, nothing snaps. On the Jagdpanzer: 27 links per track, 84 bones, a 540-frame clip (25 links, 80 bones and 495 frames from its next
 Generate: the roller rule of 2026-12-07 takes a loop round one roller out of its path), zero
 edges between bones, zero stretch, exact loop closure. *Tread detail* asks for bones per link as far as the 126-bone
-wall allows (the Jagdpanzer's 28 wheels leave room for one); *Tread speed* sets the advance per spin cycle, in quarter molded links - or, with **Tracks keep pace with the wheels**
-ticked (2026-12-07, recipe `treadFollowWheels`, argument `treadpace=wheels`), the drive wheel's rim does: the advance
-is pi x the largest tread wheel's diameter x |Spin degrees| / 360, fitted to a whole number of cycles per circuit, and
-*Spin degrees* is the one speed dial (the T-28: 0.4 a cycle at the dial's top, 5.2 with the box). The cost:
+wall allows (the Jagdpanzer's 28 wheels leave room for one). *Tread speed* sets the advance per spin cycle in quarter
+molded links. With **Tracks keep pace with the wheels** ticked (recipe `treadFollowWheels`, argument `treadpace=wheels`),
+each belt targets the rim travel of its larger front or rear wheel, using π × diameter × |Spin degrees| / 360.
+Generate picks the closest advance that fits whole spin cycles per circuit. Road wheels follow the advance keyed
+for their own belt, including when the two belts run at different speeds. The T-28 advances 0.4 per spin cycle at
+the *Tread speed* dial's highest setting and about 5.2 with wheel pacing. The cost:
 a longer clip, a polygon round each wheel (one flat facet per link), and the hand-modelled look of the band where it
 sat. A new model starts on Rigid links with the wheels' pace. Saved recipes retain their tread type, with Conveyor
 as the default for recipes without a tread type.

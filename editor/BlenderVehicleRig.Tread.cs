@@ -590,7 +590,7 @@ public static partial class BlenderVehicleRig
             double wheelPace = a.TreadFollowWheels ? Math.PI * driveDiameter * (Math.Abs(a.Degrees) / 360.0) : 0.0;
             if (wheelPace > 0.0) pace = PyMax2(wheelPace, fund / 4.0);
             job.Pace = pace;
-            job.CircuitCycles = Math.Max(1, (int)PyRound(L / PyMax2(1e-6, pace)));
+            job.CircuitCycles = TreadCircuitCycles(L, pace, wheelPace > 0.0);
             job.AdvCells = (L / job.CircuitCycles) / cellL;
             log.Add("VEHICLE tread '" + o.Name + "' RIGID LINKS: " + job.Cells.Count + " link bones, one per link, no shuttles (link " + Py(cellL, 3) + ", loop " + Py(L, 2) + ", cut phase " + Py(bestOff, 3) + ")");
             if (wheelPace > 0.0)
@@ -601,6 +601,20 @@ public static partial class BlenderVehicleRig
         log.Add("VEHICLE tread '" + o.Name + "' HYBRID v2: " + job.Cells.Count + " link bones on wraps + " + job.Runs.Count + " shuttle run(s) covering " + shuttle.Count + " cells (cell "
                 + Py(cellL, 3) + ", loop " + Py(L, 2) + ", cut phase " + Py(bestOff, 3) + ")");
         return null;
+    }
+
+    internal static int TreadCircuitCycles(double length, double pace, bool wheelPace)
+    {
+        pace = PyMax2(1e-6, pace);
+        double cycles = length / pace;
+        if (cycles <= 1.0) return 1;
+        if (cycles >= int.MaxValue) return int.MaxValue;   // Stage 4 applies the clip limit before it allocates keys.
+        int rounded = (int)PyRound(cycles);
+        if (!wheelPace) return rounded;   // Keep the speed dial's existing cycle fit.
+        int fewer = (int)Math.Floor(cycles), more = fewer + 1;
+        // The advances at adjacent cycle counts are not evenly spaced. Compare speed errors directly.
+        double fastError = length / fewer - pace, slowError = pace - length / more;
+        return fastError < slowError ? fewer : slowError < fastError ? more : rounded;
     }
     /// <summary>normalize_v3_v3 in float32: the length (0 for a vector whose squared length is not above 1e-35, which becomes zero).</summary>
     static float NormalizeF(float[] v)

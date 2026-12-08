@@ -149,6 +149,7 @@ Stage 3 (step (d), part d3: the turret, the gun assembly, the trails):
   fx_links_roller / fx_r_tracks_hybrid_roller  a return roller per side whose top lies under the line between its neighbours' band
                      tops, on rigid links (at the wheels' pace) and on the conveyor: left out of the belt path (it made a loop of links round itself)
   fx_links_pace_rock rigid links at the wheels' pace under a wave rock twice as long as the belt's circuit: the loop run twice over the clip
+  fx_links_pace_asymmetric two different carrier diameters: each road wheel follows its own belt's keyed advance
   fx_links_road_short  a small wheel under the track's centre that does not reach the band: left out of the belt path like the roller
   fx_r_tracks_hybrid the rigid-links fixtures' pitched belts (120 stations: a link pitch IS found) on the conveyor, no treadmode: the
                      link cells - a bone per wrap cell, a shuttle bone per straight run, the nine carriers removed; the cell
@@ -665,13 +666,15 @@ def rigid_tread_fixtures(out, models):
                         ("fx_links_full", 120), ("fx_links_fallback", 108), ("fx_r_tracks_hybrid", 0),
                         ("fx_r_tracks_hybrid_centre", 0), ("fx_links_centre", 0), ("fx_links_tail", 0),
                         ("fx_links_pace", 0), ("fx_links_roller", 0), ("fx_r_tracks_hybrid_roller", 0),
-                        ("fx_links_pace_rock", 0), ("fx_links_road_short", 0)):
+                        ("fx_links_pace_rock", 0), ("fx_links_road_short", 0), ("fx_links_pace_asymmetric", 0)):
         centre = key.endswith("_centre")   # wheelcentre=area on live tracks: each wheel gets an off-centre shard in its cluster
+        asymmetric = key == "fx_links_pace_asymmetric"
         r = Rig(); ma = r.material("Steel")
         r.node("Hull", mesh=r.mesh("Hull", at=(-2, .7, -.8), material=ma), scale=[4, 1, 1.6])
         parts = [("Hull", 0, {})]
         for i, (x, side) in enumerate(((-1.5, -1.1), (1.5, -1.1), (-1.5, 1.1), (1.5, 1.1))):
-            pos = [(x + .5 * math.cos(2 * math.pi * j / 32), .6 + .5 * math.sin(2 * math.pi * j / 32), side + w)
+            rad = .375 if asymmetric and side < 0 else .5
+            pos = [(x + rad * math.cos(2 * math.pi * j / 32), .6 + rad * math.sin(2 * math.pi * j / 32), side + w)
                    for w in (-.1, .1) for j in range(32)]
             idx = []
             for j in range(32):
@@ -686,6 +689,13 @@ def rigid_tread_fixtures(out, models):
             if centre:
                 r.node(name + "Lug", mesh=r.mesh(name + "Lug", at=(-.5, -.5, -.5), material=ma), translation=[x + .2, .7, side], scale=[.15, .15, .2])
                 parts.append((name + "Lug", 1, {}))
+        if asymmetric:
+            for i, side in enumerate((-1.1, 1.1)):
+                road = [(.2 * math.cos(2 * math.pi * j / 32), .2 + .2 * math.sin(2 * math.pi * j / 32), side + w)
+                        for w in (-.1, .1) for j in range(32)]
+                name = "Road%d" % i
+                r.node(name, mesh=raw_mesh(r, name, ma, road, idx))
+                parts.append((name, 1, {}))
         if key.endswith("_roller"):
             # a return roller per side whose top (0.92 and the belt's stand-off) lies under the line between the two wheels'
             # band tops (1.15): the belt cannot bear on it, the path passes over it (2026-12-07, the T-28's outer rollers)
@@ -757,7 +767,7 @@ def rigid_tread_fixtures(out, models):
         if key == "fx_links_road_short":
             recipe(out, key, r.write(models, key), parts, treadMode=1, frames=4, treadFollowWheels=True)
             continue
-        if key == "fx_links_pace":
+        if key in ("fx_links_pace", "fx_links_pace_asymmetric"):
             # rigid links at the wheels' pace (treadpace=wheels): a job of the stage comparison only
             recipe(out, key, r.write(models, key), parts, treadMode=1, frames=4, treadFollowWheels=True)
             continue
