@@ -404,6 +404,13 @@ push_step run_lane "worker thread (no main-thread Unity API inside a Task.Run bo
 push_step run_lane "package meta (every editor/ path has one)" bash "$ROOT/tools/check-package-meta.sh"
 push_step run_lane "bake-test golden checksums (SKIP without the project)" bash "$ROOT/tools/check-goldens.sh"
 push_step run_lane "exit status (no gate script reads a status from the end of a pipeline)" bash "$ROOT/tools/check-exit-status.sh"
+# THE WORKSHOP ROW OUTSIDE UNITY (2026-12-07, critical review): the Split, Tear and Fuse on every Vehicle Lab recipe source,
+# judged against the Bake Tests goldens - the only check of the fuse on real ships, and until now it ran only when the
+# Bake Tests did (last 11-15; 51 editor merges later 19 of 53 sources had moved, 14 of them #320's hidden twins). The
+# checksum step above sees an edited golden, not a moved count. --gate: a source re-cut since its golden is NOT JUDGED
+# (that says nothing about the code being pushed); re-bless it in the Unity row. A golden is still blessed only there.
+# About 6 minutes. Uses the Unity compiler and reference assemblies. SKIP without the project.
+push_step run_lane "Workshop golden drill (the Bake Tests' Workshop row outside Unity: split, tear and fuse recipe GLBs against their goldens; changed inputs are not judged; SKIP without the project)" env HAF_EDITOR_ROOT="$ROOT" bash "$ROOT/tools/workshop_golden_drill.sh" --gate
 # The game drill's own statuses, without the game: a missing folder is a SKIP and never a PASS, a folder that is not the
 # game's is a FAIL that names it, every pass sets its own stage (the second review of PR #312: none of it was tested).
 push_step run_lane "TechRequireAll drill script tests (a missing game is a SKIP, a wrong folder a named FAIL, every pass sets its stage)" python "$ROOT/Tests/test_tech_drill_script.py"

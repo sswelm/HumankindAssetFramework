@@ -76,6 +76,29 @@ public class WorkshopRulesTests
     }
 
     [Fact]
+    public void A_groups_ticks_ride_in_the_sidecar_as_comments_and_come_back_by_letter()
+    {
+        // critical review 2026-12-07: the per-group z-fighting and unseen-faces ticks lived only in the window
+        var lines = WorkshopRules.GroupOptionLines(new[] { "B", "A", "", null, "A", "C" }, l => l == "A" || l == "C", l => l == "A" || l == "Z");
+        Assert.Equal(new[] { "#opt|A|zfight", "#opt|A|unseen", "#opt|C|zfight" }, lines);   // letter order, only letters in use, z-fighting first
+        var sidecar = new[] { WorkshopRules.SidecarHeader, "#name|A|hull" }.Concat(lines)
+            .Concat(new[] { "#opt|a|zfight", "#opt|DE|zfight", "#opt|D|shine", "#opt|D", "#opt|E|zfight|x", "A|0|Hull", "C|3|Deck" }).ToArray();
+        var options = WorkshopRules.ParseGroupOptions(sidecar);
+        Assert.Equal(new[] { "A", "C" }, options[WorkshopRules.OptZfight].OrderBy(x => x));   // a lower-case letter, two letters, an unknown option, a short or long line: ignored
+        Assert.Equal(new[] { "A" }, options[WorkshopRules.OptUnseen].OrderBy(x => x));
+        Assert.Empty(WorkshopRules.ParseGroupOptions(null)[WorkshopRules.OptZfight]);
+        // every earlier reader takes the "#opt" lines for comments: the letters, the names and the entry count are as before
+        var problems = new List<string>();
+        var letters = WorkshopRules.ResolveFuseSidecar(sidecar, new List<KeyValuePair<int, string>> { new KeyValuePair<int, string>(0, "Hull"), new KeyValuePair<int, string>(3, "Deck") }, problems);
+        Assert.Equal("A", letters[0]); Assert.Equal("C", letters[3]); Assert.Empty(problems);
+        Assert.Equal(new Dictionary<string, string> { ["A"] = "hull" }, WorkshopRules.ParseGroupNames(sidecar));
+        Assert.Equal(new[] { "A", "C" }, WorkshopRules.SidecarLetters(sidecar));
+        Assert.Equal(new[] { "#name|A|hull" }, WorkshopRules.GroupNameLinesFor(sidecar, l => l == "A" ? "hull" : null));
+        var migrated = WorkshopRules.MigrateSidecarNames(sidecar, new List<(int, string, string)> { (0, "Hull", "Hull"), (3, "Deck", "Deck") });
+        Assert.Equal(sidecar, migrated);   // the renaming pass leaves the tick lines as they are
+    }
+
+    [Fact]
     public void A_sidecar_written_before_the_unique_renaming_follows_the_renamed_parts()
     {
         // review of PR #85, P1: the file names nodes 0 and 2 both "Deck"; the rows call node 2 "Deck_3". Lines that name

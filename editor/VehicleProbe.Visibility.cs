@@ -37,6 +37,7 @@ public static partial class VehicleProbe
         public float[] Uv;           // 2 per vertex: the UV set the material's base colour selects, as the file has it (glTF: origin top-left) - the Lab's preview
         public int[] TriMaterial;    // per face: the primitive's material index into its model's Materials, or -1
         public int Source;           // 0 the first model, 1 the second
+        public bool Mirrored;        // the part's node mirrors (a negative determinant) and Tris is the STORED order: the rig flips such a part's faces at transform_apply, so whoever draws it must too (the Lab's preview)
     }   // Local: the mesh data as Blender holds it (float32, glTF frame; the bind pose for a skinned part) - the inside-out verdict reads it (step 3c)
 
     static readonly double[][] FixedDirections = MakeFixedDirections();
@@ -132,6 +133,10 @@ public static partial class VehicleProbe
         }
         int n = offset;
         var pm = new PartMesh { Count = n, World = new float[n * 3], Normal = new float[n * 3], PreviewNormal = new float[n * 3], Local = new float[n * 3], Tris = tris.ToArray(), Uv = uv.ToArray(), TriMaterial = triMaterial.ToArray() };
+        // A mirrored node of the first model, unskinned: Generate flips its faces when it applies the transform (BlenderVehicleRig, "a mirrored
+        // object's faces flipped at transform_apply"), and Tris here stays as stored - the verdicts read it through the node's own matrix.
+        // The second model's mirror is flipped into Tris below, with its bake; a skinned part's node transform is not applied at all.
+        pm.Mirrored = bake == null && skinner == null && mb != null && Determinant4(mb) < 0f;
         if (!anyFileNormal) Nb = null;
         float[] blenderN;
         if (bake == null)

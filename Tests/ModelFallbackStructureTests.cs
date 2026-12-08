@@ -127,7 +127,8 @@ namespace HumankindAssetFramework.Tests
         static List<string> SaidWhile(System.Action read)
         {
             var said = new List<string>();
-            System.EventHandler<LogEventArgs> listen = (s, e) => { lock (said) said.Add(e.Data?.ToString() ?? ""); };
+            var caller = System.Threading.Thread.CurrentThread;   // only this test's lines: the log is global and other test classes parse in parallel
+            System.EventHandler<LogEventArgs> listen = (s, e) => { if (System.Threading.Thread.CurrentThread == caller) lock (said) said.Add(e.Data?.ToString() ?? ""); };
             Plugin.Log.LogEvent += listen;
             try { read(); }
             finally { Plugin.Log.LogEvent -= listen; }
