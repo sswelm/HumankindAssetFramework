@@ -172,7 +172,8 @@ namespace HumankindAssetFramework.Tests
         {
             Assert.ThrowsAny<System.Exception>(() => Newtonsoft.Json.Linq.JObject.Parse(doc));
             var said = new List<string>();
-            System.EventHandler<LogEventArgs> listen = (s, e) => { lock (said) said.Add(e.Data?.ToString() ?? ""); };
+            var caller = System.Threading.Thread.CurrentThread;   // only this test's lines: the log is global and other test classes parse in parallel
+            System.EventHandler<LogEventArgs> listen = (s, e) => { if (System.Threading.Thread.CurrentThread == caller) lock (said) said.Add(e.Data?.ToString() ?? ""); };
             Plugin.Log.LogEvent += listen;
             try { Assert.True(DistrictInject.ParseDistrictsRaw(doc).Count == 0, what); }
             finally { Plugin.Log.LogEvent -= listen; }
@@ -220,7 +221,8 @@ namespace HumankindAssetFramework.Tests
         {
             const string doc = @"{ ""districts"": [ { ""district"": ""A"", ""fxMeshGuid"": ""1,2,3,4"", { ""district"": ""B"", ""fxMeshGuid"": ""1,2,3,4"" } ] }";
             var said = new List<string>();
-            System.EventHandler<LogEventArgs> listen = (s, e) => { lock (said) said.Add(e.Data?.ToString() ?? ""); };
+            var caller = System.Threading.Thread.CurrentThread;   // only this test's lines: the log is global and other test classes parse in parallel
+            System.EventHandler<LogEventArgs> listen = (s, e) => { if (System.Threading.Thread.CurrentThread == caller) lock (said) said.Add(e.Data?.ToString() ?? ""); };
             Plugin.Log.LogEvent += listen;
             try { Assert.Equal(new[] { "A", "B" }, DistrictInject.ParseDistrictsRaw(doc).Select(d => d.district)); }
             finally { Plugin.Log.LogEvent -= listen; }
@@ -259,7 +261,8 @@ namespace HumankindAssetFramework.Tests
         {
             Assert.ThrowsAny<System.Exception>(() => Newtonsoft.Json.Linq.JObject.Parse(doc));
             var said = new List<string>();
-            System.EventHandler<LogEventArgs> listen = (s, e) => { lock (said) said.Add(e.Data?.ToString() ?? ""); };
+            var caller = System.Threading.Thread.CurrentThread;   // only this test's lines: the log is global and other test classes parse in parallel
+            System.EventHandler<LogEventArgs> listen = (s, e) => { if (System.Threading.Thread.CurrentThread == caller) lock (said) said.Add(e.Data?.ToString() ?? ""); };
             Plugin.Log.LogEvent += listen;
             try { Assert.True(DistrictInject.ParseDistrictsRaw(doc).Count == 0, what); }
             finally { Plugin.Log.LogEvent -= listen; }

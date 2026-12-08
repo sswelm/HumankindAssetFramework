@@ -238,8 +238,11 @@ edges between bones, zero stretch, exact loop closure. *Tread detail* asks for b
 wall allows (the Jagdpanzer's 28 wheels leave room for one); *Tread speed* sets the advance per spin cycle. The cost:
 a longer clip, a polygon round each wheel (one flat facet per link), and the hand-modelled look of the band where it
 sat - the wraps and the sag are the template's now. The conveyor stays the default and nothing about it changed.
-**Not ported:** the tread stage is Blender's (the C# Generate leaves any running tread to the script), and the new
-mode now has pitched-belt Blender fixtures holding rigid motion, loop closure and the 126-bone limit, including
+**Ported:** the tread stage, Rigid links included, runs in the C# Generate since 2026-11-16 (`BlenderVehicleRig.Tread.cs`);
+the few tread shapes it still leaves to Blender are listed in [Capabilities.md](Capabilities.md) (a moving tread also
+marked Two-sided or Flip, a polygon tread with a shell for its Sail/Flag/Rudder role and Double-sided off, a tread
+without a sprocket/idler cluster), and the status names the backend and the reason. The new mode has pitched-belt
+fixtures the parity drill holds Blender and C# to holding rigid motion, loop closure and the 126-bone limit, including
 auxiliary animated roles and carrier fallback. Allocation counts every existing role bone; fewer than four available
 link bones per track, or an over-budget finished rig, refuses export with an error. It remains a prototype to judge
 in the game.

@@ -503,8 +503,9 @@ availability, including the managed fallback reason.
 The C# log uses `VEHICLE timing:` lines for import, prep, reduce, **rig + skin + join**, **clips**, **mesh + export prep**,
 and GLB export. These are the C# port's stage boundaries: skinning and joining happen in its rig stage, clips in its
 action stage, and mesh finishing/export preparation in its final stage. They are not one-to-one with Blender's timing labels.
-The C# path generates supported glTF rigs in-process and previews the written GLB. Source-skeleton rigs, other source
-formats, moving treads and named image-editing limits use Blender; the status names the backend and fallback reason.
+The C# path generates supported glTF rigs in-process and previews the written GLB, moving treads included (Rigid links
+too). Skinned or animated `.fbx` sources, the few tread shapes listed in [Capabilities.md](Capabilities.md) and named
+image-editing limits use Blender; the status names the backend and fallback reason.
 For alpha-reading JPEG textures, C# retains the original JPEG: glTF defines its texture alpha as 1, so material
 and vertex alpha still apply normally. Blender converts that image to PNG instead. Backend acceptance verifies
 identical decoded RGBA pixels and checks every other GLB field and non-image buffer byte. Brightness edits that

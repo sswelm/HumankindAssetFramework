@@ -116,6 +116,11 @@ public class BakeGoldenProvenanceTests
         Assert.Contains("stale by input, not by code", reason);
         // the same input, the same result: a match, whatever else is in the header
         Assert.Equal(BakeGoldenRules.GoldenVerdict.Match, BakeGoldenRules.Judge(file, Body, now, out _, out _));
+        Assert.Equal(BakeGoldenRules.GoldenVerdict.InputChanged,
+            BakeGoldenRules.Judge(file, Body, now, out reason, out _, requireMatchingInputs: true));
+        Assert.Contains("source changed", reason);
+        Assert.Equal(BakeGoldenRules.GoldenVerdict.Match,
+            BakeGoldenRules.Judge(file, Body, Inputs, out _, out _, requireMatchingInputs: true));
         // an input the golden never recorded ("-") cannot be the reason
         var noInput = BakeGoldenRules.Compose(Body, DateTime.UtcNow, "11951dd", new Dictionary<string, string> { ["source"] = null });
         Assert.Equal(BakeGoldenRules.GoldenVerdict.Changed, BakeGoldenRules.Judge(noInput, got, now, out _, out _));

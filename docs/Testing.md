@@ -4632,6 +4632,19 @@ source islands for 1,843 (five
 noise-split pieces joined) and is the one golden to re-bless in Unity (delete it, run twice). The dragon's preview FBX
 stays as named above.
 
+**In the push gate since 2026-12-07.** `tools/check.sh` runs `workshop_golden_drill.sh --gate` against the checkout
+being pushed. It uses Unity's compiler and reference assemblies and runs in .NET Framework. It skips if the
+project is unavailable. A changed source hash is reported as NOT JUDGED even when its counts happen to match, and
+the drill still checks the Workshop invariants. A manual run fails when the counts differ. The summary counts
+matches, changed inputs and missing goldens. At least one source must match for the check to pass.
+
+The original drill found 19 failures in 53 sources. Fourteen were #320's intended removal of hidden twins, three
+were re-cut sources (Saleg's Revenge, sns_dragon and Espana), and two (Barbaros and hms_roberts) produced split
+children whose seams came apart in the next Probe. Split records the parent mesh's weld tolerance on the generated
+indices. The child can reuse that tolerance even if a different primitive set it. Ordinary input meshes still use
+the decoded positions their triangles reference. The Unity row captured 45 goldens and passed 53 of 53 on the next
+run. The original .NET drill then passed 53 of 53.
+
 The in-editor tests all run from **one window** — `Tools ▸ HAF ▸ Bake Tests…` (Smoke / Features / Conversion rows,
 each with a plain-language explanation, live per-row PASS/FAIL, and a durable `Logs/haf_bake_tests_report.txt` per
 run; see [Factory-Manual.md](Factory-Manual.md) §11 — including what SKIPPED means, what a fresh

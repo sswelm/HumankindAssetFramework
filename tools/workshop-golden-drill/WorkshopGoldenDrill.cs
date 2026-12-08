@@ -14,7 +14,7 @@
 // an uncast float product in double; a count that differs between the two runtimes is a precision question, not a
 // code change. A golden is BLESSED only by a run in Unity (the row captures it); this drill never writes one.
 //
-//   WorkshopGoldenDrill.exe [--goldens <dir>] [--out <dir>] [--progress <file>] [--only a,b] [--no-detail] <source.glb>...
+//   WorkshopGoldenDrill.exe [--goldens <dir>] [--out <dir>] [--progress <file>] [--only a,b] [--no-detail] [--gate] <source.glb>...
 //
 // Exit 0 when every judged source passes, 1 on any FAIL, 3 when nothing could be judged (no source on disk).
 using System;
@@ -26,7 +26,7 @@ public static class WorkshopGoldenDrill
 {
     public static int Main(string[] args)
     {
-        string goldens = null, outDir = null, progress = null; bool detail = true;
+        string goldens = null, outDir = null, progress = null; bool detail = true, gate = false;
         var sources = new List<string>(); var only = new HashSet<string>(StringComparer.OrdinalIgnoreCase); var verify = new List<string>();
         for (int i = 0; i < args.Length; i++)
         {
@@ -38,20 +38,38 @@ public static class WorkshopGoldenDrill
                 case "--progress": progress = args[++i]; break;
                 case "--only": foreach (var n in args[++i].Split(',')) if (n.Trim().Length > 0) only.Add(n.Trim()); break;
                 case "--no-detail": detail = false; break;
+                // the push gate (2026-12-07): a source re-cut since its golden says nothing about the code being pushed, so it is
+                // NOT JUDGED there, beside the sources with no golden; run by hand it stays a FAIL, to be re-blessed in the Unity row
+                case "--gate": gate = true; break;
                 default: sources.Add(args[i]); break;
             }
         }
         if (verify.Count > 0) return VerifyGoldens(verify);
-        if (sources.Count == 0) { Console.Error.WriteLine("usage: WorkshopGoldenDrill [--goldens <dir>] [--out <dir>] [--progress <file>] [--only a,b] <source.glb>...  |  --verify-goldens <dir>..."); return 2; }
+        if (sources.Count == 0) { Console.Error.WriteLine("usage: WorkshopGoldenDrill [--goldens <dir>] [--out <dir>] [--progress <file>] [--only a,b] [--gate] <source.glb>...  |  --verify-goldens <dir>..."); return 2; }
+        var selected = sources.Select(src => src.Replace('\\', '/')).Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(src => only.Count == 0 || only.Contains(Path.GetFileNameWithoutExtension(src))).ToList();
+        var collisions = selected.GroupBy(Path.GetFileNameWithoutExtension, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).ToList();
+        if (collisions.Count > 0)
+        {
+            foreach (var group in collisions)
+                Console.Error.WriteLine($"FAIL — {group.Key}.txt names more than one source: {string.Join(", ", group)}");
+            return 1;
+        }
         Console.WriteLine($"runtime: {(Environment.Is64BitProcess ? "64" : "32")}-bit {(Type.GetType("Mono.Runtime") != null ? "Mono" : ".NET Framework")} {Environment.Version} — not Unity's Mono; a golden is blessed only by the Unity row");
         Console.WriteLine("kernels: " + HafNativeKernels.Status);   // the fuse's column and twin census run natively when this says so
         Console.WriteLine($"goldens: {(goldens != null && Directory.Exists(goldens) ? goldens : "(none — every source reads NOGOLDEN)")}");
-        int pass = 0, fail = 0, nogolden = 0, skip = 0;
-        foreach (string src0 in sources)
+        int pass = 0, fail = 0, nogolden = 0, skip = 0, moved = 0;
+        foreach (string src in selected)
         {
-            string src = src0.Replace('\\', '/'); string name = Path.GetFileNameWithoutExtension(src);
-            if (only.Count > 0 && !only.Contains(name)) continue;
-            if (!File.Exists(src)) { Console.WriteLine($"SKIP {name} — source missing ({src})"); skip++; continue; }
+            string name = Path.GetFileNameWithoutExtension(src);
+            if (!File.Exists(src))
+            {
+                string missing = $"SKIP {name} — source missing ({src})";
+                Console.WriteLine(missing);
+                Note(progress, missing);
+                skip++;
+                continue;
+            }
             var w = System.Diagnostics.Stopwatch.StartNew();
             var problems = new List<string>(); var snap = new List<string>();
             byte[] bytes = File.ReadAllBytes(src);
@@ -79,9 +97,10 @@ public static class WorkshopGoldenDrill
                 {
                     // the row's own judge (BakeGoldenRules.Judge): an edited golden and a source that moved are named as such
                     var inputs = new Dictionary<string, string> { ["source"] = BakeGoldenRules.InputHash(bytes) };
-                    var v = BakeGoldenRules.Judge(File.ReadAllLines(goldFile), snap, inputs, out string reason, out bool legacy);
+                    var v = BakeGoldenRules.Judge(File.ReadAllLines(goldFile), snap, inputs, out string reason, out bool legacy, requireMatchingInputs: gate);
                     if (v == BakeGoldenRules.GoldenVerdict.Match) { verdict = $"PASS {name} ({took}; {snap.Last()}){(legacy ? " [legacy golden: no provenance header yet]" : "")}"; pass++; }
                     else if (v == BakeGoldenRules.GoldenVerdict.Edited) { verdict = $"FAIL {name} ({took}) — {reason}"; fail++; }
+                    else if (v == BakeGoldenRules.GoldenVerdict.InputChanged && gate) { verdict = $"NOTJUDGED {name} ({took}) — {reason}; re-bless it in the Unity row (delete the golden, run twice)"; moved++; }
                     else { verdict = $"FAIL {name} ({took}) — the Workshop's result CHANGED vs golden: {reason}"; fail++; }
                 }
                 if (outDir != null)
@@ -91,11 +110,14 @@ public static class WorkshopGoldenDrill
                 }
             }
             Console.WriteLine(verdict);
-            Note(progress, verdict.Split('\n')[0]);
+            if (!gate || !verdict.StartsWith("PASS ")) Note(progress, verdict.Split('\n')[0]);   // on every push, only what needs a look (the gate notes the step)
         }
-        Console.WriteLine($"DONE pass={pass} fail={fail} nogolden={nogolden} skip={skip} of {pass + fail + nogolden + skip}");
+        Console.WriteLine($"DONE pass={pass} fail={fail} nogolden={nogolden}{(gate ? $" notjudged={moved}" : "")} skip={skip} of {pass + fail + nogolden + moved + skip}");
         if (fail > 0) return 1;
-        if (pass + nogolden == 0) return 3;
+        // NOTHING COMPARED is a SKIP, never a PASS (review of PR #351): every source re-cut since its golden (NOT JUDGED),
+        // or no golden at all (an empty or missing workshop_golden) used to exit 0 and read as "every judged source equals
+        // its golden" in the gate.
+        if (pass == 0) return 3;
         return 0;
     }
 
