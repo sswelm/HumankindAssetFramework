@@ -599,14 +599,13 @@ public class GlbDisconnectedPartsTests
     }
 
     [Fact]
-    public void A_split_child_keeps_the_weld_cells_of_the_buffer_it_was_cut_from()
+    public void A_split_child_keeps_its_parents_weld_cells()
     {
         // 2026-12-07, the Workshop golden drill's "split child not one island" (Barbaros, hms_roberts): a child indexes its
         // parent's POSITION accessor, and judged by its own few vertices it got finer weld cells than the Split used. Here
         // a pair 1e-4 apart at x = 10 lies in a buffer reaching x = 1001 (ulp 6.1e-5, cells 2.4e-4): one island for the
         // Split; by the pair's own extent (cells 3.8e-6) it was 26 cells apart, two islands.
-        // The buffer's extent is MEASURED (review of PR #351), so the declared min/max say nothing: absent, right, junk
-        // (finite 1e30 put every vertex in one cell; a quantized accessor declares its stored integers) or narrower.
+        // The parent computes its cells from referenced, decoded positions, independent of declared min/max.
         float[] pos = TwoTrianglesSharingAnEdge(10f, 1e-4f).Concat(new[] { 1000f, 0f, 0f, 1001f, 0f, 0f, 1000f, 1f, 0f }).ToArray();
         Action<JObject> Declare(JArray lo, JArray hi) => r => { var a = (JObject)r["accessors"][0]; a["min"] = lo; a["max"] = hi; };
         foreach (Action<JObject> declared in new Action<JObject>[] {
@@ -624,6 +623,41 @@ public class GlbDisconnectedPartsTests
             Assert.All(children, c => Assert.Equal(1, c.Islands));
             Assert.Contains(children, c => c.Triangles == 2);
         }
+    }
+
+    [Fact]
+    public void A_split_child_keeps_weld_cells_set_by_a_different_primitive()
+    {
+        float[] positions = TwoTrianglesSharingAnEdge(10f, 1e-4f)
+            .Concat(new[] { 1000f, 0f, 0f, 1001f, 0f, 0f, 1000f, 1f, 0f }).ToArray();
+        byte[] source = BuildGlb(positions, edit: root =>
+        {
+            root["accessors"][0]["count"] = 6;
+            root["accessors"][1]["count"] = 6;
+            ((JArray)root["accessors"]).Add(new JObject
+            {
+                ["bufferView"] = 0, ["byteOffset"] = 6 * 3 * sizeof(float), ["componentType"] = 5126,
+                ["count"] = 3, ["type"] = "VEC3"
+            });
+            ((JArray)root["meshes"][0]["primitives"]).Add(new JObject { ["attributes"] = new JObject { ["POSITION"] = 2 } });
+        });
+
+        Assert.Equal(2, Assert.Single(GlbDisconnectedParts.Analyze(source)).Islands);
+        var split = GlbDisconnectedParts.Split(source);
+        var children = GlbDisconnectedParts.Analyze(split.Bytes);
+        Assert.Equal(2, children.Count);
+        Assert.All(children, child => Assert.Equal(1, child.Islands));
+        Assert.Contains(children, child => child.Triangles == 2);
+    }
+
+    [Fact]
+    public void Unreferenced_positions_do_not_weld_separate_islands()
+    {
+        float[] positions = TwoTrianglesSharingAnEdge(10f, 1e-4f).Concat(new[] { 1000f, 0f, 0f }).ToArray();
+        byte[] source = BuildGlb(positions, edit: root => root["accessors"][1]["count"] = 6);
+
+        Assert.Equal(2, Assert.Single(GlbDisconnectedParts.Analyze(source)).Islands);
+        Assert.Equal(2, GlbDisconnectedParts.Split(source).ChildPartsCreated);
     }
 
     [Theory]

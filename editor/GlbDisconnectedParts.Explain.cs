@@ -2,12 +2,8 @@
 //
 // The Bake Tests' Workshop row failed on salegs_revenge_split_fused with "23 split child(ren) are not one island": a
 // child the split had just cut as ONE island read as two to seven when analysed on its own. A count cannot be
-// investigated; this names the measure behind it. AnalyzeMesh welds positions on a grid whose cell is a ten-millionth
-// of THE MESH'S OWN diagonal (and never under 1e-9): a child is smaller than the node it came from, so its cell is
-// finer, and a part thousands of units from the origin has float32 coordinates whose ulp (the smallest step the
-// format can hold) is LARGER than that cell — two vertices that are one surface, one ulp apart after a fuse's float32
-// write, land in different cells and read as two islands. This measures the current, axis-specific weld cells and
-// float32 ulps, and the nearest weld-scaled approach between each pair of islands.
+// investigated; this reports the axis-specific cells actually used by AnalyzeMesh, including the parent's tolerance
+// recorded on split output, along with float32 ulps and the nearest weld-scaled approach between each pair of islands.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -64,11 +60,7 @@ public static partial class GlbDisconnectedParts
                 islands.Add(pts);
             }
             double diagonal = Math.Sqrt(Math.Pow(max[0] - min[0], 2) + Math.Pow(max[1] - min[1], 2) + Math.Pow(max[2] - min[2], 2));
-            // the cells AnalyzeMesh judged with: sized by the whole POSITION accessor, as a split child's are (review of PR #351)
-            double[] wMin = (double[])min.Clone(), wMax = (double[])max.Clone();
-            foreach (JToken p in primitives)
-                if ((p as JObject)?["attributes"]?["POSITION"] is JToken pa && pa.Type == JTokenType.Integer) reader.WidenByExtent(pa.Value<int>(), wMin, wMax);
-            double[] cell = WeldCells(wMin, wMax, Math.Sqrt(Math.Pow(wMax[0] - wMin[0], 2) + Math.Pow(wMax[1] - wMin[1], 2) + Math.Pow(wMax[2] - wMin[2], 2)));
+            double[] cell = plan.WeldCellSize;
             double[] ulp = Enumerable.Range(0, 3).Select(axis => {
                 double magnitude = Math.Max(Math.Abs(min[axis]), Math.Abs(max[axis]));
                 return magnitude > 0 ? Math.Pow(2, Math.Floor(Math.Log(magnitude, 2)) - 23) : 0;

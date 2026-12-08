@@ -216,6 +216,7 @@ public static partial class GlbDisconnectedParts
         public List<Component> Components;
         public int TriangleCount;
         public int ReferencedVertices;
+        public double[] WeldCellSize;
         public string TearNote;   // Tear's report line for this mesh (null for Split)
         public readonly List<int> NewMeshIndices = new List<int>();
     }
@@ -241,6 +242,8 @@ public static partial class GlbDisconnectedParts
             if (rank[a] == rank[b]) rank[a]++;
         }
     }
+
+    const string SplitWeldCellsKey = "hafSplitWeldCells";
 
     internal sealed class Accessors
     {
@@ -270,28 +273,13 @@ public static partial class GlbDisconnectedParts
 
         public int Count(int accessorIndex) => Resolve(accessorIndex).Count;
 
-        // The extent of every position the accessor holds, widened into min/max. MEASURED, not the declared min/max
-        // (review of PR #351): those are the stored integers of a quantized accessor (+-32767 for a normalized SHORT
-        // whose positions decode to at most 1), and a writer's finite junk (1e30) would have put every vertex in one
-        // weld cell. Decoded exactly as Position decodes a vertex; non-finite positions are skipped. Cached per accessor,
-        // so the children a Split cut out of one buffer measure it once per reader.
-        readonly Dictionary<int, double[]> extents = new Dictionary<int, double[]>();
-        public void WidenByExtent(int accessorIndex, double[] min, double[] max)
+        public double[] SplitWeldCells(int accessorIndex)
         {
-            if (!extents.TryGetValue(accessorIndex, out double[] e))
-            {
-                e = new[] { double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity, double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity };
-                int count = Count(accessorIndex);
-                for (int i = 0; i < count; i++)
-                {
-                    Vec3 v = Position(accessorIndex, (uint)i);
-                    if (double.IsNaN(v.X) || double.IsInfinity(v.X) || double.IsNaN(v.Y) || double.IsInfinity(v.Y) || double.IsNaN(v.Z) || double.IsInfinity(v.Z)) continue;
-                    for (int axis = 0; axis < 3; axis++) { e[axis] = Math.Min(e[axis], v[axis]); e[axis + 3] = Math.Max(e[axis + 3], v[axis]); }
-                }
-                extents[accessorIndex] = e;
-            }
-            if (e[0] > e[3]) return;   // no finite position
-            for (int axis = 0; axis < 3; axis++) { min[axis] = Math.Min(min[axis], e[axis]); max[axis] = Math.Max(max[axis], e[axis + 3]); }
+            if (accessorIndex < 0 || accessorIndex >= accessors.Count || !(accessors[accessorIndex] is JObject accessor)
+                || !(accessor["extras"] is JObject extras) || !(extras[SplitWeldCellsKey] is JArray cells)
+                || cells.Count != 3 || cells.Any(v => v.Type != JTokenType.Float)) return null;
+            double[] saved = cells.Values<double>().ToArray();
+            return saved.All(v => v >= 1e-9 && v <= (double)float.MaxValue * 1e-6) ? saved : null;
         }
 
         public Vec3 Position(int accessorIndex, uint index)
@@ -925,7 +913,8 @@ public static partial class GlbDisconnectedParts
                     var sourcePrimitive = (JObject)primitives[primitiveIndex];
                     var splitPrimitive = (JObject)sourcePrimitive.DeepClone();
                     int componentType = SourceIndexType(root, sourcePrimitive, reader.Count(sourcePrimitive["attributes"].Value<int>("POSITION")));
-                    splitPrimitive["indices"] = AppendIndices(root, bin, partIndices, componentType, HasCorrectedMirrorWinding(root, sourcePrimitive));
+                    splitPrimitive["indices"] = AppendIndices(root, bin, partIndices, componentType,
+                        HasCorrectedMirrorWinding(root, sourcePrimitive), plan.WeldCellSize);
                     partPrimitives.Add(splitPrimitive);
                     result.OutputTriangles += partIndices.Count / 3;
                 }
@@ -1623,7 +1612,8 @@ public static partial class GlbDisconnectedParts
                 var sourcePrimitive = (JObject)primitives[pi];
                 var splitPrimitive = (JObject)sourcePrimitive.DeepClone();
                 int componentType = SourceIndexType(root, sourcePrimitive, reader.Count(sourcePrimitive["attributes"].Value<int>("POSITION")));
-                splitPrimitive["indices"] = AppendIndices(root, bin, partIndices, componentType, HasCorrectedMirrorWinding(root, sourcePrimitive));
+                splitPrimitive["indices"] = AppendIndices(root, bin, partIndices, componentType, HasCorrectedMirrorWinding(root, sourcePrimitive),
+                    reader.SplitWeldCells(CosmeticIndex(sourcePrimitive["indices"])));
                 partPrimitives.Add(splitPrimitive);
                 result.OutputTriangles += partIndices.Count / 3;
             }
@@ -2081,7 +2071,8 @@ public static partial class GlbDisconnectedParts
             {
                 var copy = (JObject)mesh.DeepClone(); var copyPrimitives = (JArray)copy["primitives"];
                 for (int k = 0; k < copyPrimitives.Count; k++)
-                    copyPrimitives[k]["indices"] = AppendIndices(root, bin, turned[k], indexTypes[k], correctedMirror: true);
+                    copyPrimitives[k]["indices"] = AppendIndices(root, bin, turned[k], indexTypes[k], correctedMirror: true,
+                        splitWeldCells: reader.SplitWeldCells(CosmeticIndex(primitives[k]["indices"])));
                 copyOf[mi] = copyIndex = meshes.Count; meshes.Add(copy);
             }
             node["mesh"] = copyIndex;
@@ -5034,18 +5025,16 @@ public static partial class GlbDisconnectedParts
         // a weld: at X=100,000,000 the X ulp is 8, while a 0.02-unit Y gap is still exactly representable. The
         // cross-axis noise allowance is capped by mesh size; the 26 neighbouring cells make the distance test
         // independent of grid boundaries.
-        // THE SIZE IS THE VERTEX BUFFER'S (2026-12-07): a part a Split cut out indexes its parent's POSITION accessor,
-        // and measured by its own few vertices it got finer cells than the parent the Split judged it with - a 2-triangle
-        // Barbaros child read as two islands at 1.7 of its own cells, an hms_roberts child at exactly 1.0 (the Workshop
-        // golden drill's "split child not one island"). The extent of the whole POSITION accessor, measured (review of
-        // PR #351: not its declared min/max), widened by the vertices' own, gives a child the cells its parent had; a
-        // mesh using its whole buffer is as before.
-        double[] wMin = (double[])min.Clone(), wMax = (double[])max.Clone();
-        foreach (JToken p in primitives)
-            if ((p as JObject)?["attributes"]?["POSITION"] is JToken pa && pa.Type == JTokenType.Integer) reader.WidenByExtent(pa.Value<int>(), wMin, wMax);
-        double diagonal = Math.Sqrt(Math.Pow(max[0] - min[0], 2) + Math.Pow(max[1] - min[1], 2) + Math.Pow(max[2] - min[2], 2));   // the distance merge below stays on the mesh's own
-        double weldDiagonal = Math.Sqrt(Math.Pow(wMax[0] - wMin[0], 2) + Math.Pow(wMax[1] - wMin[1], 2) + Math.Pow(wMax[2] - wMin[2], 2));
-        double[] epsilon = WeldCells(wMin, wMax, weldDiagonal);
+        double diagonal = Math.Sqrt(Math.Pow(max[0] - min[0], 2) + Math.Pow(max[1] - min[1], 2) + Math.Pow(max[2] - min[2], 2));
+        double[] epsilon = WeldCells(min, max, diagonal);
+        // A split child may omit the primitive that set its parent's weld precision. Its generated indices
+        // carry the cells used to split it. In ordinary meshes only positions referenced by faces set the cells.
+        foreach (JToken primitive in primitives)
+        {
+            double[] saved = reader.SplitWeldCells(CosmeticIndex(primitive["indices"]));
+            if (saved == null) continue;
+            for (int axis = 0; axis < 3; axis++) epsilon[axis] = Math.Max(epsilon[axis], saved[axis]);
+        }
         double invX = 1 / epsilon[0], invY = 1 / epsilon[1], invZ = 1 / epsilon[2];
         // The cells through the fuse's flat grid (GlbDisconnectedParts.Weld.cs) instead of a Dictionary of a List per cell
         // (2026-10-27): the grid is keyed on the positions scaled into cell units, so its cells are the very
@@ -5211,7 +5200,8 @@ public static partial class GlbDisconnectedParts
             Mesh = mesh,
             Components = components,
             TriangleCount = triangles.Count,
-            ReferencedVertices = referencedVertices
+            ReferencedVertices = referencedVertices,
+            WeldCellSize = epsilon
         };
     }
 
@@ -5267,7 +5257,8 @@ public static partial class GlbDisconnectedParts
         return root["accessors"][accessorIndex].Value<int>("componentType");
     }
 
-    static int AppendIndices(JObject root, List<byte> bin, List<uint> indices, int componentType, bool correctedMirror = false)
+    static int AppendIndices(JObject root, List<byte> bin, List<uint> indices, int componentType,
+        bool correctedMirror = false, double[] splitWeldCells = null)
     {
         while ((bin.Count & 3) != 0) bin.Add(0);
         int byteOffset = bin.Count;
@@ -5287,7 +5278,13 @@ public static partial class GlbDisconnectedParts
         int accessorIndex = accessors.Count;
         accessors.Add(new JObject { ["bufferView"] = viewIndex, ["componentType"] = componentType,
             ["count"] = indices.Count, ["type"] = "SCALAR", ["min"] = new JArray(min), ["max"] = new JArray(max) });
-        if (correctedMirror) accessors[accessorIndex]["extras"] = new JObject { [CorrectedMirrorWinding] = true };
+        if (correctedMirror || splitWeldCells != null)
+        {
+            var extras = new JObject();
+            if (correctedMirror) extras[CorrectedMirrorWinding] = true;
+            if (splitWeldCells != null) extras[SplitWeldCellsKey] = new JArray(splitWeldCells);
+            accessors[accessorIndex]["extras"] = extras;
+        }
         return accessorIndex;
     }
 

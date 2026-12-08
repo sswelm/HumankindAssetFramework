@@ -2414,7 +2414,8 @@ public static class BakeGoldenRules
     /// The verdict on a golden file against this run's lines. `inputs` are the hashes of what the run depended on
     /// (the source bytes, the recipe); `legacy` is true for a golden without a header. `reason` names the first
     /// difference and, for a header golden, the capture stamp - the commits since it are the suspects.
-    public static GoldenVerdict Judge(IEnumerable<string> goldenFile, IEnumerable<string> got, IDictionary<string, string> inputs, out string reason, out bool legacy)
+    public static GoldenVerdict Judge(IEnumerable<string> goldenFile, IEnumerable<string> got, IDictionary<string, string> inputs,
+        out string reason, out bool legacy, bool requireMatchingInputs = false)
     {
         var file = (goldenFile ?? new string[0]).ToList();
         GoldenHeader header = ParseHeader(file); legacy = header == null;
@@ -2432,15 +2433,17 @@ public static class BakeGoldenRules
             return GoldenVerdict.Edited;
         }
         string diff = Diff(body, got);
-        if (diff == null) { reason = null; return GoldenVerdict.Match; }
+        if (diff == null && !requireMatchingInputs) { reason = null; return GoldenVerdict.Match; }
         string stamp = legacy ? " (a legacy golden: no capture stamp)" : $" (golden captured {header.Captured} at editor {header.Editor})";
         if (header != null && inputs != null)
             foreach (var kv in inputs.OrderBy(k => k.Key, StringComparer.Ordinal))
                 if (header.Inputs.TryGetValue(kv.Key, out string was) && was != "-" && !string.IsNullOrEmpty(kv.Value) && was != kv.Value)
                 {
-                    reason = $"{diff}; the {kv.Key} changed since the golden was captured ({was} then, {kv.Value} now){stamp}: stale by input, not by code";
+                    string change = $"the {kv.Key} changed since the golden was captured ({was} then, {kv.Value} now){stamp}";
+                    reason = diff == null ? change : diff + "; " + change + ": stale by input, not by code";
                     return GoldenVerdict.InputChanged;
                 }
+        if (diff == null) { reason = null; return GoldenVerdict.Match; }
         reason = diff + stamp;
         return GoldenVerdict.Changed;
     }
