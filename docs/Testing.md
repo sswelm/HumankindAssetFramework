@@ -6506,13 +6506,13 @@ into the job). Before any change it wrote the user's `_Spin.glb` byte for byte. 
 | roller rule, Tread speed 8 | 31.11 | 43 | 77 | 1,155 | 0.404 |
 | roller rule, `treadpace=wheels` | 31.11 | 43 | 6 | 90 | 5.185 (rim 5.201) |
 
-**The pace.** From the reported run's log: link pitch 0.166, drive wheel d=1.66, road wheels rolling at -60 degrees a
+**The pace.** From the reported run's log: physical link 0.202 (the dial's unit; the log's "link pitch" is 0.166), drive wheel d=1.66, road wheels rolling at -60 degrees a
 cycle (the belt's pace), sprocket, idler and the eight return rollers at the dialed -360. With the tag the road wheels
 roll at -840.
 
 **The roller.** In the reported file the link bones double back twice per side (rest places, links 4-6 round x 5.7
 and 18-20 round x -3.4); the log of the new run names those two rollers per track, and no step between neighbouring
-links is shorter than 0.6 of a link. Renders at frames 7, 40, 67 and 100: the top run lies over all four rollers.
+links is shorter than 0.6 of a link. Renders (the wheel-paced file at frames 7, 40 and 67, the dial-paced one at 100): the top run lies over all four rollers.
 
 **Blender against C#, bytes of the exported GLB:** the T-28 at both paces, and the new drill fixtures `fx_links_pace`,
 `fx_links_roller` and `fx_r_tracks_hybrid_roller` (the conveyor): equal. Against the build before the change the three
@@ -6524,12 +6524,29 @@ roller at x 1.52 on each track was looped the same way (one link doubling back t
 12.29, 27 -> 25 links.
 
 **Tests.** `VehicleRigTreadTests`: the pace at three Spin angles (cycles = the nearest whole number to loop / rim
-travel, every link back at its place on the last frame), the tag inert on the conveyor and on static tracks, the floor
-at the dial's first step, a roller under the line (the belt's length equals the model's without the roller) and one
-proud of it (no log line, no loop). `VehicleRigArgsTests`: the tag only beside `treadmode=links` on tracks that run;
+travel, every link back at its place on the last frame, and a link on a straight run travelling exactly the advance in
+one cycle), the tag inert on the conveyor and on static tracks, the floor at the dial's first step, the whole circuits
+under a longer wave rock with the ground wheel rolling against them, the pace read from the tread's own carriers, a
+roller under the line (the belt's length equals the model's without the roller), one proud of it (no log line, no
+loop) and a road wheel short of the band. `VehicleRigArgsTests`: the tag only beside `treadmode=links` on tracks that run;
 the recipe key. Planted once: the roller rule switched off fails the roller test.
 
-**Not shown.** Nothing here ran in Unity or in the game. How the faster track READS is not judged: at -360 in 15 frames
-the T-28's belt moves 0.35 per frame, half a merged link and two molded pitches, which a display can show as a
-shimmer or a slow crawl. The Jagdpanzer's new file was compared by its bones and one render with its skirts on; its
-top run is not visible in that render.
+**The review (2026-12-08).** Two reviewers in their own worktrees. One wrote 61 fixtures of odd shapes
+(`C:/tmp/haf-build/review353a`: `mk.py`, `run.py`, `glb_anim.py`, `steps.py`): Blender and C# wrote the same bytes on
+all 60 that run to an export, before and after the fixes. Measured from the exported clips before the fixes: under a
+wave rock of 120 frames the belt travelled 9.37 while the sprocket's rim travelled 25.13 (`pv_rock_road`); with two
+tracks rounding to 2 and 3 cycles the road wheels turned 1.5 times the belt (`pv_round_boundary`); a roof part marked
+Rotor set the pace at d=2.40 beside sprockets of 1.00 (`pv_rotor`); a road wheel short of the band left two links 0.037
+apart against a median of 0.164 (`rv_road_reflex`). After: `pv_rock_road` runs the loop 3 times in 120 frames, 3.544 per
+cycle against a rim of 3.142, the road wheels at -812.2 degrees (3.544 of rim); `pv_round_boundary` 3.150 and 3.204 per
+cycle with the wheels at 3.204 (the rim asks 3.787: the fit to whole cycles is 17 % off at two and a half cycles);
+`pv_rotor` reads d=1.00; `rv_road_reflex` has no short step. The T-28 (the user's last setup, 144 frames) and the six
+saved recipes are byte-identical before and after the review's fixes. Two drill fixtures were added
+(`fx_links_pace_rock`, `fx_links_road_short`), equal between Blender and C#.
+
+**Seen and not seen.** The user generated the T-28 in the Lab with the change ("tread speed is now directly linked to
+wheel speed", "the wheels look fine now, no more pile up") and switched the Bradley to Rigid links ("it looks
+significantly better"); the Factory baked InfantryTanks and AntiTankIFV from the shorter clips without a new warning
+(`Editor-prev.log`, `Editor.log` of 2026-12-08). Not seen: the game. At -360 in 15 frames the T-28's belt moves 0.35 per
+frame, half a merged link, which a display can show as a shimmer. The Jagdpanzer's new file was compared by its bones
+and one render with its skirts on; its top run is not visible in that render.

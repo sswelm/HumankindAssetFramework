@@ -25,7 +25,7 @@ public sealed class VehicleRigArgs
     /// 1 = rigid links (every link a copy of one template link on its own bone, a full circuit - the T-62's shape).
     /// Reaches the script as the tagged argument <c>treadmode=links</c>, only when the tracks run at all.</summary>
     public int treadMode;
-    /// <summary>Rigid links only: the belt runs at the rim speed of the drive wheel (the largest wheel on the tread) at the
+    /// <summary>Rigid links only: the belt runs at the rim speed of the tread's own front or rear wheel (the larger) at the
     /// dialed Spin degrees, where the speed dial counts quarter molded links per spin cycle. Reaches the script as the
     /// tagged argument <c>treadpace=wheels</c>, only beside <c>treadmode=links</c>; absent (every recipe before
     /// 2026-12-07) the dial sets the pace.</summary>

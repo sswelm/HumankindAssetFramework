@@ -294,11 +294,85 @@ public class VehicleRigTreadTests
         Assert.True(job.CircuitCycles < Job(dial).CircuitCycles, "the dial's top is two molded links a cycle: slower than any of these rims");
         Assert.Equal(job.L / cycles, job.AdvCells * job.CellL, 9);                             // what the ground wheels roll against
         Assert.Contains(wheels.Logs3, l => l.StartsWith("VEHICLE tread 'Belt' RIGID LINKS pace: the wheels' (drive d=0.80 at ", StringComparison.Ordinal)
-                                           && l.EndsWith("the loop in " + cycles + " cycle(s)", StringComparison.Ordinal));
+                                           && l.EndsWith(" per spin cycle)", StringComparison.Ordinal));
+        Assert.Contains(wheels.Logs4, l => l.StartsWith("VEHICLE tread 'Belt' RIGID LINKS circuit: ", StringComparison.Ordinal)
+                                           && l.Contains(" in " + 15 * cycles + " frames (") && !l.Contains(" times in "));
         // every link is back at its own place on the last frame, as at the dial's pace
         var curves = wheels.Actions.Single(x => x.Name == "Spin").Slots.SelectMany(sl => sl.FCurves).Where(fc => fc.Bone.StartsWith("Track_00_R_L", StringComparison.Ordinal) && fc.Prop == "location").ToList();
         Assert.NotEmpty(curves);
         Assert.All(curves, fc => { Assert.Equal(wheels.FrameEnd + 1, fc.Keys.Count); Assert.Equal(fc.Keys[0].Value, fc.Keys[fc.Keys.Count - 1].Value, 4); });
+        // THE BELT MOVES AT THAT PACE (review, 2026-12-08: a belt that stood still, or ran two circuits, passed everything above).
+        // Over one spin cycle a link on a straight run travels the advance per cycle; no link travels further.
+        double Travel(BlenderRigAnim.Stage1 st, int frame)
+        {
+            var byBone = st.Actions.Single(x => x.Name == "Spin").Slots.SelectMany(sl => sl.FCurves)
+                .Where(fc => fc.Bone.StartsWith("Track_00_R_L", StringComparison.Ordinal) && fc.Prop == "location").GroupBy(fc => fc.Bone);
+            return byBone.Max(g => Math.Sqrt(g.Sum(fc => { double dv = fc.Keys[frame].Value - fc.Keys[0].Value; return dv * dv; })));
+        }
+        double advance = job.L / cycles;
+        if (advance < 3.5)   // the fixture's straight run is 4 long: a longer step leaves it within one cycle
+            Assert.InRange(Travel(wheels, 15), 0.97 * advance, 1.001 * advance);
+        Assert.InRange(Travel(dial, 15), 0.9 * Job(dial).L / Job(dial).CircuitCycles, 1.001 * Job(dial).L / Job(dial).CircuitCycles);
+    }
+
+    /// <summary>The whole circuits a rigid-link belt runs over the clip (review, 2026-12-08): one when the clip is its own circuit,
+    /// the number nearest the pace when something else made the clip longer (the wave rock's 120 frames over a 45-frame circuit ran
+    /// the belt at 38 % of the pace), one per spin cycle at most, and never a number the two implementations could round apart.</summary>
+    [Theory]
+    [InlineData(9.45, 3.142, 3, 1, 3.15)]            // the clip is the circuit
+    [InlineData(9.45, 3.142, 8, 3, 3.54375)]         // a wave rock of 8 spin cycles: 8 x 3.142 / 9.45 = 2.66 circuits asked, 3 run
+    [InlineData(9.45, 3.142, 4, 1, 2.3625)]          // 1.33 asked
+    [InlineData(6.65, 3.142, 3, 1, 2.2166666666666667)]   // a second, shorter track: 1.42 asked, one circuit (two would be 41 % fast)
+    [InlineData(4.0, 3.142, 3, 2, 2.6666666666666665)]    // a track under two thirds of the other: 2.36 asked, twice round
+    [InlineData(9.45, 314.159, 4, 4, 9.45)]          // 36000 degrees: one circuit per spin cycle is the ceiling
+    [InlineData(9.45, 1e300, 4, 4, 9.45)]
+    [InlineData(9.45, 0.0001, 4, 1, 2.3625)]
+    [InlineData(9.45, double.NaN, 4, 1, 2.3625)]
+    [InlineData(9.45, 3.142, 0, 1, 9.45)]            // a clip of no spin cycle counts as one
+    public void A_rigid_belt_runs_the_whole_circuits_nearest_its_pace(double loop, double pace, int spinRepeats, int circuits, double advance)
+    {
+        var job = new BlenderVehicleRig.TreadJob { L = loop, Pace = pace };
+        Assert.Equal(advance, BlenderVehicleRig.LinkAdvance(job, spinRepeats, out int c), 12);
+        Assert.Equal(circuits, c);
+    }
+
+    /// <summary>The wave rock makes the clip longer than the belt's circuit: the belt keeps the wheels' pace by running the loop
+    /// more than once, and the ground wheels roll against what the belt really does.</summary>
+    [Fact]
+    public void Rigid_links_under_a_longer_wave_rock_keep_the_pace_by_whole_circuits()
+    {
+        BlenderVehicleRig.Args Rock(bool rock)
+        {
+            var argv = Enumerable.Repeat("", 76).ToList(); argv[0] = "rig"; argv[1] = "scene.glb"; argv[2] = "out.glb"; argv[7] = "15"; argv[8] = "-360"; argv[17] = rock ? "3" : "0"; argv[18] = "105"; argv[21] = "0";
+            argv[4] = "W0;W1;W2;W3;G0"; argv.Add("treadmode=links"); argv.Add("treadpace=wheels");
+            var a = BlenderVehicleRig.ParseArgs(argv); Mark(a, "tracks", "Belt"); return a;
+        }
+        // G0: a wheel 0.4 across standing on the model's lowest level (the hull's underside), on the side without a belt - a ground wheel
+        HafModel WithGroundWheel() { var m = Tracked(); Ladder(m); Box(m, "G0", 0f, -.8f, -1.2f, .4f, .4f, .25f); return m; }
+        BlenderVehicleRig.TreadJob Job(BlenderRigAnim.Stage1 st) => Assert.Single(((BlenderVehicleRig.RigState)st.VehicleState).Tracks).Job;
+        var rockArgs = Rock(true); Assert.True(rockArgs.RockOn);
+        var calm = Stages(WithGroundWheel(), Rock(false), 4);
+        var rocked = Stages(WithGroundWheel(), rockArgs, 4);
+        Assert.Null(calm.Fallback); Assert.Null(rocked.Fallback);
+        int cycles = Job(calm).CircuitCycles; Assert.Equal(15 * cycles, calm.FrameEnd);
+        Assert.True(rocked.FrameEnd == 105 && 105 > calm.FrameEnd, "the fixture: the rock's 105 frames are longer than the circuit's " + calm.FrameEnd);
+        double asked = Job(rocked).Pace, loop = Job(rocked).L;
+        int circuits = (int)Math.Round(7 * asked / loop, MidpointRounding.ToEven); Assert.True(circuits > 1);
+        Assert.Contains(rocked.Logs4, l => l.StartsWith("VEHICLE tread 'Belt' RIGID LINKS circuit: ", StringComparison.Ordinal) && l.Contains(" " + circuits + " times in 105 frames ("));
+        // every link back at its own place, after going round more than once
+        var loc = rocked.Actions.Single(x => x.Name == "Spin").Slots.SelectMany(sl => sl.FCurves).Where(fc => fc.Bone.StartsWith("Track_00_R_L", StringComparison.Ordinal) && fc.Prop == "location").ToList();
+        Assert.All(loc, fc => Assert.Equal(fc.Keys[0].Value, fc.Keys[fc.Keys.Count - 1].Value, 4));
+        double perCycle = loop * circuits / 7;
+        double travel = loc.GroupBy(fc => fc.Bone).Max(g => Math.Sqrt(g.Sum(fc => { double dv = fc.Keys[15].Value - fc.Keys[0].Value; return dv * dv; })));
+        Assert.InRange(travel, 0.97 * perCycle, 1.001 * perCycle);
+        Assert.InRange(perCycle / asked, 0.8, 1.25);   // within the fit of whole circuits, where one circuit in the rock's clip was about half of it
+        // the ground wheel (G0) rolls against THAT advance, not against the circuit the
+        // belt would run alone: the two differ here (seven spin cycles for two loops against four for one)
+        Assert.NotEqual(Job(calm).L / cycles, perCycle, 2);
+        string Roll(BlenderRigAnim.Stage1 st) => Assert.Single(st.Logs4.Where(l => l.StartsWith("VEHICLE rolling-contact speeds", StringComparison.Ordinal)));
+        double Deg(BlenderRigAnim.Stage1 st) => double.Parse(System.Text.RegularExpressions.Regex.Match(Roll(st), @"Wheel_\d+=(-?[\d.]+)").Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+        Assert.InRange(Math.Abs(Deg(rocked)), perCycle / 0.2 * (180.0 / Math.PI) - 46.0, perCycle / 0.2 * (180.0 / Math.PI) + 46.0);   // within a spoke-symmetry step of the rim's roll
+        Assert.NotEqual(Deg(calm), Deg(rocked));
     }
 
     [Fact]
@@ -323,6 +397,48 @@ public class VehicleRigTreadTests
         var m2 = Tracked(); Ladder(m2); var first = Stages(m2, Slow("1", "treadmode=links"), 3);
         var m3 = Tracked(); Ladder(m3); var crawl = Stages(m3, Slow("8", "treadmode=links", "treadpace=wheels"), 3);
         Assert.Equal(Job(first).CircuitCycles, Job(crawl).CircuitCycles);
+    }
+
+    /// <summary>The pace is taken from the tread's own carriers (review, 2026-12-08: a part marked Rotor, 2.4 across on the roof, was
+    /// "the drive wheel" and the belt ran at more than twice its sprocket's rim). A larger wheel that is not this tread's front or
+    /// rear wheel changes nothing.</summary>
+    [Fact]
+    public void The_wheels_pace_reads_the_treads_own_carriers_not_the_largest_wheel_of_the_vehicle()
+    {
+        BlenderRigAnim.Stage1 Run(bool big)
+        {
+            var m = Tracked(); Ladder(m);
+            if (big) Box(m, "Big", 0f, 1.6f, -1.2f, 1.6f, 1.6f, .25f);   // on the side without a belt, twice the belt's wheels
+            var a = Args(new[] { "treadmode=links", "treadpace=wheels" }, wheelNames: big ? "W0;W1;W2;W3;Big" : "W0;W1;W2;W3"); Mark(a, "tracks", "Belt");
+            return Stages(m, a, 3);
+        }
+        BlenderVehicleRig.TreadJob Job(BlenderRigAnim.Stage1 st) => Assert.Single(((BlenderVehicleRig.RigState)st.VehicleState).Tracks).Job;
+        var plain = Run(false); var with = Run(true);
+        Assert.Null(plain.Fallback); Assert.Null(with.Fallback);
+        Assert.Equal(1.6, ((BlenderVehicleRig.RigState)with.VehicleState).TreadDriveDiameter, 6);   // the vehicle's largest wheel IS the other one
+        Assert.Contains(with.Logs3, l => l.StartsWith("VEHICLE tread 'Belt' RIGID LINKS pace: the wheels' (drive d=0.80 at ", StringComparison.Ordinal));
+        Assert.Equal(Job(plain).Pace, Job(with).Pace);
+        Assert.Equal(Job(plain).CircuitCycles, Job(with).CircuitCycles);
+    }
+
+    /// <summary>A road wheel that does not reach the band (review, 2026-12-08): the same loop from below. It is left out of the path
+    /// like the roller; the two carriers never are.</summary>
+    [Fact]
+    public void A_road_wheel_short_of_the_band_is_passed_under()
+    {
+        BlenderRigAnim.Stage1 Run(bool wheel)
+        {
+            var m = Tracked(); Ladder(m);
+            if (wheel) Box(m, "R0", 0f, -.05f, 1.2f, .2f, .2f, .25f);   // under the track's centre (0.05), its rim at -0.15 above the band's -0.35
+            var a = Args(new[] { "treadmode=links" }, wheelNames: wheel ? "W0;W1;W2;W3;R0" : "W0;W1;W2;W3"); Mark(a, "tracks", "Belt");
+            return Stages(m, a, 3);
+        }
+        BlenderVehicleRig.TreadJob Job(BlenderRigAnim.Stage1 st) => Assert.Single(((BlenderVehicleRig.RigState)st.VehicleState).Tracks).Job;
+        var plain = Run(false); var with = Run(true);
+        Assert.Null(plain.Fallback); Assert.Null(with.Fallback);
+        Assert.Contains(with.Logs3, l => l == "VEHICLE tread 'Belt' road wheel at x=0.00 does not reach the belt's line between its neighbours: the path passes under it (no wrap round it)");
+        Assert.DoesNotContain(with.Logs3, l => l.Contains("top roller at"));
+        Assert.Equal(Job(plain).L, Job(with).L, 6);
     }
 
     /// <summary>A top roller the belt cannot bear on (2026-12-07, the T-28's first and last return rollers: "something weird going

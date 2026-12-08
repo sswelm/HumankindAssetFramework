@@ -1202,7 +1202,7 @@ tread_links = (not tracks_static) and any(a.strip() == "treadmode=links" for a i
 # TREAD PACE (tagged, 2026-12-07): "treadpace=wheels" = the rigid links run at the rim speed of the drive wheel at the
 # dialed Spin degrees (absent = the speed dial's quarter links per spin cycle, as before). Reported on a T-28 with the
 # dial at its top: "the tracks even at highest speed are moving at a snail pace" - the dial counts quarter MOLDED links
-# (0.33 a cycle on that tank's 0.166 pitch) while its sprocket's rim travels 5.2 in the same cycle.
+# (0.40 a cycle on that tank's 0.202 link) while its sprocket's rim travels 5.2 in the same cycle.
 tread_follow_wheels = tread_links and any(a.strip() == "treadpace=wheels" for a in argv)
 # WHEEL CENTRE (tagged, 2026-11-23): "wheelcentre=area" = each wheel bone sits at its cluster's SURFACE CENTROID across
 # the axle instead of the anchor's box centre (absent = the box centre, as before). The H.L. Hunley's three-bladed
@@ -3123,17 +3123,17 @@ for o in objs:
             # arcs. Exact straights, exact arcs, immune to concavity.
             _sto = max(0.03, (_rot_r - _idl_r) if (_idl_r > 0.0 and _rot_r > _idl_r) else 0.08)
             _circ = []
-            _circ_top = []   # per circle: a top roller (the only kind the reflex test below may leave out)
+            _circ_kind = []   # per circle: 0 = a carrier (kept), 1 = a top roller, 2 = a road wheel (the reflex test below may leave out 1 and 2)
             if _fcl is not None and _rot_f > 0.02:
-                _circ.append((_spr_c.x, _spr_c.z, _rot_f)); _circ_top.append(False)
+                _circ.append((_spr_c.x, _spr_c.z, _rot_f)); _circ_kind.append(0)
             for _cl2 in sorted(_high_cls, key=lambda _c2: -_c2["c"].x):   # top rollers, front -> rear
-                _circ.append((_cl2["c"].x, _cl2["c"].z, _cl2["m"] * 0.5 + _sto)); _circ_top.append(True)
+                _circ.append((_cl2["c"].x, _cl2["c"].z, _cl2["m"] * 0.5 + _sto)); _circ_kind.append(1)
             if _rcl is not None and _rot_r > 0.02:
-                _circ.append((_idl_c.x, _idl_c.z, _rot_r)); _circ_top.append(False)
+                _circ.append((_idl_c.x, _idl_c.z, _rot_r)); _circ_kind.append(0)
             if _rr_r > 0.0 and _rot_gr > 0.02:
-                _circ.append((_rr_c.x, _rr_c.z, _rot_gr)); _circ_top.append(False)
+                _circ.append((_rr_c.x, _rr_c.z, _rot_gr)); _circ_kind.append(2)
             if _rf_r > 0.0 and _rot_gf > 0.02:
-                _circ.append((_rf_c.x, _rf_c.z, _rot_gf)); _circ_top.append(False)
+                _circ.append((_rf_c.x, _rf_c.z, _rot_gf)); _circ_kind.append(2)
             _ncr = len(_circ)
             while True:
                 _norms = []
@@ -3151,10 +3151,11 @@ for o in objs:
                 # and the arc below, which only turns one way, answers with all but a full turn - a loop of links round
                 # the roller. Such a roller is left out of the belt, the one with the longest turn first (leaving it out
                 # moves its neighbours' lines); the band's own centre line, which the path is pulled onto further down,
-                # still dips to it.
+                # still dips to it. A road wheel that does not reach the band's line is the same case from below (review,
+                # 2026-12-08: a small wheel under the track's centre made the same loop); the two carriers are never left out.
                 _reflex = -1; _reflex_sweep = math.pi
                 for _i in range(_ncr if _ncr > 2 else 0):
-                    if not _circ_top[_i]:
+                    if _circ_kind[_i] == 0:
                         continue
                     _na = _norms[(_i - 1) % _ncr]; _nd = _norms[_i]
                     _a0b = math.atan2(_na[1], _na[0]); _a1b = math.atan2(_nd[1], _nd[0])
@@ -3164,9 +3165,13 @@ for o in objs:
                         _reflex = _i; _reflex_sweep = _a1b - _a0b
                 if _reflex < 0:
                     break
-                print("VEHICLE tread '%s' top roller at x=%.2f lies under the belt's line between its neighbours: the path passes over it (no wrap round it)"
-                      % (o.name, _circ[_reflex][0]))
-                del _circ[_reflex]; del _circ_top[_reflex]; _ncr = len(_circ)
+                if _circ_kind[_reflex] == 1:
+                    print("VEHICLE tread '%s' top roller at x=%.2f lies under the belt's line between its neighbours: the path passes over it (no wrap round it)"
+                          % (o.name, _circ[_reflex][0]))
+                else:
+                    print("VEHICLE tread '%s' road wheel at x=%.2f does not reach the belt's line between its neighbours: the path passes under it (no wrap round it)"
+                          % (o.name, _circ[_reflex][0]))
+                del _circ[_reflex]; del _circ_kind[_reflex]; _ncr = len(_circ)
             _raw = []
             _arc_ranges_raw = []   # (s_start, s_end) of each wheel-wrap ARC in raw path length (v2 hybrid)
             _cum = [0.0]
@@ -3569,7 +3574,12 @@ for o in objs:
             # loop restart maps link-onto-link.
             # the belt's advance per spin cycle: the speed dial's quarter links, or the drive wheel's rim travel (treadpace=wheels)
             _tread_pace = tread_adv_cells * _fund_p / 4.0
-            _wheel_pace = math.pi * _tread_drive_d * (abs(degrees) / 360.0) if tread_follow_wheels else 0.0
+            # the wheels' pace is taken from THIS tread's carriers, the wheels that keep the dialed degrees - not from the largest
+            # cluster of the vehicle, which can be a part marked Rotor on the roof (review, 2026-12-08)
+            _pace_d = max(_fcl["m"] if _fcl is not None else 0.0, _rcl["m"] if _rcl is not None else 0.0)
+            if not (_pace_d > 0.0):
+                _pace_d = _tread_drive_d
+            _wheel_pace = math.pi * _pace_d * (abs(degrees) / 360.0) if tread_follow_wheels else 0.0
             if _wheel_pace > 0.0:
                 _tread_pace = max(_wheel_pace, _fund_p / 4.0)
             _link_jobs[_tn] = {
@@ -3588,6 +3598,7 @@ for o in objs:
                 # speed dial asks (quarter links of the MOLDED link per cycle), so the wheels' roll still matches the belt
                 # - or, under treadpace=wheels, what the drive wheel's rim travels in a cycle at the dialed Spin degrees,
                 # never slower than the dial's first step (_tread_pace above)
+                "pace": _tread_pace,   # the advance per spin cycle that was asked, before the fit to whole cycles
                 "circuit_cycles": max(1, int(round(_L / max(1e-6, _tread_pace)))),
                 "adv_cells": ((_L / max(1, int(round(_L / max(1e-6, _tread_pace))))) / _cellL) if tread_links else tread_adv_cells,
                 "aux": list(_tnames),   # legacy carrier bones — unused in link mode, deleted to fit the bone cap
@@ -3597,8 +3608,8 @@ for o in objs:
                 print("VEHICLE tread '%s' RIGID LINKS: %d link bones, one per link, no shuttles (link %.3f, loop %.2f, cut phase %.3f)"
                       % (o.name, len(_link_cells), _cellL, _L, _best_off))
                 if _wheel_pace > 0.0:
-                    print("VEHICLE tread '%s' RIGID LINKS pace: the wheels' (drive d=%.2f at %.1f deg: %.3f per spin cycle), the loop in %d cycle(s)"
-                          % (o.name, _tread_drive_d, degrees, _wheel_pace, _link_jobs[_tn]["circuit_cycles"]))
+                    print("VEHICLE tread '%s' RIGID LINKS pace: the wheels' (drive d=%.2f at %.1f deg: %.3f per spin cycle)"
+                          % (o.name, _pace_d, degrees, _wheel_pace))
             else:
                 print("VEHICLE tread '%s' HYBRID v2: %d link bones on wraps + %d shuttle run(s) covering %d cells (cell %.3f, loop %.2f, cut phase %.3f)"
                       % (o.name, len(_link_cells), len(_runs), len(_shuttle_cells), _cellL, _L, _best_off))
@@ -3780,6 +3791,18 @@ if tread_links and _link_jobs:
 _clip_frames = max(_motion_periods)
 def _fitted_repeats(_period):
     return _fitted_cycle_count(_clip_frames, _period)
+def _link_advance(_job, _repeats):
+    """A rigid-link belt's advance per spin cycle as the clip keys it, and the whole circuits it makes over the clip.
+    Every link must be back at its own place on the last frame, so the belt runs a WHOLE number of circuits: the number
+    nearest the pace that was asked, one at least and one per spin cycle at most. One circuit is the clip of a tread alone
+    (the clip is then as long as its circuit); more when something else made the clip longer - a wave rock of 120 frames
+    over a 45-frame circuit ran the belt at 38 % of the wheels' pace (review, 2026-12-08) - or a second, longer track did."""
+    _R = max(1, _repeats)
+    _cx = _R * _job["pace"] / max(1e-9, _job["L"])
+    _c = _R if _cx >= _R else (int(round(_cx)) if _cx > 1.0 else 1)
+    return ((_job["L"] / _R) if _c == 1 else (_job["L"] * _c / _R)), _c
+
+
 _spin_repeats = _fitted_repeats(frames)
 _rock_repeats = _fitted_repeats(rock_frames) if rock_on else 0
 _oar_repeats = _fitted_repeats(oar_frames) if oar_bake else 0
@@ -4103,7 +4126,14 @@ for _ti3 in track_infos:
 # only right for belt-less vehicles, where the shared surface is the ground).
 _belt_adv = 0.0
 for _j5 in _link_jobs.values():
-    _belt_adv = max(_belt_adv, _j5["adv_cells"] * _j5["cellL"])
+    # what the ground wheels roll against: each belt's advance per spin cycle AS KEYED (rigid links: _link_advance - the job's
+    # own figure only while the clip is that track's one circuit, which keeps every file from before 2026-12-08 as it was)
+    _keyed5 = _j5["adv_cells"] * _j5["cellL"]
+    if tread_links:
+        _la5, _lc5 = _link_advance(_j5, _spin_repeats)
+        if _lc5 != 1 or _j5["circuit_cycles"] != max(1, _spin_repeats):
+            _keyed5 = _la5
+    _belt_adv = max(_belt_adv, _keyed5)
 # STATIC-TRACKS fallback (2026-07-27, the returning idler skip): with the tread pipeline skipped there are no
 # track_infos, so the sprocket/idler were never classified — the idler fell into the rolling-contact branch,
 # ran at drive-wheel speed and popped once per loop again. The classification is purely GEOMETRIC (frontmost/
@@ -4235,8 +4265,9 @@ if track_infos and clusters:
             _job = _link_jobs[_tn]
             _adv_link = -_job["adv_cells"] * _job["cellL"] * (1.0 if degrees >= 0 else -1.0)
             if tread_links:
-                # the whole loop over the clip: _adv_link * _spin_repeats = one circuit exactly
-                _adv_link = -(_job["L"] / max(1, _spin_repeats)) * (1.0 if degrees >= 0 else -1.0)
+                # whole circuits over the clip: _adv_link * _spin_repeats = _circuits loops exactly (_link_advance)
+                _la_job, _circuits = _link_advance(_job, _spin_repeats)
+                _adv_link = -_la_job * (1.0 if degrees >= 0 else -1.0)
                 _qprev = {}
             _restM, _P0s, _t0s = {}, {}, {}
             for _ci in _job["cells"]:
@@ -4298,8 +4329,8 @@ if track_infos and clusters:
                 pb.location = _local * _spin_repeats
                 pb.keyframe_insert("location", frame=_clip_frames)
             if tread_links:
-                print("VEHICLE tread '%s' RIGID LINKS circuit: %d link bones, the whole loop %.2f in %d frames (%.3f per spin cycle)"
-                      % (_tn, len(_job["cells"]), _job["L"], _clip_frames, abs(_adv_link)))
+                print("VEHICLE tread '%s' RIGID LINKS circuit: %d link bones, the whole loop %.2f%s in %d frames (%.3f per spin cycle)"
+                      % (_tn, len(_job["cells"]), _job["L"], (" %d times" % _circuits) if _circuits > 1 else "", _clip_frames, abs(_adv_link)))
             else:
                 print("VEHICLE tread '%s' HYBRID conveyor: %d link bones on wraps + %d shuttle(s), advance %.3f/loop"
                       % (_tn, len(_job["cells"]), len(_job["runs"]), abs(_adv_link)))

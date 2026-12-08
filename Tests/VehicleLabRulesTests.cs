@@ -710,6 +710,20 @@ namespace HumankindAssetFramework.Tests
             Assert.Null(VehicleLabRules.SecondariesScriptRefusal("editor/Tools~/vehicle_rig.py", System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", "Tools~", "vehicle_rig.py"))));
         }
 
+        // 2026-12-08 (review of the wheels' pace): an older project script ignores treadpace=wheels - the dial's pace under a greyed-out dial
+        [Fact]
+        public void A_blender_script_from_before_the_wheels_pace_is_refused_by_name()
+        {
+            const string oldScript = "tread_links = (not tracks_static) and any(a.strip() == \"treadmode=links\" for a in argv)\n";
+            string refusal = VehicleLabRules.TreadPaceScriptRefusal("C:/p/Tools/vehicle_rig.py", oldScript);
+            Assert.Contains("C:/p/Tools/vehicle_rig.py", refusal); Assert.Contains("Tracks keep pace with the wheels", refusal); Assert.Contains("C# Generate backend", refusal);
+            Assert.Null(VehicleLabRules.TreadPaceScriptRefusal("C:/p/Tools/vehicle_rig.py", null));   // unreadable or missing: the run's own error
+            var dir = new System.IO.DirectoryInfo(System.AppContext.BaseDirectory);
+            while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "editor", "Tools~", "vehicle_rig.py"))) dir = dir.Parent;
+            Assert.NotNull(dir);
+            Assert.Null(VehicleLabRules.TreadPaceScriptRefusal("editor/Tools~/vehicle_rig.py", System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", "Tools~", "vehicle_rig.py"))));
+        }
+
         // 2026-12-06: an older project script ignores secwheels= - the Secondary wheels would stand still and a tread could still wrap them
         [Fact]
         public void A_blender_script_from_before_the_Secondary_wheel_role_is_refused_by_name()
