@@ -1800,6 +1800,54 @@ dismissed.
 - **`BoneRotation` slot clobber** (`UniversalInject.Pose.cs`): on the `useDonorClip` path `ApplyRotorSpin` /
   `ApplyRotorTrim` / `ApplyGunElevation` write overlapping low slots — a rotor-spin + trim combo can clobber.
 
+## Model Workshop — "Check mirrored parts" by the parts' own normals, left open (2026-12-07)
+
+- **Unity validation.** Batch mode fused the T-28's six saved groups in a scratch project and verified the winding
+  and depth-writing materials in the Workshop preview, including its 36 repaired loose parts. A cut preserved the
+  corrected winding on both children. Vehicle Lab Generate exported the fused tank with a test wheel and turret
+  recipe. The preview headless test and the Teutonic preview comparison passed, with matching facing on all
+  78 judged parts. The in-game check remains open.
+- **BLEND cutoff evidence.** The one-quarter threshold for partially transparent texels separates this tank's two
+  textures (0.45% and 5.7%) from glass. A decal sheet or a canopy texture with both opaque and tinted areas can sit
+  near that threshold. The bake uses texture alpha for coverage, and this tank's tracks sample partial alpha on
+  60% of their surface. In-game material appearance remains to be checked.
+- **A skinned part under a mirrored armature root is still drawn the other way round.** `PartMesh.Mirrored` is off
+  for a skinned part (its matrix in the probe is the armature's), the rig's flip at transform_apply has no such
+  exception: on a hand-made file the rig turned the skinned tetrahedron and the preview did not
+  (`consumer/fx/skinned_mirror.glb`). As before this change. Blender was not run on it and no real source of that
+  shape is known.
+- **A model mirrored as a whole that has ONE plain part is not covered.** The rule asks the normals only of a file
+  whose every mesh part is mirrored. A part mirrored a second time under the mirrored root is plain, and with it the
+  file is back to "0 of N judged, nothing changed". The wider trigger was built first and refused by the corpus: "the
+  fuse judged fewer than three parts by their seams" is also true of the España (1 of 930 grouped mirrored parts
+  judged, 2,348 plain parts in the file). There it un-reversed 930 grouped parts and rewrote 925 loose ones, changed
+  the file, and changed none of the 318,244 cells seen from the ten directions (281 see-through before and after);
+  with the box off it added a warning to six groups about faces that do not show. Frozen build of that
+  cut: `C:/tmp/haf-build/t28/bin-new`, its run in `out/corpus-t1`.
+- **A ship with plain parts is as it was.** Its grouped mirrored parts follow the seams' verdict and its mirrored
+  parts in NO group keep the glTF reversal whatever that verdict is. On five ships the mirrored parts carry normals
+  that say "stored facing outward" and the stored faces agree (`census_part.py`, cells showing the stored front /
+  back from ten directions: SS Romanic 11,114 / 51, the Confederate frigate 5,173 / 6, RSS Centurion 1,360 / 0,
+  España 1,070 / 3, SNS Dragon 233 / 0; the Schnellboot's 16 standard parts 24 / 6,876). Turning the loose ones needs
+  a drill per ship: the Lab recipes of those ships were made against the parts as they are (inside-out fix, Flip).
+- **A file whose normals lie.** The Teutonic's mirrored parts carry normals that point with the stored faces, and the
+  stored faces show their back twice as often as their front (3,301 / 6,317; a third of its plain parts are inside
+  out too: 6,675 / 3,228). It has plain parts, so it is not asked. A file like it with no plain part would be.
+- **A part without normals has no answer** and keeps the reversal, in a group or loose (the SNS Dragon has 81 such
+  mirrored parts). In a group the fuse's direction passes still judge it; loose, nothing does.
+- **The Fuser's preview of uncorrected mirrors** keeps their stored winding. Parts repaired by the Fuser carry
+  winding metadata with their indices, so a reopened output previews them the same way as Vehicle Lab. The metadata
+  also protects the repair on a later fuse and follows the indices through Workshop splits and cuts.
+- **The box-off warning counts faces still reversed, not faces the box would change.** A strip under a closed box:
+  the box un-reverses it and the open-sheet pass turns it straight back, both outputs the same bytes, and the box-off
+  run still says "6 mirrored face(s) are still reversed ... Try 'Check mirrored parts'".
+- **`FuseNodes` chained group by group no longer ends where `FuseGroups` ends** on a file with no plain part: after
+  the first call the fused part is a plain part, and only `FuseGroups` turns the loose parts. The editor calls
+  `FuseGroups`; the summary comment says so.
+- **Not examined:** a loose node with `EXT_mesh_gpu_instancing`, Draco or meshopt data (Draco is left alone by a
+  test of the primitive, the others by nothing in particular); jobs of one fuse that differ in the box (one job with
+  it on turns every loose part).
+
 ## Model Workshop — the fuse's "Fix z-fighting" box, left open (2026-12-04)
 
 - **Thin parts are torn (2026-12-05, the Sultanhisar's railing).** Rails 0.019 thick against a gap of 0.024: the

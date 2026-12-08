@@ -10,6 +10,53 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Model Fuser: a model mirrored as a whole is asked its normals (2026-12-07).** Reported by the user on a T-28
+  from Sketchfab, with a Vehicle Lab screenshot of a tank without a turret roof: "the fusor seem to have had trouble
+  prevenintg the tank getting transparent".
+  - **What the report already said.** `mirrored parts checked against their plain neighbours: 0 of 23 mirrored
+    part(s) judged ... not enough agreement to act on, nothing changed`, on every one of the six groups. The box was
+    ticked. All 72 mesh nodes of the download have a negative world determinant: one ancestor mirrors the whole model,
+    so there is no plain part for the check to compare with.
+  - **Neither reading of the file is right.** From ten directions, 73,052 cells: read as glTF asks (every mirrored
+    node reversed) the download is see-through in 69,342; as stored in 2,812. The fuse starts from the first and its
+    direction passes turned 19,902 of 27,398 faces back. What they left: 12,974 cells in the fused file (the turret
+    6,586 of its 8,131, the parts in no group 4,004 of 4,041, the hull 1,614, the tracks 767), and the same ten
+    numbers in the Lab's Spin output.
+  - **The witness: each part's own normals.** 64 parts carry normals that oppose their stored winding in the mesh's
+    own space, which under a mirrored node means they point the way the stored faces do; 8 carry normals that agree
+    with it. The 64 show the stored front in 67,019 cells and the back in 6; the 8 show the stored back in 2,729 and
+    the front in none. Five ships say the same of their mirrored halves; the Teutonic does not.
+  - **The first trigger was refused by the corpus.** "Ask the normals when the seams judge fewer than three parts"
+    fixed the tank and also caught the España, whose fuse judges 1 of 930 grouped mirrored parts: 1,855 parts
+    changed, the file changed, and not one of 318,244 cells did. The rule now asks only a file with no plain mesh
+    part, where no seam can ever judge. With it every other model with a fuse sidecar is written to the bytes it
+    had; the numbers are in [Testing](docs/Testing.md#a-model-mirrored-as-a-whole).
+  - **The wheels were the second half.** 36 of the 37 parts in no fuse group are wheels. The fuse's answer for a
+    group ends at the group, and the Lab reverses every mirrored node it is handed, so with the fused parts repaired
+    4,004 of their 4,041 cells still showed a back. A mirrored part outside every group that gives the normals'
+    answer now gets a copy of its mesh with each triangle's index order reversed; the node stays mirrored.
+  - **The Lab was walked to its end, outside Unity.** `BlenderVehicleRigInProcess.Run` on the old and the new fused
+    file: 12,974 and 186 cells in the written Spin GLB, the count's own ten numbers. The same walk found that the
+    probe's part meshes keep a mirrored node's triangles in stored order while the rig flips them: the preview before
+    Generate drew the 37 loose parts the other way round from the generated unit. `PartMesh.Mirrored` now says so
+    and the preview reverses those parts (38,074 of 38,074 triangles then face as the rig's do). The preview gate
+    test had compared stored orders on both sides, under the FBX's negative scales; it compares the drawn side now.
+  - **A reviewer broke it before the push.** 48 fixtures of its own, 15 failing: a child index written as `1.0`
+    made the new mirror parity disagree with the fuse's matrices and a healthy part was written inside out; three
+    malformed loose parts and one odd node failed fuses master completes; a plain skinned node switched the rule off.
+    All fixed, 44 fixtures kept. Two findings are left open and written down: a second fuse of the output can turn a
+    repaired part back when three parts without normals vote, and the box-off warning counts faces, not changes.
+  - **The user fused it, and the Lab looked the same.** "the tank is still transparent after fusing", then "did you
+    realy fix anything". The file they had fused counted 186 cells; I had said "fixed" from the count without looking
+    at what the preview draws. Both materials are `alphaMode: BLEND`, which the very first look at the file had
+    printed, and `ModelPreview.MaterialFor` drew BLEND without depth: the interior painted over the deck, whichever
+    way the faces point. The faces sample opaque texture (mean alpha 254.7). `PreviewRules.BlendDrawsSolid`: a BLEND
+    material is cut out at half coverage with depth unless its factor or a quarter of its texels are really partial.
+    With it in their editor: "it looks solit both in the fusor and vehical lab". A count of the file is not a look
+    at the preview; say which of the two a claim rests on.
+  - **After:** 186 see-through cells of 73,052, turret and loose parts 0; seen solid by the user in the Fuser and in
+    the Lab's preview. Not run: Generate inside Unity, the Bake Tests, the game. What is left open is in the
+    [Review Backlog](docs/Review-Backlog.md#model-workshop--check-mirrored-parts-by-the-parts-own-normals-left-open-2026-12-07).
 - **Model Fuser: a shared vertex buffer is held once, not once per part (2026-12-02).** The report was a second
   fuse of the Barbaros after a crash: "it almost caused a system crash despite CPU not getting higher than 30% but I
   do see a lot of activity on the hard drive". Task Manager showed 31.6 of 31.7 GB in use and the page file's disk at

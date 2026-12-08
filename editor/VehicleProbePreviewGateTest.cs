@@ -99,7 +99,7 @@ public static class VehicleProbePreviewGateTest
 
     /// <summary>Per child mesh of an instance or prefab, by object name (the first of a duplicated name): its world bounds and the sign
     /// of its facing - the sum over the faces of the area-weighted normal dotted with (face centre - bounds centre), 0 when too small to
-    /// read (a flat part).</summary>
+    /// read (a flat part). The sign is of the side Unity DRAWS: turned for a part whose transform mirrors.</summary>
     internal static Dictionary<string, (Bounds bounds, int facing)> Parts(GameObject root, bool imported = false)
     {
         var d = new Dictionary<string, (Bounds, int)>(StringComparer.Ordinal);
@@ -122,6 +122,12 @@ public static class VehicleProbePreviewGateTest
                 var n = Vector3.Cross(bb - a, c - a);   // twice the area, along the face normal
                 sum += Vector3.Dot(n, (a + bb + c) / 3f - b.center); area += n.magnitude;
             }
+            // The facing AS DRAWN (2026-12-07): under a transform that mirrors, Unity draws the other side of every triangle, and the sum
+            // above is taken from the stored order. The Blender preview FBX keeps a mirrored node as a negative scale (the Teutonic's
+            // rms_teutonic_probe.fbx: 689 of its 1,436 nodes), so until now both sides were compared by their STORED order: the in-process
+            // preview drew such a part the other way round from the FBX and from Generate, and this test could not see it. The in-process
+            // preview's own objects carry no transform; it reverses a mirrored part's triangles itself (VehicleProbePreview).
+            if (l2w.determinant < 0f) sum = -sum;
             int facing = area > 0 && Math.Abs(sum) > 0.05 * area * b.extents.magnitude ? Math.Sign(sum) : 0;
             d[name] = (b, facing);
         }

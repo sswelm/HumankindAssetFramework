@@ -5,6 +5,78 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Model Workshop: the per-group ticks are saved with the groups** (2026-12-07, critical review). "Fix z-fighting"
+  and "Leave out faces no camera can see" lived only in the window, so reopening a ship (or the editor) and fusing it
+  again silently dropped them. They now ride in `<source>.fuse.txt` as `#opt|A|zfight` / `#opt|A|unseen` lines (a
+  comment to older windows). Save groups and Fuse with groups write them. Opening the file or choosing Load groups
+  restores them for matched groups, and the Splitter refreshes them on every Probe. A group that empties drops
+  both ticks. Fused, split and cut outputs carry the ticks with their groups, and a retained output group keeps
+  its own settings on a re-split or cut. `tools/workshop_ticks_unity_drill.sh` checks this in the editor.
+
+- **Model Workshop:** Repaired loose mirrored parts keep their winding through later fuses, splits and cuts. The Workshop preview shows their corrected facing. Preview materials keep their authored blend mode when a texture's alpha cannot be read.
+
+- **Previews: a model whose materials are flagged transparent is drawn solid unless it really is glass** (2026-12-07,
+  the same T-28; user, after the fuse below had put its faces right: "did you realy fix anything, everything is still
+  transparent after the fusor"). Both materials of that download are glTF `alphaMode: BLEND`, and every preview (Model
+  Reader, Fuser, the Lab before and after Generate) drew a BLEND material without writing depth: whatever lies behind a
+  wall is painted over it, so the tank looked see-through whichever way its faces pointed - the fused file that shows
+  its back in 186 of 73,052 cells looked exactly like the one that showed it in 12,957. Its body texture is opaque on
+  99.4 % of its pixels (the faces sample a mean alpha of 254.7); its track texture is cut out (22 % clear, 72 % solid).
+  A BLEND material is now drawn cut out at half coverage, with depth, unless its alpha is really partial: a base-colour
+  factor under 0.98, or more than a quarter of the texture's texels between clear and solid. Glass stays blended.
+  The user, with both changes in the editor: "it looks solit both in the fusor and vehical lab". The game is not the
+  preview: the bake takes texture alpha as coverage, so tracks like these (60 % of their surface samples a partial
+  alpha) can come out partly see-through there - the Factory's "Solid atlas (ignore texture alpha)" is the switch.
+- **Model Fuser: "Check mirrored parts" answers for a model that is mirrored as a whole** (2026-12-07, a T-28 from
+  Sketchfab; user: "the fusor seem to have had trouble prevenintg the tank getting transparent"). All 72 parts of that
+  download sit under one mirrored node. The check compares a mirrored part with the plain parts it is welded to, and
+  that file has no plain part: it judged 0 of 35, every part kept the glTF reversal, and the passes after it turned
+  most of the hull back but not the turret's main island (1,275 faces, every direction signal weak). Counted from ten
+  directions (above, below, four sides, four obliques, a 0.09 grid): the fused file showed its back in 12,974 of
+  73,052 cells, the turret in 6,586 of its 8,131.
+  - **The parts answer for themselves.** A part stored already facing outward carries normals that point the way its
+    stored faces do. In a file with no plain part at all, each mirrored part is asked that: nine in ten of its faces
+    must agree, and then its reversal is undone; every other part keeps it (a part without normals among them). On
+    the T-28 that is 27 of the 35 grouped parts; the other 8 are stored the standard way and say so. The report line
+    reads "this file has no plain part to compare a mirrored part with, so each of this group's ... answered by its
+    own normals". A part here is what a fuse group can hold: a node with a mesh of triangles and no skin.
+  - **The parts in no group are answered too.** The T-28's 36 wheels are separate parts, so none is in a fuse group,
+    and the Vehicle Lab reverses every mirrored node it is handed: 4,004 of the 4,041 cells of the loose parts showed
+    their backs. In such a file a mirrored part outside every group that gives the same answer gets a copy of its
+    mesh with each triangle's index order reversed (vertices, normals, name and node as they were). The report says
+    how many, under the last group.
+  - **Measured after, same count:** 186 of 73,052 cells (turret 0, loose parts 0, tracks 24, hull 162). The download
+    read as stored shows 2,812: its 8 standard parts are inside out that way, so neither reading of the file was
+    right for every part.
+  - **What the normals were checked against.** On that file the 64 parts whose normals point with the stored faces
+    show the stored front in 67,019 cells and the back in 6; the 8 others show the stored back in 2,729 and the front
+    in none.
+  - **With the box off** such a file now says so: each group names the mirrored faces still reversed in what it wrote
+    (the turret: 1,329), and the status leads with them, as it does for a ship; the last group also names the
+    mirrored parts in no group that the box would turn (the T-28's 37, 10,676 faces). The bytes with the box off are
+    what they were.
+  - **Every other model is written as before.** A file with even one plain part is not asked its normals, however
+    few seams it judges. Each of the 39 files with a fuse sidecar was fused from a snapshot by the build before the
+    change and by this one, the box on and off: with the box on 38 are written to the same bytes (all but the T-28),
+    with the box off all 39, and no report line of the 38 differs.
+  - **The Vehicle Lab's preview now draws a mirrored part the way Generate makes it.** Generate flips the faces of a
+    part whose node mirrors, as glTF asks; the preview shown before Generate drew such a part as stored. So the old
+    fused T-28 showed its wheels' fronts in the preview and their backs in the generated unit, and the new file would
+    have shown the opposite. The preview reverses those parts now. Measured outside Unity on the triangles in the
+    order the preview hands them to Unity: 12,974 see-through cells for the old fused file and 186 for the new one,
+    and all 38,074 triangles face the way Generate's do. On a ship with mirrored parts in no fuse group the preview
+    will now show those parts as Generate has always made them. The Bake Tests row "In-process probe preview"
+    compares the facing as drawn (it compared the stored order, which is why it never saw this).
+  - **To get it:** tick **Check mirrored parts**, Fuse again, open the new file in the Vehicle Lab and Generate.
+  - **What was run and what was not.** Everything above was measured outside Unity, on a snapshot of the files: the
+    fuse, and the Lab's C# Generate on the old and the new fused file with no roles marked (12,974 and 186 cells,
+    the ten numbers of the count). The user then fused the tank with it in the Model Fuser (the report's lines as
+    above, 36 loose parts turned; the file counted again: 186) and probed it in the Vehicle Lab: with the preview
+    change of the entry above, solid, wheels and turret included. Not run: Generate inside Unity, the Bake Tests,
+    the game.
+  - **Not changed:** a ship whose loose mirrored parts face inward (they are as they were); a model mirrored as a
+    whole that still has a plain part somewhere; and the Fuser's own preview, which draws every part as stored, so a
+    loose part turned by this rule looks inside out there and right in the Lab.
 - **Vehicle Lab: Rigid links are cut from the band as modelled** (2026-12-07, the Mk I heavy tank; user: "but why does the
   animated tracks increase the quads?"). The tread step subdivides a band to 6 cm edges so a conveyor can bend round the
   wheels, and Rigid links took their template link from that subdivided band: the Mk I's 312-triangle band became 42

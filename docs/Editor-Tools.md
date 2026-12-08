@@ -661,8 +661,12 @@ windows. **Deep dive:**
   place looking the same way; within each ticked group the fuse lifts the one on top until it stands 0.06 % of the
   model's longest side clear of the other - the one plainly in front already, or, on each other, the one more of whose
   own surface lies on the other; only surfaces within 5 degrees of parallel, and only at weld 0. The report lists
-  findings for each opted-in group under `z-fighting:`, including conflicting heights and circular orders. Emptying
-  a group clears its opt-in. Loading saved groups also clears it if the letter has no member in common. Look at the
+  findings for each opted-in group under `z-fighting:`, including conflicting heights and circular orders. **Save
+  groups** and a successful Fuse with groups write the ticks to `<source>.fuse.txt` as `#opt|X|zfight` and
+  `#opt|X|unseen`. Opening the source or using **Load groups** restores ticks for groups with at least one matched
+  part. Emptying a group clears both ticks. Fused, split and cut outputs carry the ticks with their groups. When
+  splitting or cutting over an existing output, a retained output group keeps its own settings, including unticked
+  options. Look at the
   result in the preview before baking:
   a hull stored as loose triangles can come out on top of its band, and a plate with hard edges leaves its walls
   behind - the limits are listed in the Review Backlog),
@@ -670,7 +674,9 @@ windows. **Deep dive:**
   mirrored parts already facing outward, and the glTF reversal then turns them inward; the fuse checks them against
   the plain parts they touch and acts only on a clear verdict; with the box off, the status after a fuse leads with
   the groups whose mirrored parts are still reversed in the output and how many faces, and the Fuser's own preview will not show it,
-  because it draws the source as stored),
+  because it draws the source as stored; a model mirrored as a whole - every part under one mirrored node, so no
+  plain part to check against - is answered by each part's own normals instead, the mirrored parts in no group
+  included, and the report then says each of the group's parts "answered by its own normals"),
   tick **Leave out faces no camera can see** on a group to drop what lies inside it (0.5.7, per group, off by default:
   set **View mode** to the group and the tick sits under its name; the fuse options list the groups ticked.
   Opening a different model or replacing the file clears these choices): after the
