@@ -6569,6 +6569,12 @@ cycle with the wheels at 3.204 (the rim asks 3.787: the fit to whole cycles is 1
 saved recipes are byte-identical before and after the review's fixes. Two drill fixtures were added
 (`fx_links_pace_rock`, `fx_links_road_short`), equal between Blender and C#.
 
+The follow-up review checks road-wheel rotation with different advances on the two sides and checks the closest
+wheel-paced advance at adjacent circuit lengths. In live parity, 57 saved recipes and 215 fixtures produced
+259 matching jobs and 208 byte-identical GLBs, including `fx_links_pace_asymmetric`. Unity batch Generate also
+produced identical T-28 GLBs on the C# and Blender backends. At 24 frames per spin cycle the 144-frame clip
+advanced 5.185 and 5.183 units per cycle, against a 5.201-unit rim target.
+
 **Seen and not seen.** The user generated the T-28 in the Lab with the change ("tread speed is now directly linked to
 wheel speed", "the wheels look fine now, no more pile up") and switched the Bradley to Rigid links ("it looks
 significantly better"); the Factory baked InfantryTanks and AntiTankIFV from the shorter clips without a new warning
