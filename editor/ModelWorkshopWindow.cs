@@ -880,7 +880,7 @@ public abstract class ModelWorkshopWindow : EditorWindow
             {
                 bool sidecarExists = File.Exists(FuseSidecarPath(srcFile) ?? "");
                 using (new EditorGUI.DisabledScope(fusedRows == 0 && !sidecarExists))   // with no letters AND a sidecar on disk, saving means "clear it" (review of 0a8b56e)
-                    if (GUILayout.Button(new GUIContent("Save groups", $"Writes the ⊕ letters to {Path.GetFileName(srcFile)}.fuse.txt next to the source (a Fuse writes it too); the first Probe of a file restores them from there. With no letters marked this removes the file."), GUILayout.Width(100)))
+                    if (GUILayout.Button(new GUIContent("Save groups", $"Writes the ⊕ letters and their z-fighting and unseen-face settings to {Path.GetFileName(srcFile)}.fuse.txt. Fuse writes them too, and the first Probe restores them. With no letters marked this removes the file."), GUILayout.Width(100)))
                     {
                         if (RowsDescribeTheFile("Save groups"))
                         {
@@ -889,7 +889,8 @@ public abstract class ModelWorkshopWindow : EditorWindow
                         }
                     }
                 using (new EditorGUI.DisabledScope(!File.Exists(FuseSidecarPath(srcFile) ?? "")))
-                    if (GUILayout.Button(new GUIContent("Load groups", "Reads the ⊕ letters back from the sidecar next to the source, by part name and node index (a name shared by several parts is refused unless the index settles it)."), GUILayout.Width(100)))
+                    if (GUILayout.Button(new GUIContent("Load groups", "Reads the ⊕ letters by part name and node index and restores their saved z-fighting and unseen-face settings."), GUILayout.Width(100))
+                        && RowsDescribeTheFile("Load groups"))
                     {
                         var (n, m, refused, refusedMarks) = LoadSavedGroups();
                         status = $"Groupings loaded: {n} part(s) marked from {FuseSidecarPath(srcFile)}" + (refused > 0 ? $" — {refused} line(s) fit no single part (see the console)" : "")
@@ -1063,18 +1064,13 @@ public abstract class ModelWorkshopWindow : EditorWindow
         // read as they are for any other file newly opened here.
         string stamp = StampOf(srcFile);
         bool sameSource = WorkshopRules.RowsStillDescribe(probedFile, probedStamp, srcFile, stamp);
-        if (!sameSource) unseenGroups.Clear();
         bool sameFile = rows.Count > 0 && sameSource;
         bool rewritten = rows.Count > 0 && SamePath(probedFile, srcFile) && !sameFile;   // …and say so: the marks did not vanish, the file did
         // P2 OF THE REVIEW OF PR #97: the ⊕ letters go on a fresh load, and their NAMES must go with them. They are
         // the file's groups' names, read from its sidecar; ApplyFuseSidecar below adds the ones it finds and removes
         // none, so a group the new file leaves unnamed kept the old file's name — on the fused shell and in the
         // sidecar the next Fuse writes.
-        if (!sameFile)
-        {
-            groupLabels.Clear();
-            zfightGroups.Clear();
-        }
+        if (!sameFile) groupLabels.Clear();
         var kept = new HashSet<int>(sameFile ? rows.Where(r => r.split).Select(r => r.nodeIndex) : Enumerable.Empty<int>());
         var keptDelete = new HashSet<int>(sameFile ? rows.Where(r => r.delete).Select(r => r.nodeIndex) : Enumerable.Empty<int>());   // the deletion marks survive a re-Probe as the checks do
         var keptTear = new HashSet<int>(sameFile ? rows.Where(r => r.tear).Select(r => r.nodeIndex) : Enumerable.Empty<int>());       // and the Tear marks (2026-09-25, user: "it appears Tear is not saved" - a re-Probe dropped them)
@@ -1102,7 +1098,13 @@ public abstract class ModelWorkshopWindow : EditorWindow
                 .OrderBy(r => NaturalPrefix(r.node), StringComparer.OrdinalIgnoreCase)
                 .ThenBy(r => NaturalNumber(r.node))
                 .ThenBy(r => r.node, StringComparer.OrdinalIgnoreCase).ToList();
-            if (keptFuse.Count == 0 && initialLoad) ApplyFuseSidecar(rows, out _);
+            if (initialLoad)
+            {
+                // The Splitter follows the source sidecar on each Probe, including when Save groups removed it.
+                zfightGroups.Clear();
+                unseenGroups.Clear();
+                ApplyFuseSidecar(rows, out _);
+            }
             if (firstLoad && kept.Count == 0 && keptTear.Count == 0 && keptDelete.Count == 0) ApplyMarksSidecar(rows, out _);
             foreach (var r in rows) if (r.islands <= 1 || r.blocked != null) r.split = false;   // no longer splittable at this distance
             // Apply the default once per loaded file, after restoring explicit assignments. Re-probes and merge
@@ -1663,6 +1665,13 @@ public abstract class ModelWorkshopWindow : EditorWindow
                 else if (mark == "S" && r.islands > 1 && r.blocked == null) { r.split = true; r.tear = false; r.delete = false; applied++; }
                 else if (mark == "T" && r.blocked == null) { r.tear = true; r.split = false; r.delete = false; applied++; }
             }
+            if (applied > 0)
+            {
+                // A saved Delete mark can remove the last member of a group loaded from the grouping sidecar.
+                var lettersInUse = new HashSet<string>(target.Select(r => r.fuse), StringComparer.Ordinal);
+                zfightGroups.RemoveAll(letter => !lettersInUse.Contains(letter));
+                unseenGroups.RemoveAll(letter => !lettersInUse.Contains(letter));
+            }
             foreach (string q in problems) Debug.LogWarning("[Workshop] marks sidecar: " + q);
             refused = problems.Count;
             return applied;
@@ -1676,8 +1685,10 @@ public abstract class ModelWorkshopWindow : EditorWindow
             string path = FuseSidecarPath(glb); if (path == null) return;
             var lines = rows.Where(r => !string.IsNullOrEmpty(r.fuse) && !string.IsNullOrEmpty(r.node)).Select(r => WorkshopRules.SidecarLine(r.fuse, r.node, r.nodeIndex)).ToArray();
             if (lines.Length == 0) { if (File.Exists(path)) File.Delete(path); return; }
-            var named = GroupNameLines(rows.Select(r => r.fuse));
-            File.WriteAllLines(path, SidecarHead(path).Concat(named).Concat(lines));   // v2: header, then #name|letter|name for the named groups in use, then letter|index|name (the name last, so a '|' in it is nothing to guess)
+            var letters = WorkshopRules.SidecarLetters(lines);
+            var named = GroupNameLines(letters);
+            var ticked = WorkshopRules.GroupOptionLines(letters, zfightGroups.Contains, unseenGroups.Contains);
+            File.WriteAllLines(path, SidecarHead(path).Concat(named).Concat(ticked).Concat(lines));   // v2: header, then #name|letter|name for the named groups in use, #opt lines, then letter|index|name (the name last, so a '|' in it is nothing to guess)
         }
         catch (Exception e) { Debug.LogWarning("[Workshop] could not write the fuse groupings sidecar: " + e.Message); }
     }
@@ -1824,6 +1835,7 @@ public abstract class ModelWorkshopWindow : EditorWindow
                 if (path == null) return null;
                 var merged = new Dictionary<int, string>();
                 var oldNames = new Dictionary<string, string>(StringComparer.Ordinal);
+                Dictionary<string, HashSet<string>> oldOptions = null;   // the ticks the old output sidecar held, for the letters it carries over
                 var keptLetters = new HashSet<string>(StringComparer.Ordinal);   // the letters this sidecar actually carried over
                 if (found.TryGetValue(path, out var f))
                 {
@@ -1831,7 +1843,7 @@ public abstract class ModelWorkshopWindow : EditorWindow
                     {
                         foreach (var kv in f.was) merged[kv.Key] = kv.Value;
                         foreach (string l in f.was.Values) if (!string.IsNullOrEmpty(l)) keptLetters.Add(l);
-                        if (withGroupNames) oldNames = WorkshopRules.ParseGroupNames(f.had);
+                        if (withGroupNames) { oldNames = WorkshopRules.ParseGroupNames(f.had); oldOptions = WorkshopRules.ParseGroupOptions(f.had); }
                         keptTotal += merged.Count;
                     }
                     else if (f.entries > 0)
@@ -1847,8 +1859,12 @@ public abstract class ModelWorkshopWindow : EditorWindow
                 // SURVIVED keep the old name, too: loading every old #name line meant an old A with no surviving part
                 // handed its name to a brand-new A the source had just contributed (same review, second round).
                 string NameFor(string letter) => keptLetters.Contains(letter) && oldNames.TryGetValue(letter, out string nm) && nm.Length > 0 ? nm : GroupName(letter);
+                // the ticks follow the same rule as the names: a kept letter keeps the old output's tick, a letter the
+                // source hands down takes the window's
+                bool Ticked(string letter, string option, List<string> window) => keptLetters.Contains(letter) && oldOptions != null ? oldOptions[option].Contains(letter) : window.Contains(letter);
                 var head = new[] { WorkshopRules.SidecarHeader, WorkshopRules.SidecarFromLine(sourceName, sourceIdentity) }.Concat(withGroupNames
                     ? merged.Values.Where(l => !string.IsNullOrEmpty(l)).Distinct().OrderBy(l => l).Where(l => NameFor(l).Length > 0).Select(l => WorkshopRules.GroupNameLine(l, NameFor(l)))
+                        .Concat(WorkshopRules.GroupOptionLines(merged.Values, l => Ticked(l, WorkshopRules.OptZfight, zfightGroups), l => Ticked(l, WorkshopRules.OptUnseen, unseenGroups)))
                     : Enumerable.Empty<string>());
                 return head.Concat(lines).ToArray();
             }
@@ -1965,9 +1981,21 @@ public abstract class ModelWorkshopWindow : EditorWindow
             string path = FuseSidecarPath(srcFile);
             if (path == null || !File.Exists(path)) return 0;
             var problems = new List<string>();
-            foreach (var kv in WorkshopRules.ParseGroupNames(File.ReadAllLines(path))) SetGroupName(kv.Key, kv.Value);   // the groups' names come back with their letters
-            var letters = WorkshopRules.ResolveFuseSidecar(WorkshopRules.MigrateSidecarNames(File.ReadAllLines(path), target.Select(r => (r.nodeIndex, r.fileName, r.node)).ToList(), problems), target.Select(r => new KeyValuePair<int, string>(r.nodeIndex, r.node)).ToList(), problems);
-            foreach (var r in target) if (letters.TryGetValue(r.nodeIndex, out string letter)) r.fuse = letter;
+            string[] had = File.ReadAllLines(path);
+            var letters = WorkshopRules.ResolveFuseSidecar(WorkshopRules.MigrateSidecarNames(had, target.Select(r => (r.nodeIndex, r.fileName, r.node)).ToList(), problems), target.Select(r => new KeyValuePair<int, string>(r.nodeIndex, r.node)).ToList(), problems);
+            var options = WorkshopRules.ParseGroupOptions(had);
+            foreach (var kv in WorkshopRules.ParseGroupNames(had)) SetGroupName(kv.Key, kv.Value);
+            foreach (var r in target)
+            {
+                if (!letters.TryGetValue(r.nodeIndex, out string letter)) continue;
+                r.fuse = letter;
+                if (Fusing) r.delete = false;   // the restored letter replaces the row's unsaved Delete mark
+            }
+            // Only a group that restored a saved row can restore its options. Load groups leaves other row
+            // assignments in place, and one of those groups might reuse the letter of an unmatched saved group.
+            var restored = new HashSet<string>(letters.Values, StringComparer.Ordinal);
+            zfightGroups = options[WorkshopRules.OptZfight].Where(restored.Contains).OrderBy(l => l, StringComparer.Ordinal).ToList();
+            unseenGroups = options[WorkshopRules.OptUnseen].Where(restored.Contains).OrderBy(l => l, StringComparer.Ordinal).ToList();
             foreach (string p in problems) Debug.LogWarning("[Workshop] fuse groupings sidecar: " + p);
             refused = problems.Count;
             return letters.Count;
@@ -1980,19 +2008,18 @@ public abstract class ModelWorkshopWindow : EditorWindow
         string previous = row.fuse;
         row.fuse = letter;
         // An emptied letter can be reused for a different group, which must start with repair off.
-        if (previous != letter && zfightGroups.Contains(previous) && !rows.Any(part => part.fuse == previous))
+        // Both ticks: the unseen one is saved with the groups now, so a stale one would reach the sidecar.
+        if (previous != letter && !string.IsNullOrEmpty(previous) && !rows.Any(part => part.fuse == previous))
+        {
             zfightGroups.Remove(previous);
+            unseenGroups.Remove(previous);
+        }
     }
 
     (int groups, int marks, int refusedGroups, int refusedMarks) LoadSavedGroups()
     {
-        var previous = rows.Where(row => zfightGroups.Contains(row.fuse)).ToDictionary(row => row.nodeIndex, row => row.fuse);
         int groups = ApplyFuseSidecar(rows, out int refusedGroups);
         int marks = ApplyMarksSidecar(rows, out int refusedMarks);
-        // A sidecar can reuse a letter in one operation without ever showing it empty.
-        var retained = new HashSet<string>(rows.Where(row => previous.TryGetValue(row.nodeIndex, out string letter) &&
-            row.fuse == letter).Select(row => row.fuse));
-        zfightGroups.RemoveAll(letter => !retained.Contains(letter));
         return (groups, marks, refusedGroups, refusedMarks);
     }
 
@@ -2122,7 +2149,8 @@ public abstract class ModelWorkshopWindow : EditorWindow
                 var byLetter = new Dictionary<string, KeyValuePair<int, string>>();
                 for (int gi = 0; gi < groups.Count; gi++) byLetter[groups[gi].Key] = new KeyValuePair<int, string>(results[gi].FusedNodeIndex, results[gi].FusedNodeName);
                 var outLines = WorkshopRules.FusedOutputSidecarLines(groups.Select(g => new KeyValuePair<string, IList<KeyValuePair<int, string>>>(g.Key, g.Select(r => new KeyValuePair<int, string>(r.nodeIndex, r.node)).ToList())), byLetter);
-                if (outSidecar != null) { if (outLines.Count > 0) File.WriteAllLines(outSidecar, new[] { WorkshopRules.SidecarHeader }.Concat(WorkshopRules.GroupNameLinesFor(outLines, GroupName)).Concat(outLines)); else if (File.Exists(outSidecar)) File.Delete(outSidecar); }   // the groups' names ride along (review of PR #87)
+                if (outSidecar != null) { if (outLines.Count > 0) File.WriteAllLines(outSidecar, new[] { WorkshopRules.SidecarHeader }.Concat(WorkshopRules.GroupNameLinesFor(outLines, GroupName))
+                    .Concat(WorkshopRules.GroupOptionLines(WorkshopRules.SidecarLetters(outLines), zfightGroups.Contains, unseenGroups.Contains)).Concat(outLines)); else if (File.Exists(outSidecar)) File.Delete(outSidecar); }   // the groups' names (review of PR #87) and ticks ride along
             }
             catch (Exception e) { Debug.LogWarning("[Workshop] could not write the output's fuse groupings sidecar: " + e.Message); }
             string reportPath = outGlb + ".fuse-report.txt";

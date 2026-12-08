@@ -5,6 +5,14 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Model Workshop: the per-group ticks are saved with the groups** (2026-12-07, critical review). "Fix z-fighting"
+  and "Leave out faces no camera can see" lived only in the window, so reopening a ship (or the editor) and fusing it
+  again silently dropped them. They now ride in `<source>.fuse.txt` as `#opt|A|zfight` / `#opt|A|unseen` lines (a
+  comment to older windows). Save groups and Fuse with groups write them. Opening the file or choosing Load groups
+  restores them for matched groups, and the Splitter refreshes them on every Probe. A group that empties drops
+  both ticks. Fused, split and cut outputs carry the ticks with their groups, and a retained output group keeps
+  its own settings on a re-split or cut. `tools/workshop_ticks_unity_drill.sh` checks this in the editor.
+
 - **Model Workshop:** Repaired loose mirrored parts keep their winding through later fuses, splits and cuts. The Workshop preview shows their corrected facing. Preview materials keep their authored blend mode when a texture's alpha cannot be read.
 
 - **Previews: a model whose materials are flagged transparent is drawn solid unless it really is glass** (2026-12-07,

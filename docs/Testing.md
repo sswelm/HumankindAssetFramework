@@ -4008,6 +4008,18 @@ view and Show all must expose every row, preserve roles and generation arguments
 recipe clean. All 18 checks pass; the original PR failed eight, including restoration of the saved vertex filter after
 the reset and the fixed +/-999 bounds. This checks the window's reset methods, not interactive arrow-key routing.
 
+**Workshop group ticks (2026-12-07):** `bash tools/workshop_ticks_unity_drill.sh` runs the real Fuser and Splitter
+windows in a temporary Unity project on a three-part GLB the harness writes. It ticks "Fix z-fighting" on one group and
+"Leave out faces no camera can see" on another, saves the groups, and checks that the ticks come back in a reopened
+window and through Load groups, that a saved untick stays off, that a Fuse writes them beside the source and the fused
+output (and the output opens ticked), that a Split's output carries them, and that another file opened in the window
+gets none. Checks 8-11 (the review of PR #349) hold that the sidecar REPLACES the window's ticks: the Splitter's
+re-Probe after an untick saved in the Fuser and after a re-lettering, Load groups over ticks tried in memory since the
+save, and a letter that empties dropping both ticks. The drill also exercises the re-split sidecar plan with existing
+output groups, a re-Probe after Save groups removes the source sidecar, unmatched entries sharing an in-memory
+group's letter, and how saved and unsaved Delete marks interact with restored groups. Run these 22 checks separately
+from the gate because they start Unity in batch mode. Use `HAF_EDITOR_ROOT` to compare with a prior checkout.
+
 **Vehicle Lab Save (2026-12-02):** `bash tools/vehiclelab_save_unity_drill.sh` presses the real window's Save in a
 temporary Unity project and answers its questions through the window's seams (`askOtherModel`,
 `confirmOverwrite`). It replays the loss of the Centurion's recipe - a recipe loaded, another vehicle in **Raw model**,
