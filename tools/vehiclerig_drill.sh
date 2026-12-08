@@ -222,14 +222,33 @@ n_exit=$(grep -cE "^(JOB|FAST)	(EXIT|DIES):" "$TMPD/jobs.txt")
 t3=$(date +%s)
 tr -d '\r' < "$TMPD/s1_raw.txt" > "$TMPD/s1.txt"
 grep -E "^FAIL|^MODEL" "$TMPD/s1.txt"
-# each job a stage model leaves to Blender, BY NAME (2026-12-07: the full run counted "13 left by name" and only the
-# MODEL lines' reasons were printed, so which of the nine big recipes was left could not be told from the log)
-grep -E "^STAGE[1-5] .*: left to Blender by name" "$TMPD/s1.txt" | sed -E 's/^STAGE([1-5]) /LEFTJOB stage \1 /'
 S1=$(grep -E "^STAGES 5 jobs" "$TMPD/s1.txt" | tail -1); echo "$S1"
 [ -n "$S1" ] || { tail -5 "$TMPD/s1.txt"; echo "FAIL — vehicle_rig drill: the stage models gave no total (rc=$s1rc)"; exit 1; }
 [ "$s1rc" -eq 0 ] || { echo "FAIL — vehicle_rig drill: a stage model differs from Blender, or leaves a dumped job to it"; exit 1; }
 n_s1=$(echo "$S1" | awk '{print $4}'); n_s1eq=$(echo "$S1" | awk '{print $6}'); n_s1left=$(echo "$S1" | awk '{print $8}'); n_s1rows=$(echo "$S1" | awk '{print $10}'); n_s3left=$(echo "$S1" | awk '{print $12}'); n_s4left=$(echo "$S1" | awk '{print $14}')
 [ "$n_s1" -eq "$n_jobs" ] && [ $((n_s1eq + n_s1left)) -eq "$n_jobs" ] || { echo "FAIL — vehicle_rig drill: the stage models compared $n_s1 of $n_jobs jobs ($n_s1eq equal, $n_s1left left)"; exit 1; }
+# Each accepted deferral has one comparator record. Check the names and totals before trusting the coverage report.
+awk -F '\t' -v total="$n_s1left" -v stage3="$n_s3left" -v stage4="$n_s4left" '
+  FNR == NR { if ($1 == "JOB" || $1 == "FAST") job[$2] = 1; next }
+  $1 == "LEFTJOB" {
+    if (NF != 4 || $2 !~ /^[1345]$/ || !($3 in job) || $3 in seen || $4 == "") {
+      print "FAIL — invalid or duplicate deferral record: " $0
+      bad = 1
+      next
+    }
+    seen[$3] = 1
+    count[$2]++
+    matched++
+    printf "LEFTJOB stage %s %s: %s\n", $2, $3, $4
+  }
+  END {
+    if (matched + 0 != total || count[3] + 0 != stage3 || count[4] + 0 != stage4) {
+      printf "FAIL — deferral records: %d of %d total (%d of %d stage 3, %d of %d stage 4)\n", matched, total, count[3], stage3, count[4], stage4
+      bad = 1
+    }
+    if (bad) exit 1
+  }
+' "$TMPD/jobs.txt" "$TMPD/s1.txt" || exit 1
 X5=$(grep -E "^EXPORTS jobs " "$TMPD/s1.txt" | tail -1); echo "$X5"
 n_export=$(echo "$X5" | awk '{print $3}'); n_bytes=$(echo "$X5" | awk '{print $7}'); n_inprocess=$(echo "$X5" | awk '{print $9}')
 [ -n "$n_export" ] && [ "$n_export" -gt 0 ] && [ "$n_export" = "$n_inprocess" ] || { echo "FAIL — not every supported export was written by the Generate wrapper ($X5)"; exit 1; }

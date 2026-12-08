@@ -428,10 +428,10 @@ and had not been held to Blender since this 10-14 run). `FULL=1` with live Blend
 244 of 256), 38 min; of the nine, eight equal and **ship_u** equal through stage 4, its export left by name (a JPEG whose
 alpha is read: the C# keeps the JPEG, Blender writes it again as PNG - the documented difference, Vehicle-Lab-Quickstart).
 rig_anim PASS, 26 of 26 animated recipes, 162 of 171 jobs equal (default: 21 recipes, 157 of 166); the five added equal.
-Compaction PASS on 224 files. The drill now prints every job a stage model leaves to Blender by name (`LEFTJOB stage N
-<key>: <reason>`): the full run counted "13 left by name" and only the reasons were printed, so ship_u had to be found
-by a second run on the nine alone. The default sample stays at 40 MB: the full vehicle_rig step takes 2,273 s, over
-the gate's 1,800 s step limit - run `FULL=1` by hand after a change to a stage the big ships take.
+Compaction PASS on 224 files. The drill prints each named deferral as `LEFTJOB stage N <key>: <reason>` and checks
+that each record names a distinct submitted job and that the records agree with the comparator totals. The damaged
+evidence checks use the same records to select a job that reached all five stages. The default sample remains
+40 MB. The measured full vehicle rig run took 2,273 s, above the default parity step limit of 1,800 s.
 (b) stage 1 DONE 2026-10-15: `editor/BlenderVehicleRig.cs` + `vehiclerig.exe --stages 1` in the drill - the arguments,
 the import (rig_anim's `ImportScene`, factored out), the bone-shape purge, the brightness line, the second-model merge,
 the flatten, the loose split, the placements, the ignored parts, the orientation and transform_apply; 22 of the 24
