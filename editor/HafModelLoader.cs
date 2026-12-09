@@ -98,6 +98,7 @@ public static class HafModelLoader
         if (cut != null) Notice?.Invoke(Path.GetFileName(path) + ": " + cut);
         var m = FbxModel.Build(scene, out string why, out composedImages);
         if (m == null) { lock (fbxNotes) note.Leave = why; leave = FbxLeavePrefix + why; return null; }
+        m.FbxSource = scene;
         return m;
     }
 

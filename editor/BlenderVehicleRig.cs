@@ -463,7 +463,10 @@ public static partial class BlenderVehicleRig
         if (a.PreDie != null) { s.Dies = a.PreDie; return s; }
         // the import, as the importer leaves it (no material-less drop, no armature required, the animation kept); the argument-time
         // lines (a.Logs) come later: the rig path prints them after the merge
-        BlenderRigAnim.ImportScene(m, s, new List<string>(), dropMaterialLess: false, requireArmature: false, convertRig: false);
+        // an .fbx: the scene as bpy.ops.import_scene.fbx leaves it (BlenderVehicleRig.FbxDirect.cs), not its glTF round trip
+        bool fbxDirect = m.FbxSource is FbxImport.Scene;
+        if (fbxDirect) { string why = ImportFbxDirect((FbxImport.Scene)m.FbxSource, m, s); if (why != null) { s.Fallback = why; return s; } }
+        else BlenderRigAnim.ImportScene(m, s, new List<string>(), dropMaterialLess: false, requireArmature: false, convertRig: false);
         if (s.Fallback != null) return s;
         var names = s.Names;
         // ---- imp(): the importer's bone-shape placeholders (one 42-vertex icosphere per armature, hidden, no vertex groups: the
@@ -479,6 +482,7 @@ public static partial class BlenderVehicleRig
         // ---- apply_brightness on the first model: the base-colour edits leave this stage's rows as they are (a flat colour's value,
         //      a tint's value and an image's pixels are the export's), the line's counts come from each material's chain
         a.MaterialInputs.Clear(); a.MaterialInputs.Add((m, names, a.Bright1));
+        if (fbxDirect && Math.Abs(Math.Min(4.0, Math.Max(0.2, a.Bright1)) - 1.0) >= 1e-3) { s.Fallback = "brightness on a direct FBX import: not modelled yet"; return s; }
         if (!Brightness(s, m, names, s.Objects, a.Bright1, "")) return s;
         // the modifier bake: no glTF carries a modifier
         // ---- the second model merged in (merge2=): imported into the same scene, its parts prefixed B_, each mesh's target world
@@ -495,6 +499,7 @@ public static partial class BlenderVehicleRig
             if (!HafModelLoader.CanRead(path2)) { s.Fallback = "a second model that is not glTF or FBX (" + ext2 + "): Blender's own importer"; return s; }
             if (loadSecond == null) { s.Fallback = "a second model (merge2): no loader given"; return s; }
             var m2 = loadSecond(path2);
+            if (fbxDirect || m2?.FbxSource != null) { s.Fallback = "a second model beside a direct FBX import: not modelled yet"; return s; }
             var s2 = new BlenderRigAnim.Stage1 { Model = m2 };
             BlenderRigAnim.ImportScene(m2, s2, new List<string>(), dropMaterialLess: false, requireArmature: false, convertRig: false, seed: names, existingActions: s.Actions.Select(x => x.Name));   // posed at frame 1 like the first: its first clip is the active action when it is imported
             if (s2.Fallback != null) { s.Fallback = "the second model: " + s2.Fallback; return s; }
@@ -776,6 +781,7 @@ public static partial class BlenderVehicleRig
             {
                 Name = names.ObjectPool.Unique(o.Name), Type = "MESH", DataName = names.MeshPool.Unique(o.DataName), Mesh = sub, Source = o.Source, Collection = o.Collection,
                 Props = new[] { (float[])o.Props[0].Clone(), (float[])o.Props[1].Clone(), (float[])o.Props[2].Clone() }, Local = (float[])o.Local.Clone(), World = (float[])o.World.Clone(),
+                EulerXYZ = o.EulerXYZ,   // separate copies the object: its rotation mode with it
             };
             made.Add(copy);
         }
@@ -897,6 +903,7 @@ public static partial class BlenderVehicleRig
     /// left as the last evaluation had it until the next update.</summary>
     static void SetWorld(BlenderRigAnim.SceneObject o, float[] worldColumnMajor)
     {
+        if (o.EulerXYZ) { SetWorldEuler(o, worldColumnMajor); return; }
         BlenderRigAnim.ApplyMat4(worldColumnMajor, null, out var loc, out var quat, out var scale);
         o.Props = new[] { loc, quat, scale }; o.Local = VehicleProbe.ObjectMatrix(loc, quat, scale); o.ParentInverse = null; o.EvalStale = false; o.Dirty = true;
     }

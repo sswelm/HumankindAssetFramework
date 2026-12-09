@@ -41,7 +41,7 @@ public static class VehicleGenerateAcceptanceTest
                     bool a = VehicleLabWindow.GenerateHeadless(recipe, runRelative + "/blender", "blender", out string logA, out string statusA, out string pathA, out string routeA, out _);
                     bool b = VehicleLabWindow.GenerateHeadless(recipe, runRelative + "/csharp", "csharp", out string logB, out string statusB, out string pathB, out string routeB, out string fallback);
                     if (!a || !b) { result.fail++; retain = true; lines.Add("FAIL " + name + ": Generate failed: " + (!a ? statusA : statusB)); continue; }
-                    var problems = CompareOutputs(pathA, logA, pathB, logB, out var snapshot);
+                    var problems = CompareOutputs(pathA, logA, pathB, logB, out var snapshot, ComposedImageNames(source));
                     if (routeA != "blender") problems.Add("the reference run did not use Blender");
                     bool usedFallback = routeB != "csharp";
                     // a Blender fallback passes only where the C# cannot run at all (a source it does not read); any other reason - a
@@ -86,9 +86,23 @@ public static class VehicleGenerateAcceptanceTest
         return inputs;
     }
 
+    /// <summary>The names of the images the FBX reader COMPOSES for an .fbx source (a metallic-roughness texture packed from
+    /// two files): Blender encodes those itself, another PNG encoder than the C#'s, so they are judged by their pixels - as the
+    /// vehicle drill judges them (PIXELS rows). Empty for any other source.</summary>
+    internal static HashSet<string> ComposedImageNames(string source)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        if (!HafModelLoader.IsFbx(source)) return names;
+        var m = HafModelLoader.ReadForVehicle(source, out _, out var composed);
+        if (m != null && composed != null) foreach (int i in composed) if (i >= 0 && i < m.Images.Count) names.Add(m.Images[i].Name);
+        return names;
+    }
+
     // JPEG's implicit alpha is 1. Verify the decoded RGBA exactly, then retain strict JSON/non-image
     // buffer comparison. A MIME change never creates a blanket exemption for textures, meshes or animations.
-    internal static string ImageEncodingDifference(HafModel left, HafModel right, byte[] a, byte[] b)
+    // A PNG on both sides is pixel-verified only when the source's FBX reader composed it (`composedNames`, Bredley_Low's
+    // metallic-roughness pair, 2026-12-09); any other PNG must keep its bytes.
+    internal static string ImageEncodingDifference(HafModel left, HafModel right, byte[] a, byte[] b, ISet<string> composedNames = null)
     {
         if (left.Images.Count != right.Images.Count) return "image counts differ";
         var verified = new HashSet<int>();
@@ -97,9 +111,12 @@ public static class VehicleGenerateAcceptanceTest
             var x = left.Images[i]; var y = right.Images[i];
             if (x.Bytes == null || y.Bytes == null) return "image bytes unavailable";
             if (x.Bytes.SequenceEqual(y.Bytes)) continue;
-            if (x.MimeType != "image/png" || y.MimeType != "image/jpeg") return "image " + i + " is not a PNG to source JPEG change";
-            if (x.Bytes.Length < 8 || x.Bytes[0] != 0x89 || x.Bytes[1] != 0x50 || x.Bytes[2] != 0x4e || x.Bytes[3] != 0x47 ||
-                y.Bytes.Length < 3 || y.Bytes[0] != 0xff || y.Bytes[1] != 0xd8 || y.Bytes[2] != 0xff)
+            bool composedPng = composedNames != null && x.Name == y.Name && composedNames.Contains(x.Name) && x.MimeType == "image/png" && y.MimeType == "image/png";
+            if (!composedPng && (x.MimeType != "image/png" || y.MimeType != "image/jpeg")) return "image " + i + " is not a PNG to source JPEG change";
+            bool pngX = x.Bytes.Length >= 8 && x.Bytes[0] == 0x89 && x.Bytes[1] == 0x50 && x.Bytes[2] == 0x4e && x.Bytes[3] == 0x47;
+            bool pngY = y.Bytes.Length >= 8 && y.Bytes[0] == 0x89 && y.Bytes[1] == 0x50 && y.Bytes[2] == 0x4e && y.Bytes[3] == 0x47;
+            bool jpegY = y.Bytes.Length >= 3 && y.Bytes[0] == 0xff && y.Bytes[1] == 0xd8 && y.Bytes[2] == 0xff;
+            if (!pngX || (composedPng ? !pngY : !jpegY))
                 return "image " + i + " MIME type does not match its encoded format";
             var tx = new Texture2D(2, 2, TextureFormat.RGBA32, false);
             var ty = new Texture2D(2, 2, TextureFormat.RGBA32, false);
@@ -115,14 +132,14 @@ public static class VehicleGenerateAcceptanceTest
         return GlbDisconnectedParts.ImageEncodingDifference(a, b, verified);
     }
 
-    internal static List<string> CompareOutputs(string pathA, string logA, string pathB, string logB, out string[] snapshot)
+    internal static List<string> CompareOutputs(string pathA, string logA, string pathB, string logB, out string[] snapshot, ISet<string> composedNames = null)
     {
         var problems = new List<string>();
         var a = File.ReadAllBytes(pathA); var b = File.ReadAllBytes(pathB);
         var modelA = GlbReader.Read(pathA); var modelB = GlbReader.Read(pathB); // validate both written files
         if (!a.SequenceEqual(b))
         {
-            string imageDifference = ImageEncodingDifference(modelA, modelB, a, b);
+            string imageDifference = ImageEncodingDifference(modelA, modelB, a, b, composedNames);
             if (imageDifference != null) problems.Add("output GLB differs: " + imageDifference);
         }
         GlbDisconnectedParts.RigSummary(a, out int skins, out int joints, out int meshes, out int meshNodes, out int rigged);

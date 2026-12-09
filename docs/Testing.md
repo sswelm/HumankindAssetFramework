@@ -980,6 +980,22 @@ populations: the Bradley recipe (static, probed and rigged in C#), the Ehrhardt 
 vehicle drills), the light assault mech's registry entry (skinned and animated: stage 1 compares from FBX, then stage 2
 hits the named shared bone-hung mesh limit; later stages/export are not claimed). An `.obj`/`.blend` source stays LEFT by name.
 
+**The vehicle_rig drill's `.fbx` oracle is the direct import (2026-12-09).** The user's Bake Tests run failed the Generate
+backend acceptance on Bredley_Low, the one static `.fbx` recipe the C# took: the C# read the `.fbx` as the glTF round trip
+(vertices split at every UV and normal seam, quads triangulated, two edge-only curves turned into empty nodes) while
+`vehicle_rig.py` imports the file itself (control points welded, polygons kept). The tread then subdivided 2,508 vertices
+against 1,320 and the export held 53,007 triangles against 35,039; the vehicle_rig drill passed because its Blender side ran on
+the round trip too (6f above). Now the drill's Blender side runs the script on the `.fbx` itself, and the C# builds the direct
+import's scene from `FbxImport.Scene` (`editor/BlenderVehicleRig.FbxDirect.cs`): objects linked to the collection after their
+children (post-order, as `build_hierarchy` links them), XYZ Euler rotation (a `matrix_world` written back goes through an Euler),
+each mesh as control points and polygons with the file's edges after `mesh.validate`, corner UVs, colours and custom normals,
+and `sharp_edge` wherever the smoothing layer or `normals_split_custom_set` wrote it (also on an edge-only mesh). The join takes
+polygons. The export takes the materials of Blender's glTF export of the same import (`FbxModel`) with their image names as
+written (a composite's `X.png-Y.png`). Measured: Bredley_Low equal to Blender's direct import at all five stages, GLB byte-identical
+but for the two metallic-roughness images the FBX reader composes (another PNG encoder; equal by every pixel, as the drill and now
+the Unity acceptance judge them). Left by name: an armature, an object on a bone, a parent inverse, a mesh whose edges
+`mesh_calc_edges` makes (no Edges list, or one lacking a face edge), brightness, a second model beside a direct `.fbx`.
+
 **What a rig_anim drill PASS on an `.fbx` job does and does not say (2026-11-03, the light assault mech's first GLB-route
 bake).** The drill's Blender side runs the script on Blender's own GLB export of the `.fbx`; the Factory's FBX route runs
 the script on the `.fbx` directly. A PASS holds the port equal to the round trip, not to the FBX route. Measured on the

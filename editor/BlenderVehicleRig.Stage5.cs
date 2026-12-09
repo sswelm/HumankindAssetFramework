@@ -618,6 +618,7 @@ public static partial class BlenderVehicleRig
                 combined.Images.Add(new HafImage { Name = name, Uri = image.Uri, MimeType = image.MimeType, Bytes = image.Bytes });
             }
             combined.Samplers.AddRange(scope.model.Samplers);
+            if (scope.model.FbxSource != null) combined.FbxSource = scope.model.FbxSource;   // a direct FBX import (the only scope: no second model beside one)
             foreach (string extension in scope.model.ExtensionsUsed) if (!combined.ExtensionsUsed.Contains(extension)) combined.ExtensionsUsed.Add(extension);
             scopeIndex++;
         }

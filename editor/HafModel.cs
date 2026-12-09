@@ -19,6 +19,10 @@ public sealed class HafModel
     public string Copyright = "";                 // asset.copyright, verbatim
     public string AssetExtrasJson;                // asset.extras, verbatim JSON (any type the file gave - the schema allows any; `{}` included) or null when absent: Sketchfab's author/license/source/title live here (6 registry files; review of PR #110 found them dropped)
     public string SourcePath = "";                // where it was read from ("" for bytes)
+    // the direct FBX import this model is Blender's glTF export of (an FbxImport.Scene), or null: the vehicle route builds its
+    // scene from it as vehicle_rig.py's bpy.ops.import_scene.fbx does (2026-12-09, Bredley_Low); `object` keeps the FBX files
+    // out of every compile list that holds HafModel.cs
+    public object FbxSource;
     // EVERY scene the file declares, in order, and nothing the file does not (review of PR #111: the writer kept the default
     // one and dropped the rest without a word, and a reader-vs-reader compare could not see it). Scene = the default one, the
     // file's `scene`, or -1 when it names none: the specification gives an absent default a meaning of its own (a viewer

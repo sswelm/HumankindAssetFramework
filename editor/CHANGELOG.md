@@ -5,6 +5,14 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Vehicle Lab: a static .fbx generates in C# as Blender imports it, not as its glTF round trip** (2026-12-09, the user's
+  Bake Tests: Bredley_Low failed the backend acceptance). The C# read a .fbx through Blender's glTF export of it, with vertices
+  split at every seam and quads cut into triangles, while the Blender route imports the .fbx itself. On the Bradley the
+  tracks were subdivided from almost twice the vertices and the C# output held 53,007 triangles where Blender's held 35,039.
+  Generate now builds the scene the .fbx import makes: welded vertices, quads and n-gons, the file's edges, the importer's
+  object order and rotation mode. The Bradley's output is now Blender's, byte for byte, apart from the two packed
+  metallic-roughness images, which are equal pixel for pixel. A .fbx with a second model, brightness, an armature or a mesh
+  without an edge list still goes to Blender by name. The vehicle drill now holds .fbx recipes to Blender's direct import.
 - **Vehicle Lab, Rigid links: the track can keep pace with the wheels, and no longer loops round a low return roller**
   (2026-12-07, the T-28; user: "the tracks even at highest speed are moving at a snail pace", then "there is also
   something weird going on at some of the wheels").

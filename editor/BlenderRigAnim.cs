@@ -222,6 +222,8 @@ public static class BlenderRigAnim
         public bool Dirty;                        // tagged for the next depsgraph update: World is stale against Local (a parent
                                                   // changed under it, or a matrix_world assigned, with no view_layer.update since)
         public float[][] Props;                   // the object's own location, rotation_quaternion and scale (Local is their matrix)
+        public bool EulerXYZ;                     // rotation_mode 'XYZ' (the FBX importer's objects): matrix_world written back goes through an
+                                                  // Euler, not a quaternion (BlenderVehicleRig.SetWorld); Props[1] then holds the same rotation as a quaternion
         public float[] ParentInverse;             // matrix_parent_inverse when a script set one (the fold's bone-parent fix), else null = the identity
         public bool EvalStale;                    // the evaluated copy was not refreshed after the original's properties changed (nothing tagged
         public float[] EvalLocal, EvalParentInverse;   // the object): an evaluation still uses these - the copy's local matrix and parentinv
@@ -387,10 +389,12 @@ public static class BlenderRigAnim
     internal static string JoinMeshes(Stage1 s, SceneObject active, List<SceneObject> order)
     {
         var joined = active;
-        if (order.Any(o => o.Mesh.PolyStart != null)) return "the join of a mesh of polygons (a subdivided tread) is not modelled yet";
         var worldToActive = BlenderEigen.InvertM4(active.World);
-        int nv = order.Sum(o => o.Mesh.Vertices), nf = order.Sum(o => o.Mesh.Faces.Length / 3);
-        var d = new MeshData { Vertices = nv, Positions = new float[3 * nv], Faces = new int[3 * nf], FaceMaterial = new int[nf], FaceSharp = new bool[nf] };
+        // polygons (a subdivided tread, a direct FBX import's quads, 2026-12-09): each face keeps its own corners; the result holds
+        // PolyStart when any member does (a mesh of triangles alone stays one)
+        bool polys = order.Any(o => o.Mesh.PolyStart != null);
+        int nv = order.Sum(o => o.Mesh.Vertices), nf = order.Sum(o => o.Mesh.FaceCount), ncAll = order.Sum(o => o.Mesh.Faces.Length);
+        var d = new MeshData { Vertices = nv, Positions = new float[3 * nv], Faces = new int[ncAll], FaceMaterial = new int[nf], FaceSharp = new bool[nf], PolyStart = polys ? new int[nf + 1] : null };
         // the materials by first appearance
         // (join_materials: a member without slots adds the empty one - its faces take it; the set is dropped again only when the
         // active has no slots and nothing else joined it)
@@ -410,7 +414,7 @@ public static class BlenderRigAnim
         if (groups.Count > 0) { d.DefNr = new List<int>[nv]; d.DefWeight = new List<float>[nv]; for (int v = 0; v < nv; v++) { d.DefNr[v] = new List<int>(); d.DefWeight[v] = new List<float>(); } }
         // the UV layers by name
         int numUv = order.Max(o => o.Mesh.UvAll.Count);
-        for (int i = 0; i < numUv; i++) d.UvAll.Add(new float[2 * 3 * nf]);
+        for (int i = 0; i < numUv; i++) d.UvAll.Add(new float[2 * ncAll]);
         // the colour layers: CustomData_merge_layout unites them by name (the active's first, then each other mesh's new
         // ones); a mesh without a layer gets zeros - {0, 0, 0, 0} per corner (measured on fx_groups: the result's layer is
         // allocated clear and a source's bytes copied only where it has the layer); a layer held per vertex by one mesh and
@@ -437,12 +441,12 @@ public static class BlenderRigAnim
             Note(s, "colour layers through the join" + (layers.Count > 0 && order.Any(o => o.Mesh.Colors.Count < layers.Count) ? " (a mesh without one: zeros)" : ""));
         }
         bool anyNormals = order.Any(o => o.Mesh.CustomNormal != null);
-        if (anyNormals) d.CustomNormal = new short[2 * 3 * nf];
+        if (anyNormals) d.CustomNormal = new short[2 * ncAll];
         var edges = new List<int>();
-        int vo = 0, fo = 0;
+        int vo = 0, fo = 0, co = 0;
         foreach (var o in order)
         {
-            var src = o.Mesh; int snf = src.Faces.Length / 3;
+            var src = o.Mesh; int snf = src.FaceCount;
             var transform = VehicleProbe.MulM4(worldToActive, o.World);
             var moved = (float[])src.Positions.Clone(); TransformPoints(transform, moved, src.Vertices);   // join_positions: transform_points
             for (int v = 0; v < src.Vertices; v++)
@@ -460,9 +464,11 @@ public static class BlenderRigAnim
             }
             for (int f = 0; f < snf; f++)
             {
-                for (int k = 0; k < 3; k++)
+                int start = src.CornerStart(f), count = src.CornerCount(f);
+                if (polys) d.PolyStart[fo + f] = co + start;
+                for (int k = 0; k < count; k++)
                 {
-                    int c = 3 * (fo + f) + k, sc = 3 * f + k;
+                    int sc = start + k, c = co + sc;
                     d.Faces[c] = src.Faces[sc] + vo;
                     for (int i = 0; i < numUv; i++) if (i < src.UvAll.Count) { d.UvAll[i][2 * c] = src.UvAll[i][2 * sc]; d.UvAll[i][2 * c + 1] = src.UvAll[i][2 * sc + 1]; }
                     if (anyNormals && src.CustomNormal != null) { d.CustomNormal[2 * c] = src.CustomNormal[2 * sc]; d.CustomNormal[2 * c + 1] = src.CustomNormal[2 * sc + 1]; }
@@ -471,8 +477,9 @@ public static class BlenderRigAnim
                 d.FaceSharp[fo + f] = src.FaceSharp != null && src.FaceSharp[f];
             }
             if (src.Edges != null) foreach (int e in src.Edges) edges.Add(e + vo);
-            vo += src.Vertices; fo += snf;
+            vo += src.Vertices; fo += snf; co += src.Faces.Length;
         }
+        if (polys) d.PolyStart[nf] = ncAll;
         d.Edges = edges.ToArray();
         // the sharp_edge attribute joins when any source has it (the importer's, all false), the others' edges reading false
         if (order.Any(o => o.Mesh.EdgeSharp != null))
