@@ -5,6 +5,11 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Bake Tests: the Generate backend acceptance no longer crashes on a GLB the reader leaves to Blender** (2026-12-09, the
+  user's Bake Tests run). A Lab output that requires `KHR_texture_transform` (an .fbx's texture tiling: BARBAROS_FBX) made the
+  row's own validation read throw, although both backends had written the same bytes. Such files are now checked by their JSON
+  and compared by their bytes; a difference, or the extension on one side only, is still a FAIL. The Unity drill's check that a
+  missing Blender is explained now accepts the FBX reader's own reason ("not a binary FBX"); it failed on master.
 - **Vehicle Lab, Rigid links: the track can keep pace with the wheels, and no longer loops round a low return roller**
   (2026-12-07, the T-28; user: "the tracks even at highest speed are moving at a snail pace", then "there is also
   something weird going on at some of the wheels").

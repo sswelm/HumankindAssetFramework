@@ -119,10 +119,17 @@ public static class VehicleGenerateAcceptanceTest
     {
         var problems = new List<string>();
         var a = File.ReadAllBytes(pathA); var b = File.ReadAllBytes(pathB);
-        var modelA = GlbReader.Read(pathA); var modelB = GlbReader.Read(pathB); // validate both written files
-        if (!a.SequenceEqual(b))
+        // validate both written files. One that requires an extension the reader does not implement is LEFT by name, as the
+        // Factory's prep leaves it to Blender, and is checked by its JSON alone (RequiredExtensionRefusal throws for a damaged
+        // one as Read does): the Lab writes such files - an .fbx's texture placement becomes KHR_texture_transform, and
+        // BARBAROS_FBX's identical outputs threw here and failed the row (Bake Tests, 2026-12-09)
+        string leftA = GlbReader.RequiredExtensionRefusal(pathA), leftB = GlbReader.RequiredExtensionRefusal(pathB);
+        var modelA = leftA == null ? GlbReader.Read(pathA) : null; var modelB = leftB == null ? GlbReader.Read(pathB) : null;
+        if (leftA != leftB) problems.Add("one output requires an extension the other does not: " + (leftA ?? leftB));
+        else if (!a.SequenceEqual(b))
         {
-            string imageDifference = ImageEncodingDifference(modelA, modelB, a, b);
+            string imageDifference = modelA == null ? "the reader leaves both files, so their images cannot be compared by pixels (" + leftA + ")"
+                : ImageEncodingDifference(modelA, modelB, a, b);
             if (imageDifference != null) problems.Add("output GLB differs: " + imageDifference);
         }
         GlbDisconnectedParts.RigSummary(a, out int skins, out int joints, out int meshes, out int meshNodes, out int rigged);
