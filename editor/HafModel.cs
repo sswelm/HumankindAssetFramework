@@ -23,6 +23,10 @@ public sealed class HafModel
     // scene from it as vehicle_rig.py's bpy.ops.import_scene.fbx does (2026-12-09, Bredley_Low); `object` keeps the FBX files
     // out of every compile list that holds HafModel.cs
     public object FbxSource;
+    // the vehicle route's export of a direct FBX import (BlenderVehicleRig.PrepareExportMaterials): BlenderMaterialExport takes the
+    // images' names as written - they are Blender's glTF export's own already. Set nowhere else: the rig, deploy and Workshop
+    // routes still model the glTF re-import's names (review of #355)
+    public bool ImageNamesAsWritten;
     // EVERY scene the file declares, in order, and nothing the file does not (review of PR #111: the writer kept the default
     // one and dropped the rest without a word, and a reader-vs-reader compare could not see it). Scene = the default one, the
     // file's `scene`, or -1 when it names none: the specification gives an absent default a meaning of its own (a viewer

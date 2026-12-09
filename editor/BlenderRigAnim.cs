@@ -295,20 +295,25 @@ public static class BlenderRigAnim
         return nf - kept;
     }
 
-    /// <summary>mesh_flip_faces on triangles: corners 1 and 2 swap, every per-corner array (the UV layers, the custom normals)
-    /// permuted with them.</summary>
+    /// <summary>mesh_flip_faces: each face keeps its first corner and the rest run backwards (a triangle's corners 1 and 2
+    /// swap; a polygon of a direct FBX import, 2026-12-09, reverses corners 1..n-1), every per-corner array (the UV layers,
+    /// the corner colours, the custom normals) permuted with them.</summary>
     internal static int[] FlipFaces(MeshData d)
     {
-        var tris = d.Faces; var r = (int[])tris.Clone();
+        var faces = d.Faces; var r = (int[])faces.Clone();
         var uvs = new List<float[]>(); if (d.Uv != null) uvs.Add(d.Uv); foreach (var u in d.UvAll) if (!uvs.Contains(u)) uvs.Add(u);
-        for (int f = 0; f < tris.Length / 3; f++)
+        for (int f = 0; f < d.FaceCount; f++)
         {
-            int a = f * 3 + 1, b = f * 3 + 2;
-            r[a] = tris[b]; r[b] = tris[a];
-            foreach (var u in uvs) for (int k = 0; k < 2; k++) { float t = u[2 * a + k]; u[2 * a + k] = u[2 * b + k]; u[2 * b + k] = t; }
-            foreach (var color in d.Colors) if (!color.point)
-                for (int k = 0; k < 4; k++) { byte t = color.bytes[4 * a + k]; color.bytes[4 * a + k] = color.bytes[4 * b + k]; color.bytes[4 * b + k] = t; }
-            if (d.CustomNormal != null) for (int k = 0; k < 2; k++) { short t = d.CustomNormal[2 * a + k]; d.CustomNormal[2 * a + k] = d.CustomNormal[2 * b + k]; d.CustomNormal[2 * b + k] = t; }
+            int start = d.CornerStart(f), n = d.CornerCount(f);
+            for (int k = 1; k < n - k; k++)
+            {
+                int a = start + k, b = start + n - k;
+                r[a] = faces[b]; r[b] = faces[a];
+                foreach (var u in uvs) for (int j = 0; j < 2; j++) { float t = u[2 * a + j]; u[2 * a + j] = u[2 * b + j]; u[2 * b + j] = t; }
+                foreach (var color in d.Colors) if (!color.point)
+                    for (int j = 0; j < 4; j++) { byte t = color.bytes[4 * a + j]; color.bytes[4 * a + j] = color.bytes[4 * b + j]; color.bytes[4 * b + j] = t; }
+                if (d.CustomNormal != null) for (int j = 0; j < 2; j++) { short t = d.CustomNormal[2 * a + j]; d.CustomNormal[2 * a + j] = d.CustomNormal[2 * b + j]; d.CustomNormal[2 * b + j] = t; }
+            }
         }
         return r;
     }

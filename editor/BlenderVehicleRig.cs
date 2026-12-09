@@ -498,8 +498,9 @@ public static partial class BlenderVehicleRig
             string ext2 = System.IO.Path.GetExtension(path2).ToLowerInvariant();
             if (!HafModelLoader.CanRead(path2)) { s.Fallback = "a second model that is not glTF or FBX (" + ext2 + "): Blender's own importer"; return s; }
             if (loadSecond == null) { s.Fallback = "a second model (merge2): no loader given"; return s; }
+            // a direct FBX import on either side: its scene is not the glTF one the merge models (refused before the load)
+            if (fbxDirect || HafModelLoader.IsFbx(path2)) { s.Fallback = "a second model with a direct FBX import (first or second): not modelled yet"; return s; }
             var m2 = loadSecond(path2);
-            if (fbxDirect || m2?.FbxSource != null) { s.Fallback = "a second model beside a direct FBX import: not modelled yet"; return s; }
             var s2 = new BlenderRigAnim.Stage1 { Model = m2 };
             BlenderRigAnim.ImportScene(m2, s2, new List<string>(), dropMaterialLess: false, requireArmature: false, convertRig: false, seed: names, existingActions: s.Actions.Select(x => x.Name));   // posed at frame 1 like the first: its first clip is the active action when it is imported
             if (s2.Fallback != null) { s.Fallback = "the second model: " + s2.Fallback; return s; }
@@ -611,6 +612,9 @@ public static partial class BlenderVehicleRig
             // not in the view layer, and the assignment raises - the script dies here
             // (Blender's operator error ends in a newline; the dump writes it as a backslash and an n)
             if (own[0].Collection > 0) { s.Dies = "RuntimeError: Error: ViewLayer 'ViewLayer' does not contain object '" + own[0].Name + "'\\n"; Note(s, "the one part a node in no scene: the split's death"); return s; }
+            // SplitLoose walks triangles: a direct FBX import's single mesh of polygons is Blender's until a fixture holds the
+            // polygon split (review of #355: two loose quads came out as one wrong triangle and an empty part)
+            if (own[0].Mesh.PolyStart != null) { s.Fallback = "the loose-part split of a single mesh of polygons (a direct FBX import) is not modelled yet"; return s; }
             SplitLoose(s, own[0], names);
             objs = s.Objects.Where(o => o.Type == "MESH" && o.Mesh.Vertices > 0).ToList();
             Note(s, "a single mesh object split into its loose parts");

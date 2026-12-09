@@ -6,7 +6,8 @@
 // ran on the round trip too (step 6f). FbxImport already holds the direct import (objects in creation order, every mesh as
 // control points, polygons, the file's edges after mesh.validate, corner UVs, colours and custom normals, sharp faces and
 // edges, the material slots): this builds the stage-1 scene from it, and the stages run on that scene as they run on a glTF's.
-// Left by name: an armature (a skinned or animated .fbx is left before this), an object on a bone, a mesh whose edges
+// Left by name: an armature (a skinned or animated .fbx is left before this), an object on a bone, a hidden node, a single
+// mesh of polygons that the loose-part split would cut, a mesh whose edges
 // mesh_calc_edges makes (no Edges list, or one lacking a face edge).
 using System;
 using System.Collections.Generic;
@@ -36,6 +37,10 @@ public static partial class BlenderVehicleRig
         {
             if (o.Kind == FbxImport.ObjectKind.Armature) return "'" + o.Name + "': an armature in a direct FBX import: not modelled";
             if (o.ParentBone != null) return "'" + o.Name + "': an object parented to a bone in a direct FBX import: not modelled";
+            // obj.hide_viewport = not Visibility (import_fbx.py): a hidden object cannot be selected, so the script's transform_apply,
+            // join and split pass it by - not modelled (review of #355)
+            var visibility = o.Model?.Props?.Find("Visibility");
+            if (visibility != null && visibility.Reals != null && visibility.Reals.Length > 0 && visibility.Reals[0] == 0.0) return "'" + o.Name + "': a hidden node in a direct FBX import: not modelled";
             var so = new BlenderRigAnim.SceneObject { Name = o.Name, Type = o.Kind == FbxImport.ObjectKind.Mesh ? "MESH" : "EMPTY", DataName = o.Mesh?.Name };
             // matrix_world as the import evaluated it; the object's own matrix (BKE_object_to_mat4 of its location, XYZ Euler and
             // scale), its parent the object made before it (creation order is depth first), matrix_parent_inverse the identity

@@ -49,6 +49,23 @@ public class JoinPolygonsTests
         Assert.Equal(new[] { "A" }, s.Objects.Select(o => o.Name));
     }
 
+    // mesh_flip_faces (a mirrored object at transform_apply): each face keeps its first corner, the rest run backwards - a quad
+    // [0,1,2,3] becomes [0,3,2,1], a triangle [4,5,6] becomes [4,6,5]; the corner data move with their corners (review of #355:
+    // the triangle-only flip turned two quads into [0,2,1,3,5,4,6,7])
+    [Fact]
+    public void A_flip_reverses_each_polygon_after_its_first_corner()
+    {
+        var d = new BlenderRigAnim.MeshData
+        {
+            Vertices = 7, Positions = new float[21], Faces = new[] { 0, 1, 2, 3, 4, 5, 6 }, PolyStart = new[] { 0, 4, 7 },
+            FaceMaterial = new int[2], CustomNormal = new short[] { 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6 },
+        };
+        d.UvAll.Add(new float[] { 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6 }); d.Uv = d.UvAll[0];
+        Assert.Equal(new[] { 0, 3, 2, 1, 4, 6, 5 }, BlenderRigAnim.FlipFaces(d));
+        Assert.Equal(new[] { 0f, 0f, 3f, 3f, 2f, 2f, 1f, 1f, 4f, 4f, 6f, 6f, 5f, 5f }, d.UvAll[0]);
+        Assert.Equal(new short[] { 0, 0, 3, 3, 2, 2, 1, 1, 4, 4, 6, 6, 5, 5 }, d.CustomNormal);
+    }
+
     [Fact]
     public void Triangles_alone_stay_a_mesh_of_triangles()
     {

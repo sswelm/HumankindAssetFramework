@@ -11,8 +11,10 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   tracks were subdivided from almost twice the vertices and the C# output held 53,007 triangles where Blender's held 35,039.
   Generate now builds the scene the .fbx import makes: welded vertices, quads and n-gons, the file's edges, the importer's
   object order and rotation mode. The Bradley's output is now Blender's, byte for byte, apart from the two packed
-  metallic-roughness images, which are equal pixel for pixel. A .fbx with a second model, brightness, an armature or a mesh
-  without an edge list still goes to Blender by name. The vehicle drill now holds .fbx recipes to Blender's direct import.
+  metallic-roughness images, which are equal pixel for pixel. Still sent to Blender by name: a .fbx with a second model,
+  brightness, an armature, a hidden node, a mesh without an edge list, a single mesh whose loose parts would be split, and
+  Two-sided, Flip or a part shell on a part that kept its polygons. The vehicle drill now holds .fbx recipes to Blender's
+  direct import.
 - **Vehicle Lab, Rigid links: the track can keep pace with the wheels, and no longer loops round a low return roller**
   (2026-12-07, the T-28; user: "the tracks even at highest speed are moving at a snail pace", then "there is also
   something weird going on at some of the wheels").
