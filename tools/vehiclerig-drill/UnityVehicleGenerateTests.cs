@@ -174,7 +174,13 @@ public static class UnityVehicleGenerateTests
             RequireExtension(a, ta, "KHR_texture_transform"); File.Copy(ta, tb, true); RequireExtension(b, tc, "KHR_texture_transform");
             int Problems(string x, string y) { try { return VehicleGenerateAcceptanceTest.CompareOutputs(x, log, y, log, out _).Count; } catch { return -1; } }
             Check("left output identical", Problems(ta, tb) == 0, "byte-identical files the reader leaves pass, without a throw");
-            Check("left output mesh mutation", Problems(ta, tc) > 0, "a geometry change between two left files is a problem, not a throw");
+            Check("left output changed", Problems(ta, tc) > 0, "two left files that differ (geometry and image) are a problem, not a throw");
+            // a left file is still read for its structure: one whose BIN chunk is cut short is refused, not passed on its bytes
+            string td = source + ".tt-d.glb", te = source + ".tt-e.glb";
+            byte[] cut = File.ReadAllBytes(ta); int jl = BitConverter.ToInt32(cut, 12); int binLength = BitConverter.ToInt32(cut, 20 + jl);
+            if (binLength > 8) { Array.Copy(BitConverter.GetBytes(binLength - 8), 0, cut, 20 + jl, 4); Array.Copy(BitConverter.GetBytes(cut.Length - 8), 0, cut, 8, 4); Array.Resize(ref cut, cut.Length - 8); }
+            File.WriteAllBytes(td, cut); File.Copy(td, te, true);
+            Check("left output damaged", binLength > 8 && Problems(td, te) != 0, "a left file with a short buffer is refused although both copies are identical");
             Check("left output on one side", Problems(ta, a) > 0 && Problems(a, ta) > 0, "a file left on one side only is a problem, not a throw");
         }
         finally { UnityEngine.Object.DestroyImmediate(texture); UnityEngine.Object.DestroyImmediate(decoded); }

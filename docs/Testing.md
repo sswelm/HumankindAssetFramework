@@ -5329,8 +5329,9 @@ FAIL with the reason and the remedy otherwise, SKIP only for `HAF_NATIVE_KERNELS
 inside the window. Each pass retains its row's existing oracle: smoke tests validate assets, Workshop goldens hold
 summary lines, preview comparisons use tolerances, and Generate backend acceptance compares GLB bytes (or its documented
 pixel comparison). A written GLB that requires an extension the reader does not implement (an .fbx's texture placement written as
-`KHR_texture_transform`) is checked by its JSON and compared by its bytes alone; identical files pass, different ones fail, one left on
-one side only fails (2026-12-09: BARBAROS_FBX's identical outputs threw in the reader and failed the row). Two green passes establish those checks; summary or tolerance matches do not establish byte equality.
+`KHR_texture_transform`) is read for its structure with its `extensionsRequired` set aside and compared by its bytes; identical files
+pass, different or damaged ones fail, one left on one side only fails (2026-12-09: BARBAROS_FBX's two outputs - Blender's on both
+sides, the C# run falls back for any texture placement - threw in the reader and failed the row). Two green passes establish those checks; summary or tolerance matches do not establish byte equality.
 The kernel mode retains each row's Blender/C# backend choice; dedicated in-process and Generate acceptance rows provide
 explicit C# coverage. Some rows validate cached assets or report named fallbacks, as their bodies describe.
 
