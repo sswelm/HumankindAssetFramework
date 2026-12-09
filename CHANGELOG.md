@@ -10,6 +10,30 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **The map's tile yield icons can be restyled, in a dialog in the game (2026-12-09). NOT yet seen in the game.**
+  Asked for on Discord: yield symbols "not flat like they are now but rather more like in Civ".
+  - **What the game does, read from its files.** `PresentationFimsController` packs seven yields per tile;
+    `FxComponentFIMS` hands them to a compute kernel (`CSAddFIMSParticle`) that emits exactly one particle per yield,
+    sized by the amount. They are drawn through the output layer `FeedbacksMeshOutput` in two passes. The icon pass
+    outputs the colours of a 128 px cell of the layer's 1024 sheet; the disc and the number are drawn by the pixel
+    shader from thirteen material properties. Found by decompiling `Amplitude.Mercury.Terrain.dll`, reading the
+    bundles and disassembling the kernel and `Amplitude/ParticleRenderFeedback Implementation`.
+  - **What HAF now does.** `haf_yield_icons.json` and the F8 window's new **Yield icons** dialog: a PNG per yield
+    written over its cell in a copy of the game's sheet, and sliders for the disc and the number. The game's own
+    values are kept per material the first time it is met and put back when the box is unticked. The file starts
+    switched off. No Harmony hook; one new catalogued binding (the renderer's list of layers).
+  - **Not part of it.** Several icons for one yield (three wheat for 3 food): the kernel places one particle per
+    yield and that placement is not changed here. The icons stay flat on the ground.
+  - **Checked outside the game.** The rules (the file, which PNG goes in which cell, the pixel work) have their own
+    tests (36), and the plugin's own rules were run on the game's real sheet and cell table with seven sample
+    pictures, at 1x and 2x: seven cells replaced, 0 pixels changed outside them, all 32 export names distinct and
+    placed back. That run's first verdict was FAIL, and it was right: the sample pictures carried black at alpha 1
+    and 2 round their soft edge, as paint tools leave it, and the colour fill only treated alpha 0 as transparent,
+    so the dark rim it exists to prevent was still there. Pixels under alpha 8 now take the colour beside them
+    too. **Not checked:** anything on the graphics card. Whether the layer is found in the renderer's list, whether the values and the
+    sheet show on the map, and what each property does at its extremes are for the first run in the game. The
+    dialog and the `[YieldIcons]` log lines report each step. Guide: [docs/Yield-Icons.md](docs/Yield-Icons.md).
+
 - **Model Fuser: a model mirrored as a whole is asked its normals (2026-12-07).** Reported by the user on a T-28
   from Sketchfab, with a Vehicle Lab screenshot of a tank without a turret roof: "the fusor seem to have had trouble
   prevenintg the tank getting transparent".
