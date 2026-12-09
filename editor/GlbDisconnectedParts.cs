@@ -5306,7 +5306,9 @@ public static partial class GlbDisconnectedParts
     /// <summary>Compare two generated GLBs allowing only explicitly pixel-verified image encodings to differ.
     /// Every other buffer-view byte and JSON field remains checked, including float sign bits and unused data.
     /// Callers must decode and compare the named images before calling; this method does not decode images.</summary>
-    public static string ImageEncodingDifference(byte[] reference, byte[] candidate, ISet<int> pixelVerifiedImages)
+    /// <summary>`pngToPng`: the verified images that stay PNG on both sides (an image the FBX reader composes, which Blender
+    /// encodes with its own PNG encoder - 2026-12-09); every other verified image is a PNG that became a JPEG.</summary>
+    public static string ImageEncodingDifference(byte[] reference, byte[] candidate, ISet<int> pixelVerifiedImages, ISet<int> pngToPng = null)
     {
         if (pixelVerifiedImages == null || pixelVerifiedImages.Count == 0) return "no pixel-verified image encoding changes";
         var a = Parse(reference); var b = Parse(candidate);
@@ -5324,8 +5326,9 @@ public static partial class GlbDisconnectedParts
             {
                 if (image < 0 || image >= images.Count) throw new InvalidDataException("Verified image index outside file.");
                 var im = images[image];
-                if ((string)im["mimeType"] != (original ? "image/png" : "image/jpeg") || im["uri"] != null)
-                    throw new InvalidDataException("Verified change is not embedded PNG to JPEG.");
+                bool png = pngToPng != null && pngToPng.Contains(image);
+                if ((string)im["mimeType"] != (original || png ? "image/png" : "image/jpeg") || im["uri"] != null)
+                    throw new InvalidDataException(png ? "Verified change is not embedded PNG to PNG." : "Verified change is not embedded PNG to JPEG.");
                 int view = (int?)im["bufferView"] ?? -1;
                 if (view < 0 || view >= views.Count) throw new InvalidDataException("Verified image has no valid buffer view.");
                 skipped.Add(view); im["mimeType"] = "image/png";

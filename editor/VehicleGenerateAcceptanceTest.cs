@@ -105,7 +105,7 @@ public static class VehicleGenerateAcceptanceTest
     internal static string ImageEncodingDifference(HafModel left, HafModel right, byte[] a, byte[] b, ISet<string> composedNames = null)
     {
         if (left.Images.Count != right.Images.Count) return "image counts differ";
-        var verified = new HashSet<int>();
+        var verified = new HashSet<int>(); var pngToPng = new HashSet<int>();
         for (int i = 0; i < left.Images.Count; i++)
         {
             var x = left.Images[i]; var y = right.Images[i];
@@ -125,11 +125,11 @@ public static class VehicleGenerateAcceptanceTest
                 if (!ImageConversion.LoadImage(tx, x.Bytes) || !ImageConversion.LoadImage(ty, y.Bytes)) return "image " + i + " cannot be decoded";
                 if (tx.width != ty.width || tx.height != ty.height || !tx.GetPixels32().SequenceEqual(ty.GetPixels32()))
                     return "image " + i + " decoded RGBA pixels differ";
-                verified.Add(i);
+                verified.Add(i); if (composedPng) pngToPng.Add(i);
             }
             finally { UnityEngine.Object.DestroyImmediate(tx); UnityEngine.Object.DestroyImmediate(ty); }
         }
-        return GlbDisconnectedParts.ImageEncodingDifference(a, b, verified);
+        return GlbDisconnectedParts.ImageEncodingDifference(a, b, verified, pngToPng);
     }
 
     internal static List<string> CompareOutputs(string pathA, string logA, string pathB, string logB, out string[] snapshot, ISet<string> composedNames = null)
