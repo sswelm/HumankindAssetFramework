@@ -98,6 +98,7 @@ static class YieldClusterGameDrill
         Check("the plugin's reflection binds", (bool)K.GetMethod("Bind", ALL).Invoke(null, null));
 
         HookStage(tFims, K);
+        LifecycleStage(tFims, K);
         AtlasStage(K);
         ShapeStage(tFims, K);
         PaintStage();
@@ -275,6 +276,92 @@ static class YieldClusterGameDrill
         Check("one call on the largest map costs under 5 ms", ms < 5.0, ms.ToString("0.000") + " ms");
         YieldIconClusters.Active = false;
         Set(K, "fims", null, null); Set(K, "ourBuffer", null, null);
+    }
+
+    static int iconAttempts;
+    static bool SkipIcons(ref bool __result) { iconAttempts++; __result = false; return false; }
+
+    // The lifecycle guards can run without GPU resources too: real controller/renderer fields and the same
+    // SetData stub as HookStage. Only icon loading is skipped so a recovered session stops before native APIs.
+    static void LifecycleStage(Type tFims, Type K)
+    {
+        Console.WriteLine("--- lifecycle: missing dependencies and a new session after a failure ---");
+        object fims = FormatterServices.GetUninitializedObject(tFims);
+        AccessTools.Field(typeof(UnityEngine.Object), "m_CachedPtr").SetValue(fims, new IntPtr(1));
+        var contentField = AccessTools.Field(tFims, "contentBuffer");
+        contentField.SetValue(fims, FormatterServices.GetUninitializedObject(contentField.FieldType));
+        var tableField = AccessTools.Field(tFims, "fimsiEvolverMaterialInfoBuffer");
+        object table = FormatterServices.GetUninitializedObject(tableField.FieldType);
+        tableField.SetValue(fims, table);
+        var tContent = AccessTools.Method(tFims, "SetTileEncodedContent").GetParameters()[0].ParameterType.GetElementType();
+        var tiles = Array.CreateInstance(tContent, 1);
+        tiles.SetValue(AccessTools.Method(tFims, "EncodeTileValue").Invoke(fims,
+            new object[] { 0, 3, 1, 0, 2, 0, 3, 0, 5, 0, 6, 0, 4, 0, 0u }), 0);
+        object ctrl = FormatterServices.GetUninitializedObject(GameBinding.PresentationFimsController);
+        Set(ctrl.GetType(), "fimsRenderer", ctrl, fims);
+        Set(ctrl.GetType(), "encodedRenderFims", ctrl, tiles);
+        Set(K, "fims", null, fims); Set(K, "controller", null, ctrl); Set(K, "ourBuffer", null, table);
+        Set(K, "baseTypes", null, 14); Set(K, "pushedMax", null, 5);
+        var root = AccessTools.Field(GameBinding.PresentationRoot, "PresentationFimsController");
+        object previousRoot = root.GetValue(null);
+        root.SetValue(null, ctrl);
+        foreach (string missing in new[] { "textureAtlasManager", "fxComponentRenderer" })
+        {
+            foreach (string name in new[] { "textureAtlasManager", "fxComponentRenderer" })
+            {
+                var field = AccessTools.Field(tFims, name);
+                field.SetValue(fims, name == missing ? null : FormatterServices.GetUninitializedObject(field.FieldType));
+            }
+            YieldIconClusters.Active = true;
+            AccessTools.Method(tFims, "SetTileEncodedContent").Invoke(fims, new object[] { tiles });
+            bool recodedFirst = !ReferenceEquals(captured, tiles) && Field<bool>(K, "recodedOnGpu", null) && Field<int>(K, "lastChanged", null) == 1;
+            captured = null;
+            bool ready = (bool)AccessTools.Method(K, "FindSession").Invoke(null, null);
+            Check("missing " + missing + ": recoding stops and the game's own tiles replace the recoded upload",
+                  recodedFirst && !ready && !YieldIconClusters.Active && !Field<bool>(K, "recodedOnGpu", null) && ReferenceEquals(captured, tiles));
+        }
+
+        foreach (string name in new[] { "textureAtlasManager", "fxComponentRenderer" })
+        {
+            var field = AccessTools.Field(tFims, name);
+            field.SetValue(fims, FormatterServices.GetUninitializedObject(field.FieldType));
+        }
+        bool previousEnabled = YieldIconStyle.Live.Clusters.Enabled;
+        var h = new Harmony("drill.lifecycle");
+        var icons = AccessTools.Method(K, "EnsureIcons");
+        h.Patch(icons, prefix: new HarmonyMethod(typeof(YieldClusterGameDrill).GetMethod(nameof(SkipIcons), ALL)));
+        try
+        {
+            YieldIconClusters.Active = false; Set(K, "recodedOnGpu", null, false);
+            YieldIconStyle.Live.Clusters.Enabled = true;
+            iconAttempts = 0;
+            const string failure = "previous renderer failed";
+            Set(K, "failed", null, failure);
+            root.SetValue(null, ctrl);
+            YieldIconClusters.Step(null, true);
+            Check("a failure stays latched for the same renderer", Field<string>(K, "failed", null) == failure && iconAttempts == 0);
+            object next = FormatterServices.GetUninitializedObject(tFims);
+            AccessTools.Field(typeof(UnityEngine.Object), "m_CachedPtr").SetValue(next, new IntPtr(1));
+            foreach (string name in new[] { "textureAtlasManager", "fxComponentRenderer" })
+                AccessTools.Field(tFims, name).SetValue(next, AccessTools.Field(tFims, name).GetValue(fims));
+            Set(ctrl.GetType(), "fimsRenderer", ctrl, next);
+            YieldIconClusters.Step(null, true);
+            Check("a new renderer clears the previous session's failure before trying its icons",
+                  Field<string>(K, "failed", null) == null && ReferenceEquals(Field<object>(K, "fims", null), next) && iconAttempts == 1);
+            Set(K, "failed", null, failure);
+            AccessTools.Field(typeof(UnityEngine.Object), "m_CachedPtr").SetValue(next, IntPtr.Zero);
+            root.SetValue(null, null);
+            YieldIconClusters.Step(null, true);
+            Check("leaving the game clears a destroyed renderer's failure and reports no game loaded",
+                  Field<string>(K, "failed", null) == null && ReferenceEquals(Field<object>(K, "fims", null), null) && YieldIconClusters.Status == "no game loaded");
+        }
+        finally
+        {
+            h.Unpatch(icons, HarmonyPatchType.All, h.Id);
+            root.SetValue(null, previousRoot);
+            YieldIconStyle.Live.Clusters.Enabled = previousEnabled;
+            AccessTools.Method(K, "Unbind").Invoke(null, null);
+        }
     }
 
     // ---- B. our cell table through the game's own consumer ----

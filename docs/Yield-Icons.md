@@ -260,6 +260,9 @@ number the layer's first pass writes.
 
 Before it recodes anything HAF checks that the game's first seven types are the seven yields, each drawn from the
 cell of its name. If a game update changed that, the **Icons** line says so and every amount keeps its number.
+If the renderer or its atlas manager becomes unavailable, HAF stops recoding and sends the original tiles back.
+A failure stays off for that renderer until the box is unticked and ticked; loading another renderer clears the
+old failure automatically.
 
 The rules are in `Patches/YieldClusterRules.cs` (`Tests/YieldClusterRulesTests.cs`); `Patches/YieldIconClusters.cs`
 is the game side. `bash tools/yield_cluster_drill.sh` runs the hook and the table of cells against the installed

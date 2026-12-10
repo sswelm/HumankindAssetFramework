@@ -221,7 +221,7 @@ reference), which file is which yield's picture, and the `clusters` object of th
 `bash tools/yield_cluster_drill.sh` runs the game side against the **installed game's own assemblies** (the push
 gate's step *yield cluster game drill*, after the TechRequireAll drill on the same lane). It runs **twice, on .NET
 Framework and on Unity's 64-bit Mono**, the game's runtime, entered through `tools/deploy-drill/MonoHost.cs`; each
-run must report 47 checks. Without the game it SKIPs; with the game and no Unity editor the first run judges and
+run must report 52 checks. Without the game it SKIPs; with the game and no Unity editor the first run judges and
 the step is still a SKIP, because the Mono run is the claim. The checks:
 - tiles packed by the game's `EncodeTileValue` go through the game's `SetTileEncodedContent` with
   `Hk_YieldClusterRecode` applied as `Plugin.cs` applies it, and what reaches the buffer is read back the way the
@@ -238,16 +238,20 @@ the step is still a SKIP, because the Mono run is the claim. The checks:
   layout written out in the drill;
 - the shapes the game side relies on (the buffer's constructor, a row's 44 bytes, the controller's type constants
   against the rule's table of names, the packing constants);
+- session guards: losing the renderer or atlas manager stops recoding and uploads the original tiles; a failure
+  stays latched for the same renderer, clears before a new renderer's icon-loading attempt, and clears when a
+  destroyed renderer is left behind at the menu. These use real game fields and the upload stub, with icon loading
+  skipped before any native graphics call. Four checks failed before the review fixes;
 - what painting the sheet costs: 21 ms at the defaults, 86 ms at the sliders' ends, 139 ms at the file's ends, on
   Mono, 2026-12-10.
 
-The one part that is not the game's code is `ReadWriteBuffer1D.SetData`, which ends in a GPU call: a stub keeps
+The GPU upload, `ReadWriteBuffer1D.SetData`, is replaced by a stub that keeps
 what it is handed. One recode call on 13,200 tiles costs 0.27 ms on Mono with that stub. Six faults planted on
 2026-12-10 each failed the drill; four of them (a cell of 0 x 0 pictures, the game's array written, another
-renderer's tiles recoded, a replaced type table not noticed) failed no unit test. **Not run by anything:**
-`YieldIconClusters.Step` and what it calls (the copy of the layer, its registration with the renderer, the swap of
-the type table, the materials, and every transition between them) need the running game. The drill sets the state
-Step would leave by reflection: it proves the hook given that state, not that Step produces it.
+renderer's tiles recoded, a replaced type table not noticed) failed no unit test. **Still needs the running game:**
+the copy of the layer, its registration with the renderer, the swap of the type table, the materials, and the
+transitions between those resources. The drill sets the hook's ready state by reflection and exercises Step's
+session guards; it does not prove that Step creates working graphics resources.
 
 **F8 Units table (PR #297 review, 2026-11-19):** `UnitTableTests` covers adjustment-only retextures (desaturate,
 brightness and each tint channel) using the same rule as injection, including pending/in-use status and a baked-model

@@ -2,8 +2,8 @@
 //
 // The rules (which slot becomes which type, where the icons sit in a cell, the pixel work) are in
 // YieldClusterRules.cs and are tested there. This file carries them into the running game. The hook and the cell
-// table run against the game's own assemblies in tools/yield_cluster_drill.sh; the rest of it has to be SEEN in the
-// game: none of it can be executed outside one.
+// table and session guards run against the game's own assemblies in tools/yield_cluster_drill.sh. Creating and
+// registering the layer, swapping its type buffer and binding its materials still need the running game.
 //
 //   1. The icons: for each yield the author's PNG when the icon folder has one, else the game's own glyph, cut once
 //      from the game's full sheet and kept (the game drops that sheet when its own layer has drawn nothing for a while).
@@ -153,9 +153,9 @@ namespace HumankindAssetFramework
                     Status = !s.Enabled ? "off: every amount keeps its number" : "off with the restyle";
                     return;
                 }
-                if (failed != null) { Status = failed; return; }
                 if (!Bind()) { Fail("the game's yield renderer could not be read (a game update?)"); return; }
                 if (!FindSession()) return;
+                if (failed != null) { Status = failed; return; }
                 if (!EnsureIcons()) return;
                 if (!EnsureSheet(s)) return;
                 if (!EnsureLayer(gameLayer)) return;
@@ -235,12 +235,21 @@ namespace HumankindAssetFramework
             var f = ctrl != null ? GetMember(ctrl, "fimsRenderer") as UnityEngine.Object : null;
             if (f == null)
             {
-                if (fims != null) Unbind();
+                // A destroyed Unity wrapper still carries the old session's failure and table references.
+                if (!ReferenceEquals(fims, null)) Unbind();
                 Status = "no game loaded";
                 return false;
             }
             if (!ReferenceEquals(f, fims)) { Unbind(); fims = f; }
             controller = ctrl;
+            // These can disappear while the component survives a reload. Stop before returning a waiting
+            // status, otherwise subsequent game uploads still receive types for a layer that is unavailable.
+            if (GetMember(fims, "textureAtlasManager") == null || GetMember(fims, "fxComponentRenderer") == null)
+            {
+                Stop();
+                Status = "the game's yield renderer is not loaded yet";
+                return false;
+            }
             return true;
         }
 
@@ -355,7 +364,7 @@ namespace HumankindAssetFramework
         {
             var manager = GetMember(fims, "textureAtlasManager");
             var renderer = GetMember(fims, "fxComponentRenderer");
-            if (manager == null || renderer == null) { Status = "the game's yield renderer is not loaded yet"; return false; }
+            if (manager == null || renderer == null) { Stop(); Status = "the game's yield renderer is not loaded yet"; return false; }
 
             bool layerHolds = clone != null && ReferenceEquals(cloneRenderer, renderer) && cloneIndex >= 0
                               && MemberBool(clone, "Loaded", false) && MemberInt(clone, "LayerIndex", -1) == cloneIndex;
