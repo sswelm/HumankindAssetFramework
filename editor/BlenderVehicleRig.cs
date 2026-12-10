@@ -763,10 +763,12 @@ public static partial class BlenderVehicleRig
             }
             groups.Add(verts); groupFaces.Add(faces); groupEdges.Add(edgeList);
         }
-        o.Mesh.EdgeSharp = null;   // the edit-mode round trip (separate LOOSE) writes sharp_edge back only when an edge is marked: none is
+        // The glTF importer only made false flags; a direct FBX import can carry real sharp edges. The edit-mode
+        // round trip drops an all-false attribute, but keeps marked edges even when there is only one connected part.
+        if (d.EdgeSharp != null && !d.EdgeSharp.Any(x => x)) d.EdgeSharp = null;
         if (groups.Count <= 1) return;
         groups[0].Sort();
-        var customVectors = d.CustomNormal == null ? null : VehicleProbe.DecodeBMeshCustomNormals(d.Positions, d.Faces, d.FaceSharp ?? new bool[d.Faces.Length / 3], d.CustomNormal);
+        var customVectors = d.CustomNormal == null ? null : VehicleProbe.DecodeBMeshCustomNormals(d.Positions, d.Faces, d.FaceSharp ?? new bool[d.Faces.Length / 3], d.CustomNormal, sharpEdges: VehicleProbe.SharpEdgeSet(d.Edges, d.EdgeSharp));
         int at = s.Objects.IndexOf(o);
         var made = new List<BlenderRigAnim.SceneObject>();
         for (int g = 0; g < groups.Count; g++)
@@ -779,7 +781,7 @@ public static partial class BlenderVehicleRig
                 var vectors = new float[3 * sub.Faces.Length]; int atCorner = 0;
                 foreach (int f in groupFaces[g]) for (int k = 0; k < 3; k++)
                 { Array.Copy(customVectors, 3 * (3 * f + k), vectors, 3 * atCorner, 3); atCorner++; }
-                sub.CustomNormal = VehicleProbe.EncodeBMeshCustomNormals(sub.Positions, sub.Faces, sub.FaceSharp ?? new bool[sub.Faces.Length / 3], vectors);
+                sub.CustomNormal = VehicleProbe.EncodeBMeshCustomNormals(sub.Positions, sub.Faces, sub.FaceSharp ?? new bool[sub.Faces.Length / 3], vectors, sharpEdges: VehicleProbe.SharpEdgeSet(sub.Edges, sub.EdgeSharp));
             }
             var copy = new BlenderRigAnim.SceneObject
             {
@@ -846,6 +848,15 @@ public static partial class BlenderVehicleRig
             var e = new List<int>();
             for (int i = 0; i + 1 < d.Edges.Length; i += 2) if (map.ContainsKey(d.Edges[i]) && map.ContainsKey(d.Edges[i + 1])) { e.Add(map[d.Edges[i]]); e.Add(map[d.Edges[i + 1]]); }
             sub.Edges = e.ToArray();
+        }
+        if (d.EdgeSharp != null && sub.Edges != null)
+        {
+            var sharpEdges = VehicleProbe.SharpEdgeSet(d.Edges, d.EdgeSharp);
+            // Read the original endpoints through verts: copied parts can have both edges and vertices reordered.
+            var flags = new bool[sub.Edges.Length / 2];
+            for (int e = 0; e < flags.Length; e++)
+                flags[e] = sharpEdges.Contains(VehicleProbe.SharpEdgeKey(verts[sub.Edges[2 * e]], verts[sub.Edges[2 * e + 1]]));
+            if (flags.Any(x => x)) sub.EdgeSharp = flags;
         }
         return sub;
     }

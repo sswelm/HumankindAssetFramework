@@ -8,7 +8,7 @@
 // edges, the material slots): this builds the stage-1 scene from it, and the stages run on that scene as they run on a glTF's.
 // Left by name: an armature (a skinned or animated .fbx is left before this), an object on a bone, a hidden node, a single
 // mesh of polygons that the loose-part split would cut, a mesh whose edges
-// mesh_calc_edges makes (no Edges list, or one lacking a face edge).
+// mesh_calc_edges makes (no Edges list, or one lacking a face edge), incompatible UV layer names across meshes.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -20,6 +20,18 @@ public static partial class BlenderVehicleRig
     {
         if (fs.Fallback != null) return fs.Fallback;
         if (fs.Armatures.Count > 0) return "a direct FBX import with an armature: not modelled";
+        // JoinMeshes models the glTF importer's UVMap, UVMap.001, ... by ordinal. A direct FBX import keeps the file's
+        // layer names: HullUV on one part and TrimUV on another must become TWO layers at object.join, not one with
+        // their corner data concatenated. Prefixes (or no UVs) still agree with an ordinal join; conflicting names or
+        // order need Blender until MeshData carries names through every operation and the material export.
+        var uvNames = new List<string>();
+        foreach (var o in fs.Objects.Where(o => o.Mesh != null))
+            for (int i = 0; i < o.Mesh.Uv.Count; i++)
+            {
+                string name = o.Mesh.Uv[i].name;
+                if (i == uvNames.Count) uvNames.Add(name);
+                else if (uvNames[i] != name) return "'" + o.Name + "': incompatible UV layer names across meshes in a direct FBX import: not modelled";
+            }
         var names = new BlenderNames.Result
         {
             ObjectPool = new BlenderNames.NamePool(), MeshPool = new BlenderNames.NamePool(), ArmaturePool = new BlenderNames.NamePool(),

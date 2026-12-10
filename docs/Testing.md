@@ -997,10 +997,16 @@ written (a composite's `X.png-Y.png`). Measured: Bredley_Low equal to Blender's 
 but for the two metallic-roughness images the FBX reader composes (another PNG encoder; equal by every pixel, as the drill and now
 the Unity acceptance judge them). A mirrored object's flip at `transform_apply` walks polygons (each face keeps its first corner, the rest
 reversed). Left by name: an armature, an object on a bone, a parent inverse, a hidden node, a single mesh of polygons that the
-loose-part split would cut, a mesh whose edges `mesh_calc_edges` makes (no Edges list, or one lacking a face edge), brightness, a
+loose-part split would cut, meshes with conflicting UV layer names or order (the C# join tracks UVs by ordinal, while Blender
+joins them by name), a mesh whose edges `mesh_calc_edges` makes (no Edges list, or one lacking a face edge), brightness, a
 second model when either model is an `.fbx`, and at stage 5 the Two-sided pass, the winding flip and the part shell of a polygon part. Only
 Bredley_Low takes this route among the saved recipes: the split, the flip, orientation and placements through the Euler
 `SetWorld`, a shared mesh with object-level slots and nested empties hold no drilled population yet (review of #355).
+`VehicleRigFbxDirectTests` covers the named UV-layout refusal (including reordered layers), supported matching prefixes,
+post-order linking, polygon corner data and sharp edges through loose separation (one connected part and multiple loose
+parts). Marked sharp edges survive the edit-mode round trip, bound the custom-normal fans and follow reordered edges in
+copied parts; only an all-false sharp-edge attribute is dropped. A Blender 5.1 FBX export/import/join reproduction confirms that `HullUV` and
+`TrimUV` on separate meshes become two layers; the two refusal tests fail without the guard.
 
 **What a rig_anim drill PASS on an `.fbx` job does and does not say (2026-11-03, the light assault mech's first GLB-route
 bake).** The drill's Blender side runs the script on Blender's own GLB export of the `.fbx`; the Factory's FBX route runs
