@@ -131,27 +131,13 @@ namespace HumankindAssetFramework
         internal static void ReadFile()
         {
             fileRead = true;
-            fileHadProblems = false;
-            var problems = new List<string>();
-            try
+            var loaded = YieldIconFile.Load(() => FilePath);   // the strict read, the parse and the status (tested in YieldIconFileTests)
+            Live = loaded.Settings; fileHadProblems = loaded.KeepOriginal; FileStatus = loaded.Status;
+            if (loaded.Error != null) Plugin.Log.LogError($"[YieldIcons] {R.FileName} could not be read, the game's own look is used: " + loaded.Error);
+            else if (loaded.Exists)
             {
-                string path = FilePath;
-                if (!File.Exists(path)) { Live = new R.Settings(); FileStatus = "no " + R.FileName + " yet: the game's own look"; }
-                else
-                {
-                    Live = R.Parse(YieldIconFile.Read(path), problems);
-                    fileHadProblems = problems.Count > 0;
-                    FileStatus = problems.Count == 0 ? "read " + R.FileName : R.FileName + ": " + string.Join("; ", problems);
-                    foreach (var p in problems) Plugin.Log.LogWarning($"[YieldIcons] {R.FileName}: {p}");
-                    Plugin.Log.LogInfo($"[YieldIcons] {R.FileName}: {(Live.Enabled ? "on" : "off")}, {Live.Look.Count} look value(s), sheet x{Live.SheetScale}");
-                }
-            }
-            catch (Exception ex)
-            {
-                Live = new R.Settings();
-                fileHadProblems = true;   // unread, not absent: Save must not be the end of it
-                FileStatus = R.FileName + " could not be read: " + ex.Message;
-                Plugin.Log.LogError($"[YieldIcons] {R.FileName} could not be read, the game's own look is used: " + ex);
+                foreach (var p in loaded.Problems) Plugin.Log.LogWarning($"[YieldIcons] {R.FileName}: {p}");
+                Plugin.Log.LogInfo($"[YieldIcons] {R.FileName}: {(Live.Enabled ? "on" : "off")}, {Live.Look.Count} look value(s), sheet x{Live.SheetScale}");
             }
             Unsaved = false; dirty = true; readIconsAgain = true; IconRequest++;
         }

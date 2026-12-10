@@ -17,6 +17,7 @@
     <PackageReference Include="xunit" Version="2.6.6" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.5.6" />
     <None Update="Fixtures\fbx_loader\*.fbx" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Fixtures\fbx_vehicle\*.fbx;Fixtures\fbx_vehicle\*.glb" CopyToOutputDirectory="PreserveNewest" />
     <None Include="eigen_inverses.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="blender_bvh_rays.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="blender_subdivide.txt" CopyToOutputDirectory="PreserveNewest" />
@@ -75,6 +76,7 @@
     <!-- The in-memory model and the GLB reader (2026-09-30, step 1 of replacing Blender): pure C#, driven against synthetic files. -->
     <Compile Include="..\editor\HafModel.cs" Link="HafModel.cs" />
     <Compile Include="..\editor\GlbReader.cs" Link="GlbReader.cs" />
+    <Compile Include="..\editor\VehicleGenerateAcceptanceRules.cs" Link="VehicleGenerateAcceptanceRules.cs" />
     <Compile Include="..\editor\FbxDocument.cs" Link="FbxDocument.cs" />
     <Compile Include="..\editor\FbxScene.cs" Link="FbxScene.cs" />
     <Compile Include="..\editor\FbxAnimation.cs" Link="FbxAnimation.cs" />

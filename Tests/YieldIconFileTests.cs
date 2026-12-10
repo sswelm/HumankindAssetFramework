@@ -128,5 +128,50 @@ namespace HumankindAssetFramework.Tests
                 Assert.Throws<DecoderFallbackException>(() => YieldIconFile.Read(SettingsPath));
             }
         }
+        // Load is ReadFile's file half (YieldIconStyle.ReadFile assigns its fields and logs). A file that is not UTF-8 must
+        // come back unread, with the defaults and KeepOriginal - read leniently, its U+FFFD text would be parsed, then saved
+        // over the author's (review 7, 2026-12-10: that plant at the call site passed the whole suite)
+        [Fact]
+        public void Load_leaves_a_file_that_is_not_UTF8_unread_and_keeps_it_for_the_first_save()
+        {
+            var bytes = new System.Collections.Generic.List<byte>(Encoding.ASCII.GetBytes("{\"enabled\":true,\"iconFolder\":\"caf"));
+            bytes.Add(0xe9); bytes.AddRange(Encoding.ASCII.GetBytes("\"}"));
+            File.WriteAllBytes(SettingsPath, bytes.ToArray());
+            var loaded = YieldIconFile.Load(SettingsPath);
+            Assert.True(loaded.Exists);
+            Assert.IsType<DecoderFallbackException>(loaded.Error);
+            Assert.True(loaded.KeepOriginal);
+            Assert.False(loaded.Settings.Enabled);   // the game's own look, not the half-understood file
+            Assert.StartsWith(YieldIconRules.FileName + " could not be read: ", loaded.Status);
+        }
+
+        // the path itself is asked inside the read (YieldIconStyle passes () => FilePath): a config folder that cannot make
+        // a path is an unread file, the game's own look and the file kept - not an exception out of ReadFile (review)
+        [Fact]
+        public void Load_takes_a_path_that_cannot_be_made_for_an_unread_file()
+        {
+            var loaded = YieldIconFile.Load(() => throw new ArgumentException("Illegal characters in path."));
+            Assert.IsType<ArgumentException>(loaded.Error); Assert.True(loaded.KeepOriginal); Assert.False(loaded.Exists);
+            Assert.Equal(YieldIconRules.FileName + " could not be read: Illegal characters in path.", loaded.Status);
+        }
+
+        [Fact]
+        public void Load_reads_a_good_file_a_file_with_a_problem_and_no_file()
+        {
+            var none = YieldIconFile.Load(SettingsPath);
+            Assert.False(none.Exists); Assert.Null(none.Error); Assert.False(none.KeepOriginal); Assert.False(none.Settings.Enabled);
+            Assert.Equal("no " + YieldIconRules.FileName + " yet: the game's own look", none.Status);
+
+            File.WriteAllText(SettingsPath, "{\"enabled\":true}", new UTF8Encoding(false));
+            var good = YieldIconFile.Load(SettingsPath);
+            Assert.True(good.Exists); Assert.Null(good.Error); Assert.False(good.KeepOriginal); Assert.True(good.Settings.Enabled);
+            Assert.Empty(good.Problems); Assert.Equal("read " + YieldIconRules.FileName, good.Status);
+
+            File.WriteAllText(SettingsPath, "{\"enabled\":true,\"enabeld\":false}", new UTF8Encoding(false));
+            var typo = YieldIconFile.Load(SettingsPath);
+            Assert.Null(typo.Error); Assert.True(typo.Settings.Enabled);
+            Assert.NotEmpty(typo.Problems); Assert.True(typo.KeepOriginal);   // the first Save keeps the author's text as .bak
+            Assert.StartsWith(YieldIconRules.FileName + ": ", typo.Status);
+        }
     }
 }

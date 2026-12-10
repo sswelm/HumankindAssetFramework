@@ -5,6 +5,18 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **The newest features' joints are now in the unit suite** (2026-12-10, critical review 7, which removed one line at each
+  of five places and saw every test and the push gate stay green). Nothing changes in use; each place now fails a test:
+  - *The direct FBX import (#355)*: a Generate on a small static .fbx (two cubes, one turned) must write Blender 5.1's own
+    output byte for byte (`Tests/Fixtures/fbx_vehicle`, golden made by `vehicle_rig.py`), and the loader must hand the
+    Vehicle Lab the file's own scene. Taking either away (the scene, or the Euler path of the import's world matrices)
+    now fails.
+  - *The Generate acceptance (#354)*: its comparison of the C# and Blender outputs moved out of the Unity-only test into
+    `VehicleGenerateAcceptanceRules`; one side requiring an extension the other does not is tested in both orders.
+  - *The Workshop's group ticks (#349)*: Save groups and Fuse write the groups sidecar through one rule
+    (`WorkshopRules.GroupsSidecarLines`), tested for its names, ticks and entries.
+  - *The yield icons' settings file (#356, plugin)*: the strict read, the parse and the status moved into
+    `YieldIconFile.Load`; a file that is not UTF-8 must come back unread and be kept as `.bak` at the first Save.
 - **Frame-rate review:** the Vehicle Lab's wave controls now show frames rather than seconds calculated at a fixed
   24 fps. Deploy, fold, recoil and rowing tooltips explain that duration uses the imported scene's rate (24 for glTF,
   the file's imported rate for FBX). The live vehicle parity drill now requires the 24, 30 and 29.97 fps cube fixtures

@@ -1685,10 +1685,8 @@ public abstract class ModelWorkshopWindow : EditorWindow
             string path = FuseSidecarPath(glb); if (path == null) return;
             var lines = rows.Where(r => !string.IsNullOrEmpty(r.fuse) && !string.IsNullOrEmpty(r.node)).Select(r => WorkshopRules.SidecarLine(r.fuse, r.node, r.nodeIndex)).ToArray();
             if (lines.Length == 0) { if (File.Exists(path)) File.Delete(path); return; }
-            var letters = WorkshopRules.SidecarLetters(lines);
-            var named = GroupNameLines(letters);
-            var ticked = WorkshopRules.GroupOptionLines(letters, zfightGroups.Contains, unseenGroups.Contains);
-            File.WriteAllLines(path, SidecarHead(path).Concat(named).Concat(ticked).Concat(lines));   // v2: header, then #name|letter|name for the named groups in use, #opt lines, then letter|index|name (the name last, so a '|' in it is nothing to guess)
+            // v2: header, then #name|letter|name for the named groups in use, #opt lines, then letter|index|name (the name last, so a '|' in it is nothing to guess)
+            File.WriteAllLines(path, WorkshopRules.GroupsSidecarLines(SidecarHead(path), lines, GroupName, zfightGroups.Contains, unseenGroups.Contains));
         }
         catch (Exception e) { Debug.LogWarning("[Workshop] could not write the fuse groupings sidecar: " + e.Message); }
     }
@@ -1970,9 +1968,6 @@ public abstract class ModelWorkshopWindow : EditorWindow
     }
     // Marks `target` from the sidecar; returns how many rows got a letter, `refused` = lines that fit no single row
     // (each already logged as a warning). Rows the file does not mention are left as they are.
-    // the "#name|letter|name" lines for the named groups among `lettersInUse`, in letter order
-    IEnumerable<string> GroupNameLines(IEnumerable<string> lettersInUse) =>
-        lettersInUse.Where(l => !string.IsNullOrEmpty(l)).Distinct().OrderBy(l => l).Where(l => GroupName(l).Length > 0).Select(l => WorkshopRules.GroupNameLine(l, GroupName(l)));
     int ApplyFuseSidecar(List<Row> target, out int refused)
     {
         refused = 0;
@@ -2149,8 +2144,8 @@ public abstract class ModelWorkshopWindow : EditorWindow
                 var byLetter = new Dictionary<string, KeyValuePair<int, string>>();
                 for (int gi = 0; gi < groups.Count; gi++) byLetter[groups[gi].Key] = new KeyValuePair<int, string>(results[gi].FusedNodeIndex, results[gi].FusedNodeName);
                 var outLines = WorkshopRules.FusedOutputSidecarLines(groups.Select(g => new KeyValuePair<string, IList<KeyValuePair<int, string>>>(g.Key, g.Select(r => new KeyValuePair<int, string>(r.nodeIndex, r.node)).ToList())), byLetter);
-                if (outSidecar != null) { if (outLines.Count > 0) File.WriteAllLines(outSidecar, new[] { WorkshopRules.SidecarHeader }.Concat(WorkshopRules.GroupNameLinesFor(outLines, GroupName))
-                    .Concat(WorkshopRules.GroupOptionLines(WorkshopRules.SidecarLetters(outLines), zfightGroups.Contains, unseenGroups.Contains)).Concat(outLines)); else if (File.Exists(outSidecar)) File.Delete(outSidecar); }   // the groups' names (review of PR #87) and ticks ride along
+                if (outSidecar != null) { if (outLines.Count > 0) File.WriteAllLines(outSidecar, WorkshopRules.GroupsSidecarLines(new[] { WorkshopRules.SidecarHeader }, outLines, GroupName,
+                    zfightGroups.Contains, unseenGroups.Contains)); else if (File.Exists(outSidecar)) File.Delete(outSidecar); }   // the groups' names (review of PR #87) and ticks ride along
             }
             catch (Exception e) { Debug.LogWarning("[Workshop] could not write the output's fuse groupings sidecar: " + e.Message); }
             string reportPath = outGlb + ".fuse-report.txt";
