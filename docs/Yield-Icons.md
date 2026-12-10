@@ -17,6 +17,7 @@ and the number beside it. No bake and no Unity project: PNG files in a folder, a
 | Disc behind the icon | dark grey | your colour, radius and border, or none |
 | Number beside the icon | dark on a white disc | your size, position and colours |
 | A small amount | one icon and the number | that many icons and no number, if you tick it: [small amounts as icons](#small-amounts-as-icons) |
+| How the icons stand | flat on the ground | standing, facing the camera, if you tick it: [HAF's own shader](#hafs-own-shader) |
 
 ## Use it
 
@@ -85,7 +86,8 @@ Two names occur twice in the sheet. The second cells are `FIMS_NoFood_2048#2.png
 
 Tick **Show an amount of 1 to 5 as that many icons, without a number** and a tile with 3 food shows three food
 icons, the way Civilization VI shows its yields. An amount above the limit keeps the game's one icon with its number,
-and so does a loss (a negative amount).
+and so does a loss (a negative amount). With [HAF's own shader](#hafs-own-shader) ticked as well, the amounts above
+the limit are drawn in the clusters' style too, and all of them can stand up.
 
 > **Status (2026-12-10): not yet seen in the game.** What can run without the game does: the pure rules, the
 > re-encoding of the tiles the game's own code packed (reached through the game's own compiled call, on Unity's
@@ -113,7 +115,7 @@ A value outside its span is held to it, used, and named in the **File** line, as
   one (read from the file, at its own size), else the game's glyph. Change a PNG and press **Read the files
   again**: the clusters are painted anew from the files, whether or not the game has its own sheet loaded.
 - **The sliders repaint the clusters when they rest**, about a quarter of a second after the last move: painting
-  the sheet takes 20 to 140 ms (measured on Unity's runtime), too long for every frame of a drag.
+  the sheet takes 80 to 230 ms (measured on Unity's runtime), too long for every frame of a drag.
 - **No disc and no number.** The disc and number sliders do not reach the clusters. The dark rim is there so an
   icon reads on bright ground without the disc.
 - **Two icons: side by side. Three: two in front, one behind. Four: a square. Five: the five of a die.** Icons that
@@ -135,6 +137,53 @@ A value outside its span is held to it, used, and named in the **File** line, as
   frames of that, the game unloads its full icon sheet. The next amount above the limit that comes on screen is
   then drawn from the game's small stand-in for a few frames, where the game alone shows that once a session.
 
+## HAF's own shader
+
+Tick **Draw them with HAF's own shader** under the cluster settings and the icons of HAF's layer are drawn by a
+shader of HAF's own in place of the game's. Three things change:
+
+- **The icons can stand up.** **Stand up** at 0 leaves them flat on the ground, as the game draws them. At 1 they
+  stand and face the camera, and turn with it when you turn the map. In between they lean back.
+- **A larger amount is drawn in the same style.** An amount above **Up to** becomes one large icon with the number
+  written over its lower edge, on HAF's layer, so it stands with the clusters. Without this shader such an amount
+  stays the game's own icon, disc and number, flat on the ground.
+- **Soft edges are not darkened.** The game's icon program darkens every partly transparent pixel (it multiplies
+  an averaged colour by an averaged alpha). HAF's multiplies each sample by its own alpha.
+
+> **Status (2026-12-10): not yet seen in the game.** The shader is drawn with in a Unity editor, beside the
+> game's own shader read from the installed game, on the same made-up particles: with HAF's additions compiled
+> out, not one pixel differs. See [how it works](#hafs-own-shader-1). That says the shader reads the game's
+> particles as the game's own does. It does not say the game hands HAF's shader everything it hands its own, or
+> how the standing icons look on a real map: both have to be seen in the game.
+>
+> **The first thing to check in the game:** set **Stand up** to 0, then tick and untick the box while looking at a
+> cluster. It must stay where it is and keep its size: at 0 HAF's shader places an icon exactly as the game's does.
+> If the clusters vanish or jump while the **Shader** line says "on", an input of the game's renderer is not
+> reaching HAF's shader: untick the box and report it with the BepInEx log. Then move **Stand up** to 1 and turn
+> the camera. A **Shader** line that says anything but "on" gives the reason, and the game's shader goes on
+> drawing the icons.
+
+| Setting | In the file | Default | What it does |
+|---|---|---|---|
+| The tick box | `clusters.shader` | off | Works only while the cluster box above it is ticked |
+| **Stand up** | `clusters.stand` | 1 | 0 = flat on the ground, 1 = facing the camera |
+| **Single icon size** | `clusters.bigSize` | 0.8 | Width of a larger amount's one icon, as a share of the clusters' square, 0.3 to 1 |
+| **Number size** | `clusters.numberSize` | 0.4 | Height of the digits, as a share of the square, 0.15 to 0.7 |
+
+- **Losses and the district placement preview stay the game's.** A negative amount keeps the game's icon, disc and
+  number, flat on the ground, and so does everything the placement preview draws.
+- **The digits are HAF's own**, white with the clusters' dark rim, drawn from strokes in code: no font file is
+  shipped and the game's digit texture is not used. The disc and number sliders of the game's look do not reach them.
+- **Standing icons overlap more with the camera low.** An icon lying on the ground gets shorter on screen as the
+  camera comes down; a standing one does not. On a tile with many yields, seen from low down, the icons at the back
+  of the ring reach over the ones in front. Lower **Stand up**, **Icon size** or **Single icon size**.
+- **A standing icon turns about its own middle**, which stays on the spot the game gave it. It is drawn over
+  everything, as the game's icons are, so its lower half is not hidden by the ground.
+- **Direct3D 11 only.** The shader is compiled for the graphics interface the game uses under Windows. On any other
+  the **Shader** line says so and the game's shader draws the icons.
+- **Switching it off** first sends the larger amounts back to the game's layer and then puts the game's shader
+  back on HAF's layer.
+
 ## The file
 
 `BepInEx/config/haf_yield_icons.json`, written by **Save**. It can be edited by hand and shipped with a mod.
@@ -154,7 +203,11 @@ A value outside its span is held to it, used, and named in the **File** line, as
     "max": 5,
     "iconSize": 0.42,
     "spread": 0.85,
-    "outline": 0.02
+    "outline": 0.02,
+    "shader": true,
+    "stand": 1,
+    "bigSize": 0.8,
+    "numberSize": 0.4
   }
 }
 ```
@@ -201,7 +254,8 @@ feature off: no button, and the icons keep the game's own look.
 - **One place per yield.** A compute shader on the graphics card places exactly one icon for each yield a tile has,
   and sizes it by the amount (it stops growing at about 5). [Small amounts as icons](#small-amounts-as-icons) does
   not change that placement: it gives that one place a picture of several icons. An amount above 5 stays a number.
-- **The icons lie flat on the ground.** A picture can be shaded to look raised; it is still drawn flat.
+- **The game's own icons lie flat on the ground.** A picture can be shaded to look raised; it is still drawn flat.
+  Only the icons of HAF's layer can stand, with [HAF's own shader](#hafs-own-shader).
 - **The number is on for every icon of the game's layer.** The shader draws it whenever the amount is not 0, and
   there is no single switch for it. **Number size** 0 takes the digits away; the white disc behind them goes with
   **Number disc radius** just above 0 (below the border width). The clusters have no number because they are drawn
@@ -242,12 +296,14 @@ particle and which cell of that layer's sheet is its picture. The **amount** set
 number the layer's first pass writes.
 
 - **A sheet of clusters.** 35 cells of 256 px, one per yield and amount, each painted with that many copies of the
-  yield's icon and its rim.
+  yield's icon and its rim. The same sheet holds eight more cells for [HAF's own shader](#hafs-own-shader-1):
+  one large icon per yield, and the ten digits.
 - **A second layer.** A copy of `FeedbacksMeshOutput` with only its icon pass and with that sheet. It is added to
-  the game's renderer through the renderer's own method for adding a layer, which also gives the 35 cells their
-  places in the game's shared table of cells.
-- **35 more types.** HAF replaces the game's type table with a longer one: the game's own rows unchanged, then one
-  row per cluster that names the second layer and its cell.
+  the game's renderer through the renderer's own method for adding a layer, which also gives its 42 cells (the
+  clusters and the large icons) their places in the game's shared table of cells.
+- **42 more types.** HAF replaces the game's type table with a longer one: the game's own rows unchanged, then one
+  row per cluster that names the second layer and its cell, then seven for the large icons. Nothing is sent to
+  those seven while HAF's shader is off.
 - **A recoded copy of the tiles.** One Harmony prefix sits where the game hands its packed tiles to the graphics
   card (`FxComponentFIMS.SetTileEncodedContent`). For a slot whose amount is 1 to the limit it sends the cluster's
   type in place of the yield's. The game's own array is never written: unticking the box sends that array as it is.
@@ -269,6 +325,37 @@ full sheet loads; clusters resume once the glyphs can be read.
 The rules are in `Patches/YieldClusterRules.cs` (`Tests/YieldClusterRulesTests.cs`); `Patches/YieldIconClusters.cs`
 is the game side. `bash tools/yield_cluster_drill.sh` runs the hook and the table of cells against the installed
 game's own assemblies, without launching the game.
+
+### HAF's own shader
+
+A game cannot compile a shader, so this one is compiled beforehand and carried inside the plugin's DLL.
+
+- **The source** is `shaders/HafYieldIcons.shader` and `shaders/HafYieldIcons.hlsl`. The vertex program is the
+  game's own (`Amplitude/ParticleRenderFeedback Implementation`, its icon variant), rebuilt from the compiled
+  code: it reads a particle from the game's particle texture, puts it back into the world, and spans a quad along
+  the two directions the particle carries. For a yield those are fixed along the map, which is why the game's icons
+  lie flat. HAF's addition replaces them with the camera's own axes, taken from the camera matrix the game binds.
+- **Every input is bound by name.** The shader declares the names the game sets (`_VisualContent`,
+  `_GlobalIndex`, `_AtlasTexCoords`, `_CameraWorldToClipMatrix`, the encoding camera), so the game's renderer
+  feeds it as it feeds its own.
+- **The bundle** is `Patches/Resources/haf_yield_icons.bundle`, built by a Unity 2021.3 editor (the game's own
+  version) with `bash tools/yield_shader_build.sh --write`. A push checks that the bundle was built from the source
+  as it is (`tools/check-yield-shader-stamp.sh`).
+- **On the material.** HAF's layer draws with a copy the game makes of its own material. HAF puts its shader on
+  that copy and keeps the game's to put back. The game's own layer and its materials are never given it.
+- **The larger amounts.** With the shader on, the recode sends an amount above the limit to HAF's layer as well:
+  seven more types, one per yield, each a cell with that yield's one large icon. The amount stays in the slot and
+  the shader writes it. A cluster's slot carries 900 in place of an amount, which tells the shader to write nothing.
+- **The number** is written from ten digit pictures in one more cell of the sheet. The shader is given each
+  digit's place.
+
+`bash tools/yield_shader_build.sh` builds the shader and draws with it in a temporary Unity project, without the
+game running (32 rows, about half a minute). Its exact variant (HAF's additions compiled out) must draw what the
+game's own shader draws, read from the installed game's bundle, from the same made-up particles: 0 of 196,608
+pixels differ in each of three camera views. The first run of that comparison found a real error in the port, two
+swapped terms in how a particle's direction is unpacked, which laid every flat icon on its edge. The other rows
+cover flat, standing and half way, a camera matrix with its rows the other way up, the number, the plugin's own
+sheet, and the plugin's own code putting the shader on the game's material and taking it off.
 
 ## When something is wrong
 
@@ -292,4 +379,9 @@ game's own assemblies, without launching the game.
 | Small amounts still show a number | The **Icons** line says why. "on: … (0 on the whole map now)" means the game has sent no tile with an amount in range, or shows no yields now |
 | The clusters appear and turn back into numbers at the next yield update | The game's own call does not reach HAF's hook: see the first check in [small amounts as icons](#small-amounts-as-icons). Report it with the BepInEx log |
 | The cluster icons are too small, too large or too far apart | **Icon size**, **Spacing** and **Dark rim**: the map follows when the slider rests |
+| **Shader:** "not in use: it is built for Direct3D 11 …" | The game runs on another graphics interface; the game's shader draws the icons |
+| **Shader:** "not in use: it is not in this build of the plugin" | The DLL was built without `Patches/Resources/haf_yield_icons.bundle` |
+| **Shader:** "not in use: the game's material did not take HAF's shader" | Report it with the BepInEx log; the game's shader draws the icons meanwhile |
+| The larger amounts show a large icon without a number for a moment | The game made a new copy of the material; HAF puts its shader on it again within 15 frames |
+| Standing icons hide one another | The camera is low: see [HAF's own shader](#hafs-own-shader) |
 | A changed PNG does not show in the clusters | Press **Read the files again**. A file the **Icons** line calls "not readable" is replaced by the game's glyph |

@@ -128,11 +128,12 @@ static class YieldClusterGameDrill
         object table = FormatterServices.GetUninitializedObject(tableField.FieldType);
         tableField.SetValue(fims, table);
 
-        // every yield at every amount from -3 to 12, then tiles of mixed amounts
+        // every yield at every amount from -3 to 12, four large ones, then tiles of mixed amounts
         const int Base = 14;
         var rng = new Random(20261210);
         var amounts = new List<int[]>();
         for (int a = -3; a <= 12; a++) amounts.Add(Enumerable.Repeat(a, 7).ToArray());
+        foreach (int a in new[] { 40, 899, 900, 923 }) amounts.Add(Enumerable.Repeat(a, 7).ToArray());   // 900 is the shader's mark; 923 is the field's end
         for (int i = 0; i < 400; i++) amounts.Add(Enumerable.Range(0, 7).Select(_ => rng.Next(4) == 0 ? 0 : rng.Next(-2, 11)).ToArray());
         int n = amounts.Count;
         var tiles = Array.CreateInstance(tContent, n);
@@ -234,6 +235,29 @@ static class YieldClusterGameDrill
             }
         Check("with a limit of 2 only amounts 1 and 2 are recoded", wrong == 0, wrong + " slots");
         Set(K, "pushedMax", null, 5);
+
+        // HAF's shader draws our layer (level 3): a cluster carries the mark 900, and a larger amount goes to its
+        // yield's large icon, type Base + 35 + yield, with its amount kept for the shader to write
+        Set(K, "pushedNumbers", null, true);
+        captured = null;
+        setContent.Invoke(fims, new object[] { tiles });
+        got = Words(captured);
+        wrong = 0; first = ""; int larger = 0, small = 0;
+        for (int t = 0; t < n; t++)
+        {
+            for (int s = 0; s < 7; s++)
+            {
+                int amount = amounts[t][s], type = SlotType[s];
+                var expect = amount >= 1 && amount <= 5 ? (Base + type * 5 + amount - 1, 900) : amount > 5 && amount < 900 ? (Base + 35 + type, amount) : (type, amount);
+                if (amount >= 1 && amount <= 5) small++; else if (amount > 5 && amount < 900) larger++;
+                if (Slot(got, t, s) != expect) { wrong++; if (first == "") first = $"tile {t} slot {s} amount {amount}: got {Slot(got, t, s)}, expected {expect}"; }
+            }
+            if (((uint)got[t * 4 + 3] & 0xFFFF) != (uint)(t & 0xFF)) { wrong++; if (first == "") first = $"tile {t}: flags {(uint)got[t * 4 + 3] & 0xFFFF}"; }
+        }
+        Check($"for HAF's shader: {small} small amounts are cluster types at the mark 900, {larger} larger ones their yield's large icon with the amount kept, the rest and the flags the game's", wrong == 0 && larger > 0 && small > 0, first);
+        Check("and the count the dialog shows is both kinds", Field<int>(K, "lastChanged", null) == small + larger, Field<int>(K, "lastChanged", null) + " vs " + (small + larger));
+        Check("the game's own array is still not written", Words(tiles).SequenceEqual(original));
+        Set(K, "pushedNumbers", null, false);
 
         // another renderer object: not ours to touch
         object other = FormatterServices.GetUninitializedObject(tFims);
@@ -410,22 +434,22 @@ static class YieldClusterGameDrill
         var addMapping = AccessTools.Method(tManager, "AddMapping");
         object nullGuid = Activator.CreateInstance(tGuid);
         int last = (int)addMapping.Invoke(manager, new[] { Layer, atlas, First, nullGuid });
-        Check("the game's AddMapping gives our 35 cells the places " + First + " to " + (First + 34), last == First + 34, "last " + last);
+        Check("the game's AddMapping gives our 42 cells the places " + First + " to " + (First + 41), last == First + 41, "last " + last);
 
         Set(K, "getAssetIndex", null, AccessTools.Method(tManager, "GetAssetIndex"));
         var assetIndex = K.GetMethod("AssetIndex", ALL);
         var seen = new HashSet<int>();
         int bad = 0; string first = "";
-        for (int y = 0; y < C.Yields; y++)
-            for (int c = 1; c <= C.MaxCount; c++)
-            {
-                int cell = C.Cell(y, c);
-                int index = (int)assetIndex.Invoke(null, new object[] { manager, C.CellGuid(cell), Layer });
-                // the sheet's layout, written out: six cells a row, 256 px cells with 8 px clear round each, 1632 px
-                float u0 = (cell % 6 * 272 + 8) / 1632f, v0 = (cell / 6 * 272 + 8) / 1632f, u1 = (cell % 6 * 272 + 264) / 1632f, v1 = (cell / 6 * 272 + 264) / 1632f;
-                bool ok = index >= First && index <= First + 34 && seen.Add(index) && uv[index] == new UnityEngine.Vector4(u0, v0, u1, v1);
-                if (!ok) { bad++; if (first == "") first = $"cell {cell}: place {index}, rectangle {(index >= 0 && index < uv.Length ? uv[index].ToString("0.0000") : "-")}"; }
-            }
+        // the 35 cluster cells (yield * 5 + count - 1), then the seven large icons (35 + yield)
+        for (int cell = 0; cell < 42; cell++)
+        {
+            int index = (int)assetIndex.Invoke(null, new object[] { manager, C.CellGuid(cell), Layer });
+            // the sheet's layout, written out: seven cells a row, 256 px cells with 8 px clear round each, 1904 px
+            float u0 = (cell % 7 * 272 + 8) / 1904f, v0 = (cell / 7 * 272 + 8) / 1904f, u1 = (cell % 7 * 272 + 264) / 1904f, v1 = (cell / 7 * 272 + 264) / 1904f;
+            bool ok = index >= First && index <= First + 41 && seen.Add(index) && uv[index] == new UnityEngine.Vector4(u0, v0, u1, v1);
+            if (!ok) { bad++; if (first == "") first = $"cell {cell}: place {index}, rectangle {(index >= 0 && index < uv.Length ? uv[index].ToString("0.0000") : "-")}"; }
+        }
+        if (C.Cell(6, 5) != 34 || C.BigCell(0) != 35 || C.BigCell(6) != 41) { bad++; if (first == "") first = "the rule's cell numbers are not 0 to 34 and 35 to 41"; }
         Check("the game's GetAssetIndex finds every cell by its name, each at its own place, holding its rectangle on our sheet", bad == 0, first);
         int none = (int)assetIndex.Invoke(null, new object[] { manager, "48414659ffffffffffffffffffffffff", Layer });
         Check("a name that is no cell of ours has no place (the plugin refuses under 2)", none < 2, none.ToString());
@@ -447,8 +471,8 @@ static class YieldClusterGameDrill
         var ps = ctor.GetParameters();
         Check("its arguments are name, size, a row, options", ps[0].ParameterType == typeof(string) && ps[1].ParameterType == typeof(int) && ps[2].ParameterType == rowType && ps[3].ParameterType.IsEnum);
         Check("option 1 is CPUWritable, as the game makes this buffer", Enum.GetName(ps[3].ParameterType, 1) == "CPUWritable");
-        object buffer = ctor.Invoke(new object[] { "FIMSIEvolverMaterialInfo", 49, Activator.CreateInstance(rowType), Enum.ToObject(ps[3].ParameterType, 1) });
-        Check("the constructor runs outside the game and takes the size", (int)AccessTools.Property(bufferType, "Size").GetValue(buffer) == 49);
+        object buffer = ctor.Invoke(new object[] { "FIMSIEvolverMaterialInfo", 56, Activator.CreateInstance(rowType), Enum.ToObject(ps[3].ParameterType, 1) });
+        Check("the constructor runs outside the game and takes the size", (int)AccessTools.Property(bufferType, "Size").GetValue(buffer) == 56);
         Check("a row is 44 bytes, the stride the kernel reads", Marshal.SizeOf(rowType) == 44, Marshal.SizeOf(rowType).ToString());
         Check("Create(bool), SetData(row[]) and Release() are there",
               bufferType.GetMethod("Create", new[] { typeof(bool) }) != null && bufferType.GetMethod("SetData", new[] { rowType.MakeArrayType() }) != null && bufferType.GetMethod("Release", Type.EmptyTypes) != null);
@@ -501,7 +525,7 @@ static class YieldClusterGameDrill
     static void PaintStage()
     {
         Console.WriteLine("--- D. painting the cluster sheet ---");
-        // a 128 px picture with soft edges, as a paint tool writes one: seven of them, 35 cells
+        // a 128 px picture with soft edges, as a paint tool writes one: seven of them, 35 cluster cells, 7 large icons, the digits
         const int n = 128;
         var icon = new byte[n * n * 4];
         for (int y = 0; y < n; y++)
@@ -524,12 +548,8 @@ static class YieldClusterGameDrill
             for (int round = 0; round < 3; round++)
             {
                 var watch = Stopwatch.StartNew();
-                var sheet = new byte[C.SheetPx * C.SheetPx * 4];
-                for (int t = 0; t < C.Yields; t++)
-                {
-                    var stamp = C.Stamp(icon, n, n, iconPx, rimPx, out int size);
-                    for (int c = 1; c <= C.MaxCount; c++) C.PaintCell(sheet, C.Cell(t, c), stamp, size, iconPx, c, s);
-                }
+                var sheet = C.PaintSheet(Enumerable.Repeat(icon, C.Yields).ToArray(), Enumerable.Repeat(n, C.Yields).ToArray(), Enumerable.Repeat(n, C.Yields).ToArray(), s, out int unscaled);
+                if (sheet == null) Check($"the sheet is painted at {label}", false, "yield " + unscaled);
                 best = Math.Min(best, watch.Elapsed.TotalMilliseconds);
             }
             Console.WriteLine($"      {label}: {best:0} ms (icon {iconPx} px, rim {rimPx} px; the best of three)");
@@ -564,16 +584,15 @@ static class YieldClusterGameDrill
         var s = new C.Settings();
         var watch = Stopwatch.StartNew();
         C.StampSizes(s, C.CellPx, out int iconPx, out int rimPx);
-        var sheet = new byte[C.SheetPx * C.SheetPx * 4];
+        var icons = new byte[C.Yields][]; var widths = new int[C.Yields]; var heights = new int[C.Yields];
         for (int t = 0; t < C.Yields; t++)
         {
             string sheetName = YieldIconRules.Cells.First(c => c.File == C.TypeNames[t]).SheetName;
             int e = YieldIconRules.FindEntry(entries, sheetName);
-            YieldIconRules.PixelRect(entries[e], w, h, out int x, out int y, out int cw, out int ch);
-            var icon = YieldIconRules.Crop(px, w, h, x, y, cw, ch);
-            var stamp = C.Stamp(icon, cw, ch, iconPx, rimPx, out int size);
-            for (int n = 1; n <= C.MaxCount; n++) C.PaintCell(sheet, C.Cell(t, n), stamp, size, iconPx, n, s);
+            YieldIconRules.PixelRect(entries[e], w, h, out int x, out int y, out widths[t], out heights[t]);
+            icons[t] = YieldIconRules.Crop(px, w, h, x, y, widths[t], heights[t]);
         }
+        var sheet = C.PaintSheet(icons, widths, heights, s, out int _);
         Console.WriteLine($"      composed in {watch.ElapsedMilliseconds} ms (icon {iconPx} px, rim {rimPx} px, sheet {C.SheetPx} px)");
         Check("the sheet is composed in under 2 seconds", watch.ElapsedMilliseconds < 2000, watch.ElapsedMilliseconds + " ms");
         // over a mid-green ground, so the rim and the transparent parts can be judged by eye

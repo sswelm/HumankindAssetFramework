@@ -1,0 +1,5 @@
+# Written by tools/yield_shader_build.sh --write: what HAF's yield icon shader bundle was built from, and the bundle.
+# tools/check-yield-shader-stamp.sh compares both with the files as they are (a push step).
+source 1013b09c2a82700127db17d4e83d006e94daf13f8211c214508a1caa96de1097
+bundle 63e8d10ec85feef8c806bb7f5ed3d6d589442a0e7f3b486a166bdbe97dcb31f1
+unity 2021.3.1f1

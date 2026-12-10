@@ -128,7 +128,7 @@ namespace HumankindAssetFramework.Tests
 
         [Theory]
         [InlineData(6, 5)]    // fewer own rows than there are yields
-        [InlineData(30, 5)]   // 30 + 35 types do not fit in 6 bits
+        [InlineData(23, 5)]   // 23 + 42 types do not fit in 6 bits
         [InlineData(14, 0)]   // nothing asked
         public void Nothing_is_recoded_when_the_table_or_the_limit_cannot_be_right(int baseTypes, int max)
         {
@@ -157,15 +157,17 @@ namespace HumankindAssetFramework.Tests
                     Assert.True(types.Add(C.ClusterType(Base, y, n)));
                     Assert.True(cells.Add(C.Cell(y, n)));
                 }
-            Assert.Equal(C.TypeCount, types.Count);
+            Assert.Equal(C.ClusterCells, types.Count);
+            Assert.Equal(35, C.ClusterCells);
             Assert.Equal(Base, types.Min());
             Assert.Equal(Base + 34, types.Max());
             Assert.True(types.Max() < C.TypeLimit);
             Assert.Equal(Enumerable.Range(0, 35), cells.OrderBy(c => c));
-            // 29 own rows is the most that leaves room: the largest type is then 63
+            // 22 own rows is the most that leaves room for the 35 clusters and the 7 large icons: the largest
+            // cluster type is then 56 (and the largest of all 63, Tests/YieldShaderRulesTests.cs)
             var edge = Pack(SlotType, new[] { 0, 0, 0, 0, 0, 5, 0 }, 0);
-            Assert.Equal(1, C.Recode(edge, 1, 29, 5));
-            Assert.Equal((63, C.SizeAmount), Slot(edge, 0, 5));
+            Assert.Equal(1, C.Recode(edge, 1, 22, 5));
+            Assert.Equal((56, C.SizeAmount), Slot(edge, 0, 5));
         }
 
         [Fact]
@@ -481,7 +483,7 @@ namespace HumankindAssetFramework.Tests
             Assert.True(one > 1000);
             for (int y = 0; y < C.Yields; y++)
                 for (int n = 1; n <= C.MaxCount; n++) Assert.Equal(one * n, Opaque(sheet, C.Cell(y, n)));
-            // the band between cells and the unused 36th cell: untouched
+            // the band between cells and the cells past the last one: untouched
             var inCell = new bool[C.SheetPx * C.SheetPx];
             for (int cell = 0; cell < C.TypeCount; cell++)
             {
@@ -517,6 +519,8 @@ namespace HumankindAssetFramework.Tests
             Assert.NotEqual(key, C.SheetKey(new C.Settings { Spread = 1f }, 3));
             Assert.NotEqual(key, C.SheetKey(new C.Settings { Spread = C.DefaultSpread + 0.0004f }, 3));   // the file holds four decimals
             Assert.NotEqual(key, C.SheetKey(new C.Settings { Outline = 0f }, 3));
+            Assert.NotEqual(key, C.SheetKey(new C.Settings { BigSize = 0.6f }, 3));   // the large icons are on the sheet too
+            Assert.Equal(key, C.SheetKey(new C.Settings { Shader = true, Stand = 0.3f, NumberSize = 0.5f }, 3));   // the shader's own values: not painted
             Assert.NotEqual(key, C.SheetKey(a, 4));   // other pictures
             // an icon size that gives the same pixels paints the same sheet
             Assert.Equal(key, C.SheetKey(new C.Settings { IconSize = C.DefaultIconSize + 0.0005f }, 3));

@@ -1,0 +1,738 @@
+// HafYieldShaderDrill.cs — builds HAF's yield icon shader into its bundle and draws with it, beside the game's
+// own shader, in a temporary Unity project (tools/yield_shader_build.sh). No game is started: the game's shader
+// is read from the installed game's bundle, and both shaders are given the same made-up particles in the
+// layout the game's kernels write (read from the game's compiled vertex program on 2026-12-10).
+//
+//   -hafYieldShaderOutput <file>   the rows, one a line, and "TOTAL passed N failed M"
+//   -hafYieldShaderBundle <dir>    where the built bundle goes
+//   -hafYieldShaderGame <dir>      the game's install folder ("" = the rows that need the game's shader are SKIPPED)
+//   -hafYieldShaderImages <dir>    optional: PNGs of what was drawn, to look at
+//   -hafYieldShaderIcons <dir>     optional: seven PNGs (Food.png ...) for the look pictures, else plain shapes
+//   -hafYieldShaderUse <file>      the bundle the plugin carries: the shader then comes through the PLUGIN'S OWN
+//                                  loader, from the plugin's own resource ("" = draw with the bundle just built)
+//
+// The plugin's DLL is in the project: its rules paint the real sheet (YieldClusterRules, by reflection: they are
+// internal), and its own code puts the shader on a material and takes it off (YieldIconShader.Swap).
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Reflection;
+using System.Text;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.Experimental.Rendering;
+using UnityEngine.Rendering;
+
+public static class HafYieldShaderDrill
+{
+    const string Folder = "Assets/HafYieldShader/";
+    const string BundleName = "haf_yield_icons.bundle";
+    const string ShaderName = "HAF/YieldIcons";
+    const string GameShaderName = "Amplitude/ParticleRenderFeedback Implementation";
+    const int W = 512, H = 384;
+
+    static readonly StringBuilder report = new StringBuilder();
+    static int passed, failed, skipped;
+    static string imageDir;
+
+    static string Arg(string name)
+    {
+        var a = Environment.GetCommandLineArgs();
+        for (int i = 0; i + 1 < a.Length; i++) if (a[i] == name) return a[i + 1].StartsWith("-haf") || a[i + 1] == "-logFile" ? "" : a[i + 1];
+        return null;
+    }
+
+    static void Row(bool ok, string what, string detail = "")
+    {
+        if (ok) passed++; else failed++;
+        report.AppendLine((ok ? "[PASS] " : "[FAIL] ") + what + (detail.Length > 0 ? " — " + detail : ""));
+    }
+
+    static void Skip(string what, string why) { skipped++; report.AppendLine("[SKIP] " + what + " — " + why); }
+
+    public static void Run()
+    {
+        string output = Arg("-hafYieldShaderOutput");
+        int code = 1;
+        try { Body(); code = failed == 0 ? 0 : 1; }
+        catch (Exception ex) { Row(false, "the drill ran to its end", ex.ToString().Replace("\r", "").Replace("\n", " | ")); }
+        report.AppendLine($"TOTAL passed {passed} failed {failed} skipped {skipped}");
+        File.WriteAllText(output, report.ToString());
+        EditorApplication.Exit(code);
+    }
+
+    // ---- the made-up scene ----
+
+    sealed class Particle
+    {
+        public Vector3 At; public float SizeX = 1.6f, SizeY = 1.6f; public int Cell; public int Amount = 3;
+        public Color32 Tint = new Color32(255, 255, 255, 255); public byte Strength = 255; public int District;
+    }
+
+    sealed class Sheet
+    {
+        public int Size; public byte[] Rgba; public Vector4[] Cells; public Vector4[] Digits = new Vector4[10];
+        public Vector4 Number; public float IconWindow; public float Mark; public float DigitBox = 64f / 85f;
+    }
+
+    // The game's two fixed directions of a yield particle, as its kernel writes them: along the map's z, along its x.
+    const uint UpWord = 0x80008000u, RightWord = 0x8000ffffu;
+    const int TexShift = 8, TexWidth = 1 << TexShift, TexHeight = 32, DataStart = 1024, LayerIndex = 3;
+    static readonly Vector4 EncNearFar = new Vector4(1f, 101f, 0.5f, 1f);
+    static readonly Vector3 EncPos = new Vector3(0f, 50f, 0f);
+
+    static uint[] Words(IList<Particle> ps)
+    {
+        var w = new uint[TexWidth * TexHeight];
+        float inv16 = BitConverter.ToSingle(BitConverter.GetBytes(0x38000080u), 0);
+        float inv24 = BitConverter.ToSingle(BitConverter.GetBytes(0x34000001u), 0);
+        for (int i = 0; i < ps.Count; i++)
+        {
+            var p = ps[i];
+            int at = DataStart + i * 12;
+            w[i * 2] = (uint)at;
+            float push = 2.5f;
+            float far = (EncPos.y - p.At.y) + push;
+            float range = (EncNearFar.y - EncNearFar.x) + push;
+            uint depth = (uint)Mathf.RoundToInt((far - EncNearFar.x) / range / inv24);
+            float nx = p.At.x / (far * EncNearFar.z * EncNearFar.w), ny = p.At.z / (far * EncNearFar.z);
+            uint ex = (uint)Mathf.Clamp(Mathf.RoundToInt((nx + 1f) / inv16), 0, 65535), ey = (uint)Mathf.Clamp(Mathf.RoundToInt((ny + 1f) / inv16), 0, 65535);
+            w[at + 0] = depth & 0x00ffffffu;
+            w[at + 1] = ex | (ey << 16);
+            w[at + 2] = (uint)Mathf.RoundToInt(p.SizeY / 250f * 65535f) << 16;
+            w[at + 3] = (uint)p.Cell | ((uint)p.Tint.a << 24);
+            w[at + 4] = UpWord;
+            w[at + 5] = RightWord;
+            w[at + 6] = p.Tint.r | ((uint)p.Tint.g << 8) | ((uint)p.Tint.b << 16) | ((uint)p.Strength << 24);
+            w[at + 7] = (uint)Mathf.RoundToInt(p.SizeX / 250f * 65535f) << 16;
+            w[at + 8] = (uint)(p.Amount + 100);
+            w[at + 9] = 100u;
+            w[at + 10] = (uint)p.District;
+            w[at + 11] = 0u;
+        }
+        return w;
+    }
+
+    sealed class Scene : IDisposable
+    {
+        public RenderTexture Content; public ComputeBuffer Index, Rects, Raw; public Texture2D SheetTex; public int Count;
+        public void Dispose()
+        {
+            if (Content != null) Content.Release();
+            Index?.Release(); Rects?.Release(); Raw?.Release();
+            if (SheetTex != null) UnityEngine.Object.DestroyImmediate(SheetTex);
+        }
+    }
+
+    static Scene MakeScene(IList<Particle> ps, Sheet sheet, ComputeShader fill)
+    {
+        var s = new Scene { Count = ps.Count };
+        var words = Words(ps);
+        s.Raw = new ComputeBuffer(words.Length, 4);
+        s.Raw.SetData(words);
+        s.Content = new RenderTexture(TexWidth, TexHeight, 0, GraphicsFormat.R32_UInt) { enableRandomWrite = true, filterMode = FilterMode.Point, name = "HafDrillContent" };
+        s.Content.Create();
+        int k = fill.FindKernel("Fill");
+        fill.SetTexture(k, "_Out", s.Content);
+        fill.SetBuffer(k, "_In", s.Raw);
+        fill.SetInt("_Width", TexWidth);
+        fill.Dispatch(k, TexWidth / 8, TexHeight / 8, 1);
+
+        var index = new uint[512];
+        index[LayerIndex * 4 + 256] = 0u;                         // where the layer's particle list starts
+        index[LayerIndex * 4 + 257] = (uint)(ps.Count * 2);        // two entries a particle
+        s.Index = new ComputeBuffer(index.Length, 4);
+        s.Index.SetData(index);
+        s.Rects = new ComputeBuffer(sheet.Cells.Length, 16);
+        s.Rects.SetData(sheet.Cells);
+        s.SheetTex = new Texture2D(sheet.Size, sheet.Size, TextureFormat.RGBA32, false, true) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+        s.SheetTex.LoadRawTextureData(sheet.Rgba);
+        s.SheetTex.Apply(false, false);
+        return s;
+    }
+
+    static MaterialPropertyBlock Block(Scene s, Matrix4x4 clip)
+    {
+        var b = new MaterialPropertyBlock();
+        b.SetInt("_VisualLayerIndex", LayerIndex);                 // SetInt, as the game sets it
+        b.SetTexture("_VisualContent", s.Content);
+        b.SetVector("_VisualContent_TexelInfo", new Vector4(TexShift, TexWidth, TexHeight, 0f));
+        b.SetBuffer("_GlobalIndex", s.Index);
+        b.SetBuffer("_AtlasTexCoords", s.Rects);
+        b.SetVector("_EncodingCamera0NearFarFovAspect", EncNearFar);
+        b.SetVector("_EncodingCamera0Position", EncPos);
+        b.SetVector("_EncodingCamera0XAxis", new Vector4(1f, 0f, 0f, 0f));
+        b.SetVector("_EncodingCamera0YAxis", new Vector4(0f, 0f, 1f, 0f));
+        b.SetVector("_EncodingCamera0ZAxis", new Vector4(0f, -1f, 0f, 0f));
+        b.SetMatrix("_CameraWorldToClipMatrix", clip);
+        return b;
+    }
+
+    /// <summary>The camera the game's map camera is like: looking down at the middle from the south, tilt in degrees below the horizon.</summary>
+    static Matrix4x4 Clip(float tilt, float turn, float distance, bool flipY)
+    {
+        var go = new GameObject("HafDrillCamera");
+        try
+        {
+            var cam = go.AddComponent<Camera>();
+            cam.enabled = false; cam.fieldOfView = 35f; cam.aspect = W / (float)H; cam.nearClipPlane = 0.3f; cam.farClipPlane = 500f;
+            go.transform.rotation = Quaternion.Euler(tilt, turn, 0f);
+            go.transform.position = -(go.transform.forward * distance);
+            return GL.GetGPUProjectionMatrix(cam.projectionMatrix, flipY) * cam.worldToCameraMatrix;
+        }
+        finally { UnityEngine.Object.DestroyImmediate(go); }
+    }
+
+    static Color32[] Draw(Material m, Scene s, Matrix4x4 clip)
+    {
+        var rt = RenderTexture.GetTemporary(W, H, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear);
+        var cb = new CommandBuffer { name = "HafDrill" };
+        cb.SetRenderTarget(rt);
+        cb.ClearRenderTarget(true, true, new Color(0f, 0f, 0f, 0f));
+        cb.DrawProcedural(Matrix4x4.identity, m, 0, MeshTopology.Triangles, 6 * s.Count, 1, Block(s, clip));
+        Graphics.ExecuteCommandBuffer(cb);
+        cb.Release();
+        var was = RenderTexture.active;
+        RenderTexture.active = rt;
+        var tex = new Texture2D(W, H, TextureFormat.RGBA32, false, true);
+        tex.ReadPixels(new Rect(0, 0, W, H), 0, 0);
+        tex.Apply(false, false);
+        RenderTexture.active = was;
+        RenderTexture.ReleaseTemporary(rt);
+        var px = tex.GetPixels32();
+        UnityEngine.Object.DestroyImmediate(tex);
+        return px;
+    }
+
+    // ---- reading what was drawn ----
+
+    static void Save(string name, Color32[] px)
+    {
+        if (string.IsNullOrEmpty(imageDir)) return;
+        // over the green of a map, so what is see-through shows as it would in the game (colours are premultiplied)
+        var shown = new Color32[px.Length];
+        for (int i = 0; i < px.Length; i++)
+        {
+            float rest = 1f - px[i].a / 255f;
+            shown[i] = new Color32((byte)Mathf.Min(255f, px[i].r + 86f * rest), (byte)Mathf.Min(255f, px[i].g + 122f * rest), (byte)Mathf.Min(255f, px[i].b + 70f * rest), 255);
+        }
+        var tex = new Texture2D(W, H, TextureFormat.RGBA32, false);
+        tex.SetPixels32(shown);
+        File.WriteAllBytes(Path.Combine(imageDir, name + ".png"), tex.EncodeToPNG());
+        UnityEngine.Object.DestroyImmediate(tex);
+    }
+
+    static int Covered(Color32[] px) { int n = 0; foreach (var c in px) if (c.a > 0) n++; return n; }
+
+    static string Compare(Color32[] a, Color32[] b, out int worst, out int differing)
+    {
+        worst = 0; differing = 0;
+        for (int i = 0; i < a.Length; i++)
+        {
+            int d = Mathf.Max(Mathf.Max(Mathf.Abs(a[i].r - b[i].r), Mathf.Abs(a[i].g - b[i].g)), Mathf.Max(Mathf.Abs(a[i].b - b[i].b), Mathf.Abs(a[i].a - b[i].a)));
+            if (d > 0) differing++;
+            if (d > worst) worst = d;
+        }
+        return $"{differing} of {a.Length} pixels differ, the largest step {worst} of 255; {Covered(a)} and {Covered(b)} pixels drawn";
+    }
+
+    static bool Box(Color32[] px, out int x0, out int y0, out int x1, out int y1)
+    {
+        x0 = W; y0 = H; x1 = -1; y1 = -1;
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++)
+                if (px[y * W + x].a > 127) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+        return x1 >= 0;
+    }
+
+    static Color32[] FlipRows(Color32[] px)
+    {
+        var o = new Color32[px.Length];
+        for (int y = 0; y < H; y++) Array.Copy(px, y * W, o, (H - 1 - y) * W, W);
+        return o;
+    }
+
+    // ---- a sheet of its own: plain shapes, so a wrong cell or a wrong digit is a wrong picture ----
+
+    const int Grid = 7, CellPx = 256, Gutter = 8, Pitch = CellPx + 2 * Gutter;
+
+    static Vector4 CellRect(int cell)
+    {
+        float s = Grid * Pitch;
+        int x = (cell % Grid) * Pitch + Gutter, y = (cell / Grid) * Pitch + Gutter;
+        return new Vector4(x / s, y / s, (x + CellPx) / s, (y + CellPx) / s);
+    }
+
+    static Sheet PlainSheet()
+    {
+        int size = Grid * Pitch;
+        var sheet = new Sheet { Size = size, Rgba = new byte[size * size * 4], Cells = new Vector4[Grid * Grid], IconWindow = CellPx / (float)size, Mark = 900f, Number = new Vector4(0.5f, 0.3f, 0.4f, 0.68f) };
+        for (int cell = 0; cell < Grid * Grid; cell++)
+        {
+            sheet.Cells[cell] = CellRect(cell);
+            int ox = (cell % Grid) * Pitch + Gutter, oy = (cell / Grid) * Pitch + Gutter;
+            var tint = Color.HSVToRGB((cell * 0.137f) % 1f, 0.75f, 1f);
+            for (int y = 0; y < CellPx; y++)
+                for (int x = 0; x < CellPx; x++)
+                {
+                    float dx = x + 0.5f - CellPx / 2f, dy = y + 0.5f - CellPx / 2f;
+                    float d = Mathf.Sqrt(dx * dx + dy * dy);
+                    float a = Mathf.Clamp01(CellPx * 0.42f - d);                    // a disc with a soft edge of one pixel
+                    bool notch = y > CellPx * 0.72f && Mathf.Abs(dx) < CellPx * 0.06f;   // a notch at the top: which way is up
+                    bool frame = x < 3 || y < 3 || x >= CellPx - 3 || y >= CellPx - 3;      // the cell's own edge
+                    int o = ((oy + y) * size + ox + x) * 4;
+                    Color c = notch ? Color.black : tint;
+                    if (frame) { c = Color.white; a = 0.5f; }
+                    sheet.Rgba[o] = (byte)(c.r * 255f); sheet.Rgba[o + 1] = (byte)(c.g * 255f); sheet.Rgba[o + 2] = (byte)(c.b * 255f); sheet.Rgba[o + 3] = (byte)(a * 255f);
+                }
+        }
+        // the digits: one cell, four boxes a row; digit d is d + 1 white bars on black
+        int digitCell = Grid * Grid - 1;
+        var r = CellRect(digitCell);
+        int dox = (digitCell % Grid) * Pitch + Gutter, doy = (digitCell / Grid) * Pitch + Gutter;
+        for (int d = 0; d < 10; d++)
+        {
+            int bx = (d % 4) * 64, by = (d / 4) * 85;
+            sheet.Digits[d] = new Vector4(r.x + bx / (float)size, r.y + by / (float)size, r.x + (bx + 64) / (float)size, r.y + (by + 85) / (float)size);
+            for (int y = 0; y < 85; y++)
+                for (int x = 0; x < 64; x++)
+                {
+                    int o = ((doy + by + y) * size + dox + bx + x) * 4;
+                    bool bar = y < (d + 1) * 8 && (y / 4) % 2 == 0 && x > 6 && x < 58;
+                    byte v = bar ? (byte)255 : (byte)0;
+                    sheet.Rgba[o] = v; sheet.Rgba[o + 1] = v; sheet.Rgba[o + 2] = v; sheet.Rgba[o + 3] = 255;
+                }
+        }
+        return sheet;
+    }
+
+    // ---- the plugin's own rules and loader ----
+
+    const BindingFlags Any = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+
+    static Type PluginType(string name)
+    {
+        foreach (var a in AppDomain.CurrentDomain.GetAssemblies())
+            if (a.GetName().Name == "HumankindAssetFramework") return a.GetType("HumankindAssetFramework." + name, true);
+        throw new Exception("the plugin's assembly is not in the project");
+    }
+
+    static object Rules(string method, params object[] args) => PluginType("YieldClusterRules").GetMethod(method, Any).Invoke(null, args);
+    static T RulesConst<T>(string name) => (T)PluginType("YieldClusterRules").GetField(name, Any).GetRawConstantValue();
+
+    static Vector4 Rect(string method, int index)
+    {
+        var args = new object[] { index, 0f, 0f, 0f, 0f };
+        Rules(method, args);
+        return new Vector4((float)args[1], (float)args[2], (float)args[3], (float)args[4]);
+    }
+
+    static readonly string[] YieldNames = { "Food", "Industry", "Money", "Science", "Influence", "PublicOrder", "Faith" };
+
+    // A picture as a paint tool writes one: a shape with soft edges on nothing. Rows from the bottom.
+    static byte[] PlainIcon(int yield, int size)
+    {
+        var px = new byte[size * size * 4];
+        var tint = Color.HSVToRGB(yield / 7f, 0.7f, 0.95f);
+        for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                float dx = x + 0.5f - size / 2f, dy = y + 0.5f - size / 2f;
+                float edge = yield % 2 == 0 ? Mathf.Sqrt(dx * dx + dy * dy) : Mathf.Max(Mathf.Abs(dx), Mathf.Abs(dy)) * 1.1f;
+                float a = Mathf.Clamp01(size * 0.46f - edge);
+                float shade = 0.75f + 0.25f * (y / (float)size);
+                int o = (y * size + x) * 4;
+                px[o] = (byte)(tint.r * shade * 255f); px[o + 1] = (byte)(tint.g * shade * 255f); px[o + 2] = (byte)(tint.b * shade * 255f); px[o + 3] = (byte)(a * 255f);
+            }
+        return px;
+    }
+
+    /// <summary>The sheet as the plugin paints it for the game, with what the plugin gives the shader about it.</summary>
+    static Sheet RealSheet(string iconDir, out string line)
+    {
+        var icons = new byte[7][]; var widths = new int[7]; var heights = new int[7];
+        int read = 0;
+        for (int t = 0; t < 7; t++)
+        {
+            string file = string.IsNullOrEmpty(iconDir) ? "" : Path.Combine(iconDir, YieldNames[t] + ".png");
+            if (file.Length > 0 && File.Exists(file))
+            {
+                var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false, true);
+                if (tex.LoadImage(File.ReadAllBytes(file)))
+                {
+                    var c = tex.GetPixels32();
+                    icons[t] = new byte[c.Length * 4];
+                    for (int i = 0; i < c.Length; i++) { icons[t][i * 4] = c[i].r; icons[t][i * 4 + 1] = c[i].g; icons[t][i * 4 + 2] = c[i].b; icons[t][i * 4 + 3] = c[i].a; }
+                    widths[t] = tex.width; heights[t] = tex.height; read++;
+                }
+                UnityEngine.Object.DestroyImmediate(tex);
+            }
+            if (icons[t] == null) { icons[t] = PlainIcon(t, 128); widths[t] = 128; heights[t] = 128; }
+        }
+        var settings = Activator.CreateInstance(PluginType("YieldClusterRules+Settings"), true);
+        var paint = new object[] { icons, widths, heights, settings, -1 };
+        var rgba = Rules("PaintSheet", paint) as byte[];
+        int size = RulesConst<int>("SheetPx"), types = RulesConst<int>("TypeCount");
+        line = rgba == null ? "no sheet, yield " + paint[4] : $"{size} px, {types} cells and the digits, {read} of 7 pictures from files";
+        if (rgba == null) return null;
+        var sheet = new Sheet { Size = size, Rgba = rgba, Cells = new Vector4[types], IconWindow = RulesConst<float>("IconSizeLook"), Mark = RulesConst<int>("Mark"), DigitBox = RulesConst<float>("DigitBoxAspect") };
+        for (int cell = 0; cell < types; cell++) sheet.Cells[cell] = Rect("CellUv", cell);
+        for (int d = 0; d < 10; d++) sheet.Digits[d] = Rect("DigitUv", d);
+        var place = new object[] { settings, 0f, 0f, 0f, 0f };
+        Rules("NumberPlace", place);
+        sheet.Number = new Vector4((float)place[1], (float)place[2], (float)place[3], (float)place[4]);
+        return sheet;
+    }
+
+    static int ClusterCell(int yield, int count) => (int)Rules("Cell", yield, count);
+    static int BigCell(int yield) => (int)Rules("BigCell", yield);
+
+    // Three tiles of a map, their yields in the ring the game's kernel lays them in (radius 1 + n/7 for n yields).
+    static List<Particle> Tiles(int mark)
+    {
+        var ps = new List<Particle>();
+        var tiles = new[]
+        {
+            new[] { 0, 2, 1, 3, 2, 12 },             // food 2, industry 3, money 12
+            new[] { 0, 5, 3, 1, 6, 7, 4, 104 },      // food 5, science 1, faith 7, influence 104
+            new[] { 1, 4, 0, 28 },                   // industry 4, food 28
+        };
+        for (int t = 0; t < tiles.Length; t++)
+        {
+            int n = tiles[t].Length / 2;
+            float radius = 1f + n / 7f;
+            for (int i = 0; i < n; i++)
+            {
+                int yield = tiles[t][i * 2], amount = tiles[t][i * 2 + 1];
+                float a = Mathf.PI / 2f + i * Mathf.PI * 2f / n;
+                bool cluster = amount <= 5;
+                float sizeOf = 1.6f * (1f - Mathf.Exp(-1.038741f * (cluster ? mark : amount)));
+                ps.Add(new Particle
+                {
+                    At = new Vector3((t - 1) * 6.9f + Mathf.Cos(a) * radius, 0f, Mathf.Sin(a) * radius),
+                    Cell = cluster ? ClusterCell(yield, amount) : BigCell(yield), Amount = cluster ? mark : amount, SizeX = sizeOf, SizeY = sizeOf,
+                });
+            }
+        }
+        return ps;
+    }
+
+    static string Sha(byte[] bytes)
+    {
+        using (var sha = System.Security.Cryptography.SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant();
+    }
+
+    static List<Particle> Ring()
+    {
+        var ps = new List<Particle>();
+        // a tile's worth and more: sizes, tints and amounts the kernel would write, around the middle
+        for (int i = 0; i < 9; i++)
+        {
+            float a = i * Mathf.PI * 2f / 9f;
+            ps.Add(new Particle
+            {
+                At = new Vector3(Mathf.Cos(a) * 5.2f, 0.4f * (i % 3), Mathf.Sin(a) * 4.1f), Cell = (i * 5) % 35, Amount = 1 + i,
+                SizeX = 1.6f * (1f - Mathf.Exp(-1.038741f * (1 + i))), SizeY = 1.6f * (1f - Mathf.Exp(-1.038741f * (1 + i))),
+                Tint = new Color32((byte)(255 - i * 9), 255, (byte)(200 + i * 5), (byte)(255 - i * 20)), Strength = (byte)(255 - i * 6),
+            });
+        }
+        ps.Add(new Particle { At = new Vector3(0f, 0f, 0f), Cell = 7, Amount = 4 });
+        ps.Add(new Particle { At = new Vector3(1.9f, 0f, 0.3f), Cell = 8, Amount = 0 });          // no amount: not drawn
+        return ps;
+    }
+
+    // ---- the drill ----
+
+    static void Body()
+    {
+        string bundleDir = Arg("-hafYieldShaderBundle");
+        string gameDir = Arg("-hafYieldShaderGame") ?? "";
+        string use = Arg("-hafYieldShaderUse") ?? "";
+        string iconDir = Arg("-hafYieldShaderIcons") ?? "";
+        imageDir = Arg("-hafYieldShaderImages");
+        if (!string.IsNullOrEmpty(imageDir)) Directory.CreateDirectory(imageDir);
+        report.AppendLine($"graphics: {SystemInfo.graphicsDeviceType} on {SystemInfo.graphicsDeviceName}; Unity {Application.unityVersion}");
+        if (SystemInfo.graphicsDeviceType != GraphicsDeviceType.Direct3D11) { Row(false, "the editor runs on Direct3D 11 (the game's own)", SystemInfo.graphicsDeviceType.ToString()); return; }
+
+        // 1. build
+        AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+        var source = AssetDatabase.LoadAssetAtPath<Shader>(Folder + "HafYieldIcons.shader");
+        var fill = AssetDatabase.LoadAssetAtPath<ComputeShader>(Folder + "HafFill.compute");
+        string messages = "";
+        if (source != null) foreach (var m in ShaderUtil.GetShaderMessages(source)) messages += $"{m.severity}: {m.message} ({m.file}:{m.line}) ";
+        Row(source != null && !ShaderUtil.ShaderHasError(source), "the shader's source compiles", messages);
+        Row(messages.Length == 0, "without a warning", messages);
+        if (source == null || fill == null) return;
+        Directory.CreateDirectory(bundleDir);
+        var build = new AssetBundleBuild { assetBundleName = BundleName, assetNames = new[] { Folder + "HafYieldIcons.shader" } };
+        var manifest = BuildPipeline.BuildAssetBundles(bundleDir, new[] { build }, BuildAssetBundleOptions.ChunkBasedCompression | BuildAssetBundleOptions.StrictMode, BuildTarget.StandaloneWindows64);
+        string bundlePath = Path.Combine(bundleDir, BundleName);
+        Row(manifest != null && File.Exists(bundlePath), "the bundle is built", File.Exists(bundlePath) ? new FileInfo(bundlePath).Length + " bytes" : "no file");
+        if (!File.Exists(bundlePath)) return;
+
+        // 2. the shader, the way the game gets it
+        var loaderType = PluginType("YieldIconShader");
+        Shader haf = null;
+        AssetBundle bundle = null;
+        if (use.Length > 0)
+        {
+            // the bundle the plugin carries, through the plugin's own loader
+            var carried = loaderType.GetMethod("Read", Any).Invoke(null, null) as byte[];
+            Row(carried != null && Sha(carried) == Sha(File.ReadAllBytes(use)), "the plugin carries the bundle in Patches/Resources", carried == null ? "no resource in the DLL" : carried.Length + " bytes");
+            var ready = new object[] { null };
+            bool ok = (bool)loaderType.GetMethod("Ready", Any).Invoke(null, ready);
+            haf = loaderType.GetProperty("Shader", Any).GetValue(null) as Shader;
+            Row(ok && haf != null && haf.isSupported, "the plugin's own loader gives the shader from it, and this graphics card supports it", ok ? "" : "refused: " + ready[0]);
+            bool same = carried != null && Sha(carried) == Sha(File.ReadAllBytes(bundlePath));
+            report.AppendLine("      a build from the source now is " + (same ? "byte for byte the bundle the plugin carries" : "not byte for byte the carried bundle (the stamp holds the source it was built from)"));
+        }
+        else
+        {
+            // a new build: read from memory by the shader's name, as the plugin's loader does, and handed to the plugin
+            bundle = AssetBundle.LoadFromMemory(File.ReadAllBytes(bundlePath));
+            Row(bundle != null, "the new bundle is read from memory");
+            if (bundle != null) foreach (var s in bundle.LoadAllAssets<Shader>()) if (s.name == ShaderName) haf = s;
+            Row(haf != null && haf.isSupported, "it gives the shader, and this graphics card supports it", haf == null ? "not in the bundle" : "isSupported " + haf.isSupported);
+            if (haf != null)
+            {
+                loaderType.GetField("shader", Any).SetValue(null, haf);
+                loaderType.GetField("tried", Any).SetValue(null, true);
+                loaderType.GetField("markId", Any).SetValue(null, Shader.PropertyToID("_HafMark"));
+            }
+        }
+        if (haf == null) return;
+        Row(haf.passCount == 1, "one pass, as the game's (the game draws pass 0)", haf.passCount.ToString());
+
+        var sheet = PlainSheet();
+        var ring = Ring();
+        var views = new[] { Clip(50f, 0f, 30f, true), Clip(30f, 25f, 34f, true), Clip(78f, -140f, 26f, false) };
+        string[] viewNames = { "tilt 50", "tilt 30 turned 25", "tilt 78 turned -140, rows the other way up" };
+
+        var exact = new Material(haf); exact.EnableKeyword("HAF_EXACT");
+        var own = new Material(haf);
+        foreach (var m in new[] { exact, own })
+        {
+            m.SetFloat("_IconSize", sheet.IconWindow); m.SetFloat("_IconAltitude", 0.08f);
+            m.SetFloat("_HafStand", 0f); m.SetFloat("_HafMark", sheet.Mark); m.SetVector("_HafNumber", sheet.Number); m.SetVectorArray("_HafDigits", sheet.Digits); m.SetFloat("_HafDigitBox", sheet.DigitBox);
+        }
+
+        using (var scene = MakeScene(ring, sheet, fill))
+        {
+            exact.SetTexture("_MainTex", scene.SheetTex); own.SetTexture("_MainTex", scene.SheetTex);
+
+            // 3. against the game's own shader
+            Shader game = null;
+            AssetBundle gameBundle = null;
+            string gamePath = gameDir.Length > 0 ? Path.Combine(gameDir, "AssetBundles/InstancingAndFx/instancingandfx.assetbundle") : "";
+            if (gamePath.Length > 0 && File.Exists(gamePath))
+            {
+                gameBundle = AssetBundle.LoadFromFile(gamePath);
+                // the shader is no named asset of that bundle: it comes in with what names it
+                int named = 0, shaders = 0;
+                if (gameBundle != null)
+                {
+                    named = gameBundle.LoadAllAssets().Length;
+                    foreach (var s in Resources.FindObjectsOfTypeAll<Shader>()) { shaders++; if (s.name == GameShaderName) game = s; }
+                }
+                report.AppendLine($"      the game's bundle: {(gameBundle == null ? "not read" : named + " named assets")}, {shaders} shaders in memory, '{GameShaderName}' {(game != null ? "found" : "NOT found")}");
+            }
+            if (game == null) Skip("HAF's exact variant draws what the game's shader draws, and the plugin's swap on the game's material", gamePath.Length == 0 ? "no game folder given" : "the game's shader was not found in " + gamePath);
+            else
+            {
+                var theirs = new Material(game); theirs.EnableKeyword("ICON");
+                theirs.SetTexture("_MainTex", scene.SheetTex); theirs.SetFloat("_IconSize", sheet.IconWindow); theirs.SetFloat("_IconAltitude", 0.08f);
+                for (int v = 0; v < views.Length; v++)
+                {
+                    var a = Draw(theirs, scene, views[v]);
+                    var b = Draw(exact, scene, views[v]);
+                    Save("game_" + v, a); Save("exact_" + v, b);
+                    string line = Compare(a, b, out int worst, out int differing);
+                    Row(Covered(a) > 2000, $"the game's shader draws the made-up particles ({viewNames[v]})", Covered(a) + " pixels");
+                    Row(worst <= 1 && Covered(a) > 2000, $"HAF's exact variant draws what the game's shader draws ({viewNames[v]})", line);
+                }
+                // a narrower window, as the restyle sets one: the other branch of the icon program
+                theirs.SetFloat("_IconSize", sheet.IconWindow * 0.6f); exact.SetFloat("_IconSize", sheet.IconWindow * 0.6f);
+                {
+                    var a = Draw(theirs, scene, views[0]); var b = Draw(exact, scene, views[0]);
+                    string line = Compare(a, b, out int worst, out int _);
+                    Row(worst <= 1 && Covered(a) > 500, "the same with a narrower icon window", line);
+                }
+                exact.SetFloat("_IconSize", sheet.IconWindow);
+
+                // the plugin's own swap: HAF's shader on the game's material, and off again
+                theirs.SetFloat("_IconSize", sheet.IconWindow);
+                var before = Draw(theirs, scene, views[0]);
+                var swap = loaderType.GetMethod("Swap", Any);
+                bool on = (bool)swap.Invoke(null, new object[] { theirs, haf });
+                theirs.SetFloat("_HafStand", 0f); theirs.SetFloat("_HafMark", sheet.Mark); theirs.SetVector("_HafNumber", sheet.Number); theirs.SetVectorArray("_HafDigits", sheet.Digits); theirs.SetFloat("_HafDigitBox", sheet.DigitBox);
+                var during = Draw(theirs, scene, views[0]);
+                Row(on && theirs.shader == haf && Covered(during) > 2000, "the plugin puts HAF's shader on the game's material, and it draws", Covered(during) + " pixels");
+                bool stillOn = (bool)swap.Invoke(null, new object[] { theirs, null });
+                var after = Draw(theirs, scene, views[0]);
+                string swapLine = Compare(before, after, out int swapWorst, out int _);
+                Row(!stillOn && theirs.shader == game && swapWorst == 0, "and takes it off again: the game's shader draws what it drew before, the icon pass's keyword still on", swapLine + "; keywords " + string.Join(" ", theirs.shaderKeywords));
+                UnityEngine.Object.DestroyImmediate(theirs);
+            }
+
+            // 4. HAF's own variant, flat: the same places as the exact one, the edges not darkened
+            {
+                // every amount a cluster cell for this one (no number), as the exact variant knows no number
+                own.SetFloat("_HafMark", 0f);
+                var a = Draw(exact, scene, views[0]);
+                var b = Draw(own, scene, views[0]);
+                own.SetFloat("_HafMark", sheet.Mark);
+                Save("own_flat", b);
+                int solid = 0, solidOff = 0, lost = 0, gained = 0, darker = 0, brighter = 0;
+                string firstOff = "";
+                for (int i = 0; i < a.Length; i++)
+                {
+                    int sa = a[i].r + a[i].g + a[i].b, sb = b[i].r + b[i].g + b[i].b;
+                    // The ring's tints fade, so "solid" is not alpha 255: a pixel inside a shape is one whose eight
+                    // neighbours hold its own alpha and its own colour (no edge of cover or of colour nearby).
+                    bool inside = a[i].a > 0 && i % W > 0 && i % W < W - 1 && i >= W && i < a.Length - W;
+                    for (int dy = -1; dy <= 1 && inside; dy++)
+                        for (int dx = -1; dx <= 1 && inside; dx++)
+                        {
+                            var n = a[i + dy * W + dx];
+                            inside = n.a == a[i].a && n.r == a[i].r && n.g == a[i].g && n.b == a[i].b;
+                        }
+                    if (inside) { solid++; if (Mathf.Abs(b[i].a - a[i].a) > 1 || Mathf.Abs(sa - sb) > 3) { solidOff++; if (firstOff.Length == 0) firstOff = $"pixel {i % W},{i / W}: the game {a[i]}, HAF {b[i]}"; } }
+                    if (a[i].a > 0 && b[i].a == 0) lost++;
+                    if (a[i].a == 0 && b[i].a > 0) gained++;     // the game draws a pixel only when its MIDDLE is in the cell; ours takes every sample for itself
+                    if (sb + 3 < sa) darker++; else if (sb > sa + 3) brighter++;
+                }
+                Row(solid > 1000 && solidOff == 0 && lost == 0, "HAF's own variant, flat: inside every shape the game's pixel, and no pixel the game draws is left out", $"{solid} pixels inside shapes, {solidOff} off, {lost} left out, {gained} more along the cells' edges. {firstOff}");
+                Row(brighter > 300 && darker * 20 < brighter, "and its soft edges are brighter than the game's (the game multiplies an averaged colour by an averaged alpha)", $"{brighter} brighter, {darker} darker");
+            }
+        }
+
+        // 5. standing: one particle, a cell that is a disc
+        var one = new List<Particle> { new Particle { At = new Vector3(0f, 0f, 0f), Cell = 3, Amount = 900 } };
+        using (var scene = MakeScene(one, sheet, fill))
+        {
+            own.SetTexture("_MainTex", scene.SheetTex);
+            var view = Clip(40f, 30f, 18f, true);
+            own.SetFloat("_HafStand", 0f); var flat = Draw(own, scene, view);
+            own.SetFloat("_HafStand", 1f); var up = Draw(own, scene, view);
+            own.SetFloat("_HafStand", 0.5f); var half = Draw(own, scene, view);
+            Save("stand_0", flat); Save("stand_1", up); Save("stand_half", half);
+            bool f = Box(flat, out int fx0, out int fy0, out int fx1, out int fy1), u = Box(up, out int ux0, out int uy0, out int ux1, out int uy1), hb = Box(half, out int hx0, out int hy0, out int hx1, out int hy1);
+            Row(f && u && hb, "a particle is drawn flat, half way and standing");
+            if (f && u && hb)
+            {
+                float uw = ux1 - ux0 + 1, uh = uy1 - uy0 + 1, fh = fy1 - fy0 + 1, hh = hy1 - hy0 + 1;
+                Row(Mathf.Abs(uw - uh) <= 2f, "standing, the disc is round on the screen (it faces the camera)", $"{uw} by {uh} pixels");
+                Row(fh < uh * 0.8f, "flat, it is seen from the side: lower than wide", $"flat {fx1 - fx0 + 1} by {fh}");
+                Row(hh > fh + 2f && hh < uh - 2f, "half way is between the two", $"heights {fh}, {hh}, {uh}");
+                float fcx = (fx0 + fx1) / 2f, fcy = (fy0 + fy1) / 2f, ucx = (ux0 + ux1) / 2f, ucy = (uy0 + uy1) / 2f;
+                Row(Mathf.Abs(fcx - ucx) <= 2f && Mathf.Abs(fcy - ucy) <= 2f, "and it stands where it lay", $"middle {fcx},{fcy} flat, {ucx},{ucy} standing");
+                // the notch at the disc's top is at the top of the screen
+                int dark = 0, darkLow = 0;
+                for (int y = uy0; y <= uy1; y++)
+                    for (int x = ux0; x <= ux1; x++)
+                    {
+                        var c = up[y * W + x];
+                        if (c.a > 200 && c.r + c.g + c.b < 60) { if (y > (uy0 + uy1) / 2) dark++; else darkLow++; }
+                    }
+                Row(dark > 20 && darkLow == 0, "its top is at the top of the screen", $"{dark} notch pixels in the upper half, {darkLow} in the lower");
+            }
+            // the same camera with the rows of its matrix flipped (a render target the other way up): the same picture, upside down
+            own.SetFloat("_HafStand", 1f);
+            var flipped = Draw(own, scene, Clip(40f, 30f, 18f, false));
+            // the same picture, upside down; the samples inside a pixel are taken the other way round, so an edge
+            // pixel may differ by a part of one step of cover, a body pixel not at all
+            string line = Compare(up, FlipRows(flipped), out int worst, out int _);
+            bool fb = Box(FlipRows(flipped), out int bx0, out int by0, out int bx1, out int by1);
+            Row(fb && worst <= 64 && Mathf.Abs(bx0 - ux0) <= 1 && Mathf.Abs(bx1 - ux1) <= 1 && Mathf.Abs(by0 - uy0) <= 1 && Mathf.Abs(by1 - uy1) <= 1, "a camera matrix with its rows the other way up stands the icon the same way up", line);
+            // and looked at from the other side of the map
+            var back = Draw(own, scene, Clip(40f, 210f, 18f, true));
+            Save("stand_from_north", back);
+            line = Compare(up, back, out worst, out int _);
+            bool bb = Box(back, out int kx0, out int ky0, out int kx1, out int ky1);
+            Row(bb && worst <= 24 && Mathf.Abs(kx0 - ux0) <= 1 && Mathf.Abs(kx1 - ux1) <= 1 && Mathf.Abs(ky0 - uy0) <= 1 && Mathf.Abs(ky1 - uy1) <= 1, "from the far side of the map it looks the same: it turns with the camera", line);
+        }
+
+        // 6. the number
+        var amounts = new List<Particle>();
+        int[] shown = { 7, 12, 345, 900 };
+        for (int i = 0; i < shown.Length; i++) amounts.Add(new Particle { At = new Vector3(-4.5f + i * 3f, 0f, 0f), Cell = 10 + i, Amount = shown[i] });
+        using (var scene = MakeScene(amounts, sheet, fill))
+        {
+            own.SetTexture("_MainTex", scene.SheetTex);
+            own.SetFloat("_HafStand", 1f);
+            var view = Clip(45f, 0f, 14f, true);
+            var with = Draw(own, scene, view);
+            own.SetVector("_HafNumber", new Vector4(0.5f, 0.3f, 0f, 0.68f));
+            var without = Draw(own, scene, view);
+            own.SetVector("_HafNumber", sheet.Number);
+            Save("numbers", with); Save("numbers_off", without);
+            // per particle: the columns of the screen it covers, and how many pixels the number changed there
+            var changed = new int[shown.Length];
+            for (int y = 0; y < H; y++)
+                for (int x = 0; x < W; x++)
+                {
+                    var a = with[y * W + x]; var b = without[y * W + x];
+                    if (Mathf.Abs(a.r - b.r) + Mathf.Abs(a.g - b.g) + Mathf.Abs(a.b - b.b) + Mathf.Abs(a.a - b.a) > 8) changed[Mathf.Clamp(x * shown.Length / W, 0, shown.Length - 1)]++;
+                }
+            Row(changed[0] > 30 && changed[1] > changed[0] && changed[2] > changed[1], "an amount is written over its icon, wider with every digit", $"pixels changed by the number: {changed[0]}, {changed[1]}, {changed[2]}");
+            Row(changed[3] == 0, "a cluster cell (the amount is the mark) gets no number", changed[3] + " pixels");
+        }
+
+        // 7. the plugin's own sheet: what the game will be given
+        var real = RealSheet(iconDir, out string sheetLine);
+        Row(real != null, "the plugin's rules paint the sheet HAF's shader draws from", sheetLine);
+        if (real != null)
+        {
+            own.SetFloat("_HafMark", real.Mark); own.SetVector("_HafNumber", real.Number); own.SetVectorArray("_HafDigits", real.Digits); own.SetFloat("_HafDigitBox", real.DigitBox);
+            // every digit: ten amounts of one yield, one particle each time, close up
+            var pictures = new List<Color32[]>();
+            var whites = new int[10];
+            int ex0 = W, ex1 = -1, ey0 = H, ey1 = -1;
+            for (int d = 0; d < 10; d++)
+            {
+                var single = new List<Particle> { new Particle { At = Vector3.zero, Cell = BigCell(2), Amount = d == 0 ? 10 : d } };
+                using (var scene = MakeScene(single, real, fill))
+                {
+                    own.SetTexture("_MainTex", scene.SheetTex); own.SetFloat("_HafStand", 1f);
+                    var px = Draw(own, scene, Clip(45f, 0f, 7f, true));
+                    foreach (var c in px) if (c.a == 255 && c.r > 235 && c.g > 235 && c.b > 235) whites[d]++;
+                    pictures.Add(px);
+                    if (d == 8)
+                    {
+                        Save("digit_8", px);
+                        // the 8's white strokes, as wide and as tall as the plugin drew them (the plain icon under it is not white)
+                        for (int y = 0; y < H; y++)
+                            for (int x = 0; x < W; x++)
+                            {
+                                var c = px[y * W + x];
+                                if (c.a == 255 && c.r > 235 && c.g > 235 && c.b > 235) { if (x < ex0) ex0 = x; if (x > ex1) ex1 = x; if (y < ey0) ey0 = y; if (y > ey1) ey1 = y; }
+                            }
+                    }
+                }
+            }
+            int alike = 0;
+            for (int i = 0; i < 10; i++) for (int j = i + 1; j < 10; j++) { Compare(pictures[i], pictures[j], out int w, out int _); if (w < 40) alike++; }
+            Row(alike == 0, "ten amounts, ten different pictures: every digit has its own place on the sheet", alike + " pairs alike");
+            Row(whites[8] > whites[1] + 150 && whites[1] > 150, "the digits are the plugin's: an 8 has more white than a 1", $"white pixels: 1 = {whites[1]}, 8 = {whites[8]}, 10 = {whites[0]}");
+            // the 8 as drawn in its picture: strokes 0.13 of the height, two rings 0.38 wide and 0.80 tall together, at 0.85
+            float shape = ex1 >= 0 ? (ex1 - ex0 + 1) / (float)(ey1 - ey0 + 1) : 0f;
+            Row(shape > 0.50f && shape < 0.62f, "a digit keeps its own proportions on the map (an 8 is 0.56 as wide as tall)", $"{ex1 - ex0 + 1} by {ey1 - ey0 + 1} pixels, {shape.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)}");
+
+            // the look: three tiles, flat and standing, for a person to judge
+            using (var scene = MakeScene(Tiles((int)real.Mark), real, fill))
+            {
+                own.SetTexture("_MainTex", scene.SheetTex);
+                own.SetFloat("_HafStand", 0f); var flat = Draw(own, scene, Clip(50f, 0f, 24f, true));
+                own.SetFloat("_HafStand", 1f); var up = Draw(own, scene, Clip(50f, 0f, 24f, true));
+                var low = Draw(own, scene, Clip(30f, 20f, 24f, true));
+                own.SetFloat("_HafStand", 0.5f); var lean = Draw(own, scene, Clip(50f, 0f, 24f, true));
+                Save("look_flat", flat); Save("look_standing", up); Save("look_standing_low_camera", low); Save("look_leaning", lean);
+                Row(Covered(flat) > 3000 && Covered(up) > Covered(flat), "three tiles' yields are drawn, and standing they cover more of the screen than lying", $"{Covered(flat)} pixels flat, {Covered(up)} standing");
+            }
+        }
+
+        UnityEngine.Object.DestroyImmediate(exact); UnityEngine.Object.DestroyImmediate(own);
+        if (bundle != null) bundle.Unload(true);
+    }
+}

@@ -219,7 +219,10 @@ or cannot write its output stops with an error instead.
   **Yield icons**) with the map following each slider; saved to `haf_yield_icons.json`. Switched off it leaves
   nothing on the game's materials. **Small amounts as icons (2026-12-10, NOT yet seen in the game):** a box in the
   same dialog shows an amount of 1 to 5 as that many icons without a number, the way Civilization VI does; a larger
-  amount keeps the one icon with its number. Full detail: [Yield-Icons.md](Yield-Icons.md).
+  amount keeps the one icon with its number. **HAF's own shader (2026-12-10, NOT yet seen in the game):** one more
+  box draws those icons with a shader of HAF's own in place of the game's: they can stand up and face the camera,
+  and a larger amount becomes one large icon with its number written over it, in the same style. Direct3D 11 only.
+  Full detail: [Yield-Icons.md](Yield-Icons.md).
 - **Add a model = bake it.** The Factory writes the registry; the plugin picks it up on next launch.
 - **The registry can't be lost.** Atomic writes (no truncation on an interrupted save), a corrupt-file guard (an
   unparseable registry is copied aside and never overwritten), and a **git-tracked versioned backup with

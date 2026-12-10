@@ -10,6 +10,37 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **HAF's own shader for the tile yield icons: icons that stand up, and a larger amount in the same style
+  (2026-12-10). NOT yet seen in the game.** The third step of the Discord request below. HAF's first shader.
+  - **Why a shader.** The game's kernel writes two fixed directions along the map into every yield particle, and
+    the game's vertex program spans the icon along them: the icons lie flat, and nothing a plugin can set changes
+    that. The same program gives no way to leave the number off one icon, which is why the larger amounts stayed
+    the game's own at the second step.
+  - **What HAF now does.** One more box in the Yield icons dialog. The icons of HAF's own layer are then drawn by
+    `shaders/HafYieldIcons.shader`: **Stand up** runs from flat on the ground to facing the camera, turning with
+    it; an amount above the cluster limit becomes one large icon with its number written over it, on HAF's layer
+    (seven more icon types, the amount kept in the slot); soft edges are no longer darkened. Losses and the
+    district placement preview stay the game's. Direct3D 11 only; on anything else, or when the shader does not
+    load, the dialog says so and the game's shader goes on drawing.
+  - **How a plugin ships a shader.** A game cannot compile one. `tools/yield_shader_build.sh --write` builds the
+    source with a Unity 2021.3 editor (the game's own version) into an asset bundle of 20 KB that the DLL carries
+    as a resource. A push step holds the bundle to the source (`tools/check-yield-shader-stamp.sh`), since the
+    push starts no Unity.
+  - **The shader is the game's own, rebuilt.** Its vertex and icon programs were written from the compiled code
+    of `Amplitude/ParticleRenderFeedback Implementation`, every input bound by the name the game sets. The build
+    script draws with it beside the game's own shader, read from the installed game, on the same made-up
+    particles: with HAF's additions compiled out, 0 of 196,608 pixels differ in each of three camera views.
+  - **What that comparison found.** The first port unpacked a particle's direction with two terms swapped. The
+    instruction counts of the two compiled programs matched and the Direct3D compiler was content; drawn beside
+    the game's shader, every flat icon lay on its edge. Fixed before anything else was built on it.
+  - **And what it did not find.** The shader squeezed each digit to two thirds of its width, and all 31 rows
+    passed: none measured a digit's shape. Found by reading the diff; row 32 measures an 8.
+  - **The digits** are strokes drawn in code, white with the clusters' dark rim: no font file is shipped.
+  - **Not verified, and how it would show.** The game hands its shader its inputs through a property block and
+    globals; HAF's shader declares the same names and types, read from the game shader's own parameter table,
+    but only the game can show that every one arrives. If one does not, HAF's layer draws nothing or draws in
+    the wrong place while the **Shader** line says "on": untick the box and the game's shader draws again.
+    Guide: [docs/Yield-Icons.md](docs/Yield-Icons.md#hafs-own-shader).
 - **Small tile yield amounts as that many icons, the Civilization VI way (2026-12-10). NOT yet seen in the game.**
   The second step of the Discord request below: 3 food as three food icons and no number.
   - **What stood in the way, read from the game's files.** The kernel makes one particle per yield and nothing in

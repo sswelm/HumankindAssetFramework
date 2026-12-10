@@ -130,6 +130,20 @@ namespace HumankindAssetFramework
             if (Moved(spread, c.Spread, K.MinSpread, K.MaxSpread)) { c.Spread = spread; YieldIconStyle.Changed(); }
             float rim = ClusterSlider("Dark rim", "A dark line round each icon, so it reads on bright ground without the disc. 0 = none.", c.Outline, 0f, K.MaxOutline, R.Text(c.Outline));
             if (Moved(rim, c.Outline, 0f, K.MaxOutline)) { c.Outline = rim; YieldIconStyle.Changed(); }
+
+            // level 3: HAF's own shader on these icons
+            GUILayout.Space(4);
+            bool shader = GUILayout.Toggle(c.Shader, new GUIContent(" Draw them with HAF's own shader: standing icons, and a larger amount as one icon with its number",
+                "HAF's shader takes the place of the game's on these icons. They can stand up and face the camera, their edges are not darkened, and an amount above \"Up to\" is drawn the same way: one large icon with the number written over it. Losses and the district placement preview stay the game's."));
+            if (shader != c.Shader) { c.Shader = shader; YieldIconStyle.Changed(); }
+            if (YieldIconClusters.ShaderStatus.Length > 0) GUILayout.Label("Shader: " + YieldIconClusters.ShaderStatus, wrap);
+            GUI.enabled = wasEnabled && c.Enabled && c.Shader;
+            float stand = ClusterSlider("Stand up", "0 = the icons lie on the ground, as the game draws them. 1 = they stand and face the camera, however it is turned. In between they lean back.", c.Stand, 0f, 1f, R.Text(c.Stand));
+            if (Moved(stand, c.Stand, 0f, 1f)) { c.Stand = stand; YieldIconStyle.Changed(); }
+            float big = ClusterSlider("Single icon size", "Width of the one icon of a larger amount, as a share of the same square the clusters are drawn in.", c.BigSize, K.MinBigSize, K.MaxBigSize, R.Text(c.BigSize));
+            if (Moved(big, c.BigSize, K.MinBigSize, K.MaxBigSize)) { c.BigSize = big; YieldIconStyle.Changed(); }
+            float number = ClusterSlider("Number size", "Height of the digits written over that icon, as a share of the square.", c.NumberSize, K.MinNumberSize, K.MaxNumberSize, R.Text(c.NumberSize));
+            if (Moved(number, c.NumberSize, K.MinNumberSize, K.MaxNumberSize)) { c.NumberSize = number; YieldIconStyle.Changed(); }
             GUI.enabled = wasEnabled;
         }
 

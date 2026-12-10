@@ -221,7 +221,7 @@ reference), which file is which yield's picture, and the `clusters` object of th
 `bash tools/yield_cluster_drill.sh` runs the game side against the **installed game's own assemblies** (the push
 gate's step *yield cluster game drill*, after the TechRequireAll drill on the same lane). It runs **twice, on .NET
 Framework and on Unity's 64-bit Mono**, the game's runtime, entered through `tools/deploy-drill/MonoHost.cs`; each
-run must report 53 checks. Without the game it SKIPs; with the game and no Unity editor the first run judges and
+run must report 56 checks. Without the game it SKIPs; with the game and no Unity editor the first run judges and
 the step is still a SKIP, because the Mono run is the claim. The checks:
 - tiles packed by the game's `EncodeTileValue` go through the game's `SetTileEncodedContent` with
   `Hk_YieldClusterRecode` applied as `Plugin.cs` applies it, and what reaches the buffer is read back the way the
@@ -243,8 +243,11 @@ the step is still a SKIP, because the Mono run is the claim. The checks:
   destroyed renderer is left behind at the menu. These use real game fields and the upload stub, with icon loading
   skipped before any native graphics call. The wait for uncached stock glyphs after removing custom PNGs also
   restores original tiles so the native layer can request its full sheet. Five checks failed before the review fixes;
-- what painting the sheet costs: 21 ms at the defaults, 86 ms at the sliders' ends, 139 ms at the file's ends, on
-  Mono, 2026-12-10.
+- what painting the sheet costs: 78 ms at the defaults, 177 ms at the sliders' ends, 232 ms at the file's ends, on
+  Mono, 2026-12-10 (the sheet has held the seven large icons and the digits of HAF's shader since that day; without
+  them it was 21, 86 and 139 ms);
+- for HAF's shader: with the hook's "numbers" state set, 865 small amounts become cluster types carrying the mark
+  900 and 871 larger ones their yield's large icon with the amount kept; amounts of 900 and 923 stay the game's.
 
 The GPU upload, `ReadWriteBuffer1D.SetData`, is replaced by a stub that keeps
 what it is handed. One recode call on 13,200 tiles costs 0.27 ms on Mono with that stub. Six faults planted on
@@ -253,6 +256,53 @@ renderer's tiles recoded, a replaced type table not noticed) failed no unit test
 the copy of the layer, its registration with the renderer, the swap of the type table, the materials, and the
 transitions between those resources. The drill sets the hook's ready state by reflection and exercises Step's
 session guards; it does not prove that Step creates working graphics resources.
+
+**Yield icons, HAF's own shader (2026-12-10):** `YieldShaderRulesTests` (29 cases) holds the pure rules of level 3:
+the recode when HAF's shader draws (a cluster's mark, a larger amount to its yield's large icon, the amounts that
+stay the game's), the seven large icons and the ten digits on the sheet (each digit's shape, its box, its pixels
+where the shader is told they are), where the number is written, the four settings, and that the DLL carries the
+bundle the stamp names.
+`bash tools/yield_shader_build.sh` is the shader's own drill: **a Unity 2021.3 editor with graphics, no game
+started**, about half a minute, 32 rows. Not in the push gate. It copies the shader source, the plugin's DLL and a
+small fill kernel into a temporary project, and:
+- builds the source into its bundle (the source must compile without a warning);
+- gets the shader **through the plugin's own loader, from the bundle inside the plugin's DLL** (`YieldIconShader.Ready`);
+- draws the **game's own shader**, read from the installed game's `instancingandfx.assetbundle`, and HAF's exact
+  variant (its additions compiled out) from the same made-up particles, written in the layout the game's kernels
+  write (a particle texture of words, the index buffer, the table of cells, the encoding camera), and compares
+  every pixel: three camera views and a narrower icon window, 0 of 196,608 pixels different in each. Without the
+  game these rows are a SKIP, and `--write` refuses;
+- has the plugin's own `YieldIconShader.Swap` put HAF's shader on that material of the game's and take it off: the
+  game's shader must then draw what it drew before, its `ICON` keyword still on;
+- holds HAF's own variant to the game's: inside every shape the same pixel, no pixel of the game's left out, the
+  soft edges brighter;
+- stands one particle up: round on the screen at 1, seen from the side at 0, between the two at 0.5, in the same
+  place, its top at the top; the same with the camera matrix's rows the other way up, and from the far side of the map;
+- writes amounts of one, two and three digits, and none on a cluster cell;
+- paints the plugin's real sheet with the plugin's rules, draws ten amounts (ten different pictures, an 8 with more
+  white than a 1, and that 8 as wide for its height as the plugin drew it) and three tiles' worth of yields lying
+  and standing.
+`--images <folder>` saves what was drawn, `--icons <folder>` draws the look pictures with seven PNGs, `--try` draws
+with a new build and writes nothing, `--write` puts a passing build into `Patches/Resources` and writes
+`tools/yield-shader-stamp.txt`. The push's steps *yield shader stamp* and *yield shader stamp drill*
+(`tools/check-yield-shader-stamp.sh`) compare the source and the bundle with that stamp, and plant a changed
+source, a changed bundle, an empty and a missing stamp on a copy. A build from the same source is not byte for
+byte the same bundle twice, so the stamp holds the source's digest and the bundle's, not a rebuild.
+The comparison with the game's shader earned its place on its first run: the port unpacked a particle's direction
+with two terms swapped, the two compiled programs had the same instruction counts, and every flat icon lay on its
+edge. A second defect was found by reading the diff, not by a row: the shader squeezed each digit's whole picture
+into the narrower step between two digits, two thirds of its width, and every row passed, because none measured a
+digit's shape. One does now. Fourteen faults planted on 2026-12-10 were each caught by a named test or row: five in
+the rules (a cluster without its mark, a larger amount at the next yield's icon, an amount at the mark recoded, the
+digits' boxes in the wrong row, a sheet without digits) by the unit tests, the first three and a hook that ignores
+the shader by the game drill as well, and eight only the shader drill can see (both defects above again, the
+camera's up left unsigned, standing along the world's up, a number on a cluster cell, every digit read from the
+first one's place, the game's shader not put back, the exact variant averaging like HAF's own). A first run of
+these plants reported all of them caught while no check had run (the runner had started another `bash`, without
+`dotnet` or the game): a plant counts as caught only when the output names the failing test or row.
+**Still needs the running game:** that the game's renderer hands HAF's shader every input it hands its own (the
+names and types are the game shader's own, read from its parameter table), that the shader stays on the material
+across the game's reloads, and how standing icons look on a real map.
 
 **F8 Units table (PR #297 review, 2026-11-19):** `UnitTableTests` covers adjustment-only retextures (desaturate,
 brightness and each tint channel) using the same rule as injection, including pending/in-use status and a baked-model
@@ -386,7 +436,7 @@ below). `Tests/test_parallel_gate.py` also exercises the edited gate.
 
 | Surface | `tools/check.sh` (pre-push hook) | also in CI | ~time |
 |---|---|---|---|
-| **Runtime + shared contract** | `dotnet build` · `dotnet test` · the gate's own tests · GPU buffer hook drill · TechRequireAll game drill (the hooks against the installed game's assemblies; SKIP without the game) · yield cluster game drill (the same, for small yield amounts as icons, on .NET Framework and on Unity's Mono; SKIP without the game or the Unity editor) · docs guard · binding-catalog surface · hot path · parse shape · member shape · worker thread · reader-gate drill · schema parity · parity stamp and its drill | all source-only checks (the stamp's drill; the stamp itself is the push's) | the build and tests first (seconds); the guards on a lane beside the drills |
+| **Runtime + shared contract** | `dotnet build` · `dotnet test` · the gate's own tests · GPU buffer hook drill · TechRequireAll game drill (the hooks against the installed game's assemblies; SKIP without the game) · yield cluster game drill (the same, for small yield amounts as icons, on .NET Framework and on Unity's Mono; SKIP without the game or the Unity editor) · docs guard · yield shader stamp and its drill · binding-catalog surface · hot path · parse shape · member shape · worker thread · reader-gate drill · schema parity · parity stamp and its drill | all source-only checks (the stamp's drill; the stamp itself is the push's) | the build and tests first (seconds); the guards on a lane beside the drills |
 | **Editor package** | Roslyn editor compile-check · registry engine drill · backup dedup drill · FBX reader drill (the binary record tree against an independent reader) · native kernels drill · hand-list gate · package meta · golden checksums | hand-list; compile check and drills stay local | the drills AT ONCE, the lane beside them: a few minutes |
 | **Blender parity** (`HAF_GATE=parity`: `tools/blender_parity.sh`, the Bake Tests row *Do the C# ports still match Blender?*) | GLB reader drill · GLB writer drill · Workshop compaction drill · vehicle probe drill · mesh layout, prep and deploy drills · rig_anim and vehicle_rig drills · blender exit drill · the oracle tests | never (Blender) | about twenty minutes, NOT in the push |
 

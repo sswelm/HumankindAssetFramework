@@ -13,11 +13,15 @@
 //      (GetLayerIndexAddItIFN), which also gives its cells their places in the game's shared table of cells. It
 //      belongs to one renderer object and is kept for as long as that renderer holds it.
 //   4. The type table: FxComponentFIMS holds one row per icon type (which layer, which cell). Ours is the game's
-//      rows followed by 35 more that point at our layer and our cells. It replaces the game's buffer; the game's own
+//      rows followed by 42 more that point at our layer and our cells. It replaces the game's buffer; the game's own
 //      rows are the same in it, so nothing changes for a type the game sends. It stays in place when the feature is
 //      switched off (the game's own buffer was released): rows nobody sends a type for.
 //   5. The recode: a prefix on FxComponentFIMS.SetTileEncodedContent sends a recoded COPY of what the game
 //      packed. The game's own array is never written, so switching this off is sending that array as it is.
+//   6. HAF's shader (level 3, when ticked): our layer's material is given HAF's own shader in place of the
+//      game's (YieldIconShader.cs). It stands the icons up and writes an amount over its icon, so the recode
+//      then sends the larger amounts to our layer as well. It is on the material before any tile is recoded
+//      for it, and the tiles are sent again without those amounts before it comes off.
 //
 // One fact carries the safety of all of it: recodedOnGpu, set by the hook itself. Whenever the layer or the table
 // the recoded tiles need is in doubt, the game's own tiles are sent first.
@@ -44,6 +48,8 @@ namespace HumankindAssetFramework
         internal static string Status = "";
         /// <summary>True while the hook recodes what the game sends.</summary>
         internal static bool Active;
+        /// <summary>The dialog's line about HAF's shader.</summary>
+        internal static string ShaderStatus = "";
 
         const string LayerName = R.LayerName + "_HAFClusters";
         const string IconPassKeyword = "ICON";
@@ -62,6 +68,7 @@ namespace HumankindAssetFramework
         static bool recodedOnGpu;              // the last tiles this renderer was sent were recoded: set by the hook only
         static string failed;                  // not tried again until the box is ticked anew or a new game is loaded
         static int pushedMax;
+        static bool pushedNumbers;             // the tiles were recoded for HAF's shader: larger amounts on our layer too
         static int lastChanged, lastTiles;
         static int rebinds;
         static float rebindsSince;
@@ -107,8 +114,11 @@ namespace HumankindAssetFramework
         [ProcessLived("literal field-name table: the full-detail material references a private layer does without")]
         static readonly string[] GuidFields = { "midResMaterialGuid", "highResMaterialGuid" };
 
-        static int sheetId, iconSizeId, iconAltitudeId;
+        static int sheetId, iconSizeId, iconAltitudeId, standId, numberId, digitBoxId, digitsId, markId;
         static bool idsLooked;
+        [ProcessLived("the ten digits' places on our sheet, as the shader is given them: the sheet's layout is fixed")]
+        static Vector4[] digitPlaces;
+        static string shaderLine = "";
 
         // ---- reflection, looked up once ----
         static bool bound, bindable;
@@ -151,6 +161,7 @@ namespace HumankindAssetFramework
                     Stop();
                     failed = null; rebinds = 0;
                     Status = !s.Enabled ? "off: every amount keeps its number" : "off with the restyle";
+                    ShaderStatus = "";
                     return;
                 }
                 if (!Bind()) { Fail("the game's yield renderer could not be read (a game update?)"); return; }
@@ -159,11 +170,17 @@ namespace HumankindAssetFramework
                 if (!EnsureIcons()) return;
                 if (!EnsureSheet(s)) return;
                 if (!EnsureLayer(gameLayer)) return;
-                AssertMaterials(gameLayer);
                 int max = s.Max < 1 ? 1 : s.Max > C.MaxCount ? C.MaxCount : s.Max;
-                if (!Active || pushedMax != max)
+                // HAF's shader comes off only after the tiles it alone can draw are gone from the renderer.
+                if (pushedNumbers && recodedOnGpu && !(s.Shader && YieldIconShader.Ready(out _)))
                 {
-                    pushedMax = max;
+                    pushedNumbers = false;
+                    if (Active) Push();
+                }
+                bool numbers = AssertMaterials(gameLayer, s);
+                if (!Active || pushedMax != max || pushedNumbers != numbers)
+                {
+                    pushedMax = max; pushedNumbers = numbers;
                     Active = true;
                     bool sent = Push();
                     // The hook says so itself when it recoded. Tiles sent and not recoded: the hook is not on the game's method.
@@ -172,7 +189,8 @@ namespace HumankindAssetFramework
                         ? $"[YieldIcons] clusters on: amounts 1 to {max} as icons, {lastChanged} yield(s) on the whole map recoded; layer {cloneIndex}, types {baseTypes} to {baseTypes + C.TypeCount - 1}"
                         : $"[YieldIcons] clusters on: amounts 1 to {max} as icons from the game's next yield update; layer {cloneIndex}, types {baseTypes} to {baseTypes + C.TypeCount - 1}");
                 }
-                Status = $"on: amounts 1 to {max} as icons ({lastChanged} on the whole map now). {iconsLine} {sheetLine}";
+                Status = $"on: amounts 1 to {max} as icons ({lastChanged} on the whole map now{(pushedNumbers ? ", the larger amounts included" : "")}). {iconsLine} {sheetLine}";
+                ShaderStatus = shaderLine;
             }
             catch (Exception ex)
             {
@@ -213,7 +231,7 @@ namespace HumankindAssetFramework
         {
             Active = false; recodedOnGpu = false;
             fims = null; controller = null; ourBuffer = null; ourRows = null; baseTypes = 0; atlasLoadIndex = -1;
-            failed = null; pushedMax = 0; rebinds = 0; lastChanged = 0; lastTiles = 0;
+            failed = null; pushedMax = 0; pushedNumbers = false; rebinds = 0; lastChanged = 0; lastTiles = 0;
         }
 
         // A layer the renderer still holds is not destroyed under it: its own unload reads the object.
@@ -343,13 +361,8 @@ namespace HumankindAssetFramework
 
             var started = System.Diagnostics.Stopwatch.StartNew();
             C.StampSizes(s, C.CellPx, out int iconPx, out int rimPx);
-            var buf = new byte[C.SheetPx * C.SheetPx * 4];
-            for (int t = 0; t < C.Yields; t++)
-            {
-                var stamp = C.Stamp(icons[t], iconWidths[t], iconHeights[t], iconPx, rimPx, out int size);
-                if (stamp == null) { Fail($"the icon of {C.TypeNames[t]} could not be scaled"); return false; }
-                for (int n = 1; n <= C.MaxCount; n++) C.PaintCell(buf, C.Cell(t, n), stamp, size, iconPx, n, s);
-            }
+            var buf = C.PaintSheet(icons, iconWidths, iconHeights, s, out int unscaled);
+            if (buf == null) { Fail($"the icon of {(unscaled >= 0 ? C.TypeNames[unscaled] : "a yield")} could not be scaled"); return false; }
             var made = new Texture2D(C.SheetPx, C.SheetPx, TextureFormat.RGBA32, false, gameIcons != null && gameLinear) { name = "HAF_YieldClusterSheet" };
             made.filterMode = FilterMode.Bilinear; made.wrapMode = TextureWrapMode.Clamp;
             made.LoadRawTextureData(buf);
@@ -437,6 +450,17 @@ namespace HumankindAssetFramework
                     rowLayer.SetValue(row, index);
                     table.SetValue(row, own + cell);
                 }
+            // a larger amount drawn by HAF's shader: the yield's one large icon
+            for (int t = 0; t < C.Yields; t++)
+            {
+                int cell = C.BigCell(t);
+                int texture = AssetIndex(manager, C.CellGuid(cell), index);
+                if (texture < 2) { Fail($"our cell {cell} got no place in the game's table of cells (answer {texture})"); return false; }
+                object row = rows.GetValue(t);
+                rowTexture.SetValue(row, texture);
+                rowLayer.SetValue(row, index);
+                table.SetValue(row, own + cell);
+            }
 
             var bufferType = tableField.FieldType;
             var old = tableField.GetValue(fims);
@@ -580,6 +604,21 @@ namespace HumankindAssetFramework
                     tile.SetValue(d, Convert.ChangeType(0x00010001, tile.FieldType));   // one picture: 1 x 1, as every cell of the game's own table
                     data.SetValue(d, cell);
                 }
+            for (int t = 0; t < C.Yields; t++)
+            {
+                int cell = C.BigCell(t);
+                object e = Activator.CreateInstance(entryType);
+                guid.SetValue(e, C.CellGuid(cell));
+                full.SetValue(e, "");
+                shortPath.SetValue(e, "HAF_" + C.TypeNames[t] + "_large");
+                index.SetValue(e, cell);
+                entries.SetValue(e, cell);
+                object d = Activator.CreateInstance(dataType);
+                C.CellUv(cell, out float u0, out float v0, out float u1, out float v1);
+                uvs.SetValue(d, new Vector4(u0, v0, u1, v1));
+                tile.SetValue(d, Convert.ChangeType(0x00010001, tile.FieldType));
+                data.SetValue(d, cell);
+            }
             fEntries.SetValue(table, entries);
             fData.SetValue(table, data);
             var outputs = Array.CreateInstance(outputType, 1);
@@ -593,8 +632,10 @@ namespace HumankindAssetFramework
         }
 
         // Our layer's material is a copy the game makes of its own asset material: it holds the game's small
-        // stand-in sheet and the game's icon size. Ours go on it, again every walk (a reload makes a new copy).
-        static void AssertMaterials(UnityEngine.Object gameLayer)
+        // stand-in sheet, the game's icon size and the game's shader. Ours go on it, again every walk (a reload
+        // makes a new copy). True when HAF's shader is on every material our layer draws with: only then may a
+        // tile be recoded for it.
+        static bool AssertMaterials(UnityEngine.Object gameLayer, C.Settings s)
         {
             if (!idsLooked)
             {
@@ -602,21 +643,53 @@ namespace HumankindAssetFramework
                 sheetId = Shader.PropertyToID(R.SheetProperty);
                 iconSizeId = Shader.PropertyToID("_IconSize");
                 iconAltitudeId = Shader.PropertyToID("_IconAltitude");
+                standId = Shader.PropertyToID("_HafStand");
+                numberId = Shader.PropertyToID("_HafNumber");
+                digitBoxId = Shader.PropertyToID("_HafDigitBox");
+                digitsId = Shader.PropertyToID("_HafDigits");
+                markId = Shader.PropertyToID("_HafMark");
             }
+            Shader own = null;
+            if (!s.Shader) shaderLine = "off: the game's shader draws these icons, flat on the ground";
+            else if (YieldIconShader.Ready(out string why)) own = YieldIconShader.Shader;
+            else shaderLine = "not in use: " + why + ". The game's shader draws these icons.";
+            if (digitPlaces == null)
+            {
+                var places = new Vector4[10];
+                for (int d = 0; d < 10; d++) { C.DigitUv(d, out float u0, out float v0, out float u1, out float v1); places[d] = new Vector4(u0, v0, u1, v1); }
+                digitPlaces = places;
+            }
+
             // the picture's shift along the map follows the game's layer, the restyle's own value included
             float shift = float.NaN;
             if (GetMember(gameLayer, "RenderOutputs") is Array gamePasses)
                 foreach (var p in gamePasses)
                     if (float.IsNaN(shift) && GetMember(p, "currentRenderMaterial") is Material gm && gm != null && gm.HasProperty(iconAltitudeId)) shift = gm.GetFloat(iconAltitudeId);
-            if (!(GetMember(clone, "RenderOutputs") is Array passes)) return;
+            if (!(GetMember(clone, "RenderOutputs") is Array passes)) return false;
+            int materials = 0, ours = 0;
             foreach (var p in passes)
                 foreach (var field in MatFields)
                 {
                     if (!(GetMember(p, field) is Material m) || m == null) continue;
+                    materials++;
+                    if (YieldIconShader.Swap(m, own)) ours++;
                     if (m.HasProperty(sheetId) && !ReferenceEquals(m.GetTexture(sheetId), sheet)) m.SetTexture(sheetId, sheet);
                     if (m.HasProperty(iconSizeId) && m.GetFloat(iconSizeId) != C.IconSizeLook) m.SetFloat(iconSizeId, C.IconSizeLook);
                     if (!float.IsNaN(shift) && m.HasProperty(iconAltitudeId) && m.GetFloat(iconAltitudeId) != shift) m.SetFloat(iconAltitudeId, shift);
+                    if (own == null || !ReferenceEquals(m.shader, own)) continue;
+                    C.NumberPlace(s, out float nx, out float ny, out float nh, out float advance);
+                    m.SetFloat(standId, s.Stand < 0f ? 0f : s.Stand > 1f ? 1f : s.Stand);
+                    m.SetVector(numberId, new Vector4(nx, ny, nh, advance));
+                    m.SetFloat(digitBoxId, C.DigitBoxAspect);
+                    m.SetFloat(markId, C.Mark);
+                    m.SetVectorArray(digitsId, digitPlaces);
                 }
+            bool all = own != null && materials > 0 && ours == materials;
+            if (own != null)
+                shaderLine = all
+                    ? $"on: HAF's shader draws these icons, {(s.Stand <= 0f ? "flat on the ground" : s.Stand >= 1f ? "standing, facing the camera" : "leaning back")}; a larger amount is one icon with its number."
+                    : "not in use: the game's material did not take HAF's shader. The game's shader draws these icons.";
+            return all;
         }
 
         // ---- 5. the recode ----
@@ -654,7 +727,7 @@ namespace HumankindAssetFramework
                 if (words == null || words.Length != n) words = new int[n];
                 if (recoded == null || recoded.Length != tiles || recoded.GetType() != packed.GetType()) recoded = Array.CreateInstance(packed.GetType().GetElementType(), tiles);
                 Copy(packed, words, n, true);
-                int changed = C.Recode(words, tiles, baseTypes, pushedMax);
+                int changed = C.Recode(words, tiles, baseTypes, pushedMax, pushedNumbers);
                 Copy(recoded, words, n, false);
                 oneArg[0] = recoded;
                 contentSetData.Invoke(contentField.GetValue(instance), oneArg);
