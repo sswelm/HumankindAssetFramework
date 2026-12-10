@@ -229,7 +229,8 @@ A custom district renders through one of two paths, and they keep **separate sta
 
 ## 7. Animation — the engine contract in one paragraph
 
-Custom animation is **rotation-only on the GPU path**, pose time is **normalized** (`Time = seconds / duration`), and
+Custom animation is **rotation-only on the GPU path by default** (per-bone translation plays only for bones baked
+with **Keep bone translations**), pose time is **normalized** (`Time = seconds / duration`), and
 the per-frame pose decision for every pawn runs in the pose hook. The *decisions* (which clip, where in it) live in
 the pure `PoseMath`; the hook keeps the I/O and the locks. Phases are tracked **by position**, not array slot — the
 pawn array is rebuilt on every zoom and slot-derived state snaps visibly. The three match radii are **deliberately

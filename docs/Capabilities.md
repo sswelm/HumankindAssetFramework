@@ -26,8 +26,8 @@ can do; it is not an ordered tutorial. Start with [Getting started](Getting-Star
 - **A full HUMANOID character from a raw auto-rig (2026-07-19).** A Sketchfab **Combine soldier** (62-bone ValveBiped)
   replaces a vehicle unit: right-sized, upright, head on, **turning with movement**, idling on its own clip, and still
   launching its kamikaze-drone projectile. Enabled by the automatic **raw-rig conversion** (Factory-Manual §16):
-  auto-rigs whose clips *assemble the body from a scrambled rest via location keys* — unplayable in Amplitude's
-  rotation-only clip format — are **rest-normalized and visually re-baked** at bake time (assembled pose becomes the
+  auto-rigs whose clips *assemble the body from a scrambled rest via location keys* — unplayable through the
+  default rotation-only bake — are **rest-normalized and visually re-baked** at bake time (assembled pose becomes the
   rest; the whole clip re-derived as pure rotations, in-bake verified), plus unit-clean export, topological bone
   renaming (the engine sorts bones alphabetically and needs parents first), and no-op root collapse. Verified with a
   **litmus rig** (12-deep chain of cubes) that exonerates the runtime for clean rigs.
@@ -63,12 +63,14 @@ can do; it is not an ordered tutorial. Start with [Getting started](Getting-Star
   multi-clip system. Author the clip as `deploy [0 .. deployPoseTime]` + `recoil tail [deployPoseTime .. 1]`; at rest it holds the
   deployed pose, and when the unit **bombards** the pose hook sweeps once through the recoil tail (per-instance — only the gun that
   fired), then returns to the deployed hold. The **Recoil speed** slider (`recoilSpeed`, runtime) tunes how fast the kick plays.
-  **The hard limit you will hit:** the clip bake keeps per-bone **rotation only — it discards per-bone translation**, so a real
-  hydro-pneumatic *slide* cannot be baked directly (verified: animating a bone to slide left its baked position bbox unchanged).
-  `deploy_convert.py` works around it with an **FK-arc** — a hidden far-pivot `RecoilArm` bone the tube hangs off, rotated a few
+  **The real slide:** by default the clip bake keeps per-bone **rotation only and discards per-bone translation** (verified:
+  animating a bone to slide left its baked position bbox unchanged). Tick **Keep bone translations** and the source's authored
+  hydro-pneumatic *slide* bakes and plays as true translation (verified on the M114, 2026-07-26 — see
+  [Factory-Manual.md](Factory-Manual.md) ▸ "THE REAL KICKBACK"). For a source with no authored slide,
+  `deploy_convert.py` fakes one with an **FK-arc** — a hidden far-pivot `RecoilArm` bone the tube hangs off, rotated a few
   degrees so the tube swings on a long arc that *reads* as a near-straight backward slide (the arm's rotation bakes; FK rebuilds
-  the motion). It keeps a slight swing — a perfectly straight glide is NOT reachable (counter-rotating to straighten it needs
-  translation → the bake drops it → the model explodes). A plain rotation muzzle-jolt is the simpler fallback. See [Firing-On-Attack.md](Firing-On-Attack.md).
+  the motion). It keeps a slight swing — a perfectly straight glide is NOT reachable this way (counter-rotating to straighten it
+  needs translation → the default bake drops it → the model explodes; that is what Keep bone translations is for). A plain rotation muzzle-jolt is the simpler fallback. See [Firing-On-Attack.md](Firing-On-Attack.md).
 - **Fire-on-attack — a model that animates when the unit *fires*.** Tick **Fire on attack** and the baked clip plays
   **once, on the combat action**, instead of looping: the model rests, then plays a single pass the moment the unit
   attacks and returns to rest. Proven with a **howitzer whose barrel elevates only when it bombards**. The plugin
@@ -310,10 +312,12 @@ the mechanics are detailed in [Animated-Runtime §3b](Animated-Runtime.md#3b-run
   Animation Lab) export unit-clean — for those, leave Fix-100× **off** (a live file-scale would re-poison the skeleton
   with a 0.01-bindpose/×100-root sandwich that displaces deep bone chains; the toggle now matters mainly for legacy
   rigs with the conversion off, like the howitzer).
-- **Amplitude clips are ROTATION-ONLY** (engine constraint, decompiled): bone translation keys are dropped/mis-scaled at
-  runtime. Rigs that animate positions can't play as-is — the automatic conversion (Factory-Manual §16) re-expresses
-  them as rotations (rest normalization + visual rebake). Genuine translation *motion* (a sliding recoil) still needs
-  the far-pivot rotation trick (`deploy_convert.py`).
+- **HAF's clip bake is ROTATION-ONLY by default.** The engine's clip format can carry per-bone translation
+  (`RotationTranslation`, 16-bit-quantized into the bone's bbox; vanilla tanks use it), but the default bake drops
+  location keys. Rigs that animate positions can't play as-is on the default — the automatic conversion
+  (Factory-Manual §16) re-expresses them as rotations (rest normalization + visual rebake). Genuine translation
+  *motion* (a sliding recoil, tread links) plays with **Keep bone translations** ticked; the far-pivot rotation trick
+  (`deploy_convert.py`) remains for sources without a real slide.
 - **Preview orientation ≠ game orientation for animated models:** the embedded preview applies fixed display flips —
   judge orientation IN-GAME only, probing Rotation one axis at a time. The conversion path is selected by the explicit
   **"Convert raw rig"** checkbox (2026-07-18 gate refactor — it used to trigger on any non-zero Rotation, forcing a

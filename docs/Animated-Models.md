@@ -66,8 +66,11 @@ legs, landing gear, a crane, turrets. Very common for Sketchfab vehicles.
   found by scrubbing the raw file in the ▶ clip picker; recoil range likewise). Assign them to the state-driven
   roles, Bake. Nothing is hand-run; the whole pipeline reproduces from the registry entry. The legacy hand-run
   `Tools/deploy_convert.py` invocation still works but is no longer the recommended path.
-- **THE authoring law — the engine's clip bake is ROTATION-ONLY.** Baked clips keep per-bone rotation and DISCARD
-  per-bone translation. Any part whose source motion *translates* must be re-expressed as rotation, or the game
+- **THE authoring default — HAF's clip bake is ROTATION-ONLY unless you opt in.** The engine's clip format can
+  carry per-bone translation (`RotationTranslation`; vanilla tanks use it for tread shuttles and gun recoil), but
+  HAF's bake keeps only rotation unless **Keep bone translations** is ticked — then genuine slides bake and play
+  (the M114's recoil slide, the tread links; see [Animation-Pitfalls.md](Animation-Pitfalls.md) ▸ the 2026-07-25
+  revision). Without it, any part whose source motion *translates* must be re-expressed as rotation, or the game
   plays it pivoting about the wrong point (the M114's trail legs — which spread by rotation **plus** a slide —
   swept inward/under instead of out; a preview can look perfect and the game still mangles it, because previews
   play the full curves). Two converter knobs exist precisely for this:
@@ -390,7 +393,9 @@ motion can be expressed (or re-expressed) as bone rotations.
 
 ## Current limits, honestly
 
-- **Translation *motion* can't play** (engine rule). Sliding parts need the far-pivot rotation trick.
+- **Translation *motion* plays only with Keep bone translations** (HAF's bake is rotation-only by default; the engine
+  itself carries per-bone translation, 16-bit-quantized into the bone's bbox). Without it, sliding parts need the
+  far-pivot rotation trick.
 - **Keep bone translations with Convert raw rig off** keeps the attack clip's slides and the move clip's slides larger
   than 0.5 units, whether the clip is a whole action or a slice of one (`Clip[10..40]`, since 2026-11-07). Each clip
   keeps its own sliding bones, except that a bone whose keys are garbage (NaN or huge) in any clip loses them in all.
