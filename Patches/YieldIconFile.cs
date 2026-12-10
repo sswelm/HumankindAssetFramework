@@ -43,11 +43,15 @@ namespace HumankindAssetFramework
         // file is read strictly (Read) and parsed; one that cannot be read gives the defaults and KeepOriginal, so the first
         // Save keeps it as .bak rather than replacing the author's text (review 7, 2026-12-10: the call site went back to
         // File.ReadAllText in a plant and no test saw it)
-        internal static Loaded Load(string path)
+        internal static Loaded Load(string path) => Load(() => path);
+
+        // `path` is asked inside the catch: the game's config folder failing to make a path is an unread file too (review)
+        internal static Loaded Load(Func<string> pathOf)
         {
             var r = new Loaded();
             try
             {
+                string path = pathOf();
                 if (!File.Exists(path)) { r.Status = "no " + YieldIconRules.FileName + " yet: the game's own look"; return r; }
                 r.Exists = true;
                 r.Settings = YieldIconRules.Parse(Read(path), r.Problems);

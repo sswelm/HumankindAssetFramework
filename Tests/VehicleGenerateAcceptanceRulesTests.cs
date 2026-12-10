@@ -25,12 +25,13 @@ public class VehicleGenerateAcceptanceRulesTests : IDisposable
     }
 
     // the same GLB with `required` in extensionsUsed and extensionsRequired (the JSON chunk rewritten, the BIN as it was)
-    static byte[] Requiring(byte[] glb, string required)
+    static byte[] Requiring(byte[] glb, string required, Action<Newtonsoft.Json.Linq.JObject> alsoChange = null)
     {
         int n = BitConverter.ToInt32(glb, 12);
         var json = Newtonsoft.Json.Linq.JObject.Parse(Encoding.UTF8.GetString(glb, 20, n));
         json["extensionsUsed"] = new Newtonsoft.Json.Linq.JArray(required);
         json["extensionsRequired"] = new Newtonsoft.Json.Linq.JArray(required);
+        alsoChange?.Invoke(json);
         var text = new List<byte>(Encoding.UTF8.GetBytes(json.ToString(Newtonsoft.Json.Formatting.None)));
         while (text.Count % 4 != 0) text.Add((byte)' ');
         var o = new List<byte>();
@@ -89,6 +90,15 @@ public class VehicleGenerateAcceptanceRulesTests : IDisposable
         Assert.Empty(asked);
         Assert.Contains("output GLB differs: IMAGES", Compare(Triangle(0), Triangle(0.5f), asked));
         Assert.Equal(new[] { "images" }, asked);
+    }
+
+    // a left output is still read for its structure, its extensionsRequired set aside (review of #354): two equal files whose
+    // accessor runs past its buffer view must not pass on their equal bytes (review of the seams PR: no test fed one)
+    [Fact]
+    public void Two_equal_left_outputs_that_are_damaged_inside_still_fail()
+    {
+        var broken = Requiring(Triangle(0), Transform, j => j["accessors"][0]["count"] = 1000);
+        Assert.ThrowsAny<Exception>(() => Compare(broken, broken, new List<string>()));
     }
 
     [Fact]

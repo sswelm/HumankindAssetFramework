@@ -31,8 +31,10 @@ public class VehicleFbxDirectGoldenTests
             var run = BlenderVehicleRigInProcess.Run(argv);
             Assert.True(run.Written, run.UseBlender ?? run.Error ?? run.ScriptError);
             byte[] got = File.ReadAllBytes(output), want = File.ReadAllBytes(Fixture("two_parts_Spin.blender.glb"));
-            int first = Enumerable.Range(0, Math.Min(got.Length, want.Length)).FirstOrDefault(i => got[i] != want[i]);
-            Assert.True(got.SequenceEqual(want), $"the C# output differs from Blender's: {got.Length} bytes against {want.Length}, first difference at byte {first}");
+            int common = Math.Min(got.Length, want.Length), first = common;
+            for (int i = 0; i < common; i++) if (got[i] != want[i]) { first = i; break; }
+            Assert.True(got.SequenceEqual(want), $"the C# output differs from Blender's: {got.Length} bytes against {want.Length}, first difference at byte {first}. "
+                + "If vehicle_rig.py changed on purpose, make the golden again with Blender (Tests/Fixtures/fbx_vehicle/README.md) before judging the C#");
         }
         finally { try { File.Delete(output); } catch { } }
     }

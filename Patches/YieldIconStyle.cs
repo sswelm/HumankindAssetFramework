@@ -131,7 +131,7 @@ namespace HumankindAssetFramework
         internal static void ReadFile()
         {
             fileRead = true;
-            var loaded = YieldIconFile.Load(FilePath);   // the strict read, the parse and the status (tested in YieldIconFileTests)
+            var loaded = YieldIconFile.Load(() => FilePath);   // the strict read, the parse and the status (tested in YieldIconFileTests)
             Live = loaded.Settings; fileHadProblems = loaded.KeepOriginal; FileStatus = loaded.Status;
             if (loaded.Error != null) Plugin.Log.LogError($"[YieldIcons] {R.FileName} could not be read, the game's own look is used: " + loaded.Error);
             else if (loaded.Exists)

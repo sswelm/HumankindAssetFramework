@@ -145,6 +145,16 @@ namespace HumankindAssetFramework.Tests
             Assert.StartsWith(YieldIconRules.FileName + " could not be read: ", loaded.Status);
         }
 
+        // the path itself is asked inside the read (YieldIconStyle passes () => FilePath): a config folder that cannot make
+        // a path is an unread file, the game's own look and the file kept - not an exception out of ReadFile (review)
+        [Fact]
+        public void Load_takes_a_path_that_cannot_be_made_for_an_unread_file()
+        {
+            var loaded = YieldIconFile.Load(() => throw new ArgumentException("Illegal characters in path."));
+            Assert.IsType<ArgumentException>(loaded.Error); Assert.True(loaded.KeepOriginal); Assert.False(loaded.Exists);
+            Assert.Equal(YieldIconRules.FileName + " could not be read: Illegal characters in path.", loaded.Status);
+        }
+
         [Fact]
         public void Load_reads_a_good_file_a_file_with_a_problem_and_no_file()
         {
