@@ -75,6 +75,24 @@ public class WorkshopRulesTests
         Assert.Equal(new[] { "#name|F|deck" }, forOutput);
     }
 
+    // the sidecar Save groups and Fuse write (review 7, 2026-12-10: Save groups dropping the "#opt" lines - #349's defect -
+    // was a window line no test compiled): head, names, ticks, entries, and the reader gets every tick back by letter
+    [Fact]
+    public void The_groups_sidecar_carries_the_head_the_names_the_ticks_and_the_entries_in_order()
+    {
+        var entries = new[] { "B|2|Mast", "A|0|Hull", "A|1|Keel", "C|3|Deck" };
+        var head = new[] { WorkshopRules.SidecarHeader, WorkshopRules.SidecarFromPrefix + "boat.glb" };
+        var file = WorkshopRules.GroupsSidecarLines(head, entries, l => l == "A" ? "hull" : l == "C" ? "deck" : "",
+                                                    l => l == "A" || l == "Z", l => l == "C");
+        Assert.Equal(head.Concat(new[] { "#name|A|hull", "#name|C|deck", "#opt|A|zfight", "#opt|C|unseen" }).Concat(entries), file);
+        var options = WorkshopRules.ParseGroupOptions(file);
+        Assert.Equal(new[] { "A" }, options[WorkshopRules.OptZfight]);   // Z is not a letter in use: no line for it
+        Assert.Equal(new[] { "C" }, options[WorkshopRules.OptUnseen]);
+        Assert.Equal(new Dictionary<string, string> { ["A"] = "hull", ["C"] = "deck" }, WorkshopRules.ParseGroupNames(file));
+        // nothing ticked, nothing named: the head and the entries alone
+        Assert.Equal(head.Concat(entries), WorkshopRules.GroupsSidecarLines(head, entries, l => null, l => false, l => false));
+    }
+
     [Fact]
     public void A_groups_ticks_ride_in_the_sidecar_as_comments_and_come_back_by_letter()
     {

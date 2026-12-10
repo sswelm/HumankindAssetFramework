@@ -1596,6 +1596,15 @@ public static class WorkshopRules
         return "Fused_" + letter + "_" + (g.Length > 0 ? g : firstPart);
     }
 
+    // the fuse groupings sidecar as Save groups and Fuse write it (the source's and the output's): the head, the "#name"
+    // lines for the named groups among the letters the entries carry, their "#opt" ticks, then the entries. One rule for
+    // both writers, in the suite: Save groups dropping the ticks (#349's defect) was a window line no test compiled
+    // (review 7, 2026-12-10)
+    public static List<string> GroupsSidecarLines(IEnumerable<string> head, IList<string> lines, Func<string, string> nameOf,
+                                                  Func<string, bool> zfight, Func<string, bool> unseen)
+        => (head ?? Enumerable.Empty<string>()).Concat(GroupNameLinesFor(lines, nameOf))
+            .Concat(GroupOptionLines(SidecarLetters(lines), zfight, unseen)).Concat(lines ?? new string[0]).ToList();
+
     // the "#name|letter|name" lines for the letters a set of sidecar lines carries (review of PR #87: the fused
     // output's sidecar wrote the letters alone, and a named group lost its name when the fused file was reopened)
     public static List<string> GroupNameLinesFor(IEnumerable<string> lines, Func<string, string> nameOf)

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 
@@ -25,6 +26,42 @@ namespace HumankindAssetFramework
             else if (bytes.Length >= 2 && bytes[0] == 0xfe && bytes[1] == 0xff)
             { encoding = new UnicodeEncoding(true, true, true); skip = 2; }
             return encoding.GetString(bytes, skip, bytes.Length - skip);
+        }
+
+        /// <summary>What a read of the settings file left: the settings, the status line, whether the first Save must keep
+        /// the file as it was (something was left out, or it could not be read at all), and the problems or the error.</summary>
+        internal sealed class Loaded
+        {
+            public YieldIconRules.Settings Settings = new YieldIconRules.Settings();
+            public bool Exists, KeepOriginal;
+            public string Status;
+            public Exception Error;
+            public readonly List<string> Problems = new List<string>();
+        }
+
+        // YieldIconStyle.ReadFile's file half, here so the suite runs what the game runs: no file is the game's own look; a
+        // file is read strictly (Read) and parsed; one that cannot be read gives the defaults and KeepOriginal, so the first
+        // Save keeps it as .bak rather than replacing the author's text (review 7, 2026-12-10: the call site went back to
+        // File.ReadAllText in a plant and no test saw it)
+        internal static Loaded Load(string path)
+        {
+            var r = new Loaded();
+            try
+            {
+                if (!File.Exists(path)) { r.Status = "no " + YieldIconRules.FileName + " yet: the game's own look"; return r; }
+                r.Exists = true;
+                r.Settings = YieldIconRules.Parse(Read(path), r.Problems);
+                r.KeepOriginal = r.Problems.Count > 0;
+                r.Status = r.Problems.Count == 0 ? "read " + YieldIconRules.FileName : YieldIconRules.FileName + ": " + string.Join("; ", r.Problems);
+            }
+            catch (Exception ex)
+            {
+                r.Settings = new YieldIconRules.Settings();
+                r.KeepOriginal = true;   // unread, not absent: Save must not be the end of it
+                r.Error = ex;
+                r.Status = YieldIconRules.FileName + " could not be read: " + ex.Message;
+            }
+            return r;
         }
 
         internal static bool Save(string path, string json, bool preserveOriginal, Action<string, string> write = null)
