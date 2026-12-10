@@ -47,7 +47,7 @@
 //     channel's order (link_samplers appends by identity: no sampler is shared). ACCESSORS are shared: gather_accessor is
 //     cached on (bytes, component type, count, max, min, type) for the whole export, so channels with the same times (or
 //     the same two kept samples) write one accessor and one buffer view, with the accessor's min and max the Python
-//     doubles frame / 24 - part 8c's writer dedupes by that key; this result holds the floats per channel
+//     doubles frame / fps - part 8c's writer dedupes by that key; this result holds the floats per channel
 //   * the armature OBJECT's own channels (sampled/armature/channels.py after the bones', 2026-11-03; rig_anim's legacy
 //     path and its role clips carry them - the light assault mech's location curve -, the deploy script's bake does
 //     not: nla.bake runs with bake_types={'POSE'}): one channel per PROPERTY of the action's object-level curves on the
@@ -65,7 +65,9 @@
 //     BONE_CONNECTED; edit_bones.new leaves use_connect off), a bone constraint (clear_constraints=True at the bake);
 //     the scene's frame rate: 24 for a glTF source (the glTF importer reads render.fps and never sets it); an .fbx import
 //     sets render.fps = round(real_fps), fps_base = fps / real_fps from the file (import_fbx.py), so a 30 fps .fbx exports
-//     frame / 30 - the callers pass HafModel.SceneFps (2026-12-10: 183_P.fbx at 30 fps ended its clips at 0.625 s, not 0.5)
+//     frame / 30. Only the vehicle route imports an .fbx directly: it passes the file's rate (Stage1.SceneFps from
+//     HafModel.SceneFps; 2026-12-10, 183_P.fbx at 30 fps ended its clips at 0.625 s, not 0.5). rig_anim's in-process route
+//     reads an .fbx as its glTF round trip and deploy_convert.py imports glTF only: both 24
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -98,7 +100,7 @@ public static class BlenderChannelExport
     }
 
     // the startup scene's render.fps * fps_base: what a glTF import leaves (the glTF importer reads render.fps and never sets
-    // it); an .fbx import sets it from the file (HafModel.SceneFps), which the callers pass as `fps`
+    // it); an .fbx import sets it from the file (HafModel.SceneFps), which the vehicle route passes as `fps`
     public const double DefaultFps = 24.0;
     const int LOC = 0, QUAT = 3, SCALE = 7, EUL = 10;   // BlenderDeploy.Role.Curves and ArmPose layout
     static readonly float[] AxisBasisChange = { 1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1 };   // row-major items: (x, y, z) -> (x, z, -y)

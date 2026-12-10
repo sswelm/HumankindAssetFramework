@@ -202,9 +202,20 @@ public class HafModelLoaderTests
             argv[0] = "rig"; argv[1] = path; argv[2] = output; argv[6] = "AUTO"; argv[7] = "15"; argv[8] = "-360";
             var run = BlenderVehicleRigInProcess.Run(argv);
             Assert.True(run.Written, run.UseBlender ?? run.Error);
-            var ends = AnimationEnds(output);
-            Assert.Equal(6, ends.Count);
-            Assert.All(ends, e => Assert.Equal(end, e));
+            var samplers = SamplerInputs(output);
+            Assert.Equal(6, samplers.Count);
+            Assert.All(samplers, smp =>
+            {
+                Assert.Equal(end, smp.max);   // the accessor's max: the Python double frame / (fps * fps_base)
+                // every key time: (float)(frame / (fps * fps_base)) of a whole frame in 0..15, the last one frame 15
+                Assert.All(smp.times, t =>
+                {
+                    double frame = Math.Round(t * sceneFps);
+                    Assert.InRange(frame, 0.0, 15.0);
+                    Assert.Equal((float)(frame / sceneFps), t);
+                });
+                Assert.Equal((float)(15.0 / sceneFps), smp.times[smp.times.Length - 1]);
+            });
         }
         finally { try { File.Delete(output); } catch { } }
     }
@@ -213,16 +224,24 @@ public class HafModelLoaderTests
     public void A_gltf_keeps_the_startup_scenes_frame_rate()
         => Assert.Equal(BlenderChannelExport.DefaultFps, new HafModel().SceneFps);
 
-    // every animation sampler's input accessor max, as written
-    static System.Collections.Generic.List<double> AnimationEnds(string glb)
+    // every animation sampler's input accessor as written: its max and its float times (read from the BIN chunk)
+    static System.Collections.Generic.List<(double max, float[] times)> SamplerInputs(string glb)
     {
         byte[] b = File.ReadAllBytes(glb);
         int n = BitConverter.ToInt32(b, 12);
         var j = Newtonsoft.Json.Linq.JObject.Parse(System.Text.Encoding.UTF8.GetString(b, 20, n));
-        var ends = new System.Collections.Generic.List<double>();
+        int bin = 20 + n + 8;   // the BIN chunk's data, after its length and type
+        var list = new System.Collections.Generic.List<(double, float[])>();
         foreach (var a in j["animations"])
             foreach (var smp in a["samplers"])
-                ends.Add((double)j["accessors"][(int)smp["input"]]["max"][0]);
-        return ends;
+            {
+                var acc = j["accessors"][(int)smp["input"]];
+                var view = j["bufferViews"][(int)acc["bufferView"]];
+                int at = bin + ((int?)view["byteOffset"] ?? 0) + ((int?)acc["byteOffset"] ?? 0);
+                var times = new float[(int)acc["count"]];
+                for (int i = 0; i < times.Length; i++) times[i] = BitConverter.ToSingle(b, at + 4 * i);
+                list.Add(((double)acc["max"][0], times));
+            }
+        return list;
     }
 }

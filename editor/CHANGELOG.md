@@ -5,15 +5,17 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
-- **Vehicle Lab, Factory: a static .fbx that is not 24 fps no longer animates too slowly in C#** (2026-12-10, critical
-  review 7). Blender's FBX import sets the scene's frame rate from the file and the glTF export divides every frame by it.
-  The C# always divided by 24, so a 30 fps file's clips ran 25 % slow (a 25 fps file's, 4 %). Measured on
-  `183_P.fbx` (30 fps, Spin 0..15): Blender ends every clip at 0.5 s and the C# ended them at 0.625 s; it now ends them at
-  0.5 s with the same geometry and animation buffers (its three PNGs differ in encoder bytes only, as before). The rate
-  goes from the FBX reader through the model to every C# export: the vehicle route, and the rig and deploy routes for a
-  static .fbx. Three cube fixtures at 24, 30 and 29.97 fps (`tools/fbx-drill/fbx_fps_fixtures.py`) run through the loader
-  and Generate, and their outputs are Blender 5.1's byte for byte. 7 of the 16 .fbx files in the model library are 25 or 30
-  fps; until now the vehicle drill held only a 24 fps one (the Bradley).
+- **Vehicle Lab: a static .fbx that is not 24 fps no longer generates clips that run too long in C#** (2026-12-10,
+  critical review 7). Blender's FBX import sets the scene's frame rate from the file, and its glTF export divides every
+  frame by that rate. The C# always divided by 24, so a 30 fps file's clips took 25 % longer than Blender's (a 25 fps
+  file's, 4 %). Measured on `183_P.fbx` (30 fps, Spin 0..15): Blender ends every clip at 0.5 s and the C# ended them at
+  0.625 s; it now ends them at 0.5 s with the same geometry and animation buffers (its three PNGs differ in encoder bytes
+  only, as before). Only the Vehicle Lab's Generate was affected: it is the one C# route that imports an .fbx as Blender
+  does. The rig route reads an .fbx as its glTF round trip, and the deploy script imports glTF only, so both stay at 24.
+  Three cube fixtures at 24, 30 and 29.97 fps (`tools/fbx-drill/fbx_fps_fixtures.py`) run through the loader and Generate,
+  and the test checks every key time against Blender 5.1's; the three outputs were Blender's byte for byte. Of the 17 .fbx
+  files in the model library, 7 are 25 or 30 fps, and 3 of those are static and so reached this route. No saved recipe uses
+  one directly, but a `_Spin.glb` generated earlier from such a file keeps the old timing until it is generated again.
 - **Bake Tests: the Generate backend acceptance no longer crashes on a GLB the reader leaves to Blender** (2026-12-09, the
   user's Bake Tests run). A Lab output that requires `KHR_texture_transform` (an .fbx's texture tiling: BARBAROS_FBX, whose C#
   run falls back to Blender for any texture placement) made the row's own validation read throw on Blender's two outputs. Such

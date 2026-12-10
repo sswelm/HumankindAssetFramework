@@ -456,6 +456,7 @@ public static partial class BlenderVehicleRig
 
     public static BlenderRigAnim.Stage1 RunStage1(HafModel m, Args a, Func<string, HafModel> loadSecond)
     {
+        // the scene's frame rate: an .fbx import sets it from the file (HafModel.SceneFps), a glTF import leaves 24
         var s = new BlenderRigAnim.Stage1 { Model = m, SceneFps = m?.SceneFps ?? BlenderChannelExport.DefaultFps };
         if (a.Problem != null) { s.Logs.AddRange(a.Logs); s.Exits = true; return s; }
         if (SourceFallback(a) != null) { s.Fallback = SourceFallback(a); return s; }
