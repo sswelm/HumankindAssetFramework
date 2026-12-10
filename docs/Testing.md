@@ -221,7 +221,7 @@ reference), which file is which yield's picture, and the `clusters` object of th
 `bash tools/yield_cluster_drill.sh` runs the game side against the **installed game's own assemblies** (the push
 gate's step *yield cluster game drill*, after the TechRequireAll drill on the same lane). It runs **twice, on .NET
 Framework and on Unity's 64-bit Mono**, the game's runtime, entered through `tools/deploy-drill/MonoHost.cs`; each
-run must report 52 checks. Without the game it SKIPs; with the game and no Unity editor the first run judges and
+run must report 53 checks. Without the game it SKIPs; with the game and no Unity editor the first run judges and
 the step is still a SKIP, because the Mono run is the claim. The checks:
 - tiles packed by the game's `EncodeTileValue` go through the game's `SetTileEncodedContent` with
   `Hk_YieldClusterRecode` applied as `Plugin.cs` applies it, and what reaches the buffer is read back the way the
@@ -241,7 +241,8 @@ the step is still a SKIP, because the Mono run is the claim. The checks:
 - session guards: losing the renderer or atlas manager stops recoding and uploads the original tiles; a failure
   stays latched for the same renderer, clears before a new renderer's icon-loading attempt, and clears when a
   destroyed renderer is left behind at the menu. These use real game fields and the upload stub, with icon loading
-  skipped before any native graphics call. Four checks failed before the review fixes;
+  skipped before any native graphics call. The wait for uncached stock glyphs after removing custom PNGs also
+  restores original tiles so the native layer can request its full sheet. Five checks failed before the review fixes;
 - what painting the sheet costs: 21 ms at the defaults, 86 ms at the sliders' ends, 139 ms at the file's ends, on
   Mono, 2026-12-10.
 

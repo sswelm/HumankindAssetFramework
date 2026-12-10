@@ -27,7 +27,7 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     layer from the cell of its name, or the feature stays off and says why.
   - **Checked outside the game.** 69 rule tests, with the expected packing written from the game's code. A drill
     against the installed game's assemblies (`tools/yield_cluster_drill.sh`, a push gate step) that runs twice, on
-    .NET Framework and on Unity's 64-bit Mono, 52 checks each: tiles the game's own `EncodeTileValue` packed go
+    .NET Framework and on Unity's 64-bit Mono, 53 checks each: tiles the game's own `EncodeTileValue` packed go
     through the game's `SetTileEncodedContent` with the hook applied, HAF's table of cells is read by the game's own
     atlas manager, and the game's own `CopyToEncodedFims` calls the hooked method the way the game does. One recode
     on the largest map (13,200 tiles) costs 0.27 ms on Mono, with the call to the graphics card stubbed. Six planted
@@ -62,8 +62,10 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
       table before every dispatch, the two materials differ in name only.
   - **Further review of #357: recover after a failed session and stop on missing dependencies.** The poll now
     notices a new renderer before checking the previous failure, clears destroyed Unity wrappers on leaving a game,
-    and sends the original tiles back when the renderer or atlas manager disappears. Five new game-assembly checks
-    cover these guards and a failure staying latched on the same renderer; four failed before the fixes.
+    and sends the original tiles back when the renderer or atlas manager disappears. Removing custom PNGs when
+    no stock glyphs were cached also restores the original tiles while the native sheet loads, rather than keeping
+    that sheet idle behind old clusters forever. Six new game-assembly checks cover these guards and a failure
+    staying latched on the same renderer; five failed before the fixes.
   - **Still needs the running game.** The copy of the layer, its
     registration, the swap of the type table and the materials need the running game, and so does the question the
     sliders exist for: how large the icons come out on the map.

@@ -263,6 +263,8 @@ cell of its name. If a game update changed that, the **Icons** line says so and 
 If the renderer or its atlas manager becomes unavailable, HAF stops recoding and sends the original tiles back.
 A failure stays off for that renderer until the box is unticked and ticked; loading another renderer clears the
 old failure automatically.
+When a removed PNG needs a stock glyph that has not been cached, normal yields are restored while the game's
+full sheet loads; clusters resume once the glyphs can be read.
 
 The rules are in `Patches/YieldClusterRules.cs` (`Tests/YieldClusterRulesTests.cs`); `Patches/YieldIconClusters.cs`
 is the game side. `bash tools/yield_cluster_drill.sh` runs the hook and the table of cells against the installed

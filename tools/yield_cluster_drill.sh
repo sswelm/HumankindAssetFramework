@@ -18,7 +18,7 @@
 # was not tested.
 set -uo pipefail
 cd "$(dirname "$0")/.." && ROOT="$(pwd)" || exit 2
-EXPECT=52   # the drill's checks: a run that stops early, or a stage that goes missing, is not a PASS
+EXPECT=53   # the drill's checks: a run that stops early, or a stage that goes missing, is not a PASS
 MANAGED="${1:-${HK_MANAGED:-/c/Program Files (x86)/Steam/steamapps/common/Humankind/Humankind_Data/Managed}}"
 UNITY="${UNITY:-C:/Program Files/Unity 2021.3.1f1/Editor/Data}"
 [ -d "$MANAGED" ] || { echo "SKIP — Managed dir not found: $MANAGED (the yield cluster hook was NOT drilled)"; exit 3; }

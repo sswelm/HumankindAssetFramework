@@ -285,12 +285,7 @@ namespace HumankindAssetFramework
                 if (gameIcons == null)
                 {
                     var full = YieldIconStyle.GameFullSheet();
-                    if (full == null)
-                    {
-                        if (icons != null) return true;   // the pictures read before stay until the full sheet is there
-                        Status = "waiting for the game's full icon sheet: show the yields on the map";
-                        return false;
-                    }
+                    if (full == null) return WaitForGameIcons();
                     if (!ReadGameIcons(full, entries)) return false;
                 }
                 for (int t = 0; t < C.Yields; t++)
@@ -301,6 +296,15 @@ namespace HumankindAssetFramework
             if (unread.Length > 0) { iconsLine += " Not readable: " + unread + "."; Plugin.Log.LogWarning("[YieldIcons] clusters: not readable, the game's icon is used: " + unread); }
             Plugin.Log.LogInfo($"[YieldIcons] cluster icons: {mine} from {folder}, {C.Yields - mine} of the game's");
             return true;
+        }
+
+        // Let the game's layer draw while its glyphs are needed. Keeping the old clusters active can keep
+        // that layer idle forever, so its full sheet would never load after custom PNGs were removed.
+        static bool WaitForGameIcons()
+        {
+            Stop();
+            Status = "waiting for the game's full icon sheet: show the yields on the map";
+            return false;
         }
 
         static bool ReadGameIcons(Texture full, List<R.Entry> entries)

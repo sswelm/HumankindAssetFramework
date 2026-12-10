@@ -326,6 +326,22 @@ static class YieldClusterGameDrill
             var field = AccessTools.Field(tFims, name);
             field.SetValue(fims, FormatterServices.GetUninitializedObject(field.FieldType));
         }
+        // All seven pictures used to be custom PNGs, so no stock glyphs were cached. After the PNGs are removed,
+        // the native sheet can be absent because clusters have kept the game's layer idle. Keeping the old cluster
+        // upload would keep that layer idle forever; sending the originals lets the game load its sheet again.
+        var oldIcons = Field<byte[][]>(K, "icons", null);
+        try
+        {
+            Set(K, "icons", null, Enumerable.Range(0, 7).Select(_ => new byte[] { 1, 2, 3, 255 }).ToArray());
+            YieldIconClusters.Active = true;
+            AccessTools.Method(tFims, "SetTileEncodedContent").Invoke(fims, new object[] { tiles });
+            bool recodedFirst = !ReferenceEquals(captured, tiles) && Field<bool>(K, "recodedOnGpu", null);
+            captured = null;
+            bool ready = (bool)AccessTools.Method(K, "WaitForGameIcons").Invoke(null, null);
+            Check("waiting for stock glyphs after removing custom PNGs sends original tiles so the game can reload its sheet",
+                  recodedFirst && !ready && !YieldIconClusters.Active && !Field<bool>(K, "recodedOnGpu", null) && ReferenceEquals(captured, tiles));
+        }
+        finally { Set(K, "icons", null, oldIcons); }
         bool previousEnabled = YieldIconStyle.Live.Clusters.Enabled;
         var h = new Harmony("drill.lifecycle");
         var icons = AccessTools.Method(K, "EnsureIcons");
