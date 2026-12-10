@@ -72,6 +72,7 @@ namespace HumankindAssetFramework
         static int madeFromWidth, madeFromHeight, madeScale;
         static string madeFolder;
         static string madeStatus = "";        // the Sheet line of that making
+        static int sheetGeneration;           // one up at every making: what was painted from our sheet is made again
 
         sealed class Slot
         {
@@ -259,6 +260,7 @@ namespace HumankindAssetFramework
             missingMask = 0; statusKey = -1; noMaterialsSince = 0f;
             SheetStatus = ""; IconLines.Clear(); LeftLines.Clear();
             LayerStatus = "no game loaded";
+            YieldIconClusters.SessionLost();
         }
 
         static void Walk()
@@ -325,7 +327,9 @@ namespace HumankindAssetFramework
                 else if (s.Ours) Restore(m, s);
                 any |= s.Ours;
             }
-            touched = any;
+            // small amounts as icons: after the sheet and the materials above, which it paints from
+            YieldIconClusters.Step(layer, on);
+            touched = any || YieldIconClusters.Active;
         }
 
         static Slot Capture(Material m)
@@ -440,7 +444,20 @@ namespace HumankindAssetFramework
             return sheet;
         }
 
-        static List<R.Entry> ReadEntries()
+        /// <summary>
+        /// The picture the map's yield icons are drawn from now: our sheet when one is made, else the game's.
+        /// <paramref name="full"/> is false while the game holds only its small stand-in.
+        /// </summary>
+        internal static Texture IconSource(out bool full, out int generation)
+        {
+            generation = sheetGeneration;
+            if (sheet != null) { full = true; return sheet; }
+            var best = GameSheet(out int smallest);
+            full = best != null && R.IsFullSheet(best.width, smallest);
+            return best;
+        }
+
+        internal static List<R.Entry> ReadEntries()
         {
             var list = new List<R.Entry>();
             var atlas = GetMember(layer, "atlas");
@@ -523,6 +540,7 @@ namespace HumankindAssetFramework
                 // the old sheet goes whatever happened: this Walk rebinds every material before the frame is drawn
                 if (sheet != null) UnityEngine.Object.Destroy(sheet);
                 sheet = result;
+                sheetGeneration++;
                 madeStatus = SheetStatus;
                 foreach (var l in LeftLines) Plugin.Log.LogWarning("[YieldIcons] not used: " + l);
             }
@@ -530,7 +548,7 @@ namespace HumankindAssetFramework
 
         // A sheet in linear space has to be copied and rebuilt in linear space, or its colours shift. The game's is
         // sRGB like every albedo; asked, not assumed, because the copy is silent either way.
-        static bool IsLinear(Texture t)
+        internal static bool IsLinear(Texture t)
         {
             try { return !UnityEngine.Experimental.Rendering.GraphicsFormatUtility.IsSRGBFormat(t.graphicsFormat); }
             catch (Exception) { return false; }
@@ -539,7 +557,7 @@ namespace HumankindAssetFramework
         // The texture's pixels at this size, RGBA rows in the texture's own order. The game's sheet is compressed and
         // not readable, so it goes through a RenderTexture: the shape of the three readbacks in UniversalInject
         // (active target restored FIRST, the pooled target released, the temporary texture destroyed).
-        static byte[] ReadPixels(Texture src, int w, int h, bool linear)
+        internal static byte[] ReadPixels(Texture src, int w, int h, bool linear)
         {
             var prev = RenderTexture.active;
             RenderTexture rt = null;

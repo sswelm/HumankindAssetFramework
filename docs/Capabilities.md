@@ -217,8 +217,9 @@ or cannot write its output stops with an error instead.
   (food, industry, money, science, influence, faith, stability) in place of the game's flat glyphs, and your own
   size and colours for the disc behind each icon and the number beside it. Set in a dialog in the game (F8, then
   **Yield icons**) with the map following each slider; saved to `haf_yield_icons.json`. Switched off it leaves
-  nothing on the game's materials. One icon per yield stays: several icons for one yield are not part of it.
-  Full detail: [Yield-Icons.md](Yield-Icons.md).
+  nothing on the game's materials. **Small amounts as icons (2026-12-10, NOT yet seen in the game):** a box in the
+  same dialog shows an amount of 1 to 5 as that many icons without a number, the way Civilization VI does; a larger
+  amount keeps the one icon with its number. Full detail: [Yield-Icons.md](Yield-Icons.md).
 - **Add a model = bake it.** The Factory writes the registry; the plugin picks it up on next launch.
 - **The registry can't be lost.** Atomic writes (no truncation on an interrupted save), a corrupt-file guard (an
   unparseable registry is copied aside and never overwritten), and a **git-tracked versioned backup with

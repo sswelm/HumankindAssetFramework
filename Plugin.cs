@@ -226,6 +226,7 @@ namespace HumankindAssetFramework
                 typeof(Hk_TechRequireAllQueue),  // TECHNOLOGIES: queueing a locked technology puts EVERY missing prerequisite of a listed one in front (vanilla: one chain) (2026-11-20)
                 typeof(Hk_TechRequireAllRemove), // TECHNOLOGIES: the game's removal cascade survives a technology queued behind two prerequisites; NOT gated on the list, the constraints are in the save (2026-11-20)
                 typeof(Hk_TechRequireAllMark),   // TECHNOLOGIES: the tech screen marks a listed technology and its tooltip names the prerequisites it waits for; display only, main thread (2026-11-21)
+                typeof(Hk_YieldClusterRecode),   // YIELD ICONS: small amounts as that many icons - a recoded copy of the packed tile yields goes to the GPU; the game's own array is never written (2026-12-10)
         };
 
         private void Awake()

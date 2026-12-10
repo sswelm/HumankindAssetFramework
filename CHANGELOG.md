@@ -10,6 +10,34 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Small tile yield amounts as that many icons, the Civilization VI way (2026-12-10). NOT yet seen in the game.**
+  The second step of the Discord request below: 3 food as three food icons and no number.
+  - **What stood in the way, read from the game's files.** The kernel makes one particle per yield and nothing in
+    its inputs asks for more. The number beside an icon cannot be switched off for one particle: both passes of the
+    layer share one material. But a slot's 6-bit icon TYPE picks a row of a table that names the output layer and
+    the sheet cell, the table is a plain buffer on `FxComponentFIMS`, and the renderer has a public method that adds
+    a layer at run time (`GetLayerIndexAddItIFN`, which also registers the layer's cells).
+  - **What HAF now does.** A box in the Yield icons dialog. A sheet of 35 cells (7 yields, amounts 1 to 5), each
+    painted with that many copies of the yield's icon and a dark rim; a copy of `FeedbacksMeshOutput` with only its
+    icon pass, added to the game's renderer; the game's type table replaced by its own rows plus 35 that point at
+    that layer; and one prefix on `FxComponentFIMS.SetTileEncodedContent` that sends a recoded COPY of the packed
+    tiles, so a slot of 1 to 5 carries its cluster's type. The game's array is never written: unticking sends it as
+    it is. A larger amount, a loss and the district preview keep the game's icon and number.
+  - **Checked before recoding.** The game's first seven types must be the seven yields, each drawn by the game's
+    layer from the cell of its name, or the feature stays off and says why.
+  - **Checked outside the game.** 55 rule tests, with the expected packing written from the game's code. A drill
+    against the installed game's assemblies (`tools/yield_cluster_drill.sh`, in the push gate): tiles the game's own
+    `EncodeTileValue` packed go through the game's `SetTileEncodedContent` with the hook applied, and HAF's table of
+    cells is read by the game's own atlas manager; 39 checks, on .NET Framework and on Unity's 64-bit Mono. One call
+    on the largest map (13,200 tiles) costs 0.29 ms there. Six planted faults each failed the drill; four of them
+    failed no unit test. One of those four is why a cell records "1 x 1 pictures": left at 0, the game's manager gives
+    every cell the same place without a word.
+  - **Found while re-reading the game side.** The game drops its full icon sheet when its own layer has drawn
+    nothing for 10,000 frames, which is what happens once every amount on screen is a cluster: the seven icons are
+    kept so the sliders still repaint the sheet then.
+  - **Not run by anything.** The copy of the layer, its registration, the swap of the type table and the materials
+    need the running game, and so does the question the sliders exist for: how large the icons come out on the map.
+    Guide: [docs/Yield-Icons.md](docs/Yield-Icons.md#small-amounts-as-icons).
 - **The map's tile yield icons can be restyled, in a dialog in the game (2026-12-10). NOT yet seen in the game.**
   Asked for on Discord: yield symbols "not flat like they are now but rather more like in Civ".
   - **What the game does, read from its files.** `PresentationFimsController` packs seven yields per tile;

@@ -253,6 +253,14 @@ namespace HumankindAssetFramework
         // scoped-albedo + flatten code reads materialDataHasChanged / assetContentManagerTexture off) is the concrete
         // level-build-element descriptor singleton — bind the concrete type, base-chain walk finds the members wherever they sit.
         internal static Type FxEvolverDescriptorLevelBuildElement => Cached("Amplitude.Mercury.Terrain.Fx.FxEvolverDescriptorLevelBuildElement", "FxEvolverDescriptorLevelBuildElement");
+        // Small amounts as icons (YieldIconClusters): the game's tile yield renderer, the controller that packs the
+        // yields for it, the static that holds the controller, the renderer's row type and its table of sheet cells.
+        internal static Type FxComponentFIMS        => Cached("Amplitude.Mercury.Terrain.Fx.FxComponentFIMS");
+        internal static Type PresentationRoot       => Cached("Amplitude.Mercury.Presentation.Presentation");
+        internal static Type PresentationFimsController => Cached("Amplitude.Mercury.Presentation.PresentationFimsController");
+        internal static Type FimsTypeBuffer         => CachedDerived("FimsTypeBuffer",         () => FieldOrPropType(FxComponentFIMS, "fimsiEvolverMaterialInfoBuffer"));
+        internal static Type FimsContentBuffer      => CachedDerived("FimsContentBuffer",      () => FieldOrPropType(FxComponentFIMS, "contentBuffer"));
+        internal static Type FimsEvolverMaterialInfo => CachedDerived("FimsEvolverMaterialInfo", () => ElementType(FieldOrPropType(FxComponentFIMS, "fimsiEvolverMaterialBufferContent")));
         internal static Type FxAtlas                => CachedDerived("FxAtlas",                () => ElementType(FieldOrPropType(FxOutputLayer, "atlases")));   // the B&W footprint's private mask atlas
         internal static Type FxAtlasOutputEntry     => CachedDerived("FxAtlasOutputEntry",     () => ElementType(FieldOrPropType(FxAtlas, "outputEntries")));
         internal static Type FxRenderOutput         => CachedDerived("FxRenderOutput",         () => ElementType(FieldOrPropType(FxOutputLayer, "RenderOutputs")));   // one render pass of an output layer: the material slots the retexture recovery, the district albedo bind and the private-leaf clone read by name (2026-10-11: read through name TABLES, which the catalog gate could not see until its pass 3)
@@ -455,10 +463,10 @@ namespace HumankindAssetFramework
             new Dep(GroundMaterialDefinition, nameof(GroundMaterialDefinition), "GroundMaterialAuthoringData"),
             new Dep(GroundMaterialAuthoringData, nameof(GroundMaterialAuthoringData), "GroundMaterialLayer0", "GroundMaterialOneLayer", "Color"),
             new Dep(GroundMaterialTextureData, nameof(GroundMaterialTextureData), "AtlasElement"),
-            new Dep(FxComponentTextureAtlasManager, nameof(FxComponentTextureAtlasManager), "AddNullAtlasInfo"),
+            new Dep(FxComponentTextureAtlasManager, nameof(FxComponentTextureAtlasManager), "AddNullAtlasInfo", "GetAssetIndex", "LoadIndex"),
             new Dep(AbstractTextureAtlas, nameof(AbstractTextureAtlas), "atlasEntries"),
             new Dep(GenericTextureAtlas, nameof(GenericTextureAtlas), "GetElementData"),
-            new Dep(FxTextureAtlasStruct, nameof(FxTextureAtlasStruct), "Uvs"),
+            new Dep(FxTextureAtlasStruct, nameof(FxTextureAtlasStruct), "Uvs", "TileXY"),
             new Dep(HgFxOutputLayerAndSubShaderProperty, nameof(HgFxOutputLayerAndSubShaderProperty), "LoadedOutputLayer", "OutputLayerIndex"),
             new Dep(FxLevelBuildDecalTextureEntryProperty, nameof(FxLevelBuildDecalTextureEntryProperty), "maskOption"),
             new Dep(GpuDescriptorEntry, nameof(GpuDescriptorEntry), "StartFragment", "FragmentCount"),
@@ -544,11 +552,11 @@ namespace HumankindAssetFramework
                 "pairs", "defaultMaterial", "invalidNameMaterial", "deferredName", "deferredTable"),
             new Dep(RenderFeatureSelector, nameof(RenderFeatureSelector), "SelectionFlags0", "FadingOptions"),
             new Dep(RenderFeatureProvider, nameof(RenderFeatureProvider), "ComputeRenderState"),
-            new Dep(FxOutputLayer, nameof(FxOutputLayer), "primitivePerParticleCount", "PrimitivePerParticleCount", "RenderOutputs", "renderOutputs", "atlases", "Atlas", "atlas", "LayerIndex"),
+            new Dep(FxOutputLayer, nameof(FxOutputLayer), "primitivePerParticleCount", "PrimitivePerParticleCount", "RenderOutputs", "renderOutputs", "atlases", "Atlas", "atlas", "LayerIndex", "Loaded", "useProxys"),
             // the per-pass material slots: TickOne / PaintLayer / BuildAdjustedAtlas / DumpOutputLayerAtlases (RenderMatFields),
             // BindScopedSheet / BindAlbedo (all three), and the private-leaf clone's guid reset (mid/highResMaterialGuid).
             // Read through `foreach (var fld in …)` tables — invisible to the gate's literal passes until 2026-10-11.
-            new Dep(FxRenderOutput, nameof(FxRenderOutput), "currentRenderMaterial", "runTimeRenderMaterial", "highResRunTimeRenderMaterial", "midResMaterialGuid", "highResMaterialGuid"),
+            new Dep(FxRenderOutput, nameof(FxRenderOutput), "currentRenderMaterial", "runTimeRenderMaterial", "highResRunTimeRenderMaterial", "midResMaterialGuid", "highResMaterialGuid", "materialKeyword"),
             // terrain — the tile-ceiling headroom (Hk_TerrainHexagonHeadroom): buffer sizes live as plain ints on
             // the loaded technical-settings asset, read by the renderer's CreateOrResize* methods.
             new Dep(ProceduralTerrainRenderer, nameof(ProceduralTerrainRenderer),
@@ -644,7 +652,15 @@ namespace HumankindAssetFramework
             // (assetContentManagerTexture's AddNullAtlasInfo is on the RUNTIME manager subclass — called null-tolerant off GetType(), not catalogued)
             new Dep(FxAtlas, nameof(FxAtlas), "atlasEntries", "elementData", "outputEntries", "owner"),
             // the yield icon restyle (YieldIconStyle.FindLayer): the registered output layers, searched by name for the feedback layer
-            new Dep(FxComponentRenderer, nameof(FxComponentRenderer), "fxOutputLayers"),
+            new Dep(FxComponentRenderer, nameof(FxComponentRenderer), "fxOutputLayers", "GetLayerIndexAddItIFN"),
+            // small amounts as icons (YieldIconClusters): the type table it extends, the packed tiles it recodes a copy of,
+            // and the two managers the game itself filled that table from
+            new Dep(FxComponentFIMS, nameof(FxComponentFIMS), "fimsiEvolverMaterialInfoBuffer", "fimsiEvolverMaterialBufferContent", "contentBuffer", "SetTileEncodedContent", "textureAtlasManager", "fxComponentRenderer"),
+            new Dep(PresentationRoot, nameof(PresentationRoot), "PresentationFimsController"),
+            new Dep(PresentationFimsController, nameof(PresentationFimsController), "fimsRenderer", "encodedRenderFims"),
+            new Dep(FimsEvolverMaterialInfo, nameof(FimsEvolverMaterialInfo), "TextureIndex", "OutputLayer"),
+            new Dep(FimsTypeBuffer, nameof(FimsTypeBuffer), "Create", "SetData", "Release"),
+            new Dep(FimsContentBuffer, nameof(FimsContentBuffer), "SetData"),
             new Dep(FxAtlasOutputEntry, nameof(FxAtlasOutputEntry), "unityTextureRef"),
             new Dep(AssetReferenceRepository, nameof(AssetReferenceRepository), "Instance", "Loaded", "databaseMatrices1D"),
             // Deliberately NOT catalogued (diagnostics only, DistrictDebug-gated, every read null-tolerant): the RepoDump
