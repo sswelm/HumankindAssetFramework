@@ -6,12 +6,12 @@ normals by vertex, one material) at 24 fps (TimeMode 11), 30 fps (TimeMode 6) an
     python tools/fbx-drill/fbx_fps_fixtures.py tools/fbx-drill Tests/Fixtures/fbx_loader
 """
 import math
+import os
 import sys
-sys.path.insert(0, sys.argv[1])
+sys.path.insert(0, os.path.dirname(__file__))
 from fbx_model_fixtures import CUBE_V, CUBE_F, connect, geometry, header, layer, material, model, scene
 from fbx_fixtures import write_fbx
 
-out = sys.argv[2]
 TRIS = [t for f in CUBE_F for t in ([f[0], f[1], f[2]], [f[0], f[2], f[3]])]
 # the Edges array: one entry per unique edge, the polygon-vertex index of the corner that starts it, in first-seen order
 edges, seen, corner = [], set(), 0
@@ -30,6 +30,12 @@ layers = [layer('Normal', 'Normals', 'ByVertice', 'Direct', vnorm),
           layer('UV', 'UV', 'ByVertice', 'Direct', [0.1 * i for i in range(16)], name='map1')]
 body = [model(1, 'Cube'), geometry(30, 'CubeGeo', CUBE_V, TRIS, layers, edges), material(40, 'Mat')]
 conns = [connect(1, 0), connect(30, 1), connect(40, 1)]
-for name, mode in (('static_24fps', 11), ('static_30fps', 6), ('static_2997fps', 9)):
-    write_fbx(out + '/' + name + '.fbx', 7400, scene(body, conns, header(time_mode=mode)))
-    print(name)
+def fixtures():
+    for name, mode in (('static_24fps', 11), ('static_30fps', 6), ('static_2997fps', 9)):
+        yield name, scene(body, conns, header(time_mode=mode))
+
+
+if __name__ == '__main__':
+    for name, nodes in fixtures():
+        write_fbx(os.path.join(sys.argv[2], name + '.fbx'), 7400, nodes)
+        print(name)

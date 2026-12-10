@@ -179,7 +179,7 @@ The deploy block's **Wheel bones (roll while moving)** + axle axis / loop frames
 >   the days when the recoil could start before the gun had finished slewing; that turned out to be a race in the
 >   plugin — the fire was released 20 ms *before* the strike even set an aim to be aligned with — and is fixed, so
 >   the hold is now real. Use a handful of frames only if you deliberately want a beat between the gun settling and
->   the kick. 24 fps, so 24 = one second.
+>   the kick. Duration is frames divided by the imported scene's rate: 24 for glTF, the file's imported rate for FBX.
 > * **The asymmetry is what sells it, not the distance.** The kick takes the first ~15% of the clip and the ride
 >   forward gets the rest, derived from **Recoil frames** rather than given its own dial, so it cannot be set to a
 >   shape that reads wrong. At 16 frames that is 2 back, 14 forward.

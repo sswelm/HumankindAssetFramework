@@ -5,6 +5,10 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Frame-rate review:** the Vehicle Lab's wave controls now show frames rather than seconds calculated at a fixed
+  24 fps. Deploy, fold, recoil and rowing tooltips explain that duration uses the imported scene's rate (24 for glTF,
+  the file's imported rate for FBX). The live vehicle parity drill now requires the 24, 30 and 29.97 fps cube fixtures
+  to match Blender's complete GLB byte for byte; a named fallback cannot silently remove that coverage.
 - **Vehicle Lab: a static .fbx that is not 24 fps no longer generates clips that run too long in C#** (2026-12-10,
   critical review 7). Blender's FBX import sets the scene's frame rate from the file, and its glTF export divides every
   frame by that rate. The C# always divided by 24, so a 30 fps file's clips took 25 % longer than Blender's (a 25 fps
