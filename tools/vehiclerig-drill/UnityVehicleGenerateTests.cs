@@ -182,6 +182,18 @@ public static class UnityVehicleGenerateTests
             File.WriteAllBytes(td, cut); File.Copy(td, te, true);
             Check("left output damaged", binLength > 8 && Problems(td, te) != 0, "a left file with a short buffer is refused although both copies are identical");
             Check("left output on one side", Problems(ta, a) > 0 && Problems(a, ta) > 0, "a file left on one side only is a problem, not a throw");
+            // a PNG the FBX reader COMPOSED (Bredley_Low's metallic-roughness pair, 2026-12-09): Blender encodes it with another PNG
+            // encoder, so the pair is judged by its pixels - only under that image's name, and only while the pixels agree
+            string pa = source + ".composed-a.glb", pb = source + ".composed-b.glb";
+            Write(pa, "image/png", png); Write(pb, "image/png", WithTextChunk(png));
+            var composedName = new HashSet<string> { image.Name };
+            Check("composed PNG by pixels", VehicleGenerateAcceptanceTest.CompareOutputs(pa, log, pb, log, out _, composedName).Count == 0, "a composed image another encoder wrote passes on equal pixels");
+            Check("plain PNG keeps its bytes", VehicleGenerateAcceptanceTest.CompareOutputs(pa, log, pb, log, out _).Count > 0, "the same pair without the composed name is rejected");
+            RequireExtension(pa, ta, "KHR_texture_transform"); RequireExtension(pb, tb, "KHR_texture_transform");
+            Check("left composed PNG keeps its bytes", VehicleGenerateAcceptanceTest.CompareOutputs(ta, log, tb, log, out _, composedName).Count > 0,
+                "an unsupported required extension keeps byte comparison even for a composed image with equal pixels");
+            Write(pb, "image/png", ImageConversion.EncodeToPNG(texture));
+            Check("composed PNG pixel mutation", VehicleGenerateAcceptanceTest.CompareOutputs(pa, log, pb, log, out _, composedName).Count > 0, "a composed image whose pixels differ is rejected");
         }
         finally { UnityEngine.Object.DestroyImmediate(texture); UnityEngine.Object.DestroyImmediate(decoded); }
     }
@@ -200,6 +212,21 @@ public static class UnityVehicleGenerateTests
         output.AddRange(BitConverter.GetBytes(0x46546C67)); output.AddRange(BitConverter.GetBytes(2)); output.AddRange(BitConverter.GetBytes(12 + 8 + text.Count + rest.Length));
         output.AddRange(BitConverter.GetBytes(text.Count)); output.AddRange(BitConverter.GetBytes(0x4E4F534A)); output.AddRange(text); output.AddRange(rest);
         File.WriteAllBytes(to, output.ToArray());
+    }
+
+    /// <summary>The PNG with a tEXt chunk after IHDR: other bytes, the same pixels (another encoder's file, in effect).</summary>
+    static byte[] WithTextChunk(byte[] png)
+    {
+        byte[] body = System.Text.Encoding.ASCII.GetBytes("tEXtComment\0another encoder");
+        uint crc = 0xFFFFFFFF;
+        foreach (byte x in body) { crc ^= x; for (int k = 0; k < 8; k++) crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xEDB88320u : crc >> 1; }
+        crc ^= 0xFFFFFFFF;
+        var chunk = new List<byte>();
+        int len = body.Length - 4;
+        chunk.AddRange(new[] { (byte)(len >> 24), (byte)(len >> 16), (byte)(len >> 8), (byte)len });
+        chunk.AddRange(body);
+        chunk.AddRange(new[] { (byte)(crc >> 24), (byte)(crc >> 16), (byte)(crc >> 8), (byte)crc });
+        return png.Take(33).Concat(chunk).Concat(png.Skip(33)).ToArray();   // signature (8) + IHDR (25)
     }
 
     static void Availability()

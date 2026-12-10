@@ -969,10 +969,10 @@ static class StageDrill
         if (fallback == null) return false;
         if (fallback == "stage 5: the export of brightness-edited image bytes is not modelled yet" || fallback == "stage 5: the FBX preview export is not modelled yet") return true;
         // a part that is both a live tread and Two-sided: the pass's own faces would be polygons (d6), named whole
-        if (fallback == "stage 5: the Two-sided pass on a tread mesh of polygons (d6) is not modelled yet") return true;
+        if (fallback == "stage 5: the Two-sided pass on a mesh of polygons (a subdivided tread, or a direct FBX import's part) is not modelled yet") return true;
         // kept from the review of PR 290: the two passes no fixture proves on a tread mesh of polygons
         foreach (string pass in new[] { "the winding flip", "the double-sided shell" })
-            if (fallback == "stage 5: " + pass + " of a tread mesh of polygons (d6) is not modelled yet") return true;
+            if (fallback == "stage 5: " + pass + " of a mesh of polygons (a subdivided tread, or a direct FBX import's part) is not modelled yet") return true;
         const string head = "stage 5: the GLB export (", tail = ") is not modelled yet";
         if (!fallback.StartsWith(head, StringComparison.Ordinal) || !fallback.EndsWith(tail, StringComparison.Ordinal) || fallback.Length <= head.Length + tail.Length) return false;
         string why = fallback.Substring(head.Length, fallback.Length - head.Length - tail.Length);

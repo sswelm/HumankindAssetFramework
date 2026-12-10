@@ -463,7 +463,10 @@ public static partial class BlenderVehicleRig
         if (a.PreDie != null) { s.Dies = a.PreDie; return s; }
         // the import, as the importer leaves it (no material-less drop, no armature required, the animation kept); the argument-time
         // lines (a.Logs) come later: the rig path prints them after the merge
-        BlenderRigAnim.ImportScene(m, s, new List<string>(), dropMaterialLess: false, requireArmature: false, convertRig: false);
+        // an .fbx: the scene as bpy.ops.import_scene.fbx leaves it (BlenderVehicleRig.FbxDirect.cs), not its glTF round trip
+        bool fbxDirect = m.FbxSource is FbxImport.Scene;
+        if (fbxDirect) { string why = ImportFbxDirect((FbxImport.Scene)m.FbxSource, m, s); if (why != null) { s.Fallback = why; return s; } }
+        else BlenderRigAnim.ImportScene(m, s, new List<string>(), dropMaterialLess: false, requireArmature: false, convertRig: false);
         if (s.Fallback != null) return s;
         var names = s.Names;
         // ---- imp(): the importer's bone-shape placeholders (one 42-vertex icosphere per armature, hidden, no vertex groups: the
@@ -479,6 +482,7 @@ public static partial class BlenderVehicleRig
         // ---- apply_brightness on the first model: the base-colour edits leave this stage's rows as they are (a flat colour's value,
         //      a tint's value and an image's pixels are the export's), the line's counts come from each material's chain
         a.MaterialInputs.Clear(); a.MaterialInputs.Add((m, names, a.Bright1));
+        if (fbxDirect && Math.Abs(Math.Min(4.0, Math.Max(0.2, a.Bright1)) - 1.0) >= 1e-3) { s.Fallback = "brightness on a direct FBX import: not modelled yet"; return s; }
         if (!Brightness(s, m, names, s.Objects, a.Bright1, "")) return s;
         // the modifier bake: no glTF carries a modifier
         // ---- the second model merged in (merge2=): imported into the same scene, its parts prefixed B_, each mesh's target world
@@ -494,6 +498,8 @@ public static partial class BlenderVehicleRig
             string ext2 = System.IO.Path.GetExtension(path2).ToLowerInvariant();
             if (!HafModelLoader.CanRead(path2)) { s.Fallback = "a second model that is not glTF or FBX (" + ext2 + "): Blender's own importer"; return s; }
             if (loadSecond == null) { s.Fallback = "a second model (merge2): no loader given"; return s; }
+            // a direct FBX import on either side: its scene is not the glTF one the merge models (refused before the load)
+            if (fbxDirect || HafModelLoader.IsFbx(path2)) { s.Fallback = "a second model with a direct FBX import (first or second): not modelled yet"; return s; }
             var m2 = loadSecond(path2);
             var s2 = new BlenderRigAnim.Stage1 { Model = m2 };
             BlenderRigAnim.ImportScene(m2, s2, new List<string>(), dropMaterialLess: false, requireArmature: false, convertRig: false, seed: names, existingActions: s.Actions.Select(x => x.Name));   // posed at frame 1 like the first: its first clip is the active action when it is imported
@@ -606,6 +612,9 @@ public static partial class BlenderVehicleRig
             // not in the view layer, and the assignment raises - the script dies here
             // (Blender's operator error ends in a newline; the dump writes it as a backslash and an n)
             if (own[0].Collection > 0) { s.Dies = "RuntimeError: Error: ViewLayer 'ViewLayer' does not contain object '" + own[0].Name + "'\\n"; Note(s, "the one part a node in no scene: the split's death"); return s; }
+            // SplitLoose walks triangles: a direct FBX import's single mesh of polygons is Blender's until a fixture holds the
+            // polygon split (review of #355: two loose quads came out as one wrong triangle and an empty part)
+            if (own[0].Mesh.PolyStart != null) { s.Fallback = "the loose-part split of a single mesh of polygons (a direct FBX import) is not modelled yet"; return s; }
             SplitLoose(s, own[0], names);
             objs = s.Objects.Where(o => o.Type == "MESH" && o.Mesh.Vertices > 0).ToList();
             Note(s, "a single mesh object split into its loose parts");
@@ -754,10 +763,12 @@ public static partial class BlenderVehicleRig
             }
             groups.Add(verts); groupFaces.Add(faces); groupEdges.Add(edgeList);
         }
-        o.Mesh.EdgeSharp = null;   // the edit-mode round trip (separate LOOSE) writes sharp_edge back only when an edge is marked: none is
+        // The glTF importer only made false flags; a direct FBX import can carry real sharp edges. The edit-mode
+        // round trip drops an all-false attribute, but keeps marked edges even when there is only one connected part.
+        if (d.EdgeSharp != null && !d.EdgeSharp.Any(x => x)) d.EdgeSharp = null;
         if (groups.Count <= 1) return;
         groups[0].Sort();
-        var customVectors = d.CustomNormal == null ? null : VehicleProbe.DecodeBMeshCustomNormals(d.Positions, d.Faces, d.FaceSharp ?? new bool[d.Faces.Length / 3], d.CustomNormal);
+        var customVectors = d.CustomNormal == null ? null : VehicleProbe.DecodeBMeshCustomNormals(d.Positions, d.Faces, d.FaceSharp ?? new bool[d.Faces.Length / 3], d.CustomNormal, sharpEdges: VehicleProbe.SharpEdgeSet(d.Edges, d.EdgeSharp));
         int at = s.Objects.IndexOf(o);
         var made = new List<BlenderRigAnim.SceneObject>();
         for (int g = 0; g < groups.Count; g++)
@@ -770,12 +781,13 @@ public static partial class BlenderVehicleRig
                 var vectors = new float[3 * sub.Faces.Length]; int atCorner = 0;
                 foreach (int f in groupFaces[g]) for (int k = 0; k < 3; k++)
                 { Array.Copy(customVectors, 3 * (3 * f + k), vectors, 3 * atCorner, 3); atCorner++; }
-                sub.CustomNormal = VehicleProbe.EncodeBMeshCustomNormals(sub.Positions, sub.Faces, sub.FaceSharp ?? new bool[sub.Faces.Length / 3], vectors);
+                sub.CustomNormal = VehicleProbe.EncodeBMeshCustomNormals(sub.Positions, sub.Faces, sub.FaceSharp ?? new bool[sub.Faces.Length / 3], vectors, sharpEdges: VehicleProbe.SharpEdgeSet(sub.Edges, sub.EdgeSharp));
             }
             var copy = new BlenderRigAnim.SceneObject
             {
                 Name = names.ObjectPool.Unique(o.Name), Type = "MESH", DataName = names.MeshPool.Unique(o.DataName), Mesh = sub, Source = o.Source, Collection = o.Collection,
                 Props = new[] { (float[])o.Props[0].Clone(), (float[])o.Props[1].Clone(), (float[])o.Props[2].Clone() }, Local = (float[])o.Local.Clone(), World = (float[])o.World.Clone(),
+                EulerXYZ = o.EulerXYZ,   // separate copies the object: its rotation mode with it
             };
             made.Add(copy);
         }
@@ -837,6 +849,15 @@ public static partial class BlenderVehicleRig
             for (int i = 0; i + 1 < d.Edges.Length; i += 2) if (map.ContainsKey(d.Edges[i]) && map.ContainsKey(d.Edges[i + 1])) { e.Add(map[d.Edges[i]]); e.Add(map[d.Edges[i + 1]]); }
             sub.Edges = e.ToArray();
         }
+        if (d.EdgeSharp != null && sub.Edges != null)
+        {
+            var sharpEdges = VehicleProbe.SharpEdgeSet(d.Edges, d.EdgeSharp);
+            // Read the original endpoints through verts: copied parts can have both edges and vertices reordered.
+            var flags = new bool[sub.Edges.Length / 2];
+            for (int e = 0; e < flags.Length; e++)
+                flags[e] = sharpEdges.Contains(VehicleProbe.SharpEdgeKey(verts[sub.Edges[2 * e]], verts[sub.Edges[2 * e + 1]]));
+            if (flags.Any(x => x)) sub.EdgeSharp = flags;
+        }
         return sub;
     }
 
@@ -897,6 +918,7 @@ public static partial class BlenderVehicleRig
     /// left as the last evaluation had it until the next update.</summary>
     static void SetWorld(BlenderRigAnim.SceneObject o, float[] worldColumnMajor)
     {
+        if (o.EulerXYZ) { SetWorldEuler(o, worldColumnMajor); return; }
         BlenderRigAnim.ApplyMat4(worldColumnMajor, null, out var loc, out var quat, out var scale);
         o.Props = new[] { loc, quat, scale }; o.Local = VehicleProbe.ObjectMatrix(loc, quat, scale); o.ParentInverse = null; o.EvalStale = false; o.Dirty = true;
     }

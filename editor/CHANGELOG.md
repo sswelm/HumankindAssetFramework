@@ -11,6 +11,19 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   files are now read for their structure with the extension set aside and compared by their bytes; a difference, a damaged
   file, or the extension on one side only is still a FAIL. The Unity drill's check that a
   missing Blender is explained now accepts the FBX reader's own reason ("not a binary FBX"); it failed on master.
+- **Vehicle Lab: a static .fbx generates in C# as Blender imports it, not as its glTF round trip** (2026-12-09, the user's
+  Bake Tests: Bredley_Low failed the backend acceptance). The C# read a .fbx through Blender's glTF export of it, with vertices
+  split at every seam and quads cut into triangles, while the Blender route imports the .fbx itself. On the Bradley the
+  tracks were subdivided from almost twice the vertices and the C# output held 53,007 triangles where Blender's held 35,039.
+  Generate now builds the scene the .fbx import makes: welded vertices, quads and n-gons, the file's edges, the importer's
+  object order and rotation mode. The Bradley's output is now Blender's, byte for byte, apart from the two packed
+  metallic-roughness images, which are equal pixel for pixel. Still sent to Blender by name: a .fbx with a second model,
+  brightness, an armature, a hidden node, incompatible UV layer names across meshes, a mesh without an edge list,
+  a single mesh whose loose parts would be split, and
+  Two-sided, Flip or a part shell on a part that kept its polygons. The vehicle drill now holds .fbx recipes to Blender's
+  direct import.
+- **Vehicle Lab: preserve an FBX mesh's sharp edges when splitting loose parts.** The split keeps marked edges on
+  both the original and copied parts, including their custom-normal boundaries, so hard shading survives Generate.
 - **Vehicle Lab, Rigid links: the track can keep pace with the wheels, and no longer loops round a low return roller**
   (2026-12-07, the T-28; user: "the tracks even at highest speed are moving at a snail pace", then "there is also
   something weird going on at some of the wheels").

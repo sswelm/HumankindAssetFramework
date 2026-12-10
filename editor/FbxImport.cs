@@ -53,6 +53,11 @@ public static class FbxImport
         public short[] CustomNormal;             // 2 per corner, or null (no normal layer)
         public List<(string name, byte[] rgba)> Colors = new List<(string, byte[])>();   // per LayerElementColor: 4 bytes per corner (BYTE_COLOR, the sRGB bytes), the first is the active/render layer
         public List<FbxObject> Materials = new List<FbxObject>();   // the datablock's slots (the first object's)
+        // the edges as the direct import leaves them (the vehicle route's scene, 2026-12-09): pairs in Blender's order - the file's
+        // Edges list after mesh.validate - or null with EdgesNotModelled saying why (a face edge the list lacks: validate rebuilds
+        // every edge through mesh_calc_edges, whose order is not modelled here)
+        public int[] Edges; public string EdgesNotModelled;
+        public bool[] EdgeSharpFromFile;         // the smoothing layer's sharp flag per kept edge (ByEdge), or null
         public int FaceCount => FaceOffsets.Length - 1;
     }
 
@@ -510,7 +515,7 @@ public static class FbxImport
     }
 
     /// <summary>mul_qt_qtqt, float32 term by term (BlenderPosedState.MulQtQt).</summary>
-    static float[] MulQtQt(float[] a, float[] b)
+    internal static float[] MulQtQt(float[] a, float[] b)
     {
         return new[]
         {
@@ -640,6 +645,19 @@ public static class FbxImport
         float[] cornerNormals = ReadNormals(rec, m, r, g);
         // mesh.validate(): the polygons and edges that stay; the corner data follow the kept faces
         Validate(m, edges, edgeSharp, cornerNormals, out var keptEdges, out var keptEdgeSharp, out cornerNormals);
+        {
+            var listed = new HashSet<long>(VehicleProbe.PairKeyComparer.Instance);
+            foreach (var (a, b) in keptEdges) listed.Add(VehicleProbe.SharpEdgeKey(a, b));
+            bool every = true;
+            for (int f = 0; f + 1 < m.FaceOffsets.Length && every; f++)
+                for (int c = m.FaceOffsets[f]; c < m.FaceOffsets[f + 1] && every; c++)
+                {
+                    int nx = c + 1 < m.FaceOffsets[f + 1] ? c + 1 : m.FaceOffsets[f];
+                    if (!listed.Contains(VehicleProbe.SharpEdgeKey(m.CornerVerts[c], m.CornerVerts[nx]))) every = false;
+                }
+            if (every) { m.Edges = new int[2 * keptEdges.Count]; for (int e = 0; e < keptEdges.Count; e++) { m.Edges[2 * e] = keptEdges[e].a; m.Edges[2 * e + 1] = keptEdges[e].b; } m.EdgeSharpFromFile = keptEdgeSharp; }
+            else m.EdgesNotModelled = fe.Length == 0 ? "a mesh without an Edges list (mesh_calc_edges makes them)" : "an Edges list that lacks a face edge (mesh_calc_edges rebuilds them)";
+        }
         // sharp_edge from the smoothing layer (kept edges), by vertex pair
         if (keptEdgeSharp != null)
         {

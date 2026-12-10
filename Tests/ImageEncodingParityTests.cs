@@ -47,6 +47,17 @@ public class ImageEncodingParityTests : IDisposable
     [Fact]
     public void A_changed_nonimage_attribute_is_not_masked_by_equal_model_values()
         => Assert.NotNull(GlbDisconnectedParts.ImageEncodingDifference(Make(false),Make(true,m=>m.Meshes[0].Primitives[0].Indices[0]=1),new HashSet<int>{0}));
+    // a PNG the FBX reader composed stays a PNG on both sides (another encoder's bytes, 2026-12-09): allowed only as pngToPng
+    byte[] OtherPng(Action<HafModel> change = null) => Make(false, m => { m.Images[0].Bytes = new byte[] {137,80,78,71,9,9,9,9,9,9,9,9,9}; change?.Invoke(m); });
+    [Fact]
+    public void A_composed_png_reencoded_passes_only_when_named_png_to_png()
+    {
+        var a=Make(false);var b=OtherPng();var verified=new HashSet<int>{0};
+        Assert.Null(GlbDisconnectedParts.ImageEncodingDifference(a,b,verified,new HashSet<int>{0}));
+        Assert.NotNull(GlbDisconnectedParts.ImageEncodingDifference(a,b,verified));
+        Assert.NotNull(GlbDisconnectedParts.ImageEncodingDifference(a,Make(true),verified,new HashSet<int>{0}));
+        Assert.NotNull(GlbDisconnectedParts.ImageEncodingDifference(a,OtherPng(m=>m.Images[0].Name="changed"),verified,new HashSet<int>{0}));
+    }
     [Fact]
     public void Nonzero_binary_padding_is_not_ignored()
     {

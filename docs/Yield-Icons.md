@@ -1,0 +1,191 @@
+# Yield icons
+
+Restyle the icons the map shows on each tile for food, industry, money, science, influence, faith and stability:
+your own pictures in place of the game's flat glyphs, and your own size and colours for the disc behind each icon
+and the number beside it. No bake and no Unity project: PNG files in a folder, and a dialog in the game.
+
+> **Status (2026-12-10): built from the game's files, not yet seen in the game.** The layer, the sheet, the
+> material properties and what the shader does with them were read from the game's code, bundles and disassembled
+> shaders. The pixel work is tested. Whether the pictures and values show on the map as intended has to be seen in
+> the game; this note goes when that is done. The dialog reports each step, so a step that fails says so.
+
+## What you get
+
+| | The game | With this |
+|---|---|---|
+| Icon picture | a flat one-colour glyph per yield | any picture you paint: shaded, several colours |
+| Disc behind the icon | dark grey | your colour, radius and border, or none |
+| Number beside the icon | dark on a white disc | your size, position and colours |
+| How many icons a tile shows | one per yield | one per yield (unchanged) |
+
+Showing "three wheat" as three icons, the way Civilization VI does, is not part of this. The game draws one icon per
+yield from a shader on the graphics card; see [what this does not change](#what-this-does-not-change).
+
+## Use it
+
+1. Start the game and load a game. **Show the yields on the map.** The game loads its full icon sheet only while
+   yield icons are drawn; until then HAF has nothing to copy and the dialog says it is waiting.
+2. Press **F8**, then **Yield icons**. Tick **Restyle the tile yield icons**. Until you do, nothing of HAF touches
+   the game's icons.
+3. Move the sliders under **Disc and number**. The map follows at once. A row in grey still has the game's own value;
+   **game** at the end of a row puts that value back, and **Game's look** at the bottom does so for every row. Rest
+   the mouse on a row's name to read what it does.
+4. For your own pictures, press **Export the game's icons**. It writes the game's icons, and the whole sheet as
+   `_sheet.png`, to the `game` subfolder of the icon folder, as files to paint over. Save your pictures in the icon
+   folder itself (next section) and press **Read the files again**.
+5. Press **Save**. The settings go to `BepInEx/config/haf_yield_icons.json` and are read at every launch. Without
+   Save, what you changed is gone when the game closes. **Back to saved** drops what you changed since the last Save.
+
+The **Game** line at the top of the dialog says what was found: the layer, how many of its materials are loaded,
+and which properties are missing from the shader after a game update. The **Sheet** line says how many of your
+pictures are in use and at what size.
+
+## The pictures
+
+The icon folder is `BepInEx/config/haf_yield_icons` unless the file names another (`iconFolder`).
+
+| File | Yield |
+|---|---|
+| `Food.png` | Food |
+| `Industry.png` | Industry |
+| `Money.png` | Money |
+| `Science.png` | Science |
+| `Influence.png` | Influence |
+| `Faith.png` | Faith |
+| `PublicOrder.png` | Stability |
+
+- **PNG, square, 128 px or larger**, with a transparent background. A larger picture is reduced to the cell by
+  averaging; a smaller one is enlarged with its pixels as squares.
+- A yield without a file keeps the game's icon. One file is enough to start.
+- **Opaque parts are drawn as painted.** The game's own glyphs are one flat colour each; yours need not be.
+- **Semi-transparent parts come out darker than painted.** Before the picture, the shader draws the picture's shape
+  once more in the disc's colour, and in black where the picture reaches outside the disc. Under an opaque pixel
+  that does not show; under a soft edge, a shadow or a glow it does. Keep edges crisp, keep the picture inside the
+  disc, and give the disc a colour close to your picture's edge.
+- **A picture that brings its own background:** set the disc colour's alpha to 0 and its red, green and blue to the
+  colour of your picture's edge. Leave the disc radius as it is: with radius 0 the shape under the picture is black.
+- A cell is 128 px in the game's sheet. **Detail 2x** in the dialog builds the sheet at twice the size, 256 px a
+  cell. It shows only with the camera close to the ground, where an icon is wider than about 128 px on screen. The
+  shader always reads the sheet at its full size, so from higher up 2x is no sharper than 1x.
+- A PNG that names neither a yield nor a cell of the sheet is listed in the dialog as not used, with the reason.
+  Files that are not `.png` are not looked at.
+- In settlement and district views the game draws the yield icons at 70 % brightness. Yours are dimmed the same way.
+
+**Export the game's icons** writes all 32 cells of the sheet under the sheet's own names (`Chevron.png`,
+`CloseFat.png`, `FIMS_Food_2048.png`, …), and a file with one of those names in the icon folder replaces that cell.
+What the game's code shows about them:
+
+| Cells | Drawn by this layer |
+|---|---|
+| The seven in the table above | yes, on the map and in the district placement preview |
+| `Chevron`, `CloseFat` (the preview's arrow and cross) | their shape only; the colour comes from the material |
+| `FIMS_Number0…9_2_2048` | no: the digits come from another texture |
+| The others (`FIMS_Food_2048`, `FIMS_NoFood_2048`, …) | not found in use by the map or the preview |
+
+Two names occur twice in the sheet. The second cells are `FIMS_NoFood_2048#2.png` and `FIMS_Science_2048#2.png`.
+
+## The file
+
+`BepInEx/config/haf_yield_icons.json`, written by **Save**. It can be edited by hand and shipped with a mod.
+
+```json
+{
+  "enabled": true,
+  "sheetScale": 1,
+  "iconFolder": "",
+  "look": {
+    "iconSize": 0.09,
+    "discColour": [0.1, 0.1, 0.1, 0.8],
+    "numberPosition": [2.27, 0.33]
+  }
+}
+```
+
+A look that is not in the file keeps the game's own value. An entry that is wrong (a word where a number belongs,
+three numbers for a colour) is left out; a number outside what the file may hold is held to the limit and used.
+Both are named in the BepInEx log and in the dialog's **File** line, and the rest of the file is used. **Save**
+writes only what was understood, so after such a read it first keeps the file as it was as
+`haf_yield_icons.json.bak`.
+
+Save finishes writing a temporary file before replacing the settings. A failed write leaves the saved settings and
+any earlier backup intact. Unmarked files must be valid UTF-8; invalid encoding is reported instead of silently
+changing folder names. UTF-8, UTF-16 and UTF-32 files with a BOM remain readable and are checked strictly too. Saving after a read error
+keeps the original bytes in the backup.
+
+| Key | Shader property | The game's value | What it does |
+|---|---|---|---|
+| `iconSize` | `_IconSize` | 0.076 | Width of the picture, as a share of the sheet. Above 0.125 (one cell) the picture is cut to its middle. The disc does not follow |
+| `iconAltitude` | `_IconAltitude` | 0.08 | Moves the picture only; its disc and number stay. A shift along the map, not a lift |
+| `discRadius` | `_IconDiscRadius` | 0.048 | In the unit of `iconSize`. Above 0.1 the disc is cut flat left and right. 0 = no disc |
+| `discStroke` | `_DiscStroke` | 0.1 | Width of the ring round the disc **and** round the number's disc |
+| `discColour` | `_DiscInteriorColor` | 0.196, 0.196, 0.196, 1 | The disc. Its red, green and blue are also drawn under the picture's soft edges, whatever its alpha |
+| `discBorderColour` | `_DiscBorderColor` | 0.196, 0.196, 0.196, 0.451 | Colour of that ring, for both discs |
+| `numberSize` | `_NumberSize` | 1.2 | Size of the digits. 0 takes them away; their disc stays |
+| `numberPosition` | `_NumberPosition` | 2.27, 0.33 | Where the number sits. The icon's middle is 1.5, 1.5 and the icon is 3 wide |
+| `numberThickness` | `_NumberThickness` | 0.495 | How heavy the digits are drawn |
+| `numberColour` | `_NumberStandardColor` | 0.196, 0.196, 0.196, 0.949 | The digits on the map |
+| `numberDiscRadius` | `_NumberDiscRadius` | -1 | Under 0 = sized to the number by the game (about 0.5 to 0.66). Above 0 = this radius; under `discStroke` the disc is gone |
+| `numberDiscColour` | `_NumberDiscColor` | 1, 1, 1, 0.824 | The disc behind the digits |
+
+The material carries one more property, `_NumberStroke` (a number outline). No program of the compiled shader reads
+it, so it is not offered.
+
+Colours are red, green, blue, alpha from 0 to 1. The values in the third column are the game's on 2026-12-09; the
+dialog shows what the running game holds. The last column is read from the disassembled shader, not from its
+source, and has not been seen in the game: move the slider and look. The slider ranges are the span in which the
+shader draws something sensible; the file may hold any number from -100 to 100.
+
+`[YieldIcons] YieldIconStyle = false` in `BepInEx/config/community.humankind.haf.cfg` switches the whole
+feature off: no button, and the icons keep the game's own look.
+
+## What this does not change
+
+- **One icon per yield.** A compute shader on the graphics card places exactly one icon for each yield a tile has,
+  and sizes it by the amount (it stops growing at about 5). Several icons for one yield need a change of that
+  placement, which this page's feature does not make.
+- **The icons lie flat on the ground.** A picture can be shaded to look raised; it is still drawn flat.
+- **The number is on for every icon.** The shader draws it whenever the amount is not 0, and there is no single
+  switch for it. **Number size** 0 takes the digits away; the white disc behind them goes with **Number disc
+  radius** just above 0 (below the border width).
+- **The district placement preview uses the same layer and the same seven pictures.** Its icons, the disc, the
+  number's size and the number's disc follow your settings. The number of a tile whose amount changes in the
+  preview does not: its place and its green or red colour are the preview's own properties.
+- **Yield icons in the interface** (the city screen, tooltips) are other pictures. This is the map only.
+
+## How it works
+
+The map's tile yields are drawn through the game's output layer `FeedbacksMeshOutput`, in two passes: the disc and
+number, then the icon. Both passes use one material, and the game makes working copies of it.
+
+- Every few frames HAF walks those copies. The first time it meets one it keeps that copy's own values and its own
+  sheet. Switched on, it writes your values and binds its own sheet; switched off, it puts back what it kept. The
+  game makes a full-detail copy when yields come on screen and destroys it after 10,000 frames without any. A new
+  copy is the game's own look until the next walk, 15 frames at most.
+- The layer holds a 64 px stand-in of its sheet and loads the full 1024 px one together with that full-detail
+  copy. HAF's sheet is a copy of the full one with your pictures written over their cells. It is made once and
+  kept while the game drops and reloads its own; it is made again for other pictures, another folder or another
+  detail setting.
+- The cells are read from the game's own table of the sheet, not from numbers in HAF, so a sheet that is laid out
+  differently after a game update is still cut where the game says.
+- Transparent pixels of your picture get the colour of the picture beside them, and so do pixels that are nearly
+  transparent (alpha under 8 of 255). The game samples the sheet between pixels and multiplies colour by alpha
+  afterwards, so black under the transparent part would show as a dark rim.
+
+The rules (the file, which file goes in which cell, the pixel work, when the sheet is made again) are in
+`Patches/YieldIconRules.cs` and tested in `Tests/YieldIconRulesTests.cs`. `Patches/YieldIconStyle.cs` is the game
+side and `Patches/YieldIconWindow.cs` the dialog. No Harmony hook is involved.
+
+## When something is wrong
+
+| You see | Look at |
+|---|---|
+| No **Yield icons** button in the F8 window | `[YieldIcons] YieldIconStyle` is `false` in the config file |
+| **Game:** "no game loaded" | Load a game; the layer exists only then |
+| **Game:** "the layer … is not loaded yet" for more than a few seconds | The BepInEx log's `[YieldIcons]` lines; the layer's name may have changed in a game update |
+| **Game:** "… not on the game's shader" and the names of properties | A game update renamed them; their rows are grey and do nothing |
+| **Sheet:** "waiting for the game's full sheet" | Show the yields on the map; the game loads the sheet only then |
+| **Export** wrote nothing: "only a … stand-in" | The same: show the yields, then export again |
+| The sliders are grey | No game is loaded; the game's own values are read from a loaded game |
+| A picture is listed under "not used" | The reason is on the same line |
+| A dark rim round your icon | A soft edge over the disc's colour: see [the pictures](#the-pictures) |
+| The icons are the game's again for a moment | The game made a new copy of its material; HAF writes it again within 15 frames |
