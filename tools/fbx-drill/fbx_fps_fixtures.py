@@ -27,7 +27,8 @@ for i in range(8):
     n = math.sqrt(3.0)
     vnorm += [x / n, y / n, z / n]
 layers = [layer('Normal', 'Normals', 'ByVertice', 'Direct', vnorm),
-          layer('UV', 'UV', 'ByVertice', 'Direct', [0.1 * i for i in range(16)], name='map1')]
+          # MeshData names UV layers by ordinal; use its canonical first name so the stage comparison reaches timing.
+          layer('UV', 'UV', 'ByVertice', 'Direct', [0.1 * i for i in range(16)], name='UVMap')]
 body = [model(1, 'Cube'), geometry(30, 'CubeGeo', CUBE_V, TRIS, layers, edges), material(40, 'Mat')]
 conns = [connect(1, 0), connect(30, 1), connect(40, 1)]
 def fixtures():
