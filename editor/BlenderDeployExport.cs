@@ -353,7 +353,7 @@ public static class BlenderDeployExport
         x.MaterialRows = BlenderMaterialExport.Build(m, names, x.Materials);
         if (x.MaterialRows.Fallback != null) { x.Fallback = x.MaterialRows.Fallback; return x; }
         // ---- the animations' channels as the exporter samples them (BlenderChannelExport, 8b)
-        x.ChannelRows = BlenderChannelExport.Build(r, x, sfra, efra);
+        x.ChannelRows = BlenderChannelExport.Build(r, x, sfra, efra, m.SceneFps);
         if (x.ChannelRows.Fallback != null) { x.Fallback = x.ChannelRows.Fallback; return x; }
         return x;
     }

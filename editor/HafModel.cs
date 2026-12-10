@@ -23,6 +23,10 @@ public sealed class HafModel
     // scene from it as vehicle_rig.py's bpy.ops.import_scene.fbx does (2026-12-09, Bredley_Low); `object` keeps the FBX files
     // out of every compile list that holds HafModel.cs
     public object FbxSource;
+    // the scene's render.fps * fps_base after the import that made this model: 24 (the startup scene's) for a glTF, whose
+    // importer never sets it; an .fbx import sets it from the file (FbxActions: round(real_fps), fps_base = fps / real_fps as
+    // float32). Every export divides its frames by it (BlenderChannelExport) - a 30 fps .fbx's clips end at frame / 30
+    public double SceneFps = 24.0;
     // the vehicle route's export of a direct FBX import (BlenderVehicleRig.PrepareExportMaterials): BlenderMaterialExport takes the
     // images' names as written - they are Blender's glTF export's own already. Set nowhere else: the rig, deploy and Workshop
     // routes still model the glTF re-import's names (review of #355)
