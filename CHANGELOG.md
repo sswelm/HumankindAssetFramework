@@ -10,6 +10,50 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **The map's tile yield icons can be restyled, in a dialog in the game (2026-12-10). NOT yet seen in the game.**
+  Asked for on Discord: yield symbols "not flat like they are now but rather more like in Civ".
+  - **What the game does, read from its files.** `PresentationFimsController` packs seven yields per tile;
+    `FxComponentFIMS` hands them to a compute kernel (`CSAddFIMSParticle`) that emits exactly one particle per yield,
+    sized by the amount. They are drawn through the output layer `FeedbacksMeshOutput` in two passes. The icon pass
+    outputs the colours of a 128 px cell of the layer's 1024 sheet; the disc and the number are drawn by the pixel
+    shader from twelve material properties. Found by decompiling `Amplitude.Mercury.Terrain.dll`, reading the
+    bundles and disassembling the kernel and `Amplitude/ParticleRenderFeedback Implementation`.
+  - **What HAF now does.** `haf_yield_icons.json` and the F8 window's new **Yield icons** dialog: a PNG per yield
+    written over its cell in a copy of the game's sheet, and sliders for the disc and the number. The game's own
+    values are kept per material the first time it is met and put back when the box is unticked. The file starts
+    switched off. No Harmony hook; one new catalogued binding (the renderer's list of layers).
+  - **Not part of it.** Several icons for one yield (three wheat for 3 food): the kernel places one particle per
+    yield and that placement is not changed here. The icons stay flat on the ground.
+  - **Settings survive a failed Save.** The completed JSON replaces the file atomically, so a failed write cannot
+    truncate the saved settings or overwrite an earlier backup. Invalid UTF-8 is reported rather than silently
+    changing an authored folder path; a later Save keeps those original bytes in `.bak`. File tests cover
+    interrupted writes, a locked destination, backups, first-save failure and encoding compatibility.
+  - **Checked outside the game.** The rules (the file, which PNG goes in which cell, the pixel work) have their own
+    tests (51), and the plugin's own rules were run on the game's real sheet and cell table with seven sample
+    pictures, at 1x and 2x: seven cells replaced, 0 pixels changed outside them, all 32 export names distinct and
+    placed back. That run's first verdict was FAIL, and it was right: the sample pictures carried black at alpha 1
+    and 2 round their soft edge, as paint tools leave it, and the colour fill only treated alpha 0 as transparent,
+    so the dark rim it exists to prevent was still there. Pixels under alpha 8 now take the colour beside them
+    too.
+  - **What the review of the pull request found, against the game's decompiled code and the shader's disassembly
+    (each is fixed).** (1) The layer holds a 64 px stand-in of its sheet and loads the full one only while yields
+    are drawn: the export would have written 8 px icons, and the sheet would have been made from the stand-in after
+    20 seconds. Nothing is made or exported from the stand-in now, and the sheet is kept while the game drops and
+    reloads its own. (2) The dialog's tooltip line was drawn only when there was a tooltip, which IMGUI answers
+    with an exception on every repaint; it is drawn always. (3) The shader reads the sheet at its full size only,
+    so the smaller levels added for "no shimmer" were memory nothing reads: taken out, and Detail 2x is described
+    as what it is. (4) `_NumberStroke` has no parameter record in any program of the compiled shader: its slider is
+    gone. `_IconAltitude` shifts the picture along the map and is named so. The border width and colour are shared
+    by the disc and the number's disc. Slider ranges end where the shader stops drawing (icon size 0.125, disc
+    radius 0.1). (5) The poll read `AnimationManager.Instance`, a getter that loads the manager at the main menu,
+    and called a missing renderer "a game update?"; it reads the static field behind it and says "no game loaded".
+    (6) Save after a read with problems overwrote a hand-edited file; that file is kept as `.bak` first, and a
+    value held to its limit is now named. (7) The disc pass draws the picture's shape under the picture in the
+    disc's colour, so semi-transparent parts come out darker than painted: the guide says so and how to paint for
+    it. **Not checked:** anything on the graphics card. Whether the layer is found in the renderer's list, whether the values and the
+    sheet show on the map, and what each property does at its extremes are for the first run in the game. The
+    dialog and the `[YieldIcons]` log lines report each step. Guide: [docs/Yield-Icons.md](docs/Yield-Icons.md).
+
 - **Model Fuser: a model mirrored as a whole is asked its normals (2026-12-07).** Reported by the user on a T-28
   from Sketchfab, with a Vehicle Lab screenshot of a tank without a turret roof: "the fusor seem to have had trouble
   prevenintg the tank getting transparent".

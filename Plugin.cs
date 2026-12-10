@@ -156,6 +156,7 @@ namespace HumankindAssetFramework
         internal static ConfigEntry<bool>   TechRequireAllOn;     // TECHNOLOGIES: haf_tech_requires_all.json (Tech Requires All window) — listed technologies unlock only when ALL their prerequisites are completed
         internal static ConfigEntry<string> TechRequireAllMark;    // TECHNOLOGIES: the tech screen's mark in front of a listed technology's title (display only)
         internal static ConfigEntry<string> TechRequireAllTooltip; // TECHNOLOGIES: the line added to a listed technology's tooltip when it has two prerequisites, {0} and {1} (display only)
+        internal static ConfigEntry<bool>   YieldIconsOn;         // YIELD ICONS: haf_yield_icons.json (the F8 window's Yield icons dialog) - restyle the map's tile yield icons
         internal static ConfigEntry<string> TechRequireAllTooltipMany; // TECHNOLOGIES: the same line for three or more prerequisites, {0} = all but the last, {1} = the last (display only)
 
         private bool show;
@@ -502,6 +503,11 @@ namespace HumankindAssetFramework
                                   "The same line for a technology with THREE OR MORE prerequisites: {0} is every title but the last, " +
                                   "comma-separated, {1} the last, {2} the mark. Without {1} the whole list goes into {0}. Empty = no line. Display only.");
 
+            YieldIconsOn = Config.Bind("YieldIcons", "YieldIconStyle", true,
+                "Restyle the map's tile yield icons (food, industry, money, science, influence, faith, stability) from " + YieldIconRules.FileName + " in BepInEx/config: " +
+                "your own icon pictures, and the disc and number beside them. Edited in the game: F8, then the Yield icons button. " +
+                "The file starts switched off, so this changes nothing until you switch it on in that dialog. false = never touch the yield icons. See docs/Yield-Icons.md.");
+
             // Patch each hook independently so a single missing Amplitude target (a game update renaming one type) only
             // disables THAT hook -- instead of a null TargetMethod throwing out of PatchAll and failing the whole plugin.
             var harmony = new Harmony(GUID);
@@ -586,7 +592,8 @@ namespace HumankindAssetFramework
             pBattleTurn = StepBattleTurn,
             pFacingPersist = FacingPersist.Tick,
             pPropRegister = UniversalInject.TickPropRegister,
-            pFormation = FormationOverride.Tick;
+            pFormation = FormationOverride.Tick,
+            pYieldIcons = YieldIconStyle.Tick;
 
         private void Update()
         {
@@ -633,6 +640,11 @@ namespace HumankindAssetFramework
             if (PersistUnitFacing.Value) Poll(FrameCost.FacingPersist, "FacingPersist", pFacingPersist);   // OWN gate — facing is independent of model injection, so turning UniversalInject off must NOT silence it
             if (PropRegisterOn.Value)    Poll(FrameCost.PropRegister,  "PropRegister",  pPropRegister);    // EXPERIMENTAL (opt-in, [Props] PropRegister=false by default)
             if (FormationOverrideOn.Value) Poll(FrameCost.Formation,   "Formation",     pFormation);       // FORMATION axis: retry inject+repoint if the databases weren't up at AnimationLoad
+            // YIELD ICONS: a few bool tests per frame while the restyle is off and its dialog is closed. Polled with the
+            // config switch off too: a switch flipped while the game runs still has to put the game's own look back.
+            YieldIconStyle.Allowed = YieldIconsOn.Value;
+            YieldIconStyle.DialogOpen = YieldIconsOn.Value && show && YieldIconWindow.Open;
+            Poll(FrameCost.YieldIcons, "YieldIcons", pYieldIcons);
             }
             catch (System.Exception ex)
             {
@@ -652,11 +664,12 @@ namespace HumankindAssetFramework
 
         private void OnGUI()
         {
-            WindowHovered = show && (winRect.Contains(Event.current.mousePosition) || (showUnits && unitsRect.Contains(Event.current.mousePosition)));
+            WindowHovered = show && (winRect.Contains(Event.current.mousePosition) || (showUnits && unitsRect.Contains(Event.current.mousePosition)) || (YieldIconsOn.Value && YieldIconWindow.Contains(Event.current.mousePosition)));
             if (!show) return;
             // The size is the user's (the corner grip), so it is pinned: GUILayout.Window would otherwise grow the window
             // back to its content on every repaint.
             if (showUnits) DrawUnitsFrame();
+            if (YieldIconWindow.Open && YieldIconsOn.Value) YieldIconWindow.Draw(GUID.GetHashCode() + 2);
             // Fixed width: GUILayout.Window otherwise re-measures width from content every repaint, so the label
             // word-wrap "breathed" while dragging — the verdict text visibly reflowing read as instability.
             winRect = GUILayout.Window(GUID.GetHashCode(), winRect, DrawWindow, "Humankind Asset Framework", GUILayout.Width(520));
@@ -788,6 +801,8 @@ namespace HumankindAssetFramework
                 if (GUILayout.Button("Dump Atlases")) UniversalInject.DumpOutputLayerAtlases(atlasFilter);   // Unit Retexture workflow: dump a unit's atlas to paint
                 if (GUILayout.Button(new GUIContent("Units", "A table of every unit in the registry: what it costs, its main settings and its bake date."), GUILayout.Width(60)))
                 { showUnits = !showUnits; if (showUnits) RefreshUnitRows(); }
+                if (YieldIconsOn.Value && GUILayout.Button(new GUIContent("Yield icons", "Restyle the map's tile yield icons: your own pictures, the disc and the number."), GUILayout.Width(90)))
+                    YieldIconWindow.Open = !YieldIconWindow.Open;
                 if (GUILayout.Button("Smoke Test (full — adds the live-pawn checks)")) UniversalInject.RunSmokeTest();   // adopter check: bindings + registry + injection health -> [SmokeTest] PASS/FAIL
             }
             using (new GUILayout.HorizontalScope())

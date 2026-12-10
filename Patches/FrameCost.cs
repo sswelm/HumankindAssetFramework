@@ -64,7 +64,10 @@ namespace HumankindAssetFramework
                          // DumpNearbyPawns — the hideSubPawns ghost census on its own 10 s timer. It shared PoseSweep's bucket
                          // AND the sweep's Begin/End sat at the call site, so `cl[PoseSweep]` counted pawn adds, not sweeps
                          // (review of PR #49, 2026-09-14). Each is now timed INSIDE its throttle, in its own bucket.
-                         PoseNear = 44;
+                         PoseNear = 44,
+                         // The yield icon restyle's poll (2026-12-09): a bool test while it is off, a walk over the
+                         // feedback layer's materials every 15th frame while it is on (YieldIconStyle.Tick).
+                         YieldIcons = 45;
         [ProcessLived("literal bucket label table")] static readonly string[] names =
         {
             "Update(total)", "PoseVanilla", "TickTexture", "RespawnPostLoad", "FireQueues", "DeployState", "AnimStates", "EngineAudio",
@@ -76,6 +79,7 @@ namespace HumankindAssetFramework
             "DonorRig", "DonorWorld", "DonorMotion",
             "HugScan",
             "PoseNear",
+            "YieldIcons",
         };
         public static int Count => names.Length;
         public static string Name(int bucket) => names[bucket];

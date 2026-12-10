@@ -216,6 +216,7 @@ namespace HumankindAssetFramework
         internal static Type SkinnedMeshInfo        => CachedDerived("SkinnedMeshInfo",        () => ElementType(FieldOrPropType(SkeletonAsset, "skinnedMeshInfos")));
         internal static Type FxMeshContent          => CachedDerived("FxMeshContent",          () => FieldOrPropType(SkinnedMeshInfo, "FxMeshContent"));   // the scaled-clone vertex rewrite + import-angle probe
         internal static Type FxComponentMeshContentManager => CachedDerived("FxComponentMeshContentManager", () => FieldOrPropType(AnimationManager, "FxComponentMeshContentManager"));
+        internal static Type FxComponentRenderer    => CachedDerived("FxComponentRenderer",    () => FieldOrPropType(AnimationManager, "FxComponentRenderer"));   // the renderer every output layer registers in: the yield icon restyle finds its layer in the list
         internal static Type MeshVertexBuffer       => CachedDerived("MeshVertexBuffer",       () => FieldOrPropType(ContentLayer, "vertexBuffer"));   // the GPU vertex slice (crush / scale / prop writes)
         internal static Type ClipEntry              => CachedDerived("ClipEntry",              () => ElementType(FieldOrPropType(ClipCollection, "animationClipEntries")));
         internal static Type PawnDefinitionEntry    => CachedDerived("PawnDefinitionEntry",    () => ElementType(FieldOrPropType(PawnManager, "pawnDefinitions")));   // Resize Lab: descriptor -> unit definition
@@ -514,7 +515,7 @@ namespace HumankindAssetFramework
             // animation / pawn
             new Dep(PawnManager, nameof(PawnManager), "Load", "AddPawnEntry", "gpuPawnDescriptorEntries",
                 "Instance", "gpuPawnDescriptorFragmentEntries", "descriptorBufferDirty", "persistentFragmentEntryCount", "pawnDefinitions", "pawnEntries", "pawnCount"),
-            new Dep(AnimationManager, nameof(AnimationManager), "Instance", "skeletonBufferSize", "FxComponentRenderer", "FxComponentMeshContentManager", "FXMeshLayerIndex",
+            new Dep(AnimationManager, nameof(AnimationManager), "Instance", "instance", "skeletonBufferSize", "FxComponentRenderer", "FxComponentMeshContentManager", "FXMeshLayerIndex",
                 "AnimationLoad", "RegisterMeshCollection", "Apply", "loadedAnimationClipCollections", "GetAnimationId", "GetAnimationDuration", "GetPoseTRS",
                 "gpuAnimationEntryBuffer", "gpuSkeletonEntriesBuffer", "gpuSkeletonBoneEntiesBuffer", "meshCollections"),
             new Dep(PresentationPawnDefinitionAddOn, nameof(PresentationPawnDefinitionAddOn), "FragmentEntries", "Skeleton", "MeshCollection",
@@ -642,6 +643,8 @@ namespace HumankindAssetFramework
             new Dep(FxEvolverDescriptorLevelBuildElement, nameof(FxEvolverDescriptorLevelBuildElement), "assetContentManagerTexture", "materialDataHasChanged", "EvolverMaterials", "AssetContentManagerMesh", "evolverMaterials", "GetInstance"),
             // (assetContentManagerTexture's AddNullAtlasInfo is on the RUNTIME manager subclass — called null-tolerant off GetType(), not catalogued)
             new Dep(FxAtlas, nameof(FxAtlas), "atlasEntries", "elementData", "outputEntries", "owner"),
+            // the yield icon restyle (YieldIconStyle.FindLayer): the registered output layers, searched by name for the feedback layer
+            new Dep(FxComponentRenderer, nameof(FxComponentRenderer), "fxOutputLayers"),
             new Dep(FxAtlasOutputEntry, nameof(FxAtlasOutputEntry), "unityTextureRef"),
             new Dep(AssetReferenceRepository, nameof(AssetReferenceRepository), "Instance", "Loaded", "databaseMatrices1D"),
             // Deliberately NOT catalogued (diagnostics only, DistrictDebug-gated, every read null-tolerant): the RepoDump
