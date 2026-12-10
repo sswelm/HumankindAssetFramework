@@ -5,6 +5,12 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Bake Tests: the Generate backend acceptance no longer crashes on a GLB the reader leaves to Blender** (2026-12-09, the
+  user's Bake Tests run). A Lab output that requires `KHR_texture_transform` (an .fbx's texture tiling: BARBAROS_FBX, whose C#
+  run falls back to Blender for any texture placement) made the row's own validation read throw on Blender's two outputs. Such
+  files are now read for their structure with the extension set aside and compared by their bytes; a difference, a damaged
+  file, or the extension on one side only is still a FAIL. The Unity drill's check that a
+  missing Blender is explained now accepts the FBX reader's own reason ("not a binary FBX"); it failed on master.
 - **Vehicle Lab: a static .fbx generates in C# as Blender imports it, not as its glTF round trip** (2026-12-09, the user's
   Bake Tests: Bredley_Low failed the backend acceptance). The C# read a .fbx through Blender's glTF export of it, with vertices
   split at every seam and quads cut into triangles, while the Blender route imports the .fbx itself. On the Bradley the

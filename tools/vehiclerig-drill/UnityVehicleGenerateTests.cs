@@ -168,6 +168,20 @@ public static class UnityVehicleGenerateTests
             image.Name = image.Name.Substring(0, image.Name.Length - " changed".Length);
             model.Meshes[0].Primitives[0].Positions[0] += .125f; Write(b, "image/jpeg", jpeg);
             Check("image encoding mesh mutation", VehicleGenerateAcceptanceTest.CompareOutputs(a, log, b, log, out _).Count > 0, "geometry change beside equal pixels rejected");
+            // outputs the reader LEAVES by name (a required KHR_texture_transform, as BARBAROS_FBX's tiling is written - Bake
+            // Tests 2026-12-09, where the identical pair threw): compared by their bytes, and nothing throws
+            string ta = source + ".tt-a.glb", tb = source + ".tt-b.glb", tc = source + ".tt-c.glb";
+            RequireExtension(a, ta, "KHR_texture_transform"); File.Copy(ta, tb, true); RequireExtension(b, tc, "KHR_texture_transform");
+            int Problems(string x, string y) { try { return VehicleGenerateAcceptanceTest.CompareOutputs(x, log, y, log, out _).Count; } catch { return -1; } }
+            Check("left output identical", Problems(ta, tb) == 0, "byte-identical files the reader leaves pass, without a throw");
+            Check("left output changed", Problems(ta, tc) > 0, "two left files that differ (geometry and image) are a problem, not a throw");
+            // a left file is still read for its structure: one whose BIN chunk is cut short is refused, not passed on its bytes
+            string td = source + ".tt-d.glb", te = source + ".tt-e.glb";
+            byte[] cut = File.ReadAllBytes(ta); int jl = BitConverter.ToInt32(cut, 12); int binLength = BitConverter.ToInt32(cut, 20 + jl);
+            if (binLength > 8) { Array.Copy(BitConverter.GetBytes(binLength - 8), 0, cut, 20 + jl, 4); Array.Copy(BitConverter.GetBytes(cut.Length - 8), 0, cut, 8, 4); Array.Resize(ref cut, cut.Length - 8); }
+            File.WriteAllBytes(td, cut); File.Copy(td, te, true);
+            Check("left output damaged", binLength > 8 && Problems(td, te) != 0, "a left file with a short buffer is refused although both copies are identical");
+            Check("left output on one side", Problems(ta, a) > 0 && Problems(a, ta) > 0, "a file left on one side only is a problem, not a throw");
             // a PNG the FBX reader COMPOSED (Bredley_Low's metallic-roughness pair, 2026-12-09): Blender encodes it with another PNG
             // encoder, so the pair is judged by its pixels - only under that image's name, and only while the pixels agree
             string pa = source + ".composed-a.glb", pb = source + ".composed-b.glb";
@@ -175,10 +189,29 @@ public static class UnityVehicleGenerateTests
             var composedName = new HashSet<string> { image.Name };
             Check("composed PNG by pixels", VehicleGenerateAcceptanceTest.CompareOutputs(pa, log, pb, log, out _, composedName).Count == 0, "a composed image another encoder wrote passes on equal pixels");
             Check("plain PNG keeps its bytes", VehicleGenerateAcceptanceTest.CompareOutputs(pa, log, pb, log, out _).Count > 0, "the same pair without the composed name is rejected");
+            RequireExtension(pa, ta, "KHR_texture_transform"); RequireExtension(pb, tb, "KHR_texture_transform");
+            Check("left composed PNG keeps its bytes", VehicleGenerateAcceptanceTest.CompareOutputs(ta, log, tb, log, out _, composedName).Count > 0,
+                "an unsupported required extension keeps byte comparison even for a composed image with equal pixels");
             Write(pb, "image/png", ImageConversion.EncodeToPNG(texture));
             Check("composed PNG pixel mutation", VehicleGenerateAcceptanceTest.CompareOutputs(pa, log, pb, log, out _, composedName).Count > 0, "a composed image whose pixels differ is rejected");
         }
         finally { UnityEngine.Object.DestroyImmediate(texture); UnityEngine.Object.DestroyImmediate(decoded); }
+    }
+
+    /// <summary>A copy of a GLB whose JSON also uses and requires the extension (the BIN chunk as it was).</summary>
+    static void RequireExtension(string from, string to, string extension)
+    {
+        byte[] g = File.ReadAllBytes(from);
+        int jsonLength = BitConverter.ToInt32(g, 12);
+        var json = Newtonsoft.Json.Linq.JObject.Parse(System.Text.Encoding.UTF8.GetString(g, 20, jsonLength));
+        json["extensionsUsed"] = new Newtonsoft.Json.Linq.JArray(extension); json["extensionsRequired"] = new Newtonsoft.Json.Linq.JArray(extension);
+        var text = new List<byte>(System.Text.Encoding.UTF8.GetBytes(json.ToString(Newtonsoft.Json.Formatting.None)));
+        while (text.Count % 4 != 0) text.Add((byte)' ');
+        var rest = g.Skip(20 + jsonLength).ToArray();
+        var output = new List<byte>();
+        output.AddRange(BitConverter.GetBytes(0x46546C67)); output.AddRange(BitConverter.GetBytes(2)); output.AddRange(BitConverter.GetBytes(12 + 8 + text.Count + rest.Length));
+        output.AddRange(BitConverter.GetBytes(text.Count)); output.AddRange(BitConverter.GetBytes(0x4E4F534A)); output.AddRange(text); output.AddRange(rest);
+        File.WriteAllBytes(to, output.ToArray());
     }
 
     /// <summary>The PNG with a tEXt chunk after IHDR: other bytes, the same pixels (another encoder's file, in effect).</summary>
@@ -236,7 +269,9 @@ public static class UnityVehicleGenerateTests
             byte[] original=File.ReadAllBytes(path);
             string unsupported=Path.Combine(fixtures,"no_blender.fbx");File.WriteAllText(unsupported,"not launched");Field("srcFile").SetValue(w,unsupported);
             Method("Vehicleize").Invoke(w,null);string status=(string)Field("status").GetValue(w);
-            Check("unavailable fallback explains why",w.lastGenerateRoute=="csharp"&&status.Contains("Blender fallback is unavailable")&&status.Contains(".fbx")&&!status.Contains("DONE"),status);
+            // the reason names the FBX: since the native FBX reader it is the reader's own refusal ("not a binary FBX"), no longer
+            // an ".fbx needs Blender" - the check asked for ".fbx" and failed on master (2026-12-09)
+            Check("unavailable fallback explains why",w.lastGenerateRoute=="csharp"&&status.Contains("Blender fallback is unavailable")&&status.IndexOf("fbx",StringComparison.OrdinalIgnoreCase)>=0&&!status.Contains("DONE"),status);
             Check("unavailable fallback preserves output",original.SequenceEqual(File.ReadAllBytes(path)),"previous GLB remains intact");
             Field("generateRoute").SetValue(w,"blender");Method("Vehicleize").Invoke(w,null);status=(string)Field("status").GetValue(w);
             Check("direct Blender unavailable",status.Contains("Blender is unavailable")&&!status.Contains("DONE")&&original.SequenceEqual(File.ReadAllBytes(path)),status);
