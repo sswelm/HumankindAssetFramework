@@ -164,6 +164,7 @@ namespace HumankindAssetFramework
                     ShaderStatus = "";
                     return;
                 }
+                ShaderStatus = "";     // said anew at the end of a walk that got there: a walk that stops early says nothing of the shader
                 if (!Bind()) { Fail("the game's yield renderer could not be read (a game update?)"); return; }
                 if (!FindSession()) return;
                 if (failed != null) { Status = failed; return; }

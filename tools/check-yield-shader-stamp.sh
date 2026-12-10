@@ -9,6 +9,7 @@
 #
 #   bash tools/check-yield-shader-stamp.sh               0 current, 1 the source or the bundle differs from the stamp
 #   bash tools/check-yield-shader-stamp.sh --digest      "source <digest>" and "bundle <digest>" of the files as they are
+#   bash tools/check-yield-shader-stamp.sh --source-digest   the source's digest alone (the build takes it before and after)
 #   bash tools/check-yield-shader-stamp.sh --self-test   on a copy: current passes; a changed source, a changed bundle and a
 #                                                        missing stamp are each refused
 #
@@ -43,6 +44,9 @@ check() {   # <root>
 case "${1:-check}" in
   check) check "$ROOT";;
   --digest) digests "$ROOT";;
+  --source-digest)
+    for f in $SOURCES; do [ -f "$ROOT/$f" ] || { echo "missing $f"; exit 2; }; done
+    for f in $SOURCES; do tr -d '\r' < "$ROOT/$f"; done | sha256sum | cut -d' ' -f1;;
   --self-test)
     TMPD="$(mktemp -d "${TMPDIR:-${TEMP:-/tmp}}/haf-yieldshader.XXXXXXXXXX")" || { echo "FAIL — no temp directory"; exit 1; }
     trap 'rm -rf "${TMPD:?}"' EXIT
@@ -63,5 +67,5 @@ case "${1:-check}" in
     mv "$TMPD/$STAMP" "$TMPD/$STAMP.gone";                            expect "a missing stamp is refused" 1
     [ "$bad" -eq 0 ] || { echo "FAIL — yield shader stamp self-test"; exit 1; }
     echo "PASS — yield shader stamp self-test (6 cases)";;
-  *) echo "usage: $0 [--digest|--self-test]"; exit 2;;
+  *) echo "usage: $0 [--digest|--source-digest|--self-test]"; exit 2;;
 esac

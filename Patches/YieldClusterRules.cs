@@ -12,7 +12,9 @@
 //   * The kernel CSAddFIMSParticle makes one particle per slot whose amount is not 0, placed in a ring by the number
 //     of such slots. The slot's TYPE picks a row of a table (FIMSIEvolverMaterialInfo): which output layer draws the
 //     particle and which cell of that layer's sheet is its picture. The amount sets the particle's size,
-//     1.6 * (1 - exp(-1.038741 * |amount|)), and is the number the layer's first pass writes beside the icon.
+//     1.6 * (1 - 2^(-1.038741 * |amount|)), and is the number the layer's first pass writes beside the icon. (The
+//     disassembly's "exp" is a power of TWO; in the source this was 1.6 * (1 - e^(-0.72 * |amount|)). Read as a
+//     power of e until the review of #360: 0.82 for an amount of 1, not 1.03.)
 //   * The number cannot be switched off for one particle: both passes of the game's layer share one material.
 // So a cluster is a NEW type: its row sends the particle to a second layer, a copy of the game's that has only the
 // icon pass, whose sheet holds one cell per (yield, amount) with that many icons painted in it. Recode below is
@@ -152,16 +154,13 @@ namespace HumankindAssetFramework
         const int AmountDelta = 100;       // FxComponentFIMS.EncodedFIMSIValueDelta
         const int AmountMask = 0x3FF, TypeMask = 0x3F;
         /// <summary>
-        /// The amount a recoded slot carries. It no longer is a number anyone reads (the cluster layer has no
-        /// number pass): it only sets the particle's size, and 9 gives the kernel's largest (1.5999 of 1.6), so
-        /// every cluster cell is drawn at one size and the icons in it are as large as they are painted.
-        /// </summary>
-        internal const int SizeAmount = 9;
-        /// <summary>
-        /// The amount a cluster slot carries while HAF's shader draws our layer. That shader writes a slot's
-        /// amount over its icon, so it has to be told which slots are clusters: an amount of this or more is
-        /// one, and gets no number. No tile yields 900 (the field ends at 923); a real amount that large stays
-        /// the game's. The kernel's size for it is 1.6, a hair over <see cref="SizeAmount"/>'s 1.5999.
+        /// The amount a cluster slot carries, whichever shader draws our layer. Two readers:
+        /// the kernel sizes the particle by it, and from 9 up the size it stores is its largest (code 419 of
+        /// 1.6 * 262.14), so every cluster cell is drawn at one size; and HAF's shader writes a slot's amount over
+        /// its icon unless the amount is this or more, which is how it knows a cluster. The game's own icon
+        /// program reads only "not 0". No tile yields 900 (the field ends at 923); a real amount that large stays
+        /// the game's. One value for both shaders, so HAF's shader never meets a cluster it would write "9" on
+        /// (until the review of #360 the game's shader was sent 9).
         /// </summary>
         internal const int Mark = 900;
 
@@ -183,11 +182,11 @@ namespace HumankindAssetFramework
         /// <summary>
         /// Recodes the tiles in place and returns how many slots were changed. A slot is changed when its type is
         /// one of the seven yields and its amount is 1 to <paramref name="max"/>: its type becomes the cluster's
-        /// and its amount <see cref="SizeAmount"/>. Everything else stays to the bit: a slot of 0 (no particle), a
+        /// and its amount <see cref="Mark"/>. Everything else stays to the bit: a slot of 0 (no particle), a
         /// negative amount, a larger one, another type, the flags, and the low half of the fourth word.
-        /// <para>With <paramref name="numbers"/> (HAF's shader draws our layer) a cluster slot's amount is
-        /// <see cref="Mark"/>, and a larger amount below the mark is changed too: its type becomes the yield's
-        /// <see cref="BigType"/> and its amount stays, for the shader to write.</para>
+        /// <para>With <paramref name="numbers"/> (HAF's shader draws our layer) a larger amount below the mark is
+        /// changed too: its type becomes the yield's <see cref="BigType"/> and its amount stays, for the shader
+        /// to write.</para>
         /// </summary>
         internal static int Recode(int[] words, int tiles, int baseTypes, int max, bool numbers = false)
         {
@@ -218,7 +217,7 @@ namespace HumankindAssetFramework
             int type = (int)((w >> (shift + 10)) & TypeMask);
             if (type >= Yields) return w;
             uint slot = amount <= max
-                ? (uint)(ClusterType(baseTypes, type, amount) << 10) | (uint)((numbers ? Mark : SizeAmount) + AmountDelta)
+                ? (uint)(ClusterType(baseTypes, type, amount) << 10) | (uint)(Mark + AmountDelta)
                 : (uint)(BigType(baseTypes, type) << 10) | (uint)(amount + AmountDelta);
             changed++;
             return (w & ~(0xFFFFu << shift)) | (slot << shift);
@@ -603,8 +602,10 @@ namespace HumankindAssetFramework
         }
 
         /// <summary>
-        /// The whole sheet from the seven yields' pictures: the 35 cluster cells, the seven large icons and the
-        /// digits. Null when a picture could not be scaled; <paramref name="failedYield"/> then names it.
+        /// The whole sheet from the seven yields' pictures: the 35 cluster cells and the digits, and with
+        /// <see cref="Settings.Shader"/> the seven large icons (who never ticks that box does not pay for them:
+        /// they are the larger half of the painting). Null when a picture could not be scaled;
+        /// <paramref name="failedYield"/> then names it.
         /// </summary>
         internal static byte[] PaintSheet(byte[][] icons, int[] widths, int[] heights, Settings s, out int failedYield)
         {
@@ -616,10 +617,12 @@ namespace HumankindAssetFramework
             for (int t = 0; t < Yields; t++)
             {
                 var stamp = Stamp(icons[t], widths[t], heights[t], iconPx, rimPx, out int size);
-                var big = stamp != null ? Stamp(icons[t], widths[t], heights[t], bigPx, bigRim, out int bigSize) : null;
-                if (stamp == null || big == null) { failedYield = t; return null; }
+                if (stamp == null) { failedYield = t; return null; }
                 for (int n = 1; n <= MaxCount; n++) PaintCell(sheet, Cell(t, n), stamp, size, iconPx, n, s);
-                PaintBigCell(sheet, BigCell(t), big, bigPx + 2 * bigRim);
+                if (!s.Shader) continue;
+                var big = Stamp(icons[t], widths[t], heights[t], bigPx, bigRim, out int bigSize);
+                if (big == null) { failedYield = t; return null; }
+                PaintBigCell(sheet, BigCell(t), big, bigSize);
             }
             PaintDigits(sheet);
             return sheet;
@@ -630,7 +633,7 @@ namespace HumankindAssetFramework
         {
             StampSizes(s, CellPx, out int iconPx, out int rimPx);
             BigStampSizes(s, CellPx, out int bigPx, out int _);
-            return iconPx + ":" + rimPx + ":" + Math.Round((double)s.Spread, 4).ToString("0.####", CultureInfo.InvariantCulture) + ":" + bigPx + ":" + iconsVersion.ToString(CultureInfo.InvariantCulture);
+            return iconPx + ":" + rimPx + ":" + Math.Round((double)s.Spread, 4).ToString("0.####", CultureInfo.InvariantCulture) + ":" + (s.Shader ? bigPx.ToString(CultureInfo.InvariantCulture) : "-") + ":" + iconsVersion.ToString(CultureInfo.InvariantCulture);
         }
 
         /// <summary>

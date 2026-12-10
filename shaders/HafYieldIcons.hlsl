@@ -109,21 +109,35 @@ HafVaryings HafVertex(uint vertexId : SV_VertexID)
         float3 right = HafDirection(w5);
 
 #ifndef HAF_EXACT
+        bool turned = false;
         if (_HafStand > 0.0)
         {
-            // The camera's own axes are the rows of its world-to-clip matrix. The sign of each is settled
-            // against the world: the camera looks down on the map, and a view is not mirrored.
-            float3 camRight = normalize(_CameraWorldToClipMatrix[0].xyz);
-            float3 camUp = normalize(_CameraWorldToClipMatrix[1].xyz);
+            // The camera's own axes, from the rows of its world-to-clip matrix. Row 3 is the camera's forward
+            // (the game's projection is a perspective). Rows 0 and 1 are its right and up, with some forward
+            // mixed in when the projection is off its centre (the game jitters it, and can magnify a part of
+            // the screen): that part is taken out. The sign of each is settled against the world: the camera
+            // looks down on the map, and a view is not mirrored.
+            float3 camRight = _CameraWorldToClipMatrix[0].xyz;
+            float3 camUp = _CameraWorldToClipMatrix[1].xyz;
             float3 camForward = _CameraWorldToClipMatrix[3].xyz;
+            float forwardLength = length(camForward);
+            if (forwardLength > 0.0001)
+            {
+                camForward /= forwardLength;
+                camRight -= camForward * dot(camRight, camForward);
+                camUp -= camForward * dot(camUp, camForward);
+            }
+            camRight = normalize(camRight);
+            camUp = normalize(camUp);
             if (camUp.y < 0.0) camUp = -camUp;
-            if (dot(cross(camRight, camUp), camForward) < 0.0) camRight = -camRight;
+            if (forwardLength > 0.0001 && dot(cross(camRight, camUp), camForward) < 0.0) camRight = -camRight;
             float3 flat = cross(camRight, float3(0.0, 1.0, 0.0));
             float flatLength = length(flat);
             if (flatLength > 0.0001)
             {
                 right = camRight;
                 up = normalize(lerp(flat / flatLength, camUp, saturate(_HafStand)));
+                turned = true;
             }
         }
 #endif
@@ -134,8 +148,8 @@ HafVaryings HafVertex(uint vertexId : SV_VertexID)
         vertex.z += _IconAltitude;
 #else
         // The game shifts the picture along the map's z, which is a yield icon's own "up" while it lies flat.
-        // Standing, the same shift is along the icon's up: it turns with the icon.
-        vertex += up * _IconAltitude;
+        // Turned to the camera, the same shift is along the icon's up: it turns with the icon.
+        if (turned) vertex += up * _IconAltitude; else vertex.z += _IconAltitude;
 #endif
 
         float4 rect = _AtlasTexCoords[w3 & 0xffffu];
@@ -237,19 +251,27 @@ float4 HafFragment(HafVaryings i) : SV_Target
         float4 c = HafCell(i.rect.xy, span, p);
         if (!cluster && digitSize.y > 0.0 && _HafDigitBox > 0.0)
         {
-            // q.x counts digits. A digit's picture is wider than a digit's step: each step shows the middle of its
-            // picture, so two neighbours' rims run into one another, and the first and the last digit reach past
-            // the number's ends by what their pictures are wider.
+            // q.x counts digits from the left. A digit's picture is wider than a digit's step, so a picture
+            // reaches into the steps beside its own, and the first and the last reach past the number's ends.
+            // Each place takes the digit of its own step and, under it, the one of the nearer neighbour: two
+            // neighbours' rims run into one another, and neither is cut where the steps meet.
             float2 q = (p - numberMin) / digitSize;
             float shown = _HafNumber.w / _HafDigitBox;
             float reach = (1.0 / shown - 1.0) * 0.5;
             if (q.y >= 0.0 && q.y <= 1.0 && q.x >= -reach && q.x < (float)digits + reach)
             {
-                uint place = (uint)clamp(floor(q.x), 0.0, (float)digits - 1.0);
-                uint power = place + 1u == digits ? 1u : (place + 2u == digits ? 10u : 100u);
-                float4 r = _HafDigits[(value / power) % 10u];
-                float4 g = HafCell(r.xy, r.zw - r.xy, float2((q.x - (float)place - 0.5) * shown + 0.5, q.y));
-                c = g + c * (1.0 - g.a);
+                float step = floor(q.x);
+                float beside = step + (q.x - step < 0.5 ? -1.0 : 1.0);
+                for (int k = 0; k < 2; k++)
+                {
+                    float place = k == 0 ? beside : step;
+                    if (place < 0.0 || place >= (float)digits) continue;
+                    uint fromLeft = (uint)place;
+                    uint power = fromLeft + 1u == digits ? 1u : (fromLeft + 2u == digits ? 10u : 100u);
+                    float4 r = _HafDigits[(value / power) % 10u];
+                    float4 g = HafCell(r.xy, r.zw - r.xy, float2((q.x - place - 0.5) * shown + 0.5, q.y));
+                    c = g + c * (1.0 - g.a);
+                }
             }
         }
         sum += c;

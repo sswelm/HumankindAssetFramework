@@ -183,13 +183,13 @@ static class YieldClusterGameDrill
             for (int s = 0; s < 7; s++)
             {
                 int amount = amounts[t][s], type = SlotType[s];
-                var expect = amount >= 1 && amount <= 5 ? (Base + type * 5 + amount - 1, 9) : (type, amount);
+                var expect = amount >= 1 && amount <= 5 ? (Base + type * 5 + amount - 1, 900) : (type, amount);
                 if (amount >= 1 && amount <= 5) clusters++;
                 if (Slot(got, t, s) != expect) { wrong++; if (first == "") first = $"tile {t} slot {s} amount {amount}: got {Slot(got, t, s)}, expected {expect}"; }
             }
             if (((uint)got[t * 4 + 3] & 0xFFFF) != (uint)(t & 0xFF)) { wrong++; if (first == "") first = $"tile {t}: flags {(uint)got[t * 4 + 3] & 0xFFFF}"; }
         }
-        Check($"every slot of {n} tiles reads as expected: {clusters} small amounts are cluster types at size amount 9, the rest and the flags are the game's", wrong == 0, first);
+        Check($"every slot of {n} tiles reads as expected: {clusters} small amounts are cluster types carrying the mark 900, the rest and the flags are the game's", wrong == 0, first);
         Check("the count the dialog shows is the number recoded", Field<int>(K, "lastChanged", null) == clusters, Field<int>(K, "lastChanged", null) + " vs " + clusters);
         Check("the hook itself records that the renderer holds recoded tiles", Field<bool>(K, "recodedOnGpu", null));
 
@@ -230,7 +230,7 @@ static class YieldClusterGameDrill
             for (int s = 0; s < 7; s++)
             {
                 int amount = amounts[t][s], type = SlotType[s];
-                var expect = amount >= 1 && amount <= 2 ? (Base + type * 5 + amount - 1, 9) : (type, amount);
+                var expect = amount >= 1 && amount <= 2 ? (Base + type * 5 + amount - 1, 900) : (type, amount);
                 if (Slot(got, t, s) != expect) wrong++;
             }
         Check("with a limit of 2 only amounts 1 and 2 are recoded", wrong == 0, wrong + " slots");
@@ -539,6 +539,7 @@ static class YieldClusterGameDrill
         foreach (var (label, s, limit) in new[]
         {
             ("the defaults", new C.Settings(), 400.0),
+            ("the defaults with the large icons of HAF's shader", new C.Settings { Shader = true }, 600.0),
             ("the sliders' ends (icon 0.7, rim 0.08)", new C.Settings { IconSize = 0.7f, Outline = C.MaxOutline }, 1000.0),
             ("the file's ends (icon 1.0, rim 0.08)", new C.Settings { IconSize = C.MaxIconSize, Outline = C.MaxOutline }, 1500.0),
         })

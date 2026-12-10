@@ -83,6 +83,13 @@ jobs:
         shell: bash
         run: bash tools/check-docs.sh
 
+      # HAF's yield icon shader ships as a bundle a Unity editor compiled; this holds the bundle to the shader source
+      # through its stamp (digests only: no Unity, no game). Here for the docs guard's reason: the push hook that runs
+      # it is per-clone, and a reviewer's push or a web edit of the .hlsl walks past it (the review of #360).
+      - name: Yield shader stamp (the bundle the plugin carries was built from the shader source as it is)
+        shell: bash
+        run: bash tools/check-yield-shader-stamp.sh
+
       # The other two source-only guards belong here for the same reason the docs guard does: a pre-push hook is
       # per-clone config that a PR author may not have, and --no-verify (or a web edit) walks straight past it.
       # Neither needs the game or Unity — both are greps over the tree, milliseconds each. Added 2026-08-22 after

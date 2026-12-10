@@ -68,6 +68,23 @@ public static class HafYieldShaderDrill
     {
         public Vector3 At; public float SizeX = 1.6f, SizeY = 1.6f; public int Cell; public int Amount = 3;
         public Color32 Tint = new Color32(255, 255, 255, 255); public byte Strength = 255; public int District;
+        /// <summary>The depth step the kernel may set (bits 27 and 28 of the first word): the vertex program pushes the depth range by 2.5 + 5 * step * step.</summary>
+        public int Step;
+        /// <summary>Directions of the particle's own, in place of the two a yield always has.</summary>
+        public bool OwnAxes; public Vector3 Up, Right;
+    }
+
+    // The game's two-word direction, written the way its vertex program reads it: an octahedral code, 16 bits a
+    // component, the lower half of the sphere folded outwards.
+    static uint DirectionWord(Vector3 n, float inv16)
+    {
+        n.Normalize();
+        float sum = Mathf.Abs(n.x) + Mathf.Abs(n.y) + Mathf.Abs(n.z);
+        float px = n.x / sum, py = n.y / sum, pz = n.z / sum;
+        float ex = px, ey = py;
+        if (pz < 0f) { ex = (1f - Mathf.Abs(py)) * (px >= 0f ? 1f : -1f); ey = (1f - Mathf.Abs(px)) * (py >= 0f ? 1f : -1f); }
+        uint lo = (uint)Mathf.Clamp(Mathf.RoundToInt((ex + 1f) / inv16), 0, 65535), hi = (uint)Mathf.Clamp(Mathf.RoundToInt((ey + 1f) / inv16), 0, 65535);
+        return lo | (hi << 16);
     }
 
     sealed class Sheet
@@ -92,18 +109,18 @@ public static class HafYieldShaderDrill
             var p = ps[i];
             int at = DataStart + i * 12;
             w[i * 2] = (uint)at;
-            float push = 2.5f;
+            float push = 2.5f + 5f * p.Step * p.Step;
             float far = (EncPos.y - p.At.y) + push;
             float range = (EncNearFar.y - EncNearFar.x) + push;
             uint depth = (uint)Mathf.RoundToInt((far - EncNearFar.x) / range / inv24);
             float nx = p.At.x / (far * EncNearFar.z * EncNearFar.w), ny = p.At.z / (far * EncNearFar.z);
             uint ex = (uint)Mathf.Clamp(Mathf.RoundToInt((nx + 1f) / inv16), 0, 65535), ey = (uint)Mathf.Clamp(Mathf.RoundToInt((ny + 1f) / inv16), 0, 65535);
-            w[at + 0] = depth & 0x00ffffffu;
+            w[at + 0] = (depth & 0x00ffffffu) | ((uint)p.Step << 27);
             w[at + 1] = ex | (ey << 16);
             w[at + 2] = (uint)Mathf.RoundToInt(p.SizeY / 250f * 65535f) << 16;
             w[at + 3] = (uint)p.Cell | ((uint)p.Tint.a << 24);
-            w[at + 4] = UpWord;
-            w[at + 5] = RightWord;
+            w[at + 4] = p.OwnAxes ? DirectionWord(p.Up, inv16) : UpWord;
+            w[at + 5] = p.OwnAxes ? DirectionWord(p.Right, inv16) : RightWord;
             w[at + 6] = p.Tint.r | ((uint)p.Tint.g << 8) | ((uint)p.Tint.b << 16) | ((uint)p.Strength << 24);
             w[at + 7] = (uint)Mathf.RoundToInt(p.SizeX / 250f * 65535f) << 16;
             w[at + 8] = (uint)(p.Amount + 100);
@@ -170,7 +187,7 @@ public static class HafYieldShaderDrill
     }
 
     /// <summary>The camera the game's map camera is like: looking down at the middle from the south, tilt in degrees below the horizon.</summary>
-    static Matrix4x4 Clip(float tilt, float turn, float distance, bool flipY)
+    static Matrix4x4 Clip(float tilt, float turn, float distance, bool flipY, float offX = 0f, float offY = 0f)
     {
         var go = new GameObject("HafDrillCamera");
         try
@@ -179,7 +196,10 @@ public static class HafYieldShaderDrill
             cam.enabled = false; cam.fieldOfView = 35f; cam.aspect = W / (float)H; cam.nearClipPlane = 0.3f; cam.farClipPlane = 500f;
             go.transform.rotation = Quaternion.Euler(tilt, turn, 0f);
             go.transform.position = -(go.transform.forward * distance);
-            return GL.GetGPUProjectionMatrix(cam.projectionMatrix, flipY) * cam.worldToCameraMatrix;
+            // off its centre, as the game's projection is with a jitter or with a part of the screen magnified
+            var projection = cam.projectionMatrix;
+            projection[0, 2] = offX; projection[1, 2] = offY;
+            return GL.GetGPUProjectionMatrix(projection, flipY) * cam.worldToCameraMatrix;
         }
         finally { UnityEngine.Object.DestroyImmediate(go); }
     }
@@ -371,6 +391,7 @@ public static class HafYieldShaderDrill
             if (icons[t] == null) { icons[t] = PlainIcon(t, 128); widths[t] = 128; heights[t] = 128; }
         }
         var settings = Activator.CreateInstance(PluginType("YieldClusterRules+Settings"), true);
+        settings.GetType().GetField("Shader").SetValue(settings, true);     // the large icons are painted for HAF's shader only
         var paint = new object[] { icons, widths, heights, settings, -1 };
         var rgba = Rules("PaintSheet", paint) as byte[];
         int size = RulesConst<int>("SheetPx"), types = RulesConst<int>("TypeCount");
@@ -442,6 +463,32 @@ public static class HafYieldShaderDrill
         return ps;
     }
 
+    // What a yield particle never is, and the game's vertex program still has a path for: the other depth steps,
+    // the wider quad of the district placement preview (drawn even at an amount of 0), directions of its own, some
+    // of them pointing under the map (the folded half of the code), a width that is not its height.
+    static List<Particle> Others()
+    {
+        var ps = new List<Particle>();
+        for (int i = 0; i < 12; i++)
+        {
+            float a = i * Mathf.PI * 2f / 12f;
+            var p = new Particle
+            {
+                At = new Vector3(Mathf.Cos(a) * 5.6f, 0.3f * (i % 4), Mathf.Sin(a) * 4.4f), Cell = (i * 3 + 1) % 35, Amount = i % 5 == 4 ? 0 : 2 + i,
+                SizeX = 0.7f + 0.07f * i, SizeY = 1.55f - 0.06f * i, Step = i % 4, District = i % 5 == 4 || i == 2 ? 1 : 0,
+                Tint = new Color32(255, (byte)(255 - i * 7), 230, 255),
+            };
+            if (i % 3 != 0)
+            {
+                p.OwnAxes = true;
+                p.Up = new Vector3(0.3f * Mathf.Sin(i), i % 2 == 0 ? 0.5f : -0.4f, i < 6 ? 0.8f : -0.7f);
+                p.Right = new Vector3(i % 4 < 2 ? 0.9f : -0.8f, 0.2f * Mathf.Cos(i), i % 2 == 0 ? -0.35f : 0.3f);
+            }
+            ps.Add(p);
+        }
+        return ps;
+    }
+
     // ---- the drill ----
 
     static void Body()
@@ -502,7 +549,7 @@ public static class HafYieldShaderDrill
             }
         }
         if (haf == null) return;
-        Row(haf.passCount == 1, "one pass, as the game's (the game draws pass 0)", haf.passCount.ToString());
+        Row(haf.passCount == 1, "one pass (the game draws pass 0 of whatever the material holds)", haf.passCount.ToString());
 
         var sheet = PlainSheet();
         var ring = Ring();
@@ -549,14 +596,31 @@ public static class HafYieldShaderDrill
                     Save("game_" + v, a); Save("exact_" + v, b);
                     string line = Compare(a, b, out int worst, out int differing);
                     Row(Covered(a) > 2000, $"the game's shader draws the made-up particles ({viewNames[v]})", Covered(a) + " pixels");
-                    Row(worst <= 1 && Covered(a) > 2000, $"HAF's exact variant draws what the game's shader draws ({viewNames[v]})", line);
+                    Row(differing == 0 && Covered(a) > 2000, $"HAF's exact variant draws what the game's shader draws, to the last step of every pixel ({viewNames[v]})", line);
                 }
                 // a narrower window, as the restyle sets one: the other branch of the icon program
                 theirs.SetFloat("_IconSize", sheet.IconWindow * 0.6f); exact.SetFloat("_IconSize", sheet.IconWindow * 0.6f);
                 {
                     var a = Draw(theirs, scene, views[0]); var b = Draw(exact, scene, views[0]);
-                    string line = Compare(a, b, out int worst, out int _);
-                    Row(worst <= 1 && Covered(a) > 500, "the same with a narrower icon window", line);
+                    string line = Compare(a, b, out int _, out int differing);
+                    Row(differing == 0 && Covered(a) > 500, "the same with a narrower icon window", line);
+                }
+                // and with the particles a yield never is, in a scene of their own
+                using (var others = MakeScene(Others(), sheet, fill))
+                {
+                    theirs.SetTexture("_MainTex", others.SheetTex); exact.SetTexture("_MainTex", others.SheetTex);
+                    theirs.SetFloat("_IconSize", sheet.IconWindow); exact.SetFloat("_IconSize", sheet.IconWindow);
+                    int most = 0, least = int.MaxValue; string lines = "";
+                    for (int v = 0; v < 2; v++)
+                    {
+                        var a = Draw(theirs, others, views[v]); var b = Draw(exact, others, views[v]);
+                        Save("others_game_" + v, a);
+                        lines += Compare(a, b, out int _, out int differing) + (v == 0 ? " | " : "");
+                        most = Mathf.Max(most, differing); least = Mathf.Min(least, Covered(a));
+                    }
+                    Row(most == 0 && least > 1000, "the same for particles a yield never is: other depth steps, the district preview's wider quad (drawn at an amount of 0 too), directions of their own and under the map, a width that is not the height", lines);
+                    theirs.SetTexture("_MainTex", scene.SheetTex); exact.SetTexture("_MainTex", scene.SheetTex);
+                    theirs.SetFloat("_IconSize", sheet.IconWindow * 0.6f);
                 }
                 exact.SetFloat("_IconSize", sheet.IconWindow);
 
@@ -567,11 +631,11 @@ public static class HafYieldShaderDrill
                 bool on = (bool)swap.Invoke(null, new object[] { theirs, haf });
                 theirs.SetFloat("_HafStand", 0f); theirs.SetFloat("_HafMark", sheet.Mark); theirs.SetVector("_HafNumber", sheet.Number); theirs.SetVectorArray("_HafDigits", sheet.Digits); theirs.SetFloat("_HafDigitBox", sheet.DigitBox);
                 var during = Draw(theirs, scene, views[0]);
-                Row(on && theirs.shader == haf && Covered(during) > 2000, "the plugin puts HAF's shader on the game's material, and it draws", Covered(during) + " pixels");
+                Row(on && theirs.shader == haf && Covered(during) > 2000 && game.passCount == haf.passCount, "the plugin puts HAF's shader on the game's material, and it draws; the game's shader has one pass too", Covered(during) + " pixels, " + game.passCount + " pass");
                 bool stillOn = (bool)swap.Invoke(null, new object[] { theirs, null });
                 var after = Draw(theirs, scene, views[0]);
                 string swapLine = Compare(before, after, out int swapWorst, out int _);
-                Row(!stillOn && theirs.shader == game && swapWorst == 0, "and takes it off again: the game's shader draws what it drew before, the icon pass's keyword still on", swapLine + "; keywords " + string.Join(" ", theirs.shaderKeywords));
+                Row(!stillOn && theirs.shader == game && swapWorst == 0 && theirs.IsKeywordEnabled("ICON"), "and takes it off again: the game's shader draws what it drew before, the icon pass's keyword on", swapLine + "; keywords " + string.Join(" ", theirs.shaderKeywords));
                 UnityEngine.Object.DestroyImmediate(theirs);
             }
 
@@ -602,7 +666,7 @@ public static class HafYieldShaderDrill
                     if (a[i].a == 0 && b[i].a > 0) gained++;     // the game draws a pixel only when its MIDDLE is in the cell; ours takes every sample for itself
                     if (sb + 3 < sa) darker++; else if (sb > sa + 3) brighter++;
                 }
-                Row(solid > 1000 && solidOff == 0 && lost == 0, "HAF's own variant, flat: inside every shape the game's pixel, and no pixel the game draws is left out", $"{solid} pixels inside shapes, {solidOff} off, {lost} left out, {gained} more along the cells' edges. {firstOff}");
+                Row(solid > 1000 && solidOff == 0 && lost == 0, "HAF's own variant, flat: inside every shape the exact variant's pixel (the game's, by the rows above), and no pixel it draws is left out", $"{solid} pixels inside shapes, {solidOff} off, {lost} left out, {gained} more along the cells' edges. {firstOff}");
                 Row(brighter > 300 && darker * 20 < brighter, "and its soft edges are brighter than the game's (the game multiplies an averaged colour by an averaged alpha)", $"{brighter} brighter, {darker} darker");
             }
         }
@@ -651,6 +715,19 @@ public static class HafYieldShaderDrill
             line = Compare(up, back, out worst, out int _);
             bool bb = Box(back, out int kx0, out int ky0, out int kx1, out int ky1);
             Row(bb && worst <= 24 && Mathf.Abs(kx0 - ux0) <= 1 && Mathf.Abs(kx1 - ux1) <= 1 && Mathf.Abs(ky0 - uy0) <= 1 && Mathf.Abs(ky1 - uy1) <= 1, "from the far side of the map it looks the same: it turns with the camera", line);
+        }
+
+        // 5b. a projection off its centre: the icon still faces the camera squarely (as wide and as tall as with a
+        // centred one), it only lands elsewhere on the screen
+        using (var scene = MakeScene(one, sheet, fill))
+        {
+            own.SetTexture("_MainTex", scene.SheetTex); own.SetFloat("_HafStand", 1f);
+            var centred = Draw(own, scene, Clip(40f, 30f, 7f, true));
+            var off = Draw(own, scene, Clip(40f, 30f, 7f, true, 0.6f, -0.3f));
+            Save("stand_off_centre", off);
+            bool cb = Box(centred, out int cx0, out int cy0, out int cx1, out int cy1), ob = Box(off, out int ox0, out int oy0, out int ox1, out int oy1);
+            Row(cb && ob && Mathf.Abs((ox1 - ox0) - (cx1 - cx0)) <= 1 && Mathf.Abs((oy1 - oy0) - (cy1 - cy0)) <= 1 && Mathf.Abs(ox0 - cx0) > 40,
+                "a projection off its centre (a jitter, a magnified part of the screen) stands the icon just as squarely", cb && ob ? $"centred {cx1 - cx0 + 1} by {cy1 - cy0 + 1} pixels, off its centre {ox1 - ox0 + 1} by {oy1 - oy0 + 1}, {ox0 - cx0} pixels aside" : "not drawn");
         }
 
         // 6. the number
@@ -718,6 +795,32 @@ public static class HafYieldShaderDrill
             // the 8 as drawn in its picture: strokes 0.13 of the height, two rings 0.38 wide and 0.80 tall together, at 0.85
             float shape = ex1 >= 0 ? (ex1 - ex0 + 1) / (float)(ey1 - ey0 + 1) : 0f;
             Row(shape > 0.50f && shape < 0.62f, "a digit keeps its own proportions on the map (an 8 is 0.56 as wide as tall)", $"{ex1 - ex0 + 1} by {ey1 - ey0 + 1} pixels, {shape.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)}");
+
+            // the order of the digits, and no mirror: 18 has its thin 1 on the left and 81 on the right, lying and standing
+            var sides = new int[4];
+            for (int n = 0; n < 4; n++)
+            {
+                var single = new List<Particle> { new Particle { At = Vector3.zero, Cell = BigCell(2), Amount = n % 2 == 0 ? 18 : 81 } };
+                using (var scene = MakeScene(single, real, fill))
+                {
+                    own.SetTexture("_MainTex", scene.SheetTex); own.SetFloat("_HafStand", n < 2 ? 0f : 1f);
+                    var px = Draw(own, scene, Clip(60f, 0f, 7f, true));
+                    for (int y = 0; y < H; y++)
+                        for (int x = 0; x < W; x++)
+                        {
+                            var c = px[y * W + x];
+                            if (c.a == 255 && c.r > 235 && c.g > 235 && c.b > 235) sides[n] += x < W / 2 ? 1 : -1;
+                        }
+                    if (n == 2) Save("number_18", px);
+                    if (n == 3)
+                    {
+                        // for a person: two digits whose rims meet (the 4's bar reaches into its neighbour's step)
+                        var pair = new List<Particle> { new Particle { At = Vector3.zero, Cell = BigCell(2), Amount = 44 } };
+                        using (var close = MakeScene(pair, real, fill)) { own.SetTexture("_MainTex", close.SheetTex); Save("number_44", Draw(own, close, Clip(60f, 0f, 3.5f, true))); }
+                    }
+                }
+            }
+            Row(sides[0] < -40 && sides[1] > 40 && sides[2] < -40 && sides[3] > 40, "a number reads from left to right, lying and standing: 18 has its thin 1 on the left, 81 on the right", $"white pixels left minus right: 18 lying {sides[0]}, 81 lying {sides[1]}, 18 standing {sides[2]}, 81 standing {sides[3]}");
 
             // the look: three tiles, flat and standing, for a person to judge
             using (var scene = MakeScene(Tiles((int)real.Mark), real, fill))

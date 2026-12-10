@@ -26,7 +26,7 @@ namespace HumankindAssetFramework
         static Shader shader;
         static string why = "";
         static Shader gameShader;          // what the game's copy of the material drew with before ours went on
-        static int markId;
+        static int markId, standId;
 
         /// <summary>HAF's shader, or null before <see cref="Ready"/> said yes.</summary>
         internal static Shader Shader => shader;
@@ -55,6 +55,7 @@ namespace HumankindAssetFramework
                 if (!found.isSupported) { why = "this graphics card does not support it"; return; }
                 found.hideFlags = HideFlags.DontUnloadUnusedAsset;   // the game unloads what no scene uses when it loads a map
                 markId = UnityEngine.Shader.PropertyToID("_HafMark");
+                standId = UnityEngine.Shader.PropertyToID("_HafStand");
                 shader = found;
                 Plugin.Log?.LogInfo($"[YieldIcons] HAF's yield icon shader loaded ({bytes.Length} bytes, {found.passCount} pass)");
             }
@@ -106,8 +107,9 @@ namespace HumankindAssetFramework
             if (shader == null || now != shader) return false;
             if (gameShader == null)
             {
-                // nothing to go back to: HAF's shader stays, told that no amount is to be written
+                // nothing to go back to: HAF's shader stays, told to draw as the game's does: no amount written, flat
                 m.SetFloat(markId, 0f);
+                m.SetFloat(standId, 0f);
                 return false;
             }
             m.shader = gameShader;

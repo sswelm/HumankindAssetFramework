@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # HAF's yield icon shader (shaders/HafYieldIcons.shader, .hlsl): built into its asset bundle by a Unity editor and drawn
 # with, beside the game's own shader, in a temporary Unity project. No game is started. Not in the push gate (a Unity
-# boot with graphics, about two minutes); the push holds the result through tools/check-yield-shader-stamp.sh.
+# boot with graphics, about half a minute); the push holds the result through tools/check-yield-shader-stamp.sh.
 #
 #   bash tools/yield_shader_build.sh                 build from the source, draw with the bundle the plugin CARRIES
 #   bash tools/yield_shader_build.sh --write         build, draw with the NEW bundle, and when every row passes put it
-#                                                    in Patches/Resources and write tools/yield-shader-stamp.txt
+#                                                    in Patches/Resources and write tools/yield-shader-stamp.txt; then
+#                                                    the first form runs: the plugin's own loader on what was written
 #   bash tools/yield_shader_build.sh --try           build, draw with the NEW bundle, write nothing: for a source edit
 #   ... --images <folder>                            also save what was drawn, as PNGs to look at
 #   ... --icons <folder>                             draw the look pictures with these seven PNGs (Food.png ...)
@@ -20,14 +21,16 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 UNITY="${UNITY:-/c/Program Files/Unity 2021.3.1f1/Editor/Data}"
 EDITOR="${UNITY_EDITOR:-$UNITY/../Unity.exe}"
 GAME="${HK_GAME:-/c/Program Files (x86)/Steam/steamapps/common/Humankind}"
-EXPECT=32   # the drill's rows with the game present: a run that stops early, or a stage that goes missing, is not a PASS
+EXPECT=35   # the drill's rows with the game present: a run that stops early, or a stage that goes missing, is not a PASS
 WRITE=0; TRY=0; IMAGES=""; ICONS=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --write) WRITE=1;;
     --try) TRY=1;;
-    --images) IMAGES="$2"; shift;;
-    --icons) ICONS="$2"; shift;;
+    --images|--icons)
+      [ $# -ge 2 ] || { echo "usage: $0 [--write|--try] [--images <folder>] [--icons <folder>]"; exit 2; }
+      if [ "$1" = --images ]; then IMAGES="$2"; else ICONS="$2"; fi
+      shift;;
     *) echo "usage: $0 [--write|--try] [--images <folder>] [--icons <folder>]"; exit 2;;
   esac
   shift
@@ -60,7 +63,10 @@ mkdir -p "$P/Assets/Editor" "$P/Assets/Plugins" "$P/Assets/HafYieldShader" "$P/P
 # the engine modules the build and the plugin's DLL use: an empty manifest builds a bundle no runtime can read
 printf '%s\n' '{"dependencies":{"com.unity.modules.assetbundle":"1.0.0","com.unity.modules.imageconversion":"1.0.0","com.unity.modules.imgui":"1.0.0","com.unity.modules.audio":"1.0.0","com.unity.modules.physics":"1.0.0","com.unity.modules.jsonserialize":"1.0.0"}}' > "$P/Packages/manifest.json"
 printf '%s\n' 'm_EditorVersion: 2021.3.1f1' > "$P/ProjectSettings/ProjectVersion.txt"
+# the source as it is copied: --write stamps THIS digest, and refuses when the files are others by the time it writes
+SOURCE_BUILT="$(bash "$ROOT/tools/check-yield-shader-stamp.sh" --source-digest)" || { echo "FAIL — the shader's source: $SOURCE_BUILT"; exit 1; }
 cp "$ROOT/shaders/HafYieldIcons.shader" "$ROOT/shaders/HafYieldIcons.hlsl" "$ROOT/tools/yield-shader-drill/HafFill.compute" "$P/Assets/HafYieldShader/" || exit 2
+[ "$(bash "$ROOT/tools/check-yield-shader-stamp.sh" --source-digest)" = "$SOURCE_BUILT" ] || { echo "FAIL — the shader's source changed while it was copied: run again"; exit 1; }
 cp "$ROOT/tools/yield-shader-drill/HafYieldShaderDrill.cs" "$P/Assets/Editor/" || exit 2
 cp "$ROOT/bin/Release/HumankindAssetFramework.dll" "$ROOT/bin/Release/Haf.Schema.dll" "$P/Assets/Plugins/" || exit 2
 for name in BepInEx 0Harmony Mono.Cecil MonoMod.RuntimeDetour MonoMod.Utils Newtonsoft.Json; do cp "$ROOT/References/$name.dll" "$P/Assets/Plugins/" || exit 2; done
@@ -100,15 +106,24 @@ esac
 passed="$(printf '%s\n' "$total" | sed -n 's/^TOTAL passed \([0-9][0-9]*\) failed 0 skipped 0$/\1/p')"
 [ "$passed" = "$EXPECT" ] || { echo "FAIL — yield icon shader ran ${passed:-no} rows, $EXPECT expected (a row was added or lost: EXPECT in tools/yield_shader_build.sh follows the drill)"; exit 1; }
 if [ "$WRITE" -eq 1 ]; then
+  [ "$(bash "$ROOT/tools/check-yield-shader-stamp.sh" --source-digest)" = "$SOURCE_BUILT" ] || { echo "FAIL — the shader's source changed during the build: the bundle is of the source as it WAS, nothing was written. Run again"; exit 1; }
+  built_with="$(printf '%s\n' "$RESULT" | sed -n 's/^graphics: .*; Unity \(.*\)$/\1/p' | head -1)"
   mkdir -p "$(dirname "$BUNDLE")"
   cp "$TMPD/out/haf_yield_icons.bundle" "$BUNDLE" || exit 1
   {
     echo "# Written by tools/yield_shader_build.sh --write: what HAF's yield icon shader bundle was built from, and the bundle."
-    echo "# tools/check-yield-shader-stamp.sh compares both with the files as they are (a push step)."
-    bash "$ROOT/tools/check-yield-shader-stamp.sh" --digest
-    echo "unity 2021.3.1f1"
+    echo "# tools/check-yield-shader-stamp.sh compares both with the files as they are (a push step, and one of CI's)."
+    echo "source $SOURCE_BUILT"
+    echo "bundle $(sha256sum < "$BUNDLE" | cut -d' ' -f1)"
+    echo "unity ${built_with:-unknown}"
   } > "$ROOT/tools/yield-shader-stamp.txt"
-  echo "WROTE $BUNDLE ($(stat -c %s "$BUNDLE") bytes) and tools/yield-shader-stamp.txt — build the plugin again, it carries the bundle"
+  echo "WROTE $BUNDLE ($(stat -c %s "$BUNDLE") bytes) and tools/yield-shader-stamp.txt"
+  # What was drawn with above came from the file; the game gets it from inside the DLL, through the plugin's loader.
+  # That path is the first form of this script: the plugin is built again, now carrying the bundle, and drawn with.
+  echo "--- now through the plugin's own loader, from the bundle in the rebuilt DLL ---"
+  bash "$0" || { echo "FAIL — the written bundle did not pass through the plugin's own loader"; exit 1; }
+  echo "PASS — yield icon shader: built, written, and drawn with through the plugin's own loader"
+  exit 0
 elif [ "$TRY" -eq 1 ]; then
   echo "TRIED — the new build draws as it should; nothing was written (--write puts it in the plugin)"
 else

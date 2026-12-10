@@ -40,7 +40,7 @@ namespace HumankindAssetFramework.Tests
         // ---- the recode for HAF's shader ----
 
         [Fact]
-        public void For_the_shader_a_cluster_carries_the_mark_and_a_larger_amount_goes_to_its_yields_large_icon()
+        public void For_the_shader_a_larger_amount_goes_to_its_yields_large_icon_and_a_cluster_carries_the_mark()
         {
             //              Food Industry Money Science PublicOrder Faith Influence
             var amounts = new[] { 3, 0, 7, 1, -2, 5, 26 };
@@ -57,7 +57,7 @@ namespace HumankindAssetFramework.Tests
         }
 
         [Fact]
-        public void Without_the_shader_the_same_tile_is_recoded_as_before_it_existed()
+        public void Without_the_shader_only_the_small_amounts_are_recoded_and_a_cluster_carries_the_same_mark()
         {
             var amounts = new[] { 3, 0, 7, 1, -2, 5, 26 };
             var plain = Pack(SlotType, amounts, 0x5A);
@@ -65,9 +65,16 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(3, C.Recode(plain, 1, Base, 5));
             Assert.Equal(3, C.Recode(named, 1, Base, 5, false));
             Assert.Equal(plain, named);
-            Assert.Equal((Base + 2, C.SizeAmount), Slot(plain, 0, 0));
+            // 900 for either shader: HAF's then never meets a cluster slot it would write an amount on
+            Assert.Equal((Base + 2, 900), Slot(plain, 0, 0));
             Assert.Equal((2, 7), Slot(plain, 0, 2));      // money 7: the game's own type and number
             Assert.Equal((4, 26), Slot(plain, 0, 6));
+            // and the two codings differ in the larger amounts only
+            var forShader = Pack(SlotType, amounts, 0x5A);
+            C.Recode(forShader, 1, Base, 5, true);
+            for (int slot = 0; slot < 7; slot++)
+                if (amounts[slot] <= 5) Assert.Equal(Slot(plain, 0, slot), Slot(forShader, 0, slot));
+                else Assert.NotEqual(Slot(plain, 0, slot), Slot(forShader, 0, slot));
         }
 
         [Theory]
@@ -101,7 +108,7 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal((C.BigType(Base, 0), 899), Slot(last, 0, 0));
             // the amount field is 10 bits of amount + 100: the mark fits it, and the kernel's size for it is its largest
             Assert.True(C.Mark + 100 <= 0x3FF);
-            Assert.Equal(1.6, 1.6 * (1 - Math.Exp(-1.038741 * C.Mark)), 12);
+            Assert.Equal(1.6, 1.6 * (1 - Math.Pow(2, -1.038741 * C.Mark)), 12);
         }
 
         [Fact]
@@ -168,7 +175,7 @@ namespace HumankindAssetFramework.Tests
         {
             var icons = new byte[C.Yields][]; var w = new int[C.Yields]; var h = new int[C.Yields];
             for (int t = 0; t < C.Yields; t++) { icons[t] = Disc(128, (byte)(40 + t * 30), 200, 60); w[t] = 128; h[t] = 128; }
-            var s = new C.Settings { BigSize = 0.8f, Outline = 0.02f };
+            var s = new C.Settings { Shader = true, BigSize = 0.8f, Outline = 0.02f };
             var sheet = C.PaintSheet(icons, w, h, s, out int failed);
             Assert.NotNull(sheet);
             Assert.Equal(-1, failed);
@@ -205,6 +212,30 @@ namespace HumankindAssetFramework.Tests
             C.DigitUv(8, out float du, out float dv, out float _, out float _);
             int dx = (int)Math.Round(du * (double)C.SheetPx), dy = (int)Math.Round(dv * (double)C.SheetPx);
             Assert.Equal(((byte)255, (byte)255, (byte)255, (byte)255), At(sheet, C.SheetPx, dx + C.DigitBoxW / 2, dy + C.DigitBoxH / 2));
+        }
+
+        [Fact]
+        public void Without_the_shader_the_large_icons_are_not_painted_and_everything_else_is_the_same_sheet()
+        {
+            var icons = new byte[C.Yields][]; var w = new int[C.Yields]; var h = new int[C.Yields];
+            for (int t = 0; t < C.Yields; t++) { icons[t] = Disc(128, (byte)(40 + t * 30), 200, 60); w[t] = 128; h[t] = 128; }
+            var with = C.PaintSheet(icons, w, h, new C.Settings { Shader = true }, out int _);
+            var without = C.PaintSheet(icons, w, h, new C.Settings(), out int failed);
+            Assert.NotNull(without);
+            Assert.Equal(-1, failed);
+            var large = new bool[C.SheetPx * C.SheetPx];
+            for (int t = 0; t < C.Yields; t++)
+            {
+                C.CellOrigin(C.BigCell(t), out int x0, out int y0);
+                for (int y = 0; y < C.CellPx; y++) for (int x = 0; x < C.CellPx; x++) large[(y0 + y) * C.SheetPx + x0 + x] = true;
+            }
+            int painted = 0;
+            for (int i = 0; i < large.Length; i++)
+            {
+                if (large[i]) { Assert.Equal(0, without[i * 4 + 3]); if (with[i * 4 + 3] != 0) painted++; }
+                else Assert.True(with[i * 4] == without[i * 4] && with[i * 4 + 1] == without[i * 4 + 1] && with[i * 4 + 2] == without[i * 4 + 2] && with[i * 4 + 3] == without[i * 4 + 3], "pixel " + i + " differs outside the large icons");
+            }
+            Assert.True(painted > 7 * 20000);      // a disc of 205 px is about 33,000 pixels
         }
 
         [Fact]

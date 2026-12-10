@@ -19,22 +19,34 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   - **What HAF now does.** One more box in the Yield icons dialog. The icons of HAF's own layer are then drawn by
     `shaders/HafYieldIcons.shader`: **Stand up** runs from flat on the ground to facing the camera, turning with
     it; an amount above the cluster limit becomes one large icon with its number written over it, on HAF's layer
-    (seven more icon types, the amount kept in the slot); soft edges are no longer darkened. Losses and the
-    district placement preview stay the game's. Direct3D 11 only; on anything else, or when the shader does not
+    (seven more icon types, the amount kept in the slot); soft edges are no longer darkened. Losses stay the
+    game's, and so do the tiles the district placement preview draws itself. Direct3D 11 only; on anything else, or when the shader does not
     load, the dialog says so and the game's shader goes on drawing.
   - **How a plugin ships a shader.** A game cannot compile one. `tools/yield_shader_build.sh --write` builds the
     source with a Unity 2021.3 editor (the game's own version) into an asset bundle of 20 KB that the DLL carries
-    as a resource. A push step holds the bundle to the source (`tools/check-yield-shader-stamp.sh`), since the
-    push starts no Unity.
+    as a resource. A push step and a CI step hold the bundle to the source
+    (`tools/check-yield-shader-stamp.sh`), since neither starts a Unity.
   - **The shader is the game's own, rebuilt.** Its vertex and icon programs were written from the compiled code
     of `Amplitude/ParticleRenderFeedback Implementation`, every input bound by the name the game sets. The build
     script draws with it beside the game's own shader, read from the installed game, on the same made-up
-    particles: with HAF's additions compiled out, 0 of 196,608 pixels differ in each of three camera views.
+    particles: with HAF's additions compiled out, not one of 196,608 pixels differs by one step, in three camera
+    views and for particles a yield never is (other depth steps, the placement preview's quad, other directions).
   - **What that comparison found.** The first port unpacked a particle's direction with two terms swapped. The
     instruction counts of the two compiled programs matched and the Direct3D compiler was content; drawn beside
     the game's shader, every flat icon lay on its edge. Fixed before anything else was built on it.
   - **And what it did not find.** The shader squeezed each digit to two thirds of its width, and all 31 rows
     passed: none measured a digit's shape. Found by reading the diff; row 32 measures an 8.
+  - **What the review of #360 found** (two readers, one against the game's code, one against the change).
+    Nothing that crashes and no way for the wrong shader and the wrong tiles to stay together. Fixed:
+    the kernel's size rule had been misread since the second step (the disassembly's `exp` is a power of two: the
+    game's icon for an amount of 1 is half its largest, not two thirds; behaviour unchanged, a test, two figures
+    in the guide and a tooltip were wrong); the large icons were painted for everyone (the sheet cost 78 ms where
+    it had cost 21; now only with the shader ticked); a digit's rim was cut where two digits met; the standing
+    code took the camera's axes straight from a matrix whose projection can be off its centre; a cluster's slot
+    carried 9 for the game's shader and 900 for HAF's, so one double failure could have had HAF's shader write a
+    9 on every cluster (900 for both now); the stamp could be written for a source edited during the build, and
+    CI did not check it; the comparison with the game's shader used one kind of particle and allowed a step of
+    difference while the text said none; no row held the order of a number's digits.
   - **The digits** are strokes drawn in code, white with the clusters' dark rim: no font file is shipped.
   - **Not verified, and how it would show.** The game hands its shader its inputs through a property block and
     globals; HAF's shader declares the same names and types, read from the game shader's own parameter table,
