@@ -995,6 +995,15 @@ def two_sided_fixtures(out, models):
 
 def main(out):
     models = os.path.join(out, "models"); os.makedirs(models, exist_ok=True)
+    # Non-24-fps direct FBX imports must stay on the C# route and match Blender's complete export, including key times.
+    # Generate the same three cubes as HafModelLoaderTests, rather than a glTF round trip that resets the rate to 24.
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "fbx-drill"))
+    from fbx_fps_fixtures import fixtures as fps_fixtures
+    from fbx_fixtures import write_fbx
+    for name, nodes in fps_fixtures():
+        source = os.path.join(models, name + ".fbx").replace("\\", "/")
+        write_fbx(source, 7400, nodes)
+        recipe(out, "fx_fbx_" + name[7:], source, [("Cube", 1, {})])
     for count in (126, 127):
         source = s4_cap_boundary(os.path.join(out, "models"), count)
         recipe(out, "fx_fast_wall_%d" % count, source, [("Body", 0, {})], useSourceRig=True,

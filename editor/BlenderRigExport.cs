@@ -295,7 +295,7 @@ public static class BlenderRigExport
         x.Animations.AddRange(animated);
 
         // ---- the animations' channels as the exporter samples them (BlenderChannelExport's sampler over the rig's Spec)
-        x.ChannelRows = BlenderChannelExport.Build(ChannelSpec(s, x, vehicle), x, x.SceneStart, x.SceneEnd);
+        x.ChannelRows = BlenderChannelExport.Build(ChannelSpec(s, x, vehicle), x, x.SceneStart, x.SceneEnd, s.SceneFps);
         if (x.ChannelRows.Fallback != null) { x.Fallback = x.ChannelRows.Fallback; return x; }
         // ---- the materials, textures, samplers and images as the exporter writes them
         // Texture nodes refer to UV layer names on the final mesh. The join may add a layer which a material's

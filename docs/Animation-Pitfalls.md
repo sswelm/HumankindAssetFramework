@@ -67,7 +67,8 @@ pose) no matter what the stance was.
   `deploy[179..180]`). This is why the Lab has two idle fields.
 
 ### Law 3 — Pacing is BAKED, never a runtime knob
-The runtime plays every clip at its authored length (24 fps). A 7.5 s authored fold outlasts a one-tile map
+The runtime plays every clip at its authored length. Vehicle Lab frames use the imported scene's rate:
+24 for glTF, the file's imported rate for FBX. A 7.5 s authored fold outlasts a one-tile map
 move — the unit spends the whole trip in the fold's first frames ("it forgets to fold").
 - **Answer:** the slice **speed step**: `deploy[179..0/6]` = every 6th frame = 6× faster (≈1.25 s). The step
   always lands exactly on the end frame. `/180` on a 180-frame motion degenerates to a 2-frame near-snap; an

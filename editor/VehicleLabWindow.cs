@@ -283,7 +283,8 @@ public class VehicleLabWindow : EditorWindow
     [SerializeField] int rockRollCycles = 1;      // full roll swings per clip (integer = seamless loop)
     [SerializeField] int rockPitchCycles = 1;     // full pitch swings per clip
         [SerializeField] float rockPitchPhase = 90f;  // degrees; at equal speed this is what keeps the motion 2D (ellipse, not one diagonal)
-    const int RockFps = 24;                       // Blender's scene fps — the clip's real-time length
+    const string FrameTiming = "Duration is frames divided by the imported scene's frame rate: 24 for glTF, " +
+        "the FBX file's imported rate for FBX. The runtime keeps that authored duration.";
     // The two motion sections fold independently (Sound Studio pattern): a model is almost always EITHER a wheeled
     // vehicle OR a floating one, so ~10 permanently-irrelevant rows were on screen at all times.
     [SerializeField] bool foldSpin = true, foldWave = false, foldOrient = false, foldTrails = false, foldGun = false, foldOars = false, foldReduce = false, foldParts = true, foldModel2 = false;
@@ -1451,8 +1452,7 @@ public class VehicleLabWindow : EditorWindow
                         "side, hinged at the arm's body end and rotated about the vertical. The M114's trails open " +
                         "to roughly 35–45°. 0 = no deploy motion."), trailSpreadDeg, 0f, 90f);
                     trailFrames = EditorGUILayout.IntSlider(new GUIContent("Deploy frames",
-                        "Length of the 'Deploy' clip. The runtime plays every clip at its authored length (24 fps), " +
-                        "so ~12 frames ≈ half a second — pace it here, not at runtime."), trailFrames, 2, 60);
+                        "Length of the 'Deploy' clip in frames. " + FrameTiming), trailFrames, 2, 60);
                 }
                 // SAIL FURL (2026-09-09, user: "like the deployment mechanic ... move it to deploy section"):
                 // the canvas is the naval deploy — its Furl clip is held as the idle stance and, with frames,
@@ -1529,8 +1529,8 @@ public class VehicleLabWindow : EditorWindow
                     }
                     using (new EditorGUI.DisabledScope(!flagFoldOn || Mathf.Abs(flagFoldDeg) < 0.01f))
                         flagFoldFrames = EditorGUILayout.IntSlider(new GUIContent("  Flag fold frames",
-                            "Frames the fold takes (~24 fps). Assign Pre-move = Furl[0..N] and After-move = Furl[N..0] and " +
-                            "the game plays the fold at move start/stop, waiting for it like the howitzer's trails."),
+                            "Frames the fold takes. Assign Pre-move = Furl[0..N] and After-move = Furl[N..0] and " +
+                            "the game plays the fold at move start/stop, waiting for it like the howitzer's trails. " + FrameTiming),
                             Mathf.Max(1, flagFoldFrames), 1, 60);
                 }
                 using (new EditorGUI.DisabledScope(ActiveParts.Count(p => p.role == Role.Trail) == 0))
@@ -1619,15 +1619,15 @@ public class VehicleLabWindow : EditorWindow
                         "starts the attack clip on its own strike clock — an estimate that can fire while the gun " +
                         "is still slewing onto the target — and the front of this clip is the one part of that " +
                         "timing under our control. Raise it until the kick visibly lands AFTER the turn. " +
-                        "24 fps, so 24 = one second of hold. 0 = kick immediately."), recoilLead, 0, 96);
+                        "0 = kick immediately. " + FrameTiming), recoilLead, 0, 96);
                 using (new EditorGUI.DisabledScope(recoilDist <= 0f))
                     recoilFrames = EditorGUILayout.IntSlider(new GUIContent("Recoil frames",
-                        "Length of the 'Recoil' clip at 24 fps. The kick takes the first ~15% and the ride " +
+                        "Length of the 'Recoil' clip in frames. The kick takes the first ~15% and the ride " +
                         "forward gets the rest — that asymmetry is what reads as a shot, so it is derived " +
                         "rather than left to be set wrong. A gun kicks back in a blink and the recuperator eases it home " +
                         "over about a second, so ~16-36 frames is the realistic range. (The proven M114 attack " +
                         "clip is 157 frames, but that is its whole fire cycle — slam, slide home, reload, aiming " +
-                        "raise — not the kick.)"), recoilFrames, 3, 160);
+                        "raise — not the kick.) " + FrameTiming), recoilFrames, 3, 160);
                 if (recoilDist > 0f)
                 {
                     int nG = ActiveParts.Count(p => p.role == Role.Gun);
@@ -1690,7 +1690,7 @@ public class VehicleLabWindow : EditorWindow
                     oarFrames = EditorGUILayout.IntSlider(new GUIContent("Stroke frames",
                         "Preferred length of one stroke. When another Spin motion uses a longer clip, Vehicle Lab fits " +
                         "the nearest whole number of strokes across it so every subsystem loops without a pause or snap. " +
-                        "The runtime plays at 24 fps, so ~24 frames ≈ one second per stroke."), oarFrames, 4, 90);
+                        FrameTiming), oarFrames, 4, 90);
                     oarBladeRollDeg = EditorGUILayout.Slider(new GUIContent("Blade roll (deg)",
                         "Spins each oar about its own long axis in the rest geometry, for sources whose blades are " +
                         "modelled FEATHERED — flat face parallel to the stroke, knifing through the water edge-on " +
@@ -1707,7 +1707,7 @@ public class VehicleLabWindow : EditorWindow
             // (to strip parts) and rocks. Rotation-only on a Hull bone, so no Keep-translations needed downstream.
             if (Section(ref foldWave, "Wave rock — floating units",
                     !waveEnabled ? "off"
-                    : rockDegrees > 0f || rockPitchDeg > 0f ? $"roll {rockDegrees:0.#}°×{rockRollCycles} · pitch {rockPitchDeg:0.#}°×{rockPitchCycles} · {rockFrames / (float)RockFps:0.0}s" : "on (0°)"))
+                    : rockDegrees > 0f || rockPitchDeg > 0f ? $"roll {rockDegrees:0.#}°×{rockRollCycles} · pitch {rockPitchDeg:0.#}°×{rockPitchCycles} · {rockFrames} frames" : "on (0°)"))
             {
                 // ONE CHECKBOX to disable the whole section (2026-08-01, user request): a wheeled/tracked vehicle needs
                 // no sway, and hunting for two amplitude sliders to zero is clumsy. Off by default — floating units tick
@@ -1719,9 +1719,9 @@ public class VehicleLabWindow : EditorWindow
                     // TWO INDEPENDENT WAVES, stated plainly (2026-07-31): each swing owns its amplitude in DEGREES and
                     // its own whole cycle count. Ratios and multipliers coupled them and made the outcome unpredictable.
                     EditorGUILayout.LabelField("  Two independent sine waves on the hull. Each: how far (degrees) and how many full swings per clip.", EditorStyles.miniLabel);
-                    rockFrames = EditorGUILayout.IntSlider(new GUIContent($"Clip length ({rockFrames / (float)RockFps:0.0}s)",
-                        "How long the whole looping clip is, in frames (24 = 1 second). The cycle counts below are per " +
-                        "THIS clip, so a longer clip at the same cycle count means slower motion."), rockFrames, 20, 600);
+                    rockFrames = EditorGUILayout.IntSlider(new GUIContent("Clip length (frames)",
+                        "How long the whole looping clip is, in frames. The cycle counts below are per " +
+                        "THIS clip, so a longer clip at the same cycle count means slower motion. " + FrameTiming), rockFrames, 20, 600);
 
                     EditorGUILayout.LabelField("  Roll — side to side, about the hull's length", EditorStyles.miniBoldLabel);
                     rockDegrees = EditorGUILayout.Slider(new GUIContent("   Roll amount (deg)",
