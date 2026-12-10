@@ -323,9 +323,43 @@ plant counts as caught only when the output names the failing test or row. Not h
 two neighbouring digits join without a cut (looked at in a picture of "44"), and the order of things in
 `YieldIconClusters.Step` (the shader on the material before a tile is recoded for it, off only after those tiles
 are gone), which only the game runs.
-**Still needs the running game:** that the game's renderer hands HAF's shader every input it hands its own (the
-names and types are the game shader's own, read from its parameter table), that the shader stays on the material
-across the game's reloads, and how standing icons look on a real map.
+**In the game (2026-12-10, one session on one map, read from the user's screenshots and the BepInEx log):** the
+restyle's sheet with seven pictures from the folder, the second layer (layer 842, the table grown from 14 to 56
+rows), 267 yields as clusters with **Up to** moved 5 to 2 and back, the shader loaded from the DLL (21,119 bytes, one
+pass), 382 yields on HAF's layer with it, icons standing and larger amounts as one icon with a number, the box
+ticked and unticked five times with the sheet painted at once each time (74 to 82 ms with the large icons, 15 to
+48 ms without), no error. So the game's renderer does hand HAF's shader what it hands its own.
+**Still not looked at in the game:** an end of turn and a placed district, the settings after a relaunch, the
+shader across the game's reloads, the placement preview with the shader on, **Stand up** at 0 against the game's
+own placement, and the rows of **Disc and number** one by one.
+
+**Yield icons, the editor's window (2026-12-11):** `Tools > HAF > Yield Icons` edits the game's own file with the
+game's own rules: `YieldIconRules.cs`, `YieldClusterRules.cs` and `YieldIconFile.cs` live in `editor/` and are
+compiled into the plugin (linked) and into the editor package, so there is no second parser to hold to the first.
+What holds that: three cases of `YieldIconEditorRulesTests` fail when a rule file is copied back to `Patches/`,
+loses its `.meta` or its link in the plugin's project; the push's *editor scripts compile (Roslyn)* step compiles
+the three files the editor's way (C# 9, Unity's references) and `dotnet build` the plugin's way.
+`YieldIconEditorRulesTests` (36 cases) holds the window's pure half: which file is a yield's picture (the
+game's own matching, the game's exported icon for a yield without one), the icon folder rule the game and the
+editor now share, the preview's cells cut from `PaintSheet`'s sheet pixel for pixel, the number laid over the
+single icon (its place worked out in the test from `NumberPlace`, the shader's own inputs, for one, two and three
+digits at three sizes; the order of the digits), and the file's version (bytes, not dates; unreadable is neither
+absent nor any readable file).
+`bash tools/yield_icons_editor_unity_drill.sh` drives the **real window in a temporary Unity 2021.3 project**
+(hidden, with graphics, about half a minute, 35 checks, not in the push gate): the window's own methods are
+called and its `OnGUI` is drawn between the steps. The game's config folder is a temp folder through the window's
+seam. Every file the window saves is read back by the **plugin's build** of the rules, loaded from the plugin DLL
+beside it, and must give the settings the window held. Also: nothing is written by opening; the preview is painted
+with and without pictures (red pixels of a red picture, more of them for three icons than one, white digits on the
+single icon and none on a cluster); **Choose** does not replace a picture without a yes; a file saved by another
+writer is read again when nothing is unsaved, and otherwise Save asks, writes nothing without a yes, and keeps
+the other file as `.bak`; a file with an unknown entry or that is no JSON is kept as `.bak` at the first Save; a
+missing config folder is not made. `--picture <png>` also saves the window as the editor drew it, to look at; no
+check reads it. What it does not do: no button is clicked (the dialogs behind **Choose…** and **Browse…** are not
+opened), the colour fields and sliders are drawn and not moved (the preview's wait while a slider is held never
+runs), and it does not start the game. Planted (2026-12-11): twenty faults, each caught by a named test or row,
+twelve in the pure half and eight in the window; a version not followed after the window's own Save had no row
+until the plants were listed.
 
 **F8 Units table (PR #297 review, 2026-11-19):** `UnitTableTests` covers adjustment-only retextures (desaturate,
 brightness and each tint channel) using the same rule as injection, including pending/in-use status and a baked-model

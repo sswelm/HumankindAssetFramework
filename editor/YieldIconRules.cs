@@ -4,6 +4,13 @@
 // that finds the game's layer, reads its sheet and writes the answer onto the materials; YieldIconWindow.cs is the
 // dialog that edits a Settings object.
 //
+// ONE SOURCE, TWO ASSEMBLIES (2026-12-11). This file, YieldClusterRules.cs and YieldIconFile.cs live in editor/ and
+// are compiled twice: by Unity into the authoring package (the Yield Icons window, YieldIconEditorWindow.cs), and by
+// the plugin's project, which links them (HumankindAssetFramework.csproj). Unity compiles nothing outside a package,
+// so the package is where they have to be. What the editor's window reads, holds to a limit and writes is therefore
+// what the game reads. Keep them to C# 9 and to what both sides have: System, Newtonsoft.Json, and the two
+// attributes below (the plugin's own; editor/YieldIconPluginAttributes.cs gives the editor theirs).
+//
 // What the game does (read from its code, bundles and disassembled shaders on 2026-12-09, nothing invented here):
 //   * The map's tile yields are one GPU particle per yield, drawn through the output layer "FeedbacksMeshOutput".
 //   * Each yield's picture is a 128 px cell of that layer's sheet (material property _MainTex, 1024 x 1024). The
@@ -96,6 +103,20 @@ namespace HumankindAssetFramework
                      "The disc behind the digits.",
                      0f, 1f, 1f, 1f, 1f, 0.824f),
         };
+
+        /// <summary>
+        /// The folder the pictures are read from: blank = <see cref="DefaultIconFolder"/> in the game's config
+        /// folder, a relative path is taken from that folder, a rooted one is used as it is. A setting a path
+        /// cannot hold gives the default folder. One rule for the game and for the editor's window.
+        /// </summary>
+        internal static string IconFolderPath(string configDir, string setting)
+        {
+            string f = (setting ?? "").Trim();
+            string fallback = System.IO.Path.Combine(configDir ?? "", DefaultIconFolder);
+            if (f.Length == 0) return fallback;
+            try { return System.IO.Path.IsPathRooted(f) ? f : System.IO.Path.Combine(configDir ?? "", f); }
+            catch (ArgumentException) { return fallback; }   // characters a path cannot hold
+        }
 
         /// <summary>What a file may hold for a number or a position. Colours are 0 to 1.</summary>
         internal const float HardLimit = 100f;

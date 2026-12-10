@@ -49,6 +49,10 @@ pinpointed corruption and one-click recovery in each window). The runtime plugin
 | **Technologies that require all prerequisites** (`haf_tech_requires_all.json`) | `config/haf_tech_requires_all.json` (artifact) | `Assets/Databases/haf_tech_requires_all.backup.json` (THE source) | Tech Requires All |
 | **Props** (`haf_props.json`) | `Assets/Databases/haf_props.json` | — | Prop Lab (editor-side recipe store; the runtime reads the baked GUIDs, not this file) |
 
+> **One window writes outside this scheme.** Yield Icons edits `config/haf_yield_icons.json` directly and keeps no
+> project copy: the game's own dialog saves that file too, so the project could not be its one source. See
+> [Yield Icons](#yield-icons--tools--haf--yield-icons).
+
 > `<PackName>` is `ENCReload` in the home project and is derived from the host project by `HafPackageContext` in a
 > guest package install. `pack.json` is that project's own **pack** (see [Multi-Mod.md](Multi-Mod.md)). Older docs/config call the base model file
 > `haf_models.json` colloquially — the real shipped filename is `pack.json` in the pack folder. Baked assets
@@ -586,6 +590,19 @@ deploys `haf_sounds.json` for the game — only over the version the Lab loaded 
 shared `SingleSourceRegistry` engine). A broken source gets the same one-click recovery as the District and Formation
 windows. **Deep dive:**
 [Game-Sound-Lab.md](Game-Sound-Lab.md).
+
+### Yield Icons — `Tools ▸ HAF ▸ Yield Icons`
+How the map's tile yield icons are drawn, set without the game running: your own picture per yield, small amounts as
+that many icons, icons that stand up with a larger amount as one icon and its number, and the disc and number of the
+game's own icons. *Key controls:* a row per yield with the picture it will use and **Choose…** (copies a PNG into
+the icon folder, at once); the cluster and shader sliders with a **preview** painted by the code that paints the
+game's sheet (per yield, on a ground colour); a tick box per value under **Disc and number**. *Writes:*
+`haf_yield_icons.json` in the game's `BepInEx/config`, the file the game's own dialog (F8 ▸ Yield icons) saves, and
+PNG files in the icon folder. **Not a registry:** there is no copy in the project, because the game's dialog writes
+the same file. The window notices a Save made in the game, asks before writing over one, and keeps the file it
+writes over as `.bak`. The game reads the file at launch; in a running game press **Back to saved** in its dialog.
+The window and the game read, limit and write the file with the same source code. **Deep dive:**
+[Yield-Icons.md](Yield-Icons.md#in-the-unity-editor).
 
 ---
 

@@ -104,13 +104,7 @@ namespace HumankindAssetFramework
         internal static string FilePath => Path.Combine(Paths.ConfigPath, R.FileName);
         static bool On => Live.Enabled && Allowed;
 
-        internal static string IconFolderPath()
-        {
-            string f = (Live.IconFolder ?? "").Trim();
-            if (f.Length == 0) return Path.Combine(Paths.ConfigPath, R.DefaultIconFolder);
-            try { return Path.IsPathRooted(f) ? f : Path.Combine(Paths.ConfigPath, f); }
-            catch (ArgumentException) { return Path.Combine(Paths.ConfigPath, R.DefaultIconFolder); }   // characters a path cannot hold
-        }
+        internal static string IconFolderPath() => R.IconFolderPath(Paths.ConfigPath, Live.IconFolder);
 
         /// <summary>The game's own value of a look: from a live material when one was read, else the bundle's value of 2026-12-09.</summary>
         internal static float[] OwnValue(int look, out bool fromGame)

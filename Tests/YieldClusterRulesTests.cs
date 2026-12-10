@@ -7,7 +7,7 @@ using R = HumankindAssetFramework.YieldIconRules;
 
 namespace HumankindAssetFramework.Tests
 {
-    // The pure rules of "small amounts as icons" (Patches/YieldClusterRules.cs): what is changed in the tiles the
+    // The pure rules of "small amounts as icons" (editor/YieldClusterRules.cs): what is changed in the tiles the
     // game packs, where the icons sit in a cell, the pixel work, and the file. The game side (YieldIconClusters.cs)
     // is a reflection shell over these; what of it can run without the game runs in tools/yield_cluster_drill.sh.
     public class YieldClusterRulesTests
