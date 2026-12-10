@@ -238,6 +238,10 @@ public static class BlenderMaterialExport
                 if ((ext == ".png" || ext == ".jpg" || ext == ".jpeg") && file.Length > ext.Length) name = file.Substring(0, file.Length - ext.Length);
             }
             if (name == null) { name = SplitExt(blenderName); if (name.Length == 0) name = "Image"; }
+            // a direct FBX import's material (the vehicle route's .fbx, 2026-12-09): the model is Blender's glTF export of that
+            // same import, so the image's name is the exporter's own already - a composite's "X.png-Y.png" (its two images named
+            // after their files) is not cut again at its last dot
+            if (M.ImageNamesAsWritten && im.Name.Length > 0) name = im.Name;
             // __make_image is cached on the bytes, the MIME type and the name: two source images alike in all three are one
             // written image (BinaryData compares its bytes); alike in bytes alone they are two (the T-62: 112 twins)
             string key = requestedMime + "\t" + name + "\t" + Sha(im.Bytes);

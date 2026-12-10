@@ -43,7 +43,7 @@ if [ "$rc" -ne 0 ] || [ ! -s "$TMPD/VehicleRigJobs.exe" ]; then echo "$OUT" | gr
 # the drill with the stage models (editor/BlenderVehicleRig.cs) and the editor files they are built from - the rig_anim drill's list
 OUT=$(dotnet "$CSC" -nologo -noconfig -nostdlib -optimize+ -out:"$WTMP/vehiclerig.exe" \
   -r:"$WAPI/mscorlib.dll" -r:"$WAPI/System.dll" -r:"$WAPI/System.Core.dll" -r:"$WAPI/Facades/netstandard.dll" -r:"$WAPI/System.Numerics.dll" -r:"$WTMP/Newtonsoft.Json.dll" \
-  "$WROOT/tools/vehiclerig-drill/VehicleRigDrill.cs" "$WROOT/tools/deploy-drill/GlbRowsCompare.cs" "$WROOT/tools/deploy-drill/MaterialDrill.cs" "$E/BlenderVehicleRig.cs" "$E/FbxDocument.cs" "$E/FbxScene.cs" "$E/FbxAnimation.cs" "$E/FbxTriangulate.cs" "$E/FbxImport.cs" "$E/FbxModel.cs" "$E/FbxMaterials.cs" "$E/PngCodec.cs" "$E/FbxArmature.cs" "$E/FbxActions.cs" "$E/HafModelLoader.cs" "$E/VehicleProbe.PolygonNormals.cs" "$E/BlenderVehicleRig.Stage2.cs" "$E/BlenderVehicleRig.Stage3.cs" "$E/BlenderVehicleRig.Stage4.cs" "$E/BlenderVehicleRig.Stage5.cs" "$E/BlenderVehicleRig.TwoSided.cs" "$E/BlenderVehicleRig.Tread.cs" "$E/BlenderVehicleRig.Fast.cs" "$E/BlenderBvh.cs" "$E/BlenderSubdivide.cs" "$E/BlenderVehicleRigInProcess.cs" "$E/BlenderNumpy.cs" "$E/BlenderWeld.cs" "$E/BlenderDissolve.cs" "$E/BlenderPolyfill.cs" "$E/VehicleRigArgs.cs" "$E/EditorRules.cs" \
+  "$WROOT/tools/vehiclerig-drill/VehicleRigDrill.cs" "$WROOT/tools/deploy-drill/GlbRowsCompare.cs" "$WROOT/tools/deploy-drill/MaterialDrill.cs" "$E/BlenderVehicleRig.cs" "$E/FbxDocument.cs" "$E/FbxScene.cs" "$E/FbxAnimation.cs" "$E/FbxTriangulate.cs" "$E/FbxImport.cs" "$E/FbxModel.cs" "$E/FbxMaterials.cs" "$E/PngCodec.cs" "$E/FbxArmature.cs" "$E/FbxActions.cs" "$E/HafModelLoader.cs" "$E/VehicleProbe.PolygonNormals.cs" "$E/BlenderVehicleRig.Stage2.cs" "$E/BlenderVehicleRig.Stage3.cs" "$E/BlenderVehicleRig.Stage4.cs" "$E/BlenderVehicleRig.Stage5.cs" "$E/BlenderVehicleRig.TwoSided.cs" "$E/BlenderVehicleRig.Tread.cs" "$E/BlenderVehicleRig.Fast.cs" "$E/BlenderVehicleRig.FbxDirect.cs" "$E/BlenderBvh.cs" "$E/BlenderSubdivide.cs" "$E/BlenderVehicleRigInProcess.cs" "$E/BlenderNumpy.cs" "$E/BlenderWeld.cs" "$E/BlenderDissolve.cs" "$E/BlenderPolyfill.cs" "$E/VehicleRigArgs.cs" "$E/EditorRules.cs" \
   "$E/BlenderRigAnim.cs" "$E/BlenderRigExport.cs" "$E/BlenderRigAnimInProcess.cs" "$E/BlenderDeploy.cs" "$E/BlenderDeployExport.cs" "$E/BlenderMaterialExport.cs" "$E/BlenderChannelExport.cs" "$E/BlenderGlbWriter.cs" "$E/PyFloatRepr.cs" "$E/BlenderFCurve.cs" \
   "$E/BlenderExport.cs" "$E/BlenderReduce.cs" "$E/BlenderDecimate.cs" "$E/BlenderExportTree.cs" \
   "$E/HafModel.cs" "$E/GlbReader.cs" "$E/HafTransforms.cs" "$E/BlenderNames.cs" "$E/BlenderPosedState.cs" "$E/BlenderTrig.cs" "$E/BlenderEigen.cs" "$E/BlenderMesh.cs" "$E/BMesh.cs" "$E/BlenderColor.cs" \
@@ -112,46 +112,21 @@ n_fx=$(( $(grep -cE "^(JOB|FAST)	" "$TMPD/fxjobs_raw.txt") + $(grep -cE "^(JOB|F
 [ "$n_fx" -gt 0 ] || { echo "FAIL — the vehicle_rig fixtures gave no job"; exit 1; }
 [ "$(grep -cE "^JOB	(EXIT|DIES):" "$TMPD/fxexit_jobs.txt")" -ge 8 ] || { echo "FAIL — the vehicle_rig exit fixtures gave fewer than 8 EXIT:/DIES: jobs"; exit 1; }
 
-# STEP 6f OF THE NATIVE FBX READER (2026-11-02): a recipe whose source or second model is an .fbx. The C# reads the .fbx as
-# the Lab reads it (HafModelLoader.ReadForVehicle: a skinned or animated one, or one the reader leaves by name, is LEFT by
-# name - the Lab's Blender route takes those); Blender's side runs vehicle_rig.py on Blender's OWN GLB export of the file
-# (oracle_fbx_glb: editor/Tools~/fbx_export.py), the convention the native model is held to - the shards carry that path,
-# the jobs file (the C# side's) the .fbx. The merge2= second model likewise.
-python - "$TMPD/jobs.txt" "$TMPD/fbx_needed.txt" <<'PYEOF'
-import sys
-seen = []
-for l in open(sys.argv[1], encoding="utf-8").read().split("\n"):
-    t = l.split("\t")
-    if t[0] not in ("JOB", "FAST"): continue
-    for p in [t[3]] + [f[7:].split("|")[0] for f in t[4:] if f.startswith("merge2=")]:
-        if p.lower().endswith(".fbx") and p not in seen: seen.append(p)
-open(sys.argv[2], "w", encoding="utf-8", newline="\n").write("".join(p + "\n" for p in seen))
-PYEOF
-N_FBX=0; : > "$TMPD/fbxglb.txt"
-while IFS= read -r f; do
-  [ -n "$f" ] || continue
-  glb=$(oracle_fbx_glb "$N_FBX" "$f"); rc=$?
-  [ "$rc" -eq 0 ] || { oracle_check; echo "FAIL — vehicle_rig drill: Blender could not export $f as a GLB (exit $rc)"; exit 1; }
-  printf '%s\t%s\n' "$f" "$glb" >> "$TMPD/fbxglb.txt"; N_FBX=$((N_FBX + 1))
-done < "$TMPD/fbx_needed.txt"
-[ "$N_FBX" -eq 0 ] || echo "NOTE — vehicle_rig drill: $N_FBX .fbx source(s) read by the FBX reader here, Blender's side on Blender's own GLB export of each (step 6f)"
+# AN .FBX SOURCE: BLENDER IMPORTS THE FILE ITSELF, as the Lab's Blender route does (2026-12-09). Until then (step 6f, 2026-11-02)
+# Blender's side ran on its own GLB export of the .fbx (oracle_fbx_glb) - the round trip the FBX reader models - and the C# was
+# held to that: the Bake Tests' backend acceptance then found Bredley_Low's tread subdivided from 2,508 split vertices against
+# the direct import's 1,320 welded ones (53,007 triangles exported against 35,039). The C# now builds the direct import's scene
+# (BlenderVehicleRig.FbxDirect.cs), so both sides read the .fbx; a merge2= .fbx second model is left by name in C#.
 # Blender: the shards, the largest sources first, round robin
 JOBS="${VEHICLERIG_JOBS:-4}"; [ "$JOBS" -ge 1 ] 2>/dev/null || JOBS=1
 [ "$JOBS" -le "$n_jobs" ] || JOBS="$n_jobs"
-python - "$TMPD/jobs.txt" "$TMPD" "$JOBS" "$TMPD/fbxglb.txt" <<'PYEOF'
+python - "$TMPD/jobs.txt" "$TMPD" "$JOBS" <<'PYEOF'
 import os, sys
 jobs = [l for l in open(sys.argv[1], encoding="utf-8").read().split("\n") if l.startswith("JOB\t") or l.startswith("FAST\t")]
 jobs.sort(key=lambda l: -os.path.getsize(l.split("\t")[3]))
-glb = dict(l.split("\t") for l in open(sys.argv[4], encoding="utf-8").read().split("\n") if "\t" in l)   # .fbx -> Blender's own GLB export (6f)
-def blender_side(l):
-    t = l.split("\t"); t[3] = glb.get(t[3], t[3])
-    for i in range(4, len(t)):
-        if t[i].startswith("merge2="):
-            f = t[i][7:].split("|"); f[0] = glb.get(f[0], f[0]); t[i] = "merge2=" + "|".join(f)
-    return "\t".join(t)
 n = int(sys.argv[3])
 for k in range(n):
-    open(os.path.join(sys.argv[2], "shard_%d.txt" % k), "w", encoding="utf-8", newline="\n").write("\n".join(blender_side(j) for j in jobs[k::n]) + "\n")
+    open(os.path.join(sys.argv[2], "shard_%d.txt" % k), "w", encoding="utf-8", newline="\n").write("\n".join(jobs[k::n]) + "\n")
 PYEOF
 t0=$(date +%s)
 BPIDS=()

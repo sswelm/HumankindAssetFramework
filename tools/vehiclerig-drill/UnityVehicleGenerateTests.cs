@@ -168,8 +168,32 @@ public static class UnityVehicleGenerateTests
             image.Name = image.Name.Substring(0, image.Name.Length - " changed".Length);
             model.Meshes[0].Primitives[0].Positions[0] += .125f; Write(b, "image/jpeg", jpeg);
             Check("image encoding mesh mutation", VehicleGenerateAcceptanceTest.CompareOutputs(a, log, b, log, out _).Count > 0, "geometry change beside equal pixels rejected");
+            // a PNG the FBX reader COMPOSED (Bredley_Low's metallic-roughness pair, 2026-12-09): Blender encodes it with another PNG
+            // encoder, so the pair is judged by its pixels - only under that image's name, and only while the pixels agree
+            string pa = source + ".composed-a.glb", pb = source + ".composed-b.glb";
+            Write(pa, "image/png", png); Write(pb, "image/png", WithTextChunk(png));
+            var composedName = new HashSet<string> { image.Name };
+            Check("composed PNG by pixels", VehicleGenerateAcceptanceTest.CompareOutputs(pa, log, pb, log, out _, composedName).Count == 0, "a composed image another encoder wrote passes on equal pixels");
+            Check("plain PNG keeps its bytes", VehicleGenerateAcceptanceTest.CompareOutputs(pa, log, pb, log, out _).Count > 0, "the same pair without the composed name is rejected");
+            Write(pb, "image/png", ImageConversion.EncodeToPNG(texture));
+            Check("composed PNG pixel mutation", VehicleGenerateAcceptanceTest.CompareOutputs(pa, log, pb, log, out _, composedName).Count > 0, "a composed image whose pixels differ is rejected");
         }
         finally { UnityEngine.Object.DestroyImmediate(texture); UnityEngine.Object.DestroyImmediate(decoded); }
+    }
+
+    /// <summary>The PNG with a tEXt chunk after IHDR: other bytes, the same pixels (another encoder's file, in effect).</summary>
+    static byte[] WithTextChunk(byte[] png)
+    {
+        byte[] body = System.Text.Encoding.ASCII.GetBytes("tEXtComment\0another encoder");
+        uint crc = 0xFFFFFFFF;
+        foreach (byte x in body) { crc ^= x; for (int k = 0; k < 8; k++) crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xEDB88320u : crc >> 1; }
+        crc ^= 0xFFFFFFFF;
+        var chunk = new List<byte>();
+        int len = body.Length - 4;
+        chunk.AddRange(new[] { (byte)(len >> 24), (byte)(len >> 16), (byte)(len >> 8), (byte)len });
+        chunk.AddRange(body);
+        chunk.AddRange(new[] { (byte)(crc >> 24), (byte)(crc >> 16), (byte)(crc >> 8), (byte)crc });
+        return png.Take(33).Concat(chunk).Concat(png.Skip(33)).ToArray();   // signature (8) + IHDR (25)
     }
 
     static void Availability()

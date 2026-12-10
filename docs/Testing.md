@@ -969,7 +969,9 @@ static extraction and material stamps, and rig/deploy cache keys; previous exten
 FBX GLBs have unique names and are cleaned up after conversion. Cancellation from the FBX oracle export propagates.
 
 Sub-step 6f (2026-11-02) puts the parity drills on `.fbx` sources. The C# side of the vehicle probe drill, the vehicle_rig
-drill and the rig_anim drill reads an `.fbx` recipe or registry source exactly as the Lab and the Factory read it
+drill and the rig_anim drill reads an `.fbx` recipe or registry source exactly as the Lab and the Factory read it (the vehicle_rig
+drill's Blender side has imported the `.fbx` itself since 2026-12-09 - see the direct-import paragraph below; the rest of this
+paragraph holds for the probe and rig_anim drills)
 (`HafModelLoader.ReadForVehicle` for the probe and vehicle_rig - a skinned or animated `.fbx`, or one the reader leaves by
 name, is LEFT by name, as the Lab leaves it to its Blender route; `HafModelLoader.Read` for rig_anim); Blender's side runs
 its script on Blender's OWN GLB export of the file (`tools/blender_oracle.sh: oracle_fbx_glb`, through `Tools/fbx_export.py`
@@ -979,6 +981,32 @@ path, the jobs file and the C# side the `.fbx`; `recipe_check.py` judges `.fbx` 
 populations: the Bradley recipe (static, probed and rigged in C#), the Ehrhardt recipe (a skinned FBX: LEFT by name on both
 vehicle drills), the light assault mech's registry entry (skinned and animated: stage 1 compares from FBX, then stage 2
 hits the named shared bone-hung mesh limit; later stages/export are not claimed). An `.obj`/`.blend` source stays LEFT by name.
+
+**The vehicle_rig drill's `.fbx` oracle is the direct import (2026-12-09).** The user's Bake Tests run failed the Generate
+backend acceptance on Bredley_Low, the one static `.fbx` recipe the C# took: the C# read the `.fbx` as the glTF round trip
+(vertices split at every UV and normal seam, quads triangulated, two edge-only curves turned into empty nodes) while
+`vehicle_rig.py` imports the file itself (control points welded, polygons kept). The tread then subdivided 2,508 vertices
+against 1,320 and the export held 53,007 triangles against 35,039; the vehicle_rig drill passed because its Blender side ran on
+the round trip too (6f above). Now the drill's Blender side runs the script on the `.fbx` itself, and the C# builds the direct
+import's scene from `FbxImport.Scene` (`editor/BlenderVehicleRig.FbxDirect.cs`): objects linked to the collection after their
+children (post-order, as `build_hierarchy` links them), XYZ Euler rotation (a `matrix_world` written back goes through an Euler),
+each mesh as control points and polygons with the file's edges after `mesh.validate`, corner UVs, colours and custom normals,
+and `sharp_edge` wherever the smoothing layer or `normals_split_custom_set` wrote it (also on an edge-only mesh). The join takes
+polygons. The export takes the materials of Blender's glTF export of the same import (`FbxModel`) with their image names as
+written (a composite's `X.png-Y.png`). Measured: Bredley_Low equal to Blender's direct import at all five stages, GLB byte-identical
+but for the two metallic-roughness images the FBX reader composes (another PNG encoder; equal by every pixel, as the drill and now
+the Unity acceptance judge them). A mirrored object's flip at `transform_apply` walks polygons (each face keeps its first corner, the rest
+reversed). Left by name: an armature, an object on a bone, a parent inverse, a hidden node, a single mesh of polygons that the
+loose-part split would cut, meshes with conflicting UV layer names or order (the C# join tracks UVs by ordinal, while Blender
+joins them by name), a mesh whose edges `mesh_calc_edges` makes (no Edges list, or one lacking a face edge), brightness, a
+second model when either model is an `.fbx`, and at stage 5 the Two-sided pass, the winding flip and the part shell of a polygon part. Only
+Bredley_Low takes this route among the saved recipes: the split, the flip, orientation and placements through the Euler
+`SetWorld`, a shared mesh with object-level slots and nested empties hold no drilled population yet (review of #355).
+`VehicleRigFbxDirectTests` covers the named UV-layout refusal (including reordered layers), supported matching prefixes,
+post-order linking, polygon corner data and sharp edges through loose separation (one connected part and multiple loose
+parts). Marked sharp edges survive the edit-mode round trip, bound the custom-normal fans and follow reordered edges in
+copied parts; only an all-false sharp-edge attribute is dropped. A Blender 5.1 FBX export/import/join reproduction confirms that `HullUV` and
+`TrimUV` on separate meshes become two layers; the two refusal tests fail without the guard.
 
 **What a rig_anim drill PASS on an `.fbx` job does and does not say (2026-11-03, the light assault mech's first GLB-route
 bake).** The drill's Blender side runs the script on Blender's own GLB export of the `.fbx`; the Factory's FBX route runs
@@ -3639,8 +3667,8 @@ more can equal no triangle's set). Fixtures, each equal at every stage and byte-
 `fx_r_tracks_double` (the shell: 94 -> 188 vertices on the belt), `fx_r_tracks_roads_double` (both passes on the ribbon belt of
 n-gons: 428 -> 856), `fx_r_tracks_insideout` (0 islands reversed), `fx_r_tracks_inverted` (the belt wound inside-out: 1 island
 reversed - written because the first two never reversed one) and `fx_r_tracks_twosided` (a sheet beside the tread: 2 faces
-doubled). Left by name: a part that is both a live tread and Two-sided (`stage 5: the Two-sided pass on a tread mesh of polygons
-(d6)`), a polygon tread marked Flip, and a polygon tread requesting a shell for its Sail/Flag/Rudder role with global
+doubled). Left by name: a part that is both a live tread and Two-sided (`stage 5: the Two-sided pass on a mesh of polygons (a
+subdivided tread, or a direct FBX import's part)` since 2026-12-09), a polygon tread marked Flip, and a polygon tread requesting a shell for its Sail/Flag/Rudder role with global
 Double-sided off. A tread without a sprocket or idler cluster also remains a named fallback. NOT checked: nothing ran in Unity
 or in the game.
 

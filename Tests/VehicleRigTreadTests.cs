@@ -179,8 +179,8 @@ public class VehicleRigTreadTests
 
     /// <summary>From the review of PR 290, the two rows no fixture proves yet: a tread part also marked Flip, or a rudder (its own shell).</summary>
     [Theory]
-    [InlineData("flip", "stage 5: the winding flip of a tread mesh of polygons (d6) is not modelled yet")]
-    [InlineData("rudder", "stage 5: the double-sided shell of a tread mesh of polygons (d6) is not modelled yet")]
+    [InlineData("flip", "stage 5: the winding flip of a mesh of polygons (a subdivided tread, or a direct FBX import's part) is not modelled yet")]
+    [InlineData("rudder", "stage 5: the double-sided shell of a mesh of polygons (a subdivided tread, or a direct FBX import's part) is not modelled yet")]
     public void A_pass_no_fixture_proves_leaves_a_polygon_tread_by_name(string pass, string reason)
     {
         var a = TrackedArgs();
@@ -199,7 +199,7 @@ public class VehicleRigTreadTests
         var s = Stages(Tracked(), a, 4); Assert.Null(s.Fallback);
         Assert.NotNull(Mesh(s, "Mesh___two__Belt").PolyStart);
         Assert.Null(BlenderVehicleRig.RunStage5(s, a));
-        Assert.Equal("stage 5: the Two-sided pass on a tread mesh of polygons (d6) is not modelled yet", s.Fallback);
+        Assert.Equal("stage 5: the Two-sided pass on a mesh of polygons (a subdivided tread, or a direct FBX import's part) is not modelled yet", s.Fallback);
     }
 
     [Fact]

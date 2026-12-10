@@ -374,7 +374,7 @@ public static partial class VehicleProbe
         else x = y = z = 0f;
     }
 
-    internal static float[] DecodeBMeshCustomNormals(float[] P, int[] tris, bool[] sharpFace, short[] data, int threads = 0)
+    internal static float[] DecodeBMeshCustomNormals(float[] P, int[] tris, bool[] sharpFace, short[] data, int threads = 0, HashSet<long> sharpEdges = null)
     {
         var vectors = new float[3 * tris.Length];
         WalkFans(P, tris, sharpFace, (v, infos, fan, space) =>
@@ -383,11 +383,11 @@ public static partial class VehicleProbe
             foreach (int lc in fan) { int c = infos[lc].corner; a += data[2 * c]; b += data[2 * c + 1]; }
             DecodeCustom(space, (short)(a / fan.Count), (short)(b / fan.Count), out float x, out float y, out float z);
             foreach (int lc in fan) { int c = infos[lc].corner; vectors[3 * c] = x; vectors[3 * c + 1] = y; vectors[3 * c + 2] = z; }
-        }, null, null, bmesh: true, threads: threads);
+        }, null, null, sharpEdges, bmesh: true, threads: threads);
         return vectors;
     }
 
-    internal static short[] EncodeBMeshCustomNormals(float[] P, int[] tris, bool[] sharpFace, float[] vectors, int threads = 0)
+    internal static short[] EncodeBMeshCustomNormals(float[] P, int[] tris, bool[] sharpFace, float[] vectors, int threads = 0, HashSet<long> sharpEdges = null)
     {
         vectors = (float[])vectors.Clone();
         for (int c = 0; c < tris.Length; c++) NormalizeBMesh(ref vectors[3 * c], ref vectors[3 * c + 1], ref vectors[3 * c + 2]);
@@ -400,7 +400,7 @@ public static partial class VehicleProbe
             float inv = (float)(1f / fan.Count); x = (float)(x * inv); y = (float)(y * inv); z = (float)(z * inv);
             EncodeCustom(space, x, y, z, out short a, out short b);
             foreach (int lc in fan) { int c = infos[lc].corner; data[2 * c] = a; data[2 * c + 1] = b; }
-        }, null, null, bmesh: true, threads: threads);
+        }, null, null, sharpEdges, bmesh: true, threads: threads);
         return data;
     }
 
