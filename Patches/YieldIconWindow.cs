@@ -111,7 +111,7 @@ namespace HumankindAssetFramework
         }
 
         // An amount of 1 to "up to" is drawn as that many small icons with no disc and no number; a larger amount
-        // keeps the game's one icon and its number. The three sliders repaint our own sheet, so they show at once.
+        // keeps the game's one icon and its number. The three sliders repaint our own sheet once they rest.
         static void ClusterRows(R.Settings live)
         {
             var c = live.Clusters;
@@ -124,7 +124,7 @@ namespace HumankindAssetFramework
             float max = ClusterSlider("Up to", "The largest amount drawn as icons. 5 is the most: six icons in one place are too small to count.", c.Max, 1f, K.MaxCount, c.Max.ToString());
             int whole = Mathf.Clamp(Mathf.RoundToInt(max), 1, K.MaxCount);
             if (whole != c.Max) { c.Max = whole; YieldIconStyle.Changed(); }
-            float size = ClusterSlider("Icon size", "Width of one icon, as a share of the cluster's own square. The square is as large as the game draws its largest yield icon's.", c.IconSize, K.MinIconSize, 0.7f, R.Text(c.IconSize));
+            float size = ClusterSlider("Icon size", "Width of one icon, as a share of the cluster's own square. The square is about 1.6 times as wide as the game's largest yield icon; at 0.42 one icon is about as large as the game's icon for an amount of 1. The file may hold up to 1.", c.IconSize, K.MinIconSize, 0.7f, R.Text(c.IconSize));
             if (Moved(size, c.IconSize, K.MinIconSize, 0.7f)) { c.IconSize = size; YieldIconStyle.Changed(); }
             float spread = ClusterSlider("Spacing", "Distance between two neighbours, in icon widths. Under 1 they overlap. Icons that would leave the square are drawn closer together.", c.Spread, K.MinSpread, K.MaxSpread, R.Text(c.Spread));
             if (Moved(spread, c.Spread, K.MinSpread, K.MaxSpread)) { c.Spread = spread; YieldIconStyle.Changed(); }

@@ -477,7 +477,7 @@ namespace HumankindAssetFramework
             new Dep(ReadWriteBuffer1D, nameof(ReadWriteBuffer1D), "WriteContent"),
             new Dep(AudioEntityGuid, nameof(AudioEntityGuid), "guid", "IsValid"),
             new Dep(AudioEventHandleRef, nameof(AudioEventHandleRef), "Value"),
-            new Dep(AtlasEntry, nameof(AtlasEntry), "FullPath", "ShortPath", "Index"),
+            new Dep(AtlasEntry, nameof(AtlasEntry), "Guid", "FullPath", "ShortPath", "Index"),
             new Dep(DatabaseMatrix1D, nameof(DatabaseMatrix1D), "CriteriaNames", "cells", "Criteria"),                              // Criteria: DumpMatrices' axis read (name loop)
             new Dep(DatabaseMatrix2D, nameof(DatabaseMatrix2D), "FirstCriteriaNames", "SecondCriteriaNames", "FirstCriteria", "SecondCriteria"),
             // A7 continued — members on types whose Dep entry above spans several lines (kept as their own rows for clarity)
@@ -552,7 +552,7 @@ namespace HumankindAssetFramework
                 "pairs", "defaultMaterial", "invalidNameMaterial", "deferredName", "deferredTable"),
             new Dep(RenderFeatureSelector, nameof(RenderFeatureSelector), "SelectionFlags0", "FadingOptions"),
             new Dep(RenderFeatureProvider, nameof(RenderFeatureProvider), "ComputeRenderState"),
-            new Dep(FxOutputLayer, nameof(FxOutputLayer), "primitivePerParticleCount", "PrimitivePerParticleCount", "RenderOutputs", "renderOutputs", "atlases", "Atlas", "atlas", "LayerIndex", "Loaded", "useProxys"),
+            new Dep(FxOutputLayer, nameof(FxOutputLayer), "primitivePerParticleCount", "PrimitivePerParticleCount", "RenderOutputs", "renderOutputs", "atlases", "Atlas", "atlas", "LayerIndex", "Loaded", "useProxys", "AllocatedParticleCount", "allocatedParticleCountLowerBound"),
             // the per-pass material slots: TickOne / PaintLayer / BuildAdjustedAtlas / DumpOutputLayerAtlases (RenderMatFields),
             // BindScopedSheet / BindAlbedo (all three), and the private-leaf clone's guid reset (mid/highResMaterialGuid).
             // Read through `foreach (var fld in …)` tables — invisible to the gate's literal passes until 2026-10-11.
@@ -661,7 +661,7 @@ namespace HumankindAssetFramework
             new Dep(FimsEvolverMaterialInfo, nameof(FimsEvolverMaterialInfo), "TextureIndex", "OutputLayer"),
             new Dep(FimsTypeBuffer, nameof(FimsTypeBuffer), "Create", "SetData", "Release"),
             new Dep(FimsContentBuffer, nameof(FimsContentBuffer), "SetData"),
-            new Dep(FxAtlasOutputEntry, nameof(FxAtlasOutputEntry), "unityTextureRef"),
+            new Dep(FxAtlasOutputEntry, nameof(FxAtlasOutputEntry), "Name", "unityTextureRef"),
             new Dep(AssetReferenceRepository, nameof(AssetReferenceRepository), "Instance", "Loaded", "databaseMatrices1D"),
             // Deliberately NOT catalogued (diagnostics only, DistrictDebug-gated, every read null-tolerant): the RepoDump
             // matrix/criteria walk, the ground-material colour dump, Prober's Databases.GetDatabase. A rename there costs

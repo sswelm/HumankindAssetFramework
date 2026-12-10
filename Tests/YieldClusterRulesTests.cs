@@ -238,7 +238,7 @@ namespace HumankindAssetFramework.Tests
         {
             foreach (var (size, spread) in new[] { (0.42f, 0.85f), (0.3f, 1.2f), (0.6f, 1.5f), (0.15f, 0.3f), (1f, 1f) })
             {
-                var p = C.Layout(count, size, spread);
+                var p = C.Layout(count, size, spread, size);
                 Assert.Equal(count * 2, p.Length);
                 var pts = Enumerable.Range(0, count).Select(i => (x: p[i * 2], y: p[i * 2 + 1])).ToList();
                 Assert.Equal(size >= 1f ? 1 : count, pts.Distinct().Count());   // an icon as wide as the cell leaves no room to stand apart
@@ -259,23 +259,56 @@ namespace HumankindAssetFramework.Tests
             const float size = 0.3f, spread = 1f;
             float d = size * spread;
             double Dist(float[] p, int a, int b) => Math.Sqrt(Math.Pow(p[a * 2] - p[b * 2], 2) + Math.Pow(p[a * 2 + 1] - p[b * 2 + 1], 2));
-            Assert.Equal(d, Dist(C.Layout(2, size, spread), 0, 1), 4);
-            var three = C.Layout(3, size, spread);
+            Assert.Equal(d, Dist(C.Layout(2, size, spread, size), 0, 1), 4);
+            var three = C.Layout(3, size, spread, size);
             Assert.Equal(d, Dist(three, 1, 2), 4);
             Assert.Equal(d, Dist(three, 0, 1), 4);   // an even triangle
             Assert.Equal(d, Dist(three, 0, 2), 4);
-            var four = C.Layout(4, size, spread);
+            var four = C.Layout(4, size, spread, size);
             Assert.Equal(d, Dist(four, 0, 1), 4);
             Assert.Equal(d, Dist(four, 0, 2), 4);
-            var five = C.Layout(5, size, spread);
+            var five = C.Layout(5, size, spread, size);
             for (int corner = 0; corner < 5; corner++) if (corner != 2) Assert.Equal(d, Dist(five, corner, 2), 4);   // each corner one spread from the middle
         }
 
         [Fact]
         public void A_count_outside_one_to_five_is_held()
         {
-            Assert.Equal(2, C.Layout(0, 0.4f, 1f).Length);
-            Assert.Equal(10, C.Layout(9, 0.4f, 1f).Length);
+            Assert.Equal(2, C.Layout(0, 0.4f, 1f, 0.4f).Length);
+            Assert.Equal(10, C.Layout(9, 0.4f, 1f, 0.4f).Length);
+        }
+
+        [Theory]
+        [InlineData(2)]
+        [InlineData(3)]
+        [InlineData(4)]
+        [InlineData(5)]
+        public void A_cluster_that_is_drawn_closer_keeps_the_rim_inside_the_cell_too(int count)
+        {
+            // icon 0.5 with a rim of 0.02 each side: what has to stay inside is 0.54 wide, not 0.5
+            const float size = 0.5f, extent = 0.54f;
+            var p = C.Layout(count, size, 1.5f, extent);
+            for (int i = 0; i < p.Length; i++) Assert.InRange(p[i], extent / 2 - 1e-4f, 1 - extent / 2 + 1e-4f);
+            // and the outermost icon does reach that edge: the pattern is no closer than it has to be
+            Assert.Equal(extent / 2, p.Min(), 4);
+        }
+
+        [Fact]
+        public void A_painted_cluster_at_a_size_that_needs_fitting_has_its_whole_rim()
+        {
+            // five icons of 0.5 with the default spacing and rim reach over the cell: the rim of a corner icon must be whole
+            var s = new C.Settings { IconSize = 0.5f, Spread = 0.85f, Outline = 0.02f };
+            C.StampSizes(s, C.CellPx, out int iconPx, out int rimPx);
+            var stamp = C.Stamp(Solid(32, 32, 255, 255, 255, 255), 32, 32, iconPx, rimPx, out int size);
+            var sheet = new byte[C.SheetPx * C.SheetPx * 4];
+            C.PaintCell(sheet, 0, stamp, size, iconPx, 5, s);
+            C.CellOrigin(0, out int x0, out int y0);
+            // a white square icon with a 5 px rim, its corner at the cell's corner: the rim is the cell's first 5 columns and rows
+            Assert.Equal(5, rimPx);
+            Assert.Equal(0, At(sheet, C.SheetPx, x0, y0).a);   // the rim goes round the icon's corner: the cell's very corner is outside it
+            Assert.Equal((C.RimR, C.RimA), (At(sheet, C.SheetPx, x0 + 40, y0 + 2).r, At(sheet, C.SheetPx, x0 + 40, y0 + 2).a));   // the bottom rim, whole
+            Assert.Equal((C.RimR, C.RimA), (At(sheet, C.SheetPx, x0 + 2, y0 + 40).r, At(sheet, C.SheetPx, x0 + 2, y0 + 40).a));   // the left rim, whole
+            Assert.Equal(((byte)255, (byte)255, (byte)255, (byte)255), At(sheet, C.SheetPx, x0 + 5, y0 + 40));                     // then the icon
         }
 
         // ---- pixels ----
@@ -362,6 +395,50 @@ namespace HumankindAssetFramework.Tests
             Assert.True(corner.r + corner.g + corner.b > 0);
         }
 
+        // The rim's shape, the plain way: for every pixel the largest alpha within the distance r. What Grow must equal.
+        static byte[] GrowPlain(byte[] px, int size, int r)
+        {
+            int outSize = size + 2 * r;
+            var result = new byte[outSize * outSize];
+            for (int y = 0; y < outSize; y++)
+                for (int x = 0; x < outSize; x++)
+                {
+                    int best = 0;
+                    for (int sy = 0; sy < size; sy++)
+                        for (int sx = 0; sx < size; sx++)
+                        {
+                            int dx = sx + r - x, dy = sy + r - y;
+                            if (dx * dx + dy * dy <= r * r) best = Math.Max(best, px[(sy * size + sx) * 4 + 3]);
+                        }
+                    result[y * outSize + x] = (byte)best;
+                }
+            return result;
+        }
+
+        [Theory]
+        [InlineData(1, 0)]
+        [InlineData(7, 1)]
+        [InlineData(12, 3)]
+        [InlineData(20, 5)]
+        [InlineData(9, 20)]   // a rim wider than the picture
+        public void The_grown_shape_is_the_largest_alpha_within_the_rims_width(int size, int r)
+        {
+            var rng = new Random(size * 100 + r);
+            var px = new byte[size * size * 4];
+            for (int i = 0; i < size * size; i++) px[i * 4 + 3] = rng.Next(3) == 0 ? (byte)rng.Next(256) : (byte)0;
+            Assert.Equal(GrowPlain(px, size, r), C.Grow(px, size, r));
+            var disc = Disc(size, 1, 2, 3);
+            Assert.Equal(GrowPlain(disc, size, r), C.Grow(disc, size, r));
+        }
+
+        [Fact]
+        public void A_grown_shape_of_nothing_is_empty()
+        {
+            Assert.All(C.Grow(null, 8, 2), b => Assert.Equal(0, b));
+            Assert.Equal(12 * 12, C.Grow(null, 8, 2).Length);
+            Assert.All(C.Grow(new byte[8 * 8 * 4], 8, 2), b => Assert.Equal(0, b));
+        }
+
         [Fact]
         public void A_stamp_without_a_rim_is_the_picture_at_its_size()
         {
@@ -431,16 +508,53 @@ namespace HumankindAssetFramework.Tests
         }
 
         [Fact]
-        public void The_sheet_key_changes_with_what_the_sheet_is_made_from_and_with_nothing_else()
+        public void The_sheet_key_changes_with_what_the_sheet_is_painted_from_and_with_nothing_else()
         {
             var a = new C.Settings();
-            string key = C.SheetKey(a, 0, 3);
-            Assert.Equal(key, C.SheetKey(new C.Settings { Enabled = true, Max = 2 }, 0, 3));   // neither is painted
-            Assert.NotEqual(key, C.SheetKey(new C.Settings { IconSize = 0.5f }, 0, 3));
-            Assert.NotEqual(key, C.SheetKey(new C.Settings { Spread = 1f }, 0, 3));
-            Assert.NotEqual(key, C.SheetKey(new C.Settings { Outline = 0f }, 0, 3));
-            Assert.NotEqual(key, C.SheetKey(a, 0, 4));
-            Assert.NotEqual(key, C.SheetKey(a, 1, 3));
+            string key = C.SheetKey(a, 3);
+            Assert.Equal(key, C.SheetKey(new C.Settings { Enabled = true, Max = 2 }, 3));   // neither is painted
+            Assert.NotEqual(key, C.SheetKey(new C.Settings { IconSize = 0.5f }, 3));
+            Assert.NotEqual(key, C.SheetKey(new C.Settings { Spread = 1f }, 3));
+            Assert.NotEqual(key, C.SheetKey(new C.Settings { Spread = C.DefaultSpread + 0.0004f }, 3));   // the file holds four decimals
+            Assert.NotEqual(key, C.SheetKey(new C.Settings { Outline = 0f }, 3));
+            Assert.NotEqual(key, C.SheetKey(a, 4));   // other pictures
+            // an icon size that gives the same pixels paints the same sheet
+            Assert.Equal(key, C.SheetKey(new C.Settings { IconSize = C.DefaultIconSize + 0.0005f }, 3));
+        }
+
+        // ---- whose picture ----
+
+        // the game's sheet table, as far as the yields go (Tests/YieldIconRulesTests.cs has all 32 cells)
+        static List<R.Entry> YieldEntries() => new[]
+        {
+            "FIMS_Food_2_2048", "FIMS_Indus_2_2048", "FIMS_Money_2_2048", "FIMS_Science_2_2048", "FIMS_NoFood_2048",
+            "FIMS_Faith_2_2048", "FIMS_PublicOrder_2_2048", "Chevron", "FIMS_Influence_2_2048",
+        }.Select((name, i) => new R.Entry { ShortPath = name, U0 = i * 0.1f, V0 = 0f, U1 = i * 0.1f + 0.09f, V1 = 0.09f }).ToList();
+
+        [Fact]
+        public void Each_yields_file_is_found_in_the_games_type_order()
+        {
+            // Food 0, Industry 1, Money 2, Science 3, Influence 4, PublicOrder 5, Faith 6
+            var files = C.YieldFiles(YieldEntries(), new[] { "Faith.png", "food.PNG", "Chevron.png", "notes.txt", "FIMS_Money_2_2048.png", "PublicOrder.png" });
+            Assert.Equal(new[] { "food.PNG", null, "FIMS_Money_2_2048.png", null, null, "PublicOrder.png", "Faith.png" }, files);
+        }
+
+        [Fact]
+        public void A_yield_named_twice_takes_the_file_the_restyle_takes_and_no_files_means_the_games_glyphs()
+        {
+            var files = C.YieldFiles(YieldEntries(), new[] { "FIMS_Food_2_2048.png", "Food.png" });
+            Assert.Equal("Food.png", files[0]);   // the yield's name wins, as in YieldIconRules.Place
+            Assert.All(C.YieldFiles(YieldEntries(), new string[0]), f => Assert.Null(f));
+            Assert.All(C.YieldFiles(YieldEntries(), null), f => Assert.Null(f));
+        }
+
+        [Fact]
+        public void Each_type_names_the_sheet_cell_of_its_yields_glyph()
+        {
+            Assert.Equal(new[] { "FIMS_Food_2_2048", "FIMS_Indus_2_2048", "FIMS_Money_2_2048", "FIMS_Science_2_2048", "FIMS_Influence_2_2048", "FIMS_PublicOrder_2_2048", "FIMS_Faith_2_2048" },
+                         Enumerable.Range(0, 7).Select(C.SheetName));
+            Assert.Null(C.SheetName(7));
+            Assert.Null(C.SheetName(-1));
         }
 
         // ---- the file ----

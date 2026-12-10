@@ -432,9 +432,11 @@ push_step run_lane "TechRequireAll game drill (the hooks against the installed g
 # (YieldClusterRules); the hook body, the copy in and out of the game's own tile structs and our cell table as the
 # game's FxComponentTextureAtlasManager reads it run only here. Six planted faults on 2026-12-10 (a cell index, the
 # flags read as a slot, the game's array written, a cell of 0 x 0 pictures, another renderer's tiles recoded, a replaced
-# type table not noticed) each failed it; the 0 x 0 cell and the three hook faults failed NO unit test. After the
-# TechRequireAll drill on the same lane, for its reason: both build the plugin, and never at once.
-push_step run_lane "yield cluster game drill (small amounts as icons against the installed game's assemblies: the recode hook on tiles the game packed, our cell table through the game's atlas manager, the shapes the game side relies on; SKIP without the game)" bash "$ROOT/tools/yield_cluster_drill.sh"
+# type table not noticed) each failed it; the 0 x 0 cell and the three hook faults failed NO unit test. It runs twice,
+# on .NET Framework and on Unity's 64-bit Mono (the game's runtime: the game's own compiled call of the hooked method
+# is one of its checks), and SKIPs when either the game or the Unity editor is missing. After the TechRequireAll
+# drill on the same lane, for its reason: both build the plugin, and never at once.
+push_step run_lane "yield cluster game drill (small amounts as icons against the installed game's assemblies: the recode hook on tiles the game packed, our cell table through the game's atlas manager, the shapes the game side relies on, on .NET Framework and on Unity's Mono; SKIP without the game or the Unity editor)" bash "$ROOT/tools/yield_cluster_drill.sh"
 run_lane_go
 run_bg_wait
 

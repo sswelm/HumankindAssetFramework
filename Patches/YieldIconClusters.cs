@@ -1,25 +1,33 @@
 // YieldIconClusters.cs — the game side of "small amounts as icons" (2026-12-10, docs/Yield-Icons.md).
 //
 // The rules (which slot becomes which type, where the icons sit in a cell, the pixel work) are in
-// YieldClusterRules.cs and are tested there. This file carries them into the running game, and every step of it has
-// to be SEEN in the game: none of it can be executed outside one.
+// YieldClusterRules.cs and are tested there. This file carries them into the running game. The hook and the cell
+// table run against the game's own assemblies in tools/yield_cluster_drill.sh; the rest of it has to be SEEN in the
+// game: none of it can be executed outside one.
 //
-//   1. Our sheet: one cell per yield and amount (7 x 5), each painted with that many copies of the yield's icon as
-//      the map shows it now (the author's picture when the restyle placed one, else the game's own).
-//   2. Our layer: a copy of the game's "FeedbacksMeshOutput" with only its icon pass, so what it draws has no disc
-//      and no number, and with a cell table of its own. Registered with the renderer the way the game adds a layer
-//      (GetLayerIndexAddItIFN), which also gives its cells their places in the game's shared table of cells.
-//   3. The type table: FxComponentFIMS holds one row per icon type (which layer, which cell). Ours is the game's
+//   1. The icons: for each yield the author's PNG when the icon folder has one, else the game's own glyph, cut once
+//      from the game's full sheet and kept (the game drops that sheet when its own layer has drawn nothing for a while).
+//   2. Our sheet: one cell per yield and amount (7 x 5), each painted with that many copies of the yield's icon.
+//   3. Our layer: a copy of the game's "FeedbacksMeshOutput" with only its icon pass, so what it draws has no disc
+//      and no number, and with a cell table of its own. Added to the renderer the way the game adds a layer
+//      (GetLayerIndexAddItIFN), which also gives its cells their places in the game's shared table of cells. It
+//      belongs to one renderer object and is kept for as long as that renderer holds it.
+//   4. The type table: FxComponentFIMS holds one row per icon type (which layer, which cell). Ours is the game's
 //      rows followed by 35 more that point at our layer and our cells. It replaces the game's buffer; the game's own
-//      rows are the same in it, so nothing changes for a type the game sends.
-//   4. The recode: a prefix on FxComponentFIMS.SetTileEncodedContent sends a recoded COPY of what the game
+//      rows are the same in it, so nothing changes for a type the game sends. It stays in place when the feature is
+//      switched off (the game's own buffer was released): rows nobody sends a type for.
+//   5. The recode: a prefix on FxComponentFIMS.SetTileEncodedContent sends a recoded COPY of what the game
 //      packed. The game's own array is never written, so switching this off is sending that array as it is.
+//
+// One fact carries the safety of all of it: recodedOnGpu, set by the hook itself. Whenever the layer or the table
+// the recoded tiles need is in doubt, the game's own tiles are sent first.
 //
 // Main thread only: YieldIconStyle.Tick (Plugin.Update's poll) and the hook, which the game calls from its
 // presentation code on the main thread (it ends in ComputeBuffer.SetData).
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using HarmonyLib;
@@ -39,35 +47,54 @@ namespace HumankindAssetFramework
 
         const string LayerName = R.LayerName + "_HAFClusters";
         const string IconPassKeyword = "ICON";
+        const float RepaintAfter = 0.15f;      // seconds the sliders rest before the sheet is painted again
+        const int MaxRebinds = 4;              // in RebindWindow seconds: more is a binding that does not hold
+        const float RebindWindow = 30f;
 
-        // ---- this session's objects ----
+        // ---- the binding to one yield renderer object (a game session) ----
         static UnityEngine.Object fims;        // the game's FxComponentFIMS
         static object controller;              // the game's PresentationFimsController
-        static UnityEngine.Object clone;       // our layer
-        static UnityEngine.Object atlas;       // its cell table
-        static int cloneIndex = -1;
         static object ourBuffer;               // the type table in the game's field
+        [SessionScoped(Manual = "YieldIconClusters.Unbind: the type table's rows of the yield renderer object that is gone")]
         static Array ourRows;
         static int baseTypes;                  // the game's own rows
         static int atlasLoadIndex = -1;
+        static bool recodedOnGpu;              // the last tiles this renderer was sent were recoded: set by the hook only
         static string failed;                  // not tried again until the box is ticked anew or a new game is loaded
         static int pushedMax;
         static int lastChanged, lastTiles;
+        static int rebinds;
+        static float rebindsSince;
 
-        // ---- our sheet: kept across sessions, the pictures are the same ----
-        static Texture2D sheet;
-        static string sheetKey = "";
-        static string sheetLine = "";
-        [ProcessLived("the seven yields' pictures the sheet is painted from: read whole from the icon sheet, replaced whole when that sheet is made again")]
+        // ---- our layer: belongs to one renderer object ----
+        static UnityEngine.Object clone;
+        static object cloneRenderer;
+        static int cloneIndex = -1;
+
+        // ---- the icons and our sheet: kept across sessions, the pictures are the same ----
+        [ProcessLived("the game's own seven glyphs, cut once from its full sheet: they do not change while the game runs")]
+        static byte[][] gameIcons;
+        [ProcessLived("widths of the glyphs above")]
+        static int[] gameWidths;
+        [ProcessLived("heights of the glyphs above")]
+        static int[] gameHeights;
+        static bool gameLinear;
+        [ProcessLived("the seven pictures the sheet is painted from (an author's PNG or the game's glyph): replaced whole when the files are read again")]
         static byte[][] icons;
         [ProcessLived("widths of the pictures above, replaced with them")]
         static int[] iconWidths;
         [ProcessLived("heights of the pictures above, replaced with them")]
         static int[] iconHeights;
-        static bool iconsLinear;
-        static int iconsGeneration = -1;
+        static string iconsKey;
+        static int iconsVersion;
+        static string iconsLine = "";
+        static Texture2D sheet;
+        static string sheetKey = "", wantedKey = "";
+        static float wantedSince;
+        static string sheetLine = "";
+        static bool sheetLogged;
 
-        [SessionScoped(Manual = "YieldIconClusters.Retire: a layer or table of a session that ended, destroyed once the game has unloaded it")]
+        [SessionScoped(Manual = "YieldIconClusters.Sweep: a layer of a renderer that is gone, destroyed once that renderer has unloaded it")]
         static readonly List<UnityEngine.Object> retired = new List<UnityEngine.Object>();
         [ProcessLived("scratch of the hook: the tiles' words, sized to the map")]
         static int[] words;
@@ -116,19 +143,20 @@ namespace HumankindAssetFramework
         {
             var s = YieldIconStyle.Live.Clusters;
             bool want = restyleOn && s.Enabled;
-            Sweep();
-            if (!want)
-            {
-                if (Active) Stop();
-                failed = null;
-                Status = !s.Enabled ? "off: every amount keeps its number" : "off with the restyle";
-                return;
-            }
-            if (failed != null) { Status = failed; return; }
             try
             {
+                Sweep();
+                if (!want)
+                {
+                    Stop();
+                    failed = null; rebinds = 0;
+                    Status = !s.Enabled ? "off: every amount keeps its number" : "off with the restyle";
+                    return;
+                }
+                if (failed != null) { Status = failed; return; }
                 if (!Bind()) { Fail("the game's yield renderer could not be read (a game update?)"); return; }
                 if (!FindSession()) return;
+                if (!EnsureIcons()) return;
                 if (!EnsureSheet(s)) return;
                 if (!EnsureLayer(gameLayer)) return;
                 AssertMaterials(gameLayer);
@@ -137,10 +165,14 @@ namespace HumankindAssetFramework
                 {
                     pushedMax = max;
                     Active = true;
-                    Push();
-                    Plugin.Log.LogInfo($"[YieldIcons] clusters on: amounts 1 to {max} as icons, {lastChanged} yield(s) on {lastTiles} tile(s) recoded; layer {cloneIndex}, types {baseTypes} to {baseTypes + C.TypeCount - 1}");
+                    bool sent = Push();
+                    // The hook says so itself when it recoded. Tiles sent and not recoded: the hook is not on the game's method.
+                    if (sent && !recodedOnGpu) { Fail("the recode hook is not in place (the plugin's start-up lines in the BepInEx log name a hook that patched nothing)"); return; }
+                    Plugin.Log.LogInfo(sent
+                        ? $"[YieldIcons] clusters on: amounts 1 to {max} as icons, {lastChanged} yield(s) on the whole map recoded; layer {cloneIndex}, types {baseTypes} to {baseTypes + C.TypeCount - 1}"
+                        : $"[YieldIcons] clusters on: amounts 1 to {max} as icons from the game's next yield update; layer {cloneIndex}, types {baseTypes} to {baseTypes + C.TypeCount - 1}");
                 }
-                Status = $"on: amounts 1 to {max} as icons ({lastChanged} on the map now). {sheetLine}";
+                Status = $"on: amounts 1 to {max} as icons ({lastChanged} on the whole map now). {iconsLine} {sheetLine}";
             }
             catch (Exception ex)
             {
@@ -151,38 +183,38 @@ namespace HumankindAssetFramework
 
         static void Fail(string why)
         {
-            if (Active) { try { Stop(); } catch (Exception ex) { Active = false; Plugin.Log.LogError("[YieldIcons] clusters could not be taken off cleanly: " + ex); } }
+            Stop();
             failed = why + ". Every amount keeps its number; untick and tick the box to try again.";
             Status = failed;
             Plugin.LogOnceWarning("yieldclusters:" + why, "[YieldIcons] clusters: " + why);
         }
 
-        // Recode off, and the game's own array sent as it is.
+        // Recode off, and the game's own array sent as it is when the renderer holds recoded tiles. Never throws.
         static void Stop()
         {
+            bool was = Active || recodedOnGpu;
             Active = false;
-            if (fims != null && controller != null) Push();
-            Plugin.Log.LogInfo("[YieldIcons] clusters off: the game's own types again");
-        }
-
-        /// <summary>The game's layer is gone (YieldIconStyle.Forget): whatever was bound to that session is stale.</summary>
-        internal static void SessionLost()
-        {
-            // Our layer may be gone while the renderer still holds tiles recoded for it: the game's own go back
-            // first, when there still is a renderer to take them.
-            if (Active && fims != null && controller != null)
+            if (recodedOnGpu)
             {
-                try { Stop(); }
-                catch (Exception ex) { Plugin.LogOnceWarning("yieldclusters:lost", "[YieldIcons] clusters: the game's own yields could not be sent back as the session ended: " + (ex.InnerException ?? ex).Message); }
+                try { Push(); }
+                catch (Exception ex) { Plugin.LogOnceWarning("yieldclusters:stop", "[YieldIcons] clusters: the game's own yields could not be sent back, they return with the game's next yield update: " + (ex.InnerException ?? ex).Message); }
             }
-            Active = false;
-            Retire(clone); Retire(atlas);
-            clone = null; atlas = null; cloneIndex = -1;
-            fims = null; controller = null; ourBuffer = null; ourRows = null; baseTypes = 0; atlasLoadIndex = -1;
-            failed = null; pushedMax = 0;
+            if (was) Plugin.Log.LogInfo("[YieldIcons] clusters off: the game's own types again");
         }
 
-        static void Retire(UnityEngine.Object o) { if (o != null) retired.Add(o); }
+        /// <summary>
+        /// The restyle lost the game's layer (YieldIconStyle.Forget) and stops calling Step: the game's own tiles go
+        /// back. What is bound stays as it is and is looked at again when Step is called again.
+        /// </summary>
+        internal static void LayerLost() { Stop(); }
+
+        // Another yield renderer object, or none: what was bound to the old one went with it.
+        static void Unbind()
+        {
+            Active = false; recodedOnGpu = false;
+            fims = null; controller = null; ourBuffer = null; ourRows = null; baseTypes = 0; atlasLoadIndex = -1;
+            failed = null; pushedMax = 0; rebinds = 0; lastChanged = 0; lastTiles = 0;
+        }
 
         // A layer the renderer still holds is not destroyed under it: its own unload reads the object.
         static void Sweep()
@@ -203,39 +235,98 @@ namespace HumankindAssetFramework
             var f = ctrl != null ? GetMember(ctrl, "fimsRenderer") as UnityEngine.Object : null;
             if (f == null)
             {
-                if (fims != null || clone != null) SessionLost();
+                if (fims != null) Unbind();
                 Status = "no game loaded";
                 return false;
             }
-            if (!ReferenceEquals(f, fims))
-            {
-                if (fims != null || clone != null) SessionLost();
-                fims = f;
-            }
+            if (!ReferenceEquals(f, fims)) { Unbind(); fims = f; }
             controller = ctrl;
             return true;
         }
 
-        // ---- 1. our sheet ----
+        // ---- 1. the icons ----
+
+        static bool EnsureIcons()
+        {
+            string folder = YieldIconStyle.IconFolderPath();
+            string key = YieldIconStyle.IconRequest + "|" + folder;
+            if (icons != null && key == iconsKey) return true;
+
+            var entries = YieldIconStyle.ReadEntries();
+            if (entries.Count == 0) { Fail("the game's cell table could not be read (a game update?)"); return false; }
+            var names = new List<string>();
+            if (Directory.Exists(folder))
+                foreach (var p in Directory.GetFiles(folder, "*.png")) names.Add(Path.GetFileName(p));
+            var files = C.YieldFiles(entries, names);
+
+            var read = new byte[C.Yields][];
+            var widths = new int[C.Yields]; var heights = new int[C.Yields];
+            int mine = 0; string unread = "";
+            for (int t = 0; t < C.Yields; t++)
+            {
+                if (files[t] == null) continue;
+                read[t] = YieldIconStyle.LoadPng(Path.Combine(folder, files[t]), out widths[t], out heights[t], out string why);
+                if (read[t] != null) mine++;
+                else unread += (unread.Length > 0 ? ", " : "") + files[t] + " (" + why + ")";
+            }
+            if (mine < C.Yields)
+            {
+                // The game's own glyphs for the rest. Cut once and kept: the game drops its full sheet when its own
+                // layer has drawn nothing for a while, which is what happens once every amount in view is a cluster.
+                if (gameIcons == null)
+                {
+                    var full = YieldIconStyle.GameFullSheet();
+                    if (full == null)
+                    {
+                        if (icons != null) return true;   // the pictures read before stay until the full sheet is there
+                        Status = "waiting for the game's full icon sheet: show the yields on the map";
+                        return false;
+                    }
+                    if (!ReadGameIcons(full, entries)) return false;
+                }
+                for (int t = 0; t < C.Yields; t++)
+                    if (read[t] == null) { read[t] = gameIcons[t]; widths[t] = gameWidths[t]; heights[t] = gameHeights[t]; }
+            }
+            icons = read; iconWidths = widths; iconHeights = heights; iconsKey = key; iconsVersion++;
+            iconsLine = mine == 0 ? "The game's own icons." : mine == C.Yields ? "Your seven pictures." : $"{mine} of your pictures, the game's for the rest.";
+            if (unread.Length > 0) { iconsLine += " Not readable: " + unread + "."; Plugin.Log.LogWarning("[YieldIcons] clusters: not readable, the game's icon is used: " + unread); }
+            Plugin.Log.LogInfo($"[YieldIcons] cluster icons: {mine} from {folder}, {C.Yields - mine} of the game's");
+            return true;
+        }
+
+        static bool ReadGameIcons(Texture full, List<R.Entry> entries)
+        {
+            bool linear = YieldIconStyle.IsLinear(full);
+            int w = full.width, h = full.height;
+            var px = YieldIconStyle.ReadPixels(full, w, h, linear);
+            if (px == null) { Fail("the game's icon sheet could not be copied"); return false; }
+            var read = new byte[C.Yields][];
+            var widths = new int[C.Yields]; var heights = new int[C.Yields];
+            for (int t = 0; t < C.Yields; t++)
+            {
+                int e = R.FindEntry(entries, C.SheetName(t));
+                if (e >= 0 && R.PixelRect(entries[e], w, h, out int x, out int y, out widths[t], out heights[t])) read[t] = R.Crop(px, w, h, x, y, widths[t], heights[t]);
+                if (read[t] == null) { Fail($"the game's sheet has no icon for {C.TypeNames[t]} (a game update?)"); return false; }
+            }
+            gameIcons = read; gameWidths = widths; gameHeights = heights; gameLinear = linear;
+            Plugin.Log.LogInfo($"[YieldIcons] the game's seven yield glyphs read from '{full.name}' {w}x{h}");
+            return true;
+        }
+
+        // ---- 2. our sheet ----
 
         static bool EnsureSheet(C.Settings s)
         {
-            var src = YieldIconStyle.IconSource(out bool full, out int generation);
-            // The seven icons are kept: the game drops its full sheet when its own layer has drawn nothing for a
-            // while (every amount on screen a cluster), and the sliders must still repaint ours then.
-            if (icons == null || iconsGeneration != generation)
-            {
-                if (src != null && full) { if (!ReadIcons(src, generation)) return false; }
-                else if (icons == null)
-                {
-                    Status = "waiting for the game's full icon sheet: show the yields on the map";
-                    return false;
-                }
-                // else: the pictures changed but only the game's small stand-in is loaded. The icons read before
-                // stay in use until the full sheet is back.
-            }
-            string key = C.SheetKey(s, 0, iconsGeneration);
+            string key = C.SheetKey(s, iconsVersion);
             if (sheet != null && key == sheetKey) return true;
+            if (sheet != null)
+            {
+                // A slider being dragged asks for another sheet every frame. The one in use stays until the
+                // sliders have rested; the walk that follows (15 frames at most) paints the new one.
+                float now = Time.realtimeSinceStartup;
+                if (key != wantedKey) { wantedKey = key; wantedSince = now; }
+                if (now - wantedSince < RepaintAfter) return true;
+            }
 
             var started = System.Diagnostics.Stopwatch.StartNew();
             C.StampSizes(s, C.CellPx, out int iconPx, out int rimPx);
@@ -246,41 +337,19 @@ namespace HumankindAssetFramework
                 if (stamp == null) { Fail($"the icon of {C.TypeNames[t]} could not be scaled"); return false; }
                 for (int n = 1; n <= C.MaxCount; n++) C.PaintCell(buf, C.Cell(t, n), stamp, size, iconPx, n, s);
             }
-            var made = new Texture2D(C.SheetPx, C.SheetPx, TextureFormat.RGBA32, false, iconsLinear) { name = "HAF_YieldClusterSheet" };
+            var made = new Texture2D(C.SheetPx, C.SheetPx, TextureFormat.RGBA32, false, gameIcons != null && gameLinear) { name = "HAF_YieldClusterSheet" };
             made.filterMode = FilterMode.Bilinear; made.wrapMode = TextureWrapMode.Clamp;
             made.LoadRawTextureData(buf);
             made.Apply(false, true);
             if (sheet != null) UnityEngine.Object.Destroy(sheet);   // AssertMaterials binds the new one before the frame is drawn
-            sheet = made; sheetKey = key;
+            sheet = made; sheetKey = key; wantedKey = key;
             sheetLine = $"Icons {iconPx} px, rim {rimPx} px, in {C.CellPx} px cells.";
-            Plugin.Log.LogInfo($"[YieldIcons] cluster sheet {C.SheetPx}x{C.SheetPx} painted in {started.ElapsedMilliseconds} ms (icon {iconPx} px, rim {rimPx} px)");
+            string line = $"[YieldIcons] cluster sheet {C.SheetPx}x{C.SheetPx} painted in {started.ElapsedMilliseconds} ms (icon {iconPx} px, rim {rimPx} px)";
+            if (!sheetLogged) { sheetLogged = true; Plugin.Log.LogInfo(line); } else Plugin.Diag(line);   // every slider rest paints one
             return true;
         }
 
-        // The seven yields' pictures as the map shows them now, cut from the sheet the icons are drawn from.
-        static bool ReadIcons(Texture src, int generation)
-        {
-            var entries = YieldIconStyle.ReadEntries();
-            bool linear = YieldIconStyle.IsLinear(src);
-            int w = src.width, h = src.height;
-            var px = YieldIconStyle.ReadPixels(src, w, h, linear);
-            if (px == null || entries.Count == 0) { Fail("the icon sheet could not be read"); return false; }
-            var read = new byte[C.Yields][];
-            var widths = new int[C.Yields]; var heights = new int[C.Yields];
-            for (int t = 0; t < C.Yields; t++)
-            {
-                string sheetName = null;
-                foreach (var c in R.Cells) if (c.File == C.TypeNames[t]) sheetName = c.SheetName;
-                int e = sheetName != null ? R.FindEntry(entries, sheetName) : -1;
-                if (e >= 0 && R.PixelRect(entries[e], w, h, out int x, out int y, out widths[t], out heights[t])) read[t] = R.Crop(px, w, h, x, y, widths[t], heights[t]);
-                if (read[t] == null) { Fail($"the game's sheet has no icon for {C.TypeNames[t]} (a game update?)"); return false; }
-            }
-            icons = read; iconWidths = widths; iconHeights = heights; iconsLinear = linear; iconsGeneration = generation;
-            Plugin.Log.LogInfo($"[YieldIcons] cluster icons read from '{src.name}' {w}x{h}");
-            return true;
-        }
-
-        // ---- 2 and 3. our layer and the type table ----
+        // ---- 3 and 4. our layer and the type table ----
 
         static bool EnsureLayer(UnityEngine.Object gameLayer)
         {
@@ -288,16 +357,21 @@ namespace HumankindAssetFramework
             var renderer = GetMember(fims, "fxComponentRenderer");
             if (manager == null || renderer == null) { Status = "the game's yield renderer is not loaded yet"; return false; }
 
-            bool current = clone != null && MemberBool(clone, "Loaded", false) && MemberInt(clone, "LayerIndex", -1) == cloneIndex
-                           && ourBuffer != null && ReferenceEquals(tableField.GetValue(fims), ourBuffer)
-                           && MemberInt(manager, "LoadIndex", -2) == atlasLoadIndex;
-            if (current) return true;
-            // What was bound is stale. The new binding follows in this same call and the tiles are sent again after
-            // it; should it fail, the game's own tiles go back.
-            bool wasActive = Active;
+            bool layerHolds = clone != null && ReferenceEquals(cloneRenderer, renderer) && cloneIndex >= 0
+                              && MemberBool(clone, "Loaded", false) && MemberInt(clone, "LayerIndex", -1) == cloneIndex;
+            bool tableHolds = ourBuffer != null && ReferenceEquals(tableField.GetValue(fims), ourBuffer)
+                              && MemberInt(manager, "LoadIndex", -2) == atlasLoadIndex;
+            if (layerHolds && tableHolds) return true;
+
+            // What the recoded tiles need is stale. The recode stops here; the new binding follows in this same call
+            // and Step sends the tiles again after it. Should it not come about, the game's own tiles go back: here
+            // for a plain "not yet", in Fail for a refusal, in Step's catch for a throw.
             Active = false;
+            float now = Time.realtimeSinceStartup;
+            if (rebinds == 0 || now - rebindsSince > RebindWindow) { rebinds = 0; rebindsSince = now; }
+            if (++rebinds > MaxRebinds) { Fail($"its place in the game's renderer does not hold (made anew {MaxRebinds} times in {RebindWindow:0} seconds)"); return false; }
             bool ok = Rebind(gameLayer, manager, renderer);
-            if (!ok && wasActive) Stop();
+            if (!ok) Stop();
             return ok;
         }
 
@@ -325,10 +399,17 @@ namespace HumankindAssetFramework
             string mismatch = CheckGameRows(gameLayer, manager, rows, rowTexture, rowLayer, gameIndex);
             if (mismatch != null) { Fail(mismatch); return false; }
 
-            if (clone == null && !MakeLayer(gameLayer)) return false;
+            // Our layer belongs to the renderer it was added to. Another renderer object: a new copy, and the old
+            // one is destroyed once its renderer has unloaded it.
+            if (clone != null && !ReferenceEquals(cloneRenderer, renderer)) { retired.Add(clone); clone = null; cloneIndex = -1; }
+            if (clone == null) { if (!MakeLayer(gameLayer)) return false; cloneRenderer = renderer; }
             oneArg[0] = clone;
             int index = (int)addLayer.Invoke(renderer, oneArg);
             if (index < 0 || !MemberBool(clone, "Loaded", false)) { Fail("the renderer did not take our layer"); return false; }
+            cloneIndex = index;
+            // Loaded says the layer is in the list, not that its pass can draw: a pass without a material draws
+            // nothing, and the small amounts would be gone from the map with the line saying "on".
+            if (!HasMaterial(clone)) { Fail("our layer got no material from the game (its pass did not load)"); return false; }
 
             var table = Array.CreateInstance(rowType, own + C.TypeCount);
             Array.Copy(rows, table, own);
@@ -358,16 +439,29 @@ namespace HumankindAssetFramework
             oneArg[0] = table;
             setData.Invoke(buffer, oneArg);
 
+            // The two fields and what this file knows of them change together, before anything that can throw:
+            // a table in the game's field that this file does not know as its own would be counted as the game's.
             tableField.SetValue(fims, buffer);
             rowsField.SetValue(fims, table);
+            ourBuffer = buffer; ourRows = table; baseTypes = own;
+            atlasLoadIndex = MemberInt(manager, "LoadIndex", -2);
             // The buffer that was in the field is nobody's now: the game releases what its field holds when it
             // unloads, and that is ours from here on.
-            if (old != null && !ReferenceEquals(old, buffer)) release.Invoke(old, null);
-
-            ourBuffer = buffer; ourRows = table; baseTypes = own; cloneIndex = index;
-            atlasLoadIndex = MemberInt(manager, "LoadIndex", -2);
+            if (old != null && !ReferenceEquals(old, buffer))
+            {
+                try { release.Invoke(old, null); }
+                catch (Exception ex) { Plugin.LogOnceWarning("yieldclusters:release", "[YieldIcons] clusters: the replaced type table could not be released: " + (ex.InnerException ?? ex).Message); }
+            }
             Plugin.Log.LogInfo($"[YieldIcons] cluster layer '{LayerName}' is layer {index}; the type table has {table.Length} rows ({own} of the game's)");
             return true;
+        }
+
+        static bool HasMaterial(UnityEngine.Object layer)
+        {
+            if (GetMember(layer, "RenderOutputs") is Array passes)
+                foreach (var p in passes)
+                    if (GetMember(p, "currentRenderMaterial") is Material m && m != null) return true;
+            return false;
         }
 
         static int AssetIndex(object manager, string guid, int layerIndex)
@@ -383,8 +477,7 @@ namespace HumankindAssetFramework
             if (!(GetMember(gameAtlas, "atlasEntries") is Array entries)) return "the game's cell table could not be read (a game update?)";
             for (int t = 0; t < C.Yields; t++)
             {
-                string sheetName = null;
-                foreach (var c in R.Cells) if (c.File == C.TypeNames[t]) sheetName = c.SheetName;
+                string sheetName = C.SheetName(t);
                 string guid = null;
                 foreach (var e in entries)
                     if (string.Equals(GetMember(e, "ShortPath") as string, sheetName, StringComparison.OrdinalIgnoreCase)) { guid = GetMember(e, "Guid") as string; break; }
@@ -423,13 +516,18 @@ namespace HumankindAssetFramework
             only.SetValue(iconPass, 0);
             AccessTools.Field(layer.GetType(), "renderOutputs").SetValue(layer, only);
             AccessTools.Field(layer.GetType(), "useProxys")?.SetValue(layer, false);
+            // The game's layer starts with room for no particle and grows from a count it reads back from the
+            // graphics card a frame later; until then the kernel drops what does not fit. Ours starts with the
+            // room the game's layer has now, so the small amounts do not blink away as they change layers.
+            int room = MemberInt(gameLayer, "AllocatedParticleCount", 0);
+            if (room > 0) AccessTools.Field(layer.GetType(), "allocatedParticleCountLowerBound")?.SetValue(layer, room);
 
             var table = ScriptableObject.CreateInstance(atlasType);
             table.name = LayerName + "_Atlas";
             if (!FillAtlas(table, sheet)) { UnityEngine.Object.Destroy(layer); UnityEngine.Object.Destroy(table); Fail("the game's cell record could not be read (a game update?)"); return false; }
             AccessTools.Field(layer.GetType(), "atlas").SetValue(layer, table);
 
-            clone = layer; atlas = table;
+            clone = layer;
             return true;
         }
 
@@ -508,17 +606,19 @@ namespace HumankindAssetFramework
                 }
         }
 
-        // ---- 4. the recode ----
+        // ---- 5. the recode ----
 
         // Sends what the controller holds now through the game's own method: the hook below recodes it when Active.
-        static void Push()
+        // False when there was nothing to send to (the renderer's buffers are gone, or the controller has not started).
+        static bool Push()
         {
+            lastChanged = 0; lastTiles = 0;
+            if (fims == null || controller == null) return false;
             var packed = GetMember(controller, "encodedRenderFims") as Array;
-            // the renderer unloaded (its buffers are gone) or the controller not started: nothing to send to
-            if (packed == null || contentField.GetValue(fims) == null) return;
-            lastChanged = 0; lastTiles = packed.Length;
+            if (packed == null || contentField.GetValue(fims) == null) return false;
             oneArg[0] = packed;
             setContent.Invoke(fims, oneArg);
+            return true;
         }
 
         /// <summary>
@@ -527,10 +627,13 @@ namespace HumankindAssetFramework
         /// </summary>
         internal static bool OnContent(object instance, Array packed)
         {
-            if (!Active) return true;
+            // by reference, not by Unity's "is it alive": the object the game is calling on is the question here
+            bool ours = !ReferenceEquals(fims, null) && ReferenceEquals(instance, fims);
+            if (ours) recodedOnGpu = false;   // whatever follows, the game's own call or ours, replaces what the renderer held
+            if (!Active || !ours) return true;
             try
             {
-                if (packed == null || !ReferenceEquals(instance, fims)) return true;
+                if (packed == null) return true;
                 // The game made its table anew (the renderer was reloaded): our types have no rows in it. The
                 // next walk puts ours back and sends the tiles again.
                 if (!ReferenceEquals(tableField.GetValue(instance), ourBuffer)) { Active = false; return true; }
@@ -538,11 +641,12 @@ namespace HumankindAssetFramework
                 if (words == null || words.Length != n) words = new int[n];
                 if (recoded == null || recoded.Length != tiles || recoded.GetType() != packed.GetType()) recoded = Array.CreateInstance(packed.GetType().GetElementType(), tiles);
                 Copy(packed, words, n, true);
-                lastChanged = C.Recode(words, tiles, baseTypes, pushedMax);
-                lastTiles = tiles;
+                int changed = C.Recode(words, tiles, baseTypes, pushedMax);
                 Copy(recoded, words, n, false);
                 oneArg[0] = recoded;
                 contentSetData.Invoke(contentField.GetValue(instance), oneArg);
+                lastChanged = changed; lastTiles = tiles;
+                recodedOnGpu = true;
                 return false;
             }
             catch (Exception ex)

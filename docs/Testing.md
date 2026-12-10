@@ -214,24 +214,40 @@ cache being cleared on reload), and nine defects planted after those checks were
 a turn-180 save. Removing and dragging in the queue, the AI and multiplayer still need live game coverage
 (Review-Backlog, "Tech Requires All").
 
-**Yield icons, small amounts as icons (2026-12-10):** `YieldClusterRulesTests` (55 cases) holds the pure rules:
+**Yield icons, small amounts as icons (2026-12-10):** `YieldClusterRulesTests` (69 cases) holds the pure rules:
 the recode of a packed tile (expectations written from the game's own packing, not from the rule), the cell layout
-of the cluster sheet, where the icons sit, the pixel work and the `clusters` object of the file.
+of the cluster sheet, where the icons sit (the rim included), the pixel work (the rim's shape against a plain
+reference), which file is which yield's picture, and the `clusters` object of the file.
 `bash tools/yield_cluster_drill.sh` runs the game side against the **installed game's own assemblies** (the push
-gate's step *yield cluster game drill*, after the TechRequireAll drill on the same lane; SKIP without the game).
-Its 39 checks: tiles packed by the game's `EncodeTileValue` go through the game's `SetTileEncodedContent` with
-`Hk_YieldClusterRecode` applied as `Plugin.cs` applies it, and what reaches the buffer is read back the way the
-kernel reads it (control: without the hook, and with the hook while the feature is off, the buffer gets the game's
-own array; the game's array is never written; another renderer object and a replaced type table pass untouched);
-HAF's table of cells is consumed by the game's own `FxComponentTextureAtlasManager.AddMapping` and `GetAssetIndex`,
-and every cell comes back at a place of its own holding its rectangle; and the shapes the game side relies on (the
-buffer's constructor, a row's 44 bytes, the controller's type constants, the packing constants). The one part that
-is not the game's code is `ReadWriteBuffer1D.SetData`, which ends in a GPU call: a stub keeps what it is handed.
-Six faults planted on 2026-12-10 each failed it; four of them (a cell of 0 x 0 pictures, the game's array written,
-another renderer's tiles recoded, a replaced type table not noticed) failed no unit test. With
-`HAF_DRILL_MONOHOST` set it runs a second time on Unity's 64-bit Mono (39 of 39 on 2026-12-10; 0.29 ms a call on
-13,200 tiles). **Not run by anything:** the copy of the layer, its registration with the renderer, the swap of the
-type table and the materials need the running game.
+gate's step *yield cluster game drill*, after the TechRequireAll drill on the same lane). It runs **twice, on .NET
+Framework and on Unity's 64-bit Mono**, the game's runtime, entered through `tools/deploy-drill/MonoHost.cs`; each
+run must report 47 checks. Without the game it SKIPs; with the game and no Unity editor the first run judges and
+the step is still a SKIP, because the Mono run is the claim. The checks:
+- tiles packed by the game's `EncodeTileValue` go through the game's `SetTileEncodedContent` with
+  `Hk_YieldClusterRecode` applied as `Plugin.cs` applies it, and what reaches the buffer is read back the way the
+  kernel reads it. Controls: without the hook, and with the hook while the feature is off, the buffer gets the
+  game's own array; the game's array is never written; another renderer object and a replaced type table pass
+  untouched; a failure inside the hook lets the game's own call go on;
+- **the game's own caller**: `PresentationFimsController.CopyToEncodedFims`, built without its constructor, calls
+  that 13-byte method directly, as the game does, and the buffer gets the recoded tiles. The first form of the
+  drill reached the hook through reflection only, which a JIT that inlines the method into its caller would not
+  show (the review of #357). A Unity object built without its native half is "null" to Unity's own `==`, and the
+  game's method returns at its first line then: the drill gives it a non-zero native pointer, which nothing reads;
+- HAF's table of cells is consumed by the game's own `FxComponentTextureAtlasManager.AddMapping` and
+  `GetAssetIndex`, and every cell comes back at a place of its own holding its rectangle, compared with the
+  layout written out in the drill;
+- the shapes the game side relies on (the buffer's constructor, a row's 44 bytes, the controller's type constants
+  against the rule's table of names, the packing constants);
+- what painting the sheet costs: 21 ms at the defaults, 86 ms at the sliders' ends, 139 ms at the file's ends, on
+  Mono, 2026-12-10.
+
+The one part that is not the game's code is `ReadWriteBuffer1D.SetData`, which ends in a GPU call: a stub keeps
+what it is handed. One recode call on 13,200 tiles costs 0.27 ms on Mono with that stub. Six faults planted on
+2026-12-10 each failed the drill; four of them (a cell of 0 x 0 pictures, the game's array written, another
+renderer's tiles recoded, a replaced type table not noticed) failed no unit test. **Not run by anything:**
+`YieldIconClusters.Step` and what it calls (the copy of the layer, its registration with the renderer, the swap of
+the type table, the materials, and every transition between them) need the running game. The drill sets the state
+Step would leave by reflection: it proves the hook given that state, not that Step produces it.
 
 **F8 Units table (PR #297 review, 2026-11-19):** `UnitTableTests` covers adjustment-only retextures (desaturate,
 brightness and each tint channel) using the same rule as injection, including pending/in-use status and a baked-model
@@ -365,7 +381,7 @@ below). `Tests/test_parallel_gate.py` also exercises the edited gate.
 
 | Surface | `tools/check.sh` (pre-push hook) | also in CI | ~time |
 |---|---|---|---|
-| **Runtime + shared contract** | `dotnet build` · `dotnet test` · the gate's own tests · GPU buffer hook drill · TechRequireAll game drill (the hooks against the installed game's assemblies; SKIP without the game) · yield cluster game drill (the same, for small yield amounts as icons) · docs guard · binding-catalog surface · hot path · parse shape · member shape · worker thread · reader-gate drill · schema parity · parity stamp and its drill | all source-only checks (the stamp's drill; the stamp itself is the push's) | the build and tests first (seconds); the guards on a lane beside the drills |
+| **Runtime + shared contract** | `dotnet build` · `dotnet test` · the gate's own tests · GPU buffer hook drill · TechRequireAll game drill (the hooks against the installed game's assemblies; SKIP without the game) · yield cluster game drill (the same, for small yield amounts as icons, on .NET Framework and on Unity's Mono; SKIP without the game or the Unity editor) · docs guard · binding-catalog surface · hot path · parse shape · member shape · worker thread · reader-gate drill · schema parity · parity stamp and its drill | all source-only checks (the stamp's drill; the stamp itself is the push's) | the build and tests first (seconds); the guards on a lane beside the drills |
 | **Editor package** | Roslyn editor compile-check · registry engine drill · backup dedup drill · FBX reader drill (the binary record tree against an independent reader) · native kernels drill · hand-list gate · package meta · golden checksums | hand-list; compile check and drills stay local | the drills AT ONCE, the lane beside them: a few minutes |
 | **Blender parity** (`HAF_GATE=parity`: `tools/blender_parity.sh`, the Bake Tests row *Do the C# ports still match Blender?*) | GLB reader drill · GLB writer drill · Workshop compaction drill · vehicle probe drill · mesh layout, prep and deploy drills · rig_anim and vehicle_rig drills · blender exit drill · the oracle tests | never (Blender) | about twenty minutes, NOT in the push |
 

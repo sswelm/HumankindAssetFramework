@@ -209,8 +209,9 @@ namespace HumankindAssetFramework
         /// order they are painted (the far row first, so a near icon overlaps a far one). 1: the middle. 2: side
         /// by side. 3: two below, one above. 4: a square. 5: the five of a die. When the icons would reach over
         /// the cell's edge the pattern is drawn closer together; an icon wider than the cell is cut by the cell.
+        /// <paramref name="extent"/> is the width that has to stay inside: the icon with its rim.
         /// </summary>
-        internal static float[] Layout(int count, float iconSize, float spread)
+        internal static float[] Layout(int count, float iconSize, float spread, float extent)
         {
             if (count < 1) count = 1;
             if (count > MaxCount) count = MaxCount;
@@ -226,7 +227,7 @@ namespace HumankindAssetFramework
             }
             float reach = 0f;
             for (int i = 0; i < p.Length; i++) reach = Math.Max(reach, Math.Abs(p[i]));
-            float room = 0.5f - iconSize / 2;
+            float room = 0.5f - Math.Max(extent, iconSize) / 2;
             float k = reach > room && reach > 0f ? Math.Max(room, 0f) / reach : 1f;
             for (int i = 0; i < p.Length; i++) p[i] = 0.5f + p[i] * k;
             return p;
@@ -250,33 +251,69 @@ namespace HumankindAssetFramework
             var stamp = new byte[size * size * 4];
             if (rimPx > 0)
             {
-                // the shape, grown by the rim's width: a pixel's alpha is the largest within that distance
-                int r2 = rimPx * rimPx;
-                for (int y = 0; y < size; y++)
-                    for (int x = 0; x < size; x++)
-                    {
-                        int best = 0;
-                        int y0 = Math.Max(0, y - 2 * rimPx), y1 = Math.Min(iconPx - 1, y);
-                        int x0 = Math.Max(0, x - 2 * rimPx), x1 = Math.Min(iconPx - 1, x);
-                        for (int sy = y0; sy <= y1 && best < 255; sy++)
-                        {
-                            int dy = sy + rimPx - y;
-                            for (int sx = x0; sx <= x1; sx++)
-                            {
-                                int dx = sx + rimPx - x;
-                                if (dx * dx + dy * dy > r2) continue;
-                                int a = small[(sy * iconPx + sx) * 4 + 3];
-                                if (a > best) { best = a; if (best == 255) break; }
-                            }
-                        }
-                        int o = (y * size + x) * 4;
-                        stamp[o] = RimR; stamp[o + 1] = RimG; stamp[o + 2] = RimB;
-                        stamp[o + 3] = (byte)((best * RimA + 127) / 255);
-                    }
+                var grown = Grow(small, iconPx, rimPx);
+                for (int i = 0; i < size * size; i++)
+                {
+                    int o = i * 4;
+                    stamp[o] = RimR; stamp[o + 1] = RimG; stamp[o + 2] = RimB;
+                    stamp[o + 3] = (byte)((grown[i] * RimA + 127) / 255);
+                }
             }
             Over(stamp, size, size, small, iconPx, iconPx, rimPx, rimPx);
             R.Bleed(stamp, size, size, 4);
             return stamp;
+        }
+
+        /// <summary>
+        /// The picture's shape grown by <paramref name="r"/> pixels: for every pixel of a square 2 r wider, the
+        /// largest alpha of the picture within the distance r. Row by row: the largest alpha within h pixels left
+        /// and right is kept for every h up to r, and a pixel then takes, of each row within r, the span that row's
+        /// height leaves of the circle. The cost grows with r, not with r squared (a 20 px rim on a 256 px icon was
+        /// 147 million steps the plain way).
+        /// </summary>
+        internal static byte[] Grow(byte[] px, int size, int r)
+        {
+            int outSize = size + 2 * r;
+            var result = new byte[outSize * outSize];
+            if (px == null || size <= 0 || r < 0 || px.Length < size * size * 4) return result;
+            // spans[h][y * outSize + x]: the largest alpha of row y of the picture within h of x (x in the grown square)
+            var spans = new byte[r + 1][];
+            spans[0] = new byte[size * outSize];
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++) spans[0][y * outSize + x + r] = px[(y * size + x) * 4 + 3];
+            for (int h = 1; h <= r; h++)
+            {
+                var prev = spans[h - 1]; var cur = spans[h] = new byte[size * outSize];
+                for (int y = 0; y < size; y++)
+                {
+                    int row = y * outSize;
+                    for (int x = 0; x < outSize; x++)
+                    {
+                        byte m = prev[row + x];
+                        if (x - h >= 0) { byte a = spans[0][row + x - h]; if (a > m) m = a; }
+                        if (x + h < outSize) { byte a = spans[0][row + x + h]; if (a > m) m = a; }
+                        cur[row + x] = m;
+                    }
+                }
+            }
+            var half = new int[r + 1];   // for a row dy away: how far left and right the circle reaches
+            for (int dy = 0; dy <= r; dy++) half[dy] = (int)Math.Floor(Math.Sqrt(r * r - dy * dy));
+            for (int y = 0; y < outSize; y++)
+            {
+                int sy0 = Math.Max(0, y - 2 * r), sy1 = Math.Min(size - 1, y);
+                for (int x = 0; x < outSize; x++)
+                {
+                    byte best = 0;
+                    for (int sy = sy0; sy <= sy1; sy++)
+                    {
+                        int dy = Math.Abs(sy + r - y);
+                        byte a = spans[half[dy]][sy * outSize + x];
+                        if (a > best) { best = a; if (best == 255) break; }
+                    }
+                    result[y * outSize + x] = best;
+                }
+            }
+            return result;
         }
 
         // The rim's colour: the game's own disc colour (_DiscInteriorColor 0.196), a little see-through.
@@ -329,7 +366,7 @@ namespace HumankindAssetFramework
         {
             if (sheet == null || stamp == null || sheet.Length < SheetPx * SheetPx * 4) return;
             var px = new byte[CellPx * CellPx * 4];
-            var at = Layout(count, iconPx / (float)CellPx, s.Spread);
+            var at = Layout(count, iconPx / (float)CellPx, s.Spread, stampSize / (float)CellPx);
             for (int i = 0; i < at.Length; i += 2)
             {
                 int x = (int)Math.Round(at[i] * (double)CellPx - stampSize / 2.0);
@@ -340,11 +377,39 @@ namespace HumankindAssetFramework
             R.Blit(sheet, SheetPx, SheetPx, cx, cy, px, CellPx, CellPx);
         }
 
-        /// <summary>What a sheet was made from: made again when any of it changes.</summary>
-        internal static string SheetKey(Settings s, int sourceId, int sourceGeneration)
+        /// <summary>What a sheet is painted from: painted again when any of it changes. The spread to four decimals, as the file holds it.</summary>
+        internal static string SheetKey(Settings s, int iconsVersion)
         {
             StampSizes(s, CellPx, out int iconPx, out int rimPx);
-            return iconPx + ":" + rimPx + ":" + R.Text(s.Spread) + ":" + sourceId.ToString(CultureInfo.InvariantCulture) + ":" + sourceGeneration.ToString(CultureInfo.InvariantCulture);
+            return iconPx + ":" + rimPx + ":" + Math.Round((double)s.Spread, 4).ToString("0.####", CultureInfo.InvariantCulture) + ":" + iconsVersion.ToString(CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>
+        /// The author's file for each yield, in the game's type order, or null where the game's own glyph is used.
+        /// The same matching as the restyle's sheet (YieldIconRules.Place): "Food.png", or the sheet's own name of
+        /// the yield's cell.
+        /// </summary>
+        internal static string[] YieldFiles(IList<R.Entry> entries, IEnumerable<string> fileNames)
+        {
+            var files = new string[Yields];
+            var placed = R.Place(entries, fileNames, null);
+            for (int t = 0; t < Yields; t++)
+            {
+                string sheetName = null;
+                foreach (var c in R.Cells) if (c.File == TypeNames[t]) sheetName = c.SheetName;
+                int entry = sheetName != null ? R.FindEntry(entries, sheetName) : -1;
+                if (entry < 0) continue;
+                foreach (var p in placed) if (p.Entry == entry) files[t] = p.File;
+            }
+            return files;
+        }
+
+        /// <summary>The sheet cell's name of a yield's own glyph, or null for a type that is no yield.</summary>
+        internal static string SheetName(int type)
+        {
+            if (type < 0 || type >= Yields) return null;
+            foreach (var c in R.Cells) if (c.File == TypeNames[type]) return c.SheetName;
+            return null;
         }
     }
 }

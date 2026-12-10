@@ -25,18 +25,44 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     it is. A larger amount, a loss and the district preview keep the game's icon and number.
   - **Checked before recoding.** The game's first seven types must be the seven yields, each drawn by the game's
     layer from the cell of its name, or the feature stays off and says why.
-  - **Checked outside the game.** 55 rule tests, with the expected packing written from the game's code. A drill
-    against the installed game's assemblies (`tools/yield_cluster_drill.sh`, in the push gate): tiles the game's own
-    `EncodeTileValue` packed go through the game's `SetTileEncodedContent` with the hook applied, and HAF's table of
-    cells is read by the game's own atlas manager; 39 checks, on .NET Framework and on Unity's 64-bit Mono. One call
-    on the largest map (13,200 tiles) costs 0.29 ms there. Six planted faults each failed the drill; four of them
-    failed no unit test. One of those four is why a cell records "1 x 1 pictures": left at 0, the game's manager gives
-    every cell the same place without a word.
-  - **Found while re-reading the game side.** The game drops its full icon sheet when its own layer has drawn
-    nothing for 10,000 frames, which is what happens once every amount on screen is a cluster: the seven icons are
-    kept so the sliders still repaint the sheet then.
-  - **Not run by anything.** The copy of the layer, its registration, the swap of the type table and the materials
-    need the running game, and so does the question the sliders exist for: how large the icons come out on the map.
+  - **Checked outside the game.** 69 rule tests, with the expected packing written from the game's code. A drill
+    against the installed game's assemblies (`tools/yield_cluster_drill.sh`, a push gate step) that runs twice, on
+    .NET Framework and on Unity's 64-bit Mono, 47 checks each: tiles the game's own `EncodeTileValue` packed go
+    through the game's `SetTileEncodedContent` with the hook applied, HAF's table of cells is read by the game's own
+    atlas manager, and the game's own `CopyToEncodedFims` calls the hooked method the way the game does. One recode
+    on the largest map (13,200 tiles) costs 0.27 ms on Mono, with the call to the graphics card stubbed. Six planted
+    faults each failed the drill; four of them failed no unit test. One of those four is why a cell records "1 x 1
+    pictures": left at 0, the game's manager gives every cell the same place without a word.
+  - **What the review of #357 found, before anything was merged.** Two readers, one against the game's decompiled
+    code and shaders, one against HAF's own.
+    - *The drill could not tell whether the game's own call reaches the hook.* It called the 13-byte
+      `SetTileEncodedContent` through reflection only; a JIT that inlines it into its one caller would show clusters
+      when the box is ticked and numbers again at the next yield update, with every status line healthy. The drill
+      now runs the game's own caller, and on Mono that run is part of the gate (it was opt-in, and its absence
+      still printed PASS).
+    - *Recoded tiles could stay on the graphics card after their layer or table was gone*: a throw during a
+      re-binding skipped the one line that sent the game's tiles back. The hook itself now records that the
+      renderer holds recoded tiles, and every stop, failure and lost layer sends the game's own first when it does.
+    - *After the restyle lost the game's layer once, the feature was dead for the session* with a false "game
+      update" message: HAF forgot that the 49-row table in the game's field was its own and counted it as the
+      game's. What is bound to a renderer object is now forgotten only when that object is gone.
+    - *A changed PNG did not reach the clusters* in the state the clusters themselves create: they were cut from
+      the restyle's sheet, which is not made while the game has dropped its own. They are read from the PNG files
+      now, and the game's glyphs are cut once and kept.
+    - *Every pixel of a slider drag repainted a 1632 px sheet.* The sheet is painted when the sliders rest; the
+      rim's shape costs its width now, not its width squared (a 20 px rim on a 256 px icon was 147 million steps
+      a picture). Painting takes 21 to 139 ms on Mono, measured in the drill.
+    - *Small amounts would vanish for about two frames when switched on*: a layer starts with room for no
+      particle and the kernel drops what does not fit. HAF's layer starts with the room the game's has.
+    - *"On" without a material*: a layer counts as loaded with a pass that failed to load. Checked now.
+    - *Wrong on the page*: the cluster's square is 1.6 times the game's largest icon, not equal to it; the count in
+      the status line is the whole map's, not the view's; a fitted cluster had its outer rims cut by the cell.
+    - The game-side reader found no place where the game's code contradicts the mechanism: the kernel does not
+      bound or branch on the type, a layer added later gets what a start layer gets, both kernels re-bind the
+      table before every dispatch, the two materials differ in name only.
+  - **Not run by anything.** `YieldIconClusters.Step` and every transition in it: the copy of the layer, its
+    registration, the swap of the type table and the materials need the running game, and so does the question the
+    sliders exist for: how large the icons come out on the map.
     Guide: [docs/Yield-Icons.md](docs/Yield-Icons.md#small-amounts-as-icons).
 - **The map's tile yield icons can be restyled, in a dialog in the game (2026-12-10). NOT yet seen in the game.**
   Asked for on Discord: yield symbols "not flat like they are now but rather more like in Civ".

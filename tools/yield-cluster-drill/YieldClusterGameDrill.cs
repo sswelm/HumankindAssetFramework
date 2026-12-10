@@ -22,6 +22,7 @@ using C = HumankindAssetFramework.YieldClusterRules;
 //      of its own that holds its rectangle. The manager is built without its constructor, with the three fields
 //      those two methods read.
 //   C. The shapes the game side relies on and nothing else checks: the buffer's constructor, the sizes, the types.
+//   D. What painting our sheet costs, at the default settings and at the sliders' ends.
 //
 // What this cannot run: the copy of the layer, its registration in the renderer, the swap of the type table and
 // the materials. Those need the running game.
@@ -87,7 +88,6 @@ static class YieldClusterGameDrill
         // GameBinding looks a type up among the assemblies that are loaded: the renderer's type is derived from the
         // animation manager's, which nothing above pulls in on Mono
         Assembly.LoadFrom(Path.Combine(Managed, "Amplitude.Mercury.Animation.dll"));
-        if (Environment.GetEnvironmentVariable("HAF_DRILL_STAGE") == "load") { Console.WriteLine("LOADED"); return 0; }
         var log = new BepInEx.Logging.ManualLogSource("drill");
         log.LogEvent += (s, e) => Console.WriteLine("      log " + e.Level + ": " + e.Data);
         Plugin.Log = log;
@@ -100,6 +100,7 @@ static class YieldClusterGameDrill
         HookStage(tFims, K);
         AtlasStage(K);
         ShapeStage(tFims, K);
+        PaintStage();
         if (args.Length >= 4) SheetStage(args[1], args[2], args[3]);
         Console.WriteLine(checks + " checks, " + fails + " failed");
         return 0;
@@ -118,6 +119,10 @@ static class YieldClusterGameDrill
         Check("a packed tile is 16 bytes", Marshal.SizeOf(tContent) == 16, Marshal.SizeOf(tContent).ToString());
 
         object fims = FormatterServices.GetUninitializedObject(tFims);
+        // A Unity object built this way has no native half, and Unity's own "== null" then calls it null: the
+        // game's CopyToEncodedFims (below) would return at its first line. A non-zero native pointer is all that
+        // test reads; nothing here dereferences it.
+        AccessTools.Field(typeof(UnityEngine.Object), "m_CachedPtr").SetValue(fims, new IntPtr(1));
         contentField.SetValue(fims, FormatterServices.GetUninitializedObject(contentField.FieldType));
         object table = FormatterServices.GetUninitializedObject(tableField.FieldType);
         tableField.SetValue(fims, table);
@@ -184,6 +189,34 @@ static class YieldClusterGameDrill
         }
         Check($"every slot of {n} tiles reads as expected: {clusters} small amounts are cluster types at size amount 9, the rest and the flags are the game's", wrong == 0, first);
         Check("the count the dialog shows is the number recoded", Field<int>(K, "lastChanged", null) == clusters, Field<int>(K, "lastChanged", null) + " vs " + clusters);
+        Check("the hook itself records that the renderer holds recoded tiles", Field<bool>(K, "recodedOnGpu", null));
+
+        // THE GAME'S OWN CALLER. Everything above reaches SetTileEncodedContent through reflection; the game does
+        // not. PresentationFimsController.CopyToEncodedFims ends in a plain compiled call of that 13-byte method,
+        // which a JIT could inline past the hook. The controller is built without its constructor, with the two
+        // fields that call reads; its status is "nothing shown", so the method does nothing but that call.
+        var tCtrl = GameBinding.PresentationFimsController;
+        object ctrl = FormatterServices.GetUninitializedObject(tCtrl);
+        Set(tCtrl, "fimsRenderer", ctrl, fims);
+        Set(tCtrl, "encodedRenderFims", ctrl, tiles);
+        var copyToEncoded = AccessTools.Method(tCtrl, "CopyToEncodedFims");
+        // control first: with the renderer taken away the game's method returns at its first line and sends nothing,
+        // so a "sent" below is that method's own last line and not something this drill did
+        Set(tCtrl, "fimsRenderer", ctrl, null);
+        captured = null;
+        copyToEncoded.Invoke(ctrl, null);
+        Check("control: the game's CopyToEncodedFims without a renderer sends nothing", captured == null);
+        Set(tCtrl, "fimsRenderer", ctrl, fims);
+        captured = null;
+        copyToEncoded.Invoke(ctrl, null);
+        var direct = captured != null ? Words(captured) : new int[0];
+        Check("the game's own CopyToEncodedFims, calling directly, reaches the hook: the buffer gets the recoded tiles",
+              captured != null && !ReferenceEquals(captured, tiles) && direct.SequenceEqual(got));
+        YieldIconClusters.Active = false;
+        captured = null;
+        copyToEncoded.Invoke(ctrl, null);
+        Check("and with clusters off the same call hands over the game's own array, and the hook records it", ReferenceEquals(captured, tiles) && !Field<bool>(K, "recodedOnGpu", null));
+        YieldIconClusters.Active = true;
 
         // a limit of 2
         Set(K, "pushedMax", null, 2);
@@ -214,6 +247,19 @@ static class YieldClusterGameDrill
         setContent.Invoke(fims, new object[] { tiles });
         Check("the game's table replaced: the array passes untouched and the recode switches itself off", ReferenceEquals(captured, tiles) && !YieldIconClusters.Active);
         tableField.SetValue(fims, table);
+
+        // the hook's own failure: no buffer to send to. The game's call must go on (and fail as the game's own
+        // would), the recode must be off and say why.
+        YieldIconClusters.Active = true;
+        var buffer = contentField.GetValue(fims);
+        contentField.SetValue(fims, null);
+        string thrown = "nothing";
+        try { setContent.Invoke(fims, new object[] { tiles }); }
+        catch (TargetInvocationException e) { thrown = e.InnerException.GetType().Name; }
+        Check("a failure inside the hook does not reach the game: the game's own call goes on (its own NullReferenceException here), the recode is off and says so",
+              thrown == "NullReferenceException" && !YieldIconClusters.Active && Field<string>(K, "failed", null) != null, thrown);
+        contentField.SetValue(fims, buffer);
+        Set(K, "failed", null, null);
 
         // a map of 150 x 88 tiles, the game's largest: what one call costs
         int big = 150 * 88;
@@ -272,7 +318,8 @@ static class YieldClusterGameDrill
             {
                 int cell = C.Cell(y, c);
                 int index = (int)assetIndex.Invoke(null, new object[] { manager, C.CellGuid(cell), Layer });
-                C.CellUv(cell, out float u0, out float v0, out float u1, out float v1);
+                // the sheet's layout, written out: six cells a row, 256 px cells with 8 px clear round each, 1632 px
+                float u0 = (cell % 6 * 272 + 8) / 1632f, v0 = (cell / 6 * 272 + 8) / 1632f, u1 = (cell % 6 * 272 + 264) / 1632f, v1 = (cell / 6 * 272 + 264) / 1632f;
                 bool ok = index >= First && index <= First + 34 && seen.Add(index) && uv[index] == new UnityEngine.Vector4(u0, v0, u1, v1);
                 if (!ok) { bad++; if (first == "") first = $"cell {cell}: place {index}, rectangle {(index >= 0 && index < uv.Length ? uv[index].ToString("0.0000") : "-")}"; }
             }
@@ -329,13 +376,62 @@ static class YieldClusterGameDrill
         var root = AccessTools.Field(GameBinding.PresentationRoot, "PresentationFimsController");
         Check("the controller is held in a static of the presentation root", root != null && root.IsStatic && root.FieldType == tCtrl);
         // the controller's own constants: the order of the types this feature recodes
-        string order = string.Join(",", new[] { "FoodIndex", "IndustryIndex", "MoneyIndex", "ScienceIndex", "InfluenceIndex", "PublicOrderIndex", "FaithIndex" }.Select(f => AccessTools.Field(tCtrl, f)?.GetValue(null)?.ToString() ?? "?"));
-        Check("the controller's type constants are Food 0 ... Faith 6, the order of YieldClusterRules.TypeNames", order == "0,1,2,3,4,5,6", order);
+        // each of the controller's constants must be the place of that yield's name in the rule's table
+        string order = "";
+        bool named = true;
+        foreach (var name in new[] { "Food", "Industry", "Money", "Science", "Influence", "PublicOrder", "Faith" })
+        {
+            object v = AccessTools.Field(tCtrl, name + "Index")?.GetValue(null);
+            order += (order.Length > 0 ? "," : "") + name + "=" + (v ?? "?");
+            named &= v is int i && i >= 0 && i < C.TypeNames.Length && C.TypeNames[i] == name;
+        }
+        Check("each of the controller's type constants is the place of its yield's name in YieldClusterRules.TypeNames", named && C.TypeNames.Length == 7, order);
         var fx = tFims;
         Check("the game's packing constants are the rule's: amount + 100 in 10 bits, type above it, two a word",
               (int)AccessTools.Field(fx, "EncodedFIMSIValueDelta").GetValue(null) == 100 && (int)AccessTools.Field(fx, "EncodedFIMSIValueOffset1").GetValue(null) == 0
               && (int)AccessTools.Field(fx, "EncodedFIMSITypeOffset1").GetValue(null) == 10 && (int)AccessTools.Field(fx, "EncodedFIMSIValueOffset2").GetValue(null) == 16
               && (int)AccessTools.Field(fx, "EncodedFIMSITypeOffset2").GetValue(null) == 26 && (int)AccessTools.Field(fx, "MaxEncodedFimsValue").GetValue(null) == 923);
+    }
+
+    // ---- D. what painting the sheet costs ----
+
+    static void PaintStage()
+    {
+        Console.WriteLine("--- D. painting the cluster sheet ---");
+        // a 128 px picture with soft edges, as a paint tool writes one: seven of them, 35 cells
+        const int n = 128;
+        var icon = new byte[n * n * 4];
+        for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++)
+            {
+                double d = Math.Sqrt((x - 63.5) * (x - 63.5) + (y - 63.5) * (y - 63.5));
+                int o = (y * n + x) * 4;
+                icon[o] = 230; icon[o + 1] = (byte)(x * 2); icon[o + 2] = (byte)(y * 2);
+                icon[o + 3] = (byte)Math.Max(0, Math.Min(255, (52 - d) * 64));
+            }
+        foreach (var (label, s, limit) in new[]
+        {
+            ("the defaults", new C.Settings(), 400.0),
+            ("the sliders' ends (icon 0.7, rim 0.08)", new C.Settings { IconSize = 0.7f, Outline = C.MaxOutline }, 1000.0),
+            ("the file's ends (icon 1.0, rim 0.08)", new C.Settings { IconSize = C.MaxIconSize, Outline = C.MaxOutline }, 1500.0),
+        })
+        {
+            C.StampSizes(s, C.CellPx, out int iconPx, out int rimPx);
+            var best = double.MaxValue;
+            for (int round = 0; round < 3; round++)
+            {
+                var watch = Stopwatch.StartNew();
+                var sheet = new byte[C.SheetPx * C.SheetPx * 4];
+                for (int t = 0; t < C.Yields; t++)
+                {
+                    var stamp = C.Stamp(icon, n, n, iconPx, rimPx, out int size);
+                    for (int c = 1; c <= C.MaxCount; c++) C.PaintCell(sheet, C.Cell(t, c), stamp, size, iconPx, c, s);
+                }
+                best = Math.Min(best, watch.Elapsed.TotalMilliseconds);
+            }
+            Console.WriteLine($"      {label}: {best:0} ms (icon {iconPx} px, rim {rimPx} px; the best of three)");
+            Check($"painting the sheet at {label} takes under {limit:0} ms", best < limit, best.ToString("0") + " ms");
+        }
     }
 
     // ---- optional: the sheet from the game's real pixels, to look at ----

@@ -72,7 +72,8 @@ namespace HumankindAssetFramework
         static int madeFromWidth, madeFromHeight, madeScale;
         static string madeFolder;
         static string madeStatus = "";        // the Sheet line of that making
-        static int sheetGeneration;           // one up at every making: what was painted from our sheet is made again
+        /// <summary>One up each time the icon files are to be read again (the dialog's button, a read of the settings file).</summary>
+        internal static int IconRequest;
 
         sealed class Slot
         {
@@ -99,7 +100,7 @@ namespace HumankindAssetFramework
         // ---- the dialog's side ----
 
         internal static void Changed() { dirty = true; Unsaved = true; }
-        internal static void ReadIconsAgain() { readIconsAgain = true; dirty = true; }
+        internal static void ReadIconsAgain() { readIconsAgain = true; dirty = true; IconRequest++; }
         internal static string FilePath => Path.Combine(Paths.ConfigPath, R.FileName);
         static bool On => Live.Enabled && Allowed;
 
@@ -152,7 +153,7 @@ namespace HumankindAssetFramework
                 FileStatus = R.FileName + " could not be read: " + ex.Message;
                 Plugin.Log.LogError($"[YieldIcons] {R.FileName} could not be read, the game's own look is used: " + ex);
             }
-            Unsaved = false; dirty = true; readIconsAgain = true;
+            Unsaved = false; dirty = true; readIconsAgain = true; IconRequest++;
         }
 
         internal static void SaveFile()
@@ -260,7 +261,7 @@ namespace HumankindAssetFramework
             missingMask = 0; statusKey = -1; noMaterialsSince = 0f;
             SheetStatus = ""; IconLines.Clear(); LeftLines.Clear();
             LayerStatus = "no game loaded";
-            YieldIconClusters.SessionLost();
+            YieldIconClusters.LayerLost();
         }
 
         static void Walk()
@@ -444,17 +445,11 @@ namespace HumankindAssetFramework
             return sheet;
         }
 
-        /// <summary>
-        /// The picture the map's yield icons are drawn from now: our sheet when one is made, else the game's.
-        /// <paramref name="full"/> is false while the game holds only its small stand-in.
-        /// </summary>
-        internal static Texture IconSource(out bool full, out int generation)
+        /// <summary>The game's own full icon sheet, or null while the layer holds only its small stand-in.</summary>
+        internal static Texture GameFullSheet()
         {
-            generation = sheetGeneration;
-            if (sheet != null) { full = true; return sheet; }
             var best = GameSheet(out int smallest);
-            full = best != null && R.IsFullSheet(best.width, smallest);
-            return best;
+            return best != null && R.IsFullSheet(best.width, smallest) ? best : null;
         }
 
         internal static List<R.Entry> ReadEntries()
@@ -540,7 +535,6 @@ namespace HumankindAssetFramework
                 // the old sheet goes whatever happened: this Walk rebinds every material before the frame is drawn
                 if (sheet != null) UnityEngine.Object.Destroy(sheet);
                 sheet = result;
-                sheetGeneration++;
                 madeStatus = SheetStatus;
                 foreach (var l in LeftLines) Plugin.Log.LogWarning("[YieldIcons] not used: " + l);
             }
@@ -580,7 +574,7 @@ namespace HumankindAssetFramework
             }
         }
 
-        static byte[] LoadPng(string path, out int w, out int h, out string why)
+        internal static byte[] LoadPng(string path, out int w, out int h, out string why)
         {
             w = h = 0; why = "";
             Texture2D t = null;
