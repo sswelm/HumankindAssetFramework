@@ -489,6 +489,37 @@ public static class HafYieldShaderDrill
         return ps;
     }
 
+    // Real Unity textures and the production repaint debounce, without a renderer or a game session.
+    static void SheetTransitionRows()
+    {
+        var k = PluginType("YieldIconClusters");
+        var rules = PluginType("YieldClusterRules");
+        var settingsType = rules.GetNestedType("Settings", Any);
+        var settings = Activator.CreateInstance(settingsType);
+        var icons = new byte[7][];
+        for (int i = 0; i < icons.Length; i++) icons[i] = new byte[] { 255, 255, 255, 255 };
+        k.GetField("icons", Any).SetValue(null, icons);
+        k.GetField("iconWidths", Any).SetValue(null, new[] { 1, 1, 1, 1, 1, 1, 1 });
+        k.GetField("iconHeights", Any).SetValue(null, new[] { 1, 1, 1, 1, 1, 1, 1 });
+        k.GetField("sheetLogged", Any).SetValue(null, true);
+        var ensure = k.GetMethod("EnsureSheet", Any);
+        var texture = k.GetField("sheet", Any);
+        ensure.Invoke(null, new[] { settings });
+        var flat = (Texture2D)texture.GetValue(null);
+        settingsType.GetField("Shader").SetValue(settings, true);
+        ensure.Invoke(null, new[] { settings });
+        var numbered = (Texture2D)texture.GetValue(null);
+        Row(!ReferenceEquals(flat, numbered), "enabling the shader paints its large icons before the repaint delay can return an old sheet");
+        settingsType.GetField("BigSize").SetValue(settings, 0.6f);
+        ensure.Invoke(null, new[] { settings });
+        Row(ReferenceEquals(numbered, texture.GetValue(null)), "a size slider still waits for the repaint delay");
+        settingsType.GetField("Shader").SetValue(settings, false);
+        ensure.Invoke(null, new[] { settings });
+        Row(!ReferenceEquals(numbered, texture.GetValue(null)), "disabling the shader changes the sheet mode without waiting for a slider");
+        UnityEngine.Object.DestroyImmediate((Texture2D)texture.GetValue(null));
+        texture.SetValue(null, null);
+    }
+
     // ---- the drill ----
 
     static void Body()
@@ -550,6 +581,7 @@ public static class HafYieldShaderDrill
         }
         if (haf == null) return;
         Row(haf.passCount == 1, "one pass (the game draws pass 0 of whatever the material holds)", haf.passCount.ToString());
+        SheetTransitionRows();
 
         var sheet = PlainSheet();
         var ring = Ring();

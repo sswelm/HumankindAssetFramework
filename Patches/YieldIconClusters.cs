@@ -97,6 +97,7 @@ namespace HumankindAssetFramework
         static string iconsLine = "";
         static Texture2D sheet;
         static string sheetKey = "", wantedKey = "";
+        static bool sheetShader;              // the sheet in use includes the large icons
         static float wantedSince;
         static string sheetLine = "";
         static bool sheetLogged;
@@ -169,15 +170,10 @@ namespace HumankindAssetFramework
                 if (!FindSession()) return;
                 if (failed != null) { Status = failed; return; }
                 if (!EnsureIcons()) return;
+                if (!PrepareShaderChange(s)) return;
                 if (!EnsureSheet(s)) return;
                 if (!EnsureLayer(gameLayer)) return;
                 int max = s.Max < 1 ? 1 : s.Max > C.MaxCount ? C.MaxCount : s.Max;
-                // HAF's shader comes off only after the tiles it alone can draw are gone from the renderer.
-                if (pushedNumbers && recodedOnGpu && !(s.Shader && YieldIconShader.Ready(out _)))
-                {
-                    pushedNumbers = false;
-                    if (Active) Push();
-                }
                 bool numbers = AssertMaterials(gameLayer, s);
                 if (!Active || pushedMax != max || pushedNumbers != numbers)
                 {
@@ -198,6 +194,19 @@ namespace HumankindAssetFramework
                 Fail("stopped by an error, see the BepInEx log: " + (ex.InnerException ?? ex).Message);
                 Plugin.Log.LogError("[YieldIcons] clusters: " + ex);
             }
+        }
+
+        // Before repainting OR swapping a material: retain everything the current upload needs until it
+        // has been replaced. A missing controller array or GPU buffer is a wait, not a successful downgrade.
+        static bool PrepareShaderChange(C.Settings s)
+        {
+            if (!pushedNumbers || !recodedOnGpu || (s.Shader && YieldIconShader.Ready(out _))) return true;
+            pushedNumbers = false;
+            if (Push()) return true;
+            pushedNumbers = true;
+            Status = "waiting for the game's yield upload before switching the shader off";
+            ShaderStatus = "HAF's shader is still drawing the previous upload";
+            return false;
         }
 
         static void Fail(string why)
@@ -351,10 +360,11 @@ namespace HumankindAssetFramework
         {
             string key = C.SheetKey(s, iconsVersion);
             if (sheet != null && key == sheetKey) return true;
-            if (sheet != null)
+            if (sheet != null && sheetShader == s.Shader)
             {
                 // A slider being dragged asks for another sheet every frame. The one in use stays until the
                 // sliders have rested; the walk that follows (15 frames at most) paints the new one.
+                // A shader toggle cannot wait: enabling it sends types whose large-icon cells must exist.
                 float now = Time.realtimeSinceStartup;
                 if (key != wantedKey) { wantedKey = key; wantedSince = now; }
                 if (now - wantedSince < RepaintAfter) return true;
@@ -370,6 +380,7 @@ namespace HumankindAssetFramework
             made.Apply(false, true);
             if (sheet != null) UnityEngine.Object.Destroy(sheet);   // AssertMaterials binds the new one before the frame is drawn
             sheet = made; sheetKey = key; wantedKey = key;
+            sheetShader = s.Shader;
             sheetLine = $"Icons {iconPx} px, rim {rimPx} px, in {C.CellPx} px cells.";
             string line = $"[YieldIcons] cluster sheet {C.SheetPx}x{C.SheetPx} painted in {started.ElapsedMilliseconds} ms (icon {iconPx} px, rim {rimPx} px)";
             if (!sheetLogged) { sheetLogged = true; Plugin.Log.LogInfo(line); } else Plugin.Diag(line);   // every slider rest paints one

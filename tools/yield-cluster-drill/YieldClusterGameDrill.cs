@@ -305,6 +305,54 @@ static class YieldClusterGameDrill
     static int iconAttempts;
     static bool SkipIcons(ref bool __result) { iconAttempts++; __result = false; return false; }
 
+    // Exercise the guard Step calls before repainting or swapping, with the real upload hook.
+    static void ShaderTransitionStage(Type tFims, Type k, object fims, object ctrl, Array tiles)
+    {
+        var prepare = AccessTools.Method(k, "PrepareShaderChange");
+        var s = YieldIconStyle.Live.Clusters;
+        bool enabled = s.Enabled, shader = s.Shader;
+        var content = AccessTools.Field(tFims, "contentBuffer");
+        object buffer = content.GetValue(fims);
+        var numberedTiles = (Array)tiles.Clone();
+        numberedTiles.SetValue(AccessTools.Method(tFims, "EncodeTileValue").Invoke(fims,
+            new object[] { 0, 3, 1, 12, 2, 0, 3, 0, 5, 0, 6, 0, 4, 0, 0u }), 0);
+        try
+        {
+            s.Enabled = true; s.Shader = false;
+            Set(k, "failed", null, null);
+            foreach (bool missingTiles in new[] { true, false })
+            {
+                Set(ctrl.GetType(), "encodedRenderFims", ctrl, missingTiles ? null : numberedTiles);
+                content.SetValue(fims, missingTiles ? buffer : null);
+                YieldIconClusters.Active = true;
+                Set(k, "pushedNumbers", null, true); Set(k, "recodedOnGpu", null, true);
+                captured = null;
+                bool ready = (bool)prepare.Invoke(null, new object[] { s });
+                Check("shader downgrade waits before repainting or swapping when " + (missingTiles ? "the controller's tiles" : "the upload buffer") + " are absent",
+                    !ready && captured == null && Field<bool>(k, "pushedNumbers", null) && Field<bool>(k, "recodedOnGpu", null));
+            }
+            Set(ctrl.GetType(), "encodedRenderFims", ctrl, numberedTiles);
+            content.SetValue(fims, buffer);
+            captured = null;
+            bool recovered = (bool)prepare.Invoke(null, new object[] { s });
+            Check("once upload is available the shader's larger amounts are removed before any sheet change",
+                recovered && captured != null && !Field<bool>(k, "pushedNumbers", null) && Field<bool>(k, "recodedOnGpu", null)
+                && Slot(Words(captured), 0, 0) == (C.ClusterType(14, 0, 3), C.Mark) && Slot(Words(captured), 0, 1) == (1, 12));
+            YieldIconClusters.Active = false;
+            Set(k, "pushedNumbers", null, true); Set(k, "recodedOnGpu", null, true);
+            captured = null;
+            recovered = (bool)prepare.Invoke(null, new object[] { s });
+            Check("a stopped recode also replaces the old shader upload before permitting a sheet or material change",
+                recovered && ReferenceEquals(captured, numberedTiles) && !Field<bool>(k, "recodedOnGpu", null));
+        }
+        finally
+        {
+            s.Enabled = enabled; s.Shader = shader;
+            content.SetValue(fims, buffer);
+            Set(ctrl.GetType(), "encodedRenderFims", ctrl, tiles);
+        }
+    }
+
     // The lifecycle guards can run without GPU resources too: real controller/renderer fields and the same
     // SetData stub as HookStage. Only icon loading is skipped so a recovered session stops before native APIs.
     static void LifecycleStage(Type tFims, Type K)
@@ -366,6 +414,7 @@ static class YieldClusterGameDrill
                   recodedFirst && !ready && !YieldIconClusters.Active && !Field<bool>(K, "recodedOnGpu", null) && ReferenceEquals(captured, tiles));
         }
         finally { Set(K, "icons", null, oldIcons); }
+        ShaderTransitionStage(tFims, K, fims, ctrl, tiles);
         bool previousEnabled = YieldIconStyle.Live.Clusters.Enabled;
         var h = new Harmony("drill.lifecycle");
         var icons = AccessTools.Method(K, "EnsureIcons");

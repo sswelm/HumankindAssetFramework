@@ -21,7 +21,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 UNITY="${UNITY:-/c/Program Files/Unity 2021.3.1f1/Editor/Data}"
 EDITOR="${UNITY_EDITOR:-$UNITY/../Unity.exe}"
 GAME="${HK_GAME:-/c/Program Files (x86)/Steam/steamapps/common/Humankind}"
-EXPECT=35   # the drill's rows with the game present: a run that stops early, or a stage that goes missing, is not a PASS
+EXPECT=38   # the drill's rows with the game present: a run that stops early, or a stage that goes missing, is not a PASS
 WRITE=0; TRY=0; IMAGES=""; ICONS=""
 while [ $# -gt 0 ]; do
   case "$1" in

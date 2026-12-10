@@ -362,7 +362,7 @@ A game cannot compile a shader, so this one is compiled beforehand and carried i
   digit's place.
 
 `bash tools/yield_shader_build.sh` builds the shader and draws with it in a temporary Unity project, without the
-game running (35 rows, about half a minute). Its exact variant (HAF's additions compiled out) must draw what the
+game running (38 rows, about half a minute). Its exact variant (HAF's additions compiled out) must draw what the
 game's own shader draws, read from the installed game's bundle, from the same made-up particles: not one of
 196,608 pixels differs by one step, in three camera views, with a narrower icon window, and for particles a yield
 never is (other depth steps, the placement preview's wider quad, directions of their own). The first run of that

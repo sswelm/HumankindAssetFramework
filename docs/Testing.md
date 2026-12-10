@@ -221,7 +221,7 @@ reference), which file is which yield's picture, and the `clusters` object of th
 `bash tools/yield_cluster_drill.sh` runs the game side against the **installed game's own assemblies** (the push
 gate's step *yield cluster game drill*, after the TechRequireAll drill on the same lane). It runs **twice, on .NET
 Framework and on Unity's 64-bit Mono**, the game's runtime, entered through `tools/deploy-drill/MonoHost.cs`; each
-run must report 57 checks. Without the game it SKIPs; with the game and no Unity editor the first run judges and
+run must report 61 checks. Without the game it SKIPs; with the game and no Unity editor the first run judges and
 the step is still a SKIP, because the Mono run is the claim. The checks:
 - tiles packed by the game's `EncodeTileValue` go through the game's `SetTileEncodedContent` with
   `Hk_YieldClusterRecode` applied as `Plugin.cs` applies it, and what reaches the buffer is read back the way the
@@ -248,6 +248,9 @@ the step is still a SKIP, because the Mono run is the claim. The checks:
   61 ms at the defaults. (As first pushed in #360 the large icons were painted for everyone: 78 ms.)
 - for HAF's shader: with the hook's "numbers" state set, 865 small amounts become cluster types carrying the mark
   900 and 871 larger ones their yield's large icon with the amount kept; amounts of 900 and 923 stay the game's.
+- the shader downgrade guard refuses a missing controller array or upload buffer, retaining the previous
+  upload's shader state. Once uploading is possible, large amounts return to the game's types before the guard
+  permits repainting or swapping; with recoding stopped it uploads the original tiles instead.
 The kernel's size rule was misread until the review of #360: the disassembly's `exp` is a power of two, so the
 rule is 1.6 * (1 - 2^(-1.038741 * amount)), 0.82 for an amount of 1 and not 1.03. A cluster slot's amount (9 then,
 900 now) gave the kernel's largest size either way; the test that said so held the wrong formula and passed.
@@ -266,10 +269,12 @@ stay the game's), the seven large icons and the ten digits on the sheet (each di
 where the shader is told they are), where the number is written, the four settings, and that the DLL carries the
 bundle the stamp names.
 `bash tools/yield_shader_build.sh` is the shader's own drill: **a Unity 2021.3 editor with graphics, no game
-started**, about half a minute, 35 rows. Not in the push gate. It copies the shader source, the plugin's DLL and a
+started**, about half a minute, 38 rows. Not in the push gate. It copies the shader source, the plugin's DLL and a
 small fill kernel into a temporary project, and:
 - builds the source into its bundle (the source must compile without a warning);
 - gets the shader **through the plugin's own loader, from the bundle inside the plugin's DLL** (`YieldIconShader.Ready`);
+- runs the plugin's sheet repainting with real Unity textures: shader toggles bypass the delay so a newly
+  enabled shader has its large-icon cells immediately; size sliders still use the delay;
 - draws the **game's own shader**, read from the installed game's `instancingandfx.assetbundle`, and HAF's exact
   variant (its additions compiled out) from the same made-up particles, written in the layout the game's kernels
   write (a particle texture of words, the index buffer, the table of cells, the encoding camera), and compares

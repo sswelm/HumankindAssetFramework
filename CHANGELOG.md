@@ -37,7 +37,7 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   - **And what it did not find.** The shader squeezed each digit to two thirds of its width, and all 31 rows
     passed: none measured a digit's shape. Found by reading the diff; row 32 measures an 8.
   - **What the review of #360 found** (two readers, one against the game's code, one against the change).
-    Nothing that crashes and no way for the wrong shader and the wrong tiles to stay together. Fixed:
+    Fixed:
     the kernel's size rule had been misread since the second step (the disassembly's `exp` is a power of two: the
     game's icon for an amount of 1 is half its largest, not two thirds; behaviour unchanged, a test, two figures
     in the guide and a tooltip were wrong); the large icons were painted for everyone (the sheet cost 78 ms where
@@ -47,6 +47,12 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     9 on every cluster (900 for both now); the stamp could be written for a source edited during the build, and
     CI did not check it; the comparison with the game's shader used one kind of particle and allowed a step of
     difference while the text said none; no row held the order of a number's digits.
+  - **A further review of #360 found two toggle transitions.** Enabling the shader could send larger amounts
+    while the repaint delay retained a sheet with blank large-icon cells. Shader toggles now repaint immediately;
+    size sliders still wait. Disabling it could repaint and remove the shader even when no replacement upload
+    was possible. The downgrade now waits for that upload before changing the sheet or materials, including when
+    recoding has stopped. Three Unity texture checks and four game-assembly checks cover these transitions;
+    the complete transitions in the renderer still need the game.
   - **The digits** are strokes drawn in code, white with the clusters' dark rim: no font file is shipped.
   - **Not verified, and how it would show.** The game hands its shader its inputs through a property block and
     globals; HAF's shader declares the same names and types, read from the game shader's own parameter table,
