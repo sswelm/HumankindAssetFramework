@@ -394,7 +394,7 @@ Your model must be **rigged with a skeletal animation** (an armature + at least 
 and bone pickers read it directly).
 
 > **Raw / auto-rigged download (Sketchfab etc.)?** Read **§16 — Converting an animated model** first: it explains the
-> engine's hard constraints (rotation-only clips, scale-1 skeletons, name-ordered bones), the automatic conversion the
+> engine's hard constraints (rotation-only clips by default, scale-1 skeletons, name-ordered bones), the automatic conversion the
 > Factory performs, and the troubleshooting map for floating heads, smearing parts, and wrong orientations.
 
 > **Only a STATIC vehicle model (no rig at all)?** `Tools ▸ HAF ▸ Vehicle Lab` builds the rigged Spin GLB for you —
@@ -1132,7 +1132,7 @@ behaviors** (fire-on-attack / deploy-on-stop); everything else keeps the game's 
 **The raw-rig conversion (2026-07-18/19 — how the soldier's "torn head" was actually solved).** A Sketchfab/auto-rigged
 model can ship a **scrambled rest pose that the clip's location keys ASSEMBLE into the body every frame** (the Combine
 soldier's frame-0 posed bones sat up to 91 units from their rests on a 73-unit rig — 129 location curves were
-structural, not decorative). Amplitude plays rotation-only clips, so such a rig can never work as-is. `rig_anim.py`
+structural, not decorative). The default bake is rotation-only, so such a rig can never work as-is. `rig_anim.py`
 now performs, on the conversion path: **(a) REST NORMALIZATION** — snapshot every bone's visual matrix on every
 frame, apply the armature modifier at frame 0 (the assembled body becomes the bind mesh), Apply-Pose-As-Rest (the
 assembled pose becomes the rest), re-bind, then **re-derive the whole clip as pure rotations** against the new rest
@@ -1173,7 +1173,7 @@ These are hard engine constraints (established by decompiling the bake — `Clip
 
 | Constraint | Consequence for your model |
 |---|---|
-| **Clips are rotation-only** (translations are dropped or mis-scaled) | Any rig whose animation *moves* bones (location keys) must be converted |
+| **Clips are rotation-only by default** (translations are dropped unless **Keep bone translations** is ticked, and then 16-bit-quantized into the bone's bbox) | Any rig whose animation *moves* bones structurally (location keys that assemble the body) must be converted; genuine slides can be kept |
 | **Uniform scale, and effectively scale 1** | The skeleton must bake with every `BindPose`/`Local` scale = 1 — no unit-conversion "sandwiches" on nodes |
 | **Bones are sorted ALPHABETICALLY, parents must sort before children** | Rigs whose names don't sort topologically (e.g. `_014` < `_02`) get scrambled chains |
 | **Bounded chain depth** (CPU cap 15) | Pass-through root bones waste depth budget |

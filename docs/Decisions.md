@@ -271,6 +271,9 @@ Custom clips animate by **rotation** (with constrained translation), bind == fra
 skeleton. **Why:** the measured Amplitude GPU pose path consumes rotation reliably; free translation/scale channels
 scramble or are ignored. This is an engine contract, not a style preference. See
 [Animated-Runtime.md](Animated-Runtime.md) / [Animation-Pitfalls.md](Animation-Pitfalls.md).
+**Revised 2026-07-25:** rotation-only is HAF's *default*, not an engine wall. The clip format has
+`RotationTranslation` encodings that vanilla tanks use, and the per-model **Keep bone translations** opt-in bakes
+genuine slides that play in game (the M114's recoil, the tread links).
 
 ## Framework is neutral (`haf_*`); ENC is a branded pack (2026-07-19)
 Everything framework-level is `haf_*` and name-neutral (`HumankindAssetFramework.dll`, GUID `community.humankind.haf`,

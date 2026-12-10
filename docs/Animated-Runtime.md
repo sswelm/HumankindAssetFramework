@@ -148,8 +148,9 @@ Per bone, per pose slot (`ApplyPose` → `GetPoseTRS`):
    `MaxBoneDepth = 15` — then apply `ObjectSpace`. Skinning uses `InverseBindPose` against the composed world.
 
 **The contracts that fall out of this math** (and that §16's conversion enforces):
-- **Rotation-only clips** — translations are dropped (`Rotation` format) or bbox-quantized; a rig whose animation
-  *moves* bones (location keys) cannot survive as-is.
+- **Translation is per bone and lossy** — a `Rotation`-encoded bone drops it; a `RotationTranslation` bone keeps it
+  16-bit-quantized into its bbox. HAF's bake is rotation-only by default (**Keep bone translations** opts in), so a
+  rig whose animation *moves* bones (location keys) cannot survive the default bake as-is.
 - **Uniform scale ≈ 1 everywhere** — `TRS.Scale` is a single float; a file-scale "sandwich" (0.01 bindposes + ×100
   root) degrades composition, worst on deep chains.
 - **Parents must sort before children** — the Skeleton bake **sorts bones alphabetically**
