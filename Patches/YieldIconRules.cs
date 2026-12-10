@@ -126,6 +126,8 @@ namespace HumankindAssetFramework
             /// <summary>Look key to its value (1, 2 or 4 numbers). A key that is absent keeps the game's own value.</summary>
             [MainThread("the dialog and YieldIconStyle.Tick, both on Unity's main thread")]
             public readonly Dictionary<string, float[]> Look = new Dictionary<string, float[]>(StringComparer.Ordinal);
+            /// <summary>Small amounts as that many icons (YieldClusterRules). Only with <see cref="Enabled"/>.</summary>
+            public readonly YieldClusterRules.Settings Clusters = new YieldClusterRules.Settings();
         }
 
         /// <summary>
@@ -164,6 +166,10 @@ namespace HumankindAssetFramework
                     case "look":
                         if (p.Value is JObject look) ParseLook(look, s, problems);
                         else problems?.Add("\"look\" is not an object: the game's own look is used");
+                        break;
+                    case "clusters":
+                        if (p.Value is JObject clusters) YieldClusterRules.Parse(clusters, s.Clusters, problems);
+                        else problems?.Add("\"clusters\" is not an object: small amounts keep their number");
                         break;
                     default:
                         problems?.Add($"\"{p.Name}\" is not a setting of this file: ignored");
@@ -224,6 +230,7 @@ namespace HumankindAssetFramework
                 ["sheetScale"] = s.SheetScale == 2 ? 2 : 1,
                 ["iconFolder"] = s.IconFolder ?? "",
                 ["look"] = look,
+                ["clusters"] = YieldClusterRules.ToJson(s.Clusters),
             };
             return root.ToString(Formatting.Indented);
         }

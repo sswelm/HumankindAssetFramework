@@ -6,6 +6,7 @@
 
 using System.Collections.Generic;
 using UnityEngine;
+using K = HumankindAssetFramework.YieldClusterRules;
 using R = HumankindAssetFramework.YieldIconRules;
 
 namespace HumankindAssetFramework
@@ -80,6 +81,11 @@ namespace HumankindAssetFramework
             }
             if (YieldIconStyle.ExportStatus.Length > 0) GUILayout.Label(YieldIconStyle.ExportStatus, wrap);
 
+            // ---- small amounts as icons ----
+            GUILayout.Space(6);
+            GUILayout.Label("Small amounts as icons", GUI.skin.box, GUILayout.ExpandWidth(true));
+            ClusterRows(live);
+
             // ---- the look ----
             GUILayout.Space(6);
             GUILayout.Label("Disc and number", GUI.skin.box, GUILayout.ExpandWidth(true));
@@ -103,6 +109,44 @@ namespace HumankindAssetFramework
             if (Event.current.type == EventType.Repaint) tip = GUI.tooltip ?? "";
             GUI.DragWindow(new Rect(0, 0, 10000, 24));
         }
+
+        // An amount of 1 to "up to" is drawn as that many small icons with no disc and no number; a larger amount
+        // keeps the game's one icon and its number. The three sliders repaint our own sheet once they rest.
+        static void ClusterRows(R.Settings live)
+        {
+            var c = live.Clusters;
+            bool wasEnabled = GUI.enabled;
+            bool on = GUILayout.Toggle(c.Enabled, new GUIContent(" Show an amount of 1 to " + c.Max + " as that many icons, without a number",
+                "Three food = three food icons. A larger amount keeps the one icon with its number. Works while the restyle box at the top is ticked."));
+            if (on != c.Enabled) { c.Enabled = on; YieldIconStyle.Changed(); }
+            if (YieldIconClusters.Status.Length > 0) GUILayout.Label("Icons: " + YieldIconClusters.Status, wrap);
+            GUI.enabled = wasEnabled && c.Enabled;
+            float max = ClusterSlider("Up to", "The largest amount drawn as icons. 5 is the most: six icons in one place are too small to count.", c.Max, 1f, K.MaxCount, c.Max.ToString());
+            int whole = Mathf.Clamp(Mathf.RoundToInt(max), 1, K.MaxCount);
+            if (whole != c.Max) { c.Max = whole; YieldIconStyle.Changed(); }
+            float size = ClusterSlider("Icon size", "Width of one icon, as a share of the cluster's own square. The square is about 1.6 times as wide as the game's largest yield icon; at 0.42 one icon is about as large as the game's icon for an amount of 1. The file may hold up to 1.", c.IconSize, K.MinIconSize, 0.7f, R.Text(c.IconSize));
+            if (Moved(size, c.IconSize, K.MinIconSize, 0.7f)) { c.IconSize = size; YieldIconStyle.Changed(); }
+            float spread = ClusterSlider("Spacing", "Distance between two neighbours, in icon widths. Under 1 they overlap. Icons that would leave the square are drawn closer together.", c.Spread, K.MinSpread, K.MaxSpread, R.Text(c.Spread));
+            if (Moved(spread, c.Spread, K.MinSpread, K.MaxSpread)) { c.Spread = spread; YieldIconStyle.Changed(); }
+            float rim = ClusterSlider("Dark rim", "A dark line round each icon, so it reads on bright ground without the disc. 0 = none.", c.Outline, 0f, K.MaxOutline, R.Text(c.Outline));
+            if (Moved(rim, c.Outline, 0f, K.MaxOutline)) { c.Outline = rim; YieldIconStyle.Changed(); }
+            GUI.enabled = wasEnabled;
+        }
+
+        static float ClusterSlider(string label, string hint, float value, float min, float max, string shown)
+        {
+            using (new GUILayout.HorizontalScope())
+            {
+                GUILayout.Label(new GUIContent(label, hint), GUILayout.Width(190));
+                float v = GUILayout.HorizontalSlider(Mathf.Clamp(value, min, max), min, max, GUILayout.Width(170));
+                GUILayout.Label(shown, GUILayout.Width(50));
+                return v;
+            }
+        }
+
+        // A value from the file may lie outside the slider: it stays as it is until the slider is moved.
+        static bool Moved(float slider, float value, float min, float max)
+            => Mathf.Abs(slider - Mathf.Clamp(value, min, max)) > (max - min) * 0.0005f;
 
         [ProcessLived("literal toolbar captions")] static readonly string[] ScaleNames = { "1x", "2x" };
         [ProcessLived("literal slider captions of a colour")] static readonly string[] Channel = { "R", "G", "B", "A" };
