@@ -137,7 +137,7 @@ namespace HumankindAssetFramework
                 if (!File.Exists(path)) { Live = new R.Settings(); FileStatus = "no " + R.FileName + " yet: the game's own look"; }
                 else
                 {
-                    Live = R.Parse(File.ReadAllText(path), problems);
+                    Live = R.Parse(YieldIconFile.Read(path), problems);
                     fileHadProblems = problems.Count > 0;
                     FileStatus = problems.Count == 0 ? "read " + R.FileName : R.FileName + ": " + string.Join("; ", problems);
                     foreach (var p in problems) Plugin.Log.LogWarning($"[YieldIcons] {R.FileName}: {p}");
@@ -161,12 +161,10 @@ namespace HumankindAssetFramework
                 // A file that was read with something left out (a typo, an entry of a newer HAF) is kept beside the
                 // new one: Save writes only what was understood, and the author's own text would be gone.
                 string kept = "";
-                if (fileHadProblems && File.Exists(FilePath))
+                if (YieldIconFile.Save(FilePath, R.ToJson(Live), fileHadProblems))
                 {
-                    File.Copy(FilePath, FilePath + ".bak", true);
                     kept = "; the file as it was is " + R.FileName + ".bak";
                 }
-                File.WriteAllText(FilePath, R.ToJson(Live));
                 fileHadProblems = false;
                 Unsaved = false;
                 FileStatus = "saved " + R.FileName + kept;

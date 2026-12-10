@@ -107,6 +107,11 @@ Both are named in the BepInEx log and in the dialog's **File** line, and the res
 writes only what was understood, so after such a read it first keeps the file as it was as
 `haf_yield_icons.json.bak`.
 
+Save finishes writing a temporary file before replacing the settings. A failed write leaves the saved settings and
+any earlier backup intact. Unmarked files must be valid UTF-8; invalid encoding is reported instead of silently
+changing folder names. UTF-8, UTF-16 and UTF-32 files with a BOM remain readable and are checked strictly too. Saving after a read error
+keeps the original bytes in the backup.
+
 | Key | Shader property | The game's value | What it does |
 |---|---|---|---|
 | `iconSize` | `_IconSize` | 0.076 | Width of the picture, as a share of the sheet. Above 0.125 (one cell) the picture is cut to its middle. The disc does not follow |

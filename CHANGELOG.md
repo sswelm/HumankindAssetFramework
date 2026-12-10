@@ -24,6 +24,10 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     switched off. No Harmony hook; one new catalogued binding (the renderer's list of layers).
   - **Not part of it.** Several icons for one yield (three wheat for 3 food): the kernel places one particle per
     yield and that placement is not changed here. The icons stay flat on the ground.
+  - **Settings survive a failed Save.** The completed JSON replaces the file atomically, so a failed write cannot
+    truncate the saved settings or overwrite an earlier backup. Invalid UTF-8 is reported rather than silently
+    changing an authored folder path; a later Save keeps those original bytes in `.bak`. File tests cover
+    interrupted writes, a locked destination, backups, first-save failure and encoding compatibility.
   - **Checked outside the game.** The rules (the file, which PNG goes in which cell, the pixel work) have their own
     tests (51), and the plugin's own rules were run on the game's real sheet and cell table with seven sample
     pictures, at 1x and 2x: seven cells replaced, 0 pixels changed outside them, all 32 export names distinct and
