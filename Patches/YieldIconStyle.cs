@@ -72,6 +72,8 @@ namespace HumankindAssetFramework
         static int madeFromWidth, madeFromHeight, madeScale;
         static string madeFolder;
         static string madeStatus = "";        // the Sheet line of that making
+        /// <summary>One up each time the icon files are to be read again (the dialog's button, a read of the settings file).</summary>
+        internal static int IconRequest;
 
         sealed class Slot
         {
@@ -98,7 +100,7 @@ namespace HumankindAssetFramework
         // ---- the dialog's side ----
 
         internal static void Changed() { dirty = true; Unsaved = true; }
-        internal static void ReadIconsAgain() { readIconsAgain = true; dirty = true; }
+        internal static void ReadIconsAgain() { readIconsAgain = true; dirty = true; IconRequest++; }
         internal static string FilePath => Path.Combine(Paths.ConfigPath, R.FileName);
         static bool On => Live.Enabled && Allowed;
 
@@ -151,7 +153,7 @@ namespace HumankindAssetFramework
                 FileStatus = R.FileName + " could not be read: " + ex.Message;
                 Plugin.Log.LogError($"[YieldIcons] {R.FileName} could not be read, the game's own look is used: " + ex);
             }
-            Unsaved = false; dirty = true; readIconsAgain = true;
+            Unsaved = false; dirty = true; readIconsAgain = true; IconRequest++;
         }
 
         internal static void SaveFile()
@@ -259,6 +261,7 @@ namespace HumankindAssetFramework
             missingMask = 0; statusKey = -1; noMaterialsSince = 0f;
             SheetStatus = ""; IconLines.Clear(); LeftLines.Clear();
             LayerStatus = "no game loaded";
+            YieldIconClusters.LayerLost();
         }
 
         static void Walk()
@@ -325,7 +328,9 @@ namespace HumankindAssetFramework
                 else if (s.Ours) Restore(m, s);
                 any |= s.Ours;
             }
-            touched = any;
+            // small amounts as icons: after the sheet and the materials above, which it paints from
+            YieldIconClusters.Step(layer, on);
+            touched = any || YieldIconClusters.Active;
         }
 
         static Slot Capture(Material m)
@@ -440,7 +445,14 @@ namespace HumankindAssetFramework
             return sheet;
         }
 
-        static List<R.Entry> ReadEntries()
+        /// <summary>The game's own full icon sheet, or null while the layer holds only its small stand-in.</summary>
+        internal static Texture GameFullSheet()
+        {
+            var best = GameSheet(out int smallest);
+            return best != null && R.IsFullSheet(best.width, smallest) ? best : null;
+        }
+
+        internal static List<R.Entry> ReadEntries()
         {
             var list = new List<R.Entry>();
             var atlas = GetMember(layer, "atlas");
@@ -530,7 +542,7 @@ namespace HumankindAssetFramework
 
         // A sheet in linear space has to be copied and rebuilt in linear space, or its colours shift. The game's is
         // sRGB like every albedo; asked, not assumed, because the copy is silent either way.
-        static bool IsLinear(Texture t)
+        internal static bool IsLinear(Texture t)
         {
             try { return !UnityEngine.Experimental.Rendering.GraphicsFormatUtility.IsSRGBFormat(t.graphicsFormat); }
             catch (Exception) { return false; }
@@ -539,7 +551,7 @@ namespace HumankindAssetFramework
         // The texture's pixels at this size, RGBA rows in the texture's own order. The game's sheet is compressed and
         // not readable, so it goes through a RenderTexture: the shape of the three readbacks in UniversalInject
         // (active target restored FIRST, the pooled target released, the temporary texture destroyed).
-        static byte[] ReadPixels(Texture src, int w, int h, bool linear)
+        internal static byte[] ReadPixels(Texture src, int w, int h, bool linear)
         {
             var prev = RenderTexture.active;
             RenderTexture rt = null;
@@ -562,7 +574,7 @@ namespace HumankindAssetFramework
             }
         }
 
-        static byte[] LoadPng(string path, out int w, out int h, out string why)
+        internal static byte[] LoadPng(string path, out int w, out int h, out string why)
         {
             w = h = 0; why = "";
             Texture2D t = null;

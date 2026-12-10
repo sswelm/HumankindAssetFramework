@@ -16,10 +16,7 @@ and the number beside it. No bake and no Unity project: PNG files in a folder, a
 | Icon picture | a flat one-colour glyph per yield | any picture you paint: shaded, several colours |
 | Disc behind the icon | dark grey | your colour, radius and border, or none |
 | Number beside the icon | dark on a white disc | your size, position and colours |
-| How many icons a tile shows | one per yield | one per yield (unchanged) |
-
-Showing "three wheat" as three icons, the way Civilization VI does, is not part of this. The game draws one icon per
-yield from a shader on the graphics card; see [what this does not change](#what-this-does-not-change).
+| A small amount | one icon and the number | that many icons and no number, if you tick it: [small amounts as icons](#small-amounts-as-icons) |
 
 ## Use it
 
@@ -84,6 +81,60 @@ What the game's code shows about them:
 
 Two names occur twice in the sheet. The second cells are `FIMS_NoFood_2048#2.png` and `FIMS_Science_2048#2.png`.
 
+## Small amounts as icons
+
+Tick **Show an amount of 1 to 5 as that many icons, without a number** and a tile with 3 food shows three food
+icons, the way Civilization VI shows its yields. An amount above the limit keeps the game's one icon with its number,
+and so does a loss (a negative amount).
+
+> **Status (2026-12-10): not yet seen in the game.** What can run without the game does: the pure rules, the
+> re-encoding of the tiles the game's own code packed (reached through the game's own compiled call, on Unity's
+> runtime), and HAF's table of pictures as the game's own code reads it, all against the installed game's
+> assemblies. The second layer, its registration with the game's renderer, and how large the icons come out on the
+> map can only be seen in the game. Everything on this page about what the map shows is read from the game's code
+> and shaders, not seen; the sizes are derived from the shader's arithmetic, not judged by eye: expect to move the
+> sliders.
+>
+> **The first thing to check in the game:** tick the box, then end a turn or place a district. The clusters must
+> stay, and the number in the **Icons** line must follow. If they turn back into numbers at the first yield update,
+> the game's own call is not reaching HAF's hook.
+
+| Setting | In the file | Default | What it does |
+|---|---|---|---|
+| The tick box | `clusters.enabled` | off | Works only while **Restyle the tile yield icons** is ticked |
+| **Up to** | `clusters.max` | 5 | The largest amount drawn as icons, 1 to 5 |
+| **Icon size** | `clusters.iconSize` | 0.42 | Width of one icon, as a share of the cluster's own square. The file takes 0.15 to 1; the slider stops at 0.7 |
+| **Spacing** | `clusters.spread` | 0.85 | Distance between two neighbours, in icon widths, 0.3 to 1.5. Under 1 they overlap |
+| **Dark rim** | `clusters.outline` | 0.02 | A dark line round each icon, as a share of the square, 0 to 0.08. 0 = none |
+
+A value outside its span is held to it, used, and named in the **File** line, as for the looks.
+
+- **The icons are your pictures and the game's glyphs.** For each yield, the PNG in the icon folder when there is
+  one (read from the file, at its own size), else the game's glyph. Change a PNG and press **Read the files
+  again**: the clusters are painted anew from the files, whether or not the game has its own sheet loaded.
+- **The sliders repaint the clusters when they rest**, about a quarter of a second after the last move: painting
+  the sheet takes 20 to 140 ms (measured on Unity's runtime), too long for every frame of a drag.
+- **No disc and no number.** The disc and number sliders do not reach the clusters. The dark rim is there so an
+  icon reads on bright ground without the disc.
+- **Two icons: side by side. Three: two in front, one behind. Four: a square. Five: the five of a die.** Icons that
+  would leave their square are drawn closer together.
+- **Every cluster has the same square, whatever the amount**, so one icon of a cluster is the same size on every
+  tile. Read from the shaders: the square is 1.6 units wide, where the game's own icon picture is 0.63 for an
+  amount of 1 and 0.97 at its largest, and a tile is about 6.9 wide. At the default 0.42 one cluster icon is 0.67.
+  The game spaces a tile's yields at least 1.86 apart, so two squares do not meet.
+- **A tile can mix both:** 3 food as three icons beside 8 industry as one icon with its number.
+- **The district placement preview is not changed.** It keeps one icon and its numbers.
+- **The yields must have shown once, unless all seven icons are yours.** The game's glyphs are cut from the game's
+  full icon sheet, which the game loads only while yield icons are drawn. Until then the **Icons** line says it is
+  waiting. They are cut once and kept.
+- In settlement and district views the game dims yield icons to 70 %. The kernel dims by a tile's slot, not by the
+  icon's type, so clusters should be dimmed the same way.
+- **Switching it off** sends the game's own tiles again at once. HAF's second layer and its longer type table stay
+  in the game until the session ends, with nothing sent to them.
+- **Expect, once most amounts on screen are clusters:** the game's own layer has nothing to draw and, after 10,000
+  frames of that, the game unloads its full icon sheet. The next amount above the limit that comes on screen is
+  then drawn from the game's small stand-in for a few frames, where the game alone shows that once a session.
+
 ## The file
 
 `BepInEx/config/haf_yield_icons.json`, written by **Save**. It can be edited by hand and shipped with a mod.
@@ -97,6 +148,13 @@ Two names occur twice in the sheet. The second cells are `FIMS_NoFood_2048#2.png
     "iconSize": 0.09,
     "discColour": [0.1, 0.1, 0.1, 0.8],
     "numberPosition": [2.27, 0.33]
+  },
+  "clusters": {
+    "enabled": true,
+    "max": 5,
+    "iconSize": 0.42,
+    "spread": 0.85,
+    "outline": 0.02
   }
 }
 ```
@@ -140,13 +198,14 @@ feature off: no button, and the icons keep the game's own look.
 
 ## What this does not change
 
-- **One icon per yield.** A compute shader on the graphics card places exactly one icon for each yield a tile has,
-  and sizes it by the amount (it stops growing at about 5). Several icons for one yield need a change of that
-  placement, which this page's feature does not make.
+- **One place per yield.** A compute shader on the graphics card places exactly one icon for each yield a tile has,
+  and sizes it by the amount (it stops growing at about 5). [Small amounts as icons](#small-amounts-as-icons) does
+  not change that placement: it gives that one place a picture of several icons. An amount above 5 stays a number.
 - **The icons lie flat on the ground.** A picture can be shaded to look raised; it is still drawn flat.
-- **The number is on for every icon.** The shader draws it whenever the amount is not 0, and there is no single
-  switch for it. **Number size** 0 takes the digits away; the white disc behind them goes with **Number disc
-  radius** just above 0 (below the border width).
+- **The number is on for every icon of the game's layer.** The shader draws it whenever the amount is not 0, and
+  there is no single switch for it. **Number size** 0 takes the digits away; the white disc behind them goes with
+  **Number disc radius** just above 0 (below the border width). The clusters have no number because they are drawn
+  by a second layer that has no number pass.
 - **The district placement preview uses the same layer and the same seven pictures.** Its icons, the disc, the
   number's size and the number's disc follow your settings. The number of a tile whose amount changes in the
   preview does not: its place and its green or red colour are the preview's own properties.
@@ -173,7 +232,43 @@ number, then the icon. Both passes use one material, and the game makes working 
 
 The rules (the file, which file goes in which cell, the pixel work, when the sheet is made again) are in
 `Patches/YieldIconRules.cs` and tested in `Tests/YieldIconRulesTests.cs`. `Patches/YieldIconStyle.cs` is the game
-side and `Patches/YieldIconWindow.cs` the dialog. No Harmony hook is involved.
+side and `Patches/YieldIconWindow.cs` the dialog. The restyle itself uses no Harmony hook.
+
+### Small amounts as icons
+
+The game packs a tile's seven yields into four numbers: seven slots of an icon type and an amount. A kernel on the
+graphics card makes one particle per slot. The slot's **type** picks a row of a table: which layer draws the
+particle and which cell of that layer's sheet is its picture. The **amount** sets the particle's size and is the
+number the layer's first pass writes.
+
+- **A sheet of clusters.** 35 cells of 256 px, one per yield and amount, each painted with that many copies of the
+  yield's icon and its rim.
+- **A second layer.** A copy of `FeedbacksMeshOutput` with only its icon pass and with that sheet. It is added to
+  the game's renderer through the renderer's own method for adding a layer, which also gives the 35 cells their
+  places in the game's shared table of cells.
+- **35 more types.** HAF replaces the game's type table with a longer one: the game's own rows unchanged, then one
+  row per cluster that names the second layer and its cell.
+- **A recoded copy of the tiles.** One Harmony prefix sits where the game hands its packed tiles to the graphics
+  card (`FxComponentFIMS.SetTileEncodedContent`). For a slot whose amount is 1 to the limit it sends the cluster's
+  type in place of the yield's. The game's own array is never written: unticking the box sends that array as it is.
+  On the largest map (13,200 tiles) the copy and recode take about 0.3 ms a call, measured on Unity's own runtime
+  with the call to the graphics card replaced by a stub. The game calls it when yields change and on every cursor
+  move while a district or a camp is being placed, not every frame.
+- **Room to start with.** A layer starts with room for no particle and grows from a count the game reads back from
+  the graphics card a frame later; what does not fit meanwhile is not drawn. HAF's layer starts with the room the
+  game's own layer has at that moment.
+
+Before it recodes anything HAF checks that the game's first seven types are the seven yields, each drawn from the
+cell of its name. If a game update changed that, the **Icons** line says so and every amount keeps its number.
+If the renderer or its atlas manager becomes unavailable, HAF stops recoding and sends the original tiles back.
+A failure stays off for that renderer until the box is unticked and ticked; loading another renderer clears the
+old failure automatically.
+When a removed PNG needs a stock glyph that has not been cached, normal yields are restored while the game's
+full sheet loads; clusters resume once the glyphs can be read.
+
+The rules are in `Patches/YieldClusterRules.cs` (`Tests/YieldClusterRulesTests.cs`); `Patches/YieldIconClusters.cs`
+is the game side. `bash tools/yield_cluster_drill.sh` runs the hook and the table of cells against the installed
+game's own assemblies, without launching the game.
 
 ## When something is wrong
 
@@ -189,3 +284,12 @@ side and `Patches/YieldIconWindow.cs` the dialog. No Harmony hook is involved.
 | A picture is listed under "not used" | The reason is on the same line |
 | A dark rim round your icon | A soft edge over the disc's colour: see [the pictures](#the-pictures) |
 | The icons are the game's again for a moment | The game made a new copy of its material; HAF writes it again within 15 frames |
+| **Icons:** "waiting for the game's full icon sheet" | Show the yields on the map; the clusters are painted from that sheet |
+| **Icons:** "off with the restyle" | Tick **Restyle the tile yield icons** at the top; the clusters work only with it |
+| **Icons:** "… (a game update?) … Every amount keeps its number" | The game's yield renderer is not laid out as HAF knows it. The line and the BepInEx log's `[YieldIcons] clusters:` lines name what; untick and tick the box to try again |
+| **Icons:** "the recode hook is not in place" | The plugin's start-up lines in the BepInEx log name a hook that patched nothing: a game update moved `SetTileEncodedContent` |
+| **Icons:** "its place in the game's renderer does not hold" | HAF's layer or table was replaced four times in 30 seconds and HAF stopped trying. The `[YieldIcons]` log lines show each time |
+| Small amounts still show a number | The **Icons** line says why. "on: … (0 on the whole map now)" means the game has sent no tile with an amount in range, or shows no yields now |
+| The clusters appear and turn back into numbers at the next yield update | The game's own call does not reach HAF's hook: see the first check in [small amounts as icons](#small-amounts-as-icons). Report it with the BepInEx log |
+| The cluster icons are too small, too large or too far apart | **Icon size**, **Spacing** and **Dark rim**: the map follows when the slider rests |
+| A changed PNG does not show in the clusters | Press **Read the files again**. A file the **Icons** line calls "not readable" is replaced by the game's glyph |
