@@ -99,6 +99,7 @@ public static class HafModelLoader
         var m = FbxModel.Build(scene, out string why, out composedImages);
         if (m == null) { lock (fbxNotes) note.Leave = why; leave = FbxLeavePrefix + why; return null; }
         m.FbxSource = scene;
+        m.SceneFps = (double)scene.Fps * (double)scene.FpsBase;   // bpy.context.scene.render.fps * fps_base after import_scene.fbx
         return m;
     }
 

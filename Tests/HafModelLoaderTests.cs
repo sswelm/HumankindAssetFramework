@@ -180,4 +180,68 @@ public class HafModelLoaderTests
             try { Directory.Delete(dir, true); } catch { }
         }
     }
+    // The scene's frame rate (2026-12-10, review 7: 183_P.fbx at 30 fps ended its clips at 0.625 s on the C# route, 0.5 s in
+    // Blender). bpy.ops.import_scene.fbx sets render.fps = round(real_fps) and fps_base = fps / real_fps from the file, and the
+    // glTF exporter divides every key's frame by fps * fps_base; the glTF importer never sets it (24). The ends below are
+    // Blender 5.1's: vehicle_rig.py on these fixtures, AUTO, Spin 0..15 -360 (static_24fps = TimeMode 11, static_30fps = TimeMode 6,
+    // static_2997fps = TimeMode 9; one cube, tools/fbx-drill/fbx_fps_fixtures.py).
+    [Theory]
+    [InlineData("static_24fps", 24.0, 0.625)]
+    [InlineData("static_30fps", 30.0, 0.5)]
+    [InlineData("static_2997fps", 30.0 * (double)(float)(30.0 / (30.0 / 1.001)), 0.4995004761821399)]
+    public void A_static_fbx_exports_its_clips_at_the_files_frame_rate_through_the_loader(string name, double sceneFps, double end)
+    {
+        string path = Fixture(name);
+        var model = HafModelLoader.ReadForVehicle(path, out string leave);
+        Assert.Null(leave);
+        Assert.Equal(sceneFps, model.SceneFps);
+        string output = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".glb");
+        try
+        {
+            var argv = Enumerable.Repeat("", 76).ToArray();
+            argv[0] = "rig"; argv[1] = path; argv[2] = output; argv[6] = "AUTO"; argv[7] = "15"; argv[8] = "-360";
+            var run = BlenderVehicleRigInProcess.Run(argv);
+            Assert.True(run.Written, run.UseBlender ?? run.Error);
+            var samplers = SamplerInputs(output);
+            Assert.Equal(6, samplers.Count);
+            Assert.All(samplers, smp =>
+            {
+                Assert.Equal(end, smp.max);   // the accessor's max: the Python double frame / (fps * fps_base)
+                // every key time: (float)(frame / (fps * fps_base)) of a whole frame in 0..15, the last one frame 15
+                Assert.All(smp.times, t =>
+                {
+                    double frame = Math.Round(t * sceneFps);
+                    Assert.InRange(frame, 0.0, 15.0);
+                    Assert.Equal((float)(frame / sceneFps), t);
+                });
+                Assert.Equal((float)(15.0 / sceneFps), smp.times[smp.times.Length - 1]);
+            });
+        }
+        finally { try { File.Delete(output); } catch { } }
+    }
+
+    [Fact]
+    public void A_gltf_keeps_the_startup_scenes_frame_rate()
+        => Assert.Equal(BlenderChannelExport.DefaultFps, new HafModel().SceneFps);
+
+    // every animation sampler's input accessor as written: its max and its float times (read from the BIN chunk)
+    static System.Collections.Generic.List<(double max, float[] times)> SamplerInputs(string glb)
+    {
+        byte[] b = File.ReadAllBytes(glb);
+        int n = BitConverter.ToInt32(b, 12);
+        var j = Newtonsoft.Json.Linq.JObject.Parse(System.Text.Encoding.UTF8.GetString(b, 20, n));
+        int bin = 20 + n + 8;   // the BIN chunk's data, after its length and type
+        var list = new System.Collections.Generic.List<(double, float[])>();
+        foreach (var a in j["animations"])
+            foreach (var smp in a["samplers"])
+            {
+                var acc = j["accessors"][(int)smp["input"]];
+                var view = j["bufferViews"][(int)acc["bufferView"]];
+                int at = bin + ((int?)view["byteOffset"] ?? 0) + ((int?)acc["byteOffset"] ?? 0);
+                var times = new float[(int)acc["count"]];
+                for (int i = 0; i < times.Length; i++) times[i] = BitConverter.ToSingle(b, at + 4 * i);
+                list.Add(((double)acc["max"][0], times));
+            }
+        return list;
+    }
 }

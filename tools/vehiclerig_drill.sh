@@ -229,6 +229,13 @@ n_export=$(echo "$X5" | awk '{print $3}'); n_bytes=$(echo "$X5" | awk '{print $7
 [ -n "$n_export" ] && [ "$n_export" -gt 0 ] && [ "$n_export" = "$n_inprocess" ] || { echo "FAIL — not every supported export was written by the Generate wrapper ($X5)"; exit 1; }
 grep -qE '^EXPORT fx_two_sided_artifact: equal - .* byte-identical GLB' "$TMPD/s1.txt" ||
   { echo "FAIL — the Default Two-sided artifact fixture did not match Blender through export"; exit 1; }
+# A named leave or a dropped job must not turn these timing regressions into a green gate.
+for key in fx_fbx_24fps fx_fbx_30fps fx_fbx_2997fps; do
+  grep -qE "^EXPORT $key: equal - .* byte-identical GLB" "$TMPD/s1.txt" || {
+    grep -E "^(FAIL|STAGE[0-9]) $key" "$TMPD/s1.txt" | head -3 | cut -c1-300
+    echo "FAIL — the direct FBX frame-rate fixture $key did not match Blender through export"; exit 1
+  }
+done
 # THE GUN BOX AND THE SECONDARIES FIXTURES ARE COMPARED, NOT LEFT (review of the Gun box, 2026-12-03): a later leave by
 # name would pass the counts above while the two-sided tube on the Barrel bone (RigState.TwoOnBarrel) and the
 # SECONDARIES tier were no longer held to Blender; the turret floor likewise (fx_turret_floor, its absence without the Turret box in fx_turret_floor_off, and the Cupola's in fx_two_sided_many)

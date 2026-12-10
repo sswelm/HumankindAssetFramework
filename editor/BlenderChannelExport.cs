@@ -40,14 +40,14 @@
 //     parent -: location = (correction @ Matrix.Translation(loc)).to_translation(); rotation = (correction @ the
 //     normalized quaternion's matrix).to_quaternion() (mat4_to_quat: the axes normalized, the checks, the fast
 //     conversion), written (x, y, z, w); scale = (correction @ Matrix.Diagonal(scale)).to_scale() (mat3_to_rot_size); the
-//     times frame / (fps * fps_base) = frame / 24 in double, each stored as float32 (BinaryData.from_list), the accessor's
-//     min and max the first and the last time
+//     times frame / (fps * fps_base) in double (24 after a glTF import, the file's rate after an .fbx import), each stored
+//     as float32 (BinaryData.from_list), the accessor's min and max the first and the last time
 //   * the order: the bones of the armature's vtree, depth first from the root bones (pose.bones without a parent, in
 //     order) through each bone's children; per bone location, rotation_quaternion, scale; one sampler per channel in the
 //     channel's order (link_samplers appends by identity: no sampler is shared). ACCESSORS are shared: gather_accessor is
 //     cached on (bytes, component type, count, max, min, type) for the whole export, so channels with the same times (or
 //     the same two kept samples) write one accessor and one buffer view, with the accessor's min and max the Python
-//     doubles frame / 24 - part 8c's writer dedupes by that key; this result holds the floats per channel
+//     doubles frame / fps - part 8c's writer dedupes by that key; this result holds the floats per channel
 //   * the armature OBJECT's own channels (sampled/armature/channels.py after the bones', 2026-11-03; rig_anim's legacy
 //     path and its role clips carry them - the light assault mech's location curve -, the deploy script's bake does
 //     not: nla.bake runs with bake_types={'POSE'}): one channel per PROPERTY of the action's object-level curves on the
@@ -63,8 +63,11 @@
 //     properties needing baking (to_be_sampled is a set) are left by name (BlenderRigExport.ChannelSpec)
 //   * not modelled, impossible from the script: a connected bone (BKE_pchan_to_mat4 drops the location of a bone with
 //     BONE_CONNECTED; edit_bones.new leaves use_connect off), a bone constraint (clear_constraints=True at the bake);
-//     fps 24 holds for a glTF source (the glTF importer reads render.fps, an FBX import would set it) - the only source
-//     the port reads
+//     the scene's frame rate: 24 for a glTF source (the glTF importer reads render.fps and never sets it); an .fbx import
+//     sets render.fps = round(real_fps), fps_base = fps / real_fps from the file (import_fbx.py), so a 30 fps .fbx exports
+//     frame / 30. Only the vehicle route imports an .fbx directly: it passes the file's rate (Stage1.SceneFps from
+//     HafModel.SceneFps; 2026-12-10, 183_P.fbx at 30 fps ended its clips at 0.625 s, not 0.5). rig_anim's in-process route
+//     reads an .fbx as its glTF round trip and deploy_convert.py imports glTF only: both 24
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -77,7 +80,7 @@ public static class BlenderChannelExport
         public string Path;                  // translation, rotation, scale
         public string Interpolation;         // LINEAR or STEP
         public float[] Times;                // the input accessor's floats (seconds)
-        public double MinTime, MaxTime;      // the accessor's min and max: the first and last time as Python doubles (frame / 24)
+        public double MinTime, MaxTime;      // the accessor's min and max: the first and last time as Python doubles (frame / fps)
         public float[] Values;               // the output accessor's floats, flattened
         public int Sampler;                  // its sampler's index (one per channel)
     }
@@ -96,7 +99,9 @@ public static class BlenderChannelExport
         public int ObjectChannels;                                                  // the armature object's own channels written
     }
 
-    const double Fps = 24.0;   // the startup scene's render.fps * fps_base
+    // the startup scene's render.fps * fps_base: what a glTF import leaves (the glTF importer reads render.fps and never sets
+    // it); an .fbx import sets it from the file (HafModel.SceneFps), which the vehicle route passes as `fps`
+    public const double DefaultFps = 24.0;
     const int LOC = 0, QUAT = 3, SCALE = 7, EUL = 10;   // BlenderDeploy.Role.Curves and ArmPose layout
     static readonly float[] AxisBasisChange = { 1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1 };   // row-major items: (x, y, z) -> (x, z, -y)
 
@@ -118,10 +123,10 @@ public static class BlenderChannelExport
         public List<string> ObjectProps;
     }
 
-    public static Result Build(BlenderDeploy.Result r, BlenderDeployExport.Result x, int sfra, int efra)
+    public static Result Build(BlenderDeploy.Result r, BlenderDeployExport.Result x, int sfra, int efra, double fps = DefaultFps)
     {
         var res = new Result();
-        try { BuildInto(res, r, x, sfra, efra); }
+        try { BuildInto(res, r, x, sfra, efra, fps); }
         catch (LeftException e) { res.Fallback = e.Message; }
         return res;
     }
@@ -144,16 +149,16 @@ public static class BlenderChannelExport
         public int ObjectNode = -1; public float[][] ObjectHeld;
     }
 
-    public static Result Build(Spec spec, BlenderDeployExport.Result x, int sfra, int efra)
+    public static Result Build(Spec spec, BlenderDeployExport.Result x, int sfra, int efra, double fps = DefaultFps)
     {
         var res = new Result();
-        try { BuildCore(res, spec, x, sfra, efra); }
+        try { BuildCore(res, spec, x, sfra, efra, fps); }
         catch (LeftException e) { res.Fallback = e.Message; }
         catch (InvalidOperationException e) { res.Fallback = e.Message; }   // the Spec's own refusals (the rig's: curves it does not model)
         return res;
     }
 
-    static void BuildInto(Result res, BlenderDeploy.Result r, BlenderDeployExport.Result x, int sfra, int efra)
+    static void BuildInto(Result res, BlenderDeploy.Result r, BlenderDeployExport.Result x, int sfra, int efra, double fps)
     {
         if (x.Animations.Count == 0) return;
         var bones = r.BonesAfterRecoil ?? r.Bones;
@@ -194,12 +199,13 @@ public static class BlenderChannelExport
         spec.Visited.AddRange(visited);
         var specOf = new Dictionary<string, BoneSpec>(StringComparer.Ordinal);
         foreach (var b in walk) { var bs = new BoneSpec { Name = b.Name, MatrixLocal = b.MatrixLocal, Offs = b.Offs, Parent = b.Parent != null ? specOf[b.Parent.Name] : null }; specOf[b.Name] = bs; spec.Walk.Add(bs); }
-        BuildCore(res, spec, x, sfra, efra);
+        BuildCore(res, spec, x, sfra, efra, fps);
     }
 
-    static void BuildCore(Result res, Spec spec, BlenderDeployExport.Result x, int sfra, int efra)
+    static void BuildCore(Result res, Spec spec, BlenderDeployExport.Result x, int sfra, int efra, double fps)
     {
         if (x.Animations.Count == 0) return;
+        if (!(fps > 0.0) || double.IsInfinity(fps)) throw new LeftException("a scene frame rate the export cannot divide by (" + fps.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")");
         var walk = spec.Walk; string active = spec.Active; var visited = spec.Visited;
         if (walk.Count == 0) throw new LeftException("an animation without bones (the armature's object channels are not modelled)");
         var nodeOf = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -299,13 +305,13 @@ public static class BlenderChannelExport
                 var times = new float[frames.Count]; var values = new List<float>();
                 for (int i = 0; i < frames.Count; i++)
                 {
-                    times[i] = (float)((start + frames[i]) / Fps);
+                    times[i] = (float)((start + frames[i]) / fps);
                     var t = Transform(path, samples[frames[i]], from, correction);
                     if (swizzle) t = path == "translation" ? new[] { t[0], t[2], -t[1] } : path == "rotation" ? new[] { t[0], t[2], -t[1], t[3] } : new[] { t[0], t[2], t[1] };
                     values.AddRange(t);
                 }
                 anim.Channels.Add(new Channel { Node = node, Path = path, Interpolation = interp, Times = times, Values = values.ToArray(), Sampler = anim.Channels.Count,
-                                                MinTime = (start + frames[0]) / Fps, MaxTime = (start + frames[frames.Count - 1]) / Fps });
+                                                MinTime = (start + frames[0]) / fps, MaxTime = (start + frames[frames.Count - 1]) / fps });
             }
 
             // per bone: location, rotation_quaternion, scale

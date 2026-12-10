@@ -56,7 +56,7 @@ public static class BlenderDeployInProcess
         try
         {
             HafModel m;
-            try { m = HafModelLoader.ReadForRig(src, out string leave); if (m == null) { o.UseBlender = leave; return o; } }   // 6e: a .glb/.gltf, or a STATIC .fbx through the native reader; deploy_convert.py imports an .fbx directly as rig_anim.py does, so a skinned or animated one is Blender's by the same name (HafModelLoader.RigImportFallback)
+            try { m = HafModelLoader.ReadForRig(src, out string leave); if (m == null) { o.UseBlender = leave; return o; } }   // 6e: a .glb/.gltf, or a STATIC .fbx through the native reader; a skinned or animated one is Blender's by rig_anim's name (HafModelLoader.RigImportFallback); deploy_convert.py itself imports glTF only (import_scene.gltf)
             catch (Exception e) when (e is InvalidDataException || e is NotSupportedException) { o.UseBlender = "the C# reader cannot handle this input: " + e.Message; return o; }
             Tick();
             Lap("read the model");

@@ -456,7 +456,8 @@ public static partial class BlenderVehicleRig
 
     public static BlenderRigAnim.Stage1 RunStage1(HafModel m, Args a, Func<string, HafModel> loadSecond)
     {
-        var s = new BlenderRigAnim.Stage1 { Model = m };
+        // the scene's frame rate: an .fbx import sets it from the file (HafModel.SceneFps), a glTF import leaves 24
+        var s = new BlenderRigAnim.Stage1 { Model = m, SceneFps = m?.SceneFps ?? BlenderChannelExport.DefaultFps };
         if (a.Problem != null) { s.Logs.AddRange(a.Logs); s.Exits = true; return s; }
         if (SourceFallback(a) != null) { s.Fallback = SourceFallback(a); return s; }
         if (a.Mode != "rig" && a.Mode != "rigfast") { s.Fallback = "the mode '" + a.Mode + "' is not the rig path"; return s; }

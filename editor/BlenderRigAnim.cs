@@ -370,6 +370,9 @@ public static class BlenderRigAnim
         public readonly List<ActionData> Actions = new List<ActionData>();     // bpy.data.actions, in its order
         public readonly List<string> Notes = new List<string>();      // the branches this file took (the drill's census)
         public BlenderNames.Result Names; public VehicleProbe.ImportRig Rig; public HafModel Model;
+        // render.fps * fps_base after the import: the export's divisor. 24 (a glTF import), but the vehicle route's direct .fbx
+        // import takes the file's (HafModel.SceneFps, BlenderVehicleRig.RunStage1)
+        public double SceneFps = BlenderChannelExport.DefaultFps;
         public readonly List<string> Logs4 = new List<string>();      // the RIGANIM lines of stage 4 (RunStage4), in order
         public (string path, int w, int h) Albedo;                    // stage 4: the albedo written (its dimensions), or path null
         public int AlbedoImage = -1;                                  // stage 4: the glTF image the albedo came from
@@ -507,7 +510,7 @@ public static class BlenderRigAnim
     /// <summary>Stage 1 of rig_anim.py on a glTF model: the scene the script's second stage starts from, or Fallback.</summary>
     public static Stage1 RunStage1(HafModel m, Args a)
     {
-        var s = new Stage1 { Model = m };
+        var s = new Stage1 { Model = m };   // SceneFps stays 24: this route models the glTF round trip of an .fbx (HafModelLoader.ReadForRig)
         if (a.Problem != null) { s.Fallback = a.Problem; return s; }
         string ext = System.IO.Path.GetExtension(a.Input).ToLowerInvariant();
         if (ext == ".blend") { s.Fallback = "a .blend source: Blender's own importer"; return s; }   // an .fbx reads through HafModelLoader since 6e

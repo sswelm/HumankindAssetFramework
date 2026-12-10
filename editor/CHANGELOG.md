@@ -5,6 +5,21 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Frame-rate review:** the Vehicle Lab's wave controls now show frames rather than seconds calculated at a fixed
+  24 fps. Deploy, fold, recoil and rowing tooltips explain that duration uses the imported scene's rate (24 for glTF,
+  the file's imported rate for FBX). The live vehicle parity drill now requires the 24, 30 and 29.97 fps cube fixtures
+  to match Blender's complete GLB byte for byte; a named fallback cannot silently remove that coverage.
+- **Vehicle Lab: a static .fbx that is not 24 fps no longer generates clips that run too long in C#** (2026-12-10,
+  critical review 7). Blender's FBX import sets the scene's frame rate from the file, and its glTF export divides every
+  frame by that rate. The C# always divided by 24, so a 30 fps file's clips took 25 % longer than Blender's (a 25 fps
+  file's, 4 %). Measured on `183_P.fbx` (30 fps, Spin 0..15): Blender ends every clip at 0.5 s and the C# ended them at
+  0.625 s; it now ends them at 0.5 s with the same geometry and animation buffers (its three PNGs differ in encoder bytes
+  only, as before). Only the Vehicle Lab's Generate was affected: it is the one C# route that imports an .fbx as Blender
+  does. The rig route reads an .fbx as its glTF round trip, and the deploy script imports glTF only, so both stay at 24.
+  Three cube fixtures at 24, 30 and 29.97 fps (`tools/fbx-drill/fbx_fps_fixtures.py`) run through the loader and Generate,
+  and the test checks every key time against Blender 5.1's; the three outputs were Blender's byte for byte. Of the 17 .fbx
+  files in the model library, 7 are 25 or 30 fps, and 3 of those are static and so reached this route. No saved recipe uses
+  one directly, but a `_Spin.glb` generated earlier from such a file keeps the old timing until it is generated again.
 - **Bake Tests: the Generate backend acceptance no longer crashes on a GLB the reader leaves to Blender** (2026-12-09, the
   user's Bake Tests run). A Lab output that requires `KHR_texture_transform` (an .fbx's texture tiling: BARBAROS_FBX, whose C#
   run falls back to Blender for any texture placement) made the row's own validation read throw on Blender's two outputs. Such
