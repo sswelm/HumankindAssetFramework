@@ -49,6 +49,7 @@ namespace HumankindAssetFramework.Tests
                 Assert.StartsWith("_", l.Property);
                 Assert.Equal(l.Size, l.Bundle.Length);
                 Assert.True(l.Min < l.Max, l.Key);
+                Assert.False(string.IsNullOrWhiteSpace(l.Hint), l.Key);   // the dialog's tooltip says what the value does
                 // the game's own value is inside the slider, or the dialog could not show it
                 foreach (var v in l.Bundle) Assert.InRange(v, l.Min, l.Max);
             }
@@ -113,14 +114,86 @@ namespace HumankindAssetFramework.Tests
         }
 
         [Fact]
-        public void A_value_is_held_inside_what_a_material_can_take()
+        public void A_value_is_held_inside_what_a_material_can_take_and_the_file_is_told()
         {
             var problems = new List<string>();
-            var s = R.Parse(@"{ ""look"": { ""discColour"": [2, -1, 0.5, 1], ""iconSize"": 1e9, ""iconAltitude"": -1e9 } }", problems);
-            Assert.Empty(problems);
+            var s = R.Parse(@"{ ""look"": { ""discColour"": [2, -1, 0.5, 1], ""iconSize"": 1e9, ""numberPosition"": [-1e9, 3], ""numberSize"": 1.5 } }", problems);
             Assert.Equal(new[] { 1f, 0f, 0.5f, 1f }, s.Look["discColour"]);
             Assert.Equal(R.HardLimit, s.Look["iconSize"][0]);
-            Assert.Equal(-R.HardLimit, s.Look["iconAltitude"][0]);
+            Assert.Equal(new[] { -R.HardLimit, 3f }, s.Look["numberPosition"]);
+            Assert.Equal(1.5f, s.Look["numberSize"][0]);
+            // used, and named: a colour written 0 to 255 must not turn white without a word
+            Assert.Equal(3, problems.Count);
+            Assert.Contains(problems, p => p.Contains("discColour") && p.Contains("0 to 1"));
+            Assert.Contains(problems, p => p.Contains("iconSize") && p.Contains("held to 100"));
+            Assert.Contains(problems, p => p.Contains("numberPosition") && p.Contains("held to -100, 3"));
+        }
+
+        [Fact]
+        public void A_sheet_scale_too_large_for_a_number_is_a_problem_not_the_end_of_the_file()
+        {
+            var problems = new List<string>();
+            var s = R.Parse(@"{ ""sheetScale"": 99999999999999999999999, ""enabled"": true, ""look"": { ""iconSize"": 0.1 } }", problems);
+            Assert.True(s.Enabled);
+            Assert.Equal(1, s.SheetScale);
+            Assert.Equal(new[] { 0.1f }, s.Look["iconSize"]);
+            Assert.Single(problems);
+            Assert.Contains("sheetScale", problems[0]);
+        }
+
+        [Fact]
+        public void A_setting_of_the_wrong_kind_keeps_its_default_and_is_named()
+        {
+            var problems = new List<string>();
+            var s = R.Parse(@"{ ""enabled"": ""yes"", ""iconFolder"": 3, ""look"": [1, 2], ""sheetScale"": 2 }", problems);
+            Assert.False(s.Enabled); Assert.Equal("", s.IconFolder); Assert.Empty(s.Look);
+            Assert.Equal(2, s.SheetScale);
+            Assert.Equal(3, problems.Count);
+            Assert.Contains(problems, p => p.Contains("\"enabled\""));
+            Assert.Contains(problems, p => p.Contains("\"iconFolder\""));
+            Assert.Contains(problems, p => p.Contains("\"look\""));
+        }
+
+        [Fact]
+        public void Nothing_at_all_is_not_a_file()
+        {
+            var problems = new List<string>();
+            var s = R.Parse(null, problems);
+            Assert.False(s.Enabled);
+            Assert.Single(problems);
+        }
+
+        [Fact]
+        public void The_folder_name_loses_the_blanks_round_it()
+        {
+            var s = R.Parse(@"{ ""iconFolder"": ""  my icons  "" }", null);
+            Assert.Equal("my icons", s.IconFolder);
+        }
+
+        [Fact]
+        public void The_file_is_written_in_the_tables_order_with_four_decimals_whatever_the_culture()
+        {
+            var s = new R.Settings();
+            // set in the reverse of the table's order, with a float's own digits
+            s.Look["numberSize"] = new[] { 1.23456789f };
+            s.Look["discColour"] = new[] { 0.1f, 0.2f, 0.3f, 0.123456f };
+            s.Look["iconSize"] = new[] { 0.076f };
+            var before = System.Threading.Thread.CurrentThread.CurrentCulture;
+            string json;
+            try
+            {
+                System.Threading.Thread.CurrentThread.CurrentCulture = new System.Globalization.CultureInfo("de-DE");   // a comma for the decimal point
+                json = R.ToJson(s);
+            }
+            finally { System.Threading.Thread.CurrentThread.CurrentCulture = before; }
+            Assert.Contains("\"iconSize\": 0.076,", json);     // not 0.07599999755620956
+            Assert.Contains("\"numberSize\": 1.2346", json);
+            Assert.Contains("0.1235", json);
+            Assert.True(json.IndexOf("iconSize", StringComparison.Ordinal) < json.IndexOf("discColour", StringComparison.Ordinal));
+            Assert.True(json.IndexOf("discColour", StringComparison.Ordinal) < json.IndexOf("numberSize", StringComparison.Ordinal));
+            Assert.Equal("0.5", R.Text(0.5f));
+            Assert.Equal("-1", R.Text(-1f));
+            Assert.Equal("0.076", R.Text(0.076f));
         }
 
         [Fact]
@@ -132,15 +205,6 @@ namespace HumankindAssetFramework.Tests
             Assert.False(s.Enabled); Assert.Equal(1, s.SheetScale); Assert.Equal("", s.IconFolder); Assert.Empty(s.Look);
         }
 
-        [Fact]
-        public void A_copy_does_not_share_its_values()
-        {
-            var s = new R.Settings();
-            s.Look["iconSize"] = new[] { 0.09f };
-            var c = s.Clone();
-            c.Look["iconSize"][0] = 0.2f;
-            Assert.Equal(0.09f, s.Look["iconSize"][0]);
-        }
 
         // ---- which file goes in which cell ----
 
@@ -241,6 +305,36 @@ namespace HumankindAssetFramework.Tests
         public void The_sheet_is_never_smaller_than_the_games_full_one(int baseSize, int scale, int expected)
             => Assert.Equal(expected, R.SheetSize(baseSize, scale));
 
+        // ---- the game's stand-in sheet, and when ours is made again ----
+
+        [Theory]
+        [InlineData(1024, 64, true)]     // the full sheet beside the stand-in
+        [InlineData(1024, 1024, true)]   // the full sheet alone
+        [InlineData(2048, 0, true)]
+        [InlineData(64, 64, false)]      // the stand-in alone: yields are not on screen
+        [InlineData(64, 0, false)]
+        [InlineData(512, 64, true)]      // a game update with a smaller full sheet: the larger of two is the full one
+        [InlineData(512, 512, false)]    // ... and alone it cannot be told from a stand-in: nothing is made from it
+        public void The_full_sheet_is_the_known_size_or_the_larger_of_two(int width, int smallestHeld, bool full)
+            => Assert.Equal(full, R.IsFullSheet(width, smallestHeld));
+
+        [Fact]
+        public void Our_sheet_is_made_again_only_for_a_reason()
+        {
+            // made from the 1024 sheet at 1x from folder "a"
+            bool Again(bool asked, int w, int h, int scale, string folder) => R.NeedsBuild(asked, true, 1024, 1024, 1, "a", w, h, scale, folder);
+            Assert.False(Again(false, 1024, 1024, 1, "a"));    // the game dropped its full sheet and loaded it again: same pictures
+            Assert.False(Again(false, 1024, 1024, 1, "A"));    // a Windows folder is the same folder in any case
+            Assert.False(Again(false, 64, 64, 1, "a"));        // never for a smaller one
+            Assert.True(Again(true, 1024, 1024, 1, "a"));      // "Read the files again"
+            Assert.True(Again(false, 1024, 1024, 2, "a"));     // Detail 2x
+            Assert.True(Again(false, 1024, 1024, 1, "b"));     // another folder
+            Assert.True(Again(false, 2048, 2048, 1, "a"));     // a larger game sheet
+            Assert.True(Again(false, 2048, 1024, 1, "a"));
+            // never made: always
+            Assert.True(R.NeedsBuild(false, false, 0, 0, 0, null, 1024, 1024, 1, "a"));
+        }
+
         // ---- pixels ----
 
         [Fact]
@@ -288,6 +382,20 @@ namespace HumankindAssetFramework.Tests
         }
 
         [Fact]
+        public void A_picture_that_is_not_square_is_averaged_in_both_directions()
+        {
+            // 4x2 -> 2x1, opaque greys. Rows as stored: 0 20 100 120 / 40 60 140 160. Each target is one 2x2 block:
+            // a row and a column mixed up would give 60 and 100.
+            var grey = new byte[] { 0, 20, 100, 120, 40, 60, 140, 160 };
+            var src = new byte[8 * 4];
+            for (int i = 0; i < 8; i++) { src[i * 4] = src[i * 4 + 1] = src[i * 4 + 2] = grey[i]; src[i * 4 + 3] = 255; }
+            var dst = R.Resample(src, 4, 2, 2, 1);
+            Assert.Equal(8, dst.Length);
+            Assert.Equal(((byte)30, (byte)30, (byte)30, (byte)255), At(dst, 2, 0, 0));
+            Assert.Equal(((byte)130, (byte)130, (byte)130, (byte)255), At(dst, 2, 1, 0));
+        }
+
+        [Fact]
         public void Resample_refuses_what_is_not_a_picture()
         {
             Assert.Null(R.Resample(null, 2, 2, 1, 1));
@@ -318,6 +426,40 @@ namespace HumankindAssetFramework.Tests
             R.Bleed(px, 4, 1, 4);
             Assert.Equal(((byte)255, (byte)0, (byte)0, (byte)0), At(px, 4, 1, 0));
             Assert.Equal(((byte)0, (byte)0, (byte)255, (byte)0), At(px, 4, 2, 0));
+        }
+
+        [Fact]
+        public void Bleed_goes_as_far_as_its_passes_and_gives_the_rest_the_average()
+        {
+            // 5x1: red, three transparent, blue. One pass reaches one pixel from each side; the middle one is
+            // further than that and takes the picture's average colour.
+            var px = new byte[] { 255, 0, 0, 255,   0, 0, 0, 0,   0, 0, 0, 0,   0, 0, 0, 0,   0, 0, 255, 255 };
+            R.Bleed(px, 5, 1, 1);
+            Assert.Equal(((byte)255, (byte)0, (byte)0, (byte)0), At(px, 5, 1, 0));
+            Assert.Equal(((byte)128, (byte)0, (byte)128, (byte)0), At(px, 5, 2, 0));
+            Assert.Equal(((byte)0, (byte)0, (byte)255, (byte)0), At(px, 5, 3, 0));
+            // with passes to spare the middle is reached from both sides in the same pass: their mean, by pixels
+            var px2 = new byte[] { 255, 0, 0, 255,   0, 0, 0, 0,   0, 0, 0, 0,   0, 0, 0, 0,   0, 0, 255, 255 };
+            R.Bleed(px2, 5, 1, 4);
+            Assert.Equal(((byte)127, (byte)0, (byte)127, (byte)0), At(px2, 5, 2, 0));
+        }
+
+        [Fact]
+        public void Bleed_works_across_rows_as_well_as_along_them()
+        {
+            // 3 wide, 2 high: red in the bottom left corner, blue in the top right, the rest transparent.
+            //   row 1:  .  .  B        after one pass:  R  P  B      (P = both are neighbours, also on the diagonal)
+            //   row 0:  R  .  .                         R  P  B
+            var px = new byte[3 * 2 * 4];
+            px[0] = 255; px[3] = 255;                               // (0,0) red
+            int b = (1 * 3 + 2) * 4; px[b + 2] = 255; px[b + 3] = 255;   // (2,1) blue
+            R.Bleed(px, 3, 2, 1);
+            Assert.Equal(((byte)255, (byte)0, (byte)0, (byte)0), At(px, 3, 0, 1));
+            Assert.Equal(((byte)127, (byte)0, (byte)127, (byte)0), At(px, 3, 1, 0));
+            Assert.Equal(((byte)127, (byte)0, (byte)127, (byte)0), At(px, 3, 1, 1));
+            Assert.Equal(((byte)0, (byte)0, (byte)255, (byte)0), At(px, 3, 2, 0));
+            Assert.Equal(((byte)255, (byte)0, (byte)0, (byte)255), At(px, 3, 0, 0));
+            Assert.Equal(((byte)0, (byte)0, (byte)255, (byte)255), At(px, 3, 2, 1));
         }
 
         [Fact]

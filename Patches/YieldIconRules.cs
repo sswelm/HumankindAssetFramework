@@ -7,9 +7,12 @@
 // What the game does (read from its code, bundles and disassembled shaders on 2026-12-09, nothing invented here):
 //   * The map's tile yields are one GPU particle per yield, drawn through the output layer "FeedbacksMeshOutput".
 //   * Each yield's picture is a 128 px cell of that layer's sheet (material property _MainTex, 1024 x 1024). The
-//     icon pass outputs the sheet's own colours, so a fully coloured, shaded picture is drawn as it is painted.
+//     icon pass outputs the sheet's own colours, so a fully coloured, shaded picture is drawn as it is painted
+//     where it is opaque. Where it is semi-transparent the pass before it has drawn the picture's shape in the
+//     disc's colour (black outside the disc), so soft edges and shadows come out darker than painted.
 //   * The disc behind the icon and the numeral beside it are drawn by the pixel shader from plain material
 //     properties. Those are the Looks below.
+//   * The sheet is always sampled at its full size (level 0, six taps a pixel): smaller levels are never read.
 // This file knows the NAMES (property names, sheet cell names) and the arithmetic on pixels. Everything else is read
 // from the running game, so a sheet whose layout changes in a game update is still cut where the game says.
 
@@ -39,32 +42,59 @@ namespace HumankindAssetFramework
             public readonly string Property;   // the shader's property
             public readonly Kind Kind;
             public readonly string Label;
+            public readonly string Hint;       // what the value does, for the dialog's tooltip (read from the disassembled shader)
             public readonly float Min, Max;    // the dialog's slider range; a file may hold any value inside the hard limits
-            /// <summary>The value in the game's bundle on 2026-12-09. For the dialog before the game's own value is read, and for the docs. Never written to a material.</summary>
+            /// <summary>The value in the game's bundle on 2026-12-09. For the dialog before the game's own value is read (its sliders are off until then), and for the docs. Never written to a material.</summary>
             public readonly float[] Bundle;
-            public Look(string key, string property, Kind kind, string label, float min, float max, params float[] bundle)
-            { Key = key; Property = property; Kind = kind; Label = label; Min = min; Max = max; Bundle = bundle; }
+            public Look(string key, string property, Kind kind, string label, string hint, float min, float max, params float[] bundle)
+            { Key = key; Property = property; Kind = kind; Label = label; Hint = hint; Min = min; Max = max; Bundle = bundle; }
             public int Size => Kind == Kind.Number ? 1 : Kind == Kind.Pair ? 2 : 4;
         }
 
-        // The ranges are a working span round the game's own values, not limits the shader states: the shader's
-        // source is not available, only its property list and its values.
+        // What each value does and the span in which the shader draws something sensible were read from the shader's
+        // disassembly ("Amplitude/ParticleRenderFeedback Implementation"); which register is which property comes
+        // from the shader's own parameter records (C:/tmp/haf-build/fims/probe_blob.py, 2026-12-10). Not seen in
+        // the game. The material also carries _NumberStroke ("number outline"): no program of the compiled shader
+        // has a parameter record for it, so it is not here.
         [ProcessLived("literal table of the shader properties the dialog edits")]
         internal static readonly Look[] Looks =
         {
-            new Look("iconSize",        "_IconSize",            Kind.Number, "Icon size",                 0.01f, 0.25f, 0.076f),
-            new Look("iconAltitude",    "_IconAltitude",        Kind.Number, "Icon height above ground",  0f,    0.5f,  0.08f),
-            new Look("discRadius",      "_IconDiscRadius",      Kind.Number, "Disc radius",               0f,    0.2f,  0.048f),
-            new Look("discStroke",      "_DiscStroke",          Kind.Number, "Disc border width",         0f,    0.5f,  0.1f),
-            new Look("discColour",      "_DiscInteriorColor",   Kind.Colour, "Disc colour",               0f,    1f,    0.196f, 0.196f, 0.196f, 1f),
-            new Look("discBorderColour","_DiscBorderColor",     Kind.Colour, "Disc border colour",        0f,    1f,    0.196f, 0.196f, 0.196f, 0.451f),
-            new Look("numberSize",      "_NumberSize",          Kind.Number, "Number size",               0f,    3f,    1.2f),
-            new Look("numberPosition",  "_NumberPosition",      Kind.Pair,   "Number position",           -4f,   4f,    2.27f, 0.33f),
-            new Look("numberThickness", "_NumberThickness",     Kind.Number, "Number thickness",          0f,    1f,    0.495f),
-            new Look("numberStroke",    "_NumberStroke",        Kind.Number, "Number outline",            0f,    1f,    0.2f),
-            new Look("numberColour",    "_NumberStandardColor", Kind.Colour, "Number colour",             0f,    1f,    0.196f, 0.196f, 0.196f, 0.949f),
-            new Look("numberDiscRadius","_NumberDiscRadius",    Kind.Number, "Number disc radius",        -1f,   0.2f,  -1f),
-            new Look("numberDiscColour","_NumberDiscColor",     Kind.Colour, "Number disc colour",        0f,    1f,    1f, 1f, 1f, 0.824f),
+            new Look("iconSize",        "_IconSize",            Kind.Number, "Icon size",
+                     "Width of the picture, as a share of the sheet. Above 0.125 the picture is cut to its middle. The disc does not follow.",
+                     0.01f, 0.125f, 0.076f),
+            new Look("iconAltitude",    "_IconAltitude",        Kind.Number, "Icon picture shift",
+                     "Moves the picture only: its disc and its number stay. Read from the shader as a shift along the map, not a lift.",
+                     -0.3f, 0.3f, 0.08f),
+            new Look("discRadius",      "_IconDiscRadius",      Kind.Number, "Disc radius",
+                     "In the unit of Icon size. Above 0.1 the disc is cut flat left and right. 0 = no disc, and black under the picture's soft edges.",
+                     0f, 0.1f, 0.048f),
+            new Look("discStroke",      "_DiscStroke",          Kind.Number, "Border width",
+                     "The ring round the disc and round the number's disc: one value for both.",
+                     0f, 0.5f, 0.1f),
+            new Look("discColour",      "_DiscInteriorColor",   Kind.Colour, "Disc colour",
+                     "Also drawn under the picture's soft edges, whatever its alpha: with alpha 0, give it the colour of your picture's edge.",
+                     0f, 1f, 0.196f, 0.196f, 0.196f, 1f),
+            new Look("discBorderColour","_DiscBorderColor",     Kind.Colour, "Border colour",
+                     "The ring's colour, for the disc and for the number's disc.",
+                     0f, 1f, 0.196f, 0.196f, 0.196f, 0.451f),
+            new Look("numberSize",      "_NumberSize",          Kind.Number, "Number size",
+                     "0 takes the digits away. The disc behind them stays: see Number disc radius.",
+                     0f, 3f, 1.2f),
+            new Look("numberPosition",  "_NumberPosition",      Kind.Pair,   "Number position",
+                     "Where the number sits. The icon's middle is 1.5, 1.5 and the icon is 3 wide.",
+                     -2f, 5f, 2.27f, 0.33f),
+            new Look("numberThickness", "_NumberThickness",     Kind.Number, "Number thickness",
+                     "How heavy the digits are drawn.",
+                     0f, 1f, 0.495f),
+            new Look("numberColour",    "_NumberStandardColor", Kind.Colour, "Number colour",
+                     "The digits on the map. In the district preview a changed amount keeps the preview's own green or red.",
+                     0f, 1f, 0.196f, 0.196f, 0.196f, 0.949f),
+            new Look("numberDiscRadius","_NumberDiscRadius",    Kind.Number, "Number disc radius",
+                     "Under 0 = the game sizes it to the number (about 0.5 to 0.66). Above 0 = this radius; under the border width the disc is gone.",
+                     -1f, 1f, -1f),
+            new Look("numberDiscColour","_NumberDiscColor",     Kind.Colour, "Number disc colour",
+                     "The disc behind the digits.",
+                     0f, 1f, 1f, 1f, 1f, 0.824f),
         };
 
         /// <summary>What a file may hold for a number or a position. Colours are 0 to 1.</summary>
@@ -96,18 +126,12 @@ namespace HumankindAssetFramework
             /// <summary>Look key to its value (1, 2 or 4 numbers). A key that is absent keeps the game's own value.</summary>
             [MainThread("the dialog and YieldIconStyle.Tick, both on Unity's main thread")]
             public readonly Dictionary<string, float[]> Look = new Dictionary<string, float[]>(StringComparer.Ordinal);
-
-            public Settings Clone()
-            {
-                var c = new Settings { Enabled = Enabled, SheetScale = SheetScale, IconFolder = IconFolder };
-                foreach (var kv in Look) c.Look[kv.Key] = (float[])kv.Value.Clone();
-                return c;
-            }
         }
 
         /// <summary>
         /// The settings in the file's text. Text that is not JSON gives the defaults (off) and says so; a wrong entry
-        /// is left out and named in <paramref name="problems"/>, and the rest of the file is used.
+        /// is left out and named in <paramref name="problems"/>, and the rest of the file is used. A value outside
+        /// what a material can take is held to the limit, used, and named as well.
         /// </summary>
         internal static Settings Parse(string json, List<string> problems)
         {
@@ -125,9 +149,14 @@ namespace HumankindAssetFramework
                         else problems?.Add("\"enabled\" is not true or false: left off");
                         break;
                     case "sheetScale":
-                        if (p.Value.Type == JTokenType.Integer && ((int)p.Value == 1 || (int)p.Value == 2)) s.SheetScale = (int)p.Value;
+                    {
+                        // By its text, not by a cast: a number too large for an int would throw out of here and
+                        // take the whole file with it.
+                        string scale = p.Value.Type == JTokenType.Integer ? p.Value.ToString() : "";
+                        if (scale == "1" || scale == "2") s.SheetScale = scale == "2" ? 2 : 1;
                         else problems?.Add("\"sheetScale\" is not 1 or 2: 1 is used");
                         break;
+                    }
                     case "iconFolder":
                         if (p.Value.Type == JTokenType.String) s.IconFolder = ((string)p.Value ?? "").Trim();
                         else problems?.Add("\"iconFolder\" is not text: the default folder is used");
@@ -161,7 +190,13 @@ namespace HumankindAssetFramework
                     continue;
                 }
                 var v = new float[def.Size];
-                for (int k = 0; k < v.Length; k++) v[k] = Clamp(def, values[k]);
+                bool held = false;
+                for (int k = 0; k < v.Length; k++) { v[k] = Clamp(def, values[k]); held |= v[k] != values[k]; }
+                // Used, and said: a colour written 0 to 255 would otherwise turn white without a word.
+                if (held)
+                    problems?.Add(def.Kind == Kind.Colour
+                        ? $"look \"{p.Name}\": a colour runs from 0 to 1, what lies outside is held to that"
+                        : $"look \"{p.Name}\": held to {Text(v[0])}{(v.Length > 1 ? ", " + Text(v[1]) : "")} (the file may hold -{Text(HardLimit)} to {Text(HardLimit)})");
                 s.Look[def.Key] = v;
             }
         }
@@ -440,6 +475,25 @@ namespace HumankindAssetFramework
                 Buffer.BlockCopy(src, ((y + row) * sw + x) * 4, dst, row * w * 4, w * 4);
             return dst;
         }
+
+        /// <summary>
+        /// Whether a sheet of this width is the game's full one. The layer holds a small stand-in (64 px on
+        /// 2026-12-10) and loads the full sheet only while yields are drawn, dropping it again after 10,000 frames
+        /// without any. Full is the game's known size or more, or, should a game update change that size, the larger
+        /// of two sheets the layer holds at once.
+        /// </summary>
+        internal static bool IsFullSheet(int width, int smallestWidthHeld)
+            => width >= FullSheetSize || (smallestWidthHeld > 0 && width > smallestWidthHeld);
+
+        /// <summary>
+        /// Whether our sheet has to be made again. Asked for, never made, other settings, or a LARGER game sheet
+        /// than the one it was made from. Not for another object of the same size: the game drops and reloads its
+        /// full sheet as yields are hidden and shown, and the pictures in it are the same.
+        /// </summary>
+        internal static bool NeedsBuild(bool asked, bool made, int madeFromWidth, int madeFromHeight, int madeScale, string madeFolder,
+                                        int width, int height, int scale, string folder)
+            => asked || !made || madeScale != scale || !string.Equals(madeFolder, folder, StringComparison.OrdinalIgnoreCase)
+               || (long)width * height > (long)madeFromWidth * madeFromHeight;
 
         /// <summary>The sheet's size for a base of this size: never under the game's full 1024, times the scale, at most 4096.</summary>
         internal static int SheetSize(int baseSize, int scale)

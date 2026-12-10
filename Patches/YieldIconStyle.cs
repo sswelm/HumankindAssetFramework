@@ -1,22 +1,25 @@
 // YieldIconStyle.cs — the game side of the yield icon restyle (2026-12-09, docs/Yield-Icons.md).
 //
-// The rules (names, file format, pixel arithmetic) are in YieldIconRules.cs and are tested there. This file only
-// carries them into the running game, and every step of it is a thing that has to be SEEN in the game: it cannot be
-// executed outside one.
+// The rules (names, file format, pixel arithmetic, when a sheet is made again) are in YieldIconRules.cs and are
+// tested there. This file only carries them into the running game, and every step of it is a thing that has to be
+// SEEN in the game: it cannot be executed outside one.
 //
 //   1. Find the game's output layer "FeedbacksMeshOutput" in the renderer's own list of layers.
 //   2. Walk its render passes' materials (the same three slots the unit retexture and the district albedo use).
 //      The first time a material is seen, its own values and its own sheet are kept: that is "the game's look".
+//      The game makes these materials as copies of asset materials this file never writes to, so a new copy
+//      always holds the game's own values.
 //   3. Enabled: write the chosen values, and bind a copy of the game's sheet with the author's pictures in their cells.
 //      Not enabled: put back what was kept. Nothing of ours stays on a material.
-//   4. Do it again every few frames: the game rebuilds these materials when textures stream in or the detail
-//      setting changes, and a rebuilt material is the game's own look again (measured on the district layers).
+//   4. Do it again every few frames: the game makes the full-detail copy of a material when yields come on screen
+//      and destroys it after 10,000 frames without any, and a new copy is the game's own look again.
 //
 // Main thread only: Plugin.Update's poll and the dialog. No Harmony hook.
 
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using BepInEx;
 using HarmonyLib;
 using UnityEngine;
@@ -33,6 +36,8 @@ namespace HumankindAssetFramework
         internal static bool Unsaved;
         /// <summary>Set by the plugin each frame: the dialog needs the game's values even while the restyle is off.</summary>
         internal static bool DialogOpen;
+        /// <summary>Set by the plugin each frame from [YieldIcons] YieldIconStyle. False = as if not enabled: what is on the materials is put back.</summary>
+        internal static bool Allowed = true;
 
         // What the dialog shows. Plain text, replaced whole.
         internal static string LayerStatus = "not looked for yet";
@@ -47,23 +52,26 @@ namespace HumankindAssetFramework
         const int ReassertFrames = 15;        // the district layers' measured rate: a rebuilt material shows for a blink
         const float FindEverySeconds = 1f;
         const int ScanEveryTries = 5;
-        const float WaitForFullSheet = 20f;   // seconds after the layer is found before a low-detail sheet is used as the base
+        const float LookAgainAfter = 5f;      // seconds a found layer may be without materials before it is looked for again
 
         static bool fileRead;
+        static bool fileHadProblems;          // the last read left something out: the first Save keeps the file as it was
         static bool dirty;
         static bool readIconsAgain;
         static int frame;
 
         static UnityEngine.Object layer;
         static bool hadLayer;
-        static float nextFindAt, layerFoundAt;
-        static int findTries;
+        static float nextFindAt, noMaterialsSince;
+        static int findTries, loggedLayerId;
         static bool touched;                  // a material carries a value or a sheet of ours
+        static int missingMask, statusKey = -1;   // looks the shader does not have, one bit each; what LayerStatus was written for
 
-        static Texture2D sheet;               // ours
-        static Texture sheetBase;             // the game's sheet it was made from
-        static int sheetScale, sheetIcons;
-        static string sheetFolder;
+        static Texture2D sheet;               // ours; null = the game's own (nothing to place, or not made yet)
+        static bool made;                     // a sheet was made, or tried, for the inputs below
+        static int madeFromWidth, madeFromHeight, madeScale;
+        static string madeFolder;
+        static string madeStatus = "";        // the Sheet line of that making
 
         sealed class Slot
         {
@@ -73,7 +81,7 @@ namespace HumankindAssetFramework
             public bool Ours;
         }
 
-        [SessionScoped(Manual = "YieldIconStyle.Forget: emptied when the layer object is lost, which is when its materials die")]
+        [SessionScoped(Manual = "YieldIconStyle.Forget empties it when the layer object is lost or stays without materials; Walk drops the entry of a material the game destroyed")]
         static readonly Dictionary<int, Slot> slots = new Dictionary<int, Slot>();
         [ProcessLived("per-tick scratch: the layer's live materials")]
         static readonly List<Material> mats = new List<Material>();
@@ -84,12 +92,15 @@ namespace HumankindAssetFramework
         [ProcessLived("shader property ids of the literal Looks table: filled once")]
         static int[] lookIds;
         static int sheetId;
+        static FieldInfo managerField;
+        static bool managerFieldLooked;
 
         // ---- the dialog's side ----
 
         internal static void Changed() { dirty = true; Unsaved = true; }
         internal static void ReadIconsAgain() { readIconsAgain = true; dirty = true; }
         internal static string FilePath => Path.Combine(Paths.ConfigPath, R.FileName);
+        static bool On => Live.Enabled && Allowed;
 
         internal static string IconFolderPath()
         {
@@ -112,9 +123,13 @@ namespace HumankindAssetFramework
             return fromGame ? best.Own[look] : R.Looks[look].Bundle;
         }
 
+        /// <summary>True when the layer's materials were read and their shader has no such property: the row does nothing.</summary>
+        internal static bool Missing(int look) => (missingMask & (1 << look)) != 0;
+
         internal static void ReadFile()
         {
             fileRead = true;
+            fileHadProblems = false;
             var problems = new List<string>();
             try
             {
@@ -123,6 +138,7 @@ namespace HumankindAssetFramework
                 else
                 {
                     Live = R.Parse(File.ReadAllText(path), problems);
+                    fileHadProblems = problems.Count > 0;
                     FileStatus = problems.Count == 0 ? "read " + R.FileName : R.FileName + ": " + string.Join("; ", problems);
                     foreach (var p in problems) Plugin.Log.LogWarning($"[YieldIcons] {R.FileName}: {p}");
                     Plugin.Log.LogInfo($"[YieldIcons] {R.FileName}: {(Live.Enabled ? "on" : "off")}, {Live.Look.Count} look value(s), sheet x{Live.SheetScale}");
@@ -131,6 +147,7 @@ namespace HumankindAssetFramework
             catch (Exception ex)
             {
                 Live = new R.Settings();
+                fileHadProblems = true;   // unread, not absent: Save must not be the end of it
                 FileStatus = R.FileName + " could not be read: " + ex.Message;
                 Plugin.Log.LogError($"[YieldIcons] {R.FileName} could not be read, the game's own look is used: " + ex);
             }
@@ -141,10 +158,19 @@ namespace HumankindAssetFramework
         {
             try
             {
+                // A file that was read with something left out (a typo, an entry of a newer HAF) is kept beside the
+                // new one: Save writes only what was understood, and the author's own text would be gone.
+                string kept = "";
+                if (fileHadProblems && File.Exists(FilePath))
+                {
+                    File.Copy(FilePath, FilePath + ".bak", true);
+                    kept = "; the file as it was is " + R.FileName + ".bak";
+                }
                 File.WriteAllText(FilePath, R.ToJson(Live));
+                fileHadProblems = false;
                 Unsaved = false;
-                FileStatus = "saved " + R.FileName;
-                Plugin.Log.LogInfo("[YieldIcons] saved " + FilePath);
+                FileStatus = "saved " + R.FileName + kept;
+                Plugin.Log.LogInfo("[YieldIcons] saved " + FilePath + kept);
             }
             catch (Exception ex)
             {
@@ -157,13 +183,33 @@ namespace HumankindAssetFramework
 
         internal static void Tick()
         {
+            if (!Allowed && !touched) return;   // switched off in the config and nothing of ours in the game: not even the file is read
             if (!fileRead) ReadFile();
-            if (!Live.Enabled && !touched && !DialogOpen) { dirty = false; return; }   // nothing of ours in the game and nobody looking
+            if (!On && !touched && !DialogOpen) { dirty = false; return; }   // nothing of ours in the game and nobody looking
             frame++;
             if (!dirty && (frame % ReassertFrames) != 0) return;
             if (!FindLayer()) return;   // dirty stays: applied as soon as the layer is there
-            Walk();
-            dirty = false;
+            // dirty goes whatever Walk does: a Walk that throws would otherwise run again every frame. The poll
+            // logs the error once; the dialog says it here. The re-assert tries again 15 frames on.
+            try { Walk(); }
+            catch (Exception ex) { LayerStatus = "stopped by an error, see the BepInEx log: " + ex.Message; statusKey = -1; throw; }
+            finally { dirty = false; }
+        }
+
+        // The game's AnimationManager, without asking for it. Its public Instance getter LOADS the manager when it is
+        // not there yet (the main menu), and this poll runs once a second: the static field behind the getter is
+        // read instead, which is null until the game itself made it.
+        static object Manager()
+        {
+            if (!managerFieldLooked)
+            {
+                managerFieldLooked = true;
+                var t = GameBinding.AnimationManager;
+                managerField = t != null ? AccessTools.Field(t, "instance") : null;
+                if (managerField == null)
+                    Plugin.LogOnceWarning("yieldicons:nomanager", "[YieldIcons] the game's AnimationManager could not be read (a game update?): the yield icons keep the game's own look.");
+            }
+            return managerField?.GetValue(null);
         }
 
         static bool FindLayer()
@@ -174,10 +220,11 @@ namespace HumankindAssetFramework
             if (now < nextFindAt) return false;
             nextFindAt = now + FindEverySeconds;
 
-            var amType = GameBinding.AnimationManager;
-            var mgr = amType != null ? AccessTools.Property(amType, "Instance")?.GetValue(null) : null;
-            if (mgr == null) { LayerStatus = "no game loaded"; return false; }
-            var renderer = GetMember(mgr, "FxComponentRenderer");
+            var mgr = Manager();
+            if (managerField == null) { LayerStatus = "the game's AnimationManager could not be read (a game update?)"; return false; }
+            // No manager, or a manager without its renderer: the main menu and the loading screen. Not a fault.
+            var renderer = mgr != null ? GetMember(mgr, "FxComponentRenderer") : null;
+            if (renderer == null) { LayerStatus = "no game loaded"; return false; }
             if (!(GetMember(renderer, "fxOutputLayers") is Array layers))
             {
                 LayerStatus = "the renderer's list of layers could not be read (a game update?)";
@@ -187,9 +234,10 @@ namespace HumankindAssetFramework
             string where = "the renderer's list";
             foreach (var l in layers)
                 if (l is UnityEngine.Object o && o != null && o.name == R.LayerName) { layer = o; break; }
-            // The list read above is the one the unit layers register in. Should the yields' layer live in another
-            // renderer's list, it is still a loaded object: every fifth try looks among all loaded layers by name.
-            // That walk is slow (every loaded object of the type), which is why it is not the first way.
+            // The list read above is the one the yields' layer registers in (FxComponentFIMS asks the same manager
+            // for its renderer). Should a game update move it, it is still a loaded object: every fifth try looks
+            // among all loaded layers by name. That walk is slow (every loaded object of the type), which is why
+            // it is not the first way, and it runs only with a game loaded.
             if (layer == null && (++findTries % ScanEveryTries) == 0 && GameBinding.FxOutputLayer != null)
             {
                 where = "all loaded layers";
@@ -197,19 +245,22 @@ namespace HumankindAssetFramework
                     if (o != null && o.name == R.LayerName) { layer = o; break; }
             }
             if (layer == null) { LayerStatus = $"the layer '{R.LayerName}' is not loaded yet ({layers.Length} layers)"; return false; }
-            hadLayer = true; layerFoundAt = now; findTries = 0;
-            Plugin.Log.LogInfo($"[YieldIcons] found the layer '{R.LayerName}' in {where}");
+            hadLayer = true; findTries = 0; noMaterialsSince = 0f; statusKey = -1;
+            int id = layer.GetInstanceID();
+            if (id != loggedLayerId) { loggedLayerId = id; Plugin.Log.LogInfo($"[YieldIcons] found the layer '{R.LayerName}' in {where}"); }
             return true;
         }
 
-        // The layer object is gone (the session ended): everything read from it is stale.
+        // The layer object is gone (the session ended) or stayed without materials: everything read from it is stale.
         static void Forget()
         {
             hadLayer = false; layer = null; touched = false;
             slots.Clear();
             if (sheet != null) UnityEngine.Object.Destroy(sheet);
-            sheet = null; sheetBase = null; sheetIcons = 0;
-            LayerStatus = "the layer is gone (no game loaded)";
+            sheet = null; made = false; madeStatus = "";
+            missingMask = 0; statusKey = -1; noMaterialsSince = 0f;
+            SheetStatus = ""; IconLines.Clear(); LeftLines.Clear();
+            LayerStatus = "no game loaded";
         }
 
         static void Walk()
@@ -227,15 +278,26 @@ namespace HumankindAssetFramework
                 foreach (var ro in ros)
                     foreach (var fld in MatFields)
                         if (GetMember(ro, fld) is Material m && m != null && !mats.Contains(m)) mats.Add(m);
-            if (mats.Count == 0) { LayerStatus = "layer found, its materials are not loaded yet"; return; }
+            if (mats.Count == 0)
+            {
+                // The game unloads a layer's materials and keeps the layer object. A layer that stays without them
+                // may be one the game no longer draws (a second load in one process): after a few seconds it is
+                // looked for again, in the renderer's list first.
+                float now = Time.realtimeSinceStartup;
+                if (noMaterialsSince <= 0f) noMaterialsSince = now;
+                LayerStatus = "layer found, its materials are not loaded yet"; statusKey = -1;
+                if (now - noMaterialsSince > LookAgainAfter) { Forget(); LayerStatus = "the layer has no materials: looking for it again"; }
+                return;
+            }
+            noMaterialsSince = 0f;
 
             // keep the game's own values of every material not seen before
-            int missing = 0;
+            int mask = 0;
             foreach (var m in mats)
             {
                 int id = m.GetInstanceID();
                 if (!slots.TryGetValue(id, out var s) || !ReferenceEquals(s.Mat, m)) slots[id] = s = Capture(m);
-                foreach (var own in s.Own) if (own == null) missing++;
+                for (int i = 0; i < s.Own.Length; i++) if (s.Own[i] == null) mask |= 1 << i;
             }
             if (slots.Count > mats.Count)
             {
@@ -243,11 +305,20 @@ namespace HumankindAssetFramework
                 foreach (var kv in slots) if (kv.Value.Mat == null) dead.Add(kv.Key);   // destroyed by the game
                 foreach (var id in dead) slots.Remove(id);
             }
-            LayerStatus = $"layer found, {mats.Count} material(s)" + (missing > 0 ? $", {missing} look propert{(missing == 1 ? "y is" : "ies are")} not on the shader (a game update?)" : "");
+            missingMask = mask;
+            int key = mats.Count * 0x10000 + mask;
+            if (key != statusKey)
+            {
+                statusKey = key;
+                string names = "";
+                for (int i = 0; i < R.Looks.Length; i++) if ((mask & (1 << i)) != 0) names += (names.Length > 0 ? ", " : "") + R.Looks[i].Property;
+                LayerStatus = $"layer found, {mats.Count} material(s)" + (mask != 0 ? "; not on the game's shader (a game update?): " + names : "");
+                if (mask != 0) Plugin.LogOnceWarning("yieldicons:missing:" + mask, "[YieldIcons] not on the layer's shader, so these do nothing: " + names);
+            }
 
-            bool on = Live.Enabled;
+            bool on = On;
             Texture2D ours = on ? EnsureSheet() : null;
-            if (!on) SheetStatus = "off: the game's own icons";
+            if (!on) SheetStatus = Allowed ? "off: the game's own icons" : "switched off in the config file: the game's own icons";
             bool any = false;
             foreach (var m in mats)
             {
@@ -267,7 +338,9 @@ namespace HumankindAssetFramework
             if (m.HasProperty(sheetId))
             {
                 var t = m.GetTexture(sheetId);
-                s.Sheet = t != null && ReferenceEquals(t, sheet) ? sheetBase : t;   // never keep our own sheet as "the game's"
+                // Never keep our own sheet as "the game's". It cannot be on a material not seen before (the game
+                // copies from its assets); should it be, the game's sheet of another material stands in.
+                s.Sheet = t != null && ReferenceEquals(t, sheet) ? GameSheet(out _) : t;
             }
             return s;
         }
@@ -333,30 +406,40 @@ namespace HumankindAssetFramework
 
         static long Area(Texture t) => t != null ? (long)t.width * t.height : 0;
 
-        static Texture GameSheet()
+        // The largest sheet the layer's live materials hold, and the width of the smallest: the game's small
+        // stand-in and its full sheet are on two materials while yields are drawn.
+        static Texture GameSheet(out int smallestWidth)
         {
             Texture best = null;
+            smallestWidth = 0;
             foreach (var s in slots.Values)
-                if (s.Mat != null && s.Sheet != null && Area(s.Sheet) > Area(best)) best = s.Sheet;
+            {
+                if (s.Mat == null || s.Sheet == null) continue;
+                if (Area(s.Sheet) > Area(best)) best = s.Sheet;
+                if (smallestWidth == 0 || s.Sheet.width < smallestWidth) smallestWidth = s.Sheet.width;
+            }
             return best;
         }
 
         // Our sheet for the current settings, or null = the game's own (no icon files, or nothing to make one from yet).
         static Texture2D EnsureSheet()
         {
-            var best = GameSheet();
-            if (best == null) { SheetStatus = "the layer's materials hold no sheet yet"; return sheetIcons > 0 ? sheet : null; }
-            if (best.width < R.FullSheetSize && Time.realtimeSinceStartup - layerFoundAt < WaitForFullSheet)
-            {
-                SheetStatus = $"waiting for the game's full sheet (now {best.width}x{best.height})";
-                return sheetIcons > 0 ? sheet : null;   // the next re-assert looks again
-            }
+            var best = GameSheet(out int smallest);
+            if (best == null) { SheetStatus = "the layer's materials hold no sheet yet"; return sheet; }
             string folder = IconFolderPath();
-            if (!readIconsAgain && ReferenceEquals(best, sheetBase) && sheetScale == Live.SheetScale && string.Equals(folder, sheetFolder, StringComparison.OrdinalIgnoreCase))
-                return sheetIcons > 0 ? sheet : null;
+            bool wanted = R.NeedsBuild(readIconsAgain, made, madeFromWidth, madeFromHeight, madeScale, madeFolder, best.width, best.height, Live.SheetScale, folder);
+            if (!R.IsFullSheet(best.width, smallest))
+            {
+                // Only the stand-in is loaded: the game loads its full sheet when yields come on screen. Nothing is
+                // made from the stand-in (its cells are 8 px); a sheet made earlier stays as it is.
+                SheetStatus = !wanted ? madeStatus
+                    : $"waiting for the game's full sheet (it holds a {best.width}x{best.height} stand-in until yields show on the map)" + (sheet != null ? "; the sheet made before stays until then" : "");
+                return sheet;
+            }
+            if (!wanted) { SheetStatus = madeStatus; return sheet; }
             readIconsAgain = false;
             Build(best, folder);
-            return sheetIcons > 0 ? sheet : null;
+            return sheet;
         }
 
         static List<R.Entry> ReadEntries()
@@ -374,12 +457,13 @@ namespace HumankindAssetFramework
             return list;
         }
 
+        // Makes our sheet from the game's full one, or leaves `sheet` null when there is nothing to place. Every
+        // exit records what it was made from and its Sheet line, so the same inputs are not tried again each walk.
         static void Build(Texture best, string folder)
         {
             IconLines.Clear(); LeftLines.Clear();
-            sheetBase = best; sheetScale = Live.SheetScale; sheetFolder = folder;
-            int icons = 0;
-            Texture2D made = null;
+            made = true; madeFromWidth = best.width; madeFromHeight = best.height; madeScale = Live.SheetScale; madeFolder = folder;
+            Texture2D result = null;
             try
             {
                 var entries = ReadEntries();
@@ -395,7 +479,9 @@ namespace HumankindAssetFramework
                 var placed = R.Place(entries, names, LeftLines);
                 if (placed.Count == 0)
                 {
-                    SheetStatus = Directory.Exists(folder) ? "no icon file in the folder names a yield: the game's own icons" : "the icon folder does not exist yet: the game's own icons";
+                    SheetStatus = !Directory.Exists(folder) ? "the icon folder does not exist yet: the game's own icons"
+                        : names.Count == 0 ? "no PNG file in the icon folder: the game's own icons"
+                        : "no PNG file in the icon folder names a yield or a sheet cell: the game's own icons";
                     return;
                 }
 
@@ -404,6 +490,7 @@ namespace HumankindAssetFramework
                 var px = ReadPixels(best, w, h, linear);
                 if (px == null) { SheetStatus = "the game's sheet could not be copied: the game's own icons"; return; }
 
+                int icons = 0;
                 foreach (var pl in placed)
                 {
                     if (!R.PixelRect(entries[pl.Entry], w, h, out int x, out int y, out int cw, out int ch))
@@ -418,23 +505,18 @@ namespace HumankindAssetFramework
                 }
                 if (icons == 0) { SheetStatus = "no icon file could be used: the game's own icons"; return; }
 
-                // Smaller levels when the game's sheet has them: the icons are a few pixels wide from high above the
-                // map, and a sheet without levels shimmers there (the unit skins' lesson, UniversalInject.Retexture).
-                // Asked of the game's sheet, not assumed. SetPixelData fills the top level; Apply makes the rest.
-                bool mips = best.mipmapCount > 1;
-                made = new Texture2D(w, h, TextureFormat.RGBA32, mips, linear) { name = "HAF_YieldIconSheet" };
-                made.filterMode = best.filterMode; made.wrapMode = best.wrapMode; made.anisoLevel = best.anisoLevel; made.mipMapBias = best.mipMapBias;
-                made.SetPixelData(px, 0);
-                made.Apply(mips, true);
+                // No smaller levels: the game's shader reads the sheet at its full size only (level 0, six taps a
+                // pixel, read from its disassembly), so a chain of them would be memory nothing reads.
+                result = new Texture2D(w, h, TextureFormat.RGBA32, false, linear) { name = "HAF_YieldIconSheet" };
+                result.filterMode = best.filterMode; result.wrapMode = best.wrapMode; result.anisoLevel = best.anisoLevel;
+                result.LoadRawTextureData(px);
+                result.Apply(false, true);
                 SheetStatus = $"{icons} icon(s) of yours on a {w}x{h} sheet (the game's is {best.width}x{best.height})";
-                Plugin.Log.LogInfo($"[YieldIcons] sheet {w}x{h}, {made.mipmapCount} level(s) (the game's: {best.width}x{best.height}, {best.mipmapCount} level(s), {(linear ? "linear" : "sRGB")}) with {icons} icon(s) from {folder}"
-                    + (LeftLines.Count > 0 ? $"; {LeftLines.Count} file(s) not used" : ""));
-                foreach (var l in LeftLines) Plugin.Log.LogWarning("[YieldIcons] not used: " + l);
+                Plugin.Log.LogInfo($"[YieldIcons] sheet {w}x{h} (the game's: {best.width}x{best.height}, {(linear ? "linear" : "sRGB")}) with {icons} icon(s) from {folder}");
             }
             catch (Exception ex)
             {
-                icons = 0;
-                if (made != null) { UnityEngine.Object.Destroy(made); made = null; }
+                if (result != null) { UnityEngine.Object.Destroy(result); result = null; }
                 SheetStatus = "the sheet could not be made: " + ex.Message;
                 Plugin.Log.LogError("[YieldIcons] the sheet could not be made, the game's own icons stay: " + ex);
             }
@@ -442,7 +524,9 @@ namespace HumankindAssetFramework
             {
                 // the old sheet goes whatever happened: this Walk rebinds every material before the frame is drawn
                 if (sheet != null) UnityEngine.Object.Destroy(sheet);
-                sheet = made; sheetIcons = icons;
+                sheet = result;
+                madeStatus = SheetStatus;
+                foreach (var l in LeftLines) Plugin.Log.LogWarning("[YieldIcons] not used: " + l);
             }
         }
 
@@ -505,8 +589,15 @@ namespace HumankindAssetFramework
             try
             {
                 if (layer == null) { ExportStatus = "no game loaded: load a game first"; return; }
-                var best = GameSheet();
+                var best = GameSheet(out int smallest);
                 if (best == null) { ExportStatus = "the game's sheet is not loaded yet"; return; }
+                // The stand-in's cells are 8 px: nothing to paint over. The game loads the full sheet for as long
+                // as yields are drawn, so the way to it is to show them.
+                if (!R.IsFullSheet(best.width, smallest))
+                {
+                    ExportStatus = $"nothing written: the game holds only a {best.width}x{best.height} stand-in of its sheet now. Show the yields on the map, then export again.";
+                    return;
+                }
                 var entries = ReadEntries();
                 if (entries.Count == 0) { ExportStatus = "the sheet's cell table could not be read"; return; }
                 bool linear = IsLinear(best);
@@ -515,22 +606,21 @@ namespace HumankindAssetFramework
                 if (px == null) { ExportStatus = "the game's sheet could not be copied"; return; }
                 string dir = Path.Combine(IconFolderPath(), "game");
                 Directory.CreateDirectory(dir);
-                int n = 0;
+                int n = 0, skipped = 0;
                 for (int i = 0; i < entries.Count; i++)
                 {
-                    if (!R.PixelRect(entries[i], w, h, out int x, out int y, out int cw, out int ch)) continue;
-                    var cell = R.Crop(px, w, h, x, y, cw, ch);
-                    if (cell == null) continue;
+                    byte[] cell = R.PixelRect(entries[i], w, h, out int x, out int y, out int cw, out int ch) ? R.Crop(px, w, h, x, y, cw, ch) : null;
+                    if (cell == null) { skipped++; continue; }
                     WritePng(Path.Combine(dir, R.ExportName(entries, i)), cell, cw, ch, linear);
                     n++;
                 }
                 WritePng(Path.Combine(dir, "_sheet.png"), px, w, h, linear);
-                ExportStatus = $"wrote {n} icon(s) and _sheet.png ({w}x{h}) to {dir}";
+                ExportStatus = $"wrote {n} icon(s) and _sheet.png ({w}x{h}) to {dir}" + (skipped > 0 ? $"; {skipped} cell(s) of the table lie outside the sheet and were left out" : "");
                 Plugin.Log.LogInfo("[YieldIcons] " + ExportStatus);
             }
             catch (Exception ex)
             {
-                ExportStatus = "export failed: " + ex.Message;
+                ExportStatus = "export stopped part way (files written so far stay): " + ex.Message;
                 Plugin.Log.LogError("[YieldIcons] export: " + ex);
             }
         }

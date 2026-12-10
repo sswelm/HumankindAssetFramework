@@ -640,7 +640,11 @@ namespace HumankindAssetFramework
             if (PersistUnitFacing.Value) Poll(FrameCost.FacingPersist, "FacingPersist", pFacingPersist);   // OWN gate — facing is independent of model injection, so turning UniversalInject off must NOT silence it
             if (PropRegisterOn.Value)    Poll(FrameCost.PropRegister,  "PropRegister",  pPropRegister);    // EXPERIMENTAL (opt-in, [Props] PropRegister=false by default)
             if (FormationOverrideOn.Value) Poll(FrameCost.Formation,   "Formation",     pFormation);       // FORMATION axis: retry inject+repoint if the databases weren't up at AnimationLoad
-            if (YieldIconsOn.Value) { YieldIconStyle.DialogOpen = show && YieldIconWindow.Open; Poll(FrameCost.YieldIcons, "YieldIcons", pYieldIcons); }   // YIELD ICONS: one bool test per frame while the restyle is off and its dialog is closed
+            // YIELD ICONS: a few bool tests per frame while the restyle is off and its dialog is closed. Polled with the
+            // config switch off too: a switch flipped while the game runs still has to put the game's own look back.
+            YieldIconStyle.Allowed = YieldIconsOn.Value;
+            YieldIconStyle.DialogOpen = YieldIconsOn.Value && show && YieldIconWindow.Open;
+            Poll(FrameCost.YieldIcons, "YieldIcons", pYieldIcons);
             }
             catch (System.Exception ex)
             {
@@ -660,12 +664,12 @@ namespace HumankindAssetFramework
 
         private void OnGUI()
         {
-            WindowHovered = show && (winRect.Contains(Event.current.mousePosition) || (showUnits && unitsRect.Contains(Event.current.mousePosition)) || YieldIconWindow.Contains(Event.current.mousePosition));
+            WindowHovered = show && (winRect.Contains(Event.current.mousePosition) || (showUnits && unitsRect.Contains(Event.current.mousePosition)) || (YieldIconsOn.Value && YieldIconWindow.Contains(Event.current.mousePosition)));
             if (!show) return;
             // The size is the user's (the corner grip), so it is pinned: GUILayout.Window would otherwise grow the window
             // back to its content on every repaint.
             if (showUnits) DrawUnitsFrame();
-            if (YieldIconWindow.Open) YieldIconWindow.Draw(GUID.GetHashCode() + 2);
+            if (YieldIconWindow.Open && YieldIconsOn.Value) YieldIconWindow.Draw(GUID.GetHashCode() + 2);
             // Fixed width: GUILayout.Window otherwise re-measures width from content every repaint, so the label
             // word-wrap "breathed" while dragging — the verdict text visibly reflowing read as instability.
             winRect = GUILayout.Window(GUID.GetHashCode(), winRect, DrawWindow, "Humankind Asset Framework", GUILayout.Width(520));

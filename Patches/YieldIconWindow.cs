@@ -2,7 +2,7 @@
 //
 // Opened by the "Yield icons" button of the F8 window. It edits YieldIconStyle.Live in place: every change shows on
 // the map at once, and nothing reaches haf_yield_icons.json until Save. The values it starts from are the game's
-// own, read from the live materials.
+// own, read from the live materials; until they are read (no game loaded) the sliders are off.
 
 using System.Collections.Generic;
 using UnityEngine;
@@ -14,10 +14,14 @@ namespace HumankindAssetFramework
     {
         internal static bool Open;
 
-        const float Width = 500f, Height = 660f;
+        const float Width = 560f, Height = 680f;
         static Rect rect = new Rect(600, 60, Width, Height);
         static Vector2 scroll;
         static GUIStyle wrap;
+        // The tooltip of the control under the mouse, as the LAST repaint saw it. GUI.tooltip is empty during the
+        // layout pass and filled during the repaint, so a label drawn only "when there is a tooltip" exists in one
+        // pass and not in the other, and IMGUI throws on every repaint. The label below is drawn in both.
+        static string tip = "";
 
         internal static bool Contains(Vector2 mouse) => Open && rect.Contains(mouse);
 
@@ -54,21 +58,24 @@ namespace HumankindAssetFramework
             GUILayout.Label("Folder: " + YieldIconStyle.IconFolderPath(), wrap);
             GUILayout.Label("One PNG per yield, square, 128 px or larger, transparent round the picture: " + FileList() + ". A yield without a file keeps the game's icon.", wrap);
             if (YieldIconStyle.SheetStatus.Length > 0) GUILayout.Label("Sheet: " + YieldIconStyle.SheetStatus, wrap);
-            foreach (var l in YieldIconStyle.IconLines) GUILayout.Label("  " + l, wrap);
-            if (YieldIconStyle.LeftLines.Count > 0)
+            if (live.Enabled)   // while off, the lines of the last sheet would read as if it were on the map
             {
-                GUI.color = new Color(1f, 0.85f, 0.5f);
-                foreach (var l in YieldIconStyle.LeftLines) GUILayout.Label("  not used - " + l, wrap);
-                GUI.color = normal;
+                foreach (var l in YieldIconStyle.IconLines) GUILayout.Label("  " + l, wrap);
+                if (YieldIconStyle.LeftLines.Count > 0)
+                {
+                    GUI.color = new Color(1f, 0.85f, 0.5f);
+                    foreach (var l in YieldIconStyle.LeftLines) GUILayout.Label("  not used - " + l, wrap);
+                    GUI.color = normal;
+                }
             }
             using (new GUILayout.HorizontalScope())
             {
-                if (GUILayout.Button(new GUIContent("Read the files again", "After you changed or added a PNG."), GUILayout.Width(150))) YieldIconStyle.ReadIconsAgain();
-                if (GUILayout.Button(new GUIContent("Export the game's icons", "Writes every icon of the game's sheet to the folder's 'game' subfolder, to paint over."), GUILayout.Width(170)))
+                if (GUILayout.Button(new GUIContent("Read the files again", "After you changed or added a PNG. Shows on the map when the box above is ticked."), GUILayout.Width(150))) YieldIconStyle.ReadIconsAgain();
+                if (GUILayout.Button(new GUIContent("Export the game's icons", "Writes every icon of the game's sheet to the folder's 'game' subfolder, to paint over. The yields must be showing on the map."), GUILayout.Width(170)))
                     YieldIconStyle.ExportGameIcons();
                 GUILayout.FlexibleSpace();
-                GUILayout.Label("Detail:");
-                int scale = GUILayout.Toolbar(live.SheetScale == 2 ? 1 : 0, ScaleNames, GUILayout.Width(90)) == 1 ? 2 : 1;
+                GUILayout.Label(new GUIContent("Detail:", "2x = 256 px a cell. It shows only with the camera close to the ground; from higher up it is no sharper than 1x."));
+                int scale = GUILayout.Toolbar(live.SheetScale == 2 ? 1 : 0, ScaleNames, GUILayout.Width(80)) == 1 ? 2 : 1;
                 if (scale != live.SheetScale) { live.SheetScale = scale; YieldIconStyle.Changed(); }
             }
             if (YieldIconStyle.ExportStatus.Length > 0) GUILayout.Label(YieldIconStyle.ExportStatus, wrap);
@@ -76,7 +83,10 @@ namespace HumankindAssetFramework
             // ---- the look ----
             GUILayout.Space(6);
             GUILayout.Label("Disc and number", GUI.skin.box, GUILayout.ExpandWidth(true));
-            for (int i = 0; i < R.Looks.Length; i++) LookRow(i, live, normal);
+            string remove = null;
+            for (int i = 0; i < R.Looks.Length; i++) LookRow(i, live, normal, ref remove);
+            // taken out after the rows are drawn: every row draws the same controls in every pass
+            if (remove != null) { live.Look.Remove(remove); YieldIconStyle.Changed(); }
 
             GUILayout.EndScrollView();
 
@@ -84,12 +94,13 @@ namespace HumankindAssetFramework
             {
                 if (GUILayout.Button(new GUIContent("Save", "Writes " + R.FileName + " in BepInEx/config. It is read at every launch."), GUILayout.Width(80))) YieldIconStyle.SaveFile();
                 if (GUILayout.Button(new GUIContent("Back to saved", "Drops what was changed since the last Save."), GUILayout.Width(110))) YieldIconStyle.ReadFile();
-                if (GUILayout.Button(new GUIContent("Game's look", "Takes out every value below. The pictures and the on/off box stay."), GUILayout.Width(100)))
+                if (GUILayout.Button(new GUIContent("Game's look", "Takes out every value above. The pictures and the on/off box stay."), GUILayout.Width(100)))
                 { live.Look.Clear(); YieldIconStyle.Changed(); }
                 GUILayout.FlexibleSpace();
                 if (GUILayout.Button("Close", GUILayout.Width(70))) Open = false;
             }
-            if (!string.IsNullOrEmpty(GUI.tooltip)) GUILayout.Label(GUI.tooltip, wrap);
+            GUILayout.Label(tip, wrap, GUILayout.Height(36));
+            if (Event.current.type == EventType.Repaint) tip = GUI.tooltip ?? "";
             GUI.DragWindow(new Rect(0, 0, 10000, 24));
         }
 
@@ -107,26 +118,34 @@ namespace HumankindAssetFramework
         }
 
         // One look: its name, a slider per number, and "game" to take the value out again. A value that is not set
-        // shows the game's own, in grey.
-        static void LookRow(int i, R.Settings live, Color normal)
+        // shows the game's own, in grey. The sliders work once the game's own values are read (a game is loaded):
+        // a colour or a position is stored whole, and its other numbers must be the game's, not a table's.
+        static void LookRow(int i, R.Settings live, Color normal, ref string remove)
         {
             var def = R.Looks[i];
             bool set = live.Look.TryGetValue(def.Key, out var mine) && mine != null && mine.Length == def.Size;
             var own = YieldIconStyle.OwnValue(i, out bool fromGame);
+            bool missing = YieldIconStyle.Missing(i);
             var cur = new float[def.Size];
             for (int k = 0; k < cur.Length; k++) cur[k] = set ? mine[k] : own[k];
             bool changed = false;
+            bool wasEnabled = GUI.enabled;
+            var grey = new Color(0.75f, 0.75f, 0.75f);
+            string hint = missing ? "The game's shader has no " + def.Property + " (a game update?): this row does nothing."
+                        : !fromGame ? def.Hint + " Load a game to move it: the game's own value is read then. (" + def.Property + ")"
+                        : def.Hint + " (" + def.Property + ")";
 
             using (new GUILayout.HorizontalScope())
             {
-                GUI.color = set ? normal : new Color(0.75f, 0.75f, 0.75f);
-                GUILayout.Label(new GUIContent(def.Label, def.Property + (fromGame ? "" : " (the game's value is not read yet: load a game)")), GUILayout.Width(170));
+                GUI.color = set && !missing ? normal : grey;
+                GUILayout.Label(new GUIContent(def.Label, hint), GUILayout.Width(190));
+                GUI.enabled = wasEnabled && fromGame && !missing;
                 if (def.Kind == R.Kind.Colour)
                 {
                     var box = GUILayoutUtility.GetRect(34, 18, GUILayout.Width(34));
                     GUI.color = new Color(cur[0], cur[1], cur[2], 1f);
                     GUI.DrawTexture(box, Texture2D.whiteTexture);
-                    GUI.color = set ? normal : new Color(0.75f, 0.75f, 0.75f);
+                    GUI.color = set && !missing ? normal : grey;
                     GUILayout.Label(Summary(cur), GUILayout.Width(170));
                 }
                 else if (def.Kind == R.Kind.Number)
@@ -137,19 +156,22 @@ namespace HumankindAssetFramework
                 else GUILayout.Label(Summary(cur), GUILayout.Width(224));
                 GUI.color = normal;
                 GUILayout.FlexibleSpace();
-                if (set && GUILayout.Button(new GUIContent("game", "Back to the game's own value."), GUILayout.Width(50)))
-                { live.Look.Remove(def.Key); YieldIconStyle.Changed(); return; }
+                GUI.enabled = wasEnabled && set;
+                if (GUILayout.Button(new GUIContent("game", "Back to the game's own value."), GUILayout.Width(50))) remove = def.Key;
+                GUI.enabled = wasEnabled;
             }
             if (def.Kind != R.Kind.Number)
                 using (new GUILayout.HorizontalScope())
                 {
                     GUILayout.Space(24);
+                    GUI.enabled = wasEnabled && fromGame && !missing;
                     var names = def.Kind == R.Kind.Colour ? Channel : Axis;
                     for (int k = 0; k < cur.Length; k++)
                     {
                         GUILayout.Label(names[k], GUILayout.Width(14));
-                        changed |= Slide(ref cur[k], def, def.Kind == R.Kind.Colour ? 92 : 170);
+                        changed |= Slide(ref cur[k], def, def.Kind == R.Kind.Colour ? 88 : 170);
                     }
+                    GUI.enabled = wasEnabled;
                 }
             if (changed) { live.Look[def.Key] = cur; YieldIconStyle.Changed(); }
         }
