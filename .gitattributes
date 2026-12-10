@@ -1,3 +1,5 @@
 # Bash gates must stay runnable in Windows clones.
 *.sh text eol=lf
+# A compiled asset bundle (HAF's yield icon shader): never a text file.
+*.bundle binary
 tools/git-hooks/* text eol=lf

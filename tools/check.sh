@@ -300,6 +300,14 @@ parity_step run_lane "blender oracle tests (the recorded Blender oracle: keyed b
 push_step run_lane "docs guard (links + notes convention)" bash "$ROOT/tools/check-docs.sh"
 push_step run_lane "parity preflight tests (LEFT population and fail-closed texture-search query)" python "$ROOT/Tests/test_parity_preflight.py"
 
+# 3a) yield shader stamp — HAF's yield icon shader reaches the game as a bundle a Unity editor compiled
+#     (Patches/Resources/haf_yield_icons.bundle, tools/yield_shader_build.sh --write). The push starts no Unity for it,
+#     so a source edit that was never built would ship the old programs beside the new source, in silence. The stamp
+#     holds what the last build was made from and what it made; a difference FAILS here (not a SKIP: the remedy is one
+#     command). Its drill plants the three differences on a copy.
+push_step run_lane "yield shader stamp (the bundle the plugin carries was built from the shader source as it is)" bash "$ROOT/tools/check-yield-shader-stamp.sh"
+push_step run_lane "yield shader stamp drill (a changed source, a changed bundle and a missing stamp are each refused, on a copy)" bash "$ROOT/tools/check-yield-shader-stamp.sh" --self-test
+
 # 3b) binding-catalog SURFACE — bindcheck proves the catalog RESOLVES against the game; this proves it COVERS the code.
 #     Pure source analysis (no game DLLs), so it belongs in the fast gate; bindcheck stays on the game-update trigger.
 push_step run_lane "binding catalog surface (every by-name site catalogued)" bash "$ROOT/tools/check-catalog.sh"

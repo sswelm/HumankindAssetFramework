@@ -1,0 +1,10 @@
+// Drill only: writes plain words into the particle texture, the way the game's kernels fill theirs.
+#pragma kernel Fill
+RWTexture2D<uint> _Out;
+StructuredBuffer<uint> _In;
+int _Width;
+[numthreads(8, 8, 1)]
+void Fill(uint3 id : SV_DispatchThreadID)
+{
+    _Out[id.xy] = _In[id.y * (uint)_Width + id.x];
+}

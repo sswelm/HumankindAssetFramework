@@ -39,6 +39,13 @@
     </AssemblyAttribute>
   </ItemGroup>
 
+  <!-- HAF's yield icon shader, compiled by a Unity editor (tools/yield_shader_build.sh) from shaders/HafYieldIcons.*:
+       a game cannot compile a shader. Carried in the DLL so the plugin stays the files it was (Patches/YieldIconShader.cs
+       reads it; tools/check-yield-shader-stamp.sh holds it to the source). -->
+  <ItemGroup>
+    <EmbeddedResource Include="Patches\Resources\haf_yield_icons.bundle" LogicalName="haf_yield_icons.bundle" Condition="Exists('Patches\Resources\haf_yield_icons.bundle')" />
+  </ItemGroup>
+
   <!-- baker/ is the Unity *editor* mesh baker (needs UnityEditor); it ships in the mod, not this plugin. -->
   <ItemGroup>
     <Compile Remove="baker\**\*.cs" />

@@ -51,12 +51,12 @@ namespace HumankindAssetFramework.Tests
             var words = Pack(SlotType, amounts, 0xA5);
             int changed = C.Recode(words, 1, Base, 5);
             Assert.Equal(3, changed);
-            Assert.Equal((Base + 0 * 5 + 2, C.SizeAmount), Slot(words, 0, 0));   // food 3
+            Assert.Equal((Base + 0 * 5 + 2, C.Mark), Slot(words, 0, 0));   // food 3
             Assert.Equal((1, 0), Slot(words, 0, 1));                             // no industry: no particle, untouched
             Assert.Equal((2, 7), Slot(words, 0, 2));                             // money 7: the game's icon and number
-            Assert.Equal((Base + 3 * 5 + 0, C.SizeAmount), Slot(words, 0, 3));   // science 1
+            Assert.Equal((Base + 3 * 5 + 0, C.Mark), Slot(words, 0, 3));   // science 1
             Assert.Equal((5, -2), Slot(words, 0, 4));                            // a loss keeps its number
-            Assert.Equal((Base + 6 * 5 + 4, C.SizeAmount), Slot(words, 0, 5));   // faith 5
+            Assert.Equal((Base + 6 * 5 + 4, C.Mark), Slot(words, 0, 5));   // faith 5
             Assert.Equal((4, 6), Slot(words, 0, 6));                             // influence 6
             Assert.Equal(0xA5u, (uint)words[3] & 0xFFFFu);                       // the flags, and nothing else in that half
         }
@@ -75,7 +75,7 @@ namespace HumankindAssetFramework.Tests
             {
                 int amount = slot + 1;
                 var got = Slot(words, 0, slot);
-                if (amount <= Math.Min(max, 5)) Assert.Equal((C.ClusterType(Base, SlotType[slot], amount), C.SizeAmount), got);
+                if (amount <= Math.Min(max, 5)) Assert.Equal((C.ClusterType(Base, SlotType[slot], amount), C.Mark), got);
                 else Assert.Equal((SlotType[slot], amount), got);
             }
         }
@@ -111,7 +111,7 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(5, C.Recode(arr, 50, Base, 5));
             for (int t = 0; t < 50; t++)
             {
-                if (t % 10 == 9) { Assert.Equal((C.ClusterType(Base, 0, 2), C.SizeAmount), Slot(arr, t, 0)); Assert.Equal(0xFFu, (uint)arr[t * 4 + 3] & 0xFFFFu); }
+                if (t % 10 == 9) { Assert.Equal((C.ClusterType(Base, 0, 2), C.Mark), Slot(arr, t, 0)); Assert.Equal(0xFFu, (uint)arr[t * 4 + 3] & 0xFFFFu); }
                 else Assert.Equal(none, arr.Skip(t * 4).Take(4).ToArray());
             }
         }
@@ -128,7 +128,7 @@ namespace HumankindAssetFramework.Tests
 
         [Theory]
         [InlineData(6, 5)]    // fewer own rows than there are yields
-        [InlineData(30, 5)]   // 30 + 35 types do not fit in 6 bits
+        [InlineData(23, 5)]   // 23 + 42 types do not fit in 6 bits
         [InlineData(14, 0)]   // nothing asked
         public void Nothing_is_recoded_when_the_table_or_the_limit_cannot_be_right(int baseTypes, int max)
         {
@@ -157,24 +157,32 @@ namespace HumankindAssetFramework.Tests
                     Assert.True(types.Add(C.ClusterType(Base, y, n)));
                     Assert.True(cells.Add(C.Cell(y, n)));
                 }
-            Assert.Equal(C.TypeCount, types.Count);
+            Assert.Equal(C.ClusterCells, types.Count);
+            Assert.Equal(35, C.ClusterCells);
             Assert.Equal(Base, types.Min());
             Assert.Equal(Base + 34, types.Max());
             Assert.True(types.Max() < C.TypeLimit);
             Assert.Equal(Enumerable.Range(0, 35), cells.OrderBy(c => c));
-            // 29 own rows is the most that leaves room: the largest type is then 63
+            // 22 own rows is the most that leaves room for the 35 clusters and the 7 large icons: the largest
+            // cluster type is then 56 (and the largest of all 63, Tests/YieldShaderRulesTests.cs)
             var edge = Pack(SlotType, new[] { 0, 0, 0, 0, 0, 5, 0 }, 0);
-            Assert.Equal(1, C.Recode(edge, 1, 29, 5));
-            Assert.Equal((63, C.SizeAmount), Slot(edge, 0, 5));
+            Assert.Equal(1, C.Recode(edge, 1, 22, 5));
+            Assert.Equal((56, C.Mark), Slot(edge, 0, 5));
         }
 
         [Fact]
-        public void The_size_amount_gives_the_kernels_largest_particle_and_lies_above_every_limit()
+        public void The_mark_gives_the_kernels_largest_particle_and_lies_above_every_limit()
         {
-            // the kernel: 1.6 * (1 - exp(-1.038741 * |amount|)), stored in 1/262.14 steps
-            double size = 1.6 * (1 - Math.Exp(-1.038741 * C.SizeAmount));
-            Assert.Equal(Math.Round(1.6 * 262.14), Math.Round(size * 262.14));
-            Assert.True(C.SizeAmount > C.MaxCount);   // or a recoded slot would be recoded again
+            // the kernel: 1.6 * (1 - 2^(-1.038741 * |amount|)), the disassembly's "exp" being a power of TWO, stored as
+            // round(size * 262.14). The game's icon program holds the same rule's value for an amount of 1 as a
+            // constant, 0.821196, which settles the base.
+            double Code(int amount) => Math.Round(1.6 * (1 - Math.Pow(2, -1.038741 * amount)) * 262.14);
+            Assert.Equal(0.821196, 1.6 * (1 - Math.Pow(2, -1.038741)), 5);
+            Assert.Equal(419, Code(C.Mark));
+            Assert.Equal(Math.Round(1.6 * 262.14), Code(C.Mark));
+            Assert.Equal(215, Code(1));      // an amount of 1 is about half the largest
+            Assert.Equal(408, Code(5));
+            Assert.True(C.Mark > C.MaxCount);   // or a recoded slot would be recoded again
         }
 
         [Fact]
@@ -481,7 +489,7 @@ namespace HumankindAssetFramework.Tests
             Assert.True(one > 1000);
             for (int y = 0; y < C.Yields; y++)
                 for (int n = 1; n <= C.MaxCount; n++) Assert.Equal(one * n, Opaque(sheet, C.Cell(y, n)));
-            // the band between cells and the unused 36th cell: untouched
+            // the band between cells and the cells past the last one: untouched
             var inCell = new bool[C.SheetPx * C.SheetPx];
             for (int cell = 0; cell < C.TypeCount; cell++)
             {
@@ -517,6 +525,11 @@ namespace HumankindAssetFramework.Tests
             Assert.NotEqual(key, C.SheetKey(new C.Settings { Spread = 1f }, 3));
             Assert.NotEqual(key, C.SheetKey(new C.Settings { Spread = C.DefaultSpread + 0.0004f }, 3));   // the file holds four decimals
             Assert.NotEqual(key, C.SheetKey(new C.Settings { Outline = 0f }, 3));
+            Assert.Equal(key, C.SheetKey(new C.Settings { BigSize = 0.6f }, 3));      // the large icons are painted only for HAF's shader
+            string shaderKey = C.SheetKey(new C.Settings { Shader = true }, 3);
+            Assert.NotEqual(key, shaderKey);
+            Assert.NotEqual(shaderKey, C.SheetKey(new C.Settings { Shader = true, BigSize = 0.6f }, 3));
+            Assert.Equal(shaderKey, C.SheetKey(new C.Settings { Shader = true, Stand = 0.3f, NumberSize = 0.5f }, 3));   // the shader's own values: not painted
             Assert.NotEqual(key, C.SheetKey(a, 4));   // other pictures
             // an icon size that gives the same pixels paints the same sheet
             Assert.Equal(key, C.SheetKey(new C.Settings { IconSize = C.DefaultIconSize + 0.0005f }, 3));
