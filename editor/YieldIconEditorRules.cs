@@ -11,7 +11,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Security.Cryptography;
 using HumankindAssetFramework;
 using K = HumankindAssetFramework.YieldClusterRules;
 using R = HumankindAssetFramework.YieldIconRules;
@@ -145,24 +144,20 @@ internal static class YieldIconEditorRules
 
     // ---- the file on disk ----
 
-    internal const string NoFile = "(no file)";
+    // The file's version is the game's rule too (its dialog keeps a file the editor saved in between): YieldIconFile.
+    internal const string NoFile = YieldIconFile.NoFile;
+    internal static string Version(string path) => YieldIconFile.Version(path);
 
     /// <summary>
-    /// What the file is now, to tell whether it is still the one the window read: its bytes' SHA-256, NoFile, or the
-    /// reason it could not be read (two unreadable states are equal only when the reason is).
+    /// The width of one preview square so that <paramref name="count"/> of them, <paramref name="gap"/> apart and
+    /// from the edges, fit in a row of this width: never wider than <paramref name="most"/>, and never dropped. A
+    /// narrow window shows smaller squares; the last one is the single icon with its number.
     /// </summary>
-    internal static string Version(string path)
+    internal static float PreviewCellSize(float rowWidth, int count, float most, float gap)
     {
-        try
-        {
-            if (!File.Exists(path)) return NoFile;
-            using (var sha = SHA256.Create())
-                return BitConverter.ToString(sha.ComputeHash(File.ReadAllBytes(path))).Replace("-", "");
-        }
-        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is NotSupportedException)
-        {
-            return "(unreadable: " + ex.Message + ")";
-        }
+        if (count < 1) return most;
+        float fit = (rowWidth - gap) / count - gap;
+        return fit >= most ? most : fit < 1f ? 1f : fit;
     }
 
     /// <summary>The settings as their own object: what was loaded stays what was loaded while the window's copy is edited.</summary>

@@ -33,7 +33,7 @@ ours_dir() {
   [[ "$name" =~ ^haf-(animationlab|backup-dedup|bake_commit|bake-kernels|blender-exit|buffer-hook|check-docs|decimate|definition-caches|deploy|editor-compile|fbx|fbx-model|gate|glb-reader|glb-writer|goldens|max-unity|native-build|native-kernels|parity-row|parity-stamp|prep|probe-perf|reader-gates|registry-engine|rig-import|riganim|tech-all|tga|unit-table|vehicle-generate|vehicle-probe|yieldcluster|yieldshader|yield-editor|vehicle_source_guard|vehiclelab-filter|vehiclelab-save|vehiclelab-stale|vehiclerig|workshop-compact|workshop-golden|workshop-ticks)\.[A-Za-z0-9]{10}$ ]] ||
   [[ "$name" =~ ^haf-riganim-connected\.[A-Za-z0-9]{8}$ ]] ||
   [[ "$name" =~ ^haf-(gate-test|oracle|oracle-sh|sweep-test|fbx-verdict|missing-mono|techall-test)-[a-z0-9_]{8}$ ]] ||
-  [[ "$name" =~ ^haf-(deploy-inproc|export-evidence|fbxdoor|fbxmat|gitstamp|glbreader|loader|glbwriter|image-parity|gltf|material-evidence|loosefile|source-guard|names|parity-selftest|techall-drill)-[[:xdigit:]]{32}$ ]] ||
+  [[ "$name" =~ ^haf-(deploy-inproc|export-evidence|fbxdoor|fbxmat|gitstamp|glbreader|loader|glbwriter|image-parity|gltf|material-evidence|loosefile|source-guard|names|parity-selftest|techall-drill|yield-editor|yield-settings|yield-style)-[[:xdigit:]]{32}$ ]] ||
   [[ "$name" =~ ^haf_checkedreplace_[[:xdigit:]]{32}$ ]]
 }
 

@@ -30,20 +30,46 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     number is laid over the single icon where the shader writes it (`NumberPlace`), scaled by area where the
     shader samples: an edge can differ by a shade. It does not show the map, a size on a tile, or icons standing.
     The game's disc and number have no preview at all: the game's shader draws them.
-  - **Checked.** 36 unit cases for the window's pure half and the one-source guard;
-    `tools/yield_icons_editor_unity_drill.sh` drives the real window in a temporary Unity project (35 checks),
-    with every saved file read back by the plugin's build of the rules. Twenty planted faults were each caught by a
-    named test or row: twelve in the pure half by the unit tests, eight in the window by the drill (a Save that
-    never asks, no backup, a reload over unsaved changes, a config folder made where none was, a picture replaced
-    without a yes or not copied, the preview of the wrong yield, a version not followed after the window's own Save).
-    The last one was not held by any row until the list of plants was written; two rows hold it now.
+  - **Checked.** 46 unit cases for the window's pure half and the one-source guard;
+    `tools/yield_icons_editor_unity_drill.sh` drives the real window in a temporary Unity project (43 checks),
+    with every saved file read back by the plugin's build of the rules. Twenty-nine planted faults were each caught
+    by a named test or row (a Save that never asks, no backup, a reload over unsaved changes, a config folder made
+    where none was, a picture replaced without a yes or not copied, the preview of the wrong yield, a version not
+    followed after the window's own Save, among them). Two of them had no row until the list of plants was
+    written: the version after the window's own Save, and a backup replaced by the second Save after a file with a
+    wrong entry.
+  - **What the review of #363 found** (one reader, against the code, nothing run). No corrupting defect; eight
+    gaps, all closed before the merge:
+    - *Unsaved changes vanished without a word* when Unity built the window anew (a script compile, Play mode) or
+      it was closed. Their text is carried over now, and closing asks.
+    - ***Show** and **Choose…** made the game's config folder when it was missing*; after that the red box was
+      gone and Save wrote a file no game reads, reporting "Saved". The first version's claim "a missing config
+      folder is not made" held for Save only. None of the three makes it now, and the window is drawn in that
+      state by the drill.
+    - *At its own minimum width the preview dropped its last square*, the single icon with its number. The squares
+      get smaller now; none is dropped.
+    - *A folder picked with **Browse…** could be put back* by the text field when it still had the keyboard.
+    - *The protection against the other writer was one-sided.* The game's dialog wrote over a file the editor had
+      saved, with no backup. It keeps that file as `.bak` now and says so (it has no question to ask in the middle
+      of a game). A plugin change: `YieldIconFile.Version` is the one rule both dialogs use.
+    - *Save read its own file back* and trusted the read: a file held by a scanner at that moment would have shown
+      the defaults as "saved". The window takes the version of what it wrote from the text it wrote
+      (`VersionOfText`, tested against the file's bytes, also for text that is not ASCII).
+    - *Drill rows weaker than their names*: "the settings file is untouched" checked a flag, not the file; the
+      unreadable-file path was not driven. Both are now.
+    - *Small*: a file value outside a slider showed at its end stop without a word (the label says the value
+      now); the preview's amount field kept a number the preview did not show; the question before a Save over
+      another writer did not say an older `.bak` is replaced; `tools/check-catalog.sh` no longer saw the three
+      moved files (it reads the linked files from the project now); the temp sweep did not know the new test
+      folders.
   - **What looking at the window found.** The drill can save a picture of the window as the editor drew it
     (`--picture`). The first one showed the preview below the window's edge and an empty preview after new
     pictures were read: the wait meant for a dragged slider also held back everything else. The three parts fold
     now, a picture row is one line, and the preview waits only while a slider is held.
   - **Not checked.** No button was clicked by the drill (the file dialogs behind **Choose…** and **Browse…**), no
-    slider or colour field moved by a mouse (so the preview's wait during a drag has never run), and the window
-    has not been used by a person yet.
+    slider or colour field moved by a mouse (so the preview's wait during a drag has never run), the
+    question Unity asks when the window is closed with unsaved changes has not been seen, and the window has not
+    been used by a person yet.
   - **The three steps below ran in the game on 2026-12-10** (one session, one map; the user's screenshots and the
     BepInEx log). Their entries said "NOT yet seen in the game" until then; what the run showed and what it did
     not is in [docs/Yield-Icons.md](docs/Yield-Icons.md) under each step's status.

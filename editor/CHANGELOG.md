@@ -13,7 +13,9 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   game reads the file at launch; in a running game press **Back to saved** in its dialog. Needs the HAF plugin of
   2026-12-10 or later in the game. Three files of the plugin's yield rules now live in this package
   (`YieldIconRules.cs`, `YieldClusterRules.cs`, `YieldIconFile.cs`): the plugin and the window compile the same
-  source. Guide: [Yield icons](https://sswelm.github.io/HumankindAssetFramework/Yield-Icons#in-the-unity-editor).
+  source. Unsaved changes survive a script compile, and closing the window asks. The game's dialog and this window
+  each keep a file the other saved in between as `.bak` (the game's side needs the plugin built from this change).
+  Guide: [Yield icons](https://sswelm.github.io/HumankindAssetFramework/Yield-Icons#in-the-unity-editor).
 - **The newest features' joints are now in the unit suite** (2026-12-10, critical review 7, which removed one line at each
   of five places and saw every test and the push gate stay green). Nothing changes in use; each place now fails a test:
   - *The direct FBX import (#355)*: a Generate on a small static .fbx (two cubes, one turned) must write Blender 5.1's own

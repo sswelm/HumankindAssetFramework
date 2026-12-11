@@ -68,15 +68,55 @@ public class YieldIconEditorWindow : EditorWindow
     [MenuItem("Tools/HAF/Yield Icons")]
     static void Open() => GetWindow<YieldIconEditorWindow>("Yield Icons").minSize = new Vector2(560, 480);
 
-    internal static string ConfigDir => ConfigDirImpl() ?? "";
+    // ModelRegistry.ConfigDir looks the game up anew at every call (EditorPrefs, then Steam's library files), and a
+    // draw asks several times: the answer is kept for a second. Another seam (a drill's) is another answer at once.
+    static Func<string> configFrom;
+    static string configDir = "";
+    static double configAt;
+    internal static string ConfigDir
+    {
+        get
+        {
+            double now = EditorApplication.timeSinceStartup;
+            if (!ReferenceEquals(configFrom, ConfigDirImpl) || now - configAt > 1.0 || now < configAt)
+            { configFrom = ConfigDirImpl; configDir = ConfigDirImpl() ?? ""; configAt = now; }
+            return configDir;
+        }
+    }
+    internal static bool ConfigFound => Directory.Exists(ConfigDir);
     internal static string FilePath => Path.Combine(ConfigDir, R.FileName);
     internal string IconFolder => R.IconFolderPath(ConfigDir, live.IconFolder);
     internal bool Dirty => !E.Same(live, loaded);
 
-    void OnEnable() { Reload(); }
+    // Unsaved changes outlive what makes Unity build this window anew (a script compile, entering Play mode): the
+    // settings object is not something Unity carries over, so their text is. Closing the window asks (SaveChanges).
+    [SerializeField] string keptJson = "";
+    [SerializeField] string keptVersion = "";
+
+    void OnEnable()
+    {
+        saveChangesMessage = "The Yield Icons window has changes that are not saved to " + R.FileName + ".";
+        Reload();
+        if (string.IsNullOrEmpty(keptJson)) return;
+        live = R.Parse(keptJson, null);
+        // The kept changes were made over the file as it was then. If it changed meanwhile, the window still
+        // stands on the old one: it says so, and Save asks before writing over the new one.
+        if (fileVersion != keptVersion) { changedOutside = true; fileVersion = keptVersion; }
+        keptJson = "";
+        hasUnsavedChanges = Dirty;
+        if (Dirty) status = "Your unsaved changes were kept across the editor's reload.";
+        ReadPictures();                                 // the icon folder is one of the settings
+    }
+
+    public override void SaveChanges()
+    {
+        if (Save()) base.SaveChanges();   // a Save that did not go through leaves the window open, with its reason
+    }
 
     void OnDisable()
     {
+        keptJson = Dirty ? R.ToJson(live) : "";
+        keptVersion = fileVersion;
         foreach (var t in thumbs) if (t != null) DestroyImmediate(t);
         for (int i = 0; i < thumbs.Length; i++) thumbs[i] = null;
         ClearPreview();
@@ -110,6 +150,7 @@ public class YieldIconEditorWindow : EditorWindow
         if (read.Error != null) Debug.LogError("[YieldIcons] " + R.FileName + " could not be read: " + read.Error);
         changedOutside = false;
         status = "";
+        hasUnsavedChanges = false;
         ReadPictures();
     }
 
@@ -124,7 +165,7 @@ public class YieldIconEditorWindow : EditorWindow
         bool other = E.Version(path) != fileVersion;
         if (other && !ConfirmImpl("Yield Icons",
                 R.FileName + " changed since this window read it (saved in the game, or edited by hand).\n\n" +
-                "Write this window's settings over it? The file as it is now is kept as " + R.FileName + ".bak."))
+                "Write this window's settings over it? The file as it is now is kept as " + R.FileName + ".bak (in place of an older .bak)."))
         {
             status = "NOT saved: " + R.FileName + " changed since this window read it. Reload shows what it holds now (your changes here are lost then).";
             return false;
@@ -133,8 +174,15 @@ public class YieldIconEditorWindow : EditorWindow
         {
             // A file read with something left out is kept beside the new one, as the game's dialog keeps it; so is
             // another writer's file this Save goes over.
-            bool kept = YieldIconFile.Save(path, R.ToJson(live), keepOriginal || other);
-            Reload();
+            string json = R.ToJson(live);
+            bool kept = YieldIconFile.Save(path, json, keepOriginal || other);
+            // What was written is what the window holds: nothing is read back. A read that failed at this moment
+            // (a scanner holding the new file) would show the defaults as "saved".
+            loaded = E.Copy(live);
+            fileVersion = YieldIconFile.VersionOfText(json);
+            keepOriginal = false; changedOutside = false; hasUnsavedChanges = false;
+            problems.Clear();
+            fileStatus = "saved " + R.FileName;
             status = "Saved " + R.FileName + (kept ? "; the file as it was is " + R.FileName + ".bak" : "") +
                      ". The game reads it at launch; in a running game press Back to saved in F8 > Yield icons.";
             Debug.Log("[YieldIcons] saved " + path);
@@ -192,6 +240,9 @@ public class YieldIconEditorWindow : EditorWindow
     internal bool SetPicture(int type, string source, bool replace)
     {
         if (type < 0 || type >= K.Yields || string.IsNullOrEmpty(source)) return false;
+        // Never a folder where the game's config should be: one made here would look like the game's from then on,
+        // and Save would write a file no game reads.
+        if (!ConfigFound) { status = "Not copied: the game's BepInEx/config folder was not found (" + ConfigDir + ")."; return false; }
         try
         {
             string folder = IconFolder, target = Path.Combine(folder, K.TypeNames[type] + ".png");
@@ -265,6 +316,7 @@ public class YieldIconEditorWindow : EditorWindow
     void OnGUI()
     {
         string dir = ConfigDir;
+        if (Event.current.type == EventType.Layout) hasUnsavedChanges = Dirty;
         EditorGUILayout.HelpBox(
             "How the map's tile yield icons are drawn. Saves " + R.FileName + " in the game's BepInEx/config, the file the game's own " +
             "dialog (F8 > Yield icons) saves. The game reads it at launch; in a running game press Back to saved in that dialog.", MessageType.Info);
@@ -321,11 +373,16 @@ public class YieldIconEditorWindow : EditorWindow
         if (GUILayout.Button("Browse…", GUILayout.Width(70)))
         {
             string picked = EditorUtility.OpenFolderPanel("The folder with the yield pictures", IconFolder, "");
-            if (!string.IsNullOrEmpty(picked)) folder = E.FolderSetting(ConfigDir, picked);
+            // the field may still be in edit mode: left there, it would put its old text back when it loses focus
+            if (!string.IsNullOrEmpty(picked)) { GUI.FocusControl(null); folder = E.FolderSetting(ConfigDir, picked); }
         }
         if (GUILayout.Button(new GUIContent("Show", "Open the folder in the file explorer."), GUILayout.Width(50)))
         {
-            try { Directory.CreateDirectory(IconFolder); EditorUtility.RevealInFinder(IconFolder); }
+            try
+            {
+                if (!ConfigFound) status = "Nothing to show: the game's BepInEx/config folder was not found (" + ConfigDir + ").";
+                else { Directory.CreateDirectory(IconFolder); EditorUtility.RevealInFinder(IconFolder); }
+            }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is NotSupportedException) { status = "The folder could not be opened: " + ex.Message; }
         }
         EditorGUILayout.EndHorizontal();
@@ -415,8 +472,9 @@ public class YieldIconEditorWindow : EditorWindow
         GUILayout.FlexibleSpace();
         using (new EditorGUI.DisabledScope(!c.Shader))
         {
-            GUILayout.Label(new GUIContent("Amount", "The larger amount written over the single icon."), GUILayout.Width(52));
-            previewAmount = Mathf.Clamp(EditorGUILayout.IntField(previewAmount, GUILayout.Width(50)), 1, K.Mark - 1);
+            GUILayout.Label(new GUIContent("Amount", "The larger amount written over the single icon: above \"Up to\" (a smaller one is a cluster), up to " + (K.Mark - 1) + "."), GUILayout.Width(52));
+            // held to what the single icon can show, so the field never says another number than the preview
+            previewAmount = E.PreviewAmount(EditorGUILayout.DelayedIntField(E.PreviewAmount(previewAmount, c.Max), GUILayout.Width(50)), c.Max);
         }
         EditorGUILayout.EndHorizontal();
 
@@ -431,13 +489,14 @@ public class YieldIconEditorWindow : EditorWindow
             else Repaint();
         }
 
-        const float size = 92f;
-        var row = GUILayoutUtility.GetRect(10, size + 8, GUILayout.ExpandWidth(true));
+        const float most = 92f, gap = 4f;
+        var row = GUILayoutUtility.GetRect(10, most + 2 * gap, GUILayout.ExpandWidth(true));
         EditorGUI.DrawRect(row, GroundColours[ground]);
+        // every square is drawn, smaller in a narrow window: the last one is the single icon with its number
+        float size = E.PreviewCellSize(row.width, preview.Count, most, gap);
         for (int i = 0; i < preview.Count; i++)
         {
-            var at = new Rect(row.x + 4 + i * (size + 4), row.y + 4, size, size);
-            if (at.xMax > row.xMax) break;
+            var at = new Rect(row.x + gap + i * (size + gap), row.y + gap + (most - size) / 2, size, size);
             if (preview[i] != null) GUI.DrawTexture(at, preview[i], ScaleMode.ScaleToFit, true);
         }
         if (previewNote.Length > 0) EditorGUILayout.LabelField(previewNote, EditorStyles.wordWrappedMiniLabel);
@@ -450,6 +509,8 @@ public class YieldIconEditorWindow : EditorWindow
     static float Slide(string label, string hint, float value, float min, float max)
     {
         float shown = Mathf.Clamp(value, min, max);
+        // ... and is said, so the slider at its end stop is not taken for the value in use
+        if (shown != value) { label += " (" + R.Text(value) + " in the file)"; hint = "The file holds " + R.Text(value) + ", outside this slider: it is used as it is until the slider is moved. " + hint; }
         float v = EditorGUILayout.Slider(new GUIContent(label, hint), shown, min, max);
         return Mathf.Abs(v - shown) > (max - min) * 0.0005f ? v : value;
     }

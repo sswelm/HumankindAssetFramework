@@ -63,9 +63,18 @@ Unity project it is opened in.
 - **Disc and number** have no preview: the game's own shader draws them. A row is ticked to set its value and
   unticked to keep the game's. The value beside an unticked row is the game's as read from its files in December
   2026; the game's dialog reads it from the running game.
-- **When the game saved in between.** Both dialogs can be open. Coming back to the editor window after a Save in
-  the game shows the new file. If the window has unsaved changes of its own it says so, **Save** asks before
-  writing over the game's Save, and the file it writes over is kept as `haf_yield_icons.json.bak`.
+- **When the other dialog saved in between.** Both dialogs can be open, and neither loses the other's Save.
+  Coming back to the editor window after a Save in the game shows the new file. If the window has unsaved changes
+  of its own it says so, **Save** asks before writing over the game's Save, and the file it writes over is kept as
+  `haf_yield_icons.json.bak`. The game's dialog has no question to ask in the middle of a game: when the editor
+  saved since the game's dialog read the file, a **Save** in the game writes over it, keeps the editor's file as
+  `.bak` and says so in its **File** line. To take over the editor's file in the game, press **Back to saved**
+  there first. There is one `.bak`: a newer one takes the place of an older one.
+- **Unsaved changes are not dropped behind your back.** They are still there after the editor compiled scripts
+  or entered Play mode, and closing the window with unsaved changes asks.
+- **No folder is made where the game's config folder should be.** When that folder is not found the window says
+  so, and neither **Save** nor **Choose…** nor **Show** makes one: a folder made here would be saved into as if
+  it were the game's. The Model Factory has the field that says where it is.
 
 What the window holds a value to, what it writes and how it reads a file with a wrong entry are the game's rules
 to the letter: `YieldIconRules.cs`, `YieldClusterRules.cs` and `YieldIconFile.cs` are one source, compiled into the
@@ -261,7 +270,8 @@ A look that is not in the file keeps the game's own value. An entry that is wron
 three numbers for a colour) is left out; a number outside what the file may hold is held to the limit and used.
 Both are named in the BepInEx log and in the dialog's **File** line, and the rest of the file is used. **Save**
 writes only what was understood, so after such a read it first keeps the file as it was as
-`haf_yield_icons.json.bak`.
+`haf_yield_icons.json.bak`. It keeps the file the same way when somebody else saved it since the dialog read it
+([the editor's window](#in-the-unity-editor), or an edit by hand).
 
 Save finishes writing a temporary file before replacing the settings. A failed write leaves the saved settings and
 any earlier backup intact. Unmarked files must be valid UTF-8; invalid encoding is reported instead of silently

@@ -312,6 +312,46 @@ namespace HumankindAssetFramework.Tests
             }
         }
 
+        // The window does not read its own Save back: it takes the version of what it wrote from the text.
+        [Theory]
+        [InlineData("{\"enabled\":true}")]
+        [InlineData("{\n  \"iconFolder\": \"caf\u00e9 \u6f22\"\n}")]   // not ASCII: the bytes on disk are UTF-8 without a mark
+        [InlineData("")]
+        public void The_version_of_a_text_is_the_version_of_the_file_Save_leaves_for_it(string json)
+        {
+            string path = Path.Combine(dir, R.FileName);
+            YieldIconFile.Save(path, json, false);
+            Assert.Equal(YieldIconFile.Version(path), YieldIconFile.VersionOfText(json));
+            File.WriteAllText(path, "{}");                        // and over an existing file, keeping it
+            YieldIconFile.Save(path, json, true);
+            Assert.Equal(YieldIconFile.Version(path), YieldIconFile.VersionOfText(json));
+            Assert.NotEqual(YieldIconFile.VersionOfText(json), YieldIconFile.VersionOfText(json + " "));
+        }
+
+        [Fact]
+        public void A_config_folder_that_fails_to_make_a_path_is_an_unreadable_version_not_a_throw()
+        {
+            string v = YieldIconFile.Version(() => throw new InvalidOperationException("no config folder"));
+            Assert.StartsWith("(unreadable", v);
+            Assert.Contains("no config folder", v);
+        }
+
+        // ---- the preview's squares in a narrow window ----
+
+        [Theory]
+        [InlineData(640f, 6, 92f)]     // room for all at full size
+        [InlineData(580f, 6, 92f)]     // exactly: 6 * 92 + 7 * 4
+        [InlineData(545f, 6, 86.1666f)] // the window's minimum width less a scroll bar: smaller, and all six
+        [InlineData(300f, 6, 45.3333f)]
+        [InlineData(300f, 1, 92f)]
+        [InlineData(10f, 6, 1f)]       // never nothing, never negative
+        public void Every_preview_square_fits_the_row_and_none_is_dropped(float width, int count, float size)
+        {
+            float got = E.PreviewCellSize(width, count, 92f, 4f);
+            Assert.Equal(size, got, 3);
+            if (width >= 60f) Assert.True(4f + count * (got + 4f) <= width + 0.001f, $"{count} squares of {got} do not fit {width}");
+        }
+
         [Fact]
         public void A_copy_is_its_own_object_and_the_same_settings()
         {

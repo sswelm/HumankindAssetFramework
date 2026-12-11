@@ -339,27 +339,33 @@ compiled into the plugin (linked) and into the editor package, so there is no se
 What holds that: three cases of `YieldIconEditorRulesTests` fail when a rule file is copied back to `Patches/`,
 loses its `.meta` or its link in the plugin's project; the push's *editor scripts compile (Roslyn)* step compiles
 the three files the editor's way (C# 9, Unity's references) and `dotnet build` the plugin's way.
-`YieldIconEditorRulesTests` (36 cases) holds the window's pure half: which file is a yield's picture (the
+`YieldIconEditorRulesTests` (46 cases) holds the window's pure half: which file is a yield's picture (the
 game's own matching, the game's exported icon for a yield without one), the icon folder rule the game and the
 editor now share, the preview's cells cut from `PaintSheet`'s sheet pixel for pixel, the number laid over the
 single icon (its place worked out in the test from `NumberPlace`, the shader's own inputs, for one, two and three
-digits at three sizes; the order of the digits), and the file's version (bytes, not dates; unreadable is neither
-absent nor any readable file).
+digits at three sizes; the order of the digits), the file's version (bytes, not dates; unreadable is neither
+absent nor any readable file; the version of a text is the version of the file Save leaves for it, also for text
+that is not ASCII), and that every preview square fits a narrow row. `YieldIconStyleFileTests` holds the game's
+side of the two writers: a file saved elsewhere since the game's dialog read it is kept as `.bak` by the game's
+Save, and the game's own Save is not "elsewhere" at the next one.
 `bash tools/yield_icons_editor_unity_drill.sh` drives the **real window in a temporary Unity 2021.3 project**
-(hidden, with graphics, about half a minute, 35 checks, not in the push gate): the window's own methods are
+(hidden, with graphics, about half a minute, 43 checks, not in the push gate): the window's own methods are
 called and its `OnGUI` is drawn between the steps. The game's config folder is a temp folder through the window's
 seam. Every file the window saves is read back by the **plugin's build** of the rules, loaded from the plugin DLL
 beside it, and must give the settings the window held. Also: nothing is written by opening; the preview is painted
 with and without pictures (red pixels of a red picture, more of them for three icons than one, white digits on the
 single icon and none on a cluster); **Choose** does not replace a picture without a yes; a file saved by another
 writer is read again when nothing is unsaved, and otherwise Save asks, writes nothing without a yes, and keeps
-the other file as `.bak`; a file with an unknown entry or that is no JSON is kept as `.bak` at the first Save; a
-missing config folder is not made. `--picture <png>` also saves the window as the editor drew it, to look at; no
+the other file as `.bak`; a file with an unknown entry, that is no JSON or that cannot be read at all is kept as
+`.bak` at the first Save, and the Save after it leaves that backup alone; a window Unity builds anew (its
+`OnDisable` and `OnEnable`, as a script compile calls them) still holds its unsaved changes, and asks at Save when
+the file changed meanwhile; a missing config folder is not made by Save, by a picture or by drawing the window (the
+**Show** button's own click is not driven). `--picture <png>` also saves the window as the editor drew it, to look at; no
 check reads it. What it does not do: no button is clicked (the dialogs behind **Choose…** and **Browse…** are not
 opened), the colour fields and sliders are drawn and not moved (the preview's wait while a slider is held never
-runs), and it does not start the game. Planted (2026-12-11): twenty faults, each caught by a named test or row,
-twelve in the pure half and eight in the window; a version not followed after the window's own Save had no row
-until the plants were listed.
+runs), and it does not start the game. Planted (2026-12-11): twenty-nine faults, each caught by a named test or row;
+a version not followed after the window's own Save had no row until the plants were listed, and neither had a
+backup replaced by the second Save after a file with a wrong entry.
 
 **F8 Units table (PR #297 review, 2026-11-19):** `UnitTableTests` covers adjustment-only retextures (desaturate,
 brightness and each tint channel) using the same rule as injection, including pending/in-use status and a baked-model

@@ -20,6 +20,7 @@ public static class YieldIconEditorDrill
     static double deadline;
     static YieldIconEditorWindow window;
     static bool confirm;
+    static string nowhere;
     static int asked;
 
     static void Check(string name, bool ok, string detail = "")
@@ -175,18 +176,21 @@ public static class YieldIconEditorDrill
                     break;
                 }
                 case 4:
+                {
                     if (picture != null) Picture(picture);   // the window as the draws since the last step left it: pictures, clusters, HAF's shader
                     c.Shader = false;
                     Check("preview: without HAF's shader there is no single icon", window.PaintPreview() && window.PreviewCount == 4, window.PreviewCount + " cells");
                     c.Shader = true;
+                    string fileBefore = Convert.ToBase64String(File.ReadAllBytes(FilePath));
                     // a picture chosen for a yield
                     Disc(Path.Combine(config, "elsewhere", "mine.png"), 128, new Color32(250, 250, 250, 255));
                     Check("choose: a picture is not copied over an existing one without a yes", !window.SetPicture(0, Path.Combine(config, "elsewhere", "mine.png"), false)
                           && new FileInfo(Path.Combine(Folder, "Food.png")).Length != new FileInfo(Path.Combine(config, "elsewhere", "mine.png")).Length);
                     Check("choose: with a yes the picture is in the icon folder under the yield's name", window.SetPicture(0, Path.Combine(config, "elsewhere", "mine.png"), true)
                           && new FileInfo(Path.Combine(Folder, "Food.png")).Length == new FileInfo(Path.Combine(config, "elsewhere", "mine.png")).Length, window.status);
-                    Check("choose: the settings file is untouched and the window is still saved", !window.Dirty);
+                    Check("choose: the settings file is untouched and the window is still saved", !window.Dirty && Convert.ToBase64String(File.ReadAllBytes(FilePath)) == fileBefore);
                     break;
+                }
                 case 5:
                 {
                     Check("choose: the preview shows the new picture", window.PaintPreview() && Opaque(window.PreviewTexture(0), Red) == 0 && Opaque(window.PreviewTexture(0), White) > 500,
@@ -224,6 +228,8 @@ public static class YieldIconEditorDrill
                     window.live.Clusters.Max = 1;
                     asked = 0;
                     Check("a file with an unknown entry: Save keeps it as .bak, without asking", window.Save() && asked == 0 && File.Exists(FilePath + ".bak") && File.ReadAllText(FilePath + ".bak") == typo, window.status);
+                    window.live.Clusters.Max = 2;
+                    Check("a file with an unknown entry: the next Save leaves that backup alone", window.Save() && File.ReadAllText(FilePath + ".bak") == typo, window.status);
                     break;
                 }
                 case 8:
@@ -261,11 +267,57 @@ public static class YieldIconEditorDrill
                 }
                 case 11:
                 {
-                    // the game's config folder is not there: nothing is made in its place
-                    string real = config;
-                    YieldIconEditorWindow.ConfigDirImpl = () => Path.Combine(real, "nowhere");
+                    // a file that cannot be read at all (not UTF-8): the defaults, said, and not lost at Save
+                    window.Reload();
+                    var broken = new byte[] { (byte)'{', (byte)'"', (byte)'x', (byte)'"', (byte)':', (byte)'"', 0xe9, (byte)'"', (byte)'}' };
+                    File.WriteAllBytes(FilePath, broken);
+                    File.Delete(FilePath + ".bak");
+                    int before = errors.Count;
+                    window.Reload();
+                    bool said = errors.Count == before + 1 && errors[errors.Count - 1].Contains("could not be read");
+                    if (said) errors.RemoveAt(errors.Count - 1);   // the one error this step is about
+                    Check("a file that cannot be read: the defaults, and an error that says so", said && !window.live.Enabled && !window.Dirty, string.Join(" | ", errors));
+                    window.live.Enabled = true; asked = 0;
+                    Check("a file that cannot be read: Save keeps its bytes as .bak, without asking",
+                          window.Save() && asked == 0 && File.Exists(FilePath + ".bak") && Convert.ToBase64String(File.ReadAllBytes(FilePath + ".bak")) == Convert.ToBase64String(broken), window.status);
+                    break;
+                }
+                case 12:
+                {
+                    // what Unity builds anew (a script compile, Play mode) keeps the unsaved changes; with none, nothing is kept
+                    const BindingFlags inst = BindingFlags.Instance | BindingFlags.NonPublic;
+                    Action again = () => { typeof(YieldIconEditorWindow).GetMethod("OnDisable", inst).Invoke(window, null); typeof(YieldIconEditorWindow).GetMethod("OnEnable", inst).Invoke(window, null); };
+                    again();
+                    Check("built anew with nothing unsaved: the file's settings, nothing kept", !window.Dirty && window.live.Enabled && !window.hasUnsavedChanges);
+                    window.live.Clusters.Enabled = true; window.live.Clusters.Max = 2; window.live.Look["discRadius"] = new[] { 0.07f };
+                    string held = EditorWrites();
+                    again();
+                    Check("built anew with unsaved changes: they are still there, still unsaved, and the file is untouched",
+                          window.Dirty && window.hasUnsavedChanges && EditorWrites() == held && !PluginReads(FilePath).Contains("\"max\": 2"), window.status);
+                    // ... and when the file changed meanwhile, Save asks
+                    typeof(YieldIconEditorWindow).GetMethod("OnDisable", inst).Invoke(window, null);
+                    File.WriteAllText(FilePath, "{\"enabled\":false}");
+                    typeof(YieldIconEditorWindow).GetMethod("OnEnable", inst).Invoke(window, null);
+                    confirm = false; asked = 0;
+                    Check("built anew over a file that changed meanwhile: the changes are kept and Save asks", window.Dirty && EditorWrites() == held && !window.Save() && asked == 1, asked + " question(s); " + window.status);
+                    window.Reload();
+                    break;
+                }
+                case 13:
+                {
+                    // the game's config folder is not there: nothing is made in its place, by Save, by a picture or by a draw
+                    nowhere = Path.Combine(config, "nowhere");
+                    string gone = nowhere;
+                    YieldIconEditorWindow.ConfigDirImpl = () => gone;
                     window.live.Enabled = !window.live.Enabled;
-                    Check("no config folder: Save refuses and makes none", !window.Save() && !Directory.Exists(Path.Combine(real, "nowhere")) && window.status.StartsWith("NOT saved"), window.status);
+                    Check("no config folder: Save refuses and makes none", !window.Save() && !Directory.Exists(nowhere) && window.status.StartsWith("NOT saved"), window.status);
+                    Check("no config folder: a picture is not copied and no folder is made for it", !window.SetPicture(0, Path.Combine(config, "elsewhere", "mine.png"), true) && !Directory.Exists(nowhere), window.status);
+                    break;   // the window is drawn in this state before the next step
+                }
+                case 14:
+                {
+                    Check("no config folder: drawing the window makes none", !Directory.Exists(nowhere));
+                    string real = config;
                     YieldIconEditorWindow.ConfigDirImpl = () => real;
                     window.Reload();
                     break;
