@@ -643,7 +643,7 @@ public static partial class BlenderVehicleRig
                 uvSets[name] = Math.Max(uvSets.TryGetValue(name, out int count) ? count : 0, mesh.UvAll.Count);
             }
         }
-        string why = BlenderMaterialExport.Build(model, names, used, uvSets, preserveJpegAlpha).Fallback;
+        string why = BlenderMaterialExport.Build(model, names, used, uvSets, preserveJpegAlpha, composeRoughness: true).Fallback;
         return why == null ? null : "stage 5: the GLB export (" + why + ") is not modelled yet";
     }
 

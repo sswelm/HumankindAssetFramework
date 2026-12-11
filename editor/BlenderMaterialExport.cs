@@ -66,7 +66,9 @@ public static class BlenderMaterialExport
     /// <summary>The materials of a file as prep_model.py's export writes them: in the order the exporter's tree lists them
     /// (first use along the serializer's walk), a texture per slot, an image per source image, a sampler per value.
     /// Production callers can preserve alpha-reading JPEGs (glTF alpha=1); the default keeps the strict Blender oracle.</summary>
-    public static Result Build(HafModel m, BlenderNames.Result names, bool preserveJpegAlpha = false)
+    /// <summary>... `composeRoughness`: a specular-glossiness TEXTURE is converted (its roughness image composed) only where the
+    /// caller's route is drilled for it - the vehicle route (2026-12-11); elsewhere it stays left by name, as before.</summary>
+    public static Result Build(HafModel m, BlenderNames.Result names, bool preserveJpegAlpha = false, bool composeRoughness = false)
     {
         var world = VehicleProbe.BlenderWorldMatrices(m, null);
         var materialsOfMesh = new Dictionary<int, List<string>>();
@@ -89,12 +91,12 @@ public static class BlenderMaterialExport
             materialsOfMesh[n] = list;
         }
         var tree = BlenderExportTree.Build(m, names, world, withFaces, null, mn => materialsOfMesh.TryGetValue(mn, out var l) ? l : new List<string>(), bones: false);
-        return Build(m, names, tree.Materials, preserveJpegAlpha: preserveJpegAlpha);
+        return Build(m, names, tree.Materials, preserveJpegAlpha: preserveJpegAlpha, composeRoughness: composeRoughness);
     }
 
     /// <summary>The materials named, in that order (the Blender material names BlenderNames gives). meshUvSets, when
     /// supplied, describes the final meshes by material name instead of the imported meshes (the rig join).</summary>
-    public static Result Build(HafModel m, BlenderNames.Result names, IList<string> blenderNames, IDictionary<string, int> meshUvSets = null, bool preserveJpegAlpha = false)
+    public static Result Build(HafModel m, BlenderNames.Result names, IList<string> blenderNames, IDictionary<string, int> meshUvSets = null, bool preserveJpegAlpha = false, bool composeRoughness = false)
     {
         var r = new Result();
         var problems = new List<string>(); if (meshUvSets == null) BlenderExportTree.MaterialUvProblems(m, problems);
@@ -117,7 +119,7 @@ public static class BlenderMaterialExport
                 uvSets[variant] = Math.Max(uvSets.TryGetValue(variant, out int s) ? s : 0, sets);
             }
         }
-        var ctx = new Context(m, r, preserveJpegAlpha);
+        var ctx = new Context(m, r, preserveJpegAlpha) { ComposeRoughness = composeRoughness };
         ctx.PreNumber(names.MaterialsInOrder, sourceOf);
         foreach (string name in blenderNames)
         {
@@ -152,6 +154,7 @@ public static class BlenderMaterialExport
         readonly BlenderNames.NamePool imagePool = new BlenderNames.NamePool();
         readonly Dictionary<int, string> blenderImageName = new Dictionary<int, string>();
         readonly bool preserveJpegAlpha;
+        public bool ComposeRoughness;   // the caller's route compares composed images by their pixels (the vehicle route)
         public Context(HafModel m, Result r, bool preserveJpegAlpha) { M = m; R = r; this.preserveJpegAlpha = preserveJpegAlpha; }
 
         /// <summary>The importer makes the images as it builds the materials - in the order the meshes use them, each
@@ -394,7 +397,8 @@ public static class BlenderMaterialExport
             string type = System.Text.Encoding.ASCII.GetString(d, p + 4, 4);
             if (type == "tRNS") { why = "a specular-glossiness PNG with a tRNS chunk (an alpha channel: not measured)"; return false; }
             if (type == "IDAT" || type == "IEND") return true;
-            p += 12 + (int)Math.Min(length, int.MaxValue - 12 - p);
+            if (length > d.Length - p - 12) break;   // a chunk longer than the file: malformed
+            p += 12 + (int)length;
         }
         why = "a specular-glossiness PNG whose chunks end before its image data"; return false;
     }
@@ -439,6 +443,9 @@ public static class BlenderMaterialExport
             glossiness = GlossinessFactor(sg);
             if (sg["specularGlossinessTexture"] is JObject sgt)
             {
+                // the routes whose drills and acceptance hold a composed image to its bytes (the prep, the deploy conversion, rig_anim)
+                // keep leaving it, as before 2026-12-11
+                if (!c.ComposeRoughness) throw new LeftException("a specular-glossiness texture (converted on the vehicle route only)");
                 sgTex = (int)sgt["index"]; sgTexCoord = sgt["texCoord"] != null ? (int)sgt["texCoord"] : 0;
                 if (!c.ValidTexture(sgTex)) throw new LeftException($"a specular-glossiness texture without an image ({sgTex})");
                 // with an occlusion texture the exporter may compose the occlusion into the roughness image's red channel (not measured)

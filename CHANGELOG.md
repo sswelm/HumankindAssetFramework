@@ -19,6 +19,9 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     next material's factor. The exporter writes the texture as `KHR_materials_specular.specularColorTexture` (the
     source's own bytes) and composes the copy into a NEW metallic-roughness PNG: a buffer of ones with the copy's alpha
     in green, RGB, named after the copy without its extension (`foo.png.001` -> `foo.png`). At a factor of 0 no copy.
+  - **On the vehicle route only.** The prep, the deploy conversion and rig_anim hold an image to its bytes in their
+    drills and acceptance, and none was drilled with such a texture: there it stays left by name, as before
+    (`Build(..., composeRoughness)`; the review of PR #364).
   - **The port** takes the shapes measured: an image without an alpha channel (any JPEG; an 8-bit grey, RGB or palette
     PNG without tRNS), where the roughness is one byte for the whole image. A 311-material fixture through Blender
     5.1 - factors on both sides of every byte's rounding edge, 1, absent, over 1 - matched that byte on all 311. Left

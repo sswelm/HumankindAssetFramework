@@ -27,10 +27,10 @@ public class BlenderMaterialExportTests
             M.Nodes.Add(new HafNode { Name = "N" + M.Nodes.Count, Mesh = M.Meshes.Count - 1 });
             return mat;
         }
-        public BlenderMaterialExport.Result Build(bool preserveJpegAlpha = false)
+        public BlenderMaterialExport.Result Build(bool preserveJpegAlpha = false, bool composeRoughness = true)
         {
             if (M.Scenes.Count == 0) { var sc = new HafScene(); sc.Nodes.AddRange(Enumerable.Range(0, M.Nodes.Count)); M.Scenes.Add(sc); M.Scene = 0; }
-            return BlenderMaterialExport.Build(M, BlenderNames.Compute(M), preserveJpegAlpha);
+            return BlenderMaterialExport.Build(M, BlenderNames.Compute(M), preserveJpegAlpha, composeRoughness);
         }
     }
 
@@ -292,6 +292,20 @@ public class BlenderMaterialExportTests
         Assert.Contains("different glossiness", Left(Jpeg, factor2: 0.4));
         Assert.Null(Left(Jpeg, factor2: 0.3));                // the same factor: one roughness image, measured
         Assert.Null(Left(PngOf(2, 2, 3)));                     // a palette without tRNS: opaque
+        // a chunk whose length runs past the file (the review of PR #364: the walk overflowed and threw) is left, not thrown
+        var huge = PngOf(2, 2, 2, extra: "zzZZ"); int at = 33; huge[at] = 0x80; huge[at + 1] = 0; huge[at + 2] = 0; huge[at + 3] = 0;
+        Assert.Contains("chunks end before its image data", Left(huge));
+    }
+
+    [Fact]
+    public void Off_the_vehicle_route_a_specular_glossiness_texture_stays_with_blender()
+    {
+        // the prep, the deploy conversion and rig_anim compare images by their bytes: there the texture is left, as before
+        var f = new File();
+        int t = f.Texture(f.Image("", Jpeg));
+        f.Material("m").ExtensionsJson = "{\"KHR_materials_pbrSpecularGlossiness\":{\"glossinessFactor\":0.2,\"specularGlossinessTexture\":{\"index\":" + t + "}}}";
+        Assert.Contains("vehicle route only", f.Build(composeRoughness: false).Fallback);
+        Assert.Null(f.Build(composeRoughness: true).Fallback);
     }
 
     [Fact]

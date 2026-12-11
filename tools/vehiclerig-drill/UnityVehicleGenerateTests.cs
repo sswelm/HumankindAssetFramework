@@ -208,11 +208,10 @@ public static class UnityVehicleGenerateTests
             Write(pb, "image/png", ImageConversion.EncodeToPNG(texture));
             Check("exporter-composed PNG pixel mutation", VehicleGenerateAcceptanceTest.CompareOutputs(pa, log, pb, log, out _, null, noSource).Count > 0, "a composed metallic-roughness image whose pixels differ is rejected");
             model.Materials[0].MetallicRoughnessTexture = oldMr;
-            if (!model.Materials.Any(mat => mat.MetallicRoughnessTexture >= 0 && model.Textures[mat.MetallicRoughnessTexture].Source == 0))
-            {
-                Write(pa, "image/png", png); Write(pb, "image/png", WithTextChunk(png));
-                Check("non-metallic-roughness PNG keeps its bytes", VehicleGenerateAcceptanceTest.CompareOutputs(pa, log, pb, log, out _, null, noSource).Count > 0, "an image outside the metallic-roughness slot is held to its bytes");
-            }
+            bool mrElsewhere = model.Materials.Any(mat => mat.MetallicRoughnessTexture >= 0 && model.Textures[mat.MetallicRoughnessTexture].Source == 0);
+            Write(pa, "image/png", png); Write(pb, "image/png", WithTextChunk(png));
+            Check("non-metallic-roughness PNG keeps its bytes", !mrElsewhere && VehicleGenerateAcceptanceTest.CompareOutputs(pa, log, pb, log, out _, null, noSource).Count > 0,
+                mrElsewhere ? "NOT TESTED: the fixture's image is a metallic-roughness image already" : "an image outside the metallic-roughness slot is held to its bytes");
         }
         finally { UnityEngine.Object.DestroyImmediate(texture); UnityEngine.Object.DestroyImmediate(decoded); }
     }

@@ -96,7 +96,7 @@ static class MaterialDrill
                 foreach (var t in Of("PIX")) if (t.Length != 5) throw new InvalidDataException($"the dump's pixel row has {t.Length} fields, expected 5");
                 var m = GlbReader.Read(file);
                 var names = BlenderNames.Compute(m);
-                var x = BlenderMaterialExport.Build(m, names);
+                var x = BlenderMaterialExport.Build(m, names, composeRoughness: true);   // the vehicle route's conversion, held to Blender here
                 if (x.Fallback != null) { left++; cover["a file left by name"]++; Console.WriteLine($"LEFT {file}: {x.Fallback}"); continue; }
                 // ---- the materials, structurally
                 var matRows = Of("MAT");

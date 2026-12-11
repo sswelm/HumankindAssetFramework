@@ -304,7 +304,7 @@ public static class BlenderRigExport
         foreach (var o in objs.Where(o => o.Type == "MESH"))
             foreach (var name in o.Mesh.Materials.Where(name => name != null))
                 materialUvs[name] = o.Mesh.UvAll.Count;
-        x.MaterialRows = BlenderMaterialExport.Build(m, names, x.Materials, materialUvs, preserveJpegAlpha);
+        x.MaterialRows = BlenderMaterialExport.Build(m, names, x.Materials, materialUvs, preserveJpegAlpha, composeRoughness: vehicle);
         if (x.MaterialRows.Fallback != null) { x.Fallback = x.MaterialRows.Fallback; return x; }
         // the albedo: stage 4 saved the image as a PNG (image.save), so the exporter names it after the file's stem and
         // packs the bytes Blender's encoder wrote - unknown here (null: compared by name and type)
