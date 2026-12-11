@@ -46,6 +46,16 @@
     <EmbeddedResource Include="Patches\Resources\haf_yield_icons.bundle" LogicalName="haf_yield_icons.bundle" Condition="Exists('Patches\Resources\haf_yield_icons.bundle')" />
   </ItemGroup>
 
+  <!-- The yield icons' pure rules: ONE source for the plugin and for the editor's Yield Icons window. They live in
+       editor/ because Unity compiles nothing outside a package (editor\** is excluded above; these three are
+       linked back in). C# 9 and Newtonsoft only: tools/editor_compile_check.sh compiles them the editor's way on
+       every push. -->
+  <ItemGroup>
+    <Compile Include="editor\YieldIconRules.cs" Link="Patches\YieldIconRules.cs" />
+    <Compile Include="editor\YieldClusterRules.cs" Link="Patches\YieldClusterRules.cs" />
+    <Compile Include="editor\YieldIconFile.cs" Link="Patches\YieldIconFile.cs" />
+  </ItemGroup>
+
   <!-- baker/ is the Unity *editor* mesh baker (needs UnityEditor); it ships in the mod, not this plugin. -->
   <ItemGroup>
     <Compile Remove="baker\**\*.cs" />

@@ -215,15 +215,18 @@ or cannot write its output stops with an error instead.
   as a *ratio* against what a mesh already carries, so an era change resizes the unit live instead of compounding.
   Grid defaults are 1.0 — the runtime invents no curve — and only units with a Resize Lab rule are ever touched.
   Verified: a ×4 bireme rule rendered ×0.8 in era 5. Full detail: [Unit-Size.md](Unit-Size.md).
-- **Restyle the map's tile yield icons, no bake (2026-12-10, NOT yet seen in the game).** Your own PNG per yield
+- **Restyle the map's tile yield icons, no bake (first run in the game 2026-12-10).** Your own PNG per yield
   (food, industry, money, science, influence, faith, stability) in place of the game's flat glyphs, and your own
   size and colours for the disc behind each icon and the number beside it. Set in a dialog in the game (F8, then
   **Yield icons**) with the map following each slider; saved to `haf_yield_icons.json`. Switched off it leaves
-  nothing on the game's materials. **Small amounts as icons (2026-12-10, NOT yet seen in the game):** a box in the
+  nothing on the game's materials. **Small amounts as icons (seen in the game 2026-12-10):** a box in the
   same dialog shows an amount of 1 to 5 as that many icons without a number, the way Civilization VI does; a larger
-  amount keeps the one icon with its number. **HAF's own shader (2026-12-10, NOT yet seen in the game):** one more
+  amount keeps the one icon with its number. **HAF's own shader (seen in the game 2026-12-10):** one more
   box draws those icons with a shader of HAF's own in place of the game's: they can stand up and face the camera,
   and a larger amount becomes one large icon with its number written over it, in the same style. Direct3D 11 only.
+  **In the Unity editor (2026-12-11):** `Tools ▸ HAF ▸ Yield Icons` makes the same settings without the game
+  running, with a preview of the clusters and the single icon painted by the code that paints the game's sheet; it
+  writes the game's own `haf_yield_icons.json`.
   Full detail: [Yield-Icons.md](Yield-Icons.md).
 - **Add a model = bake it.** The Factory writes the registry; the plugin picks it up on next launch.
 - **The registry can't be lost.** Atomic writes (no truncation on an interrupted save), a corrupt-file guard (an

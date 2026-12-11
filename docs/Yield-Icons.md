@@ -2,12 +2,14 @@
 
 Restyle the icons the map shows on each tile for food, industry, money, science, influence, faith and stability:
 your own pictures in place of the game's flat glyphs, and your own size and colours for the disc behind each icon
-and the number beside it. No bake and no Unity project: PNG files in a folder, and a dialog in the game.
+and the number beside it. No bake and no Unity project: PNG files in a folder, and a dialog in the game. The same
+settings can be made [in the Unity editor](#in-the-unity-editor) without the game running.
 
-> **Status (2026-12-10): built from the game's files, not yet seen in the game.** The layer, the sheet, the
-> material properties and what the shader does with them were read from the game's code, bundles and disassembled
-> shaders. The pixel work is tested. Whether the pictures and values show on the map as intended has to be seen in
-> the game; this note goes when that is done. The dialog reports each step, so a step that fails says so.
+> **Status: first run in the game on 2026-12-10**, in one session on one map: the layer was found, a sheet with
+> seven pictures from the icon folder was made and bound with the restyle box ticked, and the map drew its yields
+> from it without an error in the log. The rows under **Disc and number** were not gone through one by one in that
+> session: what each does is still read from the disassembled shader (see [the file](#the-file)). Not looked at
+> yet: the settings after a relaunch, and the district placement preview.
 
 ## What you get
 
@@ -37,6 +39,46 @@ and the number beside it. No bake and no Unity project: PNG files in a folder, a
 The **Game** line at the top of the dialog says what was found: the layer, how many of its materials are loaded,
 and which properties are missing from the shader after a game update. The **Sheet** line says how many of your
 pictures are in use and at what size.
+
+## In the Unity editor
+
+**Tools ▸ HAF ▸ Yield Icons** makes the same settings without the game running. It is part of the HAF authoring
+package ([Editor tools](Editor-Tools.md#yield-icons--tools--haf--yield-icons)); it needs no bake and nothing of the
+Unity project it is opened in.
+
+- **One file, two dialogs.** The window reads and writes the game's own `BepInEx/config/haf_yield_icons.json`, the
+  file the game's dialog saves. There is no copy in the Unity project. The game reads the file at launch; in a
+  running game, **Back to saved** in F8 ▸ Yield icons takes over what the editor saved.
+- **The pictures.** One row a yield, with the picture it will use: your file from the icon folder, the game's own
+  icon where you exported it (step 4 above), or nothing to show. **Choose…** copies a PNG into the icon folder under
+  the yield's name. That happens at once: the pictures are files of their own, not part of **Save**. In a running
+  game press **Read the files again** afterwards.
+- **Three parts that fold**: the pictures, the small amounts with HAF's shader, and the disc and number. Fold the
+  pictures away to have the sliders beside their preview.
+- **A preview** of the clusters and of the single icon with its number, for the yield and the ground colour you
+  pick. Each square is one cell of the sheet the game paints for these settings and pictures, painted here by the
+  same code, face on. It answers "do three of my icons read at this size, with this rim, on snow". It does not
+  show the map: where a cell lands on a tile, how large it comes out there, and icons standing or lying are the
+  game's to show. The number is laid over the single icon where HAF's shader writes it.
+- **Disc and number** have no preview: the game's own shader draws them. A row is ticked to set its value and
+  unticked to keep the game's. The value beside an unticked row is the game's as read from its files in December
+  2026; the game's dialog reads it from the running game.
+- **When the other dialog saved in between.** Both dialogs can be open, and neither loses the other's Save.
+  Coming back to the editor window after a Save in the game shows the new file. If the window has unsaved changes
+  of its own it says so, **Save** asks before writing over the game's Save, and the file it writes over is kept as
+  `haf_yield_icons.json.bak`. The game's dialog has no question to ask in the middle of a game: when the editor
+  saved since the game's dialog read the file, a **Save** in the game writes over it, keeps the editor's file as
+  `.bak` and says so in its **File** line. To take over the editor's file in the game, press **Back to saved**
+  there first. There is one `.bak`: a newer one takes the place of an older one.
+- **Unsaved changes are not dropped behind your back.** They are still there after the editor compiled scripts
+  or entered Play mode, and closing the window with unsaved changes asks.
+- **No folder is made where the game's config folder should be.** When that folder is not found the window says
+  so, and neither **Save** nor **Choose…** nor **Show** makes one: a folder made here would be saved into as if
+  it were the game's. The Model Factory has the field that says where it is.
+
+What the window holds a value to, what it writes and how it reads a file with a wrong entry are the game's rules
+to the letter: `YieldIconRules.cs`, `YieldClusterRules.cs` and `YieldIconFile.cs` are one source, compiled into the
+plugin and into the editor package.
 
 ## The pictures
 
@@ -89,13 +131,12 @@ icons, the way Civilization VI shows its yields. An amount above the limit keeps
 and so does a loss (a negative amount). With [HAF's own shader](#hafs-own-shader) ticked as well, the amounts above
 the limit are drawn in the clusters' style too, and all of them can stand up.
 
-> **Status (2026-12-10): not yet seen in the game.** What can run without the game does: the pure rules, the
-> re-encoding of the tiles the game's own code packed (reached through the game's own compiled call, on Unity's
-> runtime), and HAF's table of pictures as the game's own code reads it, all against the installed game's
-> assemblies. The second layer, its registration with the game's renderer, and how large the icons come out on the
-> map can only be seen in the game. Everything on this page about what the map shows is read from the game's code
-> and shaders, not seen; the sizes are derived from the shader's arithmetic, not judged by eye: expect to move the
-> sliders.
+> **Status: first seen in the game on 2026-12-10**, in one session on one map. The second layer registered with
+> the game's renderer (layer 842, the table of types grown from 14 rows to 56), 267 yields on the map were drawn
+> as clusters, and moving **Up to** from 5 to 2 and back sent the tiles again each time (172, 230, 253, 267). No
+> error in the log. Not looked at yet: the clusters after an end of turn or a placed district (the check below),
+> and after a relaunch. The default sizes are still the ones derived from the shader's arithmetic: move the sliders
+> to taste.
 >
 > **The first thing to check in the game:** tick the box, then end a turn or place a district. The clusters must
 > stay, and the number in the **Icons** line must follow. If they turn back into numbers at the first yield update,
@@ -156,11 +197,14 @@ shader of HAF's own in place of the game's. Three things change:
 - **Soft edges are not darkened.** The game's icon program darkens every partly transparent pixel (it multiplies
   an averaged colour by an averaged alpha). HAF's multiplies each sample by its own alpha.
 
-> **Status (2026-12-10): not yet seen in the game.** The shader is drawn with in a Unity editor, beside the
-> game's own shader read from the installed game, on the same made-up particles: with HAF's additions compiled
-> out, not one pixel differs. See [how it works](#hafs-own-shader-1). That says the shader reads the game's
-> particles as the game's own does. It does not say the game hands HAF's shader everything it hands its own, or
-> how the standing icons look on a real map: both have to be seen in the game.
+> **Status: first seen in the game on 2026-12-10**, in one session on one map. The plugin loaded the shader from
+> its own DLL, the game's renderer drew HAF's layer with it, the icons stood and faced the camera, and the larger
+> amounts were one icon with their number: 382 yields on HAF's layer against 267 with the box unticked. The box
+> was ticked and unticked five times; each time the sheet was painted at once (74 to 82 ms with the large icons)
+> and the tiles sent again. So the game does hand HAF's shader what it hands its own. Not looked at yet: the check
+> below (in place at **Stand up** 0), an end of turn, the district placement preview with the shader on, and the
+> bottom edge of the screen. Before that session the shader had only been drawn with in a Unity editor, beside the
+> game's own: see [how it works](#hafs-own-shader-1).
 >
 > **The first thing to check in the game:** set **Stand up** to 0, then tick and untick the box while looking at a
 > cluster. It must stay where it is and keep its size: at 0 HAF's shader places an icon exactly as the game's does.
@@ -226,7 +270,8 @@ A look that is not in the file keeps the game's own value. An entry that is wron
 three numbers for a colour) is left out; a number outside what the file may hold is held to the limit and used.
 Both are named in the BepInEx log and in the dialog's **File** line, and the rest of the file is used. **Save**
 writes only what was understood, so after such a read it first keeps the file as it was as
-`haf_yield_icons.json.bak`.
+`haf_yield_icons.json.bak`. It keeps the file the same way when somebody else saved it since the dialog read it
+([the editor's window](#in-the-unity-editor), or an edit by hand).
 
 Save finishes writing a temporary file before replacing the settings. A failed write leaves the saved settings and
 any earlier backup intact. Unmarked files must be valid UTF-8; invalid encoding is reported instead of silently
@@ -252,8 +297,8 @@ The material carries one more property, `_NumberStroke` (a number outline). No p
 it, so it is not offered.
 
 Colours are red, green, blue, alpha from 0 to 1. The values in the third column are the game's on 2026-12-09; the
-dialog shows what the running game holds. The last column is read from the disassembled shader, not from its
-source, and has not been seen in the game: move the slider and look. The slider ranges are the span in which the
+game's dialog shows what the running game holds. The last column is read from the disassembled shader, not from its
+source, and the rows have not been gone through one by one in the game: move the slider and look. The slider ranges are the span in which the
 shader draws something sensible; the file may hold any number from -100 to 100.
 
 `[YieldIcons] YieldIconStyle = false` in `BepInEx/config/community.humankind.haf.cfg` switches the whole
@@ -295,8 +340,17 @@ number, then the icon. Both passes use one material, and the game makes working 
   afterwards, so black under the transparent part would show as a dark rim.
 
 The rules (the file, which file goes in which cell, the pixel work, when the sheet is made again) are in
-`Patches/YieldIconRules.cs` and tested in `Tests/YieldIconRulesTests.cs`. `Patches/YieldIconStyle.cs` is the game
-side and `Patches/YieldIconWindow.cs` the dialog. The restyle itself uses no Harmony hook.
+`editor/YieldIconRules.cs` and tested in `Tests/YieldIconRulesTests.cs`; reading and saving the file is
+`editor/YieldIconFile.cs`. `Patches/YieldIconStyle.cs` is the game side and `Patches/YieldIconWindow.cs` the
+game's dialog. The restyle itself uses no Harmony hook.
+
+**Why rules of the plugin are in `editor/`.** The editor's window (`editor/YieldIconEditorWindow.cs`, its pure half
+`editor/YieldIconEditorRules.cs`) has to read, limit and write the file exactly as the game does. Unity compiles
+nothing outside a package, so the three rule files (`YieldIconRules.cs`, `YieldClusterRules.cs`,
+`YieldIconFile.cs`) live in the package and the plugin's project links them: one source, compiled into both.
+They are held to C# 9 and to what both sides have; the push compiles them the editor's way
+(`tools/editor_compile_check.sh`) and the plugin's. `bash tools/yield_icons_editor_unity_drill.sh` drives the real
+window in a temporary Unity project and has the plugin's build read back every file it saves.
 
 ### Small amounts as icons
 
@@ -332,7 +386,7 @@ old failure automatically.
 When a removed PNG needs a stock glyph that has not been cached, normal yields are restored while the game's
 full sheet loads; clusters resume once the glyphs can be read.
 
-The rules are in `Patches/YieldClusterRules.cs` (`Tests/YieldClusterRulesTests.cs`); `Patches/YieldIconClusters.cs`
+The rules are in `editor/YieldClusterRules.cs` (`Tests/YieldClusterRulesTests.cs`); `Patches/YieldIconClusters.cs`
 is the game side. `bash tools/yield_cluster_drill.sh` runs the hook and the table of cells against the installed
 game's own assemblies, without launching the game.
 

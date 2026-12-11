@@ -6,7 +6,7 @@ using R = HumankindAssetFramework.YieldIconRules;
 
 namespace HumankindAssetFramework.Tests
 {
-    // The pure rules of the yield icon restyle (Patches/YieldIconRules.cs): the file, which picture goes in which
+    // The pure rules of the yield icon restyle (editor/YieldIconRules.cs): the file, which picture goes in which
     // cell of the game's sheet, and the pixel arithmetic. The game side (YieldIconStyle.cs) is a reflection and
     // material shell over these and can only be judged in the game.
     public class YieldIconRulesTests

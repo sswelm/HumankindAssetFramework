@@ -10,8 +10,76 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **The yield icons can be set in the Unity editor: `Tools > HAF > Yield Icons` (2026-12-11).** Asked for after
+  the three steps below had run in the game: a dialog in the editor to configure them, without the game running.
+  - **What it is.** One window with every setting of the three steps: the restyle box and a picture per yield
+    (**Choose…** copies a PNG into the icon folder), the cluster sliders, HAF's shader and its three sliders, and a
+    tick box per value of the game's disc and number. It writes the game's own `haf_yield_icons.json`.
+  - **One file, on purpose.** Every other editor tool keeps a git-tracked project file as the source and deploys a
+    copy. Not this one: the game's own dialog saves the same file, so a project copy would be wrong after every Save
+    over there. The window notices a file that changed under it (read again when nothing is unsaved; otherwise it
+    says so, Save asks, and the file written over is kept as `.bak`).
+  - **One source for the rules.** The editor has to read, limit and write the file as the game does. A second
+    parser held to the first by tests was the other way; instead `YieldIconRules.cs`, `YieldClusterRules.cs` and
+    `YieldIconFile.cs` moved from `Patches/` to `editor/` (Unity compiles nothing outside a package) and the
+    plugin's project links them. The plugin is the same code as before the move; the editor gets two no-op
+    attributes for the plugin's bookkeeping ones. The icon folder rule moved from the game's glue into the rules
+    for the same reason.
+  - **A preview, and what it is not.** The clusters of 1 to **Up to** and the single icon with a number, for one
+    yield on a ground colour, are cells of `YieldClusterRules.PaintSheet`'s sheet: the pixels the game paints. The
+    number is laid over the single icon where the shader writes it (`NumberPlace`), scaled by area where the
+    shader samples: an edge can differ by a shade. It does not show the map, a size on a tile, or icons standing.
+    The game's disc and number have no preview at all: the game's shader draws them.
+  - **PR #363 review fixes.** Changing Model Factory's config folder now counts as a different Save target even
+    when both settings files have identical bytes. Unsaved changes retain their original target across an editor
+    reload, and saving to the new target asks first and keeps its original as `.bak`. Browsing to a drive root
+    keeps its separator: `C:\` stays absolute instead of becoming the drive-relative `C:`.
+  - **Checked.** 48 unit cases for the window's pure half and the one-source guard;
+    `tools/yield_icons_editor_unity_drill.sh` drives the real window in a temporary Unity project (46 checks),
+    with every saved file read back by the plugin's build of the rules. Twenty-nine planted faults were each caught
+    by a named test or row (a Save that never asks, no backup, a reload over unsaved changes, a config folder made
+    where none was, a picture replaced without a yes or not copied, the preview of the wrong yield, a version not
+    followed after the window's own Save, among them). Two of them had no row until the list of plants was
+    written: the version after the window's own Save, and a backup replaced by the second Save after a file with a
+    wrong entry.
+  - **What the review of #363 found** (one reader, against the code, nothing run). No corrupting defect; eight
+    gaps, all closed before the merge:
+    - *Unsaved changes vanished without a word* when Unity built the window anew (a script compile, Play mode) or
+      it was closed. Their text is carried over now, and closing asks.
+    - ***Show** and **Choose…** made the game's config folder when it was missing*; after that the red box was
+      gone and Save wrote a file no game reads, reporting "Saved". The first version's claim "a missing config
+      folder is not made" held for Save only. None of the three makes it now, and the window is drawn in that
+      state by the drill.
+    - *At its own minimum width the preview dropped its last square*, the single icon with its number. The squares
+      get smaller now; none is dropped.
+    - *A folder picked with **Browse…** could be put back* by the text field when it still had the keyboard.
+    - *The protection against the other writer was one-sided.* The game's dialog wrote over a file the editor had
+      saved, with no backup. It keeps that file as `.bak` now and says so (it has no question to ask in the middle
+      of a game). A plugin change: `YieldIconFile.Version` is the one rule both dialogs use.
+    - *Save read its own file back* and trusted the read: a file held by a scanner at that moment would have shown
+      the defaults as "saved". The window takes the version of what it wrote from the text it wrote
+      (`VersionOfText`, tested against the file's bytes, also for text that is not ASCII).
+    - *Drill rows weaker than their names*: "the settings file is untouched" checked a flag, not the file; the
+      unreadable-file path was not driven. Both are now.
+    - *Small*: a file value outside a slider showed at its end stop without a word (the label says the value
+      now); the preview's amount field kept a number the preview did not show; the question before a Save over
+      another writer did not say an older `.bak` is replaced; `tools/check-catalog.sh` no longer saw the three
+      moved files (it reads the linked files from the project now); the temp sweep did not know the new test
+      folders.
+  - **What looking at the window found.** The drill can save a picture of the window as the editor drew it
+    (`--picture`). The first one showed the preview below the window's edge and an empty preview after new
+    pictures were read: the wait meant for a dragged slider also held back everything else. The three parts fold
+    now, a picture row is one line, and the preview waits only while a slider is held.
+  - **Not checked.** No button was clicked by the drill (the file dialogs behind **Choose…** and **Browse…**), no
+    slider or colour field moved by a mouse (so the preview's wait during a drag has never run), the
+    question Unity asks when the window is closed with unsaved changes has not been seen, and the window has not
+    been used by a person yet.
+  - **The three steps below ran in the game on 2026-12-10** (one session, one map; the user's screenshots and the
+    BepInEx log). Their entries said "NOT yet seen in the game" until then; what the run showed and what it did
+    not is in [docs/Yield-Icons.md](docs/Yield-Icons.md) under each step's status.
+    Guide: [docs/Yield-Icons.md](docs/Yield-Icons.md#in-the-unity-editor).
 - **HAF's own shader for the tile yield icons: icons that stand up, and a larger amount in the same style
-  (2026-12-10). NOT yet seen in the game.** The third step of the Discord request below. HAF's first shader.
+  (2026-12-10, seen in the game that day).** The third step of the Discord request below. HAF's first shader.
   - **Why a shader.** The game's kernel writes two fixed directions along the map into every yield particle, and
     the game's vertex program spans the icon along them: the icons lie flat, and nothing a plugin can set changes
     that. The same program gives no way to leave the number off one icon, which is why the larger amounts stayed
@@ -54,12 +122,14 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     recoding has stopped. Three Unity texture checks and four game-assembly checks cover these transitions;
     the complete transitions in the renderer still need the game.
   - **The digits** are strokes drawn in code, white with the clusters' dark rim: no font file is shipped.
-  - **Not verified, and how it would show.** The game hands its shader its inputs through a property block and
-    globals; HAF's shader declares the same names and types, read from the game shader's own parameter table,
-    but only the game can show that every one arrives. If one does not, HAF's layer draws nothing or draws in
-    the wrong place while the **Shader** line says "on": untick the box and the game's shader draws again.
+  - **In the game (2026-12-10).** The question this entry left open was whether the game hands HAF's shader the
+    inputs it hands its own (a property block and globals, by name). It does: the shader loaded from the DLL
+    (21,119 bytes, one pass), 382 yields were drawn on HAF's layer, standing and facing the camera, the larger
+    amounts as one icon with their number, and five ticks and unticks of the box each repainted the sheet at once
+    (74 to 82 ms) and sent the tiles again, with no error. Not looked at: **Stand up** at 0 against the game's
+    own placement, an end of turn, the placement preview with the shader on, the screen's bottom edge.
     Guide: [docs/Yield-Icons.md](docs/Yield-Icons.md#hafs-own-shader).
-- **Small tile yield amounts as that many icons, the Civilization VI way (2026-12-10). NOT yet seen in the game.**
+- **Small tile yield amounts as that many icons, the Civilization VI way (2026-12-10, seen in the game that day).**
   The second step of the Discord request below: 3 food as three food icons and no number.
   - **What stood in the way, read from the game's files.** The kernel makes one particle per yield and nothing in
     its inputs asks for more. The number beside an icon cannot be switched off for one particle: both passes of the
@@ -115,11 +185,13 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     no stock glyphs were cached also restores the original tiles while the native sheet loads, rather than keeping
     that sheet idle behind old clusters forever. Six new game-assembly checks cover these guards and a failure
     staying latched on the same renderer; five failed before the fixes.
-  - **Still needs the running game.** The copy of the layer, its
-    registration, the swap of the type table and the materials need the running game, and so does the question the
-    sliders exist for: how large the icons come out on the map.
+  - **In the game (2026-12-10).** The copy of the layer, its registration and the swap of the type table, which
+    nothing outside the game could run, worked at the first try: layer 842, the table grown from 14 rows to 56,
+    267 yields on the map as clusters, **Up to** moved from 5 to 2 and back with the tiles sent again each time.
+    Not looked at: an end of turn or a placed district (does the game's own next update keep the clusters), and
+    a relaunch.
     Guide: [docs/Yield-Icons.md](docs/Yield-Icons.md#small-amounts-as-icons).
-- **The map's tile yield icons can be restyled, in a dialog in the game (2026-12-10). NOT yet seen in the game.**
+- **The map's tile yield icons can be restyled, in a dialog in the game (2026-12-10, first run in the game that day).**
   Asked for on Discord: yield symbols "not flat like they are now but rather more like in Civ".
   - **What the game does, read from its files.** `PresentationFimsController` packs seven yields per tile;
     `FxComponentFIMS` hands them to a compute kernel (`CSAddFIMSParticle`) that emits exactly one particle per yield,
@@ -159,8 +231,9 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     (6) Save after a read with problems overwrote a hand-edited file; that file is kept as `.bak` first, and a
     value held to its limit is now named. (7) The disc pass draws the picture's shape under the picture in the
     disc's colour, so semi-transparent parts come out darker than painted: the guide says so and how to paint for
-    it. **Not checked:** anything on the graphics card. Whether the layer is found in the renderer's list, whether the values and the
-    sheet show on the map, and what each property does at its extremes are for the first run in the game. The
+    it. **In the game (2026-12-10):** the layer was found in the renderer's list and a sheet with seven pictures from
+    the folder was made and bound. **Still not checked:** what each property of the disc and the number does at its
+    extremes; the rows were not gone through one by one in that run. The
     dialog and the `[YieldIcons]` log lines report each step. Guide: [docs/Yield-Icons.md](docs/Yield-Icons.md).
 
 - **Model Fuser: a model mirrored as a whole is asked its normals (2026-12-07).** Reported by the user on a T-28

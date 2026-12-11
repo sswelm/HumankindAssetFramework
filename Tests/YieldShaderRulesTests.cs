@@ -9,7 +9,7 @@ using R = HumankindAssetFramework.YieldIconRules;
 
 namespace HumankindAssetFramework.Tests
 {
-    // The pure rules of level 3 of the yield icons, "HAF's own shader" (Patches/YieldClusterRules.cs): what the
+    // The pure rules of level 3 of the yield icons, "HAF's own shader" (editor/YieldClusterRules.cs): what the
     // recode sends when that shader draws our layer, the seven large icons and the digits on the sheet, where
     // the number is written, the settings, and the bundle the plugin carries. The shader itself is drawn with,
     // beside the game's own, in tools/yield_shader_build.sh (a Unity editor is needed for that).

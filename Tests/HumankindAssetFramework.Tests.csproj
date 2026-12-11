@@ -143,6 +143,9 @@
     <Compile Include="..\tools\deploy-drill\MaterialDrill.cs" Link="MaterialDrill.cs" />
     <Compile Include="..\editor\BlenderFCurve.cs" Link="BlenderFCurve.cs" />
     <Compile Include="..\editor\VehicleProbe.BlenderPose.cs" Link="VehicleProbe.BlenderPose.cs" />
+    <!-- The pure half of the editor's Yield Icons window. The yield rules it calls (YieldIconRules, YieldClusterRules,
+         YieldIconFile) are NOT linked here: they are in the plugin, which links them from editor/. -->
+    <Compile Include="..\editor\YieldIconEditorRules.cs" Link="YieldIconEditorRules.cs" />
   </ItemGroup>
 
   <!-- compile-time references the TEST code uses directly -->

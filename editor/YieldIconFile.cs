@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace HumankindAssetFramework
@@ -68,6 +69,40 @@ namespace HumankindAssetFramework
             return r;
         }
 
+        // ---- which file is on disk: two dialogs save this one (the game's, and the editor's Yield Icons window) ----
+
+        internal const string NoFile = "(no file)";
+
+        /// <summary>
+        /// What the file is now, to tell whether it is still the one that was read: its bytes' SHA-256 (a date says
+        /// nothing: the same bytes written again are the same file), <see cref="NoFile"/>, or the reason it could
+        /// not be read (unreadable is neither absent nor any readable file).
+        /// </summary>
+        internal static string Version(string path) => Version(() => path);
+
+        // `path` is asked inside the catch, as in Load: a config folder that fails to make a path is unreadable too
+        internal static string Version(Func<string> pathOf)
+        {
+            try
+            {
+                string path = pathOf();
+                if (!File.Exists(path)) return NoFile;
+                return Digest(File.ReadAllBytes(path));
+            }
+            catch (Exception ex) { return "(unreadable: " + ex.Message + ")"; }
+        }
+
+        /// <summary>
+        /// The version of the file <see cref="Save"/> leaves for this text, without reading it back: who has just
+        /// written knows what it wrote, and a file another writer put there a moment later must not be taken for it.
+        /// </summary>
+        internal static string VersionOfText(string json) => Digest(new UTF8Encoding(false).GetBytes(json ?? ""));
+
+        static string Digest(byte[] bytes)
+        {
+            using (var sha = SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "");
+        }
+
         internal static bool Save(string path, string json, bool preserveOriginal, Action<string, string> write = null)
         {
             // Same directory means the complete file can replace the old one atomically. An interrupted write
@@ -75,7 +110,7 @@ namespace HumankindAssetFramework
             string staging = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
-                (write ?? File.WriteAllText)(staging, json);
+                (write ?? WriteText)(staging, json);
                 bool exists = File.Exists(path);
                 bool kept = preserveOriginal && exists;
                 if (exists) File.Replace(staging, path, kept ? path + ".bak" : null);
@@ -89,5 +124,8 @@ namespace HumankindAssetFramework
                 catch (UnauthorizedAccessException) { }
             }
         }
+
+        // UTF-8 without a mark, said here and not left to a default: VersionOfText counts on these bytes
+        static void WriteText(string path, string text) => File.WriteAllBytes(path, new UTF8Encoding(false).GetBytes(text ?? ""));
     }
 }

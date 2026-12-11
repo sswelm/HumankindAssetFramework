@@ -5,6 +5,21 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Yield Icons review fixes:** changing the game's config folder asks before saving unsaved settings to the new
+  target, including after a script reload and when both files have identical bytes. A drive root picked with
+  **Browse…** keeps its separator and remains an absolute path.
+
+- **New window: Yield Icons** (`Tools > HAF > Yield Icons`, 2026-12-11). The map's tile yield icons, set without the
+  game running: a picture per yield, small amounts as that many icons, HAF's own shader (standing icons, a larger
+  amount as one icon with its number), and the disc and number of the game's own icons. A preview shows the
+  clusters and the single icon as the game paints them on its sheet. It writes `haf_yield_icons.json` in the game's
+  `BepInEx/config`, the file the game's own dialog (F8 > Yield icons) saves; there is no copy in the project. The
+  game reads the file at launch; in a running game press **Back to saved** in its dialog. Needs the HAF plugin of
+  2026-12-10 or later in the game. Three files of the plugin's yield rules now live in this package
+  (`YieldIconRules.cs`, `YieldClusterRules.cs`, `YieldIconFile.cs`): the plugin and the window compile the same
+  source. Unsaved changes survive a script compile, and closing the window asks. The game's dialog and this window
+  each keep a file the other saved in between as `.bak` (the game's side needs the plugin built from this change).
+  Guide: [Yield icons](https://sswelm.github.io/HumankindAssetFramework/Yield-Icons#in-the-unity-editor).
 - **The newest features' joints are now in the unit suite** (2026-12-10, critical review 7, which removed one line at each
   of five places and saw every test and the push gate stay green). Nothing changes in use; each place now fails a test:
   - *The direct FBX import (#355)*: a Generate on a small static .fbx (two cubes, one turned) must write Blender 5.1's own

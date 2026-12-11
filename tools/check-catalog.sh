@@ -23,7 +23,10 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
 
-SRC=$(ls Patches/*.cs Plugin.cs Prober.cs 2>/dev/null | grep -v "Patches/GameBinding.cs")
+# The plugin also compiles the files its project links from editor/ (the yield rules: one source for the plugin and
+# the editor's window). Read from the project, so a file linked later is not left out of this check.
+LINKED=$(grep -o 'Compile Include="editor\\[A-Za-z0-9_.]*\.cs"' HumankindAssetFramework.csproj | sed -e 's/^Compile Include="editor\\/editor\//' -e 's/"$//')
+SRC=$(ls Patches/*.cs Plugin.cs Prober.cs $LINKED 2>/dev/null | grep -v "Patches/GameBinding.cs")
 CATALOG=Patches/GameBinding.cs
 [ -f "$CATALOG" ] || { echo "[FAIL] $CATALOG not found"; exit 2; }
 

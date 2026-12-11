@@ -23,7 +23,7 @@ namespace HumankindAssetFramework.Tests
 
         public YieldIconStyleFileTests()
         {
-            foreach (string name in new[] { "Live", "Unsaved", "FileStatus", "IconRequest", "fileRead", "fileHadProblems", "dirty", "readIconsAgain" })
+            foreach (string name in new[] { "Live", "Unsaved", "FileStatus", "IconRequest", "fileRead", "fileHadProblems", "fileVersion", "dirty", "readIconsAgain" })
             {
                 var field = typeof(YieldIconStyle).GetField(name, BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
                 originalState.Add(field, field.GetValue(null));
@@ -84,6 +84,50 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal("read " + YieldIconRules.FileName, YieldIconStyle.FileStatus);
             YieldIconStyle.SaveFile();
             Assert.False(File.Exists(SettingsPath + ".bak"));
+        }
+
+        // Two dialogs save this file: the game's and the editor's Yield Icons window. The game's has no question to
+        // ask in the middle of a game, so a file saved elsewhere since it read is written over AND kept.
+        [Fact]
+        public void A_file_saved_elsewhere_since_the_read_is_kept_as_bak_by_the_games_save()
+        {
+            File.WriteAllText(SettingsPath, "{\"enabled\":true}");
+            YieldIconStyle.ReadFile();
+            byte[] editors = Encoding.UTF8.GetBytes("{\"enabled\":true,\"clusters\":{\"enabled\":true,\"max\":3}}");
+            File.WriteAllBytes(SettingsPath, editors);          // the editor's window saves while the game's dialog is open
+
+            YieldIconStyle.Live.SheetScale = 2;
+            YieldIconStyle.Changed();
+            YieldIconStyle.SaveFile();
+            Assert.False(YieldIconStyle.Unsaved);
+            Assert.Equal(editors, File.ReadAllBytes(SettingsPath + ".bak"));
+            Assert.Contains("saved elsewhere", YieldIconStyle.FileStatus);
+            Assert.Equal(2, YieldIconFile.Load(SettingsPath).Settings.SheetScale);
+
+            // its own Save is not "elsewhere": the next one keeps that backup and says nothing of one
+            YieldIconStyle.Live.SheetScale = 1;
+            YieldIconStyle.Changed();
+            YieldIconStyle.SaveFile();
+            Assert.Equal(editors, File.ReadAllBytes(SettingsPath + ".bak"));
+            Assert.Equal("saved " + YieldIconRules.FileName, YieldIconStyle.FileStatus);
+        }
+
+        [Fact]
+        public void A_first_save_where_no_file_was_keeps_nothing_and_one_that_appeared_since_is_kept()
+        {
+            YieldIconStyle.ReadFile();                           // no file yet
+            YieldIconStyle.Changed();
+            YieldIconStyle.SaveFile();
+            Assert.False(File.Exists(SettingsPath + ".bak"));
+            Assert.Equal("saved " + YieldIconRules.FileName, YieldIconStyle.FileStatus);
+
+            File.Delete(SettingsPath);
+            YieldIconStyle.ReadFile();                           // none again
+            byte[] appeared = Encoding.UTF8.GetBytes("{\"enabled\":true}");
+            File.WriteAllBytes(SettingsPath, appeared);
+            YieldIconStyle.Changed();
+            YieldIconStyle.SaveFile();
+            Assert.Equal(appeared, File.ReadAllBytes(SettingsPath + ".bak"));
         }
 
         [Fact]

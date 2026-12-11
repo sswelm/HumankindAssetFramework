@@ -56,6 +56,9 @@ namespace HumankindAssetFramework
 
         static bool fileRead;
         static bool fileHadProblems;          // the last read left something out: the first Save keeps the file as it was
+        // The file as this dialog last read or wrote it. The editor's Yield Icons window saves the same file: one
+        // that changed since is kept as .bak by Save here, as that window keeps one saved here.
+        static string fileVersion = YieldIconFile.NoFile;
         static bool dirty;
         static bool readIconsAgain;
         static int frame;
@@ -104,13 +107,7 @@ namespace HumankindAssetFramework
         internal static string FilePath => Path.Combine(Paths.ConfigPath, R.FileName);
         static bool On => Live.Enabled && Allowed;
 
-        internal static string IconFolderPath()
-        {
-            string f = (Live.IconFolder ?? "").Trim();
-            if (f.Length == 0) return Path.Combine(Paths.ConfigPath, R.DefaultIconFolder);
-            try { return Path.IsPathRooted(f) ? f : Path.Combine(Paths.ConfigPath, f); }
-            catch (ArgumentException) { return Path.Combine(Paths.ConfigPath, R.DefaultIconFolder); }   // characters a path cannot hold
-        }
+        internal static string IconFolderPath() => R.IconFolderPath(Paths.ConfigPath, Live.IconFolder);
 
         /// <summary>The game's own value of a look: from a live material when one was read, else the bundle's value of 2026-12-09.</summary>
         internal static float[] OwnValue(int look, out bool fromGame)
@@ -131,6 +128,8 @@ namespace HumankindAssetFramework
         internal static void ReadFile()
         {
             fileRead = true;
+            // the version first: a file saved between the two reads is then seen as changed, never taken for the one read
+            fileVersion = YieldIconFile.Version(() => FilePath);
             var loaded = YieldIconFile.Load(() => FilePath);   // the strict read, the parse and the status (tested in YieldIconFileTests)
             Live = loaded.Settings; fileHadProblems = loaded.KeepOriginal; FileStatus = loaded.Status;
             if (loaded.Error != null) Plugin.Log.LogError($"[YieldIcons] {R.FileName} could not be read, the game's own look is used: " + loaded.Error);
@@ -148,12 +147,18 @@ namespace HumankindAssetFramework
             {
                 // A file that was read with something left out (a typo, an entry of a newer HAF) is kept beside the
                 // new one: Save writes only what was understood, and the author's own text would be gone.
+                // So is a file somebody else saved since this dialog read it (the editor's window, a hand edit): this
+                // dialog has no question to ask in the middle of a game, so it writes, and nothing is lost.
                 string kept = "";
-                if (YieldIconFile.Save(FilePath, R.ToJson(Live), fileHadProblems))
+                bool other = YieldIconFile.Version(() => FilePath) != fileVersion;
+                string json = R.ToJson(Live);
+                if (YieldIconFile.Save(FilePath, json, fileHadProblems || other))
                 {
-                    kept = "; the file as it was is " + R.FileName + ".bak";
+                    kept = other ? "; it had been saved elsewhere since it was read (the editor's window, or by hand): that file is " + R.FileName + ".bak"
+                                 : "; the file as it was is " + R.FileName + ".bak";
                 }
                 fileHadProblems = false;
+                fileVersion = YieldIconFile.VersionOfText(json);
                 Unsaved = false;
                 FileStatus = "saved " + R.FileName + kept;
                 Plugin.Log.LogInfo("[YieldIcons] saved " + FilePath + kept);
