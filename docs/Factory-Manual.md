@@ -1173,7 +1173,7 @@ These are hard engine constraints (established by decompiling the bake — `Clip
 
 | Constraint | Consequence for your model |
 |---|---|
-| **Clips are rotation-only by default** (translations are dropped unless **Keep bone translations** is ticked, and then 16-bit-quantized into the bone's bbox) | Any rig whose animation *moves* bones structurally (location keys that assemble the body) must be converted; genuine slides can be kept |
+| **Clips are rotation-only by default** (translations are dropped unless **Keep bone translations** is ticked, which keeps them only in the clips its path covers — see [Animated-Models.md](Animated-Models.md#current-limits-honestly) — 16-bit-quantized into the bone's bbox) | Any rig whose animation *moves* bones structurally (location keys that assemble the body) must be converted; genuine slides in the covered clips can be kept |
 | **Uniform scale, and effectively scale 1** | The skeleton must bake with every `BindPose`/`Local` scale = 1 — no unit-conversion "sandwiches" on nodes |
 | **Bones are sorted ALPHABETICALLY, parents must sort before children** | Rigs whose names don't sort topologically (e.g. `_014` < `_02`) get scrambled chains |
 | **Bounded chain depth** (CPU cap 15) | Pass-through root bones waste depth budget |
