@@ -2503,7 +2503,8 @@ name, type and SHA-256. The deploy export drill (`--export`) compares the same f
 materials, 991 textures, 57 samplers, 635 images; 3 files left by name (a JPEG whose alpha is read - the exporter
 writes it again as PNG -, a material read with two sets of UV indices - written twice). On the deploy jobs: 110
 materials and 143 images of 6 jobs, the howitzer's 24 among them. Left by name, not reached by any source: a
-specular-glossiness texture (the importer bakes a roughness image), an occlusion image beside a metallic-roughness
+specular-glossiness texture (the importer bakes a roughness image; modelled since 2026-12-11 for an image without
+alpha, its composed roughness PNG compared by its pixels through the dump's `PIX` row), an occlusion image beside a metallic-roughness
 image of the same size (composed into a new one), clearcoat textures, transmission, volume, sheen, anisotropy, a WebP
 or any image that is not a PNG or a JPEG; not modelled and not detectable through the reader: KHR_texture_transform.
 A second independent reader then went through the C# against both sources and found seven rules the first reader

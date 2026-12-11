@@ -312,6 +312,7 @@ public static class BlenderRigExport
             for (int i = 0; i < x.MaterialRows.Images.Count; i++)
             {
                 var im = x.MaterialRows.Images[i];
+                if (x.MaterialRows.ComposedImages.Contains(i)) continue;   // a roughness image the exporter composed: not the albedo, whatever its source
                 if (BlenderRigAnim.ImageName(s, im.source, out _) == s.AlbedoBlenderName)
                     x.MaterialRows.Images[i] = (System.IO.Path.GetFileNameWithoutExtension(s.Albedo.path), "image/png", im.mime == "image/png" ? im.bytes : null, im.source);
             }

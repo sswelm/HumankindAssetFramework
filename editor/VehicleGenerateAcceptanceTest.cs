@@ -41,7 +41,7 @@ public static class VehicleGenerateAcceptanceTest
                     bool a = VehicleLabWindow.GenerateHeadless(recipe, runRelative + "/blender", "blender", out string logA, out string statusA, out string pathA, out string routeA, out _);
                     bool b = VehicleLabWindow.GenerateHeadless(recipe, runRelative + "/csharp", "csharp", out string logB, out string statusB, out string pathB, out string routeB, out string fallback);
                     if (!a || !b) { result.fail++; retain = true; lines.Add("FAIL " + name + ": Generate failed: " + (!a ? statusA : statusB)); continue; }
-                    var problems = CompareOutputs(pathA, logA, pathB, logB, out var snapshot, ComposedImageNames(source));
+                    var problems = CompareOutputs(pathA, logA, pathB, logB, out var snapshot, ComposedImageNames(source), SourceImageHashes(recipe, source));
                     if (routeA != "blender") problems.Add("the reference run did not use Blender");
                     bool usedFallback = routeB != "csharp";
                     // a Blender fallback passes only where the C# cannot run at all (a source it does not read); any other reason - a
@@ -98,11 +98,37 @@ public static class VehicleGenerateAcceptanceTest
         return names;
     }
 
+    /// <summary>The SHA-256 of every image of the recipe's sources (the model and its second model): an output image with none
+    /// of these bytes was ENCODED by the exporter itself. Null when a source does not read.</summary>
+    internal static HashSet<string> SourceImageHashes(string recipe, string source)
+    {
+        var shas = new HashSet<string>(StringComparer.Ordinal);
+        var paths = new List<string> { source };
+        string second = ((string)Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(recipe))["srcFile2"] ?? "").Trim();
+        if (second.Length > 0) paths.Add(second);
+        foreach (string path in paths)
+        {
+            if (!File.Exists(path)) return null;
+            HafModel m; try { m = HafModelLoader.ReadForVehicle(path, out _, out _); } catch (Exception) { return null; }
+            if (m == null) return null;
+            foreach (var im in m.Images) if (im.Bytes != null) shas.Add(Sha256(im.Bytes));
+        }
+        return shas;
+    }
+
+    internal static string Sha256(byte[] b) { using (var h = System.Security.Cryptography.SHA256.Create()) return BitConverter.ToString(h.ComputeHash(b)); }
+
+    /// <summary>Whether image `i` is the source of a material's metallic-roughness texture.</summary>
+    static bool MetallicRoughnessImage(HafModel m, int i) =>
+        m.Materials.Any(mat => mat.MetallicRoughnessTexture >= 0 && mat.MetallicRoughnessTexture < m.Textures.Count && m.Textures[mat.MetallicRoughnessTexture].Source == i);
+
     // JPEG's implicit alpha is 1. Verify the decoded RGBA exactly, then retain strict JSON/non-image
     // buffer comparison. A MIME change never creates a blanket exemption for textures, meshes or animations.
-    // A PNG on both sides is pixel-verified only when the source's FBX reader composed it (`composedNames`, Bredley_Low's
-    // metallic-roughness pair, 2026-12-09); any other PNG must keep its bytes.
-    internal static string ImageEncodingDifference(HafModel left, HafModel right, byte[] a, byte[] b, ISet<string> composedNames = null)
+    // A PNG on both sides is pixel-verified only when it was COMPOSED: by the source's FBX reader (`composedNames`, Bredley_Low's
+    // metallic-roughness pair, 2026-12-09), or by the exporter for a metallic-roughness slot - the image on both sides, its
+    // bytes none of the sources' own (`sourceImageShas`: a specular-glossiness texture's roughness, 2026-12-11; Blender's PNG
+    // encoder is not the C#'s). Any other PNG must keep its bytes. `left` is Blender's output, `right` the C#'s.
+    internal static string ImageEncodingDifference(HafModel left, HafModel right, byte[] a, byte[] b, ISet<string> composedNames = null, ISet<string> sourceImageShas = null)
     {
         if (left.Images.Count != right.Images.Count) return "image counts differ";
         var verified = new HashSet<int>(); var pngToPng = new HashSet<int>();
@@ -112,6 +138,9 @@ public static class VehicleGenerateAcceptanceTest
             if (x.Bytes == null || y.Bytes == null) return "image bytes unavailable";
             if (x.Bytes.SequenceEqual(y.Bytes)) continue;
             bool composedPng = composedNames != null && x.Name == y.Name && composedNames.Contains(x.Name) && x.MimeType == "image/png" && y.MimeType == "image/png";
+            if (!composedPng && sourceImageShas != null && x.Name == y.Name && x.MimeType == "image/png" && y.MimeType == "image/png" &&
+                MetallicRoughnessImage(left, i) && MetallicRoughnessImage(right, i) && !sourceImageShas.Contains(Sha256(x.Bytes)) && !sourceImageShas.Contains(Sha256(y.Bytes)))
+                composedPng = true;
             if (!composedPng && (x.MimeType != "image/png" || y.MimeType != "image/jpeg")) return "image " + i + " is not a PNG to source JPEG change";
             bool pngX = x.Bytes.Length >= 8 && x.Bytes[0] == 0x89 && x.Bytes[1] == 0x50 && x.Bytes[2] == 0x4e && x.Bytes[3] == 0x47;
             bool pngY = y.Bytes.Length >= 8 && y.Bytes[0] == 0x89 && y.Bytes[1] == 0x50 && y.Bytes[2] == 0x4e && y.Bytes[3] == 0x47;
@@ -132,7 +161,7 @@ public static class VehicleGenerateAcceptanceTest
         return GlbDisconnectedParts.ImageEncodingDifference(a, b, verified, pngToPng);
     }
 
-    internal static List<string> CompareOutputs(string pathA, string logA, string pathB, string logB, out string[] snapshot, ISet<string> composedNames = null)
+    internal static List<string> CompareOutputs(string pathA, string logA, string pathB, string logB, out string[] snapshot, ISet<string> composedNames = null, ISet<string> sourceImageShas = null)
         => VehicleGenerateAcceptanceRules.CompareOutputs(pathA, logA, pathB, logB, out snapshot,
-                                                         (left, right, a, b) => ImageEncodingDifference(left, right, a, b, composedNames));
+                                                         (left, right, a, b) => ImageEncodingDifference(left, right, a, b, composedNames, sourceImageShas));
 }

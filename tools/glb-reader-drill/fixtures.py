@@ -1063,6 +1063,72 @@ def fx_export_uri_mime(out):
     write_gltf(os.path.join(out, "export_uri_mime.gltf"), root, b, "export_uri_mime.bin")
 
 
+def png_typed(w, h, colour, seed):
+    """An 8-bit PNG of colour type 0 (grey), 2 (RGB) or 3 (palette, no tRNS), varied pixels: no alpha channel."""
+    raw = b"".join(b"\x00" + bytes((seed * 31 + x * 7 + y * 13 + c) % (4 if colour == 3 else 256) for x in range(w) for c in range({0: 1, 2: 3, 3: 1}[colour])) for y in range(h))
+
+    def chunk(tag, body):
+        return struct.pack(">I", len(body)) + tag + body + struct.pack(">I", zlib.crc32(tag + body) & 0xFFFFFFFF)
+    plte = chunk(b"PLTE", bytes([10, 20, 30, 200, 100, 50, 0, 255, 0, 255, 255, 255])) if colour == 3 else b""
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, colour, 0, 0, 0)) + plte + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
+
+
+def fx_export_spec_gloss_texture(out):
+    """A specular-glossiness TEXTURE without alpha (2026-12-11, the MiG-21 and the Bomb Ketch's mortar): the importer bakes
+    1 - glossinessFactor * alpha into a copy of the image, the exporter composes it into a new metallic-roughness PNG
+    (255, roughness, 255) named after the copy, and the image itself becomes KHR_materials_specular's colour texture. One
+    material per factor, each on its own image (the importer caches the roughness per image): factors either side of a
+    byte's rounding edge, 1, absent, 0 (no roughness image), over 1; grey, RGB, palette and JPEG images; one image shared
+    at one factor; a name with an extension; a name the copies collide with; a non-white specular factor. The .gltf twin
+    reads its image from a file: the roughness is named after the file's stem."""
+    import base64
+    jpeg = base64.b64decode("/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/yQALCAABAAEBAREA/8wABgAQEAX/2gAIAQEAAD8A0s8g/9k=")
+    f32 = lambda x: struct.unpack("<f", struct.pack("<f", x))[0]
+    factors = [None, 1.0, 0.0, 0.2, 0.11748543542989995, 0.5, 0.999, 1e-6, 1.5]
+    for k in (0, 1, 63, 127, 128, 200, 254):
+        v = (k + 0.5) / 255.0
+        factors += [1 - v, f32(1 - v), 1 - v + 1e-9, 1 - v - 1e-9]
+    specs = [dict(fac=fac, colour=2, name=None, share=None, spec=[0.05, 0.05, 0.05] if i % 3 == 0 else [1, 1, 1]) for i, fac in enumerate(factors)]
+    specs += [dict(fac=0.3, colour=2, name="foo.png", share=None, spec=[1, 1, 1]), dict(fac=0.3, colour=0, name="grey", share=None, spec=[0.5, 1, 1]),
+              dict(fac=0.6, colour=3, name=None, share=None, spec=[1, 1, 1]), dict(fac=0.4, colour="jpeg", name=None, share=None, spec=[1, 1, 1]),
+              dict(fac=0.4, colour=2, name=None, share="A", spec=[1, 1, 1]), dict(fac=0.4, colour=2, name=None, share="A", spec=[1, 1, 1]),
+              dict(fac=0.4, colour=2, name="Image_0", share=None, spec=[1, 1, 1])]
+    b = Buf()
+    p = b.accessor([(0, 0, 0), (1, 0, 0), (0, 1, 0)], "f", "VEC3")
+    uv = b.accessor([(0, 0), (1, 0), (0, 1)], "f", "VEC2", minmax=False)
+    images, textures, mats, meshes, nodes, shared = [], [], [], [], [], {}
+    for i, s in enumerate(specs):
+        if s["share"] in shared:
+            t = shared[s["share"]]
+        else:
+            data = jpeg if s["colour"] == "jpeg" else png_typed(3 + i % 3, 2 + i % 2, s["colour"], i)
+            im = {"mimeType": "image/jpeg" if s["colour"] == "jpeg" else "image/png", "bufferView": b.blob(data)}
+            if s["name"]:
+                im["name"] = s["name"]
+            images.append(im); textures.append({"source": len(images) - 1, "sampler": 0}); t = len(textures) - 1
+            if s["share"]:
+                shared[s["share"]] = t
+        sg = {"diffuseFactor": [1, 1, 1, 1], "specularFactor": s["spec"], "specularGlossinessTexture": {"index": t}}
+        if s["fac"] is not None:
+            sg["glossinessFactor"] = s["fac"]
+        mats.append({"name": "SG%02d" % i, "extensions": {"KHR_materials_pbrSpecularGlossiness": sg}})
+        meshes.append({"primitives": [{"attributes": {"POSITION": p, "TEXCOORD_0": uv}, "material": i}]})
+        nodes.append({"name": "N%02d" % i, "mesh": i, "translation": [2.0 * i, 0, 0]})
+    root = base("export_spec_gloss_texture", extensionsUsed=["KHR_materials_pbrSpecularGlossiness"], materials=mats, meshes=meshes, nodes=nodes,
+                images=images, textures=textures, samplers=[{"magFilter": 9729, "minFilter": 9987}], scenes=[{"nodes": list(range(len(nodes)))}], scene=0)
+    write_glb(os.path.join(out, "export_spec_gloss_texture.glb"), root, b)
+    # the .gltf twin: one material, its image a file
+    with open(os.path.join(out, "spec_gloss_rough.png"), "wb") as f:
+        f.write(png_typed(4, 4, 2, 99))
+    b = Buf()
+    p = b.accessor([(0, 0, 0), (1, 0, 0), (0, 1, 0)], "f", "VEC3")
+    uv = b.accessor([(0, 0), (1, 0), (0, 1)], "f", "VEC2", minmax=False)
+    root = base("export_spec_gloss_file", extensionsUsed=["KHR_materials_pbrSpecularGlossiness"], images=[{"uri": "spec_gloss_rough.png"}], textures=[{"source": 0}],
+                materials=[{"name": "file", "extensions": {"KHR_materials_pbrSpecularGlossiness": {"glossinessFactor": 0.35, "specularGlossinessTexture": {"index": 0}}}}],
+                meshes=[{"primitives": [{"attributes": {"POSITION": p, "TEXCOORD_0": uv}, "material": 0}]}], nodes=[{"mesh": 0}], scenes=[{"nodes": [0]}], scene=0)
+    write_gltf(os.path.join(out, "export_spec_gloss_file.gltf"), root, b, "export_spec_gloss_file.bin")
+
+
 def fx_export_strip(out):
     """prep_model.py's STRIP (step 5 d, part 4d): every object whose name contains one of the substrings, ignoring case,
     goes with all its descendants, and the reduce's ratio is taken from what is left. One file, a strip list per line of
@@ -1289,7 +1355,7 @@ def main(out, prep=False, posed=False, materials=False):
     # passes through unchanged until the Factory writes BlenderMaterialExport's materials.
     # the edge fixture is the prep drill's again since the prep writes the port's materials (2026-10-11): its specularFactor of
     # 1.5 reaches the converter folded into the colour, as in Blender's file
-    for fx in FIXTURES + ([fx_export_skin_lines, fx_export_bones, fx_export_review, fx_export_skin_twins, fx_export_flat_alpha, fx_export_jpeg_alpha, fx_export_factor_range, fx_export_strip, fx_export_material_edges] if prep else []) + ([fx_export_material_edges, fx_export_uri_mime, fx_export_material_review] if materials else []):
+    for fx in FIXTURES + ([fx_export_skin_lines, fx_export_bones, fx_export_review, fx_export_skin_twins, fx_export_flat_alpha, fx_export_jpeg_alpha, fx_export_factor_range, fx_export_strip, fx_export_material_edges] if prep else []) + ([fx_export_material_edges, fx_export_uri_mime, fx_export_material_review, fx_export_spec_gloss_texture] if materials else []):
         fx(out)
     for name in sorted(os.listdir(out)):
         if name.endswith((".glb", ".gltf")):

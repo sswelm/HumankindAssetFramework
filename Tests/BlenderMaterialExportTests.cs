@@ -197,6 +197,103 @@ public class BlenderMaterialExportTests
         AssertJson("{\"name\":\"plain\",\"pbrMetallicRoughness\":{\"metallicFactor\":0,\"roughnessFactor\":0}}", (JObject)(g.Build().Materials[0]));
     }
 
+    /// <summary>An 8-bit PNG header of the given colour type, a chunk named `extra` (or none), then an empty IDAT.</summary>
+    static byte[] PngOf(int width, int height, byte colourType, byte depth = 8, string extra = null)
+    {
+        var d = new List<byte> { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
+        void Chunk(string type, byte[] body)
+        {
+            d.AddRange(new[] { (byte)(body.Length >> 24), (byte)(body.Length >> 16), (byte)(body.Length >> 8), (byte)body.Length });
+            d.AddRange(System.Text.Encoding.ASCII.GetBytes(type)); d.AddRange(body); d.AddRange(new byte[4]);
+        }
+        Chunk("IHDR", new byte[] { 0, 0, (byte)(width >> 8), (byte)width, 0, 0, (byte)(height >> 8), (byte)height, depth, colourType, 0, 0, 0 });
+        if (extra != null) Chunk(extra, new byte[] { 0, 0 });
+        Chunk("IDAT", new byte[0]);
+        return d.ToArray();
+    }
+
+    [Fact]
+    public void The_roughness_byte_is_blenders_float32_bake_through_its_byte_clamp()
+    {
+        // measured in Blender 5.1 (2026-12-11): the cannon at 0.2, the MiG-21 at 0.11748543542989995, and the sweep's edges
+        Assert.Equal(204, BlenderMaterialExport.RoughnessByte(0.2));
+        Assert.Equal(225, BlenderMaterialExport.RoughnessByte(0.11748543542989995));
+        Assert.Equal(0, BlenderMaterialExport.RoughnessByte(1.0));
+        Assert.Equal(0, BlenderMaterialExport.RoughnessByte(1.5));
+        Assert.Equal(255, BlenderMaterialExport.RoughnessByte(1e-6));
+        Assert.Equal(128, BlenderMaterialExport.RoughnessByte(0.5));
+        Assert.Equal(0, BlenderMaterialExport.RoughnessByte(0.999));
+        // factors whose roughness sits on a byte's rounding edge, (k + 0.5) / 255, and a hair either side: Blender's bytes
+        Assert.Equal(1, BlenderMaterialExport.RoughnessByte(0.9980392156862745));
+        Assert.Equal(0, BlenderMaterialExport.RoughnessByte(0.9980392166862745));
+        Assert.Equal(1, BlenderMaterialExport.RoughnessByte(0.9980392146862745));
+        Assert.Equal(5, BlenderMaterialExport.RoughnessByte(0.9823529411764705));
+        Assert.Equal(9, BlenderMaterialExport.RoughnessByte(0.9666666666666667));
+    }
+
+    [Fact]
+    public void A_specular_glossiness_texture_without_alpha_gives_the_specular_colour_texture_and_a_composed_roughness_image()
+    {
+        var f = new File();
+        int sgImage = f.Image("", Jpeg);                       // 4 x 2, opaque: "Image_0"
+        int sgTex = f.Texture(sgImage);
+        var a = f.Material("a"); a.ExtensionsJson = "{\"KHR_materials_pbrSpecularGlossiness\":{\"specularFactor\":[0.05,0.05,0.05],\"glossinessFactor\":0.2,\"specularGlossinessTexture\":{\"index\":" + sgTex + "}}}";
+        var b = f.Material("b"); b.ExtensionsJson = "{\"KHR_materials_pbrSpecularGlossiness\":{\"glossinessFactor\":0.2,\"specularGlossinessTexture\":{\"index\":" + sgTex + "}}}";
+        var x = f.Build();
+        Assert.Null(x.Fallback);
+        // the colour texture first (the extensions), then the roughness (pbr); the factor only beside a non-white JSON factor
+        AssertJson("{\"extensions\":{\"KHR_materials_ior\":{\"ior\":1000},\"KHR_materials_specular\":{\"specularColorFactor\":[0.05000000074505806,0.05000000074505806,0.05000000074505806],\"specularColorTexture\":{\"index\":0}}},\"name\":\"a\",\"pbrMetallicRoughness\":{\"metallicFactor\":0,\"metallicRoughnessTexture\":{\"index\":1}}}", x.Materials[0]);
+        AssertJson("{\"extensions\":{\"KHR_materials_ior\":{\"ior\":1000},\"KHR_materials_specular\":{\"specularColorTexture\":{\"index\":2}}},\"name\":\"b\",\"pbrMetallicRoughness\":{\"metallicFactor\":0,\"metallicRoughnessTexture\":{\"index\":3}}}", x.Materials[1]);
+        // one source image and one composed image, each shared by both materials' textures; the composed one named after the copy "Image_0.001"
+        Assert.Equal(2, x.Images.Count);
+        Assert.Equal(("Image_0", "image/jpeg"), (x.Images[0].name, x.Images[0].mime));
+        Assert.Equal(("Image_0", "image/png"), (x.Images[1].name, x.Images[1].mime));
+        Assert.Equal(new[] { 1 }, x.ComposedImages.ToArray());
+        Assert.Equal(new[] { 0, 1, 0, 1 }, x.Textures.Select(t => t.image).ToArray());
+        var px = PngCodec.Decode(x.Images[1].bytes, out var info, out string why);
+        Assert.Null(why); Assert.Equal((4, 2), (info.Width, info.Height));
+        for (int i = 0; i < px.Length; i += 4) Assert.Equal(new byte[] { 255, 204, 255, 255 }, px.Skip(i).Take(4).ToArray());
+    }
+
+    [Fact]
+    public void A_composed_roughness_keeps_the_copys_name_and_a_factor_of_0_bakes_none()
+    {
+        var f = new File();
+        int t = f.Texture(f.Image("foo.png", PngOf(3, 3, 2)));
+        f.Material("m").ExtensionsJson = "{\"KHR_materials_pbrSpecularGlossiness\":{\"glossinessFactor\":0.5,\"specularGlossinessTexture\":{\"index\":" + t + "}}}";
+        int t0 = f.Texture(f.Image("zero", PngOf(3, 3, 0)));
+        f.Material("z").ExtensionsJson = "{\"KHR_materials_pbrSpecularGlossiness\":{\"glossinessFactor\":0,\"specularGlossinessTexture\":{\"index\":" + t0 + "}}}";
+        var x = f.Build();
+        Assert.Null(x.Fallback);
+        // the colour image "foo" (splitext of "foo.png"), the roughness "foo.png" (splitext of the copy "foo.png.001")
+        Assert.Equal(new[] { "foo", "foo.png", "zero" }, x.Images.Select(i => i.name).ToArray());
+        Assert.Equal(new[] { 1 }, x.ComposedImages.ToArray());
+        AssertJson("{\"extensions\":{\"KHR_materials_ior\":{\"ior\":1000},\"KHR_materials_specular\":{\"specularColorTexture\":{\"index\":2}}},\"name\":\"z\",\"pbrMetallicRoughness\":{\"metallicFactor\":0}}", x.Materials[1]);
+    }
+
+    [Fact]
+    public void Specular_glossiness_shapes_not_measured_stay_with_blender_by_name()
+    {
+        string Left(byte[] image, string extra = "", double factor2 = double.NaN)
+        {
+            var f = new File();
+            int t = f.Texture(f.Image("", image));
+            var m = f.Material("m"); m.ExtensionsJson = "{\"KHR_materials_pbrSpecularGlossiness\":{\"glossinessFactor\":0.3,\"specularGlossinessTexture\":{\"index\":" + t + "}}}";
+            if (extra == "occlusion") { m.OcclusionTexture = f.Texture(f.Image("ao", Jpeg)); }
+            if (!double.IsNaN(factor2)) f.Material("n").ExtensionsJson = "{\"KHR_materials_pbrSpecularGlossiness\":{\"glossinessFactor\":" + factor2.ToString(System.Globalization.CultureInfo.InvariantCulture) + ",\"specularGlossinessTexture\":{\"index\":" + t + "}}}";
+            return f.Build().Fallback;
+        }
+        Assert.Contains("an alpha channel", Left(PngOf(2, 2, 6)));
+        Assert.Contains("an alpha channel", Left(PngOf(2, 2, 4)));
+        Assert.Contains("tRNS", Left(PngOf(2, 2, 3, extra: "tRNS")));
+        Assert.Contains("16-bit", Left(PngOf(2, 2, 2, depth: 16)));
+        Assert.Contains("4-bit", Left(PngOf(2, 2, 3, depth: 4)));
+        Assert.Contains("beside an occlusion texture", Left(Jpeg, "occlusion"));
+        Assert.Contains("different glossiness", Left(Jpeg, factor2: 0.4));
+        Assert.Null(Left(Jpeg, factor2: 0.3));                // the same factor: one roughness image, measured
+        Assert.Null(Left(PngOf(2, 2, 3)));                     // a palette without tRNS: opaque
+    }
+
     [Fact]
     public void Specular_and_emission_fold_as_the_exporter_folds_them()
     {

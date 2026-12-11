@@ -920,11 +920,13 @@ static class StageDrill
                 {
                     RowsEqual += RowCount(s5); Console.WriteLine("STAGE5 " + key + ": equal - " + Describe(s5));
                     var xp = new List<string>();
+                    // ... and the roughness images the material export composes from a specular-glossiness texture (2026-12-11)
+                    if (exported.MaterialRows != null) foreach (int ci in exported.MaterialRows.ComposedImages) composedImages.Add(exported.MaterialRows.Images[ci].bytes);
                     var theirFile = BorrowPixelEqualImages(key, d, exported, problems, out var borrowedImages, composedImages);
                     GlbRowsCompare.Stats stats;
                     try { stats = GlbRowsCompare.Compare(exported, d.ExportRows, xp, new Dictionary<string, long>(), name => exported.ChannelRows.Animations.First(an => an.Name == name).Channels.Count, true, true, theirFile); }
                     finally { foreach (var (bi, mineBytes) in borrowedImages) { var im = exported.MaterialRows.Images[bi]; exported.MaterialRows.Images[bi] = (im.name, im.mime, mineBytes, im.source); } }
-                    if (borrowedImages.Count > 0 && xp.Count == 0 && problems.Count == 0) { PixelImages5 += borrowedImages.Count; Console.WriteLine("PIXELS " + key + ": " + borrowedImages.Count + " image(s) the FBX reader composed are equal to Blender's by every pixel (another PNG encoder: Blender's bytes stood in for the file comparison)"); }
+                    if (borrowedImages.Count > 0 && xp.Count == 0 && problems.Count == 0) { PixelImages5 += borrowedImages.Count; Console.WriteLine("PIXELS " + key + ": " + borrowedImages.Count + " composed image(s) (the FBX reader's, the material export's roughness) are equal to Blender's by every pixel (another PNG encoder: Blender's bytes stood in for the file comparison)"); }
                     foreach (string issue in xp) problems.Add("stage 5 export: " + issue);
                     if (problems.Count == 0 && InProcess)
                     {

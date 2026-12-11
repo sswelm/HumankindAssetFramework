@@ -684,7 +684,7 @@ for ((k = 0; k < JOBS; k++)); do
 done
 oracle_check
 : > "$TMPD/materials.txt"
-for ((k = 0; k < JOBS; k++)); do tr -d '\r' < "$TMPD/mat/raw_$k.txt" | grep -E "^(FILE|DIES|MAT|IMG|TEX|SAMP|MATS|DONE|FAIL)	" >> "$TMPD/materials.txt"; done
+for ((k = 0; k < JOBS; k++)); do tr -d '\r' < "$TMPD/mat/raw_$k.txt" | grep -E "^(FILE|DIES|MAT|IMG|PIX|TEX|SAMP|MATS|DONE|FAIL)	" >> "$TMPD/materials.txt"; done
 n_mdone=$(grep -c "^DONE" "$TMPD/materials.txt")
 if [ "$mrc" -ne 0 ] || [ "$n_mdone" -ne "${#MSAMPLE[@]}" ]; then
   cat "$TMPD"/mat/raw_*.txt "$TMPD"/mat/err_*.txt | grep -E "^FAIL|Traceback|Error" | head -8
