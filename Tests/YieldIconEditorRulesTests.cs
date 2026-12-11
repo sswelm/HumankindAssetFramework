@@ -142,6 +142,23 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(Path.Combine(config, "a", "b"), R.IconFolderPath(config, E.FolderSetting(config, Path.Combine(config, "a", "b"))));
         }
 
+        [Fact]
+        public void A_picked_drive_root_stays_absolute_and_resolves_to_that_root()
+        {
+            string root = Path.GetPathRoot(Path.GetFullPath(dir));
+            string setting = E.FolderSetting(Path.Combine(dir, "config"), root);
+            Assert.Equal(root, setting);
+            Assert.Equal(root, R.IconFolderPath(Path.Combine(dir, "config"), setting));
+        }
+
+        [Fact]
+        public void A_config_folder_at_the_drive_root_keeps_relative_picks_relative()
+        {
+            string root = Path.GetPathRoot(Path.GetFullPath(dir));
+            Assert.Equal("", E.FolderSetting(root, Path.Combine(root, R.DefaultIconFolder)));
+            Assert.Equal(Path.Combine("icons", "mine"), E.FolderSetting(root, Path.Combine(root, "icons", "mine")));
+        }
+
         // ---- the preview ----
 
         // an opaque square of one colour: a yield's picture

@@ -5,6 +5,10 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Yield Icons review fixes:** changing the game's config folder asks before saving unsaved settings to the new
+  target, including after a script reload and when both files have identical bytes. A drive root picked with
+  **Browse…** keeps its separator and remains an absolute path.
+
 - **New window: Yield Icons** (`Tools > HAF > Yield Icons`, 2026-12-11). The map's tile yield icons, set without the
   game running: a picture per yield, small amounts as that many icons, HAF's own shader (standing icons, a larger
   amount as one icon with its number), and the disc and number of the game's own icons. A preview shows the

@@ -30,8 +30,12 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     number is laid over the single icon where the shader writes it (`NumberPlace`), scaled by area where the
     shader samples: an edge can differ by a shade. It does not show the map, a size on a tile, or icons standing.
     The game's disc and number have no preview at all: the game's shader draws them.
-  - **Checked.** 46 unit cases for the window's pure half and the one-source guard;
-    `tools/yield_icons_editor_unity_drill.sh` drives the real window in a temporary Unity project (43 checks),
+  - **PR #363 review fixes.** Changing Model Factory's config folder now counts as a different Save target even
+    when both settings files have identical bytes. Unsaved changes retain their original target across an editor
+    reload, and saving to the new target asks first and keeps its original as `.bak`. Browsing to a drive root
+    keeps its separator: `C:\` stays absolute instead of becoming the drive-relative `C:`.
+  - **Checked.** 48 unit cases for the window's pure half and the one-source guard;
+    `tools/yield_icons_editor_unity_drill.sh` drives the real window in a temporary Unity project (46 checks),
     with every saved file read back by the plugin's build of the rules. Twenty-nine planted faults were each caught
     by a named test or row (a Save that never asks, no backup, a reload over unsaved changes, a config folder made
     where none was, a picture replaced without a yes or not copied, the preview of the wrong yield, a version not

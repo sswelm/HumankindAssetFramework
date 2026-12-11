@@ -322,6 +322,38 @@ public static class YieldIconEditorDrill
                     window.Reload();
                     break;
                 }
+                case 15:
+                {
+                    // A different config folder is a different target even when both files have the same bytes.
+                    string second = Path.Combine(config, "second-config");
+                    Directory.CreateDirectory(second);
+                    string target = Path.Combine(second, "haf_yield_icons.json");
+                    File.Copy(FilePath, target, true);
+                    string original = File.ReadAllText(target);
+                    window.live.Enabled = !window.live.Enabled;
+                    string held = EditorWrites();
+                    YieldIconEditorWindow.ConfigDirImpl = () => second;
+                    window.CheckFile();
+                    confirm = false; asked = 0;
+                    Check("a different config folder with identical bytes: Save asks and Cancel leaves both files alone",
+                          !window.Save() && asked == 1 && File.ReadAllText(target) == original && File.ReadAllText(FilePath) == original,
+                          asked + " question(s); " + window.status);
+                    const BindingFlags inst = BindingFlags.Instance | BindingFlags.NonPublic;
+                    typeof(YieldIconEditorWindow).GetMethod("OnDisable", inst).Invoke(window, null);
+                    typeof(YieldIconEditorWindow).GetMethod("OnEnable", inst).Invoke(window, null);
+                    asked = 0;
+                    Check("a config folder change still asks after the editor rebuilds the window",
+                          window.Dirty && EditorWrites() == held && !window.Save() && asked == 1 && File.ReadAllText(target) == original,
+                          asked + " question(s); " + window.status);
+                    confirm = true; asked = 0;
+                    Check("a config folder change with confirmation: saved to the new target and its original kept",
+                          window.Save() && asked == 1 && PluginReads(target) == held && File.ReadAllText(target + ".bak") == original
+                          && File.ReadAllText(FilePath) == original, window.status);
+                    string real = config;
+                    YieldIconEditorWindow.ConfigDirImpl = () => real;
+                    window.Reload();
+                    break;
+                }
                 default:
                     Check("no error or exception was logged while the window drew", errors.Count == 0, string.Join(" | ", errors));
                     EditorApplication.update -= Step; window.Close(); Finish(null);

@@ -148,6 +148,15 @@ internal static class YieldIconEditorRules
     internal const string NoFile = YieldIconFile.NoFile;
     internal static string Version(string path) => YieldIconFile.Version(path);
 
+    // The target's identity matters too: changing Model Factory's config folder must not silently redirect edits
+    // to another file just because its bytes match (or neither folder has a settings file yet).
+    internal static bool SamePath(string a, string b)
+    {
+        if (string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b)) return a == b;
+        return string.Equals(Path.GetFullPath(a), Path.GetFullPath(b),
+            Path.DirectorySeparatorChar == '\\' ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+    }
+
     /// <summary>
     /// The width of one preview square so that <paramref name="count"/> of them, <paramref name="gap"/> apart and
     /// from the edges, fit in a row of this width: never wider than <paramref name="most"/>, and never dropped. A
@@ -175,14 +184,22 @@ internal static class YieldIconEditorRules
         if (string.IsNullOrEmpty(picked)) return "";
         try
         {
-            string full = Path.GetFullPath(picked).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string full = FolderPath(picked);
             if (string.IsNullOrEmpty(configDir)) return full;
-            string root = Path.GetFullPath(configDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string root = FolderPath(configDir);
             if (string.Equals(full, Path.Combine(root, R.DefaultIconFolder), StringComparison.OrdinalIgnoreCase)) return "";
-            string prefix = root + Path.DirectorySeparatorChar;
+            string prefix = root.EndsWith(Path.DirectorySeparatorChar.ToString(), StringComparison.Ordinal) ? root : root + Path.DirectorySeparatorChar;
             if (full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return full.Substring(prefix.Length);
             return full;
         }
         catch (Exception ex) when (ex is ArgumentException || ex is NotSupportedException || ex is PathTooLongException) { return picked; }
+    }
+
+    static string FolderPath(string path)
+    {
+        string full = Path.GetFullPath(path);
+        // A root's separator belongs to the path: C: is relative to that drive's working directory, and / is not "".
+        string root = Path.GetPathRoot(full);
+        return full.Length == root.Length ? full : full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
     }
 }

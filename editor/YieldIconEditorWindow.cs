@@ -31,6 +31,7 @@ public class YieldIconEditorWindow : EditorWindow
     internal R.Settings live = new R.Settings();
     R.Settings loaded = new R.Settings();
     string fileVersion = E.NoFile;        // the file as this window read it: Save asks before writing over another
+    string readPath = "";                 // the config folder can be changed in Model Factory while this window is open
     bool keepOriginal;                     // the read left something out: the first Save keeps the file as .bak
     string fileStatus = "";
     readonly List<string> problems = new List<string>();
@@ -92,6 +93,7 @@ public class YieldIconEditorWindow : EditorWindow
     // settings object is not something Unity carries over, so their text is. Closing the window asks (SaveChanges).
     [SerializeField] string keptJson = "";
     [SerializeField] string keptVersion = "";
+    [SerializeField] string keptPath = "";
 
     void OnEnable()
     {
@@ -101,7 +103,8 @@ public class YieldIconEditorWindow : EditorWindow
         live = R.Parse(keptJson, null);
         // The kept changes were made over the file as it was then. If it changed meanwhile, the window still
         // stands on the old one: it says so, and Save asks before writing over the new one.
-        if (fileVersion != keptVersion) { changedOutside = true; fileVersion = keptVersion; }
+        if (fileVersion != keptVersion || !E.SamePath(readPath, keptPath))
+        { changedOutside = true; fileVersion = keptVersion; readPath = keptPath; }
         keptJson = "";
         hasUnsavedChanges = Dirty;
         if (Dirty) status = "Your unsaved changes were kept across the editor's reload.";
@@ -117,6 +120,7 @@ public class YieldIconEditorWindow : EditorWindow
     {
         keptJson = Dirty ? R.ToJson(live) : "";
         keptVersion = fileVersion;
+        keptPath = readPath;
         foreach (var t in thumbs) if (t != null) DestroyImmediate(t);
         for (int i = 0; i < thumbs.Length; i++) thumbs[i] = null;
         ClearPreview();
@@ -128,10 +132,12 @@ public class YieldIconEditorWindow : EditorWindow
 
     internal void CheckFile()
     {
-        if (E.Version(FilePath) == fileVersion) { changedOutside = false; return; }
+        if (E.SamePath(FilePath, readPath) && E.Version(FilePath) == fileVersion) { changedOutside = false; return; }
         if (Dirty) { changedOutside = true; return; }
+        bool newTarget = !E.SamePath(FilePath, readPath);
         Reload();
-        status = R.FileName + " changed on disk (saved in the game, or edited by hand): read again.";
+        status = newTarget ? "The game's config folder changed: read " + FilePath + "."
+                           : R.FileName + " changed on disk (saved in the game, or edited by hand): read again.";
     }
 
     // ---- the file ----
@@ -139,6 +145,7 @@ public class YieldIconEditorWindow : EditorWindow
     internal void Reload()
     {
         string path = FilePath;
+        readPath = path;
         // the version first: a file saved between the two reads is then seen as changed, never taken for the one read
         fileVersion = E.Version(path);
         var read = YieldIconFile.Load(path);
@@ -156,18 +163,20 @@ public class YieldIconEditorWindow : EditorWindow
 
     internal bool Save()
     {
-        string dir = ConfigDir, path = FilePath;
+        string dir = ConfigDir, path = Path.Combine(dir, R.FileName);
         if (!Directory.Exists(dir))
         {
             status = "NOT saved: the game's BepInEx/config folder was not found (" + dir + ").";
             return false;
         }
-        bool other = E.Version(path) != fileVersion;
+        bool newTarget = !E.SamePath(path, readPath);
+        bool other = newTarget || E.Version(path) != fileVersion;
         if (other && !ConfirmImpl("Yield Icons",
-                R.FileName + " changed since this window read it (saved in the game, or edited by hand).\n\n" +
-                "Write this window's settings over it? The file as it is now is kept as " + R.FileName + ".bak (in place of an older .bak)."))
+                (newTarget ? "The game's config folder changed. These settings were edited for " + readPath + ".\n\nThe new target is " + path + ".\n\n"
+                           : R.FileName + " changed since this window read it (saved in the game, or edited by hand).\n\n") +
+                "Write this window's settings to it? If it exists, the file as it is now is kept as " + R.FileName + ".bak (in place of an older .bak)."))
         {
-            status = "NOT saved: " + R.FileName + " changed since this window read it. Reload shows what it holds now (your changes here are lost then).";
+            status = "NOT saved: " + (newTarget ? "the game's config folder changed." : R.FileName + " changed since this window read it.") + " Reload shows the current file (your changes here are lost then).";
             return false;
         }
         try
@@ -180,6 +189,7 @@ public class YieldIconEditorWindow : EditorWindow
             // (a scanner holding the new file) would show the defaults as "saved".
             loaded = E.Copy(live);
             fileVersion = YieldIconFile.VersionOfText(json);
+            readPath = path;
             keepOriginal = false; changedOutside = false; hasUnsavedChanges = false;
             problems.Clear();
             fileStatus = "saved " + R.FileName;
@@ -327,7 +337,8 @@ public class YieldIconEditorWindow : EditorWindow
         if (problems.Count > 0)
             EditorGUILayout.HelpBox("Left out of what was read, and not written back by Save (the file as it is will be kept as " + R.FileName + ".bak):\n  " + string.Join("\n  ", problems), MessageType.Warning);
         if (changedOutside)
-            EditorGUILayout.HelpBox(R.FileName + " changed on disk since this window read it (saved in the game, or edited by hand). Reload shows it and drops the changes here; Save asks before writing over it.", MessageType.Warning);
+            EditorGUILayout.HelpBox((E.SamePath(FilePath, readPath) ? R.FileName + " changed on disk since this window read it (saved in the game, or edited by hand)."
+                : "The game's config folder changed. These settings were edited for " + readPath + ".") + " Reload shows the current file and drops the changes here; Save asks before writing to it.", MessageType.Warning);
 
         bool on = EditorGUILayout.ToggleLeft(new GUIContent("Restyle the tile yield icons", "Off = the game's own look. Nothing of HAF stays on the game's materials."), live.Enabled);
         if (on != live.Enabled) live.Enabled = on;
