@@ -72,15 +72,19 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     does nothing without a picture of the author's; "a test holds that no control is without a help" was a
     hand-built list checked against its own count (it is tied to the window's source now); the **Show** button
     opened the folder's parent; a toolbar's captions could come back empty after a script reload.
-  - **Checked.** 4,104 unit tests (ten new cases for the reset, 33 for the percentages and the help); the
-    window drill, 50 checks, saves the reset values and has the plugin's build read them back; a picture of the
+  - **Review fixes (2026-12-12).** Cluster percentages now use the width actually painted in whole pixels, as
+    the single icon already did: size 0.158 paints 40 px and reads "26 to 50 %", rather than "27 to 51 %".
+    A label's tooltip did not cover its slider track, number field or colour swatch. Those controls now have
+    their own passive help area. Two pixel-width cases and seven Unity hover checks failed before these fixes.
+  - **Checked.** 4,106 unit tests (ten new cases for the reset, 35 for the percentages and the help); the
+    window drill, 57 checks, saves the reset values and has the plugin's build read them back; a picture of the
     window was looked at; fifteen planted faults were each caught by a named test or row (a slider the reset
     forgets, a box it unticks, a percentage upside down or of a "the game decides" value, a cluster icon said
     against the game's largest again, the single icon's figure taken from the slider and not from the painted
     icon, a help text the window no longer uses, a reset that does nothing or saves at once, among them).
   - **Not checked.** The game's dialog draws its new button in the same IMGUI pass rules as its neighbours, but
-    it has not been seen in the game. No mouse has rested on a control: that a help text shows on hover is
-    Unity's part.
+    it has not been seen in the game. The hover checks set the repaint event's mouse position and read
+    `GUI.tooltip`; the delayed tooltip popup has not been inspected with a physical mouse.
   - The guide also says now what #363's last review fix does: Save asks after the config folder was changed.
 - **The yield icons can be set in the Unity editor: `Tools > HAF > Yield Icons` (2026-12-11).** Asked for after
   the three steps below had run in the game: a dialog in the editor to configure them, without the game running.

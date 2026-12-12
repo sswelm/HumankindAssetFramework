@@ -204,13 +204,16 @@ internal static class YieldIconEditorRules
     /// "71 to 135 % of vanilla": one cluster icon's width against the game's own icon FOR THE SAME AMOUNT. A
     /// cluster stands where the game would draw one icon for an amount of 1 to "Up to", and the game draws that
     /// icon larger for a larger amount, so one icon size is a span: the first figure against the game's icon for
-    /// "Up to", the second against its icon for an amount of 1. One figure when "Up to" is 1.
+    /// "Up to", the second against its icon for an amount of 1. One figure when "Up to" is 1. The width is the
+    /// one actually stamped into the sheet, rounded to whole pixels, as for the single icon.
     /// </summary>
     internal static string ClusterPercent(K.Settings s)
     {
         if (s == null) return "";
         int max = s.Max < 1 ? 1 : s.Max > K.MaxCount ? K.MaxCount : s.Max;
-        string low = PercentNumber(s.IconSize, GameIconShare(max)), high = PercentNumber(s.IconSize, GameIconShare(1));
+        K.StampSizes(s, K.CellPx, out int iconPx, out int _);
+        float share = iconPx / (float)K.CellPx;
+        string low = PercentNumber(share, GameIconShare(max)), high = PercentNumber(share, GameIconShare(1));
         if (low.Length == 0 || high.Length == 0) return "";
         return (low == high ? low : low + " to " + high) + " % of vanilla";
     }

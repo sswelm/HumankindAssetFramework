@@ -13,7 +13,7 @@ PICTURE=""
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 UNITY="${UNITY:-/c/Program Files/Unity 2021.3.1f1/Editor/Data}"
 EDITOR="${UNITY_EDITOR:-$UNITY/../Unity.exe}"
-EXPECT=50   # the drill's checks: a run that stops early, or a step that goes missing, is not a PASS
+EXPECT=57   # the drill's checks: a run that stops early, or a step that goes missing, is not a PASS
 [ -f "$EDITOR" ] || { echo 'SKIP — Unity missing; the Yield Icons window was NOT tested'; exit 3; }
 TASK_TEMP_ROOT="$(cd "${TMPDIR:-/tmp}" && pwd -P)" || exit 2
 TMPD="$(mktemp -d "$TASK_TEMP_ROOT/haf-yield-editor.XXXXXXXXXX")" || exit 2

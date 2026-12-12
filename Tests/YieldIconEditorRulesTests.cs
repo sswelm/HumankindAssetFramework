@@ -401,6 +401,26 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal("", E.ClusterPercent(null));
         }
 
+        [Theory]
+        [InlineData(0.151f, 39, "26 to 49 % of vanilla")]
+        [InlineData(0.158f, 40, "26 to 50 % of vanilla")]
+        public void A_cluster_percentage_uses_the_painted_width_in_whole_pixels(float size, int width, string expected)
+        {
+            var s = new K.Settings { IconSize = size, Outline = 0f };
+            // An opaque square measures the picture itself, without transparent padding or a rim.
+            var stamp = K.Stamp(new byte[] { 255, 255, 255, 255 }, 1, 1, width, 0, out int stampSize);
+            var sheet = new byte[K.SheetPx * K.SheetPx * 4];
+            K.StampSizes(s, K.CellPx, out int painted, out int rim);
+            Assert.Equal(width, painted);
+            K.PaintCell(sheet, K.Cell(0, 1), stamp, stampSize, painted, 1, s);
+            var cell = E.CellPixels(sheet, K.Cell(0, 1));
+            int occupied = 0;
+            for (int x = 0; x < K.CellPx; x++)
+                if (cell[(K.CellPx / 2 * K.CellPx + x) * 4 + 3] != 0) occupied++;
+            Assert.Equal(width, occupied);
+            Assert.Equal(expected, E.ClusterPercent(s));
+        }
+
         [Fact]
         public void The_single_icon_is_said_against_the_games_icon_for_the_same_amount_as_it_is_painted()
         {

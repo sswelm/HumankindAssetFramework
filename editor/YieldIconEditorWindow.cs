@@ -382,6 +382,7 @@ public class YieldIconEditorWindow : EditorWindow
         if (!showPictures) return;
         EditorGUILayout.BeginHorizontal();
         string folder = EditorGUILayout.DelayedTextField(new GUIContent("Icon folder", H.IconFolder), live.IconFolder ?? "");
+        HelpLastControl(H.IconFolder);
         if (GUILayout.Button(new GUIContent("Browse…", H.Browse), GUILayout.Width(70)))
         {
             string picked = EditorUtility.OpenFolderPanel("The folder with the yield pictures", IconFolder, "");
@@ -453,6 +454,7 @@ public class YieldIconEditorWindow : EditorWindow
             {
                 EditorGUILayout.BeginHorizontal();
                 c.Max = EditorGUILayout.IntSlider(new GUIContent("Up to", H.UpTo), Mathf.Clamp(c.Max, 1, K.MaxCount), 1, K.MaxCount);
+                HelpLastControl(H.UpTo);
                 GUILayout.Label("", EditorStyles.miniLabel, GUILayout.Width(AfterWidth));
                 EditorGUILayout.EndHorizontal();
                 // Against the game's own icon for the same amount: 100 % is as wide as Humankind draws it.
@@ -505,6 +507,7 @@ public class YieldIconEditorWindow : EditorWindow
             GUILayout.Label(new GUIContent("Amount", H.Amount), GUILayout.Width(52));
             // held to what the single icon can show, so the field never says another number than the preview
             previewAmount = E.PreviewAmount(EditorGUILayout.DelayedIntField(E.PreviewAmount(previewAmount, c.Max), GUILayout.Width(50)), c.Max);
+            HelpLastControl(H.Amount);
         }
         EditorGUILayout.EndHorizontal();
 
@@ -555,8 +558,14 @@ public class YieldIconEditorWindow : EditorWindow
         // ... and is said, so the slider at its end stop is not taken for the value in use
         if (shown != value) { label += " (" + R.Text(value) + " in the file)"; hint = "The file holds " + R.Text(value) + ", outside this slider: it is used as it is until the slider is moved. " + hint; }
         float v = EditorGUILayout.Slider(new GUIContent(label, hint), shown, min, max);
+        HelpLastControl(hint);
         return Mathf.Abs(v - shown) > (max - min) * 0.0005f ? v : value;
     }
+
+    // A neighbouring label's tooltip does not cover an unlabelled field. A passive, empty label over the
+    // field gives its whole rectangle help without changing its layout or consuming mouse/keyboard events.
+    static void HelpLastControl(string hint)
+        => GUI.Label(GUILayoutUtility.GetLastRect(), new GUIContent("", hint), GUIStyle.none);
 
     void LookRows()
     {
@@ -572,8 +581,9 @@ public class YieldIconEditorWindow : EditorWindow
     {
         bool set = live.Look.TryGetValue(def.Key, out var mine) && mine != null && mine.Length == def.Size;
         var cur = set ? mine : def.Bundle;
+        string help = H.Look(def);
         EditorGUILayout.BeginHorizontal();
-        bool want = EditorGUILayout.ToggleLeft(new GUIContent(def.Label, H.Look(def)), set, GUILayout.Width(170));
+        bool want = EditorGUILayout.ToggleLeft(new GUIContent(def.Label, help), set, GUILayout.Width(170));
         if (want && !set) { cur = (float[])def.Bundle.Clone(); live.Look[def.Key] = cur; set = true; }
         else if (!want && set) { live.Look.Remove(def.Key); set = false; cur = def.Bundle; }
         using (new EditorGUI.DisabledScope(!set))
@@ -582,19 +592,20 @@ public class YieldIconEditorWindow : EditorWindow
             if (def.Kind == R.Kind.Colour)
             {
                 var colour = EditorGUILayout.ColorField(GUIContent.none, new Color(cur[0], cur[1], cur[2], cur[3]), false, true, false, GUILayout.Width(140));
+                HelpLastControl(help);
                 GUILayout.FlexibleSpace();
                 next[0] = colour.r; next[1] = colour.g; next[2] = colour.b; next[3] = colour.a;
             }
             else if (def.Kind == R.Kind.Number)
             {
-                next[0] = SlideBare(cur[0], def.Min, def.Max);
+                next[0] = SlideBare(cur[0], def.Min, def.Max, help);
                 // beside the game's own value: an unticked row is the game's, so it reads 100 %
                 GUILayout.Label(new GUIContent(E.Percent(cur[0], def.Bundle[0]), "Against the game's own value, " + R.Text(def.Bundle[0]) + " (as read from its files in December 2026)."), EditorStyles.miniLabel, GUILayout.Width(AfterWidth));
             }
             else
             {
-                GUILayout.Label("X", GUILayout.Width(12)); next[0] = SlideBare(cur[0], def.Min, def.Max);
-                GUILayout.Label("Y", GUILayout.Width(12)); next[1] = SlideBare(cur[1], def.Min, def.Max);
+                GUILayout.Label(new GUIContent("X", help), GUILayout.Width(12)); next[0] = SlideBare(cur[0], def.Min, def.Max, help);
+                GUILayout.Label(new GUIContent("Y", help), GUILayout.Width(12)); next[1] = SlideBare(cur[1], def.Min, def.Max, help);
             }
             if (set)
             {
@@ -606,10 +617,11 @@ public class YieldIconEditorWindow : EditorWindow
         EditorGUILayout.EndHorizontal();
     }
 
-    static float SlideBare(float value, float min, float max)
+    static float SlideBare(float value, float min, float max, string hint)
     {
         float shown = Mathf.Clamp(value, min, max);
         float v = EditorGUILayout.Slider(shown, min, max);
+        HelpLastControl(hint);
         return Mathf.Abs(v - shown) > (max - min) * 0.0005f ? v : value;
     }
 }

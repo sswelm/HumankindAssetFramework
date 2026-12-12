@@ -376,6 +376,27 @@ public static class YieldIconEditorDrill
                     Check("defaults: the preview is painted for them (five clusters and the single icon)", window.PaintPreview() && window.PreviewCount == 6, window.PreviewCount + " cells");
                     break;
                 }
+                case 18:
+                {
+                    // Hover the editable controls themselves, away from their labels. Source scans cannot
+                    // establish that Unity actually has a tooltip over a slider track or a colour swatch.
+                    var probe = ScriptableObject.CreateInstance<YieldIconHelpProbeWindow>();
+                    try
+                    {
+                        probe.Target = window;
+                        probe.position = new Rect(80, 80, 640, 220);
+                        probe.ShowUtility();
+                        Check("help: hovering a cluster slider track", probe.Hover("cluster", new Vector2(300, 9)).Contains("Width of ONE icon"));
+                        Check("help: hovering a cluster slider number field", probe.Hover("cluster", new Vector2(610, 9)).Contains("Width of ONE icon"));
+                        Check("help: hovering a number slider", probe.Hover("iconSize", new Vector2(250, 9)).Contains("Width of the picture"));
+                        Check("help: hovering a colour swatch", probe.Hover("discColour", new Vector2(240, 9)).Contains("soft edges"));
+                        Check("help: hovering the X position slider", probe.Hover("numberPosition", new Vector2(250, 9)).Contains("Where the number sits"));
+                        Check("help: hovering the Y position slider", probe.Hover("numberPosition", new Vector2(500, 9)).Contains("Where the number sits"));
+                        Check("help: hovering the preview amount field", probe.Hover(null, new Vector2(610, 51)).Contains("The amount written"));
+                    }
+                    finally { probe.Close(); }
+                    break;
+                }
                 default:
                     Check("no error or exception was logged while the window drew", errors.Count == 0, string.Join(" | ", errors));
                     EditorApplication.update -= Step; window.Close(); Finish(null);
@@ -418,5 +439,50 @@ public static class YieldIconEditorDrill
         log.AppendLine("TOTAL checks " + checks + " failed " + failed);
         File.WriteAllText(output, log.ToString()); Debug.Log(log.ToString());
         EditorApplication.Exit(failed == 0 ? 0 : 1);
+    }
+}
+
+// Invoke the production drawing methods in a small window so hover positions do not depend on scrolling,
+// the settings file's status messages or whether the pictures are folded away in the main window.
+public class YieldIconHelpProbeWindow : EditorWindow
+{
+    internal YieldIconEditorWindow Target;
+    string key, tooltip = "";
+    Vector2 mouse;
+
+    internal string Hover(string lookKey, Vector2 point)
+    {
+        key = lookKey;
+        mouse = point;
+        if (key != null && key != "cluster")
+        {
+            var def = HumankindAssetFramework.YieldIconRules.Looks[HumankindAssetFramework.YieldIconRules.LookIndex(key)];
+            Target.live.Look[key] = (float[])def.Bundle.Clone();
+        }
+        // Two passes settle GUILayout's rectangles for a different kind of control.
+        for (int i = 0; i < 2; i++)
+        {
+            SendEvent(new Event { type = EventType.Layout, mousePosition = point });
+            SendEvent(new Event { type = EventType.Repaint, mousePosition = point });
+        }
+        return tooltip;
+    }
+
+    void OnGUI()
+    {
+        if (Target == null) return;
+        Event.current.mousePosition = mouse;
+        const BindingFlags hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+        if (key == "cluster")
+            typeof(YieldIconEditorWindow).GetMethod("SlideLabelled", BindingFlags.Static | BindingFlags.NonPublic)
+                .Invoke(null, new object[] { "Icon size", YieldIconEditorHelp.IconSize, 0.42f, 0.15f, 0.7f });
+        else if (key == null)
+            typeof(YieldIconEditorWindow).GetMethod("PreviewRows", hidden).Invoke(Target, new object[] { Target.live.Clusters });
+        else
+        {
+            var def = HumankindAssetFramework.YieldIconRules.Looks[HumankindAssetFramework.YieldIconRules.LookIndex(key)];
+            typeof(YieldIconEditorWindow).GetMethod("LookRow", hidden).Invoke(Target, new object[] { def });
+        }
+        if (Event.current.type == EventType.Repaint) tooltip = GUI.tooltip ?? "";
     }
 }

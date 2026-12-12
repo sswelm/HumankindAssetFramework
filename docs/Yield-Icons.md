@@ -61,7 +61,8 @@ Unity project it is opened in.
     painted: where the dark rim holds the icon back, the figure stops rising.
   - **Icon size** is a span, "71 to 135 % of vanilla" at HAF's defaults. The game draws a larger icon for a
     larger amount and a cluster icon is the same size on every tile, so it is 71 % of the game's icon for an
-    amount of 5 and 135 % of its icon for an amount of 1.
+    amount of 5 and 135 % of its icon for an amount of 1. Both icon comparisons use the width actually painted,
+    rounded to whole pixels on HAF's sheet.
   - The game's icon in both is the one Humankind draws; a changed **Icon size** under **Disc and number** is not
     counted.
 
