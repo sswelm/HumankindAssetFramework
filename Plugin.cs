@@ -158,6 +158,7 @@ namespace HumankindAssetFramework
         internal static ConfigEntry<string> TechRequireAllTooltip; // TECHNOLOGIES: the line added to a listed technology's tooltip when it has two prerequisites, {0} and {1} (display only)
         internal static ConfigEntry<bool>   YieldIconsOn;         // YIELD ICONS: haf_yield_icons.json (the F8 window's Yield icons dialog) - restyle the map's tile yield icons
         internal static ConfigEntry<string> TechRequireAllTooltipMany; // TECHNOLOGIES: the same line for three or more prerequisites, {0} = all but the last, {1} = the last (display only)
+        internal static ConfigEntry<bool>   TechLinkElbows;       // TECHNOLOGIES: a tech screen link between cards that are close together keeps its elbow (vanilla: a straight line from centre to centre); display only
 
         private bool show;
         private Rect winRect = new Rect(60, 60, 520, 420);
@@ -226,6 +227,8 @@ namespace HumankindAssetFramework
                 typeof(Hk_TechRequireAllQueue),  // TECHNOLOGIES: queueing a locked technology puts EVERY missing prerequisite of a listed one in front (vanilla: one chain) (2026-11-20)
                 typeof(Hk_TechRequireAllRemove), // TECHNOLOGIES: the game's removal cascade survives a technology queued behind two prerequisites; NOT gated on the list, the constraints are in the save (2026-11-20)
                 typeof(Hk_TechRequireAllMark),   // TECHNOLOGIES: the tech screen marks a listed technology and its tooltip names the prerequisites it waits for; display only, main thread (2026-11-21)
+                typeof(Hk_TechLinkRoute),        // TECHNOLOGIES: a tech screen link between cards that are close together keeps its elbow or runs upright (vanilla: one straight line from centre to centre); display only, main thread (2026-12-12)
+                typeof(Hk_TechLinkViewport),     // TECHNOLOGIES: keep a rerouted link visible when it crosses the viewport, including links to the left
                 typeof(Hk_YieldClusterRecode),   // YIELD ICONS: small amounts as that many icons - a recoded copy of the packed tile yields goes to the GPU; the game's own array is never written (2026-12-10)
         };
 
@@ -503,6 +506,16 @@ namespace HumankindAssetFramework
             TechRequireAllTooltipMany = Config.Bind("Technologies", "TechRequireAllTooltipMany", TechRequireAllRules.DefaultTooltipMany,
                                   "The same line for a technology with THREE OR MORE prerequisites: {0} is every title but the last, " +
                                   "comma-separated, {1} the last, {2} the mark. Without {1} the whole list goes into {0}. Empty = no line. Display only.");
+            // --- The tech screen's LINKS (Patches/TechLinkPatch.cs). Display only; ON because it changes only the links
+            //     the game itself reports as not handled. ---
+            TechLinkElbows = Config.Bind("Technologies", "TechLinkElbows", true,
+                                  "The tech screen draws a link with one rounded elbow only while the technology's card starts right of the END " +
+                                  "of its prerequisite's card. Closer than that (fewer than five columns apart) the game draws one straight line " +
+                                  "from the middle of one card to the middle of the other: a slanted line across the tree. true = such a link " +
+                                  "gets the elbow all the same where there is room for it (the technology's card starts at least one elbow right " +
+                                  "of its prerequisite's MIDDLE), and a vertical line where the two cards sit above each other. Links the game " +
+                                  "routes itself are not touched. Display only: nothing is saved, and multiplayer is not affected. false = the " +
+                                  "game's own lines.");
 
             YieldIconsOn = Config.Bind("YieldIcons", "YieldIconStyle", true,
                 "Restyle the map's tile yield icons (food, industry, money, science, influence, faith, stability) from " + YieldIconRules.FileName + " in BepInEx/config: " +
