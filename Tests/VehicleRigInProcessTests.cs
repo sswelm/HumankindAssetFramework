@@ -17,6 +17,26 @@ public class VehicleRigInProcessTests : IDisposable
         GlbWriter.Write(m, src);
         var a = Enumerable.Repeat("",76).ToArray(); a[0]="rig"; a[1]=src; a[2]=Path.Combine(dir,"out.glb"); a[7]="15"; a[8]="-360"; a[17]="0"; a[21]="0"; return a;
     }
+
+    [Fact]
+    public void Sail_only_generate_with_all_reduce_dials_at_zero_writes_a_doubled_canvas_and_Furl()
+    {
+        var argv = Args(); argv[48] = "Hull"; argv[50] = "0"; argv[52] = "0";
+        var parsed = BlenderVehicleRig.ParseArgs(argv.ToList());
+        Assert.All(parsed.Reduce.Values, value => Assert.Equal(0d, value));
+        Assert.False(parsed.SailFold); Assert.False(parsed.DoubleSided);
+        Assert.True(VehicleRigArgLine.IsRigWorkAlone(VehicleRigArgLine.RoleOfNamesFile["sails"], false));
+
+        var outcome = BlenderVehicleRigInProcess.Run(argv);
+        Assert.True(outcome.Written, outcome.Error ?? outcome.UseBlender);
+        Assert.Null(outcome.UseBlender); Assert.False(outcome.ScriptExit);
+        var model = GlbReader.Read(argv[2]);
+        Assert.Contains(model.Nodes, node => node.Name == "Sail");
+        Assert.Contains(model.Animations, animation => animation.Name == "Furl");
+        Assert.Equal(2, model.Meshes.SelectMany(mesh => mesh.Primitives).Sum(p => p.Indices.Length / 3));
+        Assert.Contains(outcome.Log, line => line.Contains("VEHICLE SAIL: 1 part(s)"));
+        Assert.StartsWith("VEHICLE RIG DONE:", outcome.Log.Last());
+    }
     [Theory]
     [InlineData(null,null,true)] [InlineData("", "csharp",true)] [InlineData("blender","csharp",false)]
     [InlineData("csharp","blender",true)] [InlineData(" CSharp ","blender",true)] [InlineData("unknown", "bad",true)]

@@ -1827,16 +1827,7 @@ public class VehicleLabWindow : EditorWindow
                 EditorGUILayout.HelpBox("Blender was not found. Supported models can generate in C#. Models that require Blender cannot generate until Blender is installed or its executable is set in the Model Factory Settings.", MessageType.Warning);
             using (new EditorGUI.DisabledScope(!canRig || string.IsNullOrEmpty(outGlb)))
                 if (GUILayout.Button(new GUIContent($"Generate rig{(useSourceRig && boneParts.Count > 0 ? " (fast path)" : "")}  →  {(string.IsNullOrEmpty(outGlb) ? "(set the Output GLB)" : Path.GetFileName(outGlb))}",
-                        fastPathOars ? "Disable the source-skeleton fast path before recovering oars from merged mesh geometry."
-                        : fastRotors > 0 ? "Mark the spinning source bone as Wheel, or disable the source-skeleton fast path."
-                        : fastFlip > 0 ? "Disable the source-skeleton fast path to flip mesh-part winding."
-                        : fastTwoSided != null ? fastTwoSided
-                        : fastWave ? "Disable the source-skeleton fast path to use Wave rock."
-                        : fastSailFold ? "Disable the source-skeleton fast path to use Fold sail at idle."
-                        : fastModel2 ? "Disable the source-skeleton fast path to merge a second model."
-                        : !canRig ? (FastPath ? "Mark at least one source bone as Wheel — the fast path spins wheel bones."
-                                              : "Mark at least one entry as Wheel / Rotor / Tail rotor / Oar / Sail / Flag / Rudder / Trail / Turret / Gun, set a Wave rock amplitude — or request geometry work (Flip, Two-sided, a facing fix, an active reduce dial): a Generate can be pure geometry surgery.")
-                        : "Generates the rig, actions, GLB and preview with the selected backend."), GUILayout.Height(28)))
+                        gate.refusal ?? "Generates the rig, actions, GLB and preview with the selected backend."), GUILayout.Height(28)))
                     Vehicleize();
         }
 
@@ -2258,7 +2249,7 @@ public class VehicleLabWindow : EditorWindow
     {
         public bool canRig, fastPathOars, fastWave, fastSailFold, fastModel2, fastFlagFold, wantWave, hasModel2, reduceWork, wantBright;
         public int fastRotors, fastFlip;
-        public string fastTwoSided;
+        public string fastTwoSided, refusal;
     }
     GenerateGate Gate(List<Part> list)
     {
@@ -2307,7 +2298,8 @@ public class VehicleLabWindow : EditorWindow
         bool canRig = FastPath ? (!fastPathOars && fastRotors == 0 && fastFlip == 0 && fastTwoSided == null && !fastWave && !fastSailFold && !fastModel2 && !fastFlagFold && fastWheels > 0)
                                : (wheels > 0 || oars > 0 || wantWave || geometryWork || roleWork || wantSailFold || hasModel2 || wantBright || wantFlagFold);
         return new GenerateGate { canRig = canRig, fastPathOars = fastPathOars, fastWave = fastWave, fastSailFold = fastSailFold, fastModel2 = fastModel2, fastFlagFold = fastFlagFold,
-            wantWave = wantWave, hasModel2 = hasModel2, reduceWork = !FastPath && reduceWork, wantBright = wantBright, fastRotors = fastRotors, fastFlip = fastFlip, fastTwoSided = fastTwoSided };
+            wantWave = wantWave, hasModel2 = hasModel2, reduceWork = !FastPath && reduceWork, wantBright = wantBright, fastRotors = fastRotors, fastFlip = fastFlip, fastTwoSided = fastTwoSided,
+            refusal = VehicleLabVerification.GenerateRefusal(FastPath, canRig, fastPathOars, fastRotors, fastFlip, fastTwoSided, fastWave, fastSailFold, fastModel2, fastFlagFold, outGlb) };
     }
 
     // Sanity report on the current classification — mirrors the rig script's wheel clustering so the numbers
@@ -2318,17 +2310,16 @@ public class VehicleLabWindow : EditorWindow
         var report = new List<(string text, string part)>();
         bool warn = false;
         var vlist = ActiveParts;   // fast path verifies the BONE marking (each wheel bone = its own cluster)
-        var wheels = vlist.Where(p => IsSpinner(p.role)).ToList();   // Wheel + Rotor + Tail rotor all get a spin bone
+        var wheels = vlist.Where(p => FastPath ? IsWheel(p.role) : IsSpinner(p.role)).ToList();
         var turrets = vlist.Where(p => p.role == Role.Turret).ToList();
 
         // NOTHING SPINS, AND THAT CAN BE RIGHT (2026-12-12, user, on a ship with a sail marked: Verify "should show something
         // whenever the generate button is active"). The ✗ stays for the model the Generate button refuses - the same gate.
         var gate = Gate(vlist);
+        if (gate.refusal != null) { report.Add(("✗ Generate unavailable: " + gate.refusal, null)); warn = true; }
         if (wheels.Count == 0)
         {
-            if (FastPath) { report.Add(("✗ No source bone is marked Wheel — the fast path spins wheel bones only, nothing will spin.", null)); warn = true; }
-            else if (!gate.canRig) { report.Add(("✗ No parts marked Wheel / Rotor / Tail rotor — nothing will spin, and nothing else gives Generate work (its button says what does).", null)); warn = true; }
-            else report.Add(("• No parts marked Wheel / Rotor / Tail rotor — nothing spins. Generate builds what is listed below.", null));
+            if (gate.refusal == null) report.Add(("• No parts marked Wheel / Rotor / Tail rotor — nothing spins. Generate builds what is listed below.", null));
         }
         else
         {
@@ -2401,7 +2392,7 @@ public class VehicleLabWindow : EditorWindow
             int nSail = N(Role.Sail), nRigging = N(Role.Rigging), nFlag = N(Role.Flag), nRudder = N(Role.Rudder), nTrail = N(Role.Trail), nOar = N(Role.Oar);
             int nGun = N(Role.Gun) + N(Role.Muzzle) + N(Role.Cradle), nTwoSided = TwoSidedParts(vlist).Count();
             if (nSail > 0)
-                report.Add(($"• {nSail} sail part(s) on one Sail bone, every face two-sided. The Furl clip " +
+                report.Add(($"• {nSail} sail part(s) on the Sail bone{(sailFoldIdle ? " and SailF1..F3 fold chain" : "")}, every face two-sided. The Furl clip " +
                     (sailFoldIdle ? $"curls the canvas up to the yard over {Mathf.Max(1, sailFoldFrames)} frame(s)." : "flips the canvas below the keel (the idle stance, not an animation to play).") +
                     (nRigging > 0 ? $" {nRigging} rigging part(s) ride the Sail bone." : ""), null));
             if (nFlag > 0)
@@ -2411,7 +2402,8 @@ public class VehicleLabWindow : EditorWindow
             if (nTrail > 0)
                 report.Add(($"• {nTrail} trail part(s), each on its own bone. " +
                     (trailSpreadDeg > 0.01f ? $"The Deploy clip opens them {trailSpreadDeg:0.#}° over {trailFrames} frames." : "Spread is 0: no Deploy clip."), null));
-            if (nGun > 0) report.Add(($"• {nGun} gun part(s) (Gun, Muzzle, Cradle) on one Gun bone{(turrets.Count > 0 ? ", which rides the Turret bone" : "")}.", null));
+            if (nGun > 0) report.Add(($"• {nGun} gun part(s) (Gun, Muzzle, Cradle) on the Gun assembly{(turrets.Count > 0 ? ", which rides the Turret bone" : "")}. " +
+                (recoilDist > 0f && N(Role.Gun) + N(Role.Muzzle) > 0 ? "Recoil adds RecoilArm and Barrel bones for the tube; Cradle stays on Gun (a zero-span tube cannot recoil)." : "One Gun bone."), null));
             if (nOar > 0) report.Add(($"• {nOar} oar part(s): every oar gets a bone of its own and the rowing stroke goes into Spin.", null));
             if (gate.wantWave) report.Add(($"• Wave rock: roll {rockDegrees:0.##}°, pitch {rockPitchDeg:0.##}°, in Spin.", null));
             if (nTwoSided > 0) report.Add(($"• {nTwoSided} part(s) two-sided (the Two-sided role and the checked 2-sided boxes): a face whose back can be seen gets a copy facing the other way.", null));
@@ -2437,7 +2429,7 @@ public class VehicleLabWindow : EditorWindow
             if (interiorKept.Count > 60) report.Add(($"      … and {interiorKept.Count - 60} more", null));
         }
 
-        if (turrets.Count > 0)
+        if (!FastPath && turrets.Count > 0)
         {
             var cen = turrets.Aggregate(Vector3.zero, (a, p) => a + p.center) / turrets.Count;
             report.Add(($"• {turrets.Count} turret part(s) on one Turret bone at ({cen.x:0.00}, {cen.y:0.00}, {cen.z:0.00}).", null));
@@ -2466,9 +2458,8 @@ public class VehicleLabWindow : EditorWindow
 
         // STATISTICS (2026-09-06 user request: "when I press verify I expect it to list all statistics like
         // vertices"): per-role part and vertex totals from the probe data, with the source-reduce dials applied
-        // as a PROJECTION — so the budget conversation starts here, before a Generate is spent. Verts only: the
-        // probe does not carry triangles; the Generate log's RIG DONE line and the Factory's quad report own the
-        // exact shipped numbers.
+        // as a PROJECTION. Raw mesh counts are separate from source-bone rows; only Generate and the bake know
+        // the shipped counts after geometry work.
         {
             report.Add(("", null));
             report.Add(("— Statistics (probe and projected vertices) —", null));
@@ -2491,51 +2482,56 @@ public class VehicleLabWindow : EditorWindow
                     report.Add(($"  RAW model: {rawV:N0} verts. Triangles and quads are not counted for {uncounted} of {raw.Count} part(s): press Probe parts " +
                                 "(a probe that ran in Blender does not count them, and a loaded recipe has none until it is probed).", null));
             }
-            float DialFor(Role r) => ReduceDialOf(r);
-            long totalV = 0, totalProj = 0, doubledV = 0; bool treadUnknown = false;
-            bool movingTreads = !FastPath && !tracksStatic && spinEnabled;
-            bool treadMeasured = movingTreads && treadMeasureIn > 0
-                && treadMeasureCount == vlist.Count(p => p.role == Role.Caterpillar)
-                && treadMeasureKey == TreadMeasurementKey();
-            foreach (var grp in vlist.Where(p => p.role != Role.Ignore).GroupBy(p => p.role).OrderByDescending(g => g.Sum(p => (long)p.verts)))
+            if (FastPath)
+                report.Add(("  Source-skeleton fast path: all source meshes are kept. Bone roles do not delete geometry, and reduce dials and automatic back faces are inactive. Raw geometry totals are shown above.", null));
+            else
             {
-                long v = grp.Sum(p => (long)p.verts);
-                float dial = DialFor(grp.Key);
-                // as the backends read the dial: active past half a percent either way, a weld tier below zero ADDS (at most that
-                // many percent more - a ceiling, and on the probe's raw count where the tier counts welded vertices)
-                bool rope = IsRopeTier(grp.Key), active = DialActive(grp.Key, dial), adds = active && dial < 0;
-                long proj = VehicleLabRules.ProjectedVerts(v, rope, dial);
-                bool counted = grp.All(p => rawCounts.ContainsKey(p.name));   // a part without counts: the role's line carries none
-                string line = $"  {grp.Key}: {grp.Count()} part(s), {v:N0} verts" + (counted ? $", {grp.Sum(p => (long)rawCounts[p.name].tris):N0} tris, ~{grp.Sum(p => (long)rawCounts[p.name].quads):N0} quads" : "") + (adds ? $" → at most ~{proj:N0} at {dial:0}% (vertices added; a ceiling on the probe's count - the Generate log has the welded one)" : active ? $" → ~{proj:N0} at {dial:0}% reduce" : "");
-                // THE TREAD STEP (2026-12-07): it rebuilds the Caterpillar band after the dials - a count only a Generate measures
-                if (grp.Key == Role.Caterpillar && movingTreads)
+                float DialFor(Role r) => ReduceDialOf(r);
+                long totalV = 0, totalProj = 0, doubledV = 0; bool treadUnknown = false;
+                bool movingTreads = !FastPath && !tracksStatic && spinEnabled;
+                bool treadMeasured = movingTreads && treadMeasureIn > 0
+                    && treadMeasureCount == vlist.Count(p => p.role == Role.Caterpillar)
+                    && treadMeasureKey == TreadMeasurementKey();
+                foreach (var grp in vlist.Where(p => p.role != Role.Ignore).GroupBy(p => p.role).OrderByDescending(g => g.Sum(p => (long)p.verts)))
                 {
-                    if (treadMeasured)
+                    long v = grp.Sum(p => (long)p.verts);
+                    float dial = DialFor(grp.Key);
+                    // as the backends read the dial: active past half a percent either way, a weld tier below zero ADDS (at most that
+                    // many percent more - a ceiling, and on the probe's raw count where the tier counts welded vertices)
+                    bool rope = IsRopeTier(grp.Key), active = DialActive(grp.Key, dial), adds = active && dial < 0;
+                    long proj = VehicleLabRules.ProjectedVerts(v, rope, dial);
+                    string line = $"  {grp.Key}: {grp.Count()} part(s), {v:N0} verts" + VehicleLabVerification.RawMeshCountsSuffix(FastPath, grp.Select(p => p.name), rawCounts)
+                        + (adds ? $" → at most ~{proj:N0} at {dial:0}% (vertices added; a ceiling on the probe's count - the Generate log has the welded one)" : active ? $" → ~{proj:N0} at {dial:0}% reduce" : "");
+                    // THE TREAD STEP (2026-12-07): it rebuilds the Caterpillar band after the dials - a count only a Generate measures
+                    if (grp.Key == Role.Caterpillar && movingTreads)
                     {
-                        proj = treadMeasureOut;
-                        line += $" → {proj:N0} after the tread step ({treadMeasureIn:N0} → {treadMeasureOut:N0} measured at the last Generate, {treadMeasureAt})";
+                        if (treadMeasured)
+                        {
+                            proj = treadMeasureOut;
+                            line += $" → {proj:N0} after the tread step ({treadMeasureIn:N0} → {treadMeasureOut:N0} measured at the last Generate, {treadMeasureAt})";
+                        }
+                        else
+                        {
+                            treadUnknown = true;
+                            line += " — Generate with the current settings to measure the tread step.";
+                        }
                     }
-                    else
-                    {
-                        treadUnknown = true;
-                        line += " — Generate with the current settings to measure the tread step.";
-                    }
+                    // Match the global back-shell pass's exclusions.
+                    if (backs && grp.Key != Role.Oar && grp.Key != Role.Preserve && grp.Key != Role.TwoSided) doubledV += proj;
+                    totalV += v; totalProj += proj;
+                    report.Add((line, null));
                 }
-                // Match the global back-shell pass's exclusions.
-                if (backs && grp.Key != Role.Oar && grp.Key != Role.Preserve && grp.Key != Role.TwoSided) doubledV += proj;
-                totalV += v; totalProj += proj;
-                report.Add((line, null));
+                long ignored = vlist.Where(p => p.role == Role.Ignore).Sum(p => (long)p.verts);
+                if (ignored > 0) report.Add(($"  Ignore: {vlist.Count(p => p.role == Role.Ignore)} part(s), {ignored:N0} verts DELETED at generate", null));
+                if (backs)
+                {
+                    report.Add(($"  Double-sided adds ~{doubledV:N0} verts for the back faces of eligible parts.", null));
+                    totalProj += doubledV;
+                }
+                report.Add(($"  TOTAL: {totalV:N0} verts → projected ~{totalProj:N0}"
+                            + $"{(treadUnknown ? " before the tread step" : "")}. {(backs ? "" : "Automatic back faces for sails, flags and rudders can add vertices. ")}"
+                            + "The Generate log reports the geometry sent to export.", null));
             }
-            long ignored = vlist.Where(p => p.role == Role.Ignore).Sum(p => (long)p.verts);
-            if (ignored > 0) report.Add(($"  Ignore: {vlist.Count(p => p.role == Role.Ignore)} part(s), {ignored:N0} verts DELETED at generate", null));
-            if (backs)
-            {
-                report.Add(($"  Double-sided adds ~{doubledV:N0} verts for the back faces of eligible parts.", null));
-                totalProj += doubledV;
-            }
-            report.Add(($"  TOTAL: {totalV:N0} verts → projected ~{totalProj:N0}"
-                        + $"{(treadUnknown ? " before the tread step" : "")}. {(backs ? "" : "Automatic back faces for sails, flags and rudders can add vertices. ")}"
-                        + "The Generate log reports the geometry sent to export.", null));
         }
 
         Debug.Log("[VehicleLab] Verify:\n" + string.Join("\n", report.Select(r => r.text)));

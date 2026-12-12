@@ -555,7 +555,8 @@ public class VehicleRigArgsTests
         Assert.All(alwaysTwoSided, name => Assert.True(VehicleRigArgLine.IsRigWorkAlone(Array.IndexOf(roleNames, name), false), name));
         // the button and Verify ask ONE gate: Verify never calls a model idle that the button would generate
         Assert.Contains("var gate = Gate(list);", window); Assert.Contains("var gate = Gate(vlist);", window);
-        Assert.Contains("else if (!gate.canRig) { report.Add((\"✗ No parts marked Wheel / Rotor / Tail rotor", window);
+        Assert.Contains("if (gate.refusal != null) { report.Add((\"✗ Generate unavailable: \" + gate.refusal, null)); warn = true; }", window);
+        Assert.Contains("gate.refusal ?? \"Generates the rig, actions, GLB and preview", window);
         // Verify's raw counts: the in-process probe hands each part's triangles and estimated quads over, -1 stays "not counted"
         Assert.Contains("probeCounts[part.Name] = (part.Mesh.Tris.Length / 3, QuadEstimate.EstimateQuads(part.Mesh.Tris));", window);
         Assert.Contains("int uncounted = raw.Count(p => !rawCounts.ContainsKey(p.name));", window);

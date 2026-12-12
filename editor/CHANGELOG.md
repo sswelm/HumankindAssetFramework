@@ -5,6 +5,11 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Vehicle Lab Verify review fixes** (2026-12-12). Verify explains every disabled Generate, including unsupported
+  source-skeleton options beside valid Wheel marks and a missing Output GLB. Source-bone rows cannot borrow a
+  same-named mesh's triangle counts: the fast path shows the raw mesh totals and explains that Ignore and reduce
+  dials keep the source geometry. Folded sails name their fold chain; gun assemblies explain the recoil bone split.
+
 - **Vehicle Lab: Verify says what Generate will build, and counts the raw model** (2026-12-12). On a ship, Verify led
   with "✗ No parts marked Wheel / Rotor / Tail rotor — nothing will spin" and named nothing else. It now asks the same
   question as the **Generate rig** button: the ✗ stays only where the button is grey, and otherwise the report lists
