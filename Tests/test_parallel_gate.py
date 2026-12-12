@@ -162,7 +162,7 @@ run_bg() { run "$@"; }; run_lane() { echo "LANE $1"; run "$@"; }
             self.env["haf_test_culture" if mode == "push" else "HAF_TEST_CULTURE"] = "en-US"
             result = self.run_shell(self.helpers() + stubs + steps)
             self.assertEqual(result.returncode, 0, result.stderr)
-            for label in ("plugin build", "plugin unit tests", "native kernels drill", "TechRequireAll game drill", "yield cluster game drill", "exit status"):
+            for label in ("plugin build", "plugin unit tests", "native kernels drill", "TechRequireAll game drill", "yield cluster game drill", "tech link game drill", "exit status"):
                 self.assertEqual("STEP " + label in result.stdout, mode != "parity", result.stdout)
             for label in ("blender exit drill", "GLB reader drill", "GLB writer drill", "vehicle probe drill",
                           "mesh layout drill", "prep drill", "deploy drill", "Workshop compaction drill",
@@ -180,13 +180,16 @@ run_bg() { run "$@"; }; run_lane() { echo "LANE $1"; run "$@"; }
             # started beside the drills, the first built the project at the same moment as the buffer hook drill (the
             # review of PR #312), and two of them at once would do the same to each other.
             if mode != "parity":
-                tail = [line for line in result.stdout.splitlines() if line.startswith("STEP ")][-2:]
+                tail = [line for line in result.stdout.splitlines() if line.startswith("STEP ")][-3:]
                 self.assertTrue(tail[0].startswith("STEP TechRequireAll game drill"), tail[0])
                 self.assertRegex(tail[0], r"\) bash \S+/tools/tech_requires_all_game_drill\.sh$")   # the label, then exactly this command
                 self.assertIn("LANE TechRequireAll game drill", result.stdout)
                 self.assertTrue(tail[1].startswith("STEP yield cluster game drill"), tail[1])
                 self.assertRegex(tail[1], r"\) bash \S+/tools/yield_cluster_drill\.sh$")
                 self.assertIn("LANE yield cluster game drill", result.stdout)
+                self.assertTrue(tail[2].startswith("STEP tech link game drill"), tail[2])
+                self.assertRegex(tail[2], r"\) bash \S+/tools/tech_link_game_drill\.sh$")
+                self.assertIn("LANE tech link game drill", result.stdout)
 
     def test_gate_stop_request_signals_the_shell_before_it_takes_a_lock(self):
         self.env["HAF_GATE_CANCEL_FILE"] = (self.path / "cancel").as_posix()

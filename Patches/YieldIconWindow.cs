@@ -124,8 +124,8 @@ namespace HumankindAssetFramework
             float max = ClusterSlider("Up to", "The largest amount drawn as icons. 5 is the most: six icons in one place are too small to count.", c.Max, 1f, K.MaxCount, c.Max.ToString());
             int whole = Mathf.Clamp(Mathf.RoundToInt(max), 1, K.MaxCount);
             if (whole != c.Max) { c.Max = whole; YieldIconStyle.Changed(); }
-            float size = ClusterSlider("Icon size", "Width of one icon, as a share of the cluster's own square. The square is about 1.6 times as wide as the game's largest yield icon; the game's icon for an amount of 1 is 0.31 of it. The file may hold up to 1.", c.IconSize, K.MinIconSize, 0.7f, R.Text(c.IconSize));
-            if (Moved(size, c.IconSize, K.MinIconSize, 0.7f)) { c.IconSize = size; YieldIconStyle.Changed(); }
+            float size = ClusterSlider("Icon size", "Width of one icon, as a share of the cluster's own square. The square is about 1.6 times as wide as the game's largest yield icon; the game's icon for an amount of 1 is 0.31 of it. The file may hold up to 1.", c.IconSize, K.MinIconSize, K.SliderMaxIconSize, R.Text(c.IconSize));
+            if (Moved(size, c.IconSize, K.MinIconSize, K.SliderMaxIconSize)) { c.IconSize = size; YieldIconStyle.Changed(); }
             float spread = ClusterSlider("Spacing", "Distance between two neighbours, in icon widths. Under 1 they overlap. Icons that would leave the square are drawn closer together.", c.Spread, K.MinSpread, K.MaxSpread, R.Text(c.Spread));
             if (Moved(spread, c.Spread, K.MinSpread, K.MaxSpread)) { c.Spread = spread; YieldIconStyle.Changed(); }
             float rim = ClusterSlider("Dark rim", "A dark line round each icon, so it reads on bright ground without the disc. 0 = none.", c.Outline, 0f, K.MaxOutline, R.Text(c.Outline));
@@ -140,10 +140,19 @@ namespace HumankindAssetFramework
             GUI.enabled = wasEnabled && c.Enabled && c.Shader;
             float stand = ClusterSlider("Stand up", "0 = the icons lie on the ground as the game lays them, fixed to the map. Above 0 they turn to the camera, however the map is turned: leaning back at first, standing and facing you at 1.", c.Stand, 0f, 1f, R.Text(c.Stand));
             if (Moved(stand, c.Stand, 0f, 1f)) { c.Stand = stand; YieldIconStyle.Changed(); }
-            float big = ClusterSlider("Single icon size", "Width of the one icon of a larger amount, as a share of the same square the clusters are drawn in.", c.BigSize, K.MinBigSize, K.MaxBigSize, R.Text(c.BigSize));
+            float big = ClusterSlider("Single icon size", "Width of the one icon of a larger amount, as a share of its square. Like the game's own icon, that square grows with the amount.", c.BigSize, K.MinBigSize, K.MaxBigSize, R.Text(c.BigSize));
             if (Moved(big, c.BigSize, K.MinBigSize, K.MaxBigSize)) { c.BigSize = big; YieldIconStyle.Changed(); }
             float number = ClusterSlider("Number size", "Height of the digits written over that icon, as a share of the square.", c.NumberSize, K.MinNumberSize, K.MaxNumberSize, R.Text(c.NumberSize));
             if (Moved(number, c.NumberSize, K.MinNumberSize, K.MaxNumberSize)) { c.NumberSize = number; YieldIconStyle.Changed(); }
+            // The game draws no clusters, so it has no values for these sliders to go back to: HAF's own starting
+            // values. The button is drawn in every pass (greyed when there is nothing to put back).
+            GUI.enabled = wasEnabled && !K.SlidersAtDefault(c);
+            using (new GUILayout.HorizontalScope())
+            {
+                GUILayout.FlexibleSpace();
+                if (GUILayout.Button(new GUIContent("Defaults", "Puts the seven sliders of this part back to HAF's starting values: " + K.SliderDefaultsText() + ". The two boxes stay. The game has no values for them: it draws no clusters."), GUILayout.Width(80)))
+                { K.ResetSliders(c); YieldIconStyle.Changed(); }
+            }
             GUI.enabled = wasEnabled;
         }
 

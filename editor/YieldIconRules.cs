@@ -70,7 +70,7 @@ namespace HumankindAssetFramework
                      "Width of the picture, as a share of the sheet. Above 0.125 the picture is cut to its middle. The disc does not follow.",
                      0.01f, 0.125f, 0.076f),
             new Look("iconAltitude",    "_IconAltitude",        Kind.Number, "Icon picture shift",
-                     "Moves the picture only: its disc and its number stay. Read from the shader as a shift along the map, not a lift.",
+                     "Moves the picture only: its disc and its number stay. Read from the shader as a shift along the map, not a lift. The clusters and HAF's single icon move with it.",
                      -0.3f, 0.3f, 0.08f),
             new Look("discRadius",      "_IconDiscRadius",      Kind.Number, "Disc radius",
                      "In the unit of Icon size. Above 0.1 the disc is cut flat left and right. 0 = no disc, and black under the picture's soft edges.",

@@ -114,7 +114,7 @@ script compares its exit code with a load-only control (139). On 2026-11-21, wit
 beside it, one run of three exited 127 after `DRILL PASS` and was reported as a failure; two reruns exited 139. A
 failure of that shape (every check passed, only the exit code differs) is the runtime's exit, not the hooks: rerun.
 `bash tools/tech_requires_all_unity_drill.sh` drives the real Tech Requires All window and the Tech Tree viewer in one
-temporary Unity project and reads every deployed list back with the plugin's parser: 249 checks (14 before PR #301,
+temporary Unity project and reads every deployed list back with the plugin's parser: 254 checks (14 before PR #301,
 which were the list window's own: add, save, reopen, remove). The viewer's part:
 - **The two windows on one list.** The OR / AND switch is staged and written on Save; an open list window without
   unsaved changes follows, one with unsaved changes keeps them and has its save refused; the viewer picks up the list
@@ -214,10 +214,53 @@ cache being cleared on reload), and nine defects planted after those checks were
 a turn-180 save. Removing and dragging in the queue, the AI and multiplayer still need live game coverage
 (Review-Backlog, "Tech Requires All").
 
-**Yield icons, small amounts as icons (2026-12-10):** `YieldClusterRulesTests` (69 cases) holds the pure rules:
+**The tech screen's links between close cards (2026-12-12):** `TechLinkRulesTests` (18 cases) holds the pure rule
+(`editor/TechLinkRules.cs`): the game's own three cases, returned as the game computes them; the elbow kept four
+columns apart (the cards' widths overlap by 14), its limit of one elbow right of the first card's middle to the
+unit, the vertical line, the mirrored shapes, overlapping cards, a curviness of 0, below 0 and wider than half a card.
+One case sweeps 17 x 25 placements round a card at four curvinesses and requires every link the rule routes to be
+level, upright or an elbow, from and to the edges the rule names, and never slanted unless the cards overlap.
+The expected points are worked out by hand from the game's code for its card (310 x 116) and curviness (40).
+`bash tools/tech_link_game_drill.sh` runs the hook against the **installed game's own code** (the push gate's step
+*tech link game drill*, last on the lane): `TechnologyScreen_Links.Link.RebuildCurve` on links and cards built
+without their constructors. **On Unity's 64-bit Mono only**, entered through `tools/deploy-drill/MonoHost.cs`: the
+game's method names an engine call (`gameObject`, for its log line), and .NET Framework refuses to compile such a
+method, hooked or not. Without the game or without a Unity editor the step is a SKIP. Three runs, 32, 9 and 24 checks:
+- the control, unhooked: the game's elbow and its level line piece for piece, and for two cards four and two columns
+  apart the game's branch "Right-to-left links are not handled" with its one slanted line from centre to centre;
+- with `Hk_TechLinkRoute` applied as `Plugin.cs` applies it: the links the game routes itself come out as in the
+  control and the hook says nothing; the close cards get the elbow (higher and lower), the vertical line, the
+  mirrored elbow and the level line to the left, without the game's branch running; overlapping cards go through
+  the game's branch; one link moved 400, 296, 148, 400 gets the game's elbow, ours, the vertical line and the
+  game's again (the path is rebuilt, never added to); each piece's place along the path, which the game's `End()`
+  sets and the link's gradient follows, is checked with the points;
+- **the game's own caller**: `SetCurviness(40)` on a link bound with the default 4 rebuilds from inside the game's
+  code and comes out through the hook;
+- a failure hands the link back to the game: a card whose rectangle cannot be read, and a failure planted AFTER the
+  elbow's pieces were written (in the path's `End()`), both end as the game's one line, each cause logged once
+  (the cause inside the reflection call's wrapper, so a second, different failure is not lost);
+- `[Technologies] TechLinkElbows = false` gives the game's line from the game's code, `true` the elbow again;
+- the second run, a process of its own, hands the hook a link class it does not know before any link was routed: one
+  warning that names the missing member, and after it every link is the game's.
+- the third run drives the game's actual `RefreshViewport`, with UITransform's managed position/size fields set
+  directly, before and after applying `Hk_TechLinkViewport`. The original method hides a mirrored elbow crossing
+  x=100..200; the hook keeps it visible. The horizontal leg, vertical leg, incoming edge and mirrored level line
+  stay visible as well. Off-screen routes remain hidden, the game's own routes retain their visibility across five
+  viewports, repeated scrolling updates visibility, a rectangle-read failure recovers, and the switch restores the
+  original behavior. A changed method with zero or two visibility assignments is refused before emitting any IL.
+What is not the game's code there: a card's rectangle (a table; the game reads the live widget) and the engine reads
+of the game's log line. Twelve planted faults on 2026-12-12 each failed a named check (see the step's comment in
+`tools/check.sh`). The Tech Tree window's side is in `tools/tech_requires_all_unity_drill.sh` (eleven placements through
+`TechTreeWindow.LinkPath`, six of them close cards; a Unity boot, not in the gate). **Not verified in the game:** no pixel is drawn in either
+drill; that the line shows on the tech screen with its colour and fade is judged in the game. Viewport visibility
+is checked against the game's method without rendering.
+
+**Yield icons, small amounts as icons (2026-12-10):** `YieldClusterRulesTests` (79 cases) holds the pure rules:
 the recode of a packed tile (expectations written from the game's own packing, not from the rule), the cell layout
 of the cluster sheet, where the icons sit (the rim included), the pixel work (the rim's shape against a plain
-reference), which file is which yield's picture, and the `clusters` object of the file.
+reference), which file is which yield's picture, the `clusters` object of the file, and **Defaults** (the seven
+sliders back at the guide's figures, each one alone seen as moved, the two boxes left, nothing to put back for a
+change smaller than the file holds).
 `bash tools/yield_cluster_drill.sh` runs the game side against the **installed game's own assemblies** (the push
 gate's step *yield cluster game drill*, after the TechRequireAll drill on the same lane). It runs **twice, on .NET
 Framework and on Unity's 64-bit Mono**, the game's runtime, entered through `tools/deploy-drill/MonoHost.cs`; each
@@ -339,18 +382,24 @@ compiled into the plugin (linked) and into the editor package, so there is no se
 What holds that: three cases of `YieldIconEditorRulesTests` fail when a rule file is copied back to `Patches/`,
 loses its `.meta` or its link in the plugin's project; the push's *editor scripts compile (Roslyn)* step compiles
 the three files the editor's way (C# 9, Unity's references) and `dotnet build` the plugin's way.
-`YieldIconEditorRulesTests` (48 cases) holds the window's pure half: which file is a yield's picture (the
+`YieldIconEditorRulesTests` (81 cases) holds the window's pure half: which file is a yield's picture (the
 game's own matching, the game's exported icon for a yield without one), the icon folder rule the game and the
 editor now share (including a picked drive root, which must stay absolute), the preview's cells cut from
 `PaintSheet`'s sheet pixel for pixel, the number laid over the
 single icon (its place worked out in the test from `NumberPlace`, the shader's own inputs, for one, two and three
 digits at three sizes; the order of the digits), the file's version (bytes, not dates; unreadable is neither
 absent nor any readable file; the version of a text is the version of the file Save leaves for it, also for text
-that is not ASCII), and that every preview square fits a narrow row. `YieldIconStyleFileTests` holds the game's
+that is not ASCII), "% of vanilla" (the game's picture as 0.608 of its quad, worked out in the test from the
+game's icon size and cell and held against the guide's 0.97 of 1.6; the quad's size for an amount against the icon
+program's own constant; a cluster icon as a span against the game's icon for the same amount, including whole-pixel
+rounding measured on a painted square; the single icon as one figure of the icon as painted; blank where the game has no value), the mouse-over help (61 texts; each
+slider's range and start as the guide gives them; four rows' game values written out and all twelve built from
+the table; the window's source uses every text and draws no control with a bare label), and that every preview
+square fits a narrow row. `YieldIconStyleFileTests` holds the game's
 side of the two writers: a file saved elsewhere since the game's dialog read it is kept as `.bak` by the game's
 Save, and the game's own Save is not "elsewhere" at the next one.
 `bash tools/yield_icons_editor_unity_drill.sh` drives the **real window in a temporary Unity 2021.3 project**
-(hidden, with graphics, about half a minute, 46 checks, not in the push gate): the window's own methods are
+(hidden, with graphics, about half a minute, 57 checks, not in the push gate): the window's own methods are
 called and its `OnGUI` is drawn between the steps. The game's config folder is a temp folder through the window's
 seam. Every file the window saves is read back by the **plugin's build** of the rules, loaded from the plugin DLL
 beside it, and must give the settings the window held. Also: nothing is written by opening; the preview is painted
@@ -363,7 +412,10 @@ the other file as `.bak`; a file with an unknown entry, that is no JSON or that 
 the file changed meanwhile; changing the config folder also asks before Save, even with identical file bytes and
 across a window rebuild, and keeps the new target's original as `.bak`; a missing config folder is not made by
 Save, by a picture or by drawing the window (the
-**Show** button's own click is not driven). `--picture <png>` also saves the window as the editor drew it, to look at; no
+**Show** button's own click is not driven). Seven hover checks invoke the production drawing methods in a small
+probe window, set the repaint event's mouse position over the cluster slider track and number field, a look slider,
+a colour swatch, both position sliders and the preview amount field, and read Unity's `GUI.tooltip` there.
+`--picture <png>` also saves the window as the editor drew it, to look at; no
 check reads it. What it does not do: no button is clicked (the dialogs behind **Choose…** and **Browse…** are not
 opened), the colour fields and sliders are drawn and not moved (the preview's wait while a slider is held never
 runs), and it does not start the game. Planted (2026-12-11): twenty-nine faults, each caught by a named test or row;
@@ -502,7 +554,7 @@ below). `Tests/test_parallel_gate.py` also exercises the edited gate.
 
 | Surface | `tools/check.sh` (pre-push hook) | also in CI | ~time |
 |---|---|---|---|
-| **Runtime + shared contract** | `dotnet build` · `dotnet test` · the gate's own tests · GPU buffer hook drill · TechRequireAll game drill (the hooks against the installed game's assemblies; SKIP without the game) · yield cluster game drill (the same, for small yield amounts as icons, on .NET Framework and on Unity's Mono; SKIP without the game or the Unity editor) · docs guard · yield shader stamp and its drill · binding-catalog surface · hot path · parse shape · member shape · worker thread · reader-gate drill · schema parity · parity stamp and its drill | all source-only checks (the stamp's drill; the stamp itself is the push's) | the build and tests first (seconds); the guards on a lane beside the drills |
+| **Runtime + shared contract** | `dotnet build` · `dotnet test` · the gate's own tests · GPU buffer hook drill · TechRequireAll game drill (the hooks against the installed game's assemblies; SKIP without the game) · yield cluster game drill (the same, for small yield amounts as icons, on .NET Framework and on Unity's Mono; SKIP without the game or the Unity editor) · tech link game drill (the tech screen's link hook, on Unity's Mono; SKIP without the game or the Unity editor) · docs guard · yield shader stamp and its drill · binding-catalog surface · hot path · parse shape · member shape · worker thread · reader-gate drill · schema parity · parity stamp and its drill | all source-only checks (the stamp's drill; the stamp itself is the push's) | the build and tests first (seconds); the guards on a lane beside the drills |
 | **Editor package** | Roslyn editor compile-check · registry engine drill · backup dedup drill · FBX reader drill (the binary record tree against an independent reader) · native kernels drill · hand-list gate · package meta · golden checksums | hand-list; compile check and drills stay local | the drills AT ONCE, the lane beside them: a few minutes |
 | **Blender parity** (`HAF_GATE=parity`: `tools/blender_parity.sh`, the Bake Tests row *Do the C# ports still match Blender?*) | GLB reader drill · GLB writer drill · Workshop compaction drill · vehicle probe drill · mesh layout, prep and deploy drills · rig_anim and vehicle_rig drills · blender exit drill · the oracle tests | never (Blender) | about twenty minutes, NOT in the push |
 

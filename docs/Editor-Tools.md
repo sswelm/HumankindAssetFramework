@@ -596,7 +596,8 @@ How the map's tile yield icons are drawn, set without the game running: your own
 that many icons, icons that stand up with a larger amount as one icon and its number, and the disc and number of the
 game's own icons. *Key controls:* a row per yield with the picture it will use and **Choose…** (copies a PNG into
 the icon folder, at once); the cluster and shader sliders with a **preview** painted by the code that paints the
-game's sheet (per yield, on a ground colour); a tick box per value under **Disc and number**. *Writes:*
+game's sheet (per yield, on a ground colour), a **Defaults** button for them, and "% of vanilla" beside each value
+the game has one of its own for; a tick box per value under **Disc and number**. *Writes:*
 `haf_yield_icons.json` in the game's `BepInEx/config`, the file the game's own dialog (F8 ▸ Yield icons) saves, and
 PNG files in the icon folder. **Not a registry:** there is no copy in the project, because the game's dialog writes
 the same file. The window notices a Save made in the game, asks before writing over one, and keeps the file it
@@ -942,7 +943,15 @@ The window and the game read, limit and write the file with the same source code
     prefabs (a card 310 x 116, a column step 74, a row step 22), so cards that overlap or line up here are placed the
     same way in the game. Links are routed by the game's own rule: two cards that share some height get one
     horizontal line; otherwise the link leaves the first card's top or bottom edge, turns one rounded elbow and
-    enters the second card's left edge. A card shows the title in upper case, then era, tier and the marks, then
+    enters the second card's left edge. The game stops doing that when the second card starts left of the first
+    card's END (fewer than five columns apart) and draws one slanted line from centre to centre instead. HAF's
+    plugin replaces that line (`[Technologies] TechLinkElbows`, on by default), and the canvas draws what the game
+    then draws: the elbow all the same while the second card starts at least one elbow (40) right of the first
+    card's middle, which is three columns or more; closer than that, with one card above the other, a single
+    vertical line at the middle of the width they share. A technology placed left of its prerequisite gets the same
+    shapes mirrored. Only two cards that overlap keep the line from centre to centre. Without the plugin, or with
+    the switch off, the game draws its slanted lines where this canvas shows an elbow or a vertical line.
+    A card shows the title in upper case, then era, tier and the marks, then
     the internal name. The view opens on the tree's full height at its left end; **Frame All** shows the whole tree.
   - **Artwork.** A card shows its image as the game does, standing out of its right end. A mod's own image is the
     project file the mapper's `TechnologyScreenItemBackground` reference resolves to. One of the game's own is
