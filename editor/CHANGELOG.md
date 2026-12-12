@@ -13,10 +13,11 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   vertices, triangles and estimated quads as probed, before any dial, and each role's line carries its triangles and
   quads. A quad is what the game's draw ceiling counts (two triangles that share an edge make one, a triangle on its
   own costs a whole one); the estimate is the bake's own. Measured on a frigate: about 78,827 estimated on the
-  generated GLB, 79,071 counted by the bake. The raw file can count lower than what Generate writes (that frigate:
-  about 71,300 raw), because Generate adds the back faces of sails and splits vertices on export. The counts come
-  from the in-process probe: press **Probe parts** once; a probe that ran in Blender, or a recipe saved before this
-  change, shows vertices only and says so.
+  generated GLB, 79,071 counted by the bake. The raw file can count lower than what Generate writes: that frigate's
+  raw file estimates about 71,300 quads on 131,257 triangles, its generated GLB 78,827 on 137,213 (the sails' back
+  faces are among the added triangles; why the rest pairs worse was not looked into). The counts come from the
+  in-process probe and are not saved in the recipe: press **Probe parts** once in a session; after a probe that ran
+  in Blender, or on a recipe just loaded, Verify shows vertices only and says so.
 
 - **Vehicle Lab: a marked sail is enough to Generate** (2026-12-12). On a ship with only its sails marked, **Generate
   rig** stayed grey: the button asked for a wheel, a rotor, an oar, a Wave rock amplitude, geometry work (a facing fix,

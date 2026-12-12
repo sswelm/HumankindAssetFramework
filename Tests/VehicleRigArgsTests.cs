@@ -558,8 +558,13 @@ public class VehicleRigArgsTests
         Assert.Contains("else if (!gate.canRig) { report.Add((\"✗ No parts marked Wheel / Rotor / Tail rotor", window);
         // Verify's raw counts: the in-process probe hands each part's triangles and estimated quads over, -1 stays "not counted"
         Assert.Contains("probeCounts[part.Name] = (part.Mesh.Tris.Length / 3, QuadEstimate.EstimateQuads(part.Mesh.Tris));", window);
-        Assert.Contains("public int tris = -1, quads = -1;", window);
-        Assert.Contains("int uncounted = raw.Count(p => p.tris < 0 || p.quads < 0);", window);
+        Assert.Contains("int uncounted = raw.Count(p => !rawCounts.ContainsKey(p.name));", window);
+        // the counts stay out of the Part, which the recipe saves: a mere Probe must not make an untouched recipe read as unsaved.
+        // They are set at the probe's swap and emptied where the part list is replaced by a recipe or a new model
+        string partClass = System.Text.RegularExpressions.Regex.Match(window, @"\[Serializable\] class Part \{.*?scale = Vector3\.one; \}", System.Text.RegularExpressions.RegexOptions.Singleline).Value;
+        Assert.NotEqual("", partClass); Assert.DoesNotContain("tris", partClass); Assert.DoesNotContain("quads", partClass);
+        Assert.Contains("SetRawCounts(probeCounts);", window);
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(window, @"autoReprobeBlockers\.Clear\(\); SetRawCounts\(null\);").Count);
     }
 
 }

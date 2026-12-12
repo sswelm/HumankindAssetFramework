@@ -79,10 +79,6 @@ public class VehicleLabWindow : EditorWindow
         public int vis = -1;   // probe's escape-ray verdict: 1 = external (visible from outside), 0 = interior (never visible — strippable), -1 = unclassified (pre-visibility probe)
         public string bone = "";   // rigged sources: the bone this shard is weighted to (probe 2026-08-20) — lets a BONE row highlight its shards
         public int flip = -1;      // islands the inside-out fix would REVERSE in this part (probe 2026-09-13): 0 = keeps authored winding, -1 = unclassified (re-Probe)
-        // RAW COUNTS (2026-12-12, user: Verify "should tell the amount of raw vertices and quads"): the part's triangles and the quads
-        // the game would count for them (QuadEstimate, the bake's estimator), from the in-process probe. -1 = not counted: a probe
-        // that ran in Blender, or a recipe saved before the fields existed (re-Probe). Verify prints no number for those.
-        public int tris = -1, quads = -1;
         // PLACEMENT (2026-09-20, "address the floating objects"): a per-part nudge baked into the generated GLB —
         // model-file axes and units, scale about the part's own centre. Absent-key defaults (JsonUtility runs these
         // initializers) keep old recipes neutral; carried across a re-Probe by name, exactly like the role.
@@ -127,8 +123,29 @@ public class VehicleLabWindow : EditorWindow
     // "no trails marked" with every dial disabled, while Generate happily consumed those bone roles and shipped
     // the defaults (35°, pivot 0.5, recoil 0) with no way to change them. One predicate, one list, no drift.
     bool FastPath => useSourceRig && boneParts.Count > 0;
-    // the last in-process probe's raw counts per part name (triangles, estimated quads); null when the rows came from Blender
+    // RAW COUNTS (2026-12-12, user: Verify "should tell the amount of raw vertices and quads"): each part's triangles and the quads
+    // the game would count for them (QuadEstimate, the bake's estimator), from the in-process probe. Kept BESIDE the part list, not
+    // in the Part: a Part is saved into the recipe, and a count the probe adds would make an untouched recipe read as unsaved after
+    // a mere Probe (RecipeIsSavedClean compares the JSON; review of PR #367). Three lists because Unity serializes no dictionary:
+    // they survive a script reload. Empty = not counted (a probe that ran in Blender, a recipe loaded and not probed yet): Verify
+    // prints no number then. Set at the probe's swap, emptied where the part list is replaced by anything else.
+    [SerializeField] List<string> rawCountNames = new List<string>();
+    [SerializeField] List<int> rawCountTris = new List<int>(), rawCountQuads = new List<int>();
+    // the running in-process probe's counts, until its rows are accepted; null when the rows came from Blender
     [NonSerialized] Dictionary<string, (int tris, int quads)> probeCounts;
+    void SetRawCounts(Dictionary<string, (int tris, int quads)> counts)
+    {
+        rawCountNames.Clear(); rawCountTris.Clear(); rawCountQuads.Clear();
+        if (counts == null) return;
+        foreach (var kv in counts) { rawCountNames.Add(kv.Key); rawCountTris.Add(kv.Value.tris); rawCountQuads.Add(kv.Value.quads); }
+    }
+    Dictionary<string, (int tris, int quads)> RawCounts()
+    {
+        var d = new Dictionary<string, (int tris, int quads)>(StringComparer.Ordinal);
+        if (rawCountTris.Count != rawCountNames.Count || rawCountQuads.Count != rawCountNames.Count) return d;   // never a number from lists that do not agree
+        for (int i = 0; i < rawCountNames.Count; i++) d[rawCountNames[i]] = (rawCountTris[i], rawCountQuads[i]);
+        return d;
+    }
     List<Part> ActiveParts => FastPath ? boneParts : parts;
     [SerializeField] int frames = 15; [SerializeField] float degrees = -360f; [SerializeField] int axisChoice = 0;   // 0 = Auto (per wheel), 1..3 = X/Y/Z
     // TRAILS (2026-08-22): how far each split-trail arm swings open when the gun deploys, and over how many
@@ -2030,7 +2047,6 @@ public class VehicleLabWindow : EditorWindow
                 flip = row.Flip,
             };
             bool rigBone = row.Kind == "RIGBONE";
-            if (!rigBone && probeCounts != null && probeCounts.TryGetValue(p.name, out var counts)) { p.tris = counts.tris; p.quads = counts.quads; }
             if (!rigBone && keptPlace.TryGetValue(p.name, out var kp)) { p.offset = kp.off; p.scale = kp.scl; }
             // Preserve explicit defaults and inherit marked roles for split children before guessing from the name.
             int? sessionRole = VehicleLabRules.ProbeSessionRole(p.name, rigBone ? sessionBones : sessionRoles, (int)Role.Default, out string roleSource);
@@ -2193,6 +2209,7 @@ public class VehicleLabWindow : EditorWindow
         }
         parts.Clear(); parts.AddRange(newParts);
         boneParts.Clear(); boneParts.AddRange(newBoneParts);
+        SetRawCounts(probeCounts);   // these rows' counts, or none after a probe that ran in Blender
         probedSourceStamp = stampAtRead;   // the parts list now describes these files (Generate re-probes when they change)
         probeSwaps++;
         DestroyPreview();
@@ -2239,7 +2256,7 @@ public class VehicleLabWindow : EditorWindow
     // generate. What is refused on the source-skeleton fast path is named beside the button, from the fields here.
     struct GenerateGate
     {
-        public bool canRig, fastPathOars, fastWave, fastSailFold, fastModel2, fastFlagFold, wantWave, hasModel2;
+        public bool canRig, fastPathOars, fastWave, fastSailFold, fastModel2, fastFlagFold, wantWave, hasModel2, reduceWork, wantBright;
         public int fastRotors, fastFlip;
         public string fastTwoSided;
     }
@@ -2290,7 +2307,7 @@ public class VehicleLabWindow : EditorWindow
         bool canRig = FastPath ? (!fastPathOars && fastRotors == 0 && fastFlip == 0 && fastTwoSided == null && !fastWave && !fastSailFold && !fastModel2 && !fastFlagFold && fastWheels > 0)
                                : (wheels > 0 || oars > 0 || wantWave || geometryWork || roleWork || wantSailFold || hasModel2 || wantBright || wantFlagFold);
         return new GenerateGate { canRig = canRig, fastPathOars = fastPathOars, fastWave = fastWave, fastSailFold = fastSailFold, fastModel2 = fastModel2, fastFlagFold = fastFlagFold,
-            wantWave = wantWave, hasModel2 = hasModel2, fastRotors = fastRotors, fastFlip = fastFlip, fastTwoSided = fastTwoSided };
+            wantWave = wantWave, hasModel2 = hasModel2, reduceWork = !FastPath && reduceWork, wantBright = wantBright, fastRotors = fastRotors, fastFlip = fastFlip, fastTwoSided = fastTwoSided };
     }
 
     // Sanity report on the current classification — mirrors the rig script's wheel clustering so the numbers
@@ -2399,6 +2416,12 @@ public class VehicleLabWindow : EditorWindow
             if (gate.wantWave) report.Add(($"• Wave rock: roll {rockDegrees:0.##}°, pitch {rockPitchDeg:0.##}°, in Spin.", null));
             if (nTwoSided > 0) report.Add(($"• {nTwoSided} part(s) two-sided (the Two-sided role and the checked 2-sided boxes): a face whose back can be seen gets a copy facing the other way.", null));
             if (gate.hasModel2) report.Add(("• The second model is merged into the output.", null));
+            // the geometry work that opens the button on its own (Double-sided has its warning further down)
+            int nFlip = N(Role.Flip);
+            if (nFlip > 0) report.Add(($"• {nFlip} part(s) marked Flip: their winding is reversed once at export.", null));
+            if (fixInsideOut) report.Add(("• Fix inside-out faces is on: the parts the list marks get their winding corrected.", null));
+            if (gate.reduceWork) report.Add(("• Reduce dials are active: the statistics below project each role's vertices.", null));
+            if (gate.wantBright) report.Add(($"• Brightness is changed: first model ×{model1Bright:0.##}{(gate.hasModel2 ? $", second model ×{model2Bright:0.##}" : "")}.", null));
         }
 
         // INTERIOR parts (probe's escape-ray verdict) still baked in: provably invisible from outside, so any that
@@ -2452,20 +2475,21 @@ public class VehicleLabWindow : EditorWindow
             // RAW COUNTS (2026-12-12, user: "it should tell the amount of raw vertices and quads in the verify dialog"): what the probe
             // read, before any dial. A quad is the unit of the game's draw ceiling; the estimate is the bake's own (QuadEstimate), on
             // the probe's triangles. A part without counts gets no number: the line says how many and how to count them.
+            var rawCounts = RawCounts();
             {
                 var raw = (FastPath ? parts : vlist.Where(p => p.role != Role.Ignore)).ToList();   // the fast path exports every mesh part as it is
                 long rawV = raw.Sum(p => (long)p.verts);
-                int uncounted = raw.Count(p => p.tris < 0 || p.quads < 0);
+                int uncounted = raw.Count(p => !rawCounts.ContainsKey(p.name));
                 if (raw.Count > 0 && uncounted == 0)
                 {
-                    long rawT = raw.Sum(p => (long)p.tris), rawQ = raw.Sum(p => (long)p.quads);
-                    report.Add(($"  RAW model (as probed, before any dial; Ignore parts left out): {rawV:N0} verts, {rawT:N0} triangles, ~{rawQ:N0} quads — " +
+                    long rawT = raw.Sum(p => (long)rawCounts[p.name].tris), rawQ = raw.Sum(p => (long)rawCounts[p.name].quads);
+                    report.Add(($"  RAW model (as probed, before any dial{(FastPath ? "" : "; Ignore parts left out")}): {rawV:N0} verts, {rawT:N0} triangles, ~{rawQ:N0} quads — " +
                                 $"{(double)rawQ / QuadEstimate.EngineQuadCeiling:0.0}x the engine's normal {QuadEstimate.EngineQuadCeiling:N0}-quad per-unit budget. " +
-                                "The game counts quads: two triangles that share an edge make one, a triangle on its own costs a whole one. An estimate; the bake reports the real count.", null));
+                                "The game counts quads: two triangles that share an edge make one, a triangle on its own costs a whole one. An estimate of the file as it is; what Generate writes can count more, and the bake reports the real count.", null));
                 }
                 else if (raw.Count > 0)
                     report.Add(($"  RAW model: {rawV:N0} verts. Triangles and quads are not counted for {uncounted} of {raw.Count} part(s): press Probe parts " +
-                                "(a probe that ran in Blender, or a recipe saved before 2026-12-12, does not carry them).", null));
+                                "(a probe that ran in Blender does not count them, and a loaded recipe has none until it is probed).", null));
             }
             float DialFor(Role r) => ReduceDialOf(r);
             long totalV = 0, totalProj = 0, doubledV = 0; bool treadUnknown = false;
@@ -2481,8 +2505,8 @@ public class VehicleLabWindow : EditorWindow
                 // many percent more - a ceiling, and on the probe's raw count where the tier counts welded vertices)
                 bool rope = IsRopeTier(grp.Key), active = DialActive(grp.Key, dial), adds = active && dial < 0;
                 long proj = VehicleLabRules.ProjectedVerts(v, rope, dial);
-                bool counted = grp.All(p => p.tris >= 0 && p.quads >= 0);   // a part without counts: the role's line carries none
-                string line = $"  {grp.Key}: {grp.Count()} part(s), {v:N0} verts" + (counted ? $", {grp.Sum(p => (long)p.tris):N0} tris, ~{grp.Sum(p => (long)p.quads):N0} quads" : "") + (adds ? $" → at most ~{proj:N0} at {dial:0}% (vertices added; a ceiling on the probe's count - the Generate log has the welded one)" : active ? $" → ~{proj:N0} at {dial:0}% reduce" : "");
+                bool counted = grp.All(p => rawCounts.ContainsKey(p.name));   // a part without counts: the role's line carries none
+                string line = $"  {grp.Key}: {grp.Count()} part(s), {v:N0} verts" + (counted ? $", {grp.Sum(p => (long)rawCounts[p.name].tris):N0} tris, ~{grp.Sum(p => (long)rawCounts[p.name].quads):N0} quads" : "") + (adds ? $" → at most ~{proj:N0} at {dial:0}% (vertices added; a ceiling on the probe's count - the Generate log has the welded one)" : active ? $" → ~{proj:N0} at {dial:0}% reduce" : "");
                 // THE TREAD STEP (2026-12-07): it rebuilds the Caterpillar band after the dials - a count only a Generate measures
                 if (grp.Key == Role.Caterpillar && movingTreads)
                 {
@@ -2578,7 +2602,7 @@ public class VehicleLabWindow : EditorWindow
     {
         generateRoute = "";
         srcFile = ""; outGlb = ""; lastOutGlb = ""; loadedRecipe = ""; recipeReadThisSession = false; savedRecipeJson = "";
-        parts.Clear(); boneParts.Clear(); useSourceRig = false; probedSourceStamp = ""; autoReprobeBlockers.Clear();
+        parts.Clear(); boneParts.Clear(); useSourceRig = false; probedSourceStamp = ""; autoReprobeBlockers.Clear(); SetRawCounts(null);
         frames = 15; degrees = -360f; axisChoice = 0;
         treadAdvCells = 3; treadCellsPerLink = 4f; tracksStatic = false; treadMode = 1; treadFollowWheels = true; wheelCentre = 0;
         rockDegrees = 0f; rockFrames = 120; rockAxisChoice = 0; rockHeading = 0f; rockPitchDeg = 2.4f; rockRollCycles = 1; rockPitchCycles = 1; rockPitchPhase = 90f; waveEnabled = false; foldSpin = true; foldWave = false; foldOrient = false; foldParts = true; foldOars = false; foldReduce = false; foldTrails = false; modelRot = Vector3.zero;
@@ -2973,7 +2997,7 @@ public class VehicleLabWindow : EditorWindow
             boneParts = r.boneParts ?? new List<Part>();   // pre-fast-path recipes have no bone list
             useSourceRig = r.useSourceRig && boneParts.Count > 0;
             // the parts now come from the recipe, not from a probe: Generate runs them as saved (the recipe's own contract)
-            probedSourceStamp = ""; autoReprobeBlockers.Clear();
+            probedSourceStamp = ""; autoReprobeBlockers.Clear(); SetRawCounts(null);   // a loaded recipe's parts were not probed in this session
             // Start with every view filter open, AFTER restoring recipe fields: the legacy saved minVerts must not
             // re-hide small parts. Reset before the clean-state snapshot so a fresh load has no unsaved changes.
             ShowAllParts();
