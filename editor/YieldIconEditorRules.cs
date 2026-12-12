@@ -182,8 +182,50 @@ internal static class YieldIconEditorRules
     /// </summary>
     internal static string Percent(float value, float vanilla)
     {
+        string number = PercentNumber(value, vanilla);
+        return number.Length == 0 ? "" : number + " % of vanilla";
+    }
+
+    static string PercentNumber(float value, float vanilla)
+    {
         if (float.IsNaN(value) || float.IsInfinity(value) || float.IsNaN(vanilla) || float.IsInfinity(vanilla) || vanilla <= 0f) return "";
-        return Math.Round(value / (double)vanilla * 100.0).ToString(System.Globalization.CultureInfo.InvariantCulture) + " % of vanilla";
+        double rounded = Math.Round(value / (double)vanilla * 100.0);
+        if (rounded == 0) rounded = 0;   // a small negative rounds to minus zero, which Unity's runtime may print as "-0"
+        return rounded.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// The game's own icon for an amount, as a share of the square a cluster is drawn in: its picture's share of
+    /// its quad (<see cref="GameIconShare()"/>) times that quad's size for the amount (the kernel's rule).
+    /// </summary>
+    internal static float GameIconShare(int amount) => (float)(GameIconShare() * K.SizeShare(amount));
+
+    /// <summary>
+    /// "71 to 135 % of vanilla": one cluster icon's width against the game's own icon FOR THE SAME AMOUNT. A
+    /// cluster stands where the game would draw one icon for an amount of 1 to "Up to", and the game draws that
+    /// icon larger for a larger amount, so one icon size is a span: the first figure against the game's icon for
+    /// "Up to", the second against its icon for an amount of 1. One figure when "Up to" is 1.
+    /// </summary>
+    internal static string ClusterPercent(K.Settings s)
+    {
+        if (s == null) return "";
+        int max = s.Max < 1 ? 1 : s.Max > K.MaxCount ? K.MaxCount : s.Max;
+        string low = PercentNumber(s.IconSize, GameIconShare(max)), high = PercentNumber(s.IconSize, GameIconShare(1));
+        if (low.Length == 0 || high.Length == 0) return "";
+        return (low == high ? low : low + " to " + high) + " % of vanilla";
+    }
+
+    /// <summary>
+    /// The single icon's width against the game's own icon for the same amount. Both are drawn in a quad the
+    /// kernel sizes by the amount (the single icon's slot keeps its amount), so the ratio is the same for every
+    /// amount: the icon's share of its square over the game's. The icon as it is painted: it gives way to the rim
+    /// (YieldClusterRules.BigStampSizes), so the figure stops rising where the icon does.
+    /// </summary>
+    internal static string SinglePercent(K.Settings s)
+    {
+        if (s == null) return "";
+        K.BigStampSizes(s, K.CellPx, out int iconPx, out int _);
+        return Percent(iconPx / (float)K.CellPx, GameIconShare());
     }
 
     /// <summary>
@@ -288,7 +330,8 @@ internal static class YieldIconEditorHelp
 
     internal static string Detail =>
         "The size of the sheet HAF makes for the game's own icons (the ones with a disc and a number). 1x = 128 px a cell, the game's own size. " +
-        "2x = 256 px a cell: sharper only with the camera close to the ground, and four times the texture memory. " +
+        "2x = 256 px a cell: sharper only with the camera close to the ground, only for pictures of yours of 256 px or larger (the game's own glyphs are merely scaled up), " +
+        "and four times the texture memory. HAF makes that sheet only when at least one picture of yours is in use: without one this setting does nothing. " +
         "The clusters are not affected: their sheet is always " + K.CellPx + " px a cell.";
 
     internal static string ClustersPart =>
@@ -305,8 +348,8 @@ internal static class YieldIconEditorHelp
 
     internal static string IconSize =>
         "Width of ONE icon of a cluster, as a share of the square the cluster is drawn in. That square is the same on every tile, whatever the amount. " +
-        "The slider runs from " + T(K.MinIconSize) + " to 0.7 (the file may hold up to " + T(K.MaxIconSize) + "); HAF starts at " + T(Fresh.IconSize) + ". " +
-        "Icons too large for the square are drawn closer together. The percentage beside it is the width against the game's own icon at its largest.";
+        "The slider runs from " + T(K.MinIconSize) + " to " + T(K.SliderMaxIconSize) + " (the file may hold up to " + T(K.MaxIconSize) + "); HAF starts at " + T(Fresh.IconSize) + ". " +
+        "Icons too large for the square are drawn closer together. The percentage beside it is the width against the game's own icon for the same amount.";
 
     internal static string Spacing =>
         "Distance between the middles of two neighbouring icons, in icon widths. 1 = they touch, under 1 they overlap, above 1 there is a gap. " +
@@ -326,16 +369,26 @@ internal static class YieldIconEditorHelp
         "leaning back at first, standing and facing you at 1. 0 to 1; HAF starts at " + T(Fresh.Stand) + ". Not shown in the preview: it shows each icon face on.";
 
     internal static string SingleIconSize =>
-        "Width of the one icon drawn for an amount above \"Up to\", as a share of the same square the clusters are drawn in. " +
-        T(K.MinBigSize) + " to " + T(K.MaxBigSize) + "; HAF starts at " + T(Fresh.BigSize) + ". The percentage beside it is the width against the game's own icon at its largest.";
+        "Width of the one icon drawn for an amount above \"Up to\", as a share of its square. Like the game's own icon, that square grows with the amount; " +
+        "from an amount of about 9 up it is as large as the clusters' square. " + T(K.MinBigSize) + " to " + T(K.MaxBigSize) + "; HAF starts at " + T(Fresh.BigSize) + ". " +
+        "The icon gives way to the dark rim: it is never wider than the square less twice the rim, so the last stretch of the slider can do nothing. " +
+        "The percentage beside it is the width against the game's own icon for the same amount.";
 
     internal static string NumberSize =>
         "Height of the digits written over the single icon, as a share of the square. " + T(K.MinNumberSize) + " to " + T(K.MaxNumberSize) + "; HAF starts at " + T(Fresh.NumberSize) + ". " +
-        "The number sits at the icon's bottom edge, white with the clusters' dark rim. These are HAF's own digits: Number size under Disc and number does not reach them.";
+        "The number sits at the bottom edge of the square, not of the icon: under a small single icon there is a gap between the two. White with the clusters' dark rim. " +
+        "These are HAF's own digits: Number size under Disc and number does not reach them.";
 
     internal static string AgainstTheGamesIcon =>
-        "Against the game's own icon at its largest (an amount of about 9 or more): 100 % is as wide as that. " +
-        "The game draws a small amount's icon smaller: about half that for an amount of 1.";
+        "One cluster icon's width against the game's own icon for the same amount: 100 % is as wide as Humankind draws it. " +
+        "The game draws a larger icon for a larger amount (for an amount of 1 about half its largest), so one icon size is a span: " +
+        "the first figure is against the game's icon for the amount \"Up to\", the second against its icon for an amount of 1. " +
+        "The game's icon here is the one Humankind draws: a changed Icon size under Disc and number is not counted.";
+
+    internal static string AgainstTheGamesIconSingle =>
+        "The single icon's width against the game's own icon for the same amount: 100 % is as wide as Humankind draws it. " +
+        "Both are drawn in a square the game sizes by the amount, so one figure holds for every amount. It is the icon as painted: where the dark rim holds the icon back, the figure stops rising. " +
+        "The game's icon here is the one Humankind draws: a changed Icon size under Disc and number is not counted.";
 
     internal static string Defaults =>
         "Puts the seven sliders of this part back to HAF's starting values: " + K.SliderDefaultsText() + ". The two boxes stay as they are. " +
@@ -357,6 +410,7 @@ internal static class YieldIconEditorHelp
 
     internal static string LookPart =>
         "Humankind's own icon: the size of its picture, the disc behind it and the number beside it. These apply to every icon that is not one of the clusters or HAF's single icon. " +
+        "One row reaches those too: Icon picture shift moves them along. " +
         "Tick a row to set its value; untick it to go back to the game's own. The percentage says what a value is against the game's.";
 
     /// <summary>A row of Disc and number: what it does (the rules' own text), the game's value, and what it runs from and to.</summary>
@@ -391,7 +445,7 @@ internal static class YieldIconEditorHelp
         Add("Read the files again", ReadAgain); Add("Detail", Detail);
         Add("Small amounts as icons", ClustersPart); Add("The cluster box", ClusterBox); Add("Up to", UpTo); Add("Icon size", IconSize); Add("Spacing", Spacing); Add("Dark rim", DarkRim);
         Add("The shader box", ShaderBox); Add("Stand up", StandUp); Add("Single icon size", SingleIconSize); Add("Number size", NumberSize);
-        Add("% of vanilla (icon sizes)", AgainstTheGamesIcon); Add("Defaults", Defaults);
+        Add("% of vanilla (a cluster's icon)", AgainstTheGamesIcon); Add("% of vanilla (the single icon)", AgainstTheGamesIconSingle); Add("Defaults", Defaults);
         Add("Preview", Preview); Add("Ground", Ground); Add("Amount", Amount);
         Add("Disc and number", LookPart);
         foreach (var def in R.Looks) Add("Look: " + def.Key, Look(def));

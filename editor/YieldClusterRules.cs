@@ -83,6 +83,16 @@ namespace HumankindAssetFramework
         internal const float DefaultIconSize = 0.42f, DefaultSpread = 0.85f, DefaultOutline = 0.02f;
         internal const float MinIconSize = 0.15f, MaxIconSize = 1f, MinSpread = 0.3f, MaxSpread = 1.5f, MaxOutline = 0.08f;
         internal const float DefaultStand = 1f, DefaultBigSize = 0.8f, DefaultNumberSize = 0.4f;
+        /// <summary>Where the Icon size slider ends in both dialogs. The file may hold up to <see cref="MaxIconSize"/>.</summary>
+        internal const float SliderMaxIconSize = 0.7f;
+
+        /// <summary>
+        /// A yield particle's size for an amount, as a share of its largest: the kernel's rule (this file's
+        /// header), 1.6 * (1 - 2^(-1.038741 * |amount|)), without the 1.6. 0.51 for an amount of 1, 0.97 for 5,
+        /// 1 from about 9 up and for a cluster's slot (<see cref="Mark"/>). The game's own icon and HAF's single
+        /// icon are both drawn in a quad of this size.
+        /// </summary>
+        internal static double SizeShare(int amount) => 1.0 - Math.Pow(2.0, -1.038741 * Math.Abs(amount));
         internal const float MinBigSize = 0.3f, MaxBigSize = 1f, MinNumberSize = 0.15f, MaxNumberSize = 0.7f;
 
         /// <summary>

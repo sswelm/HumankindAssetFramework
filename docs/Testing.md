@@ -341,17 +341,20 @@ compiled into the plugin (linked) and into the editor package, so there is no se
 What holds that: three cases of `YieldIconEditorRulesTests` fail when a rule file is copied back to `Patches/`,
 loses its `.meta` or its link in the plugin's project; the push's *editor scripts compile (Roslyn)* step compiles
 the three files the editor's way (C# 9, Unity's references) and `dotnet build` the plugin's way.
-`YieldIconEditorRulesTests` (75 cases) holds the window's pure half: which file is a yield's picture (the
+`YieldIconEditorRulesTests` (81 cases) holds the window's pure half: which file is a yield's picture (the
 game's own matching, the game's exported icon for a yield without one), the icon folder rule the game and the
 editor now share (including a picked drive root, which must stay absolute), the preview's cells cut from
 `PaintSheet`'s sheet pixel for pixel, the number laid over the
 single icon (its place worked out in the test from `NumberPlace`, the shader's own inputs, for one, two and three
 digits at three sizes; the order of the digits), the file's version (bytes, not dates; unreadable is neither
 absent nor any readable file; the version of a text is the version of the file Save leaves for it, also for text
-that is not ASCII), "% of vanilla" (the game's icon as 0.608 of a cluster's square, worked out in the test from
-the game's icon size and cell and held against the guide's 0.97 of 1.6; blank where the game has no value), the
-mouse-over help (no control without one, 60 in all; each slider's range and start and each row's game value as
-the guide gives them), and that every preview square fits a narrow row. `YieldIconStyleFileTests` holds the game's
+that is not ASCII), "% of vanilla" (the game's picture as 0.608 of its quad, worked out in the test from the
+game's icon size and cell and held against the guide's 0.97 of 1.6; the quad's size for an amount against the icon
+program's own constant; a cluster icon as a span against the game's icon for the same amount, the single icon as
+one figure of the icon as painted; blank where the game has no value), the mouse-over help (61 texts; each
+slider's range and start as the guide gives them; four rows' game values written out and all twelve built from
+the table; the window's source uses every text and draws no control with a bare label), and that every preview
+square fits a narrow row. `YieldIconStyleFileTests` holds the game's
 side of the two writers: a file saved elsewhere since the game's dialog read it is kept as `.bak` by the game's
 Save, and the game's own Save is not "elsewhere" at the next one.
 `bash tools/yield_icons_editor_unity_drill.sh` drives the **real window in a temporary Unity 2021.3 project**

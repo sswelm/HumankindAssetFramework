@@ -372,8 +372,54 @@ namespace HumankindAssetFramework.Tests
         [InlineData(0.8f, "132 % of vanilla")]     // the single icon at HAF's default
         [InlineData(0.608f, "100 % of vanilla")]   // as wide as the game's own
         [InlineData(0.304f, "50 % of vanilla")]    // the game's icon for an amount of 1 is about this
-        public void A_cluster_icons_size_is_said_against_the_games_own_icon(float share, string expected)
+        public void A_share_of_the_square_is_said_against_the_games_pictures_share(float share, string expected)
             => Assert.Equal(expected, E.Percent(share, E.GameIconShare()));
+
+        // The game sizes an icon's quad by the amount; a cluster's square is the largest. So one cluster icon is a
+        // span against the game's icon for the same amount. The guide's figures (docs/Yield-Icons.md): the square 1.6
+        // wide, the game's icon 0.50 for an amount of 1 and 0.97 at its largest, a default cluster icon 0.67.
+        [Fact]
+        public void The_kernels_size_for_an_amount_is_the_rule_the_games_icon_program_holds()
+        {
+            Assert.Equal(0.821196 / 1.6, K.SizeShare(1), 5);       // the icon program's own constant for an amount of 1
+            Assert.Equal(1.0, K.SizeShare(K.Mark), 9);             // a cluster's slot: the largest
+            Assert.Equal(K.SizeShare(3), K.SizeShare(-3), 12);     // by the amount's size, as the kernel takes it
+            Assert.Equal(0.50, 1.6 * E.GameIconShare(1), 2);       // the guide's 0.50
+            Assert.True(K.SizeShare(9) > 0.998);                   // "from about 9 up"
+        }
+
+        [Fact]
+        public void A_cluster_icon_is_said_against_the_games_icon_for_the_same_amount()
+        {
+            var s = new K.Settings();
+            // 0.42 * 1.6 = 0.672 wide; the game's icon is 0.499 for an amount of 1 (135 %) and 0.946 for 5 (71 %)
+            Assert.Equal("71 to 135 % of vanilla", E.ClusterPercent(s));
+            s.Max = 1;
+            Assert.Equal("135 % of vanilla", E.ClusterPercent(s));           // one amount, one figure
+            s.Max = 3;                                                        // 0.672 against 0.861 for an amount of 3
+            Assert.Equal("78 to 135 % of vanilla", E.ClusterPercent(s));
+            Assert.Equal("", E.ClusterPercent(null));
+        }
+
+        [Fact]
+        public void The_single_icon_is_said_against_the_games_icon_for_the_same_amount_as_it_is_painted()
+        {
+            var s = new K.Settings();
+            Assert.Equal("132 % of vanilla", E.SinglePercent(s));            // 205 px of 256 against 0.608
+            // the icon gives way to the rim: at the widest rim (20 px) it stops at 216 px, and so does the figure
+            s.Outline = 0.08f; s.BigSize = 0.9f;
+            string held = E.SinglePercent(s);
+            Assert.Equal("139 % of vanilla", held);
+            s.BigSize = 1f;
+            Assert.Equal(held, E.SinglePercent(s));
+            s.BigSize = 0.5f;
+            Assert.Equal("82 % of vanilla", E.SinglePercent(s));             // 128 px: under the cap, the slider's own value
+            Assert.Equal("", E.SinglePercent(null));
+        }
+
+        [Fact]
+        public void A_tiny_negative_value_is_nought_per_cent_not_minus_nought()
+            => Assert.Equal("0 % of vanilla", E.Percent(-0.0001f, 1f));
 
         [Theory]
         [InlineData(0.076f, 0.076f, "100 % of vanilla")]   // an unticked row: the game's own value
@@ -405,9 +451,9 @@ namespace HumankindAssetFramework.Tests
             var all = YieldIconEditorHelp.All();
             // the restyle box; the pictures' part with its folder field, two buttons and the folder line; per yield its
             // name, Choose and its preview button; Read again and Detail; the clusters' part, box and four sliders; the
-            // shader's box and three sliders; the percentage and Defaults; Preview, Ground and Amount; the disc and
+            // shader's box and three sliders; the two percentages and Defaults; Preview, Ground and Amount; the disc and
             // number part and its twelve rows; Save, Reload and Game's look
-            Assert.Equal(1 + 5 + 3 * K.Yields + 2 + 6 + 4 + 2 + 3 + 1 + R.Looks.Length + 3, all.Count);
+            Assert.Equal(1 + 5 + 3 * K.Yields + 2 + 6 + 4 + 3 + 3 + 1 + R.Looks.Length + 3, all.Count);
             var controls = new System.Collections.Generic.HashSet<string>();
             var texts = new System.Collections.Generic.HashSet<string>();
             foreach (var entry in all)
@@ -451,6 +497,40 @@ namespace HumankindAssetFramework.Tests
             Assert.Contains(span, help);
             Assert.Contains(property, help);
             Assert.Contains("Unticked = the game's own value", help);
+        }
+
+        // all twelve rows, the game's value built here from the table (the four above are written out from the guide)
+        [Fact]
+        public void Every_disc_and_number_row_has_its_own_words_its_game_value_and_its_property()
+        {
+            foreach (var def in R.Looks)
+            {
+                string help = YieldIconEditorHelp.Look(def);
+                var game = new System.Collections.Generic.List<string>();
+                foreach (float v in def.Bundle) game.Add(R.Text(v));
+                Assert.StartsWith(def.Hint, help);
+                Assert.Contains("The game's own value: " + string.Join(", ", game) + ".", help);
+                Assert.Contains("(" + def.Property + ")", help);
+            }
+        }
+
+        // The list above is built by hand. This ties it to the window: every help text is used there, and no
+        // control is drawn with a bare label or with a help typed in place (the ones that are data are named).
+        [Fact]
+        public void The_window_uses_every_help_text_and_draws_no_control_without_one()
+        {
+            string window = File.ReadAllText(Path.Combine(RepoRoot(), "editor", "YieldIconEditorWindow.cs"));
+            foreach (var member in typeof(YieldIconEditorHelp).GetMembers(System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.DeclaredOnly))
+            {
+                bool text = member is System.Reflection.PropertyInfo p ? p.PropertyType == typeof(string)
+                          : member is System.Reflection.MethodInfo m && m.ReturnType == typeof(string) && !m.IsSpecialName && m.Name != "T";
+                if (text) Assert.True(window.Contains("H." + member.Name), "the window does not use the help text " + member.Name);
+            }
+            // a control drawn with a plain string has no help
+            foreach (string bare in new[] { "GUILayout.Button(\"", "ToggleLeft(\"", "Toggle(\"", "IntSlider(\"", "Slider(\"", "TextField(\"", "Foldout(open, title," })
+                Assert.False(window.Contains(bare), "a control is drawn with a bare label: " + bare);
+            // a help typed in place: GUIContent("label", "help") with both as literals
+            Assert.DoesNotMatch(new System.Text.RegularExpressions.Regex("new GUIContent\\(\"[^\"]*\",\\s*\""), window);
         }
 
         [Fact]

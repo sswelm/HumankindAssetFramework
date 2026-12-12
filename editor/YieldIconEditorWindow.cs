@@ -393,7 +393,7 @@ public class YieldIconEditorWindow : EditorWindow
             try
             {
                 if (!ConfigFound) status = "Nothing to show: the game's BepInEx/config folder was not found (" + ConfigDir + ").";
-                else { Directory.CreateDirectory(IconFolder); EditorUtility.RevealInFinder(IconFolder); }
+                else { Directory.CreateDirectory(IconFolder); EditorUtility.RevealInFinder(IconFolder + Path.DirectorySeparatorChar); }   // with the separator the folder is opened, not its parent
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is NotSupportedException) { status = "The folder could not be opened: " + ex.Message; }
         }
@@ -455,8 +455,8 @@ public class YieldIconEditorWindow : EditorWindow
                 c.Max = EditorGUILayout.IntSlider(new GUIContent("Up to", H.UpTo), Mathf.Clamp(c.Max, 1, K.MaxCount), 1, K.MaxCount);
                 GUILayout.Label("", EditorStyles.miniLabel, GUILayout.Width(AfterWidth));
                 EditorGUILayout.EndHorizontal();
-                // Against the game's own icon: 100 % is as wide as the game draws a yield's icon at its largest.
-                c.IconSize = Slide("Icon size", H.IconSize, c.IconSize, K.MinIconSize, 0.7f, E.Percent(c.IconSize, E.GameIconShare()), H.AgainstTheGamesIcon);
+                // Against the game's own icon for the same amount: 100 % is as wide as Humankind draws it.
+                c.IconSize = Slide("Icon size", H.IconSize, c.IconSize, K.MinIconSize, K.SliderMaxIconSize, E.ClusterPercent(c), H.AgainstTheGamesIcon);
                 c.Spread = Slide("Spacing", H.Spacing, c.Spread, K.MinSpread, K.MaxSpread);
                 c.Outline = Slide("Dark rim", H.DarkRim, c.Outline, 0f, K.MaxOutline);
 
@@ -465,7 +465,7 @@ public class YieldIconEditorWindow : EditorWindow
                 using (new EditorGUI.DisabledScope(!c.Shader))
                 {
                     c.Stand = Slide("Stand up", H.StandUp, c.Stand, 0f, 1f);
-                    c.BigSize = Slide("Single icon size", H.SingleIconSize, c.BigSize, K.MinBigSize, K.MaxBigSize, E.Percent(c.BigSize, E.GameIconShare()), H.AgainstTheGamesIcon);
+                    c.BigSize = Slide("Single icon size", H.SingleIconSize, c.BigSize, K.MinBigSize, K.MaxBigSize, E.SinglePercent(c), H.AgainstTheGamesIconSingle);
                     c.NumberSize = Slide("Number size", H.NumberSize, c.NumberSize, K.MinNumberSize, K.MaxNumberSize);
                 }
             }
@@ -532,13 +532,13 @@ public class YieldIconEditorWindow : EditorWindow
         if (previewNote.Length > 0) EditorGUILayout.LabelField(previewNote, EditorStyles.wordWrappedMiniLabel);
     }
 
-    GUIContent[] yieldNames;
+    [NonSerialized] GUIContent[] yieldNames;   // not carried over a script reload: an array Unity restores empty would never be filled again
 
     // A value from the file may lie outside the slider (the file's own limits are wider): it stays as it is until
     // the slider is moved.
     // What a slider's value is beside the game's own ("69 % of vanilla"), after the slider. Every row of the part
     // keeps the room for it, with or without one: the sliders stay in line.
-    const float AfterWidth = 92f;
+    const float AfterWidth = 124f;
 
     static float Slide(string label, string hint, float value, float min, float max, string after = "", string afterHint = "")
     {
@@ -562,7 +562,7 @@ public class YieldIconEditorWindow : EditorWindow
     {
         showLook = Fold(showLook, "Disc and number" + (live.Look.Count > 0 ? " (" + live.Look.Count + " set)" : " (the game's own)"), H.LookPart);
         if (!showLook) return;
-        EditorGUILayout.LabelField("Drawn by the game's own shader, for every icon that is not one of the clusters above. No preview here: the game's dialog shows each change on the map. " +
+        EditorGUILayout.LabelField("Drawn by the game's own shader, for every icon that is not one of the clusters above (Icon picture shift moves those along too). No preview here: the game's dialog shows each change on the map. " +
                                    "A box that is not ticked keeps the game's own value; the value shown beside it is the game's as read from its files in December 2026.", EditorStyles.wordWrappedMiniLabel);
         using (new EditorGUI.DisabledScope(!live.Enabled))
             for (int i = 0; i < R.Looks.Length; i++) LookRow(R.Looks[i]);
