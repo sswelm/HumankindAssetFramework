@@ -20,6 +20,7 @@ settings can be made [in the Unity editor](#in-the-unity-editor) without the gam
 | Number beside the icon | dark on a white disc | your size, position and colours |
 | A small amount | one icon and the number | that many icons and no number, if you tick it: [small amounts as icons](#small-amounts-as-icons) |
 | How the icons stand | flat on the ground | standing, facing the camera, if you tick it: [HAF's own shader](#hafs-own-shader) |
+| Knowing where vanilla is | nothing to compare with | each value beside Humankind's own ("118 % of vanilla"), a reset for every part, and a help text on every setting: [tweak Humankind's own display](#tweak-humankinds-own-display-and-get-back) |
 
 ## Use it
 
@@ -102,6 +103,35 @@ Unity project it is opened in.
 What the window holds a value to, what it writes and how it reads a file with a wrong entry are the game's rules
 to the letter: `YieldIconRules.cs`, `YieldClusterRules.cs` and `YieldIconFile.cs` are one source, compiled into the
 plugin and into the editor package.
+
+### Tweak Humankind's own display, and get back
+
+For when you want the game's own icons, only a little different, and a sure way back.
+
+1. Open **Tools ▸ HAF ▸ Yield Icons** and tick **Restyle the tile yield icons**. Nothing is applied while that
+   box is unticked.
+2. Leave **Show an amount of 1 to 5 as that many icons** unticked: every amount keeps the game's one icon and
+   its number.
+3. Keep the game's own pictures: the icon folder must hold no PNG of yours. Typing a folder name that does not
+   exist into **Icon folder** (for example `none`) is enough.
+4. Unfold **Disc and number**. Every row shows Humankind's own value in grey and reads **100 % of vanilla**.
+   Tick a row and move it: the percentage says how far you are from Humankind's value, and in which direction.
+5. Press **Save**. The game reads the file at launch; in a running game press **Back to saved** in F8 ▸ Yield
+   icons.
+
+Resting the mouse on any name, box or button says what the setting does, what it runs from and to, and where it
+starts.
+
+| To put back | Do this | It goes back to |
+|---|---|---|
+| One value under **Disc and number** | untick its row (in the game's dialog: its **game** button) | Humankind's own value |
+| All of **Disc and number** | **Game's look** | Humankind's own values |
+| The seven cluster and shader sliders | **Defaults**, in either dialog | HAF's starting values: Humankind draws no clusters, so it has none for them |
+| Everything, for now | untick **Restyle the tile yield icons** | Humankind's own display; your settings and pictures are kept for the next time |
+| What you changed since the last Save | **Reload** (in the game's dialog: **Back to saved**) | the saved file |
+
+The values shown as Humankind's are the ones read from the game's files in December 2026. The game's own dialog
+reads them from the running game, so after a game update that dialog is the authority.
 
 ## The pictures
 
