@@ -446,15 +446,16 @@ push_step run_lane "TechRequireAll game drill (the hooks against the installed g
 # drill on the same lane, for its reason: both build the plugin, and never at once.
 push_step run_lane "yield cluster game drill (small amounts as icons against the installed game's assemblies: the recode hook on tiles the game packed, our cell table through the game's atlas manager, the shapes the game side relies on, on .NET Framework and on Unity's Mono; SKIP without the game or the Unity editor)" bash "$ROOT/tools/yield_cluster_drill.sh"
 # THE TECH SCREEN'S LINK HOOK AGAINST THE GAME'S OWN CODE (2026-12-12). The unit suite holds the pure rule
-# (TechLinkRules: where a link runs between two cards); the hook body - reading the game's private link, filling its
-# path struct through the game's own methods, handing a link back to the game on a failure - runs only here, on the
-# game's TechnologyScreen_Links.Link.RebuildCurve. The control is the game's code unhooked: its elbow, and its slanted
+# (TechLinkRules: where a link runs between two cards); the hooks - reading the game's private link, filling its
+# path struct through the game's own methods, handing a link back to the game on a failure - run only here, on the
+# game's TechnologyScreen_Links.Link.RebuildCurve and RefreshViewport. The control is the game's code unhooked: its elbow, and its slanted
 # line from centre to centre for two cards that are close together. Twelve planted faults on 2026-12-12 (the path not
 # written back, not closed, a piece left out, the game's own links taken over, the game's code run over ours, the
 # switch ignored, a failure swallowed, a link class of another shape retried, four in the rule) each failed a named
 # check. ON UNITY'S 64-BIT MONO ONLY, the game's runtime: .NET Framework cannot compile the game's method (it names an
 # engine call), so it SKIPs when either the game or the Unity editor is missing. After the yield cluster drill on the
-# same lane, for its reason: both build the plugin, and never at once.
+# same lane, for its reason: both build the plugin, and never at once. The viewport stage reproduces the game's
+# culling of a mirrored elbow that crosses the viewport, then verifies it remains visible with the hook applied.
 push_step run_lane "tech link game drill (the tech screen's link hook against the installed game's assemblies on Unity's Mono: the game's own routes untouched, close cards get the elbow or the vertical line, a failure hands the link back, the switch; SKIP without the game or the Unity editor)" bash "$ROOT/tools/tech_link_game_drill.sh"
 run_lane_go
 run_bg_wait

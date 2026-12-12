@@ -5,9 +5,11 @@
 # together), then with the hook applied as the plugin applies it: the links the game routes itself come out piece for
 # piece as before, the ones it gives up on get the elbow or the vertical line, a failure hands the link back to the
 # game, and the switch turns it off. A second run, in a process of its own, gives the hook a link class it does not
-# know: it must say so once and leave every link to the game.
+# know: it must say so once and leave every link to the game. A third runs the game's real RefreshViewport before
+# and after the visibility hook: mirrored routes crossing the viewport must stay visible.
 # What is not the game's code: a card's rectangle (a table; the game reads the live widget) and the engine reads of
-# the game's log line. What it cannot show: the line on screen, its colour and fade, and which links the screen culls.
+# the game's log line. The viewport stage supplies UITransform's managed position/size fields without stubbing its
+# getters. What it cannot show: the line on screen, its colour and fade.
 #
 #   bash tools/tech_link_game_drill.sh [<Humankind .../Humankind_Data/Managed>]
 #
@@ -21,6 +23,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.." && ROOT="$(pwd)" || exit 2
 EXPECT_FULL=32      # the drill's checks: a run that stops early, or a part that goes missing, is not a PASS
 EXPECT_UNKNOWN=9
+EXPECT_VIEWPORT=24
 MANAGED="${1:-${HK_MANAGED:-/c/Program Files (x86)/Steam/steamapps/common/Humankind/Humankind_Data/Managed}}"
 UNITY="${UNITY:-C:/Program Files/Unity 2021.3.1f1/Editor/Data}"
 [ -d "$MANAGED" ] || { echo "SKIP — Managed dir not found: $MANAGED (the tech link hook was NOT drilled)"; exit 3; }
@@ -66,4 +69,6 @@ OUT=$(HAF_DRILL_STAGE=full "$WTMP/mono-host.exe" "$UNITY/MonoBleedingEdge" "$WEX
 judge "the hook" "$EXPECT_FULL" "$rc" "$OUT"
 OUT=$(HAF_DRILL_STAGE=unknown "$WTMP/mono-host.exe" "$UNITY/MonoBleedingEdge" "$WEXE" "$WMANAGED" "$WTMP" 2>&1); rc=$?
 judge "a link class of another shape" "$EXPECT_UNKNOWN" "$rc" "$OUT"
-echo "PASS — tech link hook against the game assemblies on Unity's 64-bit Mono, $EXPECT_FULL + $EXPECT_UNKNOWN checks"
+OUT=$(HAF_DRILL_STAGE=viewport "$WTMP/mono-host.exe" "$UNITY/MonoBleedingEdge" "$WEXE" "$WMANAGED" "$WTMP" 2>&1); rc=$?
+judge "viewport culling" "$EXPECT_VIEWPORT" "$rc" "$OUT"
+echo "PASS — tech link hooks against the game assemblies on Unity's 64-bit Mono, $EXPECT_FULL + $EXPECT_UNKNOWN + $EXPECT_VIEWPORT checks"

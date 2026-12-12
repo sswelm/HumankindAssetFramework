@@ -92,12 +92,37 @@ static class TechLinkGameDrill
         var native = typeof(UnityEngine.Object).GetField("m_CachedPtr", ALL) ?? throw new InvalidOperationException("UnityEngine.Object.m_CachedPtr not found");
         native.SetValue(a, new IntPtr(1)); native.SetValue(b, new IntPtr(1));
         Cards.Rect[a] = start; Cards.Rect[b] = end;
+        SetUiRect(a, start); SetUiRect(b, end);
         tLink.GetField("Start", ALL).SetValue(link, a);
         tLink.GetField("End", ALL).SetValue(link, b);
         tLink.GetField("curviness", ALL).SetValue(link, curviness);
         return link;
     }
-    static void MoveEnd(object link, UnityEngine.Rect end) => Cards.Rect[tLink.GetField("End", ALL).GetValue(link)] = end;
+    static void SetUiRect(object item, UnityEngine.Rect rect)
+    {
+        // RefreshViewport reads only these managed fields through UITransform.X/Width. No engine call or stub:
+        // position is the card's centre, as in the game's culling formula.
+        var field = AccessTools.Field(tItem, "UITransform");
+        var transform = FormatterServices.GetUninitializedObject(field.FieldType);
+        AccessTools.Field(field.FieldType, "position").SetValue(transform, new UnityEngine.Vector3(rect.center.x, rect.center.y, 0));
+        AccessTools.Field(field.FieldType, "widthHeight").SetValue(transform, new UnityEngine.Vector2(rect.width, rect.height));
+        field.SetValue(item, transform);
+    }
+    static void MoveEnd(object link, UnityEngine.Rect end)
+    {
+        var item = tLink.GetField("End", ALL).GetValue(link);
+        Cards.Rect[item] = end;
+        SetUiRect(item, end);
+    }
+    static bool Viewport(object link, float minX, float maxX)
+    {
+        var screen = FormatterServices.GetUninitializedObject(tLink.DeclaringType);
+        var field = AccessTools.Field(tLink.DeclaringType, "activeLinks");
+        var links = (IList)Activator.CreateInstance(field.FieldType);
+        links.Add(link); field.SetValue(screen, links);
+        AccessTools.Method(tLink.DeclaringType, "RefreshViewport").Invoke(screen, new object[] { minX, maxX });
+        return (bool)AccessTools.Field(tLink, "IsVisible").GetValue(link);
+    }
     // The link's path after the game's RebuildCurve (with whatever hooks are applied): every piece, then where each
     // piece ends along the whole path (the game's End() sets that; the link's gradient runs along it).
     static string Rebuild(object link)
@@ -177,6 +202,7 @@ static class TechLinkGameDrill
         string vanillaAbove = Rebuild(Link(Card(0, 300), Card(148, 0)));
         Check("vanilla, two columns right and higher: slanted too", vanillaAbove == "L(155,358)(303,58) | 1" && gaveUp == 2, vanillaAbove + " | gave up " + gaveUp);
 
+        if (Environment.GetEnvironmentVariable("HAF_DRILL_STAGE") == "viewport") return RunViewport(h, scratch);
         if (Environment.GetEnvironmentVariable("HAF_DRILL_STAGE") == "unknown")
         {
             // A process of its own: the hook resolves the link's members once, on the first link it meets.
@@ -289,6 +315,68 @@ static class TechLinkGameDrill
         Plugin.TechLinkElbows.Value = true;
         string on = Rebuild(close);
         Check("TechLinkElbows = true again: the elbow", on == CloseElbow && gaveUp == 1, on);
+        return Verdict();
+    }
+
+    static bool RejectViewportShape(int stores)
+    {
+        var code = new List<CodeInstruction>();
+        for (int i = 0; i < stores; i++) code.Add(new CodeInstruction(OpCodes.Stfld, AccessTools.Field(tLink, "IsVisible")));
+        var generator = new DynamicMethod("viewportShape", typeof(void), Type.EmptyTypes).GetILGenerator();
+        var rewritten = (IEnumerable<CodeInstruction>)AccessTools.Method(typeof(Hk_TechLinkViewport), "Transpiler").Invoke(null, new object[] { code, generator });
+        int emitted = 0;
+        try { foreach (var instruction in rewritten) emitted++; }
+        catch (InvalidOperationException ex) { return emitted == 0 && ex.Message.Contains("expected one assignment"); }
+        return false;
+    }
+
+    static int RunViewport(Harmony h, string scratch)
+    {
+        Console.WriteLine("--- viewport culling: the game's real RefreshViewport, with managed UITransform fields ---");
+        h.CreateClassProcessor(typeof(Hk_TechLinkRoute)).Patch();
+        var reverse = Link(Card(0, 300), Card(-400, 0));
+        Rebuild(reverse);
+        Check("CONTROL: the original viewport hides a mirrored elbow crossing x=100..200", !Viewport(reverse, 100, 200));
+        var far = Link(Card(0, 300), Card(400, 0));
+        var overlap = Link(Card(0, 300), Card(100, 350));
+        Rebuild(far); Rebuild(overlap);
+        float[] windows = { -500, -400, -10, 10, 150, 160, 320, 350, 710, 720 };
+        var before = new List<bool>();
+        for (int i = 0; i < windows.Length; i += 2)
+        { before.Add(Viewport(far, windows[i], windows[i + 1])); before.Add(Viewport(overlap, windows[i], windows[i + 1])); }
+
+        // Apply the viewport hook here after the unpatched control has exposed the defect.
+        Check("a changed viewport method with no visibility store is refused before emitting any IL", RejectViewportShape(0));
+        Check("a changed viewport method with two visibility stores is refused before emitting any IL", RejectViewportShape(2));
+        var applied = h.CreateClassProcessor(typeof(Hk_TechLinkViewport)).Patch();
+        Check("Hk_TechLinkViewport patched the game's RefreshViewport", applied != null && applied.Count == 1);
+        Check("a mirrored elbow crossing the viewport stays visible", Viewport(reverse, 100, 200));
+        Check("the mirrored elbow's horizontal leg stays visible", Viewport(reverse, -80, -20));
+        Check("the mirrored elbow's vertical leg stays visible", Viewport(reverse, 154, 156));
+        Check("the mirrored elbow's incoming edge stays visible", Viewport(reverse, -91, -89));
+        Check("the mirrored elbow outside the viewport on the left stays hidden", !Viewport(reverse, -200, -150));
+        Check("the mirrored elbow outside the viewport on the right stays hidden", !Viewport(reverse, 350, 400));
+        var level = Link(Card(0, 300), Card(-500, 350)); Rebuild(level);
+        Check("a mirrored level line crossing the viewport stays visible", Viewport(level, -100, -50));
+        Check("a mirrored level line outside the viewport stays hidden", !Viewport(level, -400, -300));
+        var upright = Link(Card(0, 300), Card(-74, 0)); Rebuild(upright);
+        Check("a close upright link stays visible", Viewport(upright, 117, 119));
+        bool unchanged = true; int n = 0;
+        for (int i = 0; i < windows.Length; i += 2)
+        { unchanged &= before[n++] == Viewport(far, windows[i], windows[i + 1]); unchanged &= before[n++] == Viewport(overlap, windows[i], windows[i + 1]); }
+        Check("the game's own routes keep their original visibility across five viewports", unchanged);
+        Check("a second viewport refresh hides the previous visible route when it moves off screen", !Viewport(reverse, 350, 400));
+        Check("and returning to the route shows it again", Viewport(reverse, 100, 200));
+        rectThrowsOnceFor = tLink.GetField("Start", ALL).GetValue(reverse);
+        Check("a rectangle failure keeps the game's visibility and does not escape RefreshViewport", !Viewport(reverse, 100, 200) && rectThrowsOnceFor == null);
+        Check("the next viewport refresh recovers", Viewport(reverse, 100, 200));
+        typeof(BepInEx.Paths).GetProperty("BepInExConfigPath", ALL).SetValue(null, Path.Combine(scratch, "BepInEx.cfg"), null);
+        var switches = new BepInEx.Configuration.ConfigFile(Path.Combine(scratch, "viewport.cfg"), false);
+        Plugin.TechLinkElbows = switches.Bind("Technologies", "TechLinkElbows", true, "drill");
+        Plugin.TechLinkElbows.Value = false;
+        Check("TechLinkElbows=false restores the original visibility", !Viewport(reverse, 100, 200));
+        Plugin.TechLinkElbows.Value = true;
+        Check("TechLinkElbows=true restores the mirrored route's visibility", Viewport(reverse, 100, 200));
         return Verdict();
     }
 

@@ -28,12 +28,14 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     of a prerequisite shows the elbow or the vertical line the game will draw with the plugin.
   - **Measured:** the saved ENC tree of 2026-12-12 has 334 links, 87 elbows and 247 level lines, and none of them in
     the game's "not handled" case: the cards had been kept five columns apart. `tools/tech_link_game_drill.sh` runs
-    the hook on the installed game's own `RebuildCurve` on Unity's Mono (32 + 9 checks; .NET Framework cannot compile
+    the hooks on the installed game's own `RebuildCurve` and `RefreshViewport` on Unity's Mono (32 + 9 + 24 checks; .NET Framework cannot compile
     that method): unhooked, two cards four columns apart get the game's slanted line; hooked, the elbow. Twelve
     planted faults each failed a named check. The push gate runs it.
-  - **Not verified in the game:** the drills draw no pixel. Not covered: the screen culls a link by its two cards'
-    positions assuming the technology is right of its prerequisite, so a link to a technology placed LEFT of its
-    prerequisite can be hidden while part of it would be on screen, as the game's own line was.
+  - **Viewport:** `Hk_TechLinkViewport` keeps a rerouted link visible when its path crosses the viewport. The game's
+    original check assumes the technology is right of its prerequisite and hid mirrored routes while they were on
+    screen. The drill reproduces that failure before applying the hook, then checks the mirrored elbow and level
+    line, off-screen routes, the game's own routes, failure recovery and the switch.
+  - **Not verified in the game:** the drills draw no pixel.
 - **Vehicle Lab: a specular-glossiness texture generates in C# (2026-12-11).** The Bake Tests of 2026-12-09 and
   2026-12-11 failed two recipes on "C# coverage lost": the MiG-21 (12 of its 17 materials) and ship_ee, whose second
   model, the Bomb Ketch's mortar, has two. `BlenderMaterialExport` left any `specularGlossinessTexture` to Blender.

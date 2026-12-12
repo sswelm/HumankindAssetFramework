@@ -225,7 +225,7 @@ The expected points are worked out by hand from the game's code for its card (31
 *tech link game drill*, last on the lane): `TechnologyScreen_Links.Link.RebuildCurve` on links and cards built
 without their constructors. **On Unity's 64-bit Mono only**, entered through `tools/deploy-drill/MonoHost.cs`: the
 game's method names an engine call (`gameObject`, for its log line), and .NET Framework refuses to compile such a
-method, hooked or not. Without the game or without a Unity editor the step is a SKIP. Two runs, 32 and 9 checks:
+method, hooked or not. Without the game or without a Unity editor the step is a SKIP. Three runs, 32, 9 and 24 checks:
 - the control, unhooked: the game's elbow and its level line piece for piece, and for two cards four and two columns
   apart the game's branch "Right-to-left links are not handled" with its one slanted line from centre to centre;
 - with `Hk_TechLinkRoute` applied as `Plugin.cs` applies it: the links the game routes itself come out as in the
@@ -242,12 +242,18 @@ method, hooked or not. Without the game or without a Unity editor the step is a 
 - `[Technologies] TechLinkElbows = false` gives the game's line from the game's code, `true` the elbow again;
 - the second run, a process of its own, hands the hook a link class it does not know before any link was routed: one
   warning that names the missing member, and after it every link is the game's.
+- the third run drives the game's actual `RefreshViewport`, with UITransform's managed position/size fields set
+  directly, before and after applying `Hk_TechLinkViewport`. The original method hides a mirrored elbow crossing
+  x=100..200; the hook keeps it visible. The horizontal leg, vertical leg, incoming edge and mirrored level line
+  stay visible as well. Off-screen routes remain hidden, the game's own routes retain their visibility across five
+  viewports, repeated scrolling updates visibility, a rectangle-read failure recovers, and the switch restores the
+  original behavior. A changed method with zero or two visibility assignments is refused before emitting any IL.
 What is not the game's code there: a card's rectangle (a table; the game reads the live widget) and the engine reads
 of the game's log line. Twelve planted faults on 2026-12-12 each failed a named check (see the step's comment in
 `tools/check.sh`). The Tech Tree window's side is in `tools/tech_requires_all_unity_drill.sh` (eleven placements through
 `TechTreeWindow.LinkPath`, six of them close cards; a Unity boot, not in the gate). **Not verified in the game:** no pixel is drawn in either
-drill; that the line shows on the tech screen with its colour and fade, and which links the screen culls, is judged
-in the game.
+drill; that the line shows on the tech screen with its colour and fade is judged in the game. Viewport visibility
+is checked against the game's method without rendering.
 
 **Yield icons, small amounts as icons (2026-12-10):** `YieldClusterRulesTests` (69 cases) holds the pure rules:
 the recode of a packed tile (expectations written from the game's own packing, not from the rule), the cell layout

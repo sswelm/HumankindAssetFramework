@@ -7,7 +7,7 @@
 // done instead (an elbow where there is room for one, a vertical line where the cards sit above each other); this
 // file writes that answer into the game's own path, so the game draws it with its own line, colour and fade.
 //
-// ONE hook: a prefix on TechnologyScreen_Links.Link.RebuildCurve (a private nested class; the game calls it when a
+// A prefix on TechnologyScreen_Links.Link.RebuildCurve (a private nested class; the game calls it when a
 // link is bound, when its curviness is set and when a card changes size). The prefix takes a link over ONLY where the
 // game gives up (TechLinkRules.Route.GameOwn is false); every link the game routes itself runs the game's code,
 // untouched. Presentation only, MAIN thread, nothing saved: switch [Technologies] TechLinkElbows off, or remove the
@@ -18,11 +18,12 @@
 // through its own methods and written back. A failure anywhere returns the link to the game's code, which starts by
 // clearing the path: a half-written one is never drawn.
 //
-// Not covered: which links the screen culls (TechnologyScreen_Links.RefreshViewport hides a link by its two cards'
-// positions, assuming the technology is right of its prerequisite). A link to a technology placed LEFT of its
-// prerequisite can be hidden while part of it would be on screen, as the game's own centre-to-centre line was.
+// RefreshViewport also needs to recognize the new routes: its original test assumes Start is left of End. A
+// transpiler preserves that test and keeps a link visible when our route intersects the viewport as well.
 
 using System;
+using System.Collections.Generic;
+using System.Reflection.Emit;
 using System.Reflection;
 using HarmonyLib;
 using UnityEngine;
@@ -66,6 +67,38 @@ namespace HumankindAssetFramework
 
         internal static bool On => Plugin.TechLinkElbows == null || Plugin.TechLinkElbows.Value;
 
+        static bool TryPlan(Bind b, object link, out TechLinkRules.Route route)
+        {
+            route = default;
+            object start = b.Start.GetValue(link), end = b.End.GetValue(link);
+            if (start == null || end == null) return false;
+            Rect s = (Rect)b.LinkableRect.Invoke(start, null), e = (Rect)b.LinkableRect.Invoke(end, null);
+            route = TechLinkRules.Plan(new TechLinkRules.Box(s.xMin, s.yMin, s.xMax, s.yMax),
+                                       new TechLinkRules.Box(e.xMin, e.yMin, e.xMax, e.yMax), (float)b.Curviness.GetValue(link));
+            return true;
+        }
+
+        // Called only at RefreshViewport's visibility assignment. The common visible case and the disabled case
+        // return immediately; rectangles are read only for links the original check would hide. No per-link cache
+        // survives a rebuild, unbind or session reset. Only expand visibility, leaving the game's own routes alone.
+        internal static bool KeepVisible(object link, bool visible, float minX, float maxX)
+        {
+            if (visible || !On || unusable || bind == null || link == null) return visible;
+            try
+            {
+                if (!TryPlan(bind, link, out var route) || route.GameOwn) return visible;
+                // Every segment, including the Bezier control points, lies between these two X coordinates.
+                return Math.Min(route.FromX, route.ToX) <= maxX && Math.Max(route.FromX, route.ToX) >= minX;
+            }
+            catch (Exception ex)
+            {
+                var cause = ex is TargetInvocationException && ex.InnerException != null ? ex.InnerException : ex;
+                Plugin.LogOnceWarning("techlink:viewport:" + cause.GetType().Name + ":" + (cause.TargetSite != null ? cause.TargetSite.Name : ""),
+                                      "[TechLink] checking a link's viewport failed — the game's visibility stands: " + cause);
+                return visible;
+            }
+        }
+
         /// <summary>
         /// True = the link's path was written here (the game's own code must not run); false = this is a link the
         /// game routes itself, or one nothing better is known for: the game's code runs untouched.
@@ -84,12 +117,7 @@ namespace HumankindAssetFramework
                     return false;
                 }
             }
-            object start = b.Start.GetValue(link), end = b.End.GetValue(link);
-            if (start == null || end == null) return false;
-            Rect s = (Rect)b.LinkableRect.Invoke(start, null), e = (Rect)b.LinkableRect.Invoke(end, null);
-            var route = TechLinkRules.Plan(new TechLinkRules.Box(s.xMin, s.yMin, s.xMax, s.yMax),
-                                           new TechLinkRules.Box(e.xMin, e.yMin, e.xMax, e.yMax), (float)b.Curviness.GetValue(link));
-            if (route.GameOwn) return false;
+            if (!TryPlan(b, link, out var route) || route.GameOwn) return false;
 
             object path = b.Path.GetValue(link);   // a boxed copy of the struct: filled here, written back below
             b.PathStart.Invoke(path, new object[] { new Vector2(route.FromX, route.FromY) });
@@ -104,7 +132,7 @@ namespace HumankindAssetFramework
             b.Path.SetValue(link, path);
 
             if (Plugin.Once("techlink:first"))
-                Plugin.Log.LogInfo($"[TechLink] links between cards that are close together are routed with an elbow or a vertical line instead of the game's line from centre to centre (first: {NameOf(b, start)} -> {NameOf(b, end)})");
+                Plugin.Log.LogInfo($"[TechLink] links between cards that are close together are routed with an elbow or a vertical line instead of the game's line from centre to centre (first: {NameOf(b, b.Start.GetValue(link))} -> {NameOf(b, b.End.GetValue(link))})");
             return true;
         }
 
@@ -112,6 +140,51 @@ namespace HumankindAssetFramework
         {
             try { return b.DefinitionName?.GetValue(item, null)?.ToString() ?? "?"; }
             catch { return "?"; }
+        }
+    }
+
+    [HarmonyPatch] internal static class Hk_TechLinkViewport
+    {
+        static MethodBase TargetMethod()
+        {
+            var t = GameBinding.TechScreenLinks;
+            var m = t != null ? AccessTools.Method(t, "RefreshViewport", new[] { typeof(float), typeof(float) }) : null;
+            if (m != null) Plugin.Log.LogInfo("[TechLink] hooked TechnologyScreen_Links.RefreshViewport (keep rerouted links visible across the viewport)");
+            else Plugin.Log.LogWarning("[TechLink] NOT found: TechnologyScreen_Links.RefreshViewport — the game's culling may hide links to the left");
+            return m;
+        }
+
+        static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, ILGenerator generator)
+        {
+            var code = new List<CodeInstruction>(instructions);
+            var visible = AccessTools.Field(GameBinding.TechScreenLink, "IsVisible");
+            int stores = 0;
+            foreach (var instruction in code)
+                if (instruction.opcode == OpCodes.Stfld && Equals(instruction.operand, visible)) stores++;
+            // Refuse an unfamiliar method before emitting anything. Plugin's per-hook error log names the failure;
+            // routing remains available, and visibility remains the game's original test.
+            if (visible == null || stores != 1)
+                throw new InvalidOperationException("RefreshViewport: expected one assignment to Link.IsVisible, found " + stores);
+            var result = generator.DeclareLocal(typeof(bool));
+            Func<object, bool, float, float, bool> keepVisible = TechLinks.KeepVisible;
+            var keep = keepVisible.Method;
+            foreach (var instruction in code)
+            {
+                if (instruction.opcode == OpCodes.Stfld && Equals(instruction.operand, visible))
+                {
+                    // stack: link, visible -> link, link, visible, minX, maxX -> link, correctedVisible
+                    var save = new CodeInstruction(OpCodes.Stloc, result);
+                    save.labels.AddRange(instruction.labels); instruction.labels.Clear();
+                    save.blocks.AddRange(instruction.blocks); instruction.blocks.Clear();
+                    yield return save;
+                    yield return new CodeInstruction(OpCodes.Dup);
+                    yield return new CodeInstruction(OpCodes.Ldloc, result);
+                    yield return new CodeInstruction(OpCodes.Ldarg_1);
+                    yield return new CodeInstruction(OpCodes.Ldarg_2);
+                    yield return new CodeInstruction(OpCodes.Call, keep);
+                }
+                yield return instruction;
+            }
         }
     }
 
