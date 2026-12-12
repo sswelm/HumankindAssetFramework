@@ -30,7 +30,7 @@
 //   3d. They share some height and E ends left of S's left edge: the mirror of case 2, from S's left edge to E's
 //       right edge.
 //   3e. The cards overlap: the game's own line from centre to centre (GameOwn; nothing sensible to draw).
-// "One elbow" is the curviness, at most half of S's width, so one of 3a, 3b and 3c always applies.
+// "One elbow" is the curviness, not below 0 and at most half of S's width, so one of 3a, 3b and 3c always applies.
 //
 // The rule never asks which way the Y axis points: "the edge that faces E" is S.yMin when E's yMax is below S's
 // yMin and S.yMax otherwise, as in the game's code.
@@ -54,7 +54,11 @@ namespace HumankindAssetFramework
         /// </summary>
         internal struct Route
         {
-            /// <summary>The game's own code gives exactly this path (cases 1, 2 and 3e): the hook leaves the link to it.</summary>
+            /// <summary>
+            /// The game's own code draws this link (cases 1, 2 and 3e): the hook leaves it to the game. Cases 1 and 2
+            /// are the game's arithmetic to the bit; the centres of 3e can differ from Unity's Rect.center in the last
+            /// place off the grid, which only the editor's canvas ever draws.
+            /// </summary>
             public bool GameOwn;
             public bool Elbow;
             public float FromX, FromY, ToX, ToY;
@@ -73,7 +77,7 @@ namespace HumankindAssetFramework
             if (!GameGivesUp(start, end))
             {
                 Route own = shareNoHeight
-                    ? ElbowRoute(start, end, startMiddleX, endBeforeStart, end.XMin, curviness)                    // case 1
+                    ? ElbowRoute(start, end, startMiddleX, endBeforeStart, end.XMin, true, curviness)              // case 1
                     : Level(start.XMax, end.XMin, start, end);                                                    // case 2
                 own.GameOwn = true;
                 return own;
@@ -83,9 +87,9 @@ namespace HumankindAssetFramework
             {
                 float oneElbow = Math.Min(Math.Max(0f, curviness), (start.XMax - start.XMin) * 0.5f);
                 if (end.XMin - startMiddleX >= oneElbow)
-                    return ElbowRoute(start, end, startMiddleX, endBeforeStart, end.XMin, curviness);              // case 3a
+                    return ElbowRoute(start, end, startMiddleX, endBeforeStart, end.XMin, true, curviness);        // case 3a
                 if (startMiddleX - end.XMax >= oneElbow)
-                    return ElbowRoute(start, end, startMiddleX, endBeforeStart, end.XMax, curviness);              // case 3b
+                    return ElbowRoute(start, end, startMiddleX, endBeforeStart, end.XMax, false, curviness);       // case 3b
                 float left = Math.Max(start.XMin, end.XMin), right = Math.Min(start.XMax, end.XMax);
                 if (left <= right)                                                                                // case 3c
                 {
@@ -116,8 +120,10 @@ namespace HumankindAssetFramework
         }
 
         // The game's elbow (case 1), with the side of E it arrives at as a parameter: E's left edge (the game's own)
-        // or its right edge (the mirror). The radius is cut down as the game's FixCurviness cuts it.
-        static Route ElbowRoute(Box start, Box end, float startMiddleX, bool endBeforeStart, float arriveX, float curviness)
+        // or its right edge (the mirror). The radius is cut down as the game's FixCurviness cuts it. The side the
+        // curve leaves the corner on is the caller's word, not read off the points: the game always adds, also for
+        // a rectangle of negative width.
+        static Route ElbowRoute(Box start, Box end, float startMiddleX, bool endBeforeStart, float arriveX, bool toTheRight, float curviness)
         {
             var r = new Route { Elbow = true };
             r.FromX = startMiddleX; r.FromY = endBeforeStart ? start.YMin : start.YMax;
@@ -130,7 +136,7 @@ namespace HumankindAssetFramework
             float along = Math.Abs(r.CornerX - r.ToX);
             if (c > along) c = along;
             r.BeforeX = r.CornerX; r.BeforeY = endBeforeStart ? r.CornerY + c : r.CornerY - c;
-            r.AfterX = arriveX >= r.CornerX ? r.CornerX + c : r.CornerX - c; r.AfterY = r.CornerY;
+            r.AfterX = toTheRight ? r.CornerX + c : r.CornerX - c; r.AfterY = r.CornerY;
             return r;
         }
     }

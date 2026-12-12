@@ -28,7 +28,7 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     of a prerequisite shows the elbow or the vertical line the game will draw with the plugin.
   - **Measured:** the saved ENC tree of 2026-12-12 has 334 links, 87 elbows and 247 level lines, and none of them in
     the game's "not handled" case: the cards had been kept five columns apart. `tools/tech_link_game_drill.sh` runs
-    the hook on the installed game's own `RebuildCurve` on Unity's Mono (31 + 9 checks; .NET Framework cannot compile
+    the hook on the installed game's own `RebuildCurve` on Unity's Mono (32 + 9 checks; .NET Framework cannot compile
     that method): unhooked, two cards four columns apart get the game's slanted line; hooked, the elbow. Twelve
     planted faults each failed a named check. The push gate runs it.
   - **Not verified in the game:** the drills draw no pixel. Not covered: the screen culls a link by its two cards'

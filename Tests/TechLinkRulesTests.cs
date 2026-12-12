@@ -7,7 +7,7 @@ namespace HumankindAssetFramework.Tests
     // Where a tech screen link runs (editor/TechLinkRules.cs). The expected points are worked out by hand from the
     // game's code (TechnologyScreen_Links.Link.RebuildCurve) and from the rule's own header, for the game's card of
     // 310 x 116 and its curviness of 40. Y grows downwards, as on the tech screen. The game's own code is run against
-    // the same cards by tools/tech_requires_all_game_drill.sh.
+    // the same cards by tools/tech_link_game_drill.sh.
     public class TechLinkRulesTests
     {
         const float W = 310f, H = 116f, CURVE = 40f;
@@ -52,12 +52,24 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(P("game (155,116) (155,358) [155,358] (155,358) (400,358)"), Plan(Card(0, 0), Card(400, 300), -3f));
         }
 
+        [Fact]
+        public void Game_case_1_on_a_rectangle_of_negative_width_adds_the_radius_as_the_game_does()
+        {
+            // A card scaled below zero: xMin 0, xMax -310. The game's code never asks which side the end card is on:
+            // the curve leaves the corner at corner.x + radius (found by the review's oracle; the first version
+            // read the side off the points and gave -159).
+            var start = new R.Box(0, 0, -310, 116);
+            var end = new R.Box(-310, -118, 0, -2);
+            Assert.False(R.GameGivesUp(start, end));
+            Assert.Equal(P("game (-155,0) (-155,-56) [-155,-60] (-151,-60) (-310,-60)"), Plan(start, end, 4f));
+        }
+
         // ---- where the game gives up (the end card does not start right of the start card's END) ----
 
         [Fact]
         public void Four_columns_apart_and_higher_keeps_the_elbow()
         {
-            // the case of the report: 4 columns of 74 = 296 right, so the cards overlap by 14 and the game drew a
+            // the case of the report: 4 columns of 74 = 296 right, so the cards' widths overlap by 14 and the game drew a
             // slanted line from (155,358) to (451,58)
             Assert.True(R.GameGivesUp(Card(0, 300), Card(296, 0)));
             Assert.Equal(P("ours (155,300) (155,98) [155,58] (195,58) (296,58)"), Plan(Card(0, 300), Card(296, 0)));

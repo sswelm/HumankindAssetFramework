@@ -270,7 +270,12 @@ static class TechLinkGameDrill
         string halfWritten = Rebuild(failing);
         Check("a failure AFTER the elbow's pieces were written (planted in the path's End): the game's one line, no piece of ours left in it",
               halfWritten == CloseSlant && !pathEndThrowsOnce && gaveUp == 2, halfWritten + " | gave up " + gaveUp);
-        Check("    the same kind of failure is not logged a second time", log.Count == 1, Log());
+        Check("    a failure of another cause is logged too, by its cause",
+              log.Count == 2 && log[1].StartsWith("Warning: [TechLink] routing a link failed") && log[1].Contains("planted: the path could not be closed"), Log());
+        pathEndThrowsOnce = true;
+        string sameAgain = Rebuild(failing);
+        Check("    the same failure a second time: the game's line again, and no third line in the log",
+              sameAgain == CloseSlant && !pathEndThrowsOnce && log.Count == 2, sameAgain + " | " + Log());
 
         // the switch: [Technologies] TechLinkElbows
         // BepInEx's ConfigFile opens its own core file when the class is first touched: point that at the scratch folder

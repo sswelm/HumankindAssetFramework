@@ -26,7 +26,8 @@ using UnityEngine;
 ///  - Staged edits, the selection and the view survive a script reload (they were lost without a word), and a reload
 ///    that does not find a technology keeps its staged edits.
 ///  - The canvas looks like the game's tech screen (asked for by the user, 2026-11-21): cards in the game's
-///    proportions and spacing, and links routed by the game's own rule. See the GEOMETRY block and LinkPath.
+///    proportions and spacing, and links routed as the game draws them with HAF's plugin (the game's own rule,
+///    and an elbow or a vertical line where the game alone draws a slanted one). See the GEOMETRY block and LinkPath.
 ///    A card shows its artwork: the project's own image file, or one of the game's own out of the game's UI bundle
 ///    (TechTreeData.ArtPathOf, TechTreeVanillaArt, ArtRect).
 ///  - Editing is ON when the window opens and the choice is remembered (EditorPrefs "TechTree.EditMode").
@@ -694,7 +695,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         _cardsDrawn = 0;
         DrawEraSeparators(local);   // under the links and the cards, as in the game
 
-        // links, routed as the game routes them (from the effective prerequisites)
+        // links, routed as the game draws them with HAF's plugin (LinkPath), from the effective prerequisites
         if (Event.current.type == EventType.Repaint)
         {
             Handles.color = LINK;

@@ -114,7 +114,7 @@ script compares its exit code with a load-only control (139). On 2026-11-21, wit
 beside it, one run of three exited 127 after `DRILL PASS` and was reported as a failure; two reruns exited 139. A
 failure of that shape (every check passed, only the exit code differs) is the runtime's exit, not the hooks: rerun.
 `bash tools/tech_requires_all_unity_drill.sh` drives the real Tech Requires All window and the Tech Tree viewer in one
-temporary Unity project and reads every deployed list back with the plugin's parser: 249 checks (14 before PR #301,
+temporary Unity project and reads every deployed list back with the plugin's parser: 254 checks (14 before PR #301,
 which were the list window's own: add, save, reopen, remove). The viewer's part:
 - **The two windows on one list.** The OR / AND switch is staged and written on Save; an open list window without
   unsaved changes follows, one with unsaved changes keeps them and has its save refused; the viewer picks up the list
@@ -214,18 +214,18 @@ cache being cleared on reload), and nine defects planted after those checks were
 a turn-180 save. Removing and dragging in the queue, the AI and multiplayer still need live game coverage
 (Review-Backlog, "Tech Requires All").
 
-**The tech screen's links between close cards (2026-12-12):** `TechLinkRulesTests` (17 cases) holds the pure rule
-(`editor/TechLinkRules.cs`): the game's own three cases, returned as the game computes them; the elbow kept when the
-cards overlap by a few units (four columns apart), its limit of one elbow right of the first card's middle to the
-unit, the vertical line, the mirrored shapes, overlapping cards, a curviness of 0, of 4 and wider than half a card.
+**The tech screen's links between close cards (2026-12-12):** `TechLinkRulesTests` (18 cases) holds the pure rule
+(`editor/TechLinkRules.cs`): the game's own three cases, returned as the game computes them; the elbow kept four
+columns apart (the cards' widths overlap by 14), its limit of one elbow right of the first card's middle to the
+unit, the vertical line, the mirrored shapes, overlapping cards, a curviness of 0, below 0 and wider than half a card.
 One case sweeps 17 x 25 placements round a card at four curvinesses and requires every link the rule routes to be
-level, upright or an elbow between the right edges of the two cards, and never slanted unless the cards overlap.
+level, upright or an elbow, from and to the edges the rule names, and never slanted unless the cards overlap.
 The expected points are worked out by hand from the game's code for its card (310 x 116) and curviness (40).
 `bash tools/tech_link_game_drill.sh` runs the hook against the **installed game's own code** (the push gate's step
 *tech link game drill*, last on the lane): `TechnologyScreen_Links.Link.RebuildCurve` on links and cards built
 without their constructors. **On Unity's 64-bit Mono only**, entered through `tools/deploy-drill/MonoHost.cs`: the
 game's method names an engine call (`gameObject`, for its log line), and .NET Framework refuses to compile such a
-method, hooked or not. Without the game or without a Unity editor the step is a SKIP. Two runs, 31 and 9 checks:
+method, hooked or not. Without the game or without a Unity editor the step is a SKIP. Two runs, 32 and 9 checks:
 - the control, unhooked: the game's elbow and its level line piece for piece, and for two cards four and two columns
   apart the game's branch "Right-to-left links are not handled" with its one slanted line from centre to centre;
 - with `Hk_TechLinkRoute` applied as `Plugin.cs` applies it: the links the game routes itself come out as in the
@@ -237,14 +237,15 @@ method, hooked or not. Without the game or without a Unity editor the step is a 
 - **the game's own caller**: `SetCurviness(40)` on a link bound with the default 4 rebuilds from inside the game's
   code and comes out through the hook;
 - a failure hands the link back to the game: a card whose rectangle cannot be read, and a failure planted AFTER the
-  elbow's pieces were written (in the path's `End()`), both end as the game's one line with a single warning;
+  elbow's pieces were written (in the path's `End()`), both end as the game's one line, each cause logged once
+  (the cause inside the reflection call's wrapper, so a second, different failure is not lost);
 - `[Technologies] TechLinkElbows = false` gives the game's line from the game's code, `true` the elbow again;
 - the second run, a process of its own, hands the hook a link class it does not know before any link was routed: one
   warning that names the missing member, and after it every link is the game's.
 What is not the game's code there: a card's rectangle (a table; the game reads the live widget) and the engine reads
 of the game's log line. Twelve planted faults on 2026-12-12 each failed a named check (see the step's comment in
-`tools/check.sh`). The Tech Tree window's side is in `tools/tech_requires_all_unity_drill.sh` (nine link cases through
-`TechTreeWindow.LinkPath`, six of them for close cards; a Unity boot, not in the gate). **Not verified in the game:** no pixel is drawn in either
+`tools/check.sh`). The Tech Tree window's side is in `tools/tech_requires_all_unity_drill.sh` (eleven placements through
+`TechTreeWindow.LinkPath`, six of them close cards; a Unity boot, not in the gate). **Not verified in the game:** no pixel is drawn in either
 drill; that the line shows on the tech screen with its colour and fade, and which links the screen culls, is judged
 in the game.
 

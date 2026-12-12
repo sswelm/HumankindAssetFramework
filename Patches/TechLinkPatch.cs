@@ -11,7 +11,8 @@
 // link is bound, when its curviness is set and when a card changes size). The prefix takes a link over ONLY where the
 // game gives up (TechLinkRules.Route.GameOwn is false); every link the game routes itself runs the game's code,
 // untouched. Presentation only, MAIN thread, nothing saved: switch [Technologies] TechLinkElbows off, or remove the
-// plugin, and the next time the tech screen binds its links they are the game's again.
+// plugin, and the links are the game's again the next time they are built, which is when a game is loaded (the
+// screen binds its links once, as the game's presentation starts; opening the screen rebuilds nothing).
 //
 // The game's path is a struct (Amplitude.UI.PathBuilder) on a private class, so it is read as a boxed copy, filled
 // through its own methods and written back. A failure anywhere returns the link to the game's code, which starts by
@@ -125,16 +126,21 @@ namespace HumankindAssetFramework
             return m;
         }
 
-        // false = skip the game's code (the path was written here). Runs once per link when the tech screen binds
-        // its links, and again when a card changes size.
+        // false = skip the game's code (the path was written here). Runs twice per link when the tech screen binds
+        // its links (Link.Bind builds with the class's own curviness of 4, then the screen sets its 40 and
+        // SetCurviness builds again; only the second path is ever drawn), and again when a card changes size.
         static bool Prefix(object __instance)
         {
             if (!TechLinks.On) return true;
             try { return !TechLinks.TryRoute(__instance); }
             catch (Exception ex)
             {
-                // the game's code starts by clearing the path, so whatever was written so far is not drawn
-                Plugin.LogOnceWarning("techlink:route:" + ex.GetType().Name, "[TechLink] routing a link failed — the game's own line is drawn (first occurrence): " + ex);
+                // The game's code starts by clearing the path, so whatever was written so far is not drawn.
+                // A failure inside a game method arrives wrapped by the reflection call: the cause is what is named
+                // and what the once-only key is made of, or a second, different failure would never be logged.
+                var cause = ex is TargetInvocationException && ex.InnerException != null ? ex.InnerException : ex;
+                Plugin.LogOnceWarning("techlink:route:" + cause.GetType().Name + ":" + (cause.TargetSite != null ? cause.TargetSite.Name : ""),
+                                      "[TechLink] routing a link failed — the game's own line is drawn (first occurrence of this failure): " + cause);
                 return true;
             }
         }

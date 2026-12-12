@@ -400,7 +400,7 @@ public static class TechRequireAllWindowDrill
                     Check("scroll range: widened to a view panned past the left edge", lo == -500 && hi == 1000, lo + ".." + hi);
                     TechTreeWindow.ScrollRange(-60, 1000, 900, 300, out lo, out hi);
                     Check("scroll range: widened to a view panned past the right edge", lo == -60 && hi == 1200, lo + ".." + hi);
-                    // ---- the links, routed as the game routes them (TechnologyScreen_Links.Link.RebuildCurve). The
+                    // ---- the links. First the placements the game routes itself (TechnologyScreen_Links.Link.RebuildCurve). The
                     // expected points are worked out by hand from that rule, for cards of 251 x 93.5.
                     var path = new List<Vector2>();
                     var card = new Rect(0, 0, 251, 93.5f);
@@ -424,7 +424,7 @@ public static class TechRequireAllWindowDrill
                     // ---- cards that are close together: the game alone draws centre to centre there; with HAF's plugin
                     // (Patches/TechLinkPatch.cs, the same TechLinkRules) the link keeps its elbow or runs upright
                     TechTreeWindow.LinkPath(card, new Rect(240, 300, 251, 93.5f), 12, path);
-                    Check("link, second card overlapping the first one's end (240 < 251) and lower: the elbow all the same, into its left edge",
+                    Check("link, second card starting left of the first one's end (240 < 251) and lower: the elbow all the same, into its left edge",
                           path.Count == 9 && Near(path[0], 125.5f, 93.5f) && Near(path[1], 125.5f, 334.75f) && Near(path[path.Count - 2], 137.5f, 346.75f) && Near(path[path.Count - 1], 240, 346.75f), Points(path));
                     TechTreeWindow.LinkPath(card, new Rect(100, 300, 251, 93.5f), 12, path);
                     Check("link, second card starting left of the first one's middle: one vertical line at the middle of the shared width (100..251)",
