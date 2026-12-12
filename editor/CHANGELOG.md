@@ -5,6 +5,14 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Vehicle Lab: a marked sail is enough to Generate** (2026-12-12). On a ship with only its sails marked, **Generate
+  rig** stayed grey: the button asked for a wheel, a rotor, an oar, a Wave rock amplitude, geometry work (a facing fix,
+  Flip, Two-sided, an active reduce dial) or a sail with **Fold sail at idle** ticked. The same ship had generated
+  minutes earlier with Structure reduce at 1 % and went grey when that dial returned to 0. A part marked Sail, Flag,
+  Rudder, Trail, Turret, Gun, Muzzle or Cradle now opens the button on its own: for each of them the rig builds a bone,
+  a clip or a two-sided mesh from the mark alone. Unchanged: the source-skeleton fast path (it still needs a source
+  bone marked Wheel), and a model with only Caterpillar parts marked (a tread without a wheel was not looked at).
+
 - **Yield Icons review fixes:** changing the game's config folder asks before saving unsaved settings to the new
   target, including after a script reload and when both files have identical bytes. A drive root picked with
   **Browse…** keeps its separator and remains an absolute path.

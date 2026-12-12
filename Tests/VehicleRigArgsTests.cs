@@ -525,4 +525,28 @@ public class VehicleRigArgsTests
         Assert.Contains("static bool IsSpinner(Role r) => r == Role.Wheel || r == Role.SecondaryWheel ||", window);
     }
 
+    // 2026-12-12: a ship with only its sails marked could not Generate - the gate asked for a spinner, an oar, wave rock,
+    // geometry work or a sail WITH the fold box. Every role the mesh path builds a bone, a clip or a doubled mesh for opens
+    // it now; every other role, and every role on the source-skeleton fast path, leaves it as it was.
+    [Fact]
+    public void A_role_the_rig_builds_something_for_opens_the_Generate_gate_on_the_mesh_path_only()
+    {
+        var dir = new System.IO.DirectoryInfo(System.AppContext.BaseDirectory);
+        while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "editor", "VehicleLabWindow.cs"))) dir = dir.Parent;
+        Assert.NotNull(dir);
+        string window = System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", "VehicleLabWindow.cs"));
+        var roleNames = System.Text.RegularExpressions.Regex.Match(window, @"enum Role \{([^}]*)\}").Groups[1].Value.Split(',').Select(x => x.Trim()).ToArray();
+        Assert.Equal(30, roleNames.Length);
+        var opens = new[] { "Sail", "Flag", "Rudder", "Trail", "Turret", "Gun", "Muzzle", "Cradle" };
+        Assert.All(opens, name => Assert.Contains(name, roleNames));
+        for (int role = 0; role < roleNames.Length; role++)
+        {
+            Assert.True(opens.Contains(roleNames[role]) == VehicleRigArgLine.IsRigWorkAlone(role, false), roleNames[role] + " on the mesh path");
+            Assert.False(VehicleRigArgLine.IsRigWorkAlone(role, true), roleNames[role] + " on the fast path");
+        }
+        // the window's gate asks the rule, on the mesh path's side of the gate
+        Assert.Contains("bool roleWork = list.Any(x => VehicleRigArgLine.IsRigWorkAlone((int)x.role, FastPath));", window);
+        Assert.Matches(@": \(wheels > 0 \|\| [^;\n]*\|\| roleWork \|\|", window);
+    }
+
 }

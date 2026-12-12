@@ -209,6 +209,18 @@ public static class VehicleRigArgLine
     public static bool IsTwoSided(int role, bool fastPath, ICollection<int> checkedGroups)
         => role == RoleOfNamesFile["twosided"] || (!fastPath && checkedGroups != null && checkedGroups.Contains(role));
 
+    /// <summary>THE ROLES THAT ARE RIG WORK ON THEIR OWN (2026-12-12, user, on a ship with only its sails marked: "I cannot
+    /// generate rig yet I have marked something as sail so it should become available"). The Lab's Generate gate asked for
+    /// a spinner, an oar, wave rock, geometry work or a sail WITH the fold box, and refused a plain marked sail - whose
+    /// mark alone makes the rig author the Sail bone, the doubled canvas and the Furl stance. Each role here is one the
+    /// mesh path builds something for from the mark alone (vehicle_rig.py): Sail and Flag a bone and the Furl clip, Rudder
+    /// a doubled mesh, Trail a bone and the Deploy clip, Turret a bone, Gun / Muzzle / Cradle the one Gun bone.
+    /// Caterpillar is NOT here: a tread without a wheel was not looked at. Mesh path only: the source-skeleton fast path
+    /// spins the source's wheel bones and builds none of these.</summary>
+    public static readonly string[] RigWorkNamesFiles = { "sails", "flags", "rudders", "trails", "turrets", "guns", "muzzles", "cradles" };
+    public static bool IsRigWorkAlone(int role, bool fastPath)
+        => !fastPath && RigWorkNamesFiles.Any(n => RoleOfNamesFile[n] == role);
+
     /// <summary>The names of every two-sided part among the active list, in the recipe's order - the twosided= file's lines.</summary>
     public static string[] TwoSidedNames(Recipe r) => r.ActiveParts.Where(p => IsTwoSided(p.role, r.FastPath, r.twoSidedGroups)).Select(p => p.name).ToArray();
 

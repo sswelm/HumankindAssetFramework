@@ -1789,8 +1789,12 @@ public class VehicleLabWindow : EditorWindow
             bool wantBright = Mathf.Abs(model1Bright - 1f) > 0.005f || (hasModel2 && Mathf.Abs(model2Bright - 1f) > 0.005f);   // PR #34 review P4: the documented standalone brightness must satisfy the gate
             bool wantFlagFold = flagFoldOn && list.Any(x => x.role == Role.Flag);   // the flag fold needs the generated Flag bone + Furl clip
             bool fastFlagFold = FastPath && wantFlagFold;
+            // A ROLE THAT IS RIG WORK ON ITS OWN (2026-12-12, a ship with only its sails marked could not Generate): a marked
+            // Sail, Flag, Rudder, Trail, Turret or Gun part makes the mesh path author a bone, a clip or a doubled mesh from
+            // the mark alone, so it opens the gate like a wheel does (the one list: VehicleRigArgLine.RigWorkNamesFiles).
+            bool roleWork = list.Any(x => VehicleRigArgLine.IsRigWorkAlone((int)x.role, FastPath));
             bool canRig = FastPath ? (!fastPathOars && fastRotors == 0 && fastFlip == 0 && fastTwoSided == null && !fastWave && !fastSailFold && !fastModel2 && !fastFlagFold && fastWheels > 0)
-                                   : (wheels > 0 || oars > 0 || wantWave || geometryWork || wantSailFold || hasModel2 || wantBright || wantFlagFold);
+                                   : (wheels > 0 || oars > 0 || wantWave || geometryWork || roleWork || wantSailFold || hasModel2 || wantBright || wantFlagFold);
             // The rest of Vertices control (facing fixes + reduce dials) is INERT on the fast path — rigfast
             // exports the source mesh untouched. Not a reject (dials are passive), but say it (PR #28 review:
             // the section silently did nothing on this path since it existed).
@@ -1848,7 +1852,7 @@ public class VehicleLabWindow : EditorWindow
                         : fastSailFold ? "Disable the source-skeleton fast path to use Fold sail at idle."
                         : fastModel2 ? "Disable the source-skeleton fast path to merge a second model."
                         : !canRig ? (FastPath ? "Mark at least one source bone as Wheel — the fast path spins wheel bones."
-                                              : "Mark at least one entry as Wheel / Rotor / Tail rotor / Oar, set a Wave rock amplitude — or request geometry work (Flip, Two-sided, a facing fix, an active reduce dial): a Generate can be pure geometry surgery.")
+                                              : "Mark at least one entry as Wheel / Rotor / Tail rotor / Oar / Sail / Flag / Rudder / Trail / Turret / Gun, set a Wave rock amplitude — or request geometry work (Flip, Two-sided, a facing fix, an active reduce dial): a Generate can be pure geometry surgery.")
                         : "Generates the rig, actions, GLB and preview with the selected backend."), GUILayout.Height(28)))
                     Vehicleize();
         }
