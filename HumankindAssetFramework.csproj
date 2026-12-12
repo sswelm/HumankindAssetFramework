@@ -54,6 +54,8 @@
     <Compile Include="editor\YieldIconRules.cs" Link="Patches\YieldIconRules.cs" />
     <Compile Include="editor\YieldClusterRules.cs" Link="Patches\YieldClusterRules.cs" />
     <Compile Include="editor\YieldIconFile.cs" Link="Patches\YieldIconFile.cs" />
+    <!-- where a tech screen link runs: the plugin's hook (Patches\TechLinkPatch.cs) and the editor's Tech Tree window draw by it -->
+    <Compile Include="editor\TechLinkRules.cs" Link="Patches\TechLinkRules.cs" />
   </ItemGroup>
 
   <!-- baker/ is the Unity *editor* mesh baker (needs UnityEditor); it ships in the mod, not this plugin. -->

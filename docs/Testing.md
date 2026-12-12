@@ -114,7 +114,7 @@ script compares its exit code with a load-only control (139). On 2026-11-21, wit
 beside it, one run of three exited 127 after `DRILL PASS` and was reported as a failure; two reruns exited 139. A
 failure of that shape (every check passed, only the exit code differs) is the runtime's exit, not the hooks: rerun.
 `bash tools/tech_requires_all_unity_drill.sh` drives the real Tech Requires All window and the Tech Tree viewer in one
-temporary Unity project and reads every deployed list back with the plugin's parser: 249 checks (14 before PR #301,
+temporary Unity project and reads every deployed list back with the plugin's parser: 254 checks (14 before PR #301,
 which were the list window's own: add, save, reopen, remove). The viewer's part:
 - **The two windows on one list.** The OR / AND switch is staged and written on Save; an open list window without
   unsaved changes follows, one with unsaved changes keeps them and has its save refused; the viewer picks up the list
@@ -213,6 +213,47 @@ defects during the second round found 22 the drill did not notice; 21 of them ha
 cache being cleared on reload), and nine defects planted after those checks were written were each caught. Neither drill is in the push gate. In a game (2026-11-21, one session): the lock and the queue plan held for one listed technology on
 a turn-180 save. Removing and dragging in the queue, the AI and multiplayer still need live game coverage
 (Review-Backlog, "Tech Requires All").
+
+**The tech screen's links between close cards (2026-12-12):** `TechLinkRulesTests` (18 cases) holds the pure rule
+(`editor/TechLinkRules.cs`): the game's own three cases, returned as the game computes them; the elbow kept four
+columns apart (the cards' widths overlap by 14), its limit of one elbow right of the first card's middle to the
+unit, the vertical line, the mirrored shapes, overlapping cards, a curviness of 0, below 0 and wider than half a card.
+One case sweeps 17 x 25 placements round a card at four curvinesses and requires every link the rule routes to be
+level, upright or an elbow, from and to the edges the rule names, and never slanted unless the cards overlap.
+The expected points are worked out by hand from the game's code for its card (310 x 116) and curviness (40).
+`bash tools/tech_link_game_drill.sh` runs the hook against the **installed game's own code** (the push gate's step
+*tech link game drill*, last on the lane): `TechnologyScreen_Links.Link.RebuildCurve` on links and cards built
+without their constructors. **On Unity's 64-bit Mono only**, entered through `tools/deploy-drill/MonoHost.cs`: the
+game's method names an engine call (`gameObject`, for its log line), and .NET Framework refuses to compile such a
+method, hooked or not. Without the game or without a Unity editor the step is a SKIP. Three runs, 32, 9 and 24 checks:
+- the control, unhooked: the game's elbow and its level line piece for piece, and for two cards four and two columns
+  apart the game's branch "Right-to-left links are not handled" with its one slanted line from centre to centre;
+- with `Hk_TechLinkRoute` applied as `Plugin.cs` applies it: the links the game routes itself come out as in the
+  control and the hook says nothing; the close cards get the elbow (higher and lower), the vertical line, the
+  mirrored elbow and the level line to the left, without the game's branch running; overlapping cards go through
+  the game's branch; one link moved 400, 296, 148, 400 gets the game's elbow, ours, the vertical line and the
+  game's again (the path is rebuilt, never added to); each piece's place along the path, which the game's `End()`
+  sets and the link's gradient follows, is checked with the points;
+- **the game's own caller**: `SetCurviness(40)` on a link bound with the default 4 rebuilds from inside the game's
+  code and comes out through the hook;
+- a failure hands the link back to the game: a card whose rectangle cannot be read, and a failure planted AFTER the
+  elbow's pieces were written (in the path's `End()`), both end as the game's one line, each cause logged once
+  (the cause inside the reflection call's wrapper, so a second, different failure is not lost);
+- `[Technologies] TechLinkElbows = false` gives the game's line from the game's code, `true` the elbow again;
+- the second run, a process of its own, hands the hook a link class it does not know before any link was routed: one
+  warning that names the missing member, and after it every link is the game's.
+- the third run drives the game's actual `RefreshViewport`, with UITransform's managed position/size fields set
+  directly, before and after applying `Hk_TechLinkViewport`. The original method hides a mirrored elbow crossing
+  x=100..200; the hook keeps it visible. The horizontal leg, vertical leg, incoming edge and mirrored level line
+  stay visible as well. Off-screen routes remain hidden, the game's own routes retain their visibility across five
+  viewports, repeated scrolling updates visibility, a rectangle-read failure recovers, and the switch restores the
+  original behavior. A changed method with zero or two visibility assignments is refused before emitting any IL.
+What is not the game's code there: a card's rectangle (a table; the game reads the live widget) and the engine reads
+of the game's log line. Twelve planted faults on 2026-12-12 each failed a named check (see the step's comment in
+`tools/check.sh`). The Tech Tree window's side is in `tools/tech_requires_all_unity_drill.sh` (eleven placements through
+`TechTreeWindow.LinkPath`, six of them close cards; a Unity boot, not in the gate). **Not verified in the game:** no pixel is drawn in either
+drill; that the line shows on the tech screen with its colour and fade is judged in the game. Viewport visibility
+is checked against the game's method without rendering.
 
 **Yield icons, small amounts as icons (2026-12-10):** `YieldClusterRulesTests` (69 cases) holds the pure rules:
 the recode of a packed tile (expectations written from the game's own packing, not from the rule), the cell layout
@@ -502,7 +543,7 @@ below). `Tests/test_parallel_gate.py` also exercises the edited gate.
 
 | Surface | `tools/check.sh` (pre-push hook) | also in CI | ~time |
 |---|---|---|---|
-| **Runtime + shared contract** | `dotnet build` · `dotnet test` · the gate's own tests · GPU buffer hook drill · TechRequireAll game drill (the hooks against the installed game's assemblies; SKIP without the game) · yield cluster game drill (the same, for small yield amounts as icons, on .NET Framework and on Unity's Mono; SKIP without the game or the Unity editor) · docs guard · yield shader stamp and its drill · binding-catalog surface · hot path · parse shape · member shape · worker thread · reader-gate drill · schema parity · parity stamp and its drill | all source-only checks (the stamp's drill; the stamp itself is the push's) | the build and tests first (seconds); the guards on a lane beside the drills |
+| **Runtime + shared contract** | `dotnet build` · `dotnet test` · the gate's own tests · GPU buffer hook drill · TechRequireAll game drill (the hooks against the installed game's assemblies; SKIP without the game) · yield cluster game drill (the same, for small yield amounts as icons, on .NET Framework and on Unity's Mono; SKIP without the game or the Unity editor) · tech link game drill (the tech screen's link hook, on Unity's Mono; SKIP without the game or the Unity editor) · docs guard · yield shader stamp and its drill · binding-catalog surface · hot path · parse shape · member shape · worker thread · reader-gate drill · schema parity · parity stamp and its drill | all source-only checks (the stamp's drill; the stamp itself is the push's) | the build and tests first (seconds); the guards on a lane beside the drills |
 | **Editor package** | Roslyn editor compile-check · registry engine drill · backup dedup drill · FBX reader drill (the binary record tree against an independent reader) · native kernels drill · hand-list gate · package meta · golden checksums | hand-list; compile check and drills stay local | the drills AT ONCE, the lane beside them: a few minutes |
 | **Blender parity** (`HAF_GATE=parity`: `tools/blender_parity.sh`, the Bake Tests row *Do the C# ports still match Blender?*) | GLB reader drill · GLB writer drill · Workshop compaction drill · vehicle probe drill · mesh layout, prep and deploy drills · rig_anim and vehicle_rig drills · blender exit drill · the oracle tests | never (Blender) | about twenty minutes, NOT in the push |
 

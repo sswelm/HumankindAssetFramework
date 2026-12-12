@@ -26,7 +26,8 @@ using UnityEngine;
 ///  - Staged edits, the selection and the view survive a script reload (they were lost without a word), and a reload
 ///    that does not find a technology keeps its staged edits.
 ///  - The canvas looks like the game's tech screen (asked for by the user, 2026-11-21): cards in the game's
-///    proportions and spacing, and links routed by the game's own rule. See the GEOMETRY block and LinkPath.
+///    proportions and spacing, and links routed as the game draws them with HAF's plugin (the game's own rule,
+///    and an elbow or a vertical line where the game alone draws a slanted one). See the GEOMETRY block and LinkPath.
 ///    A card shows its artwork: the project's own image file, or one of the game's own out of the game's UI bundle
 ///    (TechTreeData.ArtPathOf, TechTreeVanillaArt, ArtRect).
 ///  - Editing is ON when the window opens and the choice is remembered (EditorPrefs "TechTree.EditMode").
@@ -694,7 +695,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         _cardsDrawn = 0;
         DrawEraSeparators(local);   // under the links and the cards, as in the game
 
-        // links, routed as the game routes them (from the effective prerequisites)
+        // links, routed as the game draws them with HAF's plugin (LinkPath), from the effective prerequisites
         if (Event.current.type == EventType.Repaint)
         {
             Handles.color = LINK;
@@ -1172,45 +1173,44 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
     Vector3[] _linkPoints = new Vector3[16];
 
     /// <summary>
-    /// The path of one link from the prerequisite's card to the technology's card: the game's own routing
-    /// (TechnologyScreen_Links.Link.RebuildCurve), with its Bezier elbow cut into line pieces.
-    ///  - The two cards share some height: one straight horizontal line, at the middle of the shared part, from the
-    ///    first card's right edge to the second card's left edge.
+    /// The path of one link from the prerequisite's card to the technology's card, as the game draws it WITH HAF's
+    /// plugin: TechLinkRules.Plan, the one rule the plugin's hook writes into the game's path too
+    /// (Patches/TechLinkPatch.cs), with the Bezier elbow cut into line pieces.
+    ///  - The two cards share some height: one straight horizontal line, at the middle of the shared part, between
+    ///    the two edges that face each other.
     ///  - They share none: out of the first card's top or bottom edge at its middle (the edge that faces the second
     ///    card), straight up or down to the height of the second card's middle, round the elbow, then horizontal to the
-    ///    second card's left edge. The elbow's radius is cut down to the room there is.
-    ///  - The second card does not start right of the first one's end: the game logs "right-to-left links are not
-    ///    handled" and draws centre to centre.
+    ///    second card's nearer side edge. The elbow's radius is cut down to the room there is. This needs the second
+    ///    card's side edge to be one elbow away from the first card's middle; where it is not (the cards sit above
+    ///    each other), the link is one vertical line at the middle of the width they share.
+    ///  - The cards overlap: centre to centre.
+    /// The game WITHOUT the plugin draws centre to centre whenever the second card does not start right of the first
+    /// one's end (it logs "right-to-left links are not handled"): the slanted lines this rule replaces.
     /// </summary>
     internal static void LinkPath(Rect start, Rect end, float curve, List<Vector2> path)
     {
         path.Clear();
-        if (start.xMax > end.xMin)
+        var route = HumankindAssetFramework.TechLinkRules.Plan(
+            new HumankindAssetFramework.TechLinkRules.Box(start.xMin, start.yMin, start.xMax, start.yMax),
+            new HumankindAssetFramework.TechLinkRules.Box(end.xMin, end.yMin, end.xMax, end.yMax), curve);
+        var from = new Vector2(route.FromX, route.FromY);
+        var to = new Vector2(route.ToX, route.ToY);
+        path.Add(from);
+        if (route.Elbow)
         {
-            path.Add(start.center); path.Add(end.center);
-            return;
-        }
-        if (end.yMax < start.yMin || start.yMax < end.yMin)
-        {
-            bool endAbove = end.yMax < start.yMin;
-            var from = new Vector2((start.xMin + start.xMax) * 0.5f, endAbove ? start.yMin : start.yMax);
-            var to = new Vector2(end.xMin, (end.yMin + end.yMax) * 0.5f);
-            var elbow = new Vector2(from.x, to.y);
-            float c = Mathf.Min(Mathf.Max(0f, curve), Mathf.Abs(from.y - elbow.y), Mathf.Abs(elbow.x - to.x));
-            var before = new Vector2(elbow.x, elbow.y + (endAbove ? c : -c));
-            var after = new Vector2(elbow.x + c, elbow.y);
-            path.Add(from); path.Add(before);
+            var elbow = new Vector2(route.CornerX, route.CornerY);
+            var before = new Vector2(route.BeforeX, route.BeforeY);
+            var after = new Vector2(route.AfterX, route.AfterY);
+            path.Add(before);
             // the game's corner: a cubic Bezier from `before` to `after` with both control points on the elbow
             for (int i = 1; i < CORNER_STEPS; i++)
             {
                 float t = i / (float)CORNER_STEPS, u = 1f - t;
                 path.Add(u * u * u * before + 3f * u * t * elbow + t * t * t * after);
             }
-            path.Add(after); path.Add(to);
-            return;
+            path.Add(after);
         }
-        float y = (Mathf.Max(start.yMin, end.yMin) + Mathf.Min(start.yMax, end.yMax)) * 0.5f;
-        path.Add(new Vector2(start.xMax, y)); path.Add(new Vector2(end.xMin, y));
+        path.Add(to);
     }
 
     // ── Side strip ────────────────────────────────────────────────────────────
