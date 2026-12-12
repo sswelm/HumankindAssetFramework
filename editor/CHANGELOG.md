@@ -5,6 +5,19 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Vehicle Lab: Verify says what Generate will build, and counts the raw model** (2026-12-12). On a ship, Verify led
+  with "✗ No parts marked Wheel / Rotor / Tail rotor — nothing will spin" and named nothing else. It now asks the same
+  question as the **Generate rig** button: the ✗ stays only where the button is grey, and otherwise the report lists
+  what the marks ask for - sails on the Sail bone and what the Furl clip does, flags, rudders, trails and the Deploy
+  clip, the Gun bone, oars, Wave rock, two-sided parts, a second model. The statistics start with the **raw model**:
+  vertices, triangles and estimated quads as probed, before any dial, and each role's line carries its triangles and
+  quads. A quad is what the game's draw ceiling counts (two triangles that share an edge make one, a triangle on its
+  own costs a whole one); the estimate is the bake's own. Measured on a frigate: about 78,827 estimated on the
+  generated GLB, 79,071 counted by the bake. The raw file can count lower than what Generate writes (that frigate:
+  about 71,300 raw), because Generate adds the back faces of sails and splits vertices on export. The counts come
+  from the in-process probe: press **Probe parts** once; a probe that ran in Blender, or a recipe saved before this
+  change, shows vertices only and says so.
+
 - **Vehicle Lab: a marked sail is enough to Generate** (2026-12-12). On a ship with only its sails marked, **Generate
   rig** stayed grey: the button asked for a wheel, a rotor, an oar, a Wave rock amplitude, geometry work (a facing fix,
   Flip, Two-sided, an active reduce dial) or a sail with **Fold sail at idle** ticked. The same ship had generated

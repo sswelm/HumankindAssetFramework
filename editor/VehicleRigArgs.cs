@@ -214,7 +214,7 @@ public static class VehicleRigArgLine
     /// a spinner, an oar, wave rock, geometry work or a sail WITH the fold box, and refused a plain marked sail - whose
     /// mark alone makes the rig author the Sail bone, the doubled canvas and the Furl stance. Each role here is one the
     /// mesh path builds something for from the mark alone (vehicle_rig.py): Sail and Flag a bone and the Furl clip, Rudder
-    /// a doubled mesh, Trail a bone and the Deploy clip, Turret a bone, Gun / Muzzle / Cradle the one Gun bone.
+    /// a doubled mesh, Trail a bone (and the Deploy clip at a spread above 0), Turret a bone, Gun / Muzzle / Cradle the one Gun bone.
     /// Caterpillar is NOT here: a tread without a wheel was not looked at. Mesh path only: the source-skeleton fast path
     /// spins the source's wheel bones and builds none of these.</summary>
     public static readonly string[] RigWorkNamesFiles = { "sails", "flags", "rudders", "trails", "turrets", "guns", "muzzles", "cradles" };

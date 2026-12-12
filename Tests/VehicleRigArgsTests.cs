@@ -547,6 +547,19 @@ public class VehicleRigArgsTests
         // the window's gate asks the rule, on the mesh path's side of the gate
         Assert.Contains("bool roleWork = list.Any(x => VehicleRigArgLine.IsRigWorkAlone((int)x.role, FastPath));", window);
         Assert.Matches(@": \(wheels > 0 \|\| [^;\n]*\|\| roleWork \|\|", window);
+        // the user's rule (2026-12-12): "whenever something becomes double sided, the generate button should become available".
+        // Every role whose dial row shows the 2-sided box as always on opens the gate; a new such role must join the list
+        var alwaysTwoSided = System.Text.RegularExpressions.Regex.Matches(window, @"NoTwoSidedBox\(true, ""Always on: the (\w+) role")
+            .Cast<System.Text.RegularExpressions.Match>().Select(m => m.Groups[1].Value).ToArray();
+        Assert.Equal(new[] { "Sail", "Rudder" }, alwaysTwoSided);
+        Assert.All(alwaysTwoSided, name => Assert.True(VehicleRigArgLine.IsRigWorkAlone(Array.IndexOf(roleNames, name), false), name));
+        // the button and Verify ask ONE gate: Verify never calls a model idle that the button would generate
+        Assert.Contains("var gate = Gate(list);", window); Assert.Contains("var gate = Gate(vlist);", window);
+        Assert.Contains("else if (!gate.canRig) { report.Add((\"✗ No parts marked Wheel / Rotor / Tail rotor", window);
+        // Verify's raw counts: the in-process probe hands each part's triangles and estimated quads over, -1 stays "not counted"
+        Assert.Contains("probeCounts[part.Name] = (part.Mesh.Tris.Length / 3, QuadEstimate.EstimateQuads(part.Mesh.Tris));", window);
+        Assert.Contains("public int tris = -1, quads = -1;", window);
+        Assert.Contains("int uncounted = raw.Count(p => p.tris < 0 || p.quads < 0);", window);
     }
 
 }

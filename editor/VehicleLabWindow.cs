@@ -79,6 +79,10 @@ public class VehicleLabWindow : EditorWindow
         public int vis = -1;   // probe's escape-ray verdict: 1 = external (visible from outside), 0 = interior (never visible — strippable), -1 = unclassified (pre-visibility probe)
         public string bone = "";   // rigged sources: the bone this shard is weighted to (probe 2026-08-20) — lets a BONE row highlight its shards
         public int flip = -1;      // islands the inside-out fix would REVERSE in this part (probe 2026-09-13): 0 = keeps authored winding, -1 = unclassified (re-Probe)
+        // RAW COUNTS (2026-12-12, user: Verify "should tell the amount of raw vertices and quads"): the part's triangles and the quads
+        // the game would count for them (QuadEstimate, the bake's estimator), from the in-process probe. -1 = not counted: a probe
+        // that ran in Blender, or a recipe saved before the fields existed (re-Probe). Verify prints no number for those.
+        public int tris = -1, quads = -1;
         // PLACEMENT (2026-09-20, "address the floating objects"): a per-part nudge baked into the generated GLB —
         // model-file axes and units, scale about the part's own centre. Absent-key defaults (JsonUtility runs these
         // initializers) keep old recipes neutral; carried across a re-Probe by name, exactly like the role.
@@ -123,6 +127,8 @@ public class VehicleLabWindow : EditorWindow
     // "no trails marked" with every dial disabled, while Generate happily consumed those bone roles and shipped
     // the defaults (35°, pivot 0.5, recoil 0) with no way to change them. One predicate, one list, no drift.
     bool FastPath => useSourceRig && boneParts.Count > 0;
+    // the last in-process probe's raw counts per part name (triangles, estimated quads); null when the rows came from Blender
+    [NonSerialized] Dictionary<string, (int tris, int quads)> probeCounts;
     List<Part> ActiveParts => FastPath ? boneParts : parts;
     [SerializeField] int frames = 15; [SerializeField] float degrees = -360f; [SerializeField] int axisChoice = 0;   // 0 = Auto (per wheel), 1..3 = X/Y/Z
     // TRAILS (2026-08-22): how far each split-trail arm swings open when the gun deploys, and over how many
@@ -1751,50 +1757,10 @@ public class VehicleLabWindow : EditorWindow
             }
             EditorGUILayout.Space(4);
 
-            int wheels = list.Count(x => IsSpinner(x.role));
-            int oars = list.Count(x => x.role == Role.Oar);
-            // FAST-PATH SUPPORT MATRIX (review finding 9, 2026-09-07): rigfast spins WHEEL bones only — it
-            // parsed but silently ignored Rotor/Tail rotor lists and wave rock, while this gate counted all
-            // three spinner roles and accepted wave alone: Generate reported DONE and nothing moved. Keep this
-            // gate aligned with vehicle_rig.py's rigfast rejections so the UI can never report a successful
-            // no-op. (On the fast path a spinning bone marked Wheel works today — the rejection says so.)
-            bool fastPathOars = FastPath && oars > 0;
-            int fastRotors = FastPath ? list.Count(x => x.role == Role.Rotor || x.role == Role.TailRotor) : 0;
-            // Flip is winding SURGERY — the strongest expectation of effect a mark can carry — and rigfast never
-            // reaches the winding passes. Loud-reject like Oar/Rotor (PR #28 review): a silent no-op here would
-            // ship the see-through part the user just marked to fix.
-            int fastFlip = FastPath ? list.Count(x => x.role == Role.Flip) : 0;
-            bool wantWave = waveEnabled && (rockDegrees > 0f || rockPitchDeg > 0f);
-            bool fastWave = FastPath && wantWave;
-            int fastWheels = FastPath ? list.Count(x => IsWheel(x.role)) : 0;
-            // GEOMETRY-ONLY generates are legitimate (post-merge review of PR #28): a static ship that only
-            // needs Flip surgery, facing fixes or reduction has no spinner/oar/wave — the old gate refused it
-            // even though the mesh path handles a motion-less rig fine. Fast path excluded: geometry work is
-            // inert there (the info box above says so).
-            bool TierActive(Role rr, float pct) => DialActive(rr, pct) && list.Any(x => x.role == rr);
-            bool reduceWork = TierActive(Role.Rigging, riggingReducePct) || TierActive(Role.Structure, structureReducePct)
-                || TierActive(Role.Body, bodyReducePct) || TierActive(Role.Oar, oarReducePct)
-                || TierActive(Role.Sail, sailReducePct) || TierActive(Role.Rudder, rudderReducePct)
-                || TierActive(Role.Wheel, wheelReducePct) || TierActive(Role.SecondaryWheel, wheelReducePct) || TierActive(Role.Flip, flipReducePct)
-                || TierActive(Role.Preserve, preserveReducePct) || TierActive(Role.Detail, detailReducePct)
-                || TierActive(Role.Default, defaultReducePct) || TierActive(Role.Shroud, shroudReducePct) || TierActive(Role.Turret, turretReducePct) || TierActive(Role.Gun, gunReducePct) || TierActive(Role.Window, windowReducePct) || TierActive(Role.Railing, railingReducePct) || TierActive(Role.Chain, chainReducePct) || TierActive(Role.Deck, deckReducePct) || TierActive(Role.Secondaries, secondariesReducePct);
-            bool twoSidedMarked = list.Any(x => x.role == Role.TwoSided);   // the ROLE: refused on the fast path. A checked group's box is inert there, like the dials
-            bool geometryWork = VehicleLabRules.HasGeometryWork(FastPath, doubleSided || fixInsideOut,
-                list.Any(x => x.role == Role.Flip), TwoSidedParts(list).Any(), reduceWork);
-            string fastTwoSided = VehicleLabRules.TwoSidedFastPathRefusal(FastPath, twoSidedMarked);
-            bool wantSailFold = sailFoldIdle && list.Any(x => x.role == Role.Sail);
-            bool fastSailFold = FastPath && wantSailFold;
-            bool hasModel2 = !string.IsNullOrWhiteSpace(srcFile2);   // a merge is real geometry work: two static hulls may need no spinner at all
-            bool fastModel2 = FastPath && hasModel2;
-            bool wantBright = Mathf.Abs(model1Bright - 1f) > 0.005f || (hasModel2 && Mathf.Abs(model2Bright - 1f) > 0.005f);   // PR #34 review P4: the documented standalone brightness must satisfy the gate
-            bool wantFlagFold = flagFoldOn && list.Any(x => x.role == Role.Flag);   // the flag fold needs the generated Flag bone + Furl clip
-            bool fastFlagFold = FastPath && wantFlagFold;
-            // A ROLE THAT IS RIG WORK ON ITS OWN (2026-12-12, a ship with only its sails marked could not Generate): a marked
-            // Sail, Flag, Rudder, Trail, Turret or Gun part makes the mesh path author a bone, a clip or a doubled mesh from
-            // the mark alone, so it opens the gate like a wheel does (the one list: VehicleRigArgLine.RigWorkNamesFiles).
-            bool roleWork = list.Any(x => VehicleRigArgLine.IsRigWorkAlone((int)x.role, FastPath));
-            bool canRig = FastPath ? (!fastPathOars && fastRotors == 0 && fastFlip == 0 && fastTwoSided == null && !fastWave && !fastSailFold && !fastModel2 && !fastFlagFold && fastWheels > 0)
-                                   : (wheels > 0 || oars > 0 || wantWave || geometryWork || roleWork || wantSailFold || hasModel2 || wantBright || wantFlagFold);
+            // the gate is asked in one place (Gate, below): Verify reads the same answer
+            var gate = Gate(list);
+            bool canRig = gate.canRig, fastPathOars = gate.fastPathOars, fastWave = gate.fastWave, fastSailFold = gate.fastSailFold, fastModel2 = gate.fastModel2, fastFlagFold = gate.fastFlagFold;
+            int fastRotors = gate.fastRotors, fastFlip = gate.fastFlip; string fastTwoSided = gate.fastTwoSided;
             // The rest of Vertices control (facing fixes + reduce dials) is INERT on the fast path — rigfast
             // exports the source mesh untouched. Not a reject (dials are passive), but say it (PR #28 review:
             // the section silently did nothing on this path since it existed).
@@ -2008,10 +1974,12 @@ public class VehicleLabWindow : EditorWindow
         IEnumerable<string> rowLines; GameObject builtPreview = null; List<UnityEngine.Object> builtObjects = null;
         bool inProcess = CanProbeInProcess;
         List<string> nativeRows = null;
+        probeCounts = null;
         if (inProcess)
         {
             if (!ProbeInProcess(out nativeRows, out builtPreview, out builtObjects, out bool useBlender))
             {
+                probeCounts = null;   // the rows will be Blender's, or none
                 if (!useBlender) return;   // failed: session intact, error already in status/Console
                 inProcess = false;
             }
@@ -2062,6 +2030,7 @@ public class VehicleLabWindow : EditorWindow
                 flip = row.Flip,
             };
             bool rigBone = row.Kind == "RIGBONE";
+            if (!rigBone && probeCounts != null && probeCounts.TryGetValue(p.name, out var counts)) { p.tris = counts.tris; p.quads = counts.quads; }
             if (!rigBone && keptPlace.TryGetValue(p.name, out var kp)) { p.offset = kp.off; p.scale = kp.scl; }
             // Preserve explicit defaults and inherit marked roles for split children before guessing from the name.
             int? sessionRole = VehicleLabRules.ProbeSessionRole(p.name, rigBone ? sessionBones : sessionRoles, (int)Role.Default, out string roleSource);
@@ -2265,6 +2234,65 @@ public class VehicleLabWindow : EditorWindow
         }
     }
 
+    // THE GENERATE GATE, asked in one place (2026-12-12, user: Verify "should show something whenever the generate button is
+    // active"): the Generate button and Verify read the same answer, so Verify can not call a model idle that the button would
+    // generate. What is refused on the source-skeleton fast path is named beside the button, from the fields here.
+    struct GenerateGate
+    {
+        public bool canRig, fastPathOars, fastWave, fastSailFold, fastModel2, fastFlagFold, wantWave, hasModel2;
+        public int fastRotors, fastFlip;
+        public string fastTwoSided;
+    }
+    GenerateGate Gate(List<Part> list)
+    {
+        int wheels = list.Count(x => IsSpinner(x.role));
+        int oars = list.Count(x => x.role == Role.Oar);
+        // FAST-PATH SUPPORT MATRIX (review finding 9, 2026-09-07): rigfast spins WHEEL bones only — it
+        // parsed but silently ignored Rotor/Tail rotor lists and wave rock, while this gate counted all
+        // three spinner roles and accepted wave alone: Generate reported DONE and nothing moved. Keep this
+        // gate aligned with vehicle_rig.py's rigfast rejections so the UI can never report a successful
+        // no-op. (On the fast path a spinning bone marked Wheel works today — the rejection says so.)
+        bool fastPathOars = FastPath && oars > 0;
+        int fastRotors = FastPath ? list.Count(x => x.role == Role.Rotor || x.role == Role.TailRotor) : 0;
+        // Flip is winding SURGERY — the strongest expectation of effect a mark can carry — and rigfast never
+        // reaches the winding passes. Loud-reject like Oar/Rotor (PR #28 review): a silent no-op here would
+        // ship the see-through part the user just marked to fix.
+        int fastFlip = FastPath ? list.Count(x => x.role == Role.Flip) : 0;
+        bool wantWave = waveEnabled && (rockDegrees > 0f || rockPitchDeg > 0f);
+        bool fastWave = FastPath && wantWave;
+        int fastWheels = FastPath ? list.Count(x => IsWheel(x.role)) : 0;
+        // GEOMETRY-ONLY generates are legitimate (post-merge review of PR #28): a static ship that only
+        // needs Flip surgery, facing fixes or reduction has no spinner/oar/wave — the old gate refused it
+        // even though the mesh path handles a motion-less rig fine. Fast path excluded: geometry work is
+        // inert there (the info box above says so).
+        bool TierActive(Role rr, float pct) => DialActive(rr, pct) && list.Any(x => x.role == rr);
+        bool reduceWork = TierActive(Role.Rigging, riggingReducePct) || TierActive(Role.Structure, structureReducePct)
+            || TierActive(Role.Body, bodyReducePct) || TierActive(Role.Oar, oarReducePct)
+            || TierActive(Role.Sail, sailReducePct) || TierActive(Role.Rudder, rudderReducePct)
+            || TierActive(Role.Wheel, wheelReducePct) || TierActive(Role.SecondaryWheel, wheelReducePct) || TierActive(Role.Flip, flipReducePct)
+            || TierActive(Role.Preserve, preserveReducePct) || TierActive(Role.Detail, detailReducePct)
+            || TierActive(Role.Default, defaultReducePct) || TierActive(Role.Shroud, shroudReducePct) || TierActive(Role.Turret, turretReducePct) || TierActive(Role.Gun, gunReducePct) || TierActive(Role.Window, windowReducePct) || TierActive(Role.Railing, railingReducePct) || TierActive(Role.Chain, chainReducePct) || TierActive(Role.Deck, deckReducePct) || TierActive(Role.Secondaries, secondariesReducePct);
+        bool twoSidedMarked = list.Any(x => x.role == Role.TwoSided);   // the ROLE: refused on the fast path. A checked group's box is inert there, like the dials
+        bool geometryWork = VehicleLabRules.HasGeometryWork(FastPath, doubleSided || fixInsideOut,
+            list.Any(x => x.role == Role.Flip), TwoSidedParts(list).Any(), reduceWork);
+        string fastTwoSided = VehicleLabRules.TwoSidedFastPathRefusal(FastPath, twoSidedMarked);
+        bool wantSailFold = sailFoldIdle && list.Any(x => x.role == Role.Sail);
+        bool fastSailFold = FastPath && wantSailFold;
+        bool hasModel2 = !string.IsNullOrWhiteSpace(srcFile2);   // a merge is real geometry work: two static hulls may need no spinner at all
+        bool fastModel2 = FastPath && hasModel2;
+        bool wantBright = Mathf.Abs(model1Bright - 1f) > 0.005f || (hasModel2 && Mathf.Abs(model2Bright - 1f) > 0.005f);   // PR #34 review P4: the documented standalone brightness must satisfy the gate
+        bool wantFlagFold = flagFoldOn && list.Any(x => x.role == Role.Flag);   // the flag fold needs the generated Flag bone + Furl clip
+        bool fastFlagFold = FastPath && wantFlagFold;
+        // A ROLE THAT IS RIG WORK ON ITS OWN (2026-12-12, a ship with only its sails marked could not Generate): a marked
+        // Sail, Flag, Rudder, Trail, Turret or Gun part makes the mesh path author a bone, a clip or a doubled mesh from
+        // the mark alone, so it opens the gate like a wheel does (the one list: VehicleRigArgLine.RigWorkNamesFiles).
+        bool roleWork = list.Any(x => VehicleRigArgLine.IsRigWorkAlone((int)x.role, FastPath));
+        bool canRig = FastPath ? (!fastPathOars && fastRotors == 0 && fastFlip == 0 && fastTwoSided == null && !fastWave && !fastSailFold && !fastModel2 && !fastFlagFold && fastWheels > 0)
+                               : (wheels > 0 || oars > 0 || wantWave || geometryWork || roleWork || wantSailFold || hasModel2 || wantBright || wantFlagFold);
+        return new GenerateGate { canRig = canRig, fastPathOars = fastPathOars, fastWave = fastWave, fastSailFold = fastSailFold, fastModel2 = fastModel2, fastFlagFold = fastFlagFold,
+            wantWave = wantWave, hasModel2 = hasModel2, fastRotors = fastRotors, fastFlip = fastFlip, fastTwoSided = fastTwoSided };
+    }
+
     // Sanity report on the current classification — mirrors the rig script's wheel clustering so the numbers
     // shown here are exactly the bones Vehicleize will build (under Wheel centre = Surface centroid the wheel bones
     // leave these box centres across the axle: the report says so, Generate prints where).
@@ -2276,7 +2304,15 @@ public class VehicleLabWindow : EditorWindow
         var wheels = vlist.Where(p => IsSpinner(p.role)).ToList();   // Wheel + Rotor + Tail rotor all get a spin bone
         var turrets = vlist.Where(p => p.role == Role.Turret).ToList();
 
-        if (wheels.Count == 0) { report.Add(("✗ No parts marked Wheel / Rotor / Tail rotor — nothing will spin.", null)); warn = true; }
+        // NOTHING SPINS, AND THAT CAN BE RIGHT (2026-12-12, user, on a ship with a sail marked: Verify "should show something
+        // whenever the generate button is active"). The ✗ stays for the model the Generate button refuses - the same gate.
+        var gate = Gate(vlist);
+        if (wheels.Count == 0)
+        {
+            if (FastPath) { report.Add(("✗ No source bone is marked Wheel — the fast path spins wheel bones only, nothing will spin.", null)); warn = true; }
+            else if (!gate.canRig) { report.Add(("✗ No parts marked Wheel / Rotor / Tail rotor — nothing will spin, and nothing else gives Generate work (its button says what does).", null)); warn = true; }
+            else report.Add(("• No parts marked Wheel / Rotor / Tail rotor — nothing spins. Generate builds what is listed below.", null));
+        }
         else
         {
             // Wheels cluster by PROXIMITY (tire+rim+spokes near one hub). Rotors do NOT: each role fuses to ONE hub at
@@ -2340,6 +2376,31 @@ public class VehicleLabWindow : EditorWindow
             }
         }
 
+        // WHAT ELSE GENERATE BUILDS (2026-12-12): one line per kind of work the marks and switches ask for, as the rig reports
+        // it at Generate. Mesh path only: the fast path keeps the source's skeleton and geometry and builds none of this.
+        if (!FastPath)
+        {
+            int N(Role r) => vlist.Count(p => p.role == r);
+            int nSail = N(Role.Sail), nRigging = N(Role.Rigging), nFlag = N(Role.Flag), nRudder = N(Role.Rudder), nTrail = N(Role.Trail), nOar = N(Role.Oar);
+            int nGun = N(Role.Gun) + N(Role.Muzzle) + N(Role.Cradle), nTwoSided = TwoSidedParts(vlist).Count();
+            if (nSail > 0)
+                report.Add(($"• {nSail} sail part(s) on one Sail bone, every face two-sided. The Furl clip " +
+                    (sailFoldIdle ? $"curls the canvas up to the yard over {Mathf.Max(1, sailFoldFrames)} frame(s)." : "flips the canvas below the keel (the idle stance, not an animation to play).") +
+                    (nRigging > 0 ? $" {nRigging} rigging part(s) ride the Sail bone." : ""), null));
+            if (nFlag > 0)
+                report.Add(($"• {nFlag} flag part(s) on one Flag bone, every face two-sided: " +
+                    (flagFoldOn ? $"folds {flagFoldDeg:0.#}° at the top hinge over {flagFoldFrames} frame(s) in the Furl clip." : "flies at idle, struck below the keel while moving."), null));
+            if (nRudder > 0) report.Add(($"• {nRudder} rudder part(s), every face two-sided.", null));
+            if (nTrail > 0)
+                report.Add(($"• {nTrail} trail part(s), each on its own bone. " +
+                    (trailSpreadDeg > 0.01f ? $"The Deploy clip opens them {trailSpreadDeg:0.#}° over {trailFrames} frames." : "Spread is 0: no Deploy clip."), null));
+            if (nGun > 0) report.Add(($"• {nGun} gun part(s) (Gun, Muzzle, Cradle) on one Gun bone{(turrets.Count > 0 ? ", which rides the Turret bone" : "")}.", null));
+            if (nOar > 0) report.Add(($"• {nOar} oar part(s): every oar gets a bone of its own and the rowing stroke goes into Spin.", null));
+            if (gate.wantWave) report.Add(($"• Wave rock: roll {rockDegrees:0.##}°, pitch {rockPitchDeg:0.##}°, in Spin.", null));
+            if (nTwoSided > 0) report.Add(($"• {nTwoSided} part(s) two-sided (the Two-sided role and the checked 2-sided boxes): a face whose back can be seen gets a copy facing the other way.", null));
+            if (gate.hasModel2) report.Add(("• The second model is merged into the output.", null));
+        }
+
         // INTERIOR parts (probe's escape-ray verdict) still baked in: provably invisible from outside, so any that
         // aren't Ignored are pure wasted vertex budget. Listed clickable, biggest waste first. Silent when the probe
         // predates the visibility feature (vis == -1 everywhere) or on the fast path (bones carry no verdict).
@@ -2388,6 +2449,24 @@ public class VehicleLabWindow : EditorWindow
         {
             report.Add(("", null));
             report.Add(("— Statistics (probe and projected vertices) —", null));
+            // RAW COUNTS (2026-12-12, user: "it should tell the amount of raw vertices and quads in the verify dialog"): what the probe
+            // read, before any dial. A quad is the unit of the game's draw ceiling; the estimate is the bake's own (QuadEstimate), on
+            // the probe's triangles. A part without counts gets no number: the line says how many and how to count them.
+            {
+                var raw = (FastPath ? parts : vlist.Where(p => p.role != Role.Ignore)).ToList();   // the fast path exports every mesh part as it is
+                long rawV = raw.Sum(p => (long)p.verts);
+                int uncounted = raw.Count(p => p.tris < 0 || p.quads < 0);
+                if (raw.Count > 0 && uncounted == 0)
+                {
+                    long rawT = raw.Sum(p => (long)p.tris), rawQ = raw.Sum(p => (long)p.quads);
+                    report.Add(($"  RAW model (as probed, before any dial; Ignore parts left out): {rawV:N0} verts, {rawT:N0} triangles, ~{rawQ:N0} quads — " +
+                                $"{(double)rawQ / QuadEstimate.EngineQuadCeiling:0.0}x the engine's normal {QuadEstimate.EngineQuadCeiling:N0}-quad per-unit budget. " +
+                                "The game counts quads: two triangles that share an edge make one, a triangle on its own costs a whole one. An estimate; the bake reports the real count.", null));
+                }
+                else if (raw.Count > 0)
+                    report.Add(($"  RAW model: {rawV:N0} verts. Triangles and quads are not counted for {uncounted} of {raw.Count} part(s): press Probe parts " +
+                                "(a probe that ran in Blender, or a recipe saved before 2026-12-12, does not carry them).", null));
+            }
             float DialFor(Role r) => ReduceDialOf(r);
             long totalV = 0, totalProj = 0, doubledV = 0; bool treadUnknown = false;
             bool movingTreads = !FastPath && !tracksStatic && spinEnabled;
@@ -2402,7 +2481,8 @@ public class VehicleLabWindow : EditorWindow
                 // many percent more - a ceiling, and on the probe's raw count where the tier counts welded vertices)
                 bool rope = IsRopeTier(grp.Key), active = DialActive(grp.Key, dial), adds = active && dial < 0;
                 long proj = VehicleLabRules.ProjectedVerts(v, rope, dial);
-                string line = $"  {grp.Key}: {grp.Count()} part(s), {v:N0} verts" + (adds ? $" → at most ~{proj:N0} at {dial:0}% (vertices added; a ceiling on the probe's count - the Generate log has the welded one)" : active ? $" → ~{proj:N0} at {dial:0}% reduce" : "");
+                bool counted = grp.All(p => p.tris >= 0 && p.quads >= 0);   // a part without counts: the role's line carries none
+                string line = $"  {grp.Key}: {grp.Count()} part(s), {v:N0} verts" + (counted ? $", {grp.Sum(p => (long)p.tris):N0} tris, ~{grp.Sum(p => (long)p.quads):N0} quads" : "") + (adds ? $" → at most ~{proj:N0} at {dial:0}% (vertices added; a ceiling on the probe's count - the Generate log has the welded one)" : active ? $" → ~{proj:N0} at {dial:0}% reduce" : "");
                 // THE TREAD STEP (2026-12-07): it rebuilds the Caterpillar band after the dials - a count only a Generate measures
                 if (grp.Key == Role.Caterpillar && movingTreads)
                 {
@@ -3666,6 +3746,9 @@ public class VehicleLabWindow : EditorWindow
             { useBlender = true; Debug.Log("[VehicleLab] probe: using Blender because " + fallback + "."); return false; }
             input.Progress = Bar;
             var r = VehicleProbe.Run(input);
+            // each part's triangles and the quads the game would count for them (Verify's raw counts), before the preview takes the meshes
+            probeCounts = new Dictionary<string, (int tris, int quads)>(StringComparer.Ordinal);
+            foreach (var part in r.Parts) if (part.Mesh?.Tris != null) probeCounts[part.Name] = (part.Mesh.Tris.Length / 3, QuadEstimate.EstimateQuads(part.Mesh.Tris));
             rows = r.Notes.Select(n => "VEHICLE " + n).Concat(r.RigBones.Select(b => b.Row)).Concat(r.Parts.Select(p => p.Row)).ToList();
             Bar("preview");
             preview = VehicleProbePreview.Build(r, PreviewModels(input), PreviewBrightness(input), previewObjects);
