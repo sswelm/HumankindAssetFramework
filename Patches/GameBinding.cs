@@ -153,6 +153,8 @@ namespace HumankindAssetFramework
         internal static Type TechItemTooltipTarget      => CachedDerived("TechItemTooltipTarget", () => FieldOrPropType(TechnologyItem, "tooltipTarget"));  // what the node's tooltip reads its texts from
         internal static Type TechnologyItem             => Cached("Amplitude.Mercury.UI.TechnologyItem");                        // one node of the tech screen (TechRequireAllHint: the mark and the tooltip line)
         internal static Type TechnologyInfo             => Cached("Amplitude.Mercury.Interop.TechnologyInfo");                    // the current tech screen snapshot
+        internal static Type TechScreenLink             => Cached("Amplitude.Mercury.UI.TechnologyScreen_Links+Link");           // one link of the tech screen: a private class nested in the widget that draws them (Patches/TechLinkPatch.cs)
+        internal static Type UiPathBuilder              => CachedDerived("UiPathBuilder",       () => FieldOrPropType(TechScreenLink, "PathBuilder"));       // Amplitude.UI.PathBuilder: the struct a link's line is built in
         internal static Type ArrayWithFrame             => Cached("Amplitude.Mercury.Interop.ArrayWithFrame`1");               // DepartmentOfScience.Technologies: the array sits in its Data field
 
         // ---- A5, the STRUCT BATCH (2026-08-19): game structs HAF reaches STRUCTURALLY — as array elements and
@@ -579,8 +581,11 @@ namespace HumankindAssetFramework
             new Dep(QueuedTechnologyConstraint, nameof(QueuedTechnologyConstraint), "ParentTechnologyIndex", "ChildTechnologyIndex"),
             new Dep(TechnologyDefinition, nameof(TechnologyDefinition), "TechnologyPrerequisite", "Name"),
             new Dep(TechnologyPrerequisite, nameof(TechnologyPrerequisite), "TechnologyNames"),
-            new Dep(TechnologyItem, nameof(TechnologyItem), "RefreshTooltips", "TechnologyDefinitionName", "Title", "title", "tooltipTarget"),   // the tech screen's mark (TechRequireAllHint)
+            new Dep(TechnologyItem, nameof(TechnologyItem), "RefreshTooltips", "TechnologyDefinitionName", "Title", "title", "tooltipTarget", "GetLinkableRect"),   // the tech screen's mark (TechRequireAllHint); GetLinkableRect: a card's rectangle for its links (TechLinks)
             new Dep(TechnologyInfo, nameof(TechnologyInfo), "PrerequisiteTechnologyNames"),
+            // the tech screen's links (TechLinkPatch.cs): a link between close cards keeps its elbow - every member its Bind resolves (GetLinkableRect is on the TechnologyItem row above)
+            new Dep(TechScreenLink, nameof(TechScreenLink), "RebuildCurve", "Start", "End", "PathBuilder", "curviness"),
+            new Dep(UiPathBuilder, nameof(UiPathBuilder), "Start", "AbsoluteLineTo", "AbsoluteBezierTo", "End"),
             new Dep(TechItemLabel, nameof(TechItemLabel), "Text"),
             new Dep(TechItemTooltipTarget, nameof(TechItemTooltipTarget), "Description"),
             new Dep(ArrayWithFrame, nameof(ArrayWithFrame), "Data"),

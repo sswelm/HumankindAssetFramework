@@ -942,7 +942,15 @@ The window and the game read, limit and write the file with the same source code
     prefabs (a card 310 x 116, a column step 74, a row step 22), so cards that overlap or line up here are placed the
     same way in the game. Links are routed by the game's own rule: two cards that share some height get one
     horizontal line; otherwise the link leaves the first card's top or bottom edge, turns one rounded elbow and
-    enters the second card's left edge. A card shows the title in upper case, then era, tier and the marks, then
+    enters the second card's left edge. The game stops doing that when the second card starts left of the first
+    card's END (fewer than five columns apart) and draws one slanted line from centre to centre instead. HAF's
+    plugin replaces that line (`[Technologies] TechLinkElbows`, on by default), and the canvas draws what the game
+    then draws: the elbow all the same while the second card starts at least one elbow (40) right of the first
+    card's middle, which is three columns or more; closer than that, with one card above the other, a single
+    vertical line at the middle of the width they share. A technology placed left of its prerequisite gets the same
+    shapes mirrored. Only two cards that overlap keep the line from centre to centre. Without the plugin, or with
+    the switch off, the game draws its slanted lines where this canvas shows an elbow or a vertical line.
+    A card shows the title in upper case, then era, tier and the marks, then
     the internal name. The view opens on the tree's full height at its left end; **Frame All** shows the whole tree.
   - **Artwork.** A card shows its image as the game does, standing out of its right end. A mod's own image is the
     project file the mapper's `TechnologyScreenItemBackground` reference resolves to. One of the game's own is

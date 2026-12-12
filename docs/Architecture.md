@@ -44,6 +44,7 @@ on it. The rule that guards this (and the failure it came from — two confirmed
 | Sandbox.Load hook | `Sandbox.Load` (save-load, possibly off-thread) | **sets** `districtResetPending` + `reloadRearmPending` (volatile) |
 | `FacingPersist` save/load | game save/load (may be off-thread) | reads a main-thread snapshot under `lock`; arms a file for the tick |
 | `Hk_TechRequireAllCheck` / `Hk_TechRequireAllQueue` / `Hk_TechRequireAllRemove` | `DepartmentOfScience` (sim: order processing, turn end) | Reads the game's technologies by reflection. The configured list is published once and shared read-only under the same lifecycle as the simulation bindings. The queue hook writes through the game's `AddTechnologyToQueue` / `MoveTechnologyInQueue` and the queue's constraint list. |
+| `Hk_TechLinkRoute` | `TechnologyScreen_Links.Link.RebuildCurve` (main thread: the tech screen binds a link, sets its curviness, or a card changes size) | Reads the link's two cards and its curviness, writes the link's own path struct through the game's path methods. No shared state beyond the members resolved once. A link the game routes itself, and any failure, runs the game's own code. |
 | `Hk_TechRequireAllMark` | `TechnologyItem.RefreshTooltips` (main thread) | Reads the configured list and the game's current `TechnologyInfo` snapshot. Title and tooltip writes stay on the main thread. |
 
 Everything else — `Plugin.Update`, every `Process*`/`Poll*`/`Tick*`, the pose hook, the district handlers — is

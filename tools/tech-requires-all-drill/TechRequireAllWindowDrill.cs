@@ -421,9 +421,26 @@ public static class TechRequireAllWindowDrill
                     TechTreeWindow.LinkPath(card, new Rect(260, 300, 251, 93.5f), 500, path);
                     Check("link: the radius is cut to the horizontal room too (134.5 here, the vertical is 253.25)",
                           Near(path[1], 125.5f, 212.25f) && Near(path[path.Count - 2], 260, 346.75f), Points(path));
+                    // ---- cards that are close together: the game alone draws centre to centre there; with HAF's plugin
+                    // (Patches/TechLinkPatch.cs, the same TechLinkRules) the link keeps its elbow or runs upright
+                    TechTreeWindow.LinkPath(card, new Rect(240, 300, 251, 93.5f), 12, path);
+                    Check("link, second card overlapping the first one's end (240 < 251) and lower: the elbow all the same, into its left edge",
+                          path.Count == 9 && Near(path[0], 125.5f, 93.5f) && Near(path[1], 125.5f, 334.75f) && Near(path[path.Count - 2], 137.5f, 346.75f) && Near(path[path.Count - 1], 240, 346.75f), Points(path));
                     TechTreeWindow.LinkPath(card, new Rect(100, 300, 251, 93.5f), 12, path);
-                    Check("link, second card not right of the first: centre to centre, as the game draws it",
-                          path.Count == 2 && Near(path[0], 125.5f, 46.75f) && Near(path[1], 225.5f, 346.75f), Points(path));
+                    Check("link, second card starting left of the first one's middle: one vertical line at the middle of the shared width (100..251)",
+                          path.Count == 2 && Near(path[0], 175.5f, 93.5f) && Near(path[1], 175.5f, 300), Points(path));
+                    TechTreeWindow.LinkPath(new Rect(0, 300, 251, 93.5f), new Rect(0, 0, 251, 93.5f), 12, path);
+                    Check("link, second card straight above: vertical, from the top edge to the bottom edge",
+                          path.Count == 2 && Near(path[0], 125.5f, 300) && Near(path[1], 125.5f, 93.5f), Points(path));
+                    TechTreeWindow.LinkPath(card, new Rect(-400, 300, 251, 93.5f), 12, path);
+                    Check("link, second card left of the first and lower: the elbow mirrored, into its right edge",
+                          path.Count == 9 && Near(path[0], 125.5f, 93.5f) && Near(path[1], 125.5f, 334.75f) && Near(path[path.Count - 2], 113.5f, 346.75f) && Near(path[path.Count - 1], -149, 346.75f), Points(path));
+                    TechTreeWindow.LinkPath(card, new Rect(-400, 50, 251, 93.5f), 12, path);
+                    Check("link, second card left of the first at a shared height: level, from the left edge to its right edge",
+                          path.Count == 2 && Near(path[0], 0, 71.75f) && Near(path[1], -149, 71.75f), Points(path));
+                    TechTreeWindow.LinkPath(card, new Rect(100, 50, 251, 93.5f), 12, path);
+                    Check("link, overlapping cards: centre to centre, as the game draws it",
+                          path.Count == 2 && Near(path[0], 125.5f, 46.75f) && Near(path[1], 225.5f, 96.75f), Points(path));
                     // ---- visible / invisible on the game's tech screen (TechnologyDefinition.Visibility)
                     Check("visibility: the tech-screen bit decides (Always and TechnologyScreen show, Never and the popup-only value do not)",
                           TechTreeData.OnTechScreen(-1) && TechTreeData.OnTechScreen(1) && !TechTreeData.OnTechScreen(0) && !TechTreeData.OnTechScreen(2));

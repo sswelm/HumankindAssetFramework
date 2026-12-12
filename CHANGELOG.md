@@ -10,6 +10,30 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Tech screen: a link between two cards that are close together keeps its elbow (2026-12-12).** The game routes
+  a link with one rounded elbow only while the technology's card starts right of the END of its prerequisite's card.
+  Closer than that, fewer than five columns apart with the game's card (310 wide, a column 74), its code logs
+  "Right-to-left links are not handled (yet?)" and draws one straight line from the middle of one card to the middle
+  of the other: a slanted line across the tree (`TechnologyScreen_Links.Link.RebuildCurve`, decompiled).
+  - **The rule** (`editor/TechLinkRules.cs`, one source for the plugin and the Tech Tree window): the game's elbow
+    starts at the MIDDLE of the first card, so it only needs the second card to start one elbow (40) right of that
+    middle: three columns or more. Closer, with one card above the other, the link is one vertical line at the
+    middle of the width the cards share, edge to edge. A technology left of its prerequisite gets the mirrored
+    elbow or level line. Two cards that overlap keep the game's line from centre to centre.
+  - **In the game:** `Hk_TechLinkRoute`, a prefix on the game's private link class, writes that path into the game's
+    own path struct with the game's own methods, so the game draws it with its line, colour and fade. Links the game
+    routes itself run the game's code untouched; any failure hands the link back to the game. Display only, nothing
+    saved. `[Technologies] TechLinkElbows = false` gives the game's lines back.
+  - **In the editor:** the Tech Tree window draws its links by the same rule, so a card dragged within five columns
+    of a prerequisite shows the elbow or the vertical line the game will draw with the plugin.
+  - **Measured:** the saved ENC tree of 2026-12-12 has 334 links, 87 elbows and 247 level lines, and none of them in
+    the game's "not handled" case: the cards had been kept five columns apart. `tools/tech_link_game_drill.sh` runs
+    the hook on the installed game's own `RebuildCurve` on Unity's Mono (31 + 9 checks; .NET Framework cannot compile
+    that method): unhooked, two cards four columns apart get the game's slanted line; hooked, the elbow. Twelve
+    planted faults each failed a named check. The push gate runs it.
+  - **Not verified in the game:** the drills draw no pixel. Not covered: the screen culls a link by its two cards'
+    positions assuming the technology is right of its prerequisite, so a link to a technology placed LEFT of its
+    prerequisite can be hidden while part of it would be on screen, as the game's own line was.
 - **Vehicle Lab: a specular-glossiness texture generates in C# (2026-12-11).** The Bake Tests of 2026-12-09 and
   2026-12-11 failed two recipes on "C# coverage lost": the MiG-21 (12 of its 17 materials) and ship_ee, whose second
   model, the Bomb Ketch's mortar, has two. `BlenderMaterialExport` left any `specularGlossinessTexture` to Blender.
