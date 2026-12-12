@@ -893,9 +893,15 @@ The window and the game read, limit and write the file with the same source code
     label). Same staged values as a drag on the canvas. A coordinate stops at 0, or as low as it already is.
   - **Shift.** A number of columns (6 to start with, one card's step in the tree) and a button under the position: every card whose column is right of the
     selected card's moves by that many columns (negative = to the left), to make room in the tree or to close a
-    gap. The selected card and the cards in its own column stay. Each moved card is a staged position like a
-    drag's, so Save writes them and the opposite number takes the shift back. A shift to the left stops where the
-    nearest card would reach the selected card's column; the line under the button says what was moved.
+    gap. The selected card, the cards in its own column and the cards left of it stay. Each moved card is a staged
+    position like a drag's, so Save writes them. A shift to the left stops where a moving card would run into a card
+    that stays, which is where the two would overlap: fewer than five columns apart on rows fewer than six apart.
+    Cards on rows further apart pass each other, so a moved card can end in the selected card's column or left of
+    it. (Until 2026-12-12 a left shift stopped as soon as the nearest card to the right, on any row, would reach the
+    selected card's column, which in a full tree was at once.) No card goes below column 0. The line under the
+    button says what was moved and, when the move stopped short, which two cards stopped it. **Take it back** under
+    that line moves the cards of the last shift back; the opposite number does the same only while every moved
+    card is still right of the selected card's column.
   - **Title, Description, Image.** At the top of the side strip, staged like a position; the card shows the staged
     title and image at once. Save writes them into the technology's UI mapper: the Title and the Description as the
     text the game shows, the image into the card's and the notification's entries (`TechnologyScreenItemBackground`,
@@ -949,7 +955,9 @@ The window and the game read, limit and write the file with the same source code
     card's middle, which is three columns or more; closer than that, with one card above the other, a single
     vertical line at the middle of the width they share. A technology placed left of its prerequisite gets the same
     shapes mirrored. Only two cards that overlap keep the line from centre to centre. Without the plugin, or with
-    the switch off, the game draws its slanted lines where this canvas shows an elbow or a vertical line.
+    the switch off, the game draws its slanted lines where this canvas shows an elbow or a vertical line: tick
+    **Vanilla links** in the toolbar to see the tree that way (the links as the game alone draws them; unticked,
+    as it draws them with the plugin). The box only changes what is drawn here and is remembered between sessions.
     A card shows the title in upper case, then era, tier and the marks, then
     the internal name. The view opens on the tree's full height at its left end; **Frame All** shows the whole tree.
   - **Artwork.** A card shows its image as the game does, standing out of its right end. A mod's own image is the

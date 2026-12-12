@@ -438,6 +438,13 @@ public static class TechRequireAllWindowDrill
                     TechTreeWindow.LinkPath(card, new Rect(-400, 50, 251, 93.5f), 12, path);
                     Check("link, second card left of the first at a shared height: level, from the left edge to its right edge",
                           path.Count == 2 && Near(path[0], 0, 71.75f) && Near(path[1], -149, 71.75f), Points(path));
+                    // ---- the "Vanilla links" view: the same placements as the game ALONE draws them
+                    TechTreeWindow.LinkPath(card, new Rect(240, 300, 251, 93.5f), 12, path, true);
+                    Check("vanilla link, second card starting left of the first one's end: the game's slanted line from centre to centre",
+                          path.Count == 2 && Near(path[0], 125.5f, 46.75f) && Near(path[1], 365.5f, 346.75f), Points(path));
+                    TechTreeWindow.LinkPath(card, new Rect(360, 200, 251, 93.5f), 12, path, true);
+                    Check("vanilla link, a placement the game routes itself: the same elbow as without the box",
+                          path.Count == 9 && Near(path[0], 125.5f, 93.5f) && Near(path[1], 125.5f, 234.75f) && Near(path[path.Count - 1], 360, 246.75f), Points(path));
                     TechTreeWindow.LinkPath(card, new Rect(100, 50, 251, 93.5f), 12, path);
                     Check("link, overlapping cards: centre to centre, as the game draws it",
                           path.Count == 2 && Near(path[0], 125.5f, 46.75f) && Near(path[1], 225.5f, 96.75f), Points(path));
@@ -661,36 +668,71 @@ public static class TechRequireAllWindowDrill
 
                     // ---- Shift: every card right of one card, moved together (A 0,0 · B 8,-2 · T 16,4 · S 16,9) ----
                     {
-                        int applied; var shiftArgs = new object[] { N(B), 5, 0 };
-                        int moved = (int)typeof(TechTreeWindow).GetMethod("ShiftRightOf", Private).Invoke(viewer, shiftArgs);
+                        int applied; var shiftArgs = new object[] { N(B), 5, 0, null };
+                        var shift = typeof(TechTreeWindow).GetMethod("ShiftRightOf", Private);
+                        int moved = (int)shift.Invoke(viewer, shiftArgs);
                         Check("shift: the cards right of B move 5 columns, B and the card left of it stay",
                               moved == 2 && (int)shiftArgs[2] == 5 && (int)VCall("EffX", N(T)) == 21 && (int)VCall("EffX", N("Technology_S")) == 21 && (int)VCall("EffY", N(T)) == 4
                               && (int)VCall("EffX", N(B)) == 8 && (int)VCall("EffX", N("Technology_A")) == 0 && Staged == 2, "moved " + moved + " staged " + Staged);
-                        shiftArgs = new object[] { N(B), -5, 0 };
-                        typeof(TechTreeWindow).GetMethod("ShiftRightOf", Private).Invoke(viewer, shiftArgs);
+                        shiftArgs = new object[] { N(B), -5, 0, null };
+                        shift.Invoke(viewer, shiftArgs);
                         Check("shift: the opposite number takes it back, nothing staged", (int)VCall("EffX", N(T)) == 16 && (int)VCall("EffX", N("Technology_S")) == 16 && Staged == 0, "staged " + Staged);
-                        shiftArgs = new object[] { N(B), -20, 0 };
-                        typeof(TechTreeWindow).GetMethod("ShiftRightOf", Private).Invoke(viewer, shiftArgs);
+                        // To the left: T (16,4) shares rows with A (0,0) and stops five columns right of it; B (8,-2)
+                        // is six rows from T and eleven from S, so both pass it and end LEFT of the anchor.
+                        shiftArgs = new object[] { N(B), -20, 0, null };
+                        shift.Invoke(viewer, shiftArgs);
                         applied = (int)shiftArgs[2];
-                        Check("shift to the left stops in the column after the anchor's (7 of the 20 asked)", applied == -7 && (int)VCall("EffX", N(T)) == 9 && (int)VCall("EffX", N("Technology_S")) == 9, "applied " + applied);
-                        shiftArgs = new object[] { N(B), 7, 0 };
-                        typeof(TechTreeWindow).GetMethod("ShiftRightOf", Private).Invoke(viewer, shiftArgs);
-                        Check("    and what was applied, reversed, takes it back", Staged == 0 && (int)VCall("EffX", N(T)) == 16, "staged " + Staged);
-                        shiftArgs = new object[] { N(T), 5, 0 };
-                        moved = (int)typeof(TechTreeWindow).GetMethod("ShiftRightOf", Private).Invoke(viewer, shiftArgs);
+                        Check("shift to the left stops where a moving card would run into a card that stays (11 of the 20 asked: T against A)",
+                              applied == -11 && (int)VCall("EffX", N(T)) == 5 && (int)VCall("EffX", N("Technology_S")) == 5 && ((string)shiftArgs[3] ?? "").Contains("would run into"),
+                              "applied " + applied + " stopped: " + shiftArgs[3]);
+                        shiftArgs = new object[] { N(B), 11, 0, null };
+                        moved = (int)shift.Invoke(viewer, shiftArgs);
+                        Check("    the moved cards are left of B now: the opposite number from B finds no card to move", moved == 0 && (int)VCall("EffX", N(T)) == 5, "moved " + moved);
+                        int back = (int)VCall("TakeShiftBack");
+                        Check("    Take it back moves the two cards of that shift to where it found them, nothing staged",
+                              back == 2 && Staged == 0 && (int)VCall("EffX", N(T)) == 16 && (int)VCall("EffX", N("Technology_S")) == 16 && (int)VCall("TakeShiftBack") == 0, "back " + back + " staged " + Staged);
+                        // A card in the NEXT column on rows of its own does not stop a shift (it did: the report of 2026-12-12).
+                        shiftArgs = new object[] { N("Technology_A"), -3, 0, null };
+                        moved = (int)shift.Invoke(viewer, shiftArgs);
+                        Check("shift from A by -3: B (same rows, 8 columns off) comes to 5, T and S follow",
+                              moved == 3 && (int)shiftArgs[2] == -3 && shiftArgs[3] == null && (int)VCall("EffX", N(B)) == 5 && (int)VCall("EffX", N(T)) == 13, "applied " + shiftArgs[2]);
+                        shiftArgs = new object[] { N("Technology_A"), -1, 0, null };
+                        shift.Invoke(viewer, shiftArgs);
+                        Check("    one more: nothing moves, B would overlap A, and the shift before it can still be taken back",
+                              (int)shiftArgs[2] == 0 && ((string)shiftArgs[3] ?? "").Contains("would run into") && (int)VCall("EffX", N(B)) == 5 && VGet<int>("_lastShiftBy") == -3, "applied " + shiftArgs[2] + " stopped: " + shiftArgs[3]);
+                        shiftArgs = new object[] { N("Technology_A"), 3, 0, null };
+                        shift.Invoke(viewer, shiftArgs);
+                        Check("    +3 takes it back while every moved card is still right of A", Staged == 0 && (int)VCall("EffX", N(B)) == 8 && (int)VCall("EffX", N(T)) == 16, "staged " + Staged);
+                        shiftArgs = new object[] { N(T), 5, 0, null };
+                        moved = (int)shift.Invoke(viewer, shiftArgs);
                         Check("shift: a card in the anchor's own column is not right of it", moved == 0 && Staged == 0 && (int)VCall("EffX", N("Technology_S")) == 16);
                         Check("shift: the field starts at 6 columns, one card's step in the tree", TechTreeWindow.DefaultShift == 6 && VGet<int>("_shiftBy") == 6);
                         Check("side strip: its rows are laid out to the strip's width, and it never scrolls sideways",
                               TechTreeWindow.SideContentWidth(300) == 272 && VGet<Vector2>("_sideScroll").x == 0);
-                        Check("shift: the limit as a function",
-                              TechTreeWindow.ShiftLimit(8, new[] { 16, 16 }, -20) == -7 && TechTreeWindow.ShiftLimit(8, new[] { 9, 30 }, -3) == 0 && TechTreeWindow.ShiftLimit(8, new int[0], -3) == 0
-                              && TechTreeWindow.ShiftLimit(8, new[] { 16 }, 5) == 5 && TechTreeWindow.ShiftLimit(8, new[] { 16 }, -4) == -4);
+                        Func<int, int, Vector2Int> at = (x, y) => new Vector2Int(x, y);
+                        int bm, bs;
+                        Check("shift: the clearances are a card's width in columns and its height in rows, rounded up",
+                              TechTreeWindow.SHIFT_CLEAR_COLUMNS == Mathf.CeilToInt(310f / 74f) && TechTreeWindow.SHIFT_CLEAR_ROWS == Mathf.CeilToInt(116f / 22f));
+                        Check("shift limit: to the right, whatever is asked",
+                              TechTreeWindow.ShiftLimit(new[] { at(16, 0) }, new[] { at(8, 0) }, 5, out bm, out bs) == 5 && bm == -1 && bs == -1);
+                        Check("shift limit: stops five columns right of a staying card on its rows, and names the pair",
+                              TechTreeWindow.ShiftLimit(new[] { at(16, 9), at(16, 4) }, new[] { at(8, -2), at(0, 0) }, -20, out bm, out bs) == -11 && bm == 1 && bs == 1, "pair " + bm + "," + bs);
+                        Check("shift limit: a card in the next column, six rows away, does not stop it (it did before 2026-12-12)",
+                              TechTreeWindow.ShiftLimit(new[] { at(9, 6), at(30, 0) }, new[] { at(8, 0) }, -3, out bm, out bs) == -3 && bm == -1);
+                        Check("shift limit: five rows away it does: the cards would overlap",
+                              TechTreeWindow.ShiftLimit(new[] { at(13, 5) }, new[] { at(8, 0) }, -3, out bm, out bs) == 0 && bm == 0 && bs == 0);
+                        Check("shift limit: a pair that overlaps already does not stop the move",
+                              TechTreeWindow.ShiftLimit(new[] { at(10, 0) }, new[] { at(8, 0) }, -1, out bm, out bs) == -1 && bm == -1);
+                        Check("shift limit: no card goes below column 0",
+                              TechTreeWindow.ShiftLimit(new[] { at(2, 50) }, new[] { at(0, 0) }, -5, out bm, out bs) == -2 && bm == 0 && bs == -1, "pair " + bm + "," + bs);
                         Check("shift: what the side strip says about it",
                               TechTreeWindow.ShiftLabel(87, 5) == "Move the 87 cards right of this by 5" && TechTreeWindow.ShiftLabel(0, 5) == "No card is right of this one"
-                              && TechTreeWindow.ShiftNote(87, 5, 5) == "Moved 87 cards 5 columns to the right. Staged: Save writes it, -5 takes it back."
-                              && TechTreeWindow.ShiftNote(2, -20, -7) == "Moved 2 cards 7 columns to the left. Staged: Save writes it, +7 takes it back. (-20 was asked: the nearest card stops in the column after this one.)"
-                              && TechTreeWindow.ShiftNote(1, -3, 0).StartsWith("Nothing moved"),
-                              TechTreeWindow.ShiftNote(2, -20, -7));
+                              && TechTreeWindow.ShiftNote(87, 5, 5) == "Moved 87 cards 5 columns to the right. Staged: Save writes it."
+                              && TechTreeWindow.ShiftNote(2, -20, -11, "'T' would run into 'A'") == "Moved 2 cards 11 columns to the left. Staged: Save writes it. (-20 was asked: 'T' would run into 'A'.)"
+                              && TechTreeWindow.ShiftNote(1, -3, 0, "'B' would run into 'A'") == "Nothing moved: 'B' would run into 'A'."
+                              && TechTreeWindow.ShiftNote(0, -3, 0) == "No card is right of this one."
+                              && TechTreeWindow.TakeBackLabel(2, -11) == "Take it back (2 cards by +11)" && TechTreeWindow.TakeBackLabel(1, 5) == "Take it back (1 card by -5)",
+                              TechTreeWindow.ShiftNote(2, -20, -11, "'T' would run into 'A'") + " | " + TechTreeWindow.TakeBackLabel(2, -11));
                     }
 
                     // the Save line says what the outcome guarantees

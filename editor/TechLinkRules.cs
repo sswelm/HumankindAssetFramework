@@ -104,13 +104,24 @@ namespace HumankindAssetFramework
             else if (end.XMax <= start.XMin)
                 return Level(start.XMin, end.XMax, start, end);                                                   // case 3d
 
-            return new Route                                                                                      // case 3e
-            {
-                GameOwn = true,
-                FromX = start.XMin + (start.XMax - start.XMin) * 0.5f, FromY = start.YMin + (start.YMax - start.YMin) * 0.5f,
-                ToX = end.XMin + (end.XMax - end.XMin) * 0.5f, ToY = end.YMin + (end.YMax - end.YMin) * 0.5f,
-            };
+            return CentreToCentre(start, end);                                                                    // case 3e
         }
+
+        /// <summary>
+        /// What the game ALONE draws, without the plugin's hook (or with [Technologies] TechLinkElbows off): its own
+        /// cases 1 and 2, and for everything else its one straight line from centre to centre (its case 3). The Tech
+        /// Tree window's "Vanilla links" view draws by this.
+        /// </summary>
+        internal static Route GameAlone(Box start, Box end, float curviness) =>
+            GameGivesUp(start, end) ? CentreToCentre(start, end) : Plan(start, end, curviness);
+
+        // The game's line where it gives up: Rect.center to Rect.center.
+        static Route CentreToCentre(Box start, Box end) => new Route
+        {
+            GameOwn = true,
+            FromX = start.XMin + (start.XMax - start.XMin) * 0.5f, FromY = start.YMin + (start.YMax - start.YMin) * 0.5f,
+            ToX = end.XMin + (end.XMax - end.XMin) * 0.5f, ToY = end.YMin + (end.YMax - end.YMin) * 0.5f,
+        };
 
         // One horizontal line at the middle of the height the two cards share (the game's case 2, and its mirror).
         static Route Level(float fromX, float toX, Box start, Box end)
