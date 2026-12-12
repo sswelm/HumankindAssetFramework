@@ -83,7 +83,50 @@ namespace HumankindAssetFramework
         internal const float DefaultIconSize = 0.42f, DefaultSpread = 0.85f, DefaultOutline = 0.02f;
         internal const float MinIconSize = 0.15f, MaxIconSize = 1f, MinSpread = 0.3f, MaxSpread = 1.5f, MaxOutline = 0.08f;
         internal const float DefaultStand = 1f, DefaultBigSize = 0.8f, DefaultNumberSize = 0.4f;
+        /// <summary>Where the Icon size slider ends in both dialogs. The file may hold up to <see cref="MaxIconSize"/>.</summary>
+        internal const float SliderMaxIconSize = 0.7f;
+
+        /// <summary>
+        /// A yield particle's size for an amount, as a share of its largest: the kernel's rule (this file's
+        /// header), 1.6 * (1 - 2^(-1.038741 * |amount|)), without the 1.6. 0.51 for an amount of 1, 0.97 for 5,
+        /// 1 from about 9 up and for a cluster's slot (<see cref="Mark"/>). The game's own icon and HAF's single
+        /// icon are both drawn in a quad of this size.
+        /// </summary>
+        internal static double SizeShare(int amount) => 1.0 - Math.Pow(2.0, -1.038741 * Math.Abs(amount));
         internal const float MinBigSize = 0.3f, MaxBigSize = 1f, MinNumberSize = 0.15f, MaxNumberSize = 0.7f;
+
+        /// <summary>
+        /// The seven sliders back at the values a new <see cref="Settings"/> starts with. The two boxes (Enabled,
+        /// Shader) stay as they are: they say whether, the sliders say how. These are HAF's own values: the game
+        /// draws no clusters, so it has none to give ("Defaults" in both dialogs).
+        /// </summary>
+        internal static void ResetSliders(Settings s)
+        {
+            if (s == null) return;
+            var fresh = new Settings();
+            s.Max = fresh.Max; s.IconSize = fresh.IconSize; s.Spread = fresh.Spread; s.Outline = fresh.Outline;
+            s.Stand = fresh.Stand; s.BigSize = fresh.BigSize; s.NumberSize = fresh.NumberSize;
+        }
+
+        /// <summary>True when <see cref="ResetSliders"/> would change nothing the file holds (four decimals, as it is written).</summary>
+        internal static bool SlidersAtDefault(Settings s)
+        {
+            if (s == null) return true;
+            var fresh = new Settings();
+            return s.Max == fresh.Max && Held(s.IconSize, fresh.IconSize) && Held(s.Spread, fresh.Spread) && Held(s.Outline, fresh.Outline)
+                && Held(s.Stand, fresh.Stand) && Held(s.BigSize, fresh.BigSize) && Held(s.NumberSize, fresh.NumberSize);
+        }
+
+        static bool Held(float a, float b) => Math.Round((double)a, 4) == Math.Round((double)b, 4);
+
+        /// <summary>The starting values in words, for the Defaults button's tooltip in both dialogs: from the values, never typed twice.</summary>
+        internal static string SliderDefaultsText()
+        {
+            var fresh = new Settings();
+            return "Up to " + fresh.Max.ToString(CultureInfo.InvariantCulture) + ", Icon size " + R.Text(fresh.IconSize) + ", Spacing " + R.Text(fresh.Spread)
+                 + ", Dark rim " + R.Text(fresh.Outline) + ", Stand up " + R.Text(fresh.Stand) + ", Single icon size " + R.Text(fresh.BigSize)
+                 + ", Number size " + R.Text(fresh.NumberSize);
+        }
 
         /// <summary>The "clusters" object of the file. A wrong entry is left at its default and named.</summary>
         internal static void Parse(JObject o, Settings s, List<string> problems)

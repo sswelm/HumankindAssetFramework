@@ -53,6 +53,27 @@ Unity project it is opened in.
   icon where you exported it (step 4 above), or nothing to show. **Choose…** copies a PNG into the icon folder under
   the yield's name. That happens at once: the pictures are files of their own, not part of **Save**. In a running
   game press **Read the files again** afterwards.
+- **"% of vanilla" beside a value**, wherever the game has one value of its own to compare with: 100 % is as
+  Humankind draws it. Each single-number row under **Disc and number** has one (an unticked row reads 100 %).
+  The two icon sizes are said against the game's own icon **for the same amount**:
+  - **Single icon size** is one figure, 132 % at HAF's default: the single icon and the game's icon are both
+    drawn in a square the game sizes by the amount, so the figure holds for every amount. It is the icon as
+    painted: where the dark rim holds the icon back, the figure stops rising.
+  - **Icon size** is a span, "71 to 135 % of vanilla" at HAF's defaults. The game draws a larger icon for a
+    larger amount and a cluster icon is the same size on every tile, so it is 71 % of the game's icon for an
+    amount of 5 and 135 % of its icon for an amount of 1. Both icon comparisons use the width actually painted,
+    rounded to whole pixels on HAF's sheet.
+  - The game's icon in both is the one Humankind draws; a changed **Icon size** under **Disc and number** is not
+    counted.
+
+  No percentage: positions and colours (more than one number), the number disc's radius (the game sizes it
+  itself), spacing, the dark rim, **Up to**, **Stand up** and HAF's number size (nothing of the game's to stand
+  beside).
+- **Defaults** under the cluster and shader sliders puts all seven back to HAF's starting values and leaves the
+  two boxes alone. Under **Disc and number**, unticking a row is its reset, and **Game's look** resets them all.
+- **Help on every setting.** Rest the mouse on a name, a box, a button or a part's heading: the help says what the
+  setting does, what it runs from and to, where it starts (HAF's own value, or the game's where the game has
+  one), and what to expect of it.
 - **Three parts that fold**: the pictures, the small amounts with HAF's shader, and the disc and number. Fold the
   pictures away to have the sliders beside their preview.
 - **A preview** of the clusters and of the single icon with its number, for the yield and the ground colour you
@@ -74,7 +95,9 @@ Unity project it is opened in.
   or entered Play mode, and closing the window with unsaved changes asks.
 - **No folder is made where the game's config folder should be.** When that folder is not found the window says
   so, and neither **Save** nor **Choose…** nor **Show** makes one: a folder made here would be saved into as if
-  it were the game's. The Model Factory has the field that says where it is.
+  it were the game's. The Model Factory has the field that says where it is. When that field is changed while
+  the window has unsaved changes, they still belong to the file they were made for: **Save** asks before writing
+  them to the file in the new folder.
 
 What the window holds a value to, what it writes and how it reads a file with a wrong entry are the game's rules
 to the letter: `YieldIconRules.cs`, `YieldClusterRules.cs` and `YieldIconFile.cs` are one source, compiled into the
@@ -151,6 +174,11 @@ the limit are drawn in the clusters' style too, and all of them can stand up.
 | **Dark rim** | `clusters.outline` | 0.02 | A dark line round each icon, as a share of the square, 0 to 0.08. 0 = none |
 
 A value outside its span is held to it, used, and named in the **File** line, as for the looks.
+
+**Defaults**, under the sliders in both dialogs, puts these four and the three of
+[HAF's own shader](#hafs-own-shader) back to the values in the Default column. The two tick boxes stay as they
+are. They are HAF's values: the game draws no clusters, so it has none for them. (For the game's own disc and
+number, a row's own **game** button, or its tick box in the editor, puts the game's value back.)
 
 - **The icons are your pictures and the game's glyphs.** For each yield, the PNG in the icon folder when there is
   one (read from the file, at its own size), else the game's glyph. Change a PNG and press **Read the files
