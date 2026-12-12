@@ -76,7 +76,7 @@ Follow the linked page rather than assuming every axis is a `models[]` field.
 | **Projectiles** | [Projectiles.md](Projectiles.md) — a custom model as a unit's fired munition. | yes |
 | **Formations** | [Formations.md](Formations.md) — how many models a unit fields, and their layout. | data only |
 | **Unit size** | [Unit-Size.md](Unit-Size.md) — how big any unit renders, vanilla included, incl. era scaling. | data only |
-| **Yield icons** | [Yield-Icons.md](Yield-Icons.md) — your own pictures, disc and number for the map's tile yields, small amounts as that many icons, and icons that stand up and face the camera, set in a dialog in the game or in the Unity editor (`Tools ▸ HAF ▸ Yield Icons`). | data only |
+| **Yield icons** | [Yield-Icons.md](Yield-Icons.md) — optional pictures, disc and number adjustments for the map's tile yields, small amounts as clusters, and standing icons with HAF's optional shader (Direct3D 11). Set in the game or in the Unity editor (`Tools ▸ HAF ▸ Yield Icons`), which shows "% of vanilla" where comparable, reset controls, and help for every setting. | settings + optional PNG files; no bake |
 
 ### Ship a pack
 

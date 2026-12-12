@@ -8,8 +8,9 @@ HAF has two halves that talk only through a JSON pack registry: the **Authoring 
 **runtime plugin** (inject, in the game). It is multi-mod by design — the runtime merges asset packs from many mods at once.
 Custom units ride the game's own GPU-instanced renderer, so repeated instances are cheap; cost scales with distinct model *types*, not units on screen.
 
-HAF adds custom content along **seven axes**: units, districts, wonders, pawn props, and projectiles (each injects baked
-assets), plus formations and unit size (data-only retunes of existing units). Animation, audio, and retexturing are
+HAF adds custom content along **eight axes**: units, districts, wonders, pawn props, and projectiles (each injects baked
+assets), plus formations and unit size (data-only retunes of existing units) and the map's tile yield icons (restyled
+from PNG files and settings, no bake). Animation, audio, and retexturing are
 cross-cutting features.
 
 This file is an AI-readable map of the documentation. Every link points to full Markdown and is **directly fetchable** —
@@ -41,7 +42,7 @@ so an agent can crawl the whole doc set from here with no authentication. The hu
 - [docs/Authoring-State-and-Deployment.md](docs/Authoring-State-and-Deployment.md): operational source of truth for Generate rig / Save / Bake / Build / Relaunch boundaries, authoritative versus deployed files, and recovery expectations.
 - [docs/Mod-Editor-Version-XML-Recovery.md](docs/Mod-Editor-Version-XML-Recovery.md): focused recovery for the Mod Editor Application Version `XML document (2, 10)` failure caused by a path in the numeric `Build` field.
 - [docs/Decisions.md](docs/Decisions.md): the ADR log — settled decisions + the *why* (pack ordering, reflection strategy, ownership split, rotation-only animation, testing stance). Read before proposing a change to any of them.
-- [README.md](README.md): project overview — what HAF is, the seven axes, the full feature list, tech stack, and status.
+- [README.md](README.md): project overview — what HAF is, the eight axes, the full feature list, tech stack, and status.
 - [docs/README.md](docs/README.md): the documentation index, grouped by task.
 - [docs/Building.md](docs/Building.md): build the plugin and set up the Blender dependency.
 
@@ -60,6 +61,7 @@ so an agent can crawl the whole doc set from here with no authentication. The hu
 - [docs/Projectiles.md](docs/Projectiles.md): a custom model as a unit's fired munition (Projectile Lab).
 - [docs/Formations.md](docs/Formations.md): how many models a unit fields and how they're arranged (data only, no bake).
 - [docs/Unit-Size.md](docs/Unit-Size.md): resize any unit including vanilla, with era-based scaling (data only, no bake).
+- [docs/Yield-Icons.md](docs/Yield-Icons.md): restyle the map's tile yield icons — optional pictures, small amounts as clusters, standing icons with HAF's optional shader (Direct3D 11), and disc/number adjustments. Set in the game (F8) or in the Unity editor (`Tools ▸ HAF ▸ Yield Icons`), with vanilla percentages where comparable and reset controls. Editor changes require Save and a game launch or Back to saved in F8 (settings and optional PNG files, no bake).
 
 ## Shipping a pack
 - [docs/Multi-Mod.md](docs/Multi-Mod.md): the HAF pack format, the `haf_packs/` drop folder, pack merge and conflict rules, and the load report. Add assets without touching ENC.

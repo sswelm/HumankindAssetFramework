@@ -226,7 +226,13 @@ or cannot write its output stops with an error instead.
   and a larger amount becomes one large icon with its number written over it, in the same style. Direct3D 11 only.
   **In the Unity editor (2026-12-11):** `Tools ▸ HAF ▸ Yield Icons` makes the same settings without the game
   running, with a preview of the clusters and the single icon painted by the code that paints the game's sheet; it
-  writes the game's own `haf_yield_icons.json`.
+  writes the game's own `haf_yield_icons.json`. **Knowing where vanilla is, and getting back (2026-12-12):** the
+  editor window shows percentages against Humankind's own values where comparable ("118 % of vanilla"; an
+  unticked comparable row reads 100 %). Colours, positions and the automatically sized number disc have no
+  percentage. The game's own display can be tweaked a little and restored: unticking a row puts the game's value
+  back, **Game's look** does so for all of them, and **Defaults** (in both dialogs) puts the cluster and shader sliders back to
+  HAF's starting values. Editor resets require **Save**, then **Back to saved** in F8 ▸ Yield icons if the game
+  is running. Every editor setting has mouse-over help with what it does, its range and where it starts.
   Full detail: [Yield-Icons.md](Yield-Icons.md).
 - **Add a model = bake it.** The Factory writes the registry; the plugin picks it up on next launch.
 - **The registry can't be lost.** Atomic writes (no truncation on an interrupted save), a corrupt-file guard (an

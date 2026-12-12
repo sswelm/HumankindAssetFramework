@@ -34,10 +34,12 @@ render/cull cost).
 **Choose your next step:** [install HAF](docs/Installation.md), [bake a first model](docs/Getting-Started.md),
 [find an authoring tool](docs/Editor-Tools.md), or [browse the complete documentation](docs/README.md).
 
-## The seven axes
+## The eight axes
 
-HAF adds custom content in seven places. Five inject custom **assets**; two retune units the game already ships, with no
-bake and nothing to undo but a deleted line. Each is proven in-game with a shipped example.
+HAF adds custom content in eight places. Five inject custom **assets**; three change what the game already ships, with
+no bake and nothing to undo but a deleted line or an unticked box: two retune units, one restyles the map's tile yield
+icons. The first seven are proven in-game with a shipped example; the yield icons were first run in the game in
+December 2026.
 
 | Axis | What it does | Assets? | Deep dive |
 |---|---|---|---|
@@ -48,6 +50,7 @@ bake and nothing to undo but a deleted line. Each is proven in-game with a shipp
 | **Projectiles** | The **munition mesh** a unit fires | bake | [Projectiles](docs/Projectiles.md) |
 | **Formations** | **How many** models a unit fields and **how they're arranged** | data only | [Formations](docs/Formations.md) |
 | **Unit size** | **How big** any unit renders (vanilla included), incl. era-based scaling | data only | [Unit-Size](docs/Unit-Size.md) |
+| **Yield icons** | Restyle the map's **tile yield icons** with optional PNG pictures and disc/number adjustments; show small amounts as clusters (3 food as three food icons). HAF's optional shader lets them **stand up and face the camera** (Direct3D 11). Set in the game (F8) or in the Unity editor, with **vanilla percentages where comparable** and reset controls | settings + optional PNG files; no bake | [Yield-Icons](docs/Yield-Icons.md) |
 
 Formations + unit size together cover both halves of R.E.D.-style rebalancing — count and scale.
 
@@ -57,7 +60,7 @@ Formations + unit size together cover both halves of R.E.D.-style rebalancing �
 custom-WAV movement sound, and a runtime-hot-loaded skin or tint, all from the same JSON registry, no code.
 
 - **Guided authoring:** Unity windows handle models, animation, vehicles, districts, props, projectiles, textures,
-  sounds, formations, and scale. Pickers, previews, validation, and explicit Save/Bake/Build guidance replace manual
+  sounds, formations, scale, and the map's yield icons. Pickers, previews, validation, and explicit Save/Bake/Build guidance replace manual
   registry editing for normal workflows.
 - **Static and animated models:** import GLB, glTF, OBJ, FBX, or `.blend`; bake a static replacement, keep a source rig,
   or generate one for wheels, tracks, rotors, turrets, guns, trails, and ships.
@@ -298,7 +301,7 @@ The full documentation set, grouped by task (get started · author · ship a pac
 - **Project history:** [CHANGELOG.md](CHANGELOG.md) — the dated milestone log and the war stories.
 
 ## Status & roadmap
-HAF is a **working, in-game-proven framework**. All seven axes ship with a verified example, the runtime merges packs from
+HAF is a **working, in-game-proven framework**. Seven of the eight axes ship with a verified example (the yield icons, the newest, were first run in the game in December 2026), the runtime merges packs from
 multiple authors, and the ENC reference pack drives a roster of modern-era units. The plugin is stable, has a unit-test
 suite over its pure-data layer plus an in-game smoke harness, and a full documentation set.
 

@@ -148,6 +148,11 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     it has not been seen in the game. The hover checks set the repaint event's mouse position and read
     `GUI.tooltip`; the delayed tooltip popup has not been inspected with a physical mouse.
   - The guide also says now what #363's last review fix does: Save asks after the config folder was changed.
+  - **The main page did not name the yield icons at all** (the user, after the merge: "you forgot to update the
+    wiki with the new capability ... I was referring to the main page"). `README.md` listed seven axes and none of
+    the four yield icon PRs had added an eighth; it does now, and so does `llms.txt`. The capability list and the
+    docs index name the reset, the percentages and the help, the guide's overview table has a row for them, and the
+    guide has a how-to, "Tweak Humankind's own display, and get back", with a table of what each reset puts back.
 - **The yield icons can be set in the Unity editor: `Tools > HAF > Yield Icons` (2026-12-11).** Asked for after
   the three steps below had run in the game: a dialog in the editor to configure them, without the game running.
   - **What it is.** One window with every setting of the three steps: the restyle box and a picture per yield
