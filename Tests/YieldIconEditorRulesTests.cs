@@ -353,6 +353,117 @@ namespace HumankindAssetFramework.Tests
             Assert.Contains("no config folder", v);
         }
 
+        // ---- "of vanilla" ----
+
+        // Quoted, then worked out: the game's icon pass draws its cell in a window "_IconSize" wide (0.076 of the
+        // sheet, the look table's value for the game) where a cell is 128 px of 1024 (0.125); a cluster's cell
+        // fills the same quad. So the game's picture takes 0.076 / 0.125 = 0.608 of the square a cluster is drawn in.
+        // The guide gives the same in its own units: the square 1.6 wide, the game's icon 0.97 at its largest.
+        [Fact]
+        public void The_games_own_icon_takes_six_tenths_of_the_square_a_cluster_is_drawn_in()
+        {
+            Assert.Equal(0.125f, E.GameCellShare);
+            Assert.Equal(0.076f / 0.125f, E.GameIconShare(), 5);
+            Assert.Equal(0.97, 1.6 * E.GameIconShare(), 2);      // the guide's two figures
+        }
+
+        [Theory]
+        [InlineData(0.42f, "69 % of vanilla")]     // a cluster's icon at HAF's default: 0.67 of the game's 0.97
+        [InlineData(0.8f, "132 % of vanilla")]     // the single icon at HAF's default
+        [InlineData(0.608f, "100 % of vanilla")]   // as wide as the game's own
+        [InlineData(0.304f, "50 % of vanilla")]    // the game's icon for an amount of 1 is about this
+        public void A_cluster_icons_size_is_said_against_the_games_own_icon(float share, string expected)
+            => Assert.Equal(expected, E.Percent(share, E.GameIconShare()));
+
+        [Theory]
+        [InlineData(0.076f, 0.076f, "100 % of vanilla")]   // an unticked row: the game's own value
+        [InlineData(0.09f, 0.076f, "118 % of vanilla")]
+        [InlineData(0.038f, 0.076f, "50 % of vanilla")]
+        [InlineData(0f, 1.2f, "0 % of vanilla")]           // number size 0: the digits are gone
+        [InlineData(0.5f, -1f, "")]                        // the game's "sized to the number" has nothing to compare with
+        [InlineData(0.5f, 0f, "")]
+        [InlineData(float.NaN, 1f, "")]
+        [InlineData(1f, float.NaN, "")]
+        public void A_value_is_said_against_the_games_own_where_the_game_has_one(float value, float vanilla, string expected)
+            => Assert.Equal(expected, E.Percent(value, vanilla));
+
+        // every number row of "Disc and number" has a game value above zero, but one: its percentage is blank, not a guess
+        [Fact]
+        public void Only_the_number_discs_radius_has_no_vanilla_value_to_compare_with()
+        {
+            var blank = new System.Collections.Generic.List<string>();
+            foreach (var look in R.Looks)
+                if (look.Kind == R.Kind.Number && E.Percent(look.Bundle[0], look.Bundle[0]) != "100 % of vanilla") blank.Add(look.Key);
+            Assert.Equal(new[] { "numberDiscRadius" }, blank);
+        }
+
+        // ---- the mouse-over help: every setting has one ----
+
+        [Fact]
+        public void Every_control_of_the_window_has_a_help_text_of_its_own()
+        {
+            var all = YieldIconEditorHelp.All();
+            // the restyle box; the pictures' part with its folder field, two buttons and the folder line; per yield its
+            // name, Choose and its preview button; Read again and Detail; the clusters' part, box and four sliders; the
+            // shader's box and three sliders; the percentage and Defaults; Preview, Ground and Amount; the disc and
+            // number part and its twelve rows; Save, Reload and Game's look
+            Assert.Equal(1 + 5 + 3 * K.Yields + 2 + 6 + 4 + 2 + 3 + 1 + R.Looks.Length + 3, all.Count);
+            var controls = new System.Collections.Generic.HashSet<string>();
+            var texts = new System.Collections.Generic.HashSet<string>();
+            foreach (var entry in all)
+            {
+                Assert.True(controls.Add(entry.Key), entry.Key + " is listed twice");
+                Assert.True(entry.Value != null && entry.Value.Trim().Length >= 60, entry.Key + " has no help worth the name: \"" + entry.Value + "\"");
+                Assert.True(entry.Value.TrimEnd().EndsWith(".") || entry.Value.TrimEnd().EndsWith(")"), entry.Key + ": the help stops in the middle of a sentence");
+                Assert.True(texts.Add(entry.Value), entry.Key + " has another control's help word for word");
+                Assert.DoesNotContain("  ", entry.Value);
+            }
+        }
+
+        // What a slider runs from and to and where it starts: the figures of the guide's tables (docs/Yield-Icons.md),
+        // written out here. The help builds them from the rules' numbers, so a changed limit shows here first.
+        [Theory]
+        [InlineData("Up to", "1 to 5", "HAF starts at 5")]
+        [InlineData("Icon size", "from 0.15 to 0.7 (the file may hold up to 1)", "HAF starts at 0.42")]
+        [InlineData("Spacing", "0.3 to 1.5", "HAF starts at 0.85")]
+        [InlineData("Dark rim", "up to 0.08", "HAF starts at 0.02")]
+        [InlineData("Stand up", "0 to 1", "HAF starts at 1")]
+        [InlineData("Single icon size", "0.3 to 1", "HAF starts at 0.8")]
+        [InlineData("Number size", "0.15 to 0.7", "HAF starts at 0.4")]
+        public void A_sliders_help_says_what_it_runs_from_and_to_and_where_it_starts(string control, string span, string start)
+        {
+            string help = YieldIconEditorHelp.All().Find(e => e.Key == control).Value;
+            Assert.Contains(span, help);
+            Assert.Contains(start, help);
+        }
+
+        [Theory]
+        [InlineData("iconSize", "The game's own value: 0.076.", "from 0.01 to 0.125", "_IconSize")]
+        [InlineData("numberPosition", "The game's own value: 2.27, 0.33.", "from -2 to 5", "_NumberPosition")]
+        [InlineData("discColour", "The game's own value: 0.196, 0.196, 0.196, 1.", "each 0 to 1", "_DiscInteriorColor")]
+        [InlineData("numberDiscRadius", "The game's own value: -1.", "from -1 to 1", "_NumberDiscRadius")]
+        public void A_disc_and_number_rows_help_gives_the_games_own_value_and_the_span(string key, string game, string span, string property)
+        {
+            var def = R.Looks[R.LookIndex(key)];
+            string help = YieldIconEditorHelp.Look(def);
+            Assert.StartsWith(def.Hint, help);          // what the row does, in the rules' own words
+            Assert.Contains(game, help);
+            Assert.Contains(span, help);
+            Assert.Contains(property, help);
+            Assert.Contains("Unticked = the game's own value", help);
+        }
+
+        [Fact]
+        public void A_yields_help_names_its_two_file_names()
+        {
+            Assert.Contains("PublicOrder.png", YieldIconEditorHelp.Yield(5));
+            Assert.Contains("FIMS_PublicOrder_2_2048.png", YieldIconEditorHelp.Yield(5));
+            Assert.Contains("Stability", YieldIconEditorHelp.Yield(5));      // the dialog's name of the yield
+            Assert.Contains("PublicOrder.png", YieldIconEditorHelp.Choose(5));
+            Assert.Equal("", YieldIconEditorHelp.Yield(7)); Assert.Equal("", YieldIconEditorHelp.Choose(-1)); Assert.Equal("", YieldIconEditorHelp.PreviewYield(7));
+            Assert.Equal("", YieldIconEditorHelp.Look(null));
+        }
+
         // ---- the preview's squares in a narrow window ----
 
         [Theory]

@@ -5,6 +5,12 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Yield Icons: Defaults and "% of vanilla"** (2026-12-12). A **Defaults** button under the cluster and shader
+  sliders puts the seven of them back to HAF's starting values (the two boxes stay). Beside each value the game has
+  one of its own for, the window says what it is against the game's: "118 % of vanilla". The two icon sizes are
+  said against the game's own icon at its largest. Every setting, button and heading has a mouse-over help: what
+  it does, its range, where it starts.
+
 - **Yield Icons review fixes:** changing the game's config folder asks before saving unsaved settings to the new
   target, including after a script reload and when both files have identical bytes. A drive root picked with
   **Browse…** keeps its separator and remains an absolute path.

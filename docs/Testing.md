@@ -214,10 +214,12 @@ cache being cleared on reload), and nine defects planted after those checks were
 a turn-180 save. Removing and dragging in the queue, the AI and multiplayer still need live game coverage
 (Review-Backlog, "Tech Requires All").
 
-**Yield icons, small amounts as icons (2026-12-10):** `YieldClusterRulesTests` (69 cases) holds the pure rules:
+**Yield icons, small amounts as icons (2026-12-10):** `YieldClusterRulesTests` (79 cases) holds the pure rules:
 the recode of a packed tile (expectations written from the game's own packing, not from the rule), the cell layout
 of the cluster sheet, where the icons sit (the rim included), the pixel work (the rim's shape against a plain
-reference), which file is which yield's picture, and the `clusters` object of the file.
+reference), which file is which yield's picture, the `clusters` object of the file, and **Defaults** (the seven
+sliders back at the guide's figures, each one alone seen as moved, the two boxes left, nothing to put back for a
+change smaller than the file holds).
 `bash tools/yield_cluster_drill.sh` runs the game side against the **installed game's own assemblies** (the push
 gate's step *yield cluster game drill*, after the TechRequireAll drill on the same lane). It runs **twice, on .NET
 Framework and on Unity's 64-bit Mono**, the game's runtime, entered through `tools/deploy-drill/MonoHost.cs`; each
@@ -339,18 +341,21 @@ compiled into the plugin (linked) and into the editor package, so there is no se
 What holds that: three cases of `YieldIconEditorRulesTests` fail when a rule file is copied back to `Patches/`,
 loses its `.meta` or its link in the plugin's project; the push's *editor scripts compile (Roslyn)* step compiles
 the three files the editor's way (C# 9, Unity's references) and `dotnet build` the plugin's way.
-`YieldIconEditorRulesTests` (48 cases) holds the window's pure half: which file is a yield's picture (the
+`YieldIconEditorRulesTests` (75 cases) holds the window's pure half: which file is a yield's picture (the
 game's own matching, the game's exported icon for a yield without one), the icon folder rule the game and the
 editor now share (including a picked drive root, which must stay absolute), the preview's cells cut from
 `PaintSheet`'s sheet pixel for pixel, the number laid over the
 single icon (its place worked out in the test from `NumberPlace`, the shader's own inputs, for one, two and three
 digits at three sizes; the order of the digits), the file's version (bytes, not dates; unreadable is neither
 absent nor any readable file; the version of a text is the version of the file Save leaves for it, also for text
-that is not ASCII), and that every preview square fits a narrow row. `YieldIconStyleFileTests` holds the game's
+that is not ASCII), "% of vanilla" (the game's icon as 0.608 of a cluster's square, worked out in the test from
+the game's icon size and cell and held against the guide's 0.97 of 1.6; blank where the game has no value), the
+mouse-over help (no control without one, 60 in all; each slider's range and start and each row's game value as
+the guide gives them), and that every preview square fits a narrow row. `YieldIconStyleFileTests` holds the game's
 side of the two writers: a file saved elsewhere since the game's dialog read it is kept as `.bak` by the game's
 Save, and the game's own Save is not "elsewhere" at the next one.
 `bash tools/yield_icons_editor_unity_drill.sh` drives the **real window in a temporary Unity 2021.3 project**
-(hidden, with graphics, about half a minute, 46 checks, not in the push gate): the window's own methods are
+(hidden, with graphics, about half a minute, 50 checks, not in the push gate): the window's own methods are
 called and its `OnGUI` is drawn between the steps. The game's config folder is a temp folder through the window's
 seam. Every file the window saves is read back by the **plugin's build** of the rules, loaded from the plugin DLL
 beside it, and must give the settings the window held. Also: nothing is written by opening; the preview is painted

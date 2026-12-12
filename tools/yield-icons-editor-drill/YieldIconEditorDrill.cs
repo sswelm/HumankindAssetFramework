@@ -354,6 +354,28 @@ public static class YieldIconEditorDrill
                     window.Reload();
                     break;
                 }
+                case 16:
+                {
+                    // Defaults: the seven sliders back at HAF's starting values, the two boxes left alone
+                    window.Reload();
+                    var k = window.live.Clusters;
+                    k.Enabled = true; k.Shader = true; k.Max = 2; k.IconSize = 0.6f; k.Spread = 1.3f; k.Outline = 0.07f; k.Stand = 0.25f; k.BigSize = 0.5f; k.NumberSize = 0.6f;
+                    Check("defaults: moved sliders are saved as moved", window.Save() && PluginReads(FilePath).Contains("\"spread\": 1.3") && PluginReads(FilePath).Contains("\"max\": 2"), window.status);
+                    window.ResetClusterSliders();
+                    k = window.live.Clusters;
+                    Check("defaults: the seven sliders are HAF's starting values, the two boxes stay, and it is unsaved until Save",
+                          k.Enabled && k.Shader && k.Max == 5 && k.IconSize == 0.42f && k.Spread == 0.85f && k.Outline == 0.02f && k.Stand == 1f && k.BigSize == 0.8f && k.NumberSize == 0.4f
+                          && window.Dirty && PluginReads(FilePath).Contains("\"spread\": 1.3"), window.status);
+                    break;   // the window is drawn with the reset values before the next step
+                }
+                case 17:
+                {
+                    string wrote = EditorWrites();
+                    Check("defaults: saved, the plugin's build reads the starting values with the boxes ticked",
+                          window.Save() && PluginReads(FilePath) == wrote && wrote.Contains("\"spread\": 0.85") && wrote.Contains("\"max\": 5") && wrote.Contains("\"shader\": true"), wrote);
+                    Check("defaults: the preview is painted for them (five clusters and the single icon)", window.PaintPreview() && window.PreviewCount == 6, window.PreviewCount + " cells");
+                    break;
+                }
                 default:
                     Check("no error or exception was logged while the window drew", errors.Count == 0, string.Join(" | ", errors));
                     EditorApplication.update -= Step; window.Close(); Finish(null);

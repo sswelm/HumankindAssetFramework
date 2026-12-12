@@ -144,6 +144,15 @@ namespace HumankindAssetFramework
             if (Moved(big, c.BigSize, K.MinBigSize, K.MaxBigSize)) { c.BigSize = big; YieldIconStyle.Changed(); }
             float number = ClusterSlider("Number size", "Height of the digits written over that icon, as a share of the square.", c.NumberSize, K.MinNumberSize, K.MaxNumberSize, R.Text(c.NumberSize));
             if (Moved(number, c.NumberSize, K.MinNumberSize, K.MaxNumberSize)) { c.NumberSize = number; YieldIconStyle.Changed(); }
+            // The game draws no clusters, so it has no values for these sliders to go back to: HAF's own starting
+            // values. The button is drawn in every pass (greyed when there is nothing to put back).
+            GUI.enabled = wasEnabled && !K.SlidersAtDefault(c);
+            using (new GUILayout.HorizontalScope())
+            {
+                GUILayout.FlexibleSpace();
+                if (GUILayout.Button(new GUIContent("Defaults", "Puts the seven sliders of this part back to HAF's starting values: " + K.SliderDefaultsText() + ". The two boxes stay. The game has no values for them: it draws no clusters."), GUILayout.Width(80)))
+                { K.ResetSliders(c); YieldIconStyle.Changed(); }
+            }
             GUI.enabled = wasEnabled;
         }
 

@@ -17,6 +17,7 @@ using HumankindAssetFramework;
 using UnityEditor;
 using UnityEngine;
 using E = YieldIconEditorRules;
+using H = YieldIconEditorHelp;
 using K = HumankindAssetFramework.YieldClusterRules;
 using R = HumankindAssetFramework.YieldIconRules;
 
@@ -64,7 +65,7 @@ public class YieldIconEditorWindow : EditorWindow
     {
         new Color(0.42f, 0.56f, 0.22f), new Color(0.80f, 0.66f, 0.36f), new Color(0.93f, 0.94f, 0.96f), new Color(0.16f, 0.17f, 0.20f),
     };
-    static readonly string[] ScaleNames = { "1x", "2x" };
+    static GUIContent[] scaleNames, groundNames;
 
     [MenuItem("Tools/HAF/Yield Icons")]
     static void Open() => GetWindow<YieldIconEditorWindow>("Yield Icons").minSize = new Vector2(560, 480);
@@ -340,7 +341,7 @@ public class YieldIconEditorWindow : EditorWindow
             EditorGUILayout.HelpBox((E.SamePath(FilePath, readPath) ? R.FileName + " changed on disk since this window read it (saved in the game, or edited by hand)."
                 : "The game's config folder changed. These settings were edited for " + readPath + ".") + " Reload shows the current file and drops the changes here; Save asks before writing to it.", MessageType.Warning);
 
-        bool on = EditorGUILayout.ToggleLeft(new GUIContent("Restyle the tile yield icons", "Off = the game's own look. Nothing of HAF stays on the game's materials."), live.Enabled);
+        bool on = EditorGUILayout.ToggleLeft(new GUIContent("Restyle the tile yield icons", H.Restyle), live.Enabled);
         if (on != live.Enabled) live.Enabled = on;
 
         scroll = EditorGUILayout.BeginScrollView(scroll);
@@ -352,11 +353,11 @@ public class YieldIconEditorWindow : EditorWindow
         EditorGUILayout.BeginHorizontal();
         bool save;
         using (new EditorGUI.DisabledScope(!Dirty && !changedOutside))
-            save = GUILayout.Button(Dirty ? "Save *" : "Save", GUILayout.Width(110));
-        if (GUILayout.Button(new GUIContent("Reload", "Read the file and the pictures again. Unsaved changes are asked about first."), GUILayout.Width(70))
+            save = GUILayout.Button(new GUIContent(Dirty ? "Save *" : "Save", H.Save), GUILayout.Width(110));
+        if (GUILayout.Button(new GUIContent("Reload", H.Reload), GUILayout.Width(70))
             && (!Dirty || EditorUtility.DisplayDialog("Reload", "Discard the unsaved changes?", "Discard", "Cancel")))
         { Reload(); status = "Read again."; }
-        if (GUILayout.Button(new GUIContent("Game's look", "Takes out every value under Disc and number. The pictures, the boxes and the icon settings stay."), GUILayout.Width(100)))
+        if (GUILayout.Button(new GUIContent("Game's look", H.GamesLook), GUILayout.Width(100)))
             live.Look.Clear();
         GUILayout.FlexibleSpace();
         EditorGUILayout.EndHorizontal();
@@ -368,26 +369,26 @@ public class YieldIconEditorWindow : EditorWindow
     bool showPictures = true, showClusters = true, showLook;
     static GUIStyle foldStyle;
 
-    static bool Fold(bool open, string title)
+    static bool Fold(bool open, string title, string help)
     {
         if (foldStyle == null) foldStyle = new GUIStyle(EditorStyles.foldout) { fontStyle = FontStyle.Bold };
         EditorGUILayout.Space();
-        return EditorGUILayout.Foldout(open, title, true, foldStyle);
+        return EditorGUILayout.Foldout(open, new GUIContent(title, help), true, foldStyle);
     }
 
     void PictureRows()
     {
-        showPictures = Fold(showPictures, "Icon pictures");
+        showPictures = Fold(showPictures, "Icon pictures", H.PicturesPart);
         if (!showPictures) return;
         EditorGUILayout.BeginHorizontal();
-        string folder = EditorGUILayout.DelayedTextField(new GUIContent("Icon folder", "Blank = haf_yield_icons in the game's BepInEx/config. A relative path is taken from that config folder."), live.IconFolder ?? "");
-        if (GUILayout.Button("Browse…", GUILayout.Width(70)))
+        string folder = EditorGUILayout.DelayedTextField(new GUIContent("Icon folder", H.IconFolder), live.IconFolder ?? "");
+        if (GUILayout.Button(new GUIContent("Browse…", H.Browse), GUILayout.Width(70)))
         {
             string picked = EditorUtility.OpenFolderPanel("The folder with the yield pictures", IconFolder, "");
             // the field may still be in edit mode: left there, it would put its old text back when it loses focus
             if (!string.IsNullOrEmpty(picked)) { GUI.FocusControl(null); folder = E.FolderSetting(ConfigDir, picked); }
         }
-        if (GUILayout.Button(new GUIContent("Show", "Open the folder in the file explorer."), GUILayout.Width(50)))
+        if (GUILayout.Button(new GUIContent("Show", H.Show), GUILayout.Width(50)))
         {
             try
             {
@@ -400,7 +401,7 @@ public class YieldIconEditorWindow : EditorWindow
         folder = (folder ?? "").Trim();
         if (folder != (live.IconFolder ?? "")) { live.IconFolder = folder; ReadPictures(); }
         else if (IconFolder != picturesFolder) ReadPictures();
-        EditorGUILayout.LabelField(new GUIContent(IconFolder, IconFolder + "\n\nOne PNG per yield, square, 128 px or larger, transparent round the picture. A yield without a file keeps the game's icon."), EditorStyles.miniLabel);
+        EditorGUILayout.LabelField(new GUIContent(IconFolder, H.FolderInUse(IconFolder)), EditorStyles.miniLabel);
 
         for (int t = 0; t < K.Yields; t++)
         {
@@ -412,18 +413,19 @@ public class YieldIconEditorWindow : EditorWindow
             string line = p.Path == null ? "the game's icon (not shown here: export the game's icons once, in F8 > Yield icons)"
                         : p.Game ? "the game's icon, as exported to " + E.GameFolder + "/" + Path.GetFileName(p.Path)
                         : Path.GetFileName(p.Path) + "  " + notes[t];
-            GUILayout.Label(E.Label(t), EditorStyles.boldLabel, GUILayout.Width(74), GUILayout.Height(26));
-            GUILayout.Label(new GUIContent(line, line), EditorStyles.wordWrappedMiniLabel, GUILayout.Height(26));
-            if (GUILayout.Button(new GUIContent("Choose…", "Copies a PNG into the icon folder as " + K.TypeNames[t] + ".png. At once: the pictures are not part of Save."), GUILayout.Width(70)))
+            GUILayout.Label(new GUIContent(E.Label(t), H.Yield(t)), EditorStyles.boldLabel, GUILayout.Width(74), GUILayout.Height(26));
+            GUILayout.Label(new GUIContent(line, line + "\n\n" + H.Yield(t)), EditorStyles.wordWrappedMiniLabel, GUILayout.Height(26));
+            if (GUILayout.Button(new GUIContent("Choose…", H.Choose(t)), GUILayout.Width(70)))
                 ChoosePicture(t);
             EditorGUILayout.EndHorizontal();
         }
 
         EditorGUILayout.BeginHorizontal();
-        if (GUILayout.Button(new GUIContent("Read the files again", "After a PNG was changed or added outside this window."), GUILayout.Width(150))) { ReadPictures(); status = "Pictures read again."; }
+        if (GUILayout.Button(new GUIContent("Read the files again", H.ReadAgain), GUILayout.Width(150))) { ReadPictures(); status = "Pictures read again."; }
         GUILayout.FlexibleSpace();
-        GUILayout.Label(new GUIContent("Detail", "2x = 256 px a cell on the game's own sheet. It shows only with the camera close to the ground."), GUILayout.Width(40));
-        int scale = GUILayout.Toolbar(live.SheetScale == 2 ? 1 : 0, ScaleNames, GUILayout.Width(80)) == 1 ? 2 : 1;
+        GUILayout.Label(new GUIContent("Detail", H.Detail), GUILayout.Width(40));
+        if (scaleNames == null) scaleNames = new[] { new GUIContent("1x", H.Detail), new GUIContent("2x", H.Detail) };
+        int scale = GUILayout.Toolbar(live.SheetScale == 2 ? 1 : 0, scaleNames, GUILayout.Width(80)) == 1 ? 2 : 1;
         if (scale != live.SheetScale) live.SheetScale = scale;
         EditorGUILayout.EndHorizontal();
     }
@@ -442,48 +444,65 @@ public class YieldIconEditorWindow : EditorWindow
     void ClusterRows()
     {
         var c = live.Clusters;
-        showClusters = Fold(showClusters, "Small amounts as icons");
+        showClusters = Fold(showClusters, "Small amounts as icons", H.ClustersPart);
         if (!showClusters) return;
         using (new EditorGUI.DisabledScope(!live.Enabled))
         {
-            c.Enabled = EditorGUILayout.ToggleLeft(new GUIContent("Show an amount of 1 to " + c.Max + " as that many icons, without a number",
-                "Three food = three food icons. A larger amount keeps the one icon with its number. Works while the restyle box at the top is ticked."), c.Enabled);
+            c.Enabled = EditorGUILayout.ToggleLeft(new GUIContent("Show an amount of 1 to " + c.Max + " as that many icons, without a number", H.ClusterBox), c.Enabled);
             using (new EditorGUI.DisabledScope(!c.Enabled))
             {
-                c.Max = EditorGUILayout.IntSlider(new GUIContent("Up to", "The largest amount drawn as icons. 5 is the most: six icons in one place are too small to count."), Mathf.Clamp(c.Max, 1, K.MaxCount), 1, K.MaxCount);
-                c.IconSize = Slide("Icon size", "Width of one icon, as a share of the cluster's own square. The file may hold up to 1.", c.IconSize, K.MinIconSize, 0.7f);
-                c.Spread = Slide("Spacing", "Distance between two neighbours, in icon widths. Under 1 they overlap. Icons that would leave the square are drawn closer together.", c.Spread, K.MinSpread, K.MaxSpread);
-                c.Outline = Slide("Dark rim", "A dark line round each icon, so it reads on bright ground without the disc. 0 = none.", c.Outline, 0f, K.MaxOutline);
+                EditorGUILayout.BeginHorizontal();
+                c.Max = EditorGUILayout.IntSlider(new GUIContent("Up to", H.UpTo), Mathf.Clamp(c.Max, 1, K.MaxCount), 1, K.MaxCount);
+                GUILayout.Label("", EditorStyles.miniLabel, GUILayout.Width(AfterWidth));
+                EditorGUILayout.EndHorizontal();
+                // Against the game's own icon: 100 % is as wide as the game draws a yield's icon at its largest.
+                c.IconSize = Slide("Icon size", H.IconSize, c.IconSize, K.MinIconSize, 0.7f, E.Percent(c.IconSize, E.GameIconShare()), H.AgainstTheGamesIcon);
+                c.Spread = Slide("Spacing", H.Spacing, c.Spread, K.MinSpread, K.MaxSpread);
+                c.Outline = Slide("Dark rim", H.DarkRim, c.Outline, 0f, K.MaxOutline);
 
                 EditorGUILayout.Space();
-                c.Shader = EditorGUILayout.ToggleLeft(new GUIContent("Draw them with HAF's own shader: standing icons, and a larger amount as one icon with its number",
-                    "HAF's shader takes the place of the game's on these icons. They can stand up and face the camera, their edges are not darkened, and an amount above \"Up to\" is drawn the same way: one large icon with the number written over it. Losses and the district placement preview stay the game's."), c.Shader);
+                c.Shader = EditorGUILayout.ToggleLeft(new GUIContent("Draw them with HAF's own shader: standing icons, and a larger amount as one icon with its number", H.ShaderBox), c.Shader);
                 using (new EditorGUI.DisabledScope(!c.Shader))
                 {
-                    c.Stand = Slide("Stand up", "0 = the icons lie on the ground as the game lays them. Above 0 they turn to the camera: leaning back at first, standing and facing you at 1. Not shown in the preview below: it shows each icon face on.", c.Stand, 0f, 1f);
-                    c.BigSize = Slide("Single icon size", "Width of the one icon of a larger amount, as a share of the same square the clusters are drawn in.", c.BigSize, K.MinBigSize, K.MaxBigSize);
-                    c.NumberSize = Slide("Number size", "Height of the digits written over that icon, as a share of the square.", c.NumberSize, K.MinNumberSize, K.MaxNumberSize);
+                    c.Stand = Slide("Stand up", H.StandUp, c.Stand, 0f, 1f);
+                    c.BigSize = Slide("Single icon size", H.SingleIconSize, c.BigSize, K.MinBigSize, K.MaxBigSize, E.Percent(c.BigSize, E.GameIconShare()), H.AgainstTheGamesIcon);
+                    c.NumberSize = Slide("Number size", H.NumberSize, c.NumberSize, K.MinNumberSize, K.MaxNumberSize);
                 }
             }
+            // The game draws no clusters, so it has no values for these sliders to go back to: HAF's own starting values.
+            EditorGUILayout.BeginHorizontal();
+            GUILayout.FlexibleSpace();
+            using (new EditorGUI.DisabledScope(K.SlidersAtDefault(c)))
+                if (GUILayout.Button(new GUIContent("Defaults", H.Defaults), GUILayout.Width(80)))
+                    ResetClusterSliders();
+            EditorGUILayout.EndHorizontal();
         }
         PreviewRows(c);
+    }
+
+    /// <summary>The sliders of "Small amounts as icons" back at HAF's starting values; the two boxes stay. Not saved until Save.</summary>
+    internal void ResetClusterSliders()
+    {
+        K.ResetSliders(live.Clusters);
+        status = "The sliders are back at HAF's starting values (" + K.SliderDefaultsText() + ")." + (Dirty ? " Not saved yet." : "");
     }
 
     void PreviewRows(K.Settings c)
     {
         EditorGUILayout.Space();
-        EditorGUILayout.LabelField(new GUIContent("Preview", "Each square is one cell of the sheet the game paints for these settings and pictures, painted here by the same code and shown face on. Where and how large a cell lands on the map is the game's."), EditorStyles.miniBoldLabel);
+        EditorGUILayout.LabelField(new GUIContent("Preview", H.Preview), EditorStyles.miniBoldLabel);
         EditorGUILayout.BeginHorizontal();
-        if (yieldNames == null) { yieldNames = new string[K.Yields]; for (int t = 0; t < K.Yields; t++) yieldNames[t] = E.Label(t); }
+        if (yieldNames == null) { yieldNames = new GUIContent[K.Yields]; for (int t = 0; t < K.Yields; t++) yieldNames[t] = new GUIContent(E.Label(t), H.PreviewYield(t)); }
         previewYield = GUILayout.Toolbar(Mathf.Clamp(previewYield, 0, K.Yields - 1), yieldNames, EditorStyles.miniButton);
         EditorGUILayout.EndHorizontal();
         EditorGUILayout.BeginHorizontal();
-        GUILayout.Label("Ground", GUILayout.Width(50));
-        ground = GUILayout.Toolbar(Mathf.Clamp(ground, 0, GroundNames.Length - 1), GroundNames, EditorStyles.miniButton, GUILayout.Width(220));
+        GUILayout.Label(new GUIContent("Ground", H.Ground), GUILayout.Width(50));
+        if (groundNames == null) { groundNames = new GUIContent[GroundNames.Length]; for (int g = 0; g < GroundNames.Length; g++) groundNames[g] = new GUIContent(GroundNames[g], H.Ground); }
+        ground = GUILayout.Toolbar(Mathf.Clamp(ground, 0, GroundNames.Length - 1), groundNames, EditorStyles.miniButton, GUILayout.Width(220));
         GUILayout.FlexibleSpace();
         using (new EditorGUI.DisabledScope(!c.Shader))
         {
-            GUILayout.Label(new GUIContent("Amount", "The larger amount written over the single icon: above \"Up to\" (a smaller one is a cluster), up to " + (K.Mark - 1) + "."), GUILayout.Width(52));
+            GUILayout.Label(new GUIContent("Amount", H.Amount), GUILayout.Width(52));
             // held to what the single icon can show, so the field never says another number than the preview
             previewAmount = E.PreviewAmount(EditorGUILayout.DelayedIntField(E.PreviewAmount(previewAmount, c.Max), GUILayout.Width(50)), c.Max);
         }
@@ -513,11 +532,24 @@ public class YieldIconEditorWindow : EditorWindow
         if (previewNote.Length > 0) EditorGUILayout.LabelField(previewNote, EditorStyles.wordWrappedMiniLabel);
     }
 
-    string[] yieldNames;
+    GUIContent[] yieldNames;
 
     // A value from the file may lie outside the slider (the file's own limits are wider): it stays as it is until
     // the slider is moved.
-    static float Slide(string label, string hint, float value, float min, float max)
+    // What a slider's value is beside the game's own ("69 % of vanilla"), after the slider. Every row of the part
+    // keeps the room for it, with or without one: the sliders stay in line.
+    const float AfterWidth = 92f;
+
+    static float Slide(string label, string hint, float value, float min, float max, string after = "", string afterHint = "")
+    {
+        EditorGUILayout.BeginHorizontal();
+        float v = SlideLabelled(label, hint, value, min, max);
+        GUILayout.Label(new GUIContent(after, afterHint), EditorStyles.miniLabel, GUILayout.Width(AfterWidth));
+        EditorGUILayout.EndHorizontal();
+        return v;
+    }
+
+    static float SlideLabelled(string label, string hint, float value, float min, float max)
     {
         float shown = Mathf.Clamp(value, min, max);
         // ... and is said, so the slider at its end stop is not taken for the value in use
@@ -528,7 +560,7 @@ public class YieldIconEditorWindow : EditorWindow
 
     void LookRows()
     {
-        showLook = Fold(showLook, "Disc and number" + (live.Look.Count > 0 ? " (" + live.Look.Count + " set)" : " (the game's own)"));
+        showLook = Fold(showLook, "Disc and number" + (live.Look.Count > 0 ? " (" + live.Look.Count + " set)" : " (the game's own)"), H.LookPart);
         if (!showLook) return;
         EditorGUILayout.LabelField("Drawn by the game's own shader, for every icon that is not one of the clusters above. No preview here: the game's dialog shows each change on the map. " +
                                    "A box that is not ticked keeps the game's own value; the value shown beside it is the game's as read from its files in December 2026.", EditorStyles.wordWrappedMiniLabel);
@@ -541,7 +573,7 @@ public class YieldIconEditorWindow : EditorWindow
         bool set = live.Look.TryGetValue(def.Key, out var mine) && mine != null && mine.Length == def.Size;
         var cur = set ? mine : def.Bundle;
         EditorGUILayout.BeginHorizontal();
-        bool want = EditorGUILayout.ToggleLeft(new GUIContent(def.Label, def.Hint + " (" + def.Property + ")"), set, GUILayout.Width(170));
+        bool want = EditorGUILayout.ToggleLeft(new GUIContent(def.Label, H.Look(def)), set, GUILayout.Width(170));
         if (want && !set) { cur = (float[])def.Bundle.Clone(); live.Look[def.Key] = cur; set = true; }
         else if (!want && set) { live.Look.Remove(def.Key); set = false; cur = def.Bundle; }
         using (new EditorGUI.DisabledScope(!set))
@@ -553,7 +585,12 @@ public class YieldIconEditorWindow : EditorWindow
                 GUILayout.FlexibleSpace();
                 next[0] = colour.r; next[1] = colour.g; next[2] = colour.b; next[3] = colour.a;
             }
-            else if (def.Kind == R.Kind.Number) next[0] = SlideBare(cur[0], def.Min, def.Max);
+            else if (def.Kind == R.Kind.Number)
+            {
+                next[0] = SlideBare(cur[0], def.Min, def.Max);
+                // beside the game's own value: an unticked row is the game's, so it reads 100 %
+                GUILayout.Label(new GUIContent(E.Percent(cur[0], def.Bundle[0]), "Against the game's own value, " + R.Text(def.Bundle[0]) + " (as read from its files in December 2026)."), EditorStyles.miniLabel, GUILayout.Width(AfterWidth));
+            }
             else
             {
                 GUILayout.Label("X", GUILayout.Width(12)); next[0] = SlideBare(cur[0], def.Min, def.Max);

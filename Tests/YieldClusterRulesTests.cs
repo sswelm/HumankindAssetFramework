@@ -643,6 +643,68 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(held, got);
         }
 
+        // "Defaults" in both dialogs. The game draws no clusters, so these are HAF's values: the ones the guide's
+        // table gives (docs/Yield-Icons.md), written out here so a changed default has to change them too.
+        [Fact]
+        public void Defaults_puts_the_seven_sliders_back_and_leaves_the_two_boxes()
+        {
+            foreach (bool on in new[] { false, true })
+                foreach (bool shader in new[] { false, true })
+                {
+                    var s = new C.Settings { Enabled = on, Shader = shader, Max = 2, IconSize = 0.6f, Spread = 1.3f, Outline = 0.07f, Stand = 0.25f, BigSize = 0.5f, NumberSize = 0.6f };
+                    Assert.False(C.SlidersAtDefault(s));
+                    C.ResetSliders(s);
+                    Assert.Equal(on, s.Enabled); Assert.Equal(shader, s.Shader);
+                    Assert.Equal(5, s.Max);
+                    Assert.Equal(0.42f, s.IconSize); Assert.Equal(0.85f, s.Spread); Assert.Equal(0.02f, s.Outline);
+                    Assert.Equal(1f, s.Stand); Assert.Equal(0.8f, s.BigSize); Assert.Equal(0.4f, s.NumberSize);
+                    Assert.True(C.SlidersAtDefault(s));
+                    // what the file holds is a new file's, the boxes apart
+                    var fresh = new C.Settings { Enabled = on, Shader = shader };
+                    Assert.Equal(C.ToJson(fresh).ToString(), C.ToJson(s).ToString());
+                }
+            C.ResetSliders(null);
+            Assert.True(C.SlidersAtDefault(null));
+        }
+
+        [Theory]
+        [InlineData("Max")]
+        [InlineData("IconSize")]
+        [InlineData("Spread")]
+        [InlineData("Outline")]
+        [InlineData("Stand")]
+        [InlineData("BigSize")]
+        [InlineData("NumberSize")]
+        public void Each_slider_alone_is_seen_as_moved_and_put_back(string which)
+        {
+            var s = new C.Settings();
+            Assert.True(C.SlidersAtDefault(s));
+            switch (which)
+            {
+                case "Max": s.Max = 4; break;
+                case "IconSize": s.IconSize = 0.43f; break;
+                case "Spread": s.Spread = 0.86f; break;
+                case "Outline": s.Outline = 0.03f; break;
+                case "Stand": s.Stand = 0.99f; break;
+                case "BigSize": s.BigSize = 0.81f; break;
+                default: s.NumberSize = 0.41f; break;
+            }
+            Assert.False(C.SlidersAtDefault(s), which + " moved is not seen");
+            C.ResetSliders(s);
+            Assert.Equal(C.ToJson(new C.Settings()).ToString(), C.ToJson(s).ToString());
+        }
+
+        [Fact]
+        public void A_slider_moved_by_less_than_the_file_holds_is_at_its_default()
+        {
+            var s = new C.Settings { IconSize = 0.42001f };   // the file holds four decimals: nothing to put back
+            Assert.True(C.SlidersAtDefault(s));
+        }
+
+        [Fact]
+        public void The_defaults_in_words_are_the_values()
+            => Assert.Equal("Up to 5, Icon size 0.42, Spacing 0.85, Dark rim 0.02, Stand up 1, Single icon size 0.8, Number size 0.4", C.SliderDefaultsText());
+
         [Fact]
         public void The_written_max_is_always_one_to_five()
         {
