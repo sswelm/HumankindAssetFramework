@@ -881,6 +881,18 @@ namespace HumankindAssetFramework
                 if (Mathf.Abs(ncm - cm) > 0.005f)
                 { UniversalInject.SetNeutralColorMask(ncm); SkinColorMask.Value = ncm.ToString(System.Globalization.CultureInfo.InvariantCulture); }
             }
+            // EMPIRE TINT TEST (UniversalInject.TintTest.cs): does an injected model take its owner's first colour when its
+            // part-id texture names a palette row set to "first empire"? Not saved: off at every game start.
+            using (new GUILayout.HorizontalScope())
+            {
+                bool tt = UniversalInject.TintTestOn; int trow = UniversalInject.TintTestRow;
+                bool ntt = GUILayout.Toggle(tt, " Empire tint test: every injected model takes its owner's FIRST colour", GUILayout.Width(420));
+                GUILayout.Label($"palette row {trow} ({EmpireTintRules.RowName(trow)})", GUILayout.Width(170));
+                int nrow = Mathf.RoundToInt(GUILayout.HorizontalSlider(trow, EmpireTintRules.FirstRow, EmpireTintRules.LastRow, GUILayout.Width(120)));
+                if (ntt != tt || nrow != trow) UniversalInject.SetTintTest(ntt, nrow);
+            }
+            if (UniversalInject.TintTestOn)
+                foreach (var l in UniversalInject.TintTestLines()) GUILayout.Label(l);
             GUILayout.Space(4);
             GUILayout.Label("GPU mesh buffer (live) — Shift+F8 also logs it:");
             foreach (var l in UniversalInject.MeshBudgetLines()) GUILayout.Label(l);

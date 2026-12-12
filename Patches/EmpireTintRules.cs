@@ -1,0 +1,75 @@
+using System;
+
+namespace HumankindAssetFramework
+{
+    // THE GAME'S EMPIRE-COLOUR RULE, as numbers. No Unity and no game types here: the unit tests run these.
+    //
+    // Read from the game's unit shader (`Amplitude/ParticleSkinnedMeshRender Implementation`, the DXBC of its lit
+    // pixel variants, 2026-12-12) and from the game's own palette code (`CharacterPaletteColorEntries`,
+    // `CharacterPaletteManagerAsset`):
+    //
+    //   1. The `_PartId` texture's ALPHA names a palette row: `row = round(alpha * 31.875)`, so alpha byte = 8 * row.
+    //      Row 0 leaves the pixel alone. Row N is entry N-1 of the game's part-name table (hair, body, cape, ...).
+    //   2. The palette texture holds two pixels per row, left to right: the row's first column at
+    //      `x = paletteX + 2*row - 2`, its second column one pixel further, both at `y = paletteY`. `paletteX/Y` is the
+    //      pawn definition's own place in the texture.
+    //   3. A palette pixel's ALPHA is its mode: below 0.25 the owner's first colour, 0.25 to 0.5 the second, 0.5 to 0.75
+    //      the third, above that a plain colour. Its RGB is a swatch the colour is multiplied by.
+    //   4. `_ColorMask` red weights the first column, green the second: `out = lerp(lerp(albedo, albedo * second,
+    //      mask.g), albedo * first, mask.r)`. A MULTIPLY onto the model's own texture.
+    //   5. Rows 1 (hair) and 2 (body) are special: their "empire" colours are the pawn's hair and skin colours.
+    //
+    // The F8 "empire tint test" (UniversalInject.TintTest.cs) is the first thing built on this. It exists to check the
+    // reading above in the game: nothing here has been seen working there yet.
+    internal static class EmpireTintRules
+    {
+        // The game's `CharacterPaletteColorEntries.PartName`, in its order. Row N of the palette = Parts[N - 1].
+        [ProcessLived("the game's palette part names, fixed")] internal static readonly string[] Parts =
+        {
+            "hair", "body", "cape", "coat", "belt", "plastron", "dress", "loinclothe", "glove", "boot",
+            "shirt", "pants", "accessory", "accessory 2", "helmets", "weapons", "shield", "sash",
+        };
+
+        // The rows the test may use. Hair and body are out (rule 5): on them "first empire" is not the empire's colour.
+        internal const int FirstRow = 3;
+        internal static int LastRow => Parts.Length;
+        internal const int DefaultRow = 18;   // sash
+
+        internal static int ClampRow(int row) => row < FirstRow ? FirstRow : row > LastRow ? LastRow : row;
+
+        internal static string RowName(int row) => row >= 1 && row <= Parts.Length ? Parts[row - 1] : "?";
+
+        // Rule 1, written: the alpha byte that names a row.
+        internal static byte PartIdAlpha(int row)
+        {
+            if (row < 0 || row > 31) throw new ArgumentOutOfRangeException(nameof(row), "a palette row is 0..31: the part-id alpha has 5 bits of rows");
+            return (byte)(row * 8);
+        }
+
+        // Rule 1, read: what the shader makes of an alpha byte. `round_ne` is round-half-to-even; the sample is a float.
+        internal static int RowFromAlpha(byte alpha)
+        {
+            float a = alpha / 255f;
+            return (int)Math.Round((double)(a * 31.875f), MidpointRounding.ToEven);
+        }
+
+        // Rule 2. False when the pixel is outside the texture: the shader would read nothing there (black, alpha 0),
+        // which is the first-empire mode with a black swatch, so the tint would come out BLACK. Never write there.
+        internal static bool PalettePixel(int paletteX, int paletteY, int row, bool secondColumn, int texWidth, int texHeight, out int x, out int y)
+        {
+            x = paletteX + 2 * row - 2 + (secondColumn ? 1 : 0);
+            y = paletteY;
+            return row >= 1 && x >= 0 && x < texWidth && y >= 0 && y < texHeight;
+        }
+
+        // Rule 3: the pixel that says "the owner's first colour, unchanged": a white swatch, alpha 0.
+        internal const byte FirstEmpireR = 255, FirstEmpireG = 255, FirstEmpireB = 255, FirstEmpireA = 0;
+
+        // Rule 3, read, for the F8 status line: what a palette pixel's alpha byte means.
+        internal static string ModeName(byte alpha)
+        {
+            float a = alpha / 255f;
+            return a < 0.25f ? "first empire" : a < 0.5f ? "second empire" : a < 0.75f ? "third empire" : "plain colour";
+        }
+    }
+}

@@ -184,6 +184,7 @@ namespace HumankindAssetFramework
                 var e = LongestMatch(entries, name, x => x.pawnDescription);   // most-specific (longest) match, not first-in-order — a variant entry wins over the base it extends
                 if (e == null) return;
                 Plugin.Diag($"[Uni] MATCH addon='{name}' -> {e.resourceName} (skel {e.sa},{e.sb},{e.sc},{e.sd})");
+                NoteTintDefinition(def);   // the F8 empire tint test writes this definition's palette row
                 // SEED THE DESCRIPTOR HERE, not from the first correctly-skinned pawn (2026-07-31). OnPawnAdded's
                 // safety net — "this pawn is on the DONOR skeleton, force ours" — matches by descId, but descId was
                 // only ever LEARNED from a pawn that had already arrived on our skeleton. One-directional: if the
@@ -273,6 +274,7 @@ namespace HumankindAssetFramework
             // 5-frame re-apply latency is invisible — while the per-frame walk (every entry × output × 3 material
             // fields, reflection + native GetTexture) was a steady ~0.1-0.2 ms (perf pass 2026-08-21).
             if ((++texTickFrame % 5) != 0) return;
+            TintPaletteTick();   // the F8 empire tint test: returns at once while it is off
             foreach (var e in entries)
             {
                 TickOne(e);

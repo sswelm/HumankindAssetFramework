@@ -10,6 +10,30 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Empire tint test in the F8 window (2026-12-13). NOT yet seen in the game: it is the test.** The question behind
+  it: can a ship's flag take the colour of the empire that owns the ship, so the same model reads as a side at a
+  glance? The game already has the mechanism, and HAF switches it off on every injected model.
+  - **The game's rule**, read from its unit shader (`Amplitude/ParticleSkinnedMeshRender Implementation`, the
+    compiled pixel programs) and its palette code: the `_PartId` texture's alpha names a palette row (alpha byte =
+    8 x row; row 0 = leave the pixel alone; the rows are the Character Palette of the pawn definition: hair, body,
+    cape ... sash), `_ColorMask` red and green weight the row's first and second column, and a row set to
+    **First Empire** multiplies the model's texture by the owner's first colour. Hair and body are special: on those
+    two rows "First Empire" is the pawn's hair or skin colour. Written out in `Patches/EmpireTintRules.cs`.
+  - **The test** (`Patches/UniversalInject.TintTest.cs`): a box in the F8 window, **Empire tint test**, with a slider
+    for the palette row (cape to sash). While it is on, every injected model and hand prop gets a 1x1 part-id texture
+    naming that row, a full first-column mask and `_UseColorMask` = 1, and the pixel of that row in the game's palette
+    texture is held at "first empire, white swatch" for each definition an injected model rides. The whole model is
+    multiplied by the owner's first colour: a test, not a look. Nothing an asset holds is changed; the host's
+    part-id texture, its `_UseColorMask` and the palette pixels go back when the box is cleared, the row moves or the
+    session ends. Not saved: off at every game start. The status lines under the box give the palette texture's
+    size, how many materials carry the test textures, and for each definition the pixel written and what it held.
+  - **Checked without the game:** the rules against the game's own palette code (its `CharacterPaletteColorEntries`
+    filled palettes for rows 3, 9 and 18 in all four modes: the rules name the pixels the game wrote, 43 checks,
+    a one-off harness and not a gate step), 8 unit tests, and the five new by-name reads resolve against the
+    installed build (`check-bindings`).
+  - **Open:** the galley fix of 2026-09-06 recorded "a black mask is the full tint, a white one is none". The
+    shader's code says a mask of zero leaves the texture alone and that a multiply cannot wash a skin pale. One of
+    the two is incomplete; this test is how to find out. HAF's neutral mask is unchanged by this entry.
 - **Tech screen: a link between two cards that are close together keeps its elbow (2026-12-12).** The game routes
   a link with one rounded elbow only while the technology's card starts right of the END of its prerequisite's card.
   Closer than that, fewer than five columns apart with the game's card (310 wide, a column 74), its code logs
