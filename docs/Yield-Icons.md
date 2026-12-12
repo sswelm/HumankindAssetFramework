@@ -20,7 +20,7 @@ settings can be made [in the Unity editor](#in-the-unity-editor) without the gam
 | Number beside the icon | dark on a white disc | your size, position and colours |
 | A small amount | one icon and the number | that many icons and no number, if you tick it: [small amounts as icons](#small-amounts-as-icons) |
 | How the icons stand | flat on the ground | standing, facing the camera, if you tick it: [HAF's own shader](#hafs-own-shader) |
-| Knowing where vanilla is | nothing to compare with | each value beside Humankind's own ("118 % of vanilla"), a reset for every part, and a help text on every setting: [tweak Humankind's own display](#tweak-humankinds-own-display-and-get-back) |
+| Knowing where vanilla is | nothing to compare with | editor percentages where comparable ("118 % of vanilla"), reset controls, and help on every editor setting: [tweak Humankind's own display](#tweak-humankinds-own-display-and-get-back) |
 
 ## Use it
 
@@ -55,7 +55,8 @@ Unity project it is opened in.
   the yield's name. That happens at once: the pictures are files of their own, not part of **Save**. In a running
   game press **Read the files again** afterwards.
 - **"% of vanilla" beside a value**, wherever the game has one value of its own to compare with: 100 % is as
-  Humankind draws it. Each single-number row under **Disc and number** has one (an unticked row reads 100 %).
+  Humankind draws it. Single-number rows under **Disc and number** with a positive vanilla value have one
+  (an unticked comparable row reads 100 %).
   The two icon sizes are said against the game's own icon **for the same amount**:
   - **Single icon size** is one figure, 132 % at HAF's default: the single icon and the game's icon are both
     drawn in a square the game sizes by the amount, so the figure holds for every amount. It is the icon as
@@ -108,19 +109,25 @@ plugin and into the editor package.
 
 For when you want the game's own icons, only a little different, and a sure way back.
 
-1. Open **Tools ▸ HAF ▸ Yield Icons** and tick **Restyle the tile yield icons**. Nothing is applied while that
-   box is unticked.
-2. Leave **Show an amount of 1 to 5 as that many icons** unticked: every amount keeps the game's one icon and
-   its number.
+1. Open **Tools ▸ HAF ▸ Yield Icons**. If the game's config folder is not found, set it in **Tools ▸ HAF ▸
+   Model Factory** first. Tick **Restyle the tile yield icons**. Editor changes reach the game only after step 5.
+2. Under **Small amounts as icons**, untick **Show an amount of 1 to … as that many icons** if it is ticked:
+   every amount keeps the game's one icon and its number. The limit in the label follows the saved **Up to** value.
 3. Keep the game's own pictures: the icon folder must hold no PNG of yours. Typing a folder name that does not
    exist into **Icon folder** (for example `none`) is enough.
-4. Unfold **Disc and number**. Every row shows Humankind's own value in grey and reads **100 % of vanilla**.
-   Tick a row and move it: the percentage says how far you are from Humankind's value, and in which direction.
+4. Unfold **Disc and number**. An unticked row shows Humankind's own value; previously saved overrides stay
+   ticked. To start from the game's values, press **Game's look**. Tick a row and adjust it. Single-number rows
+   with a positive vanilla value show **100 % of vanilla** when unchanged, and a percentage when adjusted.
+   Colours, the X/Y position and the automatically sized **Number disc radius** have no percentage.
 5. Press **Save**. The game reads the file at launch; in a running game press **Back to saved** in F8 ▸ Yield
    icons.
 
 Resting the mouse on any name, box or button says what the setting does, what it runs from and to, and where it
 starts.
+
+In the game, resets affect the map immediately; press **Save** to keep them after a relaunch. In the Unity
+editor, resets change only the window: press **Save**, then **Back to saved** in F8 ▸ Yield icons in a running
+game, or launch the game. This also applies when unticking **Restyle the tile yield icons** to restore vanilla.
 
 | To put back | Do this | It goes back to |
 |---|---|---|

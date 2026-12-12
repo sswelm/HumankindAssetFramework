@@ -50,7 +50,7 @@ December 2026.
 | **Projectiles** | The **munition mesh** a unit fires | bake | [Projectiles](docs/Projectiles.md) |
 | **Formations** | **How many** models a unit fields and **how they're arranged** | data only | [Formations](docs/Formations.md) |
 | **Unit size** | **How big** any unit renders (vanilla included), incl. era-based scaling | data only | [Unit-Size](docs/Unit-Size.md) |
-| **Yield icons** | The map's **tile yield icons**: your own picture per yield, a **small amount as that many icons** (3 food as three food icons), icons that **stand up and face the camera**, and the game's own disc and number adjusted. Set in the game (F8) or in the Unity editor, where each value is shown **against vanilla** with a reset for every part | data only (PNG files) | [Yield-Icons](docs/Yield-Icons.md) |
+| **Yield icons** | Restyle the map's **tile yield icons** with optional PNG pictures and disc/number adjustments; show small amounts as clusters (3 food as three food icons). HAF's optional shader lets them **stand up and face the camera** (Direct3D 11). Set in the game (F8) or in the Unity editor, with **vanilla percentages where comparable** and reset controls | settings + optional PNG files; no bake | [Yield-Icons](docs/Yield-Icons.md) |
 
 Formations + unit size together cover both halves of R.E.D.-style rebalancing — count and scale.
 
