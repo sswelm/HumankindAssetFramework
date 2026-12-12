@@ -116,7 +116,8 @@ pack, texture, animation, district, sound, binding, and performance failures to 
   [Turn-Ease.md](Turn-Ease.md)
 - **Texture / reskin** — [Textures.md](Textures.md)
 - **Other injection axes** — [districts](District-Visuals.md) · [pawn props](Pawn-Props.md) ·
-  [projectiles](Projectiles.md) · [formations](Formations.md) · [unit size](Unit-Size.md)
+  [projectiles](Projectiles.md) · [formations](Formations.md) · [unit size](Unit-Size.md) ·
+  [the map's yield icons](Yield-Icons.md)
 - **Ship it for others as a pack** — [**Multi-Mod.md**](Multi-Mod.md): the `haf_packs/` drop folder, how packs merge, and
   the load order (which follows your Humankind mod order).
 
