@@ -1093,6 +1093,18 @@ def fx_export_spec_gloss_texture(out):
               dict(fac=0.6, colour=3, name=None, share=None, spec=[1, 1, 1]), dict(fac=0.4, colour="jpeg", name=None, share=None, spec=[1, 1, 1]),
               dict(fac=0.4, colour=2, name=None, share="A", spec=[1, 1, 1]), dict(fac=0.4, colour=2, name=None, share="A", spec=[1, 1, 1]),
               dict(fac=0.4, colour=2, name="Image_0", share=None, spec=[1, 1, 1])]
+    # The specular-glossiness importer replaces the metallic-roughness importer, so these extensions never wire
+    # sockets. A C# export used to add clearcoat anyway, or needlessly fall back for the others (PR #364 review).
+    ignored_extensions = [
+        ("KHR_materials_clearcoat", {"clearcoatFactor": 0.7, "clearcoatRoughnessFactor": 0.2}),
+        ("KHR_materials_clearcoat", {"clearcoatTexture": {"index": 0}}),
+        ("KHR_materials_transmission", {"transmissionFactor": 0.3, "transmissionTexture": {"index": 0}}),
+        ("KHR_materials_volume", {"thicknessFactor": 0.4}),
+        ("KHR_materials_sheen", {"sheenColorFactor": [0.2, 0.3, 0.4]}),
+        ("KHR_materials_anisotropy", {"anisotropyStrength": 0.6}),
+    ]
+    specs += [dict(fac=0.3, colour=2, name=None, share=None, spec=[1, 1, 1], ignored={ext: value})
+              for ext, value in ignored_extensions]
     b = Buf()
     p = b.accessor([(0, 0, 0), (1, 0, 0), (0, 1, 0)], "f", "VEC3")
     uv = b.accessor([(0, 0), (1, 0), (0, 1)], "f", "VEC2", minmax=False)
@@ -1111,10 +1123,10 @@ def fx_export_spec_gloss_texture(out):
         sg = {"diffuseFactor": [1, 1, 1, 1], "specularFactor": s["spec"], "specularGlossinessTexture": {"index": t}}
         if s["fac"] is not None:
             sg["glossinessFactor"] = s["fac"]
-        mats.append({"name": "SG%02d" % i, "extensions": {"KHR_materials_pbrSpecularGlossiness": sg}})
+        mats.append({"name": "SG%02d" % i, "extensions": {"KHR_materials_pbrSpecularGlossiness": sg, **s.get("ignored", {})}})
         meshes.append({"primitives": [{"attributes": {"POSITION": p, "TEXCOORD_0": uv}, "material": i}]})
         nodes.append({"name": "N%02d" % i, "mesh": i, "translation": [2.0 * i, 0, 0]})
-    root = base("export_spec_gloss_texture", extensionsUsed=["KHR_materials_pbrSpecularGlossiness"], materials=mats, meshes=meshes, nodes=nodes,
+    root = base("export_spec_gloss_texture", extensionsUsed=["KHR_materials_pbrSpecularGlossiness"] + sorted({ext for ext, _ in ignored_extensions}), materials=mats, meshes=meshes, nodes=nodes,
                 images=images, textures=textures, samplers=[{"magFilter": 9729, "minFilter": 9987}], scenes=[{"nodes": list(range(len(nodes)))}], scene=0)
     write_glb(os.path.join(out, "export_spec_gloss_texture.glb"), root, b)
     # the .gltf twin: one material, its image a file

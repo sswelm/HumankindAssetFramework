@@ -513,7 +513,9 @@ public static class BlenderMaterialExport
             if (emits) j["emissiveFactor"] = new JArray(emissive);
             if (mat.EmissiveTexture >= 0) j["emissiveTexture"] = TextureInfo(c.Texture(mat.EmissiveTexture, false), mat.EmissiveTexCoord, uvSets);
             var outExt = new JObject();
-            if (ext["KHR_materials_clearcoat"] is JObject cc)
+            // BlenderMaterial.create selects the specular-glossiness importer instead of the metallic-roughness
+            // importer. Only the latter wires clearcoat, transmission, volume, sheen and anisotropy.
+            if (sg == null && ext["KHR_materials_clearcoat"] is JObject cc)
             {
                 // exp/extensions/clearcoat.py: the weight written when not 0 (always with a texture: the multiply node's
                 // constant, 0 included); the roughness when it is not Blender's 0.03 within 1e-5 (the importer's value without
@@ -525,9 +527,9 @@ public static class BlenderMaterialExport
                 if (Math.Abs((double)cr - 0.03) > 1e-5) o["clearcoatRoughnessFactor"] = (double)cr;
                 if (o.Count > 0) outExt["KHR_materials_clearcoat"] = o;
             }
-            if (ext["KHR_materials_transmission"] != null) throw new LeftException("KHR_materials_transmission (not measured yet)");
+            if (sg == null && ext["KHR_materials_transmission"] != null) throw new LeftException("KHR_materials_transmission (not measured yet)");
             if (emissiveStrength != 1) outExt["KHR_materials_emissive_strength"] = new JObject { ["emissiveStrength"] = emissiveStrength };
-            if (ext["KHR_materials_volume"] != null) throw new LeftException("KHR_materials_volume (not measured yet)");
+            if (sg == null && ext["KHR_materials_volume"] != null) throw new LeftException("KHR_materials_volume (not measured yet)");
             // KHR_materials_specular (imp specular(), exp extensions/specular.py): the Specular IOR Level socket holds
             // float32(0.5 * factor) and the exporter doubles it back - below 1 written as the factor, at 1 nothing, over 1
             // folded into the colour; a specular texture puts the constant in a multiply node unless the factor is 2 (then
@@ -572,8 +574,8 @@ public static class BlenderMaterialExport
                 else if (!(scf[0] == 1.0 && scf[1] == 1.0 && scf[2] == 1.0)) spec["specularColorFactor"] = new JArray(scf);
             }
             if (spec != null && spec.Count > 0) outExt["KHR_materials_specular"] = spec;
-            if (ext["KHR_materials_sheen"] != null) throw new LeftException("KHR_materials_sheen (not measured yet)");
-            if (ext["KHR_materials_anisotropy"] != null) throw new LeftException("KHR_materials_anisotropy (not measured yet)");
+            if (sg == null && ext["KHR_materials_sheen"] != null) throw new LeftException("KHR_materials_sheen (not measured yet)");
+            if (sg == null && ext["KHR_materials_anisotropy"] != null) throw new LeftException("KHR_materials_anisotropy (not measured yet)");
             // KHR_materials_ior: only beside specular, transmission or volume; a specular-glossiness material gets 1000
             // ... as the Python int 1000 the exporter writes there (an Extension's values keep their type: BlenderGlbWriter)
             if (sg != null) { if (outExt["KHR_materials_specular"] != null) outExt["KHR_materials_ior"] = new JObject { ["ior"] = 1000L }; }

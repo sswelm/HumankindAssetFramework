@@ -31,6 +31,10 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     `Result.ComposedImages` names them; the vehicle drill borrows Blender's bytes on equal pixels; the material drill
     reads a new `PIX` row (Blender's decode of a PNG it encoded itself); the Bake Tests' acceptance accepts a
     metallic-roughness PNG on equal pixels only when its bytes are none of the recipe's sources' own images.
+  - **Review fix (2026-12-12):** Blender's specular-glossiness importer ignores clearcoat, transmission, volume, sheen
+    and anisotropy. The C# export now does too: clearcoat factors previously changed the output's shading, and the
+    other shapes needlessly fell back. Six regression cases failed before the fix; six more materials in the Blender
+    fixture compare the ignored factors and texture references against Blender's own export.
   - **Measured:** the vehicle drill on 48 recipes and 218 fixtures: 205 exports equal, 16 images by their pixels (the
     MiG-21's 12, the mortar's 2, Bredley's 2), the MiG-21 and ship_ee no longer left. The material drill: 88 files,
     0 failed, 43 composed images equal by their pixels - the new `export_spec_gloss_texture` fixture (44 materials)

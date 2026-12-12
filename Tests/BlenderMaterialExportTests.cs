@@ -308,6 +308,32 @@ public class BlenderMaterialExportTests
         Assert.Null(f.Build(composeRoughness: true).Fallback);
     }
 
+    [Theory]
+    [InlineData("KHR_materials_clearcoat", "{\"clearcoatFactor\":0.7,\"clearcoatRoughnessFactor\":0.2}")]
+    [InlineData("KHR_materials_clearcoat", "{\"clearcoatTexture\":{\"index\":0}}")]
+    [InlineData("KHR_materials_transmission", "{\"transmissionFactor\":0.3,\"transmissionTexture\":{\"index\":0}}")]
+    [InlineData("KHR_materials_volume", "{\"thicknessFactor\":0.4}")]
+    [InlineData("KHR_materials_sheen", "{\"sheenColorFactor\":[0.2,0.3,0.4]}")]
+    [InlineData("KHR_materials_anisotropy", "{\"anisotropyStrength\":0.6}")]
+    public void Specular_glossiness_ignores_extensions_of_the_metallic_roughness_shader(string extension, string value)
+    {
+        // BlenderMaterial.create chooses pbr_specular_glossiness instead of pbr_metallic_roughness:
+        // these extensions never wire any sockets, even when they reference a texture.
+        var f = new File();
+        int t = f.Texture(f.Image("specular", PngOf(2, 2, 2)));
+        var mat = f.Material("m");
+        var extensions = JObject.Parse("{\"KHR_materials_pbrSpecularGlossiness\":{\"glossinessFactor\":0.2,\"specularGlossinessTexture\":{\"index\":" + t + "}}}");
+        mat.ExtensionsJson = extensions.ToString();
+        var expected = f.Build();
+        extensions[extension] = JObject.Parse(value);
+        mat.ExtensionsJson = extensions.ToString();
+        var actual = f.Build();
+        Assert.Null(actual.Fallback);
+        AssertJson(expected.Materials[0].ToString(), actual.Materials[0]);
+        Assert.Equal(expected.Textures.ToArray(), actual.Textures.ToArray());
+        Assert.Equal(expected.Images.Select(i => i.name).ToArray(), actual.Images.Select(i => i.name).ToArray());
+    }
+
     [Fact]
     public void Specular_and_emission_fold_as_the_exporter_folds_them()
     {
