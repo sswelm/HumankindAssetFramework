@@ -5,6 +5,28 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Vehicle Lab: Verify says what Generate will build, and counts the raw model** (2026-12-12). On a ship, Verify led
+  with "✗ No parts marked Wheel / Rotor / Tail rotor — nothing will spin" and named nothing else. It now asks the same
+  question as the **Generate rig** button: the ✗ stays only where the button is grey, and otherwise the report lists
+  what the marks ask for - sails on the Sail bone and what the Furl clip does, flags, rudders, trails and the Deploy
+  clip, the Gun bone, oars, Wave rock, two-sided parts, a second model. The statistics start with the **raw model**:
+  vertices, triangles and estimated quads as probed, before any dial, and each role's line carries its triangles and
+  quads. A quad is what the game's draw ceiling counts (two triangles that share an edge make one, a triangle on its
+  own costs a whole one); the estimate is the bake's own. Measured on a frigate: about 78,827 estimated on the
+  generated GLB, 79,071 counted by the bake. The raw file can count lower than what Generate writes: that frigate's
+  raw file estimates about 71,300 quads on 131,257 triangles, its generated GLB 78,827 on 137,213 (the sails' back
+  faces are among the added triangles; why the rest pairs worse was not looked into). The counts come from the
+  in-process probe and are not saved in the recipe: press **Probe parts** once in a session; after a probe that ran
+  in Blender, or on a recipe just loaded, Verify shows vertices only and says so.
+
+- **Vehicle Lab: a marked sail is enough to Generate** (2026-12-12). On a ship with only its sails marked, **Generate
+  rig** stayed grey: the button asked for a wheel, a rotor, an oar, a Wave rock amplitude, geometry work (a facing fix,
+  Flip, Two-sided, an active reduce dial) or a sail with **Fold sail at idle** ticked. The same ship had generated
+  minutes earlier with Structure reduce at 1 % and went grey when that dial returned to 0. A part marked Sail, Flag,
+  Rudder, Trail, Turret, Gun, Muzzle or Cradle now opens the button on its own: for each of them the rig builds a bone,
+  a clip or a two-sided mesh from the mark alone. Unchanged: the source-skeleton fast path (it still needs a source
+  bone marked Wheel), and a model with only Caterpillar parts marked (a tread without a wheel was not looked at).
+
 - **Yield Icons review fixes:** changing the game's config folder asks before saving unsaved settings to the new
   target, including after a script reload and when both files have identical bytes. A drive root picked with
   **Browse…** keeps its separator and remains an absolute path.

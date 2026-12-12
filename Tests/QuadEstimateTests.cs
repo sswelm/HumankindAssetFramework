@@ -20,6 +20,16 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(1, QuadEstimate.EstimateQuads(tris, All(tris)));
         }
 
+        // the Vehicle Lab's Verify counts a part's raw quads with the overload that takes every triangle (2026-12-12)
+        [Fact]
+        public void The_whole_mesh_overload_counts_every_triangle_in_order()
+        {
+            int[] strip = { 0, 1, 2,  2, 1, 3,  2, 3, 4,  5, 6, 7 };   // a pair, a third on the pair's edge (2,3) left alone, a loose one
+            Assert.Equal(3, QuadEstimate.EstimateQuads(strip));
+            Assert.Equal(QuadEstimate.EstimateQuads(strip, All(strip)), QuadEstimate.EstimateQuads(strip));
+            Assert.Equal(0, QuadEstimate.EstimateQuads(new int[0]));
+        }
+
         [Fact]
         public void Two_disjoint_triangles_are_two_quads()
         {

@@ -525,4 +525,46 @@ public class VehicleRigArgsTests
         Assert.Contains("static bool IsSpinner(Role r) => r == Role.Wheel || r == Role.SecondaryWheel ||", window);
     }
 
+    // 2026-12-12: a ship with only its sails marked could not Generate - the gate asked for a spinner, an oar, wave rock,
+    // geometry work or a sail WITH the fold box. Every role the mesh path builds a bone, a clip or a doubled mesh for opens
+    // it now; every other role, and every role on the source-skeleton fast path, leaves it as it was.
+    [Fact]
+    public void A_role_the_rig_builds_something_for_opens_the_Generate_gate_on_the_mesh_path_only()
+    {
+        var dir = new System.IO.DirectoryInfo(System.AppContext.BaseDirectory);
+        while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "editor", "VehicleLabWindow.cs"))) dir = dir.Parent;
+        Assert.NotNull(dir);
+        string window = System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", "VehicleLabWindow.cs"));
+        var roleNames = System.Text.RegularExpressions.Regex.Match(window, @"enum Role \{([^}]*)\}").Groups[1].Value.Split(',').Select(x => x.Trim()).ToArray();
+        Assert.Equal(30, roleNames.Length);
+        var opens = new[] { "Sail", "Flag", "Rudder", "Trail", "Turret", "Gun", "Muzzle", "Cradle" };
+        Assert.All(opens, name => Assert.Contains(name, roleNames));
+        for (int role = 0; role < roleNames.Length; role++)
+        {
+            Assert.True(opens.Contains(roleNames[role]) == VehicleRigArgLine.IsRigWorkAlone(role, false), roleNames[role] + " on the mesh path");
+            Assert.False(VehicleRigArgLine.IsRigWorkAlone(role, true), roleNames[role] + " on the fast path");
+        }
+        // the window's gate asks the rule, on the mesh path's side of the gate
+        Assert.Contains("bool roleWork = list.Any(x => VehicleRigArgLine.IsRigWorkAlone((int)x.role, FastPath));", window);
+        Assert.Matches(@": \(wheels > 0 \|\| [^;\n]*\|\| roleWork \|\|", window);
+        // the user's rule (2026-12-12): "whenever something becomes double sided, the generate button should become available".
+        // Every role whose dial row shows the 2-sided box as always on opens the gate; a new such role must join the list
+        var alwaysTwoSided = System.Text.RegularExpressions.Regex.Matches(window, @"NoTwoSidedBox\(true, ""Always on: the (\w+) role")
+            .Cast<System.Text.RegularExpressions.Match>().Select(m => m.Groups[1].Value).ToArray();
+        Assert.Equal(new[] { "Sail", "Rudder" }, alwaysTwoSided);
+        Assert.All(alwaysTwoSided, name => Assert.True(VehicleRigArgLine.IsRigWorkAlone(Array.IndexOf(roleNames, name), false), name));
+        // the button and Verify ask ONE gate: Verify never calls a model idle that the button would generate
+        Assert.Contains("var gate = Gate(list);", window); Assert.Contains("var gate = Gate(vlist);", window);
+        Assert.Contains("else if (!gate.canRig) { report.Add((\"✗ No parts marked Wheel / Rotor / Tail rotor", window);
+        // Verify's raw counts: the in-process probe hands each part's triangles and estimated quads over, -1 stays "not counted"
+        Assert.Contains("probeCounts[part.Name] = (part.Mesh.Tris.Length / 3, QuadEstimate.EstimateQuads(part.Mesh.Tris));", window);
+        Assert.Contains("int uncounted = raw.Count(p => !rawCounts.ContainsKey(p.name));", window);
+        // the counts stay out of the Part, which the recipe saves: a mere Probe must not make an untouched recipe read as unsaved.
+        // They are set at the probe's swap and emptied where the part list is replaced by a recipe or a new model
+        string partClass = System.Text.RegularExpressions.Regex.Match(window, @"\[Serializable\] class Part \{.*?scale = Vector3\.one; \}", System.Text.RegularExpressions.RegexOptions.Singleline).Value;
+        Assert.NotEqual("", partClass); Assert.DoesNotContain("tris", partClass); Assert.DoesNotContain("quads", partClass);
+        Assert.Contains("SetRawCounts(probeCounts);", window);
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(window, @"autoReprobeBlockers\.Clear\(\); SetRawCounts\(null\);").Count);
+    }
+
 }
