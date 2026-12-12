@@ -19,7 +19,11 @@
 // clearing the path: a half-written one is never drawn.
 //
 // RefreshViewport also needs to recognize the new routes: its original test assumes Start is left of End. A
-// transpiler preserves that test and keeps a link visible when our route intersects the viewport as well.
+// transpiler preserves that test and keeps a link visible when our route intersects the viewport as well. The game
+// runs it every frame while the screen moves, over every link, so it answers from the X extent kept when the path
+// was written (TechLinks.routed) and never from the cards: no reflection and no allocation there. The extent lives
+// exactly as long as the path it belongs to: the game writes a link's path in RebuildCurve and clears it in
+// Link.Unbind, and both forget it first (the prefix here, and Hk_TechLinkUnbind).
 
 using System;
 using System.Collections.Generic;
@@ -78,25 +82,36 @@ namespace HumankindAssetFramework
             return true;
         }
 
-        // Called only at RefreshViewport's visibility assignment. The common visible case and the disabled case
-        // return immediately; rectangles are read only for links the original check would hide. No per-link cache
-        // survives a rebuild, unbind or session reset. Only expand visibility, leaving the game's own routes alone.
+        // The X extent of each path THIS hook wrote, kept from the rebuild that wrote it. The game writes a link's
+        // path in RebuildCurve and clears it in Link.Unbind, nowhere else, and both forget the entry first: it is
+        // exactly as fresh as what is drawn, and the table holds bound links only (the game unbinds every link when
+        // its presentation shuts down). RefreshViewport runs every frame while the tech screen moves, over every
+        // link: it must not read a rectangle, reflect or allocate there.
+        // Measured 2026-12-12 on Unity's Mono, 334 links off screen, none of them routed here: the game alone 0.004 ms
+        // and 0 bytes per refresh; planning each hidden link again at every refresh 0.62 ms and 54 KB.
+        // NOT session-scoped: HAF's re-arm is not tied to the tech screen, and one that came after the links were
+        // bound would drop every extent while the paths stay drawn until the next load (review of PR #368).
+        struct Extent { public float MinX, MaxX; }
+        [MainThread("the tech screen's link rebuild, unbind and viewport refresh")]
+        [ProcessLived("link -> the X extent of the path this hook wrote into it; an entry leaves at that link's next rebuild or unbind, so only bound links are held")]
+        static readonly Dictionary<object, Extent> routed = new Dictionary<object, Extent>();
+
+        /// <summary>Every rebuild and every unbind starts here: whatever path the link has next, the old extent is not its extent.</summary>
+        internal static void Forget(object link) { if (routed.Count != 0 && link != null) routed.Remove(link); }
+
+        /// <summary>True while the link's drawn path is one this hook wrote (the drill reads it).</summary>
+        internal static bool Remembers(object link) => link != null && routed.ContainsKey(link);
+        internal static int Remembered => routed.Count;
+
+        // Called only at RefreshViewport's visibility assignment. Only expands visibility, and only for a link whose
+        // drawn path this hook wrote: the game's own routes keep the game's test. One lookup for a link the game's
+        // test hides; nothing while no link is routed here. NOT gated on the switch: with the switch turned off at
+        // run time the paths written here stay drawn until their next rebuild, and what is drawn is what is judged.
         internal static bool KeepVisible(object link, bool visible, float minX, float maxX)
         {
-            if (visible || !On || unusable || bind == null || link == null) return visible;
-            try
-            {
-                if (!TryPlan(bind, link, out var route) || route.GameOwn) return visible;
-                // Every segment, including the Bezier control points, lies between these two X coordinates.
-                return Math.Min(route.FromX, route.ToX) <= maxX && Math.Max(route.FromX, route.ToX) >= minX;
-            }
-            catch (Exception ex)
-            {
-                var cause = ex is TargetInvocationException && ex.InnerException != null ? ex.InnerException : ex;
-                Plugin.LogOnceWarning("techlink:viewport:" + cause.GetType().Name + ":" + (cause.TargetSite != null ? cause.TargetSite.Name : ""),
-                                      "[TechLink] checking a link's viewport failed — the game's visibility stands: " + cause);
-                return visible;
-            }
+            if (visible || routed.Count == 0 || link == null) return visible;
+            // every piece, the Bezier's control points included, lies between the path's first and last X
+            return routed.TryGetValue(link, out var extent) ? extent.MinX <= maxX && extent.MaxX >= minX : visible;
         }
 
         /// <summary>
@@ -130,6 +145,7 @@ namespace HumankindAssetFramework
             b.LineTo.Invoke(path, new object[] { new Vector2(route.ToX, route.ToY) });
             b.PathEnd.Invoke(path, null);
             b.Path.SetValue(link, path);
+            routed[link] = new Extent { MinX = Math.Min(route.FromX, route.ToX), MaxX = Math.Max(route.FromX, route.ToX) };
 
             if (Plugin.Once("techlink:first"))
                 Plugin.Log.LogInfo($"[TechLink] links between cards that are close together are routed with an elbow or a vertical line instead of the game's line from centre to centre (first: {NameOf(b, b.Start.GetValue(link))} -> {NameOf(b, b.End.GetValue(link))})");
@@ -204,6 +220,7 @@ namespace HumankindAssetFramework
         // SetCurviness builds again; only the second path is ever drawn), and again when a card changes size.
         static bool Prefix(object __instance)
         {
+            TechLinks.Forget(__instance);
             if (!TechLinks.On) return true;
             try { return !TechLinks.TryRoute(__instance); }
             catch (Exception ex)
@@ -211,11 +228,29 @@ namespace HumankindAssetFramework
                 // The game's code starts by clearing the path, so whatever was written so far is not drawn.
                 // A failure inside a game method arrives wrapped by the reflection call: the cause is what is named
                 // and what the once-only key is made of, or a second, different failure would never be logged.
+                TechLinks.Forget(__instance);   // the game's line is what is drawn next: nothing of ours to remember
                 var cause = ex is TargetInvocationException && ex.InnerException != null ? ex.InnerException : ex;
                 Plugin.LogOnceWarning("techlink:route:" + cause.GetType().Name + ":" + (cause.TargetSite != null ? cause.TargetSite.Name : ""),
                                       "[TechLink] routing a link failed — the game's own line is drawn (first occurrence of this failure): " + cause);
                 return true;
             }
         }
+    }
+    // The game clears a link's path in Link.Unbind (when the screen's presentation shuts down, and before a pooled
+    // link is bound to other cards): the extent kept for that path goes with it. Without this hook nothing drawn is
+    // wrong - an unbound link is in no list the viewport walks, and its next bind rebuilds it, which forgets too -
+    // the table would only keep unbound links, and what they hold, until then.
+    [HarmonyPatch] internal static class Hk_TechLinkUnbind
+    {
+        static MethodBase TargetMethod()
+        {
+            var t = GameBinding.TechScreenLink;
+            var m = t != null ? AccessTools.Method(t, "Unbind", Type.EmptyTypes) : null;
+            if (m != null) Plugin.Log.LogInfo("[TechLink] hooked TechnologyScreen_Links.Link.Unbind (an unbound link is forgotten)");
+            else Plugin.Log.LogWarning("[TechLink] NOT found: TechnologyScreen_Links.Link.Unbind — a rerouted link is remembered until it is bound again (a little memory; nothing drawn changes)");
+            return m;
+        }
+
+        static void Prefix(object __instance) => TechLinks.Forget(__instance);
     }
 }

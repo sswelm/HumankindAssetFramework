@@ -367,16 +367,92 @@ static class TechLinkGameDrill
         Check("the game's own routes keep their original visibility across five viewports", unchanged);
         Check("a second viewport refresh hides the previous visible route when it moves off screen", !Viewport(reverse, 350, 400));
         Check("and returning to the route shows it again", Viewport(reverse, 100, 200));
+        // The game refreshes the viewport every frame while the screen moves: the hook answers from what the last
+        // REBUILD wrote, and reads no card there.
         rectThrowsOnceFor = tLink.GetField("Start", ALL).GetValue(reverse);
-        Check("a rectangle failure keeps the game's visibility and does not escape RefreshViewport", !Viewport(reverse, 100, 200) && rectThrowsOnceFor == null);
-        Check("the next viewport refresh recovers", Viewport(reverse, 100, 200));
+        Check("a viewport refresh reads no card's rectangle (a failing one is not touched, the route stays visible)", Viewport(reverse, 100, 200) && rectThrowsOnceFor != null);
+        rectThrowsOnceFor = null;
+        // ... so every rebuild must replace what is remembered. The mirrored route spans -90..155; the game's own test
+        // for the same link moved to the right (400) hides it in -80..-20.
+        MoveEnd(reverse, Card(400, 0)); Rebuild(reverse);
+        Check("a link rebuilt as one the game routes itself gets the game's visibility again, not its old route's", !Viewport(reverse, -80, -20) && Viewport(reverse, 100, 200) && !TechLinks.Remembers(reverse));
+        MoveEnd(reverse, Card(-400, 0)); Rebuild(reverse);
+        Check("    rebuilt as the mirrored route: visible there again", Viewport(reverse, -80, -20));
+        rectThrowsOnceFor = tLink.GetField("Start", ALL).GetValue(reverse);
+        string failedRebuild = Rebuild(reverse);
+        Check("a rebuild that fails (the game's own line is drawn) leaves nothing remembered: the game's visibility",
+              failedRebuild == "L(155,358)(-245,58) | 1" && rectThrowsOnceFor == null && !Viewport(reverse, -80, -20), failedRebuild);
+        Rebuild(reverse);
+        Check("    the next rebuild routes it and it is visible again", Viewport(reverse, -80, -20));
+        // The game clears a link's path in Link.Unbind (its presentation shutting down; a pooled link before it is
+        // bound to other cards): what is remembered of the path goes with it.
+        {
+            var appliedUnbind = h.CreateClassProcessor(typeof(Hk_TechLinkUnbind)).Patch();
+            Check("Hk_TechLinkUnbind patched the game's Link.Unbind", appliedUnbind != null && appliedUnbind.Count == 1);
+            var gone = Link(Card(0, 300), Card(-400, 0)); Rebuild(gone);
+            int held = TechLinks.Remembered;
+            bool remembered = TechLinks.Remembers(gone);
+            AccessTools.Method(tLink, "Unbind").Invoke(gone, null);
+            Check("the game's Link.Unbind clears the path, and the link is forgotten with it",
+                  remembered && !TechLinks.Remembers(gone) && TechLinks.Remembered == held - 1 && PathOf(gone).StartsWith(" |"), "remembered before " + remembered + ", after " + TechLinks.Remembers(gone) + ", path [" + PathOf(gone) + "]");
+        }
+        // HAF's session re-arm is not tied to the tech screen: one that comes while the links are bound must leave
+        // what is remembered alone (the paths stay drawn until the next load).
+        {
+            int cleared = SessionState.Reset(SessionScope.Model);
+            Check("a session re-arm leaves the remembered routes alone: the mirrored elbow is still kept visible",
+                  cleared > 0 && TechLinks.Remembers(reverse) && Viewport(reverse, -80, -20), "collections cleared " + cleared + ", remembered " + TechLinks.Remembers(reverse));
+        }
+        // What a refresh costs: 334 links off screen, as the ENC tree has them. The collector's counter moves in 4 KB
+        // blocks, so a batch is 2,000 refreshes: one block is then 2 bytes a refresh, and one small object allocated
+        // per refresh fills a dozen. (Batches of 25 passed a planted object per refresh; review of PR #368.)
+        {
+            var screen = FormatterServices.GetUninitializedObject(tLink.DeclaringType);
+            var field = AccessTools.Field(tLink.DeclaringType, "activeLinks");
+            var own = (IList)Activator.CreateInstance(field.FieldType); var ours = (IList)Activator.CreateInstance(field.FieldType);
+            for (int i = 0; i < 334; i++)
+            {
+                var g = Link(Card(i * 400, 300), Card(i * 400 + 400, i % 4 == 0 ? 0 : 350)); Rebuild(g); own.Add(g);
+                var m = Link(Card(i * 400, 300), Card(i * 400 - 400, 0)); Rebuild(m); ours.Add(m);
+            }
+            var refresh = (Action<float, float>)Delegate.CreateDelegate(typeof(Action<float, float>), screen, AccessTools.Method(tLink.DeclaringType, "RefreshViewport"));
+            Func<IList, float, float, long> bytesPerRefresh = (links, minX, maxX) =>
+            {
+                field.SetValue(screen, links);
+                for (int i = 0; i < 50; i++) refresh(minX, maxX);
+                long least = long.MaxValue;   // bytes over one batch of 2,000 refreshes; no batch without a collection = MaxValue = FAIL
+                for (int batch = 0; batch < 6; batch++)
+                {
+                    int collections = GC.CollectionCount(0); long before = GC.GetTotalMemory(false);
+                    for (int i = 0; i < 2000; i++) refresh(minX, maxX);
+                    long after = GC.GetTotalMemory(false);
+                    if (GC.CollectionCount(0) == collections && after >= before) least = Math.Min(least, after - before);
+                }
+                return least;
+            };
+            Func<IList, int> shown = links => { int c = 0; foreach (var l in links) if ((bool)AccessTools.Field(tLink, "IsVisible").GetValue(l)) c++; return c; };
+            long ownBytes = bytesPerRefresh(own, -9000f, -7080f);
+            Check("a refresh over 334 hidden links the game routes itself allocates nothing", ownBytes == 0 && shown(own) == 0, ownBytes + " bytes over 2,000 refreshes, " + shown(own) + " visible");
+            long oursBytes = bytesPerRefresh(ours, -9000f, -7080f);
+            Check("a refresh over 334 hidden links routed here allocates nothing", oursBytes == 0 && shown(ours) == 0, oursBytes + " bytes over 2,000 refreshes, " + shown(ours) + " visible");
+            // the mirrored routes of links 0..4 span -90..155, 310..555, 710..955, 1110..1355, 1510..1755: this window meets the first three
+            long crossing = bytesPerRefresh(ours, 100f, 800f);
+            Check("    the same links with three of their routes in view: those three visible, nothing allocated", crossing == 0 && shown(ours) == 3, crossing + " bytes over 2,000 refreshes, " + shown(ours) + " visible");
+        }
         typeof(BepInEx.Paths).GetProperty("BepInExConfigPath", ALL).SetValue(null, Path.Combine(scratch, "BepInEx.cfg"), null);
         var switches = new BepInEx.Configuration.ConfigFile(Path.Combine(scratch, "viewport.cfg"), false);
         Plugin.TechLinkElbows = switches.Bind("Technologies", "TechLinkElbows", true, "drill");
+        // The switch turned off at run time: the game rebuilds no link for it, so the mirrored elbow is still what
+        // is drawn, and what is drawn is what is judged. The next rebuild draws the game's line and forgets.
         Plugin.TechLinkElbows.Value = false;
-        Check("TechLinkElbows=false restores the original visibility", !Viewport(reverse, 100, 200));
+        Check("TechLinkElbows=false, no rebuild: the mirrored elbow is still drawn and still kept visible", Viewport(reverse, 100, 200) && TechLinks.Remembers(reverse));
+        string offRebuilt = Rebuild(reverse);
+        Check("    rebuilt with the switch off: the game's line, the game's visibility, nothing remembered",
+              offRebuilt == "L(155,358)(-245,58) | 1" && !Viewport(reverse, 100, 200) && !TechLinks.Remembers(reverse), offRebuilt);
         Plugin.TechLinkElbows.Value = true;
-        Check("TechLinkElbows=true restores the mirrored route's visibility", Viewport(reverse, 100, 200));
+        Check("TechLinkElbows=true, no rebuild: still the game's line and the game's visibility", !Viewport(reverse, 100, 200));
+        Rebuild(reverse);
+        Check("    rebuilt with the switch on: the mirrored route, visible again", Viewport(reverse, 100, 200) && TechLinks.Remembers(reverse));
         return Verdict();
     }
 

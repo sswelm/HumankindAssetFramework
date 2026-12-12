@@ -139,6 +139,47 @@ namespace HumankindAssetFramework.Tests
         public void No_curviness_gives_a_square_corner()
             => Assert.Equal(P("ours (155,116) (155,358) [155,358] (155,358) (296,358)"), Plan(Card(0, 0), Card(296, 300), 0f));
 
+        // ---- what the game ALONE draws (the Tech Tree window's "Vanilla links" view) ----
+
+        static string Alone(R.Box s, R.Box e, float curve = CURVE) => Show(R.GameAlone(s, e, curve)).Replace(',', ' ').Replace("  ", " ");
+
+        [Fact]
+        public void The_game_alone_draws_centre_to_centre_wherever_it_gives_up()
+        {
+            Assert.Equal(P("game (155,358) (451,58)"), Alone(Card(0, 300), Card(296, 0)));     // four columns right: the slanted line of the report
+            Assert.Equal(P("game (155,358) (303,58)"), Alone(Card(0, 300), Card(148, 0)));     // two columns right
+            Assert.Equal(P("game (155,358) (-245,58)"), Alone(Card(0, 300), Card(-400, 0)));   // left of its prerequisite
+            Assert.Equal(P("game (155,58) (255,108)"), Alone(Card(0, 0), Card(100, 50)));      // overlapping cards
+        }
+
+        [Fact]
+        public void The_game_alone_and_the_plugin_agree_where_the_game_routes_the_link_itself()
+        {
+            Assert.Equal(P("game (155,300) (155,98) [155,58] (195,58) (400,58)"), Alone(Card(0, 300), Card(400, 0)));
+            Assert.Equal(P("game (310,83) (400,83)"), Alone(Card(0, 0), Card(400, 50)));
+            Assert.Equal(P("game (155,116) (155,318) [155,358] (195,358) (310,358)"), Alone(Card(0, 0), Card(310, 300)));   // touching: still the game's
+        }
+
+        [Fact]
+        public void Every_placement_the_game_alone_is_the_plugins_route_or_the_centre_line()
+        {
+            var s = Card(0, 0);
+            int same = 0, slanted = 0;
+            for (int column = -8; column <= 8; column++)
+                for (int row = -12; row <= 12; row++)
+                {
+                    var e = Card(column * 74f, row * 22f);
+                    var alone = R.GameAlone(s, e, CURVE);
+                    string at = $"column {column}, row {row}: {Show(alone)}";
+                    Assert.True(alone.GameOwn, at);
+                    if (!R.GameGivesUp(s, e)) { Assert.Equal(Show(R.Plan(s, e, CURVE)), Show(alone)); same++; continue; }
+                    slanted++;
+                    Assert.False(alone.Elbow, at);
+                    Assert.True(alone.FromX == 155f && alone.FromY == 58f && alone.ToX == column * 74f + 155f && alone.ToY == row * 22f + 58f, at);
+                }
+            Assert.True(same > 0 && slanted > 0, $"same {same}, slanted {slanted}");
+        }
+
         // ---- the whole neighbourhood of a card: no slanted line unless the cards overlap ----
 
         [Fact]
