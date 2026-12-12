@@ -102,7 +102,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
     // are - across a script reload, a Reload, an undo and a Save (taking back a saved shift stages the way back) -
     // and dropped with them by Revert. (The first form kept it in plain fields and cleared it in Reload: any Ctrl+Z,
     // recompile or Reload left the shift staged with no way back but Revert; review of PR #368.)
-    [Serializable] struct ShiftedCard { public string name; public int fromX; }
+    [Serializable] struct ShiftedCard { public string name; public int fromX, fromY; }
     [SerializeField] List<ShiftedCard> _lastShift = new List<ShiftedCard>();
     [SerializeField] int _lastShiftBy;
     [SerializeField] string _lastShiftAnchor;
@@ -310,10 +310,13 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         // come from the window as it was before this id existed, in this same session, and are kept.
         string session = SessionState.GetString(SessionKey, "");
         if (session == "") { session = Guid.NewGuid().ToString("N"); SessionState.SetString(SessionKey, session); }
-        if (_pending.Count > 0 && !string.IsNullOrEmpty(_stagedSession) && _stagedSession != session)
+        if (!string.IsNullOrEmpty(_stagedSession) && _stagedSession != session)
         {
-            Debug.LogWarning($"[TechTree] {_pending.Count} staged edit(s) from an earlier editor session were dropped (staged edits are kept across script reloads, not across a restart).");
+            if (_pending.Count > 0)
+                Debug.LogWarning($"[TechTree] {_pending.Count} staged edit(s) from an earlier editor session were dropped (staged edits are kept across script reloads, not across a restart).");
             _pending.Clear();
+            ClearLastShift();
+            _shiftNote = "";
         }
         _stagedSession = session;
         try { Reload(keepView: _framed); }   // after a script reload the view is still the one the user had
@@ -523,6 +526,9 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
                 || TechRequireAllRegistry.LastLoadStale != _rulesStoreStale)) LoadRules();
 
         // ── Toolbar ──
+        // Keep Apply reachable when docked or at the 500 px minimum width. With the links toggle the fixed-width
+        // controls no longer fit one row; on the narrowest windows the two path groups need separate rows too.
+        bool compactToolbar = position.width < 1100, narrowToolbar = position.width < 600;
         EditorGUILayout.BeginHorizontal(EditorStyles.toolbar);
         GUI.backgroundColor = _editMode ? EDIT_DOT : Color.white;
         bool edit = GUILayout.Toggle(_editMode, new GUIContent(_editMode ? "● Edit: ON" : "Edit: OFF",
@@ -533,7 +539,9 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         if (GUILayout.Button("Reload", EditorStyles.toolbarButton, GUILayout.Width(60))) { TechTreeVanillaArt.RetryFailed(); Reload(keepView: true); }
         if (GUILayout.Button("Frame All", EditorStyles.toolbarButton, GUILayout.Width(70))) { _framed = false; _fitWholeTree = true; }
         bool vanillaLinks = GUILayout.Toggle(_vanillaLinks, VanillaLinksLabel, GUILayout.Width(VANILLA_LINKS_W));
+        Rect vanillaLinksRect = GUILayoutUtility.GetLastRect();
         if (vanillaLinks != _vanillaLinks) { _vanillaLinks = vanillaLinks; EditorPrefs.SetBool(VanillaLinksKey, vanillaLinks); Repaint(); }
+        if (narrowToolbar) { EditorGUILayout.EndHorizontal(); EditorGUILayout.BeginHorizontal(EditorStyles.toolbar); }
 
         // Staged edits of a technology that is not in the tree right now cannot be saved: they are counted apart,
         // and Save is for the ones that can.
@@ -550,6 +558,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
             if (GUILayout.Button("Revert", EditorStyles.toolbarButton, GUILayout.Width(60))) RevertChanges();
 
         GUILayout.FlexibleSpace();
+        if (compactToolbar && !narrowToolbar) { EditorGUILayout.EndHorizontal(); EditorGUILayout.BeginHorizontal(EditorStyles.toolbar); }
 
         // reference (read-only archive) path — shared with the Index tool
         bool refMissing = !AssetDatabase.IsValidFolder(_refPath);
@@ -570,16 +579,20 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
             }
         }
 
+        if (narrowToolbar) { EditorGUILayout.EndHorizontal(); EditorGUILayout.BeginHorizontal(EditorStyles.toolbar); }
         EditorGUILayout.LabelField("Mod path", GUILayout.Width(55));
         string newPath = EditorGUILayout.TextField(_modPath, GUILayout.Width(200));
         if (newPath != _modPath) { _modPath = newPath; EditorPrefs.SetString(ModPathKey, _modPath); }
         if (GUILayout.Button("Apply", EditorStyles.toolbarButton, GUILayout.Width(50))) Reload(keepView: true);
+        Rect applyRect = GUILayoutUtility.GetLastRect();
         EditorGUILayout.EndHorizontal();
 
         if (refMissing)
             EditorGUILayout.HelpBox("Reference folder not found — showing Databases content only (no vanilla fallback).", MessageType.Info);
 
-        float top = EditorStyles.toolbar.fixedHeight > 0 ? EditorStyles.toolbar.fixedHeight : 21f;
+        float top = (EditorStyles.toolbar.fixedHeight > 0 ? EditorStyles.toolbar.fixedHeight : 21f)
+                    * (narrowToolbar ? 3 : compactToolbar ? 2 : 1);
+        if (Event.current.type == EventType.Repaint) AfterToolbarDrawn?.Invoke(vanillaLinksRect, applyRect, top);
         Rect canvas = new Rect(0, top, position.width - SIDE_W - BAR, position.height - top - BAR);
         Rect side   = new Rect(position.width - SIDE_W, top, SIDE_W, position.height - top);
 
@@ -589,6 +602,9 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         DrawCanvas(canvas);
         DrawSide(side);
     }
+
+    /// <summary>The actual link toggle and Apply bounds on repaint, for the window drill.</summary>
+    internal static Action<Rect, Rect, float> AfterToolbarDrawn;
 
     // ── Scroll bars ───────────────────────────────────────────────────────────
     /// <summary>
@@ -1781,13 +1797,21 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         if (applied < 0)
             foreach (var o in right)
                 if (!HasCard(o) && -Math.Max(0, EffX(o)) > applied) { applied = -Math.Max(0, EffX(o)); atZero = o; }
-        stopped = atZero != null ? $"'{EffLabel(atZero)}' is in column {EffX(atZero) + applied}, and no card goes below column 0"
+        TechTreeData.Node atMax = null;
+        if (applied > 0)
+            foreach (var o in right)
+            {
+                long room = (long)int.MaxValue - EffX(o);
+                if (room < applied) { applied = (int)room; atMax = o; }
+            }
+        stopped = atMax != null ? $"'{EffLabel(atMax)}' reaches the last column ({int.MaxValue})"
+                : atZero != null ? $"'{EffLabel(atZero)}' is in column {EffX(atZero) + applied}, and no card goes below column 0"
                 : blockMoving >= 0 ? $"'{EffLabel(moving[blockMoving])}' would run into '{EffLabel(stay[blockStaying])}'" : null;
         if (right.Count == 0) { applied = 0; stopped = null; }
         if (applied != 0)   // a shift that moved nothing leaves the one before it to be taken back
         {
             ClearLastShift();
-            foreach (var o in right) { _lastShift.Add(new ShiftedCard { name = o.Name, fromX = EffX(o) }); SetPosition(o, EffX(o) + applied, EffY(o)); }
+            foreach (var o in right) { _lastShift.Add(new ShiftedCard { name = o.Name, fromX = EffX(o), fromY = EffY(o) }); SetPosition(o, EffX(o) + applied, EffY(o)); }
             _lastShiftBy = applied; _lastShiftAnchor = anchor.Name;
         }
         return right.Count;
@@ -1809,7 +1833,8 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         int back = 0; leftAlone = 0;
         foreach (var card in _lastShift)
         {
-            if (_byName == null || !_byName.TryGetValue(card.name, out var o) || EffX(o) != card.fromX + _lastShiftBy) { leftAlone++; continue; }
+            if (_byName == null || !_byName.TryGetValue(card.name, out var o)
+                || EffX(o) != card.fromX + _lastShiftBy || EffY(o) != card.fromY) { leftAlone++; continue; }
             SetPosition(o, card.fromX, EffY(o)); back++;
         }
         ClearLastShift();
@@ -1827,20 +1852,20 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
     {
         blockMoving = blockStaying = -1;
         if (columns >= 0) return columns;
-        int room = -columns;
+        long room = -(long)columns;   // IntField accepts int.MinValue; its negation does not fit in an int
         for (int i = 0; i < moving.Count; i++)
         {
             int toZero = Math.Max(0, moving[i].x);
             if (toZero < room) { room = toZero; blockMoving = i; blockStaying = -1; }
             for (int j = 0; j < staying.Count; j++)
             {
-                if (Math.Abs(moving[i].y - staying[j].y) >= SHIFT_CLEAR_ROWS) continue;   // one passes above or below the other
-                int apart = moving[i].x - staying[j].x;
+                if (Math.Abs((long)moving[i].y - staying[j].y) >= SHIFT_CLEAR_ROWS) continue;   // one passes above or below the other
+                long apart = (long)moving[i].x - staying[j].x;
                 if (apart < SHIFT_CLEAR_COLUMNS) continue;                               // overlapping already, or not right of it
                 if (apart - SHIFT_CLEAR_COLUMNS < room) { room = apart - SHIFT_CLEAR_COLUMNS; blockMoving = i; blockStaying = j; }
             }
         }
-        return -room;
+        return (int)-room;
     }
 
     internal static string ShiftLabel(int cards, int columns) =>

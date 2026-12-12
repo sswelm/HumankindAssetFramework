@@ -52,6 +52,12 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     shows no card for stops nothing (in the ENC tree the switched-off Future Technology stopped 15 of 1,350 tried
     shifts). On a copy of the ENC tree taken 2026-12-12 at 15:50, Railroad at (181,5), -1 from Railroad moved the
     139 cards right of it; -6 moved them 1 ("'Marine steam engine' would run into 'Railroad'").
+    Critical review fixed the take-back record surviving an editor restart, and a row-only move still having its
+    column taken back (the original row is now serialized too). Shift arithmetic uses wide intermediates for the
+    minimum integer request and extreme coordinate differences; a huge right shift stops the whole group at the
+    last representable column instead of wrapping to column 0. The toolbar wraps into two or three rows in narrower
+    windows, keeping Vanilla links and Apply reachable at the 500 px minimum width, even with missing staged edits.
+    The Unity window drill now checks these cases: 285 checks, 0 failed.
   - **The viewport hook costs nothing per frame (2026-12-12, after the merge).** The game runs `RefreshViewport`
     every frame while the tech screen moves, over every link. The merged hook planned each link the game's test
     hides again at every refresh, by reflection: measured on Unity's Mono with 334 links off screen and none of them
