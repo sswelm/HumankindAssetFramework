@@ -115,6 +115,10 @@ escape-ray visibility pass now shoots through one combined BVH and the preview e
 - **Verify** — a non-blocking report that previews the *exact* wheel bones Generate rig would build (same
   clustering as the rig script) and flags stray clusters, axle disagreement, unpaired wheels, turret outliers
   and undecided leftovers; every flagged part has a **Show** button that jumps both preview and list to it.
+  Without a wheel it lists what Generate builds from the other marks (sails, flags, rudders, trails, the gun,
+  oars, Wave rock, two-sided parts). Its statistics start with the raw model's vertices, triangles and
+  estimated quads, the unit of the game's 16,320-quad draw ceiling (after a **Probe parts** in the editor;
+  a probe that ran in Blender shows vertices only).
 - **The generated rig** — wheel parts **cluster per hub**: the biggest part (the tire) anchors each wheel — its
   bbox center is the axle point, its thinnest extent the axle direction — and every member shard (spokes, rim,
   bolts) skins to that ONE bone, so off-center wheel furniture is safe to mark Wheel *by design*. A screw or

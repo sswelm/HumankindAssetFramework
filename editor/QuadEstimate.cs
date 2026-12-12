@@ -34,6 +34,14 @@ public static class QuadEstimate
     // common quad triangulation emits its pair adjacently. `cell` lists the triangle indices to count.
     public static int EstimateQuads(int[] tris, IList<int> cell) => Greedy(tris, cell, null);
 
+    /// <summary>The estimate over EVERY triangle of `tris`, in their order - a part's raw quads in the Vehicle Lab's Verify.</summary>
+    public static int EstimateQuads(int[] tris)
+    {
+        var all = new int[tris.Length / 3];
+        for (int i = 0; i < all.Length; i++) all[i] = i;
+        return Greedy(tris, all, null);
+    }
+
     // the estimate of every PREFIX of `cell` in one pass (review of PR #322: the balance search re-estimated the left
     // side from scratch at every probe). Exact, not an approximation: the greedy pairing of a prefix is the first steps
     // of the greedy pairing of the whole - a triangle only looks at the ones before it - so after m triangles the running
