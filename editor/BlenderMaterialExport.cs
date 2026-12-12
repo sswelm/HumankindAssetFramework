@@ -57,13 +57,18 @@ public static class BlenderMaterialExport
         public readonly List<(int image, int sampler)> Textures = new List<(int, int)>();
         public readonly List<(string name, string mime, byte[] bytes, int source)> Images = new List<(string, string, byte[], int)>();
         public readonly List<JObject> Samplers = new List<JObject>();
+        /// <summary>The images Blender's exporter COMPOSES itself (a specular-glossiness texture's roughness): their bytes are this
+        /// encoder's, not Blender's, so a comparison judges them by their decoded pixels (PngCodec's note).</summary>
+        public readonly HashSet<int> ComposedImages = new HashSet<int>();
         public int SpecularGlossiness, Unnamed, VertexColourVariants;
     }
 
     /// <summary>The materials of a file as prep_model.py's export writes them: in the order the exporter's tree lists them
     /// (first use along the serializer's walk), a texture per slot, an image per source image, a sampler per value.
     /// Production callers can preserve alpha-reading JPEGs (glTF alpha=1); the default keeps the strict Blender oracle.</summary>
-    public static Result Build(HafModel m, BlenderNames.Result names, bool preserveJpegAlpha = false)
+    /// <summary>... `composeRoughness`: a specular-glossiness TEXTURE is converted (its roughness image composed) only where the
+    /// caller's route is drilled for it - the vehicle route (2026-12-11); elsewhere it stays left by name, as before.</summary>
+    public static Result Build(HafModel m, BlenderNames.Result names, bool preserveJpegAlpha = false, bool composeRoughness = false)
     {
         var world = VehicleProbe.BlenderWorldMatrices(m, null);
         var materialsOfMesh = new Dictionary<int, List<string>>();
@@ -86,12 +91,12 @@ public static class BlenderMaterialExport
             materialsOfMesh[n] = list;
         }
         var tree = BlenderExportTree.Build(m, names, world, withFaces, null, mn => materialsOfMesh.TryGetValue(mn, out var l) ? l : new List<string>(), bones: false);
-        return Build(m, names, tree.Materials, preserveJpegAlpha: preserveJpegAlpha);
+        return Build(m, names, tree.Materials, preserveJpegAlpha: preserveJpegAlpha, composeRoughness: composeRoughness);
     }
 
     /// <summary>The materials named, in that order (the Blender material names BlenderNames gives). meshUvSets, when
     /// supplied, describes the final meshes by material name instead of the imported meshes (the rig join).</summary>
-    public static Result Build(HafModel m, BlenderNames.Result names, IList<string> blenderNames, IDictionary<string, int> meshUvSets = null, bool preserveJpegAlpha = false)
+    public static Result Build(HafModel m, BlenderNames.Result names, IList<string> blenderNames, IDictionary<string, int> meshUvSets = null, bool preserveJpegAlpha = false, bool composeRoughness = false)
     {
         var r = new Result();
         var problems = new List<string>(); if (meshUvSets == null) BlenderExportTree.MaterialUvProblems(m, problems);
@@ -114,7 +119,7 @@ public static class BlenderMaterialExport
                 uvSets[variant] = Math.Max(uvSets.TryGetValue(variant, out int s) ? s : 0, sets);
             }
         }
-        var ctx = new Context(m, r, preserveJpegAlpha);
+        var ctx = new Context(m, r, preserveJpegAlpha) { ComposeRoughness = composeRoughness };
         ctx.PreNumber(names.MaterialsInOrder, sourceOf);
         foreach (string name in blenderNames)
         {
@@ -149,6 +154,7 @@ public static class BlenderMaterialExport
         readonly BlenderNames.NamePool imagePool = new BlenderNames.NamePool();
         readonly Dictionary<int, string> blenderImageName = new Dictionary<int, string>();
         readonly bool preserveJpegAlpha;
+        public bool ComposeRoughness;   // the caller's route compares composed images by their pixels (the vehicle route)
         public Context(HafModel m, Result r, bool preserveJpegAlpha) { M = m; R = r; this.preserveJpegAlpha = preserveJpegAlpha; }
 
         /// <summary>The importer makes the images as it builds the materials - in the order the meshes use them, each
@@ -163,16 +169,86 @@ public static class BlenderMaterialExport
                 var ext = ParseExtensions(mat);
                 var sg = ext["KHR_materials_unlit"] == null ? ext["KHR_materials_pbrSpecularGlossiness"] as JObject : null;
                 bool unlit = ext["KHR_materials_unlit"] != null;
+                if (sg != null)
+                {
+                    // imp/KHR_materials_pbrSpecularGlossiness.py: the diffuse, the emission, the normal, the occlusion, the
+                    // specular colour (the specular-glossiness texture), then the glossiness - the roughness COPY of that image
+                    int sgTex = sg["specularGlossinessTexture"] is JObject sgt ? (int)sgt["index"] : -1;
+                    foreach (int t in new[] { sg["diffuseTexture"] is JObject dt ? (int)dt["index"] : -1, mat.EmissiveTexture, mat.NormalTexture, mat.OcclusionTexture, sgTex })
+                        if (ValidTexture(t)) BlenderImageName(M.Textures[t].Source);
+                    // make_roughness_image: once per source IMAGE (cached on the image, whatever the factor), never at a factor of 0
+                    double factor = GlossinessFactor(sg);
+                    if (ValidTexture(sgTex) && factor != 0)
+                    {
+                        int source = M.Textures[sgTex].Source;
+                        if (!roughnessOf.ContainsKey(source)) roughnessOf[source] = (factor, imagePool.Unique(BlenderImageName(source)));
+                    }
+                    continue;
+                }
                 var slots = new List<int> { unlit ? -1 : mat.EmissiveTexture };
-                if (sg != null) { slots.Add(sg["diffuseTexture"] is JObject dt ? (int)dt["index"] : -1); slots.Add(sg["specularGlossinessTexture"] is JObject sgt ? (int)sgt["index"] : -1); }
-                else slots.Add(mat.BaseColorTexture);
+                slots.Add(mat.BaseColorTexture);
                 if (!unlit)
                 {
-                    slots.Add(sg != null ? -1 : mat.MetallicRoughnessTexture); slots.Add(mat.NormalTexture); slots.Add(mat.OcclusionTexture);
+                    slots.Add(mat.MetallicRoughnessTexture); slots.Add(mat.NormalTexture); slots.Add(mat.OcclusionTexture);
                 }
                 if (!unlit && ext["KHR_materials_specular"] is JObject sp) { slots.Add(sp["specularTexture"] is JObject st ? (int)st["index"] : -1); slots.Add(sp["specularColorTexture"] is JObject sct ? (int)sct["index"] : -1); }
-                foreach (int t in slots) if (t >= 0 && t < M.Textures.Count && M.Textures[t].Source >= 0 && M.Textures[t].Source < M.Images.Count) BlenderImageName(M.Textures[t].Source);
+                foreach (int t in slots) if (ValidTexture(t)) BlenderImageName(M.Textures[t].Source);
             }
+        }
+
+        public bool ValidTexture(int t) => t >= 0 && t < M.Textures.Count && M.Textures[t].Source >= 0 && M.Textures[t].Source < M.Images.Count;
+
+        // the roughness images the importer baked, per source image: the factor of the FIRST material that made it, and the copy's Blender name
+        readonly Dictionary<int, (double factor, string copyName)> roughnessOf = new Dictionary<int, (double, string)>();
+
+        /// <summary>The roughness image the importer baked from a specular-glossiness texture's image (make_roughness_image: a copy
+        /// of the image whose alpha becomes 1 - glossinessFactor * alpha, packed), as the exporter writes it for the
+        /// metallic-roughness slot: a NEW image (encode_image.py's unhappy path) - a float buffer of ones, the copy's alpha in
+        /// the green channel, no alpha channel -, a PNG named after the copy (image.py __gather_name). Measured on 311 materials
+        /// (factors across every byte boundary, grey, palette and RGB images, a shared image, a name with an extension, a name the
+        /// copies collide with). Only an image WITHOUT an alpha channel (its alpha 1 everywhere, so the roughness one value) and
+        /// only the factor that made the copy.</summary>
+        public int RoughnessTexture(int texture, double factor)
+        {
+            var t = M.Textures[texture];
+            int img = RoughnessImage(t.Source, factor);
+            int samp = Sampler(t.Sampler);
+            R.Textures.Add((img, samp));
+            return R.Textures.Count - 1;
+        }
+
+        int RoughnessImage(int source, double factor)
+        {
+            if (!roughnessOf.TryGetValue(source, out var made)) throw new LeftException($"image {source}: no roughness copy was made for it");
+            // the cache is keyed on the image: a later material of another factor gets the first one's roughness (not measured)
+            if (made.factor != factor) throw new LeftException($"image {source}: a specular-glossiness image shared by materials of different glossiness (not measured)");
+            var im = M.Images[source];
+            if (!OpaqueSpecularGlossinessImage(im.Bytes, out string why)) throw new LeftException($"image {source}: {why}");
+            var size = ImageSize(M, source);
+            if (!size.HasValue || size.Value.w <= 0 || size.Value.h <= 0) throw new LeftException($"image {source}: its size could not be read");
+            if ((long)size.Value.w * size.Value.h > int.MaxValue / 4) throw new LeftException($"image {source}: too large to compose");
+            byte g = RoughnessByte(factor);
+            var rgba = new byte[size.Value.w * size.Value.h * 4];
+            for (int i = 0; i < rgba.Length; i += 4) { rgba[i] = 255; rgba[i + 1] = g; rgba[i + 2] = 255; rgba[i + 3] = 255; }
+            byte[] bytes = PngCodec.Encode(size.Value.w, size.Value.h, rgba, false);
+            // __gather_name: the copy keeps the image's filepath - a .png/.jpg/.jpeg file's stem -, else the copy's name without its extension
+            string name = UriStem(im);
+            if (name == null) { name = SplitExt(made.copyName); if (name.Length == 0) name = "Image"; }
+            string key = "image/png\t" + name + "\t" + Sha(bytes);
+            if (imageOf.TryGetValue(key, out int done)) return done;
+            R.Images.Add((name, "image/png", bytes, source));
+            imageOf[key] = R.Images.Count - 1;
+            R.ComposedImages.Add(R.Images.Count - 1);
+            return R.Images.Count - 1;
+        }
+
+        /// <summary>The stem of the file a uri image was read from, when it is a .png, .jpg or .jpeg file (__gather_name); else null.</summary>
+        static string UriStem(HafImage im)
+        {
+            if (im.Uri.Length == 0 || im.Uri.StartsWith("data:", StringComparison.Ordinal)) return null;
+            string file = System.IO.Path.GetFileName(UriPath(im.Uri));
+            string ext = System.IO.Path.GetExtension(file).ToLowerInvariant();
+            return (ext == ".png" || ext == ".jpg" || ext == ".jpeg") && file.Length > ext.Length ? file.Substring(0, file.Length - ext.Length) : null;
         }
 
         /// <summary>The Blender image's name: the source's, or the uri's file name, or "Image_&lt;index&gt;" (imp/image.py),
@@ -230,13 +306,7 @@ public static class BlenderMaterialExport
             if (mime == "image/jpeg" && !jpeg) throw new LeftException($"image {source}: a file named as a JPEG that holds PNG bytes (encoded again)");
             // __gather_name: the file's stem when the image came from a .png/.jpg/.jpeg file, else the Blender name without its extension
             string blenderName = BlenderImageName(source);
-            string name = null;
-            if (im.Uri.Length > 0 && !im.Uri.StartsWith("data:", StringComparison.Ordinal))
-            {
-                string file = System.IO.Path.GetFileName(UriPath(im.Uri));
-                string ext = System.IO.Path.GetExtension(file).ToLowerInvariant();
-                if ((ext == ".png" || ext == ".jpg" || ext == ".jpeg") && file.Length > ext.Length) name = file.Substring(0, file.Length - ext.Length);
-            }
+            string name = UriStem(im);
             if (name == null) { name = SplitExt(blenderName); if (name.Length == 0) name = "Image"; }
             // a direct FBX import's material (the vehicle route's .fbx, 2026-12-09): the model is Blender's glTF export of that
             // same import, so the image's name is the exporter's own already - a composite's "X.png-Y.png" (its two images named
@@ -293,6 +363,46 @@ public static class BlenderMaterialExport
         }
     }
 
+    /// <summary>The material's glossinessFactor (1 when absent), the JSON double.</summary>
+    static double GlossinessFactor(JObject sg) => (double?)sg["glossinessFactor"] ?? 1.0;
+
+    /// <summary>The roughness byte of an opaque specular-glossiness image (its alpha 1): make_roughness_image's numpy float32
+    /// alpha * factor (skipped at a factor of 1), * -1, + 1, stored by foreach_set into the byte buffer through
+    /// unit_float_to_uchar_clamp; the exporter reads it back as byte / 255 and writes it through the same clamp, unchanged.</summary>
+    internal static byte RoughnessByte(double factor)
+    {
+        float a = 1f;
+        if (factor != 1.0) a = (float)(a * (float)factor);
+        float v = (float)(-a + 1f);
+        if (v <= 0f) return 0;
+        if (v > 1f - 0.5f / 255f) return 255;
+        return (byte)(float)((float)(255f * v) + 0.5f);
+    }
+
+    /// <summary>Whether Blender reads the image with an alpha of 1 everywhere, in the shapes measured: any JPEG; an 8-bit PNG of
+    /// colour type grey, RGB or palette without a tRNS chunk. Anything else (an alpha channel, 16-bit samples - a float buffer -,
+    /// fewer bits) is named in `why`.</summary>
+    internal static bool OpaqueSpecularGlossinessImage(byte[] d, out string why)
+    {
+        why = null;
+        if (d != null && d.Length > 3 && d[0] == 0xFF && d[1] == 0xD8 && d[2] == 0xFF) return true;
+        if (d == null || d.Length < 33 || !(d[0] == 0x89 && d[1] == 0x50 && d[2] == 0x4E && d[3] == 0x47) || d[12] != 'I' || d[13] != 'H' || d[14] != 'D' || d[15] != 'R')
+        { why = "a specular-glossiness image that is neither a JPEG nor a readable PNG"; return false; }
+        int depth = d[24], colour = d[25];
+        if (colour == 4 || colour == 6) { why = "a specular-glossiness image with an alpha channel (its glossiness per pixel: not measured)"; return false; }
+        if (depth != 8 || !(colour == 0 || colour == 2 || colour == 3)) { why = $"a specular-glossiness PNG of {depth}-bit samples, colour type {colour} (not measured)"; return false; }
+        for (int p = 8; p + 8 <= d.Length;)
+        {
+            long length = ((long)d[p] << 24) | ((long)d[p + 1] << 16) | ((long)d[p + 2] << 8) | d[p + 3];
+            string type = System.Text.Encoding.ASCII.GetString(d, p + 4, 4);
+            if (type == "tRNS") { why = "a specular-glossiness PNG with a tRNS chunk (an alpha channel: not measured)"; return false; }
+            if (type == "IDAT" || type == "IEND") return true;
+            if (length > d.Length - p - 12) break;   // a chunk longer than the file: malformed
+            p += 12 + (int)length;
+        }
+        why = "a specular-glossiness PNG whose chunks end before its image data"; return false;
+    }
+
     static double F(double v) => (double)(float)v;
     /// <summary>A colour or strength socket's value: float32, a negative clamped to 0 by the socket's hard range.</summary>
     static float Socket(double v) { float x = (float)v; return x < 0f ? 0f : x; }
@@ -324,12 +434,23 @@ public static class BlenderMaterialExport
         // ---- the base colour: the factor (BlenderPrep's rule), the texture, the alpha as wired
         double[] bc = mat.BaseColorFactor ?? new double[] { 1, 1, 1, 1 };
         int baseTex = mat.BaseColorTexture, baseTexCoord = mat.BaseColorTexCoord;
+        int sgTex = -1, sgTexCoord = 0; double glossiness = 1;
         if (sg != null)
         {
             c.R.SpecularGlossiness++;
             bc = sg["diffuseFactor"] is JArray df && df.Count == 4 ? df.Select(x => (double)x).ToArray() : new double[] { 1, 1, 1, 1 };
             if (sg["diffuseTexture"] is JObject dt) { baseTex = (int)dt["index"]; baseTexCoord = dt["texCoord"] != null ? (int)dt["texCoord"] : 0; } else { baseTex = -1; baseTexCoord = 0; }
-            if (sg["specularGlossinessTexture"] != null) throw new LeftException("a specular-glossiness texture (not modelled)");
+            glossiness = GlossinessFactor(sg);
+            if (sg["specularGlossinessTexture"] is JObject sgt)
+            {
+                // the routes whose drills and acceptance hold a composed image to its bytes (the prep, the deploy conversion, rig_anim)
+                // keep leaving it, as before 2026-12-11
+                if (!c.ComposeRoughness) throw new LeftException("a specular-glossiness texture (converted on the vehicle route only)");
+                sgTex = (int)sgt["index"]; sgTexCoord = sgt["texCoord"] != null ? (int)sgt["texCoord"] : 0;
+                if (!c.ValidTexture(sgTex)) throw new LeftException($"a specular-glossiness texture without an image ({sgTex})");
+                // with an occlusion texture the exporter may compose the occlusion into the roughness image's red channel (not measured)
+                if (glossiness != 0 && mat.OcclusionTexture >= 0) throw new LeftException("a specular-glossiness texture beside an occlusion texture (not measured)");
+            }
         }
         double cutoff = mat.AlphaCutoff;
         bool textured = baseTex >= 0 || vertexColor;
@@ -392,7 +513,9 @@ public static class BlenderMaterialExport
             if (emits) j["emissiveFactor"] = new JArray(emissive);
             if (mat.EmissiveTexture >= 0) j["emissiveTexture"] = TextureInfo(c.Texture(mat.EmissiveTexture, false), mat.EmissiveTexCoord, uvSets);
             var outExt = new JObject();
-            if (ext["KHR_materials_clearcoat"] is JObject cc)
+            // BlenderMaterial.create selects the specular-glossiness importer instead of the metallic-roughness
+            // importer. Only the latter wires clearcoat, transmission, volume, sheen and anisotropy.
+            if (sg == null && ext["KHR_materials_clearcoat"] is JObject cc)
             {
                 // exp/extensions/clearcoat.py: the weight written when not 0 (always with a texture: the multiply node's
                 // constant, 0 included); the roughness when it is not Blender's 0.03 within 1e-5 (the importer's value without
@@ -404,9 +527,9 @@ public static class BlenderMaterialExport
                 if (Math.Abs((double)cr - 0.03) > 1e-5) o["clearcoatRoughnessFactor"] = (double)cr;
                 if (o.Count > 0) outExt["KHR_materials_clearcoat"] = o;
             }
-            if (ext["KHR_materials_transmission"] != null) throw new LeftException("KHR_materials_transmission (not measured yet)");
+            if (sg == null && ext["KHR_materials_transmission"] != null) throw new LeftException("KHR_materials_transmission (not measured yet)");
             if (emissiveStrength != 1) outExt["KHR_materials_emissive_strength"] = new JObject { ["emissiveStrength"] = emissiveStrength };
-            if (ext["KHR_materials_volume"] != null) throw new LeftException("KHR_materials_volume (not measured yet)");
+            if (sg == null && ext["KHR_materials_volume"] != null) throw new LeftException("KHR_materials_volume (not measured yet)");
             // KHR_materials_specular (imp specular(), exp extensions/specular.py): the Specular IOR Level socket holds
             // float32(0.5 * factor) and the exporter doubles it back - below 1 written as the factor, at 1 nothing, over 1
             // folded into the colour; a specular texture puts the constant in a multiply node unless the factor is 2 (then
@@ -416,9 +539,17 @@ public static class BlenderMaterialExport
             JObject spec = null;
             if (sg != null)
             {
-                var sf = sg["specularFactor"] is JArray a3 && a3.Count == 3 ? a3.Select(x => Socket((double)x)).ToArray() : new[] { 1f, 1f, 1f };
+                var sfJson = sg["specularFactor"] is JArray a3 && a3.Count == 3 ? a3.Select(x => (double)x).ToArray() : new[] { 1.0, 1.0, 1.0 };
+                var sf = sfJson.Select(Socket).ToArray();
                 spec = new JObject();
-                if (!Unit(sf)) spec["specularColorFactor"] = new JArray(sf.Select(x => (double)x));
+                if (sgTex >= 0)
+                {
+                    // color_factor_and_texture: the texture on Specular Tint, behind a Mix node whose constant is the factor
+                    // when the JSON factor is not [1, 1, 1] - written then whatever its float32 (a list never equals the tuple)
+                    spec["specularColorTexture"] = TextureInfo(c.Texture(sgTex, false), sgTexCoord, uvSets);
+                    if (!(sfJson[0] == 1.0 && sfJson[1] == 1.0 && sfJson[2] == 1.0)) spec["specularColorFactor"] = new JArray(sf.Select(x => (double)x));
+                }
+                else if (!Unit(sf)) spec["specularColorFactor"] = new JArray(sf.Select(x => (double)x));
             }
             else if (ext["KHR_materials_specular"] is JObject sp)
             {
@@ -443,8 +574,8 @@ public static class BlenderMaterialExport
                 else if (!(scf[0] == 1.0 && scf[1] == 1.0 && scf[2] == 1.0)) spec["specularColorFactor"] = new JArray(scf);
             }
             if (spec != null && spec.Count > 0) outExt["KHR_materials_specular"] = spec;
-            if (ext["KHR_materials_sheen"] != null) throw new LeftException("KHR_materials_sheen (not measured yet)");
-            if (ext["KHR_materials_anisotropy"] != null) throw new LeftException("KHR_materials_anisotropy (not measured yet)");
+            if (sg == null && ext["KHR_materials_sheen"] != null) throw new LeftException("KHR_materials_sheen (not measured yet)");
+            if (sg == null && ext["KHR_materials_anisotropy"] != null) throw new LeftException("KHR_materials_anisotropy (not measured yet)");
             // KHR_materials_ior: only beside specular, transmission or volume; a specular-glossiness material gets 1000
             // ... as the Python int 1000 the exporter writes there (an Extension's values keep their type: BlenderGlbWriter)
             if (sg != null) { if (outExt["KHR_materials_specular"] != null) outExt["KHR_materials_ior"] = new JObject { ["ior"] = 1000L }; }
@@ -481,11 +612,13 @@ public static class BlenderMaterialExport
             if (wbc != null) pbr["baseColorFactor"] = new JArray(wbc);
             if (baseTex >= 0) pbr["baseColorTexture"] = TextureInfo(c.Texture(baseTex, alphaRead), baseTexCoord, uvSets);
             float metallic = sg != null ? 0f : (float)mat.MetallicFactor;
-            float roughness = sg != null ? (float)(1.0 - ((double?)sg["glossinessFactor"] ?? 1.0)) : (float)mat.RoughnessFactor;
+            float roughness = sg != null ? (float)(1.0 - glossiness) : (float)mat.RoughnessFactor;
             if (metallic != 1f) pbr["metallicFactor"] = (double)metallic;
             if (mrTex == -2) pbr["metallicRoughnessTexture"] = TextureInfo(occTexIndex, mrCoord, uvSets);
             else if (mrTex >= 0) pbr["metallicRoughnessTexture"] = TextureInfo(c.Texture(mrTex, false), mrCoord, uvSets);
-            if (roughness != 1f) pbr["roughnessFactor"] = (double)roughness;
+            // a specular-glossiness texture at a factor other than 0: the baked roughness image on the Roughness socket, no factor
+            if (sgTex >= 0 && glossiness != 0) pbr["metallicRoughnessTexture"] = TextureInfo(c.RoughnessTexture(sgTex, glossiness), sgTexCoord, uvSets);
+            else if (roughness != 1f) pbr["roughnessFactor"] = (double)roughness;
         }
         else
         {

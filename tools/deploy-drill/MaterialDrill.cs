@@ -15,7 +15,7 @@ static class MaterialDrill
 {
     static readonly HashSet<string> RowKinds = new HashSet<string>(new[]
     {
-        "FILE", "DIES", "MAT", "IMG", "TEX", "SAMP", "MATS", "DONE", "FAIL",
+        "FILE", "DIES", "MAT", "IMG", "PIX", "TEX", "SAMP", "MATS", "DONE", "FAIL",
     }, StringComparer.Ordinal);
 
     static readonly string[] CoverKeys =
@@ -23,6 +23,7 @@ static class MaterialDrill
         "a file compared", "a material with a base colour texture", "a material with a metallic-roughness texture", "a normal texture", "an occlusion texture",
         "a specular extension", "a specular-glossiness material converted", "a clearcoat extension", "an unlit material", "a MASK material", "a BLEND material",
         "a sampler beyond the default", "a JPEG image", "a PNG image", "a material without a name", "a vertex-colour variant", "a file left by name",
+        "a composed image equal by its pixels",
     };
 
     static string Sha(byte[] bytes) { using (var sha = System.Security.Cryptography.SHA256.Create()) return string.Concat(sha.ComputeHash(bytes).Select(b => b.ToString("x2"))); }
@@ -92,9 +93,10 @@ static class MaterialDrill
                 foreach (var t in Of("TEX")) if (t.Length != 5) throw new InvalidDataException($"the dump's texture row has {t.Length} fields, expected 5");
                 foreach (var t in Of("SAMP")) if (t.Length != 3) throw new InvalidDataException($"the dump's sampler row has {t.Length} fields, expected 3");
                 foreach (var t in Of("IMG")) if (t.Length != 6) throw new InvalidDataException($"the dump's image row has {t.Length} fields, expected 6");
+                foreach (var t in Of("PIX")) if (t.Length != 5) throw new InvalidDataException($"the dump's pixel row has {t.Length} fields, expected 5");
                 var m = GlbReader.Read(file);
                 var names = BlenderNames.Compute(m);
-                var x = BlenderMaterialExport.Build(m, names);
+                var x = BlenderMaterialExport.Build(m, names, composeRoughness: true);   // the vehicle route's conversion, held to Blender here
                 if (x.Fallback != null) { left++; cover["a file left by name"]++; Console.WriteLine($"LEFT {file}: {x.Fallback}"); continue; }
                 // ---- the materials, structurally
                 var matRows = Of("MAT");
@@ -110,8 +112,23 @@ static class MaterialDrill
                 Compare(problems, "the samplers (index, json)", x.Samplers.Select((s, i) => $"{i}\t{Canonical(s).ToString(Newtonsoft.Json.Formatting.None)}").ToList(), sampRows.Select(t => $"{t[1]}\t{Canonical(JObject.Parse(t[2])).ToString(Newtonsoft.Json.Formatting.None)}").ToList());
                 samps += sampRows.Count;
                 var imgRows = Of("IMG");
-                Compare(problems, "the images (index, name, mime, bytes, sha256)", x.Images.Select((im, i) => $"{i}\t{im.name}\t{im.mime}\t{im.bytes.Length}\t{Sha(im.bytes)}").ToList(), imgRows.Select(t => string.Join("\t", t.Skip(1))).ToList());
+                // a COMPOSED image (the roughness of a specular-glossiness texture): its bytes are this encoder's, not Blender's -
+                // its name and type are compared here, its pixels below against the dump's PIX row (Blender's decode of its own PNG)
+                string ImgRow(string index, string name, string mime, string length, string sha) =>
+                    int.TryParse(index, out int at) && x.ComposedImages.Contains(at) ? $"{index}\t{name}\t{mime}\t(composed)" : $"{index}\t{name}\t{mime}\t{length}\t{sha}";
+                Compare(problems, "the images (index, name, mime, bytes, sha256)", x.Images.Select((im, i) => ImgRow(i.ToString(), im.name, im.mime, im.bytes.Length.ToString(), Sha(im.bytes))).ToList(), imgRows.Select(t => ImgRow(t[1], t[2], t[3], t[4], t[5])).ToList());
                 imgs += imgRows.Count;
+                var pixRows = Of("PIX").ToDictionary(t => t[1], t => t);
+                int composedEqual = 0;
+                foreach (int ci in x.ComposedImages.OrderBy(i => i))
+                {
+                    if (!pixRows.TryGetValue(ci.ToString(), out var pr)) { problems.Add($"image {ci} is composed here, but Blender's has no PIX row (its bytes are an imported image's own)"); continue; }
+                    var px = PngCodec.Decode(x.Images[ci].bytes, out var info, out string why);
+                    if (px == null) { problems.Add($"image {ci}: this PNG does not decode ({why})"); continue; }
+                    string mineRow = $"{info.Width}\t{info.Height}\t{Sha(px)}", theirRow = $"{pr[2]}\t{pr[3]}\t{pr[4]}";
+                    if (mineRow != theirRow) { problems.Add($"image {ci} ('{x.Images[ci].name}') differs in its pixels: here {mineRow.Replace('\t', ' ')}, Blender {theirRow.Replace('\t', ' ')}"); continue; }
+                    composedEqual++;
+                }
                 if (problems.Count > 0) { fails++; Console.WriteLine($"FAIL {file}: " + string.Join("; ", problems.Take(4))); continue; }
                 cover["a file compared"]++;
                 foreach (var j in x.Materials)
@@ -128,6 +145,7 @@ static class MaterialDrill
                     if ((string)j["alphaMode"] == "BLEND") cover["a BLEND material"]++;
                 }
                 cover["a specular-glossiness material converted"] += x.SpecularGlossiness;
+                cover["a composed image equal by its pixels"] += composedEqual;
                 cover["a material without a name"] += x.Unnamed;
                 cover["a vertex-colour variant"] += x.VertexColourVariants;
                 foreach (var s in x.Samplers) if (s.Count > 2) cover["a sampler beyond the default"]++;

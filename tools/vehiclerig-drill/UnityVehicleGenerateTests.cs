@@ -194,6 +194,24 @@ public static class UnityVehicleGenerateTests
                 "an unsupported required extension keeps byte comparison even for a composed image with equal pixels");
             Write(pb, "image/png", ImageConversion.EncodeToPNG(texture));
             Check("composed PNG pixel mutation", VehicleGenerateAcceptanceTest.CompareOutputs(pa, log, pb, log, out _, composedName).Count > 0, "a composed image whose pixels differ is rejected");
+            // a PNG the EXPORTER composed for a metallic-roughness slot (a specular-glossiness texture's roughness, 2026-12-11): judged
+            // by its pixels only while it is that slot's image on both sides and its bytes are none of the sources' own
+            if (model.Materials.Count == 0) model.Materials.Add(new HafMaterial { Name = "Encoding" });
+            int mrTexture = model.Textures.FindIndex(t => t.Source == 0);
+            if (mrTexture < 0) { model.Textures.Add(new HafTexture { Source = 0 }); mrTexture = model.Textures.Count - 1; }
+            int oldMr = model.Materials[0].MetallicRoughnessTexture;
+            var noSource = new HashSet<string>(); var ownBytes = new HashSet<string> { VehicleGenerateAcceptanceTest.Sha256(png) };
+            model.Materials[0].MetallicRoughnessTexture = mrTexture;
+            Write(pa, "image/png", png); Write(pb, "image/png", WithTextChunk(png));
+            Check("exporter-composed PNG by pixels", VehicleGenerateAcceptanceTest.CompareOutputs(pa, log, pb, log, out _, null, noSource).Count == 0, "a metallic-roughness PNG no source holds passes on equal pixels");
+            Check("source metallic-roughness PNG keeps its bytes", VehicleGenerateAcceptanceTest.CompareOutputs(pa, log, pb, log, out _, null, ownBytes).Count > 0, "the same pair whose bytes are a source's own image is rejected");
+            Write(pb, "image/png", ImageConversion.EncodeToPNG(texture));
+            Check("exporter-composed PNG pixel mutation", VehicleGenerateAcceptanceTest.CompareOutputs(pa, log, pb, log, out _, null, noSource).Count > 0, "a composed metallic-roughness image whose pixels differ is rejected");
+            model.Materials[0].MetallicRoughnessTexture = oldMr;
+            bool mrElsewhere = model.Materials.Any(mat => mat.MetallicRoughnessTexture >= 0 && model.Textures[mat.MetallicRoughnessTexture].Source == 0);
+            Write(pa, "image/png", png); Write(pb, "image/png", WithTextChunk(png));
+            Check("non-metallic-roughness PNG keeps its bytes", !mrElsewhere && VehicleGenerateAcceptanceTest.CompareOutputs(pa, log, pb, log, out _, null, noSource).Count > 0,
+                mrElsewhere ? "NOT TESTED: the fixture's image is a metallic-roughness image already" : "an image outside the metallic-roughness slot is held to its bytes");
         }
         finally { UnityEngine.Object.DestroyImmediate(texture); UnityEngine.Object.DestroyImmediate(decoded); }
     }

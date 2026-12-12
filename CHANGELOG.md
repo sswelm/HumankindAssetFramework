@@ -10,6 +10,38 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Vehicle Lab: a specular-glossiness texture generates in C# (2026-12-11).** The Bake Tests of 2026-12-09 and
+  2026-12-11 failed two recipes on "C# coverage lost": the MiG-21 (12 of its 17 materials) and ship_ee, whose second
+  model, the Bomb Ketch's mortar, has two. `BlenderMaterialExport` left any `specularGlossinessTexture` to Blender.
+  - **What Blender does, read and measured.** The importer puts the texture on Specular Tint (behind a Mix node when
+    the specular factor is not white) and bakes the glossiness into a COPY of the image: alpha = 1 - glossinessFactor *
+    alpha in numpy float32, stored into the byte buffer through `unit_float_to_uchar_clamp`; once per image, whatever the
+    next material's factor. The exporter writes the texture as `KHR_materials_specular.specularColorTexture` (the
+    source's own bytes) and composes the copy into a NEW metallic-roughness PNG: a buffer of ones with the copy's alpha
+    in green, RGB, named after the copy without its extension (`foo.png.001` -> `foo.png`). At a factor of 0 no copy.
+  - **On the vehicle route only.** The prep, the deploy conversion and rig_anim hold an image to its bytes in their
+    drills and acceptance, and none was drilled with such a texture: there it stays left by name, as before
+    (`Build(..., composeRoughness)`; the review of PR #364).
+  - **The port** takes the shapes measured: an image without an alpha channel (any JPEG; an 8-bit grey, RGB or palette
+    PNG without tRNS), where the roughness is one byte for the whole image. A 311-material fixture through Blender
+    5.1 - factors on both sides of every byte's rounding edge, 1, absent, over 1 - matched that byte on all 311. Left
+    to Blender by name: an image with alpha, 16-bit or fewer than 8 bits, an occlusion texture beside it, one image
+    shared by materials of different glossiness.
+  - **Composed images are judged by their pixels**, as Bredley's FBX composite is: the C# encoder is not Blender's.
+    `Result.ComposedImages` names them; the vehicle drill borrows Blender's bytes on equal pixels; the material drill
+    reads a new `PIX` row (Blender's decode of a PNG it encoded itself); the Bake Tests' acceptance accepts a
+    metallic-roughness PNG on equal pixels only when its bytes are none of the recipe's sources' own images.
+  - **Review fix (2026-12-12):** Blender's specular-glossiness importer ignores clearcoat, transmission, volume, sheen
+    and anisotropy. The C# export now does too: clearcoat factors previously changed the output's shading, and the
+    other shapes needlessly fell back. Six regression cases failed before the fix; six more materials in the Blender
+    fixture compare the ignored factors and texture references against Blender's own export.
+  - **Measured:** the vehicle drill on 48 recipes and 218 fixtures: 205 exports equal, 16 images by their pixels (the
+    MiG-21's 12, the mortar's 2, Bredley's 2), the MiG-21 and ship_ee no longer left. The material drill: 88 files,
+    0 failed, 43 composed images equal by their pixels - the new `export_spec_gloss_texture` fixture (44 materials)
+    and its `.gltf` twin whose image is a file. The Generate acceptance in a batch Unity: the MiG-21 and ship_ee
+    accepted in C#, Bredley_Low still accepted; four new checks (equal pixels pass, changed pixels, a source's own
+    image and an image outside the metallic-roughness slot are each held to their bytes).
+
 - **The yield icons can be set in the Unity editor: `Tools > HAF > Yield Icons` (2026-12-11).** Asked for after
   the three steps below had run in the game: a dialog in the editor to configure them, without the game running.
   - **What it is.** One window with every setting of the three steps: the restyle box and a picture per yield

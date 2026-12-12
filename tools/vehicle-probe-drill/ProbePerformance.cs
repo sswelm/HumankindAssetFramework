@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -52,6 +53,7 @@ public static class ProbePerformance
                 long tris = model.Meshes.Sum(me => me.Primitives.Sum(p => (long)(p.Indices != null ? p.Indices.Length : p.VertexCount) / 3));
                 var clock = Stopwatch.StartNew();
                 var prep = BlenderPrep.Prepare(model, Math.Max(1, tris / 3));
+                if (prep.Model != null) PixelsForComposedImages(model, prep.Model);
                 string prepHash = prep.Model == null ? "fallback:" + (prep.Fallback ?? "").Replace(' ', '_') : Sha(GlbWriter.Write(prep.Model));
                 Console.WriteLine(string.Format(CultureInfo.InvariantCulture, "PREP {0} prep_ms={1:F0} tris_out={2} sha256={3}", Path.GetFileName(file), clock.Elapsed.TotalMilliseconds, prep.Triangles, prepHash));
             }
@@ -62,6 +64,22 @@ public static class ProbePerformance
     }
 
     static string Sha(byte[] bytes) { using (var sha = SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant(); }
+
+    /// <summary>A PNG the prep ENCODED (its bytes none of the source's images': a specular-glossiness roughness the material export
+    /// composes, 2026-12-11) is hashed by its pixels: the native encoder (libdeflate) and the managed twin (DeflateStream) write
+    /// other bytes for the same pixels, and PngCodec holds a PNG to nothing but its pixels. Every source image keeps its bytes.</summary>
+    static void PixelsForComposedImages(HafModel source, HafModel written)
+    {
+        var own = new HashSet<string>(source.Images.Where(im => im.Bytes != null).Select(im => Sha(im.Bytes)), StringComparer.Ordinal);
+        foreach (var im in written.Images)
+        {
+            if (im.Bytes == null || !PngCodec.IsPng(im.Bytes) || own.Contains(Sha(im.Bytes))) continue;
+            var px = PngCodec.Decode(im.Bytes, out var info, out string why);
+            if (px == null) throw new InvalidDataException("a PNG the prep wrote does not decode: " + why);
+            var canon = new List<byte>(System.Text.Encoding.ASCII.GetBytes("PIXELS " + info.Width + "x" + info.Height + "\n")); canon.AddRange(px);
+            im.Bytes = canon.ToArray();
+        }
+    }
 
     static string Hash(VehicleProbe.Result result)
     {
