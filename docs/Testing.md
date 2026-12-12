@@ -255,10 +255,12 @@ of the game's log line. Twelve planted faults on 2026-12-12 each failed a named 
 drill; that the line shows on the tech screen with its colour and fade is judged in the game. Viewport visibility
 is checked against the game's method without rendering.
 
-**Yield icons, small amounts as icons (2026-12-10):** `YieldClusterRulesTests` (69 cases) holds the pure rules:
+**Yield icons, small amounts as icons (2026-12-10):** `YieldClusterRulesTests` (79 cases) holds the pure rules:
 the recode of a packed tile (expectations written from the game's own packing, not from the rule), the cell layout
 of the cluster sheet, where the icons sit (the rim included), the pixel work (the rim's shape against a plain
-reference), which file is which yield's picture, and the `clusters` object of the file.
+reference), which file is which yield's picture, the `clusters` object of the file, and **Defaults** (the seven
+sliders back at the guide's figures, each one alone seen as moved, the two boxes left, nothing to put back for a
+change smaller than the file holds).
 `bash tools/yield_cluster_drill.sh` runs the game side against the **installed game's own assemblies** (the push
 gate's step *yield cluster game drill*, after the TechRequireAll drill on the same lane). It runs **twice, on .NET
 Framework and on Unity's 64-bit Mono**, the game's runtime, entered through `tools/deploy-drill/MonoHost.cs`; each
@@ -380,18 +382,24 @@ compiled into the plugin (linked) and into the editor package, so there is no se
 What holds that: three cases of `YieldIconEditorRulesTests` fail when a rule file is copied back to `Patches/`,
 loses its `.meta` or its link in the plugin's project; the push's *editor scripts compile (Roslyn)* step compiles
 the three files the editor's way (C# 9, Unity's references) and `dotnet build` the plugin's way.
-`YieldIconEditorRulesTests` (48 cases) holds the window's pure half: which file is a yield's picture (the
+`YieldIconEditorRulesTests` (81 cases) holds the window's pure half: which file is a yield's picture (the
 game's own matching, the game's exported icon for a yield without one), the icon folder rule the game and the
 editor now share (including a picked drive root, which must stay absolute), the preview's cells cut from
 `PaintSheet`'s sheet pixel for pixel, the number laid over the
 single icon (its place worked out in the test from `NumberPlace`, the shader's own inputs, for one, two and three
 digits at three sizes; the order of the digits), the file's version (bytes, not dates; unreadable is neither
 absent nor any readable file; the version of a text is the version of the file Save leaves for it, also for text
-that is not ASCII), and that every preview square fits a narrow row. `YieldIconStyleFileTests` holds the game's
+that is not ASCII), "% of vanilla" (the game's picture as 0.608 of its quad, worked out in the test from the
+game's icon size and cell and held against the guide's 0.97 of 1.6; the quad's size for an amount against the icon
+program's own constant; a cluster icon as a span against the game's icon for the same amount, including whole-pixel
+rounding measured on a painted square; the single icon as one figure of the icon as painted; blank where the game has no value), the mouse-over help (61 texts; each
+slider's range and start as the guide gives them; four rows' game values written out and all twelve built from
+the table; the window's source uses every text and draws no control with a bare label), and that every preview
+square fits a narrow row. `YieldIconStyleFileTests` holds the game's
 side of the two writers: a file saved elsewhere since the game's dialog read it is kept as `.bak` by the game's
 Save, and the game's own Save is not "elsewhere" at the next one.
 `bash tools/yield_icons_editor_unity_drill.sh` drives the **real window in a temporary Unity 2021.3 project**
-(hidden, with graphics, about half a minute, 46 checks, not in the push gate): the window's own methods are
+(hidden, with graphics, about half a minute, 57 checks, not in the push gate): the window's own methods are
 called and its `OnGUI` is drawn between the steps. The game's config folder is a temp folder through the window's
 seam. Every file the window saves is read back by the **plugin's build** of the rules, loaded from the plugin DLL
 beside it, and must give the settings the window held. Also: nothing is written by opening; the preview is painted
@@ -404,7 +412,10 @@ the other file as `.bak`; a file with an unknown entry, that is no JSON or that 
 the file changed meanwhile; changing the config folder also asks before Save, even with identical file bytes and
 across a window rebuild, and keeps the new target's original as `.bak`; a missing config folder is not made by
 Save, by a picture or by drawing the window (the
-**Show** button's own click is not driven). `--picture <png>` also saves the window as the editor drew it, to look at; no
+**Show** button's own click is not driven). Seven hover checks invoke the production drawing methods in a small
+probe window, set the repaint event's mouse position over the cluster slider track and number field, a look slider,
+a colour swatch, both position sliders and the preview amount field, and read Unity's `GUI.tooltip` there.
+`--picture <png>` also saves the window as the editor drew it, to look at; no
 check reads it. What it does not do: no button is clicked (the dialogs behind **Choose…** and **Browse…** are not
 opened), the colour fields and sliders are drawn and not moved (the preview's wait while a slider is held never
 runs), and it does not start the game. Planted (2026-12-11): twenty-nine faults, each caught by a named test or row;

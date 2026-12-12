@@ -596,7 +596,8 @@ How the map's tile yield icons are drawn, set without the game running: your own
 that many icons, icons that stand up with a larger amount as one icon and its number, and the disc and number of the
 game's own icons. *Key controls:* a row per yield with the picture it will use and **Choose…** (copies a PNG into
 the icon folder, at once); the cluster and shader sliders with a **preview** painted by the code that paints the
-game's sheet (per yield, on a ground colour); a tick box per value under **Disc and number**. *Writes:*
+game's sheet (per yield, on a ground colour), a **Defaults** button for them, and "% of vanilla" beside each value
+the game has one of its own for; a tick box per value under **Disc and number**. *Writes:*
 `haf_yield_icons.json` in the game's `BepInEx/config`, the file the game's own dialog (F8 ▸ Yield icons) saves, and
 PNG files in the icon folder. **Not a registry:** there is no copy in the project, because the game's dialog writes
 the same file. The window notices a Save made in the game, asks before writing over one, and keeps the file it

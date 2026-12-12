@@ -68,6 +68,50 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     accepted in C#, Bredley_Low still accepted; four new checks (equal pixels pass, changed pixels, a source's own
     image and an image outside the metallic-roughness slot are each held to their bytes).
 
+- **Yield icons: a way back to sane values, and each value beside the game's own (2026-12-12).** Asked for at the
+  first use of the editor's window: "what does Humankind use, and how do I get back there?"
+  - **Defaults.** The seven cluster and shader sliders had no reset in either dialog. The game has no values for
+    them (it draws no clusters), so the button puts HAF's own starting values back and leaves the two tick boxes.
+    One rule for both dialogs (`YieldClusterRules.ResetSliders`); the tooltip's values are built from the values.
+  - **"% of vanilla"**, in the editor's window, beside every value the game has one value of its own for: each
+    single-number row under **Disc and number** against the game's value, and the two icon sizes against the
+    game's own icon for the same amount. That one is worked out, not looked up: the game's icon pass draws its
+    0.125-wide cell in a window `_IconSize` = 0.076 wide, so its picture is 0.608 of its quad, and the kernel
+    sizes that quad by the amount (`YieldClusterRules.SizeShare`). HAF's single icon is drawn in the same quad:
+    132 % at the default, for every amount. A cluster's square is the largest quad whatever the amount, so one
+    cluster icon is a span: "71 to 135 % of vanilla" at the defaults (against the game's icon for 5 and for 1).
+  - **Help on every setting**, asked for in the same sitting: every name, box, button and heading of the editor's
+    window has a mouse-over help now (61 of them): what it does, what it runs from and to, where it starts, what
+    to expect. The texts are in the window's pure half and build their figures from the rules' own numbers. Tests
+    hold that the figures are the guide's, that the window uses every one of the texts, and that its source draws
+    no button, box, slider or heading with a bare label or a help typed in place.
+  - **Not given a percentage:** spacing, the dark rim, **Up to**, **Stand up**, the number's size (HAF's digits
+    and the game's have no common measure here), colours and positions, and the number disc's radius (the game
+    sizes it itself). The game's dialog shows no percentages: the map is beside it.
+  - **What the review found before the push** (one reader, against the code, nothing run): no crash and no lost
+    data; texts and figures the code did not bear out. The first version said both icon sizes against the game's
+    icon *at its largest*: wrong for the single icon whenever **Up to** is low (its square follows the amount:
+    "132 %" where the icon was 100 % of the game's largest), and unfair for a cluster icon, which stands where
+    the game draws a smaller icon (a user dialling "100 %" would have got twice the width of the game's icon for
+    an amount of 1). Also: the number sits at the square's bottom edge, not the icon's; **Icon picture shift**
+    moves HAF's icons too; the single icon's figure kept rising where the rim holds the icon back; **Detail**
+    does nothing without a picture of the author's; "a test holds that no control is without a help" was a
+    hand-built list checked against its own count (it is tied to the window's source now); the **Show** button
+    opened the folder's parent; a toolbar's captions could come back empty after a script reload.
+  - **Review fixes (2026-12-12).** Cluster percentages now use the width actually painted in whole pixels, as
+    the single icon already did: size 0.158 paints 40 px and reads "26 to 50 %", rather than "27 to 51 %".
+    A label's tooltip did not cover its slider track, number field or colour swatch. Those controls now have
+    their own passive help area. Two pixel-width cases and seven Unity hover checks failed before these fixes.
+  - **Checked.** 4,106 unit tests (ten new cases for the reset, 35 for the percentages and the help); the
+    window drill, 57 checks, saves the reset values and has the plugin's build read them back; a picture of the
+    window was looked at; fifteen planted faults were each caught by a named test or row (a slider the reset
+    forgets, a box it unticks, a percentage upside down or of a "the game decides" value, a cluster icon said
+    against the game's largest again, the single icon's figure taken from the slider and not from the painted
+    icon, a help text the window no longer uses, a reset that does nothing or saves at once, among them).
+  - **Not checked.** The game's dialog draws its new button in the same IMGUI pass rules as its neighbours, but
+    it has not been seen in the game. The hover checks set the repaint event's mouse position and read
+    `GUI.tooltip`; the delayed tooltip popup has not been inspected with a physical mouse.
+  - The guide also says now what #363's last review fix does: Save asks after the config folder was changed.
 - **The yield icons can be set in the Unity editor: `Tools > HAF > Yield Icons` (2026-12-11).** Asked for after
   the three steps below had run in the game: a dialog in the editor to configure them, without the game running.
   - **What it is.** One window with every setting of the three steps: the restyle box and a picture per yield
