@@ -31,6 +31,8 @@ using UnityEngine;
 ///    A card shows its artwork: the project's own image file, or one of the game's own out of the game's UI bundle
 ///    (TechTreeData.ArtPathOf, TechTreeVanillaArt, ArtRect).
 ///  - Editing is ON when the window opens and the choice is remembered (EditorPrefs "TechTree.EditMode").
+///  - The "Vanilla links" box draws the links as the game ALONE draws them (a slanted line between close cards);
+///    unticked, as the game draws them with HAF's plugin. Remembered (EditorPrefs "TechTree.VanillaLinks").
 ///  - Save writes part by part (CommitChanges), says what each outcome guarantees (RuleNote), never writes a
 ///    technology that is not in the tree, and is NOT registered with Undo; an undo that changes technology assets
 ///    in memory is said (OnUndoRedo).
@@ -54,6 +56,8 @@ using UnityEngine;
 ///    another technology (which covers the game's own).
 ///  - Shift: every card right of the selected one moved by a number of columns, as one staged edit per card
 ///    (ShiftRightOf; asked for by the user, 2026-11-21, to make room in the tree without moving cards one by one).
+///    To the left it stops only where a moving card would run into a card that stays (ShiftLimit; 2026-12-12, when
+///    cards could stand closer together), and the last shift has a Take it back button.
 /// </summary>
 public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
 {
@@ -93,6 +97,10 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
     internal const int DefaultShift = 6;
     string _shiftNote = "";                  // what the last Shift did, shown under its row until the selection changes
     string _shiftNoteFor;                    // the technology that note belongs to
+    // The last Shift, for its "Take it back" button: the cards it moved and by how many columns. Not kept across a
+    // script reload, a Reload or a Revert (the note goes with it); the staged positions themselves are.
+    readonly List<string> _lastShiftCards = new List<string>();
+    int _lastShiftBy;
 
     void ISerializationCallbackReceiver.OnBeforeSerialize()
     {
@@ -162,6 +170,8 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
     // is remembered. OFF is for looking only: a click on the canvas then never moves a card.
     bool _editMode = true;
     const string EditModeKey = "TechTree.EditMode";
+    const string VanillaLinksKey = "TechTree.VanillaLinks";
+    bool _vanillaLinks;   // the links as the game alone draws them; off = as it draws them with HAF's plugin
     const string SessionKey = "TechTree.StagedInThisSession";
 
     // position-drag state (edit mode)
@@ -217,6 +227,11 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
     static readonly Color GOLD = new Color(1f, 0.8745f, 0.5843f);
     static readonly Color LINK = new Color(1f, 0.8745f, 0.5843f, 0.8f);
 
+    const float VANILLA_LINKS_W = 100f;
+    static readonly GUIContent VanillaLinksLabel = new GUIContent("Vanilla links",
+        "Unticked: the links as the game draws them WITH HAF's plugin. Two cards fewer than five columns apart keep a rounded elbow, or get one vertical line where one sits above the other.\n" +
+        "Ticked: the links as the game ALONE draws them (no plugin, or [Technologies] TechLinkElbows = false). Such cards get one slanted line from the middle of one to the middle of the other.\n" +
+        "Links between cards five columns apart or more are the same in both. This box only changes what is drawn here: nothing is saved with the tree.");
     static readonly GUIContent[] RuleChoices =
     {
         new GUIContent("OR — any one", "The game's own rule: the technology unlocks when ANY ONE of its prerequisites is researched."),
@@ -279,6 +294,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
     {
         _modPath = EditorPrefs.GetString(ModPathKey, TechTreeData.DefaultModPath);
         _editMode = EditorPrefs.GetBool(EditModeKey, true);
+        _vanillaLinks = EditorPrefs.GetBool(VanillaLinksKey, false);
         _refPath = TechTreeData.ReferenceFolder;   // pick up whatever the Index set
         Undo.undoRedoPerformed += OnUndoRedo;
         // Staged edits survive a SCRIPT reload, not an editor restart or a layout from another day: Unity also writes
@@ -352,6 +368,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
     // Revert, a save without a rule switch): in a project without the list each read waits a quarter of a second.
     void Reload(bool keepView = false, bool rules = true)
     {
+        _lastShiftCards.Clear(); _lastShiftBy = 0;   // the cards may stand elsewhere now (a Revert, another tree)
         _nodes = BuildTreeImpl(_modPath);
         _byName = _nodes.GroupBy(n => n.Name).ToDictionary(g => g.Key, g => g.First());
         try { _eras = ErasImpl() ?? new List<TechTreeData.Era>(); }
@@ -510,6 +527,8 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         if (edit != _editMode) { _editMode = edit; EditorPrefs.SetBool(EditModeKey, edit); }
         if (GUILayout.Button("Reload", EditorStyles.toolbarButton, GUILayout.Width(60))) { TechTreeVanillaArt.RetryFailed(); Reload(keepView: true); }
         if (GUILayout.Button("Frame All", EditorStyles.toolbarButton, GUILayout.Width(70))) { _framed = false; _fitWholeTree = true; }
+        bool vanillaLinks = GUILayout.Toggle(_vanillaLinks, VanillaLinksLabel, GUILayout.Width(VANILLA_LINKS_W));
+        if (vanillaLinks != _vanillaLinks) { _vanillaLinks = vanillaLinks; EditorPrefs.SetBool(VanillaLinksKey, vanillaLinks); Repaint(); }
 
         // Staged edits of a technology that is not in the tree right now cannot be saved: they are counted apart,
         // and Save is for the ones that can.
@@ -712,7 +731,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
                     Handles.color = toHidden || Hidden(src) ? new Color(LINK.r, LINK.g, LINK.b, LINK.a * HIDDEN_ALPHA) : LINK;
                     // a link stays inside the box around its two cards
                     if (!Rect.MinMaxRect(Mathf.Min(from.xMin, to.xMin), Mathf.Min(from.yMin, to.yMin), Mathf.Max(from.xMax, to.xMax), Mathf.Max(from.yMax, to.yMax)).Overlaps(local)) continue;
-                    LinkPath(from, to, LINK_CURVE * _zoom, _linkPath);
+                    LinkPath(from, to, LINK_CURVE * _zoom, _linkPath, _vanillaLinks);
                     if (_linkPoints.Length < _linkPath.Count) _linkPoints = new Vector3[_linkPath.Count];
                     for (int i = 0; i < _linkPath.Count; i++) _linkPoints[i] = _linkPath[i];
                     Handles.DrawAAPolyLine(width, _linkPath.Count, _linkPoints);
@@ -1186,13 +1205,15 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
     ///  - The cards overlap: centre to centre.
     /// The game WITHOUT the plugin draws centre to centre whenever the second card does not start right of the first
     /// one's end (it logs "right-to-left links are not handled"): the slanted lines this rule replaces.
+    /// <paramref name="gameAlone"/> draws that instead (TechLinkRules.GameAlone): the window's "Vanilla links" box.
     /// </summary>
-    internal static void LinkPath(Rect start, Rect end, float curve, List<Vector2> path)
+    internal static void LinkPath(Rect start, Rect end, float curve, List<Vector2> path, bool gameAlone = false)
     {
         path.Clear();
-        var route = HumankindAssetFramework.TechLinkRules.Plan(
-            new HumankindAssetFramework.TechLinkRules.Box(start.xMin, start.yMin, start.xMax, start.yMax),
-            new HumankindAssetFramework.TechLinkRules.Box(end.xMin, end.yMin, end.xMax, end.yMax), curve);
+        var from0 = new HumankindAssetFramework.TechLinkRules.Box(start.xMin, start.yMin, start.xMax, start.yMax);
+        var to0 = new HumankindAssetFramework.TechLinkRules.Box(end.xMin, end.yMin, end.xMax, end.yMax);
+        var route = gameAlone ? HumankindAssetFramework.TechLinkRules.GameAlone(from0, to0, curve)
+                              : HumankindAssetFramework.TechLinkRules.Plan(from0, to0, curve);
         var from = new Vector2(route.FromX, route.FromY);
         var to = new Vector2(route.ToX, route.ToY);
         path.Add(from);
@@ -1272,7 +1293,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
                 // everything right of this card, moved as one: to make room for new technologies, or to close a gap
                 int rightOf = _nodes.Count(o => o != n && EffX(o) > EffX(n));
                 EditorGUILayout.BeginHorizontal();
-                GUILayout.Label(new GUIContent("Shift", "Moves EVERY card whose column is right of this card's by that many columns (negative = to the left). This card and the cards in its own column stay. Staged like a drag: Save writes it, the opposite number takes it back."), GUILayout.Width(54));
+                GUILayout.Label(new GUIContent("Shift", "Moves EVERY card whose column is right of this card's by that many columns (negative = to the left). This card, the cards in its own column and the cards left of it stay. A move to the left stops where a moving card would run into a card that stays (the two would overlap); cards on other rows pass each other, so a moved card can end in this card's column or left of it. Staged like a drag: Save writes it, and Take it back under the button moves the same cards back."), GUILayout.Width(54));
                 _shiftBy = EditorGUILayout.IntField(_shiftBy, GUILayout.Width(46));
                 GUILayout.Label("columns", EditorStyles.miniLabel);
                 EditorGUILayout.EndHorizontal();
@@ -1281,11 +1302,21 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
                     if (GUILayout.Button(ShiftLabel(rightOf, _shiftBy), EditorStyles.miniButton))
                     {
                         int asked = _shiftBy;
-                        int moved = ShiftRightOf(n, asked, out int applied);
-                        _shiftNote = ShiftNote(moved, asked, applied); _shiftNoteFor = n.Name;
+                        int moved = ShiftRightOf(n, asked, out int applied, out string stopped);
+                        _shiftNote = ShiftNote(moved, asked, applied, stopped); _shiftNoteFor = n.Name;
                         GUIUtility.keyboardControl = 0;
                     }
-                if (_shiftNote != "" && _shiftNoteFor == n.Name) EditorGUILayout.LabelField(_shiftNote, EditorStyles.wordWrappedMiniLabel);
+                if (_shiftNote != "" && _shiftNoteFor == n.Name)
+                {
+                    EditorGUILayout.LabelField(_shiftNote, EditorStyles.wordWrappedMiniLabel);
+                    if (_lastShiftBy != 0 && GUILayout.Button(new GUIContent(TakeBackLabel(_lastShiftCards.Count, _lastShiftBy),
+                            "Moves the cards of this shift back by the same number of columns. The opposite number in the field does the same only while every moved card is still right of this card's column."), EditorStyles.miniButton))
+                    {
+                        int back = TakeShiftBack();
+                        _shiftNote = $"Taken back: {back} card{(back == 1 ? "" : "s")} moved to where the shift found {(back == 1 ? "it" : "them")}.";
+                        GUIUtility.keyboardControl = 0;
+                    }
+                }
 
                 // the era (TechnologyDefinition.EraReference), staged like the rest
                 EditorGUILayout.BeginHorizontal();
@@ -1720,47 +1751,91 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
     }
 
     // ── Shift: every card right of one card, moved together ───────────────────
+    // Two cards run into each other when they overlap: fewer than this many columns apart on rows fewer than this many
+    // apart (a card is 310 x 116, a column 74, a row 22: 4.19 columns and 5.27 rows).
+    internal const int SHIFT_CLEAR_COLUMNS = 5, SHIFT_CLEAR_ROWS = 6;
+
     /// <summary>
     /// Moves every card whose column is right of `anchor`'s by `columns` (negative = left), each as a staged position
-    /// like a drag's. The anchor and the cards in its own column stay. A move to the left stops where the nearest
-    /// card would reach the anchor's column (ShiftLimit), so the cards stay right of the anchor and the opposite
-    /// number always takes the move back. Returns how many cards are right of the anchor; `applied` = the columns
-    /// they were moved by.
+    /// like a drag's. The anchor, the cards in its own column and the cards left of it stay. A move to the left stops
+    /// where a moving card would run into a card that stays (ShiftLimit); `stopped` then says which two. Cards on
+    /// other rows pass each other, so a moved card can end in the anchor's column or left of it: the opposite number
+    /// does not always take the move back, TakeShiftBack does. Returns how many cards are right of the anchor;
+    /// `applied` = the columns they were moved by.
     /// </summary>
-    internal int ShiftRightOf(TechTreeData.Node anchor, int columns, out int applied)
+    internal int ShiftRightOf(TechTreeData.Node anchor, int columns, out int applied, out string stopped)
     {
         int anchorX = EffX(anchor);
         var right = _nodes.Where(o => o != anchor && EffX(o) > anchorX).ToList();   // decided before anything moves
-        applied = ShiftLimit(anchorX, right.Select(EffX), columns);
-        if (applied != 0)
-            foreach (var o in right) SetPosition(o, EffX(o) + applied, EffY(o));
+        var stay = _nodes.Where(o => EffX(o) <= anchorX).ToList();
+        applied = ShiftLimit(right.Select(o => new Vector2Int(EffX(o), EffY(o))).ToList(), stay.Select(o => new Vector2Int(EffX(o), EffY(o))).ToList(),
+                             columns, out int blockMoving, out int blockStaying);
+        stopped = blockMoving < 0 ? null
+                : blockStaying < 0 ? $"'{EffLabel(right[blockMoving])}' is in column {EffX(right[blockMoving]) + applied}, and no card goes below column 0"
+                : $"'{EffLabel(right[blockMoving])}' would run into '{EffLabel(stay[blockStaying])}'";
+        if (right.Count == 0) { applied = 0; stopped = null; }
+        if (applied != 0)   // a shift that moved nothing leaves the one before it to be taken back
+        {
+            _lastShiftCards.Clear();
+            foreach (var o in right) { SetPosition(o, EffX(o) + applied, EffY(o)); _lastShiftCards.Add(o.Name); }
+            _lastShiftBy = applied;
+        }
         return right.Count;
     }
 
-    /// <summary>The columns a shift may move by: all of them to the right; to the left, up to the column after the anchor's.</summary>
-    internal static int ShiftLimit(int anchorX, IEnumerable<int> rightColumns, int columns)
+    /// <summary>Moves the cards of the last shift back by its number of columns. Returns how many were moved.</summary>
+    internal int TakeShiftBack()
     {
+        int back = 0;
+        foreach (string name in _lastShiftCards)
+            if (_byName != null && _byName.TryGetValue(name, out var o)) { SetPosition(o, EffX(o) - _lastShiftBy, EffY(o)); back++; }
+        _lastShiftCards.Clear(); _lastShiftBy = 0;
+        return back;
+    }
+
+    /// <summary>
+    /// The columns a shift may move by. To the right: all of them. To the left: as far as no moving card runs into a
+    /// card that stays (they would overlap: fewer than SHIFT_CLEAR_COLUMNS apart on rows fewer than SHIFT_CLEAR_ROWS
+    /// apart) and no moving card goes below column 0. Two cards on rows further apart pass each other. A pair that
+    /// overlaps already does not stop the move: that is not this move's doing. `blockMoving` / `blockStaying` are
+    /// the indices of the pair that stopped it (-1, -1: nothing did; blockStaying -1 alone: column 0 did).
+    /// </summary>
+    internal static int ShiftLimit(IReadOnlyList<Vector2Int> moving, IReadOnlyList<Vector2Int> staying, int columns, out int blockMoving, out int blockStaying)
+    {
+        blockMoving = blockStaying = -1;
         if (columns >= 0) return columns;
-        int nearest = int.MaxValue;
-        foreach (int x in rightColumns) nearest = Math.Min(nearest, x);
-        if (nearest == int.MaxValue) return 0;
-        return Math.Max(columns, -(nearest - anchorX - 1));
+        int room = -columns;
+        for (int i = 0; i < moving.Count; i++)
+        {
+            int toZero = Math.Max(0, moving[i].x);
+            if (toZero < room) { room = toZero; blockMoving = i; blockStaying = -1; }
+            for (int j = 0; j < staying.Count; j++)
+            {
+                if (Math.Abs(moving[i].y - staying[j].y) >= SHIFT_CLEAR_ROWS) continue;   // one passes above or below the other
+                int apart = moving[i].x - staying[j].x;
+                if (apart < SHIFT_CLEAR_COLUMNS) continue;                               // overlapping already, or not right of it
+                if (apart - SHIFT_CLEAR_COLUMNS < room) { room = apart - SHIFT_CLEAR_COLUMNS; blockMoving = i; blockStaying = j; }
+            }
+        }
+        return -room;
     }
 
     internal static string ShiftLabel(int cards, int columns) =>
         cards == 0 ? "No card is right of this one"
         : $"Move the {cards} card{(cards == 1 ? "" : "s")} right of this by {columns}";
 
-    internal static string ShiftNote(int cards, int asked, int applied)
+    internal static string TakeBackLabel(int cards, int applied) =>
+        $"Take it back ({cards} card{(cards == 1 ? "" : "s")} by {(-applied).ToString("+0;-0")})";
+
+    /// <summary>What the side strip says after a shift. `stopped` = what stopped a move to the left short of what was asked.</summary>
+    internal static string ShiftNote(int cards, int asked, int applied, string stopped = null)
     {
         if (cards == 0) return "No card is right of this one.";
+        if (applied == 0) return "Nothing moved: " + (stopped ?? "0 columns were asked") + ".";
         string side = applied < 0 ? "left" : "right";
         int by = Math.Abs(applied);
-        string what = applied == 0
-            ? $"Nothing moved: the nearest of the {cards} card{(cards == 1 ? "" : "s")} right of this one is already in the next column."
-            : $"Moved {cards} card{(cards == 1 ? "" : "s")} {by} column{(by == 1 ? "" : "s")} to the {side}. Staged: Save writes it, {(-applied).ToString("+0;-0")} takes it back.";
-        if (applied != asked && applied != 0)
-            what += $" ({asked} was asked: the nearest card stops in the column after this one.)";
+        string what = $"Moved {cards} card{(cards == 1 ? "" : "s")} {by} column{(by == 1 ? "" : "s")} to the {side}. Staged: Save writes it.";
+        if (applied != asked) what += $" ({asked} was asked: {stopped ?? "the move stopped short"}.)";
         return what;
     }
 

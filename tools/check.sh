@@ -455,7 +455,9 @@ push_step run_lane "yield cluster game drill (small amounts as icons against the
 # check. ON UNITY'S 64-BIT MONO ONLY, the game's runtime: .NET Framework cannot compile the game's method (it names an
 # engine call), so it SKIPs when either the game or the Unity editor is missing. After the yield cluster drill on the
 # same lane, for its reason: both build the plugin, and never at once. The viewport stage reproduces the game's
-# culling of a mirrored elbow that crosses the viewport, then verifies it remains visible with the hook applied.
+# culling of a mirrored elbow that crosses the viewport, then verifies it remains visible with the hook applied, and
+# holds the hook to what the game's every-frame refresh can afford: no rectangle read, nothing allocated over 334
+# hidden links (the first form: 54 KB per refresh; five checks fail on it).
 push_step run_lane "tech link game drill (the tech screen's link hook against the installed game's assemblies on Unity's Mono: the game's own routes untouched, close cards get the elbow or the vertical line, a failure hands the link back, the switch; SKIP without the game or the Unity editor)" bash "$ROOT/tools/tech_link_game_drill.sh"
 run_lane_go
 run_bg_wait

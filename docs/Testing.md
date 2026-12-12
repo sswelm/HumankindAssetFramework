@@ -114,7 +114,7 @@ script compares its exit code with a load-only control (139). On 2026-11-21, wit
 beside it, one run of three exited 127 after `DRILL PASS` and was reported as a failure; two reruns exited 139. A
 failure of that shape (every check passed, only the exit code differs) is the runtime's exit, not the hooks: rerun.
 `bash tools/tech_requires_all_unity_drill.sh` drives the real Tech Requires All window and the Tech Tree viewer in one
-temporary Unity project and reads every deployed list back with the plugin's parser: 254 checks (14 before PR #301,
+temporary Unity project and reads every deployed list back with the plugin's parser: 266 checks (14 before PR #301,
 which were the list window's own: add, save, reopen, remove). The viewer's part:
 - **The two windows on one list.** The OR / AND switch is staged and written on Save; an open list window without
   unsaved changes follows, one with unsaved changes keeps them and has its save refused; the viewer picks up the list
@@ -214,13 +214,15 @@ cache being cleared on reload), and nine defects planted after those checks were
 a turn-180 save. Removing and dragging in the queue, the AI and multiplayer still need live game coverage
 (Review-Backlog, "Tech Requires All").
 
-**The tech screen's links between close cards (2026-12-12):** `TechLinkRulesTests` (18 cases) holds the pure rule
+**The tech screen's links between close cards (2026-12-12):** `TechLinkRulesTests` (21 cases) holds the pure rule
 (`editor/TechLinkRules.cs`): the game's own three cases, returned as the game computes them; the elbow kept four
 columns apart (the cards' widths overlap by 14), its limit of one elbow right of the first card's middle to the
 unit, the vertical line, the mirrored shapes, overlapping cards, a curviness of 0, below 0 and wider than half a card.
 One case sweeps 17 x 25 placements round a card at four curvinesses and requires every link the rule routes to be
 level, upright or an elbow, from and to the edges the rule names, and never slanted unless the cards overlap.
 The expected points are worked out by hand from the game's code for its card (310 x 116) and curviness (40).
+Three cases hold `GameAlone`, what the game draws without the hook and the window's **Vanilla links** box shows:
+centre to centre wherever the game gives up, and the plugin's own route everywhere else.
 `bash tools/tech_link_game_drill.sh` runs the hook against the **installed game's own code** (the push gate's step
 *tech link game drill*, last on the lane): `TechnologyScreen_Links.Link.RebuildCurve` on links and cards built
 without their constructors. **On Unity's 64-bit Mono only**, entered through `tools/deploy-drill/MonoHost.cs`: the
@@ -246,12 +248,20 @@ method, hooked or not. Without the game or without a Unity editor the step is a 
   directly, before and after applying `Hk_TechLinkViewport`. The original method hides a mirrored elbow crossing
   x=100..200; the hook keeps it visible. The horizontal leg, vertical leg, incoming edge and mirrored level line
   stay visible as well. Off-screen routes remain hidden, the game's own routes retain their visibility across five
-  viewports, repeated scrolling updates visibility, a rectangle-read failure recovers, and the switch restores the
-  original behavior. A changed method with zero or two visibility assignments is refused before emitting any IL.
+  viewports, repeated scrolling updates visibility, and the switch restores the original behavior. A changed
+  method with zero or two visibility assignments is refused before emitting any IL. The game refreshes the viewport
+  every frame while the screen moves, so the hook answers from the extent the last REBUILD wrote and the run holds
+  it to that: a refresh reads no card's rectangle (a planted failing one is not touched); a link rebuilt as one the
+  game routes itself, and a link whose rebuild failed, get the game's visibility back and not their old route's;
+  and a refresh over 334 hidden links allocates nothing, for links the game routes itself, for links routed here,
+  and with three of those in view. The first form of the hook planned every hidden link again at each refresh:
+  0.62 ms and 54 KB per refresh on that tree, against 0.004 ms and nothing for the game alone (0.008 ms now);
+  on it five of these checks fail. 30 checks.
 What is not the game's code there: a card's rectangle (a table; the game reads the live widget) and the engine reads
 of the game's log line. Twelve planted faults on 2026-12-12 each failed a named check (see the step's comment in
 `tools/check.sh`). The Tech Tree window's side is in `tools/tech_requires_all_unity_drill.sh` (eleven placements through
-`TechTreeWindow.LinkPath`, six of them close cards; a Unity boot, not in the gate). **Not verified in the game:** no pixel is drawn in either
+`TechTreeWindow.LinkPath`, six of them close cards, and two more as the window's **Vanilla links** box draws them;
+a Unity boot, not in the gate). **Not verified in the game:** no pixel is drawn in either
 drill; that the line shows on the tech screen with its colour and fade is judged in the game. Viewport visibility
 is checked against the game's method without rendering.
 
