@@ -97,10 +97,16 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
     internal const int DefaultShift = 6;
     string _shiftNote = "";                  // what the last Shift did, shown under its row until the selection changes
     string _shiftNoteFor;                    // the technology that note belongs to
-    // The last Shift, for its "Take it back" button: the cards it moved and by how many columns. Not kept across a
-    // script reload, a Reload or a Revert (the note goes with it); the staged positions themselves are.
-    readonly List<string> _lastShiftCards = new List<string>();
-    int _lastShiftBy;
+    // The last Shift that moved something, for its "Take it back" button: the card it was made from, the cards it
+    // moved with the column it found each in, and the columns it moved them by. Kept as long as the staged positions
+    // are - across a script reload, a Reload, an undo and a Save (taking back a saved shift stages the way back) -
+    // and dropped with them by Revert. (The first form kept it in plain fields and cleared it in Reload: any Ctrl+Z,
+    // recompile or Reload left the shift staged with no way back but Revert; review of PR #368.)
+    [Serializable] struct ShiftedCard { public string name; public int fromX; }
+    [SerializeField] List<ShiftedCard> _lastShift = new List<ShiftedCard>();
+    [SerializeField] int _lastShiftBy;
+    [SerializeField] string _lastShiftAnchor;
+    void ClearLastShift() { _lastShift.Clear(); _lastShiftBy = 0; _lastShiftAnchor = null; }
 
     void ISerializationCallbackReceiver.OnBeforeSerialize()
     {
@@ -231,7 +237,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
     static readonly GUIContent VanillaLinksLabel = new GUIContent("Vanilla links",
         "Unticked: the links as the game draws them WITH HAF's plugin. Two cards fewer than five columns apart keep a rounded elbow, or get one vertical line where one sits above the other.\n" +
         "Ticked: the links as the game ALONE draws them (no plugin, or [Technologies] TechLinkElbows = false). Such cards get one slanted line from the middle of one to the middle of the other.\n" +
-        "Links between cards five columns apart or more are the same in both. This box only changes what is drawn here: nothing is saved with the tree.");
+        "A link to a technology five columns or more to the RIGHT of its prerequisite is the same in both; one to a technology left of its prerequisite differs at any distance. This box only changes what is drawn here: nothing is saved with the tree.");
     static readonly GUIContent[] RuleChoices =
     {
         new GUIContent("OR — any one", "The game's own rule: the technology unlocks when ANY ONE of its prerequisites is researched."),
@@ -368,7 +374,6 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
     // Revert, a save without a rule switch): in a project without the list each read waits a quarter of a second.
     void Reload(bool keepView = false, bool rules = true)
     {
-        _lastShiftCards.Clear(); _lastShiftBy = 0;   // the cards may stand elsewhere now (a Revert, another tree)
         _nodes = BuildTreeImpl(_modPath);
         _byName = _nodes.GroupBy(n => n.Name).ToDictionary(g => g.Key, g => g.First());
         try { _eras = ErasImpl() ?? new List<TechTreeData.Era>(); }
@@ -1293,7 +1298,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
                 // everything right of this card, moved as one: to make room for new technologies, or to close a gap
                 int rightOf = _nodes.Count(o => o != n && EffX(o) > EffX(n));
                 EditorGUILayout.BeginHorizontal();
-                GUILayout.Label(new GUIContent("Shift", "Moves EVERY card whose column is right of this card's by that many columns (negative = to the left). This card, the cards in its own column and the cards left of it stay. A move to the left stops where a moving card would run into a card that stays (the two would overlap); cards on other rows pass each other, so a moved card can end in this card's column or left of it. Staged like a drag: Save writes it, and Take it back under the button moves the same cards back."), GUILayout.Width(54));
+                GUILayout.Label(new GUIContent("Shift", "Moves EVERY card whose column is right of this card's by that many columns (negative = to the left). This card, the cards in its own column and the cards left of it stay. A move to the left stops where a moving card would run into a card that stays (the two would overlap); cards on other rows pass each other, so a moved card can end in this card's column or left of it. A technology the game shows no card for (switched off, hidden) moves along and stops nothing. Staged like a drag: Save writes it, and Take it back under the button puts the same cards back where the shift found them."), GUILayout.Width(54));
                 _shiftBy = EditorGUILayout.IntField(_shiftBy, GUILayout.Width(46));
                 GUILayout.Label("columns", EditorStyles.miniLabel);
                 EditorGUILayout.EndHorizontal();
@@ -1306,16 +1311,16 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
                         _shiftNote = ShiftNote(moved, asked, applied, stopped); _shiftNoteFor = n.Name;
                         GUIUtility.keyboardControl = 0;
                     }
-                if (_shiftNote != "" && _shiftNoteFor == n.Name)
+                if (_shiftNote != "" && _shiftNoteFor == n.Name) EditorGUILayout.LabelField(_shiftNote, EditorStyles.wordWrappedMiniLabel);
+                // Under the card the last shift was made FROM, with or without a note: the note may be another
+                // card's by now, or gone with a script reload, and the shift is still staged.
+                if (_lastShiftBy != 0 && _lastShift.Count > 0 && _lastShiftAnchor == n.Name
+                    && GUILayout.Button(new GUIContent(TakeBackLabel(_lastShift.Count, _lastShiftBy),
+                           "Puts the cards of the last shift made from this card back in the columns it found them in. A card that was moved since (dragged, typed, shifted again) is left where it is. Also after a Save: the way back is then staged like any other move."), EditorStyles.miniButton))
                 {
-                    EditorGUILayout.LabelField(_shiftNote, EditorStyles.wordWrappedMiniLabel);
-                    if (_lastShiftBy != 0 && GUILayout.Button(new GUIContent(TakeBackLabel(_lastShiftCards.Count, _lastShiftBy),
-                            "Moves the cards of this shift back by the same number of columns. The opposite number in the field does the same only while every moved card is still right of this card's column."), EditorStyles.miniButton))
-                    {
-                        int back = TakeShiftBack();
-                        _shiftNote = $"Taken back: {back} card{(back == 1 ? "" : "s")} moved to where the shift found {(back == 1 ? "it" : "them")}.";
-                        GUIUtility.keyboardControl = 0;
-                    }
+                    int back = TakeShiftBack(out int leftAlone);
+                    _shiftNote = TakeBackNote(back, leftAlone); _shiftNoteFor = n.Name;
+                    GUIUtility.keyboardControl = 0;
                 }
 
                 // the era (TechnologyDefinition.EraReference), staged like the rest
@@ -1760,36 +1765,54 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
     /// like a drag's. The anchor, the cards in its own column and the cards left of it stay. A move to the left stops
     /// where a moving card would run into a card that stays (ShiftLimit); `stopped` then says which two. Cards on
     /// other rows pass each other, so a moved card can end in the anchor's column or left of it: the opposite number
-    /// does not always take the move back, TakeShiftBack does. Returns how many cards are right of the anchor;
-    /// `applied` = the columns they were moved by.
+    /// does not always take the move back, TakeShiftBack does. A technology the game shows no card for (switched
+    /// off, hidden) moves along and stops nothing; it does not go below column 0 either. Returns
+    /// how many cards are right of the anchor; `applied` = the columns they were moved by.
     /// </summary>
     internal int ShiftRightOf(TechTreeData.Node anchor, int columns, out int applied, out string stopped)
     {
         int anchorX = EffX(anchor);
         var right = _nodes.Where(o => o != anchor && EffX(o) > anchorX).ToList();   // decided before anything moves
-        var stay = _nodes.Where(o => EffX(o) <= anchorX).ToList();
-        applied = ShiftLimit(right.Select(o => new Vector2Int(EffX(o), EffY(o))).ToList(), stay.Select(o => new Vector2Int(EffX(o), EffY(o))).ToList(),
+        var moving = right.Where(HasCard).ToList();
+        var stay = _nodes.Where(o => EffX(o) <= anchorX && HasCard(o)).ToList();
+        applied = ShiftLimit(moving.Select(o => new Vector2Int(EffX(o), EffY(o))).ToList(), stay.Select(o => new Vector2Int(EffX(o), EffY(o))).ToList(),
                              columns, out int blockMoving, out int blockStaying);
-        stopped = blockMoving < 0 ? null
-                : blockStaying < 0 ? $"'{EffLabel(right[blockMoving])}' is in column {EffX(right[blockMoving]) + applied}, and no card goes below column 0"
-                : $"'{EffLabel(right[blockMoving])}' would run into '{EffLabel(stay[blockStaying])}'";
+        TechTreeData.Node atZero = blockMoving >= 0 && blockStaying < 0 ? moving[blockMoving] : null;
+        if (applied < 0)
+            foreach (var o in right)
+                if (!HasCard(o) && -Math.Max(0, EffX(o)) > applied) { applied = -Math.Max(0, EffX(o)); atZero = o; }
+        stopped = atZero != null ? $"'{EffLabel(atZero)}' is in column {EffX(atZero) + applied}, and no card goes below column 0"
+                : blockMoving >= 0 ? $"'{EffLabel(moving[blockMoving])}' would run into '{EffLabel(stay[blockStaying])}'" : null;
         if (right.Count == 0) { applied = 0; stopped = null; }
         if (applied != 0)   // a shift that moved nothing leaves the one before it to be taken back
         {
-            _lastShiftCards.Clear();
-            foreach (var o in right) { SetPosition(o, EffX(o) + applied, EffY(o)); _lastShiftCards.Add(o.Name); }
-            _lastShiftBy = applied;
+            ClearLastShift();
+            foreach (var o in right) { _lastShift.Add(new ShiftedCard { name = o.Name, fromX = EffX(o) }); SetPosition(o, EffX(o) + applied, EffY(o)); }
+            _lastShiftBy = applied; _lastShiftAnchor = anchor.Name;
         }
         return right.Count;
     }
 
-    /// <summary>Moves the cards of the last shift back by its number of columns. Returns how many were moved.</summary>
-    internal int TakeShiftBack()
+    /// <summary>
+    /// The game shows a card for this technology: only such cards run into each other in a shift. A technology
+    /// without a mapper counts: the window draws it at 0,0 like any card, and that is where it would be run into.
+    /// </summary>
+    bool HasCard(TechTreeData.Node n) => !Hidden(n);
+
+    /// <summary>
+    /// Puts the cards of the last shift back in the columns it found them in. A card that no longer stands where the
+    /// shift left it (dragged, typed or shifted since), or is not in the tree, is left alone and counted in
+    /// `leftAlone`. Returns how many were put back.
+    /// </summary>
+    internal int TakeShiftBack(out int leftAlone)
     {
-        int back = 0;
-        foreach (string name in _lastShiftCards)
-            if (_byName != null && _byName.TryGetValue(name, out var o)) { SetPosition(o, EffX(o) - _lastShiftBy, EffY(o)); back++; }
-        _lastShiftCards.Clear(); _lastShiftBy = 0;
+        int back = 0; leftAlone = 0;
+        foreach (var card in _lastShift)
+        {
+            if (_byName == null || !_byName.TryGetValue(card.name, out var o) || EffX(o) != card.fromX + _lastShiftBy) { leftAlone++; continue; }
+            SetPosition(o, card.fromX, EffY(o)); back++;
+        }
+        ClearLastShift();
         return back;
     }
 
@@ -1827,11 +1850,15 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
     internal static string TakeBackLabel(int cards, int applied) =>
         $"Take it back ({cards} card{(cards == 1 ? "" : "s")} by {(-applied).ToString("+0;-0")})";
 
+    internal static string TakeBackNote(int back, int leftAlone) =>
+        $"Taken back: {back} card{(back == 1 ? " is" : "s are")} where the shift found {(back == 1 ? "it" : "them")}."
+        + (leftAlone > 0 ? $" {leftAlone} moved since then {(leftAlone == 1 ? "was" : "were")} left where {(leftAlone == 1 ? "it is" : "they are")}." : "");
+
     /// <summary>What the side strip says after a shift. `stopped` = what stopped a move to the left short of what was asked.</summary>
     internal static string ShiftNote(int cards, int asked, int applied, string stopped = null)
     {
         if (cards == 0) return "No card is right of this one.";
-        if (applied == 0) return "Nothing moved: " + (stopped ?? "0 columns were asked") + ".";
+        if (applied == 0) return stopped != null ? "Nothing moved: " + stopped + "." : "Nothing moved.";
         string side = applied < 0 ? "left" : "right";
         int by = Math.Abs(applied);
         string what = $"Moved {cards} card{(cards == 1 ? "" : "s")} {by} column{(by == 1 ? "" : "s")} to the {side}. Staged: Save writes it.";
@@ -1918,6 +1945,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
     {
         if (_pending.Count == 0) return;
         GUIUtility.keyboardControl = 0;
+        _shiftNote = "";   // "Staged: Save writes it" is over
         // Each PART leaves the overlay when it is written, and only then: a skipped part stays staged, a written one
         // does not (it stayed staged with a skipped one, and was written again by the next Save; review 2026-11-21).
         int pos = 0, pre = 0, vis = 0, eras = 0, texts = 0, images = 0, skipped = 0, absent = 0;
@@ -2027,7 +2055,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         if (_pending.Count == 0) return;
         int gone = _pending.Keys.Count(k => !_byName.ContainsKey(k));
         if (EditorUtility.DisplayDialog("Revert", $"Discard {_pending.Count} unsaved change(s)?" + (gone > 0 ? $"\n\n{gone} of them belong to technologies that are not in the tree right now." : ""), "Discard", "Cancel"))
-        { _pending.Clear(); Reload(keepView: true, rules: false); }
+        { _pending.Clear(); ClearLastShift(); _shiftNote = ""; Reload(keepView: true, rules: false); }
     }
 
     // ── helpers ───────────────────────────────────────────────────────────────

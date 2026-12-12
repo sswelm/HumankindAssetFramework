@@ -898,10 +898,13 @@ The window and the game read, limit and write the file with the same source code
     that stays, which is where the two would overlap: fewer than five columns apart on rows fewer than six apart.
     Cards on rows further apart pass each other, so a moved card can end in the selected card's column or left of
     it. (Until 2026-12-12 a left shift stopped as soon as the nearest card to the right, on any row, would reach the
-    selected card's column, which in a full tree was at once.) No card goes below column 0. The line under the
-    button says what was moved and, when the move stopped short, which two cards stopped it. **Take it back** under
-    that line moves the cards of the last shift back; the opposite number does the same only while every moved
-    card is still right of the selected card's column.
+    selected card's column, which in a full tree was at once.) A technology the game shows no card for (switched
+    off, hidden) moves along and stops nothing. No card goes below column 0. The line under the button says what
+    was moved and, when the move stopped short, which two cards stopped it. **Take it back**, under the card the
+    last shift was made from, puts its cards back in the columns the shift found them in and leaves alone any card
+    that was moved since. It stays as long as the shift is staged (a Reload, an undo or a recompile keeps it; Revert
+    drops it with the shift) and works after a Save too, as a staged way back. The opposite number does the same
+    only while every moved card is still right of the selected card's column.
   - **Title, Description, Image.** At the top of the side strip, staged like a position; the card shows the staged
     title and image at once. Save writes them into the technology's UI mapper: the Title and the Description as the
     text the game shows, the image into the card's and the notification's entries (`TechnologyScreenItemBackground`,

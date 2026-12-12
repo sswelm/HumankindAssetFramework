@@ -28,7 +28,7 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     of a prerequisite shows the elbow or the vertical line the game will draw with the plugin.
   - **Measured:** the saved ENC tree of 2026-12-12 has 334 links, 87 elbows and 247 level lines, and none of them in
     the game's "not handled" case: the cards had been kept five columns apart. `tools/tech_link_game_drill.sh` runs
-    the hooks on the installed game's own `RebuildCurve` and `RefreshViewport` on Unity's Mono (32 + 9 + 30 checks; .NET Framework cannot compile
+    the hooks on the installed game's own `RebuildCurve` and `RefreshViewport` on Unity's Mono (32 + 9 + 35 checks; .NET Framework cannot compile
     that method): unhooked, two cards four columns apart get the game's slanted line; hooked, the elbow. Twelve
     planted faults each failed a named check. The push gate runs it.
   - **Viewport:** `Hk_TechLinkViewport` keeps a rerouted link visible when its path crosses the viewport. The game's
@@ -37,7 +37,8 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     line, off-screen routes, the game's own routes, failure recovery and the switch.
   - **Tech Tree window: a Vanilla links box (2026-12-12, after the merge).** The canvas drew the links only as the
     game draws them with the plugin. The toolbar's **Vanilla links** box draws them as the game alone does
-    (`TechLinkRules.GameAlone`: a slanted line from centre to centre between cards fewer than five columns apart),
+    (`TechLinkRules.GameAlone`: a slanted line from centre to centre wherever the game gives up, which is a
+    technology fewer than five columns right of its prerequisite or anywhere left of it),
     so both views of a placement can be compared. Unticked by default, remembered between sessions, and it changes
     nothing that is saved.
   - **Tech Tree window: Shift works to the left (2026-12-12).** A shift to the left stopped where the nearest card
@@ -45,18 +46,25 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     column, so "-1" moved nothing. Now that cards can stand closer together it stops only where a moving card would
     run into a card that stays (the two would overlap: fewer than five columns apart on rows fewer than six apart)
     or go below column 0, and says which two cards stopped it. Cards on other rows pass each other, so the opposite
-    number no longer always takes a shift back: **Take it back** under the note does. On a copy of the ENC tree,
-    -1 from Railroad moved the 139 cards right of it; -6 moved them 1 ("'Marine steam engine' would run into
-    'Railroad'").
+    number no longer always takes a shift back: **Take it back**, under the card the shift was made from, puts
+    its cards back where the shift found them, leaves alone a card moved since, and stays as long as the shift is
+    staged (the review of PR #368: the first form lost it at any undo, Reload or recompile). A technology the game
+    shows no card for stops nothing (in the ENC tree the switched-off Future Technology stopped 15 of 1,350 tried
+    shifts). On a copy of the ENC tree taken 2026-12-12 at 15:50, Railroad at (181,5), -1 from Railroad moved the
+    139 cards right of it; -6 moved them 1 ("'Marine steam engine' would run into 'Railroad'").
   - **The viewport hook costs nothing per frame (2026-12-12, after the merge).** The game runs `RefreshViewport`
     every frame while the tech screen moves, over every link. The merged hook planned each link the game's test
     hides again at every refresh, by reflection: measured on Unity's Mono with 334 links off screen and none of them
     rerouted (the ENC tree as saved), 0.62 ms and 54 KB of garbage per refresh, against 0.004 ms and nothing for
-    the game alone. A link's drawn path changes only in `RebuildCurve`, so the hook now keeps the X extent of each
-    path it wrote from that rebuild (every rebuild forgets the old one first) and a refresh is one lookup for a
-    hidden link, nothing while no link is rerouted: 0.008 ms, 0 bytes. The drill holds it: no rectangle read at a
-    refresh, the game's visibility back after a rebuild as the game's own route or a failed one, 0 bytes over 334
-    hidden links of either kind. Five of those checks fail on the merged code.
+    the game alone. The game writes a link's path in `RebuildCurve` and clears it in `Link.Unbind`, nowhere else, so
+    the hook now keeps the X extent of each path it wrote from that rebuild; every rebuild and, through
+    `Hk_TechLinkUnbind`, every unbind forgets it first, so only bound links are held. A refresh is one lookup for a
+    hidden link, nothing while no link is rerouted: 0.008 ms, and no allocation the drill can measure (under 2 bytes
+    a refresh). The drill holds it: no rectangle read at a refresh, the game's visibility back after a rebuild as
+    the game's own route or a failed one, 2,000 refreshes over 334 hidden links of either kind allocating nothing.
+    Five of those checks fail on the merged code. From the review of PR #368: the table is not cleared by HAF's
+    session re-arm (which is not tied to the tech screen), and visibility follows what is drawn, so a path written
+    before the switch was turned off stays visible until its next rebuild.
   - **Not verified in the game:** the drills draw no pixel.
 - **Vehicle Lab: a specular-glossiness texture generates in C# (2026-12-11).** The Bake Tests of 2026-12-09 and
   2026-12-11 failed two recipes on "C# coverage lost": the MiG-21 (12 of its 17 materials) and ship_ee, whose second

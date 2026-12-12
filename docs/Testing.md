@@ -114,7 +114,7 @@ script compares its exit code with a load-only control (139). On 2026-11-21, wit
 beside it, one run of three exited 127 after `DRILL PASS` and was reported as a failure; two reruns exited 139. A
 failure of that shape (every check passed, only the exit code differs) is the runtime's exit, not the hooks: rerun.
 `bash tools/tech_requires_all_unity_drill.sh` drives the real Tech Requires All window and the Tech Tree viewer in one
-temporary Unity project and reads every deployed list back with the plugin's parser: 266 checks (14 before PR #301,
+temporary Unity project and reads every deployed list back with the plugin's parser: 272 checks (14 before PR #301,
 which were the list window's own: add, save, reopen, remove). The viewer's part:
 - **The two windows on one list.** The OR / AND switch is staged and written on Save; an open list window without
   unsaved changes follows, one with unsaved changes keeps them and has its save refused; the viewer picks up the list
@@ -194,9 +194,17 @@ which were the list window's own: add, save, reopen, remove). The viewer's part:
   - On the real data (scratch projects under `C:/tmp/haf-build/review4`, not in the repo): the reader against a
     second implementation of the game's rules on all 217 ENC technologies and the game's own 93, an icon census,
     and screenshots of the real window. Numbers in the CHANGELOG entry.
-- **Shift** (2026-11-21, 9 checks, one of them the side strip's layout): the cards right of a card move together and the others stay, the opposite number
-  takes it back, a shift to the left stops in the column after the anchor's, a card in the anchor's own column is not
-  moved, and the texts. Planted: including the anchor's column, no limit, and moving the rows too each fail them.
+- **Shift** (2026-11-21; the rule to the left and Take it back 2026-12-12; 25 checks, one of them the side strip's
+  layout): the cards right of a card move together and the others stay, the opposite number takes a right shift
+  back, a card in the anchor's own column is not moved, and the texts. To the left: the move stops where a moving
+  card would run into a card that stays (11 of 20 asked, T against A, the two cards ending LEFT of the anchor, where
+  the opposite number finds nothing to move); a card in the next column on rows of its own does not stop it; one
+  more column and the pair is named; a switched-off technology stops nothing and column 0 does. Take it back: the
+  record is still there after a Reload with the shift still staged, puts the cards where the shift found them, does
+  nothing a second time, and leaves a card alone that was moved by hand since. `ShiftLimit` as a function: six
+  cases. Not run there: Revert (its dialog answers No in a batch editor) and the button's place in the strip, which
+  was looked at in a picture. The plants of 2026-11-21 (including the anchor's column, no limit, moving the rows
+  too) were against the rule this replaced.
 - **Input through the real `OnGUI`:** a click that slips is no drag, a column of movement is a column, nothing moves
   while a row is under two pixels.
 - **Geometry and links:** the card's size and the column and row steps against the game's prefab numbers, six
@@ -248,20 +256,27 @@ method, hooked or not. Without the game or without a Unity editor the step is a 
   directly, before and after applying `Hk_TechLinkViewport`. The original method hides a mirrored elbow crossing
   x=100..200; the hook keeps it visible. The horizontal leg, vertical leg, incoming edge and mirrored level line
   stay visible as well. Off-screen routes remain hidden, the game's own routes retain their visibility across five
-  viewports, repeated scrolling updates visibility, and the switch restores the original behavior. A changed
-  method with zero or two visibility assignments is refused before emitting any IL. The game refreshes the viewport
+  viewports and repeated scrolling updates visibility. A changed method with zero or two visibility assignments
+  is refused before emitting any IL. The switch is judged by what is drawn: turned off with no rebuild, the
+  mirrored elbow is still drawn and still kept visible; rebuilt with the switch off it is the game's line with the
+  game's visibility and nothing remembered; on again, the same in reverse. The game refreshes the viewport
   every frame while the screen moves, so the hook answers from the extent the last REBUILD wrote and the run holds
   it to that: a refresh reads no card's rectangle (a planted failing one is not touched); a link rebuilt as one the
   game routes itself, and a link whose rebuild failed, get the game's visibility back and not their old route's;
-  and a refresh over 334 hidden links allocates nothing, for links the game routes itself, for links routed here,
-  and with three of those in view. The first form of the hook planned every hidden link again at each refresh:
-  0.62 ms and 54 KB per refresh on that tree, against 0.004 ms and nothing for the game alone (0.008 ms now);
-  on it five of these checks fail. 30 checks.
+  the game's own `Link.Unbind` (with `Hk_TechLinkUnbind` applied) clears the path and the link is forgotten with
+  it; a session re-arm (`SessionState.Reset`) leaves what is remembered alone; and 2,000 refreshes over 334 hidden
+  links allocate nothing, for links the game routes itself, for links routed here, and with three of those in view.
+  The collector's counter moves in 4 KB blocks, so that is "under 2 bytes a refresh": a planted object per link
+  kept visible (three per refresh) fails it with 28,672 bytes, where the first form of the check, batches of 25,
+  passed it. The first form of the hook planned every hidden link again at each refresh: 0.62 ms and 54 KB per
+  refresh on that tree, against 0.004 ms and nothing for the game alone (0.008 ms now); on it five of these
+  checks fail. 35 checks.
 What is not the game's code there: a card's rectangle (a table; the game reads the live widget) and the engine reads
 of the game's log line. Twelve planted faults on 2026-12-12 each failed a named check (see the step's comment in
 `tools/check.sh`). The Tech Tree window's side is in `tools/tech_requires_all_unity_drill.sh` (eleven placements through
-`TechTreeWindow.LinkPath`, six of them close cards, and two more as the window's **Vanilla links** box draws them;
-a Unity boot, not in the gate). **Not verified in the game:** no pixel is drawn in either
+`TechTreeWindow.LinkPath`, six of them close cards, and two more through the path the window's **Vanilla links**
+box asks for; the box itself, its default and that the canvas passes it on were looked at in pictures, not
+checked; a Unity boot, not in the gate). **Not verified in the game:** no pixel is drawn in either
 drill; that the line shows on the tech screen with its colour and fade is judged in the game. Viewport visibility
 is checked against the game's method without rendering.
 

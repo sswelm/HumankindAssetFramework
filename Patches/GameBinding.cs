@@ -585,7 +585,7 @@ namespace HumankindAssetFramework
             new Dep(TechnologyItem, nameof(TechnologyItem), "RefreshTooltips", "TechnologyDefinitionName", "Title", "title", "tooltipTarget", "GetLinkableRect"),   // the tech screen's mark (TechRequireAllHint); GetLinkableRect: a card's rectangle for its links (TechLinks)
             new Dep(TechnologyInfo, nameof(TechnologyInfo), "PrerequisiteTechnologyNames"),
             // the tech screen's links (TechLinkPatch.cs): a link between close cards keeps its elbow - every member its Bind resolves (GetLinkableRect is on the TechnologyItem row above)
-            new Dep(TechScreenLink, nameof(TechScreenLink), "RebuildCurve", "Start", "End", "PathBuilder", "curviness", "IsVisible"),
+            new Dep(TechScreenLink, nameof(TechScreenLink), "RebuildCurve", "Unbind", "Start", "End", "PathBuilder", "curviness", "IsVisible"),
             new Dep(TechScreenLinks, nameof(TechScreenLinks), "RefreshViewport"),
             new Dep(UiPathBuilder, nameof(UiPathBuilder), "Start", "AbsoluteLineTo", "AbsoluteBezierTo", "End"),
             new Dep(TechItemLabel, nameof(TechItemLabel), "Text"),

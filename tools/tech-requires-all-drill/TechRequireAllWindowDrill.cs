@@ -670,6 +670,8 @@ public static class TechRequireAllWindowDrill
                     {
                         int applied; var shiftArgs = new object[] { N(B), 5, 0, null };
                         var shift = typeof(TechTreeWindow).GetMethod("ShiftRightOf", Private);
+                        // Take it back: { cards put back, cards left alone }
+                        Func<int[]> takeBack = () => { var a = new object[] { 0 }; int put = (int)typeof(TechTreeWindow).GetMethod("TakeShiftBack", Private).Invoke(viewer, a); return new[] { put, (int)a[0] }; };
                         int moved = (int)shift.Invoke(viewer, shiftArgs);
                         Check("shift: the cards right of B move 5 columns, B and the card left of it stay",
                               moved == 2 && (int)shiftArgs[2] == 5 && (int)VCall("EffX", N(T)) == 21 && (int)VCall("EffX", N("Technology_S")) == 21 && (int)VCall("EffY", N(T)) == 4
@@ -682,27 +684,53 @@ public static class TechRequireAllWindowDrill
                         shiftArgs = new object[] { N(B), -20, 0, null };
                         shift.Invoke(viewer, shiftArgs);
                         applied = (int)shiftArgs[2];
-                        Check("shift to the left stops where a moving card would run into a card that stays (11 of the 20 asked: T against A)",
-                              applied == -11 && (int)VCall("EffX", N(T)) == 5 && (int)VCall("EffX", N("Technology_S")) == 5 && ((string)shiftArgs[3] ?? "").Contains("would run into"),
+                        Check("shift to the left stops where a moving card would run into a card that stays (11 of the 20 asked), and names the two",
+                              applied == -11 && (int)VCall("EffX", N(T)) == 5 && (int)VCall("EffX", N("Technology_S")) == 5 && (string)shiftArgs[3] == "'Two Parents' would run into 'Alpha'",
                               "applied " + applied + " stopped: " + shiftArgs[3]);
                         shiftArgs = new object[] { N(B), 11, 0, null };
                         moved = (int)shift.Invoke(viewer, shiftArgs);
                         Check("    the moved cards are left of B now: the opposite number from B finds no card to move", moved == 0 && (int)VCall("EffX", N(T)) == 5, "moved " + moved);
-                        int back = (int)VCall("TakeShiftBack");
-                        Check("    Take it back moves the two cards of that shift to where it found them, nothing staged",
-                              back == 2 && Staged == 0 && (int)VCall("EffX", N(T)) == 16 && (int)VCall("EffX", N("Technology_S")) == 16 && (int)VCall("TakeShiftBack") == 0, "back " + back + " staged " + Staged);
-                        // A card in the NEXT column on rows of its own does not stop a shift (it did: the report of 2026-12-12).
+                        // The shift is still staged after a Reload (and after an undo or a script reload, which reload
+                        // too): so is its way back. The first form cleared the record there.
+                        VCall("Reload", true, true);
+                        Check("    after a Reload the shift is still staged, and so is its record (made from B, -11)",
+                              Staged == 2 && (int)VCall("EffX", N(T)) == 5 && VGet<int>("_lastShiftBy") == -11 && VGet<string>("_lastShiftAnchor") == B, "staged " + Staged + " by " + VGet<int>("_lastShiftBy") + " from " + VGet<string>("_lastShiftAnchor"));
+                        int[] back = takeBack();
+                        Check("    Take it back puts the two cards of that shift where it found them, nothing staged",
+                              back[0] == 2 && back[1] == 0 && Staged == 0 && (int)VCall("EffX", N(T)) == 16 && (int)VCall("EffX", N("Technology_S")) == 16, "back " + back[0] + " left alone " + back[1] + " staged " + Staged);
+                        back = takeBack();
+                        Check("    a second Take it back finds nothing to do", back[0] == 0 && back[1] == 0 && Staged == 0 && VGet<int>("_lastShiftBy") == 0);
+                        // A technology the game shows no card for stops nothing: with A switched off, T runs into no card
+                        // and the cards stop at column 0.
+                        VCall("SetVisibility", N("Technology_A"), 0);
+                        shiftArgs = new object[] { N(B), -20, 0, null };
+                        shift.Invoke(viewer, shiftArgs);
+                        Check("shift past a switched-off technology: T is not stopped by A, column 0 stops it (16 of the 20 asked)",
+                              (int)shiftArgs[2] == -16 && (int)VCall("EffX", N(T)) == 0 && ((string)shiftArgs[3] ?? "").Contains("column 0"), "applied " + shiftArgs[2] + " stopped: " + shiftArgs[3]);
+                        back = takeBack();
+                        VCall("SetVisibility", N("Technology_A"), N("Technology_A").BaseVisibility);
+                        Check("    taken back and A switched on again: nothing staged", back[0] == 2 && Staged == 0 && (int)VCall("EffX", N(T)) == 16, "back " + back[0] + " staged " + Staged);
+                        // From A: B (8,-2) is on A's rows and may come to five columns from it.
                         shiftArgs = new object[] { N("Technology_A"), -3, 0, null };
                         moved = (int)shift.Invoke(viewer, shiftArgs);
-                        Check("shift from A by -3: B (same rows, 8 columns off) comes to 5, T and S follow",
+                        Check("shift from A by -3: B comes to 5, T and S follow",
                               moved == 3 && (int)shiftArgs[2] == -3 && shiftArgs[3] == null && (int)VCall("EffX", N(B)) == 5 && (int)VCall("EffX", N(T)) == 13, "applied " + shiftArgs[2]);
                         shiftArgs = new object[] { N("Technology_A"), -1, 0, null };
                         shift.Invoke(viewer, shiftArgs);
                         Check("    one more: nothing moves, B would overlap A, and the shift before it can still be taken back",
-                              (int)shiftArgs[2] == 0 && ((string)shiftArgs[3] ?? "").Contains("would run into") && (int)VCall("EffX", N(B)) == 5 && VGet<int>("_lastShiftBy") == -3, "applied " + shiftArgs[2] + " stopped: " + shiftArgs[3]);
+                              (int)shiftArgs[2] == 0 && (string)shiftArgs[3] == "'Beta' would run into 'Alpha'" && (int)VCall("EffX", N(B)) == 5 && VGet<int>("_lastShiftBy") == -3, "applied " + shiftArgs[2] + " stopped: " + shiftArgs[3]);
                         shiftArgs = new object[] { N("Technology_A"), 3, 0, null };
                         shift.Invoke(viewer, shiftArgs);
                         Check("    +3 takes it back while every moved card is still right of A", Staged == 0 && (int)VCall("EffX", N(B)) == 8 && (int)VCall("EffX", N(T)) == 16, "staged " + Staged);
+                        // A card moved by hand after the shift is not moved again: back to where the shift FOUND the others.
+                        shiftArgs = new object[] { N("Technology_A"), -3, 0, null };
+                        shift.Invoke(viewer, shiftArgs);
+                        VCall("SetPosition", N(T), 20, 4);
+                        back = takeBack();
+                        Check("Take it back after T was moved by hand: B and S go back, T is left where it was put",
+                              back[0] == 2 && back[1] == 1 && (int)VCall("EffX", N(B)) == 8 && (int)VCall("EffX", N("Technology_S")) == 16 && (int)VCall("EffX", N(T)) == 20, "back " + back[0] + " left alone " + back[1]);
+                        VCall("SetPosition", N(T), 16, 4);
+                        Check("    typed back: nothing staged", Staged == 0, "staged " + Staged);
                         shiftArgs = new object[] { N(T), 5, 0, null };
                         moved = (int)shift.Invoke(viewer, shiftArgs);
                         Check("shift: a card in the anchor's own column is not right of it", moved == 0 && Staged == 0 && (int)VCall("EffX", N("Technology_S")) == 16);
@@ -731,6 +759,10 @@ public static class TechRequireAllWindowDrill
                               && TechTreeWindow.ShiftNote(2, -20, -11, "'T' would run into 'A'") == "Moved 2 cards 11 columns to the left. Staged: Save writes it. (-20 was asked: 'T' would run into 'A'.)"
                               && TechTreeWindow.ShiftNote(1, -3, 0, "'B' would run into 'A'") == "Nothing moved: 'B' would run into 'A'."
                               && TechTreeWindow.ShiftNote(0, -3, 0) == "No card is right of this one."
+                              && TechTreeWindow.ShiftNote(3, 4, 0) == "Nothing moved."
+                              && TechTreeWindow.TakeBackNote(2, 0) == "Taken back: 2 cards are where the shift found them."
+                              && TechTreeWindow.TakeBackNote(1, 1) == "Taken back: 1 card is where the shift found it. 1 moved since then was left where it is."
+                              && TechTreeWindow.TakeBackNote(0, 2) == "Taken back: 0 cards are where the shift found them. 2 moved since then were left where they are."
                               && TechTreeWindow.TakeBackLabel(2, -11) == "Take it back (2 cards by +11)" && TechTreeWindow.TakeBackLabel(1, 5) == "Take it back (1 card by -5)",
                               TechTreeWindow.ShiftNote(2, -20, -11, "'T' would run into 'A'") + " | " + TechTreeWindow.TakeBackLabel(2, -11));
                     }
