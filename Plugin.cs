@@ -886,9 +886,10 @@ namespace HumankindAssetFramework
             using (new GUILayout.HorizontalScope())
             {
                 bool tt = UniversalInject.TintTestOn; int trow = UniversalInject.TintTestRow;
-                bool ntt = GUILayout.Toggle(tt, " Empire tint test: every injected model takes its owner's FIRST colour", GUILayout.Width(420));
-                GUILayout.Label($"palette row {trow} ({EmpireTintRules.RowName(trow)})", GUILayout.Width(170));
-                int nrow = Mathf.RoundToInt(GUILayout.HorizontalSlider(trow, EmpireTintRules.FirstRow, EmpireTintRules.LastRow, GUILayout.Width(120)));
+                bool ntt = GUILayout.Toggle(tt, " Empire tint test: do injected models take their owner's FIRST colour?", GUILayout.Width(420));
+                GUILayout.Label(trow == EmpireTintRules.NoRow ? "no palette row" : $"palette row {trow} ({EmpireTintRules.RowName(trow)})", GUILayout.Width(170));
+                // the slider's lowest stop names NO row: the model's own texture, to compare with the box cleared
+                int nrow = EmpireTintRules.SliderToRow(Mathf.RoundToInt(GUILayout.HorizontalSlider(EmpireTintRules.RowToSlider(trow), EmpireTintRules.SliderMin, EmpireTintRules.LastRow, GUILayout.Width(120))));
                 if (ntt != tt || nrow != trow) UniversalInject.SetTintTest(ntt, nrow);
             }
             if (UniversalInject.TintTestOn)

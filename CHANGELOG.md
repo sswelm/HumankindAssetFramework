@@ -17,23 +17,40 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     compiled pixel programs) and its palette code: the `_PartId` texture's alpha names a palette row (alpha byte =
     8 x row; row 0 = leave the pixel alone; the rows are the Character Palette of the pawn definition: hair, body,
     cape ... sash), `_ColorMask` red and green weight the row's first and second column, and a row set to
-    **First Empire** multiplies the model's texture by the owner's first colour. Hair and body are special: on those
-    two rows "First Empire" is the pawn's hair or skin colour. Written out in `Patches/EmpireTintRules.cs`.
+    **First Empire** multiplies the model's texture by the owner's first colour. A multiply: it can only darken, and
+    a white or very light first colour shows next to nothing. Hair and body are special: on those two rows "First
+    Empire" is the pawn's hair or skin colour. Written out in `Patches/EmpireTintRules.cs`.
   - **The test** (`Patches/UniversalInject.TintTest.cs`): a box in the F8 window, **Empire tint test**, with a slider
     for the palette row (cape to sash). While it is on, every injected model and hand prop gets a 1x1 part-id texture
     naming that row, a full first-column mask and `_UseColorMask` = 1, and the pixel of that row in the game's palette
-    texture is held at "first empire, white swatch" for each definition an injected model rides. The whole model is
-    multiplied by the owner's first colour: a test, not a look. Nothing an asset holds is changed; the host's
-    part-id texture, its `_UseColorMask` and the palette pixels go back when the box is cleared, the row moves or the
-    session ends. Not saved: off at every game start. The status lines under the box give the palette texture's
-    size, how many materials carry the test textures, and for each definition the pixel written and what it held.
+    texture is held at "first empire, white swatch" for each definition a model was injected into. The whole model is
+    multiplied by the owner's first colour: a test, not a look. Nothing an asset holds is changed.
+  - **What goes back, and when:** clearing the box puts back each material's own part-id texture and `_UseColorMask`
+    (within five frames) and the palette pixels (at once). Moving the row puts the old row's pixels back and binds
+    the new row. At the end of a session the palette pixels go back; the session's materials are the game's to drop.
+    Not saved: off at every game start.
+  - **The slider's lowest stop names no row:** the model's own texture with no palette colour at all. Today an
+    injected model keeps its HOST's part-id texture, sampled with our UVs, so "box cleared" (today's look) against
+    "no row" shows whether the host's palette is colouring our models now.
+  - **The status lines** under the box: what each host material held before the test (its part-id texture and its
+    `_UseColorMask`), the palette texture's size, and for each definition the pixel written and what it held.
   - **Checked without the game:** the rules against the game's own palette code (its `CharacterPaletteColorEntries`
     filled palettes for rows 3, 9 and 18 in all four modes: the rules name the pixels the game wrote, 43 checks,
-    a one-off harness and not a gate step), 8 unit tests, and the five new by-name reads resolve against the
-    installed build (`check-bindings`).
-  - **Open:** the galley fix of 2026-09-06 recorded "a black mask is the full tint, a white one is none". The
-    shader's code says a mask of zero leaves the texture alone and that a multiply cannot wash a skin pale. One of
-    the two is incomplete; this test is how to find out. HAF's neutral mask is unchanged by this entry.
+    a one-off harness and not a gate step), 25 unit tests of the rules and of the remember / bind / put back
+    decisions, and the five new by-name reads resolve against the installed build (`check-bindings`). The Unity
+    side (the texture binds, the palette write) has no test: the game run is its test.
+  - **From the PR's review** (two independent reads, one of the game's code): the rule and the texture slots hold;
+    the shipped palette texture is 128 wide with 64 pixels per definition (read from the asset's bytes;
+    the F8 line prints the size the game really made), so all 18 rows fit and a write cannot land
+    in another definition's palette; nothing in the game rewrites a loaded palette; the game's code never sets
+    `_UseColorMask`, so the material asset's value decides. Other parts the game draws under the same definition
+    whose own part-id names the chosen row lose their swatch while the box is ticked.
+  - **Open:** the galley fix of 2026-09-06 recorded "a black mask is the full tint, a white one is none". By the
+    shader's code a mask of zero leaves the texture alone and nothing in the block can lighten a skin. The one
+    reading that fits both: the host material has `_UseColorMask` on and its own part-id texture names rows at our
+    UVs, so a white mask multiplies our texture by the host's palette colours (the look taken for the true skin)
+    and a black mask shows our texture as baked (the look taken for a wash). The status lines and the "no row" stop
+    are how this test settles it. HAF's neutral mask is unchanged by this entry.
 - **Tech screen: a link between two cards that are close together keeps its elbow (2026-12-12).** The game routes
   a link with one rounded elbow only while the technology's card starts right of the END of its prerequisite's card.
   Closer than that, fewer than five columns apart with the game's card (310 wide, a column 74), its code logs

@@ -1153,7 +1153,7 @@ namespace HumankindAssetFramework
                                 string drift = OurBindingsDrifted(mat, e.tex);
                                 if (drift == null) continue;
                                 if (_flatN == null) { _flatN = Solid(0.5f, 0.5f, 1f); _white = Solid(1f, 1f, 1f); _black = Solid(0f, 0f, 0f); _grey = Solid(NeutralRoughness, NeutralRoughness, NeutralRoughness); _cmask = Solid(NeutralColorMask, NeutralColorMask, NeutralColorMask); }
-                                NoteRepaint(e.resourceName, drift);
+                                if (!TintOwnsDrift(mat, drift)) NoteRepaint(e.resourceName, drift);   // the F8 tint test's own switching is not the game taking a binding back
                                 if (!stLogged) { stLogged = true; Plugin.Diag($"[Uni] {e.resourceName} host _MainTex_ST scale={mat.GetTextureScale("_MainTex")} offset={mat.GetTextureOffset("_MainTex")}"); }
                                 mat.SetTexture("_MainTex", e.tex);
                                 // Reset the atlas UV transform. The host's material crops _MainTex to its slice of a SHARED
@@ -1211,7 +1211,7 @@ namespace HumankindAssetFramework
                             string drift = OurBindingsDrifted(mat, tex);
                             if (drift == null) continue;
                             if (_flatN == null) { _flatN = Solid(0.5f, 0.5f, 1f); _white = Solid(1f, 1f, 1f); _black = Solid(0f, 0f, 0f); _grey = Solid(NeutralRoughness, NeutralRoughness, NeutralRoughness); _cmask = Solid(NeutralColorMask, NeutralColorMask, NeutralColorMask); }
-                            NoteRepaint("prop:" + tag, drift);
+                            if (!TintOwnsDrift(mat, drift)) NoteRepaint("prop:" + tag, drift);
                             mat.SetTexture("_MainTex", tex);
                             mat.SetTextureScale("_MainTex", UnityEngine.Vector2.one);
                             mat.SetTextureOffset("_MainTex", UnityEngine.Vector2.zero);

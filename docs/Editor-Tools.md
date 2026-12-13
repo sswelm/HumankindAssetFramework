@@ -1070,12 +1070,20 @@ Press **F8** in a loaded game for HAF's runtime panel. It's trimmed to what a mo
   buckets. The same line is written to the log once a minute as `[FrameCost]`. If a number here grows after you add
   units or districts, the bucket names where. (`DistrictDebug = true` in the config's `[Debug]` section adds ~40 ms/frame for the first
   seconds of every load — a diagnostic, keep it off for play.)
-- **Empire tint test** — a box and a palette-row slider (cape to sash). While the box is ticked, every injected model
-  is multiplied by its owner's **first** empire colour: HAF binds a part-id texture naming that row and a full colour
-  mask, and holds that row of the unit's palette at "first empire". It answers one question (can a marked part, such
-  as a ship's flag, take its owner's colour?) and is not a look to play with: the whole model is tinted. Everything
-  goes back when the box is cleared; the box is off at every game start. The lines under it say what was written.
-  The game's rule is written out in `Patches/EmpireTintRules.cs`.
+- **Empire tint test** — a box and a palette-row slider (cape to sash). **Not yet seen working in the game: it is a
+  test of the game's rule, written out in `Patches/EmpireTintRules.cs`.** The question it asks: can a marked part,
+  such as a ship's flag, take its owner's colour? While the box is ticked, HAF binds a part-id texture naming the
+  chosen row and a full colour mask on every injected model, and holds that row of the unit's palette at "first
+  empire". If the rule holds, the whole model is multiplied by its owner's **first** empire colour.
+  - Use an empire with a strong, dark first colour. The tint is a multiply with no gamma step: it reads paler than
+    the colour in the game's UI, and a white or very light colour shows next to nothing.
+  - The slider's lowest stop names **no row**: the model's own texture with no palette colour at all. Compare it
+    with the box cleared to see whether the host unit's palette colours your model today.
+  - The lines under the box say what each host material held before the test, the palette texture's size, and the
+    pixel written per unit. A line that says a row is **outside the texture** means that unit reads black on that
+    row: move the slider down.
+  - Other parts the game draws under the same unit definition can lose their palette colour on the chosen row while
+    the box is ticked. Everything goes back when the box is cleared; the box is off at every game start.
 - **Dump Atlases** — dump a unit's atlas to paint (the Unit Retexture workflow; [Textures.md](Textures.md)).
 - **Game Sound Lab** — **Audio Trace** (live Wwise event trace), **Dump Sound Catalog** (list every event name), and
   **Play Event / Stop** (audition an event before you override it; [Game-Sound-Lab.md](Game-Sound-Lab.md)).

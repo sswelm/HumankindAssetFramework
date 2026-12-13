@@ -184,7 +184,6 @@ namespace HumankindAssetFramework
                 var e = LongestMatch(entries, name, x => x.pawnDescription);   // most-specific (longest) match, not first-in-order — a variant entry wins over the base it extends
                 if (e == null) return;
                 Plugin.Diag($"[Uni] MATCH addon='{name}' -> {e.resourceName} (skel {e.sa},{e.sb},{e.sc},{e.sd})");
-                NoteTintDefinition(def);   // the F8 empire tint test writes this definition's palette row
                 // SEED THE DESCRIPTOR HERE, not from the first correctly-skinned pawn (2026-07-31). OnPawnAdded's
                 // safety net — "this pawn is on the DONOR skeleton, force ours" — matches by descId, but descId was
                 // only ever LEARNED from a pawn that had already arrived on our skeleton. One-directional: if the
@@ -258,6 +257,7 @@ namespace HumankindAssetFramework
                 InjectHandProp(addon, animMgr, e.skeleton, e);
                 InjectExtraMeshFragments(addon, animMgr, e.skeleton, e);
                 ApplyTexture(e, animMgr);
+                NoteTintDefinition(def);   // the F8 empire tint test writes this definition's palette row: only once our model is really on it
                 DumpFxIndices(donorSkel0, e, bodyName, animMgr);   // ghost hunt: donor vs our FxMeshIndex + StartIndex needle + descriptor scan
                 DumpLayerBudget(e, bodyName, animMgr);             // render-ceiling report: PPC + 255xPPC vs this mesh's PrimitiveCount
                 CheckPawnBufferCapacity(e.resourceName);           // shared-buffer fill check — every injection, band-transition logged
