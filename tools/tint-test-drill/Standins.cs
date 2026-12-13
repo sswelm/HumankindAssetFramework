@@ -83,7 +83,7 @@ namespace HumankindAssetFramework
     sealed class Definition : UnityEngine.Object { public Palette characterPalette = new(); }
     internal static partial class UniversalInject
     {
-        static UnityEngine.Texture2D _cmask = new(1, 1, UnityEngine.TextureFormat.RGBA32, false, true);
+        static UnityEngine.Texture2D _white = new(1, 1, UnityEngine.TextureFormat.RGBA32, false, true);
         static object GetMember(object o, string name) => o.GetType().GetField(name)?.GetValue(o) ?? o.GetType().GetProperty(name)?.GetValue(o);
         static bool MemberBool(object o, string name, bool fallback) => GetMember(o, name) is bool b ? b : fallback;
     }

@@ -67,8 +67,6 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(18, R.ClampRow(40));
             Assert.Equal(7, R.ClampRow(7));
             Assert.InRange(R.DefaultRow, R.FirstRow, R.LastRow);
-            Assert.InRange(R.FlagRow, R.FirstRow, R.LastRow);   // a flag must not sit on hair or body either
-            Assert.Equal("sash", R.RowName(R.FlagRow));
         }
 
         [Fact]
@@ -87,30 +85,6 @@ namespace HumankindAssetFramework.Tests
                 Assert.Equal(row, R.RowToSlider(row));
             }
             Assert.Equal(0, R.PartIdAlpha(R.NoRow));
-        }
-
-        // ---- what the plugin does to a material's part-id ----
-
-        [Fact]
-        public void OffEveryMaterialNamesNoPaletteRow()
-        {
-            // Whatever it holds: the host's own part-id texture (the first paint, or the game put it back) or a test
-            // texture left behind. Leaving the host's in place multiplied injected ships by the host's palette colours.
-            Assert.Equal(R.MaterialStep.Standing, R.MaterialDecision(on: false, holdsTestTexture: false));
-            Assert.Equal(R.MaterialStep.Standing, R.MaterialDecision(on: false, holdsTestTexture: true));
-        }
-
-        [Fact]
-        public void OnAMaterialHoldingSomethingElseIsRememberedThenBound()
-        {
-            Assert.Equal(R.MaterialStep.RememberAndBind, R.MaterialDecision(on: true, holdsTestTexture: false));
-        }
-
-        [Fact]
-        public void OnATestTextureIsNeverRememberedAsWhatTheMaterialHeld()
-        {
-            // The row moved: the texture on the material is the test's own. It is bound again, the record stays.
-            Assert.Equal(R.MaterialStep.Bind, R.MaterialDecision(on: true, holdsTestTexture: true));
         }
 
         // ---- what the test does to a palette pixel ----

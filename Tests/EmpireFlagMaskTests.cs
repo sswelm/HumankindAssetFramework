@@ -157,8 +157,8 @@ namespace HumankindAssetFramework.Tests
             // 4 x 2 raster = two blocks of 2 x 2. Left: one flag texel, three unused. Right: one flag texel, one other part.
             var cov = new byte[] { M.Flag, 0, M.Flag, M.Other,
                                    0,      0, 0,      0 };
-            var pale = M.PaleSet(cov, 4, 2, 0, out _, out _);
-            Assert.Equal(new byte[] { 255, 0 }, M.HalfMask(pale, cov, 4, 2));
+            // Column 3 is also in the left block's bilinear footprint across the repeat seam.
+            Assert.Equal(new byte[] { 0, 0 }, M.HalfMask(cov, 4, 2));
         }
 
         [Fact]
@@ -166,14 +166,25 @@ namespace HumankindAssetFramework.Tests
         {
             // one flag texel beside a texel the flag SHARES with another part: the shared texel is that part's too
             var cov = new byte[] { M.Flag, M.Flag | M.Other, 0, 0 };
-            var pale = M.PaleSet(cov, 2, 2, 0, out _, out _);
-            Assert.Equal(new byte[] { 0 }, M.HalfMask(pale, cov, 2, 2));   // off: tinting the block would tint the other part's texel
+            Assert.Equal(new byte[] { 0 }, M.HalfMask(cov, 2, 2));
+        }
+
+        [Theory]
+        [InlineData(2, 0)]
+        [InlineData(3, 255)]
+        [InlineData(7, 0)]
+        public void TheHalfMaskGuardsTheBilinearFootprint(int otherColumn, byte flagWeight)
+        {
+            var cov = new byte[8 * 2];
+            cov[0] = M.Flag;
+            cov[otherColumn] = M.Other;
+            Assert.Equal(new byte[] { flagWeight, 0, 0, 0 }, M.HalfMask(cov, 8, 2));
         }
 
         [Fact]
         public void TheHalfMaskRefusesAnOddRaster()
         {
-            Assert.Throws<ArgumentException>(() => M.HalfMask(new bool[6], new byte[6], 3, 2));
+            Assert.Throws<ArgumentException>(() => M.HalfMask(new byte[6], 3, 2));
         }
 
         [Fact]
@@ -198,9 +209,7 @@ namespace HumankindAssetFramework.Tests
             }
         }
 
-        // THE WIRING, end to end, read from the sources: the box in the Model Factory, its way into the bake, the two
-        // bake steps on either side of the atlas being finalised, the mask among the swept outputs, its guid into the
-        // registry entry, and the plugin's three reads of it (the key whitelist drops an unknown key in silence).
+        // The wiring from the Model Factory through the baked assets to the plugin's registry and paint sites.
         [Fact]
         public void TheBoxReachesTheBakeAndTheMaskReachesThePlugin()
         {
@@ -217,15 +226,13 @@ namespace HumankindAssetFramework.Tests
             Assert.Contains("public bool empireFlags = false;", registry);              // an entry saved before the box reads off
             Assert.Contains("public int[] tintMask = new int[4];", registry);
 
-            int collect = baker.IndexOf("cfg.empireFlags && atlas != null ? EmpireFlagBake.Collect(fbxGo, name) : null;", StringComparison.Ordinal);
-            int pale = baker.IndexOf("EmpireFlagBake.PaleFlagTexels(atlas, flagFaces, name)", StringComparison.Ordinal);
-            int finalize = baker.IndexOf("atlas = FinalizeAtlas(atlas, name, cfg.atlasMaxDim);", pale < 0 ? 0 : pale, StringComparison.Ordinal);
-            int mask = baker.IndexOf("EmpireFlagBake.BuildMask(atlas.width, atlas.height, flagFaces, name)", StringComparison.Ordinal);
-            Assert.True(collect >= 0 && pale > collect, "the flag's faces are collected, then its texels made pale");
-            Assert.True(finalize > pale, "pale BEFORE the atlas is resized and compressed");
-            Assert.True(mask > finalize, "the mask AFTER, for the atlas' final size");
+            int resize = baker.IndexOf("atlas = ResizeAtlas(atlas, cfg.atlasMaxDim);", StringComparison.Ordinal);
+            int flag = baker.IndexOf("cfg.empireFlags && atlas != null ? EmpireFlagBake.Apply(fbxGo, atlas, name) : null;", StringComparison.Ordinal);
+            int finalize = baker.IndexOf("FinalizeAtlas(atlas, name);", StringComparison.Ordinal);
+            Assert.True(resize >= 0 && flag > resize && finalize > flag, "the flag bake uses the final resolution before compression");
             Assert.Contains("\"_TintMask.asset\" };", baker);                             // swept with the other outputs: a re-bake with the box cleared leaves none
-            Assert.Contains("tintMaskGuid = tintMask != null ? AmplitudeGuid(tintMask) : \"\",", baker);
+            Assert.Contains("string tintMaskGuid = tintMask != null ? AmplitudeGuid(tintMask) : \"\";", baker);
+            Assert.Contains("tintMaskGuid = tintMaskGuid,", baker);
             Assert.Contains("d.tintMask = string.IsNullOrEmpty(r.tintMaskGuid) ? new int[4] : ModelRegistry.ParseGuid(r.tintMaskGuid);", window);
             Assert.Contains("clone.tintMask = new int[4];", window);                    // a clone owns no mask until its own bake
 
@@ -233,17 +240,18 @@ namespace HumankindAssetFramework.Tests
             Assert.Contains("var tmk = m[\"tintMask\"];", parse);                         // the Newtonsoft read
             Assert.Contains("Regex.Matches(text, \"\\\"tintMask\\\"", parse);              // the regex fallback
             Assert.Contains("OurBindingsDrifted(mat, e.tex, e.tintMask)", paint);       // the model's paint checks against ITS mask
-            Assert.Contains("ExpectedColorMaskFor(e.tintMask)); ApplyTintBindings(mat, e.tintMask);", paint);
+            Assert.Contains("ExpectedColorMask(mat, e.tintMask)", paint);
+            Assert.Contains("ApplyTintBindings(mat, e.tintMask);", paint);
         }
 
         [Theory]
         [InlineData(2048, 1024)]
         [InlineData(1024, 512)]
         [InlineData(512, 256)]
-        [InlineData(100, 48)]    // 50, down to a multiple of 4
+        [InlineData(100, 50)]
         [InlineData(8, 4)]
-        [InlineData(6, 4)]       // never under 4
-        [InlineData(1, 4)]
-        public void TheMaskIsHalfTheAtlasInMultiplesOfFour(int atlasSide, int maskSide) => Assert.Equal(maskSide, M.MaskSide(atlasSide));
+        [InlineData(7, 3)]
+        [InlineData(1, 1)]
+        public void TheMaskIsHalfTheAtlas(int atlasSide, int maskSide) => Assert.Equal(maskSide, M.MaskSide(atlasSide));
     }
 }

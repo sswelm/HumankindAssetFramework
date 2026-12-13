@@ -105,7 +105,6 @@ namespace HumankindAssetFramework
         internal static ConfigEntry<string> DumpPawnRig;      // CATERPILLAR investigation: pawn-name substring (e.g. "MediumTanks"); when that VANILLA addon loads, dump its skeleton bone tables + clip fields once (how do vanilla tank treads roll?). "" = off.
         internal static ConfigEntry<int>    RespawnDelayFrames; // frames to wait after a borrowed-rotor unit renders before re-spawning it (first-instance rotor fix)
         internal static ConfigEntry<string> SkinRoughness;      // neutral _RoughnessMap value painted on injected-model materials (0..1); live-tunable from the F8 window (angle-dependent sky-sheen fix)
-        internal static ConfigEntry<string> SkinColorMask;      // neutral _ColorMask value (0..1) painted on injected-model materials. NOT READ by the game's shader since 2026-12-13: every painted material's part-id names no palette row, so the mask weights nothing. Kept so an old config still loads
         internal static ConfigEntry<bool>   PersistUnitFacing;  // persist each army's on-screen facing to a HAF side-file on save and restore it on load (the standard save has no facing field)
         // --- EXPERIMENTAL: district visual repoint (the second injection axis; see docs/District-Visuals.md) ---
         internal static ConfigEntry<bool>   DistrictRepointOn;   // master enable for the district-visual repoint hook
@@ -279,12 +278,6 @@ namespace HumankindAssetFramework
                                   "surfaces like a ship's deck mirror the pale sky at some headings and look washed out. " +
                                   "Tune LIVE with the F8 window's slider until the sheen is gone, then this remembers it.");
             UniversalInject.SetNeutralRoughness(CfgFloat(SkinRoughness, 0.5f));
-            SkinColorMask = Config.Bind("Factory", "SkinColorMask", "1",
-                                  "Neutral colour-mask value (0..1) painted on every injected model's material. It has NO EFFECT since " +
-                                  "2026-12-13: an injected model's part-id texture names no palette row, so the game's shader does not " +
-                                  "read the mask. (It used to weight the HOST unit's palette colours over the model: 1 = in full, the " +
-                                  "brown wash on ships; 0 = none.) Kept so an existing config file still loads.");
-            UniversalInject.SetNeutralColorMask(CfgFloat(SkinColorMask, 1f));
 
             PersistUnitFacing = Config.Bind("Factory", "PersistUnitFacing", true,
                                   "Persist each army's on-screen facing (FormationAngle) to a HAF side-file " +
@@ -873,14 +866,6 @@ namespace HumankindAssetFramework
                 float nrq = GUILayout.HorizontalSlider(rq, 0f, 1f, GUILayout.Width(180));
                 if (Mathf.Abs(nrq - rq) > 0.005f)
                 { UniversalInject.SetNeutralRoughness(nrq); SkinRoughness.Value = nrq.ToString(System.Globalization.CultureInfo.InvariantCulture); }
-            }
-            using (new GUILayout.HorizontalScope())
-            {
-                float cm = UniversalInject.NeutralColorMask;
-                GUILayout.Label($"Injected-skin colour mask (no effect now: injected models name no palette row): {cm:0.00}", GUILayout.Width(420));
-                float ncm = GUILayout.HorizontalSlider(cm, 0f, 1f, GUILayout.Width(180));
-                if (Mathf.Abs(ncm - cm) > 0.005f)
-                { UniversalInject.SetNeutralColorMask(ncm); SkinColorMask.Value = ncm.ToString(System.Globalization.CultureInfo.InvariantCulture); }
             }
             // EMPIRE TINT TEST (UniversalInject.TintTest.cs): does an injected model take its owner's first colour when its
             // part-id texture names a palette row set to "first empire"? Not saved: off at every game start.

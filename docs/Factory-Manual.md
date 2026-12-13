@@ -286,8 +286,9 @@ their settings and work together**:
   - **To use it:** mark the flag as **Flag** in the Vehicle Lab (not Delete), Generate, tick the box, Bake, rebuild
     the mod. The bake log (`[Factory] <name> flags in the owner's colour: ...`) says how many texels became the flag.
   - **Limits:** the mask is in texture space. A flag that samples texels other parts use too (a flat colour the hull
-    shares, overlapping UVs) cannot be tinted alone; those texels are left as they are and the log counts them. With
-    no part marked Flag the box does nothing and the log says so.
+    shares, overlapping UVs) can only tint regions with room for the mask's filtered samples. The log counts shared
+    texels. If the bake finds no usable region, it keeps the original atlas colours. A larger atlas can help when
+    the flag has its own UV space.
 - **Keep black (glass/cockpit)** — *multi-material models only.* By default the bake repaints near-black atlas regions
   neutral grey, to hide UV dead-zones and packing gaps that would otherwise render as black patches. That also flattens
   an **intentionally black material** (a glossy canopy, a dark cockpit) to grey. Tick this to keep true black on such a

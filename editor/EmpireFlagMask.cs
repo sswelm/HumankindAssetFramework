@@ -37,7 +37,8 @@ public static class EmpireFlagMask
         for (int t = 0; t + 2 < tris.Length; t += 3)
         {
             int a = tris[t], b = tris[t + 1], c = tris[t + 2];
-            if (a < 0 || b < 0 || c < 0 || 2 * a + 1 >= uv.Length || 2 * b + 1 >= uv.Length || 2 * c + 1 >= uv.Length) continue;
+            int vertices = Math.Min(uv.Length / 2, flagVertex.Length);
+            if ((uint)a >= (uint)vertices || (uint)b >= (uint)vertices || (uint)c >= (uint)vertices) continue;
             byte bit = flagVertex[a] && flagVertex[b] && flagVertex[c] ? Flag : Other;
             double ax = uv[2 * a], ay = uv[2 * a + 1], bx = uv[2 * b], by = uv[2 * b + 1], cx = uv[2 * c], cy = uv[2 * c + 1];
             if (double.IsNaN(ax + ay + bx + by + cx + cy) || double.IsInfinity(ax + ay + bx + by + cx + cy)) continue;
@@ -45,6 +46,13 @@ public static class EmpireFlagMask
             double su = Math.Floor(Math.Min(ax, Math.Min(bx, cx))), sv = Math.Floor(Math.Min(ay, Math.Min(by, cy)));
             ax = (ax - su) * w; bx = (bx - su) * w; cx = (cx - su) * w;
             ay = (ay - sv) * h; by = (by - sv) * h; cy = (cy - sv) * h;
+            if (Math.Max(ax, Math.Max(bx, cx)) > 4.0 * w || Math.Max(ay, Math.Max(by, cy)) > 4.0 * h)
+            {
+                // The work per face is bounded. An outlier on another part may sample anywhere.
+                if (bit == Other)
+                    for (int i = 0; i < cov.Length; i++) cov[i] |= Other;
+                continue;
+            }
             double area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
             if (Math.Abs(area) < 1e-9)
             {
@@ -57,7 +65,6 @@ public static class EmpireFlagMask
             int x0 = (int)Math.Floor(Math.Min(ax, Math.Min(bx, cx))), x1 = (int)Math.Ceiling(Math.Max(ax, Math.Max(bx, cx))) - 1;
             int y0 = (int)Math.Floor(Math.Min(ay, Math.Min(by, cy))), y1 = (int)Math.Ceiling(Math.Max(ay, Math.Max(by, cy))) - 1;
             if (x1 < x0) x1 = x0; if (y1 < y0) y1 = y0;
-            if ((long)(x1 - x0 + 1) > 4L * w || (long)(y1 - y0 + 1) > 4L * h) continue;   // a face spanning more than four tiles is garbage UVs, not a flag
             for (int y = y0; y <= y1; y++)
                 for (int x = x0; x <= x1; x++)
                     if (EdgeReaches(ax, ay, bx, by, x, y) && EdgeReaches(bx, by, cx, cy, x, y) && EdgeReaches(cx, cy, ax, ay, x, y))
@@ -76,7 +83,7 @@ public static class EmpireFlagMask
 
     static void Line(double px, double py, double qx, double qy, int w, int h, byte bit, byte[] cov)
     {
-        int steps = (int)Math.Min(4096, Math.Ceiling(Math.Max(Math.Abs(qx - px), Math.Abs(qy - py)) * 2) + 1);
+        int steps = (int)Math.Ceiling(Math.Max(Math.Abs(qx - px), Math.Abs(qy - py)) * 2) + 1;
         for (int i = 0; i <= steps; i++)
         {
             double f = steps == 0 ? 0 : (double)i / steps;
@@ -110,7 +117,8 @@ public static class EmpireFlagMask
                 {
                     int i = x + y * w;
                     if (pale[i] || cov[i] != 0) continue;   // only an unused texel can be grown into
-                    if ((x > 0 && pale[i - 1]) || (x < w - 1 && pale[i + 1]) || (y > 0 && pale[i - w]) || (y < h - 1 && pale[i + w])) next[i] = true;
+                    if (pale[Mod(x - 1, w) + y * w] || pale[Mod(x + 1, w) + y * w] ||
+                        pale[x + Mod(y - 1, h) * w] || pale[x + Mod(y + 1, h) * w]) next[i] = true;
                 }
             pale = next;
         }
@@ -118,26 +126,25 @@ public static class EmpireFlagMask
     }
 
     /// <summary>
-    /// The mask at half the raster's size (w and h even): 255 where one of the four texels is pale and none of the four
-    /// belongs to another part alone, else 0. Half size because the mask only says WHERE; the flag's detail is in the atlas.
+    /// A mask texel turns on when its 2x2 block contains a flag texel and its full bilinear footprint is clear
+    /// of other parts. The neighbouring texels across a UV seam count because the sampler repeats.
     /// </summary>
-    public static byte[] HalfMask(bool[] pale, byte[] cov, int w, int h)
+    public static byte[] HalfMask(byte[] cov, int w, int h)
     {
-        if (pale == null || cov == null) throw new ArgumentNullException();
-        if (w <= 0 || h <= 0 || (w & 1) != 0 || (h & 1) != 0 || cov.Length != w * h || pale.Length != w * h) throw new ArgumentException("the raster must be w x h with both even");
+        if (cov == null) throw new ArgumentNullException(nameof(cov));
+        if (w <= 0 || h <= 0 || (w & 1) != 0 || (h & 1) != 0 || cov.Length != w * h) throw new ArgumentException("the raster must be w x h with both even");
         int mw = w / 2, mh = h / 2;
         var mask = new byte[mw * mh];
         for (int y = 0; y < mh; y++)
             for (int x = 0; x < mw; x++)
             {
-                bool any = false, other = false;
-                for (int k = 0; k < 4; k++)
-                {
-                    int i = (2 * x + (k & 1)) + (2 * y + (k >> 1)) * w;
-                    if (pale[i]) any = true;
-                    else if ((cov[i] & Other) != 0) other = true;
-                }
-                mask[x + y * mw] = any && !other ? (byte)255 : (byte)0;
+                int left = 2 * x, bottom = 2 * y, i = left + bottom * w;
+                if (cov[i] != Flag && cov[i + 1] != Flag && cov[i + w] != Flag && cov[i + w + 1] != Flag) continue;
+                bool other = false;
+                for (int dy = -1; dy <= 2 && !other; dy++)
+                    for (int dx = -1; dx <= 2 && !other; dx++)
+                        other = (cov[Mod(left + dx, w) + Mod(bottom + dy, h) * w] & Other) != 0;
+                if (!other) mask[x + y * mw] = 255;
             }
         return mask;
     }
@@ -156,10 +163,6 @@ public static class EmpireFlagMask
     /// <summary>The grey the darkest flag texel becomes (0..1).</summary>
     public const double PaleFloor = 0.65;
 
-    /// <summary>The mask's size for an atlas side: half, a multiple of 4 (block compression), at least 4.</summary>
-    public static int MaskSide(int atlasSide)
-    {
-        int s = (atlasSide / 2 / 4) * 4;
-        return s < 4 ? 4 : s;
-    }
+    /// <summary>The mask's size for an atlas side, rounded down to at least one texel.</summary>
+    public static int MaskSide(int atlasSide) => Math.Max(1, atlasSide / 2);
 }

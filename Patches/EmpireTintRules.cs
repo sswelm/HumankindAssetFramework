@@ -42,9 +42,7 @@ namespace HumankindAssetFramework
         internal const int FirstRow = 3;
         internal static int LastRow => Parts.Length;
         internal const int DefaultRow = 18;   // sash
-        // The row a model's FLAG names ("Flags in the owner's colour"). Any row but hair and body would do: a painted
-        // material carries our own part-id, so nothing else of the model names it. Sash, the last one.
-        internal const int FlagRow = 18;
+        internal const int FlagRow = 18;      // sash, sampled only through the baked flag mask
 
         internal static int ClampRow(int row) => row <= NoRow ? NoRow : row < FirstRow ? FirstRow : row > LastRow ? LastRow : row;
 
@@ -90,23 +88,6 @@ namespace HumankindAssetFramework
         {
             float a = alpha / 255f;
             return a < 0.25f ? "first empire" : a < 0.5f ? "second empire" : a < 0.75f ? "third empire" : "plain colour";
-        }
-
-        // ---- what the test does to a material and to a palette pixel, as decisions (the Unity calls are in TintTest) ----
-
-        internal enum MaterialStep
-        {
-            Standing,          // the test is off: the material carries its standing part-id (and gets back what the test changed on it). That names NO palette row - or the flag row, for a model with a baked flag mask.
-            RememberAndBind,   // on, the material holds something that is NOT the test's: remember what the test is about to change, then bind
-            Bind,              // on, the material already holds a test texture (an older row's): bind the current one, the record stays
-        }
-
-        // Off is one answer whatever the material holds - the host's own part-id texture included. Leaving that one in
-        // place is what multiplied every injected ship by the host's palette colours (the brown SailFrigate, 2026-12-13).
-        internal static MaterialStep MaterialDecision(bool on, bool holdsTestTexture)
-        {
-            if (!on) return MaterialStep.Standing;
-            return holdsTestTexture ? MaterialStep.Bind : MaterialStep.RememberAndBind;
         }
 
         // While on: a palette pixel that is not the test's value is remembered (again, if the game rewrote it) and written.

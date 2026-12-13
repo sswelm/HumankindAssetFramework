@@ -16,10 +16,10 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   - **Marking** is the Vehicle Lab's existing **Flag** role: one `Flag` bone, every flag vertex on it.
   - **The box** (`empireFlags`, off by default, beside Keep black; animated bakes only). The bake
     (`editor/EmpireFlagBake.cs`, rules in `editor/EmpireFlagMask.cs`) rasterises the faces on the Flag bone in
-    texture space, turns the texels only they use pale in the atlas before it is finalised (white stays white, the
-    darkest stops at 65 % grey: folds and a faint trace of the picture remain), and writes `<name>_TintMask.asset`,
-    half the atlas' size, red = flag. A texel the flag shares with another part is left alone and counted in the log;
-    a flag with no texel of its own, or no part marked Flag, bakes as before and the log says why.
+    texture space at the final atlas resolution. It writes the half-size `<name>_TintMask.asset` and turns the
+    flag's own texels pale before compression. The darkest texels become 65% grey, preserving folds and some
+    detail. The mask accounts for bilinear filtering near other parts. If no flag region can take the mask, the
+    bake keeps the original albedo and logs why.
   - **The registry** carries the mask's guid as `tintMask` (zeros = none; an older registry without the key reads
     as none).
   - **The plugin** loads the mask with the atlas. A model that has one is the single exception to "no palette row":
@@ -27,13 +27,10 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     palette pixel of that row is held at "first empire" for its definition, restored when the session ends. Only the
     mask's texels are tinted. The F8 window counts the models that carry a mask; the smoke test reports a mask the
     registry names but the mod build lacks.
-  - **Checked without the game:** 33 unit tests of the mask rules on rasters small enough to check by eye (coverage
-    by overlap, both windings, UV wrap, a flat swatch, shared texels, growth into the gutter only, the half mask,
-    the pale grey) and one of the wiring from the box to the plugin's three reads; the lifecycle drill, now 51
-    checks, runs a flag model through first paint, a float the game reset, the F8 test over it and back, the palette
-    hold with a palette that loads late, and re-arm; the editor code compiles headlessly. The user's SailFrigate rig
-    was read as data: a `Flag` bone, 5,078 vertices all on it, three flag textures no other part uses. **The bake
-    itself has not been run in Unity and nothing has been seen in the game.**
+  - **Verification:** unit tests cover rasterization and filtered mask coverage. The lifecycle drill checks first
+    paint, F8 restoration on detached materials, late-loading palettes and session cleanup. A Unity 2021.3 smoke
+    test baked and reloaded a synthetic flag mask and checked that a fully shared region kept its original colours.
+    The full SailFrigate bake and in-game tint still need verification.
 - **Injected models no longer take the host unit's palette colours: the brown ships (2026-12-13). NOT yet seen in
   the game.** A ship baked with white sails came out light brown all over in the game (the SailFrigate, on the
   vanilla Privateers as its host), while the Model Factory preview showed it right.
@@ -48,25 +45,25 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     definition was not read; the uniform row and the skin-colour rule are from the bundle and the shader's code.
   - **Fix.** Every material HAF paints (injected models, hand props, retextured vanilla units) now gets a part-id
     texture that names NO palette row (alpha 0), and the recovery tick holds it there like the other neutral maps.
-    The shader then skips its tint block: the model shows what the bake produced. `_UseColorMask` and the colour
-    mask are left alone; with no row named they are not read.
+    The shader skips palette tinting at row zero. HAF leaves `_UseColorMask` at the host's value and binds a shared
+    white colour mask outside the F8 tint test.
   - **What changes for you.** Every injected model on a host with the tint on loses the tone it has carried: ships
     and, as far as the bundle shows, most land vehicles too (their host materials have the same switch and the same
     part-id texture; it shows most on white). A model that now reads too pale was being darkened by the host's
     palette: give it its own colour with the Model Factory's albedo brightness and saturation. A **retextured
     vanilla unit** (Unit Retexture) changes as well: it showed the palette colour over its whole texture and now
     shows none, which is what the manual has always said of Desaturate ("also neutralises the civ-colour tint").
-    Every material HAF paints is a private copy (the game builds one per output layer), so no vanilla unit changes.
+    The game builds render materials per output layer. Vanilla layers that HAF does not repaint keep their palettes.
   - **In the log:** `[Uni] host palette: material '<name>' held part-id texture '<name>', _UseColorMask <v>` once
     per material, where the host's part-id is taken off. That line is the record of what was colouring a model.
-  - **The F8 colour-mask slider and `[Factory] SkinColorMask` have no effect any more** and say so. The note of
+  - **The F8 colour-mask slider was removed.** HAF ignores existing `[Factory] SkinColorMask` entries. The note of
     2026-09-06 behind them ("a black mask is the full empire tint, a white one is none") had it backwards: the mask
     is the WEIGHT of the palette colour, and at 1 the host's colours were applied in full. That is the open question
-    of the entry below, answered. The tint test's "no palette row" stop is now the same look as the box cleared.
-  - **Checked without the game:** the lifecycle drill grew to 30 checks (a material without the part-id property is left alone; a host part-id on a painted material is
-    drift with the test never on, the paint replaces it with an alpha-0 texture, the host's `_UseColorMask` is left
-    alone, nothing is remembered, and switching the test off never puts a host's part-id back); the unit suite
-    passes. The host material's values were read from the game's bundle, not from a running game.
+    of the entry below, answered. The tint test's "no palette row" stop shows the baked texture, including any
+    flag regions made pale during the bake.
+  - **Checked without the game:** the lifecycle drill covers row-zero recovery, switching off after a partial material
+    reset, and cleanup of copied test bindings. The unit suite passes. The host material's values came from the
+    game's bundle.
   - **From the PR's review:** the first write-up said land vehicles ride materials with the tint off and that each
     material has its own part-id texture. Both were wrong and are corrected above.
 - **Empire tint test in the F8 window (2026-12-13). NOT yet seen in the game: it is the test.** The question behind

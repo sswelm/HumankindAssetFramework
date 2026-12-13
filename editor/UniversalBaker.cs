@@ -989,16 +989,13 @@ public static class UniversalBaker
             ? BuildMultiAtlasAndRemap(fbxGo, orderedAlb, name, cfg, animatedShaded, out previewMeshes)   // pack + remap the skinned mesh UVs in place (SetPrefab below reads them)
             : BuildAtlas(resDir, name, cfg, animatedDetail, preferCanonical: true);
         if (glbRoute && multiMat) PersistNativeRigMeshes(fbxGo, animDir, name);
-        // --- 3a) FLAGS IN THE OWNER'S COLOUR (2026-12-13, EmpireFlagBake.cs). The faces skinned to the rig's Flag bone:
-        // their texels are made pale HERE, while the atlas is still as built (readable, uncompressed, final UVs on the
-        // skinned meshes under fbxGo), and named in a mask texture once the atlas has its final size, below.
-        List<EmpireFlagBake.Faces> flagFaces = cfg.empireFlags && atlas != null ? EmpireFlagBake.Collect(fbxGo, name) : null;
-        if (flagFaces != null && !EmpireFlagBake.PaleFlagTexels(atlas, flagFaces, name)) flagFaces = null;
-        atlas = FinalizeAtlas(atlas, name, cfg.atlasMaxDim);   // cap resolution + DXT1-compress (keeps the shipped _Atlas.asset small)
+        atlas = ResizeAtlas(atlas, cfg.atlasMaxDim);
+        // Establish coverage at shipping resolution while the atlas can still be edited.
+        Texture2D tintMask = cfg.empireFlags && atlas != null ? EmpireFlagBake.Apply(fbxGo, atlas, name) : null;
+        FinalizeAtlas(atlas, name);
         string atlasPath = "Assets/Resources/" + name + "_Atlas.asset";
         AssetDatabase.DeleteAsset(atlasPath);
         AssetDatabase.CreateAsset(atlas, atlasPath);
-        Texture2D tintMask = flagFaces != null ? EmpireFlagBake.BuildMask(atlas.width, atlas.height, flagFaces, name) : null;
         if (tintMask != null)
         {
             string tintMaskPath = "Assets/Resources/" + name + "_TintMask.asset";
@@ -1248,9 +1245,12 @@ public static class UniversalBaker
         GeneratePreviewPrefab(name, resDir, rigRel, atlas, Vector3.zero, previewMeshes ?? glbMeshes);   // the GLB route's meshes are assets already (ImportGlbRig)
 
         string skelGuid = AmplitudeGuid(skel), atlasGuid = AmplitudeGuid(atlas), clipGuid = AmplitudeGuid(clipColl);
+        string tintMaskGuid = tintMask != null ? AmplitudeGuid(tintMask) : "";
         // an empty GUID means the SDK skeleton/clip bake produced nothing — fail loudly rather than write a dead registry entry.
         if (string.IsNullOrEmpty(skelGuid) || skelGuid == "0,0,0,0") return Fail($"{name}: skeleton bake produced an empty GUID (SetPrefab/Reimport did nothing).");
         if (string.IsNullOrEmpty(clipGuid) || clipGuid == "0,0,0,0") return Fail($"{name}: ClipCollection GUID is empty — the model has no bakeable clip (check the Clip name / that it's actually animated).");
+        if (tintMask != null && (string.IsNullOrEmpty(tintMaskGuid) || tintMaskGuid == "0,0,0,0"))
+            return Fail($"{name}: the flag mask asset produced an empty GUID.");
         string clipMoveGuid = "", clipAfterGuid = "", clipAttackGuid = "", clipCombatGuid = "", clipPreMoveGuid = "", clipIdleGuid = "", clipIdleAltGuid = "", clipIdleAlt2Guid = "";
         if (cfg.animStateDriven)
         {
@@ -1296,7 +1296,7 @@ public static class UniversalBaker
         Debug.Log($"[Factory] {name} ANIMATED DONE. skeleton={skelGuid} clip={clipGuid} atlas={atlasGuid}" +
                   (cfg.animStateDriven ? $" [state-driven: move={clipMoveGuid}{(wantAfter ? " after=" + clipAfterGuid : "")}{(wantAttack ? " attack=" + clipAttackGuid : "")}{(wantCombat ? " combat=" + clipCombatGuid : "")}{(wantPreMove ? " premove=" + clipPreMoveGuid : "")}{(wantIdle ? " idle=" + clipIdleGuid : "")}{(wantIdleAlt ? " idlealt=" + clipIdleAltGuid : "")}{(wantIdleAlt2 ? " idlealt2=" + clipIdleAlt2Guid : "")}]" : ""));
         return new BakeResult { ok = true, skeletonGuid = skelGuid, atlasGuid = atlasGuid, clipGuid = clipGuid, bbox = Vector3.zero,
-                                tintMaskGuid = tintMask != null ? AmplitudeGuid(tintMask) : "",
+                                tintMaskGuid = tintMaskGuid,
                                 rigRoute = glbRoute ? "csharp" : rigFallbackWhy != null ? "csharp-fallback" : "blender", rigRouteNote = rigFallbackWhy ?? "",
                                 clipMoveGuid = clipMoveGuid, clipAfterGuid = clipAfterGuid, clipAttackGuid = clipAttackGuid, clipCombatGuid = clipCombatGuid, clipPreMoveGuid = clipPreMoveGuid, clipIdleGuid = clipIdleGuid, clipIdleAltGuid = clipIdleAltGuid, clipIdleAlt2Guid = clipIdleAlt2Guid };
     }
@@ -2650,7 +2650,8 @@ public static class UniversalBaker
 
         // --- 4) atlas (multi-material: the packed atlas built above; single: pick the one extracted albedo) ---
         var atlas = multiMat ? packedAtlas : BuildAtlas(resDir, name, cfg, staticDetail);
-        atlas = FinalizeAtlas(atlas, name, cfg.atlasMaxDim);   // cap resolution + DXT1-compress so the shipped _Atlas.asset isn't 100s of MB
+        atlas = ResizeAtlas(atlas, cfg.atlasMaxDim);
+        FinalizeAtlas(atlas, name);
         // delete-first like the animated path: CreateAsset over an existing _Atlas.asset can keep the STALE atlas (old
         // skin) on a re-bake -- the same in-place-overwrite trap the mesh/prefab/skeleton delete-first block below fixes.
         AssetDatabase.DeleteAsset("Assets/Resources/" + name + "_Atlas.asset");
@@ -3252,7 +3253,7 @@ public static class UniversalBaker
     // map zoom, so cap the longest side at AtlasMaxDim and block-compress (DXT1: 6:1; our atlas is opaque so no alpha is
     // needed). UVs are fractional, so downscaling never disturbs them. Net: a 128MB atlas -> ~1MB, no visible loss.
     const int AtlasMaxDimDefault = 512;
-    static Texture2D FinalizeAtlas(Texture2D atlas, string name, int maxDim)
+    static Texture2D ResizeAtlas(Texture2D atlas, int maxDim)
     {
         if (atlas == null) return atlas;
         if (maxDim <= 0) maxDim = AtlasMaxDimDefault;   // guard unset/old-registry
@@ -3268,8 +3269,15 @@ public static class UniversalBaker
             scaled.ReadPixels(new Rect(0, 0, nw, nh), 0, 0); scaled.Apply();
             RenderTexture.active = prev; RenderTexture.ReleaseTemporary(rt);
             UnityEngine.Object.DestroyImmediate(atlas);
-            atlas = scaled; w = nw; h = nh;
+            atlas = scaled;
         }
+        return atlas;
+    }
+
+    static void FinalizeAtlas(Texture2D atlas, string name)
+    {
+        if (atlas == null) return;
+        int w = atlas.width, h = atlas.height;
         if ((w % 4) == 0 && (h % 4) == 0)   // block compression needs multiple-of-4 dims; tiny odd atlases stay uncompressed
         {
             // Choose the format from the finished pixels. Source sampling already decided whether to keep alpha;
@@ -3281,7 +3289,6 @@ public static class UniversalBaker
             atlas.Apply(false, false);
         }
         Debug.Log($"[Factory] {name} atlas finalized -> {atlas.width}x{atlas.height} {atlas.format}");
-        return atlas;
     }
 
     static Texture2D BuildAtlas(string resDir, string name, BakeConfig cfg, DetailSource detail, bool preferCanonical = false)
