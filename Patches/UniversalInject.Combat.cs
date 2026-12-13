@@ -1111,9 +1111,11 @@ namespace HumankindAssetFramework
             if (_flatN == null) return "_MainTex";   // solids not built yet — nothing was ever painted; full paint follows
             if (mat.HasProperty("_NormalMap") && !ReferenceEquals(mat.GetTexture("_NormalMap"), _flatN)) return "_NormalMap";
             if (mat.HasProperty("_AmbiantOcclusionMap") && !ReferenceEquals(mat.GetTexture("_AmbiantOcclusionMap"), _white)) return "_AmbiantOcclusionMap";
-            if (mat.HasProperty("_ColorMask") && !ReferenceEquals(mat.GetTexture("_ColorMask"), _cmask)) return "_ColorMask";
+            if (mat.HasProperty("_ColorMask") && !ReferenceEquals(mat.GetTexture("_ColorMask"), ExpectedColorMask)) return "_ColorMask";   // the neutral mask, or the F8 tint test's while it is on
             if (mat.HasProperty("_RoughnessMap") && !ReferenceEquals(mat.GetTexture("_RoughnessMap"), _grey)) return "_RoughnessMap";
             if (mat.HasProperty("_MetallicMap") && !ReferenceEquals(mat.GetTexture("_MetallicMap"), _black)) return "_MetallicMap";
+            string tint = TintDrift(mat);   // the F8 empire tint test (UniversalInject.TintTest.cs); null at once when it was never switched on
+            if (tint != null) return tint;
             if (mat.GetTextureScale("_MainTex") != UnityEngine.Vector2.one) return "_MainTex_ST.scale";
             if (mat.GetTextureOffset("_MainTex") != UnityEngine.Vector2.zero) return "_MainTex_ST.offset";
             return null;
@@ -1151,7 +1153,7 @@ namespace HumankindAssetFramework
                                 string drift = OurBindingsDrifted(mat, e.tex);
                                 if (drift == null) continue;
                                 if (_flatN == null) { _flatN = Solid(0.5f, 0.5f, 1f); _white = Solid(1f, 1f, 1f); _black = Solid(0f, 0f, 0f); _grey = Solid(NeutralRoughness, NeutralRoughness, NeutralRoughness); _cmask = Solid(NeutralColorMask, NeutralColorMask, NeutralColorMask); }
-                                NoteRepaint(e.resourceName, drift);
+                                if (!TintOwnsDrift(mat, drift)) NoteRepaint(e.resourceName, drift);   // the F8 tint test's own switching is not the game taking a binding back
                                 if (!stLogged) { stLogged = true; Plugin.Diag($"[Uni] {e.resourceName} host _MainTex_ST scale={mat.GetTextureScale("_MainTex")} offset={mat.GetTextureOffset("_MainTex")}"); }
                                 mat.SetTexture("_MainTex", e.tex);
                                 // Reset the atlas UV transform. The host's material crops _MainTex to its slice of a SHARED
@@ -1163,7 +1165,7 @@ namespace HumankindAssetFramework
                                 // UVs -> they'd smear the host's detail/camo across the model, worst at the stern).
                                 mat.SetTexture("_NormalMap", _flatN);
                                 mat.SetTexture("_AmbiantOcclusionMap", _white);
-                                mat.SetTexture("_ColorMask", _cmask);
+                                mat.SetTexture("_ColorMask", ExpectedColorMask); ApplyTintBindings(mat);
                                 mat.SetTexture("_RoughnessMap", _grey);
                                 mat.SetTexture("_MetallicMap", _black);
                             }
@@ -1209,13 +1211,13 @@ namespace HumankindAssetFramework
                             string drift = OurBindingsDrifted(mat, tex);
                             if (drift == null) continue;
                             if (_flatN == null) { _flatN = Solid(0.5f, 0.5f, 1f); _white = Solid(1f, 1f, 1f); _black = Solid(0f, 0f, 0f); _grey = Solid(NeutralRoughness, NeutralRoughness, NeutralRoughness); _cmask = Solid(NeutralColorMask, NeutralColorMask, NeutralColorMask); }
-                            NoteRepaint("prop:" + tag, drift);
+                            if (!TintOwnsDrift(mat, drift)) NoteRepaint("prop:" + tag, drift);
                             mat.SetTexture("_MainTex", tex);
                             mat.SetTextureScale("_MainTex", UnityEngine.Vector2.one);
                             mat.SetTextureOffset("_MainTex", UnityEngine.Vector2.zero);
                             mat.SetTexture("_NormalMap", _flatN);
                             mat.SetTexture("_AmbiantOcclusionMap", _white);
-                            mat.SetTexture("_ColorMask", _cmask);
+                            mat.SetTexture("_ColorMask", ExpectedColorMask); ApplyTintBindings(mat);
                             mat.SetTexture("_RoughnessMap", _grey);
                             mat.SetTexture("_MetallicMap", _black);
                         }

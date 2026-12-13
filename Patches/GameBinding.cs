@@ -129,6 +129,8 @@ namespace HumankindAssetFramework
         internal static Type ContentLayer        => Cached("Amplitude.Graphics.Fx.FxComponentMeshContentManager+ContentLayer");
         internal static Type PresentationPawnDefinition => Cached("Amplitude.Mercury.Data.World.PresentationPawnDefinition");
         internal static Type ProjectileAsset     => Cached("Amplitude.Mercury.Data.World.ProjectileAsset");
+        internal static Type CharacterPaletteColorEntries => Cached("Amplitude.Mercury.Data.Presentation.CharacterPaletteColorEntries");   // a pawn definition's palette: where its rows sit in the palette texture (the F8 empire tint test)
+        internal static Type CharacterPaletteManagerAsset => Cached("Amplitude.Mercury.Data.Presentation.CharacterPaletteManagerAsset");   // owns the palette texture the unit shader reads
         // ---- district scoped-visual (mesh footprint + strategic footprint) — the newest + most reflection-heavy subsystem ----
         internal static Type FxEvolverMaterialLevelBuildElement  => Cached("Amplitude.Mercury.Terrain.Fx.FxEvolverMaterialLevelBuildElement");
         internal static Type FxEvolverMaterialLevelBuildSelector => Cached("Amplitude.Mercury.Terrain.Fx.FxEvolverMaterialLevelBuildSelector");
@@ -545,7 +547,10 @@ namespace HumankindAssetFramework
                 "LoadEncodingVertexAndBuffer", "baseVertexBufferSize", "baseIndexBufferSize", "maxMeshCount", "maxMeshTriangleCount",
                 "vertexBuffer", "indexBuffer", "HxFxOneMeshComputeBufferData", "hxFxOneMeshComputeBuffer", "FindGuidAssociatedToIndex",
                 "Register"),   // Hk_MeshDropWatch: the seam where a refused mesh comes back with no vertices (2026-10-31)
-            new Dep(PresentationPawnDefinition, nameof(PresentationPawnDefinition), "Projectile", "AnimationCapabilityProfile", "SubPawnDefinitions"),
+            new Dep(PresentationPawnDefinition, nameof(PresentationPawnDefinition), "Projectile", "AnimationCapabilityProfile", "SubPawnDefinitions",
+                "characterPalette"),   // the F8 empire tint test: the definition's palette (declared on its abstract base)
+            new Dep(CharacterPaletteColorEntries, nameof(CharacterPaletteColorEntries), "Loaded", "PixelIndex"),
+            new Dep(CharacterPaletteManagerAsset, nameof(CharacterPaletteManagerAsset), "instance", "PaletteTexture"),   // `instance`: the field behind the lazy-loading Instance getter
             new Dep(ProjectileAsset, nameof(ProjectileAsset)),
             // district scoped-visual — the mesh strategic footprint (render-feature gate, B&W, flatten) + composed foliage
             new Dep(FxEvolverMaterialLevelBuildElement, nameof(FxEvolverMaterialLevelBuildElement), "renderFeatureSelector", "size", "outputLayer", "fxMesh", "WriteToGPUData",
