@@ -39,7 +39,7 @@ namespace HumankindAssetFramework
         static UnityEngine.Texture2D tintPaletteTex;             // the palette texture the saved pixels belong to
         static FieldInfo tintManagerField; static bool tintManagerLooked;
 
-        sealed class TintSavedMaterial { public UnityEngine.Texture partId; public float useColorMask; public bool hasUse; public string held; }
+        sealed class TintSavedMaterial { public UnityEngine.Material material; public UnityEngine.Texture partId; public float useColorMask; public bool hasUse; public string held; }
 
         [ProcessLived("instance ids of the 1x1 textures the tint test made: how a material still holding one is recognised after the switch went off")]
         static readonly HashSet<int> tintOwnTextures = new HashSet<int>();
@@ -74,6 +74,7 @@ namespace HumankindAssetFramework
             RestoreTintPalette();   // the pixels of the row we are leaving go back first
             bool wasOn = TintTestOn;
             TintTestOn = on; TintTestRow = row;
+            if (!on) RestoreTintMaterials();   // a layer can leave the texture tick's reach before OFF
             tintStatus.Clear();
             if (on)
             {
@@ -129,13 +130,22 @@ namespace HumankindAssetFramework
             int id = mat.GetInstanceID();
             var cur = mat.GetTexture("_PartId");
             tintSavedMaterials.TryGetValue(id, out var saved);
+            if (saved != null && !ReferenceEquals(saved.material, mat)) saved = null;
+            if (!TintTestOn && saved != null)
+            {
+                RestoreTintMaterial(saved);   // _UseColorMask may still be ours even when _PartId was reset
+                tintSavedMaterials.Remove(id);
+                return;
+            }
+            if (TintTestOn && saved != null && saved.hasUse && mat.GetFloat("_UseColorMask") != 1f)
+                saved.useColorMask = mat.GetFloat("_UseColorMask");
             switch (EmpireTintRules.MaterialDecision(TintTestOn, IsTintTexture(cur), saved != null))
             {
                 case EmpireTintRules.MaterialStep.RememberAndBind:
                     bool hasUse = mat.HasProperty("_UseColorMask");
                     string held = $"{mat.name}: held _PartId '{(cur != null ? cur.name : "none")}', " + (hasUse ? $"_UseColorMask {mat.GetFloat("_UseColorMask"):0.##}" : "no _UseColorMask property");
-                    if (saved == null) tintSavedMaterials[id] = new TintSavedMaterial { partId = cur, hasUse = hasUse, useColorMask = hasUse ? mat.GetFloat("_UseColorMask") : 0f, held = held };
-                    else saved.partId = cur;   // the game put another texture there while the test was on: THAT is what goes back. The float we set ourselves, so the first reading stays.
+                    if (saved == null) tintSavedMaterials[id] = new TintSavedMaterial { material = mat, partId = cur, hasUse = hasUse, useColorMask = hasUse ? mat.GetFloat("_UseColorMask") : 0f, held = held };
+                    else saved.partId = cur;   // the game put another texture there while the test was on: THAT is what goes back
                     Plugin.LogOnceInfo("tinttest:held:" + held, "[TintTest] before the test, material " + held);
                     goto case EmpireTintRules.MaterialStep.Bind;
                 case EmpireTintRules.MaterialStep.Bind:
@@ -154,6 +164,35 @@ namespace HumankindAssetFramework
                     mat.SetTexture("_PartId", _tintNoRowFallback);
                     break;
             }
+        }
+
+        static void RestoreTintMaterial(TintSavedMaterial saved)
+        {
+            var mat = saved.material;
+            if (!mat) return;
+            if (IsTintTexture(mat.GetTexture("_PartId"))) mat.SetTexture("_PartId", saved.partId);
+            // Restore bindings independently, leaving any newer values written by the game alone.
+            if (saved.hasUse && mat.HasProperty("_UseColorMask") && mat.GetFloat("_UseColorMask") == 1f)
+                mat.SetFloat("_UseColorMask", saved.useColorMask);
+            if (IsTintTexture(mat.GetTexture("_ColorMask"))) mat.SetTexture("_ColorMask", _cmask);
+        }
+
+        static void RestoreTintMaterials()
+        {
+            foreach (var saved in tintSavedMaterials.Values)
+                try { RestoreTintMaterial(saved); }
+                catch (Exception ex) { Plugin.Log.LogWarning("[TintTest] material restore: " + ex.Message); }
+            tintSavedMaterials.Clear();
+        }
+
+        // Main-thread re-arm, before the registry discards backups or the old layers are destroyed.
+        static void ResetTintTest()
+        {
+            RestoreTintPalette();
+            TintTestOn = false;
+            RestoreTintMaterials();
+            tintPaletteTex = null;
+            tintStatus.Clear();
         }
 
         // The game's palette texture, without asking for the manager: its public Instance getter LOADS the asset when
@@ -200,7 +239,7 @@ namespace HumankindAssetFramework
                 }
                 tex = TintPaletteTexture();
                 if (!tex) { tex = null; tintStatus.Add("  palette texture: not there yet (no game loaded)"); return; }
-                if (!ReferenceEquals(tex, tintPaletteTex)) { tintSavedPixels.Clear(); tintPaletteTex = tex; }   // another texture: the saved pixels were the old one's
+                if (!ReferenceEquals(tex, tintPaletteTex)) { RestoreTintPalette(); tintPaletteTex = tex; }
                 tintStatus.Add($"  palette texture {tex.width}x{tex.height}");
                 int shown = 0, more = 0;
                 var want = new UnityEngine.Color32(EmpireTintRules.FirstEmpireR, EmpireTintRules.FirstEmpireG, EmpireTintRules.FirstEmpireB, EmpireTintRules.FirstEmpireA);

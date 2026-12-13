@@ -32,6 +32,8 @@ jobs:
         run: Write-Host "runner culture $([cultureinfo]::CurrentCulture.Name), decimal separator '$([cultureinfo]::CurrentCulture.NumberFormat.NumberDecimalSeparator)'"
       - name: Run tests
         run: dotnet test Tests/HumankindAssetFramework.Tests.csproj -c Release --nologo
+      - name: Empire tint lifecycle drill (CPU stand-ins)
+        run: dotnet run --project tools/tint-test-drill/TintTestDrill.csproj -c Release
       # The override seen from outside, on the assembly the step above built: a listed name is honoured, a made-up one
       # fails the run and says why.
       - name: Test culture override tests

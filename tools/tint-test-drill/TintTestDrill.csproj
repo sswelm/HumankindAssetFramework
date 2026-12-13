@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <TintSource Condition="'$(TintSource)' == ''">../../Patches/UniversalInject.TintTest.cs</TintSource>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(TintSource)" Link="TintTest.cs" />
+    <Compile Include="../../Patches/EmpireTintRules.cs" Link="EmpireTintRules.cs" />
+  </ItemGroup>
+</Project>

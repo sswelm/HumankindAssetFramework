@@ -1732,7 +1732,7 @@ namespace HumankindAssetFramework
 
         internal static void RearmModelRegistration(bool resetDistricts = true)
         {
-            RestoreTintPalette();   // the F8 empire tint test: its palette pixels go back BEFORE the registry clears the record of them
+            ResetTintTest();   // restore tint bindings and switch off BEFORE the registry discards the backups
             MarkSubPawnsDirtyAndReverify();   // session-1 sub-pawn components are corpses; the shared scan must refresh (and re-verify the walk once)
             int cleared = SessionState.Reset(SessionScope.Model);   // EVERY [SessionScoped] static collection (the declared registry — Patches/SessionState.cs), incl. the unit->entry cache, every descId-keyed map, the turn/hug/aim states
             Plugin.Diag($"[Session] model re-arm: {cleared} registry-managed collection(s) cleared");

@@ -26,8 +26,9 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     texture is held at "first empire, white swatch" for each definition a model was injected into. The whole model is
     multiplied by the owner's first colour: a test, not a look. Nothing an asset holds is changed.
   - **What goes back, and when:** clearing the box puts back each material's own part-id texture and `_UseColorMask`
-    (within five frames) and the palette pixels (at once). Moving the row puts the old row's pixels back and binds
-    the new row. At the end of a session the palette pixels go back; the session's materials are the game's to drop.
+    and the neutral colour mask and palette pixels at once. Moving the row puts the old row's pixels back and binds
+    the new row. On session re-arm the test switches off and restores materials and palette pixels before their
+    backups are cleared. Newer game bindings are preserved, including partial resets of a material.
     Not saved: off at every game start.
   - **The slider's lowest stop names no row:** the model's own texture with no palette colour at all. Today an
     injected model keeps its HOST's part-id texture, sampled with our UVs, so "box cleared" (today's look) against
@@ -38,7 +39,9 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     filled palettes for rows 3, 9 and 18 in all four modes: the rules name the pixels the game wrote, 43 checks,
     a one-off harness and not a gate step), 25 unit tests of the rules and of the remember / bind / put back
     decisions, and the five new by-name reads resolve against the installed build (`check-bindings`). The Unity
-    side (the texture binds, the palette write) has no test: the game run is its test.
+    side still needs a game run. A 19-check lifecycle drill runs the production controller against CPU storage
+    stand-ins in CI and the push gate: toggles, partial rebinds, palette refresh/replacement and re-arm cleanup.
+    It does not verify GPU sampling or the in-game appearance.
   - **From the PR's review** (two independent reads, one of the game's code): the rule and the texture slots hold;
     the shipped palette texture is 128 wide with 64 pixels per definition (read from the asset's bytes;
     the F8 line prints the size the game really made), so all 18 rows fit and a write cannot land

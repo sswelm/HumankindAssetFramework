@@ -269,6 +269,7 @@ push_step run "plugin build (dotnet build -c Release)" dotnet build "$ROOT/Human
 #    left it standing, and the suite ran under en-US (the second review of that PR).
 for culture_var in $(compgen -e | grep -ix 'HAF_TEST_CULTURE'); do unset "$culture_var"; done
 push_step run "plugin unit tests (dotnet test)" dotnet test "$ROOT/Tests/HumankindAssetFramework.Tests.csproj" -c Release --nologo -v q
+push_step run "empire tint lifecycle (CPU stand-ins)" dotnet run --project "$ROOT/tools/tint-test-drill/TintTestDrill.csproj" -c Release
 
 # These suites time subprocesses. Run them before starting the Unity and native drills, whose load on Windows
 # caused the regression suite's two-second controls and the temp sweep's 120-second sweep to time out.
