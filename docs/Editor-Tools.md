@@ -1080,7 +1080,8 @@ Press **F8** in a loaded game for HAF's runtime panel. It's trimmed to what a mo
   - The slider's lowest stop names **no row**: the model's own texture with no palette colour at all. That is what
     every injected model shows with the box cleared (since 2026-12-13 HAF takes the host unit's palette colours off
     the models it paints), so the stop and the cleared box look the same.
-  - The lines under the box say what each host material held before the test, the palette texture's size, and the
+  - The lines under the box say what each material held when the test first bound it (normally HAF's own no-row
+    texture; what the HOST had on it is in the log as `[Uni] host palette: ...`), the palette texture's size, and the
     pixel written per unit. A line that says a row is **outside the texture** means that unit reads black on that
     row: move the slider down.
   - Other parts the game draws under the same unit definition can lose their palette colour on the chosen row while
