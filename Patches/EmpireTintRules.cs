@@ -93,18 +93,17 @@ namespace HumankindAssetFramework
 
         internal enum MaterialStep
         {
-            Nothing,           // off, and the material holds nothing of the test's
-            RememberAndBind,   // on, the material holds something that is NOT the test's: remember that (again, if the game put another one there), then bind
+            NameNoRow,         // the test is off: the material names NO palette row (and gets back what the test changed on it). The standing state of every injected model.
+            RememberAndBind,   // on, the material holds something that is NOT the test's: remember what the test is about to change, then bind
             Bind,              // on, the material already holds a test texture (an older row's): bind the current one, the record stays
-            PutBack,           // off, the material still holds a test texture and we remember what it held
-            BindNoRow,         // off, it still holds a test texture and we have NO record (the record is per session): name no row
         }
 
-        internal static MaterialStep MaterialDecision(bool on, bool holdsTestTexture, bool hasRecord)
+        // Off is one answer whatever the material holds - the host's own part-id texture included. Leaving that one in
+        // place is what multiplied every injected ship by the host's palette colours (the brown SailFrigate, 2026-12-13).
+        internal static MaterialStep MaterialDecision(bool on, bool holdsTestTexture)
         {
-            if (on) return holdsTestTexture ? MaterialStep.Bind : MaterialStep.RememberAndBind;
-            if (!holdsTestTexture) return MaterialStep.Nothing;
-            return hasRecord ? MaterialStep.PutBack : MaterialStep.BindNoRow;
+            if (!on) return MaterialStep.NameNoRow;
+            return holdsTestTexture ? MaterialStep.Bind : MaterialStep.RememberAndBind;
         }
 
         // While on: a palette pixel that is not the test's value is remembered (again, if the game rewrote it) and written.

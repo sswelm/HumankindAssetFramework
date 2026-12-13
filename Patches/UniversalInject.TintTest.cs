@@ -15,7 +15,7 @@ namespace HumankindAssetFramework
     // a ship's flag by its owner; if no, the F8 status lines and the log say how far the test got.
     //
     // While the switch is ON, for every injected model (and its hand prop):
-    //   * `_PartId`      <- a 1x1 whose alpha names the chosen row (the HOST's texture is remembered and put back)
+    //   * `_PartId`      <- a 1x1 whose alpha names the chosen row (off again: the texture that names no row, below)
     //   * `_ColorMask`   <- a 1x1 that is full red: the row's FIRST column, nothing of its second
     //   * `_UseColorMask` <- 1 (remembered and put back)
     //   * the palette texture's pixel for (the unit's own palette, the chosen row, first column) <- "first empire,
@@ -23,9 +23,12 @@ namespace HumankindAssetFramework
     //     changes, and the old pixel is put back when the switch goes off, the row changes or the session ends.
     // The whole model is multiplied by the colour. That is the point of a test and not how the feature would look.
     //
-    // The slider's lowest stop names NO row: the model's own texture with no palette colour at all. Today HAF leaves
-    // the HOST's part-id texture on an injected model, sampled with our UVs, so "switch off" (today's look) against
-    // "no row" shows whether the host's palette is colouring our models now - the open question of 2026-09-06.
+    // NO PALETTE ROW IS THE STANDING STATE (2026-12-13, the brown SailFrigate). Most vanilla unit materials have the
+    // palette tint switched ON and carry their own part-id texture (1,905 of the 1,930 in the units bundle; the ship
+    // hosts among them). HAF left that texture in place under OUR UVs and bound a full white mask, so every texel of an
+    // injected ship was multiplied by whatever palette colour the host's part-id map named there: a brown wash over
+    // hull and sails alike. So with the test off, every painted material gets a part-id texture that names no row
+    // (alpha 0): the model shows what the bake produced. The slider's lowest stop is the same state, kept for comparing.
     //
     // The switch is not saved: it is off at every game start.
     internal static partial class UniversalInject
@@ -35,11 +38,11 @@ namespace HumankindAssetFramework
 
         static bool tintEverOn;                                  // false = the test was never switched on in this process: every tint path returns at once
         static UnityEngine.Texture2D _tintPartId, _tintMask;     // the two 1x1 test textures of the CURRENT row; a new pair per change, like the neutral-map sliders
-        static UnityEngine.Texture2D _tintNoRowFallback;         // "names no row", for a material we have no record of. NOT a test texture: it is meant to stay
+        static UnityEngine.Texture2D _noRowPartId;               // "names no palette row": what every injected model carries while the test is off. NOT a test texture: it is meant to stay
         static UnityEngine.Texture2D tintPaletteTex;             // the palette texture the saved pixels belong to
         static FieldInfo tintManagerField; static bool tintManagerLooked;
 
-        sealed class TintSavedMaterial { public UnityEngine.Material material; public UnityEngine.Texture partId; public float useColorMask; public bool hasUse; public string held; }
+        sealed class TintSavedMaterial { public UnityEngine.Material material; public float useColorMask; public bool hasUse; public string held; }
 
         [ProcessLived("instance ids of the 1x1 textures the tint test made: how a material still holding one is recognised after the switch went off")]
         static readonly HashSet<int> tintOwnTextures = new HashSet<int>();
@@ -66,6 +69,14 @@ namespace HumankindAssetFramework
         }
 
         static bool IsTintTexture(UnityEngine.Texture t) => t != null && tintOwnTextures.Contains(t.GetInstanceID());
+
+        // The part-id texture that names no palette row: alpha 0, so the shader's tint block skips the texel whatever
+        // the mask and `_UseColorMask` say. One for the process; never destroyed (a material may still hold it).
+        static UnityEngine.Texture2D NoRowPartId()
+        {
+            if (_noRowPartId == null) { _noRowPartId = TintSolid(0, 0, 0, 0, false); _noRowPartId.name = "HAF_NoPaletteRow"; }
+            return _noRowPartId;
+        }
 
         internal static void SetTintTest(bool on, int row)
         {
@@ -99,10 +110,10 @@ namespace HumankindAssetFramework
             lock (tintDefinitions) { if (!tintDefinitions.Contains(def)) tintDefinitions.Add(def); }
         }
 
-        // Which of the test's bindings is not as expected? null = all as expected (always, when the test was never on).
+        // Which of the palette bindings is not as expected? null = all as expected. Off: the part-id names no row.
         static string TintDrift(UnityEngine.Material mat)
         {
-            if (!tintEverOn || !mat.HasProperty("_PartId")) return null;
+            if (!mat.HasProperty("_PartId")) return null;
             var cur = mat.GetTexture("_PartId");
             if (TintTestOn)
             {
@@ -110,7 +121,7 @@ namespace HumankindAssetFramework
                 if (mat.HasProperty("_UseColorMask") && mat.GetFloat("_UseColorMask") < 0.5f) return "_UseColorMask";
                 return null;
             }
-            return IsTintTexture(cur) ? "_PartId" : null;   // the switch is off and the material still holds a test texture
+            return ReferenceEquals(cur, NoRowPartId()) ? null : "_PartId";   // the host's own (first paint, or the game put it back), or a test texture left behind
         }
 
         // Is this drift the test's own doing (the box was ticked, cleared or its row moved)? Then it is not "the game
@@ -118,59 +129,49 @@ namespace HumankindAssetFramework
         // While the test is on, a real rebind of the colour mask by the game is not counted either.
         static bool TintOwnsDrift(UnityEngine.Material mat, string drift)
         {
-            if (!tintEverOn) return false;
-            if (drift == "_PartId" || drift == "_UseColorMask") return true;
+            if (!tintEverOn) return false;   // the test was never on: a part-id that is not ours is the GAME's doing, and counts
+            if (drift == "_UseColorMask") return true;
+            if (drift == "_PartId") return TintTestOn || IsTintTexture(mat.GetTexture("_PartId"));
             return drift == "_ColorMask" && (TintTestOn || IsTintTexture(mat.GetTexture("_ColorMask")));
         }
 
         // Called by both paint sites right after the colour mask is bound.
         static void ApplyTintBindings(UnityEngine.Material mat)
         {
-            if (!tintEverOn || !mat.HasProperty("_PartId")) return;
+            if (!mat.HasProperty("_PartId")) return;
             int id = mat.GetInstanceID();
             var cur = mat.GetTexture("_PartId");
             tintSavedMaterials.TryGetValue(id, out var saved);
             if (saved != null && !ReferenceEquals(saved.material, mat)) saved = null;
-            if (!TintTestOn && saved != null)
+            var step = EmpireTintRules.MaterialDecision(TintTestOn, IsTintTexture(cur));
+            if (step == EmpireTintRules.MaterialStep.NameNoRow)
             {
-                RestoreTintMaterial(saved);   // _UseColorMask may still be ours even when _PartId was reset
-                tintSavedMaterials.Remove(id);
+                if (saved != null)
+                {
+                    RestoreTintMaterial(saved);   // _UseColorMask may still be ours even when _PartId was reset
+                    tintSavedMaterials.Remove(id);
+                }
+                if (!ReferenceEquals(mat.GetTexture("_PartId"), NoRowPartId())) mat.SetTexture("_PartId", NoRowPartId());
                 return;
             }
-            if (TintTestOn && saved != null && saved.hasUse && mat.GetFloat("_UseColorMask") != 1f)
+            if (saved != null && saved.hasUse && mat.GetFloat("_UseColorMask") != 1f)
                 saved.useColorMask = mat.GetFloat("_UseColorMask");
-            switch (EmpireTintRules.MaterialDecision(TintTestOn, IsTintTexture(cur), saved != null))
+            if (step == EmpireTintRules.MaterialStep.RememberAndBind && saved == null)
             {
-                case EmpireTintRules.MaterialStep.RememberAndBind:
-                    bool hasUse = mat.HasProperty("_UseColorMask");
-                    string held = $"{mat.name}: held _PartId '{(cur != null ? cur.name : "none")}', " + (hasUse ? $"_UseColorMask {mat.GetFloat("_UseColorMask"):0.##}" : "no _UseColorMask property");
-                    if (saved == null) tintSavedMaterials[id] = new TintSavedMaterial { material = mat, partId = cur, hasUse = hasUse, useColorMask = hasUse ? mat.GetFloat("_UseColorMask") : 0f, held = held };
-                    else saved.partId = cur;   // the game put another texture there while the test was on: THAT is what goes back
-                    Plugin.LogOnceInfo("tinttest:held:" + held, "[TintTest] before the test, material " + held);
-                    goto case EmpireTintRules.MaterialStep.Bind;
-                case EmpireTintRules.MaterialStep.Bind:
-                    mat.SetTexture("_PartId", _tintPartId);
-                    if (mat.HasProperty("_UseColorMask")) mat.SetFloat("_UseColorMask", 1f);
-                    break;
-                case EmpireTintRules.MaterialStep.PutBack:
-                    mat.SetTexture("_PartId", saved.partId);
-                    if (saved.hasUse && mat.HasProperty("_UseColorMask")) mat.SetFloat("_UseColorMask", saved.useColorMask);
-                    tintSavedMaterials.Remove(id);
-                    break;
-                case EmpireTintRules.MaterialStep.BindNoRow:
-                    // No record (it is per session): a texture that names no row, so nothing is tinted whatever the
-                    // mask and `_UseColorMask` say. Not null: the shader's default for a missing texture is not ours to trust.
-                    if (_tintNoRowFallback == null) _tintNoRowFallback = TintSolid(0, 0, 0, 0, false);
-                    mat.SetTexture("_PartId", _tintNoRowFallback);
-                    break;
+                bool hasUse = mat.HasProperty("_UseColorMask");
+                string held = $"{mat.name}: held _PartId '{(cur != null ? cur.name : "none")}', " + (hasUse ? $"_UseColorMask {mat.GetFloat("_UseColorMask"):0.##}" : "no _UseColorMask property");
+                tintSavedMaterials[id] = new TintSavedMaterial { material = mat, hasUse = hasUse, useColorMask = hasUse ? mat.GetFloat("_UseColorMask") : 0f, held = held };
+                Plugin.LogOnceInfo("tinttest:held:" + held, "[TintTest] before the test, material " + held);
             }
+            mat.SetTexture("_PartId", _tintPartId);
+            if (mat.HasProperty("_UseColorMask")) mat.SetFloat("_UseColorMask", 1f);
         }
 
         static void RestoreTintMaterial(TintSavedMaterial saved)
         {
             var mat = saved.material;
             if (!mat) return;
-            if (IsTintTexture(mat.GetTexture("_PartId"))) mat.SetTexture("_PartId", saved.partId);
+            if (IsTintTexture(mat.GetTexture("_PartId"))) mat.SetTexture("_PartId", NoRowPartId());   // never the host's own: that is what browned the ships
             // Restore bindings independently, leaving any newer values written by the game alone.
             if (saved.hasUse && mat.HasProperty("_UseColorMask") && mat.GetFloat("_UseColorMask") == 1f)
                 mat.SetFloat("_UseColorMask", saved.useColorMask);

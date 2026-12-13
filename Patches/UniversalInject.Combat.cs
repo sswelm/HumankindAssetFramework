@@ -1184,7 +1184,7 @@ namespace HumankindAssetFramework
         // change a snapshotting pipeline can notice. The old 1x1s are deliberately NOT destroyed (a material
         // still referencing one would flash pink); the leak is a few bytes per slider notch, user-bounded.
         internal static float NeutralRoughness { get; private set; } = 0.5f;   // _RoughnessMap: 0.5 = the historic semi-gloss constant
-        internal static float NeutralColorMask { get; private set; } = 1f;     // _ColorMask: Amplitude's convention is INVERTED from the obvious one — black = FULL empire tint, white = none (galley drill 2026-09-06: the old black solid painted the empire's white secondary over the whole ship; the deck-wide wash). 1 = untinted.
+        internal static float NeutralColorMask { get; private set; } = 1f;     // _ColorMask: the WEIGHT of the palette colour the part-id names (red = the row's first column, green = its second; Patches/EmpireTintRules.cs). Not read since 2026-12-13: every painted material's part-id names no row (UniversalInject.TintTest.cs). The 2026-09-06 note that stood here ("black = FULL empire tint") had it backwards: at 1 the HOST's palette colours were multiplied over the model in full.
         internal static void SetNeutralRoughness(float v)
         {
             NeutralRoughness = UnityEngine.Mathf.Clamp01(v);
