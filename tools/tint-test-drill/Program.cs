@@ -29,6 +29,12 @@ namespace HumankindAssetFramework
             Check(TintDrift(fresh) == null, "after which nothing drifts");
             Check(tintSavedMaterials.Count == 0, "and nothing is remembered: there is nothing to put back");
 
+            // a shader without the part-id property: nothing to name, nothing to drift, nothing bound
+            var noPartId = new Material { HasPartId = false };
+            Check(TintDrift(noPartId) == null, "a material without _PartId never drifts");
+            ApplyTintBindings(noPartId);
+            Check(noPartId.GetTexture("_PartId") == null, "and gets no part-id bound");
+
             // No texture tick follows OFF: cleanup must still reach a detached layer's material.
             var mat = new Material();
             mat.SetTexture("_PartId", host);

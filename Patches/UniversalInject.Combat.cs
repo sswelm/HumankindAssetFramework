@@ -1114,7 +1114,7 @@ namespace HumankindAssetFramework
             if (mat.HasProperty("_ColorMask") && !ReferenceEquals(mat.GetTexture("_ColorMask"), ExpectedColorMask)) return "_ColorMask";   // the neutral mask, or the F8 tint test's while it is on
             if (mat.HasProperty("_RoughnessMap") && !ReferenceEquals(mat.GetTexture("_RoughnessMap"), _grey)) return "_RoughnessMap";
             if (mat.HasProperty("_MetallicMap") && !ReferenceEquals(mat.GetTexture("_MetallicMap"), _black)) return "_MetallicMap";
-            string tint = TintDrift(mat);   // the F8 empire tint test (UniversalInject.TintTest.cs); null at once when it was never switched on
+            string tint = TintDrift(mat);   // the palette bindings (UniversalInject.TintTest.cs): a part-id that names no row, or the F8 empire tint test's while it is on
             if (tint != null) return tint;
             if (mat.GetTextureScale("_MainTex") != UnityEngine.Vector2.one) return "_MainTex_ST.scale";
             if (mat.GetTextureOffset("_MainTex") != UnityEngine.Vector2.zero) return "_MainTex_ST.offset";

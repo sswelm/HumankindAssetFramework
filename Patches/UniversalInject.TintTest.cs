@@ -24,11 +24,13 @@ namespace HumankindAssetFramework
     // The whole model is multiplied by the colour. That is the point of a test and not how the feature would look.
     //
     // NO PALETTE ROW IS THE STANDING STATE (2026-12-13, the brown SailFrigate). Most vanilla unit materials have the
-    // palette tint switched ON and carry their own part-id texture (1,905 of the 1,930 in the units bundle; the ship
-    // hosts among them). HAF left that texture in place under OUR UVs and bound a full white mask, so every texel of an
-    // injected ship was multiplied by whatever palette colour the host's part-id map named there: a brown wash over
-    // hull and sails alike. So with the test off, every painted material gets a part-id texture that names no row
-    // (alpha 0): the model shows what the bake produced. The slider's lowest stop is the same state, kept for comparing.
+    // palette tint switched ON (1,905 of the units bundle's materials hold `_UseColorMask` 1; ships and land vehicles
+    // alike) and point at one of 165 shared part-id textures. The Privateers host's is `Unit_Body_ID`: alpha 16 on
+    // EVERY texel, palette row 2, "body" - the row on which the shader takes the pawn's SKIN colour. HAF left that
+    // texture in place and bound a full white mask, so the whole injected model was multiplied by a skin tone: a
+    // light brown over hull and sails alike. So with the test off, every painted material gets a part-id texture
+    // that names no row (alpha 0): the model shows what the bake produced. The slider's lowest stop is the same
+    // state, kept for comparing. What a host material held is logged once, where it is replaced (ApplyTintBindings).
     //
     // The switch is not saved: it is off at every game start.
     internal static partial class UniversalInject
@@ -36,7 +38,7 @@ namespace HumankindAssetFramework
         internal static bool TintTestOn { get; private set; }
         internal static int TintTestRow { get; private set; } = EmpireTintRules.DefaultRow;
 
-        static bool tintEverOn;                                  // false = the test was never switched on in this process: every tint path returns at once
+        static bool tintEverOn;                                  // false = the F8 test was never switched on in this process (the no-row part-id is bound and held either way)
         static UnityEngine.Texture2D _tintPartId, _tintMask;     // the two 1x1 test textures of the CURRENT row; a new pair per change, like the neutral-map sliders
         static UnityEngine.Texture2D _noRowPartId;               // "names no palette row": what every injected model carries while the test is off. NOT a test texture: it is meant to stay
         static UnityEngine.Texture2D tintPaletteTex;             // the palette texture the saved pixels belong to
@@ -151,7 +153,18 @@ namespace HumankindAssetFramework
                     RestoreTintMaterial(saved);   // _UseColorMask may still be ours even when _PartId was reset
                     tintSavedMaterials.Remove(id);
                 }
-                if (!ReferenceEquals(mat.GetTexture("_PartId"), NoRowPartId())) mat.SetTexture("_PartId", NoRowPartId());
+                var held = mat.GetTexture("_PartId");
+                if (!ReferenceEquals(held, NoRowPartId()))
+                {
+                    // What the HOST had on it, once per material and texture: the evidence of what was colouring our
+                    // models (a part-id texture with `_UseColorMask` 1), kept in the log now that it is taken off.
+                    if (held != null && !IsTintTexture(held))
+                        Plugin.LogOnceInfo("hostpalette:" + mat.name + ":" + held.name,
+                            $"[Uni] host palette: material '{mat.name}' held part-id texture '{held.name}'" +
+                            (mat.HasProperty("_UseColorMask") ? $", _UseColorMask {mat.GetFloat("_UseColorMask"):0.##}" : ", no _UseColorMask property") +
+                            " - replaced by one that names no palette row");
+                    mat.SetTexture("_PartId", NoRowPartId());
+                }
                 return;
             }
             if (saved != null && saved.hasUse && mat.GetFloat("_UseColorMask") != 1f)
@@ -223,8 +236,8 @@ namespace HumankindAssetFramework
             try
             {
                 int row = TintTestRow;
-                // What the host materials held BEFORE the test: with the shader's code, this says whether the host's
-                // palette was colouring our models (a part-id texture and `_UseColorMask` 1) or never could (0).
+                // What the materials held when the test first bound them. A material painted before the box was ticked
+                // already carries HAF's no-row part-id; what the HOST had on it is in the log (`[Uni] host palette`).
                 int heldShown = 0; string lastHeld = null;
                 foreach (var m in tintSavedMaterials.Values)
                 {
@@ -235,7 +248,7 @@ namespace HumankindAssetFramework
                 tintStatus.Add($"  {tintSavedMaterials.Count} material(s) given the test textures since this session began (one the game made again counts again)");
                 if (row == EmpireTintRules.NoRow)
                 {
-                    tintStatus.Add("  no row named: the models show their own texture with no palette colour at all. Compare with the box cleared.");
+                    tintStatus.Add("  no row named: the models show their own texture with no palette colour at all - the same as the box cleared.");
                     return;
                 }
                 tex = TintPaletteTexture();

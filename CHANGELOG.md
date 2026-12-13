@@ -15,27 +15,36 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   vanilla Privateers as its host), while the Model Factory preview showed it right.
   - **Cause.** The game's unit shader multiplies a texel by a palette colour when the material's `_UseColorMask` is
     on and its `_PartId` texture names a palette row there (`Patches/EmpireTintRules.cs`). Most vanilla unit
-    materials have exactly that: 1,905 of the 1,930 materials in the game's units bundle hold `_UseColorMask` 1, the
-    Privateers ship among them, each with its own part-id texture. HAF replaced the host's albedo and neutralised
-    its normal, occlusion, roughness and metallic maps, but left the host's part-id texture in place under OUR UVs
-    and bound a full white colour mask. So every texel of an injected model on such a host was multiplied by
-    whatever palette colour the host's part-id map named at that spot. Land vehicles ride `Unit_Body_A` materials
-    with the tint off (the F8 tint test showed `_UseColorMask 0`, no part-id), which is why they never showed it.
+    materials have that switch on: 1,905 materials in the game's units bundle hold `_UseColorMask` 1, ships and land
+    vehicles alike, and they point at 165 shared part-id textures. The Privateers host's is `Unit_Body_ID`, which is
+    alpha 16 on every texel: palette row 2, "body", the row on which the shader takes the pawn's SKIN colour. HAF
+    replaced the host's albedo and neutralised its normal, occlusion, roughness and metallic maps, but left that
+    part-id texture in place and bound a full white colour mask. So the whole injected model was multiplied by one
+    skin tone: a light brown over hull and sails alike. Which colour that palette pixel holds for the SailFrigate's
+    definition was not read; the uniform row and the skin-colour rule are from the bundle and the shader's code.
   - **Fix.** Every material HAF paints (injected models, hand props, retextured vanilla units) now gets a part-id
     texture that names NO palette row (alpha 0), and the recovery tick holds it there like the other neutral maps.
     The shader then skips its tint block: the model shows what the bake produced. `_UseColorMask` and the colour
     mask are left alone; with no row named they are not read.
-  - **What changes for you.** Every injected model on a host with the tint on loses the wash it has carried, ships
-    first of all. A model that now reads too pale was being darkened by the host's palette: give it its own colour
-    with the Model Factory's albedo brightness and saturation.
+  - **What changes for you.** Every injected model on a host with the tint on loses the tone it has carried: ships
+    and, as far as the bundle shows, most land vehicles too (their host materials have the same switch and the same
+    part-id texture; it shows most on white). A model that now reads too pale was being darkened by the host's
+    palette: give it its own colour with the Model Factory's albedo brightness and saturation. A **retextured
+    vanilla unit** (Unit Retexture) changes as well: it showed the palette colour over its whole texture and now
+    shows none, which is what the manual has always said of Desaturate ("also neutralises the civ-colour tint").
+    Every material HAF paints is a private copy (the game builds one per output layer), so no vanilla unit changes.
+  - **In the log:** `[Uni] host palette: material '<name>' held part-id texture '<name>', _UseColorMask <v>` once
+    per material, where the host's part-id is taken off. That line is the record of what was colouring a model.
   - **The F8 colour-mask slider and `[Factory] SkinColorMask` have no effect any more** and say so. The note of
     2026-09-06 behind them ("a black mask is the full empire tint, a white one is none") had it backwards: the mask
     is the WEIGHT of the palette colour, and at 1 the host's colours were applied in full. That is the open question
     of the entry below, answered. The tint test's "no palette row" stop is now the same look as the box cleared.
-  - **Checked without the game:** the lifecycle drill grew to 28 checks (a host part-id on a painted material is
+  - **Checked without the game:** the lifecycle drill grew to 30 checks (a material without the part-id property is left alone; a host part-id on a painted material is
     drift with the test never on, the paint replaces it with an alpha-0 texture, the host's `_UseColorMask` is left
     alone, nothing is remembered, and switching the test off never puts a host's part-id back); the unit suite
     passes. The host material's values were read from the game's bundle, not from a running game.
+  - **From the PR's review:** the first write-up said land vehicles ride materials with the tint off and that each
+    material has its own part-id texture. Both were wrong and are corrected above.
 - **Empire tint test in the F8 window (2026-12-13). NOT yet seen in the game: it is the test.** The question behind
   it: can a ship's flag take the colour of the empire that owns the ship, so the same model reads as a side at a
   glance? The game already has the mechanism, and HAF switches it off on every injected model.
