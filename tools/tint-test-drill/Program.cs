@@ -37,11 +37,14 @@ namespace HumankindAssetFramework
 
             // No texture tick follows OFF: cleanup must still reach a detached layer's material.
             var mat = new Material();
+            var paintedAtlas = Texture();
+            mat.SetTexture("_MainTex", paintedAtlas);
             mat.SetTexture("_PartId", host);
             mat.SetFloat("_UseColorMask", 0f);
             SetTintTest(true, 3);
+            Check(ReferenceEquals(_white, ExpectedColorMask(noPartId)), "the test leaves the neutral mask on a shader without part-id");
             ApplyTintBindings(mat);
-            mat.SetTexture("_ColorMask", ExpectedColorMask);
+            mat.SetTexture("_ColorMask", ExpectedColorMask(mat));
             Check(!ReferenceEquals(host, mat.GetTexture("_PartId")), "ON binds the test part-id");
             Check(mat.GetFloat("_UseColorMask") == 1f, "ON enables the mask");
             SetTintTest(true, 4);
@@ -49,18 +52,40 @@ namespace HumankindAssetFramework
             SetTintTest(false, 4);
             Check(ReferenceEquals(noRow, mat.GetTexture("_PartId")), "OFF leaves the no-row part-id, never the host's");
             Check(mat.GetFloat("_UseColorMask") == 0f, "OFF restores the original float");
-            Check(ReferenceEquals(_cmask, mat.GetTexture("_ColorMask")), "OFF restores the neutral mask without a texture tick");
+            Check(ReferenceEquals(_white, mat.GetTexture("_ColorMask")), "OFF restores the neutral mask without a texture tick");
 
             // Partial game reset: _PartId no longer points at us, but _UseColorMask still does.
             SetTintTest(true, 3); ApplyTintBindings(mat);
             var rebound = Texture();
             mat.SetTexture("_PartId", rebound);
             SetTintTest(false, 3);
-            Check(ReferenceEquals(rebound, mat.GetTexture("_PartId")), "OFF itself does not touch a part-id the game put there");
+            Check(ReferenceEquals(noRow, mat.GetTexture("_PartId")), "OFF immediately neutralises a rebound part-id on a still-painted material");
             Check(mat.GetFloat("_UseColorMask") == 0f, "partial game reset does not strand _UseColorMask at one");
-            Check(TintDrift(mat) == "_PartId", "the next tick sees it as drift");
-            ApplyTintBindings(mat);
-            Check(ReferenceEquals(noRow, mat.GetTexture("_PartId")), "and the paint names no row again");
+            Check(TintDrift(mat) == null, "a partial reset needs no recovery tick after OFF");
+
+            SetTintTest(true, 3); ApplyTintBindings(mat);
+            mat.SetTexture("_MainTex", host);
+            mat.SetTexture("_PartId", rebound);
+            mat.SetTexture("_ColorMask", host);
+            mat.SetFloat("_UseColorMask", 1f);
+            SetTintTest(false, 3);
+            Check(ReferenceEquals(rebound, mat.GetTexture("_PartId")), "OFF preserves the host's part-id when the painted atlas was also replaced");
+            Check(mat.GetFloat("_UseColorMask") == 1f, "OFF keeps the host's float after a full material reset");
+            mat.SetTexture("_MainTex", paintedAtlas);
+
+            // A render material can be copied with every test binding already in place.
+            SetTintTest(true, 3);
+            var copy = new Material();
+            copy.SetTexture("_MainTex", paintedAtlas);
+            copy.SetTexture("_PartId", _tintPartId);
+            copy.SetTexture("_ColorMask", ExpectedColorMask(copy));
+            copy.SetFloat("_UseColorMask", 1f);
+            Check(TintDrift(copy) != null, "a copied test material still needs to be tracked for cleanup");
+            ApplyTintBindings(copy);
+            SetTintTest(false, 3);
+            Check(ReferenceEquals(noRow, copy.GetTexture("_PartId")), "OFF clears the inherited part-id on a detached copy");
+            Check(ReferenceEquals(_white, copy.GetTexture("_ColorMask")), "OFF clears the inherited mask on a detached copy");
+            Check(copy.GetFloat("_UseColorMask") == 1f, "OFF does not invent an original float for a copied test material");
 
             // A rebind that the test paints over is the next restoration baseline.
             SetTintTest(true, 3); ApplyTintBindings(mat);
@@ -74,6 +99,12 @@ namespace HumankindAssetFramework
             mat.SetFloat("_UseColorMask", 0.5f);
             SetTintTest(false, 3);
             Check(mat.GetFloat("_UseColorMask") == 0.5f, "OFF keeps a newer float written by the game");
+            SetTintTest(true, 3); ApplyTintBindings(mat);
+            mat.SetFloat("_UseColorMask", 0.5f);
+            Check(TintDrift(mat) == "_UseColorMask", "the shader's off threshold is drift while the test is on");
+            ApplyTintBindings(mat);
+            SetTintTest(false, 3);
+            Check(mat.GetFloat("_UseColorMask") == 0.5f, "OFF restores a threshold value that the test painted over");
             var noUse = new Material { HasUse = false };
             noUse.SetTexture("_PartId", host);
             SetTintTest(true, 3); ApplyTintBindings(noUse); SetTintTest(false, 3);

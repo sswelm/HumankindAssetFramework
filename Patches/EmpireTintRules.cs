@@ -89,23 +89,6 @@ namespace HumankindAssetFramework
             return a < 0.25f ? "first empire" : a < 0.5f ? "second empire" : a < 0.75f ? "third empire" : "plain colour";
         }
 
-        // ---- what the test does to a material and to a palette pixel, as decisions (the Unity calls are in TintTest) ----
-
-        internal enum MaterialStep
-        {
-            NameNoRow,         // the test is off: the material names NO palette row (and gets back what the test changed on it). The standing state of every injected model.
-            RememberAndBind,   // on, the material holds something that is NOT the test's: remember what the test is about to change, then bind
-            Bind,              // on, the material already holds a test texture (an older row's): bind the current one, the record stays
-        }
-
-        // Off is one answer whatever the material holds - the host's own part-id texture included. Leaving that one in
-        // place is what multiplied every injected ship by the host's palette colours (the brown SailFrigate, 2026-12-13).
-        internal static MaterialStep MaterialDecision(bool on, bool holdsTestTexture)
-        {
-            if (!on) return MaterialStep.NameNoRow;
-            return holdsTestTexture ? MaterialStep.Bind : MaterialStep.RememberAndBind;
-        }
-
         // While on: a palette pixel that is not the test's value is remembered (again, if the game rewrote it) and written.
         internal static bool PixelNeedsWrite(byte r, byte g, byte b, byte a) => !IsFirstEmpirePixel(r, g, b, a);
 
