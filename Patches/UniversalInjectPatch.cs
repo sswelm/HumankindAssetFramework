@@ -33,6 +33,9 @@ namespace HumankindAssetFramework
         public string coreDesc = "";     // pawnDescription minus the trailing _NN instance suffix, computed ONCE at registry publish. The per-frame movement polls + the sim-thread FindEntryForUnitDefinition matched units by re-running Regex.Replace(pawnDescription,"_[0-9]+$","") per entry per unit — pure garbage since it's a load-time constant. Read-only after publish (safe from any thread).
         public string bakedUtc = "";     // when the Factory last baked this entry (UTC, ISO 8601; "" = baked before 2026-11-19, when the registry began to keep it). Shown in the F8 unit table; nothing else reads it.
         public int sa, sb, sc, sd, ta, tb, tc, td;   // skeleton + atlas Amplitude guid components
+        public int ma, mb, mc, md;                   // the baked FLAG MASK's Amplitude guid (registry `tintMask`; all 0 = none): the Model Factory's "Flags in the owner's colour"
+        public UnityEngine.Texture2D tintMask;       // that mask, loaded (a bundle asset: never Destroy it). null = this model tints nothing
+        public bool tintMaskTried;                   // one load attempt per session
         public object skeleton;
         public object hostOutputLayer;
         public UnityEngine.Texture2D tex;
@@ -705,7 +708,7 @@ namespace HumankindAssetFramework
             keys.UnionWith(new[] {
                 "rotorSpinBones", "rotorSpinSpeed",   // plugin-only config (no editor field; parity-allowlisted runtime-only keys)
                 "bakedUtc",                           // the date stamp of the bake, for the F8 unit table
-                "skel", "atlas", "clip", "clipMove", "clipAfter", "clipAttack", "clipCombat",
+                "skel", "atlas", "tintMask", "clip", "clipMove", "clipAfter", "clipAttack", "clipCombat",
                 "clipPreMove", "clipIdle", "clipIdleAlt", "clipIdleAlt2",   // GUID arrays — hand-pinned after ToObject, so they must survive the strip
             });
             return keys;
@@ -1309,6 +1312,8 @@ namespace HumankindAssetFramework
                                 var cmv = m["clipMove"]; var cfa = m["clipAfter"]; var cat = m["clipAttack"]; var ccb = m["clipCombat"]; var cpv = m["clipPreMove"]; var cid = m["clipIdle"]; var cAlt = m["clipIdleAlt"]; var ca2 = m["clipIdleAlt2"];
                                 e.sa = A(s, 0); e.sb = A(s, 1); e.sc = A(s, 2); e.sd = A(s, 3);
                                 e.ta = A(t, 0); e.tb = A(t, 1); e.tc = A(t, 2); e.td = A(t, 3);
+                                var tmk = m["tintMask"];   // absent in a registry written before 2026-12-13: all zeros, no flag mask
+                                e.ma = A(tmk, 0); e.mb = A(tmk, 1); e.mc = A(tmk, 2); e.md = A(tmk, 3);
                                 // clip-role guid quads → the ROLE TABLE. One line per role, each reading its whole array:
                                 // no per-component hand-copy (the `alc` class of typo) is possible here.
                                 void R(ClipRole r, JToken arr) => e.Role(r).Set(A(arr, 0), A(arr, 1), A(arr, 2), A(arr, 3));
@@ -1381,6 +1386,7 @@ namespace HumankindAssetFramework
                 var hm = Regex.Matches(text, "\"hideMeshes\"\\s*:\\s*\"([^\"]*)\"");
                 var sk = Regex.Matches(text, "\"skel\"\\s*:\\s*" + i4);
                 var at = Regex.Matches(text, "\"atlas\"\\s*:\\s*" + i4);
+                var tmR = Regex.Matches(text, "\"tintMask\"\\s*:\\s*" + i4);   // parity: the baked flag mask guid (written for every model, zeros = none)
                 var cl = Regex.Matches(text, "\"clip\"\\s*:\\s*" + i4);   // ClipCollection guid (animated models); absent on static models
                 var cmvR = Regex.Matches(text, "\"clipMove\"\\s*:\\s*" + i4);    // parity: STATE-DRIVEN movement ClipCollection guid
                 var cfaR = Regex.Matches(text, "\"clipAfter\"\\s*:\\s*" + i4);   // parity: STATE-DRIVEN after-movement ClipCollection guid
@@ -1483,6 +1489,7 @@ namespace HumankindAssetFramework
                         hideMeshes = i < hm.Count ? hm[i].Groups[1].Value : "",   // hideMeshes appears once per model in doc order, same as the others
                         sa = i < sk.Count ? G(sk[i], 1) : 0, sb = i < sk.Count ? G(sk[i], 2) : 0, sc = i < sk.Count ? G(sk[i], 3) : 0, sd = i < sk.Count ? G(sk[i], 4) : 0,
                         ta = i < at.Count ? G(at[i], 1) : 0, tb = i < at.Count ? G(at[i], 2) : 0, tc = i < at.Count ? G(at[i], 3) : 0, td = i < at.Count ? G(at[i], 4) : 0,
+                        ma = i < tmR.Count ? G(tmR[i], 1) : 0, mb = i < tmR.Count ? G(tmR[i], 2) : 0, mc = i < tmR.Count ? G(tmR[i], 3) : 0, md = i < tmR.Count ? G(tmR[i], 4) : 0,
                         animStateDriven = i < asd.Count && asd[i].Groups[1].Value == "true",
                         idleAltInterval = i < iai.Count && float.TryParse(iai[i].Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var _iai) ? _iai : 25f,   // the schema's default, as the JSON path leaves it: 0 switched the idle-alt one-shots off (2026-11-23)
                         animPhaseSpread = i < aps.Count && float.TryParse(aps[i].Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var _aps) ? _aps : 0.5f,
@@ -1730,6 +1737,14 @@ namespace HumankindAssetFramework
             return r;
         }
 
+        // The F8 window's count: models whose baked flag mask is loaded ("Flags in the owner's colour").
+        internal static int FlagMaskModels()
+        {
+            var list = entries; int n = 0;
+            if (list != null) foreach (var e in list) if (e.tintMask != null) n++;
+            return n;
+        }
+
         internal static void RearmModelRegistration(bool resetDistricts = true)
         {
             ResetTintTest();   // restore tint bindings and switch off BEFORE the registry discards the backups
@@ -1784,6 +1799,7 @@ namespace HumankindAssetFramework
                     // is a shared game asset — Destroying it makes AssetDatabase.LoadAsset return NULL on the next
                     // save-reload, so the model loses its skin and falls back to the donor look (organ gun turned red).
                     if (e.tex != null) { if (e.texOwned) { try { UnityEngine.Object.Destroy(e.tex); } catch { } } e.tex = null; e.texOwned = false; }
+                    e.tintMask = null; e.tintMaskTried = false;   // the flag mask is a bundle asset: dropped, never destroyed; loaded again with the next session's atlas
                     // Per-instance state keyed by session-scoped ids (unit GUIDs / sub-pawn instance ids): a new game
                     // can REUSE those ids, so stale entries would feed the first poll wrong moving/deploy decisions,
                     // and the maps otherwise only ever grow. The AudioSources rode session-1 pawn objects (destroyed

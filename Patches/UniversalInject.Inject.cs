@@ -257,7 +257,7 @@ namespace HumankindAssetFramework
                 InjectHandProp(addon, animMgr, e.skeleton, e);
                 InjectExtraMeshFragments(addon, animMgr, e.skeleton, e);
                 ApplyTexture(e, animMgr);
-                NoteTintDefinition(def);   // the F8 empire tint test writes this definition's palette row: only once our model is really on it
+                NoteTintDefinition(def, e.tintMask != null && e.tex != null && e.hostOutputLayer != null);
                 DumpFxIndices(donorSkel0, e, bodyName, animMgr);   // ghost hunt: donor vs our FxMeshIndex + StartIndex needle + descriptor scan
                 DumpLayerBudget(e, bodyName, animMgr);             // render-ceiling report: PPC + 255xPPC vs this mesh's PrimitiveCount
                 CheckPawnBufferCapacity(e.resourceName);           // shared-buffer fill check — every injection, band-transition logged
@@ -274,7 +274,7 @@ namespace HumankindAssetFramework
             // 5-frame re-apply latency is invisible — while the per-frame walk (every entry × output × 3 material
             // fields, reflection + native GetTexture) was a steady ~0.1-0.2 ms (perf pass 2026-08-21).
             if ((++texTickFrame % 5) != 0) return;
-            TintPaletteTick();   // the F8 empire tint test: returns at once while it is off
+            TintPaletteTick();   // baked flags and the F8 empire tint test share the palette texture
             foreach (var e in entries)
             {
                 TickOne(e);

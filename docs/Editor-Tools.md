@@ -1087,6 +1087,8 @@ Press **F8** in a loaded game for HAF's runtime panel. It's trimmed to what a mo
     row: move the slider down.
   - Other parts the game draws under the same unit definition can lose their palette colour on the chosen row while
     the box is ticked. Everything goes back when the box is cleared; the box is off at every game start.
+  - Below it, **Flags in the owner's colour: N model(s) carry a baked flag mask** counts the models baked with the
+    Model Factory's box of that name whose mask loaded. No line means no such model is loaded.
 - **Dump Atlases** — dump a unit's atlas to paint (the Unit Retexture workflow; [Textures.md](Textures.md)).
 - **Game Sound Lab** — **Audio Trace** (live Wwise event trace), **Dump Sound Catalog** (list every event name), and
   **Play Event / Stop** (audition an event before you override it; [Game-Sound-Lab.md](Game-Sound-Lab.md)).

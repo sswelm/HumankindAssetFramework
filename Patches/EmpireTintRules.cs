@@ -42,6 +42,7 @@ namespace HumankindAssetFramework
         internal const int FirstRow = 3;
         internal static int LastRow => Parts.Length;
         internal const int DefaultRow = 18;   // sash
+        internal const int FlagRow = 18;      // sash, sampled only through the baked flag mask
 
         internal static int ClampRow(int row) => row <= NoRow ? NoRow : row < FirstRow ? FirstRow : row > LastRow ? LastRow : row;
 

@@ -310,6 +310,7 @@ namespace HumankindAssetFramework
             // Asset checks gate on AUTHORED config: a retexture-only entry has no skeleton/atlas of its own and is healthy without them.
             if ((e.sa | e.sb | e.sc | e.sd) != 0) { f.AssetsChecked++; if (e.skeleton == null) f.MissingAssets.Add($"{e.resourceName} skeleton"); }
             if ((e.ta | e.tb | e.tc | e.td) != 0) { f.AssetsChecked++; if (e.tex == null) f.MissingAssets.Add($"{e.resourceName} atlas"); }
+            if ((e.ma | e.mb | e.mc | e.md) != 0) { f.AssetsChecked++; if (e.tintMask == null) f.MissingAssets.Add($"{e.resourceName} flag mask"); }
             // Skin PNG (texture-only retexture): when authored, SOME texture must have landed. (If the PNG fails but the
             // entry also has a baked atlas, tex falls back to that — a wrong-but-present skin this check can't separate.)
             if (!string.IsNullOrEmpty(e.textureFile)) { f.AssetsChecked++; if (e.tex == null) f.MissingAssets.Add($"{e.resourceName} skin '{e.textureFile}'"); }

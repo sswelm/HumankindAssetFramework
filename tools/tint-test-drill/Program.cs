@@ -133,6 +133,68 @@ namespace HumankindAssetFramework
             Check(mat.GetFloat("_UseColorMask") == 0.25f, "session re-arm restores the float");
             Check(replacement.GetPixel(4, 1).Equals(default(Color32)), "session re-arm restores palette pixels");
             Check(tintSavedMaterials.Count == 0 && tintSavedPixels.Count == 0, "cleanup releases backups");
+            // ---- FLAGS IN THE OWNER'S COLOUR: a model with a baked flag mask is the one exception to "no row" ----
+            var flagMask = Texture();
+            Check(ReferenceEquals(_white, ExpectedColorMask(noPartId, flagMask)), "a baked mask requires a shader with part-id");
+            var ship = new Material();
+            ship.SetTexture("_MainTex", paintedAtlas);
+            ship.SetTexture("_PartId", host);
+            ship.SetFloat("_UseColorMask", 0f);   // a host with the tint off (the Unit_Body_A class)
+            Check(TintDrift(ship, flagMask) == "_PartId", "a flag model's material holding the host part-id is drift");
+            ship.SetTexture("_ColorMask", ExpectedColorMask(ship, flagMask)); ApplyTintBindings(ship, flagMask);
+            var flagRow = ship.GetTexture("_PartId") as Texture2D;
+            Check(flagRow != null && flagRow.GetPixel(0, 0).a == EmpireTintRules.PartIdAlpha(EmpireTintRules.FlagRow), "its part-id names the flag row");
+            Check(!ReferenceEquals(flagRow, noRow), "which is not the no-row texture");
+            Check(ship.GetFloat("_UseColorMask") == 1f, "the tint is switched on for it");
+            Check(ReferenceEquals(flagMask, ship.GetTexture("_ColorMask")), "its colour mask is the baked flag mask");
+            Check(TintDrift(ship, flagMask) == null, "and nothing drifts");
+            Check(tintSavedMaterials.Count == 0, "nothing is remembered for a flag model: the flag state is not a test");
+            ship.SetFloat("_UseColorMask", 0.5f);   // the game resets the float to the shader's off threshold
+            Check(TintDrift(ship, flagMask) == "_UseColorMask", "a flag model whose tint the game switched off is drift");
+            ApplyTintBindings(ship, flagMask);
+            Check(ship.GetFloat("_UseColorMask") == 1f, "and the paint switches it on again");
+            Check(TintDrift(fresh) == null && ReferenceEquals(noRow, fresh.GetTexture("_PartId")), "a model without a mask still names no row");
+
+            // the F8 test over a flag model, and back
+            SetTintTest(true, 3);
+            ship.SetTexture("_ColorMask", ExpectedColorMask(ship, flagMask)); ApplyTintBindings(ship, flagMask);
+            Check(!ReferenceEquals(flagRow, ship.GetTexture("_PartId")) && !ReferenceEquals(flagMask, ship.GetTexture("_ColorMask")), "the test binds its own pair over a flag model");
+            SetTintTest(false, 3);
+            Check(TintDrift(ship, flagMask) == null, "test off: a detached flag model needs no recovery tick");
+            Check(ReferenceEquals(flagRow, ship.GetTexture("_PartId")) && ReferenceEquals(flagMask, ship.GetTexture("_ColorMask")) && ship.GetFloat("_UseColorMask") == 1f,
+                  "OFF restores the flag row, the flag mask and the tint immediately");
+            Check(tintSavedMaterials.Count == 0, "the test's record of it is gone");
+
+            SetTintTest(true, 3);
+            ship.SetTexture("_ColorMask", ExpectedColorMask(ship, flagMask)); ApplyTintBindings(ship, flagMask);
+            ship.SetTexture("_MainTex", host);
+            ship.SetTexture("_PartId", rebound);
+            ship.SetTexture("_ColorMask", host);
+            SetTintTest(false, 3);
+            Check(ReferenceEquals(rebound, ship.GetTexture("_PartId")) && ReferenceEquals(host, ship.GetTexture("_ColorMask")),
+                  "OFF preserves the host bindings after a complete reset of a flag material");
+
+            // the flag definition's palette pixel is held with the test off; a definition without a flag is not touched
+            var wide = new Texture2D(64, 8, TextureFormat.RGBA32, false, true); PaletteManager.instance.PaletteTexture = wide;
+            var flagDef = new Definition(); flagDef.characterPalette.PixelIndex = new Vector2Int(0, 2);
+            var plain = new Color32(200, 150, 100, 255);
+            wide.SetPixel(34, 2, plain); wide.SetPixel(34, 1, plain);   // row 18 of the palettes at (0,2) and (0,1)
+            NoteTintDefinition(flagDef, true);
+            TintPaletteTick();
+            Check(IsFirstEmpirePixel(wide.GetPixel(34, 2)), "test off: the flag definition's flag row is held at first empire");
+            Check(wide.GetPixel(34, 1).Equals(plain), "a definition without a flag mask keeps its palette");
+            flagDef.characterPalette.Loaded = false; var late = new Definition { characterPalette = { Loaded = false, PixelIndex = new Vector2Int(0, 3) } };
+            wide.SetPixel(34, 3, plain); NoteTintDefinition(late, true); TintPaletteTick();
+            Check(wide.GetPixel(34, 3).Equals(plain), "a palette that is not loaded yet is not written");
+            late.characterPalette.Loaded = true; TintPaletteTick();
+            Check(IsFirstEmpirePixel(wide.GetPixel(34, 3)), "and is written on the next tick once it loaded (no 300-frame wait)");
+            flagDef.characterPalette.Loaded = true;
+            SetTintTest(true, 3); TintPaletteTick(); SetTintTest(false, 3);
+            Check(IsFirstEmpirePixel(wide.GetPixel(34, 2)), "OFF restores the flag palette immediately");
+            SetTintTest(false, 4);
+            Check(IsFirstEmpirePixel(wide.GetPixel(34, 2)), "moving the row while OFF keeps the flag palette bound");
+            ResetTintTest();
+            Check(wide.GetPixel(34, 2).Equals(plain) && wide.GetPixel(34, 3).Equals(plain), "session re-arm restores the flag pixels");
             Console.WriteLine($"TINT DRILL PASS ({checks} lifecycle checks; CPU stand-ins, no GPU/game claim)");
         }
     }

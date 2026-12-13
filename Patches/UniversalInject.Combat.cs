@@ -1105,16 +1105,16 @@ namespace HumankindAssetFramework
         // mask stayed smeared across the model with OUR UVs (the galley's washed-out skin that only flashed
         // right, 2026-09-06). Reference compares only; HasProperty guards keep a map-less material from
         // reading as permanently drifted (SetTexture on a missing property is a silent no-op).
-        static string OurBindingsDrifted(UnityEngine.Material mat, UnityEngine.Texture2D tex)
+        static string OurBindingsDrifted(UnityEngine.Material mat, UnityEngine.Texture2D tex, UnityEngine.Texture2D flagMask = null)   // flagMask: the model's baked flag mask, null for every model without one and for hand props
         {
             if (!ReferenceEquals(mat.GetTexture("_MainTex"), tex)) return "_MainTex";
             if (_flatN == null) return "_MainTex";   // solids not built yet — nothing was ever painted; full paint follows
             if (mat.HasProperty("_NormalMap") && !ReferenceEquals(mat.GetTexture("_NormalMap"), _flatN)) return "_NormalMap";
             if (mat.HasProperty("_AmbiantOcclusionMap") && !ReferenceEquals(mat.GetTexture("_AmbiantOcclusionMap"), _white)) return "_AmbiantOcclusionMap";
-            if (mat.HasProperty("_ColorMask") && !ReferenceEquals(mat.GetTexture("_ColorMask"), ExpectedColorMask(mat))) return "_ColorMask";
+            if (mat.HasProperty("_ColorMask") && !ReferenceEquals(mat.GetTexture("_ColorMask"), ExpectedColorMask(mat, flagMask))) return "_ColorMask";
             if (mat.HasProperty("_RoughnessMap") && !ReferenceEquals(mat.GetTexture("_RoughnessMap"), _grey)) return "_RoughnessMap";
             if (mat.HasProperty("_MetallicMap") && !ReferenceEquals(mat.GetTexture("_MetallicMap"), _black)) return "_MetallicMap";
-            string tint = TintDrift(mat);   // the palette bindings (UniversalInject.TintTest.cs): a part-id that names no row, or the F8 empire tint test's while it is on
+            string tint = TintDrift(mat, flagMask);   // the palette bindings (UniversalInject.TintTest.cs): a part-id that names no row (the flag row, for a model with a flag mask), or the F8 empire tint test's while it is on
             if (tint != null) return tint;
             if (mat.GetTextureScale("_MainTex") != UnityEngine.Vector2.one) return "_MainTex_ST.scale";
             if (mat.GetTextureOffset("_MainTex") != UnityEngine.Vector2.zero) return "_MainTex_ST.offset";
@@ -1150,7 +1150,7 @@ namespace HumankindAssetFramework
                                 // path (the game can recreate/reset the material — including PARTIAL resets that leave
                                 // our _MainTex but re-bind the overlay maps), but it no longer runs redundantly every
                                 // frame on a stable material (perf pass 2026-07-19).
-                                string drift = OurBindingsDrifted(mat, e.tex);
+                                string drift = OurBindingsDrifted(mat, e.tex, e.tintMask);
                                 if (drift == null) continue;
                                 if (_flatN == null) { _flatN = Solid(0.5f, 0.5f, 1f); _white = Solid(1f, 1f, 1f); _black = Solid(0f, 0f, 0f); _grey = Solid(NeutralRoughness, NeutralRoughness, NeutralRoughness); }
                                 if (!TintOwnsDrift(mat, drift)) NoteRepaint(e.resourceName, drift);   // the F8 tint test's own switching is not the game taking a binding back
@@ -1165,8 +1165,8 @@ namespace HumankindAssetFramework
                                 // UVs -> they'd smear the host's detail/camo across the model, worst at the stern).
                                 mat.SetTexture("_NormalMap", _flatN);
                                 mat.SetTexture("_AmbiantOcclusionMap", _white);
-                                if (mat.HasProperty("_ColorMask")) mat.SetTexture("_ColorMask", ExpectedColorMask(mat));
-                                ApplyTintBindings(mat);
+                                if (mat.HasProperty("_ColorMask")) mat.SetTexture("_ColorMask", ExpectedColorMask(mat, e.tintMask));
+                                ApplyTintBindings(mat, e.tintMask);
                                 mat.SetTexture("_RoughnessMap", _grey);
                                 mat.SetTexture("_MetallicMap", _black);
                             }

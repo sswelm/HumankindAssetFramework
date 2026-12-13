@@ -10,6 +10,27 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Flags in the owner's colour: a Model Factory box (2026-12-13). NOT yet seen in the game.** One ship model
+  serves every empire, so its national flag was deleted in the Vehicle Lab. Now the flag can stay and take the first
+  colour of the empire that owns the unit: at a glance the flag says whose ship it is.
+  - **Marking** is the Vehicle Lab's existing **Flag** role: one `Flag` bone, every flag vertex on it.
+  - **The box** (`empireFlags`, off by default, beside Keep black; animated bakes only). The bake
+    (`editor/EmpireFlagBake.cs`, rules in `editor/EmpireFlagMask.cs`) rasterises the faces on the Flag bone in
+    texture space at the final atlas resolution. It writes the half-size `<name>_TintMask.asset` and turns the
+    flag's own texels pale before compression. The darkest texels become 65% grey, preserving folds and some
+    detail. The mask accounts for bilinear filtering near other parts. If no flag region can take the mask, the
+    bake keeps the original albedo and logs why.
+  - **The registry** carries the mask's guid as `tintMask` (zeros = none; an older registry without the key reads
+    as none).
+  - **The plugin** loads the mask with the atlas. A model that has one is the single exception to "no palette row":
+    its part-id names one row (sash) everywhere, its colour mask is the baked mask, `_UseColorMask` is 1, and the
+    palette pixel of that row is held at "first empire" for its definition, restored when the session ends. Only the
+    mask's texels are tinted. The F8 window counts the models that carry a mask; the smoke test reports a mask the
+    registry names but the mod build lacks.
+  - **Verification:** unit tests cover rasterization and filtered mask coverage. The lifecycle drill checks first
+    paint, F8 restoration on detached materials, late-loading palettes and session cleanup. A Unity 2021.3 smoke
+    test baked and reloaded a synthetic flag mask and checked that a fully shared region kept its original colours.
+    The full SailFrigate bake and in-game tint still need verification.
 - **Injected models no longer take the host unit's palette colours: the brown ships (2026-12-13). NOT yet seen in
   the game.** A ship baked with white sails came out light brown all over in the game (the SailFrigate, on the
   vanilla Privateers as its host), while the Model Factory preview showed it right.
@@ -38,7 +59,8 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   - **The F8 colour-mask slider was removed.** HAF ignores existing `[Factory] SkinColorMask` entries. The note of
     2026-09-06 behind them ("a black mask is the full empire tint, a white one is none") had it backwards: the mask
     is the WEIGHT of the palette colour, and at 1 the host's colours were applied in full. That is the open question
-    of the entry below, answered. The tint test's "no palette row" stop is now the same look as the box cleared.
+    of the entry below, answered. The tint test's "no palette row" stop shows the baked texture, including any
+    flag regions made pale during the bake.
   - **Checked without the game:** the lifecycle drill covers row-zero recovery, switching off after a partial material
     reset, and cleanup of copied test bindings. The unit suite passes. The host material's values came from the
     game's bundle.

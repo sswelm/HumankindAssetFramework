@@ -880,6 +880,8 @@ namespace HumankindAssetFramework
             }
             if (UniversalInject.TintTestOn)
                 foreach (var l in UniversalInject.TintTestLines()) GUILayout.Label(l);
+            int flagModels = UniversalInject.FlagMaskModels();   // the Model Factory's "Flags in the owner's colour"
+            if (flagModels > 0) GUILayout.Label($"Flags in the owner's colour: {flagModels} model(s) carry a baked flag mask");
             GUILayout.Space(4);
             GUILayout.Label("GPU mesh buffer (live) — Shift+F8 also logs it:");
             foreach (var l in UniversalInject.MeshBudgetLines()) GUILayout.Label(l);

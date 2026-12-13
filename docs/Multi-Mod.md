@@ -57,7 +57,7 @@ The split is structural, so you can always check it rather than guess:
 | In a pack file | What it is |
 |---|---|
 | Every field on **`Haf.Schema.HafModelSchema`** | **the contract** — the behaviour/sound/prop/tint config both halves read |
-| The **`int[]` GUID arrays** (`skel`, `atlas`, `clip*`) | **the contract** — asset handles the Factory fills in; omit them entirely for a runtime-only entry |
+| The **`int[]` GUID arrays** (`skel`, `atlas`, `tintMask`, `clip*`) | **the contract** — asset handles the Factory fills in; omit them entirely for a runtime-only entry |
 | Everything else `ModelDef` declares (non-`int[]`) | **bake-time only** — ignored by the runtime |
 
 `tools/check_schema_parity.sh` prints the current bake-time-only list under its `INFO` line, so the set is derived
