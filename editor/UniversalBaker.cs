@@ -38,6 +38,7 @@ public struct BakeConfig
     public float   occlusionStrength, reliefStrength, sheenStrength; // 0..1 each (BakerRules.Occlude / ReliefFactor / Sheen); 0 = that part off
     public bool    opaqueAlbedo;     // the Factory's "Solid atlas (ignore texture alpha)": the atlas is opaque whatever alpha the source albedos carry (BakerRules.KeepsAlpha)
     public bool    keepBlack;        // MULTI-MATERIAL only: skip the near-black->grey remap so an intentionally black material (glossy canopy, dark cockpit) stays black. Default false = neutralize (hides UV dead-zones / packing gaps)
+    public bool    empireFlags;      // the Factory's "Flags in the owner's colour": ANIMATED bakes only. The faces on the rig's Flag bone are made pale in the atlas and named in <name>_TintMask.asset; the game then multiplies them by the owner's first colour (EmpireFlagBake.cs)
     public MaterialMode materialMode; // Auto/Single/Multi atlas mode. The animated path uses this to decide single vs packed multi-material atlas (previously animated was always single).
     public int     atlasMaxDim;      // longest side of the baked atlas in px (256 / 512 / 1024 / 2048). Smaller = smaller shipped _Atlas.asset. A unit is ~80px at map zoom so 512-1024 is plenty; 0 = default (512)
     public int     targetTris;      // >0 = quadric-decimate the source to ~this many triangles (Blender) before baking, to fit the engine's shared vertex/index buffer
@@ -73,6 +74,7 @@ public struct BakeConfig
 public struct BakeResult
 {
     public bool ok; public string error; public string skeletonGuid, atlasGuid, clipGuid; public Vector3 bbox;
+    public string tintMaskGuid;             // the flag mask (<name>_TintMask.asset), or null/empty: no flag is tinted
     public string rigRoute, rigRouteNote;   // ANIMATED only (step (h)): "blender", "csharp", or "csharp-fallback" with the port's reason in the note
     public bool commitFailed;   // the bake itself succeeded, but the caller's commit (the registry write) did not — the outputs were rolled back...
     public bool commitUnsettled;   // ...unless the save could not be settled (the source MAY hold it): then the new outputs are kept and this says so
@@ -193,7 +195,10 @@ public static class UniversalBaker
                                                 // re-bake's E5 rollback restored the OLD _Atlas but kept the NEW _NormalAtlas with
                                                 // different packing rects (shipped normal map silently indexing wrong rects), and
                                                 // Remove/sweep orphaned all three in force-shipped Resources.
-                                                "_NormalAtlas.asset", "_RoughAtlas.asset", "_NormalAtlasPrev.asset" };
+                                                "_NormalAtlas.asset", "_RoughAtlas.asset", "_NormalAtlasPrev.asset",
+                                                // The flag mask of "Flags in the owner's colour" (animated path, only with the box ticked).
+                                                // Swept with the rest, so a re-bake with the box cleared leaves no mask behind.
+                                                "_TintMask.asset" };
 
     // CROSS-PATH SWEEP: each bake path deletes-then-recreates only its OWN assets, so re-baking a model on the OTHER
     // path (animated <-> static) used to orphan the previous path's outputs in shipped Resources — Unity force-ships
@@ -984,10 +989,22 @@ public static class UniversalBaker
             ? BuildMultiAtlasAndRemap(fbxGo, orderedAlb, name, cfg, animatedShaded, out previewMeshes)   // pack + remap the skinned mesh UVs in place (SetPrefab below reads them)
             : BuildAtlas(resDir, name, cfg, animatedDetail, preferCanonical: true);
         if (glbRoute && multiMat) PersistNativeRigMeshes(fbxGo, animDir, name);
+        // --- 3a) FLAGS IN THE OWNER'S COLOUR (2026-12-13, EmpireFlagBake.cs). The faces skinned to the rig's Flag bone:
+        // their texels are made pale HERE, while the atlas is still as built (readable, uncompressed, final UVs on the
+        // skinned meshes under fbxGo), and named in a mask texture once the atlas has its final size, below.
+        List<EmpireFlagBake.Faces> flagFaces = cfg.empireFlags && atlas != null ? EmpireFlagBake.Collect(fbxGo, name) : null;
+        if (flagFaces != null && !EmpireFlagBake.PaleFlagTexels(atlas, flagFaces, name)) flagFaces = null;
         atlas = FinalizeAtlas(atlas, name, cfg.atlasMaxDim);   // cap resolution + DXT1-compress (keeps the shipped _Atlas.asset small)
         string atlasPath = "Assets/Resources/" + name + "_Atlas.asset";
         AssetDatabase.DeleteAsset(atlasPath);
         AssetDatabase.CreateAsset(atlas, atlasPath);
+        Texture2D tintMask = flagFaces != null ? EmpireFlagBake.BuildMask(atlas.width, atlas.height, flagFaces, name) : null;
+        if (tintMask != null)
+        {
+            string tintMaskPath = "Assets/Resources/" + name + "_TintMask.asset";
+            AssetDatabase.DeleteAsset(tintMaskPath);   // delete-first, like the atlas
+            AssetDatabase.CreateAsset(tintMask, tintMaskPath);
+        }
         AssetDatabase.SaveAssets();
 
         // --- 3b) MULTI-FRAGMENT SPLIT, ANIMATED (2026-09-20) — the same ceiling and the same cure as the static path.
@@ -1279,6 +1296,7 @@ public static class UniversalBaker
         Debug.Log($"[Factory] {name} ANIMATED DONE. skeleton={skelGuid} clip={clipGuid} atlas={atlasGuid}" +
                   (cfg.animStateDriven ? $" [state-driven: move={clipMoveGuid}{(wantAfter ? " after=" + clipAfterGuid : "")}{(wantAttack ? " attack=" + clipAttackGuid : "")}{(wantCombat ? " combat=" + clipCombatGuid : "")}{(wantPreMove ? " premove=" + clipPreMoveGuid : "")}{(wantIdle ? " idle=" + clipIdleGuid : "")}{(wantIdleAlt ? " idlealt=" + clipIdleAltGuid : "")}{(wantIdleAlt2 ? " idlealt2=" + clipIdleAlt2Guid : "")}]" : ""));
         return new BakeResult { ok = true, skeletonGuid = skelGuid, atlasGuid = atlasGuid, clipGuid = clipGuid, bbox = Vector3.zero,
+                                tintMaskGuid = tintMask != null ? AmplitudeGuid(tintMask) : "",
                                 rigRoute = glbRoute ? "csharp" : rigFallbackWhy != null ? "csharp-fallback" : "blender", rigRouteNote = rigFallbackWhy ?? "",
                                 clipMoveGuid = clipMoveGuid, clipAfterGuid = clipAfterGuid, clipAttackGuid = clipAttackGuid, clipCombatGuid = clipCombatGuid, clipPreMoveGuid = clipPreMoveGuid, clipIdleGuid = clipIdleGuid, clipIdleAltGuid = clipIdleAltGuid, clipIdleAlt2Guid = clipIdleAlt2Guid };
     }

@@ -39,7 +39,10 @@ namespace HumankindAssetFramework
         static bool tintEverOn;                                  // false = the test was never switched on in this process: every tint path returns at once
         static UnityEngine.Texture2D _tintPartId, _tintMask;     // the two 1x1 test textures of the CURRENT row; a new pair per change, like the neutral-map sliders
         static UnityEngine.Texture2D _noRowPartId;               // "names no palette row": what every injected model carries while the test is off. NOT a test texture: it is meant to stay
+        static UnityEngine.Texture2D _flagPartId;                // names the FLAG row: what a model with a baked flag mask carries while the test is off. Not a test texture either
         static UnityEngine.Texture2D tintPaletteTex;             // the palette texture the saved pixels belong to
+        static bool flagPalettePending = true;                   // a flag definition's palette pixel is not written yet (palette not loaded, or just restored): look every tick until it is
+        static int flagPaletteTick;
         static FieldInfo tintManagerField; static bool tintManagerLooked;
 
         sealed class TintSavedMaterial { public UnityEngine.Material material; public float useColorMask; public bool hasUse; public string held; }
@@ -48,6 +51,7 @@ namespace HumankindAssetFramework
         static readonly HashSet<int> tintOwnTextures = new HashSet<int>();
         [SessionScoped] static readonly Dictionary<int, TintSavedMaterial> tintSavedMaterials = new Dictionary<int, TintSavedMaterial>();   // material instance id -> what it held before the test
         [SessionScoped] static readonly List<object> tintDefinitions = new List<object>();                                                    // the pawn definitions our models were injected into (lock on it)
+        [SessionScoped] static readonly List<object> tintFlagDefinitions = new List<object>();                                                // those of them whose model carries a baked flag mask (lock on tintDefinitions)
         [SessionScoped] static readonly Dictionary<long, UnityEngine.Color32> tintSavedPixels = new Dictionary<long, UnityEngine.Color32>();   // (y << 32 | x) -> the palette pixel before the test; restored BEFORE the registry clears it
         [ProcessLived("the F8 status lines of the tint test, rebuilt by its tick")]
         static readonly List<string> tintStatus = new List<string>();
@@ -56,7 +60,23 @@ namespace HumankindAssetFramework
 
         // The neutral mask, or the test's while it is on. The drift check and both paint sites read THIS, so the test's
         // mask is not "taken back" every five frames by the neutralisation.
-        static UnityEngine.Texture2D ExpectedColorMask => TintTestOn ? _tintMask : _cmask;
+        static UnityEngine.Texture2D ExpectedColorMask => ExpectedColorMaskFor(null);
+
+        // FLAGS IN THE OWNER'S COLOUR (the Model Factory box; editor/EmpireFlagBake.cs writes the mask). A model with a
+        // baked flag mask is the one exception to "no palette row": its part-id names the flag row everywhere, its
+        // colour mask is the baked mask (red = flag texel), `_UseColorMask` is 1, and its definition's palette pixel
+        // for that row is held at "first empire". Only the mask's texels are tinted; every other texel has weight 0.
+        // `flagMask` is null for every other model and for hand props.
+        static UnityEngine.Texture2D ExpectedColorMaskFor(UnityEngine.Texture2D flagMask) => TintTestOn ? _tintMask : flagMask != null ? flagMask : _cmask;
+
+        static UnityEngine.Texture2D FlagPartId()
+        {
+            if (_flagPartId == null) { _flagPartId = TintSolid(0, 0, 0, EmpireTintRules.PartIdAlpha(EmpireTintRules.FlagRow), false); _flagPartId.name = "HAF_FlagPaletteRow"; }
+            return _flagPartId;
+        }
+
+        // The part-id a painted material carries while the test is off.
+        static UnityEngine.Texture2D StandingPartId(UnityEngine.Texture2D flagMask) => flagMask != null ? FlagPartId() : NoRowPartId();
 
         static UnityEngine.Texture2D TintSolid(byte r, byte g, byte b, byte a, bool testTexture)
         {
@@ -83,6 +103,7 @@ namespace HumankindAssetFramework
             row = EmpireTintRules.ClampRow(row);
             if (on == TintTestOn && row == TintTestRow) return;
             RestoreTintPalette();   // the pixels of the row we are leaving go back first
+            flagPalettePending = true;   // that took the flag models' pixels back too: they are held again on the next tick
             bool wasOn = TintTestOn;
             TintTestOn = on; TintTestRow = row;
             if (!on) RestoreTintMaterials();   // a layer can leave the texture tick's reach before OFF
@@ -104,14 +125,18 @@ namespace HumankindAssetFramework
 
         // The addon Load hook tells us which definitions our models were injected into: their palettes are the rows
         // to write. Called AFTER the swap, so a matched unit that fell back to its vanilla look is not touched.
-        static void NoteTintDefinition(object def)
+        static void NoteTintDefinition(object def, bool carriesFlagMask = false)
         {
             if (def == null) return;
-            lock (tintDefinitions) { if (!tintDefinitions.Contains(def)) tintDefinitions.Add(def); }
+            lock (tintDefinitions)
+            {
+                if (!tintDefinitions.Contains(def)) tintDefinitions.Add(def);
+                if (carriesFlagMask && !tintFlagDefinitions.Contains(def)) { tintFlagDefinitions.Add(def); flagPalettePending = true; }
+            }
         }
 
         // Which of the palette bindings is not as expected? null = all as expected. Off: the part-id names no row.
-        static string TintDrift(UnityEngine.Material mat)
+        static string TintDrift(UnityEngine.Material mat, UnityEngine.Texture2D flagMask = null)
         {
             if (!mat.HasProperty("_PartId")) return null;
             var cur = mat.GetTexture("_PartId");
@@ -121,7 +146,9 @@ namespace HumankindAssetFramework
                 if (mat.HasProperty("_UseColorMask") && mat.GetFloat("_UseColorMask") < 0.5f) return "_UseColorMask";
                 return null;
             }
-            return ReferenceEquals(cur, NoRowPartId()) ? null : "_PartId";   // the host's own (first paint, or the game put it back), or a test texture left behind
+            if (!ReferenceEquals(cur, StandingPartId(flagMask))) return "_PartId";   // the host's own (first paint, or the game put it back), or a test texture left behind
+            if (flagMask != null && mat.HasProperty("_UseColorMask") && mat.GetFloat("_UseColorMask") < 0.5f) return "_UseColorMask";   // a flag needs the tint switched on
+            return null;
         }
 
         // Is this drift the test's own doing (the box was ticked, cleared or its row moved)? Then it is not "the game
@@ -136,7 +163,7 @@ namespace HumankindAssetFramework
         }
 
         // Called by both paint sites right after the colour mask is bound.
-        static void ApplyTintBindings(UnityEngine.Material mat)
+        static void ApplyTintBindings(UnityEngine.Material mat, UnityEngine.Texture2D flagMask = null)
         {
             if (!mat.HasProperty("_PartId")) return;
             int id = mat.GetInstanceID();
@@ -144,14 +171,16 @@ namespace HumankindAssetFramework
             tintSavedMaterials.TryGetValue(id, out var saved);
             if (saved != null && !ReferenceEquals(saved.material, mat)) saved = null;
             var step = EmpireTintRules.MaterialDecision(TintTestOn, IsTintTexture(cur));
-            if (step == EmpireTintRules.MaterialStep.NameNoRow)
+            if (step == EmpireTintRules.MaterialStep.Standing)
             {
                 if (saved != null)
                 {
                     RestoreTintMaterial(saved);   // _UseColorMask may still be ours even when _PartId was reset
                     tintSavedMaterials.Remove(id);
                 }
-                if (!ReferenceEquals(mat.GetTexture("_PartId"), NoRowPartId())) mat.SetTexture("_PartId", NoRowPartId());
+                var standing = StandingPartId(flagMask);
+                if (!ReferenceEquals(mat.GetTexture("_PartId"), standing)) mat.SetTexture("_PartId", standing);
+                if (flagMask != null && mat.HasProperty("_UseColorMask") && mat.GetFloat("_UseColorMask") != 1f) mat.SetFloat("_UseColorMask", 1f);
                 return;
             }
             if (saved != null && saved.hasUse && mat.GetFloat("_UseColorMask") != 1f)
@@ -193,6 +222,7 @@ namespace HumankindAssetFramework
             TintTestOn = false;
             RestoreTintMaterials();
             tintPaletteTex = null;
+            flagPalettePending = true;   // the next session's flag definitions start unwritten
             tintStatus.Clear();
         }
 
@@ -212,12 +242,68 @@ namespace HumankindAssetFramework
             return mgr ? GetMember(mgr, "PaletteTexture") as UnityEngine.Texture2D : null;
         }
 
+        // One definition's palette pixel for `row`, held at "first empire". Returns what happened, for the F8 lines;
+        // `waiting` = not written and worth another look soon (the palette loads with the definition's first pawn).
+        static string HoldPalettePixel(UnityEngine.Texture2D tex, object def, int row, ref bool dirty, out bool waiting)
+        {
+            waiting = true;
+            var pal = GetMember(def, "characterPalette");
+            if (pal == null) return "its palette could not be read";
+            if (!MemberBool(pal, "Loaded", false)) return "palette not loaded yet (no pawn of it was shown)";
+            if (!(GetMember(pal, "PixelIndex") is UnityEngine.Vector2Int at)) return "its place in the palette texture could not be read";
+            waiting = false;
+            if (!EmpireTintRules.PalettePixel(at.x, at.y, row, false, tex.width, tex.height, out int x, out int y))
+                return $"palette at ({at.x},{at.y}): row {row} would be pixel ({x},{y}), OUTSIDE the texture - not written. This unit will read BLACK on this row: move the slider down";
+            UnityEngine.Color32 cur = tex.GetPixel(x, y);
+            long key = ((long)y << 32) | (uint)x;
+            if (EmpireTintRules.PixelNeedsWrite(cur.r, cur.g, cur.b, cur.a))
+            {
+                tintSavedPixels[key] = cur;   // first time, or the game rewrote it since: what it holds NOW is what goes back
+                tex.SetPixel(x, y, new UnityEngine.Color32(EmpireTintRules.FirstEmpireR, EmpireTintRules.FirstEmpireG, EmpireTintRules.FirstEmpireB, EmpireTintRules.FirstEmpireA));
+                dirty = true;
+            }
+            string line = $"palette at ({at.x},{at.y}): pixel ({x},{y}) set to first empire";
+            return tintSavedPixels.TryGetValue(key, out var was)
+                ? line + $" (was {EmpireTintRules.ModeName(was.a)}, swatch {was.r},{was.g},{was.b})"
+                : line + " (it already was)";
+        }
+
+        // The flag models' palette pixels, with the test off. Nothing in the game was found to rewrite a loaded palette,
+        // so once every flag definition is written this looks again only every 60th tick (300 frames); while one is
+        // still waiting for its palette, every tick.
+        static void HoldFlagPalette()
+        {
+            if (tintFlagDefinitions.Count == 0) return;
+            if (!flagPalettePending && (++flagPaletteTick % 60) != 0) return;
+            UnityEngine.Texture2D tex = null; bool dirty = false;
+            try
+            {
+                tex = TintPaletteTexture();
+                if (!tex) { tex = null; return; }   // no game loaded yet: still pending
+                if (!ReferenceEquals(tex, tintPaletteTex)) { RestoreTintPalette(); tintPaletteTex = tex; }
+                bool pending = false;
+                lock (tintDefinitions)
+                    foreach (var def in tintFlagDefinitions)
+                    {
+                        if (!(def as UnityEngine.Object)) continue;
+                        HoldPalettePixel(tex, def, EmpireTintRules.FlagRow, ref dirty, out bool waiting);
+                        if (waiting) pending = true;
+                    }
+                flagPalettePending = pending;
+            }
+            catch (Exception ex) { Plugin.LogOnceWarning("flagtint:palette:" + ex.GetType().Name, "[FlagTint] palette step: " + ex); }
+            finally
+            {
+                if (dirty && tex) { try { tex.Apply(false); } catch (Exception ex) { Plugin.LogOnceWarning("flagtint:apply", "[FlagTint] palette upload: " + ex.Message); } }
+            }
+        }
+
         // Every 5th frame while the test is on (TickTexture): hold the palette pixel of each of our definitions at
         // "first empire", and rebuild the F8 status. Nothing in the game was found to rewrite a loaded palette, so
         // the hold is a net, not a fight: a pixel that is found changed is remembered again and written again.
         static void TintPaletteTick()
         {
-            if (!TintTestOn) return;
+            if (!TintTestOn) { HoldFlagPalette(); return; }
             tintStatus.Clear();
             UnityEngine.Texture2D tex = null; bool dirty = false;
             try
@@ -243,7 +329,6 @@ namespace HumankindAssetFramework
                 if (!ReferenceEquals(tex, tintPaletteTex)) { RestoreTintPalette(); tintPaletteTex = tex; }
                 tintStatus.Add($"  palette texture {tex.width}x{tex.height}");
                 int shown = 0, more = 0;
-                var want = new UnityEngine.Color32(EmpireTintRules.FirstEmpireR, EmpireTintRules.FirstEmpireG, EmpireTintRules.FirstEmpireB, EmpireTintRules.FirstEmpireA);
                 lock (tintDefinitions)
                 {
                     if (tintDefinitions.Count == 0) tintStatus.Add("  no injected unit's definition has loaded yet");
@@ -251,28 +336,7 @@ namespace HumankindAssetFramework
                     {
                         var uo = def as UnityEngine.Object;
                         if (!uo) continue;
-                        string line;
-                        var pal = GetMember(def, "characterPalette");
-                        if (pal == null) line = "its palette could not be read";
-                        else if (!MemberBool(pal, "Loaded", false)) line = "palette not loaded yet (no pawn of it was shown)";
-                        else if (!(GetMember(pal, "PixelIndex") is UnityEngine.Vector2Int at)) line = "its place in the palette texture could not be read";
-                        else if (!EmpireTintRules.PalettePixel(at.x, at.y, row, false, tex.width, tex.height, out int x, out int y))
-                            line = $"palette at ({at.x},{at.y}): row {row} would be pixel ({x},{y}), OUTSIDE the texture - not written. This unit will read BLACK on this row: move the slider down";
-                        else
-                        {
-                            UnityEngine.Color32 cur = tex.GetPixel(x, y);
-                            long key = ((long)y << 32) | (uint)x;
-                            if (EmpireTintRules.PixelNeedsWrite(cur.r, cur.g, cur.b, cur.a))
-                            {
-                                tintSavedPixels[key] = cur;   // first time, or the game rewrote it since: what it holds NOW is what goes back
-                                tex.SetPixel(x, y, want);
-                                dirty = true;
-                            }
-                            line = $"palette at ({at.x},{at.y}): pixel ({x},{y}) set to first empire";
-                            if (tintSavedPixels.TryGetValue(key, out var was))
-                                line += $" (was {EmpireTintRules.ModeName(was.a)}, swatch {was.r},{was.g},{was.b})";
-                            else line += " (it already was)";
-                        }
+                        string line = HoldPalettePixel(tex, def, row, ref dirty, out _);
                         if (shown < 6) { tintStatus.Add($"  {uo.name}: {line}"); shown++; } else more++;
                     }
                 }

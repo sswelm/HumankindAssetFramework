@@ -12,6 +12,17 @@ namespace HumankindAssetFramework
 {
     internal static partial class UniversalInject
     {
+        // FLAGS IN THE OWNER'S COLOUR: the mask the Model Factory baked beside the atlas (<name>_TintMask.asset, red =
+        // flag texel). One attempt per session; a model without one (guid all zero) costs two int tests.
+        static void LoadFlagMask(ModelEntry e)
+        {
+            if (e.tintMaskTried || (e.ma | e.mb | e.mc | e.md) == 0) return;
+            e.tintMaskTried = true;
+            e.tintMask = LoadAtlas(e.ma, e.mb, e.mc, e.md, e.resourceName + " flag mask");
+            if (e.tintMask != null) Plugin.Log.LogInfo($"[FlagTint] {e.resourceName}: flag mask {e.tintMask.width}x{e.tintMask.height} loaded - its flag takes the owner's first colour");
+            else Plugin.Log.LogWarning($"[FlagTint] {e.resourceName}: the registry names a flag mask but it did not load (bake newer than the mod build?) - the flag stays pale and untinted");
+        }
+
         static void ApplyTexture(ModelEntry e, object mgr)
         {
             try
@@ -35,6 +46,7 @@ namespace HumankindAssetFramework
                     }
                     if (e.tex == null) { e.tex = LoadAtlas(e.ta, e.tb, e.tc, e.td, e.resourceName); e.texOwned = false; }   // raw shared bundle atlas — NEVER Destroy it (would unload the asset)
                 }
+                LoadFlagMask(e);   // "Flags in the owner's colour": the baked mask, once per session, for a model that has one
                 // isolated path: paint ONLY our private clone (the host layer + real units keep their own skin)
                 if (e.isolatedLayer != null) { e.hostOutputLayer = e.isolatedLayer; TickOne(e); return; }
                 // TEXTURE-ONLY SAFETY: a skinless entry (all-zero skeleton guid) that never got its isolated

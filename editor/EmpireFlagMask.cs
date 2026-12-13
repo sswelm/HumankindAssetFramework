@@ -1,0 +1,165 @@
+// EmpireFlagMask.cs - which texels of a baked atlas belong to the model's flag, with no Unity (UniversalBaker calls these;
+// Tests/EmpireFlagMaskTests.cs locks them). In a file of its own: EditorRules.cs is read by the Blender-parity drills,
+// and the flag mask is none of their business.
+//
+// WHY (2026-12-13). The same ship model serves every empire, so a national flag on it is wrong for most of them and was
+// deleted in the Vehicle Lab. The game can colour a texel by its owner: its unit shader multiplies the texture by the
+// owner's first colour where a mask texture says so (Patches/EmpireTintRules.cs; seen working in the game with the F8
+// empire tint test). So the bake writes that mask for the faces skinned to the rig's Flag bone, and turns those texels
+// PALE in the atlas - a multiply over a red ensign would be mud; over a pale flag it is a flag in the owner's colour.
+//
+// The mask is in TEXTURE space. A texel that a flag face and another part both use cannot be tinted for one and not
+// the other, so it is left alone and counted (`shared`): a flag that samples a flat colour swatch other parts use is
+// the case, and the bake log says so.
+using System;
+
+/// <summary>Flag texels of an atlas: coverage, the pale set, the half-size mask (UniversalBaker calls these).</summary>
+public static class EmpireFlagMask
+{
+    /// <summary>The Flag bone the Vehicle Lab's rig makes: "Flag", or "b012_Flag" / "A012_Flag" after the rig is converted.</summary>
+    public static bool IsFlagBone(string name) =>
+        name != null && (name == "Flag" || name.EndsWith("_Flag", StringComparison.Ordinal));
+
+    /// <summary>Coverage bit: a face whose three vertices are all on the Flag bone touches this texel.</summary>
+    public const byte Flag = 1;
+    /// <summary>Coverage bit: any other face touches this texel.</summary>
+    public const byte Other = 2;
+
+    /// <summary>
+    /// Adds one mesh's faces to a coverage raster of w x h texels (call once per mesh, same raster). `uv` holds u, v per
+    /// vertex; `tris` three vertex indices per face. A texel counts when the face OVERLAPS it (not only its centre),
+    /// so a thin flag edge is not lost. UVs outside 0..1 wrap, as the sampler does.
+    /// </summary>
+    public static void Rasterize(float[] uv, int[] tris, bool[] flagVertex, int w, int h, byte[] cov)
+    {
+        if (uv == null || tris == null || flagVertex == null || cov == null) throw new ArgumentNullException();
+        if (w <= 0 || h <= 0 || cov.Length != w * h) throw new ArgumentException("coverage raster is not w x h");
+        for (int t = 0; t + 2 < tris.Length; t += 3)
+        {
+            int a = tris[t], b = tris[t + 1], c = tris[t + 2];
+            if (a < 0 || b < 0 || c < 0 || 2 * a + 1 >= uv.Length || 2 * b + 1 >= uv.Length || 2 * c + 1 >= uv.Length) continue;
+            byte bit = flagVertex[a] && flagVertex[b] && flagVertex[c] ? Flag : Other;
+            double ax = uv[2 * a], ay = uv[2 * a + 1], bx = uv[2 * b], by = uv[2 * b + 1], cx = uv[2 * c], cy = uv[2 * c + 1];
+            if (double.IsNaN(ax + ay + bx + by + cx + cy) || double.IsInfinity(ax + ay + bx + by + cx + cy)) continue;
+            // fold: move the face so its lowest corner lies in the first tile; what sticks out wraps below
+            double su = Math.Floor(Math.Min(ax, Math.Min(bx, cx))), sv = Math.Floor(Math.Min(ay, Math.Min(by, cy)));
+            ax = (ax - su) * w; bx = (bx - su) * w; cx = (cx - su) * w;
+            ay = (ay - sv) * h; by = (by - sv) * h; cy = (cy - sv) * h;
+            double area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
+            if (Math.Abs(area) < 1e-9)
+            {
+                // No area in texture space (a flat-colour swatch pins every vertex to one point; a line is the other
+                // case): mark the texels the three edges pass through.
+                Line(ax, ay, bx, by, w, h, bit, cov); Line(bx, by, cx, cy, w, h, bit, cov); Line(cx, cy, ax, ay, w, h, bit, cov);
+                continue;
+            }
+            if (area < 0) { double tx = bx, ty = by; bx = cx; by = cy; cx = tx; cy = ty; }   // counter-clockwise: inside = left of every edge
+            int x0 = (int)Math.Floor(Math.Min(ax, Math.Min(bx, cx))), x1 = (int)Math.Ceiling(Math.Max(ax, Math.Max(bx, cx))) - 1;
+            int y0 = (int)Math.Floor(Math.Min(ay, Math.Min(by, cy))), y1 = (int)Math.Ceiling(Math.Max(ay, Math.Max(by, cy))) - 1;
+            if (x1 < x0) x1 = x0; if (y1 < y0) y1 = y0;
+            if ((long)(x1 - x0 + 1) > 4L * w || (long)(y1 - y0 + 1) > 4L * h) continue;   // a face spanning more than four tiles is garbage UVs, not a flag
+            for (int y = y0; y <= y1; y++)
+                for (int x = x0; x <= x1; x++)
+                    if (EdgeReaches(ax, ay, bx, by, x, y) && EdgeReaches(bx, by, cx, cy, x, y) && EdgeReaches(cx, cy, ax, ay, x, y))
+                        cov[Mod(x, w) + Mod(y, h) * w] |= bit;
+        }
+    }
+
+    // Does the texel square [x, x+1] x [y, y+1] reach the inner side of the edge p -> q (counter-clockwise face)?
+    // With the bounding-box loop this is the separating-axis test of a triangle against a box. Touching is not reaching.
+    static bool EdgeReaches(double px, double py, double qx, double qy, int x, int y)
+    {
+        double ea = -(qy - py), eb = qx - px;                    // E(s) = ea * (sx - px) + eb * (sy - py), > 0 inside
+        double sx = ea > 0 ? x + 1 : x, sy = eb > 0 ? y + 1 : y; // the square's corner furthest inside
+        return ea * (sx - px) + eb * (sy - py) > 0;
+    }
+
+    static void Line(double px, double py, double qx, double qy, int w, int h, byte bit, byte[] cov)
+    {
+        int steps = (int)Math.Min(4096, Math.Ceiling(Math.Max(Math.Abs(qx - px), Math.Abs(qy - py)) * 2) + 1);
+        for (int i = 0; i <= steps; i++)
+        {
+            double f = steps == 0 ? 0 : (double)i / steps;
+            cov[Mod((int)Math.Floor(px + (qx - px) * f), w) + Mod((int)Math.Floor(py + (qy - py) * f), h) * w] |= bit;
+        }
+    }
+
+    static int Mod(int v, int m) { int r = v % m; return r < 0 ? r + m : r; }
+
+    /// <summary>
+    /// The texels to turn pale and tint: those only flag faces use, grown by `grow` texels into texels NO face uses (the
+    /// gutter round an island, so a filtered sample at the flag's edge is still flag). Never into another part's texels.
+    /// `flagOnly` = texels only the flag uses; `shared` = texels the flag shares with another part (left alone).
+    /// </summary>
+    public static bool[] PaleSet(byte[] cov, int w, int h, int grow, out int flagOnly, out int shared)
+    {
+        if (cov == null) throw new ArgumentNullException(nameof(cov));
+        if (w <= 0 || h <= 0 || cov.Length != w * h) throw new ArgumentException("coverage raster is not w x h");
+        var pale = new bool[cov.Length];
+        flagOnly = 0; shared = 0;
+        for (int i = 0; i < cov.Length; i++)
+        {
+            if (cov[i] == Flag) { pale[i] = true; flagOnly++; }
+            else if (cov[i] == (Flag | Other)) shared++;
+        }
+        for (int pass = 0; pass < grow; pass++)
+        {
+            var next = (bool[])pale.Clone();
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    int i = x + y * w;
+                    if (pale[i] || cov[i] != 0) continue;   // only an unused texel can be grown into
+                    if ((x > 0 && pale[i - 1]) || (x < w - 1 && pale[i + 1]) || (y > 0 && pale[i - w]) || (y < h - 1 && pale[i + w])) next[i] = true;
+                }
+            pale = next;
+        }
+        return pale;
+    }
+
+    /// <summary>
+    /// The mask at half the raster's size (w and h even): 255 where one of the four texels is pale and none of the four
+    /// belongs to another part alone, else 0. Half size because the mask only says WHERE; the flag's detail is in the atlas.
+    /// </summary>
+    public static byte[] HalfMask(bool[] pale, byte[] cov, int w, int h)
+    {
+        if (pale == null || cov == null) throw new ArgumentNullException();
+        if (w <= 0 || h <= 0 || (w & 1) != 0 || (h & 1) != 0 || cov.Length != w * h || pale.Length != w * h) throw new ArgumentException("the raster must be w x h with both even");
+        int mw = w / 2, mh = h / 2;
+        var mask = new byte[mw * mh];
+        for (int y = 0; y < mh; y++)
+            for (int x = 0; x < mw; x++)
+            {
+                bool any = false, other = false;
+                for (int k = 0; k < 4; k++)
+                {
+                    int i = (2 * x + (k & 1)) + (2 * y + (k >> 1)) * w;
+                    if (pale[i]) any = true;
+                    else if ((cov[i] & Other) != 0) other = true;
+                }
+                mask[x + y * mw] = any && !other ? (byte)255 : (byte)0;
+            }
+        return mask;
+    }
+
+    /// <summary>
+    /// A flag texel made pale: a grey between 0.65 and 1 by the texel's brightness (sRGB bytes in, one grey byte out).
+    /// White stays white and the darkest field stops at 65 %, so the flag's folds and a faint trace of its pattern
+    /// remain as shades of the owner's colour.
+    /// </summary>
+    public static byte Pale(byte r, byte g, byte b)
+    {
+        double lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0;
+        return (byte)Math.Round(255.0 * (PaleFloor + (1.0 - PaleFloor) * lum));
+    }
+
+    /// <summary>The grey the darkest flag texel becomes (0..1).</summary>
+    public const double PaleFloor = 0.65;
+
+    /// <summary>The mask's size for an atlas side: half, a multiple of 4 (block compression), at least 4.</summary>
+    public static int MaskSide(int atlasSide)
+    {
+        int s = (atlasSide / 2 / 4) * 4;
+        return s < 4 ? 4 : s;
+    }
+}

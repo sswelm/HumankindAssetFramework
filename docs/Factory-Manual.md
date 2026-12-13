@@ -275,6 +275,19 @@ their settings and work together**:
   (0 = greyscale, >1 = punchier). Baked into the atlas, so **re-bake to apply** (no re-import needed — quick to iterate).
   Cheaper and repeatable vs hand-editing the extracted albedo. Note: the Factory preview is dim, so judge the final
   amount **in-game** (brighter lighting) and dial back if over-warm.
+- **Flags in the owner's colour** — *animated bakes only; not yet seen in the game.* One model serves every empire,
+  so a national flag on it is wrong for most of them. Tick this and the parts you marked **Flag** in the Vehicle Lab
+  take the first colour of the empire that owns the unit, in the game.
+  - **What the bake does:** it finds the faces on the rig's `Flag` bone, turns their texels pale in the atlas (white
+    stays white, the darkest part stops at 65 % grey, so the folds and a faint trace of the picture remain), and
+    writes a small mask texture, `<name>_TintMask.asset`, that says where the flag is.
+  - **What the game does:** it multiplies the pale flag by the owner's first colour. The preview here shows the pale
+    flag; the colour only comes in the game. A white or very light empire colour leaves the flag pale.
+  - **To use it:** mark the flag as **Flag** in the Vehicle Lab (not Delete), Generate, tick the box, Bake, rebuild
+    the mod. The bake log (`[Factory] <name> flags in the owner's colour: ...`) says how many texels became the flag.
+  - **Limits:** the mask is in texture space. A flag that samples texels other parts use too (a flat colour the hull
+    shares, overlapping UVs) cannot be tinted alone; those texels are left as they are and the log counts them. With
+    no part marked Flag the box does nothing and the log says so.
 - **Keep black (glass/cockpit)** — *multi-material models only.* By default the bake repaints near-black atlas regions
   neutral grey, to hide UV dead-zones and packing gaps that would otherwise render as black patches. That also flattens
   an **intentionally black material** (a glossy canopy, a dark cockpit) to grey. Tick this to keep true black on such a
@@ -531,7 +544,8 @@ strategic map.
 > files go to `Assets/FactorySource/Attic/` (on disk, not shipped) — nothing is ever just deleted.
 
 - **Baked assets (shipped):** `Assets/Resources/<name>_Skeleton.asset`, `_Atlas.asset`, `_Mat.mat`, `_ModelMesh.asset`
-  (static); animated adds `_Clips.asset` and a `<name>/anim/<name>_anim.fbx`.
+  (static); animated adds `_Clips.asset` and a `<name>/anim/<name>_anim.fbx`, and `_TintMask.asset` when
+  **Flags in the owner's colour** is ticked and the model has a part marked Flag.
 - **Bake inputs (NOT shipped):** the imported model + extracted OBJ/albedo sit in `Assets/FactorySource/<name>/`, kept out
   of the built mod so licensed source models aren't redistributed. Safe to delete to reclaim space (a re-bake re-extracts).
 - **Registry source of truth:** `Assets/Pack/<PackName>/pack.json` — git-tracked and read/written by the editor. It holds

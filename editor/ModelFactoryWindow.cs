@@ -849,7 +849,7 @@ public class ModelFactoryWindow : EditorWindow
                     var clone = JsonUtility.FromJson<ModelDef>(curJson);
                     clone.resourceName = "";     // name the clone yourself — and an unnamed clone can't Bake/Save, so the source can never be overwritten by accident
                     clone.pawnDescription = "";
-                    clone.skel = new int[4]; clone.atlas = new int[4]; clone.clip = new int[4];
+                    clone.skel = new int[4]; clone.atlas = new int[4]; clone.tintMask = new int[4]; clone.clip = new int[4];
                     clone.clipMove = new int[4]; clone.clipAfter = new int[4]; clone.clipAttack = new int[4]; clone.clipCombat = new int[4];
                     // EVERY int[4] guid in ModelDef must be listed here — a clone owns no assets until its own bake,
                     // and an inherited guid silently points the clone at the SOURCE's ClipCollection. clipIdleAlt2
@@ -1359,6 +1359,12 @@ public class ModelFactoryWindow : EditorWindow
             "Some textures carry alpha that was never meant as transparency - a cut-out (MASK) material whose visible pixels all " +
             "pass its cutoff, a gloss map stored in alpha - and the unit then comes out partly see-through in game. Tick this to " +
             "bake a fully opaque atlas. Leave it off for real transparency (leaf cards, glass). Re-bake to apply."), cur.opaqueAlbedo);
+        cur.empireFlags = EditorGUILayout.Toggle(new GUIContent("Flags in the owner's colour",
+            "One model serves every empire, so a national flag on it is wrong for most of them. Tick this and the parts marked " +
+            "Flag in the Vehicle Lab take the first colour of the empire that owns the unit, in the game. The bake turns the " +
+            "flag pale in the atlas (its folds and a faint trace of its picture stay) and writes a small mask texture; the " +
+            "preview here shows the pale flag, the colour comes in the game. Animated bakes only: it needs the rig's Flag bone. " +
+            "A flag that shares its texture area with other parts cannot be tinted alone; the bake log says so. Re-bake to apply."), cur.empireFlags);
         cur.bakeSurfaceDetail = EditorGUILayout.Toggle(new GUIContent("Bake surface detail",
             "Many models (most from Sketchfab) carry three maps besides their colour: ambient occlusion (dark in grooves and under " +
             "overlapping plates), a normal map (the relief of rivets, seams and plate edges) and a metal map. A viewer like Sketchfab " +
@@ -2161,6 +2167,7 @@ public class ModelFactoryWindow : EditorWindow
         d.bakedUtc = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture);   // the date belongs to the assets these guids name
         d.skel = ModelRegistry.ParseGuid(r.skeletonGuid);
         d.atlas = ModelRegistry.ParseGuid(r.atlasGuid);
+        d.tintMask = string.IsNullOrEmpty(r.tintMaskGuid) ? new int[4] : ModelRegistry.ParseGuid(r.tintMaskGuid);   // none: this bake tints no flag (box cleared, static bake, or no Flag bone)
         d.clip = cfg.animated ? ModelRegistry.ParseGuid(r.clipGuid) : new int[4];
         d.clipMove = sd ? ModelRegistry.ParseGuid(r.clipMoveGuid) : new int[4];
         d.clipAfter = Role(r.clipAfterGuid);
@@ -2180,7 +2187,7 @@ public class ModelFactoryWindow : EditorWindow
         rotationEuler = cur.rotation, positionOffset = cur.position, size = cur.size,
         normals = (NormalsMode)cur.normalsMode, smoothingAngle = cur.smoothingAngle, convertGrid = cur.convertGrid,
         reuseExtracted = cur.reuseExtracted, doubleSided = cur.doubleSided, windingFix = cur.windingFix, multiMesh = cur.multiMesh, heightUV = cur.heightUV, targetTris = cur.targetTris,
-        albedoBrightness = cur.albedoBrightness, albedoSaturation = cur.albedoSaturation, keepBlack = cur.keepBlack, opaqueAlbedo = cur.opaqueAlbedo, bakeSurfaceDetail = cur.bakeSurfaceDetail, occlusionStrength = cur.occlusionStrength, reliefStrength = cur.reliefStrength, sheenStrength = cur.sheenStrength, materialMode = cur.materialMode,
+        albedoBrightness = cur.albedoBrightness, albedoSaturation = cur.albedoSaturation, keepBlack = cur.keepBlack, opaqueAlbedo = cur.opaqueAlbedo, empireFlags = cur.empireFlags, bakeSurfaceDetail = cur.bakeSurfaceDetail, occlusionStrength = cur.occlusionStrength, reliefStrength = cur.reliefStrength, sheenStrength = cur.sheenStrength, materialMode = cur.materialMode,
         atlasMaxDim = cur.atlasMaxDim <= 0 ? 512 : cur.atlasMaxDim,
         stripParts = cur.stripParts,
         animated = cur.animated, animClip = (cur.animClip ?? "").Trim(), animateBones = (cur.animateBones ?? "").Trim(), staticParts = (cur.staticParts ?? "").Trim(), localNodeAnim = cur.localNodeAnim, animUnitFix = cur.animUnitFix, convertRig = cur.convertRig, autoGroundWheels = cur.autoGroundWheels, keepTranslations = cur.keepTranslations, socketBones = (cur.socketBones ?? "").Trim(),
@@ -2278,7 +2285,7 @@ public class ModelFactoryWindow : EditorWindow
         cur.rotation = form.rotation; cur.position = form.position; cur.size = form.size; cur.waterOffset = form.waterOffset;
         cur.normalsMode = form.normalsMode; cur.smoothingAngle = form.smoothingAngle; cur.convertGrid = form.convertGrid;
         cur.reuseExtracted = form.reuseExtracted; cur.doubleSided = form.doubleSided; cur.windingFix = form.windingFix; cur.multiMesh = form.multiMesh; cur.heightUV = form.heightUV;
-        cur.albedoBrightness = form.albedoBrightness; cur.albedoSaturation = form.albedoSaturation; cur.keepBlack = form.keepBlack; cur.opaqueAlbedo = form.opaqueAlbedo; cur.bakeSurfaceDetail = form.bakeSurfaceDetail; cur.occlusionStrength = form.occlusionStrength; cur.reliefStrength = form.reliefStrength; cur.sheenStrength = form.sheenStrength;
+        cur.albedoBrightness = form.albedoBrightness; cur.albedoSaturation = form.albedoSaturation; cur.keepBlack = form.keepBlack; cur.opaqueAlbedo = form.opaqueAlbedo; cur.empireFlags = form.empireFlags; cur.bakeSurfaceDetail = form.bakeSurfaceDetail; cur.occlusionStrength = form.occlusionStrength; cur.reliefStrength = form.reliefStrength; cur.sheenStrength = form.sheenStrength;
         cur.materialMode = form.materialMode; cur.atlasMaxDim = form.atlasMaxDim; cur.targetTris = form.targetTris;
         cur.stripParts = form.stripParts; cur.hideMeshes = form.hideMeshes;
         // BAKED GUIDs (skel/atlas/clip) are deliberately NOT overlaid from the form (review finding 5, 2026-09-07):
@@ -2339,6 +2346,7 @@ public class ModelFactoryWindow : EditorWindow
         cur.animStateDriven = false; cur.animClipMove = ""; cur.animClipAfter = ""; cur.animClipAttack = "";
         cur.animClipCombat = ""; cur.animClipPreMove = ""; cur.animClipIdle = ""; cur.animClipIdleAlt = ""; cur.animClipIdleAlt2 = "";
         cur.clip = new int[4]; cur.clipMove = new int[4]; cur.clipAfter = new int[4]; cur.clipAttack = new int[4];
+        cur.tintMask = new int[4];   // a static bake has no Flag bone, so no flag mask
         cur.clipCombat = new int[4]; cur.clipPreMove = new int[4]; cur.clipIdle = new int[4]; cur.clipIdleAlt = new int[4]; cur.clipIdleAlt2 = new int[4];
         // attackRepeats resets to 1, NOT 0 — 1 is the schema default and the validator's floor. Clearing it to 0
         // left a scar on the static->animated round trip: re-ticking Animated kept the 0 and every later bake
@@ -2381,7 +2389,7 @@ public class ModelFactoryWindow : EditorWindow
         bool modelFileChanged = false;
         if (regE != null)
         {
-            cur.skel = regE.skel; cur.atlas = regE.atlas; cur.clip = regE.clip; cur.bakedUtc = regE.bakedUtc;
+            cur.skel = regE.skel; cur.atlas = regE.atlas; cur.tintMask = regE.tintMask; cur.clip = regE.clip; cur.bakedUtc = regE.bakedUtc;
             cur.clipMove = regE.clipMove; cur.clipAfter = regE.clipAfter; cur.clipAttack = regE.clipAttack;
             cur.clipCombat = regE.clipCombat; cur.clipPreMove = regE.clipPreMove; cur.clipIdle = regE.clipIdle;
             cur.clipIdleAlt = regE.clipIdleAlt; cur.clipIdleAlt2 = regE.clipIdleAlt2;

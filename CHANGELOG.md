@@ -10,6 +10,30 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Flags in the owner's colour: a Model Factory box (2026-12-13). NOT yet seen in the game.** One ship model
+  serves every empire, so its national flag was deleted in the Vehicle Lab. Now the flag can stay and take the first
+  colour of the empire that owns the unit: at a glance the flag says whose ship it is.
+  - **Marking** is the Vehicle Lab's existing **Flag** role: one `Flag` bone, every flag vertex on it.
+  - **The box** (`empireFlags`, off by default, beside Keep black; animated bakes only). The bake
+    (`editor/EmpireFlagBake.cs`, rules in `editor/EmpireFlagMask.cs`) rasterises the faces on the Flag bone in
+    texture space, turns the texels only they use pale in the atlas before it is finalised (white stays white, the
+    darkest stops at 65 % grey: folds and a faint trace of the picture remain), and writes `<name>_TintMask.asset`,
+    half the atlas' size, red = flag. A texel the flag shares with another part is left alone and counted in the log;
+    a flag with no texel of its own, or no part marked Flag, bakes as before and the log says why.
+  - **The registry** carries the mask's guid as `tintMask` (zeros = none; an older registry without the key reads
+    as none).
+  - **The plugin** loads the mask with the atlas. A model that has one is the single exception to "no palette row":
+    its part-id names one row (sash) everywhere, its colour mask is the baked mask, `_UseColorMask` is 1, and the
+    palette pixel of that row is held at "first empire" for its definition, restored when the session ends. Only the
+    mask's texels are tinted. The F8 window counts the models that carry a mask; the smoke test reports a mask the
+    registry names but the mod build lacks.
+  - **Checked without the game:** 33 unit tests of the mask rules on rasters small enough to check by eye (coverage
+    by overlap, both windings, UV wrap, a flat swatch, shared texels, growth into the gutter only, the half mask,
+    the pale grey) and one of the wiring from the box to the plugin's three reads; the lifecycle drill, now 49
+    checks, runs a flag model through first paint, a float the game reset, the F8 test over it and back, the palette
+    hold with a palette that loads late, and re-arm; the editor code compiles headlessly. The user's SailFrigate rig
+    was read as data: a `Flag` bone, 5,078 vertices all on it, three flag textures no other part uses. **The bake
+    itself has not been run in Unity and nothing has been seen in the game.**
 - **Injected models no longer take the host unit's palette colours: the brown ships (2026-12-13). NOT yet seen in
   the game.** A ship baked with white sails came out light brown all over in the game (the SailFrigate, on the
   vanilla Privateers as its host), while the Model Factory preview showed it right.

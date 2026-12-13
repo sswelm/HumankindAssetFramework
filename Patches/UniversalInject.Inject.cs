@@ -257,7 +257,7 @@ namespace HumankindAssetFramework
                 InjectHandProp(addon, animMgr, e.skeleton, e);
                 InjectExtraMeshFragments(addon, animMgr, e.skeleton, e);
                 ApplyTexture(e, animMgr);
-                NoteTintDefinition(def);   // the F8 empire tint test writes this definition's palette row: only once our model is really on it
+                NoteTintDefinition(def, e.tintMask != null);   // the palette row the F8 tint test writes - and, for a model with a flag mask, the row held at "first empire" for good. Only once our model is really on the definition
                 DumpFxIndices(donorSkel0, e, bodyName, animMgr);   // ghost hunt: donor vs our FxMeshIndex + StartIndex needle + descriptor scan
                 DumpLayerBudget(e, bodyName, animMgr);             // render-ceiling report: PPC + 255xPPC vs this mesh's PrimitiveCount
                 CheckPawnBufferCapacity(e.resourceName);           // shared-buffer fill check — every injection, band-transition logged
