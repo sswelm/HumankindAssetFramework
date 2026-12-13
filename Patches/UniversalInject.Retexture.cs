@@ -156,7 +156,7 @@ namespace HumankindAssetFramework
 
         // Read the output layer's current _MainTex and return an ADJUSTED copy (AdjustSkin: desaturate toward luminance by
         // `desat`, then add the R/G/B colour offset -255..+255). Blits through a RenderTexture first (the host atlas isn't
-        // CPU-readable). The civ-colour tint is killed separately by TickOne (_ColorMask -> black).
+        // CPU-readable). The civ-colour tint is killed separately by TickOne (_PartId -> a texture that names no palette row).
         static UnityEngine.Texture2D BuildAdjustedAtlas(object hostLayer, float brightness, float desat, float tR, float tG, float tB, string tag)
         {
             // NOTE the try/finally: TickOne retries this EVERY frame until the layer's atlas loads, so a throw in

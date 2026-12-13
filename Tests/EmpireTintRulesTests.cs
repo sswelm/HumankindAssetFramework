@@ -87,40 +87,6 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(0, R.PartIdAlpha(R.NoRow));
         }
 
-        // ---- what the test does to a material ----
-
-        [Fact]
-        public void OnAMaterialHoldingTheHostsTextureIsRememberedThenBound()
-        {
-            // on, holds something that is not the test's: with or without a record it is remembered (again) and bound
-            Assert.Equal(R.MaterialStep.RememberAndBind, R.MaterialDecision(on: true, holdsTestTexture: false, hasRecord: false));
-            Assert.Equal(R.MaterialStep.RememberAndBind, R.MaterialDecision(on: true, holdsTestTexture: false, hasRecord: true));
-        }
-
-        [Fact]
-        public void OnATestTextureIsNeverRememberedAsWhatTheMaterialHeld()
-        {
-            // The row moved, or the record was cleared by a new session: the texture on the material is OURS. Recording
-            // it would put a test texture "back" at switch-off.
-            Assert.Equal(R.MaterialStep.Bind, R.MaterialDecision(on: true, holdsTestTexture: true, hasRecord: true));
-            Assert.Equal(R.MaterialStep.Bind, R.MaterialDecision(on: true, holdsTestTexture: true, hasRecord: false));
-        }
-
-        [Fact]
-        public void OffEveryMaterialStillHoldingATestTextureLosesIt()
-        {
-            Assert.Equal(R.MaterialStep.PutBack, R.MaterialDecision(on: false, holdsTestTexture: true, hasRecord: true));
-            Assert.Equal(R.MaterialStep.BindNoRow, R.MaterialDecision(on: false, holdsTestTexture: true, hasRecord: false));   // never left on a test texture
-        }
-
-        [Fact]
-        public void OffAMaterialThatHoldsNothingOfTheTestsIsLeftAlone()
-        {
-            // also with a stale record: the game made the material again, or put its own texture back
-            Assert.Equal(R.MaterialStep.Nothing, R.MaterialDecision(on: false, holdsTestTexture: false, hasRecord: false));
-            Assert.Equal(R.MaterialStep.Nothing, R.MaterialDecision(on: false, holdsTestTexture: false, hasRecord: true));
-        }
-
         // ---- what the test does to a palette pixel ----
 
         [Fact]

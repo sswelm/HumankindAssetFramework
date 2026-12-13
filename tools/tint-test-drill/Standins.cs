@@ -41,8 +41,9 @@ namespace UnityEngine
     {
         readonly Dictionary<string, Texture> textures = new();
         readonly Dictionary<string, float> floats = new();
-        public bool HasProperty(string name) => name != "_UseColorMask" || HasUse;
+        public bool HasProperty(string name) => name == "_UseColorMask" ? HasUse : name != "_PartId" || HasPartId;
         public bool HasUse = true;
+        public bool HasPartId = true;
         public Texture GetTexture(string name) => textures.TryGetValue(name, out var t) ? t : null;
         public void SetTexture(string name, Texture t) => textures[name] = t;
         public float GetFloat(string name) => floats.TryGetValue(name, out var f) ? f : 0f;
@@ -82,7 +83,7 @@ namespace HumankindAssetFramework
     sealed class Definition : UnityEngine.Object { public Palette characterPalette = new(); }
     internal static partial class UniversalInject
     {
-        static UnityEngine.Texture2D _cmask = new(1, 1, UnityEngine.TextureFormat.RGBA32, false, true);
+        static UnityEngine.Texture2D _white = new(1, 1, UnityEngine.TextureFormat.RGBA32, false, true);
         static object GetMember(object o, string name) => o.GetType().GetField(name)?.GetValue(o) ?? o.GetType().GetProperty(name)?.GetValue(o);
         static bool MemberBool(object o, string name, bool fallback) => GetMember(o, name) is bool b ? b : fallback;
     }

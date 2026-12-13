@@ -89,24 +89,6 @@ namespace HumankindAssetFramework
             return a < 0.25f ? "first empire" : a < 0.5f ? "second empire" : a < 0.75f ? "third empire" : "plain colour";
         }
 
-        // ---- what the test does to a material and to a palette pixel, as decisions (the Unity calls are in TintTest) ----
-
-        internal enum MaterialStep
-        {
-            Nothing,           // off, and the material holds nothing of the test's
-            RememberAndBind,   // on, the material holds something that is NOT the test's: remember that (again, if the game put another one there), then bind
-            Bind,              // on, the material already holds a test texture (an older row's): bind the current one, the record stays
-            PutBack,           // off, the material still holds a test texture and we remember what it held
-            BindNoRow,         // off, it still holds a test texture and we have NO record (the record is per session): name no row
-        }
-
-        internal static MaterialStep MaterialDecision(bool on, bool holdsTestTexture, bool hasRecord)
-        {
-            if (on) return holdsTestTexture ? MaterialStep.Bind : MaterialStep.RememberAndBind;
-            if (!holdsTestTexture) return MaterialStep.Nothing;
-            return hasRecord ? MaterialStep.PutBack : MaterialStep.BindNoRow;
-        }
-
         // While on: a palette pixel that is not the test's value is remembered (again, if the game rewrote it) and written.
         internal static bool PixelNeedsWrite(byte r, byte g, byte b, byte a) => !IsFirstEmpirePixel(r, g, b, a);
 
