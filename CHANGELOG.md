@@ -21,7 +21,8 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     game's last log shows 65 models parsed by the main parser.
   - **Fix:** the field is `flagMaskTex` (and `flagMaskTried`). `Tests/ParseModelsTests.cs` holds the key on the main
     parser with a position and a bake date, for a guid and for zeros, and a pack without the key. Run against master
-    as merged, the test fails on the position (0 for -0.5). No runtime field may share a registry key's name.
+    as merged, the test fails on the position (0 for -0.5). A second test covers the whole class: no key the parser
+    reads by hand may name a public member of the model entry (a planted `clipMove` member fails it by name).
   - **Also:** the flag mask is loaded again right before a definition's flag state is read (the texture step can
     leave its `try` before it reached the mask, and that state is read once); a static bake with the box ticked now
     says in the log why nothing is tinted; the manual, the box's tooltip and the Vehicle Lab's Flag row say that the

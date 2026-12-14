@@ -93,6 +93,27 @@ namespace HumankindAssetFramework.Tests
             Assert.False(string.IsNullOrEmpty(e.bakedUtc));        // never read by the regex fallback: empty there. (Not compared as text: the JSON reader turns an ISO date string into a date and back)
         }
 
+        // THE WHOLE CLASS, not only `tintMask`: every key the parser reads BY HAND (`m["key"]`) is on the whitelist so that it
+        // survives the strip - which also hands it to the generic deserialize. So none of them may name a public field or
+        // property of ModelEntry (its base included), whatever the type. `position` is the one exception by construction:
+        // it is taken out of the object before the generic deserialize runs. A guid key added later with a same-named
+        // runtime member fails here, without anyone having to think of a pack that carries it.
+        [Fact]
+        public void NoKeyTheParserReadsByHandNamesAPublicMemberOfTheModelEntry()
+        {
+            var dir = new System.IO.DirectoryInfo(System.AppContext.BaseDirectory);
+            while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "Patches", "UniversalInjectPatch.cs"))) dir = dir.Parent;
+            Assert.NotNull(dir);
+            string src = System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "Patches", "UniversalInjectPatch.cs"));
+            Assert.Contains("var p = m[\"position\"]; (m as JObject)?.Remove(\"position\");", src);   // the exception really is taken out first
+            var keys = System.Text.RegularExpressions.Regex.Matches(src, "\\bm\\[\"(\\w+)\"\\]")
+                .Cast<System.Text.RegularExpressions.Match>().Select(x => x.Groups[1].Value).Distinct().Where(k => k != "position").ToList();
+            Assert.Contains("skel", keys); Assert.Contains("atlas", keys); Assert.Contains("tintMask", keys); Assert.Contains("clipIdleAlt2", keys);
+            const System.Reflection.BindingFlags Public = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance;
+            var colliding = keys.Where(k => typeof(ModelEntry).GetField(k, Public) != null || typeof(ModelEntry).GetProperty(k, Public) != null).ToList();
+            Assert.True(colliding.Count == 0, "registry key(s) that are also public members of ModelEntry: " + string.Join(", ", colliding));
+        }
+
         [Fact]
         public void ParseModels_APackWithoutTheFlagMaskKey_ReadsNoMask()
         {
