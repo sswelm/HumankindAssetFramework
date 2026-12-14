@@ -1014,6 +1014,15 @@ public static class VehicleLabRules
             ? "Parts are marked Secondary wheel, but the Blender script at " + scriptPath + " is older than that role: they would not spin and a tread could still wrap them. Copy the package's Tools~/vehicle_rig.py over it, or pick the C# Generate backend."
             : null;
 
+    /// <summary>The Blender backend with Wheel parts = Every part its own wheel needs a vehicle_rig.py that knows the tagged
+    /// argument wheelgroup=part (2026-12-14). An older project copy ignores it: the wheel parts group by distance again -
+    /// one wheel orbiting another, the very thing the setting was picked against - while Generate reports DONE and Verify
+    /// counts a wheel per part. Null when the script is fine or cannot be read.</summary>
+    public static string WheelGroupScriptRefusal(string scriptPath, string scriptText)
+        => scriptText != null && !scriptText.Contains("wheelgroup=part")
+            ? "Wheel parts = Every part its own wheel is set, but the Blender script at " + scriptPath + " is older than that setting: the wheel parts would be grouped by distance again. Copy the package's Tools~/vehicle_rig.py over it, or pick the C# Generate backend."
+            : null;
+
     /// <summary>The Blender backend with "Tracks keep pace with the wheels" needs a vehicle_rig.py that knows the tagged
     /// argument treadpace=wheels (2026-12-07). An older project copy ignores it: the track runs at the speed dial's pace
     /// while the Lab shows the dial greyed out. Null when the script is fine or cannot be read.</summary>

@@ -456,7 +456,8 @@ public class VehicleLabWindow : EditorWindow
         bool turretFloor = !FastPath && turretTwoSided && src.Any(p => p.role == Role.Turret);   // the floor comes with the Turret group's 2-sided box
         bool secWheels = src.Any(p => p.role == Role.SecondaryWheel);   // an older script ignores secwheels=: the wheels would neither spin nor leave the tread
         bool treadPace = treadMode == 1 && treadFollowWheels && !tracksStatic && spinEnabled && src.Any(p => p.role == Role.Caterpillar);   // an older script ignores treadpace=wheels: the dial's pace with the dial greyed out
-        if (!adds && !hasTwoSidedUnmarked && !secondaries && !gunBox && !turretFloor && !secWheels && !treadPace) return null;
+        bool wheelGroupOn = !FastPath && wheelGroup == 1 && src.Any(p => IsWheel(p.role));   // an older script ignores wheelgroup=part: grouped by distance again, DONE all the same
+        if (!adds && !hasTwoSidedUnmarked && !secondaries && !gunBox && !turretFloor && !secWheels && !treadPace && !wheelGroupOn) return null;
         string script = HafPackageContext.ToolPath("vehicle_rig.py");
         try
         {
@@ -471,6 +472,8 @@ public class VehicleLabWindow : EditorWindow
             if (oldForSecWheels != null) return oldForSecWheels;
             string oldForTreadPace = treadPace ? VehicleLabRules.TreadPaceScriptRefusal(script, source) : null;
             if (oldForTreadPace != null) return oldForTreadPace;
+            string oldForWheelGroup = wheelGroupOn ? VehicleLabRules.WheelGroupScriptRefusal(script, source) : null;
+            if (oldForWheelGroup != null) return oldForWheelGroup;
             string oldForGunBox = gunBox ? VehicleLabRules.GunBoxScriptRefusal(script, source) : null;
             if (oldForGunBox != null) return oldForGunBox;
             string oldForTurretFloor = turretFloor ? VehicleLabRules.TurretFloorScriptRefusal(script, source) : null;
@@ -1167,11 +1170,11 @@ public class VehicleLabWindow : EditorWindow
                     "Only the pivot moves; the axle direction stays. Generate shows where each bone went in the status box. " +
                     "Greyed out on the source-skeleton fast path: there the source's own bones are the pivots."), wheelCentre == 1 ? 1 : 0, WheelCentreNames);
                 using (new EditorGUI.DisabledScope(FastPath))   // the fast path spins the SOURCE's bones: no wheel part is grouped, the setting is not sent
-                wheelGroup = EditorGUILayout.Popup(new GUIContent("Wheel parts", "WHICH PARTS TURN TOGETHER. Grouped by distance: a Wheel part joins the nearest bigger Wheel part when its centre lies within 3/4 of that part's LARGEST size, and the group turns about the bigger part's centre - right for a wheel that came in several parts (tire, rim, spokes, bolts), and what every earlier bake used. " +
+                wheelGroup = EditorGUILayout.Popup(new GUIContent("Wheel parts", "WHICH PARTS TURN TOGETHER. Grouped by distance: the Wheel parts are taken biggest first, and a part joins the first bigger one whose centre lies within 3/4 of that part's LARGEST size; the group turns about the bigger part's centre - right for a wheel that came in several parts (tire, rim, spokes, bolts), and what every earlier bake used. " +
                     "Every part its own wheel: each part marked Wheel turns about its own centre and no part joins another - pick it when a wheel ORBITS another wheel in the preview. " +
                     "That happens when the parts are whole wheels already and stand closer together than they are long: two axles, each fused with both its wheels, are long across the vehicle and close along it. " +
                     "With this setting a wheel that is still in several parts falls apart - fuse each wheel (or each axle with its wheels) into one part first. " +
-                    "An axle with its wheels is longer than it is thick, so Auto reads its axle wrong: set the Axle axis above too. Rotors keep their own grouping. Verify lists the wheels either way. " +
+                    "An axle with its wheels is longer than it is thick, so Auto reads its axle wrong: set the Axle axis above too. With the axis set, each wheel's diameter is read across it (on Auto: the part's largest size), which sets how fast it turns beside wheels of another size. Rotors keep their own grouping. Verify counts the wheels either way, and Generate shows the count in the status box. " +
                     "Greyed out on the source-skeleton fast path: there the source's own bones are the wheels."), wheelGroup == 1 ? 1 : 0, WheelGroupNames);
                 if (list.Any(x => x.role == Role.TailRotor))
                 {
@@ -3531,6 +3534,7 @@ public class VehicleLabWindow : EditorWindow
         // where a "the rig looks wrong" question does NOT get answered. They are the lines most worth reading.
         string muzzle = string.Join("\n", stdout.Split('\n')
             .Where(l => l.Contains("VEHICLE MUZZLE") || l.Contains("VEHICLE CRADLE") || l.Contains("VEHICLE wheel centre:")   // where Wheel centre = Surface centroid put each bone
+                     || l.Contains("VEHICLE wheel grouping:")   // Wheel parts = Every part its own wheel: how many wheels that made
                      || l.Contains("*** WARNING") || l.Contains("DEPLOY gun: SKIPPED"))
             .Select(l => l.Trim()));
         // Native availability is reported separately from the selected route; managed runs must not claim C++ kernels.

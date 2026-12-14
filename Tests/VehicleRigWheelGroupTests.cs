@@ -55,8 +55,55 @@ public class VehicleRigWheelGroupTests
         var a = Args(Tag, "X"); Mark(a, "wheels", "Rear", "Front", "Rear");
         var s = Stages(RamModel(), a);
         Assert.Equal(new[] { "Wheel_00", "Wheel_01" }, WheelBones(s));
+        Assert.Equal(8, Mesh(s, "Mesh_Wheel_00").Mesh.Vertices); Assert.Equal(8, Mesh(s, "Mesh_Wheel_01").Mesh.Vertices);   // joined once, not twice
         Assert.Equal("VEHICLE wheel grouping: every part its own wheel - 2 wheel(s)",
             Assert.Single(s.Logs3.Where(l => l.StartsWith("VEHICLE wheel grouping:", StringComparison.Ordinal))));
+    }
+
+    // ---- the diameter: under the tag a forced axle says what it is (stage 4's rolling contact reads it)
+
+    /// <summary>Two axles of unequal length (1.81 and 1.2) carrying the same 0.52 wheels, both on the ground. Wheels of one size
+    /// roll at one speed: the Spin clip turns both the dialed 360 degrees and no speed is scaled. Read by their LENGTHS the
+    /// shorter axle would turn 1.81 / 1.2 times as fast.</summary>
+    static HafModel CartModel()
+    {
+        var m = Model(); Box(m, "Hull", 0, 1, 0, 1.2f, 0.8f, 6);
+        Box(m, "Rear", 0, 0.26f, 2, 1.81f, 0.52f, 0.52f); Box(m, "Front", 0, 0.26f, -2, 1.2f, 0.52f, 0.52f);
+        return m;
+    }
+
+    static BlenderRigAnim.Stage1 Spun(string tags, string axis)
+    {
+        var a = Args(tags, axis); Mark(a, "wheels", "Rear", "Front");
+        var s = Stages(CartModel(), a); BlenderVehicleRig.RunStage4(s, a);
+        Assert.Null(s.Dies); Assert.Null(s.Fallback); Assert.False(s.Exits); return s;
+    }
+
+    [Fact]
+    public void Under_the_tag_axles_of_unequal_length_with_equal_wheels_turn_alike()
+    {
+        var s = Spun(Tag, "X");
+        Assert.Equal(new[] { "Wheel_00", "Wheel_01" }, WheelBones(s));
+        Assert.DoesNotContain(s.Logs4, l => l.StartsWith("VEHICLE rolling-contact speeds", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void On_the_auto_axle_the_diameter_is_the_largest_extent_as_before()
+    {
+        // the contrast that shows the test above discriminates: by its length the 1.2 axle is the smaller wheel and is given another
+        // speed than the dialed one (1.81 / 1.2 times, before the snap to its symmetry); the 1.81 axle, the largest, keeps the dial
+        var s = Spun(Tag, "AUTO");
+        string line = Assert.Single(s.Logs4.Where(l => l.StartsWith("VEHICLE rolling-contact speeds", StringComparison.Ordinal)));
+        Assert.Contains("Wheel_01=", line); Assert.DoesNotContain("Wheel_00=", line);
+    }
+
+    [Fact]
+    public void The_bone_is_as_long_as_before_whatever_the_diameter()
+    {
+        // the bone's length reads the part's largest extent (1.81 * 0.25), not the diameter: the tail along +X from the head
+        var forced = Stages(RamModel(), RamArgs(Tag)); var plain = Stages(RamModel(), RamArgs());
+        Assert.Equal(Tail(plain, "Wheel_00"), Tail(forced, "Wheel_00"));
+        Equal3(new[] { RearCentre[0] + 1.81f * 0.25f, RearCentre[1], RearCentre[2] }, Tail(forced, "Wheel_00"));
     }
 
     [Fact]
@@ -133,6 +180,11 @@ public class VehicleRigWheelGroupTests
     {
         var ml = s.Armature.Rest.MatrixLocal[Node(s, bone)];   // the bone runs along its local Y: the second column
         return new[] { (float)Math.Round(ml[1], 6), (float)Math.Round(ml[5], 6), (float)Math.Round(ml[9], 6) };
+    }
+
+    static float[] Tail(BlenderRigAnim.Stage1 s, string bone)
+    {
+        var t = s.Armature.Rest.EditTail[Node(s, bone)]; return new[] { t[0], t[1], t[2] };   // the edit bone's tail, in the armature's frame
     }
 
     static void Equal3(float[] expected, float[] actual)

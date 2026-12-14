@@ -724,6 +724,20 @@ namespace HumankindAssetFramework.Tests
             Assert.Null(VehicleLabRules.TreadPaceScriptRefusal("editor/Tools~/vehicle_rig.py", System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", "Tools~", "vehicle_rig.py"))));
         }
 
+        // 2026-12-14: an older project script ignores wheelgroup=part - the wheel parts would group by distance again, DONE all the same
+        [Fact]
+        public void A_blender_script_from_before_the_Wheel_parts_setting_is_refused_by_name()
+        {
+            const string oldScript = "wheel_centre_area = any(a.strip() == \"wheelcentre=area\" for a in argv)\n";
+            string refusal = VehicleLabRules.WheelGroupScriptRefusal("C:/p/Tools/vehicle_rig.py", oldScript);
+            Assert.Contains("C:/p/Tools/vehicle_rig.py", refusal); Assert.Contains("Every part its own wheel", refusal); Assert.Contains("C# Generate backend", refusal);
+            Assert.Null(VehicleLabRules.WheelGroupScriptRefusal("C:/p/Tools/vehicle_rig.py", null));   // unreadable or missing: the run's own error
+            var dir = new System.IO.DirectoryInfo(System.AppContext.BaseDirectory);
+            while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "editor", "Tools~", "vehicle_rig.py"))) dir = dir.Parent;
+            Assert.NotNull(dir);
+            Assert.Null(VehicleLabRules.WheelGroupScriptRefusal("editor/Tools~/vehicle_rig.py", System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", "Tools~", "vehicle_rig.py"))));
+        }
+
         // 2026-12-06: an older project script ignores secwheels= - the Secondary wheels would stand still and a tread could still wrap them
         [Fact]
         public void A_blender_script_from_before_the_Secondary_wheel_role_is_refused_by_name()
