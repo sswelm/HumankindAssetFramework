@@ -10,6 +10,10 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Model Reader preserves Workshop metadata on GLB index accessors.** Saving a split or fused file as GLB
+  keeps its weld-cell sizes and mirrored-winding marker for the next Splitter or Cutter operation.
+  The GLB writer drill checks that the metadata survives the round trip.
+
 - **Vehicle Lab: a wheel that orbits another wheel - Wheel parts = Every part its own wheel (2026-12-14). Seen
   working by the owner in the Lab and in the Animation Lab's preview of the baked clip; NOT yet seen in the game.**
   A battering ram with two axles, each fused with both its wheels into

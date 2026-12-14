@@ -123,15 +123,20 @@ public static class GlbWriter
             accessors.Add(new JObject { ["bufferView"] = View(b, b.Length), ["componentType"] = 5123, ["type"] = type, ["count"] = data.Length / components });
             return Keep(data, type, accessors.Count - 1);
         }
-        int IndexAccessor(int[] indices, int vertexCount)
+        int IndexAccessor(int[] indices, int vertexCount, string extras)
         {
             bool wide = vertexCount > 65535;
-            if (Have(indices, wide ? "u32" : "u16", out int had)) return had;
+            string form = wide ? "u32" : "u16";
+            // A shared index array can carry different metadata when used by different primitives.
+            if (extras != null) form += ":" + extras;
+            if (Have(indices, form, out int had)) return had;
             byte[] b;
             if (wide) { b = new byte[indices.Length * 4]; for (int i = 0; i < indices.Length; i++) BitConverter.GetBytes((uint)indices[i]).CopyTo(b, i * 4); }
             else { b = new byte[indices.Length * 2]; for (int i = 0; i < indices.Length; i++) BitConverter.GetBytes((ushort)indices[i]).CopyTo(b, i * 2); }
-            accessors.Add(new JObject { ["bufferView"] = View(b, b.Length), ["componentType"] = wide ? 5125 : 5123, ["type"] = "SCALAR", ["count"] = indices.Length });
-            return Keep(indices, wide ? "u32" : "u16", accessors.Count - 1);
+            var accessor = new JObject { ["bufferView"] = View(b, b.Length), ["componentType"] = wide ? 5125 : 5123, ["type"] = "SCALAR", ["count"] = indices.Length };
+            if (extras != null) accessor["extras"] = GlbReader.ParseToken(extras);
+            accessors.Add(accessor);
+            return Keep(indices, form, accessors.Count - 1);
         }
 
         // ---- images, samplers, textures, materials
@@ -229,7 +234,7 @@ public static class GlbWriter
                     if (p.Joints1 != null) attrs["JOINTS_1"] = UshortAccessor(p.Joints1, 4, "VEC4");
                     if (p.Weights1 != null) attrs["WEIGHTS_1"] = FloatAccessor(p.Weights1, 4, "VEC4", false);
                     var pj = new JObject { ["attributes"] = attrs };
-                    if (p.Indices != null) pj["indices"] = IndexAccessor(p.Indices, p.VertexCount);
+                    if (p.Indices != null) pj["indices"] = IndexAccessor(p.Indices, p.VertexCount, p.IndexExtrasJson);
                     if (p.Material >= 0) pj["material"] = p.Material;
                     if (p.Mode != 4) pj["mode"] = p.Mode;
                     prims.Add(pj);
@@ -437,6 +442,11 @@ public static class GlbWriter
                 if (p.ColorMore != null && p.ColorMore.Count > 0 && p.Colors == null) throw new InvalidDataException($"{where}: COLOR_1 and up need COLOR_0 (readers count the sets from 0 and stop at a gap)");
                 Check(p.Joints, 4, "joints"); Check(p.Weights, 4, "weights"); Check(p.Joints1, 4, "joints (set 1)"); Check(p.Weights1, 4, "weights (set 1)");
                 if ((p.Joints == null) != (p.Weights == null) || (p.Joints1 == null) != (p.Weights1 == null)) throw new InvalidDataException($"{where}: joints without weights (or the reverse)");
+                if (p.IndexExtrasJson != null)
+                {
+                    if (p.Indices == null) throw new InvalidDataException($"{where}: index accessor extras require indices");
+                    if (!IsJson(p.IndexExtrasJson)) throw new InvalidDataException($"{where}: index accessor extras is not JSON");
+                }
                 if (p.Indices != null) foreach (int ix in p.Indices) if (ix < 0 || ix >= p.VertexCount) throw new InvalidDataException($"{where}: index {ix} is outside its {p.VertexCount} vertices");
                 if (p.Material >= m.Materials.Count) throw new InvalidDataException($"{where} references material {p.Material}, the model has {m.Materials.Count}");
             }

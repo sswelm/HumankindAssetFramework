@@ -90,6 +90,7 @@ public static class HafModelDiff
                 if ((d = Arr(pw + " JOINTS_1", p.Joints1, q.Joints1)) != null) return d;
                 if ((d = Arr(pw + " WEIGHTS_1", p.Weights1, q.Weights1)) != null) return d;
                 if ((d = Arr(pw + " indices", p.Indices, q.Indices)) != null) return d;
+                if (p.IndexExtrasJson != q.IndexExtrasJson) return pw + " index accessor extras";
             }
         }
         for (int i = 0; i < a.Materials.Count; i++)

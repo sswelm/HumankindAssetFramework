@@ -328,9 +328,7 @@ public static class UnityVehicleGenerateTests
     // Wheel parts (2026-12-14, wheelgroup=part) through the WINDOW: a recipe that names the setting generates a wheel per part and
     // one that does not groups by distance (GenerateHeadless also holds the window's argument line to the recipe reader's); the
     // setting is recipe state - saved, loaded, cleared by a recipe without it and by New model; under the setting Verify counts
-    // the wheels as the rig builds them (four, the doubled name one). By distance the row holds only Verify's HINT: the fixture's
-    // parts carry no probe boxes, so Verify sees them at one point and counts one spin bone where Generate, above, builds two -
-    // Verify's distance rule itself is not tested here.
+    // four wheels with the forced-axle diameter, and grouped by distance it reports two wheels with the largest extent.
     static void WheelGrouping()
     {
         string on=Path.Combine(fixtures,"recipes","fx_r_wheel_group.json"),off=Path.Combine(fixtures,"recipes","fx_r_wheel_group_off.json");
@@ -351,10 +349,15 @@ public static class UnityVehicleGenerateTests
             Method("LoadRecipeFromPath").Invoke(w,new object[]{off});Check("wheel parts: a recipe without the setting groups by distance",(int)Field("wheelGroup").GetValue(w)==0,"wheelGroup "+Field("wheelGroup").GetValue(w));
             Method("LoadRecipeFromPath").Invoke(w,new object[]{saved});Check("wheel parts: the saved setting survives a reload",(int)Field("wheelGroup").GetValue(w)==1,"wheelGroup "+Field("wheelGroup").GetValue(w));
             verify=null;try{Method("VerifySelection").Invoke(w,null);}catch(Exception e){Row("NOTE wheel parts: Verify's report window did not open in batch mode ("+(e.InnerException??e).GetType().Name+"); its log line is read instead");}
-            Check("wheel parts: Verify counts a wheel per part",verify!=null&&verify.Contains("5 spinning part(s) \u2192 4 spin bone(s)")&&verify.Contains("Wheel parts = Every part its own wheel: no part joins another"),verify??"no Verify line");
+            Check("wheel parts: Verify counts a wheel per part with its across-axle diameter",
+                verify!=null&&verify.Contains("5 spinning part(s) \u2192 4 spin bone(s)")&&verify.Contains("wheel \u2300"+0.52f.ToString("0.00"))
+                &&verify.Contains("Wheel parts = Every part its own wheel: no part joins another")&&!verify.Contains("stray shard")&&!verify.Contains("anchors disagree"),
+                verify??"no Verify line");
             Method("LoadRecipeFromPath").Invoke(w,new object[]{off});
             verify=null;try{Method("VerifySelection").Invoke(w,null);}catch(Exception){}
-            Check("wheel parts: Verify by distance names the setting when parts share a centre",verify!=null&&verify.Contains("5 spinning part(s) \u2192 1 spin bone(s)")&&verify.Contains("set Wheel parts = Every part its own wheel"),verify??"no Verify line");
+            Check("wheel parts: Verify by distance names the setting when parts share a centre",
+                verify!=null&&verify.Contains("5 spinning part(s) \u2192 2 spin bone(s)")&&verify.Contains("wheel \u2300"+1.81f.ToString("0.00"))
+                &&verify.Contains("set Wheel parts = Every part its own wheel"),verify??"no Verify line");
             Field("wheelGroup").SetValue(w,1);Method("NewModel").Invoke(w,null);Check("wheel parts: New model returns to grouped by distance",(int)Field("wheelGroup").GetValue(w)==0,"no previous recipe's setting leaks");
         }
         finally{Application.logMessageReceived-=capture;UnityEngine.Object.DestroyImmediate(w);}

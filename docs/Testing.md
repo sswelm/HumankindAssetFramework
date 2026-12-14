@@ -3902,18 +3902,16 @@ reach by distance narrowed; the diameter read as the largest extent under the ta
 (script and port; the port's by the by-distance test, not the one predicted), taken along the forced axle; the bone's
 length following the diameter; the refusal never firing; and, after the second review, the port reading the wrong pair of
 axes under a forced Y and under a forced Z, the script the wrong pair under Y, and the refusal accepting the first
-version of the script. Five more were planted in `carried_paths.py` (the mirror note excepted too, any key beside the note
-passing, the note passing at any path, in any shape, the notes not counted); each failed a test, the first by the test
-that pins the list of keys, not the mirror test (the note's shape rule already refuses a mirror flag). On a copy of the reported model (a battering ram, three fused parts) the C# route gave, by
+version of the script. On a copy of the reported model (a battering ram, three fused parts) the C# route gave, by
 distance, the byte-identical file the Lab had written and a wheel mesh whose centre travels 103.7 over the clip; under
 the tag two wheel bones whose meshes travel 0.04 and 0.06 (measured in Blender on the exported GLB). The window itself
 runs in batch Unity (`WheelGrouping` in `tools/vehiclerig-drill/UnityVehicleGenerateTests.cs`, in the `RunChecks` and
 `Run` modes of `tools/vehiclerig_unity_generate_drill.sh`; nine rows): `GenerateHeadless` on the fixture with the setting
 (four wheels, the script's line) and without it (two), which also holds the window's argument line to the recipe
 reader's; the setting loaded from a recipe, saved by `BuildRecipe`, kept through a reload, cleared by a recipe without
-it and by New model; and Verify's report under both settings (a wheel per part with the doubled name counted once; by
-distance, the line that names the setting when parts share a centre - the fixture's parts have no probe boxes, so that
-row does not test Verify's distance rule). The owner then set the dropdown on the reported model in the Lab, generated,
+it and by New model; and Verify's report under both settings. The fixture's probe boxes let it check both the
+wheel counts and the diameters: the doubled name counts once, and the reported diameter uses the forced axis
+in per-part mode. The owner then set the dropdown on the reported model in the Lab, generated,
 baked, and saw the wheels turn in place in the Animation Lab's preview of the baked clip (2026-12-14) - on the first
 version of the change, before the diameter across a forced axle; on that model the two differ only in which axle is
 Wheel_00. NOT checked: nothing was seen in the game.
@@ -4807,17 +4805,11 @@ one shape, not a proof.
 
 **`tools/glb_writer_drill.sh`** (2026-10-01, step 2) first checks every **source**: each `extensions`/`extras`
 object must sit at a path the model carries (`tools/glb-reader-drill/carried_paths.py`; the reader does not model the
-rest, so the writer would drop it and a reader-vs-reader compare could not tell) — else FAIL by file and path. One
-object is neither (2026-12-14), as a stopgap: the Model Splitter's own note on an index accessor, `accessors[].extras`
-holding `hafSplitWeldCells` alone (three numbers), written since 2026-12-08 and kept by the Fuser. The Workshop tools
-read it from the file's JSON and nothing reads it through the model, so the writer drops it; the check counts those
-notes on its `CARRIED` line instead of failing. It still fails an accessor's extras that holds any other key - the
-Workshop's other note, `hafMirroredWindingCorrected`, alone or beside the weld cells, among them - or the key in
-another shape or place (`Tests/test_carried_paths.py`, ten cases). Before that the registry's first source split
-after 12-08 (the HMS Bellona, 2,973 notes) had turned the drill red with no code change. The loss is real: a file
-the model's writer wrote has no note, and a later split of that file welds with finer cells than its parent did -
-the seams that came apart before 12-08. One manual path does that (Model Reader ▸ Save as GLB on a split file); the
-repair, carrying the note through the model, is in `docs/Review-Backlog.md`. Then it
+rest, so the writer would drop it and a reader-vs-reader compare could not tell) — else FAIL by file and path. The model
+carries extras on accessors referenced as a primitive's indices, including the Workshop's
+`hafSplitWeldCells` and `hafMirroredWindingCorrected` notes. The guard checks the primitive references
+(`Tests/test_carried_paths.py`), and the field comparison checks the extras after reading the written GLB.
+The drill then
 writes every registry model and the fixture to disk with the real `editor/GlbWriter.cs`, reads each written file back
 and compares it with its source **field by field** inside the drill (every vertex of every attribute, every index,
 material field, texture, sampler, image byte, skin matrix, animation key, the asset's extras and the scene's name; the

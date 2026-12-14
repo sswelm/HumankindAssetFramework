@@ -1021,10 +1021,20 @@ public static class VehicleLabRules
     /// the setting, one evening old on the machine it was written on) is refused too: it would give the wheels the
     /// speeds of their axles' lengths where the C# backend gives them their wheels'. Null when the script is fine or
     /// cannot be read.</summary>
-    public static string WheelGroupScriptRefusal(string scriptPath, string scriptText)
-        => scriptText != null && !(scriptText.Contains("wheelgroup=part") && scriptText.Contains("_wg_across"))
-            ? "Wheel parts = Every part its own wheel is set, but the Blender script at " + scriptPath + " is older than that setting: the wheel parts would be grouped by distance again. Copy the package's Tools~/vehicle_rig.py over it, or pick the C# Generate backend."
-            : null;
+    public static string WheelGroupScriptRefusal(string scriptPath, string scriptText, bool forcedAxle)
+    {
+        if (scriptText == null) return null;
+        string reason;
+        if (!scriptText.Contains("wheelgroup=part"))
+            reason = "it would group wheel parts by distance";
+        else if (forcedAxle && !scriptText.Contains("_wg_across"))
+            reason = "it would use the largest extent as the diameter even when that extent runs along the forced axle";
+        else
+            return null;
+
+        return "Wheel parts = Every part its own wheel is set, but the Blender script at " + scriptPath
+            + " is out of date: " + reason + ". Copy the package's Tools~/vehicle_rig.py over it, or pick the C# Generate backend.";
+    }
 
     /// <summary>The Blender backend with "Tracks keep pace with the wheels" needs a vehicle_rig.py that knows the tagged
     /// argument treadpace=wheels (2026-12-07). An older project copy ignores it: the track runs at the speed dial's pace

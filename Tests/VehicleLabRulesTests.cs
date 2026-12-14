@@ -729,16 +729,19 @@ namespace HumankindAssetFramework.Tests
         public void A_blender_script_from_before_the_Wheel_parts_setting_is_refused_by_name()
         {
             const string oldScript = "wheel_centre_area = any(a.strip() == \"wheelcentre=area\" for a in argv)\n";
-            string refusal = VehicleLabRules.WheelGroupScriptRefusal("C:/p/Tools/vehicle_rig.py", oldScript);
+            string refusal = VehicleLabRules.WheelGroupScriptRefusal("C:/p/Tools/vehicle_rig.py", oldScript, false);
             Assert.Contains("C:/p/Tools/vehicle_rig.py", refusal); Assert.Contains("Every part its own wheel", refusal); Assert.Contains("C# Generate backend", refusal);
-            Assert.Null(VehicleLabRules.WheelGroupScriptRefusal("C:/p/Tools/vehicle_rig.py", null));   // unreadable or missing: the run's own error
+            Assert.Null(VehicleLabRules.WheelGroupScriptRefusal("C:/p/Tools/vehicle_rig.py", null, true));   // unreadable or missing: the run's own error
             // the first version of the setting: the tag, without the diameter across a forced axle - it would rig other speeds than the C# backend
             const string firstVersion = "wheel_group_part = any(a.strip() == \"wheelgroup=part\" for a in argv)\n    wheel_info.append((max(s), c, s, wn))\n";
-            Assert.Contains("C:/p/Tools/vehicle_rig.py", VehicleLabRules.WheelGroupScriptRefusal("C:/p/Tools/vehicle_rig.py", firstVersion));
+            Assert.Null(VehicleLabRules.WheelGroupScriptRefusal("C:/p/Tools/vehicle_rig.py", firstVersion, false));
+            string diameterRefusal = VehicleLabRules.WheelGroupScriptRefusal("C:/p/Tools/vehicle_rig.py", firstVersion, true);
+            Assert.Contains("C:/p/Tools/vehicle_rig.py", diameterRefusal);
+            Assert.Contains("diameter", diameterRefusal);
             var dir = new System.IO.DirectoryInfo(System.AppContext.BaseDirectory);
             while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "editor", "Tools~", "vehicle_rig.py"))) dir = dir.Parent;
             Assert.NotNull(dir);
-            Assert.Null(VehicleLabRules.WheelGroupScriptRefusal("editor/Tools~/vehicle_rig.py", System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", "Tools~", "vehicle_rig.py"))));
+            Assert.Null(VehicleLabRules.WheelGroupScriptRefusal("editor/Tools~/vehicle_rig.py", System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", "Tools~", "vehicle_rig.py")), true));
         }
 
         // 2026-12-06: an older project script ignores secwheels= - the Secondary wheels would stand still and a tread could still wrap them

@@ -1995,28 +1995,6 @@ Found while fixing a battering ram whose two axle parts shared one wheel bone (t
 - **Before acting:** rig the Mark I both ways and look at the tread at the road wheels; the roller radius may not
   matter where the belt's path is fitted to the tread's own mesh.
 
-## GLB model — the Workshop's notes on an index accessor are not carried, left open (2026-12-14)
-
-The Model Splitter, Cutter and Fuser write two notes into `accessors[].extras` of an index accessor
-(`editor/GlbDisconnectedParts.cs`, `AppendIndices`): `hafSplitWeldCells` (since 2026-12-08: the weld cells a part was
-split with; a later split welds with the larger of its own cells and these, so it welds no finer than its parent did)
-and `hafMirroredWindingCorrected` (since 2026-12-07: a mirrored part whose winding was already corrected). They read
-them from the file's JSON. The model (`HafModel`, `GlbReader`, `GlbWriter`) has no accessors and drops both.
-
-- **What happens today.** The GLB writer drill's first check (`tools/glb-reader-drill/carried_paths.py`) failed every
-  registry source carrying either note. Since 2026-12-14 it counts `hafSplitWeldCells` alone instead of failing - a
-  stopgap that made the parity gate runnable again (the HMS Bellona carries 2,973). `hafMirroredWindingCorrected`,
-  alone or beside the weld cells on one accessor, still fails: the next registry source that is a whole-mirrored model
-  split and fused with the normals box on will turn the drill red again. That is the check doing its work.
-- **The loss, by reading the code (not reproduced):** a split file saved through Model Reader ▸ Save as GLB
-  (`editor/ModelReaderWindow.cs`, which reports "read back equal to the model field by field") has neither note. A
-  Splitter or Cutter run on that copy welds with finer cells - the defect of 2026-12-08, children whose seams come
-  apart in the next Probe - and a corrected mirrored part may be corrected again. No automatic path was found: the
-  Factory's and the Lab's writers produce files the Workshop does not read.
-- **The repair:** carry an index accessor's extras on the primitive (read in `GlbReader`, written back by `GlbWriter`
-  on the index accessor it makes, compared by the writer drill's field compare), then delete the exception in
-  `carried_paths.py` and let the path rule say "carried when the accessor is a primitive's indices".
-
 ## Model Factory — a reversed copy lying on a face, left open (2026-12-04)
 
 - **Why the game misdraws two faces in one place is not known.** Equal normals on the two did not help; a gap did.

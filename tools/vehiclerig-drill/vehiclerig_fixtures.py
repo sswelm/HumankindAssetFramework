@@ -1298,8 +1298,18 @@ def main(out):
         r.node("Hull", mesh=r.mesh("Hull", at=(-0.5, -0.5, -0.5), material=ma), translation=[0.0, 1.0, 0.0], scale=[1.2, 0.8, 2.0])
         return r.write(models, key)
     axle_parts = [("Rear", 1, {}), ("Front", 1, {}), ("Rear", 1, {}), ("Tire", 1, {}), ("Bolt", 1, {}), ("Hull", 0, {})]
-    recipe(out, "fx_r_wheel_group", axle_model("fx_r_wheel_group"), axle_parts, wheelGroup=1, axisChoice=1)
-    recipe(out, "fx_r_wheel_group_off", axle_model("fx_r_wheel_group_off"), axle_parts, axisChoice=1)
+    # Include the probe boxes in Blender axes for the window's Verify check.
+    def probe_box(center, size):
+        return {"center": dict(zip("xyz", center)), "size": dict(zip("xyz", size))}
+    probe_boxes = {
+        "Rear": probe_box((0.0, -0.5, 0.26), (1.81, 0.52, 0.52)),
+        "Front": probe_box((0.0, 0.5, 0.26), (1.8, 0.52, 0.52)),
+        "Tire": probe_box((6.0, 0.0, 0.5), (0.2, 1.0, 1.0)),
+        "Bolt": probe_box((6.15, 0.0, 0.8), (0.1, 0.1, 0.1)),
+    }
+    probed_axle_parts = [(name, role, probe_boxes.get(name, extra)) for name, role, extra in axle_parts]
+    recipe(out, "fx_r_wheel_group", axle_model("fx_r_wheel_group"), probed_axle_parts, wheelGroup=1, axisChoice=1)
+    recipe(out, "fx_r_wheel_group_off", axle_model("fx_r_wheel_group_off"), probed_axle_parts, axisChoice=1)
     recipe(out, "fx_r_wheel_group_auto", axle_model("fx_r_wheel_group_auto"), axle_parts, wheelGroup=1)
     # _len: the front axle 1.2 long. Under the tag with the axle forced a wheel's diameter is read ACROSS the axle: both axles 0.52.
     recipe(out, "fx_r_wheel_group_len", axle_model("fx_r_wheel_group_len", front=1.2), axle_parts, wheelGroup=1, axisChoice=1)

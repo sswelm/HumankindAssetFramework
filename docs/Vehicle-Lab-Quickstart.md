@@ -386,7 +386,8 @@ closer together than 135 (3/4 of 180): both went onto one bone at the rear axle,
 round it, over the roof. The `VEHICLE RIG DONE` line shows it: `2 wheel part(s) clustered into 1 wheel(s)`.
 
 Set **Wheel parts = Every part its own wheel** in *Spin — wheels & tracks* and press **Generate rig** again. No part
-joins another: each part marked Wheel gets its own bone at its own centre. Generate says so, in the status box under
+joins another. Each Wheel or Secondary wheel part gets its own bone, with the pivot set by **Wheel centre**. The
+setting also applies when spin animation is disabled. Generate reports the count in the status box under
 the button and in the Console:
 
 ```
@@ -409,7 +410,7 @@ long); with every part its own wheel, 0.04 and 0.06. The setting is one per mode
   across the chosen axle, so an axle part counts as its wheels (52 on the ram, not 180), and two axles of unequal length
   with the same wheels turn at the same speed. The diameter sets how fast a wheel turns beside wheels of another size
   and, on a tracked vehicle, the size of a tread's wheels. On **Auto** it is the part's largest size, as it is without
-  this setting. **Verify** prints the diameter it will use for each wheel (`wheel ⌀…`) and says which of the two it is.
+  this setting. **Verify** estimates each wheel's diameter from the last Probe (`wheel ⌀…`) and says which of the two it is.
 - **An older rig script in the project.** With the Blender backend, a project that keeps its own older
   `Tools/vehicle_rig.py` would ignore the setting or read the diameters differently; Generate refuses and names the
   file instead of rigging something else without a word.
