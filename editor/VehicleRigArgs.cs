@@ -5,7 +5,7 @@
 // vehicle_rig.py on exactly the arguments a Generate runs it on. The Lab's gate rows hold the two fillings to the same
 // line on every saved recipe (VehicleLabWindow.GenerateHeadless), the unit tests hold the template to the script's
 // argv table (argv[1..75] positional, then the tagged merge2= bright= flagfold= defaultreduce= shroudreduce= gunreduce=
-// windowreduce= railingreduce= chainreduce= deckreduce= secondariesreduce= twosided= secwheels= treadmode= wheelcentre= parttx= arguments, each quoted as one token).
+// windowreduce= railingreduce= chainreduce= deckreduce= secondariesreduce= twosided= secwheels= treadmode= wheelcentre= wheelgroup= parttx= arguments, each quoted as one token).
 // twosided= names its OWN file (VehicleRigArgs.twoSidedFile): the Two-sided role's parts and those of every group whose box is checked.
 using System;
 using System.Collections.Generic;
@@ -35,6 +35,12 @@ public sealed class VehicleRigArgs
     /// its shaft. Reaches the script as the tagged argument <c>wheelcentre=area</c>; absent at 0 and on the source-skeleton
     /// fast path, where the source's own bones are the pivots.</summary>
     public int wheelCentre;
+    /// <summary>How the parts marked Wheel become wheels: 0 = grouped by distance (a part joins the first hub whose anchor
+    /// centre lies within 3/4 of the anchor's largest extent - a wheel in shards; every recipe before 2026-12-14), 1 = every
+    /// part its own wheel on its own bone - parts that are whole wheels already and stand closer together than they are
+    /// long, such as an axle fused with both its wheels. Reaches the script as the tagged argument <c>wheelgroup=part</c>;
+    /// absent at 0 and on the source-skeleton fast path, where the source's own bones are the wheels.</summary>
+    public int wheelGroup;
     public bool waveEnabled; public float rockDegrees; public int rockFrames = 120, rockAxisChoice; public float rockHeading, rockPitchDeg = 2.4f;
     public int rockPitchCycles = 1, rockRollCycles = 1; public float rockPitchPhase = 90f;
     public float modelRotX, modelRotY, modelRotZ;
@@ -132,6 +138,7 @@ public static class VehicleRigArgLine
         if (a.treadMode == 1 && !a.tracksStatic && a.spinEnabled) Q("treadmode=links");   // absent = the conveyor, as every recipe before 2026-11-10
         if (a.treadMode == 1 && a.treadFollowWheels && !a.tracksStatic && a.spinEnabled) Q("treadpace=wheels");   // absent = the speed dial, as every recipe before 2026-12-07; rigid links only
         if (a.wheelCentre == 1 && !a.fast) Q("wheelcentre=area");   // absent = the box centre, as every recipe before 2026-11-23; never on the fast path, which places no wheel bone
+        if (a.wheelGroup == 1 && !a.fast) Q("wheelgroup=part");   // absent = grouped by distance, as every recipe before 2026-12-14; never on the fast path, which groups no wheel part
         if (a.partTxFile != null) Q("parttx=@" + a.partTxFile);
         return t;
     }
@@ -256,6 +263,7 @@ public static class VehicleRigArgLine
         a.treadMode = Int(o, "treadMode", 0) == 1 ? 1 : 0;
         a.treadFollowWheels = Bool(o, "treadFollowWheels", false);
         a.wheelCentre = Int(o, "wheelCentre", 0) == 1 ? 1 : 0;
+        a.wheelGroup = Int(o, "wheelGroup", 0) == 1 ? 1 : 0;
         var mr = Vec(o, "modelRot", 0, 0, 0); a.modelRotX = mr[0]; a.modelRotY = mr[1]; a.modelRotZ = mr[2];
         a.tracksStatic = Bool(o, "tracksStatic", false); a.spinEnabled = Bool(o, "spinEnabled", true); a.doubleSided = Bool(o, "doubleSided", false); a.fixInsideOut = Bool(o, "fixInsideOut", false);
         a.oarSweepDeg = Flt(o, "oarSweepDeg", 24f); a.oarDipDeg = Flt(o, "oarDipDeg", 18f); a.oarFrames = Int(o, "oarFrames", 24);

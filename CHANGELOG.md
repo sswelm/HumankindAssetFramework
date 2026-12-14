@@ -10,6 +10,45 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Model Reader preserves Workshop metadata on GLB index accessors.** Saving a split or fused file as GLB
+  keeps its weld-cell sizes and mirrored-winding marker for the next Splitter or Cutter operation.
+  The GLB writer drill checks that the metadata survives the round trip.
+
+- **Vehicle Lab: a wheel that orbits another wheel - Wheel parts = Every part its own wheel (2026-12-14). Seen
+  working by the owner in the Lab and in the Animation Lab's preview of the baked clip; NOT yet seen in the game.**
+  A battering ram with two axles, each fused with both its wheels into
+  one part marked Wheel: in the preview the rear axle turned in place and the front pair swung round it, over the roof.
+  - **Cause.** Parts marked Wheel are grouped into wheels by distance: a part joins the first bigger Wheel part whose
+    centre lies within 3/4 of that part's LARGEST size. That size is the diameter of a wheel in shards, which the rule
+    was made for. An axle with its wheels is 180 long and 52 thick, and the ram's two axles stand closer together than
+    135: both went onto ONE bone at the rear axle. Generate said so (`2 wheel part(s) clustered into 1 wheel(s)`).
+  - **The setting** (*Spin — wheels & tracks* ▸ **Wheel parts**, saved in the recipe as `wheelGroup`, sent to the rig
+    as the tagged argument `wheelgroup=part`): **Grouped by distance** is what every earlier bake did and stays the
+    default; **Every part its own wheel** gives each part marked Wheel its own bone at its own centre, and Generate
+    prints `VEHICLE wheel grouping: every part its own wheel - N wheel(s)`. Absent, a recipe's argument line is what
+    it was. Verify lists the wheels under either setting and names the setting when parts share a centre.
+  - **Why a setting and not a better rule.** The first fix tried was to measure the reach across the axle instead of
+    along it. A saved recipe refuted it before it was written: the Dragonne's propeller shaft is cut lengthwise into
+    two halves 0.028 long and 0.006 across whose centres lie 0.0056 apart - further than 3/4 of their size across the
+    shaft - and they are one wheel only because they group by distance. A reach that keeps those halves together and
+    parts the ram's axles could be fitted to these two models; it would be a guess on the third. Which parts are one
+    wheel is something the user can see and the Lab can only guess, so it is marked.
+  - **The diameter under the setting.** With the Axle axis set, a part's diameter is its largest size ACROSS that axle
+    (52 on the ram), where it is the largest size of all otherwise (180): two axles of unequal length with the same
+    wheels turn at the same speed. Found by the review of this change: read by their lengths, a 1.8 axle beside a 1.81
+    one was given 362 degrees a loop. On Auto, and without the setting, every part reads as before.
+  - **What it does not change.** The axle direction (an axle part is longer than it is thick, so Auto reads it wrong:
+    set the Axle axis); rotors keep their grouping; the source-skeleton fast path does not send the tag. With the
+    Blender backend a project's own older `Tools/vehicle_rig.py` would ignore the tag: Generate refuses by name.
+  - **Verification.** On a copy of the reported model, through the C# route the Lab runs: grouped by distance the
+    output is byte-identical to the file the Lab had written (one wheel bone), and the wheels' mesh centre travels
+    103.7 over the Spin clip on a model 196 long; with the setting there are two wheel bones and the two meshes travel
+    0.04 and 0.06 (measured in Blender on the exported GLB, and seen in a render of a quarter turn). Six drill
+    fixtures hold the script and its C# port to each other (the tag, the same model without it, the tag on the Auto
+    axle, axles of unequal length, the tag beside the wheel centre and a Secondary wheel, the tag on live tracks);
+    unit tests run the script's own lines and the C# stages on the ram in small, a part listed twice, a wheel in
+    shards, the cut shaft and a cart with axles of unequal length; a batch-Unity check runs the setting through the
+    window (Generate, save, load, Verify).
 - **Flag mask: the registry key's name was also a field's - every model's position would have read zero
   (2026-12-14). Found by review after PR #372 merged, before it was live.** The Model Factory writes the flag mask's
   guid as `tintMask` for EVERY model (zeros when it has none). The plugin kept the loaded mask texture in a public

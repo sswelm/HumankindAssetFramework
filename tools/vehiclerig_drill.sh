@@ -262,6 +262,19 @@ for key in fx_r_wheel_centre fx_r_wheel_centre_box fx_r_wheel_centre_x fx_r_whee
 done
 grep -qE "^MODEL [0-9]+ a wheel bone at its surface centroid \(wheelcentre=area\)" "$TMPD/s1.txt" && grep -qE "^MODEL [0-9]+ a wheel without surface area under wheelcentre=area" "$TMPD/s1.txt" \
   || { echo "FAIL — vehicle_rig drill: the C# never took the wheel centre branch (or its zero-area warning) on the fixtures"; exit 1; }
+# THE WHEEL GROUPING FIXTURES ARE COMPARED, NOT LEFT (2026-12-14, wheelgroup=part): two axles within each other's reach, with the tag
+# (a wheel each), without it (one hub), on the AUTO axle, with axles of unequal length (the diameter across a forced axle), beside
+# wheelcentre=area and a Secondary wheel, and on live tracks must each come out equal through the export, the C# must have taken
+# the branch itself (its MODEL note) and Blender's side must have printed the script's line (its COVER row). Equal LOG rows already
+# mean the C# printed that line as Blender did.
+for key in fx_r_wheel_group fx_r_wheel_group_off fx_r_wheel_group_auto fx_r_wheel_group_len fx_r_wheel_group_centre fx_r_wheel_group_z fx_r_tracks_wheel_group fx_links_wheel_group; do
+  grep -qE "^EXPORT $key: equal - .* byte-identical GLB" "$TMPD/s1.txt" || { grep -E "^(FAIL|STAGE[0-9]) $key" "$TMPD/s1.txt" | head -3 | cut -c1-300; echo "FAIL — vehicle_rig drill: the wheel grouping fixture $key is not equal to Blender through the export"; exit 1; }
+done
+grep -qE "^MODEL [0-9]+ every wheel part its own wheel \(wheelgroup=part\)" "$TMPD/s1.txt" \
+  || { echo "FAIL — vehicle_rig drill: the C# never took the wheel grouping branch on the fixtures"; exit 1; }
+grep -qE "^MODEL [0-9]+ a wheel's diameter across the forced axle, smaller than its largest extent \(wheelgroup=part\)" "$TMPD/s1.txt" \
+  || { echo "FAIL — vehicle_rig drill: the C# never read a wheel's diameter across a forced axle on the fixtures"; exit 1; }
+grep -F "every wheel part its own wheel (wheelgroup=part)" "$TMPD/cs.txt" | grep -qE "^COVER[[:space:]]+[1-9]" || { echo "FAIL — vehicle_rig drill: no fixture's Blender run shows the wheel grouping line (wheelgroup=part)"; exit 1; }
 # THE ADD PASS FIXTURES ARE COMPARED, NOT LEFT (2026-12-02, a weld tier at a negative dial adds vertices): the dome, the six tiers,
 # the dial too small for an even step, the rope tiers and the clamp, the edge of three faces, the extra layers, the scaled node,
 # Preserve, the oars and the wheel, the sail with a window and a Flip part, the needle face and the doubled sheet must each come out equal through the export - every added vertex's float32 bits are in the stage rows and the GLB; a leave

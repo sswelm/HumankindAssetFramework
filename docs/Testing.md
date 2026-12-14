@@ -3872,6 +3872,50 @@ The concave-face cases use an L-shaped polygon with an area centroid of (1.5, 0,
 winding orders give that centroid. The original triangle fan gave (1.75, 0, 1.167) by counting area in the notch.
 A native Blender rig of a `.blend` containing the L-shaped wheel exported at the corrected pivot.
 
+**Wheel parts (2026-12-14, `wheelgroup=part`).** Eight fixtures, five on one model: two axles, each one part 1.8 long and 0.52
+thick (the rear 1.81, so it sorts first), their centres 1.0 apart - inside 3/4 of the rear's largest extent, so by distance
+both go to one hub -, a tire with a bolt in its reach, and the rear axle listed twice. `fx_r_wheel_group` (the tag, the axle
+forced to X: a wheel per part, the doubled name still one wheel, the bolt a wheel of its own), `fx_r_wheel_group_off` (the
+same model without the tag: the axles on one hub, the bolt on its tire's, no line), `fx_r_wheel_group_auto` (the tag on
+the Auto axle: every diameter the part's largest extent), `fx_r_wheel_group_len` (the front axle 1.2 long: under the tag
+with the axle forced a diameter is read ACROSS the axle, so both axles are 0.52 wheels), `fx_r_wheel_group_centre` (the tag
+beside `wheelcentre=area`, the bolt a Secondary wheel), `fx_r_wheel_group_z` (the axle forced to Z: a post 2.0 tall beside
+a disc 0.5 across, which takes the first bone), `fx_r_tracks_wheel_group` (the tag on live tracks, the conveyor, with the
+axle forced to Y and Secondary wheels: every lug a wheel of its own) and `fx_links_wheel_group` (rigid links at the
+wheels' pace with a return roller 0.4 long and 0.24 across). The drill requires all eight equal through the export, the
+C#'s own notes of both branches (every part its own wheel; a diameter across the forced axle smaller than the largest
+extent) and Blender's line in the census. It states parity only - that the port repeats the script. That
+the wheels come out right is held from the input: `WheelGroupTests` in `Tests/test_vehicle_rig_math.py` runs the script's
+own lines from the parts' boxes to the hubs (the two axles by distance and under the tag, the saved recipe's shaft cut
+lengthwise that distance must keep together, a part listed twice, parts far apart, no wheel, and the diameter: across each
+forced axis under the tag - on parts longest ALONG that axis, their two other extents unequal and in both orders -, the
+largest extent on Auto and without it), and `Tests/VehicleRigWheelGroupTests.cs` runs the C# stages on the ram in small,
+a wheel in shards, far parts, a post beside a disc under each forced axis (the larger wheel across the axle is the first
+bone; without the tag the post is) and a cart whose two axles differ in length (through stage 4: equal wheels are given
+no scaled speed), and reads the bones' heads, tails, axes and mesh sizes. The two classes do not
+hold the same list of shapes: the cut shaft is in the script's tests only, the wheel in shards in the C#'s only.
+`Tests/VehicleRigArgsTests.cs` holds the tag on the argument line and the recipe field, `Tests/VehicleLabRulesTests.cs`
+the refusal of a project script older than the tag, or with the tag and without the diameter across a forced axle. Twenty-two planted defects each failed a test: the tag ignored, a
+doubled name made two wheels, the line printed without a wheel (each in the script and in the port); the tag read
+case-insensitively, sent on the fast path, turned on by an unknown recipe value, sent instead of `wheelcentre=area`; the
+reach by distance narrowed; the diameter read as the largest extent under the tag, read across the axle without the tag
+(script and port; the port's by the by-distance test, not the one predicted), taken along the forced axle; the bone's
+length following the diameter; the refusal never firing; and, after the second review, the port reading the wrong pair of
+axes under a forced Y and under a forced Z, the script the wrong pair under Y, and the refusal accepting the first
+version of the script. On a copy of the reported model (a battering ram, three fused parts) the C# route gave, by
+distance, the byte-identical file the Lab had written and a wheel mesh whose centre travels 103.7 over the clip; under
+the tag two wheel bones whose meshes travel 0.04 and 0.06 (measured in Blender on the exported GLB). The window itself
+runs in batch Unity (`WheelGrouping` in `tools/vehiclerig-drill/UnityVehicleGenerateTests.cs`, in the `RunChecks` and
+`Run` modes of `tools/vehiclerig_unity_generate_drill.sh`; nine rows): `GenerateHeadless` on the fixture with the setting
+(four wheels, the script's line) and without it (two), which also holds the window's argument line to the recipe
+reader's; the setting loaded from a recipe, saved by `BuildRecipe`, kept through a reload, cleared by a recipe without
+it and by New model; and Verify's report under both settings. The fixture's probe boxes let it check both the
+wheel counts and the diameters: the doubled name counts once, and the reported diameter uses the forced axis
+in per-part mode. The owner then set the dropdown on the reported model in the Lab, generated,
+baked, and saw the wheels turn in place in the Animation Lab's preview of the baked clip (2026-12-14) - on the first
+version of the change, before the diameter across a forced axle; on that model the two differ only in which axle is
+Wheel_00. NOT checked: nothing was seen in the game.
+
 Review of PR #291 (2026-11-17): composition provenance follows both source imports through material gathering, including an FBX
 merged into a GLB job. Ordinary source PNGs still require identical bytes; the job's filename does not grant a pixel-only exception.
 Five regression cases cover source-byte preservation, alternate composition encodings, a merged FBX, one changed pixel channel,
@@ -4761,7 +4805,11 @@ one shape, not a proof.
 
 **`tools/glb_writer_drill.sh`** (2026-10-01, step 2) first checks every **source**: each `extensions`/`extras`
 object must sit at a path the model carries (`tools/glb-reader-drill/carried_paths.py`; the reader does not model the
-rest, so the writer would drop it and a reader-vs-reader compare could not tell) — else FAIL by file and path. Then it
+rest, so the writer would drop it and a reader-vs-reader compare could not tell) — else FAIL by file and path. The model
+carries extras on accessors referenced as a primitive's indices, including the Workshop's
+`hafSplitWeldCells` and `hafMirroredWindingCorrected` notes. The guard checks the primitive references
+(`Tests/test_carried_paths.py`), and the field comparison checks the extras after reading the written GLB.
+The drill then
 writes every registry model and the fixture to disk with the real `editor/GlbWriter.cs`, reads each written file back
 and compares it with its source **field by field** inside the drill (every vertex of every attribute, every index,
 material field, texture, sampler, image byte, skin matrix, animation key, the asset's extras and the scene's name; the

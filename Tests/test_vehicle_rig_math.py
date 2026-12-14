@@ -713,5 +713,110 @@ class PreviewRigGuard(unittest.TestCase):
         self.assertLess(rig.index("var smr = host.AddComponent<SkinnedMeshRenderer>();"), rig.index("smr.forceMatrixRecalculationPerRender = true;"))
 
 
+class WheelGroupTests(unittest.TestCase):
+    # 2026-12-14, a battering ram: two axles, each fused with both its wheels into one part marked Wheel, turned about ONE centre -
+    # the front pair orbited the rear axle. The grouping takes a part into the first hub whose anchor lies within 3/4 of the
+    # anchor's LARGEST extent, and an axle's largest extent is its length. "wheelgroup=part" makes every part its own wheel. The
+    # expectations come from the shapes: two parts 1.0 apart cannot be shards of a wheel 0.52 across; two halves of one shaft are.
+    class _V:
+        def __init__(self, x, y, z):
+            self.x, self.y, self.z = x, y, z
+
+        def __sub__(self, o):
+            return WheelGroupTests._V(self.x - o.x, self.y - o.y, self.z - o.z)
+
+        @property
+        def length(self):
+            return math.sqrt(self.x * self.x + self.y * self.y + self.z * self.z)
+
+    BLOCK = ("wheel_info = []\n_wg_across = ", "# a wheel made of Secondary wheel parts alone carries no tread")
+
+    @classmethod
+    def _run(cls, parts, tag, axis="AUTO"):
+        """The script's own lines, from the parts' boxes to the hubs, on (name, centre, size) parts."""
+        block = SOURCE[SOURCE.index(cls.BLOCK[0]):SOURCE.index(cls.BLOCK[1])]
+        said = []
+        boxes = {n: (cls._V(*c), s) for n, c, s in parts}
+        env = {"wheel_names": [n for n, _, _ in parts], "find": lambda n: n, "world_bbox": lambda n: boxes[n], "axis_arg": axis,
+               "wheel_group_part": tag, "print": lambda *a: said.append(" ".join(str(x) for x in a))}
+        exec(block, env)
+        return env["clusters"], said
+
+    @classmethod
+    def _clusters(cls, parts, tag, axis="AUTO"):
+        """The hubs' name lists and what the script printed."""
+        clusters, said = cls._run(parts, tag, axis)
+        return [cl["names"] for cl in clusters], said
+
+    @classmethod
+    def _diameters(cls, parts, tag, axis="AUTO"):
+        return {cl["names"][0]: cl["m"] for cl in cls._run(parts, tag, axis)[0]}
+
+    # the ram in small: 1.81 and 1.8 long across the vehicle, 0.52 thick, 1.0 apart along it
+    RAM = [("Rear", (0.0, -0.5, 0.26), (1.81, 0.52, 0.52)), ("Front", (0.0, 0.5, 0.26), (1.8, 0.52, 0.52))]
+
+    def test_two_axles_closer_than_they_are_long_share_a_hub_by_distance(self):
+        # the defect as reported: 1.0 apart is inside 0.75 * 1.81
+        self.assertEqual(([["Rear", "Front"]], []), self._clusters(self.RAM, False))
+
+    def test_the_tag_gives_every_part_its_own_wheel(self):
+        hubs, said = self._clusters(self.RAM, True)
+        self.assertEqual([["Rear"], ["Front"]], hubs)   # the biggest first, as before
+        self.assertEqual(["VEHICLE wheel grouping: every part its own wheel - 2 wheel(s)"], said)
+
+    def test_a_shaft_cut_lengthwise_is_why_distance_stays_the_default(self):
+        # a saved recipe's screw: two halves 0.028 long, 0.0055 and 0.006 across, their centres 0.0056 apart - further apart than
+        # 0.75 of either half's size across the shaft, so no rule measured across the axle keeps them together; by distance they are one
+        halves = [("CutB", (-0.054, 0.0028, -0.003), (0.028, 0.0055, 0.006)), ("CutA", (-0.054, -0.0028, -0.003), (0.028, 0.0055, 0.006))]
+        apart = (self._V(*halves[0][1]) - self._V(*halves[1][1])).length
+        self.assertAlmostEqual(0.0056, apart)
+        self.assertGreater(apart, 0.75 * max(halves[0][2][1:]))   # outside a reach measured across the shaft (X) ...
+        self.assertLess(apart, 0.75 * max(halves[0][2]))          # ... inside the reach by the largest extent
+        self.assertEqual([["CutB", "CutA"]], self._clusters(halves, False)[0])
+        self.assertEqual([["CutB"], ["CutA"]], self._clusters(halves, True)[0])   # the trade: under the tag they come apart
+
+    def test_a_part_listed_twice_is_one_wheel_under_the_tag(self):
+        hubs, said = self._clusters([self.RAM[0], self.RAM[1], self.RAM[0]], True)
+        self.assertEqual([["Rear", "Rear"], ["Front"]], hubs)
+        self.assertEqual(["VEHICLE wheel grouping: every part its own wheel - 2 wheel(s)"], said)
+
+    def test_parts_far_apart_are_the_same_wheels_either_way(self):
+        far = [("A", (0.0, 0.0, 0.0), (0.2, 1.0, 1.0)), ("B", (5.0, 0.0, 0.0), (0.2, 0.9, 0.9))]
+        self.assertEqual(self._clusters(far, False)[0], self._clusters(far, True)[0])
+        self.assertEqual([["A"], ["B"]], self._clusters(far, True)[0])
+
+    def test_no_wheel_no_line(self):
+        self.assertEqual(([], []), self._clusters([], True))
+
+    # two axles of unequal length carrying the same 0.52 wheels, and a tire 1.0 across, thin along X
+    CART = [("Rear", (0.0, -2.0, 0.26), (1.81, 0.52, 0.52)), ("Front", (0.0, 2.0, 0.26), (1.2, 0.52, 0.52)), ("Tire", (6.0, 0.0, 0.5), (0.2, 1.0, 1.0))]
+
+    def test_under_the_tag_a_forced_axle_says_what_the_diameter_is(self):
+        # across X the axles are 0.52 whatever their length: equal wheels, equal diameters, the tire the largest wheel
+        self.assertEqual({"Rear": 0.52, "Front": 0.52, "Tire": 1.0}, self._diameters(self.CART, True, "X"))
+        self.assertEqual([["Tire"], ["Rear"], ["Front"]], self._clusters(self.CART, True, "X")[0])   # the largest wheel first; a tie keeps the list's order
+
+    def test_the_diameter_is_read_across_each_forced_axis(self):
+        # each part is LONGEST along the forced axis (5), so any pair of axes that includes it gives 5; the two extents across
+        # it are unequal and given in both orders, so reading one of them alone gives the smaller in one of the two
+        for axis, a, b in (("X", (5.0, 1.0, 2.0), (5.0, 2.0, 1.0)), ("Y", (1.0, 5.0, 2.0), (2.0, 5.0, 1.0)), ("Z", (1.0, 2.0, 5.0), (2.0, 1.0, 5.0))):
+            self.assertEqual({"P": 2.0}, self._diameters([("P", (0.0, 0.0, 0.0), a)], True, axis), axis)
+            self.assertEqual({"P": 2.0}, self._diameters([("P", (0.0, 0.0, 0.0), b)], True, axis), axis)
+
+    def test_on_auto_and_without_the_tag_the_diameter_is_the_largest_extent(self):
+        # every recipe before the tag, and the tag on AUTO: as it was
+        self.assertEqual({"Rear": 1.81, "Front": 1.2, "Tire": 1.0}, self._diameters(self.CART, True, "AUTO"))
+        self.assertEqual({"Rear": 1.81, "Front": 1.2, "Tire": 1.0}, self._diameters(self.CART, False, "X"))
+        self.assertEqual({"Rear": 1.81, "Front": 1.2, "Tire": 1.0}, self._diameters(self.CART, False, "AUTO"))
+
+    def test_the_tag_is_read_as_written_and_only_the_grouping_and_the_diameter_read_it(self):
+        self.assertEqual(1, SOURCE.count('wheel_group_part = any(a.strip() == "wheelgroup=part" for a in argv)'))
+        self.assertEqual(4, SOURCE.count("wheel_group_part"))   # the assignment, the diameter's axes, the loop's branch, the line's guard
+        block = SOURCE[SOURCE.index(self.BLOCK[0]):SOURCE.index(self.BLOCK[1])]
+        self.assertEqual(3, block.count("wheel_group_part"))
+        # the reach by distance is what it was: 3/4 of the anchor's largest extent
+        self.assertIn('if (c - cl["c"]).length <= 0.75 * cl["m"]:', block)
+
+
 if __name__ == "__main__":
     unittest.main()

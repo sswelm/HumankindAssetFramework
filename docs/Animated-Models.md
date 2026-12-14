@@ -124,7 +124,10 @@ escape-ray visibility pass now shoots through one combined BVH and the preview e
   bolts) skins to that ONE bone, so off-center wheel furniture is safe to mark Wheel *by design*. A screw or
   propeller with an ODD number of blades is the exception to "bbox center = axle point": set **Wheel centre =
   Surface centroid** (2026-11-23, [Vehicle Lab Quickstart ▸ 4](Vehicle-Lab-Quickstart.md#4-tune-and-generate)) -
-  under that setting every member is weighed, so off-center furniture is NOT safe to mark Wheel. All Turret
+  under that setting every member is weighed, so off-center furniture is NOT safe to mark Wheel. Parts that are whole
+  wheels already and stand closer together than they are long (two axles, each fused with both its wheels) would
+  share one hub: set **Wheel parts = Every part its own wheel** (2026-12-14, same section) and no part joins
+  another. All Turret
   parts share a single `Turret` bone. Shards are then **joined to one mesh per bone** (a 3,350-object GLB times
   out the bake's Blender step; 6 meshes fly), the source file's own stowaway skeleton/helpers are stripped
   (`SKM_` rips carry one), and the LINEAR `Spin` action exports as `<name>_Spin.glb` with a turntable preview

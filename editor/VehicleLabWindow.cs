@@ -278,6 +278,8 @@ public class VehicleLabWindow : EditorWindow
     [SerializeField] bool treadFollowWheels = false;  // rigid links: the belt at the drive wheel's rim speed (2026-12-07). On for a new model (NewModel, and OnEnable on a window that holds nothing); a rigid-links recipe saved before it loads as off (its dial's pace). The initializer is OFF because a window that was open across the update has no stored value for a new field and would take the initializer: a loaded Jagdpanzer would have shown the box ticked (review, 2026-12-08)
     [SerializeField] int wheelCentre = 0;       // 0 = a wheel bone at its anchor's box centre (every recipe before 2026-11-23), 1 = at the cluster's surface centroid (a screw with an odd blade count)
     static readonly string[] WheelCentreNames = { "Box centre (round wheels)", "Surface centroid (screws, propellers)" };
+    [SerializeField] int wheelGroup = 0;        // 0 = wheel parts grouped by distance (every recipe before 2026-12-14), 1 = every part marked Wheel its own wheel (an axle fused with both its wheels)
+    static readonly string[] WheelGroupNames = { "Grouped by distance (a wheel in several parts)", "Every part its own wheel" };
     [SerializeField] bool spinEnabled = true;   // MASTER spin switch (2026-08-19, user request: disabling spin on a wheeled vehicle meant unmarking every wheel — the wave-checkbox lesson again). Off = generate with 0 spin degrees + static tracks; bones/markings all kept.
     [SerializeField] bool doubleSided = false;  // DOUBLE-SIDED at the source (2026-09-03): the game culls backfaces, so single-sided / CAD parts (thin spokes, plates) render see-through. On = vehicle_rig.py appends reversed, slightly-inset faces so the exported Spin GLB is genuinely two-sided — no runtime doubling, no preview mismatch.
     // THE ROLE MENUS IN ALPHABETICAL ORDER (2026-11-27, user: "could you also sort these groups alfabeticly?"): display order
@@ -454,7 +456,8 @@ public class VehicleLabWindow : EditorWindow
         bool turretFloor = !FastPath && turretTwoSided && src.Any(p => p.role == Role.Turret);   // the floor comes with the Turret group's 2-sided box
         bool secWheels = src.Any(p => p.role == Role.SecondaryWheel);   // an older script ignores secwheels=: the wheels would neither spin nor leave the tread
         bool treadPace = treadMode == 1 && treadFollowWheels && !tracksStatic && spinEnabled && src.Any(p => p.role == Role.Caterpillar);   // an older script ignores treadpace=wheels: the dial's pace with the dial greyed out
-        if (!adds && !hasTwoSidedUnmarked && !secondaries && !gunBox && !turretFloor && !secWheels && !treadPace) return null;
+        bool wheelGroupOn = !FastPath && wheelGroup == 1 && src.Any(p => IsWheel(p.role));   // an older script ignores wheelgroup=part: grouped by distance again, DONE all the same
+        if (!adds && !hasTwoSidedUnmarked && !secondaries && !gunBox && !turretFloor && !secWheels && !treadPace && !wheelGroupOn) return null;
         string script = HafPackageContext.ToolPath("vehicle_rig.py");
         try
         {
@@ -469,6 +472,8 @@ public class VehicleLabWindow : EditorWindow
             if (oldForSecWheels != null) return oldForSecWheels;
             string oldForTreadPace = treadPace ? VehicleLabRules.TreadPaceScriptRefusal(script, source) : null;
             if (oldForTreadPace != null) return oldForTreadPace;
+            string oldForWheelGroup = wheelGroupOn ? VehicleLabRules.WheelGroupScriptRefusal(script, source, axisChoice >= 1 && axisChoice <= 3) : null;
+            if (oldForWheelGroup != null) return oldForWheelGroup;
             string oldForGunBox = gunBox ? VehicleLabRules.GunBoxScriptRefusal(script, source) : null;
             if (oldForGunBox != null) return oldForGunBox;
             string oldForTurretFloor = turretFloor ? VehicleLabRules.TurretFloorScriptRefusal(script, source) : null;
@@ -566,6 +571,7 @@ public class VehicleLabWindow : EditorWindow
         public int treadMode = 0;
         public bool treadFollowWheels = false;   // absent-field = the speed dial sets the pace, as before 2026-12-07
         public int wheelCentre = 0;        // absent-field = the box centre, as before
+        public int wheelGroup = 0;         // absent-field = grouped by distance, as before
         public bool spinEnabled = true;    // default true: recipes that predate the field keep their spin (absent-field = old behavior)
         public bool doubleSided = false;   // source double-siding (absent-field = old behavior: off)
         public bool fixInsideOut = false;  // outward normal recalc (absent-field = old behavior: off)
@@ -1153,6 +1159,13 @@ public class VehicleLabWindow : EditorWindow
                 if (spinInert)
                     EditorGUILayout.HelpBox("No wheel/rotor/turret parts are marked — spin does nothing on this model. " +
                         "(Only 'Spin frames' can still matter: it floors the generated clip length, e.g. for a wave-rock cycle shorter than it.)", MessageType.None);
+                using (new EditorGUI.DisabledScope(FastPath || !list.Any(p => IsWheel(p.role))))
+                wheelGroup = EditorGUILayout.Popup(new GUIContent("Wheel parts", "WHICH PARTS TURN TOGETHER. Grouped by distance: the Wheel parts are taken biggest first, and a part joins the first bigger one whose centre lies within 3/4 of that part's LARGEST size; the group turns about the bigger part's centre - right for a wheel that came in several parts (tire, rim, spokes, bolts), and what every earlier bake used. " +
+                    "Every part its own wheel: each Wheel or Secondary wheel part gets its own bone, with the pivot set by Wheel centre - pick it when a wheel ORBITS another wheel in the preview. " +
+                    "That happens when the parts are whole wheels already and stand closer together than they are long: two axles, each fused with both its wheels, are long across the vehicle and close along it. " +
+                    "With this setting a wheel that is still in several parts falls apart - fuse each wheel (or each axle with its wheels) into one part first. " +
+                    "An axle with its wheels is longer than it is thick, so Auto reads its axle wrong: set the Axle axis too. Under this setting, with the axis set, each wheel's diameter is read across it (on Auto, and under Grouped by distance, it is the part's largest size), which sets how fast it turns beside wheels of another size. Rotors keep their own grouping. Verify counts the wheels either way, and Generate shows the count in the status box. " +
+                    "The setting also applies with spin animation disabled. The source-skeleton fast path uses the source bones."), wheelGroup == 1 ? 1 : 0, WheelGroupNames);
                 using (new EditorGUI.DisabledScope(spinInert || !spinEnabled))
                 {
                 axisChoice = EditorGUILayout.Popup(new GUIContent("Axle axis", "Auto infers each wheel's axle as its thinnest bbox extent — right for normal wheels; override only if a wheel spins the wrong way around."), axisChoice, AxisOptions);
@@ -2302,9 +2315,8 @@ public class VehicleLabWindow : EditorWindow
             refusal = VehicleLabVerification.GenerateRefusal(FastPath, canRig, fastPathOars, fastRotors, fastFlip, fastTwoSided, fastWave, fastSailFold, fastModel2, fastFlagFold, outGlb) };
     }
 
-    // Sanity report on the current classification — mirrors the rig script's wheel clustering so the numbers
-    // shown here are exactly the bones Vehicleize will build (under Wheel centre = Surface centroid the wheel bones
-    // leave these box centres across the axle: the report says so, Generate prints where).
+    // Sanity report on the current classification, using the boxes from Probe. Generate measures the final geometry
+    // and reports the bone positions when Wheel centre = Surface centroid.
     void VerifySelection()
     {
         var report = new List<(string text, string part)>();
@@ -2326,9 +2338,18 @@ public class VehicleLabWindow : EditorWindow
             // Wheels cluster by PROXIMITY (tire+rim+spokes near one hub). Rotors do NOT: each role fuses to ONE hub at
             // its centroid — a rotor disc's blades are far apart but spin as one, exactly what the rig script builds.
             var clusters = new List<(Part anchor, List<Part> members)>();   // wheel hubs only (proximity)
-            foreach (var p in wheels.Where(x => IsWheel(x.role)).OrderByDescending(MaxDim))
+            // a wheel's diameter from the last probe boxes: the part's largest extent - under Wheel parts = Every part its own wheel with the
+            // Axle axis set, its largest extent ACROSS that axis (vehicle_rig.py's _wg_across)
+            bool perPart = wheelGroup == 1 && !FastPath;
+            bool forcedAxle = axisChoice >= 1 && axisChoice <= 3;
+            bool acrossAxle = perPart && forcedAxle;
+            float WheelDia(Part p) => !acrossAxle ? MaxDim(p) : axisChoice == 1 ? Mathf.Max(p.size.y, p.size.z) : axisChoice == 2 ? Mathf.Max(p.size.x, p.size.z) : Mathf.Max(p.size.x, p.size.y);
+            foreach (var p in wheels.Where(x => IsWheel(x.role)).OrderByDescending(WheelDia))
             {
-                var home = clusters.FirstOrDefault(cl => (p.center - cl.anchor.center).magnitude <= 0.75f * MaxDim(cl.anchor));
+                // Wheel parts = Every part its own wheel (wheelgroup=part): no part joins another's hub - a name listed twice is still one
+                // part, as in the script. Never on the fast path, where the tag is not sent.
+                var home = perPart ? clusters.FirstOrDefault(cl => cl.anchor.name == p.name)
+                                                        : clusters.FirstOrDefault(cl => (p.center - cl.anchor.center).magnitude <= 0.75f * MaxDim(cl.anchor));
                 if (home.anchor == null) clusters.Add((p, new List<Part> { p }));
                 else home.members.Add(p);
             }
@@ -2342,20 +2363,27 @@ public class VehicleLabWindow : EditorWindow
             int AxleIdx(Part a) => a.size.x <= a.size.y && a.size.x <= a.size.z ? 0 : a.size.y <= a.size.z ? 1 : 2;
             if (clusters.Count > 0)
             {
-                float biggest = clusters.Max(c => MaxDim(c.anchor));
+                float biggest = clusters.Max(c => WheelDia(c.anchor));
                 foreach (var c in clusters.Take(12))
                 {
-                    bool stray = MaxDim(c.anchor) < 0.5f * biggest;
+                    bool stray = !perPart && WheelDia(c.anchor) < 0.5f * biggest;
                     if (stray) warn = true;
-                    report.Add(($"    wheel ⌀{MaxDim(c.anchor):0.00} at ({c.anchor.center.x:0.00}, {c.anchor.center.y:0.00}, {c.anchor.center.z:0.00}) — {c.members.Count} part(s)" +
+                    report.Add(($"    wheel ⌀{WheelDia(c.anchor):0.00} at ({c.anchor.center.x:0.00}, {c.anchor.center.y:0.00}, {c.anchor.center.z:0.00}) — {c.members.Count} part(s)" +
                                 (stray ? "  ⚠ small anchor — stray shard far from every wheel? (becomes its own bone)" : ""), c.anchor.name));
                 }
                 if (clusters.Count > 12) report.Add(($"    … and {clusters.Count - 12} more", null));
+                // parts grouped on one hub turn about the BIGGEST part's centre: right for a wheel in shards, wrong for whole wheels standing close
+                // together (2026-12-14, a battering ram's two axles on one bone). The report cannot tell which it is looking at; it says what to pick.
+                if (!FastPath && !perPart && clusters.Any(c => c.members.Count > 1))
+                    report.Add(("    Parts listed together turn about ONE centre, the biggest part's. If they are separate wheels (one orbits the other in the preview), set Wheel parts = Every part its own wheel.", null));
+                if (perPart)
+                    report.Add(("    Wheel parts = Every part its own wheel: no part joins another. Wheel centre sets the pivot of each bone." +
+                        (acrossAxle ? " The ⌀ above uses the last probed boxes, measured across the " + AxisOptions[axisChoice] + " axle. Re-Probe after changing Orientation or part placements." : " Axle axis = Auto: the ⌀ above is each part's largest size - for an axle with its wheels that is its length; set the Axle axis."), null));
                 // the positions above are the anchors' BOX centres; under Wheel centre = Surface centroid the bone is elsewhere across the axle
                 if (wheelCentre == 1 && !FastPath)
                     report.Add(("    Wheel centre = Surface centroid: each wheel bone will sit at its parts' surface centroid across the axle, not at the box centre shown above (Generate prints where).", null));
                 // axle-agreement + left/right-mirror are CAR geometry (paired wheels, one shared axle) — WHEELS ONLY.
-                if (clusters.Select(c => AxleIdx(c.anchor)).Distinct().Count() > 1)
+                if (!forcedAxle && clusters.Select(c => AxleIdx(c.anchor)).Distinct().Count() > 1)
                 { report.Add(("  ⚠ wheel anchors disagree on the axle axis — a stray cluster, or set the Axle axis override.", null)); warn = true; }
                 foreach (var c in clusters)
                     if (Mathf.Abs(c.anchor.center.y) > 0.15f &&
@@ -2600,7 +2628,7 @@ public class VehicleLabWindow : EditorWindow
         srcFile = ""; outGlb = ""; lastOutGlb = ""; loadedRecipe = ""; recipeReadThisSession = false; savedRecipeJson = "";
         parts.Clear(); boneParts.Clear(); useSourceRig = false; probedSourceStamp = ""; autoReprobeBlockers.Clear(); SetRawCounts(null);
         frames = 15; degrees = -360f; axisChoice = 0;
-        treadAdvCells = 3; treadCellsPerLink = 4f; tracksStatic = false; treadMode = 1; treadFollowWheels = true; wheelCentre = 0;
+        treadAdvCells = 3; treadCellsPerLink = 4f; tracksStatic = false; treadMode = 1; treadFollowWheels = true; wheelCentre = 0; wheelGroup = 0;
         rockDegrees = 0f; rockFrames = 120; rockAxisChoice = 0; rockHeading = 0f; rockPitchDeg = 2.4f; rockRollCycles = 1; rockPitchCycles = 1; rockPitchPhase = 90f; waveEnabled = false; foldSpin = true; foldWave = false; foldOrient = false; foldParts = true; foldOars = false; foldReduce = false; foldTrails = false; modelRot = Vector3.zero;
         // 0.5.4/0.5.5 fields (review find 2026-09-06: "new model" silently carried a 95% reduce or a tuned
         // stroke into the next model) — reset to the live defaults, same values as a fresh window.
@@ -2735,7 +2763,7 @@ public class VehicleLabWindow : EditorWindow
         srcFile = srcFile, outGlb = outGlb, frames = frames, axisChoice = axisChoice, minVerts = minVerts, degrees = degrees,
         parts = parts, boneParts = boneParts, useSourceRig = useSourceRig, treadAdvCells = treadAdvCells, treadCellsPerLink = treadCellsPerLink,
         // orientation + tread isolation + wave rock — the rest of what the bake command consumes
-        tracksStatic = tracksStatic, treadMode = treadMode, treadFollowWheels = treadFollowWheels, wheelCentre = wheelCentre, spinEnabled = spinEnabled, doubleSided = doubleSided, fixInsideOut = fixInsideOut, oarSweepDeg = oarSweepDeg, oarDipDeg = oarDipDeg, oarFrames = oarFrames, oarBladeRollDeg = oarBladeRollDeg, oarLiftDeg = oarLiftDeg, oarRakeDeg = oarRakeDeg, oarPivotPct = oarPivotPct, oarLengthPct = oarLengthPct, riggingReducePct = riggingReducePct, structureReducePct = structureReducePct, bodyReducePct = bodyReducePct, oarReducePct = oarReducePct, sailReducePct = sailReducePct, rudderReducePct = rudderReducePct, wheelReducePct = wheelReducePct, flipReducePct = flipReducePct, preserveReducePct = preserveReducePct, detailReducePct = detailReducePct, defaultReducePct = defaultReducePct, shroudReducePct = shroudReducePct, turretReducePct = turretReducePct, gunReducePct = gunReducePct, windowReducePct = windowReducePct, railingReducePct = railingReducePct, chainReducePct = chainReducePct, deckReducePct = deckReducePct, secondariesReducePct = secondariesReducePct, defaultTwoSided = defaultTwoSided, shroudTwoSided = shroudTwoSided, railingTwoSided = railingTwoSided, chainTwoSided = chainTwoSided, turretTwoSided = turretTwoSided, windowTwoSided = windowTwoSided, structureTwoSided = structureTwoSided, bodyTwoSided = bodyTwoSided, deckTwoSided = deckTwoSided, detailTwoSided = detailTwoSided, gunTwoSided = gunTwoSided, secondariesTwoSided = secondariesTwoSided, sailFoldIdle = sailFoldIdle, sailFoldFrames = sailFoldFrames, sailFoldAngleDeg = sailFoldAngleDeg, sailFoldReverse = sailFoldReverse, sailFoldSag = sailFoldSag, flagFoldOn = flagFoldOn, flagFoldDeg = flagFoldDeg, flagFoldFrames = flagFoldFrames, srcFile2 = srcFile2, model2Off = model2Off, model2Rot = model2Rot, model2Scale = 1f, model2ScaleXYZ = model2Scale, model1Bright = model1Bright, model2Bright = model2Bright, tailAxisChoice = tailAxisChoice, tailYawAdj = tailYawAdj, tailPitchAdj = tailPitchAdj, modelRot = modelRot, waveEnabled = waveEnabled,
+        tracksStatic = tracksStatic, treadMode = treadMode, treadFollowWheels = treadFollowWheels, wheelCentre = wheelCentre, wheelGroup = wheelGroup, spinEnabled = spinEnabled, doubleSided = doubleSided, fixInsideOut = fixInsideOut, oarSweepDeg = oarSweepDeg, oarDipDeg = oarDipDeg, oarFrames = oarFrames, oarBladeRollDeg = oarBladeRollDeg, oarLiftDeg = oarLiftDeg, oarRakeDeg = oarRakeDeg, oarPivotPct = oarPivotPct, oarLengthPct = oarLengthPct, riggingReducePct = riggingReducePct, structureReducePct = structureReducePct, bodyReducePct = bodyReducePct, oarReducePct = oarReducePct, sailReducePct = sailReducePct, rudderReducePct = rudderReducePct, wheelReducePct = wheelReducePct, flipReducePct = flipReducePct, preserveReducePct = preserveReducePct, detailReducePct = detailReducePct, defaultReducePct = defaultReducePct, shroudReducePct = shroudReducePct, turretReducePct = turretReducePct, gunReducePct = gunReducePct, windowReducePct = windowReducePct, railingReducePct = railingReducePct, chainReducePct = chainReducePct, deckReducePct = deckReducePct, secondariesReducePct = secondariesReducePct, defaultTwoSided = defaultTwoSided, shroudTwoSided = shroudTwoSided, railingTwoSided = railingTwoSided, chainTwoSided = chainTwoSided, turretTwoSided = turretTwoSided, windowTwoSided = windowTwoSided, structureTwoSided = structureTwoSided, bodyTwoSided = bodyTwoSided, deckTwoSided = deckTwoSided, detailTwoSided = detailTwoSided, gunTwoSided = gunTwoSided, secondariesTwoSided = secondariesTwoSided, sailFoldIdle = sailFoldIdle, sailFoldFrames = sailFoldFrames, sailFoldAngleDeg = sailFoldAngleDeg, sailFoldReverse = sailFoldReverse, sailFoldSag = sailFoldSag, flagFoldOn = flagFoldOn, flagFoldDeg = flagFoldDeg, flagFoldFrames = flagFoldFrames, srcFile2 = srcFile2, model2Off = model2Off, model2Rot = model2Rot, model2Scale = 1f, model2ScaleXYZ = model2Scale, model1Bright = model1Bright, model2Bright = model2Bright, tailAxisChoice = tailAxisChoice, tailYawAdj = tailYawAdj, tailPitchAdj = tailPitchAdj, modelRot = modelRot, waveEnabled = waveEnabled,
         trailSpreadDeg = trailSpreadDeg, trailFrames = trailFrames, gunPivot = gunPivot, gunDeployElev = gunDeployElev, recoilDist = recoilDist, recoilFrames = recoilFrames, recoilLead = recoilLead,
         rockDegrees = rockDegrees, rockFrames = rockFrames, rockAxisChoice = rockAxisChoice, rockHeading = rockHeading,
         rockPitchDeg = rockPitchDeg, rockRollCycles = rockRollCycles, rockPitchCycles = rockPitchCycles, rockPitchPhase = rockPitchPhase,
@@ -2952,7 +2980,7 @@ public class VehicleLabWindow : EditorWindow
             // rock and vice-versa — no leak between models). off/zero is the safe neutral for a pre-2026-08-01 recipe;
             // the counted fields guard against a missing-key 0 the way treadAdvCells does.
             generateRoute = BlenderVehicleRigInProcess.NormalizeRoute(r.generateRoute);
-            modelRot = r.modelRot; tracksStatic = r.tracksStatic; treadMode = r.treadMode == 1 ? 1 : 0; treadFollowWheels = r.treadFollowWheels || (r.treadMode != 1 && !json.Contains("\"treadFollowWheels\"")) /* a conveyor recipe from before the box has no rigid-links pace to keep: switched to Rigid links it takes the wheels' (the Bradley crawled through a 1,584-frame circuit first, 2026-12-08); the tag is only sent with Rigid links, so its arguments are what they were */; wheelCentre = r.wheelCentre == 1 ? 1 : 0; spinEnabled = r.spinEnabled; doubleSided = r.doubleSided; fixInsideOut = r.fixInsideOut;
+            modelRot = r.modelRot; tracksStatic = r.tracksStatic; treadMode = r.treadMode == 1 ? 1 : 0; treadFollowWheels = r.treadFollowWheels || (r.treadMode != 1 && !json.Contains("\"treadFollowWheels\"")) /* a conveyor recipe from before the box has no rigid-links pace to keep: switched to Rigid links it takes the wheels' (the Bradley crawled through a 1,584-frame circuit first, 2026-12-08); the tag is only sent with Rigid links, so its arguments are what they were */; wheelCentre = r.wheelCentre == 1 ? 1 : 0; wheelGroup = r.wheelGroup == 1 ? 1 : 0; spinEnabled = r.spinEnabled; doubleSided = r.doubleSided; fixInsideOut = r.fixInsideOut;
             // MEASURED (review finding 10, Unity 2021.3.1f1 batch probe 2026-09-07): JsonUtility.FromJson DOES
             // run field initializers — a key absent from an old recipe keeps the DTO initializer, which is that
             // field's live default by construction. The Has() ternaries that duplicated each default here were
@@ -3512,6 +3540,7 @@ public class VehicleLabWindow : EditorWindow
         // where a "the rig looks wrong" question does NOT get answered. They are the lines most worth reading.
         string muzzle = string.Join("\n", stdout.Split('\n')
             .Where(l => l.Contains("VEHICLE MUZZLE") || l.Contains("VEHICLE CRADLE") || l.Contains("VEHICLE wheel centre:")   // where Wheel centre = Surface centroid put each bone
+                     || l.Contains("VEHICLE wheel grouping:")   // Wheel parts = Every part its own wheel: how many wheels that made
                      || l.Contains("*** WARNING") || l.Contains("DEPLOY gun: SKIPPED"))
             .Select(l => l.Trim()));
         // Native availability is reported separately from the selected route; managed runs must not claim C++ kernels.
@@ -3555,7 +3584,7 @@ public class VehicleLabWindow : EditorWindow
     VehicleRigArgs RigArgsFromFields(bool fast, string outGlbPath, string previewFbx, Dictionary<string, string> namesFiles, string partTxFile, string twoSidedFile) => new VehicleRigArgs
     {
         fast = fast, srcFile = srcFile, outGlb = outGlbPath, previewFbx = previewFbx, frames = frames, axisChoice = axisChoice, minVerts = minVerts, degrees = degrees,
-        treadAdvCells = treadAdvCells, treadCellsPerLink = treadCellsPerLink, tracksStatic = tracksStatic, treadMode = treadMode, treadFollowWheels = treadFollowWheels, wheelCentre = wheelCentre, spinEnabled = spinEnabled,
+        treadAdvCells = treadAdvCells, treadCellsPerLink = treadCellsPerLink, tracksStatic = tracksStatic, treadMode = treadMode, treadFollowWheels = treadFollowWheels, wheelCentre = wheelCentre, wheelGroup = wheelGroup, spinEnabled = spinEnabled,
         waveEnabled = waveEnabled, rockDegrees = rockDegrees, rockFrames = rockFrames, rockAxisChoice = rockAxisChoice, rockHeading = rockHeading, rockPitchDeg = rockPitchDeg,
         rockPitchCycles = rockPitchCycles, rockRollCycles = rockRollCycles, rockPitchPhase = rockPitchPhase, modelRotX = modelRot.x, modelRotY = modelRot.y, modelRotZ = modelRot.z,
         tailAxisChoice = tailAxisChoice, tailYawAdj = tailYawAdj, tailPitchAdj = tailPitchAdj, trailSpreadDeg = trailSpreadDeg, trailFrames = trailFrames,

@@ -278,6 +278,35 @@ public class GlbReaderTests
     }
 
     [Fact]
+    public void Index_accessor_extras_round_trip_with_the_primitives_that_use_them()
+    {
+        var f = new Fixture();
+        int positions = f.FloatAccessor(new float[] { 0, 0, 0, 1, 0, 0, 0, 1, 0 }, "VEC3", 3);
+        int indices = f.Accessor(f.View(new byte[] { 0, 0, 1, 0, 2, 0 }), 0, 5123, "SCALAR", 3);
+        const string notes = "{\"hafSplitWeldCells\":[0.125,0.25,0.5],\"hafMirroredWindingCorrected\":true}";
+        f.Accessors[indices]["extras"] = JObject.Parse(notes);
+        JObject Primitive() => new JObject { ["attributes"] = new JObject { ["POSITION"] = positions }, ["indices"] = indices };
+        f.Root["meshes"] = new JArray { new JObject { ["primitives"] = new JArray { Primitive(), Primitive(), Primitive() } } };
+        var original = GlbReader.Read(f.Glb());
+        var primitives = original.Meshes[0].Primitives;
+        Assert.All(primitives, p => Assert.Equal(notes, p.IndexExtrasJson));
+        Assert.Same(primitives[0].Indices, primitives[1].Indices);
+
+        // Equal metadata can share an accessor. Different metadata must stay attached to its own primitive.
+        primitives[2].IndexExtrasJson = "null";
+        byte[] output = GlbWriter.Write(original);
+        var roundTrip = GlbReader.Read(output);
+        var again = roundTrip.Meshes[0].Primitives;
+        Assert.Same(again[0].Indices, again[1].Indices);
+        Assert.NotSame(again[0].Indices, again[2].Indices);
+        Assert.Null(HafModelDiff.FirstDifference(original, roundTrip));
+        Assert.Equal(output, GlbWriter.Write(roundTrip));
+
+        again[0].IndexExtrasJson = null;
+        Assert.Contains("index accessor extras", HafModelDiff.FirstDifference(original, roundTrip));
+    }
+
+    [Fact]
     public void Cameras_are_carried_verbatim_with_the_node_that_holds_each()
     {
         // review of PR #112: a round trip dropped them without a word (the Khronos Duck has one), and Blender names an object after each

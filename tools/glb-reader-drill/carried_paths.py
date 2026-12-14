@@ -2,7 +2,7 @@
 at a path the model CARRIES (review of PR #110):
 the reader does not model what lives elsewhere, so the writer would drop it without a word, and the writer drill's
 field compare - reader against reader - cannot see that. This reads the files' JSON directly and names the first
-object at a path the model does not carry.
+object at a path the model does not carry. Accessor extras travel with the primitives that reference them as indices.
 
     python carried_paths.py <file.glb or .gltf>...      ->  CARRIED <n files> <k objects>   |   FAIL <file> <path>
 """
@@ -38,26 +38,36 @@ def read_json(path):
         return json.loads(fh.read().decode("utf-8"))
 
 
-def walk(node, path, found, bad):
+def index_accessors(doc):
+    return {
+        primitive["indices"]
+        for mesh in doc.get("meshes", ())
+        for primitive in mesh.get("primitives", ())
+        if type(primitive.get("indices")) is int
+    }
+
+
+def walk(node, path, found, bad, index_refs, index_accessor=False):
     if isinstance(node, dict):
         for k, v in node.items():
             p = path + "." + k if path else k
             if k == "extras" or (k == "extensions" and isinstance(v, dict) and v):   # an empty extensions object carries nothing; an extras of any shape is data
                 found.append(p)
-                if carried(p):
+                if carried(p) or (index_accessor and k == "extras"):
                     continue          # verbatim from here down: an extras nested inside it travels with it
                 bad.append(p)
-            walk(v, p, found, bad)
+            walk(v, p, found, bad, index_refs)
     elif isinstance(node, list):
-        for v in node:
-            walk(v, path + "[]", found, bad)
+        for i, v in enumerate(node):
+            walk(v, path + "[]", found, bad, index_refs, path == "accessors" and i in index_refs)
 
 
 def main(files):
     total = 0
     for f in files:
         found, bad = [], []
-        walk(read_json(f), "", found, bad)
+        doc = read_json(f)
+        walk(doc, "", found, bad, index_accessors(doc))
         total += len(found)
         if bad:
             print(f"FAIL\t{f}\t{bad[0]} (and {len(bad) - 1} more)" if len(bad) > 1 else f"FAIL\t{f}\t{bad[0]}")

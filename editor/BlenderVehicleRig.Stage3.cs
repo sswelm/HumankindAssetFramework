@@ -3,7 +3,10 @@
 //   - wheel clustering: per wheel name (find: a missing one is the script's exit) the part's world box (world_bbox: the local
 //     bound_box corners through matrix_world, mathutils float32); sorted by the largest extent, biggest first (a stable sort);
 //     a part joins the first cluster whose anchor centre lies within 0.75 of the anchor's largest extent (Vector.length: the
-//     float32 products summed in double, the last component first), else it anchors a new one;
+//     float32 products summed in double, the last component first), else it anchors a new one; under the tagged argument
+//     wheelgroup=part (2026-12-14, a battering ram's two axles, each fused with both its wheels) no part joins another's
+//     hub: every part its own wheel (a name listed twice is still one), and the script's line says how many; under that tag
+//     with the axle forced a part's diameter (m) is its largest extent ACROSS the axle, not its largest extent of all;
 //   - the armature: VehicleRig (object and datablock, names made unique), the Root bone (0,0,0)-(0,0.25,0), under the wave
 //     rock a RootHull bone (0,0,0)-(0,0.2,0) beneath it carrying the body; one Wheel_%02d bone per cluster at the anchor's
 //     centre, its tail along the axle (axle_axis: X/Y/Z forced, else the anchor's thinnest extent, the first on a tie) by
@@ -97,22 +100,43 @@ public static partial class BlenderVehicleRig
         {
             var o = Find(wn); if (o == null) return;
             WorldBbox(o, out var c, out var sz);
-            wheelInfo.Add((MaxOf(sz), c, sz, wn));
+            // the wheel's diameter: its largest extent - under wheelgroup=part with a forced axle, its largest extent ACROSS that axle
+            int along = a.WheelGroupPart ? (a.AxisArg == "X" ? 0 : a.AxisArg == "Y" ? 1 : a.AxisArg == "Z" ? 2 : -1) : -1;
+            double m = MaxOf(sz);
+            if (along >= 0)
+            {
+                int i0 = along == 0 ? 1 : 0, i1 = along == 2 ? 1 : 2; double all = m; m = sz[i0]; if (sz[i1] > m) m = sz[i1];   // max() over the two: the first on a tie
+                if (m != all) Note(s, "a wheel's diameter across the forced axle, smaller than its largest extent (wheelgroup=part)");
+            }
+            wheelInfo.Add((m, c, sz, wn));
         }
         wheelInfo = wheelInfo.Select((w, i) => (w, i)).OrderBy(x => -x.w.m).ThenBy(x => x.i).Select(x => x.w).ToList();   // list.sort(key=-m): stable
         var clusters = new List<(double m, float[] c, float[] sz, List<string> names, float[] axle, bool rotor, bool tail)>();
         foreach (var (m, c, sz, wn) in wheelInfo)
         {
             int home = -1;
-            for (int k = 0; k < clusters.Count; k++)
+            if (a.WheelGroupPart)
             {
-                var d = new[] { (float)(c[0] - clusters[k].c[0]), (float)(c[1] - clusters[k].c[1]), (float)(c[2] - clusters[k].c[2]) };
-                if (VecLength(d) <= 0.75 * clusters[k].m) { home = k; break; }
+                // wheelgroup=part: no part joins another's hub (a name listed twice is still one part, one wheel)
+                for (int k = 0; k < clusters.Count; k++) if (clusters[k].names[0] == wn) { home = k; break; }
+            }
+            else
+            {
+                for (int k = 0; k < clusters.Count; k++)
+                {
+                    var d = new[] { (float)(c[0] - clusters[k].c[0]), (float)(c[1] - clusters[k].c[1]), (float)(c[2] - clusters[k].c[2]) };
+                    if (VecLength(d) <= 0.75 * clusters[k].m) { home = k; break; }
+                }
             }
             if (home < 0) clusters.Add((m, c, sz, new List<string> { wn }, null, false, false));
             else clusters[home].names.Add(wn);
         }
         if (clusters.Count > 0) Note(s, "wheel clusters");
+        if (a.WheelGroupPart && clusters.Count > 0)
+        {
+            s.Logs3.Add("VEHICLE wheel grouping: every part its own wheel - " + clusters.Count.ToString(CultureInfo.InvariantCulture) + " wheel(s)");
+            Note(s, "every wheel part its own wheel (wheelgroup=part)");
+        }
         // the Secondary wheels (vehicle_rig.py cl["offtrack"], 2026-12-06): a wheel made of secwheels= parts alone carries no tread
         var offTrack = new HashSet<int>();
         if (a.Names.TryGetValue("secwheels", out var secWheels) && secWheels.Count > 0)
@@ -253,7 +277,7 @@ public static partial class BlenderVehicleRig
         {
             var cl = clusters[i];
             var ax = cl.axle ?? AxleAxis(a.AxisArg, cl.sz); wheelAxes.Add((float[])ax.Clone());   // a rotor carries its axle; a wheel infers it
-            double q = cl.m * 0.25; float len = (float)(q > 0.05 ? q : 0.05);   // max(0.05, max(s) * 0.25) into the float multiply (Python: 0.05 on a NaN)
+            double q = MaxOf(cl.sz) * 0.25; float len = (float)(q > 0.05 ? q : 0.05);   // max(0.05, max(s) * 0.25) into the float multiply (Python: 0.05 on a NaN)
             float[] t; float tailRoll = 0f; float[] pivot = cl.c;
             if (cl.rotor && cl.tail)
             {

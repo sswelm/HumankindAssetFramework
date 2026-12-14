@@ -386,6 +386,7 @@ parity_step run_bg "vehicle probe drill (the Lab's probe in C#: every source pro
 push_step run_lane "vehicle probe comparator tests (diagnostic rows must be complete)" python "$ROOT/Tests/test_compare_vehicle_probe.py"
 push_step run_bg "native kernels drill (the probe's C++ kernels: hafkernels.dll equal to a fresh build of native/, and every output hash on every recipe source equal to the managed twins'; SKIP without g++)" bash "$ROOT/tools/native_kernels_drill.sh"
 push_step run_lane "vehicle probe jobs tests (the recipes' arguments as the Lab formats them)" python "$ROOT/Tests/test_probe_jobs.py"
+push_step run_lane "carried paths tests (index accessor extras are carried; unsupported source metadata fails)" python "$ROOT/Tests/test_carried_paths.py"
 parity_step run_bg "mesh layout drill (Blender's vertex and edge order in C#: a sample's edge lists equal to Blender's own)" bash "$ROOT/tools/decimate_drill.sh"
 parity_step run_bg "prep drill (the reduce plus the glTF exporter's mesh layout in C#: a sample equal to what Blender's prep_model.py wrote)" bash "$ROOT/tools/prep_drill.sh"
 parity_step run_bg "FBX model drill (the FBX path into the Factory in C#: every static FBX source and fixture read as Blender's FBX importer reads it and laid out as its glTF exporter writes it - nodes, transforms, meshes, names, bit for bit; the rest left to Blender by name; SKIP without Blender)" bash "$ROOT/tools/fbx_model_drill.sh"

@@ -99,6 +99,22 @@ Stage 3 (step (d), part d1: the frame every rig shares):
   fx_r_wheel_centre_x the screw with the axle forced to X: the pivot keeps the box centre along X, the centroid across it
   fx_r_wheel_centre_z the same with the axle forced to Z (review 2026-11-23: no fixture had a Z axle under the tag)
   fx_r_wheel_centre_flat a wheel of one zero-area triangle: the WARNING, the box centre kept
+  fx_r_wheel_group   wheelgroup=part (2026-12-14, a battering ram): two axles, each one part with both its wheels - 1.8 long, 0.52
+                     across, 1.0 apart, so the 0.75 rule puts them on ONE hub -, the axle forced to X: a wheel each; the rear
+                     axle LISTED TWICE (still one wheel); a tire with a bolt in its reach (apart under the tag: the trade)
+  fx_r_wheel_group_off the same model without the tag: the axles on one hub, the bolt on its tire's, no wheel grouping line
+  fx_r_wheel_group_auto the tag with the axle on AUTO (an axle part is thinnest ACROSS its axle: the first of the tied Y and Z);
+                     every part's diameter its largest extent, as without the tag
+  fx_r_wheel_group_len the tag, the axle forced to X, the front axle only 1.2 long: both axles carry 0.52 wheels, so under the
+                     tag their diameters are equal (across X) and they turn alike; the tire (1.0) is the largest wheel
+  fx_r_wheel_group_centre the tag beside wheelcentre=area and a Secondary wheel (the bolt): each part its own cluster, the
+                     centroid per part, the bolt a wheel of its own that would carry no tread
+  fx_r_wheel_group_z the tag with the axle forced to Z: a post standing 2.0 tall and 0.3 across beside a disc 0.5 across - across Z
+                     the disc is the larger wheel and takes Wheel_00
+  fx_links_wheel_group the tag on RIGID LINKS at the wheels' pace, the axle forced (Y): a return roller per side 0.4 long along
+                     its axle and 0.24 across
+  fx_r_tracks_wheel_group the tag on LIVE TRACKS with the axle forced (Y) and Secondary wheels: every lug a wheel of its own
+                     (0.1 across its axle, 0.25 along it), the tail and steering wheels off the tread
   fx_r_tracks_centre, fx_r_tracks_hybrid_centre, fx_links_centre  wheelcentre=area on LIVE TRACKS (the nine carriers, the
                      conveyor's link bones, rigid links): the wheels the wrap bones copy each carry an off-centre shard in
                      their cluster, so the bone leaves its anchor's box centre - the wrap bones copy the wheel bones, the
@@ -666,7 +682,8 @@ def rigid_tread_fixtures(out, models):
                         ("fx_links_full", 120), ("fx_links_fallback", 108), ("fx_r_tracks_hybrid", 0),
                         ("fx_r_tracks_hybrid_centre", 0), ("fx_links_centre", 0), ("fx_links_tail", 0),
                         ("fx_links_pace", 0), ("fx_links_roller", 0), ("fx_r_tracks_hybrid_roller", 0),
-                        ("fx_links_pace_rock", 0), ("fx_links_road_short", 0), ("fx_links_pace_asymmetric", 0)):
+                        ("fx_links_pace_rock", 0), ("fx_links_road_short", 0), ("fx_links_pace_asymmetric", 0),
+                        ("fx_links_wheel_group", 0)):
         centre = key.endswith("_centre")   # wheelcentre=area on live tracks: each wheel gets an off-centre shard in its cluster
         asymmetric = key == "fx_links_pace_asymmetric"
         r = Rig(); ma = r.material("Steel")
@@ -702,6 +719,13 @@ def rigid_tread_fixtures(out, models):
             for i, side in enumerate((-1.1, 1.1)):
                 rpos = [(.12 * math.cos(2 * math.pi * j / 32), .8 + .12 * math.sin(2 * math.pi * j / 32), side + w)
                         for w in (-.1, .1) for j in range(32)]
+                r.node("Roller%d" % i, mesh=raw_mesh(r, "Roller%d" % i, ma, rpos, idx)); parts.append(("Roller%d" % i, 1, {}))
+        if key == "fx_links_wheel_group":
+            # wheelgroup=part on rigid links (2026-12-14): the roller of fx_links_roller made 0.4 long along its axle (0.24 across) -
+            # under the tag with the axle forced its diameter is 0.24, by its largest extent 0.4
+            for i, side in enumerate((-1.1, 1.1)):
+                rpos = [(.12 * math.cos(2 * math.pi * j / 32), .8 + .12 * math.sin(2 * math.pi * j / 32), side + w)
+                        for w in (-.2, .2) for j in range(32)]
                 r.node("Roller%d" % i, mesh=raw_mesh(r, "Roller%d" % i, ma, rpos, idx)); parts.append(("Roller%d" % i, 1, {}))
         if key == "fx_links_road_short":
             # a small wheel per side under the track's centre (0.6) whose rim (0.35) stays above the band (0.05): the belt does not
@@ -766,6 +790,10 @@ def rigid_tread_fixtures(out, models):
             continue
         if key == "fx_links_road_short":
             recipe(out, key, r.write(models, key), parts, treadMode=1, frames=4, treadFollowWheels=True)
+            continue
+        if key == "fx_links_wheel_group":
+            # a job of the stage comparison only: the tag, the axle forced to Y, the wheels' pace
+            recipe(out, key, r.write(models, key), parts, treadMode=1, frames=4, treadFollowWheels=True, wheelGroup=1, axisChoice=2)
             continue
         if key in ("fx_links_pace", "fx_links_pace_asymmetric"):
             # rigid links at the wheels' pace (treadpace=wheels): a job of the stage comparison only
@@ -1256,6 +1284,45 @@ def main(out):
     r.node("Line", mesh=raw_mesh(r, "Line", ma, [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (2.0, 0.0, 0.0)], [0, 1, 2]), translation=[4.0, 0.0, 0.0])
     r.node("Hull", mesh=r.mesh("Hull", at=(-1.0, -1.0, -1.0), size=2.0, material=ma))
     recipe(out, "fx_r_wheel_centre_flat", r.write(models, "fx_r_wheel_centre_flat"), [("Line", 1, {}), ("Hull", 0, {})], wheelCentre=1)
+    # fx_r_wheel_group (2026-12-14, a battering ram whose front wheels orbited its rear axle): wheelgroup=part. Two axles, each ONE
+    # part with both its wheels: 1.8 (the rear 1.81, so it sorts first) long across the vehicle, 0.52 thick, their centres 1.0
+    # apart - inside 0.75 of the rear's largest extent, so by distance both go to one hub. Under the tag each is its own wheel.
+    # The rear axle is listed TWICE (one part, one wheel); a tire far off has a bolt in its reach, which the tag sets apart
+    # as a wheel of its own (the trade the setting names). _off is the same model without the tag; _auto leaves the axle on AUTO.
+    def axle_model(key, front=1.8):
+        r = Rig(); ma = r.material("Paint", (0.5, 0.5, 0.5))
+        r.node("Rear", mesh=r.mesh("Rear", at=(-0.5, -0.5, -0.5), material=ma), translation=[0.0, 0.26, 0.5], scale=[1.81, 0.52, 0.52])
+        r.node("Front", mesh=r.mesh("Front", at=(-0.5, -0.5, -0.5), material=ma), translation=[0.0, 0.26, -0.5], scale=[front, 0.52, 0.52])
+        r.node("Tire", mesh=r.mesh("Tire", at=(-0.5, -0.5, -0.5), material=ma), translation=[6.0, 0.5, 0.0], scale=[0.2, 1.0, 1.0])
+        r.node("Bolt", mesh=r.mesh("Bolt", at=(-0.5, -0.5, -0.5), material=ma), translation=[6.15, 0.8, 0.0], scale=[0.1, 0.1, 0.1])
+        r.node("Hull", mesh=r.mesh("Hull", at=(-0.5, -0.5, -0.5), material=ma), translation=[0.0, 1.0, 0.0], scale=[1.2, 0.8, 2.0])
+        return r.write(models, key)
+    axle_parts = [("Rear", 1, {}), ("Front", 1, {}), ("Rear", 1, {}), ("Tire", 1, {}), ("Bolt", 1, {}), ("Hull", 0, {})]
+    # Include the probe boxes in Blender axes for the window's Verify check.
+    def probe_box(center, size):
+        return {"center": dict(zip("xyz", center)), "size": dict(zip("xyz", size))}
+    probe_boxes = {
+        "Rear": probe_box((0.0, -0.5, 0.26), (1.81, 0.52, 0.52)),
+        "Front": probe_box((0.0, 0.5, 0.26), (1.8, 0.52, 0.52)),
+        "Tire": probe_box((6.0, 0.0, 0.5), (0.2, 1.0, 1.0)),
+        "Bolt": probe_box((6.15, 0.0, 0.8), (0.1, 0.1, 0.1)),
+    }
+    probed_axle_parts = [(name, role, probe_boxes.get(name, extra)) for name, role, extra in axle_parts]
+    recipe(out, "fx_r_wheel_group", axle_model("fx_r_wheel_group"), probed_axle_parts, wheelGroup=1, axisChoice=1)
+    recipe(out, "fx_r_wheel_group_off", axle_model("fx_r_wheel_group_off"), probed_axle_parts, axisChoice=1)
+    recipe(out, "fx_r_wheel_group_auto", axle_model("fx_r_wheel_group_auto"), axle_parts, wheelGroup=1)
+    # _len: the front axle 1.2 long. Under the tag with the axle forced a wheel's diameter is read ACROSS the axle: both axles 0.52.
+    recipe(out, "fx_r_wheel_group_len", axle_model("fx_r_wheel_group_len", front=1.2), axle_parts, wheelGroup=1, axisChoice=1)
+    # _z: the axle forced to Z (glTF's Y, up). A post 2.0 tall and 0.3 across and a disc 0.4 tall and 0.5 across: by the largest
+    # extent the post sorts first; across Z the disc is the larger wheel.
+    r = Rig(); ma = r.material("Paint", (0.5, 0.5, 0.5))
+    r.node("Post", mesh=r.mesh("Post", at=(-0.5, -0.5, -0.5), material=ma), translation=[-3.0, 1.0, 0.0], scale=[0.3, 2.0, 0.3])
+    r.node("Disc", mesh=r.mesh("Disc", at=(-0.5, -0.5, -0.5), material=ma), translation=[3.0, 0.2, 0.0], scale=[0.5, 0.4, 0.5])
+    r.node("Hull", mesh=r.mesh("Hull", at=(-0.5, -0.5, -0.5), material=ma), translation=[0.0, 1.0, 0.0], scale=[1.2, 0.8, 2.0])
+    recipe(out, "fx_r_wheel_group_z", r.write(models, "fx_r_wheel_group_z"), [("Post", 1, {}), ("Disc", 1, {}), ("Hull", 0, {})], wheelGroup=1, axisChoice=3)
+    # _centre: the tag beside wheelcentre=area, the bolt a Secondary wheel (29)
+    recipe(out, "fx_r_wheel_group_centre", axle_model("fx_r_wheel_group_centre"),
+           [("Rear", 1, {}), ("Front", 1, {}), ("Tire", 1, {}), ("Bolt", 29, {}), ("Hull", 0, {})], wheelGroup=1, wheelCentre=1, axisChoice=1)
     # fx_r_many: 101 wheels far apart - 101 clusters, the last bone Wheel_100 (the %02d field widens); the first only 0.1 wide (its bone
     # takes the 0.05 floor; sorted last, it is Wheel_100); the other 100 tie on size (the stable sort keeps their list order)
     r = Rig(); ma = r.material("Paint", (0.5, 0.5, 0.5))
@@ -1474,6 +1541,7 @@ def main(out):
     # the wheel centre on a TRACKED vehicle (2026-11-23): the tread's wrap bones copy the sprocket's, the idler's and the road
     # wheels' bones, which no longer sit at the clusters' box centres - every reader of a wheel bone against a cluster centre shows
     tracked_roads(out, models, key="fx_r_tracks_centre", lugs=True, wheelCentre=1)
+    tracked_roads(out, models, key="fx_r_tracks_wheel_group", lugs=True, tail=True, wheelGroup=1, axisChoice=2)
     # the Secondary wheel role (2026-12-06, the Mk I heavy tank's tail wheels, a half-track's front wheels): marked wheels beside the
     # track spin as wheels and are never its sprocket, idler, road or return wheels
     tracked_roads(out, models, key="fx_r_tracks_tail", tail=True)

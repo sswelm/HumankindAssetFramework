@@ -479,7 +479,9 @@ public static class GlbReader
                 if (attrs["JOINTS_2"] != null || attrs["WEIGHTS_2"] != null) throw new InvalidDataException($"{where} has more than eight influences per vertex (JOINTS_2), which this reader does not carry - refused rather than dropped");
                 if (pr["indices"] != null)
                 {
-                    p.Indices = acc.Ints(pr.Value<int>("indices"), where + " indices");
+                    int indexAccessor = pr.Value<int>("indices");
+                    p.Indices = acc.Ints(indexAccessor, where + " indices");
+                    p.IndexExtrasJson = acc.ExtrasOf(indexAccessor);
                     foreach (int i in p.Indices) if (i < 0 || i >= p.VertexCount) throw new InvalidDataException($"{where}: index {i} is outside its {p.VertexCount} vertices");
                 }
                 p.MorphTargets = (pr["targets"] as JArray)?.Count ?? 0;
@@ -681,6 +683,7 @@ public static class GlbReader
         }
 
         public string TypeOf(int accessorIndex) => Resolve(accessorIndex).Type;
+        public string ExtrasOf(int accessorIndex) => Extras(accessors[accessorIndex]);
 
         Layout Resolve(int index)
         {

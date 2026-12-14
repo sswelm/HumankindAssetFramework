@@ -208,6 +208,39 @@ public class VehicleRigArgsTests
         Assert.Equal(expected == 1, VehicleRigArgLine.RigArgv(WithNames(r.args)).Any(v => v.value == "wheelcentre=area"));
     }
 
+    /// <summary>The wheel grouping travels as a tagged argument, and only when every part is its own wheel: every recipe before
+    /// 2026-12-14 gives the argument line it always gave.</summary>
+    [Fact]
+    public void Every_part_its_own_wheel_is_a_tag_of_its_own()
+    {
+        var a = Sample();
+        var byDistance = VehicleRigArgLine.RigArgv(a);
+        Assert.DoesNotContain(byDistance, v => v.value.StartsWith("wheelgroup=", StringComparison.Ordinal));
+        a.wheelGroup = 1;
+        var perPart = VehicleRigArgLine.RigArgv(a);
+        Assert.Equal(("wheelgroup=part", true), Assert.Single(perPart.Where(v => v.value.StartsWith("wheelgroup=", StringComparison.Ordinal))));
+        Assert.Equal(byDistance.Select(v => v.value).ToList(), perPart.Select(v => v.value).Where(v => v != "wheelgroup=part").ToList());   // the tag is the only difference
+        Assert.Contains("\"wheelgroup=part\"", VehicleRigArgLine.RigArgLine(a));                                                           // one quoted token, like every tagged argument
+        a.spinEnabled = false; Assert.Contains(VehicleRigArgLine.RigArgv(a), v => v.value == "wheelgroup=part");                           // which parts share a bone does not depend on the spin
+        a.wheelCentre = 1; var both = VehicleRigArgLine.RigArgv(a).Select(v => v.value).ToList();
+        Assert.Contains("wheelcentre=area", both); Assert.Contains("wheelgroup=part", both);                                               // beside the wheel centre, neither replaces the other
+        a.fast = true; Assert.DoesNotContain(VehicleRigArgLine.RigArgv(a), v => v.value.StartsWith("wheelgroup=", StringComparison.Ordinal));      // the fast path groups no wheel part
+        a.fast = false; a.wheelGroup = 2; Assert.DoesNotContain(VehicleRigArgLine.RigArgv(a), v => v.value.StartsWith("wheelgroup=", StringComparison.Ordinal));   // an unknown kind sends nothing
+    }
+
+    [Theory]
+    [InlineData("", 0)]
+    [InlineData(",\"wheelGroup\":0", 0)]
+    [InlineData(",\"wheelGroup\":1", 1)]
+    [InlineData(",\"wheelGroup\":7", 0)]      // an unknown kind is the grouping by distance, never a guess
+    [InlineData(",\"wheelGroup\":null", 0)]
+    public void A_recipe_names_the_wheel_grouping_or_means_by_distance(string field, int expected)
+    {
+        var r = VehicleRigArgLine.RigArgsFromRecipe("{\"srcFile\":\"D:/m/a.glb\",\"outGlb\":\"D:/m/a_Spin.glb\",\"frames\":15,\"axisChoice\":0,\"minVerts\":1,\"degrees\":60.0" + field + ",\"parts\":[{\"name\":\"P\",\"verts\":8,\"role\":1}]}");
+        Assert.Equal(expected, r.args.wheelGroup);
+        Assert.Equal(expected == 1, VehicleRigArgLine.RigArgv(WithNames(r.args)).Any(v => v.value == "wheelgroup=part"));
+    }
+
     static VehicleRigArgs WithNames(VehicleRigArgs a) { foreach (var role in VehicleRigArgLine.NamesRoles) a.namesFiles[role] = "C:/p/a_" + role + ".txt"; return a; }
 
     [Fact]

@@ -1216,6 +1216,20 @@ tread_follow_wheels = tread_links and any(a.strip() == "treadpace=wheels" for a 
 # The centroid is per CLUSTER and the clustering is unchanged: a propeller cut into separate blades is one wheel per
 # blade (the biggest part anchors, the other blades' boxes lie outside its reach) - fuse it into one part first.
 wheel_centre_area = any(a.strip() == "wheelcentre=area" for a in argv)
+# WHEEL GROUPING (tagged, 2026-12-14): "wheelgroup=part" = every part marked Wheel is a wheel of its own, on its own bone
+# at its own box centre (absent = the parts group by distance, as before). The grouping below takes a part into the
+# first hub whose anchor centre lies within 3/4 of the anchor's LARGEST extent - right for a wheel in shards, whose
+# largest extent is its diameter. A battering ram's two axles, each fused with both its wheels into one part, are 180
+# long and 52 across and stand closer together than 135: both went to ONE bone at the rear axle and the front pair
+# orbited it. A reach measured across the axle instead would part a saved recipe's screw, cut lengthwise into two halves
+# that must stay one wheel (0.006 across, their centres 0.0056 apart), so which parts are one wheel is a choice the
+# Lab's user makes, not a measurement. Such a part is long ALONG its axle, so AUTO (the thinnest extent) reads its axle
+# wrong: the axis is forced, and under the tag a forced axle also says what the wheel's DIAMETER is - the part's largest
+# extent ACROSS that axle, where it is the largest extent of all otherwise (cl["m"]: the order of the bones, the
+# rolling-contact radius, the tread's wheel geometry). Two axles of 180 and 150 with the same 52 wheels turn at the same
+# speed; read by their lengths the shorter turned 1.2 times as fast. On AUTO, and without the tag, every part reads as
+# before. Rotors keep their own grouping.
+wheel_group_part = any(a.strip() == "wheelgroup=part" for a in argv)
 # WAVE ROCK (argv[17] amplitude in degrees, argv[18] cycle length in frames; canoe finding 2026-07-31): a slow
 # idle sway for FLOATING units. Authored on a dedicated "Hull" bone (child of Root, carrying every part that
 # would otherwise skin to Root) so the engine's root anchor stays identity. Rotation-only by construction —
@@ -2002,20 +2016,29 @@ _lap("reduce")
 # thinnest extent the axle direction — and every member shard skins to that ONE bone, so spokes revolve
 # around the hub like spokes. (Off-center shards are safe to mark Wheel because of this.)
 wheel_info = []
+_wg_across = [i for i in range(3) if "XYZ"[i] != axis_arg] if (wheel_group_part and axis_arg in ("X", "Y", "Z")) else None
 for wn in wheel_names:
     c, s = world_bbox(find(wn))
-    wheel_info.append((max(s), c, s, wn))
+    # the wheel's diameter: its largest extent - under wheelgroup=part with a forced axle, its largest extent ACROSS that axle
+    wheel_info.append((max(s) if _wg_across is None else max(s[_i] for _i in _wg_across), c, s, wn))
 wheel_info.sort(key=lambda t: -t[0])   # biggest first, so anchors are tires, not bolts
 clusters = []
 for m, c, s, wn in wheel_info:
     home = None
-    for cl in clusters:
-        if (c - cl["c"]).length <= 0.75 * cl["m"]:   # within 3/4 of the anchor's diameter = same hub
-            home = cl; break
+    if wheel_group_part:   # wheelgroup=part: no part joins another's hub (a name listed twice is still one part, one wheel)
+        for cl in clusters:
+            if cl["names"][0] == wn:
+                home = cl; break
+    else:
+        for cl in clusters:
+            if (c - cl["c"]).length <= 0.75 * cl["m"]:   # within 3/4 of the anchor's diameter = same hub
+                home = cl; break
     if home is None:
         clusters.append({"m": m, "c": c, "s": s, "names": [wn]})
     else:
         home["names"].append(wn)
+if wheel_group_part and clusters:
+    print("VEHICLE wheel grouping: every part its own wheel - %d wheel(s)" % len(clusters))
 # a wheel made of Secondary wheel parts alone carries no tread (see secwheels= above); one shard of another role in its
 # cluster keeps it a tread's wheel
 if secwheel_names:

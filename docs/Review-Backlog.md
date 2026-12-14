@@ -1975,6 +1975,26 @@ dismissed.
 - **The fuse report file does not record the box itself**, only its lines: with the box ticked every group has one.
 - **The Workshop's bake row and gate fuse with the box off.** No golden was made with it on.
 
+## Vehicle Lab — a wheel's diameter is its part's largest extent, left open (2026-12-14)
+
+Found while fixing a battering ram whose two axle parts shared one wheel bone (the Wheel parts setting,
+`wheelgroup=part`). A HYPOTHESIS about what it costs; the reading itself is measured.
+
+- **What is measured.** `vehicle_rig.py` takes a wheel's diameter as the largest extent of its anchor part's box
+  (`cl["m"]`), and its C# port does the same. That is the diameter of a disc. For a part that is long ALONG its axle it
+  is the length. The Mark I recipes (`GB86_Mark_I_Male`, `GB86_Mark_I_Male_split_fused`; Axle axis forced to Y) hold
+  24 road rollers whose probe boxes are 0.04 x 0.23 x 0.03: 0.04 across, 0.23 along the axle. Their goldens print
+  `roadF 0.28/0.36 (r=0.11)` - half the roller's length, where half its thickness is 0.02.
+- **Where it is read.** The order of the wheel bones, the reach of the grouping by distance, the rolling-contact speed
+  (`degrees * largest / own`), a tread's sprocket, idler and road wheel radii, its wrap bands and its pace.
+- **What was changed, and what was not.** Under `wheelgroup=part` with the axle forced, the diameter is now the largest
+  extent ACROSS the axle. One saved recipe has that tag: the battering ram's own, saved the evening the setting was
+  written. On it the two wheel bones swap numbers (the axles' lengths are 180.31 and 180.01, their wheels 51.97 and
+  52.00) and neither version prints a scaled speed; it has no golden. Without the tag nothing changed: reading the
+  Mark I's rollers at 0.04 would move a tread that was tuned by eye, and whether it would look better is not known.
+- **Before acting:** rig the Mark I both ways and look at the tread at the road wheels; the roller radius may not
+  matter where the belt's path is fitted to the tread's own mesh.
+
 ## Model Factory — a reversed copy lying on a face, left open (2026-12-04)
 
 - **Why the game misdraws two faces in one place is not known.** Equal normals on the two did not help; a gap did.
