@@ -16,10 +16,10 @@ namespace HumankindAssetFramework
         // flag texel). One attempt per session; a model without one (guid all zero) costs two int tests.
         static void LoadFlagMask(ModelEntry e)
         {
-            if (e.tintMaskTried || (e.ma | e.mb | e.mc | e.md) == 0) return;
-            e.tintMaskTried = true;
-            e.tintMask = LoadAtlas(e.ma, e.mb, e.mc, e.md, e.resourceName + " flag mask");
-            if (e.tintMask != null) Plugin.Log.LogInfo($"[FlagTint] {e.resourceName}: flag mask {e.tintMask.width}x{e.tintMask.height} loaded - its flag takes the owner's first colour");
+            if (e.flagMaskTried || (e.ma | e.mb | e.mc | e.md) == 0) return;
+            e.flagMaskTried = true;
+            e.flagMaskTex = LoadAtlas(e.ma, e.mb, e.mc, e.md, e.resourceName + " flag mask");
+            if (e.flagMaskTex != null) Plugin.Log.LogInfo($"[FlagTint] {e.resourceName}: flag mask {e.flagMaskTex.width}x{e.flagMaskTex.height} loaded - its flag takes the owner's first colour");
             else Plugin.Log.LogWarning($"[FlagTint] {e.resourceName}: the registry names a flag mask but it did not load (bake newer than the mod build?) - the flag stays pale and untinted");
         }
 

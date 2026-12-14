@@ -10,6 +10,31 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Flag mask: the registry key's name was also a field's - every model's position would have read zero
+  (2026-12-14). Found by review after PR #372 merged, before it was live.** The Model Factory writes the flag mask's
+  guid as `tintMask` for EVERY model (zeros when it has none). The plugin kept the loaded mask texture in a public
+  field of the same name on its model entry, and its main registry parser binds a whitelisted key to a public field
+  of its name: an int array into a texture throws. Each model then fell to the regex fallback, which has no
+  `position` left to read (it was stripped for the main parser) and never reads `bakedUtc`. With the new editor and
+  the new plugin together, every position offset (the ships' waterlines among them) would have been zero.
+  - **Not live:** the editor checkout in use did not have the flag box yet, the pack had no `tintMask` key, and the
+    game's last log shows 65 models parsed by the main parser.
+  - **Fix:** the field is `flagMaskTex` (and `flagMaskTried`). `Tests/ParseModelsTests.cs` holds the key on the main
+    parser with a position and a bake date, for a guid and for zeros, and a pack without the key. Run against master
+    as merged, the test fails on the position (0 for -0.5). No runtime field may share a registry key's name.
+  - **Also:** the flag mask is loaded again right before a definition's flag state is read (the texture step can
+    leave its `try` before it reached the mask, and that state is read once); a static bake with the box ticked now
+    says in the log why nothing is tinted; the manual, the box's tooltip and the Vehicle Lab's Flag row say that the
+    Flag role STRIKES its parts while the unit moves, so the colour shows on a unit at rest unless Fold mode (angle
+    0) keeps the flag up.
+  - **Run in Unity:** `bash tools/flag_tint_unity_drill.sh` runs the bake step (`EmpireFlagBake.Apply`, as merged)
+    in a temporary Unity editor project, 20 checks: skinned meshes with a Flag bone (also a converted rig's
+    `b012_Flag`, and flag and hull in separate renderers), a real atlas texture made pale with its two texels of
+    gutter, the mask's values (full on the flag, zero elsewhere, nothing between; the one corner block whose filtered
+    footprint wraps onto the hull stays off), the mask saved as an asset and read back with its guid, a model with no
+    flag, a flag sharing its texels, UVs one tile up, and a hull face 600,000 tiles wide (returns at once, tints
+    nothing). By hand, not a gate step (it starts a Unity editor); it restores Unity Hub's recent-project list.
+    **Still not run: the Model Factory's own bake of a real model with the box ticked, and nothing in the game.**
 - **Flags in the owner's colour: a Model Factory box (2026-12-13). NOT yet seen in the game.** One ship model
   serves every empire, so its national flag was deleted in the Vehicle Lab. Now the flag can stay and take the first
   colour of the empire that owns the unit: at a glance the flag says whose ship it is.

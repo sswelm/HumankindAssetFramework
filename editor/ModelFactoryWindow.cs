@@ -1364,7 +1364,9 @@ public class ModelFactoryWindow : EditorWindow
             "Flag in the Vehicle Lab take the first colour of the empire that owns the unit, in the game. The bake turns the " +
             "flag pale in the atlas (its folds and a faint trace of its picture stay) and writes a small mask texture; the " +
             "preview here shows the pale flag, the colour comes in the game. Animated bakes only: it needs the rig's Flag bone. " +
-            "A flag that shares its texture area with other parts cannot be tinted alone; the bake log says so. Re-bake to apply."), cur.empireFlags);
+            "A flag that shares its texture area with other parts cannot be tinted alone; the bake log says so. The Flag role " +
+            "strikes its parts while the unit moves, so the colour shows on a unit at rest unless the Vehicle Lab's Fold mode " +
+            "(angle 0) keeps the flag up. Re-bake to apply."), cur.empireFlags);
         cur.bakeSurfaceDetail = EditorGUILayout.Toggle(new GUIContent("Bake surface detail",
             "Many models (most from Sketchfab) carry three maps besides their colour: ambient occlusion (dark in grooves and under " +
             "overlapping plates), a normal map (the relief of rivets, seams and plate edges) and a metal map. A viewer like Sketchfab " +

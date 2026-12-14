@@ -72,6 +72,34 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(0.25f, e.position.z);
         }
 
+        // THE FLAG MASK GUID (`tintMask`, written by the Model Factory for EVERY model, zeros when it has none). The key
+        // must not share its name with a field of ModelEntry: the generic deserialize would then try to put the int array
+        // INTO that field, throw, and send the whole pack to the regex fallback - which no longer has `position` (it was
+        // stripped for the Newtonsoft path) and never reads `bakedUtc`. PR #372 was merged with the loaded mask texture
+        // as a public field named `tintMask`; found by its review before the new editor had saved a pack. So this asserts
+        // the guid AND the two things only the Newtonsoft path delivers.
+        [Theory]
+        [InlineData("[11, -22, 33, -44]", 11, -22, 33, -44)]
+        [InlineData("[0, 0, 0, 0]", 0, 0, 0, 0)]   // what every model without a flag mask carries
+        public void ParseModels_ReadsTheFlagMaskGuid_OnTheNewtonsoftPath(string guid, int a, int b, int c, int d)
+        {
+            var e = Assert.Single(UniversalInject.ParseModels(
+                @"{ ""models"": [ { ""resourceName"": ""Flagged"", ""bakedUtc"": ""2026-12-13T10:00:00Z"", ""tintMask"": " + guid +
+                @", ""atlas"": [5, 6, 7, 8], ""position"": { ""x"": 0.0, ""y"": -0.5, ""z"": -0.28 } } ] }"));
+            Assert.Equal(new[] { a, b, c, d }, new[] { e.ma, e.mb, e.mc, e.md });
+            Assert.Equal(new[] { 5, 6, 7, 8 }, new[] { e.ta, e.tb, e.tc, e.td });
+            Assert.Equal(-0.5f, e.position.y);                     // lost on the regex fallback
+            Assert.Equal(-0.28f, e.position.z);
+            Assert.False(string.IsNullOrEmpty(e.bakedUtc));        // never read by the regex fallback: empty there. (Not compared as text: the JSON reader turns an ISO date string into a date and back)
+        }
+
+        [Fact]
+        public void ParseModels_APackWithoutTheFlagMaskKey_ReadsNoMask()
+        {
+            var e = Assert.Single(UniversalInject.ParseModels(@"{ ""models"": [ { ""resourceName"": ""Old"", ""atlas"": [5, 6, 7, 8] } ] }"));
+            Assert.Equal(0, e.ma | e.mb | e.mc | e.md);
+        }
+
         // A field omitted from the JSON falls to the SHARED HafModelSchema initializer (not a hand-listed parse default):
         // idleAltInterval -> 25f (the editor default), turretAxis -> -1. A present value still wins. Locks the generic
         // deserialize's default behavior to the one authoritative declaration.

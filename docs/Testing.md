@@ -451,6 +451,13 @@ runs), and it does not start the game. Planted (2026-12-11): twenty-nine faults,
 a version not followed after the window's own Save had no row until the plants were listed, and neither had a
 backup replaced by the second Save after a file with a wrong entry.
 
+**Flags in the owner's colour.** `bash tools/flag_tint_unity_drill.sh` runs the bake step (`EmpireFlagBake.Apply`) in a hidden
+temporary Unity editor: 20 checks on hand-built skinned meshes and atlases, through the mask's asset save and reload, with a
+face of absurd UVs that must not hang the bake. It is run by hand, not by the gate, and it restores Unity Hub's recent-project
+list afterwards. `Tests/ParseModelsTests.cs` holds the registry key `tintMask` on the plugin's main parser (a runtime field of
+the same name sends the whole pack to the regex fallback, which loses every position). Neither runs the Model Factory's bake
+of a real model or anything in the game.
+
 **F8 Units table (PR #297 review, 2026-11-19):** `UnitTableTests` covers adjustment-only retextures (desaturate,
 brightness and each tint channel) using the same rule as injection, including pending/in-use status and a baked-model
 control. Five cases failed on the original PR. Two window-result cases hold the returned title-bar position together

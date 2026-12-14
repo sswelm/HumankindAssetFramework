@@ -34,8 +34,12 @@ namespace HumankindAssetFramework
         public string bakedUtc = "";     // when the Factory last baked this entry (UTC, ISO 8601; "" = baked before 2026-11-19, when the registry began to keep it). Shown in the F8 unit table; nothing else reads it.
         public int sa, sb, sc, sd, ta, tb, tc, td;   // skeleton + atlas Amplitude guid components
         public int ma, mb, mc, md;                   // the baked FLAG MASK's Amplitude guid (registry `tintMask`; all 0 = none): the Model Factory's "Flags in the owner's colour"
-        public UnityEngine.Texture2D tintMask;       // that mask, loaded (a bundle asset: never Destroy it). null = this model tints nothing
-        public bool tintMaskTried;                   // one load attempt per session
+        // NOT named `tintMask`: that registry key is on the parser's whitelist, and the generic deserialize binds a whitelisted
+        // key to a public field of the same name - an int array into a Texture2D throws, for EVERY model (the Factory writes
+        // the key with zeros when there is no mask), and the pack falls to the regex fallback, which has no `position` left
+        // to read. Tests/ParseModelsTests.cs holds this. No runtime field may share a registry key's name.
+        public UnityEngine.Texture2D flagMaskTex;    // that mask, loaded (a bundle asset: never Destroy it). null = this model tints nothing
+        public bool flagMaskTried;                   // one load attempt per session
         public object skeleton;
         public object hostOutputLayer;
         public UnityEngine.Texture2D tex;
@@ -1741,7 +1745,7 @@ namespace HumankindAssetFramework
         internal static int FlagMaskModels()
         {
             var list = entries; int n = 0;
-            if (list != null) foreach (var e in list) if (e.tintMask != null) n++;
+            if (list != null) foreach (var e in list) if (e.flagMaskTex != null) n++;
             return n;
         }
 
@@ -1799,7 +1803,7 @@ namespace HumankindAssetFramework
                     // is a shared game asset — Destroying it makes AssetDatabase.LoadAsset return NULL on the next
                     // save-reload, so the model loses its skin and falls back to the donor look (organ gun turned red).
                     if (e.tex != null) { if (e.texOwned) { try { UnityEngine.Object.Destroy(e.tex); } catch { } } e.tex = null; e.texOwned = false; }
-                    e.tintMask = null; e.tintMaskTried = false;   // the flag mask is a bundle asset: dropped, never destroyed; loaded again with the next session's atlas
+                    e.flagMaskTex = null; e.flagMaskTried = false;   // the flag mask is a bundle asset: dropped, never destroyed; loaded again with the next session's atlas
                     // Per-instance state keyed by session-scoped ids (unit GUIDs / sub-pawn instance ids): a new game
                     // can REUSE those ids, so stale entries would feed the first poll wrong moving/deploy decisions,
                     // and the maps otherwise only ever grow. The AudioSources rode session-1 pawn objects (destroyed
