@@ -8,12 +8,20 @@ object at a path the model does not carry.
 
 One kind of object is neither carried nor a FAIL (2026-12-14): the Workshop's own note on an index accessor. Since
 2026-12-08 the Model Splitter writes `accessors[].extras.hafSplitWeldCells` (editor/GlbDisconnectedParts.cs: the weld
-cells a part was split with, so a later split of that file welds no coarser), and the Fuser's output keeps it. The
-Splitter, Cutter and Fuser read it from the file's JSON; nothing reads it through the model, which has no accessors.
-The registry's first source split after that date (the HMS Bellona, 2,973 such notes) turned this check red with no
-code change. A file the model's writer wrote has lost the note - a later split of THAT file takes its weld cells from
-the positions it sees, as every split did before - and that is the stated loss, counted here on every run. Only an
-extras object made of these keys ALONE passes: one other key beside them is still a FAIL.
+cells a part was split with, so a later split of that file welds no FINER than its parent did - the next weld takes the
+larger of its own cells and the saved ones), and the Fuser's output keeps it. The Splitter, Cutter and Fuser read it
+from the file's JSON; nothing reads it through the model, which has no accessors. The registry's first source split
+after that date (the HMS Bellona, 2,973 such notes) turned this check red with no code change.
+
+THIS IS A STOPGAP, AND THE LOSS IS REAL. A file the model's writer wrote has no note, and a later split of THAT file
+welds with finer cells: the defect the note was added against (split children whose seams come apart in the next
+Probe). One path does that today, by hand: Model Reader > Save as GLB on a split file, then the Splitter or Cutter on
+the copy. The notes are counted on the CARRIED line of every run so the loss stays in sight. The repair is to carry an
+index accessor's extras through the model (docs/Review-Backlog.md) and take this exception out.
+
+Only an extras object made of that key ALONE, holding three numbers, passes. The Workshop's other note,
+`hafMirroredWindingCorrected` (the Fuser's and the Splitter's, alone or beside the weld cells on one accessor), is
+NOT excepted: losing it would mirror a part twice or show it inside out, so a source carrying it still fails here.
 """
 import json, struct, sys
 
@@ -40,7 +48,10 @@ WORKSHOP_NOTES = {
 
 def workshop_note(path, value):
     keys = WORKSHOP_NOTES.get(path)
-    return bool(keys) and isinstance(value, dict) and len(value) > 0 and all(k in keys for k in value)
+    if not keys or not isinstance(value, dict) or len(value) == 0 or not all(k in keys for k in value):
+        return False
+    # the note as the Splitter writes and reads it: three numbers (Accessors.SplitWeldCells); any other shape is not that note
+    return all(isinstance(v, list) and len(v) == 3 and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in v) for v in value.values())
 
 
 def carried(path):
@@ -87,7 +98,7 @@ def main(files):
             return 1
     line = f"CARRIED\t{len(files)} files\t{total} extension/extras objects, every one at a path the model carries"
     if dropped:
-        line += f"; {dropped} Workshop note(s) on index accessors in {with_notes} file(s) are NOT carried (hafSplitWeldCells: the writer drops them)"
+        line += f"; {dropped} Workshop note(s) on accessors in {with_notes} file(s) are NOT carried (hafSplitWeldCells: the writer drops them)"
     print(line)
     return 0
 

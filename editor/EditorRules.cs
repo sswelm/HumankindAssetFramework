@@ -1017,9 +1017,12 @@ public static class VehicleLabRules
     /// <summary>The Blender backend with Wheel parts = Every part its own wheel needs a vehicle_rig.py that knows the tagged
     /// argument wheelgroup=part (2026-12-14). An older project copy ignores it: the wheel parts group by distance again -
     /// one wheel orbiting another, the very thing the setting was picked against - while Generate reports DONE and Verify
-    /// counts a wheel per part. Null when the script is fine or cannot be read.</summary>
+    /// counts a wheel per part. A copy that knows the tag but not the diameter across a forced axle (the first version of
+    /// the setting, one evening old on the machine it was written on) is refused too: it would give the wheels the
+    /// speeds of their axles' lengths where the C# backend gives them their wheels'. Null when the script is fine or
+    /// cannot be read.</summary>
     public static string WheelGroupScriptRefusal(string scriptPath, string scriptText)
-        => scriptText != null && !scriptText.Contains("wheelgroup=part")
+        => scriptText != null && !(scriptText.Contains("wheelgroup=part") && scriptText.Contains("_wg_across"))
             ? "Wheel parts = Every part its own wheel is set, but the Blender script at " + scriptPath + " is older than that setting: the wheel parts would be grouped by distance again. Copy the package's Tools~/vehicle_rig.py over it, or pick the C# Generate backend."
             : null;
 

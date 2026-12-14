@@ -1174,7 +1174,7 @@ public class VehicleLabWindow : EditorWindow
                     "Every part its own wheel: each part marked Wheel turns about its own centre and no part joins another - pick it when a wheel ORBITS another wheel in the preview. " +
                     "That happens when the parts are whole wheels already and stand closer together than they are long: two axles, each fused with both its wheels, are long across the vehicle and close along it. " +
                     "With this setting a wheel that is still in several parts falls apart - fuse each wheel (or each axle with its wheels) into one part first. " +
-                    "An axle with its wheels is longer than it is thick, so Auto reads its axle wrong: set the Axle axis above too. With the axis set, each wheel's diameter is read across it (on Auto: the part's largest size), which sets how fast it turns beside wheels of another size. Rotors keep their own grouping. Verify counts the wheels either way, and Generate shows the count in the status box. " +
+                    "An axle with its wheels is longer than it is thick, so Auto reads its axle wrong: set the Axle axis above too. Under this setting, with the axis set, each wheel's diameter is read across it (on Auto, and under Grouped by distance, it is the part's largest size), which sets how fast it turns beside wheels of another size. Rotors keep their own grouping. Verify counts the wheels either way, and Generate shows the count in the status box. " +
                     "Greyed out on the source-skeleton fast path: there the source's own bones are the wheels."), wheelGroup == 1 ? 1 : 0, WheelGroupNames);
                 if (list.Any(x => x.role == Role.TailRotor))
                 {
@@ -2339,7 +2339,11 @@ public class VehicleLabWindow : EditorWindow
             // Wheels cluster by PROXIMITY (tire+rim+spokes near one hub). Rotors do NOT: each role fuses to ONE hub at
             // its centroid — a rotor disc's blades are far apart but spin as one, exactly what the rig script builds.
             var clusters = new List<(Part anchor, List<Part> members)>();   // wheel hubs only (proximity)
-            foreach (var p in wheels.Where(x => IsWheel(x.role)).OrderByDescending(MaxDim))
+            // a wheel's diameter as the rig reads it: the part's largest extent - under Wheel parts = Every part its own wheel with the
+            // Axle axis set, its largest extent ACROSS that axis (vehicle_rig.py's _wg_across)
+            bool acrossAxle = wheelGroup == 1 && !FastPath && axisChoice >= 1 && axisChoice <= 3;
+            float WheelDia(Part p) => !acrossAxle ? MaxDim(p) : axisChoice == 1 ? Mathf.Max(p.size.y, p.size.z) : axisChoice == 2 ? Mathf.Max(p.size.x, p.size.z) : Mathf.Max(p.size.x, p.size.y);
+            foreach (var p in wheels.Where(x => IsWheel(x.role)).OrderByDescending(WheelDia))
             {
                 // Wheel parts = Every part its own wheel (wheelgroup=part): no part joins another's hub - a name listed twice is still one
                 // part, as in the script. Never on the fast path, where the tag is not sent.
@@ -2358,12 +2362,12 @@ public class VehicleLabWindow : EditorWindow
             int AxleIdx(Part a) => a.size.x <= a.size.y && a.size.x <= a.size.z ? 0 : a.size.y <= a.size.z ? 1 : 2;
             if (clusters.Count > 0)
             {
-                float biggest = clusters.Max(c => MaxDim(c.anchor));
+                float biggest = clusters.Max(c => WheelDia(c.anchor));
                 foreach (var c in clusters.Take(12))
                 {
-                    bool stray = MaxDim(c.anchor) < 0.5f * biggest;
+                    bool stray = WheelDia(c.anchor) < 0.5f * biggest;
                     if (stray) warn = true;
-                    report.Add(($"    wheel ⌀{MaxDim(c.anchor):0.00} at ({c.anchor.center.x:0.00}, {c.anchor.center.y:0.00}, {c.anchor.center.z:0.00}) — {c.members.Count} part(s)" +
+                    report.Add(($"    wheel ⌀{WheelDia(c.anchor):0.00} at ({c.anchor.center.x:0.00}, {c.anchor.center.y:0.00}, {c.anchor.center.z:0.00}) — {c.members.Count} part(s)" +
                                 (stray ? "  ⚠ small anchor — stray shard far from every wheel? (becomes its own bone)" : ""), c.anchor.name));
                 }
                 if (clusters.Count > 12) report.Add(($"    … and {clusters.Count - 12} more", null));
@@ -2372,7 +2376,8 @@ public class VehicleLabWindow : EditorWindow
                 if (!FastPath && wheelGroup != 1 && clusters.Any(c => c.members.Count > 1))
                     report.Add(("    Parts listed together turn about ONE centre, the biggest part's. If they are separate wheels (one orbits the other in the preview), set Wheel parts = Every part its own wheel.", null));
                 if (!FastPath && wheelGroup == 1)
-                    report.Add(("    Wheel parts = Every part its own wheel: no part joins another, each turns about its own centre.", null));
+                    report.Add(("    Wheel parts = Every part its own wheel: no part joins another, each turns about its own centre." +
+                        (acrossAxle ? " The ⌀ above is read across the " + AxisOptions[axisChoice] + " axle." : " Axle axis = Auto: the ⌀ above is each part's largest size - for an axle with its wheels that is its length; set the Axle axis."), null));
                 // the positions above are the anchors' BOX centres; under Wheel centre = Surface centroid the bone is elsewhere across the axle
                 if (wheelCentre == 1 && !FastPath)
                     report.Add(("    Wheel centre = Surface centroid: each wheel bone will sit at its parts' surface centroid across the axle, not at the box centre shown above (Generate prints where).", null));

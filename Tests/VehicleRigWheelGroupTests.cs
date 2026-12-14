@@ -97,6 +97,31 @@ public class VehicleRigWheelGroupTests
         Assert.Contains("Wheel_01=", line); Assert.DoesNotContain("Wheel_00=", line);
     }
 
+    /// <summary>A part 2.0 long ALONG the named axis of Blender's frame and 0.3 across it, and a disc 0.4 thick along that axis and
+    /// 0.5 across. By its largest extent the long part is the bigger wheel and sorts first; across the axle the disc is. Boxes
+    /// are given in glTF's frame: Blender's (x, y, z) sizes are glTF's (x, z, y), and Blender's y is glTF's -z.</summary>
+    static HafModel PostModel(int axis)
+    {
+        var m = Model(); Box(m, "Hull", 0, 3, 0, 1, 1, 1);
+        float[] post = { 0.3f, 0.3f, 0.3f }, disc = { 0.5f, 0.5f, 0.5f }; post[axis] = 2f; disc[axis] = 0.4f;
+        Box(m, "Post", -4, 1, 0, post[0], post[2], post[1]); Box(m, "Disc", 4, 1, 0, disc[0], disc[2], disc[1]);
+        return m;
+    }
+
+    [Theory]
+    [InlineData("X", 0)]
+    [InlineData("Y", 1)]
+    [InlineData("Z", 2)]
+    public void Under_the_tag_the_larger_wheel_across_each_forced_axle_is_the_first_bone(string axis, int index)
+    {
+        float[] postAt = { -4f, 0f, 1f }, discAt = { 4f, 0f, 1f };
+        var byExtent = Args(null, axis); Mark(byExtent, "wheels", "Post", "Disc");
+        var across = Args(Tag, axis); Mark(across, "wheels", "Post", "Disc");
+        Equal3(postAt, Head(Stages(PostModel(index), byExtent), "Wheel_00"));   // without the tag: the largest extent, as before
+        var s = Stages(PostModel(index), across);
+        Equal3(discAt, Head(s, "Wheel_00")); Equal3(postAt, Head(s, "Wheel_01"));
+    }
+
     [Fact]
     public void The_bone_is_as_long_as_before_whatever_the_diameter()
     {

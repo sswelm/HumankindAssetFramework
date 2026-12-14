@@ -732,6 +732,9 @@ namespace HumankindAssetFramework.Tests
             string refusal = VehicleLabRules.WheelGroupScriptRefusal("C:/p/Tools/vehicle_rig.py", oldScript);
             Assert.Contains("C:/p/Tools/vehicle_rig.py", refusal); Assert.Contains("Every part its own wheel", refusal); Assert.Contains("C# Generate backend", refusal);
             Assert.Null(VehicleLabRules.WheelGroupScriptRefusal("C:/p/Tools/vehicle_rig.py", null));   // unreadable or missing: the run's own error
+            // the first version of the setting: the tag, without the diameter across a forced axle - it would rig other speeds than the C# backend
+            const string firstVersion = "wheel_group_part = any(a.strip() == \"wheelgroup=part\" for a in argv)\n    wheel_info.append((max(s), c, s, wn))\n";
+            Assert.Contains("C:/p/Tools/vehicle_rig.py", VehicleLabRules.WheelGroupScriptRefusal("C:/p/Tools/vehicle_rig.py", firstVersion));
             var dir = new System.IO.DirectoryInfo(System.AppContext.BaseDirectory);
             while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "editor", "Tools~", "vehicle_rig.py"))) dir = dir.Parent;
             Assert.NotNull(dir);

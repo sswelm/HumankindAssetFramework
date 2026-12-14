@@ -765,7 +765,7 @@ class WheelGroupTests(unittest.TestCase):
         self.assertEqual(["VEHICLE wheel grouping: every part its own wheel - 2 wheel(s)"], said)
 
     def test_a_shaft_cut_lengthwise_is_why_distance_stays_the_default(self):
-        # a saved recipe's screw: two halves 0.028 long, 0.005 and 0.006 across, their centres 0.0056 apart - further apart than
+        # a saved recipe's screw: two halves 0.028 long, 0.0055 and 0.006 across, their centres 0.0056 apart - further apart than
         # 0.75 of either half's size across the shaft, so no rule measured across the axle keeps them together; by distance they are one
         halves = [("CutB", (-0.054, 0.0028, -0.003), (0.028, 0.0055, 0.006)), ("CutA", (-0.054, -0.0028, -0.003), (0.028, 0.0055, 0.006))]
         apart = (self._V(*halves[0][1]) - self._V(*halves[1][1])).length
@@ -797,11 +797,11 @@ class WheelGroupTests(unittest.TestCase):
         self.assertEqual([["Tire"], ["Rear"], ["Front"]], self._clusters(self.CART, True, "X")[0])   # the largest wheel first; a tie keeps the list's order
 
     def test_the_diameter_is_read_across_each_forced_axis(self):
-        part = [("P", (0.0, 0.0, 0.0), (3.0, 2.0, 1.0))]
-        self.assertEqual({"P": 2.0}, self._diameters(part, True, "X"))
-        self.assertEqual({"P": 3.0}, self._diameters(part, True, "Y"))
-        self.assertEqual({"P": 3.0}, self._diameters(part, True, "Z"))
-        self.assertEqual({"P": 1.5}, self._diameters([("P", (0.0, 0.0, 0.0), (1.0, 1.5, 4.0))], True, "Z"))
+        # each part is LONGEST along the forced axis (5), so any pair of axes that includes it gives 5; the two extents across
+        # it are unequal and given in both orders, so reading one of them alone gives the smaller in one of the two
+        for axis, a, b in (("X", (5.0, 1.0, 2.0), (5.0, 2.0, 1.0)), ("Y", (1.0, 5.0, 2.0), (2.0, 5.0, 1.0)), ("Z", (1.0, 2.0, 5.0), (2.0, 1.0, 5.0))):
+            self.assertEqual({"P": 2.0}, self._diameters([("P", (0.0, 0.0, 0.0), a)], True, axis), axis)
+            self.assertEqual({"P": 2.0}, self._diameters([("P", (0.0, 0.0, 0.0), b)], True, axis), axis)
 
     def test_on_auto_and_without_the_tag_the_diameter_is_the_largest_extent(self):
         # every recipe before the tag, and the tag on AUTO: as it was
@@ -809,7 +809,7 @@ class WheelGroupTests(unittest.TestCase):
         self.assertEqual({"Rear": 1.81, "Front": 1.2, "Tire": 1.0}, self._diameters(self.CART, False, "X"))
         self.assertEqual({"Rear": 1.81, "Front": 1.2, "Tire": 1.0}, self._diameters(self.CART, False, "AUTO"))
 
-    def test_the_tag_is_read_as_written_and_only_the_grouping_reads_it(self):
+    def test_the_tag_is_read_as_written_and_only_the_grouping_and_the_diameter_read_it(self):
         self.assertEqual(1, SOURCE.count('wheel_group_part = any(a.strip() == "wheelgroup=part" for a in argv)'))
         self.assertEqual(4, SOURCE.count("wheel_group_part"))   # the assignment, the diameter's axes, the loop's branch, the line's guard
         block = SOURCE[SOURCE.index(self.BLOCK[0]):SOURCE.index(self.BLOCK[1])]

@@ -103,7 +103,11 @@ public static partial class BlenderVehicleRig
             // the wheel's diameter: its largest extent - under wheelgroup=part with a forced axle, its largest extent ACROSS that axle
             int along = a.WheelGroupPart ? (a.AxisArg == "X" ? 0 : a.AxisArg == "Y" ? 1 : a.AxisArg == "Z" ? 2 : -1) : -1;
             double m = MaxOf(sz);
-            if (along >= 0) { int i0 = along == 0 ? 1 : 0, i1 = along == 2 ? 1 : 2; m = sz[i0]; if (sz[i1] > m) m = sz[i1]; }   // max() over the two: the first on a tie
+            if (along >= 0)
+            {
+                int i0 = along == 0 ? 1 : 0, i1 = along == 2 ? 1 : 2; double all = m; m = sz[i0]; if (sz[i1] > m) m = sz[i1];   // max() over the two: the first on a tie
+                if (m != all) Note(s, "a wheel's diameter across the forced axle, smaller than its largest extent (wheelgroup=part)");
+            }
             wheelInfo.Add((m, c, sz, wn));
         }
         wheelInfo = wheelInfo.Select((w, i) => (w, i)).OrderBy(x => -x.w.m).ThenBy(x => x.i).Select(x => x.w).ToList();   // list.sort(key=-m): stable

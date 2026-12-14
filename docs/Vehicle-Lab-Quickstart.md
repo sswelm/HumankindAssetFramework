@@ -409,10 +409,10 @@ long); with every part its own wheel, 0.04 and 0.06. The setting is one per mode
   across the chosen axle, so an axle part counts as its wheels (52 on the ram, not 180), and two axles of unequal length
   with the same wheels turn at the same speed. The diameter sets how fast a wheel turns beside wheels of another size
   and, on a tracked vehicle, the size of a tread's wheels. On **Auto** it is the part's largest size, as it is without
-  this setting.
+  this setting. **Verify** prints the diameter it will use for each wheel (`wheel ⌀…`) and says which of the two it is.
 - **An older rig script in the project.** With the Blender backend, a project that keeps its own older
-  `Tools/vehicle_rig.py` would ignore the setting; Generate refuses and names the file instead of grouping by distance
-  again without a word.
+  `Tools/vehicle_rig.py` would ignore the setting or read the diameters differently; Generate refuses and names the
+  file instead of rigging something else without a word.
 - Rotors keep their own grouping (one hub per rotor role). On the source-skeleton fast path the source's own bones are
   the wheels: the setting is greyed out and not sent.
 - Leave it at **Grouped by distance** otherwise: every earlier recipe bakes exactly as before.

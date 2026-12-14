@@ -267,11 +267,13 @@ grep -qE "^MODEL [0-9]+ a wheel bone at its surface centroid \(wheelcentre=area\
 # wheelcentre=area and a Secondary wheel, and on live tracks must each come out equal through the export, the C# must have taken
 # the branch itself (its MODEL note) and Blender's side must have printed the script's line (its COVER row). Equal LOG rows already
 # mean the C# printed that line as Blender did.
-for key in fx_r_wheel_group fx_r_wheel_group_off fx_r_wheel_group_auto fx_r_wheel_group_len fx_r_wheel_group_centre fx_r_tracks_wheel_group; do
+for key in fx_r_wheel_group fx_r_wheel_group_off fx_r_wheel_group_auto fx_r_wheel_group_len fx_r_wheel_group_centre fx_r_wheel_group_z fx_r_tracks_wheel_group fx_links_wheel_group; do
   grep -qE "^EXPORT $key: equal - .* byte-identical GLB" "$TMPD/s1.txt" || { grep -E "^(FAIL|STAGE[0-9]) $key" "$TMPD/s1.txt" | head -3 | cut -c1-300; echo "FAIL — vehicle_rig drill: the wheel grouping fixture $key is not equal to Blender through the export"; exit 1; }
 done
 grep -qE "^MODEL [0-9]+ every wheel part its own wheel \(wheelgroup=part\)" "$TMPD/s1.txt" \
   || { echo "FAIL — vehicle_rig drill: the C# never took the wheel grouping branch on the fixtures"; exit 1; }
+grep -qE "^MODEL [0-9]+ a wheel's diameter across the forced axle, smaller than its largest extent \(wheelgroup=part\)" "$TMPD/s1.txt" \
+  || { echo "FAIL — vehicle_rig drill: the C# never read a wheel's diameter across a forced axle on the fixtures"; exit 1; }
 grep -F "every wheel part its own wheel (wheelgroup=part)" "$TMPD/cs.txt" | grep -qE "^COVER[[:space:]]+[1-9]" || { echo "FAIL — vehicle_rig drill: no fixture's Blender run shows the wheel grouping line (wheelgroup=part)"; exit 1; }
 # THE ADD PASS FIXTURES ARE COMPARED, NOT LEFT (2026-12-02, a weld tier at a negative dial adds vertices): the dome, the six tiers,
 # the dial too small for an even step, the rope tiers and the clamp, the edge of three faces, the extra layers, the scaled node,
