@@ -1150,7 +1150,7 @@ namespace HumankindAssetFramework
                                 // path (the game can recreate/reset the material — including PARTIAL resets that leave
                                 // our _MainTex but re-bind the overlay maps), but it no longer runs redundantly every
                                 // frame on a stable material (perf pass 2026-07-19).
-                                string drift = OurBindingsDrifted(mat, e.tex, e.tintMask);
+                                string drift = OurBindingsDrifted(mat, e.tex, e.flagMaskTex);
                                 if (drift == null) continue;
                                 if (_flatN == null) { _flatN = Solid(0.5f, 0.5f, 1f); _white = Solid(1f, 1f, 1f); _black = Solid(0f, 0f, 0f); _grey = Solid(NeutralRoughness, NeutralRoughness, NeutralRoughness); }
                                 if (!TintOwnsDrift(mat, drift)) NoteRepaint(e.resourceName, drift);   // the F8 tint test's own switching is not the game taking a binding back
@@ -1165,8 +1165,8 @@ namespace HumankindAssetFramework
                                 // UVs -> they'd smear the host's detail/camo across the model, worst at the stern).
                                 mat.SetTexture("_NormalMap", _flatN);
                                 mat.SetTexture("_AmbiantOcclusionMap", _white);
-                                if (mat.HasProperty("_ColorMask")) mat.SetTexture("_ColorMask", ExpectedColorMask(mat, e.tintMask));
-                                ApplyTintBindings(mat, e.tintMask);
+                                if (mat.HasProperty("_ColorMask")) mat.SetTexture("_ColorMask", ExpectedColorMask(mat, e.flagMaskTex));
+                                ApplyTintBindings(mat, e.flagMaskTex);
                                 mat.SetTexture("_RoughnessMap", _grey);
                                 mat.SetTexture("_MetallicMap", _black);
                             }

@@ -34,8 +34,8 @@ namespace HumankindAssetFramework
         public string bakedUtc = "";     // when the Factory last baked this entry (UTC, ISO 8601; "" = baked before 2026-11-19, when the registry began to keep it). Shown in the F8 unit table; nothing else reads it.
         public int sa, sb, sc, sd, ta, tb, tc, td;   // skeleton + atlas Amplitude guid components
         public int ma, mb, mc, md;                   // the baked FLAG MASK's Amplitude guid (registry `tintMask`; all 0 = none): the Model Factory's "Flags in the owner's colour"
-        public UnityEngine.Texture2D tintMask;       // that mask, loaded (a bundle asset: never Destroy it). null = this model tints nothing
-        public bool tintMaskTried;                   // one load attempt per session
+        public UnityEngine.Texture2D flagMaskTex;    // that mask, loaded (a bundle asset: never Destroy it). null = this model tints nothing
+        public bool flagMaskTried;                   // one load attempt per session
         public object skeleton;
         public object hostOutputLayer;
         public UnityEngine.Texture2D tex;
@@ -699,6 +699,14 @@ namespace HumankindAssetFramework
         // that's forgotten fails LOUD (the feature's key is stripped, Diag names it). Bake-time-only editor keys
         // (targetTris, convertRig, …) are stripped too — the plugin never read them; Diag-logged, not warned,
         // because every real pack carries ~50 of them by design.
+        // These keys are read directly from the parsed object. Keep them out of the generic field binder.
+        [ProcessLived("constant")] static readonly HashSet<string> registryHandReadKeys = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "position",
+            "skel", "atlas", "tintMask", "clip", "clipMove", "clipAfter", "clipAttack", "clipCombat",
+            "clipPreMove", "clipIdle", "clipIdleAlt", "clipIdleAlt2",
+        };
+
         [ProcessLived("constant")] static readonly HashSet<string> registryConfigKeys = BuildRegistryConfigKeys();
         static HashSet<string> BuildRegistryConfigKeys()
         {
@@ -708,9 +716,8 @@ namespace HumankindAssetFramework
             keys.UnionWith(new[] {
                 "rotorSpinBones", "rotorSpinSpeed",   // plugin-only config (no editor field; parity-allowlisted runtime-only keys)
                 "bakedUtc",                           // the date stamp of the bake, for the F8 unit table
-                "skel", "atlas", "tintMask", "clip", "clipMove", "clipAfter", "clipAttack", "clipCombat",
-                "clipPreMove", "clipIdle", "clipIdleAlt", "clipIdleAlt2",   // GUID arrays — hand-pinned after ToObject, so they must survive the strip
             });
+            keys.ExceptWith(registryHandReadKeys);
             return keys;
         }
 
@@ -1285,29 +1292,25 @@ namespace HumankindAssetFramework
                             // comment names this codebase's recurring shape: a fix that lands in one of two twins.
                             try
                             {
-                                // position is a UnityEngine.Vector3: Newtonsoft chokes deserializing it (its `normalized`
-                                // property self-references Vector3), so pull the key OUT of the object before the generic map
-                                // and re-pin it by hand below — otherwise ToObject throws and the model is skipped for a
-                                // reason that has nothing to do with the pack. Read it first, then remove.
-                                var p = m["position"]; (m as JObject)?.Remove("position");
-                                // Strip every non-config key (see registryConfigKeys above) so the generic map below can
-                                // only ever touch declared config — runtime-state fields are unreachable from pack JSON.
-                                if (m is JObject mo)
+                                if (!(m is JObject mo)) throw new FormatException("Expected a model object.");
+                                // Keep the parsed object intact for recovery if every model fails conversion.
+                                var config = new JObject();
+                                List<string> stripped = null;
+                                foreach (var prop in mo.Properties())
                                 {
-                                    List<string> stripped = null;
-                                    foreach (var prop in mo.Properties().ToList())
-                                        if (!registryConfigKeys.Contains(prop.Name))
-                                        { (stripped ?? (stripped = new List<string>())).Add(prop.Name); prop.Remove(); }
-                                    if (stripped != null)
-                                        Plugin.Diag("[Uni] stripped " + stripped.Count + " non-config key(s) pre-parse: " + string.Join(", ", stripped));
+                                    if (registryConfigKeys.Contains(prop.Name)) config.Add(prop);
+                                    else if (!registryHandReadKeys.Contains(prop.Name))
+                                        (stripped ?? (stripped = new List<string>())).Add(prop.Name);
                                 }
+                                if (stripped != null)
+                                    Plugin.Diag("[Uni] stripped " + stripped.Count + " non-config key(s) pre-parse: " + string.Join(", ", stripped));
                                 // The name-matching config (every string/bool/float/int field, inherited from the shared
                                 // HafModelSchema + ModelEntry's own whitelisted keys) deserializes generically — one mapping,
                                 // no hand-list to drift against the editor. Absent keys fall to each field's initializer
                                 // (the shared defaults); runtime-state fields CANNOT bind — the strip above removed them.
-                                var e = m.ToObject<ModelEntry>();
-                                // The GUID arrays also DON'T map by name (one JSON array skel[] -> four ints sa/sb/sc/sd, etc.),
-                                // so they're extracted explicitly here.
+                                var e = config.ToObject<ModelEntry>();
+                                // Read the GUID arrays and Unity's Vector3 directly from the original object.
+                                var p = m["position"];
                                 var s = m["skel"]; var t = m["atlas"]; var c = m["clip"];
                                 var cmv = m["clipMove"]; var cfa = m["clipAfter"]; var cat = m["clipAttack"]; var ccb = m["clipCombat"]; var cpv = m["clipPreMove"]; var cid = m["clipIdle"]; var cAlt = m["clipIdleAlt"]; var ca2 = m["clipIdleAlt2"];
                                 e.sa = A(s, 0); e.sb = A(s, 1); e.sc = A(s, 2); e.sd = A(s, 3);
@@ -1367,7 +1370,9 @@ namespace HumankindAssetFramework
                 // parsing itself failed and no object list is available.
                 string structureDamage = null; int namesWithoutArray = 0, secondNames = 0;
                 var modelTexts = parsedModels != null
-                    ? parsedModels.OfType<JObject>().Select(model => model.ToString(Newtonsoft.Json.Formatting.None))
+                    ? parsedModels.OfType<JObject>().Select(model => new JObject(model.Properties()
+                        .Where(prop => registryConfigKeys.Contains(prop.Name) || registryHandReadKeys.Contains(prop.Name)))
+                        .ToString(Newtonsoft.Json.Formatting.None))
                     : RegistryEntryTexts(doc, "models", "resourceName", out structureDamage, out namesWithoutArray, out secondNames);
                 if (structureDamage != null)
                     Plugin.Log.LogWarning("[Uni] the structure of the models array is damaged too (" + structureDamage
@@ -1383,6 +1388,7 @@ namespace HumankindAssetFramework
                     var text = chunk;   // every Regex.Matches below reads THIS entry's object, not the document
                 var rn = Regex.Matches(text, "\"resourceName\"\\s*:\\s*\"([^\"]*)\"");
                 var pd = Regex.Matches(text, "\"pawnDescription\"\\s*:\\s*\"([^\"]*)\"");
+                var bu = Regex.Matches(text, "\"bakedUtc\"\\s*:\\s*\"([^\"]*)\"");
                 var hm = Regex.Matches(text, "\"hideMeshes\"\\s*:\\s*\"([^\"]*)\"");
                 var sk = Regex.Matches(text, "\"skel\"\\s*:\\s*" + i4);
                 var at = Regex.Matches(text, "\"atlas\"\\s*:\\s*" + i4);
@@ -1486,6 +1492,7 @@ namespace HumankindAssetFramework
                         // guids. With one entry per chunk the count is gone, so each reads its own field or its
                         // own default: absent skel/atlas means zeroes, exactly as the object path leaves them.
                         pawnDescription = i < pd.Count ? pd[i].Groups[1].Value : "",
+                        bakedUtc = i < bu.Count ? bu[i].Groups[1].Value : "",
                         hideMeshes = i < hm.Count ? hm[i].Groups[1].Value : "",   // hideMeshes appears once per model in doc order, same as the others
                         sa = i < sk.Count ? G(sk[i], 1) : 0, sb = i < sk.Count ? G(sk[i], 2) : 0, sc = i < sk.Count ? G(sk[i], 3) : 0, sd = i < sk.Count ? G(sk[i], 4) : 0,
                         ta = i < at.Count ? G(at[i], 1) : 0, tb = i < at.Count ? G(at[i], 2) : 0, tc = i < at.Count ? G(at[i], 3) : 0, td = i < at.Count ? G(at[i], 4) : 0,
@@ -1741,7 +1748,7 @@ namespace HumankindAssetFramework
         internal static int FlagMaskModels()
         {
             var list = entries; int n = 0;
-            if (list != null) foreach (var e in list) if (e.tintMask != null) n++;
+            if (list != null) foreach (var e in list) if (e.flagMaskTex != null) n++;
             return n;
         }
 
@@ -1799,7 +1806,7 @@ namespace HumankindAssetFramework
                     // is a shared game asset — Destroying it makes AssetDatabase.LoadAsset return NULL on the next
                     // save-reload, so the model loses its skin and falls back to the donor look (organ gun turned red).
                     if (e.tex != null) { if (e.texOwned) { try { UnityEngine.Object.Destroy(e.tex); } catch { } } e.tex = null; e.texOwned = false; }
-                    e.tintMask = null; e.tintMaskTried = false;   // the flag mask is a bundle asset: dropped, never destroyed; loaded again with the next session's atlas
+                    e.flagMaskTex = null; e.flagMaskTried = false;   // the flag mask is a bundle asset: dropped, never destroyed; loaded again with the next session's atlas
                     // Per-instance state keyed by session-scoped ids (unit GUIDs / sub-pawn instance ids): a new game
                     // can REUSE those ids, so stale entries would feed the first poll wrong moving/deploy decisions,
                     // and the maps otherwise only ever grow. The AudioSources rode session-1 pawn objects (destroyed

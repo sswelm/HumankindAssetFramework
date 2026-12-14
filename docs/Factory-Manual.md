@@ -285,6 +285,11 @@ their settings and work together**:
     flag; the colour only comes in the game. A white or very light empire colour leaves the flag pale.
   - **To use it:** mark the flag as **Flag** in the Vehicle Lab (not Delete), Generate, tick the box, Bake, rebuild
     the mod. The bake log (`[Factory] <name> flags in the owner's colour: ...`) says how many texels became the flag.
+  - **When the flag shows:** the Flag role strikes its parts below the keel while the unit MOVES (see the Vehicle
+    Lab's Flag row), so by default the colour is seen on a unit at rest. To keep the flag flying under way, tick the
+    Vehicle Lab's **Fold mode** and leave its angle at 0. Whatever rides a bone named `Flag` is tinted, also a part
+    marked Flag only for that strike (a tripod that sinks into the ground while moving). On a static bake the box
+    does nothing, and the log says so.
   - **Limits:** the mask is in texture space. A flag that samples texels other parts use too (a flat colour the hull
     shares, overlapping UVs) can only tint regions with room for the mask's filtered samples. The log counts shared
     texels. If the bake finds no usable region, it keeps the original atlas colours. A larger atlas can help when

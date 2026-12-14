@@ -60,8 +60,7 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(3f, e[1].scale);
         }
 
-        // The generic ToObject path deserializes the `position` Vector3 from its {x,y,z} object (the parse then re-pins it
-        // from the same read, so it's immune to any struct-deserialization quirk). Proves the Vector3 field round-trips.
+        // The object parser reads the position vector directly from its x, y and z fields.
         [Fact]
         public void ParseModels_ParsesPositionVector()
         {
@@ -70,6 +69,47 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(1.5f, e.position.x);
             Assert.Equal(-2f, e.position.y);
             Assert.Equal(0.25f, e.position.z);
+        }
+
+        // The Factory writes tintMask on every entry, including zero GUIDs for models without a mask.
+        [Theory]
+        [InlineData("[11, -22, 33, -44]", 11, -22, 33, -44)]
+        [InlineData("[0, 0, 0, 0]", 0, 0, 0, 0)]   // what every model without a flag mask carries
+        public void ParseModels_ReadsTheFlagMaskGuid_OnTheNewtonsoftPath(string guid, int a, int b, int c, int d)
+        {
+            var e = Assert.Single(UniversalInject.ParseModels(
+                @"{ ""models"": [ { ""resourceName"": ""Flagged"", ""bakedUtc"": ""2026-12-13T10:00:00Z"", ""tintMask"": " + guid +
+                @", ""atlas"": [5, 6, 7, 8], ""position"": { ""z"": -0.28, ""y"": -0.5, ""x"": 0.0 } } ] }"));
+            Assert.Equal(new[] { a, b, c, d }, new[] { e.ma, e.mb, e.mc, e.md });
+            Assert.Equal(new[] { 5, 6, 7, 8 }, new[] { e.ta, e.tb, e.tc, e.td });
+            Assert.Equal(-0.5f, e.position.y);   // The object parser accepts any order for the position components.
+            Assert.Equal(-0.28f, e.position.z);
+            Assert.False(string.IsNullOrEmpty(e.bakedUtc));
+        }
+
+        [Fact]
+        public void ParserKeepsManuallyReadKeysOutOfGenericDeserialization()
+        {
+            var dir = new System.IO.DirectoryInfo(System.AppContext.BaseDirectory);
+            while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "Patches", "UniversalInjectPatch.cs"))) dir = dir.Parent;
+            Assert.NotNull(dir);
+            string src = System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "Patches", "UniversalInjectPatch.cs"));
+            var keys = System.Text.RegularExpressions.Regex.Matches(src, "\\bm\\[\"(\\w+)\"\\]")
+                .Cast<System.Text.RegularExpressions.Match>().Select(x => x.Groups[1].Value).Distinct().ToList();
+            Assert.Contains("position", keys);
+            Assert.Contains("tintMask", keys);
+            const System.Reflection.BindingFlags Static = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
+            var handReadKeys = (System.Collections.Generic.HashSet<string>)typeof(UniversalInject).GetField("registryHandReadKeys", Static).GetValue(null);
+            var configKeys = (System.Collections.Generic.HashSet<string>)typeof(UniversalInject).GetField("registryConfigKeys", Static).GetValue(null);
+            Assert.Equal(handReadKeys.OrderBy(k => k), keys.OrderBy(k => k));
+            Assert.Empty(handReadKeys.Intersect(configKeys));
+        }
+
+        [Fact]
+        public void ParseModels_APackWithoutTheFlagMaskKey_ReadsNoMask()
+        {
+            var e = Assert.Single(UniversalInject.ParseModels(@"{ ""models"": [ { ""resourceName"": ""Old"", ""atlas"": [5, 6, 7, 8] } ] }"));
+            Assert.Equal(0, e.ma | e.mb | e.mc | e.md);
         }
 
         // A field omitted from the JSON falls to the SHARED HafModelSchema initializer (not a hand-listed parse default):
@@ -164,11 +204,18 @@ namespace HumankindAssetFramework.Tests
         [Fact]
         public void ParseModels_EveryEntryBad_StillFallsBackToRegex()
         {
-            var json = @"{ ""models"": [ { ""resourceName"": ""X"", ""pawnDescription"": ""Y"", ""scale"": ""big"",
-                                          ""skel"": [1,2,3,4], ""atlas"": [5,6,7,8] } ] }";
+            var json = @"{ ""models"": [ { ""metadata"": { ""resourceName"": ""Wrong"", ""position"": { ""x"": 99, ""y"": 99, ""z"": 99 } },
+                                          ""resourceName"": ""X"", ""pawnDescription"": ""Y"", ""scale"": ""big"",
+                                          ""skel"": [1,2,3,4], ""atlas"": [5,6,7,8], ""tintMask"": [11,-22,33,-44],
+                                          ""position"": { ""x"": 0.25, ""y"": -0.5, ""z"": -0.28 }, ""bakedUtc"": ""2026-12-13T10:00:00Z"" } ] }";
             var e = Assert.Single(UniversalInject.ParseModels(json));
             Assert.Equal("X", e.resourceName);
             Assert.Equal(1, e.sa); Assert.Equal(8, e.td);
+            Assert.Equal(new[] { 11, -22, 33, -44 }, new[] { e.ma, e.mb, e.mc, e.md });
+            Assert.Equal(0.25f, e.position.x);
+            Assert.Equal(-0.5f, e.position.y);
+            Assert.Equal(-0.28f, e.position.z);
+            Assert.Equal("2026-12-13T10:00:00Z", e.bakedUtc);
         }
 
         // When JObject.Parse rejects the document (here: truncated), the regex fallback still recovers the fields.

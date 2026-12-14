@@ -2650,6 +2650,8 @@ public static class UniversalBaker
 
         // --- 4) atlas (multi-material: the packed atlas built above; single: pick the one extracted albedo) ---
         var atlas = multiMat ? packedAtlas : BuildAtlas(resDir, name, cfg, staticDetail);
+        if (cfg.empireFlags)   // the box is ticked on a STATIC bake: say so, or the missing colour in the game has no explanation
+            Debug.LogWarning($"[Factory] {name} flags in the owner's colour: a static bake has no Flag bone, so nothing is tinted. The box works on an animated bake of a model with a part marked Flag in the Vehicle Lab.");
         atlas = ResizeAtlas(atlas, cfg.atlasMaxDim);
         FinalizeAtlas(atlas, name);
         // delete-first like the animated path: CreateAsset over an existing _Atlas.asset can keep the STALE atlas (old
