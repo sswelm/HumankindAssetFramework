@@ -377,6 +377,39 @@ as `wheelCentre`. Rotors keep their hub.
   **Box centre** as well: the tread's path is fitted to the wheels' boxes, and how a tread looks around wheel bones moved
   off them has not been judged.
 
+**A wheel that orbits another wheel: Wheel parts (2026-12-14).** Parts marked **Wheel** are grouped into wheels by
+distance: a part joins the biggest Wheel part whose centre lies within 3/4 of that part's largest size, and the whole
+group turns about the biggest part's centre. That is right for a wheel that came in several parts (tire, rim, spokes,
+bolts). It is wrong for parts that are whole wheels already and stand closer together than they are long. A battering
+ram's two axles, each fused with both its wheels into one part, are 180 long across the vehicle and 52 thick, and stand
+closer together than 135 (3/4 of 180): both went onto one bone at the rear axle, and in the preview the front pair swung
+round it, over the roof. The `VEHICLE RIG DONE` line shows it: `2 wheel part(s) clustered into 1 wheel(s)`.
+
+Set **Wheel parts = Every part its own wheel** in *Spin — wheels & tracks* and press **Generate rig** again. No part
+joins another: each part marked Wheel gets its own bone at its own centre. Generate says so:
+
+```
+VEHICLE wheel grouping: every part its own wheel - 2 wheel(s)
+```
+
+Measured on that ram: grouped by distance, the wheels' mesh centre travels 103.7 over the Spin clip (the model is 196
+long); with every part its own wheel, 0.04 and 0.06. The setting is one per model and is saved in the recipe as
+`wheelGroup`.
+
+- **It is a choice, not a detection.** The Lab does not try to tell two axles standing close from one wheel cut in
+  two: a saved recipe's propeller shaft, cut lengthwise into two halves, is one wheel only because its halves group by
+  distance, and a narrower reach that parted the ram's axles would part those halves too.
+  **Verify** lists which parts turn together and names this setting when parts share a centre.
+- **Fuse each wheel into one part first.** With this setting a wheel still in several parts falls apart: its bolt
+  becomes a wheel of its own, turning about itself.
+- **Set the Axle axis too.** An axle with its wheels is longer than it is thick, so **Auto** (the thinnest size) reads
+  its axle wrong: pick the axis that runs across the vehicle (on the ram: X).
+- **Only the grouping changes.** Each wheel's size is still read from its part's box. For an axle part that box's
+  largest size is the axle's length, not the wheel's diameter, so do not use such parts as the wheels of a tread.
+- Rotors keep their own grouping (one hub per rotor role). On the source-skeleton fast path the source's own bones are
+  the wheels: the setting is greyed out and not sent.
+- Leave it at **Grouped by distance** otherwise: every earlier recipe bakes exactly as before.
+
 **Recoil, as Generate reports it (2026-11-07).** With **Recoil (fraction of tube)** set, Generate prints the breech
 clearance at full recoil:
 
@@ -733,6 +766,7 @@ group, and on this galley that is wrong for four groups.
 | Materials work at reduction 0 but break when reduced | Raise the triangle ceiling until mapping is stable. |
 | Tail rotor spins in the wrong plane | Adjust Tail-rotor axle/trim, then **Generate rig** again. |
 | A screw or propeller wobbles about a point beside its shaft | Odd blade count: set **Wheel centre = Surface centroid** in *Spin — wheels & tracks*, then **Generate rig** again. |
+| One wheel (or axle) swings round another in the preview | The parts share one bone: set **Wheel parts = Every part its own wheel** in *Spin — wheels & tracks* (and the **Axle axis**, for an axle fused with its wheels), then **Generate rig** again. |
 | Wheels spin while parked or stay still while moving | Review the state-driven wheel recipe and `Spin[0..0]`/`Spin` roles. |
 | A flat animated donor rotor remains over your real rotor | In Model Factory's Runtime section enable **Silence donor VFX (flashes)**, Save settings, and relaunch. This suppresses donor VFX; it does not remove donor mesh geometry. |
 | First borrowed donor rotor sits too low | **Respawn after load** is only for models borrowing a donor's animated rotor, not models using their own generated rotor bones. |

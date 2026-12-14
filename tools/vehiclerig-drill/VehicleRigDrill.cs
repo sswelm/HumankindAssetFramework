@@ -413,6 +413,7 @@ static class VehicleRigDrill
         ("the armature built", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE armature:"))),
         ("the join per bone", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE join:"))),
         ("rolling-contact wheel speeds", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE rolling-contact"))),
+        ("every wheel part its own wheel (wheelgroup=part)", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE wheel grouping: every part its own wheel - "))),
         ("the wave rock", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE wave rock:"))),
         ("a leftover source clip purged", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE purged leftover source clip"))),
         ("the inside-out fix", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE inside-out fix:"))),

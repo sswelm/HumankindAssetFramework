@@ -713,5 +713,73 @@ class PreviewRigGuard(unittest.TestCase):
         self.assertLess(rig.index("var smr = host.AddComponent<SkinnedMeshRenderer>();"), rig.index("smr.forceMatrixRecalculationPerRender = true;"))
 
 
+class WheelGroupTests(unittest.TestCase):
+    # 2026-12-14, a battering ram: two axles, each fused with both its wheels into one part marked Wheel, turned about ONE centre -
+    # the front pair orbited the rear axle. The grouping takes a part into the first hub whose anchor lies within 3/4 of the
+    # anchor's LARGEST extent, and an axle's largest extent is its length. "wheelgroup=part" makes every part its own wheel. The
+    # expectations come from the shapes: two parts 1.0 apart cannot be shards of a wheel 0.52 across; two halves of one shaft are.
+    class _V:
+        def __init__(self, x, y, z):
+            self.x, self.y, self.z = x, y, z
+
+        def __sub__(self, o):
+            return WheelGroupTests._V(self.x - o.x, self.y - o.y, self.z - o.z)
+
+        @property
+        def length(self):
+            return math.sqrt(self.x * self.x + self.y * self.y + self.z * self.z)
+
+    @classmethod
+    def _clusters(cls, parts, tag):
+        """The script's own grouping lines on (name, centre, size) parts; returns the hubs' name lists and what it printed."""
+        block = SOURCE[SOURCE.index("wheel_info.sort(key=lambda t: -t[0])"):SOURCE.index("# a wheel made of Secondary wheel parts alone carries no tread")]
+        said = []
+        env = {"wheel_info": [(max(s), cls._V(*c), s, n) for n, c, s in parts], "wheel_group_part": tag,
+               "print": lambda *a: said.append(" ".join(str(x) for x in a))}
+        exec(block, env)
+        return [cl["names"] for cl in env["clusters"]], said
+
+    # the ram in small: 1.81 and 1.8 long across the vehicle, 0.52 thick, 1.0 apart along it
+    RAM = [("Rear", (0.0, -0.5, 0.26), (1.81, 0.52, 0.52)), ("Front", (0.0, 0.5, 0.26), (1.8, 0.52, 0.52))]
+
+    def test_two_axles_closer_than_they_are_long_share_a_hub_by_distance(self):
+        # the defect as reported: 1.0 apart is inside 0.75 * 1.81
+        self.assertEqual(([["Rear", "Front"]], []), self._clusters(self.RAM, False))
+
+    def test_the_tag_gives_every_part_its_own_wheel(self):
+        hubs, said = self._clusters(self.RAM, True)
+        self.assertEqual([["Rear"], ["Front"]], hubs)   # the biggest first, as before
+        self.assertEqual(["VEHICLE wheel grouping: every part its own wheel - 2 wheel(s)"], said)
+
+    def test_a_shaft_cut_lengthwise_is_why_distance_stays_the_default(self):
+        # a saved recipe's screw: two halves 0.028 long, 0.005 and 0.006 across, their centres 0.0056 apart - further apart than
+        # 0.75 of either half's size across the shaft, so no rule measured across the axle keeps them together; by distance they are one
+        halves = [("CutB", (-0.054, 0.003, -0.003), (0.028, 0.005, 0.006)), ("CutA", (-0.054, -0.003, -0.003), (0.028, 0.005, 0.006))]
+        self.assertGreater(0.0056, 0.75 * 0.006)
+        self.assertEqual([["CutB", "CutA"]], self._clusters(halves, False)[0])
+        self.assertEqual([["CutB"], ["CutA"]], self._clusters(halves, True)[0])   # the trade: under the tag they come apart
+
+    def test_a_part_listed_twice_is_one_wheel_under_the_tag(self):
+        hubs, said = self._clusters([self.RAM[0], self.RAM[1], self.RAM[0]], True)
+        self.assertEqual([["Rear", "Rear"], ["Front"]], hubs)
+        self.assertEqual(["VEHICLE wheel grouping: every part its own wheel - 2 wheel(s)"], said)
+
+    def test_parts_far_apart_are_the_same_wheels_either_way(self):
+        far = [("A", (0.0, 0.0, 0.0), (0.2, 1.0, 1.0)), ("B", (5.0, 0.0, 0.0), (0.2, 0.9, 0.9))]
+        self.assertEqual(self._clusters(far, False)[0], self._clusters(far, True)[0])
+        self.assertEqual([["A"], ["B"]], self._clusters(far, True)[0])
+
+    def test_no_wheel_no_line(self):
+        self.assertEqual(([], []), self._clusters([], True))
+
+    def test_the_tag_is_read_as_written_and_only_the_grouping_reads_it(self):
+        self.assertEqual(1, SOURCE.count('wheel_group_part = any(a.strip() == "wheelgroup=part" for a in argv)'))
+        self.assertEqual(3, SOURCE.count("wheel_group_part"))   # the assignment, the loop's branch, the line's guard
+        block = SOURCE[SOURCE.index("wheel_info.sort(key=lambda t: -t[0])"):SOURCE.index("# a wheel made of Secondary wheel parts alone carries no tread")]
+        self.assertEqual(2, block.count("wheel_group_part"))
+        # the reach by distance is what it was: 3/4 of the anchor's largest extent
+        self.assertIn('if (c - cl["c"]).length <= 0.75 * cl["m"]:', block)
+
+
 if __name__ == "__main__":
     unittest.main()

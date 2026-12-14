@@ -3872,6 +3872,31 @@ The concave-face cases use an L-shaped polygon with an area centroid of (1.5, 0,
 winding orders give that centroid. The original triangle fan gave (1.75, 0, 1.167) by counting area in the notch.
 A native Blender rig of a `.blend` containing the L-shaped wheel exported at the corrected pivot.
 
+**Wheel parts (2026-12-14, `wheelgroup=part`).** Three fixtures on one model: two axles, each one part 1.8 long and 0.52
+thick (the rear 1.81, so it sorts first), their centres 1.0 apart - inside 3/4 of the rear's largest extent, so by distance
+both go to one hub -, a tire with a bolt in its reach, and the rear axle listed twice. `fx_r_wheel_group` (the tag, the axle
+forced to X: a wheel per part, the doubled name still one wheel, the bolt a wheel of its own), `fx_r_wheel_group_off` (the
+same model without the tag: the axles on one hub, the bolt on its tire's, no line) and `fx_r_wheel_group_auto` (the tag on
+the Auto axle). The drill requires all three equal through the export, the C#'s own note of the branch and Blender's line
+in the census (`COVER 2 every wheel part its own wheel`). It states parity only - that the port repeats the script. That
+the wheels come out right is held from the input: `WheelGroupTests` in `Tests/test_vehicle_rig_math.py` runs the script's
+own grouping lines (the two axles by distance and under the tag, the saved recipe's shaft cut lengthwise that distance
+must keep together, a part listed twice, parts far apart, no wheel), and `Tests/VehicleRigWheelGroupTests.cs` runs the C#
+stages on the same shapes and reads the bones' heads, axes and mesh sizes. `Tests/VehicleRigArgsTests.cs` holds the tag
+on the argument line and the recipe field. Eleven planted defects (the tag ignored, a doubled name made two wheels, the
+line printed without a wheel - each in the script and in the port -, the tag read case-insensitively, sent on the fast
+path, turned on by an unknown recipe value, sent instead of `wheelcentre=area`, and the reach by distance narrowed) were
+each caught by a named test. On a copy of the reported model (a battering ram, three fused parts) the C# route gave, by
+distance, the byte-identical file the Lab had written and a wheel mesh whose centre travels 103.7 over the clip; under
+the tag two wheel bones whose meshes travel 0.04 and 0.06 (measured in Blender on the exported GLB). The window itself
+runs in batch Unity (`WheelGrouping` in `tools/vehiclerig-drill/UnityVehicleGenerateTests.cs`, in the `RunChecks` and
+`Run` modes of `tools/vehiclerig_unity_generate_drill.sh`; nine rows): `GenerateHeadless` on the fixture with the setting
+(four wheels, the script's line) and without it (two), which also holds the window's argument line to the recipe
+reader's; the setting loaded from a recipe, saved by `BuildRecipe`, kept through a reload, cleared by a recipe without
+it and by New model; and Verify's report under both settings (a wheel per part with the doubled name counted once; by
+distance, the line that names the setting). NOT checked: the dropdown was not drawn or clicked (its line compiles), and
+nothing was seen in the Lab's preview by a person or in the game.
+
 Review of PR #291 (2026-11-17): composition provenance follows both source imports through material gathering, including an FBX
 merged into a GLB job. Ordinary source PNGs still require identical bytes; the job's filename does not grant a pixel-only exception.
 Five regression cases cover source-byte preservation, alternate composition encodings, a merged FBX, one changed pixel channel,

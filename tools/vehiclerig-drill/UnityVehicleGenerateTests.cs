@@ -325,6 +325,39 @@ public static class UnityVehicleGenerateTests
         }
         finally{UnityEngine.Object.DestroyImmediate(w);}
     }
+    // Wheel parts (2026-12-14, wheelgroup=part) through the WINDOW: a recipe that names the setting generates a wheel per part and
+    // one that does not groups by distance (GenerateHeadless also holds the window's argument line to the recipe reader's); the
+    // setting is recipe state - saved, loaded, cleared by a recipe without it and by New model; Verify counts the wheels as the
+    // rig builds them and names the setting. The fixture's parts carry no probe boxes, so by distance Verify sees them at one
+    // point: one spin bone. Under the setting: four, the doubled name one.
+    static void WheelGrouping()
+    {
+        string on=Path.Combine(fixtures,"recipes","fx_r_wheel_group.json"),off=Path.Combine(fixtures,"recipes","fx_r_wheel_group_off.json");
+        bool a=VehicleLabWindow.GenerateHeadless(on,"Logs/wheel_group/on","csharp",out string la,out string sa,out _,out string ra,out string fa);
+        Check("wheel parts: every part its own wheel generates",a&&ra=="csharp"&&la.Contains("VEHICLE wheel grouping: every part its own wheel - 4 wheel(s)")&&la.Contains(" clustered into 4 wheel(s)"),sa+" | route "+ra+" "+fa);
+        bool b=VehicleLabWindow.GenerateHeadless(off,"Logs/wheel_group/off","csharp",out string lb,out string sb,out _,out string rb,out string fb);
+        Check("wheel parts: grouped by distance generates",b&&rb=="csharp"&&!lb.Contains("VEHICLE wheel grouping")&&lb.Contains(" clustered into 2 wheel(s)"),sb+" | route "+rb+" "+fb);
+        var w=ScriptableObject.CreateInstance<VehicleLabWindow>();
+        string verify=null;
+        Application.LogCallback capture=(message,trace,type)=>{if(message.StartsWith("[VehicleLab] Verify:",StringComparison.Ordinal))verify=message;};
+        Application.logMessageReceived+=capture;
+        try
+        {
+            Method("LoadRecipeFromPath").Invoke(w,new object[]{on});
+            Check("wheel parts: the recipe's setting loads",(int)Field("wheelGroup").GetValue(w)==1,"wheelGroup "+Field("wheelGroup").GetValue(w));
+            string json=JsonUtility.ToJson(Method("BuildRecipe").Invoke(w,null));Check("wheel parts: the setting saves",json.Contains("\"wheelGroup\":1"),"recipe state");
+            string saved=Path.Combine(fixtures,"wheel_group_saved.json");File.WriteAllText(saved,json);
+            Method("LoadRecipeFromPath").Invoke(w,new object[]{off});Check("wheel parts: a recipe without the setting groups by distance",(int)Field("wheelGroup").GetValue(w)==0,"wheelGroup "+Field("wheelGroup").GetValue(w));
+            Method("LoadRecipeFromPath").Invoke(w,new object[]{saved});Check("wheel parts: the saved setting survives a reload",(int)Field("wheelGroup").GetValue(w)==1,"wheelGroup "+Field("wheelGroup").GetValue(w));
+            verify=null;try{Method("VerifySelection").Invoke(w,null);}catch(Exception e){Row("NOTE wheel parts: Verify's report window did not open in batch mode ("+(e.InnerException??e).GetType().Name+"); its log line is read instead");}
+            Check("wheel parts: Verify counts a wheel per part",verify!=null&&verify.Contains("5 spinning part(s) \u2192 4 spin bone(s)")&&verify.Contains("Wheel parts = Every part its own wheel: no part joins another"),verify??"no Verify line");
+            Method("LoadRecipeFromPath").Invoke(w,new object[]{off});
+            verify=null;try{Method("VerifySelection").Invoke(w,null);}catch(Exception){}
+            Check("wheel parts: Verify by distance names the setting",verify!=null&&verify.Contains("5 spinning part(s) \u2192 1 spin bone(s)")&&verify.Contains("set Wheel parts = Every part its own wheel"),verify??"no Verify line");
+            Field("wheelGroup").SetValue(w,1);Method("NewModel").Invoke(w,null);Check("wheel parts: New model returns to grouped by distance",(int)Field("wheelGroup").GetValue(w)==0,"no previous recipe's setting leaks");
+        }
+        finally{Application.logMessageReceived-=capture;UnityEngine.Object.DestroyImmediate(w);}
+    }
     static List<Vector3> Expected(HafModel model,int animation,double time)
     {
         var world=HafTransforms.WorldMatrices(model,animation<0?null:HafTransforms.PoseAt(model,animation,time));var points=new List<Vector3>();
@@ -504,7 +537,7 @@ public static class UnityVehicleGenerateTests
         try
         {
             ParallelNormals();NativeRigMeshPersistence();ImageEncodingParity();Availability();SecondSourceFingerprint();foreach(string key in new[]{"fx_e2_stances","fx_e3_deploy","fx_f_layers"})Preview(key);
-            StaleBaseline();
+            StaleBaseline();WheelGrouping();
         }
         catch(Exception e){Check("exception",false,e.ToString());}
         Row("TOTAL failed "+failed);EditorApplication.Exit(failed==0?0:1);
@@ -554,7 +587,7 @@ public static class UnityVehicleGenerateTests
             var keys=new[]{"fx_e2_stances","fx_e3_deploy","fx_f_global","fx_f_layers","fx_f_merge_textures","fx_f_uv_inactive","fx_f_signed_zero"};
             var jobs=keys.Select(k=>Path.Combine(fixtures,"recipes",k+".json")).ToArray();
             ParallelNormals();NativeRigMeshPersistence();ImageEncodingParity();Availability();SecondSourceFingerprint();Persistence(jobs[0]);StaleBaseline();Recipes("fixtures",jobs,"Tools/fixture_goldens");
-            GeneratedPlayback(); foreach(string key in new[]{"fx_e2_stances","fx_e3_deploy","fx_f_layers"})Preview(key);
+            GeneratedPlayback(); WheelGrouping(); foreach(string key in new[]{"fx_e2_stances","fx_e3_deploy","fx_f_layers"})Preview(key);
             string saved=Arg("-hafGenerateRecipes");if(Directory.Exists(saved))Recipes("saved",Directory.GetFiles(saved,"*.json"),"Tools/lab_golden");else Check("saved recipes",false,"recipes not found");
         }
         catch(Exception e){Check("exception",false,e.ToString());}

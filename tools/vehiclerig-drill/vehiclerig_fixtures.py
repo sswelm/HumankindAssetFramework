@@ -99,6 +99,11 @@ Stage 3 (step (d), part d1: the frame every rig shares):
   fx_r_wheel_centre_x the screw with the axle forced to X: the pivot keeps the box centre along X, the centroid across it
   fx_r_wheel_centre_z the same with the axle forced to Z (review 2026-11-23: no fixture had a Z axle under the tag)
   fx_r_wheel_centre_flat a wheel of one zero-area triangle: the WARNING, the box centre kept
+  fx_r_wheel_group   wheelgroup=part (2026-12-14, a battering ram): two axles, each one part with both its wheels - 1.8 long, 0.52
+                     across, 1.0 apart, so the 0.75 rule puts them on ONE hub -, the axle forced to X: a wheel each; the rear
+                     axle LISTED TWICE (still one wheel); a tire with a bolt in its reach (apart under the tag: the trade)
+  fx_r_wheel_group_off the same model without the tag: the axles on one hub, the bolt on its tire's, no wheel grouping line
+  fx_r_wheel_group_auto the tag with the axle on AUTO (an axle part is thinnest ACROSS its axle: the first of the tied Y and Z)
   fx_r_tracks_centre, fx_r_tracks_hybrid_centre, fx_links_centre  wheelcentre=area on LIVE TRACKS (the nine carriers, the
                      conveyor's link bones, rigid links): the wheels the wrap bones copy each carry an off-centre shard in
                      their cluster, so the bone leaves its anchor's box centre - the wrap bones copy the wheel bones, the
@@ -1256,6 +1261,23 @@ def main(out):
     r.node("Line", mesh=raw_mesh(r, "Line", ma, [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (2.0, 0.0, 0.0)], [0, 1, 2]), translation=[4.0, 0.0, 0.0])
     r.node("Hull", mesh=r.mesh("Hull", at=(-1.0, -1.0, -1.0), size=2.0, material=ma))
     recipe(out, "fx_r_wheel_centre_flat", r.write(models, "fx_r_wheel_centre_flat"), [("Line", 1, {}), ("Hull", 0, {})], wheelCentre=1)
+    # fx_r_wheel_group (2026-12-14, a battering ram whose front wheels orbited its rear axle): wheelgroup=part. Two axles, each ONE
+    # part with both its wheels: 1.8 (the rear 1.81, so it sorts first) long across the vehicle, 0.52 thick, their centres 1.0
+    # apart - inside 0.75 of the rear's largest extent, so by distance both go to one hub. Under the tag each is its own wheel.
+    # The rear axle is listed TWICE (one part, one wheel); a tire far off has a bolt in its reach, which the tag sets apart
+    # as a wheel of its own (the trade the setting names). _off is the same model without the tag; _auto leaves the axle on AUTO.
+    def axle_model(key):
+        r = Rig(); ma = r.material("Paint", (0.5, 0.5, 0.5))
+        r.node("Rear", mesh=r.mesh("Rear", at=(-0.5, -0.5, -0.5), material=ma), translation=[0.0, 0.26, 0.5], scale=[1.81, 0.52, 0.52])
+        r.node("Front", mesh=r.mesh("Front", at=(-0.5, -0.5, -0.5), material=ma), translation=[0.0, 0.26, -0.5], scale=[1.8, 0.52, 0.52])
+        r.node("Tire", mesh=r.mesh("Tire", at=(-0.5, -0.5, -0.5), material=ma), translation=[6.0, 0.5, 0.0], scale=[0.2, 1.0, 1.0])
+        r.node("Bolt", mesh=r.mesh("Bolt", at=(-0.5, -0.5, -0.5), material=ma), translation=[6.15, 0.8, 0.0], scale=[0.1, 0.1, 0.1])
+        r.node("Hull", mesh=r.mesh("Hull", at=(-0.5, -0.5, -0.5), material=ma), translation=[0.0, 1.0, 0.0], scale=[1.2, 0.8, 2.0])
+        return r.write(models, key)
+    axle_parts = [("Rear", 1, {}), ("Front", 1, {}), ("Rear", 1, {}), ("Tire", 1, {}), ("Bolt", 1, {}), ("Hull", 0, {})]
+    recipe(out, "fx_r_wheel_group", axle_model("fx_r_wheel_group"), axle_parts, wheelGroup=1, axisChoice=1)
+    recipe(out, "fx_r_wheel_group_off", axle_model("fx_r_wheel_group_off"), axle_parts, axisChoice=1)
+    recipe(out, "fx_r_wheel_group_auto", axle_model("fx_r_wheel_group_auto"), axle_parts, wheelGroup=1)
     # fx_r_many: 101 wheels far apart - 101 clusters, the last bone Wheel_100 (the %02d field widens); the first only 0.1 wide (its bone
     # takes the 0.05 floor; sorted last, it is Wheel_100); the other 100 tie on size (the stable sort keeps their list order)
     r = Rig(); ma = r.material("Paint", (0.5, 0.5, 0.5))
