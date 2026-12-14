@@ -10,8 +10,9 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
-- **Vehicle Lab: a wheel that orbits another wheel - Wheel parts = Every part its own wheel (2026-12-14). NOT yet
-  looked at in the Lab's preview or in the game.** A battering ram with two axles, each fused with both its wheels into
+- **Vehicle Lab: a wheel that orbits another wheel - Wheel parts = Every part its own wheel (2026-12-14). Seen
+  working by the owner in the Lab and in the Animation Lab's preview of the baked clip; NOT yet seen in the game.**
+  A battering ram with two axles, each fused with both its wheels into
   one part marked Wheel: in the preview the rear axle turned in place and the front pair swung round it, over the roof.
   - **Cause.** Parts marked Wheel are grouped into wheels by distance: a part joins the first bigger Wheel part whose
     centre lies within 3/4 of that part's LARGEST size. That size is the diameter of a wheel in shards, which the rule

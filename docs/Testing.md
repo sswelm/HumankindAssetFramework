@@ -3903,8 +3903,11 @@ runs in batch Unity (`WheelGrouping` in `tools/vehiclerig-drill/UnityVehicleGene
 (four wheels, the script's line) and without it (two), which also holds the window's argument line to the recipe
 reader's; the setting loaded from a recipe, saved by `BuildRecipe`, kept through a reload, cleared by a recipe without
 it and by New model; and Verify's report under both settings (a wheel per part with the doubled name counted once; by
-distance, the line that names the setting). NOT checked: the dropdown was not drawn or clicked (its line compiles), and
-nothing was seen in the Lab's preview by a person or in the game.
+distance, the line that names the setting when parts share a centre - the fixture's parts have no probe boxes, so that
+row does not test Verify's distance rule). The owner then set the dropdown on the reported model in the Lab, generated,
+baked, and saw the wheels turn in place in the Animation Lab's preview of the baked clip (2026-12-14) - on the first
+version of the change, before the diameter across a forced axle; on that model the two differ only in which axle is
+Wheel_00. NOT checked: nothing was seen in the game.
 
 Review of PR #291 (2026-11-17): composition provenance follows both source imports through material gathering, including an FBX
 merged into a GLB job. Ordinary source PNGs still require identical bytes; the job's filename does not grant a pixel-only exception.
