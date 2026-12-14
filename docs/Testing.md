@@ -4786,7 +4786,14 @@ one shape, not a proof.
 
 **`tools/glb_writer_drill.sh`** (2026-10-01, step 2) first checks every **source**: each `extensions`/`extras`
 object must sit at a path the model carries (`tools/glb-reader-drill/carried_paths.py`; the reader does not model the
-rest, so the writer would drop it and a reader-vs-reader compare could not tell) — else FAIL by file and path. Then it
+rest, so the writer would drop it and a reader-vs-reader compare could not tell) — else FAIL by file and path. One
+object is neither (2026-12-14): the Model Splitter's own note on an index accessor, `accessors[].extras` holding
+`hafSplitWeldCells` alone, written since 2026-12-08 and kept by the Fuser. The Workshop tools read it from the file's
+JSON and nothing reads it through the model, so the writer drops it; the check counts those notes on its `CARRIED`
+line instead of failing, and still fails an accessor's extras that holds any other key
+(`Tests/test_carried_paths.py`, eight cases). Before that the registry's first source split after 12-08 (the HMS
+Bellona, 2,973 notes) had turned the drill red with no code change. Stated loss: a file the model's writer wrote
+has no note, and a later split of that file takes its weld cells from the positions it sees. Then it
 writes every registry model and the fixture to disk with the real `editor/GlbWriter.cs`, reads each written file back
 and compares it with its source **field by field** inside the drill (every vertex of every attribute, every index,
 material field, texture, sampler, image byte, skin matrix, animation key, the asset's extras and the scene's name; the
