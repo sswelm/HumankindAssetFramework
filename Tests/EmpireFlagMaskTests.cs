@@ -236,7 +236,7 @@ namespace HumankindAssetFramework.Tests
             Assert.Contains("d.tintMask = string.IsNullOrEmpty(r.tintMaskGuid) ? new int[4] : ModelRegistry.ParseGuid(r.tintMaskGuid);", window);
             Assert.Contains("clone.tintMask = new int[4];", window);                    // a clone owns no mask until its own bake
 
-            Assert.Contains("\"skel\", \"atlas\", \"tintMask\",", parse);                 // the key whitelist
+            Assert.Contains("\"skel\", \"atlas\", \"tintMask\",", parse);                 // keys kept out of the generic field binder
             Assert.Contains("var tmk = m[\"tintMask\"];", parse);                         // the Newtonsoft read
             Assert.Contains("Regex.Matches(text, \"\\\"tintMask\\\"", parse);              // the regex fallback
             Assert.Contains("OurBindingsDrifted(mat, e.tex, e.flagMaskTex)", paint);       // the model's paint checks against ITS mask

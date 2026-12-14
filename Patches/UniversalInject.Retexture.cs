@@ -27,6 +27,7 @@ namespace HumankindAssetFramework
         {
             try
             {
+                LoadFlagMask(e);   // Load before skin adjustment so definition registration can see the mask if adjustment fails.
                 if (e.tex == null)
                 {
                     // A custom model's skin is its baked atlas — UNLESS a textureFile recolour is set on the model entry,
@@ -46,7 +47,6 @@ namespace HumankindAssetFramework
                     }
                     if (e.tex == null) { e.tex = LoadAtlas(e.ta, e.tb, e.tc, e.td, e.resourceName); e.texOwned = false; }   // raw shared bundle atlas — NEVER Destroy it (would unload the asset)
                 }
-                LoadFlagMask(e);   // "Flags in the owner's colour": the baked mask, once per session, for a model that has one
                 // isolated path: paint ONLY our private clone (the host layer + real units keep their own skin)
                 if (e.isolatedLayer != null) { e.hostOutputLayer = e.isolatedLayer; TickOne(e); return; }
                 // TEXTURE-ONLY SAFETY: a skinless entry (all-zero skeleton guid) that never got its isolated

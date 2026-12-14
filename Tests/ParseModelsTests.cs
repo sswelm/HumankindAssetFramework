@@ -60,8 +60,7 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(3f, e[1].scale);
         }
 
-        // The generic ToObject path deserializes the `position` Vector3 from its {x,y,z} object (the parse then re-pins it
-        // from the same read, so it's immune to any struct-deserialization quirk). Proves the Vector3 field round-trips.
+        // The object parser reads the position vector directly from its x, y and z fields.
         [Fact]
         public void ParseModels_ParsesPositionVector()
         {
@@ -72,12 +71,7 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(0.25f, e.position.z);
         }
 
-        // THE FLAG MASK GUID (`tintMask`, written by the Model Factory for EVERY model, zeros when it has none). The key
-        // must not share its name with a field of ModelEntry: the generic deserialize would then try to put the int array
-        // INTO that field, throw, and send the whole pack to the regex fallback - which no longer has `position` (it was
-        // stripped for the Newtonsoft path) and never reads `bakedUtc`. PR #372 was merged with the loaded mask texture
-        // as a public field named `tintMask`; found by its review before the new editor had saved a pack. So this asserts
-        // the guid AND the two things only the Newtonsoft path delivers.
+        // The Factory writes tintMask on every entry, including zero GUIDs for models without a mask.
         [Theory]
         [InlineData("[11, -22, 33, -44]", 11, -22, 33, -44)]
         [InlineData("[0, 0, 0, 0]", 0, 0, 0, 0)]   // what every model without a flag mask carries
@@ -85,33 +79,30 @@ namespace HumankindAssetFramework.Tests
         {
             var e = Assert.Single(UniversalInject.ParseModels(
                 @"{ ""models"": [ { ""resourceName"": ""Flagged"", ""bakedUtc"": ""2026-12-13T10:00:00Z"", ""tintMask"": " + guid +
-                @", ""atlas"": [5, 6, 7, 8], ""position"": { ""x"": 0.0, ""y"": -0.5, ""z"": -0.28 } } ] }"));
+                @", ""atlas"": [5, 6, 7, 8], ""position"": { ""z"": -0.28, ""y"": -0.5, ""x"": 0.0 } } ] }"));
             Assert.Equal(new[] { a, b, c, d }, new[] { e.ma, e.mb, e.mc, e.md });
             Assert.Equal(new[] { 5, 6, 7, 8 }, new[] { e.ta, e.tb, e.tc, e.td });
-            Assert.Equal(-0.5f, e.position.y);                     // lost on the regex fallback
+            Assert.Equal(-0.5f, e.position.y);   // The object parser accepts any order for the position components.
             Assert.Equal(-0.28f, e.position.z);
-            Assert.False(string.IsNullOrEmpty(e.bakedUtc));        // never read by the regex fallback: empty there. (Not compared as text: the JSON reader turns an ISO date string into a date and back)
+            Assert.False(string.IsNullOrEmpty(e.bakedUtc));
         }
 
-        // THE WHOLE CLASS, not only `tintMask`: every key the parser reads BY HAND (`m["key"]`) is on the whitelist so that it
-        // survives the strip - which also hands it to the generic deserialize. So none of them may name a public field or
-        // property of ModelEntry (its base included), whatever the type. `position` is the one exception by construction:
-        // it is taken out of the object before the generic deserialize runs. A guid key added later with a same-named
-        // runtime member fails here, without anyone having to think of a pack that carries it.
         [Fact]
-        public void NoKeyTheParserReadsByHandNamesAPublicMemberOfTheModelEntry()
+        public void ParserKeepsManuallyReadKeysOutOfGenericDeserialization()
         {
             var dir = new System.IO.DirectoryInfo(System.AppContext.BaseDirectory);
             while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "Patches", "UniversalInjectPatch.cs"))) dir = dir.Parent;
             Assert.NotNull(dir);
             string src = System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "Patches", "UniversalInjectPatch.cs"));
-            Assert.Contains("var p = m[\"position\"]; (m as JObject)?.Remove(\"position\");", src);   // the exception really is taken out first
             var keys = System.Text.RegularExpressions.Regex.Matches(src, "\\bm\\[\"(\\w+)\"\\]")
-                .Cast<System.Text.RegularExpressions.Match>().Select(x => x.Groups[1].Value).Distinct().Where(k => k != "position").ToList();
-            Assert.Contains("skel", keys); Assert.Contains("atlas", keys); Assert.Contains("tintMask", keys); Assert.Contains("clipIdleAlt2", keys);
-            const System.Reflection.BindingFlags Public = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance;
-            var colliding = keys.Where(k => typeof(ModelEntry).GetField(k, Public) != null || typeof(ModelEntry).GetProperty(k, Public) != null).ToList();
-            Assert.True(colliding.Count == 0, "registry key(s) that are also public members of ModelEntry: " + string.Join(", ", colliding));
+                .Cast<System.Text.RegularExpressions.Match>().Select(x => x.Groups[1].Value).Distinct().ToList();
+            Assert.Contains("position", keys);
+            Assert.Contains("tintMask", keys);
+            const System.Reflection.BindingFlags Static = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
+            var handReadKeys = (System.Collections.Generic.HashSet<string>)typeof(UniversalInject).GetField("registryHandReadKeys", Static).GetValue(null);
+            var configKeys = (System.Collections.Generic.HashSet<string>)typeof(UniversalInject).GetField("registryConfigKeys", Static).GetValue(null);
+            Assert.Equal(handReadKeys.OrderBy(k => k), keys.OrderBy(k => k));
+            Assert.Empty(handReadKeys.Intersect(configKeys));
         }
 
         [Fact]
@@ -213,11 +204,18 @@ namespace HumankindAssetFramework.Tests
         [Fact]
         public void ParseModels_EveryEntryBad_StillFallsBackToRegex()
         {
-            var json = @"{ ""models"": [ { ""resourceName"": ""X"", ""pawnDescription"": ""Y"", ""scale"": ""big"",
-                                          ""skel"": [1,2,3,4], ""atlas"": [5,6,7,8] } ] }";
+            var json = @"{ ""models"": [ { ""metadata"": { ""resourceName"": ""Wrong"", ""position"": { ""x"": 99, ""y"": 99, ""z"": 99 } },
+                                          ""resourceName"": ""X"", ""pawnDescription"": ""Y"", ""scale"": ""big"",
+                                          ""skel"": [1,2,3,4], ""atlas"": [5,6,7,8], ""tintMask"": [11,-22,33,-44],
+                                          ""position"": { ""x"": 0.25, ""y"": -0.5, ""z"": -0.28 }, ""bakedUtc"": ""2026-12-13T10:00:00Z"" } ] }";
             var e = Assert.Single(UniversalInject.ParseModels(json));
             Assert.Equal("X", e.resourceName);
             Assert.Equal(1, e.sa); Assert.Equal(8, e.td);
+            Assert.Equal(new[] { 11, -22, 33, -44 }, new[] { e.ma, e.mb, e.mc, e.md });
+            Assert.Equal(0.25f, e.position.x);
+            Assert.Equal(-0.5f, e.position.y);
+            Assert.Equal(-0.28f, e.position.z);
+            Assert.Equal("2026-12-13T10:00:00Z", e.bakedUtc);
         }
 
         // When JObject.Parse rejects the document (here: truncated), the regex fallback still recovers the fields.

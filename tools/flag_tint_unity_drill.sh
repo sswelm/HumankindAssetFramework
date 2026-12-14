@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run the Unity side of "Flags in the owner's colour" (editor/EmpireFlagBake.cs) in a temporary Unity editor project:
-# skinned meshes with bone weights, a readable atlas, block compression, a texture asset and its read-back.
+# skinned meshes with bone weights, a readable atlas, and a mask texture saved and reloaded as an asset.
 # It does not run the Model Factory's bake and nothing of the game. Not a push-gate step: it starts a Unity editor.
 #   bash tools/flag_tint_unity_drill.sh
 set -uo pipefail
@@ -35,26 +35,74 @@ sed -e "s|@UNITY@|$WUNITY|g" -e "s|@ROOT@|$WROOT|g" -e "s|@NEWTONSOFT@|$WJSON|g"
 printf '"%s/editor/EmpireFlagMask.cs"\n"%s/editor/EmpireFlagBake.cs"\n"%s/tools/flag-tint-drill/FlagTintBakeDrill.cs"\n' "$WROOT" "$WROOT" "$WROOT" >> "$TMPD/compile.rsp"
 dotnet "$UNITY/DotNetSdkRoslyn/csc.dll" "@$WTMP/compile.rsp" > "$TMPD/compile.log" 2>&1
 rc=$?; [ "$rc" -eq 0 ] || { cat "$TMPD/compile.log"; echo 'FAIL — the flag drill did not compile'; exit 1; }
-# A temporary project takes one of Unity Hub's 21 "recent project" slots (registry values), pushing the user's real
-# project off the list after enough drills. Remember the list before the run and put it back after.
+# Unity can shift recent projects when it opens the temporary project. Undo the shift only if the list
+# changed by the drill entry and, at capacity, the evicted last entry.
 HAF_FLAG_EDITOR="$(cygpath -m "$EDITOR")" HAF_FLAG_PROJECT="$WTMP/project" HAF_FLAG_OUTPUT="$WTMP/result.txt" HAF_FLAG_LOG="$WTMP/unity.log" powershell -NoProfile -Command '
+  $ErrorActionPreference = "Stop"
   $key = "HKCU:\Software\Unity Technologies\Unity Editor 5.x"
-  $recent = @{}
-  if (Test-Path $key) { foreach ($n in (Get-Item $key).Property) { if ($n -like "RecentlyUsedProjectPaths-*") { $recent[$n] = (Get-ItemProperty -Path $key -Name $n).$n } } }
-  $runArguments = @("-batchmode", "-projectPath", ("`"" + $env:HAF_FLAG_PROJECT + "`""), "-executeMethod", "FlagTintBakeDrill.Run", "-hafFlagTintOutput", ("`"" + $env:HAF_FLAG_OUTPUT + "`""), "-logFile", ("`"" + $env:HAF_FLAG_LOG + "`""))
-  $runner = Start-Process -FilePath $env:HAF_FLAG_EDITOR -ArgumentList $runArguments -WindowStyle Hidden -PassThru
-  $timedOut = !$runner.WaitForExit(180000)
-  if ($timedOut) { Stop-Process -Id $runner.Id -Force }
-  if (Test-Path $key) {
-    foreach ($n in (Get-Item $key).Property) { if ($n -like "RecentlyUsedProjectPaths-*") { Remove-ItemProperty -Path $key -Name $n } }
-    foreach ($n in $recent.Keys) { New-ItemProperty -Path $key -Name $n -Value $recent[$n] -PropertyType Binary -Force | Out-Null }
+  function Read-RecentProjects {
+    $paths = [ordered]@{}
+    if (Test-Path -LiteralPath $key) {
+      $registry = Get-Item -LiteralPath $key
+      $names = $registry.GetValueNames() | Where-Object { $_ -match "^RecentlyUsedProjectPaths-[0-9]+_h[0-9]+$" } |
+        Sort-Object { [int]($_.Split("-")[1].Split("_")[0]) }
+      foreach ($name in $names) {
+        if ($registry.GetValueKind($name) -eq "Binary") {
+          $paths[$name] = [Convert]::ToBase64String($registry.GetValue($name))
+        }
+      }
+    }
+    return ,$paths
   }
-  if ($timedOut) { Write-Error "the flag drill runner timed out"; exit 1 }
-  exit $runner.ExitCode
+
+  function Restore-RecentProjects($before) {
+    $after = Read-RecentProjects
+    $project = $env:HAF_FLAG_PROJECT.Replace("\", "/").TrimEnd("/")
+    $retained = @($after.Values | Where-Object {
+      [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($_)).TrimEnd([char]0).Replace("\", "/").TrimEnd("/") -ne $project
+    })
+    if ($retained.Count -eq $after.Count) { return }
+    $expected = @($before.Values)
+    if ($after.Count -ne ($retained.Count + 1) -or
+        ($retained.Count -ne $expected.Count -and !($expected.Count -eq 21 -and $retained.Count -eq 20))) {
+      Write-Warning "Recent projects changed during the drill. The current list was kept."
+      return
+    }
+    for ($i = 0; $i -lt $retained.Count; $i++) {
+      if ($retained[$i] -cne $expected[$i]) {
+        Write-Warning "Recent projects changed during the drill. The current list was kept."
+        return
+      }
+    }
+    foreach ($name in $before.Keys) {
+      if ($before[$name] -cne $after[$name]) {
+        New-ItemProperty -LiteralPath $key -Name $name -Value ([Convert]::FromBase64String($before[$name])) -PropertyType Binary -Force | Out-Null
+      }
+    }
+    foreach ($name in $after.Keys) {
+      if (!$before.Contains($name)) { Remove-ItemProperty -LiteralPath $key -Name $name }
+    }
+  }
+
+  $recent = Read-RecentProjects
+  $runArguments = @("-batchmode", "-projectPath", ("`"" + $env:HAF_FLAG_PROJECT + "`""), "-executeMethod", "FlagTintBakeDrill.Run", "-hafFlagTintOutput", ("`"" + $env:HAF_FLAG_OUTPUT + "`""), "-logFile", ("`"" + $env:HAF_FLAG_LOG + "`""))
+  try {
+    $runner = Start-Process -FilePath $env:HAF_FLAG_EDITOR -ArgumentList ($runArguments + "-quit") -WindowStyle Hidden -PassThru
+    if (!$runner.WaitForExit(180000)) {
+      if (!$runner.HasExited) { $runner.Kill() }
+      $runner.WaitForExit()
+      throw "The flag drill runner timed out."
+    }
+    $result = $runner.ExitCode
+  }
+  finally {
+    Restore-RecentProjects $recent
+  }
+  exit $result
 '
 rc=$?
 [ -f "$TMPD/result.txt" ] || { tail -40 "$TMPD/unity.log"; echo 'FAIL — the flag drill did not run'; exit 1; }
 cat "$TMPD/result.txt"
-[ "$rc" -eq 0 ] && grep -q '^TOTAL failed 0' "$TMPD/result.txt" || { grep -n "flags in the owner" "$TMPD/unity.log" | head -20; echo "FAIL — flag bake step under Unity (rc=$rc)"; exit 1; }
+[ "$rc" -eq 0 ] && grep -Eq '^TOTAL failed 0[[:space:]]*$' "$TMPD/result.txt" || { grep -n "flags in the owner" "$TMPD/unity.log" | head -20; echo "FAIL — flag bake step under Unity (rc=$rc)"; exit 1; }
 grep "flags in the owner" "$TMPD/unity.log" | sort -u | head -20
 echo 'PASS — flag bake step under Unity'

@@ -117,9 +117,10 @@ public static class FlagTintBakeDrill
                 AssetDatabase.CreateAsset(mask, path);
                 AssetDatabase.SaveAssets();
                 AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
+                var savedFormat = mask.format;
                 Resources.UnloadAsset(mask);
                 var back = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
-                Check("the mask is an asset that loads again as a Texture2D of its size and format (" + (back != null ? back.format.ToString() : "null") + ")", back != null && back.width == 32 && back.height == 32 && back.format == mask.format);
+                Check("the mask is an asset that loads again as a Texture2D of its size and format (" + (back != null ? back.format.ToString() : "null") + ")", back != null && back.width == 32 && back.height == 32 && back.format == savedFormat);
                 Check("it has a guid (what the registry carries)", !string.IsNullOrEmpty(AssetDatabase.AssetPathToGUID(path)));
                 Check("it kept repeat wrapping and bilinear filtering", back != null && back.wrapMode == TextureWrapMode.Repeat && back.filterMode == FilterMode.Bilinear);
                 if (back != null) { var bp = back.GetPixels32(); Check("its pixels survived the save: full in the flag, none on the hull", bp[24 + 24 * 32].r == 255 && bp[5 + 5 * 32].r == 0); }

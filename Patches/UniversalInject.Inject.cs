@@ -257,7 +257,6 @@ namespace HumankindAssetFramework
                 InjectHandProp(addon, animMgr, e.skeleton, e);
                 InjectExtraMeshFragments(addon, animMgr, e.skeleton, e);
                 ApplyTexture(e, animMgr);
-                LoadFlagMask(e);   // again here (it does nothing a second time): ApplyTexture can leave its try before it reached the mask, and the flag state read below is read once
                 NoteTintDefinition(def, e.flagMaskTex != null && e.tex != null && e.hostOutputLayer != null);
                 DumpFxIndices(donorSkel0, e, bodyName, animMgr);   // ghost hunt: donor vs our FxMeshIndex + StartIndex needle + descriptor scan
                 DumpLayerBudget(e, bodyName, animMgr);             // render-ceiling report: PPC + 255xPPC vs this mesh's PrimitiveCount
