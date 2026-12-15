@@ -23,6 +23,8 @@ Shader "Hidden/HAF/FlagPreview"
         CGPROGRAM
         #pragma surface surf Standard fullforwardshadows addshadow
         #pragma target 3.0
+        #pragma shader_feature_local _ALPHATEST_ON
+        #pragma shader_feature_local _NORMALMAP
         sampler2D _MainTex;
         sampler2D _TintMask;
         fixed4 _Color;
@@ -36,15 +38,19 @@ Shader "Hidden/HAF/FlagPreview"
         void surf(Input IN, inout SurfaceOutputStandard o)
         {
             fixed4 c = tex2D(_MainTex, IN.uv_MainTex) * _Color;
-            clip(c.a - _Cutoff);
+            #if defined(_ALPHATEST_ON)
+                clip(c.a - _Cutoff);
+            #endif
             fixed flag = tex2D(_TintMask, IN.uv_MainTex).r;
             o.Albedo = c.rgb * lerp(fixed3(1, 1, 1), _FlagColor.rgb, flag);
-            o.Normal = UnpackScaleNormal(tex2D(_BumpMap, IN.uv_MainTex), _BumpScale);
+            #if defined(_NORMALMAP)
+                o.Normal = UnpackScaleNormal(tex2D(_BumpMap, IN.uv_MainTex), _BumpScale);
+            #endif
             o.Metallic = _Metallic;
             o.Smoothness = _Glossiness;
             o.Alpha = c.a;
         }
         ENDCG
     }
-    FallBack "Diffuse"
+    FallBack Off
 }

@@ -16,8 +16,8 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   only seen in the game. The preview now draws such a model with `Hidden/HAF/FlagPreview` (`editor/FlagPreview.shader`):
   the baked atlas, multiplied by a stand-in pink where the flag mask says so - the game's own rule with a colour no
   empire is likely to have. The window swaps an in-memory material in while it draws; the baked material, atlas and
-  mask are untouched. Run in Unity by `tools/flag_tint_unity_drill.sh`: the shader compiles, and a lit quad is grey
-  beside the mask (0.72 0.72 0.72) and pink under it (0.72 0.23 0.48). The Factory window itself was not run.
+  mask are untouched. The Factory uses the atlas and mask GUIDs in the saved registry, including after an Animation
+  Lab rebake. `tools/flag_tint_unity_drill.sh` exercises the Factory's static and posed draw paths in Unity.
 
 - **Flags in the owner's colour did nothing on a static bake - and the sailing ships are static bakes (2026-12-15).
   Seen in the game: the SailFrigate's flag stayed grey with the box ticked.** The bake found the flag by the rig's

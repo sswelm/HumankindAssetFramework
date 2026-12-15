@@ -478,10 +478,10 @@ removed the mask asset and a later tinted bake reused the marked extraction with
 reuse enabled, the animated bake kept its own material table and preserved the static flag extraction. Stripping the
 `Mesh_Sail` part and baking static again still tinted all 4,202 flag faces. In-game verification is pending.
 
-**The preview's stand-in colour (2026-12-15).** The same drill copies `editor/FlagPreview.shader` into its project and
-checks that it compiles on this Unity and that a lit quad drawn with it is grey beside a half mask and pink under it (3
-checks). `Tests/EmpireFlagGlbTests.cs` pins the window's wiring (both draw lists, in-memory twins dropped with the preview).
-NOT run: the Model Factory window drawing a baked model.
+**The preview's stand-in colour (2026-12-15).** The same drill runs the Model Factory's preview code on a saved prefab
+and a posed fixture in Unity. It checks grey hull and pink flag pixels in the first frame, live material edits, alpha
+cutoff, and the lifetime of the temporary material. It also checks that a mismatched or unregistered atlas or mask
+leaves the preview untinted. The temporary project supplies a stand-in for the SDK's asset GUID lookup.
 
 **F8 Units table (PR #297 review, 2026-11-19):** `UnitTableTests` covers adjustment-only retextures (desaturate,
 brightness and each tint channel) using the same rule as injection, including pending/in-use status and a baked-model

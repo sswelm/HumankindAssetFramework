@@ -4373,7 +4373,7 @@ public static class UniversalBaker
         catch (Exception ex) { Debug.LogError("[Factory] could not run Blender ('" + blender + "'): " + ex.Message + "\nInstall Blender, or set EditorPrefs 'HAF.BlenderPath' to blender.exe."); return false; }
     }
 
-    static string AmplitudeGuid(UnityEngine.Object asset)
+    internal static string AmplitudeGuid(UnityEngine.Object asset)
     {
         var adbType = AppDomain.CurrentDomain.GetAssemblies().SelectMany(SafeTypes)
             .FirstOrDefault(t => t.FullName == "Amplitude.Framework.Asset.AssetDatabase");
