@@ -466,14 +466,16 @@ animated path's flat-colour flag (faces with no area mark the texels a filtered 
 centre is full). The Unity
 drill above runs the static step too (`EmpireFlagBake.ApplyCells`, 7 checks on cells from Unity's own packer, the mask read as
 the game's sampler reads it), and with `HAF_FLAG_DRILL_GLB=<file.glb>` it marks a real Vehicle Lab file on Unity's Mono;
-`HAF_FLAG_DRILL_GLB_SHA256` holds the hash the marked file must have. With `HAF_FLAG_DRILL_EXTRACT=<folder>` (a converter
-extraction: the `.mtl` and its albedos) it packs that real size mix with the baker's packer call at 4096, 2048 and 1024 and
+`HAF_FLAG_DRILL_GLB_SHA256` holds the hash the marked file must have. Set `HAF_FLAG_DRILL_EXTRACT=<folder>` to the converter
+extraction of that marked file (the `.mtl` and its albedos) to run the baker's packer call at 4096, 2048 and 1024 and
 reads the mask at every cell's centre - the SailFrigate's 61 albedos shrink the flag's 8 x 8 swatches to 4 x 4, on the texel
 grid, with a full mask. Run once on the SailFrigate's file: 4,202 flag faces in
 2 pieces, the marked file identical on the .NET Framework and on Unity's Mono, and the converter's output for the original
-and the marked file equal line for line in geometry, with the flag's faces under the two marked materials. NOT run by any
-of these: the Model Factory's own static bake (the extraction, Unity's import, the atlas pack and the asset save in one go)
-and the game.
+and the marked file equal line for line in geometry, with the flag's faces under the two marked materials. A separate
+Model Factory run in Unity 2021.3.1f1 baked the SailFrigate with the Amplitude SDK at atlas size 1024 and checked the mask
+against the baked triangle UVs. All 4,202 flag faces sampled full tint and the other faces sampled zero. An untinted rebake
+removed the mask asset and a later tinted bake reused the marked extraction with the Model file field empty. In-game
+verification is pending.
 
 **F8 Units table (PR #297 review, 2026-11-19):** `UnitTableTests` covers adjustment-only retextures (desaturate,
 brightness and each tint channel) using the same rule as injection, including pending/in-use status and a baked-model

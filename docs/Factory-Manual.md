@@ -285,7 +285,9 @@ their settings and work together**:
     the Vehicle Lab's `.glb` itself: every piece whose faces all ride the `Flag` bone is given a material of its own
     before the model is extracted (the names start with `HAFFlag_`). The flag then has an atlas cell no other part
     uses; that whole cell turns pale and the mask covers it. It needs a `.glb` model file and **Convert grid 0** (a
-    grid above 0 merges every material into one). Ticking or clearing the box extracts the model again. The log
+    grid above 0 merges every material into one). With flag tinting enabled, the Model Factory stores the OBJ and
+    albedos in `Assets/FactorySource/<name>/static-flags`. With **Keep extracted texture** enabled, each layout reuses
+    its own files, so switching between static flag tinting and an animated bake preserves the edits in both. The log
     line names the flag's faces and materials, or says why nothing is tinted (no Flag bone, a piece only partly on
     it, a model file that is not a `.glb`). Side effects to know: the flag's copy of a TEXTURED material takes a
     second atlas cell of that texture's size; a model with a single material becomes a two-material model and is

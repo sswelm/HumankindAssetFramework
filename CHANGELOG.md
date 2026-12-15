@@ -25,8 +25,7 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     wrong: it marked the one texel under that point, and the centre of a cell is the corner four texels share, so
     the game's filtered read of the mask came to a quarter. A face with no area now marks the texels a filtered
     sample at its points reads (`EmpireFlagMask.Rasterize`); the test read 0.25 before and reads 1 now.
-  - **Needs** a `.glb` model file and Convert grid 0. The box is part of the extraction's key: ticking or clearing it
-    extracts again, and an entry without the box keeps its key. Set aside, each named in the log: a piece with only
+  - **Needs** a `.glb` model file and Convert grid 0. Set aside, each named in the log: a piece with only
     some faces on the Flag bone, a mesh two nodes share, Height-based UVs.
   - **Measured on the SailFrigate's file** (a snapshot of `Laurore_fbx_split_fused_Spin.glb`): 4,202 flag faces in 2
     pieces; the marked file is identical on the .NET Framework and on Unity's Mono; the converter's output for the
@@ -36,10 +35,12 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   - **The frigate's real size mix through Unity's packer** (review of PR #375: 61 albedos, 98.7 million texels, into
     4096, 2048 and 1024): the packer shrinks the flag's 8 x 8 swatches to 4 x 4, keeps every cell on the texel grid,
     and both flag cells read a full mask at their centre; no other cell reads any.
-  - **The two bake paths share the extraction folder** (same review). A marked static extraction now drops the
-    animated path's freshness stamp, and an animated extraction drops the static path's key, so neither reuses the
-    other's files: an animated bake after a marked static one would have drawn the flag with another material's cell.
-  - **Not run:** the Model Factory's own static bake of a real model with the box ticked, and the game.
+  - The static flag extraction has its own `static-flags` folder, so animated bakes can keep their hand-edited
+    albedos without picking up a material table with different names. The extraction stamp records the appended
+    material indices so an original material whose name begins with `HAFFlag_` keeps its colour.
+  - The Model Factory baked the SailFrigate in Unity at atlas size 1024. The saved mask reads full strength on all
+    4,202 flag faces and zero on the rest of the baked mesh. Clearing the option removes the mask asset, and
+    re-enabling it can reuse the marked extraction. In-game verification is pending.
 
 - **Model Reader preserves Workshop metadata on GLB index accessors.** Saving a split or fused file as GLB
   keeps its weld-cell sizes and mirrored-winding marker for the next Splitter or Cutter operation.
