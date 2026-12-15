@@ -38,6 +38,8 @@ public static class EmpireFlagGlb
         public int Pieces, Faces;
         /// <summary>The marked materials' names, in the order they were appended.</summary>
         public readonly List<string> Materials = new List<string>();
+        /// <summary>The material indices assigned by this marking pass.</summary>
+        public readonly List<int> MaterialIndices = new List<int>();
         /// <summary>What carries a Flag bone and was left as it is, and why.</summary>
         public readonly List<string> Notes = new List<string>();
         /// <summary>True when the file has a joint the Lab would name Flag.</summary>
@@ -46,14 +48,17 @@ public static class EmpireFlagGlb
 
     /// <summary>
     /// True for the name the converter gives a marked material: "mat" + its index + "_" + the marker ("mat61_HAFFlag_Cloth").
-    /// The static bake asks this of every material of the extracted model.
+    /// The index must also come from the marking pass that produced the extraction.
     /// </summary>
-    public static bool IsFlagMaterial(string name)
+    public static bool IsFlagMaterial(string name, ISet<int> markedMaterials)
     {
         if (name == null || !name.StartsWith("mat", StringComparison.Ordinal)) return false;
         int i = 3;
         while (i < name.Length && name[i] >= '0' && name[i] <= '9') i++;
-        return i > 3 && i < name.Length && name[i] == '_' && string.CompareOrdinal(name, i + 1, Marker, 0, Marker.Length) == 0;
+        return i > 3 && i < name.Length && name[i] == '_' &&
+               string.CompareOrdinal(name, i + 1, Marker, 0, Marker.Length) == 0 &&
+               int.TryParse(name.Substring(3, i - 3), NumberStyles.None, CultureInfo.InvariantCulture, out int index) &&
+               markedMaterials.Contains(index);
     }
 
     /// <summary>
@@ -132,8 +137,7 @@ public static class EmpireFlagGlb
             if (primitives == null || primitives.Count != model.Meshes[piece.Key].Primitives.Count)
                 throw new InvalidDataException("the flag marking read a different piece list than the reader did");
             var primitive = (JObject)primitives[piece.Value];
-            var material = primitive["material"];
-            int source = material != null && (material.Type == JTokenType.Integer || material.Type == JTokenType.Float) ? (int)material : -1;   // 1.0 is material 1, as the reader takes it
+            int source = model.Meshes[piece.Key].Primitives[piece.Value].Material;
             if (source >= materials.Count) throw new InvalidDataException($"a flag piece names material {source}, the file has {materials.Count}");
             if (!copyOf.TryGetValue(source, out int copy))
             {
@@ -144,6 +148,7 @@ public static class EmpireFlagGlb
                 copy = materials.Count - 1;
                 copyOf[source] = copy;
                 result.Materials.Add(name);
+                result.MaterialIndices.Add(copy);
             }
             primitive["material"] = copy;
         }

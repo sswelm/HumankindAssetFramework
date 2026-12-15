@@ -135,6 +135,7 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(2, marked.Pieces);
             Assert.Equal(3, marked.Faces);                                        // two faces and one
             Assert.Equal(new[] { "HAFFlag_Cloth", "HAFFlag_default" }, marked.Materials);
+            Assert.Equal(new[] { 2, 3 }, marked.MaterialIndices);
             Assert.Empty(marked.Notes);
 
             var before = Json(source, out var restBefore);
@@ -311,8 +312,9 @@ namespace HumankindAssetFramework.Tests
         [Theory]
         [InlineData("mat61_HAFFlag_Material__1_015", true)]
         [InlineData("mat0_HAFFlag_", true)]
+        [InlineData("mat12_HAFFlag_Cloth", false)]     // a source material can already have the prefix
         [InlineData("mat12_Material__1_015", false)]
-        [InlineData("mat12_Cloth_HAFFlag_", false)]     // the marker is the START of the material's own name
+        [InlineData("mat61_Cloth_HAFFlag_", false)]     // a marked index still needs the prefix
         [InlineData("mat_HAFFlag_Cloth", false)]        // no index: not the converter's name
         [InlineData("mat12HAFFlag_Cloth", false)]
         [InlineData("HAFFlag_Cloth", false)]
@@ -320,7 +322,8 @@ namespace HumankindAssetFramework.Tests
         [InlineData("mat12", false)]
         [InlineData("", false)]
         [InlineData(null, false)]
-        public void AFlagMaterialIsTheConvertersNameOfAMarkedOne(string name, bool flag) => Assert.Equal(flag, G.IsFlagMaterial(name));
+        public void AFlagMaterialIsTheConvertersNameOfAMarkedOne(string name, bool flag) =>
+            Assert.Equal(flag, G.IsFlagMaterial(name, new HashSet<int> { 0, 61 }));
 
         [Fact]
         public void TheMarkerSurvivesTheConverter_AndTheStaticBakeIsWired()
@@ -336,15 +339,12 @@ namespace HumankindAssetFramework.Tests
             Assert.Contains("sb.Append(char.IsLetterOrDigit(ch) || ch == '_' ? ch : '_')", converter);
 
             string baker = File.ReadAllText(Path.Combine(dir.FullName, "editor", "UniversalBaker.cs"));
-            Assert.Contains("+ (cfg.empireFlags ? \":flags1\" : \"\"));", baker);                       // the box is part of the extraction's key
-            Assert.Contains("string flagGlb = cfg.empireFlags ? MarkFlagSource(srcFile, name) : null;", baker);
-            Assert.Contains("ConvertGlb(flagGlb ?? srcFile, fsDir, name, cfg.convertGrid)", baker);
+            Assert.Contains("string flagDir = sourceDir + \"/static-flags\";", baker);
+            Assert.Contains("string flagGlb = markFlags ? MarkFlagSource(srcFile, name, markedMaterials, out cacheExtraction) : null;", baker);
+            Assert.Contains("ConvertGlb(flagGlb ?? srcFile, fsResDir, name, cfg.convertGrid)", baker);
             Assert.Contains("finally { DeleteTemporaryFbxGlb(flagGlb); }", baker);
-            // the two bake paths share the extraction folder: each drops the other's proof of freshness when it replaces the files
-            Assert.Contains("if (flagGlb != null && File.Exists(animatedStamp)) { File.Delete(animatedStamp);", baker);
-            Assert.Contains("if (File.Exists(staticKey)) DeleteWithMeta(staticKey);", baker);
             int resize = baker.LastIndexOf("atlas = ResizeAtlas(atlas, cfg.atlasMaxDim);", StringComparison.Ordinal);
-            int mask = baker.IndexOf("cfg.empireFlags && atlas != null ? StaticFlagMask(atlas, name, cfg, multiMat ? matList : null, atlasRects) : null;", StringComparison.Ordinal);
+            int mask = baker.IndexOf("StaticFlagMask(atlas, name, cfg, multiMat ? matList : null, atlasRects, markedMaterials)", StringComparison.Ordinal);
             int finalize = baker.IndexOf("FinalizeAtlas(atlas, name);", mask < 0 ? 0 : mask, StringComparison.Ordinal);
             Assert.True(resize >= 0 && mask > resize && finalize > mask, "the static flag mask uses the final atlas before compression");
             Assert.Contains("tintMaskGuid = tintMaskGuid, bbox = dims };", baker);                       // the static result carries the mask

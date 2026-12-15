@@ -157,24 +157,26 @@ public static class FlagTintBakeDrill
     }
 
     // The marking of a real Vehicle Lab file on THIS runtime (Unity's Mono reads and writes floats its own way).
-    static void MarkRealFile()
+    static HashSet<int> MarkRealFile()
     {
         string glb = Environment.GetEnvironmentVariable("HAF_FLAG_DRILL_GLB"), expected = Environment.GetEnvironmentVariable("HAF_FLAG_DRILL_GLB_SHA256");
-        if (string.IsNullOrEmpty(glb)) { log.AppendLine("NOTE no HAF_FLAG_DRILL_GLB: the marking of a real file was not run here"); return; }
+        if (string.IsNullOrEmpty(glb)) { log.AppendLine("NOTE no HAF_FLAG_DRILL_GLB: the marking of a real file was not run here"); return null; }
         var marked = EmpireFlagGlb.Mark(File.ReadAllBytes(glb));
         string hash = marked.Glb == null ? "" : BitConverter.ToString(System.Security.Cryptography.SHA256.Create().ComputeHash(marked.Glb)).Replace("-", "").ToLowerInvariant();
         log.AppendLine("NOTE " + Path.GetFileName(glb) + ": " + marked.Pieces + " piece(s), " + marked.Faces + " face(s), materials [" + string.Join(", ", marked.Materials) + "], notes " + marked.Notes.Count + ", sha256 " + hash);
         Check("real file: its Flag part is marked on Unity's Mono", marked.Glb != null && marked.Pieces > 0);
         if (!string.IsNullOrEmpty(expected)) Check("real file: the marked file is byte for byte what the other runtime wrote", hash == expected.Trim().ToLowerInvariant());
+        return new HashSet<int>(marked.MaterialIndices);
     }
 
     // A real extraction (the converter's <name>.mtl and albedos in HAF_FLAG_DRILL_EXTRACT) through Unity's packer with the
     // baker's own call: the size mix of a real ship makes the packer SHRINK its cells, which no hand-built case does.
     // The albedos are packed as extracted (the baker's tiling and detail passes are not run).
-    static void PackRealExtraction()
+    static void PackRealExtraction(HashSet<int> markedMaterials)
     {
         string dir = Environment.GetEnvironmentVariable("HAF_FLAG_DRILL_EXTRACT");
         if (string.IsNullOrEmpty(dir)) { log.AppendLine("NOTE no HAF_FLAG_DRILL_EXTRACT: a real extraction was not packed here"); return; }
+        if (markedMaterials == null) { Check("HAF_FLAG_DRILL_EXTRACT requires HAF_FLAG_DRILL_GLB for material indices", false); return; }
         var names = new List<string>(); var files = new List<string>();
         foreach (string line in File.ReadAllLines(Directory.GetFiles(dir, "*.mtl")[0]))
         {
@@ -196,7 +198,13 @@ public static class FlagTintBakeDrill
             texels += (long)albedos[i].width * albedos[i].height;
         }
         var flagCell = new bool[names.Count];
-        for (int i = 0; i < names.Count; i++) flagCell[i] = EmpireFlagGlb.IsFlagMaterial(names[i]);
+        int flags = 0;
+        for (int i = 0; i < names.Count; i++)
+        {
+            flagCell[i] = EmpireFlagGlb.IsFlagMaterial(names[i], markedMaterials);
+            if (flagCell[i]) flags++;
+        }
+        Check("real extraction: the converted material table contains every appended flag material", flags > 0 && flags == markedMaterials.Count);
         foreach (int max in new[] { 4096, 2048, 1024 })
         {
             var atlas = new Texture2D(2, 2, TextureFormat.RGBA32, false) { name = "real_Atlas" };
@@ -349,7 +357,7 @@ public static class FlagTintBakeDrill
             Check("a hull face 600,000 tiles wide: Apply returns (in " + (DateTime.UtcNow - started).TotalSeconds.ToString("0.0") + " s), no mask, the atlas unchanged", maskG == null && Same(beforeG, atlasG.GetPixels32()));
         }
         catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
-        try { StaticCells(); MarkRealFile(); PackRealExtraction(); PreviewShader(); }
+        try { StaticCells(); PackRealExtraction(MarkRealFile()); PreviewShader(); }
         catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
         log.AppendLine("TOTAL failed " + failed);
         File.WriteAllText(output, log.ToString());
