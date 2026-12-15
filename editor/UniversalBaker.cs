@@ -38,7 +38,7 @@ public struct BakeConfig
     public float   occlusionStrength, reliefStrength, sheenStrength; // 0..1 each (BakerRules.Occlude / ReliefFactor / Sheen); 0 = that part off
     public bool    opaqueAlbedo;     // the Factory's "Solid atlas (ignore texture alpha)": the atlas is opaque whatever alpha the source albedos carry (BakerRules.KeepsAlpha)
     public bool    keepBlack;        // MULTI-MATERIAL only: skip the near-black->grey remap so an intentionally black material (glossy canopy, dark cockpit) stays black. Default false = neutralize (hides UV dead-zones / packing gaps)
-    public bool    empireFlags;      // the Factory's "Flags in the owner's colour". The Vehicle Lab's Flag part is made pale in the atlas and named in <name>_TintMask.asset; the game then multiplies it by the owner's first colour. Animated: the faces on the rig's Flag bone (EmpireFlagBake.Apply). Static: the part is marked in the .glb before extraction and its atlas cells are the flag (EmpireFlagGlb, EmpireFlagBake.ApplyCells)
+    public bool    empireFlags;      // the Factory's "Flags in the owner's colour". The Vehicle Lab's Flag part is made pale in the atlas and named in <name>_TintMask.asset; the game then multiplies it by the owner's first colour. Animated: the faces on the rig's Flag bone (EmpireFlagBake.Apply). Static: the part is marked in the .glb before extraction and its atlas cells are the flag (EmpireFlagGlb, EmpireFlagBake.ApplyCells). The parts on the Banner bone are tinted with this false too (2026-12-15)
     public MaterialMode materialMode; // Auto/Single/Multi atlas mode. The animated path uses this to decide single vs packed multi-material atlas (previously animated was always single).
     public int     atlasMaxDim;      // longest side of the baked atlas in px (256 / 512 / 1024 / 2048). Smaller = smaller shipped _Atlas.asset. A unit is ~80px at map zoom so 512-1024 is plenty; 0 = default (512)
     public int     targetTris;      // >0 = quadric-decimate the source to ~this many triangles (Blender) before baking, to fit the engine's shared vertex/index buffer
@@ -74,7 +74,7 @@ public struct BakeConfig
 public struct BakeResult
 {
     public bool ok; public string error; public string skeletonGuid, atlasGuid, clipGuid; public Vector3 bbox;
-    public string tintMaskGuid;             // the flag mask (<name>_TintMask.asset), or null/empty: no flag is tinted
+    public string tintMaskGuid;             // the flag mask (<name>_TintMask.asset), or null/empty: no flag or banner is tinted
     public string rigRoute, rigRouteNote;   // ANIMATED only (step (h)): "blender", "csharp", or "csharp-fallback" with the port's reason in the note
     public bool commitFailed;   // the bake itself succeeded, but the caller's commit (the registry write) did not — the outputs were rolled back...
     public bool commitUnsettled;   // ...unless the save could not be settled (the source MAY hold it): then the new outputs are kept and this says so
@@ -2217,8 +2217,17 @@ public static class UniversalBaker
         // color while the flag should project the countries flag when configured or keep it unchanged"): the parts on the
         // Lab's Banner bone are tinted with the box clear too. So the marked extraction is also made for a model file that
         // names a Banner joint, and reused for a re-bake whose marked extraction holds a banner material (its stamp says so).
-        bool bannerWanted = noModelFile ? haveFlagObj && StampNamesBanner(Path.Combine(projRoot, flagDir, name + ".extract.args.txt"))
-                                        : EmpireFlagGlb.NamesBannerJoint(cfg.modelFile);
+        // The model file answers for itself. An empty field, or a file that cannot be opened, takes the answer of the last
+        // extraction: the marked folder's stamp names a banner and that folder is the one the last bake used (the stamp of
+        // the folder a bake uses is written or touched by it, below).
+        string flagStamp = Path.Combine(projRoot, flagDir, name + ".extract.args.txt"), sharedStamp = Path.Combine(projRoot, sourceDir, name + ".extract.args.txt");
+        bool flagExtractIsLatest = haveFlagObj && File.Exists(flagStamp) &&
+            (!File.Exists(sharedStamp) || File.GetLastWriteTimeUtc(flagStamp) >= File.GetLastWriteTimeUtc(sharedStamp));
+        bool? sourceBanner = noModelFile ? (bool?)null : EmpireFlagGlb.ProbeBannerJoint(cfg.modelFile);
+        bool extractedThisBake = false;
+        bool bannerWanted = EmpireFlagGlb.BannerWanted(!noModelFile, sourceBanner, flagExtractIsLatest, StampNamesBanner(flagStamp));
+        if (!noModelFile && !sourceBanner.HasValue && bannerWanted)
+            Debug.LogWarning($"[Factory] {name}: the model file could not be opened to ask for a Banner part ({cfg.modelFile}); going by the last extraction, which has one.");
         if (bannerWanted && (cfg.convertGrid > 0 || cfg.heightUV))
             Debug.LogWarning($"[Factory] {name}: the model has parts marked Banner, but " +
                 (cfg.convertGrid > 0 ? "Convert grid above 0 merges the materials" : "Height-based UVs replace the model's texture coordinates") +
@@ -2274,13 +2283,7 @@ public static class UniversalBaker
         string cachedArgs = extractStamp.FirstOrDefault();
         var markedMaterials = new HashSet<int>();   // the flags' material indices, as the marking pass gave them
         var markedBanners = new HashSet<int>();     // the banners': stamped as "banner <index>" lines
-        if (markFlags)
-            foreach (string value in extractStamp.Skip(1))
-            {
-                if (int.TryParse(value, System.Globalization.NumberStyles.None, sinv, out int index)) markedMaterials.Add(index);
-                else if (value.StartsWith(BannerStampPrefix, StringComparison.Ordinal) &&
-                         int.TryParse(value.Substring(BannerStampPrefix.Length), System.Globalization.NumberStyles.None, sinv, out int banner)) markedBanners.Add(banner);
-            }
+        if (markFlags) EmpireFlagGlb.ReadStamp(extractStamp, markedMaterials, markedBanners);
         bool argsChanged = cachedFull != null && cachedArgs != extractArgsKey;
         using var preparedSource = new StaticPreparation(name);
         string staticDetailPath = null;
@@ -2392,13 +2395,13 @@ public static class UniversalBaker
                 try
                 {
                     if (markedMaterials.Count == 0 && markedBanners.Count == 0) File.WriteAllText(pendingStamp, extractArgsKey);
-                    else File.WriteAllLines(pendingStamp, new[] { extractArgsKey }.Concat(markedMaterials.OrderBy(i => i).Select(i => i.ToString(sinv)))
-                                                                                  .Concat(markedBanners.OrderBy(i => i).Select(i => BannerStampPrefix + i.ToString(sinv))));
+                    else File.WriteAllLines(pendingStamp, EmpireFlagGlb.StampLines(extractArgsKey, markedMaterials, markedBanners));
                     File.Move(pendingStamp, extractArgsFull);
                 }
                 catch { /* best-effort: a missing/failed stamp forces a re-extract next bake */ }
                 finally { try { File.Delete(pendingStamp); } catch { } }
             }
+            extractedThisBake = true;
             AssetDatabase.Refresh();
         }
         else if (DetailAsked(cfg))
@@ -2460,6 +2463,10 @@ public static class UniversalBaker
                 if (smat != null && !matList.Contains(smat)) matList.Add(smat);
             }
         }
+        // A REUSED extraction is still the one this bake used: its stamp's time says so to the next empty-field bake, which
+        // goes by the newer of the two folders' stamps (EmpireFlagGlb.BannerWanted).
+        if (!extractedThisBake && File.Exists(extractArgsFull))
+            try { File.SetLastWriteTimeUtc(extractArgsFull, DateTime.UtcNow); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         var tintCells = matList.Select(m =>
             EmpireFlagGlb.IsBannerMaterial(m.name, markedBanners) ||
             (cfg.empireFlags && EmpireFlagGlb.IsFlagMaterial(m.name, markedMaterials))).ToArray();
@@ -4293,15 +4300,10 @@ public static class UniversalBaker
         File.Delete(path + ".meta");
     }
 
-    /// <summary>
-    /// The line of an extraction stamp that names a banner material ("banner 62"). Flag lines hold the bare index.
-    /// </summary>
-    const string BannerStampPrefix = "banner ";
-
     /// <summary>True when the extraction stamp at `path` names a banner material: its marked extraction holds parts on the Banner bone.</summary>
     static bool StampNamesBanner(string path)
     {
-        try { return File.Exists(path) && File.ReadAllLines(path).Skip(1).Any(line => line.StartsWith(BannerStampPrefix, StringComparison.Ordinal)); }
+        try { return File.Exists(path) && EmpireFlagGlb.StampNamesBanner(File.ReadAllLines(path)); }
         catch (IOException) { return false; }
         catch (UnauthorizedAccessException) { return false; }
     }
@@ -4317,7 +4319,8 @@ public static class UniversalBaker
             foreach (string note in marked.Notes) Debug.LogWarning($"{log}: {note}.");
             int flagPieces = marked.Pieces - marked.BannerPieces, flagFaces = marked.Faces - marked.BannerFaces;
             // the box asked for the flags and none was marked: say why (a banner needs no box and no word when absent)
-            if (flags && flagPieces == 0 && marked.Notes.Count == 0)
+            // ... and a rig with banners alone still has its Flag bone, the Banner bone's parent: no word then either
+            if (flags && flagPieces == 0 && marked.BannerPieces == 0 && marked.Notes.Count == 0)
                 Debug.LogWarning(marked.HasFlagBone
                     ? $"{log}: the model file has a Flag bone but no face rides it. Mark the flag as Flag in the Vehicle Lab and generate again."
                     : $"{log}: the model file has no Flag bone, so no flag is tinted. Mark the flag as Flag in the Vehicle Lab, generate, and bake that file.");

@@ -33,14 +33,21 @@ internal static class EmpireFlagBake
                 : $"{log}: the rig has a Banner bone but no vertex rides it. Mark the banner as Banner in the Vehicle Lab and generate the rig again.");
             return null;
         }
-        return Bake((width, height) => Coverage(meshes, width, height), Gutter, atlas, name);
+        // With the box clear a Flag part is "another part" to the banner: a banner that samples the same texture area as
+        // the flag has no texel of its own. The static bake gives it a material copy; here the texels are the rig's.
+        string hint = !flags && HasBone(root, EmpireFlagMask.IsFlagBone)
+            ? " The banner shares its texture area with other parts - a Flag part among them, perhaps: with 'Flags in the owner's colour' ticked the two are tinted together."
+            : null;
+        return Bake((width, height) => Coverage(meshes, width, height), Gutter, atlas, name, hint);
     }
 
-    static bool HasBannerBone(GameObject root)
+    static bool HasBannerBone(GameObject root) => HasBone(root, EmpireFlagMask.IsBannerBone);
+
+    static bool HasBone(GameObject root, Func<string, bool> named)
     {
         foreach (var renderer in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
             foreach (var bone in renderer.bones)
-                if (bone != null && EmpireFlagMask.IsBannerBone(bone.name)) return true;
+                if (bone != null && named(bone.name)) return true;
         return false;
     }
 
@@ -60,7 +67,7 @@ internal static class EmpireFlagBake
     }
 
     // `coverageAt` gives the Flag / Other raster at a size; the atlas is made pale and the mask built from it.
-    static Texture2D Bake(Func<int, int, byte[]> coverageAt, int gutter, Texture2D atlas, string name)
+    static Texture2D Bake(Func<int, int, byte[]> coverageAt, int gutter, Texture2D atlas, string name, string hint = null)
     {
         string log = $"[Factory] {name} flags in the owner's colour";
         int w = atlas.width, h = atlas.height;
@@ -75,7 +82,7 @@ internal static class EmpireFlagBake
         {
             Debug.LogWarning($"{log}: no exclusive flag region at the {mw}x{mh} mask resolution " +
                              $"({shared} shared atlas texel(s)). The atlas keeps its original colours. " +
-                             "Give the flag its own texture area or try a larger Atlas size.");
+                             "Give the flag its own texture area or try a larger Atlas size." + hint);
             return null;
         }
 

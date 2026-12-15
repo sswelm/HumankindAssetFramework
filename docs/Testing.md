@@ -456,8 +456,11 @@ temporary Unity editor: 23 checks on hand-built skinned meshes and atlases, thro
 face of absurd UVs that must not hang the bake. The manual drill restores recent projects when its launch accounts for the
 change. `Tests/ParseModelsTests.cs` covers `tintMask` on the object parser and verifies that fallback recovery preserves position
 and bake dates. The checks use synthetic assets and registry fixtures. Since 2026-12-15 three of the checks hold the Banner
-role: a `Banner` bone is found and masked with the box clear, a converted rig's `b013_Banner` too, and a `Flag` bone with the
-box clear leaves the atlas alone.
+role: a `Banner` bone is found and masked with the box clear, a converted rig's `b013_Banner` with the box ticked, and a
+`Flag` bone with the box clear leaves the atlas alone. The drill calls the bake step itself, so the baker's own gates (which
+extraction a static bake takes, what a stamp records) are held by unit tests of the rules they were moved into
+(`EmpireFlagGlb.BannerWanted`, `StampLines` / `ReadStamp`, `ProbeBannerJoint`) and by text assertions on the call sites;
+a Model Factory bake of a banner has not been run.
 
 **Flags on a static bake (2026-12-15).** `Tests/EmpireFlagGlbTests.cs` holds the marking of the Lab's Flag part in a `.glb`
 (`EmpireFlagGlb.Mark`): the flag's pieces on copies of their materials, the binary chunk byte for byte, the rest of the JSON
@@ -4215,7 +4218,8 @@ oar period repeats twice (round(2.5) is even). `fx_e2_stances` combines a revers
 flag with a different endpoint, and a wheel that evaluates Spin. `fx_e2_sail_strike`, `fx_e2_sail_curl`, `fx_e2_flag_flying`
 and `fx_e2_flag_fold` cover the separate stances and holds; `fx_e2_action_names` collides with both authored names;
 `fx_e2_clamps` post-edits blank frames, NaN curl and infinite sag; `fx_e2_missing` has no found sail/flag and creates no Furl.
-`fx_e2_banner_flying`, `fx_e2_banner_fold`, `fx_e2_banner_alone` and `fx_e2_banner_stances` (2026-12-15) hold the Banner role
+`fx_e2_banner_flying`, `fx_e2_banner_fold`, `fx_e2_banner_alone`, `fx_e2_banner_stances` and `fx_e2_banner_insideout`
+(Fix inside-out on: the script's own exclusion of the Banner group) (2026-12-15) hold the Banner role
 (`banners=`): a streamer marked Banner beside the flag part, in the flags' box and hinge, on the `Banner` bone under the `Flag`
 bone, a mesh of its own, doubled at export; struck, folded, with no flag at all, and beside a curled sail. Each also lists
 the flag part under Banner (it stays a flag) and a Banner name the scene has not (the flags' WARN).

@@ -2242,7 +2242,7 @@ public class ModelFactoryWindow : EditorWindow
         d.bakedUtc = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture);   // the date belongs to the assets these guids name
         d.skel = ModelRegistry.ParseGuid(r.skeletonGuid);
         d.atlas = ModelRegistry.ParseGuid(r.atlasGuid);
-        d.tintMask = string.IsNullOrEmpty(r.tintMaskGuid) ? new int[4] : ModelRegistry.ParseGuid(r.tintMaskGuid);   // none: this bake tints no flag (box cleared, or no Flag part found)
+        d.tintMask = string.IsNullOrEmpty(r.tintMaskGuid) ? new int[4] : ModelRegistry.ParseGuid(r.tintMaskGuid);   // none: this bake tints nothing (the box cleared and no Banner part, or no Flag part found)
         d.clip = cfg.animated ? ModelRegistry.ParseGuid(r.clipGuid) : new int[4];
         d.clipMove = sd ? ModelRegistry.ParseGuid(r.clipMoveGuid) : new int[4];
         d.clipAfter = Role(r.clipAfterGuid);

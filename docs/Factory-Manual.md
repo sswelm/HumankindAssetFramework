@@ -284,7 +284,13 @@ their settings and work together**:
     streamers and pennants Banner and the flag proper Flag, and the flag keeps its own picture while the banners
     show whose ship it is. The bake recognizes `Banner` and the numbered bone names produced by the rig slimmer.
     Static banner materials start with `HAFBanner_`, and a banner can use the only material on a model. An
-    animated banner needs exclusive atlas texels to show the owner's colour.
+    animated banner needs exclusive atlas texels to show the owner's colour: one that shares its texture area with
+    a Flag part is tinted only when the box is ticked too (the warning says so). On a static bake the side effects
+    listed below apply to a banner with no box ticked: the `static-flags` folder, a second atlas cell for a
+    textured material, a single-material model packed as an atlas, and the banner's faces at the end of the
+    model. Ticking or clearing the box on a model with a banner re-extracts it (the two states mark different
+    pieces), so hand-edited albedos in `static-flags` do not survive that toggle. With **Model file** empty the
+    bake uses the extraction the last bake used.
   - **What the bake does:** it finds the faces on the rig's `Flag` bone, turns their texels pale in the atlas (white
     stays white, the darkest part stops at 65 % grey, so the folds and a faint trace of the picture remain), and
     writes a small mask texture, `<name>_TintMask.asset`, that says where the flag is.

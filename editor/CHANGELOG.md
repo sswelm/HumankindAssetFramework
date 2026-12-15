@@ -10,7 +10,11 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   **Flags in the owner's colour** box ticked or clear; the box now decides for the Flag parts alone, which keep
   their own picture when it is clear. In the rig a banner behaves as a flag (same fold or strike, two-sided) on a
   `Banner` bone under the `Flag` bone. Needs the package's `Tools~/vehicle_rig.py` on the Blender backend; an older
-  project copy is refused by name. Re-generate in the Vehicle Lab and re-bake to use it.
+  project copy is refused by name. Re-generate in the Vehicle Lab and re-bake to use it. Good to know: a part named
+  *banner*, *pennant*, *streamer*, *vaandel* or *wimpel* is now guessed Banner on a fresh probe (banner and pennant
+  used to guess Flag); a static model already baked with the box ticked re-extracts once on its next bake; on a
+  model with a banner, ticking or clearing the box re-extracts, so hand-edited albedos in `static-flags` do not
+  survive the toggle; and on an animated bake a banner needs texture area of its own to be tinted.
 - **Vehicle Lab Verify review fixes** (2026-12-12). Verify explains every disabled Generate, including unsupported
   source-skeleton options beside valid Wheel marks and a missing Output GLB. Source-bone rows cannot borrow a
   same-named mesh's triangle counts: the fast path shows the raw mesh totals and explains that Ignore and reduce

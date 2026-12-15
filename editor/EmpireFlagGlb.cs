@@ -78,11 +78,19 @@ public static class EmpireFlagGlb
     /// before it extracts. False for any file this cannot read (another format, a damaged file): the bake then goes on as
     /// it would without a banner, and a real fault of the file is the extraction's to report.
     /// </summary>
-    public static bool NamesBannerJoint(string path)
+    public static bool NamesBannerJoint(string path) => ProbeBannerJoint(path) == true;
+
+    /// <summary>
+    /// The same question with a third answer: null when the file is NAMED but cannot be opened (missing, locked, no
+    /// access). The bake must not read that as "no banner" - it would move a banner model's bake to the other extraction
+    /// folder in silence - so it falls back on what the last extraction recorded (BannerWanted).
+    /// </summary>
+    public static bool? ProbeBannerJoint(string path)
     {
         try
         {
-            if (string.IsNullOrEmpty(path) || !path.EndsWith(".glb", StringComparison.OrdinalIgnoreCase) || !File.Exists(path)) return false;
+            if (string.IsNullOrEmpty(path) || !path.EndsWith(".glb", StringComparison.OrdinalIgnoreCase)) return false;
+            if (!File.Exists(path)) return null;
             byte[] json;
             using (var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
@@ -111,8 +119,53 @@ public static class EmpireFlagGlb
             }
             return false;
         }
-        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is InvalidDataException || e is JsonException || e is FormatException || e is ArgumentException)
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { return null; }
+        catch (Exception e) when (e is InvalidDataException || e is JsonException || e is FormatException || e is ArgumentException)
         { return false; }
+    }
+
+    /// <summary>
+    /// WHETHER A STATIC BAKE TAKES THE MARKED EXTRACTION FOR A BANNER (the box clear). A model file that could be asked
+    /// answers for itself. With the Model file field empty - or naming a file that cannot be opened - the answer is the
+    /// last extraction's: the marked folder's stamp names a banner AND that folder is the one the last bake used. Without
+    /// the second half an old banner extraction came back on an empty-field re-bake after a later bake of another file
+    /// had gone to the shared folder (the review of PR #378, 2026-12-16).
+    /// </summary>
+    public static bool BannerWanted(bool modelFileGiven, bool? sourceNamesBanner, bool markedExtractionIsLatest, bool stampNamesBanner)
+        => modelFileGiven && sourceNamesBanner.HasValue ? sourceNamesBanner.Value : markedExtractionIsLatest && stampNamesBanner;
+
+    /// <summary>The line of an extraction stamp that names a banner material ("banner 62"). A flag's line is the bare index.</summary>
+    public const string BannerStampPrefix = "banner ";
+
+    /// <summary>An extraction stamp's lines: the arguments key, then the marked flag indices, then the banners'.</summary>
+    public static string[] StampLines(string key, IEnumerable<int> flagMaterials, IEnumerable<int> bannerMaterials)
+    {
+        var lines = new List<string> { key };
+        var flags = new List<int>(flagMaterials); flags.Sort();
+        var banners = new List<int>(bannerMaterials); banners.Sort();
+        foreach (int index in flags) lines.Add(index.ToString(CultureInfo.InvariantCulture));
+        foreach (int index in banners) lines.Add(BannerStampPrefix + index.ToString(CultureInfo.InvariantCulture));
+        return lines.ToArray();
+    }
+
+    /// <summary>Reads the marked indices of a stamp's lines back (the first line is the key). A line of neither shape is skipped.</summary>
+    public static void ReadStamp(IList<string> lines, ISet<int> flagMaterials, ISet<int> bannerMaterials)
+    {
+        for (int i = 1; lines != null && i < lines.Count; i++)
+        {
+            string value = lines[i] ?? "";
+            if (int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int index)) flagMaterials.Add(index);
+            else if (value.StartsWith(BannerStampPrefix, StringComparison.Ordinal) &&
+                     int.TryParse(value.Substring(BannerStampPrefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out int banner)) bannerMaterials.Add(banner);
+        }
+    }
+
+    /// <summary>True when a stamp's lines name a banner material.</summary>
+    public static bool StampNamesBanner(IList<string> lines)
+    {
+        var flags = new HashSet<int>(); var banners = new HashSet<int>();
+        ReadStamp(lines, flags, banners);
+        return banners.Count > 0;
     }
 
     static int ReadFully(Stream stream, byte[] buffer, int count)
@@ -168,16 +221,25 @@ public static class EmpireFlagGlb
                 if (!p.Skinned) continue;
                 var onFlag = new sbyte[p.VertexCount];     // 0 = not asked yet, 1 = on the Flag bone, -1 = not
                 var onBanner = new sbyte[p.VertexCount];   // the same for the Banner bone
-                int faces = 0, flagFaces = 0, bannerFaces = 0;
+                int faces = 0, flagFaces = 0, bannerFaces = 0, acrossFaces = 0;
                 foreach (var t in p.Triangles())
                 {
                     faces++;
                     if (OnFlag(p, flagJoint, onFlag, t.a) && OnFlag(p, flagJoint, onFlag, t.b) && OnFlag(p, flagJoint, onFlag, t.c)) flagFaces++;
                     else if (OnFlag(p, bannerJoint, onBanner, t.a) && OnFlag(p, bannerJoint, onBanner, t.b) && OnFlag(p, bannerJoint, onBanner, t.c)) bannerFaces++;
+                    else if ((OnFlag(p, flagJoint, onFlag, t.a) || OnFlag(p, bannerJoint, onBanner, t.a)) &&
+                             (OnFlag(p, flagJoint, onFlag, t.b) || OnFlag(p, bannerJoint, onBanner, t.b)) &&
+                             (OnFlag(p, flagJoint, onFlag, t.c) || OnFlag(p, bannerJoint, onBanner, t.c))) acrossFaces++;   // a face with a corner on each bone
                 }
                 if (!flags) flagFaces = 0;   // the box is clear: a flag's faces are not this pass's
-                if (flagFaces == 0 && bannerFaces == 0) continue;
                 string where = $"part '{node.Name}' piece {pi}";
+                if (flagFaces == 0 && bannerFaces == 0)
+                {
+                    // cloth that is neither kind's, whole: it would vanish from the log without this line
+                    if (acrossFaces > 0)
+                        result.Notes.Add($"{where}: {acrossFaces} of {faces} face(s) have corners on the Flag bone and on the Banner bone. A face is a flag's or a banner's only as a whole, so the piece is left as it is");
+                    continue;
+                }
                 bool banner = bannerFaces == faces;
                 if (!banner && flagFaces < faces)
                 {

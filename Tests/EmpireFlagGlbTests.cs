@@ -327,9 +327,31 @@ namespace HumankindAssetFramework.Tests
             Assert.All(G.BannerMarker, c => Assert.True(char.IsLetterOrDigit(c) || c == '_'));
             Assert.False(G.BannerMarker.StartsWith(G.Marker) || G.Marker.StartsWith(G.BannerMarker));   // neither name reads as the other's
             Assert.Contains("bool markFlags = (cfg.empireFlags || bannerWanted) && cfg.convertGrid <= 0 && !cfg.heightUV &&", baker);
-            Assert.Contains(": EmpireFlagGlb.NamesBannerJoint(cfg.modelFile);", baker);
+            // the choice is the rule's (BannerWanted, held above): asked of the file, else of the last extraction used
+            Assert.Contains("bool? sourceBanner = noModelFile ? (bool?)null : EmpireFlagGlb.ProbeBannerJoint(cfg.modelFile);", baker);
+            Assert.Contains("bool bannerWanted = EmpireFlagGlb.BannerWanted(!noModelFile, sourceBanner, flagExtractIsLatest, StampNamesBanner(flagStamp));", baker);
+            Assert.Contains("(!File.Exists(sharedStamp) || File.GetLastWriteTimeUtc(flagStamp) >= File.GetLastWriteTimeUtc(sharedStamp));", baker);
+            Assert.Contains("if (!extractedThisBake && File.Exists(extractArgsFull))", baker);                 // a reused extraction is marked as the one in use
+            Assert.Contains("if (markFlags) EmpireFlagGlb.ReadStamp(extractStamp, markedMaterials, markedBanners);", baker);
             Assert.Contains("Texture2D tintMask = (cfg.empireFlags || markedBanners.Count > 0) && atlas != null", baker);
-            Assert.Contains(".Concat(markedBanners.OrderBy(i => i).Select(i => BannerStampPrefix + i.ToString(sinv))));", baker);
+            Assert.Contains("else File.WriteAllLines(pendingStamp, EmpireFlagGlb.StampLines(extractArgsKey, markedMaterials, markedBanners));", baker);
+            // the gates a banner passes with the box clear, each of them (the review planted all of them at once and no test failed)
+            Assert.Contains("EmpireFlagGlb.IsBannerMaterial(m.name, markedBanners) ||", baker);
+            Assert.Contains("(cfg.empireFlags && EmpireFlagGlb.IsFlagMaterial(m.name, markedMaterials))).ToArray();", baker);
+            Assert.Contains("if (flags && flagPieces == 0 && marked.BannerPieces == 0 && marked.Notes.Count == 0)", baker);
+            string window = File.ReadAllText(Path.Combine(dir.FullName, "editor", "VehicleLabWindow.cs"));
+            Assert.Contains("bool banners = !FastPath && src.Any(p => p.role == Role.Banner);", window);
+            Assert.Contains("&& !wheelGroupOn && !banners) return null;", window);
+            Assert.Contains("string oldForBanners = banners ? VehicleLabRules.BannersScriptRefusal(script, source) : null;", window);
+            Assert.Contains("static bool FixSkipsRole(Role r) => r == Role.Sail || r == Role.Oar || IsFlag(r) || r == Role.Rudder", window);
+            Assert.Contains("int deployFlags = ActiveParts.Count(p => IsFlag(p.role));", window);
+            // the script's two tests of a canvas mesh by its vertex groups: the inside-out exclusion and the doubling
+            string script = File.ReadAllText(Path.Combine(dir.FullName, "editor", "Tools~", "vehicle_rig.py"));
+            Assert.Contains("if any(g.name.startswith(\"Oar_\") or g.name in (\"Sail\", \"Flag\", \"Banner\") for g in _fo.vertex_groups)", script);
+            Assert.Contains("if (any(g.name in (\"Sail\", \"Flag\", \"Banner\") for g in o.vertex_groups) or o.name.startswith(\"Mesh___rud__\"))", script);
+            string animated = File.ReadAllText(Path.Combine(dir.FullName, "editor", "EmpireFlagBake.cs"));
+            Assert.Contains("if (!flags && !HasBannerBone(root)) return null;", animated);
+            Assert.Contains("EmpireFlagMask.IsTintBone(bones[i].name, flags)", animated);
             Assert.Contains("+ (markFlags ? (cfg.empireFlags ? \":flags4\" : \":banners4\") : \"\"));", baker);   // ticking the box later re-extracts: the flags were left unmarked
             Assert.Contains("var marked = EmpireFlagGlb.Mark(File.ReadAllBytes(glb), flags);", baker);
         }
@@ -466,6 +488,53 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(1, (int)both["primitives"][0]["material"]);
         }
 
+        // The review of PR #378 (2026-12-16): with the Model file field empty the bake went by the marked folder's stamp
+        // alone, so an old banner extraction came back after a later bake of another file had gone to the shared folder.
+        [Theory]
+        //          file given, the file's answer, marked folder latest, its stamp names a banner -> the marked extraction is taken
+        [InlineData(true, true, false, false, true)]      // the file has a banner: whatever lies on disk
+        [InlineData(true, false, true, true, false)]      // the file has none: an old banner extraction is not this bake's
+        [InlineData(false, null, true, true, true)]       // empty field: the last extraction was the banner's
+        [InlineData(false, null, false, true, false)]     // empty field: a later bake went to the shared folder - THAT is the model
+        [InlineData(false, null, true, false, false)]     // empty field: the marked folder holds flags only (the box decides)
+        [InlineData(true, null, true, true, true)]        // a file that cannot be opened: as the empty field
+        [InlineData(true, null, false, true, false)]
+        public void ABannerBakeIsChosenByTheFile_OrByTheLastExtraction(bool given, bool? fileAnswer, bool markedLatest, bool stampBanner, bool expected)
+            => Assert.Equal(expected, G.BannerWanted(given, fileAnswer, markedLatest, stampBanner));
+
+        [Fact]
+        public void TheExtractionStampCarriesBothKinds_AndReadsThemBack()
+        {
+            var lines = G.StampLines("key|v3:flags4", new[] { 62, 7 }, new[] { 63, 9 });
+            Assert.Equal(new[] { "key|v3:flags4", "7", "62", "banner 9", "banner 63" }, lines);
+            var flags = new HashSet<int>(); var banners = new HashSet<int>();
+            G.ReadStamp(lines, flags, banners);
+            Assert.Equal(new[] { 7, 62 }, flags.OrderBy(x => x)); Assert.Equal(new[] { 9, 63 }, banners.OrderBy(x => x));
+            Assert.True(G.StampNamesBanner(lines));
+            Assert.False(G.StampNamesBanner(G.StampLines("key", new[] { 7 }, new int[0])));     // a flag extraction names no banner
+            Assert.False(G.StampNamesBanner(new[] { "banner 9" }));                             // the first line is the key, whatever it says
+            Assert.False(G.StampNamesBanner(new[] { "key", "banner x", "banner -1", " banner 9", "banners 9" }));
+            Assert.False(G.StampNamesBanner(null)); Assert.False(G.StampNamesBanner(new string[0]));
+            // a stamp from before the banner lines (bare indices only) reads as flags
+            flags.Clear(); banners.Clear(); G.ReadStamp(new[] { "key|v3:flags2", "61", "62" }, flags, banners);
+            Assert.Equal(new[] { 61, 62 }, flags.OrderBy(x => x)); Assert.Empty(banners);
+        }
+
+        // A piece whose every face has corners on both bones is neither kind's: it must not drop out of the log.
+        [Fact]
+        public void APieceWhollyAcrossTheTwoBonesIsNamed()
+        {
+            var m = ShipWithBanner();
+            m.Part("Mesh_Across", m.Piece(m.Vertices(new[] { 1, 1, 2, 2 }), TwoFaces, 1));   // both faces: two corners on one bone, one on the other
+            foreach (bool flags in new[] { true, false })
+            {
+                var marked = G.Mark(m.Glb(), flags);
+                string note = Assert.Single(marked.Notes);
+                Assert.Contains("part 'Mesh_Across' piece 0", note); Assert.Contains("2 of 2 face(s) have corners on the Flag bone and on the Banner bone", note);
+                Assert.Equal(flags ? 3 : 1, marked.Pieces);   // the ship's own pieces, never this one
+            }
+        }
+
         [Fact]
         public void TheBannerProbeReadsTheJsonChunkAlone_AndAnswersNoForWhatItCannotRead()
         {
@@ -498,6 +567,14 @@ namespace HumankindAssetFramework.Tests
                 Assert.True(G.NamesBannerJoint(With("valid-skin.glb", validAfterInvalid.Glb())));
                 Assert.False(G.NamesBannerJoint(Path.Combine(dir, "missing.glb")));
                 Assert.False(G.NamesBannerJoint(null)); Assert.False(G.NamesBannerJoint(""));
+                // the probe's third answer: a file that is NAMED and cannot be opened is "not known", never "no banner"
+                Assert.Null(G.ProbeBannerJoint(Path.Combine(dir, "missing.glb")));
+                string locked = With("locked.glb", banner);
+                using (new FileStream(locked, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) Assert.Null(G.ProbeBannerJoint(locked));
+                Assert.True(G.ProbeBannerJoint(locked));                                                          // released: it answers
+                Assert.Equal(false, G.ProbeBannerJoint(With("flag2.glb", Ship().Glb())));
+                Assert.Equal(false, G.ProbeBannerJoint(Path.Combine(dir, "missing.fbx")));                        // another format is not asked at all
+                Assert.Equal(false, G.ProbeBannerJoint(null)); Assert.Equal(false, G.ProbeBannerJoint(With("garbage2.glb", new byte[64])));
             }
             finally { Directory.Delete(dir, true); }
         }
