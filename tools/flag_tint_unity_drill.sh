@@ -37,6 +37,7 @@ sed -e "s|@UNITY@|$WUNITY|g" -e "s|@ROOT@|$WROOT|g" -e "s|@NEWTONSOFT@|$WJSON|g"
 for source in editor/EmpireFlagMask.cs editor/EmpireFlagBake.cs editor/EmpireFlagGlb.cs editor/GlbReader.cs editor/HafModel.cs editor/PyFloatRepr.cs tools/flag-tint-drill/FlagTintBakeDrill.cs; do
   printf '"%s/%s"\n' "$WROOT" "$source" >> "$TMPD/compile.rsp"
 done
+cp "$ROOT/editor/FlagPreview.shader" "$TMPD/project/Assets/FlagPreview.shader" || exit 2   # the preview's stand-in colour shader, compiled by this Unity
 dotnet "$UNITY/DotNetSdkRoslyn/csc.dll" "@$WTMP/compile.rsp" > "$TMPD/compile.log" 2>&1
 rc=$?; [ "$rc" -eq 0 ] || { cat "$TMPD/compile.log"; echo 'FAIL — the flag drill did not compile'; exit 1; }
 # Unity can shift recent projects when it opens the temporary project. Undo the shift only if the list
