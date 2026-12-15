@@ -457,6 +457,27 @@ face of absurd UVs that must not hang the bake. The manual drill restores recent
 change. `Tests/ParseModelsTests.cs` covers `tintMask` on the object parser and verifies that fallback recovery preserves position
 and bake dates. The checks use synthetic assets and registry fixtures.
 
+**Flags on a static bake (2026-12-15).** `Tests/EmpireFlagGlbTests.cs` holds the marking of the Lab's Flag part in a `.glb`
+(`EmpireFlagGlb.Mark`): the flag's pieces on copies of their materials, the binary chunk byte for byte, the rest of the JSON
+equal with every float to the bit, a piece judged by the faces it draws, and the two shapes set aside by name (a piece only
+partly on the Flag bone, a mesh two nodes use). `Tests/EmpireFlagMaskTests.cs` holds the cell rule (`CellCoverage`): whole
+texels for the flag, a flat 8 x 8 swatch cell tinted whole and its neighbours not at all, in both alignments; and the
+animated path's flat-colour flag (faces with no area mark the texels a filtered sample reads, so the mask at the cell's
+centre is full). The Unity
+drill above runs the static step too (`EmpireFlagBake.ApplyCells`, 7 checks on cells from Unity's own packer, the mask read as
+the game's sampler reads it), and with `HAF_FLAG_DRILL_GLB=<file.glb>` it marks a real Vehicle Lab file on Unity's Mono;
+`HAF_FLAG_DRILL_GLB_SHA256` holds the hash the marked file must have. Set `HAF_FLAG_DRILL_EXTRACT=<folder>` to the converter
+extraction of that marked file (the `.mtl` and its albedos) to run the baker's packer call at 4096, 2048 and 1024 and
+reads the mask at every cell's centre - the SailFrigate's 61 albedos shrink the flag's 8 x 8 swatches to 4 x 4, on the texel
+grid, with a full mask. Run once on the SailFrigate's file: 4,202 flag faces in
+2 pieces, the marked file identical on the .NET Framework and on Unity's Mono, and the converter's output for the original
+and the marked file equal line for line in geometry, with the flag's faces under the two marked materials. A separate
+Model Factory run in Unity 2021.3.1f1 baked the SailFrigate with the Amplitude SDK at atlas size 1024 and checked the mask
+against the baked triangle UVs. All 4,202 flag faces sampled full tint and the other faces sampled zero. An untinted rebake
+removed the mask asset and a later tinted bake reused the marked extraction with the Model file field empty. With texture
+reuse enabled, the animated bake kept its own material table and preserved the static flag extraction. Stripping the
+`Mesh_Sail` part and baking static again still tinted all 4,202 flag faces. In-game verification is pending.
+
 **F8 Units table (PR #297 review, 2026-11-19):** `UnitTableTests` covers adjustment-only retextures (desaturate,
 brightness and each tint channel) using the same rule as injection, including pending/in-use status and a baked-model
 control. Five cases failed on the original PR. Two window-result cases hold the returned title-bar position together

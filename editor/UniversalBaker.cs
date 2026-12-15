@@ -38,7 +38,7 @@ public struct BakeConfig
     public float   occlusionStrength, reliefStrength, sheenStrength; // 0..1 each (BakerRules.Occlude / ReliefFactor / Sheen); 0 = that part off
     public bool    opaqueAlbedo;     // the Factory's "Solid atlas (ignore texture alpha)": the atlas is opaque whatever alpha the source albedos carry (BakerRules.KeepsAlpha)
     public bool    keepBlack;        // MULTI-MATERIAL only: skip the near-black->grey remap so an intentionally black material (glossy canopy, dark cockpit) stays black. Default false = neutralize (hides UV dead-zones / packing gaps)
-    public bool    empireFlags;      // the Factory's "Flags in the owner's colour": ANIMATED bakes only. The faces on the rig's Flag bone are made pale in the atlas and named in <name>_TintMask.asset; the game then multiplies them by the owner's first colour (EmpireFlagBake.cs)
+    public bool    empireFlags;      // the Factory's "Flags in the owner's colour". The Vehicle Lab's Flag part is made pale in the atlas and named in <name>_TintMask.asset; the game then multiplies it by the owner's first colour. Animated: the faces on the rig's Flag bone (EmpireFlagBake.Apply). Static: the part is marked in the .glb before extraction and its atlas cells are the flag (EmpireFlagGlb, EmpireFlagBake.ApplyCells)
     public MaterialMode materialMode; // Auto/Single/Multi atlas mode. The animated path uses this to decide single vs packed multi-material atlas (previously animated was always single).
     public int     atlasMaxDim;      // longest side of the baked atlas in px (256 / 512 / 1024 / 2048). Smaller = smaller shipped _Atlas.asset. A unit is ~80px at map zoom so 512-1024 is plenty; 0 = default (512)
     public int     targetTris;      // >0 = quadric-decimate the source to ~this many triangles (Blender) before baking, to fit the engine's shared vertex/index buffer
@@ -196,7 +196,7 @@ public static class UniversalBaker
                                                 // different packing rects (shipped normal map silently indexing wrong rects), and
                                                 // Remove/sweep orphaned all three in force-shipped Resources.
                                                 "_NormalAtlas.asset", "_RoughAtlas.asset", "_NormalAtlasPrev.asset",
-                                                // The flag mask of "Flags in the owner's colour" (animated path, only with the box ticked).
+                                                // The flag mask of "Flags in the owner's colour" (either path, only with the box ticked).
                                                 // Swept with the rest, so a re-bake with the box cleared leaves no mask behind.
                                                 "_TintMask.asset" };
 
@@ -522,6 +522,17 @@ public static class UniversalBaker
         string projRoot = Directory.GetParent(Application.dataPath).FullName;
         string fsDir = Path.Combine(Application.dataPath, "FactorySource", name);
         Directory.CreateDirectory(fsDir);
+        string staticKey = Path.Combine(fsDir, name + ".extract.args.txt");
+        // Earlier review builds wrote marked materials into the shared folder. Protect existing edits, but
+        // don't let that material table remap a rig whose material names don't carry the flag marker.
+        string sharedMtl = Path.Combine(fsDir, name + ".mtl");
+        bool legacyFlagExtract = File.Exists(staticKey) && File.ReadAllText(staticKey).EndsWith(":flags1", StringComparison.Ordinal)
+            && File.Exists(sharedMtl) && File.ReadLines(sharedMtl).Any(line => System.Text.RegularExpressions.Regex.IsMatch(
+                line, @"^newmtl mat[0-9]+_" + EmpireFlagGlb.Marker));
+        bool canExtractMaterials = (cfg.materialMode == MaterialMode.Multi || cfg.materialMode == MaterialMode.Auto)
+            && !string.IsNullOrEmpty(cfg.modelFile) && File.Exists(cfg.modelFile) && HafModelLoader.CanRead(cfg.modelFile);
+        if (legacyFlagExtract && (cfg.keepTexture || !canExtractMaterials))
+            return Fail($"{name}: the shared extraction has the old static flag layout. Select a readable model and Auto or Multi material mode, then bake once with 'Keep extracted texture' off.");
 
         string fbxRel = animDir + "/" + name + "_anim.fbx";
         string fbxFull = Path.Combine(projRoot, fbxRel);
@@ -785,11 +796,9 @@ public static class UniversalBaker
         // material 0: the sandbox howitzer's borked wheel/legs). Generate them here when Multi/Auto needs them,
         // stale-checked against the (possibly deploy-converted) model file; 'Keep extracted texture' protects
         // hand-edited albedos exactly like the single-albedo path.
-        if ((cfg.materialMode == MaterialMode.Multi || cfg.materialMode == MaterialMode.Auto)
-            && !string.IsNullOrEmpty(cfg.modelFile) && File.Exists(cfg.modelFile)
-            && HafModelLoader.CanRead(cfg.modelFile))
+        if (canExtractMaterials)
         {
-            string mtlPath = Path.Combine(fsResDir, name + ".mtl");
+            string mtlPath = sharedMtl;
             // SOURCE-IDENTITY CACHE-BUSTER (canoe finding 2026-07-30, same trap class as the slim-FBX busters):
             // mtime alone can't tell WHICH model file produced the extraction — toggling deployConvert OFF left the
             // deploy_converted.glb's 3-material MTL (written later) looking "fresh" for the raw 4-material GLB, so
@@ -806,7 +815,7 @@ public static class UniversalBaker
             // successful extraction regardless of shape) is the freshness test for both shapes now.
             string singleAlbPath = Path.Combine(fsResDir, name + "_albedo.png");
             bool extractedExists = File.Exists(mtlPath) || File.Exists(singleAlbPath);
-            bool stampMatches = File.Exists(stampPath) && File.ReadAllText(stampPath).Trim() == stamp;
+            bool stampMatches = !legacyFlagExtract && File.Exists(stampPath) && File.ReadAllText(stampPath).Trim() == stamp;
             // The decision itself is the pure kernel BakerRules.DecideExtraction (locked by BakerRulesTests) —
             // this site only gathers the facts and acts on the verdict.
             var extractionAction = BakerRules.DecideExtraction(extractedExists, stampMatches, cfg.keepTexture);
@@ -821,11 +830,12 @@ public static class UniversalBaker
                 // hand-edited files by skipping this whole block.
                 // Each delete takes its .meta along — File.Delete bypasses the AssetDatabase, and a left-behind meta
                 // makes Unity's next refresh print one "asset can't be found" line per file.
-                void DeleteWithMeta(string p) { File.Delete(p); if (File.Exists(p + ".meta")) File.Delete(p + ".meta"); }
+                DeleteExtractionFile(stampPath);
+                DeleteExtractionFile(mtlPath);
+                DeleteExtractionFile(staticKey);
                 foreach (var stale in Directory.GetFiles(fsResDir, name + "_mat*_albedo.*"))
-                    if (!stale.EndsWith(".meta")) DeleteWithMeta(stale);
-                if (File.Exists(mtlPath)) DeleteWithMeta(mtlPath);
-                if (File.Exists(singleAlbPath)) { DeleteWithMeta(singleAlbPath); Debug.Log($"[Factory] {name}: source model changed — removed the stale extracted albedo (it belonged to the previous source)."); }
+                    if (!stale.EndsWith(".meta")) DeleteExtractionFile(stale);
+                if (File.Exists(singleAlbPath)) { DeleteExtractionFile(singleAlbPath); Debug.Log($"[Factory] {name}: source model changed — removed the stale extracted albedo (it belonged to the previous source)."); }
                 Debug.Log($"[Factory] {name}: extracting per-material albedos (glbconv) for the multi-material animated atlas…");
                 // A FAILED EXTRACTION MUST FAIL THE BAKE (review finding 3, 2026-09-07): the hygiene above has
                 // already deleted every extracted albedo, so continuing from here bakes a flat-grey atlas and
@@ -833,7 +843,7 @@ public static class UniversalBaker
                 // just deleted. Silent wrong output is the one failure class this project does not tolerate.
                 // glbconv supersedes the rig's canonical albedo and its provenance.
                 string singleStamp = Path.Combine(fsResDir, name + ".albedo.src");
-                if (File.Exists(singleStamp)) DeleteWithMeta(singleStamp);
+                DeleteExtractionFile(singleStamp);
                 string extractionSource = cfg.modelFile, temporaryFbxGlb = null;
                 try
                 {
@@ -2191,11 +2201,27 @@ public static class UniversalBaker
         // bundle (416MB) AND shipped the raw extractable source of licensed assets (a Fab-license breach). The baked
         // OUTPUTS (_Skeleton/_Atlas/_ModelMesh/_Mat/_Model.prefab) stay in Resources ROOT: they're self-contained
         // (reference only each other, never the source) and MUST ship + load by GUID. FactorySource is not shipped.
-        string resDir = "Assets/FactorySource/" + name;
+        string sourceDir = "Assets/FactorySource/" + name;
         if (!AssetDatabase.IsValidFolder("Assets/FactorySource")) AssetDatabase.CreateFolder("Assets", "FactorySource");
-        if (!AssetDatabase.IsValidFolder(resDir)) AssetDatabase.CreateFolder("Assets/FactorySource", name);
-        string objPath = resDir + "/" + name + ".obj";
+        if (!AssetDatabase.IsValidFolder(sourceDir)) AssetDatabase.CreateFolder("Assets/FactorySource", name);
         string projRoot = Directory.GetParent(Application.dataPath).FullName;
+        bool wantStrip = !string.IsNullOrWhiteSpace(cfg.stripParts);
+        bool wantReduce = cfg.targetTris > 0;
+        // The marked OBJ and its albedos use different material identities from the shared extraction.
+        // Keep both sets of files so switching to an animated or untinted bake preserves hand edits.
+        string flagDir = sourceDir + "/static-flags";
+        bool noModelFile = string.IsNullOrEmpty(cfg.modelFile);
+        bool haveFlagObj = File.Exists(Path.Combine(projRoot, flagDir, name + ".obj"));
+        bool markFlags = cfg.empireFlags && cfg.convertGrid <= 0 && !cfg.heightUV &&
+            (noModelFile ? haveFlagObj
+                         : wantStrip || wantReduce || Path.GetExtension(cfg.modelFile).Equals(".glb", StringComparison.OrdinalIgnoreCase));
+        bool onlyFlagExtract = noModelFile && haveFlagObj &&
+            !File.Exists(Path.Combine(projRoot, sourceDir, name + ".obj")) &&
+            !File.Exists(Path.Combine(projRoot, sourceDir, name + ".fbx"));
+        string resDir = markFlags || onlyFlagExtract ? flagDir : sourceDir;
+        if (resDir == flagDir && !AssetDatabase.IsValidFolder(flagDir)) AssetDatabase.CreateFolder(sourceDir, "static-flags");
+        string objPath = resDir + "/" + name + ".obj";
+        string fsResDir = Path.Combine(projRoot, resDir);
         bool haveObj = File.Exists(Path.Combine(projRoot, objPath)) || File.Exists(Path.Combine(projRoot, resDir + "/" + name + ".fbx"));
 
         // STATIC EXTRACTION CACHE-BUSTERS (review #5 — mirror BuildAnimatedInner's slim busters). With 'Reuse
@@ -2230,13 +2256,19 @@ public static class UniversalBaker
             cfg.targetTris > 0 ? cfg.targetTris.ToString(sinv) : "0",
             cfg.doubleSided ? "1" : "0",    // double-sided halves the reduce target -> shapes the OBJ
             "v3",   // extractor-convention stamp: v3 = single Z-up frame + skinned bind-pose evaluation (2026-09-12)
-            BlenderPrep.CacheRevision + (HafModelLoader.CanRead(cfg.modelFile) ? ":" + HafModelLoader.CacheRevision : ""));   // C# prep and either reader invalidate reused extracts; the Python script's mtime cannot see them
-        string extractArgsFull = Path.Combine(projRoot, resDir, name + ".extract.args.txt");
-        string cachedArgs = File.Exists(extractArgsFull) ? File.ReadAllText(extractArgsFull) : null;
+            BlenderPrep.CacheRevision + (HafModelLoader.CanRead(cfg.modelFile) ? ":" + HafModelLoader.CacheRevision : "")   // C# prep and either reader invalidate reused extracts; the Python script's mtime cannot see them
+                + (markFlags ? ":flags2" : ""));
+        string extractArgsFull = Path.Combine(fsResDir, name + ".extract.args.txt");
+        string[] extractStamp = File.Exists(extractArgsFull) ? File.ReadAllLines(extractArgsFull) : Array.Empty<string>();
+        string cachedArgs = extractStamp.FirstOrDefault();
+        var markedMaterials = new HashSet<int>();
+        if (markFlags)
+            foreach (string value in extractStamp.Skip(1))
+                if (int.TryParse(value, System.Globalization.NumberStyles.None, sinv, out int index)) markedMaterials.Add(index);
         bool argsChanged = cachedFull != null && cachedArgs != extractArgsKey;
         using var preparedSource = new StaticPreparation(name);
         string staticDetailPath = null;
-        if (argsChanged) Debug.Log($"[Factory] {name}: an extract input or C# prep revision changed — re-extracting.");
+        if (argsChanged && !noModelFile) Debug.Log($"[Factory] {name}: an extract input or C# prep revision changed — re-extracting.");
 
         // --- 0) (re)import the model. Skipped only when "Reuse extracted files" is on, the files exist, AND none of
         //        the busters above fired — so manual OBJ/albedo edits survive a re-bake while a changed source/tool/
@@ -2253,8 +2285,6 @@ public static class UniversalBaker
             // double-sided doubles the baked geometry, so we HALVE the target then (default 24000 -> 12000), keeping the
             // field a single "budget" the user sets once. NOTE: there is NO hard per-model cap in the engine — the real
             // budget is the shared pawn-layer pool (~1M verts; HAF docs/Vertex-Budget.md), so higher targets are fine.
-            bool wantStrip = !string.IsNullOrWhiteSpace(cfg.stripParts);
-            bool wantReduce = cfg.targetTris > 0;
             if (wantStrip || wantReduce)
             {
                 int effTarget = cfg.doubleSided ? Mathf.Max(1, cfg.targetTris / 2) : cfg.targetTris;
@@ -2265,11 +2295,24 @@ public static class UniversalBaker
             }
             if (IsDetailSource(cfg.modelFile)) staticDetailPath = srcFile;
             string ext = Path.GetExtension(srcFile).ToLowerInvariant();
+            // Invalidate before any replacement writes. A failed conversion can leave only some files on disk.
+            DeleteExtractionFile(extractArgsFull);
+            markedMaterials.Clear();
+            if (markFlags || cachedArgs?.EndsWith(":flags1", StringComparison.Ordinal) == true)
+            {
+                DeleteExtractionFile(Path.Combine(fsResDir, name + ".mtl"));
+                foreach (string path in Directory.GetFiles(fsResDir, name + "_*_albedo.*"))
+                    if (Path.GetFileNameWithoutExtension(path).EndsWith("_albedo", StringComparison.OrdinalIgnoreCase) &&
+                        !path.EndsWith(".orig", StringComparison.OrdinalIgnoreCase) &&
+                        !path.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)) DeleteExtractionFile(path);
+            }
+            if (!markFlags) DeleteExtractionFile(Path.Combine(fsResDir, name + ".mtl.src"));
             // THE FBX IN C# (step 6e of the native FBX reader, 2026-11-02): an .fbx read by the native reader - the model Blender's
             // FBX import and glTF export would write - becomes a GLB and takes the .glb path below; one the reader leaves by name
             // takes Unity's own FBX importer as before, said in the Console.
             string fbxGlb = null, fbxLeave = null;
             bool fbxNative = ext == ".fbx" && FbxInProcessToGlb(srcFile, name, out fbxGlb, out fbxLeave);
+            bool cacheExtraction = true;
             if (ext == ".blend")
             {
                 // .blend isn't a transfer format — convert it to GLB via headless Blender first, then fall through the
@@ -2277,24 +2320,25 @@ public static class UniversalBaker
                 // is a normal Principled-BSDF setup; very old materials may export untextured (supply the albedo manually).
                 string tmpGlb = Path.Combine(Path.GetTempPath(), name + "_fromblend.glb");
                 if (!ConvertBlend(srcFile, tmpGlb)) return Fail("Blender .blend -> GLB conversion failed (see console)");
-                string fsDir = Path.Combine(Application.dataPath, "FactorySource", name);
-                Directory.CreateDirectory(fsDir);
-                if (!ConvertGlb(tmpGlb, fsDir, name, cfg.convertGrid)) return Fail("GLB conversion failed (see console)");
+                if (!ConvertGlb(tmpGlb, fsResDir, name, cfg.convertGrid)) return Fail("GLB conversion failed (see console)");
             }
             else if (ext == ".glb" || ext == ".gltf")
             {
-                string fsDir = Path.Combine(Application.dataPath, "FactorySource", name);
-                Directory.CreateDirectory(fsDir);
-                if (!ConvertGlb(srcFile, fsDir, name, cfg.convertGrid)) return Fail("GLB conversion failed (see console)");
+                // FLAGS IN THE OWNER'S COLOUR, STATIC (2026-12-15): the converter writes plain geometry, so the Lab's Flag
+                // part is marked in a copy of the file first - its faces on materials of their own (EmpireFlagGlb).
+                string flagGlb = markFlags ? MarkFlagSource(srcFile, name, markedMaterials, out cacheExtraction) : null;
+                try
+                {
+                    if (!ConvertGlb(flagGlb ?? srcFile, fsResDir, name, cfg.convertGrid)) return Fail("GLB conversion failed (see console)");
+                }
+                finally { DeleteTemporaryFbxGlb(flagGlb); }
             }
             else if (ext == ".fbx" && fbxNative)
             {
                 try
                 {
                     Debug.Log("[Factory] " + name + ": FBX read in process (the native reader) and converted like a GLB.");
-                    string fsDir = Path.Combine(Application.dataPath, "FactorySource", name);
-                    Directory.CreateDirectory(fsDir);
-                    if (!ConvertGlb(fbxGlb, fsDir, name, cfg.convertGrid)) return Fail("GLB conversion failed (see console)");
+                    if (!ConvertGlb(fbxGlb, fsResDir, name, cfg.convertGrid)) return Fail("GLB conversion failed (see console)");
                 }
                 finally { DeleteTemporaryFbxGlb(fbxGlb); }
             }
@@ -2322,8 +2366,18 @@ public static class UniversalBaker
                 }
             }
             else return Fail("unsupported model format: " + ext);
-            try { File.WriteAllText(extractArgsFull, extractArgsKey); }   // stamp the fingerprint so the next bake can detect a changed extract input
-            catch { /* best-effort: a missing/failed stamp just forces a harmless re-extract next bake */ }
+            if (cacheExtraction)
+            {
+                string pendingStamp = extractArgsFull + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                try
+                {
+                    if (markedMaterials.Count == 0) File.WriteAllText(pendingStamp, extractArgsKey);
+                    else File.WriteAllLines(pendingStamp, new[] { extractArgsKey }.Concat(markedMaterials.OrderBy(i => i).Select(i => i.ToString(sinv))));
+                    File.Move(pendingStamp, extractArgsFull);
+                }
+                catch { /* best-effort: a missing/failed stamp forces a re-extract next bake */ }
+                finally { try { File.Delete(pendingStamp); } catch { } }
+            }
             AssetDatabase.Refresh();
         }
         else if (DetailAsked(cfg))
@@ -2370,8 +2424,6 @@ public static class UniversalBaker
         // --- 1) configure imported normals, keep UV seams and preserve the order of coincident pairs ---
         var src = LoadStaticSource(objPath, cfg.normals, smoothing);
         if (src == null) return Fail("no importable model at " + objPath);
-        string fsResDir = Path.Combine(Directory.GetParent(Application.dataPath).FullName, resDir);
-
         // --- MULTI-MATERIAL detection: gather the model's materials in submesh order. The game draws one atlas per
         // skeleton (a single _MainTex), so a model with >1 material must be packed into ONE atlas and its UVs remapped
         // into each material's sub-rect. A single-material model keeps the proven path below unchanged. ---
@@ -2650,14 +2702,21 @@ public static class UniversalBaker
 
         // --- 4) atlas (multi-material: the packed atlas built above; single: pick the one extracted albedo) ---
         var atlas = multiMat ? packedAtlas : BuildAtlas(resDir, name, cfg, staticDetail);
-        if (cfg.empireFlags)   // the box is ticked on a STATIC bake: say so, or the missing colour in the game has no explanation
-            Debug.LogWarning($"[Factory] {name} flags in the owner's colour: a static bake has no Flag bone, so nothing is tinted. The box works on an animated bake of a model with a part marked Flag in the Vehicle Lab.");
         atlas = ResizeAtlas(atlas, cfg.atlasMaxDim);
+        // Flags in the owner's colour: the cells of the materials the extraction marked, while the atlas can still be edited.
+        Texture2D tintMask = cfg.empireFlags && atlas != null
+            ? StaticFlagMask(atlas, name, cfg, multiMat ? matList : null, atlasRects, markedMaterials) : null;
         FinalizeAtlas(atlas, name);
         // delete-first like the animated path: CreateAsset over an existing _Atlas.asset can keep the STALE atlas (old
         // skin) on a re-bake -- the same in-place-overwrite trap the mesh/prefab/skeleton delete-first block below fixes.
         AssetDatabase.DeleteAsset("Assets/Resources/" + name + "_Atlas.asset");
         AssetDatabase.CreateAsset(atlas, "Assets/Resources/" + name + "_Atlas.asset");
+        if (tintMask != null)
+        {
+            string tintMaskPath = "Assets/Resources/" + name + "_TintMask.asset";
+            AssetDatabase.DeleteAsset(tintMaskPath);   // delete-first, like the atlas
+            AssetDatabase.CreateAsset(tintMask, tintMaskPath);
+        }
         if (multiMat) BuildSurfaceAtlases(name, cfg, matList, atlasRects, atlas.width, atlas.height);   // normal/roughness packed with the SAME rects (docs/Wonder-Spike.md)
         Lap("combine + transforms + atlas DXT/surface");
 
@@ -2720,9 +2779,9 @@ public static class UniversalBaker
         // window's LoadPreview PREFERS that over the static _Model.prefab whenever it exists — so without this a static
         // re-bake would keep showing the OLD animated model in the preview. The static path has no _Preview of its own
         // (its preview IS the _Model prefab), so delete the stale animated-preview assets to fall through to it.
-        for (int i = 1; i < 32; i++) AssetDatabase.DeleteAsset(PreviewMeshPath(resDir, name, i));   // numbered multi-SMR clones swept with the rest
+        for (int i = 1; i < 32; i++) AssetDatabase.DeleteAsset(PreviewMeshPath(sourceDir, name, i));   // numbered multi-SMR clones swept with the rest
         foreach (var pv in new[] { "_Preview.prefab", "_PreviewMesh.asset", "_PreviewMat.mat" })
-            AssetDatabase.DeleteAsset(resDir + "/" + name + pv);
+            AssetDatabase.DeleteAsset(sourceDir + "/" + name + pv);
         foreach (var chunk in chunks)
             AssetDatabase.CreateAsset(chunk, "Assets/Resources/" + chunk.name + ".asset");
 
@@ -2788,11 +2847,14 @@ public static class UniversalBaker
                         "lower the detail slightly (dials or 'Reduce to ~tris') and re-bake.");
 
         string skelGuid = AmplitudeGuid(skel), atlasGuid = AmplitudeGuid(atlas);
+        string tintMaskGuid = tintMask != null ? AmplitudeGuid(tintMask) : "";
         // empty GUID = the SDK skeleton bake produced nothing -> fail loudly instead of writing a dead registry entry.
         if (string.IsNullOrEmpty(skelGuid) || skelGuid == "0,0,0,0") return Fail($"{name}: skeleton bake produced an empty GUID (SetPrefab/Reimport did nothing).");
+        if (tintMask != null && (string.IsNullOrEmpty(tintMaskGuid) || tintMaskGuid == "0,0,0,0"))
+            return Fail($"{name}: the flag mask asset produced an empty GUID.");
         Lap("quad report + finish");
-        Debug.Log($"[Factory] {name} DONE. skeleton={skelGuid} atlas={atlasGuid}");
-        return new BakeResult { ok = true, skeletonGuid = skelGuid, atlasGuid = atlasGuid, bbox = dims };
+        Debug.Log($"[Factory] {name} DONE. skeleton={skelGuid} atlas={atlasGuid}" + (tintMask != null ? $" flagMask={tintMaskGuid}" : ""));
+        return new BakeResult { ok = true, skeletonGuid = skelGuid, atlasGuid = atlasGuid, tintMaskGuid = tintMaskGuid, bbox = dims };
     }
 
     // QUAD REPORT (2026-09-06, "how to see the quads after bake?"): the engine draws AT MOST 16,320 quads per baked
@@ -4191,6 +4253,74 @@ public static class UniversalBaker
     static void DeleteTemporaryFbxGlb(string path)
     {
         if (path != null) try { File.Delete(path); } catch { }   // best effort: never mask conversion failure or cancellation
+    }
+
+    static void DeleteExtractionFile(string path)
+    {
+        File.Delete(path);
+        File.Delete(path + ".meta");
+    }
+
+    /// <summary>
+    /// "Flags in the owner's colour" on a static bake: a temporary copy of `glb` whose Flag part rides materials of its
+    /// own (EmpireFlagGlb.Mark), for the converter - or null when nothing was marked, said in the Console with the reason.
+    /// The caller deletes the copy.
+    /// </summary>
+    static string MarkFlagSource(string glb, string name, HashSet<int> markedMaterials, out bool cacheExtraction)
+    {
+        cacheExtraction = true;
+        string log = $"[Factory] {name} flags in the owner's colour";
+        try
+        {
+            var marked = EmpireFlagGlb.Mark(File.ReadAllBytes(glb));
+            foreach (string note in marked.Notes) Debug.LogWarning($"{log}: {note}.");
+            if (marked.Glb == null)
+            {
+                if (marked.Notes.Count == 0)
+                    Debug.LogWarning(marked.HasFlagBone
+                        ? $"{log}: the model file has a Flag bone but no face rides it. Mark the flag as Flag in the Vehicle Lab and generate again."
+                        : $"{log}: the model file has no Flag bone, so nothing is tinted. Mark the flag as Flag in the Vehicle Lab, generate, and bake that file.");
+                return null;
+            }
+            string path = Path.Combine(Path.GetTempPath(), name + "_" + Guid.NewGuid().ToString("N") + "_flagged.glb");
+            try { File.WriteAllBytes(path, marked.Glb); }
+            catch { DeleteTemporaryFbxGlb(path); throw; }   // a write that fails midway leaves no partial copy behind
+            markedMaterials.UnionWith(marked.MaterialIndices);
+            Debug.Log($"{log}: {marked.Faces:N0} face(s) in {marked.Pieces} piece(s) ride the Flag bone; they take material(s) of their own [{string.Join(", ", marked.Materials)}]");
+            return path;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception e)
+        {
+            cacheExtraction = false;
+            Debug.LogWarning($"{log}: the flag could not be marked in the model file ({e.Message}). The bake goes on without it.");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The flag mask of a static bake: the atlas cells of the marked materials (EmpireFlagBake.ApplyCells), or null with
+    /// the reason in the Console. `materials` and `cells` are the multi-material atlas's, null for a single-texture model.
+    /// </summary>
+    static Texture2D StaticFlagMask(Texture2D atlas, string name, BakeConfig cfg, List<Material> materials, Rect[] cells, HashSet<int> markedMaterials)
+    {
+        string log = $"[Factory] {name} flags in the owner's colour";
+        if (cfg.convertGrid > 0 || cfg.heightUV)
+        {
+            Debug.LogWarning(cfg.convertGrid > 0
+                ? $"{log}: Convert grid above 0 merges the materials. Use Convert grid 0 to keep a flag cell."
+                : $"{log}: Height-based UVs replace the model's texture coordinates, so the flag's atlas cell is not sampled and nothing is tinted.");
+            return null;
+        }
+        var flagCell = materials != null && cells != null && cells.Length == materials.Count
+            ? materials.Select(m => m != null && EmpireFlagGlb.IsFlagMaterial(m.name, markedMaterials)).ToArray() : null;
+        int flags = flagCell != null ? flagCell.Count(f => f) : 0;
+        if (flags == 0)
+        {
+            Debug.LogWarning($"{log}: the extraction has no packed flag cell. Choose a Vehicle Lab .glb with a part marked Flag and a separate material in use elsewhere on the model.");
+            return null;
+        }
+        return EmpireFlagBake.ApplyCells(cells, flagCell, atlas, name);
     }
 
     /// <summary>Blender's own FBX import and glTF export of `fbx` into `outGlb` (Tools/fbx_export.py, every option at its default):

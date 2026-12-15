@@ -1,0 +1,327 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using Newtonsoft.Json.Linq;
+using Xunit;
+using G = EmpireFlagGlb;
+
+namespace HumankindAssetFramework.Tests
+{
+    // The flag of a static bake, marked in the model file (editor/EmpireFlagGlb.cs). The fixtures are the Vehicle Lab's
+    // shape in small: joints Root and Flag in one skin, a part per bone, every vertex wholly on its part's bone.
+    public class EmpireFlagGlbTests
+    {
+        // ---- a small GLB: one skin (joint 0 = Root, joint 1 = the flag joint), parts added piece by piece ----
+        sealed class Model
+        {
+            public readonly JObject Root = new JObject { ["asset"] = new JObject { ["version"] = "2.0" } };
+            readonly MemoryStream bin = new MemoryStream();
+            readonly JArray accessors = new JArray(), views = new JArray();
+            public readonly JArray Materials = new JArray(), Meshes = new JArray(), Nodes = new JArray();
+            // .NET Framework writes a negative zero as "0.0", so the fixture writes a stand-in number and swaps its text for "-0.0".
+            const double MinusZero = 12345.5;
+
+            public Model(string flagJoint = "Flag")
+            {
+                Nodes.Add(new JObject { ["name"] = "Root", ["children"] = new JArray { 1 }, ["translation"] = new JArray { 1e-7, MinusZero, 0.1 } });
+                Nodes.Add(new JObject { ["name"] = flagJoint });
+                Root["skins"] = new JArray { new JObject { ["joints"] = new JArray { 0, 1 } } };
+            }
+
+            int View(byte[] bytes)
+            {
+                while (bin.Length % 4 != 0) bin.WriteByte(0);
+                views.Add(new JObject { ["buffer"] = 0, ["byteOffset"] = (int)bin.Length, ["byteLength"] = bytes.Length });
+                bin.Write(bytes, 0, bytes.Length);
+                return views.Count - 1;
+            }
+            int Accessor(byte[] bytes, int componentType, string type, int count)
+            {
+                accessors.Add(new JObject { ["bufferView"] = View(bytes), ["componentType"] = componentType, ["type"] = type, ["count"] = count });
+                return accessors.Count - 1;
+            }
+            static byte[] Bytes(float[] v) { var b = new byte[4 * v.Length]; Buffer.BlockCopy(v, 0, b, 0, b.Length); return b; }
+            static byte[] Bytes(ushort[] v) { var b = new byte[2 * v.Length]; Buffer.BlockCopy(v, 0, b, 0, b.Length); return b; }
+
+            /// <summary>The vertex accessors of a strip of faces: `joint[i]` is the joint vertex i rides, with weight 1.</summary>
+            public JObject Vertices(int[] joint)
+            {
+                int n = joint.Length;
+                var position = new float[3 * n]; var uv = new float[2 * n]; var joints = new ushort[4 * n]; var weights = new float[4 * n];
+                for (int i = 0; i < n; i++)
+                {
+                    position[3 * i] = i; position[3 * i + 1] = i % 2; uv[2 * i] = i / (float)n; uv[2 * i + 1] = i % 2;
+                    joints[4 * i] = (ushort)joint[i]; weights[4 * i] = 1f;
+                }
+                return new JObject
+                {
+                    ["POSITION"] = Accessor(Bytes(position), 5126, "VEC3", n), ["TEXCOORD_0"] = Accessor(Bytes(uv), 5126, "VEC2", n),
+                    ["JOINTS_0"] = Accessor(Bytes(joints), 5123, "VEC4", n), ["WEIGHTS_0"] = Accessor(Bytes(weights), 5126, "VEC4", n),
+                };
+            }
+
+            /// <summary>A piece over `attributes` drawing `indices`; material -1 = the file names none.</summary>
+            public JObject Piece(JObject attributes, int[] indices, int material)
+            {
+                var piece = new JObject { ["attributes"] = attributes.DeepClone(), ["indices"] = Accessor(Bytes(indices.Select(i => (ushort)i).ToArray()), 5123, "SCALAR", indices.Length) };
+                if (material >= 0) piece["material"] = material;
+                return piece;
+            }
+
+            /// <summary>A skinned part: a node with a mesh of the given pieces. Returns the mesh's index.</summary>
+            public int Part(string name, params JObject[] pieces)
+            {
+                Meshes.Add(new JObject { ["name"] = name, ["primitives"] = new JArray(pieces.Cast<object>().ToArray()) });
+                Nodes.Add(new JObject { ["name"] = name, ["mesh"] = Meshes.Count - 1, ["skin"] = 0 });
+                return Meshes.Count - 1;
+            }
+
+            public byte[] Glb()
+            {
+                Root["nodes"] = Nodes; Root["meshes"] = Meshes; Root["accessors"] = accessors; Root["bufferViews"] = views;
+                if (Materials.Count > 0) Root["materials"] = Materials;
+                Root["scenes"] = new JArray { new JObject { ["nodes"] = new JArray(Enumerable.Range(0, Nodes.Count).Where(i => i != 1).Cast<object>().ToArray()) } };
+                Root["scene"] = 0;
+                while (bin.Length % 4 != 0) bin.WriteByte(0);
+                Root["buffers"] = new JArray { new JObject { ["byteLength"] = (int)bin.Length } };
+                var json = Encoding.UTF8.GetBytes(Root.ToString(Newtonsoft.Json.Formatting.None).Replace("12345.5", "-0.0"));
+                int pad = (4 - json.Length % 4) % 4;
+                var data = bin.ToArray();
+                using (var ms = new MemoryStream()) using (var w = new BinaryWriter(ms))
+                {
+                    w.Write(0x46546C67u); w.Write(2u); w.Write((uint)(12 + 8 + json.Length + pad + 8 + data.Length));
+                    w.Write((uint)(json.Length + pad)); w.Write(0x4E4F534Au); w.Write(json); for (int i = 0; i < pad; i++) w.Write((byte)0x20);
+                    w.Write((uint)data.Length); w.Write(0x004E4942u); w.Write(data);
+                    return ms.ToArray();
+                }
+            }
+        }
+
+        static readonly int[] TwoFaces = { 0, 1, 2, 1, 3, 2 };
+
+        static JObject Material(string name, double r) =>
+            new JObject { ["name"] = name, ["pbrMetallicRoughness"] = new JObject { ["baseColorFactor"] = new JArray { r, 0.2, 0.30000000000000004, 1.0 } } };
+
+        // The Lab's shape: a hull part on Root (two materials), a flag part on Flag that shares `Cloth` with the hull and
+        // has one piece with no material at all.
+        static Model Ship(string flagJoint = "Flag")
+        {
+            var m = new Model(flagJoint);
+            m.Materials.Add(Material("Hull", 0.1)); m.Materials.Add(Material("Cloth", 0.7));
+            m.Part("Mesh_Root", m.Piece(m.Vertices(new[] { 0, 0, 0, 0 }), TwoFaces, 0), m.Piece(m.Vertices(new[] { 0, 0, 0, 0 }), TwoFaces, 1));
+            m.Part("Mesh_Flag", m.Piece(m.Vertices(new[] { 1, 1, 1, 1 }), TwoFaces, 1), m.Piece(m.Vertices(new[] { 1, 1, 1 }), new[] { 0, 1, 2 }, -1));
+            return m;
+        }
+
+        static JObject Json(byte[] glb, out byte[] rest)
+        {
+            int length = (int)BitConverter.ToUInt32(glb, 12);
+            rest = glb.Skip(20 + length).ToArray();
+            Assert.Equal((uint)glb.Length, BitConverter.ToUInt32(glb, 8));
+            Assert.Equal(0, length % 4);
+            return GlbReader.ParseObject(Encoding.UTF8.GetString(glb, 20, length));
+        }
+
+        [Fact]
+        public void TheFlagPartTakesMaterialsOfItsOwn_AndNothingElseChanges()
+        {
+            var source = Ship().Glb();
+            var marked = G.Mark(source);
+
+            Assert.NotNull(marked.Glb);
+            Assert.True(marked.HasFlagBone);
+            Assert.Equal(2, marked.Pieces);
+            Assert.Equal(3, marked.Faces);                                        // two faces and one
+            Assert.Equal(new[] { "HAFFlag_Cloth", "HAFFlag_default" }, marked.Materials);
+            Assert.Equal(new[] { 2, 3 }, marked.MaterialIndices);
+            Assert.Empty(marked.Notes);
+
+            var before = Json(source, out var restBefore);
+            var after = Json(marked.Glb, out var restAfter);
+            Assert.Equal(restBefore, restAfter);                                  // the binary chunk, byte for byte
+
+            // the flag's pieces point at the copies; the hull still shares the original Cloth
+            Assert.Equal(new long[] { 0, 1 }, after["meshes"][0]["primitives"].Select(p => (long)p["material"]));
+            Assert.Equal(new long[] { 2, 3 }, after["meshes"][1]["primitives"].Select(p => (long)p["material"]));
+            var materials = (JArray)after["materials"];
+            Assert.Equal(new[] { "Hull", "Cloth", "HAFFlag_Cloth", "HAFFlag_default" }, materials.Select(x => (string)x["name"]));
+            Assert.True(JToken.DeepEquals(materials[1]["pbrMetallicRoughness"], materials[2]["pbrMetallicRoughness"]));   // the copy keeps the look
+            Assert.Single(((JObject)materials[3]).Properties());                  // a piece with no material: a default one, named
+
+            // undo the three edits and the file's JSON is the source's, every float to the bit
+            ((JObject)after["meshes"][1]["primitives"][0])["material"] = 1;
+            ((JObject)after["meshes"][1]["primitives"][1]).Remove("material");
+            materials.RemoveAt(3); materials.RemoveAt(2);
+            Assert.True(JToken.DeepEquals(before, after));
+            Assert.Equal(Floats(before), Floats(after));
+            Assert.Contains(BitConverter.DoubleToInt64Bits(-0.0), Floats(after));  // the sign of zero is not lost on the way
+            Assert.Contains(BitConverter.DoubleToInt64Bits(1e-7), Floats(after));
+
+            // and the reader reads the marked file as the same model, the flag on the new materials
+            var model = GlbReader.Read(marked.Glb);
+            var original = GlbReader.Read(source);
+            Assert.Equal(4, model.Materials.Count);
+            for (int mesh = 0; mesh < 2; mesh++)
+                for (int piece = 0; piece < 2; piece++)
+                {
+                    Assert.Equal(original.Meshes[mesh].Primitives[piece].Positions, model.Meshes[mesh].Primitives[piece].Positions);
+                    Assert.Equal(original.Meshes[mesh].Primitives[piece].Uv0, model.Meshes[mesh].Primitives[piece].Uv0);
+                    Assert.Equal(original.Meshes[mesh].Primitives[piece].Indices, model.Meshes[mesh].Primitives[piece].Indices);
+                }
+        }
+
+        static List<long> Floats(JToken token) =>
+            token.SelectTokens("$..*").Where(t => t.Type == JTokenType.Float).Select(t => BitConverter.DoubleToInt64Bits((double)t)).ToList();
+
+        [Theory]
+        [InlineData("Flag", true)]
+        [InlineData("b003_Flag", true)]       // the converted rig's name
+        [InlineData("Flagpole", false)]
+        [InlineData("Sail", false)]
+        public void OnlyTheLabsFlagBoneMarksAPart(string joint, bool flag)
+        {
+            var marked = G.Mark(Ship(joint).Glb());
+            Assert.Equal(flag, marked.HasFlagBone);
+            Assert.Equal(flag, marked.Glb != null);
+            Assert.Equal(flag ? 2 : 0, marked.Pieces);
+            Assert.Empty(marked.Notes);
+        }
+
+        [Fact]
+        public void APieceIsJudgedByTheFacesItDraws_NotByTheVerticesItShares()
+        {
+            // The Workshop's split: two pieces over ONE set of vertex accessors, each drawing its own faces.
+            var m = new Model();
+            m.Materials.Add(Material("Cloth", 0.7));
+            var shared = m.Vertices(new[] { 1, 1, 1, 0, 0, 0 });
+            m.Part("Mesh_Flag", m.Piece(shared, new[] { 0, 1, 2 }, 0), m.Piece(shared, new[] { 3, 4, 5 }, 0));
+            var marked = G.Mark(m.Glb());
+
+            Assert.Equal(1, marked.Pieces);
+            Assert.Equal(1, marked.Faces);
+            Assert.Empty(marked.Notes);                                            // the second piece has no flag face: not a mixed piece
+            var after = Json(marked.Glb, out _);
+            Assert.Equal(new long[] { 1, 0 }, after["meshes"][0]["primitives"].Select(p => (long)p["material"]));
+        }
+
+        [Fact]
+        public void APieceWithOnlySomeFacesOnTheFlagIsLeftAndNamed()
+        {
+            var m = new Model();
+            m.Materials.Add(Material("Cloth", 0.7));
+            m.Part("Mesh_Flag", m.Piece(m.Vertices(new[] { 1, 1, 1, 0 }), TwoFaces, 0));   // the second face has a vertex on Root
+            var marked = G.Mark(m.Glb());
+
+            Assert.Null(marked.Glb);
+            Assert.True(marked.HasFlagBone);
+            Assert.Equal(0, marked.Pieces);
+            var note = Assert.Single(marked.Notes);
+            Assert.Contains("part 'Mesh_Flag' piece 0: 1 of 2 face(s) ride the Flag bone", note);
+        }
+
+        [Fact]
+        public void AMeshTwoNodesUseIsLeftAndNamed()
+        {
+            var m = new Model();
+            m.Materials.Add(Material("Cloth", 0.7));
+            int mesh = m.Part("Mesh_Flag", m.Piece(m.Vertices(new[] { 1, 1, 1, 1 }), TwoFaces, 0));
+            m.Nodes.Add(new JObject { ["name"] = "Second", ["mesh"] = mesh });
+            var marked = G.Mark(m.Glb());
+
+            Assert.Null(marked.Glb);
+            Assert.Contains("its mesh is used by 2 nodes", Assert.Single(marked.Notes));
+        }
+
+        [Fact]
+        public void HalfTheWeightIsNotTheFlag_MoreThanHalfIs()
+        {
+            foreach (var (weight, flag) in new[] { (0.5f, false), (0.51f, true) })
+            {
+                var m = new Model();
+                m.Materials.Add(Material("Cloth", 0.7));
+                var vertices = m.Vertices(new[] { 1, 1, 1 });
+                m.Part("Mesh_Flag", m.Piece(vertices, new[] { 0, 1, 2 }, 0));
+                var glb = m.Glb();
+                // every vertex: `weight` on the Flag joint, the rest on Root (the second influence)
+                var json = Json(glb, out _);
+                int JointsAt(string attribute) =>
+                    20 + (int)BitConverter.ToUInt32(glb, 12) + 8 + (int)json["bufferViews"][(int)json["accessors"][(int)vertices[attribute]]["bufferView"]]["byteOffset"];
+                for (int v = 0; v < 3; v++)
+                {
+                    Buffer.BlockCopy(new[] { weight, 1f - weight }, 0, glb, JointsAt("WEIGHTS_0") + 16 * v, 8);
+                    Buffer.BlockCopy(new ushort[] { 1, 0 }, 0, glb, JointsAt("JOINTS_0") + 8 * v, 4);
+                }
+                Assert.Equal(flag, G.Mark(glb).Glb != null);
+            }
+        }
+
+        [Fact]
+        public void AMaterialIndexWrittenAsAFloatIsThatMaterial()
+        {
+            var m = new Model();
+            m.Materials.Add(Material("Hull", 0.1)); m.Materials.Add(Material("Cloth", 0.7));
+            var piece = m.Piece(m.Vertices(new[] { 1, 1, 1 }), new[] { 0, 1, 2 }, -1);
+            piece["material"] = 1.0;
+            m.Part("Mesh_Flag", piece);
+            Assert.Equal(new[] { "HAFFlag_Cloth" }, G.Mark(m.Glb()).Materials);
+        }
+
+        [Fact]
+        public void AFileWithNoSkinMarksNothing_AndAFileThatIsNoGlbIsRefusedByName()
+        {
+            var m = new Model();
+            m.Root.Remove("skins");
+            m.Meshes.Add(new JObject { ["primitives"] = new JArray { m.Piece(m.Vertices(new[] { 0, 0, 0 }), new[] { 0, 1, 2 }, -1) } });
+            m.Nodes.Add(new JObject { ["name"] = "Flag", ["mesh"] = 0 });          // a node NAMED Flag, with no bone: not the Lab's mark
+            var marked = G.Mark(m.Glb());
+            Assert.Null(marked.Glb);
+            Assert.False(marked.HasFlagBone);
+
+            Assert.Throws<InvalidDataException>(() => G.Mark(Encoding.ASCII.GetBytes("not a glb at all, just text")));
+        }
+
+        [Theory]
+        [InlineData("mat61_HAFFlag_Material__1_015", true)]
+        [InlineData("mat0_HAFFlag_", true)]
+        [InlineData("mat12_HAFFlag_Cloth", false)]     // a source material can already have the prefix
+        [InlineData("mat12_Material__1_015", false)]
+        [InlineData("mat61_Cloth_HAFFlag_", false)]     // a marked index still needs the prefix
+        [InlineData("mat_HAFFlag_Cloth", false)]        // no index: not the converter's name
+        [InlineData("mat12HAFFlag_Cloth", false)]
+        [InlineData("HAFFlag_Cloth", false)]
+        [InlineData("mat12_haFFlag_Cloth", false)]
+        [InlineData("mat12", false)]
+        [InlineData("", false)]
+        [InlineData(null, false)]
+        public void AFlagMaterialIsTheConvertersNameOfAMarkedOne(string name, bool flag) =>
+            Assert.Equal(flag, G.IsFlagMaterial(name, new HashSet<int> { 0, 61 }));
+
+        [Fact]
+        public void TheMarkerSurvivesTheConverter_AndTheStaticBakeIsWired()
+        {
+            // The converter names a material "mat<index>_<Sanitize(name)>" and Sanitize keeps letters, digits and '_':
+            // the two facts IsFlagMaterial stands on.
+            Assert.All(G.Marker, c => Assert.True(char.IsLetterOrDigit(c) || c == '_'));
+            var dir = new DirectoryInfo(AppContext.BaseDirectory);
+            while (dir != null && !File.Exists(Path.Combine(dir.FullName, "HumankindAssetFramework.csproj"))) dir = dir.Parent;
+            Assert.NotNull(dir);
+            string converter = File.ReadAllText(Path.Combine(dir.FullName, "baker", "glbconv", "Program.cs"));
+            Assert.Contains("? $\"mat{mi}_{Sanitize(model.LogicalMaterials[mi].Name ?? \"mat\")}\"", converter);
+            Assert.Contains("sb.Append(char.IsLetterOrDigit(ch) || ch == '_' ? ch : '_')", converter);
+
+            string baker = File.ReadAllText(Path.Combine(dir.FullName, "editor", "UniversalBaker.cs"));
+            Assert.Contains("string flagDir = sourceDir + \"/static-flags\";", baker);
+            Assert.Contains("string flagGlb = markFlags ? MarkFlagSource(srcFile, name, markedMaterials, out cacheExtraction) : null;", baker);
+            Assert.Contains("ConvertGlb(flagGlb ?? srcFile, fsResDir, name, cfg.convertGrid)", baker);
+            Assert.Contains("finally { DeleteTemporaryFbxGlb(flagGlb); }", baker);
+            int resize = baker.LastIndexOf("atlas = ResizeAtlas(atlas, cfg.atlasMaxDim);", StringComparison.Ordinal);
+            int mask = baker.IndexOf("StaticFlagMask(atlas, name, cfg, multiMat ? matList : null, atlasRects, markedMaterials)", StringComparison.Ordinal);
+            int finalize = baker.IndexOf("FinalizeAtlas(atlas, name);", mask < 0 ? 0 : mask, StringComparison.Ordinal);
+            Assert.True(resize >= 0 && mask > resize && finalize > mask, "the static flag mask uses the final atlas before compression");
+            Assert.Contains("tintMaskGuid = tintMaskGuid, bbox = dims };", baker);                       // the static result carries the mask
+            Assert.DoesNotContain("a static bake has no Flag bone", baker);
+        }
+    }
+}

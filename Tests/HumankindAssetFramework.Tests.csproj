@@ -42,6 +42,7 @@
     <Compile Include="..\editor\VehicleLabVerification.cs" Link="VehicleLabVerification.cs" />
     <Compile Include="..\editor\PreviewRules.cs" Link="PreviewRules.cs" />
     <Compile Include="..\editor\EmpireFlagMask.cs" Link="EmpireFlagMask.cs" />
+    <Compile Include="..\editor\EmpireFlagGlb.cs" Link="EmpireFlagGlb.cs" />
     <!-- Pure editor decision kernels (extraction freshness, natural ordering) — same pattern. -->
     <Compile Include="..\editor\GlbDisconnectedParts.Explain.cs" Link="GlbDisconnectedParts.Explain.cs" />
     <Compile Include="..\editor\BlenderExecutable.cs" Link="BlenderExecutable.cs" />

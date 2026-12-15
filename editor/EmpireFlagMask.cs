@@ -87,11 +87,57 @@ public static class EmpireFlagMask
         for (int i = 0; i <= steps; i++)
         {
             double f = steps == 0 ? 0 : (double)i / steps;
-            cov[Mod((int)Math.Floor(px + (qx - px) * f), w) + Mod((int)Math.Floor(py + (qy - py) * f), h) * w] |= bit;
+            // A face with no area is sampled AT its points, and a filtered sample at a point reads the texels round it:
+            // two along an axis unless the point is on a texel's centre. A flat-colour swatch is the case - every vertex on
+            // the cell's centre, which is the corner four texels share (2026-12-15: one texel was marked, the mask over
+            // it was read at a quarter or in full by the cell's position in the atlas).
+            double x = px + (qx - px) * f - 0.5, y = py + (qy - py) * f - 0.5;
+            int x0 = (int)Math.Floor(x), x1 = (int)Math.Ceiling(x), y0 = (int)Math.Floor(y), y1 = (int)Math.Ceiling(y);
+            for (int ty = y0; ty <= y1; ty++)
+                for (int tx = x0; tx <= x1; tx++)
+                    cov[Mod(tx, w) + Mod(ty, h) * w] |= bit;
         }
     }
 
     static int Mod(int v, int m) { int r = v % m; return r < 0 ? r + m : r; }
+
+    /// <summary>
+    /// Coverage of a PACKED atlas whose cells each belong to one material (a static bake): a flag material's cell is
+    /// Flag, every other cell is Other, the padding between cells is unused. `cells` holds x, y, width, height per cell
+    /// as fractions of the atlas. A cell that does not land on whole texels (an atlas resized after packing) gives the
+    /// flag only the texels it covers whole and another part every texel it touches, so a texel two cells share is
+    /// never the flag's alone.
+    /// </summary>
+    public static byte[] CellCoverage(float[] cells, bool[] flagCell, int w, int h)
+    {
+        if (cells == null || flagCell == null) throw new ArgumentNullException();
+        if (w <= 0 || h <= 0 || cells.Length != 4 * flagCell.Length) throw new ArgumentException("four numbers per cell, on a raster of w x h");
+        const double Slack = 1e-3;   // of a texel: a packed cell's edge is a whole texel, written as a float fraction
+        var cov = new byte[w * h];
+        for (int i = 0; i < flagCell.Length; i++)
+        {
+            double left = (double)cells[4 * i] * w, bottom = (double)cells[4 * i + 1] * h;
+            double right = left + (double)cells[4 * i + 2] * w, top = bottom + (double)cells[4 * i + 3] * h;
+            if (double.IsNaN(left + bottom + right + top) || double.IsInfinity(left + bottom + right + top)) continue;
+            int x0, x1, y0, y1;
+            if (flagCell[i])
+            {
+                x0 = (int)Math.Ceiling(left - Slack); x1 = (int)Math.Floor(right + Slack);
+                y0 = (int)Math.Ceiling(bottom - Slack); y1 = (int)Math.Floor(top + Slack);
+            }
+            else
+            {
+                x0 = (int)Math.Floor(left + Slack); x1 = (int)Math.Ceiling(right - Slack);
+                y0 = (int)Math.Floor(bottom + Slack); y1 = (int)Math.Ceiling(top - Slack);
+            }
+            x0 = Math.Max(0, x0); y0 = Math.Max(0, y0); x1 = Math.Min(w, x1); y1 = Math.Min(h, y1);
+            byte bit = flagCell[i] ? Flag : Other;
+            for (int y = y0; y < y1; y++)
+                for (int x = x0; x < x1; x++)
+                    cov[x + y * w] |= bit;
+        }
+        return cov;
+    }
 
     /// <summary>
     /// The texels to turn pale and tint: those only flag faces use, grown by `grow` texels into texels NO face uses (the

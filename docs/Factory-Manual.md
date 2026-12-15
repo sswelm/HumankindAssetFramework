@@ -275,12 +275,25 @@ their settings and work together**:
   (0 = greyscale, >1 = punchier). Baked into the atlas, so **re-bake to apply** (no re-import needed — quick to iterate).
   Cheaper and repeatable vs hand-editing the extracted albedo. Note: the Factory preview is dim, so judge the final
   amount **in-game** (brighter lighting) and dial back if over-warm.
-- **Flags in the owner's colour** — *animated bakes only; not yet seen in the game.* One model serves every empire,
+- **Flags in the owner's colour** — *animated and static bakes; not yet seen in the game.* One model serves every empire,
   so a national flag on it is wrong for most of them. Tick this and the parts you marked **Flag** in the Vehicle Lab
   take the first colour of the empire that owns the unit, in the game.
   - **What the bake does:** it finds the faces on the rig's `Flag` bone, turns their texels pale in the atlas (white
     stays white, the darkest part stops at 65 % grey, so the folds and a faint trace of the picture remain), and
     writes a small mask texture, `<name>_TintMask.asset`, that says where the flag is.
+  - **On a static bake** *(2026-12-15; most sailing ships are static bakes)* there is no rig, so the flag is read from
+    the Vehicle Lab's `.glb` itself: every piece whose faces all ride the `Flag` bone is given a material of its own
+    before the model is extracted (the names start with `HAFFlag_`). The flag then has an atlas cell no other part
+    uses; that whole cell turns pale and the mask covers it. It needs a `.glb` model file and **Convert grid 0** (a
+    grid above 0 merges every material into one). With flag tinting enabled, the Model Factory stores the OBJ and
+    albedos in `Assets/FactorySource/<name>/static-flags`. With **Keep extracted texture** enabled, each layout reuses
+    its own files, so switching between static flag tinting and an animated bake preserves the edits in both. The log
+    line names the flag's faces and materials, or says why nothing is tinted (no Flag bone, a piece only partly on
+    it, a model file that is not a `.glb`). Side effects to know: the flag's copy of a TEXTURED material takes a
+    second atlas cell of that texture's size; a model with a single material becomes a two-material model and is
+    packed as one (near-black texels turn grey unless **Keep black** is ticked); the flag's materials get no
+    surface detail and no normal or roughness map; and the flag's faces move to the end of the model, which on a
+    bake WITHOUT Multi-fragment split over the 16,320-quad ceiling is the part that does not draw.
   - **What the game does:** it multiplies the pale flag by the owner's first colour. The preview here shows the pale
     flag; the colour only comes in the game. A white or very light empire colour leaves the flag pale.
   - **To use it:** mark the flag as **Flag** in the Vehicle Lab (not Delete), Generate, tick the box, Bake, rebuild
@@ -288,8 +301,8 @@ their settings and work together**:
   - **When the flag shows:** the Flag role strikes its parts below the keel while the unit MOVES (see the Vehicle
     Lab's Flag row), so by default the colour is seen on a unit at rest. To keep the flag flying under way, tick the
     Vehicle Lab's **Fold mode** and leave its angle at 0. Whatever rides a bone named `Flag` is tinted, also a part
-    marked Flag only for that strike (a tripod that sinks into the ground while moving). On a static bake the box
-    does nothing, and the log says so.
+    marked Flag only for that strike (a tripod that sinks into the ground while moving). A static bake has no rig
+    and no strike: its flag is always up.
   - **Limits:** the mask is in texture space. A flag that samples texels other parts use too (a flat colour the hull
     shares, overlapping UVs) can only tint regions with room for the mask's filtered samples. The log counts shared
     texels. If the bake finds no usable region, it keeps the original atlas colours. A larger atlas can help when
@@ -550,7 +563,7 @@ strategic map.
 > files go to `Assets/FactorySource/Attic/` (on disk, not shipped) — nothing is ever just deleted.
 
 - **Baked assets (shipped):** `Assets/Resources/<name>_Skeleton.asset`, `_Atlas.asset`, `_Mat.mat`, `_ModelMesh.asset`
-  (static); animated adds `_Clips.asset` and a `<name>/anim/<name>_anim.fbx`, and `_TintMask.asset` when
+  (static); animated adds `_Clips.asset` and a `<name>/anim/<name>_anim.fbx`. Either kind adds `_TintMask.asset` when
   **Flags in the owner's colour** is ticked and the model has a part marked Flag.
 - **Bake inputs (NOT shipped):** the imported model + extracted OBJ/albedo sit in `Assets/FactorySource/<name>/`, kept out
   of the built mod so licensed source models aren't redistributed. Safe to delete to reclaim space (a re-bake re-extracts).

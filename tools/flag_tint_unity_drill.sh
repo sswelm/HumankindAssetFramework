@@ -3,6 +3,8 @@
 # skinned meshes with bone weights, a readable atlas, and a mask texture saved and reloaded as an asset.
 # It does not run the Model Factory's bake and nothing of the game. Not a push-gate step: it starts a Unity editor.
 #   bash tools/flag_tint_unity_drill.sh
+# The static bake's step runs too (atlas cells from Unity's packer). To mark a real Vehicle Lab file on Unity's Mono:
+#   HAF_FLAG_DRILL_GLB=<file.glb> [HAF_FLAG_DRILL_GLB_SHA256=<hash the marked file must have>] bash tools/flag_tint_unity_drill.sh
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 UNITY="${UNITY:-/c/Program Files/Unity 2021.3.1f1/Editor/Data}"
@@ -31,8 +33,10 @@ printf '%s\n' '{"dependencies":{}}' > "$TMPD/project/Packages/manifest.json"
 printf '%s\n' 'm_EditorVersion: 2021.3.1f1' > "$TMPD/project/ProjectSettings/ProjectVersion.txt"
 WJSON="$(cygpath -m "$ROOT/References/Newtonsoft.Json.dll")"
 sed -e "s|@UNITY@|$WUNITY|g" -e "s|@ROOT@|$WROOT|g" -e "s|@NEWTONSOFT@|$WJSON|g" -e "s|@OUT@|$WTMP/project/Assets/Editor/FlagTintDrill.dll|g" "$ROOT/tools/editor_compile_check.rsp.in" > "$TMPD/compile.rsp"
-# The two production sources and the drill, nothing else of the editor: the step must stand on these alone.
-printf '"%s/editor/EmpireFlagMask.cs"\n"%s/editor/EmpireFlagBake.cs"\n"%s/tools/flag-tint-drill/FlagTintBakeDrill.cs"\n' "$WROOT" "$WROOT" "$WROOT" >> "$TMPD/compile.rsp"
+# The flag's production sources and the drill, with the GLB reader the marking stands on; nothing else of the editor.
+for source in editor/EmpireFlagMask.cs editor/EmpireFlagBake.cs editor/EmpireFlagGlb.cs editor/GlbReader.cs editor/HafModel.cs editor/PyFloatRepr.cs tools/flag-tint-drill/FlagTintBakeDrill.cs; do
+  printf '"%s/%s"\n' "$WROOT" "$source" >> "$TMPD/compile.rsp"
+done
 dotnet "$UNITY/DotNetSdkRoslyn/csc.dll" "@$WTMP/compile.rsp" > "$TMPD/compile.log" 2>&1
 rc=$?; [ "$rc" -eq 0 ] || { cat "$TMPD/compile.log"; echo 'FAIL — the flag drill did not compile'; exit 1; }
 # Unity can shift recent projects when it opens the temporary project. Undo the shift only if the list
