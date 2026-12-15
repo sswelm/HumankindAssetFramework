@@ -33,6 +33,12 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     original and the marked file is equal line for line in geometry (631,998 lines) with the flag's faces under the two
     marked materials. Unit tests for the marking and the cell rule; `tools/flag_tint_unity_drill.sh` runs the static
     step on cells from Unity's own packer.
+  - **The frigate's real size mix through Unity's packer** (review of PR #375: 61 albedos, 98.7 million texels, into
+    4096, 2048 and 1024): the packer shrinks the flag's 8 x 8 swatches to 4 x 4, keeps every cell on the texel grid,
+    and both flag cells read a full mask at their centre; no other cell reads any.
+  - **The two bake paths share the extraction folder** (same review). A marked static extraction now drops the
+    animated path's freshness stamp, and an animated extraction drops the static path's key, so neither reuses the
+    other's files: an animated bake after a marked static one would have drawn the flag with another material's cell.
   - **Not run:** the Model Factory's own static bake of a real model with the box ticked, and the game.
 
 - **Model Reader preserves Workshop metadata on GLB index accessors.** Saving a split or fused file as GLB

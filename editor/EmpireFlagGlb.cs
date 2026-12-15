@@ -11,8 +11,8 @@
 // the extracted model carries the mark through the OBJ, Unity's import and a reused extraction, and the atlas packer
 // gives each marked material a cell of its own: texels no other part can use. The bake then masks those cells
 // (EmpireFlagMask.CellCoverage). Only the file's JSON changes - two material indices and the appended copies; the
-// binary chunk (vertices, images) is carried byte for byte, and the JSON is written with exact floats and read back
-// against the edited tree before it is used.
+// binary chunk (vertices, images) is carried byte for byte, and the JSON is written with exact floats (the tests hold
+// that to the bit) and read back against the edited tree before it is used.
 //
 // SET ASIDE, by name in the result's notes: a piece with only SOME faces on the Flag bone (it would need its index
 // buffer split; the Lab writes one part per bone, so it does not make one) and a mesh two nodes share.
@@ -133,7 +133,7 @@ public static class EmpireFlagGlb
                 throw new InvalidDataException("the flag marking read a different piece list than the reader did");
             var primitive = (JObject)primitives[piece.Value];
             var material = primitive["material"];
-            int source = material != null && material.Type == JTokenType.Integer ? (int)material : -1;
+            int source = material != null && (material.Type == JTokenType.Integer || material.Type == JTokenType.Float) ? (int)material : -1;   // 1.0 is material 1, as the reader takes it
             if (source >= materials.Count) throw new InvalidDataException($"a flag piece names material {source}, the file has {materials.Count}");
             if (!copyOf.TryGetValue(source, out int copy))
             {
@@ -151,7 +151,8 @@ public static class EmpireFlagGlb
         var text = new StringBuilder(jsonLength + 256 * copyOf.Count);
         Write(text, root);
         string json = text.ToString();
-        // Exact or not at all: the text is read back as the reader reads it and held against the edited tree.
+        // A guard on the text's shape and values: read back as the reader reads it and held against the edited tree. It
+        // does not see a float's last bit or the sign of zero; the writer's exactness is what the tests hold.
         if (!JToken.DeepEquals(GlbReader.ParseObject(json), root)) throw new InvalidDataException("the flag marking could not write the file's JSON back exactly");
 
         var jsonBytes = Encoding.UTF8.GetBytes(json);

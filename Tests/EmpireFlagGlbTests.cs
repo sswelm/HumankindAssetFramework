@@ -257,6 +257,17 @@ namespace HumankindAssetFramework.Tests
         }
 
         [Fact]
+        public void AMaterialIndexWrittenAsAFloatIsThatMaterial()
+        {
+            var m = new Model();
+            m.Materials.Add(Material("Hull", 0.1)); m.Materials.Add(Material("Cloth", 0.7));
+            var piece = m.Piece(m.Vertices(new[] { 1, 1, 1 }), new[] { 0, 1, 2 }, -1);
+            piece["material"] = 1.0;
+            m.Part("Mesh_Flag", piece);
+            Assert.Equal(new[] { "HAFFlag_Cloth" }, G.Mark(m.Glb()).Materials);
+        }
+
+        [Fact]
         public void AFileWithNoSkinMarksNothing_AndAFileThatIsNoGlbIsRefusedByName()
         {
             var m = new Model();
@@ -302,6 +313,9 @@ namespace HumankindAssetFramework.Tests
             Assert.Contains("string flagGlb = cfg.empireFlags ? MarkFlagSource(srcFile, name) : null;", baker);
             Assert.Contains("ConvertGlb(flagGlb ?? srcFile, fsDir, name, cfg.convertGrid)", baker);
             Assert.Contains("finally { DeleteTemporaryFbxGlb(flagGlb); }", baker);
+            // the two bake paths share the extraction folder: each drops the other's proof of freshness when it replaces the files
+            Assert.Contains("if (flagGlb != null && File.Exists(animatedStamp)) { File.Delete(animatedStamp);", baker);
+            Assert.Contains("if (File.Exists(staticKey)) DeleteWithMeta(staticKey);", baker);
             int resize = baker.LastIndexOf("atlas = ResizeAtlas(atlas, cfg.atlasMaxDim);", StringComparison.Ordinal);
             int mask = baker.IndexOf("cfg.empireFlags && atlas != null ? StaticFlagMask(atlas, name, cfg, multiMat ? matList : null, atlasRects) : null;", StringComparison.Ordinal);
             int finalize = baker.IndexOf("FinalizeAtlas(atlas, name);", mask < 0 ? 0 : mask, StringComparison.Ordinal);

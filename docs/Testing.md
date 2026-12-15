@@ -466,7 +466,10 @@ animated path's flat-colour flag (faces with no area mark the texels a filtered 
 centre is full). The Unity
 drill above runs the static step too (`EmpireFlagBake.ApplyCells`, 7 checks on cells from Unity's own packer, the mask read as
 the game's sampler reads it), and with `HAF_FLAG_DRILL_GLB=<file.glb>` it marks a real Vehicle Lab file on Unity's Mono;
-`HAF_FLAG_DRILL_GLB_SHA256` holds the hash the marked file must have. Run once on the SailFrigate's file: 4,202 flag faces in
+`HAF_FLAG_DRILL_GLB_SHA256` holds the hash the marked file must have. With `HAF_FLAG_DRILL_EXTRACT=<folder>` (a converter
+extraction: the `.mtl` and its albedos) it packs that real size mix with the baker's packer call at 4096, 2048 and 1024 and
+reads the mask at every cell's centre - the SailFrigate's 61 albedos shrink the flag's 8 x 8 swatches to 4 x 4, on the texel
+grid, with a full mask. Run once on the SailFrigate's file: 4,202 flag faces in
 2 pieces, the marked file identical on the .NET Framework and on Unity's Mono, and the converter's output for the original
 and the marked file equal line for line in geometry, with the flag's faces under the two marked materials. NOT run by any
 of these: the Model Factory's own static bake (the extraction, Unity's import, the atlas pack and the asset save in one go)

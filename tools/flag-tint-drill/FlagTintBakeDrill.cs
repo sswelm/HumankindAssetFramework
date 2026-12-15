@@ -168,6 +168,72 @@ public static class FlagTintBakeDrill
         if (!string.IsNullOrEmpty(expected)) Check("real file: the marked file is byte for byte what the other runtime wrote", hash == expected.Trim().ToLowerInvariant());
     }
 
+    // A real extraction (the converter's <name>.mtl and albedos in HAF_FLAG_DRILL_EXTRACT) through Unity's packer with the
+    // baker's own call: the size mix of a real ship makes the packer SHRINK its cells, which no hand-built case does.
+    // The albedos are packed as extracted (the baker's tiling and detail passes are not run).
+    static void PackRealExtraction()
+    {
+        string dir = Environment.GetEnvironmentVariable("HAF_FLAG_DRILL_EXTRACT");
+        if (string.IsNullOrEmpty(dir)) { log.AppendLine("NOTE no HAF_FLAG_DRILL_EXTRACT: a real extraction was not packed here"); return; }
+        var names = new List<string>(); var files = new List<string>();
+        foreach (string line in File.ReadAllLines(Directory.GetFiles(dir, "*.mtl")[0]))
+        {
+            if (line.StartsWith("newmtl ")) names.Add(line.Substring(7).Trim());
+            else if (line.StartsWith("map_Kd ")) files.Add(Path.Combine(dir, line.Substring(7).Trim()));
+        }
+        var albedos = new Texture2D[files.Count]; long texels = 0;
+        for (int i = 0; i < files.Count; i++)
+        {
+            var bytes = File.ReadAllBytes(files[i]);
+            if (files[i].EndsWith(".tga", StringComparison.OrdinalIgnoreCase))
+            {
+                int tw = bytes[12] | bytes[13] << 8, th = bytes[14] | bytes[15] << 8, bpp = bytes[16] / 8;   // the converter's swatch: uncompressed, no id, no palette
+                var px = new Color32[tw * th];
+                for (int k = 0; k < px.Length; k++) px[k] = new Color32(bytes[18 + k * bpp + 2], bytes[18 + k * bpp + 1], bytes[18 + k * bpp], 255);
+                albedos[i] = new Texture2D(tw, th, TextureFormat.RGBA32, false); albedos[i].SetPixels32(px); albedos[i].Apply();
+            }
+            else { albedos[i] = new Texture2D(2, 2, TextureFormat.RGBA32, false); albedos[i].LoadImage(bytes); }
+            texels += (long)albedos[i].width * albedos[i].height;
+        }
+        var flagCell = new bool[names.Count];
+        for (int i = 0; i < names.Count; i++) flagCell[i] = EmpireFlagGlb.IsFlagMaterial(names[i]);
+        foreach (int max in new[] { 4096, 2048, 1024 })
+        {
+            var atlas = new Texture2D(2, 2, TextureFormat.RGBA32, false) { name = "real_Atlas" };
+            var cells = atlas.PackTextures(albedos, 2, max);
+            int w = atlas.width, h = atlas.height, offGrid = 0; double least = double.MaxValue;
+            foreach (var c in cells)
+            {
+                double[] edges = { (double)c.x * w, (double)c.y * h, (double)c.xMax * w, (double)c.yMax * h };
+                foreach (double e in edges) if (Math.Abs(e - Math.Round(e)) > 1e-3) { offGrid++; break; }
+                least = Math.Min(least, Math.Min((double)c.width * w, (double)c.height * h));
+            }
+            log.AppendLine("NOTE real extraction at max " + max + ": " + names.Count + " materials, " + texels + " source texels -> atlas " + w + " x " + h + "; cells off the texel grid " + offGrid + "; smallest cell side " + least.ToString("0.###"));
+            var mask = EmpireFlagBake.ApplyCells(cells, flagCell, atlas, "drill-real-" + max);
+            var maskPixels = mask != null ? mask.GetPixels32() : null; int mw = mask != null ? mask.width : 1, mh = mask != null ? mask.height : 1;
+            double Read(double u, double v)
+            {
+                if (maskPixels == null) return 0;
+                double x = u * mw - 0.5, y = v * mh - 0.5; int x0 = (int)Math.Floor(x), y0 = (int)Math.Floor(y); double fx = x - x0, fy = y - y0;
+                double At(int ix, int iy) => maskPixels[((ix % mw) + mw) % mw + (((iy % mh) + mh) % mh) * mw].r / 255.0;
+                return (At(x0, y0) * (1 - fx) + At(x0 + 1, y0) * fx) * (1 - fy) + (At(x0, y0 + 1) * (1 - fx) + At(x0 + 1, y0 + 1) * fx) * fy;
+            }
+            for (int i = 0; i < cells.Length; i++)
+            {
+                // the baker's own centre: r.x + r.width * 0.5 in floats (a flat swatch pins every vertex there)
+                float cu = cells[i].x + cells[i].width * 0.5f, cv = cells[i].y + cells[i].height * 0.5f;
+                double value = Read(cu, cv);
+                if (flagCell[i])
+                {
+                    log.AppendLine("NOTE   flag cell " + names[i] + ": x " + ((double)cells[i].x * w).ToString("0.###") + " y " + ((double)cells[i].y * h).ToString("0.###") + " size " + ((double)cells[i].width * w).ToString("0.###") + " x " + ((double)cells[i].height * h).ToString("0.###") + ", mask at its centre " + value.ToString("0.###"));
+                    Check("real extraction, max " + max + ": the flag cell " + names[i] + " reads a full mask at its centre", value > 0.9999);
+                }
+                else if (value != 0) Check("real extraction, max " + max + ": " + names[i] + " reads NO mask at its centre (" + value + ")", false);
+            }
+            UnityEngine.Object.DestroyImmediate(atlas);
+        }
+    }
+
     public static void Run()
     {
         var args = Environment.GetCommandLineArgs(); int at = Array.IndexOf(args, "-hafFlagTintOutput");
@@ -249,7 +315,7 @@ public static class FlagTintBakeDrill
             Check("a hull face 600,000 tiles wide: Apply returns (in " + (DateTime.UtcNow - started).TotalSeconds.ToString("0.0") + " s), no mask, the atlas unchanged", maskG == null && Same(beforeG, atlasG.GetPixels32()));
         }
         catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
-        try { StaticCells(); MarkRealFile(); }
+        try { StaticCells(); MarkRealFile(); PackRealExtraction(); }
         catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
         log.AppendLine("TOTAL failed " + failed);
         File.WriteAllText(output, log.ToString());

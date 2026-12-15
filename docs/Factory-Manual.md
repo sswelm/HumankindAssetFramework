@@ -287,7 +287,11 @@ their settings and work together**:
     uses; that whole cell turns pale and the mask covers it. It needs a `.glb` model file and **Convert grid 0** (a
     grid above 0 merges every material into one). Ticking or clearing the box extracts the model again. The log
     line names the flag's faces and materials, or says why nothing is tinted (no Flag bone, a piece only partly on
-    it, a model file that is not a `.glb`).
+    it, a model file that is not a `.glb`). Side effects to know: the flag's copy of a TEXTURED material takes a
+    second atlas cell of that texture's size; a model with a single material becomes a two-material model and is
+    packed as one (near-black texels turn grey unless **Keep black** is ticked); the flag's materials get no
+    surface detail and no normal or roughness map; and the flag's faces move to the end of the model, which on a
+    bake WITHOUT Multi-fragment split over the 16,320-quad ceiling is the part that does not draw.
   - **What the game does:** it multiplies the pale flag by the owner's first colour. The preview here shows the pale
     flag; the colour only comes in the game. A white or very light empire colour leaves the flag pale.
   - **To use it:** mark the flag as **Flag** in the Vehicle Lab (not Delete), Generate, tick the box, Bake, rebuild

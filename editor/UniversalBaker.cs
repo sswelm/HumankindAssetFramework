@@ -827,6 +827,10 @@ public static class UniversalBaker
                 if (File.Exists(mtlPath)) DeleteWithMeta(mtlPath);
                 if (File.Exists(singleAlbPath)) { DeleteWithMeta(singleAlbPath); Debug.Log($"[Factory] {name}: source model changed — removed the stale extracted albedo (it belonged to the previous source)."); }
                 Debug.Log($"[Factory] {name}: extracting per-material albedos (glbconv) for the multi-material animated atlas…");
+                // This extraction replaces the static path's in the same folder (unmarked, unprepared): its key no longer
+                // describes what is there, so a later static bake must not reuse it (review of PR #375).
+                string staticKey = Path.Combine(fsResDir, name + ".extract.args.txt");
+                if (File.Exists(staticKey)) DeleteWithMeta(staticKey);
                 // A FAILED EXTRACTION MUST FAIL THE BAKE (review finding 3, 2026-09-07): the hygiene above has
                 // already deleted every extracted albedo, so continuing from here bakes a flat-grey atlas and
                 // reports SUCCESS — the old warning even promised a "single atlas" fallback whose inputs were
@@ -2292,6 +2296,11 @@ public static class UniversalBaker
                 try
                 {
                     if (!ConvertGlb(flagGlb ?? srcFile, fsDir, name, cfg.convertGrid)) return Fail("GLB conversion failed (see console)");
+                    // The animated path shares this folder's .mtl and albedos and trusts them by its own stamp. A MARKED
+                    // extraction is not what that stamp vouches for (its flag materials have other names): drop the stamp,
+                    // so an animated bake of this entry extracts again (review of PR #375).
+                    string animatedStamp = Path.Combine(fsDir, name + ".mtl.src");
+                    if (flagGlb != null && File.Exists(animatedStamp)) { File.Delete(animatedStamp); if (File.Exists(animatedStamp + ".meta")) File.Delete(animatedStamp + ".meta"); }
                 }
                 finally { DeleteTemporaryFbxGlb(flagGlb); }
             }
@@ -4236,7 +4245,8 @@ public static class UniversalBaker
                 return null;
             }
             string path = Path.Combine(Path.GetTempPath(), name + "_" + Guid.NewGuid().ToString("N") + "_flagged.glb");
-            File.WriteAllBytes(path, marked.Glb);
+            try { File.WriteAllBytes(path, marked.Glb); }
+            catch { DeleteTemporaryFbxGlb(path); throw; }   // a write that fails midway leaves no partial copy behind
             Debug.Log($"{log}: {marked.Faces:N0} face(s) in {marked.Pieces} piece(s) ride the Flag bone; they take material(s) of their own [{string.Join(", ", marked.Materials)}]");
             return path;
         }
@@ -4261,7 +4271,8 @@ public static class UniversalBaker
         if (flags == 0)
         {
             Debug.LogWarning($"{log}: the extracted model has no flag material, so nothing is tinted. The box needs the Vehicle Lab's .glb with a part marked Flag" +
-                             (cfg.convertGrid > 0 ? ", and Convert grid 0 (a grid above 0 merges every material into one)." : "; see the lines above."));
+                             (cfg.convertGrid > 0 ? ", and Convert grid 0 (a grid above 0 merges every material into one)."
+                                                  : ", extracted by this bake, and at least one part that is not the flag. If Reuse extracted files is ticked, clear it for one bake."));
             return null;
         }
         if (cfg.heightUV)
