@@ -281,6 +281,31 @@ namespace HumankindAssetFramework.Tests
             Assert.Throws<InvalidDataException>(() => G.Mark(Encoding.ASCII.GetBytes("not a glb at all, just text")));
         }
 
+        [Fact]
+        public void TheFactoryPreviewDrawsTheFlagInAStandInColour_AndSavesNothing()
+        {
+            var dir = new DirectoryInfo(AppContext.BaseDirectory);
+            while (dir != null && !File.Exists(Path.Combine(dir.FullName, "HumankindAssetFramework.csproj"))) dir = dir.Parent;
+            Assert.NotNull(dir);
+            string window = File.ReadAllText(Path.Combine(dir.FullName, "editor", "ModelFactoryWindow.cs"));
+            string shader = File.ReadAllText(Path.Combine(dir.FullName, "editor", "FlagPreview.shader"));
+            Assert.Contains("Shader \"Hidden/HAF/FlagPreview\"", shader);
+            Assert.Contains("Shader.Find(\"Hidden/HAF/FlagPreview\")", window);
+            // the game's rule: albedo times the colour, weighted by the mask's red channel
+            Assert.Contains("o.Albedo = c.rgb * lerp(fixed3(1, 1, 1), _FlagColor.rgb, flag);", shader);
+            Assert.Contains("fixed flag = tex2D(_TintMask, IN.uv_MainTex).r;", shader);
+            // both draw lists (the plain one and the posed one) show it
+            int at = window.IndexOf("previewDraws.Add((m, FlagPreviewMaterials(mats), mtx));", StringComparison.Ordinal);
+            Assert.True(at >= 0 && window.IndexOf("previewDraws.Add((m, FlagPreviewMaterials(mats), mtx));", at + 1, StringComparison.Ordinal) > at);
+            Assert.DoesNotContain("previewDraws.Add((m, mats, mtx));", window);
+            // the twins are in memory only and are dropped with the preview
+            Assert.Contains("hideFlags = HideFlags.HideAndDontSave };", window);
+            Assert.Contains("DropFlagPreview();        // and the previous model's flag-preview materials", window);
+            int destroy = window.IndexOf("void DestroyPreview()", StringComparison.Ordinal);
+            Assert.True(window.IndexOf("DropFlagPreview();", destroy, StringComparison.Ordinal) - destroy < 200);
+            Assert.Contains("AssetDatabase.LoadAssetAtPath<Texture2D>(\"Assets/Resources/\" + name + \"_TintMask.asset\");", window);
+        }
+
         [Theory]
         [InlineData("mat61_HAFFlag_Material__1_015", true)]
         [InlineData("mat0_HAFFlag_", true)]

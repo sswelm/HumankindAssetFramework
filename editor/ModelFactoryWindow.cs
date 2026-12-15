@@ -38,6 +38,14 @@ public class ModelFactoryWindow : EditorWindow
     // camera gives real orbit + zoom. The non-serializable PRU is lazily created and cleaned before every domain reload.
     PreviewRenderUtility previewPRU;
     List<(Mesh mesh, Material[] mats, Matrix4x4 mtx)> previewDraws;   // flattened draw list from the baked prefab
+    // FLAGS IN THE OWNER'S COLOUR, IN THE PREVIEW (2026-12-15, user: "give it an uncommon colour (pink) in the preview so
+    // you can already see how it is expected to display in game"). A model baked with the box carries <name>_TintMask.asset;
+    // while the preview draws, each of its materials is swapped for an in-memory twin on Hidden/HAF/FlagPreview, which
+    // multiplies the masked texels by a stand-in colour as the game multiplies them by the owner's. Nothing is saved:
+    // the baked material and atlas are the shipped ones and stay as baked.
+    Texture2D previewFlagMask;
+    readonly Dictionary<Material, Material> previewFlagMats = new Dictionary<Material, Material>();
+    internal static readonly Color FlagPreviewColor = new Color(1f, 0.2f, 0.6f);
     Bounds previewBounds;
     [SerializeField] Vector2 previewOrbit = new Vector2(135f, -20f);  // yaw/pitch (deg); survives domain reload
     [SerializeField] float previewZoom = 1.4f;                        // camera distance factor (scroll wheel)
@@ -224,10 +232,54 @@ public class ModelFactoryWindow : EditorWindow
 
     // Release the preview: drop the draw list and clean the PreviewRenderUtility (safe if already null). Called on
     // selection change (draw list only, via LoadPreview) and on window close / domain reload / quit (full clean).
+    // The draw list's materials with the flag shown in the stand-in colour, or `mats` as they are when the model has no
+    // flag mask (or the shader is missing). One twin per baked material, kept until the next LoadPreview.
+    Material[] FlagPreviewMaterials(Material[] mats)
+    {
+        if (previewFlagMask == null || mats == null) return mats;
+        var shader = Shader.Find("Hidden/HAF/FlagPreview");
+        if (shader == null || !shader.isSupported) return mats;
+        var shown = new Material[mats.Length];
+        for (int i = 0; i < mats.Length; i++)
+        {
+            var baked = mats[i];
+            shown[i] = baked;
+            if (baked == null || !baked.HasProperty("_MainTex") || baked.mainTexture == null) continue;
+            if (!previewFlagMats.TryGetValue(baked, out var twin) || twin == null)
+            {
+                twin = new Material(shader) { name = baked.name + " (flag preview)", hideFlags = HideFlags.HideAndDontSave };
+                twin.mainTexture = baked.mainTexture;
+                twin.mainTextureScale = baked.mainTextureScale; twin.mainTextureOffset = baked.mainTextureOffset;
+                if (baked.HasProperty("_Color")) twin.SetColor("_Color", baked.GetColor("_Color"));
+                if (baked.HasProperty("_Glossiness")) twin.SetFloat("_Glossiness", baked.GetFloat("_Glossiness"));
+                if (baked.HasProperty("_Metallic")) twin.SetFloat("_Metallic", baked.GetFloat("_Metallic"));
+                if (baked.IsKeywordEnabled("_ALPHATEST_ON") && baked.HasProperty("_Cutoff")) twin.SetFloat("_Cutoff", baked.GetFloat("_Cutoff"));
+                if (baked.IsKeywordEnabled("_NORMALMAP") && baked.HasProperty("_BumpMap") && baked.GetTexture("_BumpMap") != null)
+                {
+                    twin.SetTexture("_BumpMap", baked.GetTexture("_BumpMap"));
+                    if (baked.HasProperty("_BumpScale")) twin.SetFloat("_BumpScale", baked.GetFloat("_BumpScale"));
+                }
+                twin.SetTexture("_TintMask", previewFlagMask);
+                twin.SetColor("_FlagColor", FlagPreviewColor);
+                previewFlagMats[baked] = twin;
+            }
+            shown[i] = twin;
+        }
+        return shown;
+    }
+
+    void DropFlagPreview()
+    {
+        foreach (var twin in previewFlagMats.Values) if (twin != null) DestroyImmediate(twin);
+        previewFlagMats.Clear();
+        previewFlagMask = null;
+    }
+
     void DestroyPreview()
     {
         previewDraws = null;
         DropPreviewSnapshots();
+        DropFlagPreview();
         if (previewGroundMat != null) { DestroyImmediate(previewGroundMat); previewGroundMat = null; }
         if (previewGroundMesh != null) { DestroyImmediate(previewGroundMesh); previewGroundMesh = null; }
         if (previewArrowMesh != null) { DestroyImmediate(previewArrowMesh); previewArrowMesh = null; }
@@ -243,8 +295,10 @@ public class ModelFactoryWindow : EditorWindow
     {
         previewDraws = null;   // drop the old draw list; keep the PRU alive for reuse (it's cleaned on reload/close)
         DropPreviewSnapshots();   // and the previous idle-pose snapshot meshes (runtime objects — they'd leak)
+        DropFlagPreview();        // and the previous model's flag-preview materials
         previewFor = name ?? "";
         if (string.IsNullOrEmpty(name)) return;
+        previewFlagMask = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Resources/" + name + "_TintMask.asset");   // null: this bake tints no flag
         // ANIMATED entries preview the REST-POSE rig FBX — the same source the Animation Lab previews: upright,
         // faithful (the rest pose IS what the game composes) and grounded at the origin. READ-ONLY: the FBX is NEVER
         // force-reimported here — attempt #1 did, post-bake, and that reimport scrambled the Lab's preview texture on
@@ -342,7 +396,7 @@ public class ModelFactoryWindow : EditorWindow
                 mats = new Material[Mathf.Max(1, m.subMeshCount)];
                 for (int i = 0; i < mats.Length; i++) mats[i] = overrideMat;
             }
-            previewDraws.Add((m, mats, mtx));
+            previewDraws.Add((m, FlagPreviewMaterials(mats), mtx));
             var wb = TransformBounds(mtx, m.bounds);
             if (first) { previewBounds = wb; first = false; } else previewBounds.Encapsulate(wb);
         }
@@ -414,7 +468,7 @@ public class ModelFactoryWindow : EditorWindow
                     mats = new Material[Mathf.Max(1, m.subMeshCount)];
                     for (int i = 0; i < mats.Length; i++) mats[i] = overrideMat;
                 }
-                previewDraws.Add((m, mats, mtx));
+                previewDraws.Add((m, FlagPreviewMaterials(mats), mtx));
                 var wb = TransformBounds(mtx, m.bounds);
                 if (first) { previewBounds = wb; first = false; } else previewBounds.Encapsulate(wb);
             }
@@ -1363,7 +1417,7 @@ public class ModelFactoryWindow : EditorWindow
             "One model serves every empire, so a national flag on it is wrong for most of them. Tick this and the parts marked " +
             "Flag in the Vehicle Lab take the first colour of the empire that owns the unit, in the game. The bake turns the " +
             "flag pale in the atlas (its folds and a faint trace of its picture stay) and writes a small mask texture; the " +
-            "preview here shows the pale flag, the colour comes in the game. An animated bake reads the rig's Flag bone; a static " +
+            "preview here shows the flag in PINK, a stand-in for the owner's colour, which comes in the game. An animated bake reads the rig's Flag bone; a static " +
             "bake reads the Flag part from the Vehicle Lab's .glb (Convert grid 0) and gives it an atlas cell of its own. The " +
             "bake log says what it found, or why nothing is tinted. On an animated bake a flag that shares its texture area " +
             "with other parts cannot be tinted alone, and the Flag role strikes its parts while the unit moves, so the colour " +

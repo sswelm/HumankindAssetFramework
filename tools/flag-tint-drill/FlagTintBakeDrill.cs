@@ -234,6 +234,40 @@ public static class FlagTintBakeDrill
         }
     }
 
+    // The Factory preview's stand-in colour (editor/FlagPreview.shader, copied into this project by the runner): the shader
+    // compiles on this Unity, and a lit quad drawn with it is pink under the mask and unchanged beside it.
+    static void PreviewShader()
+    {
+        ShaderUtil.allowAsyncCompilation = false;   // a shader still compiling draws as a placeholder
+        var shader = Shader.Find("Hidden/HAF/FlagPreview");
+        Check("preview: the stand-in colour shader is found, supported and compiles without an error", shader != null && shader.isSupported && !ShaderUtil.ShaderHasError(shader));
+        if (shader == null) return;
+        var mask = new Texture2D(2, 1, TextureFormat.R8, false, true) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+        mask.SetPixelData(new byte[] { 0, 255 }, 0); mask.Apply(false);   // the left half of the quad is hull, the right half flag
+        var material = new Material(shader) { mainTexture = Solid(4, 4, new Color32(200, 200, 200, 255)) };
+        material.SetTexture("_TintMask", mask); material.SetColor("_FlagColor", new Color(1f, 0.2f, 0.6f)); material.SetFloat("_Glossiness", 0f);
+        var mesh = new Mesh();
+        mesh.SetVertices(new List<Vector3> { new Vector3(-1, -1, 0), new Vector3(1, -1, 0), new Vector3(1, 1, 0), new Vector3(-1, 1, 0) });
+        mesh.SetUVs(0, new List<Vector2> { new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1) });
+        mesh.SetNormals(new List<Vector3> { Vector3.back, Vector3.back, Vector3.back, Vector3.back });
+        mesh.SetTangents(new List<Vector4> { new Vector4(1, 0, 0, 1), new Vector4(1, 0, 0, 1), new Vector4(1, 0, 0, 1), new Vector4(1, 0, 0, 1) });
+        mesh.SetTriangles(new[] { 0, 3, 2, 0, 2, 1 }, 0);
+        var quad = new GameObject("preview_quad"); quad.AddComponent<MeshFilter>().sharedMesh = mesh; quad.AddComponent<MeshRenderer>().sharedMaterial = material;
+        var sun = new GameObject("preview_sun").AddComponent<Light>(); sun.type = LightType.Directional; sun.intensity = 1f;   // shines along +z, onto the quad
+        var camera = new GameObject("preview_camera").AddComponent<Camera>();
+        camera.transform.position = new Vector3(0, 0, -5); camera.orthographic = true; camera.orthographicSize = 1f; camera.aspect = 1f;
+        camera.clearFlags = CameraClearFlags.SolidColor; camera.backgroundColor = Color.black;
+        var target = new RenderTexture(64, 64, 24, RenderTextureFormat.ARGB32);
+        camera.targetTexture = target; camera.Render();
+        var previous = RenderTexture.active; RenderTexture.active = target;
+        var read = new Texture2D(64, 64, TextureFormat.RGBA32, false); read.ReadPixels(new Rect(0, 0, 64, 64), 0, 0); read.Apply();
+        RenderTexture.active = previous;
+        Color hull = read.GetPixel(16, 32), flag = read.GetPixel(48, 32);
+        string seen = "hull " + hull.r.ToString("0.00") + " " + hull.g.ToString("0.00") + " " + hull.b.ToString("0.00") + ", flag " + flag.r.ToString("0.00") + " " + flag.g.ToString("0.00") + " " + flag.b.ToString("0.00");
+        Check("preview: beside the mask the grey stays grey (" + seen + ")", hull.r > 0.2f && Mathf.Abs(hull.r - hull.g) < 0.03f && Mathf.Abs(hull.r - hull.b) < 0.06f);
+        Check("preview: under the mask it is pink - red kept, green far below it, blue between", flag.r > 0.2f && Mathf.Abs(flag.r - hull.r) < 0.06f && flag.g < 0.55f * flag.r && flag.b > flag.g && flag.b < flag.r);
+    }
+
     public static void Run()
     {
         var args = Environment.GetCommandLineArgs(); int at = Array.IndexOf(args, "-hafFlagTintOutput");
@@ -315,7 +349,7 @@ public static class FlagTintBakeDrill
             Check("a hull face 600,000 tiles wide: Apply returns (in " + (DateTime.UtcNow - started).TotalSeconds.ToString("0.0") + " s), no mask, the atlas unchanged", maskG == null && Same(beforeG, atlasG.GetPixels32()));
         }
         catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
-        try { StaticCells(); MarkRealFile(); PackRealExtraction(); }
+        try { StaticCells(); MarkRealFile(); PackRealExtraction(); PreviewShader(); }
         catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
         log.AppendLine("TOTAL failed " + failed);
         File.WriteAllText(output, log.ToString());

@@ -473,7 +473,12 @@ grid, with a full mask. Run once on the SailFrigate's file: 4,202 flag faces in
 2 pieces, the marked file identical on the .NET Framework and on Unity's Mono, and the converter's output for the original
 and the marked file equal line for line in geometry, with the flag's faces under the two marked materials. NOT run by any
 of these: the Model Factory's own static bake (the extraction, Unity's import, the atlas pack and the asset save in one go)
-and the game.
+and the game.
+
+**The preview's stand-in colour (2026-12-15).** The same drill copies `editor/FlagPreview.shader` into its project and
+checks that it compiles on this Unity and that a lit quad drawn with it is grey beside a half mask and pink under it (3
+checks). `Tests/EmpireFlagGlbTests.cs` pins the window's wiring (both draw lists, in-memory twins dropped with the preview).
+NOT run: the Model Factory window drawing a baked model.
 
 **F8 Units table (PR #297 review, 2026-11-19):** `UnitTableTests` covers adjustment-only retextures (desaturate,
 brightness and each tint channel) using the same rule as injection, including pending/in-use status and a baked-model
