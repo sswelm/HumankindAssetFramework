@@ -28,15 +28,21 @@ cleanup() {
 trap cleanup EXIT
 echo "EVIDENCE $TMPD"
 WROOT="$(cygpath -m "$ROOT")"; WTMP="$(cygpath -m "$TMPD")"; WUNITY="$(cygpath -m "$UNITY")"
-mkdir -p "$TMPD/project/Assets/Editor" "$TMPD/project/Packages" "$TMPD/project/ProjectSettings"
+mkdir -p "$TMPD/project/Assets/Editor" "$TMPD/project/Assets/Plugins" "$TMPD/project/Packages" "$TMPD/project/ProjectSettings"
 printf '%s\n' '{"dependencies":{}}' > "$TMPD/project/Packages/manifest.json"
 printf '%s\n' 'm_EditorVersion: 2021.3.1f1' > "$TMPD/project/ProjectSettings/ProjectVersion.txt"
 WJSON="$(cygpath -m "$ROOT/References/Newtonsoft.Json.dll")"
 sed -e "s|@UNITY@|$WUNITY|g" -e "s|@ROOT@|$WROOT|g" -e "s|@NEWTONSOFT@|$WJSON|g" -e "s|@OUT@|$WTMP/project/Assets/Editor/FlagTintDrill.dll|g" "$ROOT/tools/editor_compile_check.rsp.in" > "$TMPD/compile.rsp"
-# The flag's production sources and the drill, with the GLB reader the marking stands on; nothing else of the editor.
-for source in editor/EmpireFlagMask.cs editor/EmpireFlagBake.cs editor/EmpireFlagGlb.cs editor/GlbReader.cs editor/HafModel.cs editor/PyFloatRepr.cs tools/flag-tint-drill/FlagTintBakeDrill.cs; do
-  printf '"%s/%s"\n' "$WROOT" "$source" >> "$TMPD/compile.rsp"
+# Keep the editor's automatic backup hooks and update checks out of the temporary project.
+sed '/^\[InitializeOnLoad\]/d' "$ROOT/editor/BackupAuto.cs" > "$TMPD/BackupAuto.cs"
+for f in "$ROOT"/editor/*.cs; do
+  case "${f##*/}" in BackupAuto.cs|HafUpdateCheck.cs) continue;; esac
+  printf '"%s/editor/%s"\n' "$WROOT" "${f##*/}" >> "$TMPD/compile.rsp"
 done
+printf '"%s/BackupAuto.cs"\n' "$WTMP" >> "$TMPD/compile.rsp"
+printf '"%s/tools/flag-tint-drill/FlagTintBakeDrill.cs"\n' "$WROOT" >> "$TMPD/compile.rsp"
+cp "$ROOT/References/Newtonsoft.Json.dll" "$ROOT/editor/Plugins/Haf.Schema.dll" "$TMPD/project/Assets/Plugins/" || exit 2
+cp "$ROOT/editor/FlagPreview.shader" "$TMPD/project/Assets/FlagPreview.shader" || exit 2   # the preview's stand-in colour shader, compiled by this Unity
 dotnet "$UNITY/DotNetSdkRoslyn/csc.dll" "@$WTMP/compile.rsp" > "$TMPD/compile.log" 2>&1
 rc=$?; [ "$rc" -eq 0 ] || { cat "$TMPD/compile.log"; echo 'FAIL — the flag drill did not compile'; exit 1; }
 # Unity can shift recent projects when it opens the temporary project. Undo the shift only if the list

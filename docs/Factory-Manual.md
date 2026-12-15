@@ -294,8 +294,9 @@ their settings and work together**:
     packed as one (near-black texels turn grey unless **Keep black** is ticked); the flag's materials get no
     surface detail and no normal or roughness map; and the flag's faces move to the end of the model, which on a
     bake WITHOUT Multi-fragment split over the 16,320-quad ceiling is the part that does not draw.
-  - **What the game does:** it multiplies the pale flag by the owner's first colour. The preview here shows the pale
-    flag; the colour only comes in the game. A white or very light empire colour leaves the flag pale.
+  - The game multiplies the pale flag by the owner's first colour wherever the mask applies. The Model Factory
+    preview uses **pink** in place of the owner's colour so you can see which areas will be tinted in the game.
+    The baked atlas keeps the pale flag. A white or very light empire colour leaves the flag pale in the game.
   - **To use it:** mark the flag as **Flag** in the Vehicle Lab (not Delete), Generate, tick the box, Bake, rebuild
     the mod. The bake log (`[Factory] <name> flags in the owner's colour: ...`) says how many texels became the flag.
   - **When the flag shows:** the Flag role strikes its parts below the keel while the unit MOVES (see the Vehicle

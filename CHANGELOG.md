@@ -10,6 +10,15 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **The Model Factory's preview shows a tinted flag in pink (2026-12-15, asked for by the user: "an uncommon colour
+  in the preview so you can already see how it is expected to display in game").** A model baked with **Flags in the
+  owner's colour** used to show its flag pale in the preview, and whether the right part would take the colour was
+  only seen in the game. The preview now draws such a model with `Hidden/HAF/FlagPreview` (`editor/FlagPreview.shader`):
+  the baked atlas, multiplied by a stand-in pink where the flag mask says so - the game's own rule with a colour no
+  empire is likely to have. The window swaps an in-memory material in while it draws; the baked material, atlas and
+  mask are untouched. The Factory uses the atlas and mask GUIDs in the saved registry, including after an Animation
+  Lab rebake. `tools/flag_tint_unity_drill.sh` exercises the Factory's static and posed draw paths in Unity.
+
 - **Flags in the owner's colour did nothing on a static bake - and the sailing ships are static bakes (2026-12-15).
   Seen in the game: the SailFrigate's flag stayed grey with the box ticked.** The bake found the flag by the rig's
   `Flag` bone, and a static bake has no rig: the converter writes the Vehicle Lab's `.glb` out as plain geometry. The

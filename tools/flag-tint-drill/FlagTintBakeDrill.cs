@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using UnityEditor;
 using UnityEngine;
 
@@ -242,6 +243,151 @@ public static class FlagTintBakeDrill
         }
     }
 
+    static void FactoryPreview()
+    {
+        var shader = Shader.Find("Hidden/HAF/FlagPreview");
+        bool supported = shader != null && shader.isSupported && !ShaderUtil.ShaderHasError(shader);
+        Check("preview: the stand-in colour shader is found, supported and compiles without an error", supported);
+        if (!supported) return;
+        const string name = "FlagPreviewDrill";
+        const string prefix = "Assets/Resources/" + name;
+        Directory.CreateDirectory("Assets/Resources");
+        AssetDatabase.Refresh();
+        var atlas = Solid(4, 4, new Color32(200, 200, 200, 255));
+        AssetDatabase.CreateAsset(atlas, prefix + "_Atlas.asset");
+        var mask = new Texture2D(2, 1, TextureFormat.R8, false, true) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+        mask.SetPixelData(new byte[] { 0, 255 }, 0);
+        mask.Apply(false);
+        AssetDatabase.CreateAsset(mask, prefix + "_TintMask.asset");
+        var material = new Material(Shader.Find("Standard")) { mainTexture = atlas };
+        material.SetFloat("_Glossiness", 0f);
+        AssetDatabase.CreateAsset(material, prefix + "_Mat.mat");
+        var mesh = new Mesh();
+        mesh.SetVertices(new List<Vector3> { new Vector3(-1, -1, 0), new Vector3(1, -1, 0), new Vector3(1, 1, 0), new Vector3(-1, 1, 0) });
+        mesh.SetUVs(0, new List<Vector2> { new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1) });
+        mesh.SetNormals(new List<Vector3> { Vector3.back, Vector3.back, Vector3.back, Vector3.back });
+        mesh.SetTangents(new List<Vector4> { new Vector4(1, 0, 0, 1), new Vector4(1, 0, 0, 1), new Vector4(1, 0, 0, 1), new Vector4(1, 0, 0, 1) });
+        mesh.SetTriangles(new[] { 0, 3, 2, 0, 2, 1 }, 0);
+        AssetDatabase.CreateAsset(mesh, prefix + "_ModelMesh.asset");
+        var quad = new GameObject(name);
+        quad.AddComponent<MeshFilter>().sharedMesh = mesh;
+        quad.AddComponent<MeshRenderer>().sharedMaterial = material;
+        var prefab = PrefabUtility.SaveAsPrefabAsset(quad, prefix + "_Model.prefab");
+        UnityEngine.Object.DestroyImmediate(quad);
+        AssetDatabase.SaveAssets();
+        string originalMaterial = File.ReadAllText(prefix + "_Mat.mat");
+
+        const string configPref = "HAF.BepInExConfig";
+        const string migrationPref = "HAF.Registry.SingleSource";
+        const string waterPref = "HAF.Preview.WaterY";
+        bool hadConfig = EditorPrefs.HasKey(configPref);
+        string previousConfig = EditorPrefs.GetString(configPref);
+        bool hadMigration = EditorPrefs.HasKey(migrationPref), previousMigration = EditorPrefs.GetBool(migrationPref);
+        bool hadWater = EditorPrefs.HasKey(waterPref);
+        float previousWater = EditorPrefs.GetFloat(waterPref);
+        var render = new PreviewRenderUtility();
+        ModelFactoryWindow window = null;
+        try
+        {
+            ModelRegistry.ConfigDirOverride = Path.GetFullPath("IsolatedDrillConfig");
+            EditorPrefs.SetBool(migrationPref, true);
+            var entry = new ModelDef { resourceName = name, atlas = new[] { 1, 0, 0, 0 }, tintMask = new[] { 2, 0, 0, 0 } };
+            void SaveRegistry()
+            {
+                string json = JsonUtility.ToJson(new RegistryFile { models = new List<ModelDef> { entry } });
+                foreach (string path in new[] { ModelRegistry.SourcePath, ModelRegistry.RegistryPath })
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(path));
+                    File.WriteAllText(path, json);
+                }
+            }
+            SaveRegistry();
+            window = ScriptableObject.CreateInstance<ModelFactoryWindow>();
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            void Factory(string method, params object[] args) => typeof(ModelFactoryWindow).GetMethod(method, flags).Invoke(window, args);
+            var twins = (Dictionary<Material, Material>)typeof(ModelFactoryWindow).GetField("previewFlagMats", flags).GetValue(window);
+            var camera = render.camera;
+            camera.transform.position = new Vector3(0, 0, -5);
+            camera.orthographic = true;
+            camera.orthographicSize = 1f;
+            render.lights[0].transform.rotation = Quaternion.identity;
+            render.lights[0].intensity = 1f;
+            render.lights[1].intensity = 0f;
+            render.ambientColor = new Color(0.3f, 0.3f, 0.3f);
+            (Color hull, Color flag) Draw()
+            {
+                render.BeginStaticPreview(new Rect(0, 0, 64, 64));
+                Factory("RenderPreviewModel", render, Matrix4x4.identity);
+                var pixels = render.EndStaticPreview();
+                try { return (pixels.GetPixel(16, 32), pixels.GetPixel(48, 32)); }
+                finally { UnityEngine.Object.DestroyImmediate(pixels); }
+            }
+            bool Grey(Color color) => color.r > 0.2f && Mathf.Abs(color.r - color.g) < 0.03f && Mathf.Abs(color.r - color.b) < 0.03f;
+            bool Pink(Color hull, Color flag) => flag.r > 0.2f && Mathf.Abs(flag.r - hull.r) < 0.06f && flag.g < 0.55f * flag.r && flag.b > flag.g && flag.b < flag.r;
+
+            Factory("LoadPreview", name, false);
+            var (hull, flag) = Draw();
+            Check($"preview: Factory's first frame shows a grey hull and pink flag ({hull}, {flag})", Grey(hull) && Pink(hull, flag));
+            var twin = twins.TryGetValue(material, out var cached) ? cached : null;
+            Check("preview: material swap is transient and leaves the saved material untouched", twin != null &&
+                twin.hideFlags == HideFlags.HideAndDontSave && !EditorUtility.IsPersistent(twin) &&
+                material.shader.name == "Standard" && !EditorUtility.IsDirty(material) && File.ReadAllText(prefix + "_Mat.mat") == originalMaterial);
+
+            material.color = new Color(0.5f, 0.5f, 0.5f);
+            var (darker, _) = Draw();
+            Check("preview: a material edit is visible on the next draw", darker.r < hull.r - 0.08f);
+            material.color = Color.white;
+
+            material.SetFloat("_Mode", 1f);
+            material.EnableKeyword("_ALPHATEST_ON");
+            material.color = new Color(1f, 1f, 1f, 0f);
+            var cutout = Draw();
+            Check("preview: the tint material respects Standard's alpha cutoff", cutout.hull.r < hull.r - 0.2f);
+            material.color = Color.white;
+            material.DisableKeyword("_ALPHATEST_ON");
+            material.SetFloat("_Mode", 0f);
+
+            material.mainTexture = Solid(4, 4, new Color32(200, 200, 200, 255));
+            var unrelated = Draw();
+            Check("preview: materials using another texture stay untinted", Grey(unrelated.flag));
+            UnityEngine.Object.DestroyImmediate(material.mainTexture);
+            material.mainTexture = atlas;
+
+            var clip = new AnimationClip();
+            Factory("BuildDrawListPosed", prefab, clip, material, null);
+            var posed = Draw();
+            Check("preview: the posed draw path uses the same flag mask", Grey(posed.hull) && Pink(posed.hull, posed.flag));
+            UnityEngine.Object.DestroyImmediate(clip);
+
+            entry.tintMask[0] = 3;
+            SaveRegistry();
+            Factory("LoadPreview", name, false);
+            var stale = Draw();
+            Check("preview: a mask with a different GUID stays untinted and releases the previous twin",
+                Grey(stale.flag) && twins.Count == 0 && twin == null);
+
+            entry.tintMask[0] = 2;
+            entry.atlas[0] = 3;
+            SaveRegistry();
+            Factory("LoadPreview", name, false);
+            Check("preview: an atlas with a different GUID stays untinted", Grey(Draw().flag));
+
+            entry.atlas[0] = 1;
+            entry.tintMask = null;
+            SaveRegistry();
+            Factory("LoadPreview", name, false);
+            Check("preview: a file left beside a registry entry without a mask stays untinted", Grey(Draw().flag));
+        }
+        finally
+        {
+            if (window != null) UnityEngine.Object.DestroyImmediate(window);
+            render.Cleanup();
+            if (hadConfig) EditorPrefs.SetString(configPref, previousConfig); else EditorPrefs.DeleteKey(configPref);
+            if (hadMigration) EditorPrefs.SetBool(migrationPref, previousMigration); else EditorPrefs.DeleteKey(migrationPref);
+            if (hadWater) EditorPrefs.SetFloat(waterPref, previousWater);
+        }
+    }
+
     public static void Run()
     {
         var args = Environment.GetCommandLineArgs(); int at = Array.IndexOf(args, "-hafFlagTintOutput");
@@ -325,8 +471,20 @@ public static class FlagTintBakeDrill
         catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
         try { StaticCells(); PackRealExtraction(MarkRealFile()); }
         catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
+        try { FactoryPreview(); }
+        catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
         log.AppendLine("TOTAL failed " + failed);
         File.WriteAllText(output, log.ToString());
         EditorApplication.Exit(failed == 0 ? 0 : 1);
+    }
+}
+
+// Stand-in for the SDK in the blank Unity project. The Factory still resolves and compares both asset GUIDs.
+namespace Amplitude.Framework.Asset
+{
+    public static class AssetDatabase
+    {
+        public struct Guid { public int a, b, c, d; }
+        public static Guid GetAssetGUID(UnityEngine.Object asset) => new Guid { a = asset.name.EndsWith("_Atlas", StringComparison.Ordinal) ? 1 : 2 };
     }
 }
