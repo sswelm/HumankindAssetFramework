@@ -19,6 +19,41 @@ public class VehicleRigStage5Tests
         Assert.All(x.Meshes.SelectMany(me => me.Primitives), p => Assert.All(Enumerable.Range(0, p.VertexCount), v => Assert.Equal(1f, p.Weights.Skip(4 * v).Take(4).Sum())));
     }
 
+    // 2026-12-15, the Banner role: a flag in everything the rig does, on a bone of its own under the Flag bone
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_banner_is_a_flag_on_its_own_bone_under_the_Flag_bone(bool fold)
+    {
+        var m = Model(); Box(m, "Hull", 0, 0, 0); Box(m, "Ensign", 0, 3, 0); Box(m, "Streamer", 1, 5, 0);
+        var argv = Enumerable.Repeat("", 76).ToList(); argv[0] = "rig"; argv[1] = "scene.glb"; argv[2] = "out.glb"; argv[7] = "15"; argv[8] = "-360"; argv[17] = "0"; argv[21] = "0";
+        argv[55] = "Ensign"; argv.Add("banners=Streamer"); if (fold) argv.Add("flagfold=90|6");
+        var a = BlenderVehicleRig.ParseArgs(argv);
+        var s = Stage4(m, a); var x = Export(s, a);
+        Assert.Equal(16, Mesh(s, "Mesh_Flag").Vertices); Assert.Equal(16, Mesh(s, "Mesh_Banner").Vertices);   // a mesh each, both doubled
+        Assert.Equal(new[] { "Banner" }, Mesh(s, "Mesh_Banner").Groups); Assert.Equal(new[] { "Flag" }, Mesh(s, "Mesh_Flag").Groups);
+        Assert.Contains(s.Logs3, line => line.StartsWith("VEHICLE FLAG: 2 part(s) on one Flag bone"));            // a flag in the flags' count
+        Assert.Contains(s.Logs3, line => line.StartsWith("VEHICLE BANNER: 1 of them on the Banner bone, a child of the Flag bone"));
+        // never keyed: every curve of the Furl stance and the Spin hold is the Flag bone's, none the Banner bone's
+        var curves = s.Actions.SelectMany(action => action.Slots).SelectMany(slot => slot.FCurves).ToList();
+        Assert.Contains(curves, fc => fc.Bone == "Flag"); Assert.DoesNotContain(curves, fc => fc.Bone == "Banner");
+        // the exported skin: Banner a joint, the child of Flag - it moves as the Flag bone moves
+        var nodes = x.Nodes; int flag = nodes.FindIndex(n => n.Name == "Flag"), banner = nodes.FindIndex(n => n.Name == "Banner");
+        Assert.True(flag >= 0 && banner >= 0);
+        Assert.True(nodes[flag].Joint && nodes[banner].Joint);
+        Assert.Equal(flag, nodes[banner].Parent); Assert.Contains(banner, nodes[flag].Children);
+    }
+
+    [Fact]
+    public void Without_the_banners_tag_no_Banner_bone_is_made()
+    {
+        var m = Model(); Box(m, "Hull", 0, 0, 0); Box(m, "Ensign", 0, 3, 0); Box(m, "Streamer", 1, 5, 0);
+        var a = Args(); Mark(a, "flags", "Ensign", "Streamer");
+        var s = Stage4(m, a); var x = Export(s, a);
+        Assert.Equal(32, Mesh(s, "Mesh_Flag").Vertices); Assert.DoesNotContain(s.Objects, o => o.Name == "Mesh_Banner");
+        Assert.DoesNotContain(x.Nodes, n => n.Name == "Banner"); Assert.DoesNotContain(s.Logs3, line => line.StartsWith("VEHICLE BANNER"));
+    }
+
     [Fact]
     public void Authored_oars_are_excluded_from_global_doubling()
     {

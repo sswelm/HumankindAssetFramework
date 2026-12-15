@@ -1001,7 +1001,8 @@ public static class UniversalBaker
         if (glbRoute && multiMat) PersistNativeRigMeshes(fbxGo, animDir, name);
         atlas = ResizeAtlas(atlas, cfg.atlasMaxDim);
         // Establish coverage at shipping resolution while the atlas can still be edited.
-        Texture2D tintMask = cfg.empireFlags && atlas != null ? EmpireFlagBake.Apply(fbxGo, atlas, name) : null;
+        // A Banner part always takes the owner's colour; a Flag part under the box (EmpireFlagBake.Apply reads the rig's bones).
+        Texture2D tintMask = atlas != null ? EmpireFlagBake.Apply(fbxGo, atlas, name, cfg.empireFlags) : null;
         FinalizeAtlas(atlas, name);
         string atlasPath = "Assets/Resources/" + name + "_Atlas.asset";
         AssetDatabase.DeleteAsset(atlasPath);
@@ -2212,7 +2213,17 @@ public static class UniversalBaker
         string flagDir = sourceDir + "/static-flags";
         bool noModelFile = string.IsNullOrEmpty(cfg.modelFile);
         bool haveFlagObj = File.Exists(Path.Combine(projRoot, flagDir, name + ".obj"));
-        bool markFlags = cfg.empireFlags && cfg.convertGrid <= 0 && !cfg.heightUV &&
+        // A BANNER ALWAYS TAKES THE OWNER'S COLOUR (2026-12-15, user: "the Banner should always display the Primary Country
+        // color while the flag should project the countries flag when configured or keep it unchanged"): the parts on the
+        // Lab's Banner bone are tinted with the box clear too. So the marked extraction is also made for a model file that
+        // names a Banner joint, and reused for a re-bake whose marked extraction holds a banner material (its stamp says so).
+        bool bannerWanted = noModelFile ? haveFlagObj && StampNamesBanner(Path.Combine(projRoot, flagDir, name + ".extract.args.txt"))
+                                        : EmpireFlagGlb.NamesBannerJoint(cfg.modelFile);
+        if (bannerWanted && (cfg.convertGrid > 0 || cfg.heightUV))
+            Debug.LogWarning($"[Factory] {name}: the model has parts marked Banner, but " +
+                (cfg.convertGrid > 0 ? "Convert grid above 0 merges the materials" : "Height-based UVs replace the model's texture coordinates") +
+                ", so they cannot take the owner's colour in this bake.");
+        bool markFlags = (cfg.empireFlags || bannerWanted) && cfg.convertGrid <= 0 && !cfg.heightUV &&
             (noModelFile ? haveFlagObj
                          : wantStrip || wantReduce || Path.GetExtension(cfg.modelFile).Equals(".glb", StringComparison.OrdinalIgnoreCase));
         bool onlyFlagExtract = noModelFile && haveFlagObj &&
@@ -2257,14 +2268,19 @@ public static class UniversalBaker
             cfg.doubleSided ? "1" : "0",    // double-sided halves the reduce target -> shapes the OBJ
             "v3",   // extractor-convention stamp: v3 = single Z-up frame + skinned bind-pose evaluation (2026-09-12)
             BlenderPrep.CacheRevision + (HafModelLoader.CanRead(cfg.modelFile) ? ":" + HafModelLoader.CacheRevision : "")   // C# prep and either reader invalidate reused extracts; the Python script's mtime cannot see them
-                + (markFlags ? ":flags2" : ""));
+                + (markFlags ? (cfg.empireFlags ? ":flags4" : ":banners4") : ""));   // 4: keep material groups even when the sole material is marked
         string extractArgsFull = Path.Combine(fsResDir, name + ".extract.args.txt");
         string[] extractStamp = File.Exists(extractArgsFull) ? File.ReadAllLines(extractArgsFull) : Array.Empty<string>();
         string cachedArgs = extractStamp.FirstOrDefault();
-        var markedMaterials = new HashSet<int>();
+        var markedMaterials = new HashSet<int>();   // the flags' material indices, as the marking pass gave them
+        var markedBanners = new HashSet<int>();     // the banners': stamped as "banner <index>" lines
         if (markFlags)
             foreach (string value in extractStamp.Skip(1))
+            {
                 if (int.TryParse(value, System.Globalization.NumberStyles.None, sinv, out int index)) markedMaterials.Add(index);
+                else if (value.StartsWith(BannerStampPrefix, StringComparison.Ordinal) &&
+                         int.TryParse(value.Substring(BannerStampPrefix.Length), System.Globalization.NumberStyles.None, sinv, out int banner)) markedBanners.Add(banner);
+            }
         bool argsChanged = cachedFull != null && cachedArgs != extractArgsKey;
         using var preparedSource = new StaticPreparation(name);
         string staticDetailPath = null;
@@ -2297,7 +2313,7 @@ public static class UniversalBaker
             string ext = Path.GetExtension(srcFile).ToLowerInvariant();
             // Invalidate before any replacement writes. A failed conversion can leave only some files on disk.
             DeleteExtractionFile(extractArgsFull);
-            markedMaterials.Clear();
+            markedMaterials.Clear(); markedBanners.Clear();
             if (markFlags || cachedArgs?.EndsWith(":flags1", StringComparison.Ordinal) == true)
             {
                 DeleteExtractionFile(Path.Combine(fsResDir, name + ".mtl"));
@@ -2326,10 +2342,14 @@ public static class UniversalBaker
             {
                 // FLAGS IN THE OWNER'S COLOUR, STATIC (2026-12-15): the converter writes plain geometry, so the Lab's Flag
                 // part is marked in a copy of the file first - its faces on materials of their own (EmpireFlagGlb).
-                string flagGlb = markFlags ? MarkFlagSource(srcFile, name, markedMaterials, out cacheExtraction) : null;
+                string flagGlb = markFlags ? MarkFlagSource(srcFile, name, cfg.empireFlags, markedMaterials, markedBanners, out cacheExtraction) : null;
                 try
                 {
                     if (!ConvertGlb(flagGlb ?? srcFile, fsResDir, name, cfg.convertGrid)) return Fail("GLB conversion failed (see console)");
+                    string materialTable = Path.Combine(fsResDir, name + ".mtl");
+                    if (flagGlb != null && !File.Exists(materialTable) &&
+                        (!ConvertGlb(flagGlb, fsResDir, name, 0, keepMaterials: true) || !File.Exists(materialTable)))
+                        return Fail("GLB conversion could not keep the marked material. Update the project's glbconv to the version shipped with the editor.");
                 }
                 finally { DeleteTemporaryFbxGlb(flagGlb); }
             }
@@ -2371,8 +2391,9 @@ public static class UniversalBaker
                 string pendingStamp = extractArgsFull + "." + Guid.NewGuid().ToString("N") + ".tmp";
                 try
                 {
-                    if (markedMaterials.Count == 0) File.WriteAllText(pendingStamp, extractArgsKey);
-                    else File.WriteAllLines(pendingStamp, new[] { extractArgsKey }.Concat(markedMaterials.OrderBy(i => i).Select(i => i.ToString(sinv))));
+                    if (markedMaterials.Count == 0 && markedBanners.Count == 0) File.WriteAllText(pendingStamp, extractArgsKey);
+                    else File.WriteAllLines(pendingStamp, new[] { extractArgsKey }.Concat(markedMaterials.OrderBy(i => i).Select(i => i.ToString(sinv)))
+                                                                                  .Concat(markedBanners.OrderBy(i => i).Select(i => BannerStampPrefix + i.ToString(sinv))));
                     File.Move(pendingStamp, extractArgsFull);
                 }
                 catch { /* best-effort: a missing/failed stamp forces a re-extract next bake */ }
@@ -2439,12 +2460,15 @@ public static class UniversalBaker
                 if (smat != null && !matList.Contains(smat)) matList.Add(smat);
             }
         }
-        bool multiMat = matList.Count > 1;
+        var tintCells = matList.Select(m =>
+            EmpireFlagGlb.IsBannerMaterial(m.name, markedBanners) ||
+            (cfg.empireFlags && EmpireFlagGlb.IsFlagMaterial(m.name, markedMaterials))).ToArray();
+        bool packMaterials = matList.Count > 1 || tintCells.Any(tinted => tinted);
         Lap("extract + source import");
         Texture2D packedAtlas = null; Rect[] atlasRects = null;
         bool[] flatSwatch = null;   // per matList index: albedo is a <=8px solid swatch (flat-colour material) — see the animated path's note
         TileSpan[] tileSpans = null;   // per matList index: the material's UV span and the repeats baked into its cell (tiled materials)
-        if (multiMat)
+        if (packMaterials)
         {
             var albs = new Texture2D[matList.Count];
             bool[] shaded = staticDetail != null ? new bool[matList.Count] : null;
@@ -2515,7 +2539,8 @@ public static class UniversalBaker
         // and so does ANY source with strip/reduce prep (prep exports a GLB first) — only a plain, un-prepped
         // .obj/.fbx is imported directly. (det +1: winding untouched; normals ride the same rotation via `local`.)
         string srcExtFrame = Path.GetExtension(cfg.modelFile ?? "").ToLowerInvariant();
-        bool viaGlbconv = srcExtFrame == ".glb" || srcExtFrame == ".gltf" || srcExtFrame == ".blend"
+        // A cached marked OBJ still came from glbconv when the Model file field is empty.
+        bool viaGlbconv = resDir == flagDir || srcExtFrame == ".glb" || srcExtFrame == ".gltf" || srcExtFrame == ".blend"
                        || !string.IsNullOrWhiteSpace(cfg.stripParts) || cfg.targetTris > 0;
         Matrix4x4 srcToBaker = viaGlbconv ? Matrix4x4.identity : Matrix4x4.Rotate(Quaternion.AngleAxis(90f, new Vector3(1f, 0f, 0f)));
         var cVerts = new List<Vector3>(); var cUV = new List<Vector2>(); var cNorm = new List<Vector3>(); var cTris = new List<int>();
@@ -2526,7 +2551,7 @@ public static class UniversalBaker
             var local = srcToBaker * rootInv * mf.transform.localToWorldMatrix;
             var v = m.vertices; var uv = m.uv; var nr = m.normals;
             bool mUV = uv != null && uv.Length == v.Length, mNorm = nr != null && nr.Length == v.Length;
-            if (!multiMat)
+            if (!packMaterials)
             {
                 int baseIdx = cVerts.Count;
                 for (int i = 0; i < v.Length; i++)
@@ -2701,11 +2726,17 @@ public static class UniversalBaker
         }
 
         // --- 4) atlas (multi-material: the packed atlas built above; single: pick the one extracted albedo) ---
-        var atlas = multiMat ? packedAtlas : BuildAtlas(resDir, name, cfg, staticDetail);
+        var atlas = packMaterials ? packedAtlas : BuildAtlas(resDir, name, cfg, staticDetail);
         atlas = ResizeAtlas(atlas, cfg.atlasMaxDim);
         // Flags in the owner's colour: the cells of the materials the extraction marked, while the atlas can still be edited.
-        Texture2D tintMask = cfg.empireFlags && atlas != null
-            ? StaticFlagMask(atlas, name, cfg, multiMat ? matList : null, atlasRects, markedMaterials) : null;
+        // A banner's cells always; a flag's under the box.
+        if (cfg.empireFlags && markFlags && noModelFile &&
+            (cachedArgs?.EndsWith(":banners4", StringComparison.Ordinal) == true ||
+             cachedArgs?.EndsWith(":banners3", StringComparison.Ordinal) == true))
+            Debug.LogWarning($"[Factory] {name} flags in the owner's colour: the extracted model was made with the box clear, so only its banners are marked. " +
+                             "Choose the model file again and bake to tint the flags too.");
+        Texture2D tintMask = (cfg.empireFlags || markedBanners.Count > 0) && atlas != null
+            ? StaticFlagMask(atlas, name, cfg, atlasRects, tintCells) : null;
         FinalizeAtlas(atlas, name);
         // delete-first like the animated path: CreateAsset over an existing _Atlas.asset can keep the STALE atlas (old
         // skin) on a re-bake -- the same in-place-overwrite trap the mesh/prefab/skeleton delete-first block below fixes.
@@ -2717,7 +2748,7 @@ public static class UniversalBaker
             AssetDatabase.DeleteAsset(tintMaskPath);   // delete-first, like the atlas
             AssetDatabase.CreateAsset(tintMask, tintMaskPath);
         }
-        if (multiMat) BuildSurfaceAtlases(name, cfg, matList, atlasRects, atlas.width, atlas.height);   // normal/roughness packed with the SAME rects (docs/Wonder-Spike.md)
+        if (matList.Count > 1) BuildSurfaceAtlases(name, cfg, matList, atlasRects, atlas.width, atlas.height);   // normal/roughness packed with the SAME rects (docs/Wonder-Spike.md)
         Lap("combine + transforms + atlas DXT/surface");
 
         // --- 5) Faceted shading: unweld so each triangle gets its own face normal ---
@@ -3969,16 +4000,17 @@ public static class UniversalBaker
         return atlas;
     }
 
-    internal static bool ConvertGlb(string glb, string outDir, string name, int grid)
+    internal static bool ConvertGlb(string glb, string outDir, string name, int grid, bool keepMaterials = false)
     {
         string proj = Directory.GetParent(Application.dataPath).FullName;
-        string tools = HafPackageContext.ToolPath("glbconv");
+        string tools = keepMaterials ? HafPackageContext.PackageToolPath("glbconv") ?? HafPackageContext.ToolPath("glbconv")
+                                     : HafPackageContext.ToolPath("glbconv");
         string exe = Path.Combine(tools, "glbconv.exe");
         string dll = Path.Combine(tools, "glbconv.dll");
         // glbconv always emits the baker's Z-up frame and evaluates skinned meshes at their bind pose (the single
         // static convention, 2026-09-12) — the static and animated paths share one frame, Rotation means the same
         // thing on both, and a rigged Vehicle Lab GLB extracts assembled.
-        string args = $"\"{glb}\" \"{outDir}\" \"{name}\" {Mathf.Max(0, grid)}";
+        string args = $"\"{glb}\" \"{outDir}\" \"{name}\" {Mathf.Max(0, grid)}" + (keepMaterials ? " materials" : "");
 
         System.Diagnostics.ProcessStartInfo psi;
         if (File.Exists(exe))
@@ -4262,31 +4294,45 @@ public static class UniversalBaker
     }
 
     /// <summary>
-    /// "Flags in the owner's colour" on a static bake: a temporary copy of `glb` whose Flag part rides materials of its
-    /// own (EmpireFlagGlb.Mark), for the converter - or null when nothing was marked, said in the Console with the reason.
-    /// The caller deletes the copy.
+    /// The line of an extraction stamp that names a banner material ("banner 62"). Flag lines hold the bare index.
     /// </summary>
-    static string MarkFlagSource(string glb, string name, HashSet<int> markedMaterials, out bool cacheExtraction)
+    const string BannerStampPrefix = "banner ";
+
+    /// <summary>True when the extraction stamp at `path` names a banner material: its marked extraction holds parts on the Banner bone.</summary>
+    static bool StampNamesBanner(string path)
+    {
+        try { return File.Exists(path) && File.ReadAllLines(path).Skip(1).Any(line => line.StartsWith(BannerStampPrefix, StringComparison.Ordinal)); }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
+
+    /// <summary>Creates a temporary GLB with the cloth on its own materials. The caller deletes the copy.</summary>
+    static string MarkFlagSource(string glb, string name, bool flags, HashSet<int> markedMaterials, HashSet<int> markedBanners, out bool cacheExtraction)
     {
         cacheExtraction = true;
         string log = $"[Factory] {name} flags in the owner's colour";
         try
         {
-            var marked = EmpireFlagGlb.Mark(File.ReadAllBytes(glb));
+            var marked = EmpireFlagGlb.Mark(File.ReadAllBytes(glb), flags);
             foreach (string note in marked.Notes) Debug.LogWarning($"{log}: {note}.");
-            if (marked.Glb == null)
-            {
-                if (marked.Notes.Count == 0)
-                    Debug.LogWarning(marked.HasFlagBone
-                        ? $"{log}: the model file has a Flag bone but no face rides it. Mark the flag as Flag in the Vehicle Lab and generate again."
-                        : $"{log}: the model file has no Flag bone, so nothing is tinted. Mark the flag as Flag in the Vehicle Lab, generate, and bake that file.");
-                return null;
-            }
+            int flagPieces = marked.Pieces - marked.BannerPieces, flagFaces = marked.Faces - marked.BannerFaces;
+            // the box asked for the flags and none was marked: say why (a banner needs no box and no word when absent)
+            if (flags && flagPieces == 0 && marked.Notes.Count == 0)
+                Debug.LogWarning(marked.HasFlagBone
+                    ? $"{log}: the model file has a Flag bone but no face rides it. Mark the flag as Flag in the Vehicle Lab and generate again."
+                    : $"{log}: the model file has no Flag bone, so no flag is tinted. Mark the flag as Flag in the Vehicle Lab, generate, and bake that file.");
+            if (marked.HasBannerBone && marked.BannerPieces == 0 && marked.Notes.Count == 0)
+                Debug.LogWarning($"{log}: the model has a Banner joint but no complete piece weighted to it. Check the Banner role in the Vehicle Lab and generate the rig again.");
+            if (marked.Glb == null) return null;
             string path = Path.Combine(Path.GetTempPath(), name + "_" + Guid.NewGuid().ToString("N") + "_flagged.glb");
             try { File.WriteAllBytes(path, marked.Glb); }
             catch { DeleteTemporaryFbxGlb(path); throw; }   // a write that fails midway leaves no partial copy behind
             markedMaterials.UnionWith(marked.MaterialIndices);
-            Debug.Log($"{log}: {marked.Faces:N0} face(s) in {marked.Pieces} piece(s) ride the Flag bone; they take material(s) of their own [{string.Join(", ", marked.Materials)}]");
+            markedBanners.UnionWith(marked.BannerMaterialIndices);
+            if (flagPieces > 0)
+                Debug.Log($"{log}: {flagFaces:N0} face(s) in {flagPieces} piece(s) ride the Flag bone; they take material(s) of their own [{string.Join(", ", marked.Materials)}]");
+            if (marked.BannerPieces > 0)
+                Debug.Log($"{log}: {marked.BannerFaces:N0} face(s) in {marked.BannerPieces} piece(s) ride the Banner bone; they take material(s) of their own [{string.Join(", ", marked.BannerMaterials)}] and always the owner's colour");
             return path;
         }
         catch (OperationCanceledException) { throw; }
@@ -4299,10 +4345,9 @@ public static class UniversalBaker
     }
 
     /// <summary>
-    /// The flag mask of a static bake: the atlas cells of the marked materials (EmpireFlagBake.ApplyCells), or null with
-    /// the reason in the Console. `materials` and `cells` are the multi-material atlas's, null for a single-texture model.
+    /// The flag mask of a static bake covers the atlas cells of the marked materials.
     /// </summary>
-    static Texture2D StaticFlagMask(Texture2D atlas, string name, BakeConfig cfg, List<Material> materials, Rect[] cells, HashSet<int> markedMaterials)
+    static Texture2D StaticFlagMask(Texture2D atlas, string name, BakeConfig cfg, Rect[] cells, bool[] tintCells)
     {
         string log = $"[Factory] {name} flags in the owner's colour";
         if (cfg.convertGrid > 0 || cfg.heightUV)
@@ -4312,15 +4357,12 @@ public static class UniversalBaker
                 : $"{log}: Height-based UVs replace the model's texture coordinates, so the flag's atlas cell is not sampled and nothing is tinted.");
             return null;
         }
-        var flagCell = materials != null && cells != null && cells.Length == materials.Count
-            ? materials.Select(m => m != null && EmpireFlagGlb.IsFlagMaterial(m.name, markedMaterials)).ToArray() : null;
-        int flags = flagCell != null ? flagCell.Count(f => f) : 0;
-        if (flags == 0)
+        if (cells == null || cells.Length != tintCells.Length || !tintCells.Any(tinted => tinted))
         {
-            Debug.LogWarning($"{log}: the extraction has no packed flag cell. Choose a Vehicle Lab .glb with a part marked Flag and a separate material in use elsewhere on the model.");
+            Debug.LogWarning($"{log}: the extraction has no packed flag or banner cell. Choose a Vehicle Lab .glb with a part marked Flag or Banner.");
             return null;
         }
-        return EmpireFlagBake.ApplyCells(cells, flagCell, atlas, name);
+        return EmpireFlagBake.ApplyCells(cells, tintCells, atlas, name);
     }
 
     /// <summary>Blender's own FBX import and glTF export of `fbx` into `outGlb` (Tools/fbx_export.py, every option at its default):

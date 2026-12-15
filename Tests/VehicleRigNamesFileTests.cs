@@ -120,6 +120,28 @@ public class VehicleRigNamesFileTests
         Assert.Null(args.Unsupported); Assert.Contains("not enough values to unpack", args.TagError);
     }
 
+    // 2026-12-15, the Banner role: banners= names flags the rig puts on the Banner bone. The names join the flags after them,
+    // once each, and a name the Flag role lists already stays a flag; a file that cannot be read is left to Blender (the
+    // script dies of Python's own error there); an earlier death or malformed tag is the script's own stop.
+    [Fact]
+    public void A_banners_tag_adds_its_parts_to_the_flags_once()
+    {
+        var argv = Argv("banners=Streamer;Ensign;Wimpel;Streamer"); argv[55] = "Ensign;Jack";
+        var args = BlenderVehicleRig.ParseArgs(argv);
+        Assert.Null(args.Unsupported); Assert.Null(args.TagError); Assert.Null(args.NamesDie);
+        Assert.Equal(new[] { "Streamer", "Wimpel" }, args.Names["banners"]);            // the Flag role's Ensign stays a flag
+        Assert.Equal(new[] { "Ensign", "Jack", "Streamer", "Wimpel" }, args.Names["flags"]);
+        Assert.Contains("Wimpel", args.Marked);
+
+        args = BlenderVehicleRig.ParseArgs(Argv("banners=@C:/p/no_such_folder/x_banners.txt"));
+        Assert.Equal(BlenderVehicleRig.BannersLeave, args.Unsupported); Assert.Empty(args.Names["banners"]);
+        Assert.Empty(BlenderVehicleRig.ParseArgs(Argv()).Names["banners"]);
+        Assert.Empty(BlenderVehicleRig.ParseArgs(Argv("banners=  ")).Names["banners"]);
+
+        args = BlenderVehicleRig.ParseArgs(Argv("defaultreduce=nopipe", "banners=@C:/p/x_banners.txt"));
+        Assert.Null(args.Unsupported); Assert.Contains("not enough values to unpack", args.TagError);
+    }
+
     [Fact]
     public void Default_two_sided_targets_are_not_marked_for_artifact_retention()
     {

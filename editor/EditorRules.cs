@@ -1014,6 +1014,14 @@ public static class VehicleLabRules
             ? "Parts are marked Secondary wheel, but the Blender script at " + scriptPath + " is older than that role: they would not spin and a tread could still wrap them. Copy the package's Tools~/vehicle_rig.py over it, or pick the C# Generate backend."
             : null;
 
+    /// <summary>The Blender backend with parts marked Banner needs a vehicle_rig.py that reads the banners= tag
+    /// (2026-12-15). An older project copy ignores it: the banners would not be flags at all - no bone, never struck or
+    /// folded, single-sided - and the bake would find nothing to tint. Null when the script is fine or cannot be read.</summary>
+    public static string BannersScriptRefusal(string scriptPath, string scriptText)
+        => scriptText != null && !scriptText.Contains("banners=")
+            ? "Parts are marked Banner, but the Blender script at " + scriptPath + " is older than that role: they would be left out of the flags, with no bone and no doubling. Copy the package's Tools~/vehicle_rig.py over it, or pick the C# Generate backend."
+            : null;
+
     /// <summary>The Blender backend with Wheel parts = Every part its own wheel needs a vehicle_rig.py that knows the tagged
     /// argument wheelgroup=part (2026-12-14). An older project copy ignores it: the wheel parts group by distance again -
     /// one wheel orbiting another, the very thing the setting was picked against - while Generate reports DONE and Verify

@@ -388,7 +388,7 @@ public class VehicleRigArgsTests
         Assert.Equal(42.5f, r.args.secondariesReducePct);
         Assert.Equal(expected ? new[] { "Casemate gun" } : new string[0], VehicleRigArgLine.NamesOf(r, "secondaries"));
         Assert.Equal(28, VehicleRigArgLine.RoleOfNamesFile["secondaries"]);
-        Assert.Equal("secondaries", VehicleRigArgLine.NamesRoles[VehicleRigArgLine.NamesRoles.Length - 2]);   // appended in turn: every older names file keeps its place
+        Assert.Equal("secondaries", VehicleRigArgLine.NamesRoles[VehicleRigArgLine.NamesRoles.Length - 3]);   // appended in turn: every older names file keeps its place
         // a recipe saved before the role existed has no key: the dial is 0
         Assert.Equal(0f, VehicleRigArgLine.RigArgsFromRecipe("{\"srcFile\":\"D:/m/a.glb\",\"outGlb\":\"D:/m/a_Spin.glb\",\"frames\":15,\"parts\":[]}").args.secondariesReducePct);
     }
@@ -417,7 +417,38 @@ public class VehicleRigArgsTests
         Assert.Equal(expected ? new[] { "Tail" } : new string[0], VehicleRigArgLine.NamesOf(r, "secwheels"));
         Assert.Equal(role == 1 ? new[] { "Road", "Tail" } : new[] { "Road" }, VehicleRigArgLine.NamesOf(r, "wheels"));   // one role per part: the script adds them to its wheels
         Assert.Equal(29, VehicleRigArgLine.RoleOfNamesFile["secwheels"]);
-        Assert.Equal("secwheels", VehicleRigArgLine.NamesRoles[VehicleRigArgLine.NamesRoles.Length - 1]);   // appended last
+        Assert.Equal("secwheels", VehicleRigArgLine.NamesRoles[VehicleRigArgLine.NamesRoles.Length - 2]);   // appended in turn
+    }
+
+    // 2026-12-15, the Banner role (user: "split up the flag group into flag and vaandel", then "we should call it Banner and it
+    // should always use the Team Primary Color"): its names file travels as banners= only when a part is marked, after
+    // secwheels= - every other recipe keeps its line.
+    [Fact]
+    public void The_banners_tag_is_sent_only_when_a_part_is_marked()
+    {
+        var a = Sample();
+        Assert.DoesNotContain(VehicleRigArgLine.RigArgv(a), x => x.value.StartsWith("banners="));
+        a.bannersMarked = true; a.secWheelsMarked = true; a.treadMode = 1;
+        var t = VehicleRigArgLine.RigArgv(a).ToList();
+        int sec = t.FindIndex(x => x.value.StartsWith("secwheels=")), ban = t.FindIndex(x => x.value.StartsWith("banners="));
+        Assert.Equal(("banners=@C:/p/ship_banners.txt", true), t[ban]);
+        Assert.Equal(sec + 1, ban);
+        Assert.Equal("treadmode=links", t[ban + 1].value);
+        a.secWheelsMarked = false;   // on its own it stands where secwheels= would
+        t = VehicleRigArgLine.RigArgv(a).ToList();
+        Assert.Equal("treadmode=links", t[t.FindIndex(x => x.value.StartsWith("banners=")) + 1].value);
+    }
+
+    [Theory]
+    [InlineData(30, true)][InlineData(17, false)][InlineData(29, false)]
+    public void A_recipe_with_a_Banner_part_asks_for_the_tag_and_keeps_it_out_of_the_flags_file(int role, bool expected)
+    {
+        var r = VehicleRigArgLine.RigArgsFromRecipe("{\"srcFile\":\"D:/m/a.glb\",\"outGlb\":\"D:/m/a_Spin.glb\",\"frames\":15,\"parts\":[{\"name\":\"Ensign\",\"role\":17},{\"name\":\"Streamer\",\"role\":" + role + "}]}");
+        Assert.Equal(expected, r.args.bannersMarked);
+        Assert.Equal(expected ? new[] { "Streamer" } : new string[0], VehicleRigArgLine.NamesOf(r, "banners"));
+        Assert.Equal(role == 17 ? new[] { "Ensign", "Streamer" } : new[] { "Ensign" }, VehicleRigArgLine.NamesOf(r, "flags"));   // one role per part: the script adds them to its flags
+        Assert.Equal(30, VehicleRigArgLine.RoleOfNamesFile["banners"]);
+        Assert.Equal("banners", VehicleRigArgLine.NamesRoles[VehicleRigArgLine.NamesRoles.Length - 1]);   // appended last
     }
 
     [Theory]
@@ -525,7 +556,7 @@ public class VehicleRigArgsTests
         string window = System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", "VehicleLabWindow.cs"));
         // the window's Role enum, whose ints the reader's table holds
         var roleNames = System.Text.RegularExpressions.Regex.Match(window, @"enum Role \{([^}]*)\}").Groups[1].Value.Split(',').Select(x => x.Trim()).ToArray();
-        Assert.Equal("Deck", roleNames[27]); Assert.Equal("Secondaries", roleNames[28]); Assert.Equal("SecondaryWheel", roleNames[29]); Assert.Equal("Gun", roleNames[7]);
+        Assert.Equal("Deck", roleNames[27]); Assert.Equal("Secondaries", roleNames[28]); Assert.Equal("SecondaryWheel", roleNames[29]); Assert.Equal("Banner", roleNames[30]); Assert.Equal("Gun", roleNames[7]);
         foreach (var (key, role) in VehicleRigArgLine.TwoSidedGroups)
         {
             Assert.Contains(key + " = " + key + ",", window);                                        // BuildRecipe: the field into the recipe
@@ -556,6 +587,14 @@ public class VehicleRigArgsTests
         Assert.Contains("{ \"secwheels\", secWheelsFile },", window);
         Assert.Contains("secWheelsMarked = ActiveParts.Any(p => p.role == Role.SecondaryWheel),", window);
         Assert.Contains("static bool IsSpinner(Role r) => r == Role.Wheel || r == Role.SecondaryWheel ||", window);
+        // the Banner role: its names file written and handed over, its tag asked for, a flag in every count the Lab makes of flags
+        Assert.Contains("File.WriteAllLines(bannersFile, src.Where(p => p.role == Role.Banner).Select(p => p.name).ToArray());", window);
+        Assert.Contains("{ \"banners\", bannersFile },", window);
+        Assert.Contains("bannersMarked = ActiveParts.Any(p => p.role == Role.Banner),", window);
+        Assert.Contains("static bool IsFlag(Role r) => r == Role.Flag || r == Role.Banner;", window);
+        Assert.Contains("File.WriteAllLines(flagsFile, src.Where(p => p.role == Role.Flag).Select(p => p.name).ToArray());", window);   // the flags file stays the Flag role's alone
+        Assert.Contains("bool wantFlagFold = flagFoldOn && list.Any(x => IsFlag(x.role));", window);
+        Assert.Contains(": partFilter == 32 ? r == Role.Banner : true;", window);
     }
 
     // 2026-12-12: a ship with only its sails marked could not Generate - the gate asked for a spinner, an oar, wave rock,
@@ -569,8 +608,8 @@ public class VehicleRigArgsTests
         Assert.NotNull(dir);
         string window = System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", "VehicleLabWindow.cs"));
         var roleNames = System.Text.RegularExpressions.Regex.Match(window, @"enum Role \{([^}]*)\}").Groups[1].Value.Split(',').Select(x => x.Trim()).ToArray();
-        Assert.Equal(30, roleNames.Length);
-        var opens = new[] { "Sail", "Flag", "Rudder", "Trail", "Turret", "Gun", "Muzzle", "Cradle" };
+        Assert.Equal(31, roleNames.Length);
+        var opens = new[] { "Sail", "Flag", "Banner", "Rudder", "Trail", "Turret", "Gun", "Muzzle", "Cradle" };
         Assert.All(opens, name => Assert.Contains(name, roleNames));
         for (int role = 0; role < roleNames.Length; role++)
         {

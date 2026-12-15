@@ -10,6 +10,27 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **A Banner role beside Flag in the Vehicle Lab: banners always in the owner's colour (2026-12-15, user: "split up
+  the flag group into flag and vaandel", then "we should call it Banner and it should always use the Team Primary
+  Color ... while the flag should project the countries flag when configured or keep it unchanged").** The Flag role
+  covered every piece of cloth on a ship, and **Flags in the owner's colour** tinted all of it or none: a stern flag
+  with a picture of its own could not stay as it is while the masthead pennants show whose ship it is. Role 30,
+  **Banner**, marks the second kind. To the rig a banner is a flag in everything (the flags' box and hinge, the fold
+  or the strike, the doubling); its names travel as `banners=@file`, sent only when a part is marked, and join the
+  flags in the script and in the C# parser. Only the bone differs: a banner rides `Banner`, a child of the `Flag`
+  bone with the Flag bone's own head and tail, never keyed, so it moves as the flags move and becomes a mesh of its
+  own (`Mesh_Banner`). The bake reads that bone. On an animated bake `EmpireFlagBake.Apply` tints the faces on a
+  Banner bone always and those on a Flag bone under the box; on a static bake `EmpireFlagGlb.Mark` gives banner
+  pieces materials named `HAFBanner_...` beside the flags' `HAFFlag_...` (the flags' only under the box: a marked
+  copy of a textured material takes a second atlas cell), the extraction stamp records both kinds (key `:flags3`,
+  or `:banners3` with the box clear), and the mask covers a banner's cells always, a flag's under the box. A model file is asked for a
+  Banner joint from its JSON chunk alone (`EmpireFlagGlb.NamesBannerJoint`) before the static bake decides which
+  extraction to make. With the box clear and no banner, a bake does what it did. A bone named `Banner` on a rig that
+  is not the Lab's is tinted too: the name is the mark. Fixtures `fx_e2_banner_flying`, `_fold`, `_alone` and
+  `_stances`; an older project copy of `vehicle_rig.py` is refused by name when a part is marked Banner. Also here:
+  the Factory Manual and Capabilities said the flag tint was "not yet seen in the game" - it was, on 2026-12-15, on
+  a static bake under two empires. Not built yet: the nation's own flag on a Flag part, and the window that would
+  name a flag per nation. Not seen yet: a banner in the game.
 - **The Model Factory's preview shows a tinted flag in pink (2026-12-15, asked for by the user: "an uncommon colour
   in the preview so you can already see how it is expected to display in game").** A model baked with **Flags in the
   owner's colour** used to show its flag pale in the preview, and whether the right part would take the colour was

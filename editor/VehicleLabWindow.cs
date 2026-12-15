@@ -74,7 +74,7 @@ public class VehicleLabWindow : EditorWindow
     // geometry on a sailing ship and want a harder cut than the running rigging. Unlike Rigging it never rides the
     // Sail bone: it holds the mast up, so it stays standing while the canvas gathers. ALWAYS APPENDED LAST: Part.role
     // is serialized as its integer, so inserting a value anywhere else renumbers every saved recipe's roles.
-    enum Role { Body, Wheel, Turret, Ignore, Default, Edgecase, Caterpillar, Gun, Rotor, TailRotor, Trail, Muzzle, Cradle, Oar, Sail, Rigging, Structure, Flag, Rudder, Preserve, Flip, Detail, Shroud, Window, Railing, TwoSided, Chain, Deck, Secondaries, SecondaryWheel }   // SecondaryWheel (2026-12-06, user: "an extra group called secondary wheel, which rotate like a wheel but are ignored for the track"): a wheel beside a tread that the tread must never wrap - the Mk I's tail wheels, a half-track's front wheels; enum 29, appended last. TwoSided (2026-11-14, user: "the double walling should be applied discriminately"): a face whose back can be seen is doubled, every other face left - for a part that mixes closed solids with single sheets; appended last. Window (2026-09-25, user: "add the reducable part type Window"): glazing as a weld reduce tier of its own; appended last, see above. Railing (2026-11-12, user: "add Railing as a new reducible classification"): deck railings, stanchions, guard wires, ladders - a SOUP tier like Rigging and Shroud with its own dial; appended last
+    enum Role { Body, Wheel, Turret, Ignore, Default, Edgecase, Caterpillar, Gun, Rotor, TailRotor, Trail, Muzzle, Cradle, Oar, Sail, Rigging, Structure, Flag, Rudder, Preserve, Flip, Detail, Shroud, Window, Railing, TwoSided, Chain, Deck, Secondaries, SecondaryWheel, Banner }   // Banner (2026-12-15, user: "split up the flag group into flag and vaandel ... vaandel would be simply the team color while the flag would cary the countries flag", then "instead of vaandel, we should call it Banner and it should always use the Team Primary Color"): a flag in everything the rig does (one fold, one strike, the doubling), told apart by its own Banner bone so the bake can treat it differently; enum 30, appended last. SecondaryWheel (2026-12-06, user: "an extra group called secondary wheel, which rotate like a wheel but are ignored for the track"): a wheel beside a tread that the tread must never wrap - the Mk I's tail wheels, a half-track's front wheels; enum 29, appended last. TwoSided (2026-11-14, user: "the double walling should be applied discriminately"): a face whose back can be seen is doubled, every other face left - for a part that mixes closed solids with single sheets; appended last. Window (2026-09-25, user: "add the reducable part type Window"): glazing as a weld reduce tier of its own; appended last, see above. Railing (2026-11-12, user: "add Railing as a new reducible classification"): deck railings, stanchions, guard wires, ladders - a SOUP tier like Rigging and Shroud with its own dial; appended last
     [Serializable] class Part { public string name; public int verts; public Vector3 center, size; public Role role;
         public int vis = -1;   // probe's escape-ray verdict: 1 = external (visible from outside), 0 = interior (never visible — strippable), -1 = unclassified (pre-visibility probe)
         public string bone = "";   // rigged sources: the bone this shard is weighted to (probe 2026-08-20) — lets a BONE row highlight its shards
@@ -95,7 +95,7 @@ public class VehicleLabWindow : EditorWindow
             (VehicleLabNameGuess.Rotor, Role.Rotor), (VehicleLabNameGuess.TailRotor, Role.TailRotor), (VehicleLabNameGuess.Oar, Role.Oar),
             (VehicleLabNameGuess.Sail, Role.Sail), (VehicleLabNameGuess.Rigging, Role.Rigging), (VehicleLabNameGuess.Flag, Role.Flag),
             (VehicleLabNameGuess.Rudder, Role.Rudder), (VehicleLabNameGuess.Shroud, Role.Shroud), (VehicleLabNameGuess.Window, Role.Window),
-            (VehicleLabNameGuess.Railing, Role.Railing), (VehicleLabNameGuess.Chain, Role.Chain) };
+            (VehicleLabNameGuess.Railing, Role.Railing), (VehicleLabNameGuess.Chain, Role.Chain), (VehicleLabNameGuess.Banner, Role.Banner) };
         foreach (var (guess, role) in pairs)
             if (guess != (int)role) { Debug.LogError($"[VehicleLab] VehicleLabNameGuess.cs numbers {role} {guess}, the enum {(int)role}: the name guess would give the wrong role"); return false; }
         return true;
@@ -103,7 +103,7 @@ public class VehicleLabWindow : EditorWindow
 
 
     // The Generate-time fix skips these roles entirely (authored winding wins there) — the ⟲ row tag must agree.
-    static bool FixSkipsRole(Role r) => r == Role.Sail || r == Role.Oar || r == Role.Flag || r == Role.Rudder || r == Role.Preserve || r == Role.TwoSided;
+    static bool FixSkipsRole(Role r) => r == Role.Sail || r == Role.Oar || IsFlag(r) || r == Role.Rudder || r == Role.Preserve || r == Role.TwoSided;
     // ...and a part of a group whose Two-sided box is checked: it reaches the rig in the twosided= file, whose meshes the fix leaves alone.
     bool FixSkips(Role r) => FixSkipsRole(r) || (!FastPath && GroupTwoSided(r));
 
@@ -400,7 +400,7 @@ public class VehicleLabWindow : EditorWindow
         flatShareFor = inst;
     }
     [SerializeField] int partFilter;      // list filter: 0 = all; see FilterOptions (Unreviewed = Default + Edgecase)
-    static readonly string[] FilterOptions = { "None (all parts)", "Undecided (Default + Edgecase)", "Default", "Wheel", "Turret", "Body", "Ignore", "Edgecase", "Caterpillar", "Gun", "Rotor", "Tail rotor", "Trail", "Muzzle", "Cradle", "Oar", "Sail", "Rigging", "Structure", "Flag", "Rudder", "Preserve", "Flip", "Detail", "Shroud", "Window", "Railing", "Two-sided", "Chain", "Deck", "Secondaries", "Secondary wheel" };
+    static readonly string[] FilterOptions = { "None (all parts)", "Undecided (Default + Edgecase)", "Default", "Wheel", "Turret", "Body", "Ignore", "Edgecase", "Caterpillar", "Gun", "Rotor", "Tail rotor", "Trail", "Muzzle", "Cradle", "Oar", "Sail", "Rigging", "Structure", "Flag", "Rudder", "Preserve", "Flip", "Detail", "Shroud", "Window", "Railing", "Two-sided", "Chain", "Deck", "Secondaries", "Secondary wheel", "Banner" };
     bool MatchesFilter(Role r) => partFilter == 1 ? (r == Role.Default || r == Role.Edgecase)
                                 : partFilter == 2 ? r == Role.Default
                                 : partFilter == 3 ? r == Role.Wheel
@@ -431,12 +431,15 @@ public class VehicleLabWindow : EditorWindow
                                 : partFilter == 28 ? r == Role.Chain
                                 : partFilter == 29 ? r == Role.Deck
                                 : partFilter == 30 ? r == Role.Secondaries
-                                : partFilter == 31 ? r == Role.SecondaryWheel : true;
+                                : partFilter == 31 ? r == Role.SecondaryWheel
+                                : partFilter == 32 ? r == Role.Banner : true;
     // Roles that SPIN (get a bone + the Spin action): wheels and both rotor kinds. Used for the Generate-enable gate,
     // the spin-section summary, Verify, and the "inside the wheel" test — so a rotorcraft with no Wheel parts still rigs.
     static bool IsSpinner(Role r) => r == Role.Wheel || r == Role.SecondaryWheel || r == Role.Rotor || r == Role.TailRotor;
     // A wheel in every count the rig makes of wheels (its cluster, its bone, the wheel reduce dial): Wheel and Secondary wheel.
     static bool IsWheel(Role r) => r == Role.Wheel || r == Role.SecondaryWheel;
+    // A flag in everything the rig does with flags (the Flag bone's box and hinge, the fold or the strike, the doubling): Flag and Banner.
+    static bool IsFlag(Role r) => r == Role.Flag || r == Role.Banner;
     // THE ADD PASS (2026-12-02, user: "the opposite of reduce and set a negative value to add vertices that smooth the object"):
     // a weld tier's reduce dial runs down to -100 (at most twice the vertices; the user's limit after trying -25); below zero the tier ADDS vertices and rounds the part (vehicle_rig.py
     // _add_vertices, BlenderVehicleRig.AddVertices). The four rope tiers have no surface to round and stop at 0.
@@ -457,7 +460,8 @@ public class VehicleLabWindow : EditorWindow
         bool secWheels = src.Any(p => p.role == Role.SecondaryWheel);   // an older script ignores secwheels=: the wheels would neither spin nor leave the tread
         bool treadPace = treadMode == 1 && treadFollowWheels && !tracksStatic && spinEnabled && src.Any(p => p.role == Role.Caterpillar);   // an older script ignores treadpace=wheels: the dial's pace with the dial greyed out
         bool wheelGroupOn = !FastPath && wheelGroup == 1 && src.Any(p => IsWheel(p.role));   // an older script ignores wheelgroup=part: grouped by distance again, DONE all the same
-        if (!adds && !hasTwoSidedUnmarked && !secondaries && !gunBox && !turretFloor && !secWheels && !treadPace && !wheelGroupOn) return null;
+        bool banners = !FastPath && src.Any(p => p.role == Role.Banner);   // an older script ignores banners=: the parts would be no flags at all
+        if (!adds && !hasTwoSidedUnmarked && !secondaries && !gunBox && !turretFloor && !secWheels && !treadPace && !wheelGroupOn && !banners) return null;
         string script = HafPackageContext.ToolPath("vehicle_rig.py");
         try
         {
@@ -470,6 +474,8 @@ public class VehicleLabWindow : EditorWindow
             if (oldForSecondaries != null) return oldForSecondaries;
             string oldForSecWheels = secWheels ? VehicleLabRules.SecWheelsScriptRefusal(script, source) : null;
             if (oldForSecWheels != null) return oldForSecWheels;
+            string oldForBanners = banners ? VehicleLabRules.BannersScriptRefusal(script, source) : null;
+            if (oldForBanners != null) return oldForBanners;
             string oldForTreadPace = treadPace ? VehicleLabRules.TreadPaceScriptRefusal(script, source) : null;
             if (oldForTreadPace != null) return oldForTreadPace;
             string oldForWheelGroup = wheelGroupOn ? VehicleLabRules.WheelGroupScriptRefusal(script, source, axisChoice >= 1 && axisChoice <= 3) : null;
@@ -1539,7 +1545,7 @@ public class VehicleLabWindow : EditorWindow
                 }
                 // FLAG FOLD — the land-unit deploy: a Flag-marked tripod/stand folds at its TOP hinge instead
                 // of the naval below-keel strike, and the fold PLAYS (2026-09-16, the TOW tripod).
-                int deployFlags = ActiveParts.Count(p => p.role == Role.Flag);
+                int deployFlags = ActiveParts.Count(p => IsFlag(p.role));
                 if (deployFlags > 0)
                 {
                     EditorGUILayout.HelpBox(flagFoldOn
@@ -2302,7 +2308,7 @@ public class VehicleLabWindow : EditorWindow
         bool hasModel2 = !string.IsNullOrWhiteSpace(srcFile2);   // a merge is real geometry work: two static hulls may need no spinner at all
         bool fastModel2 = FastPath && hasModel2;
         bool wantBright = Mathf.Abs(model1Bright - 1f) > 0.005f || (hasModel2 && Mathf.Abs(model2Bright - 1f) > 0.005f);   // PR #34 review P4: the documented standalone brightness must satisfy the gate
-        bool wantFlagFold = flagFoldOn && list.Any(x => x.role == Role.Flag);   // the flag fold needs the generated Flag bone + Furl clip
+        bool wantFlagFold = flagFoldOn && list.Any(x => IsFlag(x.role));   // the flag fold needs the generated Flag bone + Furl clip
         bool fastFlagFold = FastPath && wantFlagFold;
         // A ROLE THAT IS RIG WORK ON ITS OWN (2026-12-12, a ship with only its sails marked could not Generate): a marked
         // Sail, Flag, Rudder, Trail, Turret or Gun part makes the mesh path author a bone, a clip or a doubled mesh from
@@ -2417,15 +2423,21 @@ public class VehicleLabWindow : EditorWindow
         if (!FastPath)
         {
             int N(Role r) => vlist.Count(p => p.role == r);
-            int nSail = N(Role.Sail), nRigging = N(Role.Rigging), nFlag = N(Role.Flag), nRudder = N(Role.Rudder), nTrail = N(Role.Trail), nOar = N(Role.Oar);
+            int nSail = N(Role.Sail), nRigging = N(Role.Rigging), nFlag = N(Role.Flag), nBanner = N(Role.Banner), nRudder = N(Role.Rudder), nTrail = N(Role.Trail), nOar = N(Role.Oar);
             int nGun = N(Role.Gun) + N(Role.Muzzle) + N(Role.Cradle), nTwoSided = TwoSidedParts(vlist).Count();
             if (nSail > 0)
                 report.Add(($"• {nSail} sail part(s) on the Sail bone{(sailFoldIdle ? " and SailF1..F3 fold chain" : "")}, every face two-sided. The Furl clip " +
                     (sailFoldIdle ? $"curls the canvas up to the yard over {Mathf.Max(1, sailFoldFrames)} frame(s)." : "flips the canvas below the keel (the idle stance, not an animation to play).") +
                     (nRigging > 0 ? $" {nRigging} rigging part(s) ride the Sail bone." : ""), null));
-            if (nFlag > 0)
-                report.Add(($"• {nFlag} flag part(s) on one Flag bone, every face two-sided: " +
-                    (flagFoldOn ? $"folds {flagFoldDeg:0.#}° at the top hinge over {flagFoldFrames} frame(s) in the Furl clip." : "flies at idle, struck below the keel while moving."), null));
+            if (nFlag + nBanner > 0)
+            {
+                var cloth = new List<string>();
+                if (nFlag > 0) cloth.Add($"{nFlag} flag part(s) on the Flag bone");
+                if (nBanner > 0) cloth.Add($"{nBanner} banner part(s) on the Banner bone under Flag");
+                report.Add(($"• {string.Join(" and ", cloth)}, every face two-sided. " +
+                    (flagFoldOn ? $"Fold {flagFoldDeg:0.#}° at the top hinge over {flagFoldFrames} frame(s) in the Furl clip." :
+                                  "Fly at idle and strike below the keel while moving."), null));
+            }
             if (nRudder > 0) report.Add(($"• {nRudder} rudder part(s), every face two-sided.", null));
             if (nTrail > 0)
                 report.Add(($"• {nTrail} trail part(s), each on its own bone. " +
@@ -3383,6 +3395,9 @@ public class VehicleLabWindow : EditorWindow
         // SECONDARY WHEEL (2026-12-06): wheels the tread never wraps. The file is always written, the tag sent only when a part is marked (VehicleRigArgs.secWheelsMarked).
         string secWheelsFile = Path.Combine(projRoot, prevDir, baseName + "_secwheels.txt").Replace('\\', '/');
         File.WriteAllLines(secWheelsFile, src.Where(p => p.role == Role.SecondaryWheel).Select(p => p.name).ToArray());
+        // BANNER (2026-12-15): the flags on the Banner bone. The file is always written, the tag sent only when a part is marked (VehicleRigArgs.bannersMarked).
+        string bannersFile = Path.Combine(projRoot, prevDir, baseName + "_banners.txt").Replace('\\', '/');
+        File.WriteAllLines(bannersFile, src.Where(p => p.role == Role.Banner).Select(p => p.name).ToArray());
         // TWO-SIDED (2026-11-14): the ROLE's list, always written and read back as the role of a part; the twosided= tag names the next file.
         string twoSidedFile = Path.Combine(projRoot, prevDir, baseName + "_twosided.txt").Replace('\\', '/');
         File.WriteAllLines(twoSidedFile, src.Where(p => p.role == Role.TwoSided).Select(p => p.name).ToArray());
@@ -3411,7 +3426,7 @@ public class VehicleLabWindow : EditorWindow
             { "wheels", wheelsFile }, { "turrets", turretsFile }, { "ignore", ignoreFile }, { "tracks", tracksFile }, { "guns", gunsFile }, { "rotors", rotorsFile },
             { "tailrotors", tailrotorsFile }, { "trails", trailsFile }, { "muzzles", muzzlesFile }, { "cradles", cradlesFile }, { "oars", oarsFile }, { "sails", sailsFile },
             { "rigging", riggingFile }, { "structure", structureFile }, { "bodies", bodiesFile }, { "flags", flagsFile }, { "rudders", ruddersFile }, { "preserve", preserveFile },
-            { "flip", flipFile }, { "detail", detailFile }, { "default", defaultFile }, { "shroud", shroudFile }, { "window", windowFile }, { "railing", railingFile }, { "twosided", twoSidedFile }, { "chain", chainFile }, { "deck", deckFile }, { "secondaries", secondariesFile }, { "secwheels", secWheelsFile },
+            { "flip", flipFile }, { "detail", detailFile }, { "default", defaultFile }, { "shroud", shroudFile }, { "window", windowFile }, { "railing", railingFile }, { "twosided", twoSidedFile }, { "chain", chainFile }, { "deck", deckFile }, { "secondaries", secondariesFile }, { "secwheels", secWheelsFile }, { "banners", bannersFile },
         }, PartTxFile(projRoot, prevDir, baseName), twoSidedPartsFile);
         rigArgs.twoSidedUnmarkedFile = unmarkedTwoSided.Length > 0 ? twoSidedUnmarkedFile : null;
         lastRigArgLine = VehicleRigArgLine.RigArgLine(rigArgs);
@@ -3594,6 +3609,7 @@ public class VehicleLabWindow : EditorWindow
         wheelReducePct = wheelReducePct, flipReducePct = flipReducePct, preserveReducePct = preserveReducePct, detailReducePct = detailReducePct, shroudReducePct = shroudReducePct, turretReducePct = turretReducePct, gunReducePct = gunReducePct,
         twoSidedFile = twoSidedFile, chainMarked = ActiveParts.Any(p => p.role == Role.Chain), deckMarked = ActiveParts.Any(p => p.role == Role.Deck), secondariesMarked = ActiveParts.Any(p => p.role == Role.Secondaries),
         secWheelsMarked = ActiveParts.Any(p => p.role == Role.SecondaryWheel),
+        bannersMarked = ActiveParts.Any(p => p.role == Role.Banner),
         windowReducePct = windowReducePct, railingReducePct = railingReducePct, chainReducePct = chainReducePct, deckReducePct = deckReducePct, secondariesReducePct = secondariesReducePct, defaultReducePct = defaultReducePct, sailFoldIdle = sailFoldIdle, sailFoldFrames = sailFoldFrames, sailFoldAngleDeg = sailFoldAngleDeg, sailFoldReverse = sailFoldReverse, sailFoldSag = sailFoldSag,
         flagFoldOn = flagFoldOn, flagFoldDeg = flagFoldDeg, flagFoldFrames = flagFoldFrames, srcFile2 = srcFile2, model2OffX = model2Off.x, model2OffY = model2Off.y, model2OffZ = model2Off.z,
         model2RotX = model2Rot.x, model2RotY = model2Rot.y, model2RotZ = model2Rot.z, model2ScaleX = model2Scale.x, model2ScaleY = model2Scale.y, model2ScaleZ = model2Scale.z,

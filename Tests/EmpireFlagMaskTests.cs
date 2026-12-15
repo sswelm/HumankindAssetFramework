@@ -33,6 +33,28 @@ namespace HumankindAssetFramework.Tests
         [InlineData(null, false)]
         public void OnlyTheRigsFlagBoneIsAFlagBone(string name, bool yes) => Assert.Equal(yes, M.IsFlagBone(name));
 
+        // A Banner bone triggers tint with the box clear, so only accept the raw name and prefixes the slimmer emits.
+        [Theory]
+        [InlineData("Banner", true)]
+        [InlineData("b013_Banner", true)]
+        [InlineData("A003_Banner", true)]
+        [InlineData("A005_b013_Banner", true)]
+        [InlineData("Tactical_Banner", false)]
+        [InlineData("b013_Tactical_Banner", false)]
+        [InlineData("b12_Banner", false)]
+        [InlineData("Bannerpole", false)]
+        [InlineData("MyBanner", false)]
+        [InlineData("banner", false)]
+        [InlineData("Flag", false)]
+        [InlineData("", false)]
+        [InlineData(null, false)]
+        public void OnlyTheRigsBannerBoneIsABannerBone(string name, bool yes)
+        {
+            Assert.Equal(yes, M.IsBannerBone(name));
+            Assert.Equal(yes, M.IsTintBone(name, flags: false));           // a banner always
+            Assert.Equal(yes || M.IsFlagBone(name), M.IsTintBone(name, flags: true));   // a flag under the box
+        }
+
         [Fact]
         public void AFlagQuadOnTexelBoundariesCoversExactlyItsTexels()
         {
@@ -263,7 +285,7 @@ namespace HumankindAssetFramework.Tests
             Assert.Contains("public int[] tintMask = new int[4];", registry);
 
             int resize = baker.IndexOf("atlas = ResizeAtlas(atlas, cfg.atlasMaxDim);", StringComparison.Ordinal);
-            int flag = baker.IndexOf("cfg.empireFlags && atlas != null ? EmpireFlagBake.Apply(fbxGo, atlas, name) : null;", StringComparison.Ordinal);
+            int flag = baker.IndexOf("Texture2D tintMask = atlas != null ? EmpireFlagBake.Apply(fbxGo, atlas, name, cfg.empireFlags) : null;", StringComparison.Ordinal);
             int finalize = baker.IndexOf("FinalizeAtlas(atlas, name);", StringComparison.Ordinal);
             Assert.True(resize >= 0 && flag > resize && finalize > flag, "the flag bake uses the final resolution before compression");
             Assert.Contains("\"_TintMask.asset\" };", baker);                             // swept with the other outputs: a re-bake with the box cleared leaves none

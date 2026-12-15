@@ -452,10 +452,12 @@ a version not followed after the window's own Save had no row until the plants w
 backup replaced by the second Save after a file with a wrong entry.
 
 **Flags in the owner's colour.** `bash tools/flag_tint_unity_drill.sh` runs the bake step (`EmpireFlagBake.Apply`) in a hidden
-temporary Unity editor: 20 checks on hand-built skinned meshes and atlases, through the mask's asset save and reload, with a
+temporary Unity editor: 23 checks on hand-built skinned meshes and atlases, through the mask's asset save and reload, with a
 face of absurd UVs that must not hang the bake. The manual drill restores recent projects when its launch accounts for the
 change. `Tests/ParseModelsTests.cs` covers `tintMask` on the object parser and verifies that fallback recovery preserves position
-and bake dates. The checks use synthetic assets and registry fixtures.
+and bake dates. The checks use synthetic assets and registry fixtures. Since 2026-12-15 three of the checks hold the Banner
+role: a `Banner` bone is found and masked with the box clear, a converted rig's `b013_Banner` too, and a `Flag` bone with the
+box clear leaves the atlas alone.
 
 **Flags on a static bake (2026-12-15).** `Tests/EmpireFlagGlbTests.cs` holds the marking of the Lab's Flag part in a `.glb`
 (`EmpireFlagGlb.Mark`): the flag's pieces on copies of their materials, the binary chunk byte for byte, the rest of the JSON
@@ -4213,6 +4215,10 @@ oar period repeats twice (round(2.5) is even). `fx_e2_stances` combines a revers
 flag with a different endpoint, and a wheel that evaluates Spin. `fx_e2_sail_strike`, `fx_e2_sail_curl`, `fx_e2_flag_flying`
 and `fx_e2_flag_fold` cover the separate stances and holds; `fx_e2_action_names` collides with both authored names;
 `fx_e2_clamps` post-edits blank frames, NaN curl and infinite sag; `fx_e2_missing` has no found sail/flag and creates no Furl.
+`fx_e2_banner_flying`, `fx_e2_banner_fold`, `fx_e2_banner_alone` and `fx_e2_banner_stances` (2026-12-15) hold the Banner role
+(`banners=`): a streamer marked Banner beside the flag part, in the flags' box and hinge, on the `Banner` bone under the `Flag`
+bone, a mesh of its own, doubled at export; struck, folded, with no flag at all, and beside a curled sail. Each also lists
+the flag part under Banner (it stays a flag) and a Banner name the scene has not (the flags' WARN).
 
 Furl exposes a signed-zero rule in original-pose write-back: a constant negative-zero Spin channel cannot overwrite the
 positive zero explicitly restored after authoring the stance. A nonzero evaluation followed by zero must still write that

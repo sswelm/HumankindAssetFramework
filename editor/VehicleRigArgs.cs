@@ -5,7 +5,7 @@
 // vehicle_rig.py on exactly the arguments a Generate runs it on. The Lab's gate rows hold the two fillings to the same
 // line on every saved recipe (VehicleLabWindow.GenerateHeadless), the unit tests hold the template to the script's
 // argv table (argv[1..75] positional, then the tagged merge2= bright= flagfold= defaultreduce= shroudreduce= gunreduce=
-// windowreduce= railingreduce= chainreduce= deckreduce= secondariesreduce= twosided= secwheels= treadmode= wheelcentre= wheelgroup= parttx= arguments, each quoted as one token).
+// windowreduce= railingreduce= chainreduce= deckreduce= secondariesreduce= twosided= secwheels= banners= treadmode= wheelcentre= wheelgroup= parttx= arguments, each quoted as one token).
 // twosided= names its OWN file (VehicleRigArgs.twoSidedFile): the Two-sided role's parts and those of every group whose box is checked.
 using System;
 using System.Collections.Generic;
@@ -68,6 +68,9 @@ public sealed class VehicleRigArgs
     /// <summary>A part is marked Secondary wheel (2026-12-06): the secwheels= tag (its names file) is sent only then, so a recipe
     /// without the role keeps its argument line. The script spins those parts as wheels and keeps them out of every tread.</summary>
     public bool secWheelsMarked;
+    /// <summary>A part is marked Banner (2026-12-15): the banners= tag (its names file) is sent only then, so a recipe
+    /// without the role keeps its argument line. The script treats those parts as flags and puts them on the Banner bone.</summary>
+    public bool bannersMarked;
     public float oarSweepDeg = 24f, oarDipDeg = 18f; public int oarFrames = 24; public float oarBladeRollDeg, oarLiftDeg, oarRakeDeg, oarPivotPct = 30f, oarLengthPct = 100f;
     public float riggingReducePct = 75f, structureReducePct = 50f, bodyReducePct, oarReducePct, sailReducePct, rudderReducePct, wheelReducePct, flipReducePct, preserveReducePct, detailReducePct, shroudReducePct, gunReducePct, turretReducePct, windowReducePct, railingReducePct, chainReducePct, deckReducePct, secondariesReducePct, defaultReducePct;
     public bool sailFoldIdle; public int sailFoldFrames = 12; public float sailFoldAngleDeg = 270f; public bool sailFoldReverse; public float sailFoldSag;
@@ -75,7 +78,7 @@ public sealed class VehicleRigArgs
     public string srcFile2 = ""; public float model2OffX, model2OffY, model2OffZ, model2RotX, model2RotY, model2RotZ, model2ScaleX = 1f, model2ScaleY = 1f, model2ScaleZ = 1f;
     public float model1Bright = 1f, model2Bright = 1f;
     /// <summary>The names files by role key: wheels, turrets, ignore, tracks, guns, rotors, tailrotors, trails, muzzles, cradles,
-    /// oars, sails, rigging, structure, bodies, flags, rudders, preserve, flip, detail, default, shroud, window, railing, twosided, chain, deck, secondaries, secwheels - the "@path"
+    /// oars, sails, rigging, structure, bodies, flags, rudders, preserve, flip, detail, default, shroud, window, railing, twosided, chain, deck, secondaries, secwheels, banners - the "@path"
     /// arguments. The window writes them under its preview folder, the jobs writer under the drill's work folder.</summary>
     public Dictionary<string, string> namesFiles = new Dictionary<string, string>(StringComparer.Ordinal);
     public string partTxFile;                           // the placement lines' file, or null when no part is placed
@@ -85,7 +88,7 @@ public static class VehicleRigArgLine
 {
     public static readonly string[] AxisOptions = { "AUTO", "X", "Y", "Z" };
     public static readonly string[] NamesRoles = { "wheels", "turrets", "ignore", "tracks", "guns", "rotors", "tailrotors", "trails", "muzzles", "cradles", "oars", "sails", "rigging",
-                                                   "structure", "bodies", "flags", "rudders", "preserve", "flip", "detail", "default", "shroud", "window", "railing", "twosided", "chain", "deck", "secondaries", "secwheels" };
+                                                   "structure", "bodies", "flags", "rudders", "preserve", "flip", "detail", "default", "shroud", "window", "railing", "twosided", "chain", "deck", "secondaries", "secwheels", "banners" };
 
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
     static string F1(float v) => v.ToString("0.#", Inv);
@@ -135,6 +138,7 @@ public static class VehicleRigArgLine
         if (a.twoSidedFile != null) Q("twosided=@" + a.twoSidedFile);   // only when a part is two-sided, by its role or by its group's box: every other recipe keeps its line (2026-11-14; the groups 2026-12-03)
         if (a.twoSidedFile != null && a.twoSidedUnmarkedFile != null) Q("twosidedunmarked=@" + a.twoSidedUnmarkedFile);
         if (a.secWheelsMarked) Q("secwheels=" + Names(a, "secwheels"));   // only when a part is marked Secondary wheel (2026-12-06): every other recipe keeps its line
+        if (a.bannersMarked) Q("banners=" + Names(a, "banners"));   // only when a part is marked Banner (2026-12-15): every other recipe keeps its line
         if (a.treadMode == 1 && !a.tracksStatic && a.spinEnabled) Q("treadmode=links");   // absent = the conveyor, as every recipe before 2026-11-10
         if (a.treadMode == 1 && a.treadFollowWheels && !a.tracksStatic && a.spinEnabled) Q("treadpace=wheels");   // absent = the speed dial, as every recipe before 2026-12-07; rigid links only
         if (a.wheelCentre == 1 && !a.fast) Q("wheelcentre=area");   // absent = the box centre, as every recipe before 2026-11-23; never on the fast path, which places no wheel bone
@@ -181,13 +185,13 @@ public static class VehicleRigArgLine
 
     /// <summary>Body 0, Wheel 1, Turret 2, Ignore 3, Default 4, Edgecase 5, Caterpillar 6, Gun 7, Rotor 8, TailRotor 9, Trail 10, Muzzle 11,
     /// Cradle 12, Oar 13, Sail 14, Rigging 15, Structure 16, Flag 17, Rudder 18, Preserve 19, Flip 20, Detail 21, Shroud 22, Window 23, Railing 24,
-    /// TwoSided 25, Chain 26, Deck 27, Secondaries 28, SecondaryWheel 29
+    /// TwoSided 25, Chain 26, Deck 27, Secondaries 28, SecondaryWheel 29, Banner 30
     /// - the window's Role enum, whose ints the saved recipes hold.</summary>
     public static readonly Dictionary<string, int> RoleOfNamesFile = new Dictionary<string, int>(StringComparer.Ordinal)
     {
         { "wheels", 1 }, { "turrets", 2 }, { "ignore", 3 }, { "tracks", 6 }, { "guns", 7 }, { "rotors", 8 }, { "tailrotors", 9 }, { "trails", 10 }, { "muzzles", 11 },
         { "cradles", 12 }, { "oars", 13 }, { "sails", 14 }, { "rigging", 15 }, { "structure", 16 }, { "bodies", 0 }, { "flags", 17 }, { "rudders", 18 },
-        { "preserve", 19 }, { "flip", 20 }, { "detail", 21 }, { "default", 4 }, { "shroud", 22 }, { "window", 23 }, { "railing", 24 }, { "twosided", 25 }, { "chain", 26 }, { "deck", 27 }, { "secondaries", 28 }, { "secwheels", 29 },
+        { "preserve", 19 }, { "flip", 20 }, { "detail", 21 }, { "default", 4 }, { "shroud", 22 }, { "window", 23 }, { "railing", 24 }, { "twosided", 25 }, { "chain", 26 }, { "deck", 27 }, { "secondaries", 28 }, { "secwheels", 29 }, { "banners", 30 },
     };
 
     /// <summary>TWO-SIDED AS A PROPERTY OF A GROUP (2026-12-03, user: "right now 2 sided is a separate group but I would like
@@ -220,11 +224,11 @@ public static class VehicleRigArgLine
     /// generate rig yet I have marked something as sail so it should become available"). The Lab's Generate gate asked for
     /// a spinner, an oar, wave rock, geometry work or a sail WITH the fold box, and refused a plain marked sail - whose
     /// mark alone makes the rig author the Sail bone, the doubled canvas and the Furl stance. Each role here is one the
-    /// mesh path builds something for from the mark alone (vehicle_rig.py): Sail and Flag a bone and the Furl clip, Rudder
+    /// mesh path builds something for from the mark alone (vehicle_rig.py): Sail, Flag and Banner a bone and the Furl clip, Rudder
     /// a doubled mesh, Trail a bone (and the Deploy clip at a spread above 0), Turret a bone, Gun / Muzzle / Cradle the one Gun bone.
     /// Caterpillar is NOT here: a tread without a wheel was not looked at. Mesh path only: the source-skeleton fast path
     /// spins the source's wheel bones and builds none of these.</summary>
-    public static readonly string[] RigWorkNamesFiles = { "sails", "flags", "rudders", "trails", "turrets", "guns", "muzzles", "cradles" };
+    public static readonly string[] RigWorkNamesFiles = { "sails", "flags", "banners", "rudders", "trails", "turrets", "guns", "muzzles", "cradles" };
     public static bool IsRigWorkAlone(int role, bool fastPath)
         => !fastPath && RigWorkNamesFiles.Any(n => RoleOfNamesFile[n] == role);
 
@@ -301,6 +305,7 @@ public static class VehicleRigArgLine
         a.deckMarked = r.ActiveParts.Any(p => p.role == RoleOfNamesFile["deck"]);
         a.secondariesMarked = r.ActiveParts.Any(p => p.role == RoleOfNamesFile["secondaries"]);
         a.secWheelsMarked = r.ActiveParts.Any(p => p.role == RoleOfNamesFile["secwheels"]);
+        a.bannersMarked = r.ActiveParts.Any(p => p.role == RoleOfNamesFile["banners"]);
         return r;
     }
 

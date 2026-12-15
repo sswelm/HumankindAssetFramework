@@ -29,43 +29,109 @@ public static class EmpireFlagGlb
 {
     /// <summary>What a flag material's name starts with in the marked file.</summary>
     public const string Marker = "HAFFlag_";
+    /// <summary>What a banner material's name starts with in the marked file (the parts on the Banner bone, 2026-12-15).</summary>
+    public const string BannerMarker = "HAFBanner_";
 
     public sealed class Marked
     {
         /// <summary>The file with the flag's faces on materials of their own, or null: nothing was marked.</summary>
         public byte[] Glb;
-        /// <summary>Pieces (glTF primitives) and faces moved to a marked material.</summary>
+        /// <summary>Pieces (glTF primitives) and faces moved to a marked material: the flags' and the banners' together.</summary>
         public int Pieces, Faces;
-        /// <summary>The marked materials' names, in the order they were appended.</summary>
+        /// <summary>Of those, the pieces and faces that ride the Banner bone.</summary>
+        public int BannerPieces, BannerFaces;
+        /// <summary>The marked FLAG materials' names, in the order they were appended.</summary>
         public readonly List<string> Materials = new List<string>();
-        /// <summary>The material indices assigned by this marking pass.</summary>
+        /// <summary>The FLAG material indices assigned by this marking pass.</summary>
         public readonly List<int> MaterialIndices = new List<int>();
-        /// <summary>What carries a Flag bone and was left as it is, and why.</summary>
+        /// <summary>The marked BANNER materials' names and indices, in the order they were appended.</summary>
+        public readonly List<string> BannerMaterials = new List<string>();
+        public readonly List<int> BannerMaterialIndices = new List<int>();
+        /// <summary>What carries a Flag or Banner bone and was left as it is, and why.</summary>
         public readonly List<string> Notes = new List<string>();
-        /// <summary>True when the file has a joint the Lab would name Flag.</summary>
-        public bool HasFlagBone;
+        /// <summary>True when the file has a joint the Lab would name Flag / Banner.</summary>
+        public bool HasFlagBone, HasBannerBone;
     }
 
     /// <summary>
     /// True for the name the converter gives a marked material: "mat" + its index + "_" + the marker ("mat61_HAFFlag_Cloth").
     /// The index must also come from the marking pass that produced the extraction.
     /// </summary>
-    public static bool IsFlagMaterial(string name, ISet<int> markedMaterials)
+    public static bool IsFlagMaterial(string name, ISet<int> markedMaterials) => IsMarkedMaterial(name, Marker, markedMaterials);
+
+    /// <summary>The same for a banner material: "mat62_HAFBanner_Cloth", its index one the marking pass gave a banner.</summary>
+    public static bool IsBannerMaterial(string name, ISet<int> markedBanners) => IsMarkedMaterial(name, BannerMarker, markedBanners);
+
+    static bool IsMarkedMaterial(string name, string marker, ISet<int> markedMaterials)
     {
         if (name == null || !name.StartsWith("mat", StringComparison.Ordinal)) return false;
         int i = 3;
         while (i < name.Length && name[i] >= '0' && name[i] <= '9') i++;
         return i > 3 && i < name.Length && name[i] == '_' &&
-               string.CompareOrdinal(name, i + 1, Marker, 0, Marker.Length) == 0 &&
+               string.CompareOrdinal(name, i + 1, marker, 0, marker.Length) == 0 &&
                int.TryParse(name.Substring(3, i - 3), NumberStyles.None, CultureInfo.InvariantCulture, out int index) &&
                markedMaterials.Contains(index);
     }
 
     /// <summary>
-    /// Moves every piece whose faces ALL ride a Flag bone to a marked copy of its material. Throws what the reader throws
-    /// for a file it does not read (InvalidDataException, by name).
+    /// True when the .glb at `path` names a Banner joint - read from the file's JSON chunk alone, so the static bake can ask
+    /// before it extracts. False for any file this cannot read (another format, a damaged file): the bake then goes on as
+    /// it would without a banner, and a real fault of the file is the extraction's to report.
     /// </summary>
-    public static Marked Mark(byte[] glb)
+    public static bool NamesBannerJoint(string path)
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(path) || !path.EndsWith(".glb", StringComparison.OrdinalIgnoreCase) || !File.Exists(path)) return false;
+            byte[] json;
+            using (var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                var head = new byte[20];
+                if (ReadFully(file, head, 20) != 20 || GetUInt(head, 0) != 0x46546C67u ||
+                    GetUInt(head, 4) != 2u || GetUInt(head, 16) != 0x4E4F534Au) return false;
+                uint length = GetUInt(head, 12);
+                if (length > int.MaxValue || 20L + length > file.Length) return false;
+                json = new byte[(int)length];
+                if (ReadFully(file, json, json.Length) != json.Length) return false;
+            }
+            var root = GlbReader.ParseObject(Encoding.UTF8.GetString(json));
+            var nodes = root["nodes"] as JArray;
+            if (!(root["skins"] is JArray skins) || nodes == null) return false;
+            foreach (var skin in skins)
+            {
+                if (!(skin is JObject definition) || !(definition["joints"] is JArray joints)) continue;
+                foreach (var joint in joints)
+                {
+                    if (joint.Type != JTokenType.Integer ||
+                        !int.TryParse(joint.ToString(Formatting.None), NumberStyles.None, CultureInfo.InvariantCulture, out int n) ||
+                        n >= nodes.Count) continue;
+                    var name = (nodes[n] as JObject)?["name"];
+                    if (name != null && name.Type == JTokenType.String && EmpireFlagMask.IsBannerBone((string)name)) return true;
+                }
+            }
+            return false;
+        }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is InvalidDataException || e is JsonException || e is FormatException || e is ArgumentException)
+        { return false; }
+    }
+
+    static int ReadFully(Stream stream, byte[] buffer, int count)
+    {
+        int done = 0;
+        while (done < count) { int got = stream.Read(buffer, done, count - done); if (got <= 0) break; done += got; }
+        return done;
+    }
+
+    static uint GetUInt(byte[] b, int at) => (uint)(b[at] | b[at + 1] << 8 | b[at + 2] << 16 | b[at + 3] << 24);
+
+    /// <summary>
+    /// Moves every piece whose faces ALL ride a Banner bone to a copy of its material marked as a banner's, and - when
+    /// `flags`, the Factory's box - every piece whose faces ALL ride a Flag bone to a copy marked as a flag's. With the
+    /// box clear a flag piece is left on its own material: a marked copy of a textured material takes a second atlas
+    /// cell, which only a tint is worth. Throws what the reader throws for a file it does not read
+    /// (InvalidDataException, by name).
+    /// </summary>
+    public static Marked Mark(byte[] glb, bool flags = true)
     {
         var result = new Marked();
         var model = GlbReader.Read(glb);
@@ -74,6 +140,7 @@ public static class EmpireFlagGlb
         foreach (var node in model.Nodes) if (node.Mesh >= 0 && node.Mesh < users.Length) users[node.Mesh]++;
 
         var pieces = new List<KeyValuePair<int, int>>();   // mesh, primitive
+        var bannerPiece = new List<bool>();                 // beside `pieces`: the piece rides the Banner bone
         var taken = new HashSet<long>();
         foreach (var node in model.Nodes)
         {
@@ -81,33 +148,44 @@ public static class EmpireFlagGlb
             var joints = model.Skins[node.Skin].Joints;
             if (joints == null) continue;
             var flagJoint = new bool[joints.Length];
+            var bannerJoint = new bool[joints.Length];
             bool any = false;
             for (int j = 0; j < joints.Length; j++)
             {
                 int n = joints[j];
-                flagJoint[j] = n >= 0 && n < model.Nodes.Count && EmpireFlagMask.IsFlagBone(model.Nodes[n].Name);
-                any |= flagJoint[j];
+                string jointName = n >= 0 && n < model.Nodes.Count ? model.Nodes[n].Name : null;
+                flagJoint[j] = EmpireFlagMask.IsFlagBone(jointName);
+                bannerJoint[j] = EmpireFlagMask.IsBannerBone(jointName);
+                result.HasFlagBone |= flagJoint[j]; result.HasBannerBone |= bannerJoint[j];
+                any |= flagJoint[j] || bannerJoint[j];
             }
             if (!any) continue;
-            result.HasFlagBone = true;
 
             var mesh = model.Meshes[node.Mesh];
             for (int pi = 0; pi < mesh.Primitives.Count; pi++)
             {
                 var p = mesh.Primitives[pi];
                 if (!p.Skinned) continue;
-                var onFlag = new sbyte[p.VertexCount];   // 0 = not asked yet, 1 = on the Flag bone, -1 = not
-                int faces = 0, flagFaces = 0;
+                var onFlag = new sbyte[p.VertexCount];     // 0 = not asked yet, 1 = on the Flag bone, -1 = not
+                var onBanner = new sbyte[p.VertexCount];   // the same for the Banner bone
+                int faces = 0, flagFaces = 0, bannerFaces = 0;
                 foreach (var t in p.Triangles())
                 {
                     faces++;
                     if (OnFlag(p, flagJoint, onFlag, t.a) && OnFlag(p, flagJoint, onFlag, t.b) && OnFlag(p, flagJoint, onFlag, t.c)) flagFaces++;
+                    else if (OnFlag(p, bannerJoint, onBanner, t.a) && OnFlag(p, bannerJoint, onBanner, t.b) && OnFlag(p, bannerJoint, onBanner, t.c)) bannerFaces++;
                 }
-                if (flagFaces == 0) continue;
+                if (!flags) flagFaces = 0;   // the box is clear: a flag's faces are not this pass's
+                if (flagFaces == 0 && bannerFaces == 0) continue;
                 string where = $"part '{node.Name}' piece {pi}";
-                if (flagFaces < faces)
+                bool banner = bannerFaces == faces;
+                if (!banner && flagFaces < faces)
                 {
-                    result.Notes.Add($"{where}: {flagFaces} of {faces} face(s) ride the Flag bone. A piece is tinted only when all of its faces do, so it is left as it is");
+                    result.Notes.Add(bannerFaces == 0
+                        ? $"{where}: {flagFaces} of {faces} face(s) ride the Flag bone. A piece is tinted only when all of its faces do, so it is left as it is"
+                        : flagFaces == 0
+                            ? $"{where}: {bannerFaces} of {faces} face(s) ride the Banner bone. A piece is tinted only when all of its faces do, so it is left as it is"
+                            : $"{where}: {flagFaces} face(s) ride the Flag bone and {bannerFaces} the Banner bone, of {faces}. A piece is a flag's or a banner's only as a whole, so it is left as it is");
                     continue;
                 }
                 if (users[node.Mesh] > 1)
@@ -116,9 +194,10 @@ public static class EmpireFlagGlb
                     continue;
                 }
                 if (!taken.Add(((long)node.Mesh << 32) | (uint)pi)) continue;
-                pieces.Add(new KeyValuePair<int, int>(node.Mesh, pi));
+                pieces.Add(new KeyValuePair<int, int>(node.Mesh, pi)); bannerPiece.Add(banner);
                 result.Pieces++;
                 result.Faces += faces;
+                if (banner) { result.BannerPieces++; result.BannerFaces += faces; }
             }
         }
         if (pieces.Count == 0) return result;
@@ -130,25 +209,27 @@ public static class EmpireFlagGlb
         if (meshes == null || meshes.Count != model.Meshes.Count) throw new InvalidDataException("the flag marking read a different mesh list than the reader did");
         var materials = root["materials"] as JArray;
         if (materials == null) { materials = new JArray(); root["materials"] = materials; }
-        var copyOf = new Dictionary<int, int>();
-        foreach (var piece in pieces)
+        var copyOf = new Dictionary<long, int>();   // (source material, flag or banner) -> its marked copy
+        for (int at = 0; at < pieces.Count; at++)
         {
+            var piece = pieces[at]; bool banner = bannerPiece[at];
             var primitives = meshes[piece.Key]["primitives"] as JArray;
             if (primitives == null || primitives.Count != model.Meshes[piece.Key].Primitives.Count)
                 throw new InvalidDataException("the flag marking read a different piece list than the reader did");
             var primitive = (JObject)primitives[piece.Value];
             int source = model.Meshes[piece.Key].Primitives[piece.Value].Material;
             if (source >= materials.Count) throw new InvalidDataException($"a flag piece names material {source}, the file has {materials.Count}");
-            if (!copyOf.TryGetValue(source, out int copy))
+            long key = ((long)source << 1) | (banner ? 1L : 0L);
+            if (!copyOf.TryGetValue(key, out int copy))
             {
                 var made = source >= 0 ? (JObject)materials[source].DeepClone() : new JObject();
-                string name = Marker + (source >= 0 ? (string)made["name"] ?? "" : "default");
+                string name = (banner ? BannerMarker : Marker) + (source >= 0 ? (string)made["name"] ?? "" : "default");
                 made["name"] = name;
                 materials.Add(made);
                 copy = materials.Count - 1;
-                copyOf[source] = copy;
-                result.Materials.Add(name);
-                result.MaterialIndices.Add(copy);
+                copyOf[key] = copy;
+                (banner ? result.BannerMaterials : result.Materials).Add(name);
+                (banner ? result.BannerMaterialIndices : result.MaterialIndices).Add(copy);
             }
             primitive["material"] = copy;
         }

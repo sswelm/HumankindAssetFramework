@@ -20,6 +20,27 @@ public static class EmpireFlagMask
     public static bool IsFlagBone(string name) =>
         name != null && (name == "Flag" || name.EndsWith("_Flag", StringComparison.Ordinal));
 
+    /// <summary>The Banner bone the rig makes for the parts marked Banner (2026-12-15), a child of the Flag bone: "Banner", or
+    /// "b012_Banner" after the rig is converted. A banner is a flag to the rig; the bake tells the two apart by this bone:
+    /// a banner ALWAYS takes the owner's first colour, a flag only under the Factory's "Flags in the owner's colour".</summary>
+    public static bool IsBannerBone(string name)
+    {
+        if (name == "Banner") return true;
+        if (name == null || !name.EndsWith("_Banner", StringComparison.Ordinal)) return false;
+        int at = 0, end = name.Length - "Banner".Length;
+        while (at < end)
+        {
+            if (name[at] != 'b' && name[at] != 'A') return false;
+            int digits = ++at;
+            while (at < end && name[at] >= '0' && name[at] <= '9') at++;
+            if (at - digits < 3 || at == end || name[at++] != '_') return false;
+        }
+        return true;
+    }
+
+    /// <summary>A bone whose faces this bake tints: the Banner bone always, the Flag bone when `flags` (the Factory's box).</summary>
+    public static bool IsTintBone(string name, bool flags) => IsBannerBone(name) || (flags && IsFlagBone(name));
+
     /// <summary>Coverage bit: a face whose three vertices are all on the Flag bone touches this texel.</summary>
     public const byte Flag = 1;
     /// <summary>Coverage bit: any other face touches this texel.</summary>

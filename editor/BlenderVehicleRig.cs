@@ -23,6 +23,7 @@ public static partial class BlenderVehicleRig
     /// error there, which is not modelled for this tag.</summary>
     public const string TwoSidedLeave = "the Two-sided role (twosided=): a names file that cannot be read";
     public const string SecWheelsLeave = "the Secondary wheel role (secwheels=): a names file that cannot be read";
+    public const string BannersLeave = "the Banner role (banners=): a names file that cannot be read";
     public sealed class Args
     {
         public string Mode = "rig", Input = "", OutGlb = "", PreviewFbx = "";
@@ -271,6 +272,21 @@ public static partial class BlenderVehicleRig
                     if (seen.Add(name)) { wheels.Add(name); a.Names["secwheels"].Add(name); }
             }
             catch (Exception e) when (NamesFileException(e)) { a.Unsupported = SecWheelsLeave; }
+        }
+        // banners=@<names file> (2026-12-15, the Banner role): `namelist(arg[8:])` when `arg[8:].strip()`, right after secwheels=;
+        // the names join the flags after them, once each (a name the Flag role lists stays a flag) - Stage3 puts them on the Banner bone
+        a.Names["banners"] = new List<string>();
+        string ban = argv.FirstOrDefault(x => x.StartsWith("banners=", StringComparison.Ordinal));
+        if (ban != null && PyNonBlank(ban.Substring(8)) && a.NamesDie == null && a.Unsupported == null && a.TagError == null)
+        {
+            try
+            {
+                var flags = a.Names["flags"];
+                var seen = new HashSet<string>(flags, StringComparer.Ordinal);
+                foreach (string name in NameList(ban.Substring(8)))
+                    if (seen.Add(name)) { flags.Add(name); a.Names["banners"].Add(name); }
+            }
+            catch (Exception e) when (NamesFileException(e)) { a.Unsupported = BannersLeave; }
         }
         foreach (var kv in a.Names)
         {

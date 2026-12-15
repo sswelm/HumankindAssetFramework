@@ -1114,6 +1114,26 @@ if _swarg is not None and _swarg[10:].strip():
         _seen_wheels.add(_n)
         wheel_names.append(_n)
         secwheel_names.append(_n)
+# BANNERS (tagged, 2026-12-15, user: "split up the flag group into flag and vaandel", then: "instead of vaandel, we
+# should call it Banner and it should always use the Team Primary Color"): the Flag role's second kind. A ship flies a
+# flag (the ensign at the stern) and banners (the streamers at the mastheads), and the bake treats the two differently -
+# a banner always takes the owner's first colour, a flag is to carry the nation's own flag. The rig makes no difference
+# between them: a banner is a flag in everything this script does (the flag box, the hinge, the fold or the strike, the
+# doubling at export), so its names join flag_names here. Told apart by the BONE alone: a banner part rides "Banner",
+# a child of the Flag bone that is never keyed - it moves as the Flag bone moves - and so becomes a mesh of its own
+# (Mesh_Banner) that the bake finds by its joint. The tag carries the names file and is sent only when a part is
+# marked, so an unmarked recipe's argument line is unchanged.
+#   banners=@<names file>
+_bnarg = next((a for a in argv if a.startswith("banners=")), None)
+banner_names = []
+if _bnarg is not None and _bnarg[8:].strip():
+    _seen_flags = set(flag_names)
+    for _n in namelist(_bnarg[8:]):   # a part already listed as Flag stays a flag
+        if _n in _seen_flags:
+            continue
+        _seen_flags.add(_n)
+        flag_names.append(_n)
+        banner_names.append(_n)
 # SAIL IDLE FOLD (argv[71], 2026-09-09, vanilla-parity request): "1" = at idle the canvas FOLDS at the yard
 # (visible bundled sail, like the vanilla triaconter's brailed-up cloth) instead of the 180-degree strike below
 # the keel. ROTATION-ONLY by construction: the canvas is band-skinned to a Sail->SailF1->SailF2 chain and the
@@ -2584,12 +2604,16 @@ if flip_by_name:
 
 # ---- FLAG bone: every marked flag welds to ONE bone so the banners can be struck as a unit (hidden underway) ----
 flag_found = []
+banner_found = []   # the flag parts that ride the Banner bone (banners=), a subset of flag_found
 if flag_names:
+    _banner_set = set(banner_names)
     for _gn in flag_names:
         _go = find_opt(_gn)
         if _go is None:
             print("VEHICLE WARN: flag part '%s' not found — skipped" % _gn); continue
         flag_found.append(_go.name); bone_of[_go.name] = "Flag"
+        if _gn in _banner_set:
+            banner_found.append(_go.name); bone_of[_go.name] = "Banner"
     if flag_found:
         _gcorners = [bpy.data.objects[_n].matrix_world @ Vector(_c) for _n in flag_found for _c in bpy.data.objects[_n].bound_box]
         _gmn = Vector((min(p.x for p in _gcorners), min(p.y for p in _gcorners), min(p.z for p in _gcorners)))
@@ -2611,6 +2635,13 @@ if flag_names:
               % (len(flag_found),
                  ("FOLDS %.0f deg at the top hinge over %d frame(s) (deployed at idle, folded underway)" % (flag_fold_deg, flag_fold_frames))
                  if flag_fold_on else "flies at anchor, struck below the keel through Spin (the opposite of sails)"))
+        if banner_found:
+            # the Banner bone: the Flag bone's own head and tail, its child, never keyed - a banner folds, strikes and
+            # flies with the flags; the bone only names its faces for the bake
+            _bebn = arm_data.edit_bones.new("Banner")
+            _bebn.head = _gebn.head.copy(); _bebn.tail = _gebn.tail.copy()
+            _bebn.parent = _gebn
+            print("VEHICLE BANNER: %d of them on the Banner bone, a child of the Flag bone — the same motion, a mesh of its own" % len(banner_found))
 
 # ---- OAR bones (galley rowing): one merged oar mesh -> one bone per physical oar ----
 # The marked oar parts (poles + blades, each mesh spanning BOTH banks) are split into individual oars by projecting
@@ -3768,7 +3799,7 @@ def _join_per_bone():
         # oars, like treads, are multi-bone-skinned — give each its OWN key so it is never merged into one bone.
         # RUDDERS keep their own mesh too: they skin to the body like Body parts, but the export doubling and the
         # inside-out exclusion need to find them after the join. (Flags need no key: bone_of routes them to the
-        # Flag bone, so they merge into Mesh_Flag on their own.)
+        # Flag bone, so they merge into Mesh_Flag on their own - and the banners to the Banner bone, into Mesh_Banner.)
         if o.name in oar_by_name:
             _k = "__oar__" + o.name
         elif o.name in rudder_by_name:
@@ -4728,7 +4759,7 @@ if fix_inside_out:
     _fall = [o for o in bpy.context.scene.objects if o.type == 'MESH' and o.data.polygons]
     _fxn = 0; _fxkept = 0
     for _fo in _fall:
-        if any(g.name.startswith("Oar_") or g.name in ("Sail", "Flag") for g in _fo.vertex_groups) or _fo.name.startswith("Mesh___rud__") or _fo.name.startswith("Mesh___keep__") or _fo.name.startswith("Mesh___two__"):
+        if any(g.name.startswith("Oar_") or g.name in ("Sail", "Flag", "Banner") for g in _fo.vertex_groups) or _fo.name.startswith("Mesh___rud__") or _fo.name.startswith("Mesh___keep__") or _fo.name.startswith("Mesh___two__"):
             continue   # (Flip-marked meshes stay IN this pool — the marked reversal below composes with this pass as an XOR)
         _fb = bmesh.new(); _fb.from_mesh(_fo.data); _fb.normal_update()
         _fb.verts.ensure_lookup_table(); _fb.faces.ensure_lookup_table()
@@ -5210,7 +5241,7 @@ if _two_targets:
 _dtargets = ([o for o in _dall if not any(g.name.startswith("Oar_") for g in o.vertex_groups) and not o.name.startswith("Mesh___keep__") and not o.name.startswith("Mesh___two__")]
              if double_sided else
              [o for o in _dall
-              if (any(g.name in ("Sail", "Flag") for g in o.vertex_groups) or o.name.startswith("Mesh___rud__"))
+              if (any(g.name in ("Sail", "Flag", "Banner") for g in o.vertex_groups) or o.name.startswith("Mesh___rud__"))
               and not o.name.startswith("Mesh___rigsail__")])   # rigging rides the Sail BONE but stays SINGLE-sided (2026-09-08) — the vgroup test alone would double it with the canvas
 if _dtargets:
     # The inset is a fraction of the WHOLE model, not each part. A per-mesh dimension would give a tiny single-sided

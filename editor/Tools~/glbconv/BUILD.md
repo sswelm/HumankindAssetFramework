@@ -11,6 +11,9 @@ source. (A bare `.cs` must never sit anywhere Unity scans — `Assets/` — whic
 The Factory runs the built **`glbconv.exe`** here (`Tools/glbconv/`), self-contained single-file, so no .NET install
 is needed on the modder's machine.
 
+The static flag and banner bake uses the `materials` argument after grid `0` when the normal extraction produced
+no material table. This retains the OBJ's material group and albedo even if the marked cloth is the only material.
+
 ## Rebuild
 
 From the HumankindAssetFramework repo (the csproj carries the publish settings — single-file, self-contained,

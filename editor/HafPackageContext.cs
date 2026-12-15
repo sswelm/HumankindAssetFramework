@@ -106,15 +106,18 @@ internal static class HafPackageContext
         {
             string proj = Path.Combine(Directory.GetParent(Application.dataPath).FullName, "Tools", sub);
             if (File.Exists(proj) || Directory.Exists(proj)) return proj;
-            var info = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(HafPackageContext).Assembly);
-            if (info != null && !string.IsNullOrEmpty(info.resolvedPath))
-            {
-                string pkg = Path.Combine(info.resolvedPath, "Tools~", sub);
-                if (File.Exists(pkg) || Directory.Exists(pkg)) return pkg;
-            }
-            return proj;
+            return PackageToolPath(sub) ?? proj;
         }
         catch { return Path.Combine("Tools", sub); }
+    }
+
+    // For converter options that need the version shipped with this editor.
+    internal static string PackageToolPath(string sub)
+    {
+        var info = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(HafPackageContext).Assembly);
+        if (info == null || string.IsNullOrEmpty(info.resolvedPath)) return null;
+        string pkg = Path.Combine(info.resolvedPath, "Tools~", sub);
+        return File.Exists(pkg) || Directory.Exists(pkg) ? pkg : null;
     }
 
     // ---- PACK IDENTITY (2026-08-24, the same afternoon as everything else in this file) ----

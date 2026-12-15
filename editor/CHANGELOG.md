@@ -5,6 +5,12 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Vehicle Lab: a Banner role beside Flag** (2026-12-15). Mark a ship's streamers and pennants **Banner** and its
+  flag proper **Flag**. A banner always takes the colour of the empire that owns the unit, with the Model Factory's
+  **Flags in the owner's colour** box ticked or clear; the box now decides for the Flag parts alone, which keep
+  their own picture when it is clear. In the rig a banner behaves as a flag (same fold or strike, two-sided) on a
+  `Banner` bone under the `Flag` bone. Needs the package's `Tools~/vehicle_rig.py` on the Blender backend; an older
+  project copy is refused by name. Re-generate in the Vehicle Lab and re-bake to use it.
 - **Vehicle Lab Verify review fixes** (2026-12-12). Verify explains every disabled Generate, including unsupported
   source-skeleton options beside valid Wheel marks and a missing Output GLB. Source-bone rows cannot borrow a
   same-named mesh's triangle counts: the fast path shows the raw mesh totals and explains that Ignore and reduce

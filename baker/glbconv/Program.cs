@@ -8,7 +8,7 @@ using System.Text;
 using SharpGLTF.Schema2;
 
 // GLB/glTF -> OBJ converter with vertex-clustering decimation.
-// usage: <glb> <outdir> [basename] [grid] [zup]
+// usage: <glb> <outdir> [basename] [grid] [zup|materials]
 //   grid = cluster cells along the longest axis (higher = more detail/verts). Default 140.
 //   zup  = accepted for caller compatibility and IGNORED: since the 2026-09-12 single-convention rework the
 //          converter ALWAYS emits the baker's Z-up frame ((x,y,z) -> (x,-z,y), normals too — a +90° rotation
@@ -26,7 +26,8 @@ using SharpGLTF.Schema2;
 // MULTI-MATERIAL (faithful mode only): if the model uses >1 material, the OBJ is written with a `mtllib` + one
 // `usemtl` group per material, and a sibling `.mtl` wires each material to an albedo (its extracted BaseColor image,
 // or an 8x8 solid swatch from its baseColorFactor for flat-colour parts). The Unity importer then keeps per-material
-// submeshes so the baker's atlas packer can skin every part. Single-material / decimated models are UNCHANGED.
+// submeshes so the baker's atlas packer can skin every part. The materials option keeps that layout even for
+// one material, so the static baker can identify a model made entirely from one marked flag or banner material.
 class Program
 {
     static CultureInfo C = CultureInfo.InvariantCulture;
@@ -43,8 +44,11 @@ class Program
         int grid = 140;
         if (args.Length > 3 && !int.TryParse(args[3], NumberStyles.Integer, C, out grid))
         { Console.Error.WriteLine($"ERROR: grid must be an integer, got '{args[3]}' (usage: <glb> <outdir> [basename] [grid] [zup])"); return 2; }
-        if (args.Length > 4 && args[4] != "zup")
-        { Console.Error.WriteLine($"ERROR: unknown 5th argument '{args[4]}' (only literal 'zup' is accepted)"); return 2; }
+        bool keepMaterials = args.Length > 4 && args[4] == "materials";
+        if (args.Length > 4 && args[4] != "zup" && !keepMaterials)
+        { Console.Error.WriteLine($"ERROR: unknown 5th argument '{args[4]}' (expected 'zup' or 'materials')"); return 2; }
+        if (keepMaterials && grid > 0)
+        { Console.Error.WriteLine("ERROR: 'materials' requires grid 0"); return 2; }
         // "zup" is accepted for old callers but no longer gates anything — the Z-up conversion is ALWAYS applied
         // (single-convention rework 2026-09-12; see the header note).
         Directory.CreateDirectory(outDir);
@@ -227,7 +231,7 @@ class Program
         // Group by material only when faithful AND the model actually uses more than one. Single-material and decimated
         // models take the original single-group, no-.mtl path (byte-identical output to before this feature).
         var usedMats = faithful ? new HashSet<int>(outTriMat).OrderBy(x => x).ToList() : new List<int>();
-        bool groupByMat = faithful && usedMats.Count > 1;
+        bool groupByMat = faithful && (usedMats.Count > 1 || (keepMaterials && usedMats.Count == 1));
 
         // ---- 3) write OBJ ----
         var sb = new StringBuilder();
