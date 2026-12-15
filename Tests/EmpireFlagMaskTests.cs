@@ -88,15 +88,51 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal("00000000/00000000/11000011/11000011/00000000/00000000/00000000/00000000", Rows(across, 8, 8));
         }
 
-        [Fact]
-        public void AFlatSwatchFlagMarksTheOneTexelItSamples()
+        [Theory]
+        // every vertex pinned to one point (what the bake does for a flat-colour material): the texels a FILTERED sample
+        // at that point reads - two along an axis, one when the point is on a texel's centre
+        [InlineData(2.4, 4.8, "1,4 2,4 1,5 2,5")]     // between centres on both axes
+        [InlineData(2.5, 4.5, "2,4")]                 // on a texel's centre: that texel alone
+        [InlineData(4.0, 4.0, "3,3 4,3 3,4 4,4")]     // a swatch cell's centre is the corner four texels share
+        [InlineData(2.5, 4.0, "2,3 2,4")]
+        public void AFlatSwatchFlagMarksTheTexelsAFilteredSampleReads(double x, double y, string texels)
         {
-            // every vertex pinned to one point (what the bake does for a flat-colour material): the texel under it
             var cov = new byte[64];
-            var uv = new[] { 0.3f, 0.6f, 0.3f, 0.6f, 0.3f, 0.6f };
+            var uv = new[] { (float)(x / 8), (float)(y / 8), (float)(x / 8), (float)(y / 8), (float)(x / 8), (float)(y / 8) };
             M.Rasterize(uv, new[] { 0, 1, 2 }, new[] { true, true, true }, 8, 8, cov);
-            Assert.Equal(1, cov.Count(v => v != 0));
-            Assert.Equal(M.Flag, cov[2 + 4 * 8]);   // u 0.3 * 8 = 2.4, v 0.6 * 8 = 4.8
+            var marked = Enumerable.Range(0, 64).Where(i => cov[i] != 0).Select(i => (i % 8) + "," + (i / 8));
+            Assert.Equal(texels.Split(' ').OrderBy(t => t), marked.OrderBy(t => t));
+            Assert.All(cov, v => Assert.True(v == 0 || v == M.Flag));
+        }
+
+        [Theory]
+        [InlineData(10)]
+        [InlineData(11)]
+        public void AFlatSwatchFlagOfAnAnimatedBakeReadsAFullMaskAtItsPoint(int left)
+        {
+            // The animated bake's coverage is by FACE. A flat-colour flag's faces all sit on the centre of its 8 x 8 cell,
+            // and another flat-colour part sits on the centre of the next cell. Marking only the texel under the point
+            // gave a mask the sampler read at a quarter when the cell began on an even texel.
+            const int side = 64, cell = 8, bottom = 20;
+            var cov = new byte[side * side];
+            void Point(double px, double py, bool flag)
+            {
+                var uv = new[] { (float)(px / side), (float)(py / side), (float)(px / side), (float)(py / side), (float)(px / side), (float)(py / side) };
+                M.Rasterize(uv, new[] { 0, 1, 2 }, new[] { flag, flag, flag }, side, side, cov);
+            }
+            double fx = left + cell / 2.0, fy = bottom + cell / 2.0, ox = left + cell + 2 + cell / 2.0;
+            Point(fx, fy, true);
+            Point(ox, fy, false);
+            var mask = M.HalfMask(cov, side, side);
+            double Read(double x, double y)
+            {
+                double mx = x / 2 - 0.5, my = y / 2 - 0.5;
+                int x0 = (int)Math.Floor(mx), y0 = (int)Math.Floor(my); double ax = mx - x0, ay = my - y0;
+                double At(int ix, int iy) => mask[ix + iy * (side / 2)] / 255.0;
+                return (At(x0, y0) * (1 - ax) + At(x0 + 1, y0) * ax) * (1 - ay) + (At(x0, y0 + 1) * (1 - ax) + At(x0 + 1, y0 + 1) * ax) * ay;
+            }
+            Assert.Equal(1.0, Read(fx, fy));
+            Assert.Equal(0.0, Read(ox, fy));
         }
 
         [Fact]
@@ -242,6 +278,95 @@ namespace HumankindAssetFramework.Tests
             Assert.Contains("OurBindingsDrifted(mat, e.tex, e.flagMaskTex)", paint);       // the model's paint checks against ITS mask
             Assert.Contains("ExpectedColorMask(mat, e.flagMaskTex)", paint);
             Assert.Contains("ApplyTintBindings(mat, e.flagMaskTex);", paint);
+        }
+
+        // ---- the static bake: whole atlas cells (CellCoverage) ----
+
+        [Fact]
+        public void ACellIsItsMaterials_ThePaddingIsNobodys()
+        {
+            // 16 x 2: the flag's cell on texels 0..5, two texels of padding, another material on 8..15.
+            var cov = M.CellCoverage(new[] { 0f, 0f, 6 / 16f, 1f, 8 / 16f, 0f, 8 / 16f, 1f }, new[] { true, false }, 16, 2);
+            Assert.Equal("1111110022222222/1111110022222222", Rows(cov, 16, 2));
+        }
+
+        [Fact]
+        public void ACellOffTheTexelGrid_GivesTheFlagWholeTexelsOnly_AndAnotherPartEveryTexelItTouches()
+        {
+            // An atlas resized after packing: the flag's cell spans 2.5..5.5, the next one 5.5..8.5 (of 12 texels).
+            var cov = M.CellCoverage(new[] { 2.5f / 12, 0f, 3f / 12, 1f, 5.5f / 12, 0f, 3f / 12, 1f }, new[] { true, false }, 12, 1);
+            Assert.Equal("000112222000", Rows(cov, 12, 1));          // texel 2 is nobody's (the flag covers half of it); texel 5, half each, is the other part's
+        }
+
+        [Theory]
+        [InlineData(4096, 1234, 8)]
+        [InlineData(4096, 4088, 8)]       // the last cell of the row
+        [InlineData(2048, 1, 1021)]
+        [InlineData(8192, 8191, 1)]
+        public void APackedCellsFloatFractionIsItsWholeTexels(int side, int left, int width)
+        {
+            // The packer's rectangle is whole texels written as float fractions: neither edge may lose or gain a texel.
+            var cov = M.CellCoverage(new[] { left / (float)side, 0f, width / (float)side, 1f }, new[] { true }, side, 1);
+            Assert.Equal(width, cov.Count(c => c == M.Flag));
+            Assert.Equal(M.Flag, cov[left]);
+            Assert.Equal(M.Flag, cov[left + width - 1]);
+            var other = M.CellCoverage(new[] { left / (float)side, 0f, width / (float)side, 1f }, new[] { false }, side, 1);
+            Assert.Equal(width, other.Count(c => c == M.Other));
+        }
+
+        [Theory]
+        [InlineData(10)]      // the cell starts on an even texel
+        [InlineData(11)]      // and on an odd one: its edge blocks straddle the padding
+        public void AFlatColourFlagCellIsTintedWhole_AndItsNeighbourNotAtAll(int left)
+        {
+            // The frigate's case: the flag's material is a flat colour, so its cell is an 8 x 8 swatch and every flag vertex
+            // samples the cell's CENTRE. Another material's cell lies two texels of padding to each side.
+            const int side = 64, cell = 8, bottom = 20;
+            float F(int v) => v / (float)side;
+            var cells = new[] { F(left), F(bottom), F(cell), F(cell),
+                                F(left - 2 - cell), F(bottom), F(cell), F(cell),
+                                F(left + cell + 2), F(bottom), F(cell), F(cell) };
+            var cov = M.CellCoverage(cells, new[] { true, false, false }, side, side);
+            var mask = M.HalfMask(cov, side, side);
+
+            // a bilinear read of the half-size mask at an atlas position: the mask texels it blends with a weight above zero
+            bool AllOn(double x, double y, bool expected)
+            {
+                double mx = x / 2 - 0.5, my = y / 2 - 0.5;
+                int x0 = (int)Math.Floor(mx), y0 = (int)Math.Floor(my);
+                for (int dy = 0; dy <= (my > y0 ? 1 : 0); dy++)
+                    for (int dx = 0; dx <= (mx > x0 ? 1 : 0); dx++)
+                        if ((mask[x0 + dx + (y0 + dy) * (side / 2)] != 0) != expected) return false;
+                return true;
+            }
+            Assert.True(AllOn(left + cell / 2.0, bottom + cell / 2.0, true), "the cell's centre reads a full mask");
+            // From one texel inside its edge the cell reads a full mask. AT the edge it may read half: there the mask texel
+            // over the padding is also what the neighbour's edge reads, and the neighbour comes first.
+            for (double y = bottom + 1; y <= bottom + cell - 1; y += 0.25)
+                for (double x = left + 1; x <= left + cell - 1; x += 0.25)
+                    Assert.True(AllOn(x, y, true), $"flag cell position {x},{y} reads a full mask");
+            for (double y = bottom; y <= bottom + cell; y += 0.25)
+                for (double x = 0; x <= cell; x += 0.25)
+                {
+                    Assert.True(AllOn(left - 2 - cell + x, y, false), "the cell to the left reads no mask");
+                    Assert.True(AllOn(left + cell + 2 + x, y, false), "the cell to the right reads no mask");
+                }
+
+            // pale: the cell and ONE texel of the padding round it - the padding texel beside a neighbour stays as packed
+            var pale = M.PaleSet(cov, side, side, 1, out int flagOnly, out int shared);
+            Assert.Equal(cell * cell, flagOnly);
+            Assert.Equal(0, shared);
+            Assert.Equal((cell + 2) * (cell + 2) - 4, pale.Count(p => p));          // a ring of one, without its corners
+            Assert.True(pale[left - 1 + bottom * side] && !pale[left - 2 + bottom * side]);
+            Assert.True(pale[left + cell + bottom * side] && !pale[left + cell + 1 + bottom * side]);
+        }
+
+        [Fact]
+        public void CellCoverageRefusesListsThatDoNotMatch()
+        {
+            Assert.Throws<ArgumentException>(() => M.CellCoverage(new float[7], new bool[2], 8, 8));
+            Assert.Throws<ArgumentException>(() => M.CellCoverage(new float[8], new bool[2], 0, 8));
+            Assert.Throws<ArgumentNullException>(() => M.CellCoverage(null, new bool[2], 8, 8));
         }
 
         [Theory]

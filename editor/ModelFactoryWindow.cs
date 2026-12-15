@@ -1363,10 +1363,12 @@ public class ModelFactoryWindow : EditorWindow
             "One model serves every empire, so a national flag on it is wrong for most of them. Tick this and the parts marked " +
             "Flag in the Vehicle Lab take the first colour of the empire that owns the unit, in the game. The bake turns the " +
             "flag pale in the atlas (its folds and a faint trace of its picture stay) and writes a small mask texture; the " +
-            "preview here shows the pale flag, the colour comes in the game. Animated bakes only: it needs the rig's Flag bone. " +
-            "A flag that shares its texture area with other parts cannot be tinted alone; the bake log says so. The Flag role " +
-            "strikes its parts while the unit moves, so the colour shows on a unit at rest unless the Vehicle Lab's Fold mode " +
-            "(angle 0) keeps the flag up. Re-bake to apply."), cur.empireFlags);
+            "preview here shows the pale flag, the colour comes in the game. An animated bake reads the rig's Flag bone; a static " +
+            "bake reads the Flag part from the Vehicle Lab's .glb (Convert grid 0) and gives it an atlas cell of its own. The " +
+            "bake log says what it found, or why nothing is tinted. On an animated bake a flag that shares its texture area " +
+            "with other parts cannot be tinted alone, and the Flag role strikes its parts while the unit moves, so the colour " +
+            "shows on a unit at rest unless the Vehicle Lab's Fold mode (angle 0) keeps the flag up. A static bake has no rig: " +
+            "its flag is always up. Re-bake to apply."), cur.empireFlags);
         cur.bakeSurfaceDetail = EditorGUILayout.Toggle(new GUIContent("Bake surface detail",
             "Many models (most from Sketchfab) carry three maps besides their colour: ambient occlusion (dark in grooves and under " +
             "overlapping plates), a normal map (the relief of rivets, seams and plate edges) and a metal map. A viewer like Sketchfab " +
@@ -2169,7 +2171,7 @@ public class ModelFactoryWindow : EditorWindow
         d.bakedUtc = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture);   // the date belongs to the assets these guids name
         d.skel = ModelRegistry.ParseGuid(r.skeletonGuid);
         d.atlas = ModelRegistry.ParseGuid(r.atlasGuid);
-        d.tintMask = string.IsNullOrEmpty(r.tintMaskGuid) ? new int[4] : ModelRegistry.ParseGuid(r.tintMaskGuid);   // none: this bake tints no flag (box cleared, static bake, or no Flag bone)
+        d.tintMask = string.IsNullOrEmpty(r.tintMaskGuid) ? new int[4] : ModelRegistry.ParseGuid(r.tintMaskGuid);   // none: this bake tints no flag (box cleared, or no Flag part found)
         d.clip = cfg.animated ? ModelRegistry.ParseGuid(r.clipGuid) : new int[4];
         d.clipMove = sd ? ModelRegistry.ParseGuid(r.clipMoveGuid) : new int[4];
         d.clipAfter = Role(r.clipAfterGuid);
@@ -2348,7 +2350,7 @@ public class ModelFactoryWindow : EditorWindow
         cur.animStateDriven = false; cur.animClipMove = ""; cur.animClipAfter = ""; cur.animClipAttack = "";
         cur.animClipCombat = ""; cur.animClipPreMove = ""; cur.animClipIdle = ""; cur.animClipIdleAlt = ""; cur.animClipIdleAlt2 = "";
         cur.clip = new int[4]; cur.clipMove = new int[4]; cur.clipAfter = new int[4]; cur.clipAttack = new int[4];
-        cur.tintMask = new int[4];   // a static bake has no Flag bone, so no flag mask
+        cur.tintMask = new int[4];   // the animated bake's mask goes with its atlas; the static bake writes its own
         cur.clipCombat = new int[4]; cur.clipPreMove = new int[4]; cur.clipIdle = new int[4]; cur.clipIdleAlt = new int[4]; cur.clipIdleAlt2 = new int[4];
         // attackRepeats resets to 1, NOT 0 — 1 is the schema default and the validator's floor. Clearing it to 0
         // left a scar on the static->animated round trip: re-ticking Animated kept the 0 and every later bake

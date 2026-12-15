@@ -13,6 +13,9 @@ internal static class EmpireFlagBake
     }
 
     const int Gutter = 2;
+    // A packed cell has two texels of padding to the next cell: the flag takes the one on its side and leaves the
+    // other, which the neighbouring material's edge samples read.
+    const int CellGutter = 1;
 
     internal static Texture2D Apply(GameObject root, Texture2D atlas, string name)
     {
@@ -23,12 +26,33 @@ internal static class EmpireFlagBake
             Debug.LogWarning($"{log}: no vertex rides a Flag bone. Mark the flag as Flag in the Vehicle Lab and generate the rig again.");
             return null;
         }
+        return Bake((width, height) => Coverage(meshes, width, height), Gutter, atlas, name);
+    }
 
+    /// <summary>
+    /// The static bake: the flag is the atlas CELLS of the materials the extraction marked (EmpireFlagGlb), whole, since
+    /// no other part can sample a marked material's cell. `cells` are the packer's rectangles, one per material.
+    /// </summary>
+    internal static Texture2D ApplyCells(Rect[] cells, bool[] flagCell, Texture2D atlas, string name)
+    {
+        var numbers = new float[4 * cells.Length];
+        for (int i = 0; i < cells.Length; i++)
+        {
+            numbers[4 * i] = cells[i].x; numbers[4 * i + 1] = cells[i].y;
+            numbers[4 * i + 2] = cells[i].width; numbers[4 * i + 3] = cells[i].height;
+        }
+        return Bake((width, height) => EmpireFlagMask.CellCoverage(numbers, flagCell, width, height), CellGutter, atlas, name);
+    }
+
+    // `coverageAt` gives the Flag / Other raster at a size; the atlas is made pale and the mask built from it.
+    static Texture2D Bake(Func<int, int, byte[]> coverageAt, int gutter, Texture2D atlas, string name)
+    {
+        string log = $"[Factory] {name} flags in the owner's colour";
         int w = atlas.width, h = atlas.height;
-        var coverage = Coverage(meshes, w, h);
-        var pale = EmpireFlagMask.PaleSet(coverage, w, h, Gutter, out int flagOnly, out int shared);
+        var coverage = coverageAt(w, h);
+        var pale = EmpireFlagMask.PaleSet(coverage, w, h, gutter, out int flagOnly, out int shared);
         int mw = EmpireFlagMask.MaskSide(w), mh = EmpireFlagMask.MaskSide(h);
-        var maskCoverage = w == 2 * mw && h == 2 * mh ? coverage : Coverage(meshes, 2 * mw, 2 * mh);
+        var maskCoverage = w == 2 * mw && h == 2 * mh ? coverage : coverageAt(2 * mw, 2 * mh);
         var mask = EmpireFlagMask.HalfMask(maskCoverage, 2 * mw, 2 * mh);
         int masked = 0;
         foreach (byte value in mask) if (value != 0) masked++;

@@ -38,7 +38,7 @@ public struct BakeConfig
     public float   occlusionStrength, reliefStrength, sheenStrength; // 0..1 each (BakerRules.Occlude / ReliefFactor / Sheen); 0 = that part off
     public bool    opaqueAlbedo;     // the Factory's "Solid atlas (ignore texture alpha)": the atlas is opaque whatever alpha the source albedos carry (BakerRules.KeepsAlpha)
     public bool    keepBlack;        // MULTI-MATERIAL only: skip the near-black->grey remap so an intentionally black material (glossy canopy, dark cockpit) stays black. Default false = neutralize (hides UV dead-zones / packing gaps)
-    public bool    empireFlags;      // the Factory's "Flags in the owner's colour": ANIMATED bakes only. The faces on the rig's Flag bone are made pale in the atlas and named in <name>_TintMask.asset; the game then multiplies them by the owner's first colour (EmpireFlagBake.cs)
+    public bool    empireFlags;      // the Factory's "Flags in the owner's colour". The Vehicle Lab's Flag part is made pale in the atlas and named in <name>_TintMask.asset; the game then multiplies it by the owner's first colour. Animated: the faces on the rig's Flag bone (EmpireFlagBake.Apply). Static: the part is marked in the .glb before extraction and its atlas cells are the flag (EmpireFlagGlb, EmpireFlagBake.ApplyCells)
     public MaterialMode materialMode; // Auto/Single/Multi atlas mode. The animated path uses this to decide single vs packed multi-material atlas (previously animated was always single).
     public int     atlasMaxDim;      // longest side of the baked atlas in px (256 / 512 / 1024 / 2048). Smaller = smaller shipped _Atlas.asset. A unit is ~80px at map zoom so 512-1024 is plenty; 0 = default (512)
     public int     targetTris;      // >0 = quadric-decimate the source to ~this many triangles (Blender) before baking, to fit the engine's shared vertex/index buffer
@@ -196,7 +196,7 @@ public static class UniversalBaker
                                                 // different packing rects (shipped normal map silently indexing wrong rects), and
                                                 // Remove/sweep orphaned all three in force-shipped Resources.
                                                 "_NormalAtlas.asset", "_RoughAtlas.asset", "_NormalAtlasPrev.asset",
-                                                // The flag mask of "Flags in the owner's colour" (animated path, only with the box ticked).
+                                                // The flag mask of "Flags in the owner's colour" (either path, only with the box ticked).
                                                 // Swept with the rest, so a re-bake with the box cleared leaves no mask behind.
                                                 "_TintMask.asset" };
 
@@ -2230,7 +2230,8 @@ public static class UniversalBaker
             cfg.targetTris > 0 ? cfg.targetTris.ToString(sinv) : "0",
             cfg.doubleSided ? "1" : "0",    // double-sided halves the reduce target -> shapes the OBJ
             "v3",   // extractor-convention stamp: v3 = single Z-up frame + skinned bind-pose evaluation (2026-09-12)
-            BlenderPrep.CacheRevision + (HafModelLoader.CanRead(cfg.modelFile) ? ":" + HafModelLoader.CacheRevision : ""));   // C# prep and either reader invalidate reused extracts; the Python script's mtime cannot see them
+            BlenderPrep.CacheRevision + (HafModelLoader.CanRead(cfg.modelFile) ? ":" + HafModelLoader.CacheRevision : "")   // C# prep and either reader invalidate reused extracts; the Python script's mtime cannot see them
+                + (cfg.empireFlags ? ":flags1" : ""));   // the box marks the flag's materials in the extraction (EmpireFlagGlb): ticking or clearing it re-extracts; an entry without it keeps its key
         string extractArgsFull = Path.Combine(projRoot, resDir, name + ".extract.args.txt");
         string cachedArgs = File.Exists(extractArgsFull) ? File.ReadAllText(extractArgsFull) : null;
         bool argsChanged = cachedFull != null && cachedArgs != extractArgsKey;
@@ -2285,7 +2286,14 @@ public static class UniversalBaker
             {
                 string fsDir = Path.Combine(Application.dataPath, "FactorySource", name);
                 Directory.CreateDirectory(fsDir);
-                if (!ConvertGlb(srcFile, fsDir, name, cfg.convertGrid)) return Fail("GLB conversion failed (see console)");
+                // FLAGS IN THE OWNER'S COLOUR, STATIC (2026-12-15): the converter writes plain geometry, so the Lab's Flag
+                // part is marked in a copy of the file first - its faces on materials of their own (EmpireFlagGlb).
+                string flagGlb = cfg.empireFlags ? MarkFlagSource(srcFile, name) : null;
+                try
+                {
+                    if (!ConvertGlb(flagGlb ?? srcFile, fsDir, name, cfg.convertGrid)) return Fail("GLB conversion failed (see console)");
+                }
+                finally { DeleteTemporaryFbxGlb(flagGlb); }
             }
             else if (ext == ".fbx" && fbxNative)
             {
@@ -2650,14 +2658,20 @@ public static class UniversalBaker
 
         // --- 4) atlas (multi-material: the packed atlas built above; single: pick the one extracted albedo) ---
         var atlas = multiMat ? packedAtlas : BuildAtlas(resDir, name, cfg, staticDetail);
-        if (cfg.empireFlags)   // the box is ticked on a STATIC bake: say so, or the missing colour in the game has no explanation
-            Debug.LogWarning($"[Factory] {name} flags in the owner's colour: a static bake has no Flag bone, so nothing is tinted. The box works on an animated bake of a model with a part marked Flag in the Vehicle Lab.");
         atlas = ResizeAtlas(atlas, cfg.atlasMaxDim);
+        // Flags in the owner's colour: the cells of the materials the extraction marked, while the atlas can still be edited.
+        Texture2D tintMask = cfg.empireFlags && atlas != null ? StaticFlagMask(atlas, name, cfg, multiMat ? matList : null, atlasRects) : null;
         FinalizeAtlas(atlas, name);
         // delete-first like the animated path: CreateAsset over an existing _Atlas.asset can keep the STALE atlas (old
         // skin) on a re-bake -- the same in-place-overwrite trap the mesh/prefab/skeleton delete-first block below fixes.
         AssetDatabase.DeleteAsset("Assets/Resources/" + name + "_Atlas.asset");
         AssetDatabase.CreateAsset(atlas, "Assets/Resources/" + name + "_Atlas.asset");
+        if (tintMask != null)
+        {
+            string tintMaskPath = "Assets/Resources/" + name + "_TintMask.asset";
+            AssetDatabase.DeleteAsset(tintMaskPath);   // delete-first, like the atlas
+            AssetDatabase.CreateAsset(tintMask, tintMaskPath);
+        }
         if (multiMat) BuildSurfaceAtlases(name, cfg, matList, atlasRects, atlas.width, atlas.height);   // normal/roughness packed with the SAME rects (docs/Wonder-Spike.md)
         Lap("combine + transforms + atlas DXT/surface");
 
@@ -2788,11 +2802,14 @@ public static class UniversalBaker
                         "lower the detail slightly (dials or 'Reduce to ~tris') and re-bake.");
 
         string skelGuid = AmplitudeGuid(skel), atlasGuid = AmplitudeGuid(atlas);
+        string tintMaskGuid = tintMask != null ? AmplitudeGuid(tintMask) : "";
         // empty GUID = the SDK skeleton bake produced nothing -> fail loudly instead of writing a dead registry entry.
         if (string.IsNullOrEmpty(skelGuid) || skelGuid == "0,0,0,0") return Fail($"{name}: skeleton bake produced an empty GUID (SetPrefab/Reimport did nothing).");
+        if (tintMask != null && (string.IsNullOrEmpty(tintMaskGuid) || tintMaskGuid == "0,0,0,0"))
+            return Fail($"{name}: the flag mask asset produced an empty GUID.");
         Lap("quad report + finish");
-        Debug.Log($"[Factory] {name} DONE. skeleton={skelGuid} atlas={atlasGuid}");
-        return new BakeResult { ok = true, skeletonGuid = skelGuid, atlasGuid = atlasGuid, bbox = dims };
+        Debug.Log($"[Factory] {name} DONE. skeleton={skelGuid} atlas={atlasGuid}" + (tintMask != null ? $" flagMask={tintMaskGuid}" : ""));
+        return new BakeResult { ok = true, skeletonGuid = skelGuid, atlasGuid = atlasGuid, tintMaskGuid = tintMaskGuid, bbox = dims };
     }
 
     // QUAD REPORT (2026-09-06, "how to see the quads after bake?"): the engine draws AT MOST 16,320 quads per baked
@@ -4191,6 +4208,68 @@ public static class UniversalBaker
     static void DeleteTemporaryFbxGlb(string path)
     {
         if (path != null) try { File.Delete(path); } catch { }   // best effort: never mask conversion failure or cancellation
+    }
+
+    /// <summary>
+    /// "Flags in the owner's colour" on a static bake: a temporary copy of `glb` whose Flag part rides materials of its
+    /// own (EmpireFlagGlb.Mark), for the converter - or null when nothing was marked, said in the Console with the reason.
+    /// The caller deletes the copy.
+    /// </summary>
+    static string MarkFlagSource(string glb, string name)
+    {
+        string log = $"[Factory] {name} flags in the owner's colour";
+        if (!Path.GetExtension(glb).Equals(".glb", StringComparison.OrdinalIgnoreCase))
+        {
+            Debug.LogWarning($"{log}: the model file is not a .glb, so no flag is looked for. The box reads the part marked Flag in the Vehicle Lab's GLB.");
+            return null;
+        }
+        try
+        {
+            var marked = EmpireFlagGlb.Mark(File.ReadAllBytes(glb));
+            foreach (string note in marked.Notes) Debug.LogWarning($"{log}: {note}.");
+            if (marked.Glb == null)
+            {
+                if (marked.Notes.Count == 0)
+                    Debug.LogWarning(marked.HasFlagBone
+                        ? $"{log}: the model file has a Flag bone but no face rides it. Mark the flag as Flag in the Vehicle Lab and generate again."
+                        : $"{log}: the model file has no Flag bone, so nothing is tinted. Mark the flag as Flag in the Vehicle Lab, generate, and bake that file.");
+                return null;
+            }
+            string path = Path.Combine(Path.GetTempPath(), name + "_" + Guid.NewGuid().ToString("N") + "_flagged.glb");
+            File.WriteAllBytes(path, marked.Glb);
+            Debug.Log($"{log}: {marked.Faces:N0} face(s) in {marked.Pieces} piece(s) ride the Flag bone; they take material(s) of their own [{string.Join(", ", marked.Materials)}]");
+            return path;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception e)
+        {
+            Debug.LogWarning($"{log}: the flag could not be marked in the model file ({e.Message}). The bake goes on without it.");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The flag mask of a static bake: the atlas cells of the marked materials (EmpireFlagBake.ApplyCells), or null with
+    /// the reason in the Console. `materials` and `cells` are the multi-material atlas's, null for a single-texture model.
+    /// </summary>
+    static Texture2D StaticFlagMask(Texture2D atlas, string name, BakeConfig cfg, List<Material> materials, Rect[] cells)
+    {
+        string log = $"[Factory] {name} flags in the owner's colour";
+        var flagCell = materials != null && cells != null && cells.Length == materials.Count
+            ? materials.Select(m => m != null && EmpireFlagGlb.IsFlagMaterial(m.name)).ToArray() : null;
+        int flags = flagCell != null ? flagCell.Count(f => f) : 0;
+        if (flags == 0)
+        {
+            Debug.LogWarning($"{log}: the extracted model has no flag material, so nothing is tinted. The box needs the Vehicle Lab's .glb with a part marked Flag" +
+                             (cfg.convertGrid > 0 ? ", and Convert grid 0 (a grid above 0 merges every material into one)." : "; see the lines above."));
+            return null;
+        }
+        if (cfg.heightUV)
+        {
+            Debug.LogWarning($"{log}: Height-based UVs replace the model's texture coordinates, so the flag's atlas cell is not sampled and nothing is tinted.");
+            return null;
+        }
+        return EmpireFlagBake.ApplyCells(cells, flagCell, atlas, name);
     }
 
     /// <summary>Blender's own FBX import and glTF export of `fbx` into `outGlb` (Tools/fbx_export.py, every option at its default):

@@ -7,6 +7,10 @@ using UnityEngine;
 // The Unity side of "Flags in the owner's colour" (editor/EmpireFlagBake.Apply) run in a real Unity editor: skinned
 // meshes with bone weights, a readable atlas, the mask texture, its asset and its read-back. It does NOT run the Model
 // Factory's bake: the mesh and the atlas here are built by hand, with the shapes the bake hands over.
+// The STATIC bake's step too (EmpireFlagBake.ApplyCells): material albedos packed by Unity's own packer, as the static
+// path packs them, the flag's a flat 8 x 8 swatch. And, when HAF_FLAG_DRILL_GLB names a Vehicle Lab .glb, the marking
+// of its Flag part (EmpireFlagGlb.Mark) on Unity's Mono, with HAF_FLAG_DRILL_GLB_SHA256 = the hash the marked file
+// must have (what another runtime wrote).
 public static class FlagTintBakeDrill
 {
     static readonly System.Text.StringBuilder log = new System.Text.StringBuilder();
@@ -67,6 +71,101 @@ public static class FlagTintBakeDrill
     {
         for (int i = 0; i < a.Length; i++) if (a[i].r != b[i].r || a[i].g != b[i].g || a[i].b != b[i].b || a[i].a != b[i].a) return false;
         return true;
+    }
+
+    static Texture2D Solid(int w, int h, Color32 c)
+    {
+        var t = new Texture2D(w, h, TextureFormat.RGBA32, false);
+        var px = new Color32[w * h];
+        for (int i = 0; i < px.Length; i++) px[i] = c;
+        t.SetPixels32(px); t.Apply();
+        return t;
+    }
+
+    // The static bake: one albedo per material, packed by Unity's packer with the baker's own call (padding 2), the flag's
+    // material a flat 8 x 8 swatch whose faces all sample the cell's centre - the frigate's flag.
+    static void StaticCells()
+    {
+        Color32 brown = new Color32(120, 80, 40, 255), red = new Color32(200, 20, 20, 255), black = new Color32(10, 10, 10, 255), cream = new Color32(230, 230, 220, 255);
+        Color32[] colours = { brown, red, black, cream, black };
+        Texture2D[] Albedos() => new[] { Solid(64, 64, brown), Solid(8, 8, red), Solid(8, 8, black), Solid(32, 32, cream), Solid(8, 8, black) };
+        bool[] flagCell = { false, true, false, false, false };
+        byte pale = EmpireFlagMask.Pale(200, 20, 20);
+
+        var atlas = new Texture2D(2, 2, TextureFormat.RGBA32, false) { name = "cells_Atlas" };
+        var cells = atlas.PackTextures(Albedos(), 2, 4096);
+        int w = atlas.width, h = atlas.height;
+        var before = atlas.GetPixels32();
+        var mask = EmpireFlagBake.ApplyCells(cells, flagCell, atlas, "drill-cells");
+        Check("static: the packer gave five cells on a " + w + " x " + h + " atlas and ApplyCells returns a mask of half its size", cells.Length == 5 && mask != null && mask.width == w / 2 && mask.height == h / 2);
+        if (mask == null) return;
+        var after = atlas.GetPixels32();
+        // The mask as the game's sampler reads it: bilinear, repeating, a texel's centre at its half. (Texture2D.GetPixelBilinear
+        // is NOT that: it puts the centre on the whole number, half a mask texel off - measured here, 0.25 where the sampler reads 1.)
+        var maskPixels = mask.GetPixels32(); int mw = mask.width, mh = mask.height;
+        float Read(float u, float v)
+        {
+            double x = (double)u * mw - 0.5, y = (double)v * mh - 0.5;
+            int x0 = (int)Math.Floor(x), y0 = (int)Math.Floor(y); double fx = x - x0, fy = y - y0;
+            double At(int ix, int iy) => maskPixels[((ix % mw) + mw) % mw + (((iy % mh) + mh) % mh) * mw].r / 255.0;
+            return (float)((At(x0, y0) * (1 - fx) + At(x0 + 1, y0) * fx) * (1 - fy) + (At(x0, y0 + 1) * (1 - fx) + At(x0 + 1, y0 + 1) * fx) * fy);
+        }
+
+        bool flagPale = true, othersKept = true, othersUnmasked = true; int strayed = 0; float flagLeast = 1f; string strays = "";
+        for (int c = 0; c < cells.Length; c++)
+        {
+            int x0 = Mathf.RoundToInt(cells[c].x * w), y0 = Mathf.RoundToInt(cells[c].y * h), x1 = Mathf.RoundToInt(cells[c].xMax * w), y1 = Mathf.RoundToInt(cells[c].yMax * h);
+            for (int y = y0; y < y1; y++)
+                for (int x = x0; x < x1; x++)
+                {
+                    var p = after[x + y * w];
+                    if (flagCell[c]) flagPale &= p.r == pale && p.g == pale && p.b == pale && p.a == 255;
+                    else othersKept &= p.r == colours[c].r && p.g == colours[c].g && p.b == colours[c].b && p.a == before[x + y * w].a;
+                }
+            // the mask as the game's sampler reads it (bilinear, half size), across the cell and ON its edges
+            for (int sy = 0; sy <= 8; sy++)
+                for (int sx = 0; sx <= 8; sx++)
+                {
+                    float u = Mathf.Lerp(cells[c].x, cells[c].xMax, sx / 8f), v = Mathf.Lerp(cells[c].y, cells[c].yMax, sy / 8f);
+                    float value = Read(u, v);
+                    if (!flagCell[c]) othersUnmasked &= value == 0f;
+                    else if (sx >= 1 && sx <= 7 && sy >= 1 && sy <= 7) flagLeast = Mathf.Min(flagLeast, value);   // one swatch texel inside the edge: full
+                }
+        }
+        Check("static: every texel of the flag's cell became the pale grey of the rule (" + pale + ")", flagPale);
+        Check("static: every texel of every other cell kept its colour", othersKept);
+        // (a sample exactly one texel inside lies on a mask texel's centre line: the float sum may be a hair under 1)
+        Check("static: the flag's cell reads a full mask from one texel inside its edge (least " + flagLeast.ToString("R") + "), and exactly 1 at its centre", flagLeast > 0.9999f && Read(cells[1].center.x, cells[1].center.y) == 1f);
+        Check("static: no other cell reads any mask, on its edges either", othersUnmasked);
+        int fx0 = Mathf.RoundToInt(cells[1].x * w), fy0 = Mathf.RoundToInt(cells[1].y * h), fx1 = Mathf.RoundToInt(cells[1].xMax * w), fy1 = Mathf.RoundToInt(cells[1].yMax * h);
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                var a = after[x + y * w]; var b = before[x + y * w];
+                bool changed = a.r != b.r || a.g != b.g || a.b != b.b || a.a != b.a;
+                // one texel round the cell, counted round the atlas's edge as the repeating sampler counts it
+                bool nearX = false, nearY = false;
+                for (int d = -1; d <= 1; d++) { int nx = ((x + d) % w + w) % w, ny = ((y + d) % h + h) % h; nearX |= nx >= fx0 && nx < fx1; nearY |= ny >= fy0 && ny < fy1; }
+                if (changed && !(nearX && nearY)) { strayed++; if (strays.Length < 80) strays += " " + x + "," + y; }
+            }
+        Check("static: nothing changed further than one texel from the flag's cell at " + fx0 + ".." + fx1 + " x " + fy0 + ".." + fy1 + " (" + strayed + strays + ")", strayed == 0);
+
+        var atlasN = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+        var cellsN = atlasN.PackTextures(Albedos(), 2, 4096);
+        var beforeN = atlasN.GetPixels32();
+        Check("static: no marked material: no mask, the atlas unchanged", EmpireFlagBake.ApplyCells(cellsN, new bool[5], atlasN, "drill-cells-none") == null && Same(beforeN, atlasN.GetPixels32()));
+    }
+
+    // The marking of a real Vehicle Lab file on THIS runtime (Unity's Mono reads and writes floats its own way).
+    static void MarkRealFile()
+    {
+        string glb = Environment.GetEnvironmentVariable("HAF_FLAG_DRILL_GLB"), expected = Environment.GetEnvironmentVariable("HAF_FLAG_DRILL_GLB_SHA256");
+        if (string.IsNullOrEmpty(glb)) { log.AppendLine("NOTE no HAF_FLAG_DRILL_GLB: the marking of a real file was not run here"); return; }
+        var marked = EmpireFlagGlb.Mark(File.ReadAllBytes(glb));
+        string hash = marked.Glb == null ? "" : BitConverter.ToString(System.Security.Cryptography.SHA256.Create().ComputeHash(marked.Glb)).Replace("-", "").ToLowerInvariant();
+        log.AppendLine("NOTE " + Path.GetFileName(glb) + ": " + marked.Pieces + " piece(s), " + marked.Faces + " face(s), materials [" + string.Join(", ", marked.Materials) + "], notes " + marked.Notes.Count + ", sha256 " + hash);
+        Check("real file: its Flag part is marked on Unity's Mono", marked.Glb != null && marked.Pieces > 0);
+        if (!string.IsNullOrEmpty(expected)) Check("real file: the marked file is byte for byte what the other runtime wrote", hash == expected.Trim().ToLowerInvariant());
     }
 
     public static void Run()
@@ -149,6 +248,8 @@ public static class FlagTintBakeDrill
             var maskG = EmpireFlagBake.Apply(Model("Flag", new[] { 0f, 0f, 6e5f, 6e5f }, flag), atlasG, "drill-garbage");
             Check("a hull face 600,000 tiles wide: Apply returns (in " + (DateTime.UtcNow - started).TotalSeconds.ToString("0.0") + " s), no mask, the atlas unchanged", maskG == null && Same(beforeG, atlasG.GetPixels32()));
         }
+        catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
+        try { StaticCells(); MarkRealFile(); }
         catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
         log.AppendLine("TOTAL failed " + failed);
         File.WriteAllText(output, log.ToString());
