@@ -618,12 +618,17 @@ public static partial class BlenderVehicleRig
 
         // ---- the FLAG bone: every found flag part on it; struck (the head at the keel line less 0.05) or, under flagfold=, hinged at
         // the flags' top; the tail up by max(0.3, a quarter of the flags' height)
+        // the BANNERS (banners=, 2026-12-15): flags in everything here, but on the Banner bone - a child of the Flag bone with
+        // the Flag bone's own head and tail, never keyed, so a banner moves as the flags move and becomes a mesh of its own
         var flagFound = new List<string>();
+        var bannerFound = new List<string>();
+        var bannerSet = new HashSet<string>(a.Names.TryGetValue("banners", out var bannerNames) ? bannerNames : new List<string>(), StringComparer.Ordinal);
         foreach (var n in a.Names.TryGetValue("flags", out var fl) ? fl : new List<string>())
         {
             var o = FindOpt(n);
             if (o == null) { s.Logs3.Add("VEHICLE WARN: flag part '" + n + "' not found — skipped"); Note(s, "a missing flag part (a WARN)"); continue; }
             flagFound.Add(o.Name); boneOf[o.Name] = "Flag";
+            if (bannerSet.Contains(n)) { bannerFound.Add(o.Name); boneOf[o.Name] = "Banner"; }
         }
         if (flagFound.Count > 0)
         {
@@ -632,11 +637,18 @@ public static partial class BlenderVehicleRig
             double keel = Keel();
             var fh = new[] { (float)(0.5 * (gmn[0] + gmx[0])), (float)(0.5 * (gmn[1] + gmx[1])), (float)(a.FlagFoldOn ? gmx[2] : keel - 0.05) };
             float rise = (float)PyMax(0.3, 0.25 * (gmx[2] - gmn[2]));
-            AddBone("Flag", fh, new[] { (float)(fh[0] + 0f), (float)(fh[1] + 0f), (float)(fh[2] + rise) }, body);
+            var flagTail = new[] { (float)(fh[0] + 0f), (float)(fh[1] + 0f), (float)(fh[2] + rise) };
+            int flagBone = AddBone("Flag", fh, flagTail, body);
             s.Logs3.Add("VEHICLE FLAG: " + flagFound.Count + " part(s) on one Flag bone — " +
                         (a.FlagFoldOn ? "FOLDS " + BlenderRigAnim.PyFixed(a.FlagFoldDeg, 0) + " deg at the top hinge over " + a.FlagFoldFrames + " frame(s) (deployed at idle, folded underway)"
                                       : "flies at anchor, struck below the keel through Spin (the opposite of sails)") + "; double-sided at export");
             Note(s, a.FlagFoldOn ? "the flag bone (folding)" : "the flag bone (struck)");
+            if (bannerFound.Count > 0)
+            {
+                AddBone("Banner", (float[])fh.Clone(), (float[])flagTail.Clone(), flagBone);
+                s.Logs3.Add("VEHICLE BANNER: " + bannerFound.Count + " of them on the Banner bone, a child of the Flag bone — the same motion, a mesh of its own");
+                Note(s, "the banner bone");
+            }
         }
 
         // ---- the OAR bones (d5, vehicle_rig.py 2033-2230): the marked oar parts' connected islands, per bank (the island centre's y

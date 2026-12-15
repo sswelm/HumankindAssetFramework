@@ -33,6 +33,24 @@ namespace HumankindAssetFramework.Tests
         [InlineData(null, false)]
         public void OnlyTheRigsFlagBoneIsAFlagBone(string name, bool yes) => Assert.Equal(yes, M.IsFlagBone(name));
 
+        // 2026-12-15, the Banner role: the rig's Banner bone, by the same rule; a banner is tinted with the box clear, a flag is not
+        [Theory]
+        [InlineData("Banner", true)]
+        [InlineData("b013_Banner", true)]
+        [InlineData("A003_Banner", true)]
+        [InlineData("Bannerpole", false)]
+        [InlineData("MyBanner", false)]
+        [InlineData("banner", false)]
+        [InlineData("Flag", false)]
+        [InlineData("", false)]
+        [InlineData(null, false)]
+        public void OnlyTheRigsBannerBoneIsABannerBone(string name, bool yes)
+        {
+            Assert.Equal(yes, M.IsBannerBone(name));
+            Assert.Equal(yes, M.IsTintBone(name, flags: false));           // a banner always
+            Assert.Equal(yes || M.IsFlagBone(name), M.IsTintBone(name, flags: true));   // a flag under the box
+        }
+
         [Fact]
         public void AFlagQuadOnTexelBoundariesCoversExactlyItsTexels()
         {
@@ -263,7 +281,7 @@ namespace HumankindAssetFramework.Tests
             Assert.Contains("public int[] tintMask = new int[4];", registry);
 
             int resize = baker.IndexOf("atlas = ResizeAtlas(atlas, cfg.atlasMaxDim);", StringComparison.Ordinal);
-            int flag = baker.IndexOf("cfg.empireFlags && atlas != null ? EmpireFlagBake.Apply(fbxGo, atlas, name) : null;", StringComparison.Ordinal);
+            int flag = baker.IndexOf("Texture2D tintMask = atlas != null ? EmpireFlagBake.Apply(fbxGo, atlas, name, cfg.empireFlags) : null;", StringComparison.Ordinal);
             int finalize = baker.IndexOf("FinalizeAtlas(atlas, name);", StringComparison.Ordinal);
             Assert.True(resize >= 0 && flag > resize && finalize > flag, "the flag bake uses the final resolution before compression");
             Assert.Contains("\"_TintMask.asset\" };", baker);                             // swept with the other outputs: a re-bake with the box cleared leaves none

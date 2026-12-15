@@ -1437,7 +1437,9 @@ public class ModelFactoryWindow : EditorWindow
             "bake log says what it found, or why nothing is tinted. On an animated bake a flag that shares its texture area " +
             "with other parts cannot be tinted alone, and the Flag role strikes its parts while the unit moves, so the colour " +
             "shows on a unit at rest unless the Vehicle Lab's Fold mode (angle 0) keeps the flag up. A static bake has no rig: " +
-            "its flag is always up. Re-bake to apply."), cur.empireFlags);
+            "its flag is always up. A part marked BANNER in the Vehicle Lab takes the owner's colour whether this box is " +
+            "ticked or not; the box decides for the parts marked Flag, which keep their own picture when it is clear. " +
+            "Re-bake to apply."), cur.empireFlags);
         cur.bakeSurfaceDetail = EditorGUILayout.Toggle(new GUIContent("Bake surface detail",
             "Many models (most from Sketchfab) carry three maps besides their colour: ambient occlusion (dark in grooves and under " +
             "overlapping plates), a normal map (the relief of rivets, seams and plate edges) and a metal map. A viewer like Sketchfab " +

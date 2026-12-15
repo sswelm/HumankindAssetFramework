@@ -9,7 +9,7 @@ public static class VehicleLabNameGuess
 {
     // VehicleLabWindow.Role by number (the recipes and role lists store the number; keep these in step with the enum)
     public const int Wheel = 1, Turret = 2, Default = 4, Rotor = 8, TailRotor = 9, Oar = 13, Sail = 14, Rigging = 15,
-        Flag = 17, Rudder = 18, Shroud = 22, Window = 23, Railing = 24, Chain = 26;
+        Flag = 17, Rudder = 18, Shroud = 22, Window = 23, Railing = 24, Chain = 26, Banner = 30;
 
     public static int RoleOf(string name)
     {
@@ -23,7 +23,8 @@ public static class VehicleLabNameGuess
             : low.Contains("window") || low.Contains("windshield") || low.Contains("windscreen") || low.Contains("glass") ? Window   // glazing (2026-09-25)
             : low.Contains("railing") || low.Contains("handrail") || low.Contains("stanchion") ? Railing   // its own soup tier since 2026-11-12 (was Structure)
             : low.Contains("chain") ? Chain   // anchor chains, their own soup tier since 2026-11-25
-            : low.Contains("flag") || low.Contains("banner") || low.Contains("pennant") ? Flag
+            : low.Contains("banner") || low.Contains("pennant") || low.Contains("vaandel") || low.Contains("wimpel") || low.Contains("streamer") ? Banner   // its own role since 2026-12-15 (was Flag): always the owner's first colour, where a flag is to carry the nation's
+            : low.Contains("flag") ? Flag
             : low.Contains("rudder") ? Rudder
             : low.Contains("rotor") || low.Contains("helix") || low.Contains("blade") || low.Contains("propeller") ? Rotor
             : low.Contains("wheel") || low.Contains("tyre") || low.Contains("tire") ? Wheel

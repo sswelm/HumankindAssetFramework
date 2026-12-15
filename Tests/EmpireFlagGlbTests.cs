@@ -313,15 +313,136 @@ namespace HumankindAssetFramework.Tests
 
             string baker = File.ReadAllText(Path.Combine(dir.FullName, "editor", "UniversalBaker.cs"));
             Assert.Contains("string flagDir = sourceDir + \"/static-flags\";", baker);
-            Assert.Contains("string flagGlb = markFlags ? MarkFlagSource(srcFile, name, markedMaterials, out cacheExtraction) : null;", baker);
+            Assert.Contains("string flagGlb = markFlags ? MarkFlagSource(srcFile, name, cfg.empireFlags, markedMaterials, markedBanners, out cacheExtraction) : null;", baker);
             Assert.Contains("ConvertGlb(flagGlb ?? srcFile, fsResDir, name, cfg.convertGrid)", baker);
             Assert.Contains("finally { DeleteTemporaryFbxGlb(flagGlb); }", baker);
             int resize = baker.LastIndexOf("atlas = ResizeAtlas(atlas, cfg.atlasMaxDim);", StringComparison.Ordinal);
-            int mask = baker.IndexOf("StaticFlagMask(atlas, name, cfg, multiMat ? matList : null, atlasRects, markedMaterials)", StringComparison.Ordinal);
+            int mask = baker.IndexOf("StaticFlagMask(atlas, name, cfg, multiMat ? matList : null, atlasRects, cfg.empireFlags ? markedMaterials : new HashSet<int>(), markedBanners)", StringComparison.Ordinal);
             int finalize = baker.IndexOf("FinalizeAtlas(atlas, name);", mask < 0 ? 0 : mask, StringComparison.Ordinal);
             Assert.True(resize >= 0 && mask > resize && finalize > mask, "the static flag mask uses the final atlas before compression");
             Assert.Contains("tintMaskGuid = tintMaskGuid, bbox = dims };", baker);                       // the static result carries the mask
             Assert.DoesNotContain("a static bake has no Flag bone", baker);
+            // the Banner role (2026-12-15): tinted with the box clear - the marked extraction is made for a banner alone, its mask too
+            Assert.All(G.BannerMarker, c => Assert.True(char.IsLetterOrDigit(c) || c == '_'));
+            Assert.False(G.BannerMarker.StartsWith(G.Marker) || G.Marker.StartsWith(G.BannerMarker));   // neither name reads as the other's
+            Assert.Contains("bool markFlags = (cfg.empireFlags || bannerWanted) && cfg.convertGrid <= 0 && !cfg.heightUV &&", baker);
+            Assert.Contains(": EmpireFlagGlb.NamesBannerJoint(cfg.modelFile);", baker);
+            Assert.Contains("Texture2D tintMask = (cfg.empireFlags || markedBanners.Count > 0) && atlas != null", baker);
+            Assert.Contains(".Concat(markedBanners.OrderBy(i => i).Select(i => BannerStampPrefix + i.ToString(sinv))));", baker);
+            Assert.Contains("+ (markFlags ? (cfg.empireFlags ? \":flags3\" : \":banners3\") : \"\"));", baker);   // ticking the box later re-extracts: the flags were left unmarked
+            Assert.Contains("var marked = EmpireFlagGlb.Mark(File.ReadAllBytes(glb), flags);", baker);
+        }
+
+        // ---- the Banner role (2026-12-15): the parts on the Lab's Banner bone, marked as a kind of their own ----
+
+        // The Lab's shape with a banner: joint 2 = Banner (the Flag bone's child), a part on it that shares `Cloth` with the flag and the hull.
+        static Model ShipWithBanner(string bannerJoint = "Banner")
+        {
+            var m = Ship();
+            m.Nodes.Add(new JObject { ["name"] = bannerJoint });
+            ((JObject)m.Nodes[1])["children"] = new JArray { m.Nodes.Count - 1 };
+            ((JArray)m.Root["skins"][0]["joints"]).Add(m.Nodes.Count - 1);
+            m.Part("Mesh_Banner", m.Piece(m.Vertices(new[] { 2, 2, 2, 2 }), TwoFaces, 1));
+            return m;
+        }
+
+        [Theory]
+        [InlineData("Banner")]
+        [InlineData("b013_Banner")]
+        public void ABannerPartTakesMaterialsOfItsOwnKind(string joint)
+        {
+            var marked = G.Mark(ShipWithBanner(joint).Glb());
+            Assert.True(marked.HasFlagBone); Assert.True(marked.HasBannerBone);
+            Assert.Equal(3, marked.Pieces); Assert.Equal(5, marked.Faces);          // the flag's two pieces (2 + 1 faces) and the banner's (2)
+            Assert.Equal(1, marked.BannerPieces); Assert.Equal(2, marked.BannerFaces);
+            Assert.Equal(new[] { "HAFFlag_Cloth", "HAFFlag_default" }, marked.Materials);
+            Assert.Equal(new[] { "HAFBanner_Cloth" }, marked.BannerMaterials);      // the same Cloth, a copy of its own: the two kinds never share one
+            Assert.Equal(new[] { 2, 3 }, marked.MaterialIndices); Assert.Equal(new[] { 4 }, marked.BannerMaterialIndices);
+
+            var json = Json(marked.Glb, out _);
+            var materials = (JArray)json["materials"];
+            Assert.Equal(new[] { "Hull", "Cloth", "HAFFlag_Cloth", "HAFFlag_default", "HAFBanner_Cloth" }, materials.Select(x => (string)x["name"]));
+            var banner = ((JArray)json["meshes"]).Single(x => (string)x["name"] == "Mesh_Banner");
+            Assert.Equal(4, (int)banner["primitives"][0]["material"]);
+            Assert.True(JToken.DeepEquals(materials[1]["pbrMetallicRoughness"], materials[4]["pbrMetallicRoughness"]));   // a copy: Cloth's own colour
+
+            // the converter's name for each kind answers to its own index set and to no other
+            var flags = new HashSet<int>(marked.MaterialIndices); var banners = new HashSet<int>(marked.BannerMaterialIndices);
+            Assert.True(G.IsBannerMaterial("mat4_HAFBanner_Cloth", banners)); Assert.False(G.IsFlagMaterial("mat4_HAFBanner_Cloth", banners));
+            Assert.False(G.IsBannerMaterial("mat4_HAFBanner_Cloth", flags)); Assert.False(G.IsBannerMaterial("mat2_HAFFlag_Cloth", flags));
+            Assert.True(G.IsFlagMaterial("mat2_HAFFlag_Cloth", flags)); Assert.False(G.IsBannerMaterial("mat5_HAFBanner_Cloth", banners));
+        }
+
+        // The box clear: the banner is marked, the flag's pieces stay on their own materials (no second atlas cell for nothing).
+        [Fact]
+        public void WithTheBoxClearOnlyTheBannerIsMarked()
+        {
+            var glb = ShipWithBanner().Glb();
+            var marked = G.Mark(glb, flags: false);
+            Assert.True(marked.HasFlagBone); Assert.True(marked.HasBannerBone);
+            Assert.Equal(1, marked.Pieces); Assert.Equal(1, marked.BannerPieces); Assert.Equal(2, marked.Faces);
+            Assert.Empty(marked.Materials); Assert.Empty(marked.MaterialIndices); Assert.Empty(marked.Notes);
+            Assert.Equal(new[] { "HAFBanner_Cloth" }, marked.BannerMaterials); Assert.Equal(new[] { 2 }, marked.BannerMaterialIndices);
+            var json = Json(marked.Glb, out _);
+            var flag = ((JArray)json["meshes"]).Single(x => (string)x["name"] == "Mesh_Flag");
+            Assert.Equal(1, (int)flag["primitives"][0]["material"]); Assert.Null(flag["primitives"][1]["material"]);   // as the file had them
+            Assert.Null(G.Mark(Ship().Glb(), flags: false).Glb);   // a flag and no banner, the box clear: nothing to do
+        }
+
+        [Fact]
+        public void ABannerAloneIsMarked_AndAFlaglessFileHasNoFlagBone()
+        {
+            // a rig whose only cloth is a banner: joints Root, Sail (nothing rides it), Banner
+            var m = new Model("Sail");
+            m.Materials.Add(Material("Hull", 0.1));
+            m.Nodes.Add(new JObject { ["name"] = "Banner" });
+            ((JArray)m.Root["skins"][0]["joints"]).Add(m.Nodes.Count - 1);
+            m.Part("Mesh_Root", m.Piece(m.Vertices(new[] { 0, 0, 0, 0 }), TwoFaces, 0));
+            m.Part("Mesh_Banner", m.Piece(m.Vertices(new[] { 2, 2, 2, 2 }), TwoFaces, 0));
+            var marked = G.Mark(m.Glb());
+            Assert.NotNull(marked.Glb); Assert.False(marked.HasFlagBone); Assert.True(marked.HasBannerBone);
+            Assert.Equal(1, marked.Pieces); Assert.Equal(1, marked.BannerPieces); Assert.Empty(marked.Materials);
+            Assert.Equal(new[] { "HAFBanner_Hull" }, marked.BannerMaterials);
+        }
+
+        [Fact]
+        public void APieceAcrossTheFlagAndTheBannerBoneIsLeftAndNamed()
+        {
+            var m = ShipWithBanner();
+            m.Part("Mesh_Both", m.Piece(m.Vertices(new[] { 1, 1, 1, 2, 2, 2 }), new[] { 0, 1, 2, 3, 4, 5 }, 1));
+            var marked = G.Mark(m.Glb());
+            Assert.Equal(3, marked.Pieces);   // the ship's own three; the mixed piece is not among them
+            string note = Assert.Single(marked.Notes);
+            Assert.Contains("part 'Mesh_Both' piece 0", note); Assert.Contains("1 face(s) ride the Flag bone and 1 the Banner bone, of 2", note);
+            var both = ((JArray)Json(marked.Glb, out _)["meshes"]).Single(x => (string)x["name"] == "Mesh_Both");
+            Assert.Equal(1, (int)both["primitives"][0]["material"]);
+        }
+
+        [Fact]
+        public void TheBannerProbeReadsTheJsonChunkAlone_AndAnswersNoForWhatItCannotRead()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "banner-probe-test-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            try
+            {
+                string With(string name, byte[] bytes) { string path = Path.Combine(dir, name); File.WriteAllBytes(path, bytes); return path; }
+                var banner = ShipWithBanner().Glb();
+                Assert.True(G.NamesBannerJoint(With("banner.glb", banner)));
+                Assert.True(G.NamesBannerJoint(With("converted.GLB", ShipWithBanner("b013_Banner").Glb())));
+                Assert.False(G.NamesBannerJoint(With("flag.glb", Ship().Glb())));                                   // a Flag joint is no banner
+                // a node NAMED Banner that no skin lists is no joint
+                var named = Ship(); named.Part("Banner", named.Piece(named.Vertices(new[] { 0, 0, 0, 0 }), TwoFaces, 0));
+                Assert.False(G.NamesBannerJoint(With("named.glb", named.Glb())));
+                // the JSON chunk alone: the rest of the file cut away still answers
+                int jsonEnd = 20 + (int)BitConverter.ToUInt32(banner, 12);
+                Assert.True(G.NamesBannerJoint(With("cut.glb", banner.Take(jsonEnd).ToArray())));
+                Assert.False(G.NamesBannerJoint(With("short.glb", banner.Take(jsonEnd - 8).ToArray())));          // the chunk itself cut: no
+                Assert.False(G.NamesBannerJoint(With("garbage.glb", Encoding.ASCII.GetBytes("not a glb at all, twenty bytes or more"))));
+                Assert.False(G.NamesBannerJoint(With("other.fbx", banner)));                                      // only a .glb is asked
+                Assert.False(G.NamesBannerJoint(Path.Combine(dir, "missing.glb")));
+                Assert.False(G.NamesBannerJoint(null)); Assert.False(G.NamesBannerJoint(""));
+            }
+            finally { Directory.Delete(dir, true); }
         }
     }
 }

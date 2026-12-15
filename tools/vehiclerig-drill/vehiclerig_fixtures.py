@@ -236,6 +236,12 @@ Stage 4 e2:
   fx_e2_stances      a reversed 360-degree curl with sag .98 about a Y yard, a folding flag, different Furl endpoints and a wheel
   fx_e2_sail_strike / fx_e2_sail_curl  sail-only strike or 180-degree draped curl; explicit raised Spin holds
   fx_e2_flag_flying / fx_e2_flag_fold flag-only flying or folding stances; the latter evaluated by a wheel's frame_set
+  fx_e2_banner_flying / _fold / _alone / _stances  the Banner role (banners=, 2026-12-15): a streamer ("Wimpel") marked Banner
+                     beside the flag part - in the flags' box and hinge, on the Banner bone (a child of the Flag bone, never
+                     keyed), a mesh of its own, doubled at export; struck through Spin, folded, with no flag at all (a Flag bone
+                     with no vertex of its own) and beside a curled sail. Each also lists the flag part (the node the older
+                     fixtures named "Banner", marked Flag) under the Banner role too - it stays a flag - and a Banner name the
+                     scene has not (the flags' WARN)
   fx_e2_action_names source Spin and Furl actions collide with both authored names (the .001 actions are purged)
   fx_e2_clamps       argument variant: blank fold frames, NaN curl (30 degrees), infinite sag (1, drape capped at .98)
   fx_e2_missing      missing sail and flag names make WARNs, no Furl action and an empty Spin
@@ -1752,7 +1758,7 @@ def main(out):
         recipe(out, key, r.write(models, key), parts, frames=15, oarFrames=24, oarSweepDeg=48, oarDipDeg=12,
                oarLiftDeg=15, oarRakeDeg=-20, waveEnabled=rock, rockDegrees=3, rockFrames=60)
 
-    def stance(key, sail=True, flag=True, fold=True, wheel=False, collide=False, sub="recipes", **fields):
+    def stance(key, sail=True, flag=True, fold=True, wheel=False, collide=False, banner=False, sub="recipes", **fields):
         r = Rig(); ma = r.material("Canvas", (.7, .65, .5))
         r.node("Hull", mesh=r.mesh("Hull", at=(-2, 0, -1), material=ma), scale=[4, 1, 2])
         parts = [("Hull", 0, {})]
@@ -1762,6 +1768,12 @@ def main(out):
         if flag:
             r.node("Banner", mesh=r.mesh("Banner", at=(-.5, 3, -.5), material=ma), scale=[.03, 1, 2])
             parts.append(("Banner", 17, {}))
+        if banner:   # "Wimpel", marked Banner (30): a streamer high at the other end, above the flag part - it moves the flags' box and hinge
+            r.node("Wimpel", mesh=r.mesh("Wimpel", at=(1.2, 4.5, .4), material=ma), scale=[.5, .4, .03])
+            parts.append(("Wimpel", 30, {}))
+            # a name the Flag role lists too stays a flag (the Flag bone); a name the scene has not is the flags' own WARN
+            if flag: parts.append(("Banner", 30, {}))
+            parts.append(("GhostWimpel", 30, {}))
         if wheel:
             r.node("Wheel", mesh=r.mesh("Wheel", at=(-.5, -.5, -.5), material=ma), translation=[2, .2, 1.3], scale=[.6, .6, .1])
             parts.append(("Wheel", 1, {}))
@@ -1778,6 +1790,12 @@ def main(out):
     stance("fx_e2_sail_curl", flag=False, sailFoldFrames=7, sailFoldAngleDeg=180, sailFoldSag=.5)
     stance("fx_e2_flag_flying", sail=False, fold=False)
     stance("fx_e2_flag_fold", sail=False, wheel=True, flagFoldOn=True, flagFoldDeg=110, flagFoldFrames=6)
+    # the Banner role (banners=, 2026-12-15): flags on the Banner bone, a child of the Flag bone
+    stance("fx_e2_banner_flying", sail=False, fold=False, banner=True)
+    stance("fx_e2_banner_fold", sail=False, wheel=True, banner=True, flagFoldOn=True, flagFoldDeg=110, flagFoldFrames=6)
+    stance("fx_e2_banner_alone", sail=False, flag=False, fold=False, banner=True)
+    stance("fx_e2_banner_stances", wheel=True, banner=True, sailFoldFrames=8, sailFoldAngleDeg=360, sailFoldSag=.98, sailFoldReverse=True,
+           flagFoldOn=True, flagFoldDeg=-90, flagFoldFrames=13)
     stance("fx_e2_action_names", fold=False, collide=True)
     stance("fx_e2_clamps", flag=False, sub="recipes_exit")
     r = Rig(); ma = r.material("Hull"); r.node("Hull", mesh=r.mesh("Hull", material=ma))

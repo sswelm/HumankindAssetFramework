@@ -9,7 +9,7 @@ using Newtonsoft.Json.Linq;
 public static partial class BlenderVehicleRig
 {
     static bool OarMesh(BlenderRigAnim.SceneObject o) => o.Mesh.Groups.Any(g => g.StartsWith("Oar_", StringComparison.Ordinal));
-    static bool CanvasMesh(BlenderRigAnim.SceneObject o) => o.Mesh.Groups.Any(g => g == "Sail" || g == "Flag");
+    static bool CanvasMesh(BlenderRigAnim.SceneObject o) => o.Mesh.Groups.Any(g => g == "Sail" || g == "Flag" || g == "Banner");
 
     // BM_mesh_normals_update: disk edges then radial loops, angle-weighted face normals; loose/zero
     // normals fall back to the vertex coordinate. This differs from Mesh's vertex-normal accumulation.

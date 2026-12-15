@@ -167,8 +167,12 @@ public static class FlagTintBakeDrill
         log.AppendLine("NOTE " + Path.GetFileName(glb) + ": " + marked.Pieces + " piece(s), " + marked.Faces + " face(s), materials [" + string.Join(", ", marked.Materials) + "], notes " + marked.Notes.Count + ", sha256 " + hash);
         Check("real file: its Flag part is marked on Unity's Mono", marked.Glb != null && marked.Pieces > 0);
         if (!string.IsNullOrEmpty(expected)) Check("real file: the marked file is byte for byte what the other runtime wrote", hash == expected.Trim().ToLowerInvariant());
+        // the banners' materials beside the flags': a banner's cell is tinted like a flag's (PackRealExtraction reads both)
+        if (marked.BannerPieces > 0) log.AppendLine("NOTE   of them " + marked.BannerPieces + " piece(s), " + marked.BannerFaces + " face(s) on the Banner bone, materials [" + string.Join(", ", marked.BannerMaterials) + "]");
+        realBanners = new HashSet<int>(marked.BannerMaterialIndices);
         return new HashSet<int>(marked.MaterialIndices);
     }
+    static HashSet<int> realBanners = new HashSet<int>();
 
     // A real extraction (the converter's <name>.mtl and albedos in HAF_FLAG_DRILL_EXTRACT) through Unity's packer with the
     // baker's own call: the size mix of a real ship makes the packer SHRINK its cells, which no hand-built case does.
@@ -202,10 +206,10 @@ public static class FlagTintBakeDrill
         int flags = 0;
         for (int i = 0; i < names.Count; i++)
         {
-            flagCell[i] = EmpireFlagGlb.IsFlagMaterial(names[i], markedMaterials);
+            flagCell[i] = EmpireFlagGlb.IsFlagMaterial(names[i], markedMaterials) || EmpireFlagGlb.IsBannerMaterial(names[i], realBanners);
             if (flagCell[i]) flags++;
         }
-        Check("real extraction: the converted material table contains every appended flag material", flags > 0 && flags == markedMaterials.Count);
+        Check("real extraction: the converted material table contains every appended flag and banner material", flags > 0 && flags == markedMaterials.Count + realBanners.Count);
         foreach (int max in new[] { 4096, 2048, 1024 })
         {
             var atlas = new Texture2D(2, 2, TextureFormat.RGBA32, false) { name = "real_Atlas" };
@@ -399,7 +403,7 @@ public static class FlagTintBakeDrill
 
             // ---- the ordinary case: one merged skinned mesh (what rig_anim hands over), a Flag bone ----
             var atlas = Atlas();
-            var mask = EmpireFlagBake.Apply(Model("Flag", hull, flag), atlas, "drill");
+            var mask = EmpireFlagBake.Apply(Model("Flag", hull, flag), atlas, "drill", true);
             Check("Apply returns a 32 x 32 mask for a 64 x 64 atlas", mask != null && mask.width == 32 && mask.height == 32);
             var px = atlas.GetPixels32();
             Color32 At(int x, int y) => px[x + y * 64];
@@ -447,25 +451,37 @@ public static class FlagTintBakeDrill
 
             // ---- the converted rig's bone name, and two renderers instead of a merged mesh ----
             var atlasC = Atlas();
-            var maskC = EmpireFlagBake.Apply(Model("b012_Flag", hull, flag, twoRenderers: true), atlasC, "drill-converted");
+            var maskC = EmpireFlagBake.Apply(Model("b012_Flag", hull, flag, twoRenderers: true), atlasC, "drill-converted", true);
             Check("a converted rig's b012_Flag bone, flag and hull in separate renderers: the same flag is found", maskC != null && atlasC.GetPixels32()[40 + 36 * 64].r == red && atlasC.GetPixels32()[10 + 10 * 64].r == 120);
+
+            // ---- the Banner role (2026-12-15): a banner bone is tinted with the box clear; a flag bone only under the box ----
+            var atlasB = Atlas();
+            var maskB = EmpireFlagBake.Apply(Model("Banner", hull, flag), atlasB, "drill-banner", false);
+            Check("a Banner bone with the box clear: the banner is found and masked like a flag under the box",
+                maskB != null && Same(px, atlasB.GetPixels32()) && Same(mask.GetPixels32(), maskB.GetPixels32()));
+            var atlasB2 = Atlas();
+            Check("a converted rig's b013_Banner bone with the box ticked: the same",
+                EmpireFlagBake.Apply(Model("b013_Banner", hull, flag, twoRenderers: true), atlasB2, "drill-banner-converted", true) != null && atlasB2.GetPixels32()[40 + 36 * 64].r == red);
+            var atlasF = Atlas(); var beforeF = atlasF.GetPixels32();
+            Check("a Flag bone with the box clear: no mask, the atlas unchanged",
+                EmpireFlagBake.Apply(Model("Flag", hull, flag), atlasF, "drill-flag-unasked", false) == null && Same(beforeF, atlasF.GetPixels32()));
 
             // ---- nothing marked Flag ----
             var atlasN = Atlas(); var beforeN = atlasN.GetPixels32();
-            Check("a model without a Flag bone: no mask, the atlas unchanged", EmpireFlagBake.Apply(Model("Sail", hull, flag), atlasN, "drill-noflag") == null && Same(beforeN, atlasN.GetPixels32()));
+            Check("a model without a Flag bone: no mask, the atlas unchanged", EmpireFlagBake.Apply(Model("Sail", hull, flag), atlasN, "drill-noflag", true) == null && Same(beforeN, atlasN.GetPixels32()));
 
             // ---- a flag that shares its texels with the hull: nothing may change ----
             var atlasS = Atlas(); var beforeS = atlasS.GetPixels32();
-            Check("a flag sharing every texel with the hull: no mask, the atlas unchanged", EmpireFlagBake.Apply(Model("Flag", new[] { 0.5f, 0.5f, 1f, 1f }, flag), atlasS, "drill-shared") == null && Same(beforeS, atlasS.GetPixels32()));
+            Check("a flag sharing every texel with the hull: no mask, the atlas unchanged", EmpireFlagBake.Apply(Model("Flag", new[] { 0.5f, 0.5f, 1f, 1f }, flag), atlasS, "drill-shared", true) == null && Same(beforeS, atlasS.GetPixels32()));
 
             // ---- UVs in the next tile (the SailFrigate's third flag material sits at v 1..2) ----
             var atlasW = Atlas();
-            Check("a flag whose UVs lie one tile up lands on the same texels", EmpireFlagBake.Apply(Model("Flag", hull, new[] { 0.5f, 1.5f, 1f, 2f }), atlasW, "drill-wrap") != null && atlasW.GetPixels32()[40 + 36 * 64].r == red);
+            Check("a flag whose UVs lie one tile up lands on the same texels", EmpireFlagBake.Apply(Model("Flag", hull, new[] { 0.5f, 1.5f, 1f, 2f }), atlasW, "drill-wrap", true) != null && atlasW.GetPixels32()[40 + 36 * 64].r == red);
 
             // ---- a face with a finite but absurd UV on another part: the bake must come back, and tint nothing ----
             var atlasG = Atlas(); var beforeG = atlasG.GetPixels32();
             var started = DateTime.UtcNow;
-            var maskG = EmpireFlagBake.Apply(Model("Flag", new[] { 0f, 0f, 6e5f, 6e5f }, flag), atlasG, "drill-garbage");
+            var maskG = EmpireFlagBake.Apply(Model("Flag", new[] { 0f, 0f, 6e5f, 6e5f }, flag), atlasG, "drill-garbage", true);
             Check("a hull face 600,000 tiles wide: Apply returns (in " + (DateTime.UtcNow - started).TotalSeconds.ToString("0.0") + " s), no mask, the atlas unchanged", maskG == null && Same(beforeG, atlasG.GetPixels32()));
         }
         catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }

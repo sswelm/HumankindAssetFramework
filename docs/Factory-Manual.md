@@ -275,9 +275,16 @@ their settings and work together**:
   (0 = greyscale, >1 = punchier). Baked into the atlas, so **re-bake to apply** (no re-import needed — quick to iterate).
   Cheaper and repeatable vs hand-editing the extracted albedo. Note: the Factory preview is dim, so judge the final
   amount **in-game** (brighter lighting) and dial back if over-warm.
-- **Flags in the owner's colour** — *animated and static bakes; not yet seen in the game.* One model serves every empire,
+- **Flags in the owner's colour** — *animated and static bakes; seen in the game on a static bake (2026-12-15, a
+  frigate under two empires), not yet on an animated one.* One model serves every empire,
   so a national flag on it is wrong for most of them. Tick this and the parts you marked **Flag** in the Vehicle Lab
   take the first colour of the empire that owns the unit, in the game.
+  - **Banners need no box** *(2026-12-15; the bake of a banner has not been seen in the game yet).* A part marked
+    **Banner** in the Vehicle Lab always takes the owner's first colour, with this box ticked or clear: mark the
+    streamers and pennants Banner and the flag proper Flag, and the flag keeps its own picture while the banners
+    show whose ship it is. Everything below holds for a banner as it does for a flag: its bone is `Banner`, its
+    materials on a static bake start with `HAFBanner_`. With the box clear and no banner on the model, the bake
+    does none of this.
   - **What the bake does:** it finds the faces on the rig's `Flag` bone, turns their texels pale in the atlas (white
     stays white, the darkest part stops at 65 % grey, so the folds and a faint trace of the picture remain), and
     writes a small mask texture, `<name>_TintMask.asset`, that says where the flag is.
@@ -565,7 +572,7 @@ strategic map.
 
 - **Baked assets (shipped):** `Assets/Resources/<name>_Skeleton.asset`, `_Atlas.asset`, `_Mat.mat`, `_ModelMesh.asset`
   (static); animated adds `_Clips.asset` and a `<name>/anim/<name>_anim.fbx`. Either kind adds `_TintMask.asset` when
-  **Flags in the owner's colour** is ticked and the model has a part marked Flag.
+  **Flags in the owner's colour** is ticked and the model has a part marked Flag, or the model has a part marked Banner.
 - **Bake inputs (NOT shipped):** the imported model + extracted OBJ/albedo sit in `Assets/FactorySource/<name>/`, kept out
   of the built mod so licensed source models aren't redistributed. Safe to delete to reclaim space (a re-bake re-extracts).
 - **Registry source of truth:** `Assets/Pack/<PackName>/pack.json` — git-tracked and read/written by the editor. It holds

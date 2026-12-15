@@ -17,16 +17,31 @@ internal static class EmpireFlagBake
     // other, which the neighbouring material's edge samples read.
     const int CellGutter = 1;
 
-    internal static Texture2D Apply(GameObject root, Texture2D atlas, string name)
+    /// <summary>
+    /// The animated bake: the faces skinned to a Banner bone, always, and those skinned to a Flag bone when `flags` (the
+    /// Factory's "Flags in the owner's colour"). A rig with neither asked for costs a look at its bone names and nothing more.
+    /// </summary>
+    internal static Texture2D Apply(GameObject root, Texture2D atlas, string name, bool flags)
     {
-        var meshes = Collect(root, out int flagVertices);
+        if (!flags && !HasBannerBone(root)) return null;   // nothing asked for: no banner on the rig, the box clear
+        var meshes = Collect(root, flags, out int flagVertices);
         string log = $"[Factory] {name} flags in the owner's colour";
         if (flagVertices == 0)
         {
-            Debug.LogWarning($"{log}: no vertex rides a Flag bone. Mark the flag as Flag in the Vehicle Lab and generate the rig again.");
+            Debug.LogWarning(flags
+                ? $"{log}: no vertex rides a Flag or Banner bone. Mark the flag as Flag (or Banner) in the Vehicle Lab and generate the rig again."
+                : $"{log}: the rig has a Banner bone but no vertex rides it. Mark the banner as Banner in the Vehicle Lab and generate the rig again.");
             return null;
         }
         return Bake((width, height) => Coverage(meshes, width, height), Gutter, atlas, name);
+    }
+
+    static bool HasBannerBone(GameObject root)
+    {
+        foreach (var renderer in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            foreach (var bone in renderer.bones)
+                if (bone != null && EmpireFlagMask.IsBannerBone(bone.name)) return true;
+        return false;
     }
 
     /// <summary>
@@ -96,7 +111,7 @@ internal static class EmpireFlagBake
         return texture;
     }
 
-    static List<Faces> Collect(GameObject root, out int flagVertices)
+    static List<Faces> Collect(GameObject root, bool flags, out int flagVertices)
     {
         var meshes = new List<Faces>();
         flagVertices = 0;
@@ -107,8 +122,8 @@ internal static class EmpireFlagBake
             var bones = renderer.bones;
             var isFlagBone = new bool[bones.Length];
             for (int i = 0; i < bones.Length; i++)
-                isFlagBone[i] = bones[i] != null && EmpireFlagMask.IsFlagBone(bones[i].name);
-            var flags = new bool[mesh.vertexCount];
+                isFlagBone[i] = bones[i] != null && EmpireFlagMask.IsTintBone(bones[i].name, flags);
+            var onCloth = new bool[mesh.vertexCount];
             var weights = mesh.boneWeights;
             for (int i = 0; i < weights.Length; i++)
             {
@@ -118,9 +133,9 @@ internal static class EmpireFlagBake
                                (IsFlag(isFlagBone, weight.boneIndex1) ? weight.weight1 : 0f) +
                                (IsFlag(isFlagBone, weight.boneIndex2) ? weight.weight2 : 0f) +
                                (IsFlag(isFlagBone, weight.boneIndex3) ? weight.weight3 : 0f);
-                if (onFlag > 0.5f) { flags[i] = true; flagVertices++; }
+                if (onFlag > 0.5f) { onCloth[i] = true; flagVertices++; }
             }
-            meshes.Add(ReadFaces(mesh, flags));
+            meshes.Add(ReadFaces(mesh, onCloth));
         }
         foreach (var filter in root.GetComponentsInChildren<MeshFilter>(true))
         {
