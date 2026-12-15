@@ -33,11 +33,15 @@ namespace HumankindAssetFramework.Tests
         [InlineData(null, false)]
         public void OnlyTheRigsFlagBoneIsAFlagBone(string name, bool yes) => Assert.Equal(yes, M.IsFlagBone(name));
 
-        // 2026-12-15, the Banner role: the rig's Banner bone, by the same rule; a banner is tinted with the box clear, a flag is not
+        // A Banner bone triggers tint with the box clear, so only accept the raw name and prefixes the slimmer emits.
         [Theory]
         [InlineData("Banner", true)]
         [InlineData("b013_Banner", true)]
         [InlineData("A003_Banner", true)]
+        [InlineData("A005_b013_Banner", true)]
+        [InlineData("Tactical_Banner", false)]
+        [InlineData("b013_Tactical_Banner", false)]
+        [InlineData("b12_Banner", false)]
         [InlineData("Bannerpole", false)]
         [InlineData("MyBanner", false)]
         [InlineData("banner", false)]

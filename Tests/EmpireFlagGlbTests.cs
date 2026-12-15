@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -317,7 +318,7 @@ namespace HumankindAssetFramework.Tests
             Assert.Contains("ConvertGlb(flagGlb ?? srcFile, fsResDir, name, cfg.convertGrid)", baker);
             Assert.Contains("finally { DeleteTemporaryFbxGlb(flagGlb); }", baker);
             int resize = baker.LastIndexOf("atlas = ResizeAtlas(atlas, cfg.atlasMaxDim);", StringComparison.Ordinal);
-            int mask = baker.IndexOf("StaticFlagMask(atlas, name, cfg, multiMat ? matList : null, atlasRects, cfg.empireFlags ? markedMaterials : new HashSet<int>(), markedBanners)", StringComparison.Ordinal);
+            int mask = baker.IndexOf("StaticFlagMask(atlas, name, cfg, atlasRects, tintCells)", StringComparison.Ordinal);
             int finalize = baker.IndexOf("FinalizeAtlas(atlas, name);", mask < 0 ? 0 : mask, StringComparison.Ordinal);
             Assert.True(resize >= 0 && mask > resize && finalize > mask, "the static flag mask uses the final atlas before compression");
             Assert.Contains("tintMaskGuid = tintMaskGuid, bbox = dims };", baker);                       // the static result carries the mask
@@ -329,8 +330,55 @@ namespace HumankindAssetFramework.Tests
             Assert.Contains(": EmpireFlagGlb.NamesBannerJoint(cfg.modelFile);", baker);
             Assert.Contains("Texture2D tintMask = (cfg.empireFlags || markedBanners.Count > 0) && atlas != null", baker);
             Assert.Contains(".Concat(markedBanners.OrderBy(i => i).Select(i => BannerStampPrefix + i.ToString(sinv))));", baker);
-            Assert.Contains("+ (markFlags ? (cfg.empireFlags ? \":flags3\" : \":banners3\") : \"\"));", baker);   // ticking the box later re-extracts: the flags were left unmarked
+            Assert.Contains("+ (markFlags ? (cfg.empireFlags ? \":flags4\" : \":banners4\") : \"\"));", baker);   // ticking the box later re-extracts: the flags were left unmarked
             Assert.Contains("var marked = EmpireFlagGlb.Mark(File.ReadAllBytes(glb), flags);", baker);
+        }
+
+        [Fact]
+        public void TheShippedConverterCanKeepTheOnlyBannerMaterial()
+        {
+            var model = new Model("Banner");
+            model.Materials.Add(Material("Cloth", 0.7));
+            model.Part("Mesh_Banner", model.Piece(model.Vertices(new[] { 1, 1, 1, 1 }), TwoFaces, 0));
+            var marked = G.Mark(model.Glb(), flags: false);
+            int markedIndex = Assert.Single(marked.BannerMaterialIndices);
+
+            var repo = new DirectoryInfo(AppContext.BaseDirectory);
+            while (repo != null && !File.Exists(Path.Combine(repo.FullName, "HumankindAssetFramework.csproj"))) repo = repo.Parent;
+            Assert.NotNull(repo);
+            string dir = Path.Combine(Path.GetTempPath(), "haf-banner-converter-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            try
+            {
+                string path = Path.Combine(dir, "banner.glb");
+                File.WriteAllBytes(path, marked.Glb);
+                string exe = Path.Combine(repo.FullName, "editor", "Tools~", "glbconv", "glbconv.exe");
+                void Convert(string extraArgs)
+                {
+                    using (var process = Process.Start(new ProcessStartInfo(exe, $"\"{path}\" \"{dir}\" banner 0{extraArgs}")
+                    {
+                        UseShellExecute = false, CreateNoWindow = true
+                    }))
+                    {
+                        if (!process.WaitForExit(30000))
+                        {
+                            process.Kill();
+                            process.WaitForExit();
+                            throw new TimeoutException("glbconv did not finish within 30 seconds");
+                        }
+                        Assert.Equal(0, process.ExitCode);
+                    }
+                }
+
+                Convert("");
+                Assert.False(File.Exists(Path.Combine(dir, "banner.mtl")));
+                Convert(" materials");
+                string name = "mat" + markedIndex + "_HAFBanner_Cloth";
+                Assert.Contains("usemtl " + name, File.ReadAllLines(Path.Combine(dir, "banner.obj")));
+                Assert.Contains("newmtl " + name, File.ReadAllLines(Path.Combine(dir, "banner.mtl")));
+                Assert.True(File.Exists(Path.Combine(dir, "banner_" + name + "_albedo.tga")));
+            }
+            finally { Directory.Delete(dir, true); }
         }
 
         // ---- the Banner role (2026-12-15): the parts on the Lab's Banner bone, marked as a kind of their own ----
@@ -439,6 +487,15 @@ namespace HumankindAssetFramework.Tests
                 Assert.False(G.NamesBannerJoint(With("short.glb", banner.Take(jsonEnd - 8).ToArray())));          // the chunk itself cut: no
                 Assert.False(G.NamesBannerJoint(With("garbage.glb", Encoding.ASCII.GetBytes("not a glb at all, twenty bytes or more"))));
                 Assert.False(G.NamesBannerJoint(With("other.fbx", banner)));                                      // only a .glb is asked
+                var invalid = Ship();
+                invalid.Root["skins"] = new JArray
+                {
+                    JValue.CreateNull(), new JObject { ["joints"] = new JArray { -1, 4294967296L, long.MaxValue, 0 } }
+                };
+                Assert.False(G.NamesBannerJoint(With("invalid-skin.glb", invalid.Glb())));
+                var validAfterInvalid = ShipWithBanner();
+                ((JArray)validAfterInvalid.Root["skins"]).Insert(0, JValue.CreateNull());
+                Assert.True(G.NamesBannerJoint(With("valid-skin.glb", validAfterInvalid.Glb())));
                 Assert.False(G.NamesBannerJoint(Path.Combine(dir, "missing.glb")));
                 Assert.False(G.NamesBannerJoint(null)); Assert.False(G.NamesBannerJoint(""));
             }

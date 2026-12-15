@@ -2423,16 +2423,21 @@ public class VehicleLabWindow : EditorWindow
         if (!FastPath)
         {
             int N(Role r) => vlist.Count(p => p.role == r);
-            int nSail = N(Role.Sail), nRigging = N(Role.Rigging), nFlag = N(Role.Flag) + N(Role.Banner), nBanner = N(Role.Banner), nRudder = N(Role.Rudder), nTrail = N(Role.Trail), nOar = N(Role.Oar);
+            int nSail = N(Role.Sail), nRigging = N(Role.Rigging), nFlag = N(Role.Flag), nBanner = N(Role.Banner), nRudder = N(Role.Rudder), nTrail = N(Role.Trail), nOar = N(Role.Oar);
             int nGun = N(Role.Gun) + N(Role.Muzzle) + N(Role.Cradle), nTwoSided = TwoSidedParts(vlist).Count();
             if (nSail > 0)
                 report.Add(($"• {nSail} sail part(s) on the Sail bone{(sailFoldIdle ? " and SailF1..F3 fold chain" : "")}, every face two-sided. The Furl clip " +
                     (sailFoldIdle ? $"curls the canvas up to the yard over {Mathf.Max(1, sailFoldFrames)} frame(s)." : "flips the canvas below the keel (the idle stance, not an animation to play).") +
                     (nRigging > 0 ? $" {nRigging} rigging part(s) ride the Sail bone." : ""), null));
-            if (nFlag > 0)
-                report.Add(($"• {nFlag} flag part(s) on one Flag bone, every face two-sided: " +
-                    (flagFoldOn ? $"folds {flagFoldDeg:0.#}° at the top hinge over {flagFoldFrames} frame(s) in the Furl clip." : "flies at idle, struck below the keel while moving.") +
-                    (nBanner > 0 ? $" {nBanner} of them marked Banner: on the Banner bone, a child of the Flag bone, a mesh of their own." : ""), null));
+            if (nFlag + nBanner > 0)
+            {
+                var cloth = new List<string>();
+                if (nFlag > 0) cloth.Add($"{nFlag} flag part(s) on the Flag bone");
+                if (nBanner > 0) cloth.Add($"{nBanner} banner part(s) on the Banner bone under Flag");
+                report.Add(($"• {string.Join(" and ", cloth)}, every face two-sided. " +
+                    (flagFoldOn ? $"Fold {flagFoldDeg:0.#}° at the top hinge over {flagFoldFrames} frame(s) in the Furl clip." :
+                                  "Fly at idle and strike below the keel while moving."), null));
+            }
             if (nRudder > 0) report.Add(($"• {nRudder} rudder part(s), every face two-sided.", null));
             if (nTrail > 0)
                 report.Add(($"• {nTrail} trail part(s), each on its own bone. " +

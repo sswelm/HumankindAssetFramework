@@ -87,7 +87,8 @@ public static class EmpireFlagGlb
             using (var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
                 var head = new byte[20];
-                if (ReadFully(file, head, 20) != 20 || GetUInt(head, 0) != 0x46546C67u || GetUInt(head, 16) != 0x4E4F534Au) return false;
+                if (ReadFully(file, head, 20) != 20 || GetUInt(head, 0) != 0x46546C67u ||
+                    GetUInt(head, 4) != 2u || GetUInt(head, 16) != 0x4E4F534Au) return false;
                 uint length = GetUInt(head, 12);
                 if (length > int.MaxValue || 20L + length > file.Length) return false;
                 json = new byte[(int)length];
@@ -98,12 +99,13 @@ public static class EmpireFlagGlb
             if (!(root["skins"] is JArray skins) || nodes == null) return false;
             foreach (var skin in skins)
             {
-                if (!(skin["joints"] is JArray joints)) continue;
+                if (!(skin is JObject definition) || !(definition["joints"] is JArray joints)) continue;
                 foreach (var joint in joints)
                 {
-                    if (joint.Type != JTokenType.Integer) continue;
-                    int n = (int)joint;
-                    var name = n >= 0 && n < nodes.Count ? (nodes[n] as JObject)?["name"] : null;
+                    if (joint.Type != JTokenType.Integer ||
+                        !int.TryParse(joint.ToString(Formatting.None), NumberStyles.None, CultureInfo.InvariantCulture, out int n) ||
+                        n >= nodes.Count) continue;
+                    var name = (nodes[n] as JObject)?["name"];
                     if (name != null && name.Type == JTokenType.String && EmpireFlagMask.IsBannerBone((string)name)) return true;
                 }
             }

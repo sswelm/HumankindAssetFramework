@@ -282,9 +282,9 @@ their settings and work together**:
   - **Banners need no box** *(2026-12-15; the bake of a banner has not been seen in the game yet).* A part marked
     **Banner** in the Vehicle Lab always takes the owner's first colour, with this box ticked or clear: mark the
     streamers and pennants Banner and the flag proper Flag, and the flag keeps its own picture while the banners
-    show whose ship it is. Everything below holds for a banner as it does for a flag: its bone is `Banner`, its
-    materials on a static bake start with `HAFBanner_`. With the box clear and no banner on the model, the bake
-    does none of this.
+    show whose ship it is. The bake recognizes `Banner` and the numbered bone names produced by the rig slimmer.
+    Static banner materials start with `HAFBanner_`, and a banner can use the only material on a model. An
+    animated banner needs exclusive atlas texels to show the owner's colour.
   - **What the bake does:** it finds the faces on the rig's `Flag` bone, turns their texels pale in the atlas (white
     stays white, the darkest part stops at 65 % grey, so the folds and a faint trace of the picture remain), and
     writes a small mask texture, `<name>_TintMask.asset`, that says where the flag is.
