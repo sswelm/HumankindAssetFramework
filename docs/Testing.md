@@ -474,8 +474,9 @@ grid, with a full mask. Run once on the SailFrigate's file: 4,202 flag faces in
 and the marked file equal line for line in geometry, with the flag's faces under the two marked materials. A separate
 Model Factory run in Unity 2021.3.1f1 baked the SailFrigate with the Amplitude SDK at atlas size 1024 and checked the mask
 against the baked triangle UVs. All 4,202 flag faces sampled full tint and the other faces sampled zero. An untinted rebake
-removed the mask asset and a later tinted bake reused the marked extraction with the Model file field empty. In-game
-verification is pending.
+removed the mask asset and a later tinted bake reused the marked extraction with the Model file field empty. With texture
+reuse enabled, the animated bake kept its own material table and preserved the static flag extraction. Stripping the
+`Mesh_Sail` part and baking static again still tinted all 4,202 flag faces. In-game verification is pending.
 
 **F8 Units table (PR #297 review, 2026-11-19):** `UnitTableTests` covers adjustment-only retextures (desaturate,
 brightness and each tint channel) using the same rule as injection, including pending/in-use status and a baked-model

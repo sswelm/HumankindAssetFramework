@@ -2268,7 +2268,7 @@ public static class UniversalBaker
         bool argsChanged = cachedFull != null && cachedArgs != extractArgsKey;
         using var preparedSource = new StaticPreparation(name);
         string staticDetailPath = null;
-        if (argsChanged) Debug.Log($"[Factory] {name}: an extract input or C# prep revision changed — re-extracting.");
+        if (argsChanged && !noModelFile) Debug.Log($"[Factory] {name}: an extract input or C# prep revision changed — re-extracting.");
 
         // --- 0) (re)import the model. Skipped only when "Reuse extracted files" is on, the files exist, AND none of
         //        the busters above fired — so manual OBJ/albedo edits survive a re-bake while a changed source/tool/
@@ -2368,12 +2368,15 @@ public static class UniversalBaker
             else return Fail("unsupported model format: " + ext);
             if (cacheExtraction)
             {
+                string pendingStamp = extractArgsFull + "." + Guid.NewGuid().ToString("N") + ".tmp";
                 try
                 {
-                    if (markedMaterials.Count == 0) File.WriteAllText(extractArgsFull, extractArgsKey);
-                    else File.WriteAllLines(extractArgsFull, new[] { extractArgsKey }.Concat(markedMaterials.OrderBy(i => i).Select(i => i.ToString(sinv))));
+                    if (markedMaterials.Count == 0) File.WriteAllText(pendingStamp, extractArgsKey);
+                    else File.WriteAllLines(pendingStamp, new[] { extractArgsKey }.Concat(markedMaterials.OrderBy(i => i).Select(i => i.ToString(sinv))));
+                    File.Move(pendingStamp, extractArgsFull);
                 }
                 catch { /* best-effort: a missing/failed stamp forces a re-extract next bake */ }
+                finally { try { File.Delete(pendingStamp); } catch { } }
             }
             AssetDatabase.Refresh();
         }
