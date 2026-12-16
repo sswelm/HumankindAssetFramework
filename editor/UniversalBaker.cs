@@ -99,7 +99,22 @@ public static class UniversalBaker
     public static BakeResult Build(BakeConfig cfg, Func<BakeResult, RegistryRules.SaveOutcome> commit)
     {
         LastPrepSourceTris = -1;   // per-BUILD, not per-prep: a no-reduce bake must not inherit the previous bake's source count
-        return Transact(cfg, commit, BuildInner);
+        if (!string.IsNullOrEmpty(cfg.modelFile))
+        {
+            string problem = EmpireFlagGlb.ModelFileProblem(cfg.modelFile);
+            if (problem != null) return Fail(problem);
+        }
+        (string path, bool marked) extraction = default;
+        var result = Transact(cfg, commit, config => BuildInner(config, out extraction));
+        if (result.ok)
+        {
+            try { EmpireFlagGlb.RecordExtraction(extraction.path, extraction.marked); }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                Debug.LogWarning($"[Factory] {cfg.resourceName}: could not remember this bake's extraction: {e.Message}");
+            }
+        }
+        return result;
     }
 
     // E5: snapshot the existing baked outputs BEFORE the (delete-first) bake, and restore them if it — or the commit
@@ -2167,8 +2182,9 @@ public static class UniversalBaker
         catch (Exception ex) { Debug.LogError("[Factory] could not run Blender rig_anim ('" + blender + "'): " + ex.Message); return false; }
     }
 
-    static BakeResult BuildInner(BakeConfig cfg)
+    static BakeResult BuildInner(BakeConfig cfg, out (string path, bool marked) extraction)
     {
+        extraction = default;
         if (string.IsNullOrEmpty(cfg.resourceName)) return Fail("resourceName is required");
         // The resource name is used as a folder name, a filename prefix, AND an unquoted-friendly converter argument.
         // A space (or other path-hostile char) breaks the glbconv arg split — "Attack Helicopter" made glbconv parse
@@ -2212,33 +2228,29 @@ public static class UniversalBaker
         // Keep both sets of files so switching to an animated or untinted bake preserves hand edits.
         string flagDir = sourceDir + "/static-flags";
         bool noModelFile = string.IsNullOrEmpty(cfg.modelFile);
-        bool haveFlagObj = File.Exists(Path.Combine(projRoot, flagDir, name + ".obj"));
-        // A BANNER ALWAYS TAKES THE OWNER'S COLOUR (2026-12-15, user: "the Banner should always display the Primary Country
-        // color while the flag should project the countries flag when configured or keep it unchanged"): the parts on the
-        // Lab's Banner bone are tinted with the box clear too. So the marked extraction is also made for a model file that
-        // names a Banner joint, and reused for a re-bake whose marked extraction holds a banner material (its stamp says so).
-        // The model file answers for itself. An empty field, or a file that cannot be opened, takes the answer of the last
-        // extraction: the marked folder's stamp names a banner and that folder is the one the last bake used (the stamp of
-        // the folder a bake uses is written or touched by it, below).
-        string flagStamp = Path.Combine(projRoot, flagDir, name + ".extract.args.txt"), sharedStamp = Path.Combine(projRoot, sourceDir, name + ".extract.args.txt");
-        bool flagExtractIsLatest = haveFlagObj && File.Exists(flagStamp) &&
-            (!File.Exists(sharedStamp) || File.GetLastWriteTimeUtc(flagStamp) >= File.GetLastWriteTimeUtc(sharedStamp));
-        bool? sourceBanner = noModelFile ? (bool?)null : EmpireFlagGlb.ProbeBannerJoint(cfg.modelFile);
-        bool extractedThisBake = false;
-        bool bannerWanted = EmpireFlagGlb.BannerWanted(!noModelFile, sourceBanner, flagExtractIsLatest, StampNamesBanner(flagStamp));
-        if (!noModelFile && !sourceBanner.HasValue && bannerWanted)
-            Debug.LogWarning($"[Factory] {name}: the model file could not be opened to ask for a Banner part ({cfg.modelFile}); the last extraction has one, so its folder is the one looked at.");
-        if (bannerWanted && (cfg.convertGrid > 0 || cfg.heightUV))
-            Debug.LogWarning($"[Factory] {name}: the model has parts marked Banner, but " +
-                (cfg.convertGrid > 0 ? "Convert grid above 0 merges the materials" : "Height-based UVs replace the model's texture coordinates") +
-                ", so they cannot take the owner's colour in this bake.");
-        bool markFlags = (cfg.empireFlags || bannerWanted) && cfg.convertGrid <= 0 && !cfg.heightUV &&
-            (noModelFile ? haveFlagObj
-                         : wantStrip || wantReduce || Path.GetExtension(cfg.modelFile).Equals(".glb", StringComparison.OrdinalIgnoreCase));
-        bool onlyFlagExtract = noModelFile && haveFlagObj &&
-            !File.Exists(Path.Combine(projRoot, sourceDir, name + ".obj")) &&
-            !File.Exists(Path.Combine(projRoot, sourceDir, name + ".fbx"));
-        string resDir = markFlags || onlyFlagExtract ? flagDir : sourceDir;
+        string selectionPath = Path.Combine(projRoot, sourceDir, name + ".extract.last.txt");
+        string flagStamp = Path.Combine(projRoot, flagDir, name + ".extract.args.txt");
+        string sharedStamp = Path.Combine(projRoot, sourceDir, name + ".extract.args.txt");
+        bool canTint = cfg.convertGrid <= 0 && !cfg.heightUV;
+        bool useMarked;
+        bool sourceBanner = false;
+        if (noModelFile)
+        {
+            bool HaveExtract(string dir) => File.Exists(Path.Combine(projRoot, dir, name + ".obj")) ||
+                                            File.Exists(Path.Combine(projRoot, dir, name + ".fbx"));
+            useMarked = EmpireFlagGlb.UseMarkedExtraction(selectionPath, flagStamp, sharedStamp,
+                HaveExtract(flagDir), HaveExtract(sourceDir), cfg.empireFlags && canTint);
+        }
+        else
+        {
+            bool? probe = EmpireFlagGlb.ProbeBannerJoint(cfg.modelFile);
+            if (!probe.HasValue) return Fail($"could not read the Model file: {cfg.modelFile}");
+            sourceBanner = probe.Value;
+            useMarked = (cfg.empireFlags || sourceBanner) && canTint &&
+                (wantStrip || wantReduce || Path.GetExtension(cfg.modelFile).Equals(".glb", StringComparison.OrdinalIgnoreCase));
+        }
+        bool markFlags = useMarked && canTint;
+        string resDir = useMarked ? flagDir : sourceDir;
         if (resDir == flagDir && !AssetDatabase.IsValidFolder(flagDir)) AssetDatabase.CreateFolder(sourceDir, "static-flags");
         string objPath = resDir + "/" + name + ".obj";
         string fsResDir = Path.Combine(projRoot, resDir);
@@ -2278,12 +2290,21 @@ public static class UniversalBaker
             "v3",   // extractor-convention stamp: v3 = single Z-up frame + skinned bind-pose evaluation (2026-09-12)
             BlenderPrep.CacheRevision + (HafModelLoader.CanRead(cfg.modelFile) ? ":" + HafModelLoader.CacheRevision : "")   // C# prep and either reader invalidate reused extracts; the Python script's mtime cannot see them
                 + (markFlags ? (cfg.empireFlags ? ":flags4" : ":banners4") : ""));   // 4: keep material groups even when the sole material is marked
-        string extractArgsFull = Path.Combine(fsResDir, name + ".extract.args.txt");
+        string extractArgsFull = useMarked ? flagStamp : sharedStamp;
         string[] extractStamp = File.Exists(extractArgsFull) ? File.ReadAllLines(extractArgsFull) : Array.Empty<string>();
         string cachedArgs = extractStamp.FirstOrDefault();
         var markedMaterials = new HashSet<int>();   // the flags' material indices, as the marking pass gave them
         var markedBanners = new HashSet<int>();     // the banners': stamped as "banner <index>" lines
-        if (markFlags) EmpireFlagGlb.ReadStamp(extractStamp, markedMaterials, markedBanners);
+        if (useMarked) EmpireFlagGlb.ReadStamp(extractStamp, markedMaterials, markedBanners);
+        if (!canTint)
+        {
+            if (sourceBanner || markedBanners.Count > 0)
+                Debug.LogWarning($"[Factory] {name}: the model has parts marked Banner, but " +
+                    (cfg.convertGrid > 0 ? "Convert grid above 0 merges the materials" : "Height-based UVs replace the model's texture coordinates") +
+                    ", so they cannot take the owner's colour in this bake.");
+            markedMaterials.Clear();
+            markedBanners.Clear();
+        }
         bool argsChanged = cachedFull != null && cachedArgs != extractArgsKey;
         using var preparedSource = new StaticPreparation(name);
         string staticDetailPath = null;
@@ -2294,10 +2315,6 @@ public static class UniversalBaker
         //        arg still re-extracts. Always imports on the first bake, or whenever reuse is off. ---
         if (!string.IsNullOrEmpty(cfg.modelFile) && (!cfg.reuseExtracted || !haveObj || toolNewer || srcNewer || argsChanged))
         {
-            // A model file that cannot be opened ends the bake HERE, before the stamp and the extracted files of the folder
-            // in use are cleared for their replacement: a mistyped path must not cost a hand-edited extraction.
-            string unopenable = EmpireFlagGlb.ModelFileProblem(cfg.modelFile);
-            if (unopenable != null) return Fail(unopenable + ". Nothing was extracted and the files of the last extraction are as they were.");
             string srcFile = cfg.modelFile;
             // Optional PRE-BAKE PREP (strip + reduce) in ONE Blender session: import once, delete named objects (+ their
             // children) so the donor's rotor shows through, then per-object quadric-decimate to ~targetTris (thin parts
@@ -2318,23 +2335,28 @@ public static class UniversalBaker
             }
             if (IsDetailSource(cfg.modelFile)) staticDetailPath = srcFile;
             string ext = Path.GetExtension(srcFile).ToLowerInvariant();
-            // Invalidate before any replacement writes. A failed conversion can leave only some files on disk.
-            DeleteExtractionFile(extractArgsFull);
-            markedMaterials.Clear(); markedBanners.Clear();
-            if (markFlags || cachedArgs?.EndsWith(":flags1", StringComparison.Ordinal) == true)
+            // Invalidate before publishing replacement files. Conversion itself runs outside the existing cache.
+            void ClearExtractedFiles()
             {
-                DeleteExtractionFile(Path.Combine(fsResDir, name + ".mtl"));
-                foreach (string path in Directory.GetFiles(fsResDir, name + "_*_albedo.*"))
-                    if (Path.GetFileNameWithoutExtension(path).EndsWith("_albedo", StringComparison.OrdinalIgnoreCase) &&
-                        !path.EndsWith(".orig", StringComparison.OrdinalIgnoreCase) &&
-                        !path.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)) DeleteExtractionFile(path);
+                DeleteExtractionFile(extractArgsFull);
+                if (markFlags || cachedArgs?.EndsWith(":flags1", StringComparison.Ordinal) == true)
+                {
+                    DeleteExtractionFile(Path.Combine(fsResDir, name + ".mtl"));
+                    foreach (string path in Directory.GetFiles(fsResDir, name + "_*_albedo.*"))
+                        if (Path.GetFileNameWithoutExtension(path).EndsWith("_albedo", StringComparison.OrdinalIgnoreCase) &&
+                            !path.EndsWith(".orig", StringComparison.OrdinalIgnoreCase) &&
+                            !path.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)) DeleteExtractionFile(path);
+                }
+                if (!markFlags) DeleteExtractionFile(Path.Combine(fsResDir, name + ".mtl.src"));
             }
-            if (!markFlags) DeleteExtractionFile(Path.Combine(fsResDir, name + ".mtl.src"));
+            markedMaterials.Clear();
+            markedBanners.Clear();
             // THE FBX IN C# (step 6e of the native FBX reader, 2026-11-02): an .fbx read by the native reader - the model Blender's
             // FBX import and glTF export would write - becomes a GLB and takes the .glb path below; one the reader leaves by name
             // takes Unity's own FBX importer as before, said in the Console.
             string fbxGlb = null, fbxLeave = null;
             bool fbxNative = ext == ".fbx" && FbxInProcessToGlb(srcFile, name, out fbxGlb, out fbxLeave);
+            using var converted = new StaticConversion();
             bool cacheExtraction = true;
             if (ext == ".blend")
             {
@@ -2343,7 +2365,7 @@ public static class UniversalBaker
                 // is a normal Principled-BSDF setup; very old materials may export untextured (supply the albedo manually).
                 string tmpGlb = Path.Combine(Path.GetTempPath(), name + "_fromblend.glb");
                 if (!ConvertBlend(srcFile, tmpGlb)) return Fail("Blender .blend -> GLB conversion failed (see console)");
-                if (!ConvertGlb(tmpGlb, fsResDir, name, cfg.convertGrid)) return Fail("GLB conversion failed (see console)");
+                if (!ConvertGlb(tmpGlb, converted.OutputDirectory, name, cfg.convertGrid)) return Fail("GLB conversion failed (see console)");
             }
             else if (ext == ".glb" || ext == ".gltf")
             {
@@ -2352,10 +2374,10 @@ public static class UniversalBaker
                 string flagGlb = markFlags ? MarkFlagSource(srcFile, name, cfg.empireFlags, markedMaterials, markedBanners, out cacheExtraction) : null;
                 try
                 {
-                    if (!ConvertGlb(flagGlb ?? srcFile, fsResDir, name, cfg.convertGrid)) return Fail("GLB conversion failed (see console)");
-                    string materialTable = Path.Combine(fsResDir, name + ".mtl");
+                    if (!ConvertGlb(flagGlb ?? srcFile, converted.OutputDirectory, name, cfg.convertGrid)) return Fail("GLB conversion failed (see console)");
+                    string materialTable = Path.Combine(converted.OutputDirectory, name + ".mtl");
                     if (flagGlb != null && !File.Exists(materialTable) &&
-                        (!ConvertGlb(flagGlb, fsResDir, name, 0, keepMaterials: true) || !File.Exists(materialTable)))
+                        (!ConvertGlb(flagGlb, converted.OutputDirectory, name, 0, keepMaterials: true) || !File.Exists(materialTable)))
                         return Fail("GLB conversion could not keep the marked material. Update the project's glbconv to the version shipped with the editor.");
                 }
                 finally { DeleteTemporaryFbxGlb(flagGlb); }
@@ -2365,12 +2387,13 @@ public static class UniversalBaker
                 try
                 {
                     Debug.Log("[Factory] " + name + ": FBX read in process (the native reader) and converted like a GLB.");
-                    if (!ConvertGlb(fbxGlb, fsResDir, name, cfg.convertGrid)) return Fail("GLB conversion failed (see console)");
+                    if (!ConvertGlb(fbxGlb, converted.OutputDirectory, name, cfg.convertGrid)) return Fail("GLB conversion failed (see console)");
                 }
                 finally { DeleteTemporaryFbxGlb(fbxGlb); }
             }
             else if (ext == ".obj" || ext == ".fbx")
             {
+                ClearExtractedFiles();
                 if (ext == ".fbx") Debug.Log("[Factory] " + name + ": FBX through Unity's importer because " + fbxLeave + ".");
                 objPath = resDir + "/" + name + ext;
                 string destFull = Path.GetFullPath(Path.Combine(projRoot, objPath));
@@ -2393,6 +2416,14 @@ public static class UniversalBaker
                 }
             }
             else return Fail("unsupported model format: " + ext);
+            if (converted.HasOutputDirectory)
+            {
+                if (!File.Exists(Path.Combine(converted.OutputDirectory, name + ".obj")))
+                    return Fail("GLB conversion produced no OBJ (see console)");
+                ClearExtractedFiles();
+                foreach (string path in Directory.GetFiles(converted.OutputDirectory))
+                    File.Copy(path, Path.Combine(fsResDir, Path.GetFileName(path)), true);
+            }
             if (cacheExtraction)
             {
                 string pendingStamp = extractArgsFull + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -2405,7 +2436,6 @@ public static class UniversalBaker
                 catch { /* best-effort: a missing/failed stamp forces a re-extract next bake */ }
                 finally { try { File.Delete(pendingStamp); } catch { } }
             }
-            extractedThisBake = true;
             AssetDatabase.Refresh();
         }
         else if (DetailAsked(cfg))
@@ -2467,10 +2497,6 @@ public static class UniversalBaker
                 if (smat != null && !matList.Contains(smat)) matList.Add(smat);
             }
         }
-        // A REUSED extraction is still the one this bake used: its stamp's time says so to the next empty-field bake, which
-        // goes by the newer of the two folders' stamps (EmpireFlagGlb.BannerWanted).
-        if (!extractedThisBake && File.Exists(extractArgsFull))
-            try { File.SetLastWriteTimeUtc(extractArgsFull, DateTime.UtcNow); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         var tintCells = matList.Select(m =>
             EmpireFlagGlb.IsBannerMaterial(m.name, markedBanners) ||
             (cfg.empireFlags && EmpireFlagGlb.IsFlagMaterial(m.name, markedMaterials))).ToArray();
@@ -2896,6 +2922,7 @@ public static class UniversalBaker
             return Fail($"{name}: the flag mask asset produced an empty GUID.");
         Lap("quad report + finish");
         Debug.Log($"[Factory] {name} DONE. skeleton={skelGuid} atlas={atlasGuid}" + (tintMask != null ? $" flagMask={tintMaskGuid}" : ""));
+        extraction = (selectionPath, useMarked);
         return new BakeResult { ok = true, skeletonGuid = skelGuid, atlasGuid = atlasGuid, tintMaskGuid = tintMaskGuid, bbox = dims };
     }
 
@@ -4298,18 +4325,26 @@ public static class UniversalBaker
         if (path != null) try { File.Delete(path); } catch { }   // best effort: never mask conversion failure or cancellation
     }
 
+    sealed class StaticConversion : IDisposable
+    {
+        string directory;
+
+        public bool HasOutputDirectory => directory != null;
+
+        public string OutputDirectory => directory ??=
+            Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "haf-static-" + Guid.NewGuid().ToString("N"))).FullName;
+
+        public void Dispose()
+        {
+            if (directory != null)
+                try { Directory.Delete(directory, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
     static void DeleteExtractionFile(string path)
     {
         File.Delete(path);
         File.Delete(path + ".meta");
-    }
-
-    /// <summary>True when the extraction stamp at `path` names a banner material: its marked extraction holds parts on the Banner bone.</summary>
-    static bool StampNamesBanner(string path)
-    {
-        try { return File.Exists(path) && EmpireFlagGlb.StampNamesBanner(File.ReadAllLines(path)); }
-        catch (IOException) { return false; }
-        catch (UnauthorizedAccessException) { return false; }
     }
 
     /// <summary>Creates a temporary GLB with the cloth on its own materials. The caller deletes the copy.</summary>
@@ -4323,9 +4358,8 @@ public static class UniversalBaker
             foreach (string note in marked.Notes) Debug.LogWarning($"{log}: {note}.");
             int flagPieces = marked.Pieces - marked.BannerPieces, flagFaces = marked.Faces - marked.BannerFaces;
             // the box asked for the flags and none was marked: say why (a banner needs no box and no word when absent)
-            // ... and a rig with banners alone still has its Flag bone, the Banner bone's parent: no word then either
-            if (flags && flagPieces == 0 && marked.BannerPieces > 0 && marked.Notes.Count == 0)
-                Debug.Log($"{log}: the box is ticked and no part is marked Flag, so only the banners take the owner's colour.");
+            if (flags && flagPieces == 0 && marked.BannerPieces > 0)
+                Debug.Log($"{log}: the box is ticked and no Flag pieces could be marked, so only the banners take the owner's colour.");
             if (flags && flagPieces == 0 && marked.BannerPieces == 0 && marked.Notes.Count == 0)
                 Debug.LogWarning(marked.HasFlagBone
                     ? $"{log}: the model file has a Flag bone but no face rides it. Mark the flag as Flag in the Vehicle Lab and generate again."

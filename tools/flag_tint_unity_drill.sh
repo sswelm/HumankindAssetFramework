@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run the Unity side of "Flags in the owner's colour" (editor/EmpireFlagBake.cs) in a temporary Unity editor project:
 # skinned meshes with bone weights, a readable atlas, and a mask texture saved and reloaded as an asset.
-# It does not run the Model Factory's bake and nothing of the game. Not a push-gate step: it starts a Unity editor.
+# It also runs static extraction selection through the Factory with SDK stand-ins. It starts a Unity editor.
 #   bash tools/flag_tint_unity_drill.sh
 # The static bake's step runs too (atlas cells from Unity's packer). To mark a real Vehicle Lab file on Unity's Mono:
 #   HAF_FLAG_DRILL_GLB=<file.glb> [HAF_FLAG_DRILL_GLB_SHA256=<hash the marked file must have>] bash tools/flag_tint_unity_drill.sh
@@ -43,6 +43,8 @@ printf '"%s/BackupAuto.cs"\n' "$WTMP" >> "$TMPD/compile.rsp"
 printf '"%s/tools/flag-tint-drill/FlagTintBakeDrill.cs"\n' "$WROOT" >> "$TMPD/compile.rsp"
 cp "$ROOT/References/Newtonsoft.Json.dll" "$ROOT/editor/Plugins/Haf.Schema.dll" "$TMPD/project/Assets/Plugins/" || exit 2
 cp "$ROOT/editor/FlagPreview.shader" "$TMPD/project/Assets/FlagPreview.shader" || exit 2   # the preview's stand-in colour shader, compiled by this Unity
+mkdir -p "$TMPD/project/Tools/glbconv" || exit 2
+cp "$ROOT/editor/Tools~/glbconv/glbconv.exe" "$TMPD/project/Tools/glbconv/" || exit 2
 dotnet "$UNITY/DotNetSdkRoslyn/csc.dll" "@$WTMP/compile.rsp" > "$TMPD/compile.log" 2>&1
 rc=$?; [ "$rc" -eq 0 ] || { cat "$TMPD/compile.log"; echo 'FAIL — the flag drill did not compile'; exit 1; }
 # Unity can shift recent projects when it opens the temporary project. Undo the shift only if the list

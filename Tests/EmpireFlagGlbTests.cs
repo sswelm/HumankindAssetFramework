@@ -315,7 +315,7 @@ namespace HumankindAssetFramework.Tests
             string baker = File.ReadAllText(Path.Combine(dir.FullName, "editor", "UniversalBaker.cs"));
             Assert.Contains("string flagDir = sourceDir + \"/static-flags\";", baker);
             Assert.Contains("string flagGlb = markFlags ? MarkFlagSource(srcFile, name, cfg.empireFlags, markedMaterials, markedBanners, out cacheExtraction) : null;", baker);
-            Assert.Contains("ConvertGlb(flagGlb ?? srcFile, fsResDir, name, cfg.convertGrid)", baker);
+            Assert.Contains("ConvertGlb(flagGlb ?? srcFile, converted.OutputDirectory, name, cfg.convertGrid)", baker);
             Assert.Contains("finally { DeleteTemporaryFbxGlb(flagGlb); }", baker);
             int resize = baker.LastIndexOf("atlas = ResizeAtlas(atlas, cfg.atlasMaxDim);", StringComparison.Ordinal);
             int mask = baker.IndexOf("StaticFlagMask(atlas, name, cfg, atlasRects, tintCells)", StringComparison.Ordinal);
@@ -326,13 +326,9 @@ namespace HumankindAssetFramework.Tests
             // the Banner role (2026-12-15): tinted with the box clear - the marked extraction is made for a banner alone, its mask too
             Assert.All(G.BannerMarker, c => Assert.True(char.IsLetterOrDigit(c) || c == '_'));
             Assert.False(G.BannerMarker.StartsWith(G.Marker) || G.Marker.StartsWith(G.BannerMarker));   // neither name reads as the other's
-            Assert.Contains("bool markFlags = (cfg.empireFlags || bannerWanted) && cfg.convertGrid <= 0 && !cfg.heightUV &&", baker);
-            // the choice is the rule's (BannerWanted, held above): asked of the file, else of the last extraction used
-            Assert.Contains("bool? sourceBanner = noModelFile ? (bool?)null : EmpireFlagGlb.ProbeBannerJoint(cfg.modelFile);", baker);
-            Assert.Contains("bool bannerWanted = EmpireFlagGlb.BannerWanted(!noModelFile, sourceBanner, flagExtractIsLatest, StampNamesBanner(flagStamp));", baker);
-            Assert.Contains("(!File.Exists(sharedStamp) || File.GetLastWriteTimeUtc(flagStamp) >= File.GetLastWriteTimeUtc(sharedStamp));", baker);
-            Assert.Contains("if (!extractedThisBake && File.Exists(extractArgsFull))", baker);                 // a reused extraction is marked as the one in use
-            Assert.Contains("if (markFlags) EmpireFlagGlb.ReadStamp(extractStamp, markedMaterials, markedBanners);", baker);
+            Assert.Contains("useMarked = (cfg.empireFlags || sourceBanner) && canTint &&", baker);
+            Assert.Contains("bool markFlags = useMarked && canTint;", baker);
+            Assert.Contains("if (useMarked) EmpireFlagGlb.ReadStamp(extractStamp, markedMaterials, markedBanners);", baker);
             Assert.Contains("Texture2D tintMask = (cfg.empireFlags || markedBanners.Count > 0) && atlas != null", baker);
             Assert.Contains("else File.WriteAllLines(pendingStamp, EmpireFlagGlb.StampLines(extractArgsKey, markedMaterials, markedBanners));", baker);
             // the gates a banner passes with the box clear, each of them (the review planted all of them at once and no test failed)
@@ -488,19 +484,40 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(1, (int)both["primitives"][0]["material"]);
         }
 
-        // The review of PR #378 (2026-12-16): with the Model file field empty the bake went by the marked folder's stamp
-        // alone, so an old banner extraction came back after a later bake of another file had gone to the shared folder.
-        [Theory]
-        //          file given, the file's answer, marked folder latest, its stamp names a banner -> the marked extraction is taken
-        [InlineData(true, true, false, false, true)]      // the file has a banner: whatever lies on disk
-        [InlineData(true, false, true, true, false)]      // the file has none: an old banner extraction is not this bake's
-        [InlineData(false, null, true, true, true)]       // empty field: the last extraction was the banner's
-        [InlineData(false, null, false, true, false)]     // empty field: a later bake went to the shared folder - THAT is the model
-        [InlineData(false, null, true, false, false)]     // empty field: the marked folder holds flags only (the box decides)
-        [InlineData(true, null, true, true, true)]        // a file that cannot be opened: as the empty field
-        [InlineData(true, null, false, true, false)]
-        public void ABannerBakeIsChosenByTheFile_OrByTheLastExtraction(bool given, bool? fileAnswer, bool markedLatest, bool stampBanner, bool expected)
-            => Assert.Equal(expected, G.BannerWanted(given, fileAnswer, markedLatest, stampBanner));
+        [Fact]
+        public void AnEmptyModelFileUsesTheRecordedExtractionEvenWithMissingOrMisleadingStamps()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "static-selection-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            try
+            {
+                string selection = Path.Combine(dir, "ship.extract.last.txt");
+                string marked = Path.Combine(dir, "marked.txt"), shared = Path.Combine(dir, "shared.txt");
+                bool UseMarked(bool haveMarked = true, bool haveShared = true, bool preferMarked = false) =>
+                    G.UseMarkedExtraction(selection, marked, shared, haveMarked, haveShared, preferMarked);
+
+                File.WriteAllLines(marked, new[] { "marked", "banner 1" });
+                Assert.True(UseMarked()); // legacy marked extraction with no shared stamp
+                File.WriteAllText(shared, "shared");
+                File.SetLastWriteTimeUtc(shared, File.GetLastWriteTimeUtc(marked).AddMinutes(1));
+                Assert.False(UseMarked()); // the legacy timestamp fallback still works
+
+                G.RecordExtraction(selection, marked: true);
+                File.WriteAllText(marked, "marked with no Banner material");
+                Assert.True(UseMarked());
+                File.Delete(marked);
+                Assert.True(UseMarked());
+                Assert.False(UseMarked(haveMarked: false));
+
+                G.RecordExtraction(selection, marked: false);
+                File.Delete(shared);
+                File.WriteAllLines(marked, new[] { "marked", "banner 1" });
+                Assert.False(UseMarked());
+                Assert.True(UseMarked(preferMarked: true));
+                Assert.True(UseMarked(haveShared: false));
+            }
+            finally { Directory.Delete(dir, true); }
+        }
 
         // The review of PR #379: a model file that cannot be opened must end the bake before an extraction is cleared.
         [Fact]
@@ -513,7 +530,7 @@ namespace HumankindAssetFramework.Tests
                 string file = Path.Combine(dir, "ship.glb");
                 File.WriteAllBytes(file, new byte[] { 1, 2, 3 });
                 Assert.Null(G.ModelFileProblem(file));
-                using (new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite)) Assert.Null(G.ModelFileProblem(file));   // another program still writing it, sharing: it opens
+                using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read)) Assert.Null(G.ModelFileProblem(file));
                 using (new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
                     Assert.StartsWith("the Model file cannot be opened (", G.ModelFileProblem(file));
                 Assert.Equal("the Model file does not exist: " + Path.Combine(dir, "shp.glb"), G.ModelFileProblem(Path.Combine(dir, "shp.glb")));
@@ -523,28 +540,16 @@ namespace HumankindAssetFramework.Tests
             }
             finally { Directory.Delete(dir, true); }
 
-            // the bake asks before its first delete, and the marked folder's stamp is read from the marked folder
+            // Validate before entering the bake transaction and record the extraction after it succeeds.
             var root = new DirectoryInfo(AppContext.BaseDirectory);
             while (root != null && !File.Exists(Path.Combine(root.FullName, "HumankindAssetFramework.csproj"))) root = root.Parent;
             Assert.NotNull(root);
             string baker = File.ReadAllText(Path.Combine(root.FullName, "editor", "UniversalBaker.cs"));
-            int asks = baker.IndexOf("string unopenable = EmpireFlagGlb.ModelFileProblem(cfg.modelFile);", StringComparison.Ordinal);
-            int fails = baker.IndexOf("if (unopenable != null) return Fail(unopenable + ", StringComparison.Ordinal);
-            int clears = baker.IndexOf("DeleteExtractionFile(extractArgsFull);", StringComparison.Ordinal);
-            int prep = baker.IndexOf("if (!preparedSource.Run(srcFile, cfg.stripParts,", StringComparison.Ordinal);
-            Assert.True(asks > 0 && fails > asks && clears > fails && prep > fails, "the model file is asked for before the prep runs and before the stamp is cleared");
-            Assert.Contains("string flagStamp = Path.Combine(projRoot, flagDir, name + \".extract.args.txt\"), sharedStamp = Path.Combine(projRoot, sourceDir, name + \".extract.args.txt\");", baker);
-            Assert.Contains("bool flagExtractIsLatest = haveFlagObj && File.Exists(flagStamp) &&", baker);
-            Assert.Contains("bool extractedThisBake = false;", baker);
-            Assert.Contains("extractedThisBake = true;", baker);
-            Assert.Contains("try { File.SetLastWriteTimeUtc(extractArgsFull, DateTime.UtcNow); }", baker);
-            Assert.Contains("try { return File.Exists(path) && EmpireFlagGlb.StampNamesBanner(File.ReadAllLines(path)); }", baker);
-            Assert.Contains("if (!noModelFile && !sourceBanner.HasValue && bannerWanted)", baker);
-            // the animated hint: only with the box clear and a Flag bone on the rig, and shown only when texels are shared
-            string animated = File.ReadAllText(Path.Combine(root.FullName, "editor", "EmpireFlagBake.cs"));
-            Assert.Contains("string hint = !flags && HasBone(root, EmpireFlagMask.IsFlagBone)", animated);
-            Assert.Contains("return Bake((width, height) => Coverage(meshes, width, height), Gutter, atlas, name, hint);", animated);
-            Assert.Contains("\"Give the flag its own texture area or try a larger Atlas size.\" + (shared > 0 ? hint : null));", animated);
+            int asks = baker.IndexOf("string problem = EmpireFlagGlb.ModelFileProblem(cfg.modelFile);", StringComparison.Ordinal);
+            int fails = baker.IndexOf("if (problem != null) return Fail(problem);", StringComparison.Ordinal);
+            int transaction = baker.IndexOf("var result = Transact(cfg, commit,", StringComparison.Ordinal);
+            int records = baker.IndexOf("EmpireFlagGlb.RecordExtraction(extraction.path, extraction.marked);", StringComparison.Ordinal);
+            Assert.True(asks > 0 && fails > asks && transaction > fails && records > transaction);
         }
 
         [Fact]

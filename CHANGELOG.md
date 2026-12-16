@@ -37,18 +37,14 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   tinted without the box. The new stamp key re-extracts every static model baked with the box ticked once, on its
   next bake with a model file, and replaces the albedos in `static-flags`; on a model with a banner, ticking or
   clearing the box re-extracts each time (the two states mark different pieces), so hand-edited albedos there do
-  not survive the toggle. With the Model file field empty and the box CLEAR, a bake of a banner model goes by the last
-  extraction used, the marked folder's or the shared one's (`EmpireFlagGlb.BannerWanted`; the stamp of the folder a
-  bake uses is written or touched by it, at its extraction, so "last used" is the last bake that got that far): the
-  first version went by the marked folder's stamp alone, and an old banner extraction came back after a later bake
-  of another file. The limit, found by the review of the fix: with the box TICKED an empty field takes the marked
-  folder whenever it holds a model, as before the Banner role, so there an older model can still come back after a
-  later bake that went to the shared folder. A model file that cannot be opened is no longer read as "no banner"
-  (`ProbeBannerJoint` answers null), and it now ends the bake before anything of the last extraction is cleared
-  (`EmpireFlagGlb.ModelFileProblem`): the fix's first version sent such a bake into the marked folder and stripped
-  it before the converter failed. On an ANIMATED bake a banner needs texture area of its own, as a flag does: one
-  that shares its texels with an unticked Flag part is not tinted, and the warning says so when texels are shared.
-  With the box ticked and no part marked Flag, the log says that only the banners are tinted. A piece whose
+  not survive the toggle. With the Model file field empty and the box clear, a static bake reuses the extraction
+  recorded by the last successful static bake, regardless of the extraction stamps' timestamps or material lists.
+  Until a successful bake records that choice, existing projects fall back to their extraction stamps. With the box
+  ticked and settings that allow tint, an empty field prefers an available marked extraction. A named Model file
+  that cannot be opened stops the bake before cache reuse or replacement. Converter output is staged so a failed
+  conversion leaves the existing extraction in place. On an animated bake, the warning about
+  shared texture area suggests enabling Flag tint only if doing so frees shared texels for the mask.
+  With the box ticked and no Flag pieces marked during extraction, the log says that only the banners are tinted. A piece whose
   faces all have corners on both bones is named in the log instead of dropped. Fixture `fx_e2_banner_insideout`
   holds the script's own inside-out exclusion of the Banner group.
 - **The Model Factory's preview shows a tinted flag in pink (2026-12-15, asked for by the user: "an uncommon colour

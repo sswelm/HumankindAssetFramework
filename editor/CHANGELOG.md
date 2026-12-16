@@ -14,7 +14,9 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   *banner*, *pennant*, *streamer*, *vaandel* or *wimpel* is now guessed Banner on a fresh probe (banner and pennant
   used to guess Flag); a static model already baked with the box ticked re-extracts once on its next bake; on a
   model with a banner, ticking or clearing the box re-extracts, so hand-edited albedos in `static-flags` do not
-  survive the toggle; and on an animated bake a banner needs texture area of its own to be tinted.
+  survive the toggle. With an empty Model file and the box clear, the Factory reuses the extraction from the
+  last successful static bake. With the box ticked and tint available, it prefers the marked extraction.
+  If an animated banner shares its texture area with a Flag part, enabling Flag tint can free that area for the mask.
 - **Vehicle Lab Verify review fixes** (2026-12-12). Verify explains every disabled Generate, including unsupported
   source-skeleton options beside valid Wheel marks and a missing Output GLB. Source-bone rows cannot borrow a
   same-named mesh's triangle counts: the fast path shows the raw mesh totals and explains that Ignore and reduce

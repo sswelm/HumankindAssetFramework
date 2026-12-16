@@ -284,15 +284,15 @@ their settings and work together**:
     streamers and pennants Banner and the flag proper Flag, and the flag keeps its own picture while the banners
     show whose ship it is. The bake recognizes `Banner` and the numbered bone names produced by the rig slimmer.
     Static banner materials start with `HAFBanner_`, and a banner can use the only material on a model. An
-    animated banner needs exclusive atlas texels to show the owner's colour: one that shares its texture area with
-    a Flag part is tinted only when the box is ticked too (the warning says so). On a static bake the side effects
+    animated banner needs exclusive atlas texels to show the owner's colour. If a Banner shares texels only with
+    a Flag part, ticking the box lets both be tinted. On a static bake the side effects
     listed below apply to a banner with no box ticked: the `static-flags` folder, a second atlas cell for a
     textured material, a single-material model packed as an atlas, and the banner's faces at the end of the
     model. Ticking or clearing the box on a model with a banner re-extracts it (the two states mark different
     pieces), so hand-edited albedos in `static-flags` do not survive that toggle. With **Model file** empty and the
-    box clear, a model with a banner is baked from the extraction the last bake used; with the box ticked an empty
-    field takes the `static-flags` extraction whenever there is one. A Model file that does not exist or cannot be
-    opened ends the bake before any extracted file is touched.
+    box clear, the Factory reuses the extraction recorded by the last successful static bake, if it is still
+    available. With the box ticked and settings that allow tint, it prefers an available `static-flags` extraction.
+    A missing or unreadable named Model file stops the bake before it reuses or replaces the cached extraction.
   - **What the bake does:** it finds the faces on the rig's `Flag` bone, turns their texels pale in the atlas (white
     stays white, the darkest part stops at 65 % grey, so the folds and a faint trace of the picture remain), and
     writes a small mask texture, `<name>_TintMask.asset`, that says where the flag is.

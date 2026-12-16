@@ -81,9 +81,7 @@ public static class EmpireFlagGlb
     public static bool NamesBannerJoint(string path) => ProbeBannerJoint(path) == true;
 
     /// <summary>
-    /// The same question with a third answer: null when the file is NAMED but cannot be opened (missing, locked, no
-    /// access). The bake must not read that as "no banner" - it would move a banner model's bake to the other extraction
-    /// folder in silence - so it falls back on what the last extraction recorded (BannerWanted).
+    /// Returns null if a named GLB cannot be read, so the static bake can stop before replacing its extraction.
     /// </summary>
     public static bool? ProbeBannerJoint(string path)
     {
@@ -125,18 +123,44 @@ public static class EmpireFlagGlb
     }
 
     /// <summary>
-    /// WHETHER A STATIC BAKE TAKES THE MARKED EXTRACTION FOR A BANNER (the box clear). A model file that could be asked
-    /// answers for itself. With the Model file field empty - or naming a file that cannot be opened - the answer is the
-    /// last extraction's: the marked folder's stamp names a banner AND that folder is the one the last bake used. Without
-    /// the second half an old banner extraction came back on an empty-field re-bake after a later bake of another file
-    /// had gone to the shared folder (the review of PR #378, 2026-12-16).
-    /// THE LIMIT: this decides for a banner with the box CLEAR. With the box ticked an empty field takes the marked
-    /// folder whenever it holds a model, as before the Banner role (the marked folder is then the one with the flags'
-    /// marks, and the newer of the two is no better a guide: clear, bake, tick again must come back to the marks).
-    /// "Last used" is the last bake that got as far as its extraction, whether or not it finished.
+    /// With no Model file, reuse the extraction recorded by the last successful static bake. An explicit request for
+    /// Flag tint prefers a marked cache. Projects without a selection file keep the legacy extraction-stamp fallback.
     /// </summary>
-    public static bool BannerWanted(bool modelFileGiven, bool? sourceNamesBanner, bool markedExtractionIsLatest, bool stampNamesBanner)
-        => modelFileGiven && sourceNamesBanner.HasValue ? sourceNamesBanner.Value : markedExtractionIsLatest && stampNamesBanner;
+    internal static bool UseMarkedExtraction(string selectionPath, string markedStamp, string sharedStamp,
+        bool haveMarked, bool haveShared, bool preferMarked)
+    {
+        if (!haveMarked) return false;
+        if (!haveShared || preferMarked) return true;
+        try
+        {
+            if (File.Exists(selectionPath))
+            {
+                string selection = File.ReadAllText(selectionPath);
+                if (selection == "static-flags") return true;
+                if (selection == "shared") return false;
+            }
+            return File.Exists(markedStamp) &&
+                (!File.Exists(sharedStamp) || File.GetLastWriteTimeUtc(markedStamp) >= File.GetLastWriteTimeUtc(sharedStamp)) &&
+                StampNamesBanner(File.ReadAllLines(markedStamp));
+        }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
+
+    internal static void RecordExtraction(string selectionPath, bool marked)
+    {
+        string temporary = selectionPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllText(temporary, marked ? "static-flags" : "shared");
+            if (File.Exists(selectionPath)) File.Replace(temporary, selectionPath, null);
+            else File.Move(temporary, selectionPath);
+        }
+        finally
+        {
+            if (File.Exists(temporary)) File.Delete(temporary);
+        }
+    }
 
     /// <summary>
     /// Why the model file at `path` cannot be read, or null when it opens. The static bake asks BEFORE it clears the stamp and
@@ -151,7 +175,7 @@ public static class EmpireFlagGlb
             if (string.IsNullOrWhiteSpace(path)) return "no Model file is named";
             if (Directory.Exists(path)) return "the Model file is a folder: " + path;
             if (!File.Exists(path)) return "the Model file does not exist: " + path;
-            using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) { }
+            using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read)) { }
             return null;
         }
         catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException || e is NotSupportedException)
