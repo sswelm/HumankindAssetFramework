@@ -84,6 +84,33 @@ internal static class NationFlagBake
         return pieces;
     }
 
+    /// <summary>When the cut is refused: the flag's vertices were carried into their cells un-pinned for it, and go back
+    /// to the centre of a flat-colour cell - where the bake reads every flat material, so that the cell's edge never
+    /// bleeds a neighbour's colour at a small size. The tangents are made again from the pinned coordinates.</summary>
+    internal static void PinFlatCells(Mesh mesh, Rect[] cells, bool[] flagCells, bool[] flatCells)
+    {
+        var uvs = mesh.uv; var tris = mesh.triangles;
+        if (uvs == null || uvs.Length != mesh.vertexCount || cells == null || flagCells == null || flatCells == null || cells.Length != flagCells.Length) return;
+        var uv = new float[uvs.Length * 2];
+        for (int i = 0; i < uvs.Length; i++) { uv[i * 2] = uvs[i].x; uv[i * 2 + 1] = uvs[i].y; }
+        var rects = new float[cells.Length * 4];
+        for (int i = 0; i < cells.Length; i++) { rects[i * 4] = cells[i].x; rects[i * 4 + 1] = cells[i].y; rects[i * 4 + 2] = cells[i].width; rects[i * 4 + 3] = cells[i].height; }
+        int[] cellOf = NationFlagCut.Classify(uv, tris, rects, flagCells, out int flagFaces);
+        if (flagFaces == 0) return;
+        bool pinned = false;
+        for (int t = 0; t < cellOf.Length; t++)
+        {
+            int c = cellOf[t];
+            if (c < 0 || c >= flatCells.Length || !flatCells[c]) continue;
+            var centre = new Vector2(cells[c].x + cells[c].width * 0.5f, cells[c].y + cells[c].height * 0.5f);
+            for (int k = 0; k < 3; k++) uvs[tris[t * 3 + k]] = centre;
+            pinned = true;
+        }
+        if (!pinned) return;
+        mesh.uv = uvs;
+        mesh.RecalculateTangents();
+    }
+
     /// <summary>The faces `faces` of `src` as a mesh of their own, every vertex attribute carried over. `pinCells`
     /// (with `cellOf`, `cells`): a vertex of a face in a flat-colour cell reads that cell's centre. `picture`: the
     /// texture coordinates to give instead (two per vertex of `src`).</summary>

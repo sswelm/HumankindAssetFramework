@@ -214,18 +214,19 @@ public static class FlagTintBakeDrill
         ushort[] On(int joint, int vertices) { var j = new ushort[vertices * 4]; for (int i = 0; i < vertices; i++) j[i * 4] = (ushort)joint; return j; }
         float[] Full(int vertices) { var w = new float[vertices * 4]; for (int i = 0; i < vertices; i++) w[i * 4] = 1f; return w; }
         // the file is Y up: the hull lies on the ground and stands one high, the cloth flies above it, two wide and one high
-        model.Meshes.Add(new HafMesh
-        {
-            Name = "Ship",
-            Primitives =
-            {
+        var ship = new HafMesh { Name = "Ship" };
+        model.Meshes.Add(ship);
+        // "alone": a model that is nothing but its flag - the cut is refused (there would be no body) and the bake goes on whole
+        if (cloth != "alone")
+            ship.Primitives.Add(
                 new HafPrimitive
                 {
                     Material = 0, VertexCount = 8, Indices = new[] { 0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7 },
                     Positions = new float[] { -2, 0, -1, 2, 0, -1, 2, 0, 1, -2, 0, 1,   -2, 0, 0, 2, 0, 0, 2, 1, 0, -2, 1, 0 },
                     Uv0 = new float[] { 0, 0, 1, 0, 1, 1, 0, 1,   0, 0, 1, 0, 1, 1, 0, 1 },
                     Joints = On(0, 8), Weights = Full(8)
-                },
+                });
+        ship.Primitives.Add(
                 new HafPrimitive
                 {
                     Material = 1, VertexCount = 4, Indices = new[] { 0, 1, 2, 0, 2, 3 },
@@ -236,9 +237,7 @@ public static class FlagTintBakeDrill
                         : cloth == "wrapped" ? new float[] { 0.5f, 1, 1.5f, 1, 1.5f, 0, 0.5f, 0 }
                         : new float[] { 0, 1, 1, 1, 1, 0, 0, 0 },
                     Joints = On(1, 4), Weights = Full(4)
-                }
-            }
-        });
+                });
         model.Nodes.Add(new HafNode { Name = "Ship", Mesh = 0, Skin = 0 });
         model.Nodes.Add(new HafNode { Name = "Root", Children = { 2 } });   // the joints of one skin hang under one root
         model.Nodes.Add(new HafNode { Name = "Flag", Parent = 1 });
@@ -349,6 +348,7 @@ public static class FlagTintBakeDrill
             Check("nation " + cloth + ": with only this box ticked the flag piece and its copy are still shipped, and nothing takes the owner's colour",
                 c.ok && string.IsNullOrEmpty(c.tintMaskGuid) && Baked(name, "_ModelMesh_Flag") != null && Baked(name, "_NationFlagMesh") != null &&
                 Baked(name, "_ModelMesh").triangles.Length == 12);
+            var placesC = c.ok ? Soup(false, Baked(name, "_ModelMesh"), Baked(name, "_ModelMesh_Flag")) : null;
 
             // D: both clear again - the pieces of the earlier bake do not outlive it
             cfg.nationFlags = false;
@@ -357,6 +357,25 @@ public static class FlagTintBakeDrill
                 d.ok && Baked(name, "_ModelMesh") != null && Baked(name, "_ModelMesh").triangles.Length == 18 &&
                 Baked(name, "_ModelMesh_Flag") == null && Baked(name, "_NationFlagMesh") == null && !File.Exists(split) &&
                 Amplitude.Mercury.Animation.Skeleton.LastPrefab == name + "_Model");
+            // geometry only: with every flag box clear the flag is not marked, so the materials, the atlas and the texture
+            // coordinates are another bake's - the faces and where they stand are the same
+            Check("nation " + cloth + ": this box alone moved no face - body and flag piece stand where the mesh of the bake with every box clear stands",
+                d.ok && placesC != null && placesC.SequenceEqual(Soup(false, Baked(name, "_ModelMesh"))));
+        }
+
+        // A cut the bake refuses: the model is nothing but its flag. "Baked whole" must be the mesh the bake makes with
+        // the box clear - the flat-colour cell read at its centre, not across its eight texels.
+        {
+            const string name = "__flag_drill_nation_alone";
+            var cfg = new BakeConfig { resourceName = name, modelFile = NationSource("alone"), reuseExtracted = true, atlasMaxDim = 128, empireFlags = true };
+            var a = UniversalBaker.Build(cfg);
+            var soupA = a.ok ? Soup(Baked(name, "_ModelMesh")) : null;
+            cfg.nationFlags = true;
+            var b = UniversalBaker.Build(cfg);
+            var whole = b.ok ? Baked(name, "_ModelMesh") : null;
+            Check("nation alone: a model that is only its flag is baked whole - no flag piece, no copy, the mesh of the bake with the box clear to the coordinate (" + (a.ok && b.ok ? "ok" : a.error + " / " + b.error) + ")",
+                a.ok && b.ok && whole != null && whole.triangles.Length == 6 && Baked(name, "_ModelMesh_Flag") == null && Baked(name, "_NationFlagMesh") == null &&
+                Soup(whole).SequenceEqual(soupA) && whole.uv.All(x => (x - whole.uv[0]).sqrMagnitude < 1e-12f));
         }
     }
 

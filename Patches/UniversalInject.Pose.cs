@@ -268,7 +268,7 @@ namespace HumankindAssetFramework
                 }
 
                 var e = hooked; if (e != null) errSite = "pose:" + e.resourceName;
-                if (e != null) e.descId = ctx.descId;                  // learn our unit's descriptor from the correct pawn
+                if (e != null) e.descId = NationBaseDescriptor(ctx.descId);   // learn our unit's descriptor from the correct pawn (a slot re-read when the manager's array is full may carry a nation flag variant's id: its base)
                 else if (ctx.descId >= 0)
                 {
                     // plain loop, NOT FirstOrDefault: the lambda captured ctx into a fresh closure allocation for

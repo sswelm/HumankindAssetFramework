@@ -235,6 +235,8 @@ namespace HumankindAssetFramework.Tests
             int tangents = baker.IndexOf("mesh.RecalculateTangents();", baker.IndexOf("// --- 6) rig + bake skeleton", StringComparison.Ordinal), StringComparison.Ordinal);
             int split = baker.IndexOf("var chunks = cfg.multiMesh ? SplitForQuadCeiling(mesh, name)", StringComparison.Ordinal);
             Assert.True(tangents > 0 && tangents < cut && cut < split, "the Flag part leaves the body after the last step that moves vertices and before the split");
+            Assert.Contains("else NationFlagBake.PinFlatCells(mesh, atlasRects, nationCells, flatSwatch);", baker);                 // a refused cut leaves the bake's own mesh
+            Assert.Contains("var nationCells = matList.Select(m => cfg.nationFlags && canTint && !facesWithoutMaterial &&", baker);  // decided before anything is un-pinned
             Assert.Contains("\"_ModelMesh_Flag.asset\", \"_NationFlagMesh.asset\",", baker);                                    // swept and restored with the other outputs
             Assert.Contains("var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(skeletonPrefabPath);", baker);              // the picture copy reaches the skeleton, not the preview's prefab
         }

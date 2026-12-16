@@ -1444,7 +1444,7 @@ public class ModelFactoryWindow : EditorWindow
             "Tick this and a unit of this model shows the flag of the nation that owns it, in the game: the picture set for " +
             "that nation in Tools > HAF > Nation Flags. A nation without a picture leaves the flag as the bake made it - its " +
             "own picture, or the owner's colour when the box above is ticked. Static bakes only: the bake reads the part " +
-            "marked Flag from the Vehicle Lab's .glb (Convert grid 0), ships it as a draw piece of its own and a second " +
+            "marked Flag from the Vehicle Lab's .glb (Convert grid 0, Height-based UVs off), ships it as a draw piece of its own and a second " +
             "time mapped for a flag picture. The picture follows the part's own texture mapping; a part with none (a flat " +
             "colour) gets the picture upright across its longest side. It costs one more draw piece per unit. A part " +
             "marked BANNER is never given a nation's flag. Re-bake to apply; the bake log says what it found."), cur.nationFlags);

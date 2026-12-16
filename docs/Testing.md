@@ -489,21 +489,29 @@ flag's when all three corners lie in a flag material's atlas cell, each material
 together), a mapping inside one tile is carried without the bake's fold, and a part with no mapping is projected.
 `bash tools/flag_tint_unity_drill.sh` bakes five flag models through the Factory's static path in the temporary Unity
 project (flat colour, textured edge to edge, textured on a part of its picture, no mapping, a mapping across a tile
-edge), each four times: the box clear, both flag boxes, this box alone, clear again. Body and flag piece together
-must be the mesh of the bake with the box clear, face for face and coordinate for coordinate (for the flag mapped
-edge to edge: face for face, its texture coordinates on purpose not folded onto one side); the atlas and the mask
-unchanged; the picture copy 0..1 with the picture's top on the cloth's upper edge; the model's prefab without the
-copy and the skeleton baked from the second prefab with it; and nothing of it left after the box is cleared.
+edge), each four times: the owner's-colour box alone, both flag boxes, this box alone, every box clear. Against the
+bake with the owner's-colour box (which marks the Flag part the same way, so the atlas is the same one) body and
+flag piece together must be its mesh face for face and coordinate for coordinate (for the flag mapped edge to edge:
+face for face, its texture coordinates on purpose not folded onto one side), the atlas and the mask unchanged.
+Against the bake with every box clear - another atlas, the flag not marked - the faces must stand in the same
+places. Also: the picture copy 0..1 with the picture's top on the cloth's upper edge; the model's prefab without the
+copy and the skeleton baked from the second prefab with it; nothing of it left after the box is cleared; and a
+sixth model that is nothing but its flag, whose cut the bake refuses, baked whole to the coordinate (planted: without
+the step that pins a flat cell back, that row fails by name). No fixture has two flag materials, a banner beside the
+flag, or the cut together with double-sided, the winding fix, faceted normals or the multi-mesh split; the kernel's
+tests hold two materials, and the real frigate below has two and a split of five.
 With `HAF_FLAG_DRILL_NATION_GLB=<file.glb>` (and `HAF_FLAG_DRILL_NATION_PICTURE`, `HAF_FLAG_DRILL_NATION_OUT`) the
 same bake runs on a real Vehicle Lab file and draws the unit with the picture copy in place of its flag, from both
 sides: the picture to look at before a game run. On the run time side `Tests/NationFlagDescriptorsTests.cs` holds the
 arithmetic (`Patches/NationFlagDescriptors.cs`: whose pawn it is by its colours, the variant block, the room for
-its id, the raw snapshot of a base) and `Tests/NationFlagRuntimeTests.cs` drives the plugin's own code
+its id, the raw snapshot of a base) and `Tests/NationFlagRuntimeTests.cs` (25 tests; the eleven faults planted so
+far each failed one by name) drives the plugin's own code
 (`UniversalInject.NationFlags.cs`) from the pawn hook's call to the descriptor the pawn ends up with, on stand-ins
 that carry the member names the plugin reflects on: a pawn manager with its two tables, an add-on with its fragment
 entries, a pawn entry with its colours. What does not run there, behind two seams: the engine's clock, and the step
 that clones an output layer and reads a picture file; the read of the game's empires is replaced by the function it
-hands its result to. `tools/check-bindings.sh` resolves every game member the feature names against the installed
+hands its result to. The four calls that connect the code to the game (the repoint, the pawn hook, the texture tick,
+the re-arm) are held as text, since deleting any of them left every other test green. `tools/check-bindings.sh` resolves every game member the feature names against the installed
 game. **Not checked by anything here:** that the game draws the variant (a pawn's descriptor id honoured per pawn was
 seen in the game in July, with an existing descriptor; a variant this code wrote has not been seen).
 

@@ -83,8 +83,11 @@ namespace HumankindAssetFramework.Tests
         [Fact]
         public void The_variants_start_far_above_the_games_own_descriptors()
         {
-            Assert.Equal(256 + NationFlagDescriptors.ZoneGap, NationFlagDescriptors.ZoneStart(256, 40));
-            Assert.Equal(900 + NationFlagDescriptors.ZoneGap, NationFlagDescriptors.ZoneStart(256, 900));   // never below what is registered
+            Assert.Equal(40 + NationFlagDescriptors.ZoneGap, NationFlagDescriptors.ZoneStart(40));
+            Assert.Equal(900 + NationFlagDescriptors.ZoneGap, NationFlagDescriptors.ZoneStart(900));
+            // above what is REGISTERED, not above the table's length: a table left long by an earlier session's variants
+            // must not push the next session's another 8,192 up (review of PR #381)
+            Assert.Equal(NationFlagDescriptors.ZoneGap, NationFlagDescriptors.ZoneStart(-1));
         }
 
         [Fact]

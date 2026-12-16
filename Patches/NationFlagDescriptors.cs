@@ -94,8 +94,10 @@ namespace HumankindAssetFramework
         internal const int ZoneGap = 8192;
         internal const int ZoneSlack = 64;
 
-        /// <summary>The first variant id, chosen once per session from the table as it is then.</summary>
-        internal static int ZoneStart(int tableLength, int registered) => Math.Max(tableLength, registered) + ZoneGap;
+        /// <summary>The first variant id, chosen once per session: above what the game has REGISTERED, which is where
+        /// it writes next. Not above the table's length - the table keeps the length an earlier session's variants
+        /// gave it when the game does not rebuild it, and each re-arm would then start another 8,192 higher.</summary>
+        internal static int ZoneStart(int registered) => Math.Max(0, registered) + ZoneGap;
 
         /// <summary>The table, long enough to hold `index`. A longer copy when it was not: the caller writes it back.</summary>
         internal static Array EnsureLength(Array table, int index, out bool grown)

@@ -327,11 +327,18 @@ their settings and work together**:
   model shows the flag of the nation that owns it: the picture set for that nation in
   [`Tools ▸ HAF ▸ Nation Flags`](Editor-Tools.md#nation-flags--tools--haf--nation-flags). Off by default; with the box
   clear the bake is what it was.
-  - **What the bake does:** it reads the part marked **Flag** from the Vehicle Lab's `.glb` (Convert grid 0), cuts it
-    out of the body as a draw piece of its own (`<name>_ModelMesh_Flag`) and ships it a second time with texture
-    coordinates that run across a flag picture (`<name>_NationFlagMesh`). Body and flag piece together are the mesh
-    the bake made before, face for face, so the model looks the same in the preview and for a nation without a
-    picture. It costs one more draw piece per unit.
+  - **What the bake does:** it reads the part marked **Flag** from the Vehicle Lab's `.glb` (Convert grid 0,
+    Height-based UVs off), cuts it out of the body as a draw piece of its own (`<name>_ModelMesh_Flag`) and ships it
+    a second time with texture coordinates that run across a flag picture (`<name>_NationFlagMesh`). Body and flag
+    piece together are the same faces in the same places as before. Like **Flags in the owner's colour**, the box
+    gives the Flag part materials of its own, so a model with a single material is packed into an atlas the way a
+    model with several is; when that other box is ticked already, the atlas, the mask and every texture coordinate
+    stay what they were.
+  - **What it costs:** one more draw piece per unit; the picture copy is loaded with the model whether or not any
+    nation has a picture; and each nation picture in use adds one material layer in the game.
+  - **When the Flag part cannot be cut out** (the log says which: no part marked Flag in the extracted model, a
+    model that is nothing but its flag, faces with no material, a Flag part too large for one draw piece) the model
+    is baked whole, as with the box clear.
   - **What the game does:** each unit's owner is looked up from the game's own record of the empires; when the
     pack's `flags/` folder holds a picture for that empire's current nation, the unit's flag piece is drawn with
     the picture instead. An empire that moves on to its next culture changes flag with it. A nation without a
@@ -349,7 +356,9 @@ their settings and work together**:
     it comes out mirrored or turned, that is how the model maps its flag, and there is no setting to turn it yet;
     a projected picture's left and right are chosen by the part's position, not by where the flagstaff is. Two
     empires that share all three of their colours and are of different nations both keep the baked flag (the log
-    names them). The flag's far edge: the static bake folds a texture coordinate of exactly 1 back to 0, which
+    names them). The flag follows the unit's colours: a unit lent to another empire wears the lender's colours and
+    so the lender's flag. A model outside a pack folder (the base registry) has no flags folder, and the game's log
+    says so. The flag's far edge: the static bake folds a texture coordinate of exactly 1 back to 0, which
     smears a flag mapped exactly edge to edge along one side; the flag piece of this box is placed without that
     fold, so with the box ticked such a flag's own texture reads right as well.
 - **Keep black (glass/cockpit)** — *multi-material models only.* By default the bake repaints near-black atlas regions

@@ -33,6 +33,7 @@ namespace HumankindAssetFramework.Tests
             public int Registered { get => persistentPawnDefinitionCount; set => persistentPawnDefinitionCount = value; }
             public bool Dirty { get => descriptorBufferDirty; set => descriptorBufferDirty = value; }
             public void Unload() { gpuPawnDescriptorEntries = null; gpuPawnDescriptorFragmentEntries = null; }   // PawnManager.UnloadDescriptor
+            public void LoadAgain() { gpuPawnDescriptorEntries = new Desc[256]; gpuPawnDescriptorFragmentEntries = new GFrag[256]; persistentFragmentEntryCount = 0; persistentPawnDefinitionCount = 0; }   // PawnManager.LoadDescriptor
         }
 
         sealed class FakeLayer { public int LayerIndex; public string name; }
@@ -79,6 +80,7 @@ namespace HumankindAssetFramework.Tests
         const string Model = "SailFrigate", Dutch = "Civilization_Era4_Holland", Russians = "Civilization_Era5_RussianEmpire", English = "Civilization_Era3_English";
         const string Body = "Unit_Era4_Common_Privateers_01", Chunk = "SailFrigate_ModelMesh_Flag", Picture = "SailFrigate_NationFlagMesh";
         const int BaseDesc = 40;
+        const int Zone = 60 + NationFlagDescriptors.ZoneGap;   // the first variant id: above the 60 definitions the scene's manager has registered
         static readonly uint[] DutchColours = { 0xFF0000AAu, 0xFFFFFFFFu, 0xFF112233u }, RussianColours = { 0xFF00AA00u, 0xFF000000u, 0xFF445566u };
 
         float clock = 100f; int frame = 1000;
@@ -182,7 +184,7 @@ namespace HumankindAssetFramework.Tests
         {
             var (pm, _, _, e) = Scene();
             Owners((DutchColours, Dutch), (RussianColours, Russians));
-            int zone = 256 + NationFlagDescriptors.ZoneGap;
+            int zone = Zone;
 
             int drawn = Pawn(pm, e, DutchColours);
 
@@ -211,7 +213,7 @@ namespace HumankindAssetFramework.Tests
         {
             var (pm, _, _, e) = Scene();
             Owners((DutchColours, Dutch), (RussianColours, Russians));
-            int zone = 256 + NationFlagDescriptors.ZoneGap;
+            int zone = Zone;
             Assert.Equal(zone, Pawn(pm, e, DutchColours));
             pm.Dirty = false; int tail = pm.Tail;
 
@@ -244,7 +246,7 @@ namespace HumankindAssetFramework.Tests
             pictures.Add(English);
             Assert.Equal(BaseDesc, Pawn(pm, e, RussianColours));
             clock += 10.5f;
-            Assert.Equal(256 + NationFlagDescriptors.ZoneGap, Pawn(pm, e, RussianColours));
+            Assert.Equal(Zone, Pawn(pm, e, RussianColours));
         }
 
         [Fact]
@@ -289,6 +291,128 @@ namespace HumankindAssetFramework.Tests
             pm.Dirty = false; frame++;                                   // nothing changed: nothing written
             Assert.Equal(zone, Pawn(pm, e, DutchColours));
             Assert.False(pm.Dirty);
+        }
+
+        // The review's repro (PR #381): the build ends by taking the base's snapshot. When the frame's FIRST pawn after a
+        // change belonged to a nation with no variant yet, that snapshot hid the change from the older variants for good.
+        [Fact]
+        public void A_change_followed_by_a_new_nation_s_first_pawn_still_reaches_the_older_variants()
+        {
+            var (pm, addon, _, e) = Scene();
+            Owners((DutchColours, Dutch), (RussianColours, Russians));
+            int dutch = Pawn(pm, e, DutchColours);
+
+            pm.Frags[100].EncodedMeshAndVisualParticleCountFxMeshIndex = 0x1D000000u + 99; addon.FragmentEntries[0].EncodedMeshAndVisualParticleCount = 0x1D000000u + 99;
+            frame++;
+            int russian = Pawn(pm, e, RussianColours);                   // the Russians come first, and their variant is built now
+            Assert.Equal(0x1D000000u + 99, pm.Frags[(int)pm.Descs[russian].StartFragment].EncodedMeshAndVisualParticleCountFxMeshIndex);
+            for (int i = 0; i < 3; i++) { frame++; Assert.Equal(dutch, Pawn(pm, e, DutchColours)); }
+            Assert.Equal(0x1D000000u + 99, pm.Frags[(int)pm.Descs[dutch].StartFragment].EncodedMeshAndVisualParticleCountFxMeshIndex);   // the Dutch variant followed
+        }
+
+        [Fact]
+        public void A_rewrite_encodes_the_picture_copy_again_on_the_layer_as_it_is_then()
+        {
+            var (pm, addon, _, e) = Scene();
+            Owners((DutchColours, Dutch));
+            int zone = Pawn(pm, e, DutchColours);
+            Assert.Equal(70u, pm.Frags[122].FxOutputLayerIndex);
+            ((FakeLayer)layers[Dutch].Layer).LayerIndex = 88;            // the renderer gave the layer another place
+            pm.Frags[100].EncodedMeshAndVisualParticleCountFxMeshIndex = 0x1D000000u + 99; addon.FragmentEntries[0].EncodedMeshAndVisualParticleCount = 0x1D000000u + 99;
+            frame++;
+            Assert.Equal(zone, Pawn(pm, e, DutchColours));
+            Assert.Equal(88u, pm.Frags[122].FxOutputLayerIndex);         // not the index remembered from the first write
+        }
+
+        [Fact]
+        public void A_build_that_throws_is_one_attempt_per_retry_time_not_one_per_pawn()
+        {
+            var (pm, _, _, e) = Scene();
+            Owners((DutchColours, Dutch));
+            int asks = 0;
+            UniversalInject.NationLayerSource = (model, nation) => { asks++; throw new MissingMemberException("FxOutputLayer.renderOutputs"); };
+            for (int i = 0; i < 50; i++) Assert.Equal(BaseDesc, Pawn(pm, e, DutchColours));
+            Assert.Equal(1, asks);                                       // a game update's renamed member must not cost an exception per pawn per frame
+            clock += 10.5f;
+            for (int i = 0; i < 50; i++) Assert.Equal(BaseDesc, Pawn(pm, e, DutchColours));
+            Assert.Equal(2, asks);
+            Assert.Equal(120, pm.Tail); Assert.False(pm.Dirty);
+        }
+
+        [Fact]
+        public void The_independent_peoples_on_one_colour_set_are_no_collision_and_a_nation_on_their_colours_names_nobody()
+        {
+            var said = new List<string>();
+            EventHandler<BepInEx.Logging.LogEventArgs> listen = (o, a) => said.Add(a.Data?.ToString() ?? "");
+            Plugin.Log.LogEvent += listen;
+            try
+            {
+                var (pm, _, _, e) = Scene();
+                uint[] minor = { 9, 9, 9 };
+                // the game gives every independent people the same colours (Firstpass: MinorFactionColor), and an empty slot too
+                Owners((DutchColours, Dutch), (minor, "IndependentPeople_Era1_Olmecs"), (minor, "IndependentPeople_Era2_Nubians"), (minor, ""));
+                Assert.NotEqual(BaseDesc, Pawn(pm, e, DutchColours));
+                Assert.Equal(BaseDesc, Pawn(pm, e, minor));
+                Assert.DoesNotContain(said, line => line.Contains("shares all three"));   // nothing to report: none of them can have a flag
+
+                // (a nation no other test collides: the warning is said once per nation for the whole process)
+                const string Romans = "Civilization_Era2_Romans";
+                pictures.Add(Romans);
+                Owners((DutchColours, Dutch), (minor, "IndependentPeople_Era1_Olmecs"), (minor, Romans));
+                Assert.Equal(BaseDesc, Pawn(pm, e, minor));              // a nation ON their colours: its units cannot be told from theirs
+                Assert.Contains(said, line => line.Contains(Romans) && line.Contains("shares all three"));
+                Assert.DoesNotContain(said, line => line.Contains("IndependentPeople") && line.Contains("shares all three"));
+            }
+            finally { Plugin.Log.LogEvent -= listen; }
+        }
+
+        [Fact]
+        public void A_nation_s_picture_is_its_file_in_the_pack_s_flags_folder_and_a_model_outside_a_pack_has_none()
+        {
+            var e = new ModelEntry { resourceName = Model, assetDir = "C:/packs/Test" };
+            Assert.Equal(System.IO.Path.Combine("C:/packs/Test", "flags", Dutch + ".png"), UniversalInject.NationPicturePath(e, Dutch));
+            Assert.Null(UniversalInject.NationPicturePath(e, "IndependentPeople_Era1_Olmecs"));
+            Assert.Null(UniversalInject.NationPicturePath(e, ""));
+            Assert.Null(UniversalInject.NationPicturePath(new ModelEntry { resourceName = Model, assetDir = "" }, Dutch));
+
+            // and such a model is not made ready: nothing would ever be looked for
+            var ours = new FakeCollection { name = "Base_Skeleton" };
+            ours.Add(Body, 11); ours.Add("Base_ModelMesh_Flag", 13); ours.Add("Base_NationFlagMesh", 14);
+            var own = new FakeLayer { LayerIndex = 9 };
+            var addon = new FakeAddon { Skeleton = ours, PawnDefinitionId = 44, FragmentEntries = new[] { new FakeFragment(0, ours, Body, own, ""), new FakeFragment(0, ours, "Base_ModelMesh_Flag", own, "Base") } };
+            var outside = new ModelEntry { resourceName = "Base", assetDir = "" }; outside.skeleton = ours;
+            UniversalInject.NoteAppended(outside, addon, 1, "Base_ModelMesh_Flag", handProp: false);
+            UniversalInject.DiscoverNationFlag(addon, outside);
+            Assert.False(outside.nationFlagReady);
+        }
+
+        [Fact]
+        public void The_owner_s_colours_are_packed_as_the_game_packs_them_into_a_pawn()
+        {
+            // PawnManager.PawnEntry.EncodeColorUint(Color32): r | g << 8 | b << 16 | a << 24, after Color -> Color32
+            Assert.Equal(0xFF0000FFu, UniversalInject.PackOwnerColour(new UnityEngine.Color(1f, 0f, 0f, 1f)));
+            Assert.Equal(0xFFFF0000u, UniversalInject.PackOwnerColour(new UnityEngine.Color(0f, 0f, 1f, 1f)));
+            Assert.Equal(0x80408020u, UniversalInject.PackOwnerColour(new UnityEngine.Color(32f / 255f, 128f / 255f, 64f / 255f, 128f / 255f)));
+            Assert.Equal(0xFFFFFFFFu, UniversalInject.PackOwnerColour(new UnityEngine.Color(2f, 1.5f, 1f, 9f)));   // clamped, as the conversion clamps
+        }
+
+        // The calls that connect all of the above to the game cannot run here; held as text, like the bake's wiring.
+        [Fact]
+        public void The_plugin_calls_it_from_the_repoint_the_pawn_hook_the_texture_tick_and_the_re_arm()
+        {
+            string dir = AppContext.BaseDirectory;
+            for (int i = 0; i < 8 && !System.IO.File.Exists(System.IO.Path.Combine(dir, "Patches", "UniversalInject.Pose.cs")); i++) dir = System.IO.Path.GetDirectoryName(dir);
+            string Source(string file) => System.IO.File.ReadAllText(System.IO.Path.Combine(dir, "Patches", file));
+            string pose = Source("UniversalInject.Pose.cs"), inject = Source("UniversalInject.Inject.cs"), patch = Source("UniversalInjectPatch.cs");
+            int force = pose.IndexOf("ForceOurSkeleton(ctx, e);", StringComparison.Ordinal), flag = pose.IndexOf("ApplyNationFlag(pawnManager, ctx, e);", StringComparison.Ordinal);
+            Assert.True(force > 0 && flag > force && flag - force < 200, "the pawn hook gives a pawn its nation's variant right after it forces our skeleton");
+            Assert.Contains("e.descId = NationBaseDescriptor(ctx.descId);", pose);            // a model's descriptor is never learned from a variant's id
+            int chunks = inject.IndexOf("InjectExtraMeshFragments(addon, animMgr, e.skeleton, e);", StringComparison.Ordinal), found = inject.IndexOf("DiscoverNationFlag(addon, e);", StringComparison.Ordinal);
+            Assert.True(chunks > 0 && found > chunks, "the flag piece is looked for after the chunks are appended: it is one of them");
+            Assert.Contains("TickNationFlags();", inject);                                     // the layers' paint is held and the owners are read
+            int reset = patch.IndexOf("ResetNationFlags();", StringComparison.Ordinal), bulk = patch.IndexOf("SessionState.Reset(SessionScope.Model)", StringComparison.Ordinal);
+            Assert.True(reset > 0 && reset < bulk, "the re-arm destroys the nation layers before the registry's bulk clear");
+            Assert.Contains("NationBaseDescriptor(ReadDescId(slot))", Source("UniversalInject.SmokeTest.cs"));   // the smoke reads a variant as its model's pawn
         }
 
         [Fact]
@@ -409,9 +533,24 @@ namespace HumankindAssetFramework.Tests
             frame++;
             Assert.Equal(BaseDesc, Pawn(next, e, DutchColours));         // this pawn: the base. An id past the new table would draw nothing
             int rebuilt = Pawn(next, e, DutchColours);                   // the next: a variant in the new tables
-            Assert.Equal(256 + NationFlagDescriptors.ZoneGap, rebuilt);
+            Assert.Equal(20 + NationFlagDescriptors.ZoneGap, rebuilt);
             Assert.Equal(50u, next.Descs[rebuilt].StartFragment);
             Assert.Equal(123, pm.Tail);                                  // the old manager is not written again
+        }
+
+        [Fact]
+        public void The_same_manager_with_fresh_tables_forgets_its_variants_too()
+        {
+            var (pm, addon, _, e) = Scene();
+            Owners((DutchColours, Dutch));
+            Assert.Equal(Zone, Pawn(pm, e, DutchColours));
+            // the manager's own Unload and Load within one object (a reload): tables of 256 again, nothing registered yet
+            pm.LoadAgain();
+            Register(pm, addon, BaseDesc, 10); pm.Tail = 13; pm.Registered = 41;
+            frame++;
+            Assert.Equal(BaseDesc, Pawn(pm, e, DutchColours));           // an id past the new table would draw nothing
+            Assert.Equal(41 + NationFlagDescriptors.ZoneGap, Pawn(pm, e, DutchColours));
+            Assert.Equal(13u, pm.Descs[41 + NationFlagDescriptors.ZoneGap].StartFragment);
         }
 
         [Fact]
@@ -448,7 +587,7 @@ namespace HumankindAssetFramework.Tests
             pm.Descs[BaseDesc].StartFragment = 100;
             Assert.Equal(BaseDesc, Pawn(pm, e, DutchColours));           // not tried again on every pawn
             clock += 10.5f;
-            Assert.Equal(256 + NationFlagDescriptors.ZoneGap, Pawn(pm, e, DutchColours));
+            Assert.Equal(Zone, Pawn(pm, e, DutchColours));
         }
 
         [Fact]
@@ -463,7 +602,7 @@ namespace HumankindAssetFramework.Tests
 
             var (pm2, _, _, e2) = Scene();
             Owners((DutchColours, Dutch));
-            Assert.Equal(256 + NationFlagDescriptors.ZoneGap, Pawn(pm2, e2, DutchColours));
+            Assert.Equal(Zone, Pawn(pm2, e2, DutchColours));
         }
 
         [Fact]

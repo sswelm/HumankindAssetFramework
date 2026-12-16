@@ -7,8 +7,9 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 - **Model Factory: "Nation flag on the Flag part"** (2026-12-16, static bakes). Tick it and a unit of that model
   shows the flag of the nation that owns it, in the game: the picture set for that nation in the Nation Flags window.
-  The bake ships the part marked Flag in the Vehicle Lab as a draw piece of its own and a second time mapped for a
-  flag picture (by the part's own texture mapping, or by projection when it has none); a nation without a picture
+  The bake ships the part marked Flag in the Vehicle Lab (a `.glb`, Convert grid 0, Height-based UVs off) as a draw
+  piece of its own and a second time mapped for a flag picture (by the part's own texture mapping, or by projection
+  when it has none); a nation without a picture
   leaves the flag as baked, and a Banner part is never given a nation's flag. Needs the plugin of the same date or
   later in the game; an older plugin draws the model unchanged. Off by default: with the box clear a bake is what it
   was. Not yet seen in the game.

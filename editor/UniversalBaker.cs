@@ -2496,6 +2496,7 @@ public static class UniversalBaker
         // skeleton (a single _MainTex), so a model with >1 material must be packed into ONE atlas and its UVs remapped
         // into each material's sub-rect. A single-material model keeps the proven path below unchanged. ---
         var matList = new List<Material>();
+        bool facesWithoutMaterial = false;   // such faces are mapped over the WHOLE atlas: they could not be told from a flag's by their cell (nation flags)
         foreach (var mf in src.GetComponentsInChildren<MeshFilter>())
         {
             var mm = mf.sharedMesh; if (mm == null) continue;
@@ -2504,6 +2505,7 @@ public static class UniversalBaker
             for (int s = 0; s < sc; s++)
             {
                 var smat = (mats0 != null && mats0.Length > 0) ? mats0[Mathf.Min(s, mats0.Length - 1)] : null;
+                if (smat == null) facesWithoutMaterial = true;
                 if (smat != null && !matList.Contains(smat)) matList.Add(smat);
             }
         }
@@ -2511,10 +2513,14 @@ public static class UniversalBaker
             EmpireFlagGlb.IsBannerMaterial(m.name, markedBanners) ||
             (cfg.empireFlags && EmpireFlagGlb.IsFlagMaterial(m.name, markedMaterials))).ToArray();
         // NATION FLAGS: the cells of the Flag part's materials (never a banner's: a banner is the owner's colour, always).
-        var nationCells = matList.Select(m => cfg.nationFlags && canTint &&
+        // Decided HERE, before the meshes are combined: a flag's vertices are carried into their cell un-pinned (below), and a
+        // bake that then could not cut the flag out would ship it that way.
+        var nationCells = matList.Select(m => cfg.nationFlags && canTint && !facesWithoutMaterial &&
             EmpireFlagGlb.IsFlagMaterial(m.name, markedMaterials) && !EmpireFlagGlb.IsBannerMaterial(m.name, markedBanners)).ToArray();
         bool anyNationCell = nationCells.Any(cell => cell);
-        if (cfg.nationFlags && !anyNationCell)
+        if (cfg.nationFlags && facesWithoutMaterial)
+            Debug.LogWarning($"[Factory] {name} nation flag: the model has faces with no material, which are mapped over the whole atlas and cannot be told from the Flag part. The model is baked whole.");
+        else if (cfg.nationFlags && !anyNationCell)
             Debug.LogWarning($"[Factory] {name} nation flag: " + (!canTint
                 ? (cfg.convertGrid > 0 ? "Convert grid above 0 merges the materials" : "Height-based UVs replace the model's texture coordinates") + ", so the Flag part cannot be told from the body. The model is baked whole."
                 : "the extracted model has no part marked Flag. Mark the flag as Flag in the Vehicle Lab, generate, and bake that .glb. The model is baked whole." +
@@ -2607,7 +2613,6 @@ public static class UniversalBaker
         Matrix4x4 srcToBaker = viaGlbconv ? Matrix4x4.identity : Matrix4x4.Rotate(Quaternion.AngleAxis(90f, new Vector3(1f, 0f, 0f)));
         var cVerts = new List<Vector3>(); var cUV = new List<Vector2>(); var cNorm = new List<Vector3>(); var cTris = new List<int>();
         bool haveUV = false, haveNorm = false;
-        bool facesWithoutMaterial = false;   // such faces are mapped over the WHOLE atlas: they could not be told from a flag's by their cell
         foreach (var mf in src.GetComponentsInChildren<MeshFilter>())
         {
             var m = mf.sharedMesh; if (m == null) continue;
@@ -2646,7 +2651,6 @@ public static class UniversalBaker
                     // step that moves vertices (NationFlagBake.Cut pins the atlas copy back to the centre).
                     bool nationHere = anyNationCell && mi >= 0 && nationCells[mi];
                     if (nationHere) flat = false;
-                    if (mi < 0) facesWithoutMaterial = true;
                     var tris = m.GetTriangles(s);
                     var remap = new Dictionary<int, int>();
                     foreach (int oldI in tris)
@@ -2880,10 +2884,11 @@ public static class UniversalBaker
         NationFlagBake.Pieces flagPieces = null;
         if (anyNationCell)
         {
-            if (facesWithoutMaterial)
-                Debug.LogWarning($"[Factory] {name} nation flag: the model has faces with no material, which are mapped over the whole atlas and cannot be told from the Flag part. The model is baked whole.");
-            else flagPieces = NationFlagBake.Cut(mesh, name, atlasRects, nationCells, flatSwatch, nationOwnMapping, EngineQuadCeiling);
+            flagPieces = NationFlagBake.Cut(mesh, name, atlasRects, nationCells, flatSwatch, nationOwnMapping, EngineQuadCeiling);
             if (flagPieces != null) mesh = flagPieces.Body;
+            // a cut that was refused (the log says why): "baked whole" must be the bake's own mesh, so the flag's vertices
+            // go back to the centre of a flat-colour cell, where the bake reads every flat material (review of PR #381)
+            else NationFlagBake.PinFlatCells(mesh, atlasRects, nationCells, flatSwatch);
             Lap("nation flag cut");
         }
         var chunks = cfg.multiMesh ? SplitForQuadCeiling(mesh, name) : new List<Mesh> { mesh };

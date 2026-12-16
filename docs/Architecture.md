@@ -161,16 +161,24 @@ game wrote: a variant of its model's descriptor whose flag piece is drawn with t
    `ctx.descId` in the hook is that base id. Everything that identifies a pawn by its descriptor (`e.descId`, the
    resize and turn maps, the wrong-skeleton rescue) therefore keeps working unchanged. Code that reads the LIVE
    array instead (the F8 smoke, the ghost census) maps the id back with `NationBaseDescriptor`; a new reader of live
-   slots must do the same or it will not recognise a pawn that wears a flag.
+   slots must do the same or it will not recognise a pawn that wears a flag. The stray sweep reads live slots by the
+   base id alone and so passes over a variant's slot: such a slot is on our skeleton by construction (the variant is
+   written after the skeleton is forced), which is all the sweep looks for; its count of slots is the base's only.
+   One read of the array can come back with a variant's id in the hook itself - when the manager's array is full
+   the game adds nothing and the hook reads the previous slot again - so the hook maps what it learns
+   (`e.descId = NationBaseDescriptor(...)`).
 2. **A variant is derived, never authoritative.** It is a copy of the base descriptor's fragment block with one entry
    changed. Whatever rewrites a base (a fragment reload, a hide, a hand prop or chunk repoint, a formation scale)
-   needs to know nothing about variants: once a frame per base in use, the base is compared raw with what its
-   variants were written from, and they are written again. A site that patched variants directly would be a second
-   writer.
+   needs to know nothing about variants: once a frame per base in use, and before another variant is built on that
+   base, the base is compared raw with what its variants were written from, and they are all written again, the
+   picture copy encoded afresh. "Before another variant is built" is not a detail: a build ends by taking the base's
+   snapshot, and built first it hid the change from the older variants for good (the review of PR #381 showed it
+   with two nations and one re-encode). A site that patched variants directly would be a second writer.
 3. **Variant ids live far above the game's.** The game numbers a pawn definition by the count of its definition
    list and writes the descriptor at the count of its table; an entry slipped in between would shift every later
-   unit onto another unit's fragments. Variants start `ZoneGap` (8,192) above the table as it was when the first
-   was made, and a game that ever registered that far switches the feature off for the session, loudly.
+   unit onto another unit's fragments. Variants start `ZoneGap` (8,192) above the count the game had REGISTERED when
+   the first was made (not above the table's length, which an earlier session's variants may have left long), and a
+   game that ever registered that far switches the feature off for the session, loudly.
 4. **The manager's two tables are read at every use.** A definition registered between two pawns of one frame can
    make the game replace either table with a longer copy; a reference kept across calls would write into the old
    one, or write it back over the game's.

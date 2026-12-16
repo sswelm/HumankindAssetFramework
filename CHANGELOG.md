@@ -37,10 +37,11 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   writes the descriptor by its table. [Architecture](docs/Architecture.md) §3b holds the five rules.
   **Checked:** the bake in a real Unity editor on five flag models, each baked with the box clear, with both flag
   boxes, with this one alone and clear again (`tools/flag_tint_unity_drill.sh`: body and flag piece together are the
-  old mesh face for face and coordinate for coordinate, the atlas and the mask unchanged, nothing left behind when
-  the box is cleared), and on a snapshot of the user's frigate (14 s, 4,202 flag faces, the Dutch tricolour red on
+  mesh of the bake with the owner's-colour box alone, face for face and coordinate for coordinate, its atlas and
+  mask unchanged; the faces stand where the bake with every box clear puts them; nothing is left behind when the
+  box is cleared), and on a snapshot of the user's frigate (14 s, 4,202 flag faces, the Dutch tricolour red on
   top on both sides, no smeared face); the plugin's code from the hook's call to the pawn's descriptor on stand-ins
-  of the game's types (17 tests; seven planted faults each caught by name), its arithmetic (24 tests), the bake's
+  of the game's types (25 tests; eleven planted faults each caught by name), its arithmetic (24 tests), the bake's
   kernel (23 tests), and every game member it names against the installed game (`check-bindings`: 162 of 162).
   **What those runs found.** (1) The frigate's Flag part is a stern flag and a pennant; stretched together, the
   pennant got the white middle stripe of the tricolour and nothing else. Each material of the Flag part now shows
@@ -50,9 +51,30 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   without it, whenever its mapping lies in one tile. (3) Every preview in the editor draws all the renderers of
   `<name>_Model.prefab`, so the picture copy could not live there; it is in `<name>_Split.prefab`, the animated
   split's precedent.
+  **Its review (2026-12-16), fixed before the merge.** An independent reading against the game's decompiled code
+  found nothing that stops a variant from being drawn (the pawn entry is copied by value and re-added each frame,
+  both tables are uploaded whole at their length when dirty, nothing bounds a descriptor id by the registered
+  count, a cloned layer starts unloaded with materials of its own) and five defects. (1) **A variant went stale
+  for good** when, in the frame after a base changed, the first pawn belonged to a nation with no variant yet: the
+  build ended by taking the base's snapshot, which hid the change from the older variants. A base is now brought up
+  to date before anything is built on it. (2) Every game logged a false collision: the game gives all independent
+  peoples one colour set, and they were compared as nations. Only the game's nations are nations now; a nation on
+  THEIR colours still names nobody. (3) A build that threw was retried on every pawn of every frame; it is one
+  attempt per retry time. (4) **"Baked whole" was not the bake's own mesh** when the cut was refused: the flag's
+  vertices, carried un-pinned for the cut, stayed spread over a flat-colour cell's eight texels. They are pinned
+  back, a model with material-less faces is decided before anything is un-pinned, and the drill has the case (a
+  model that is only its flag; planted, the row fails by name). (5) A rewrite kept the picture copy's first
+  encoding; it is encoded again each time. Smaller: a picture that cannot be decoded left a texture behind and was
+  read again at every retry; the variants' room started above the table's LENGTH, so a re-arm on standing tables
+  moved it up 8,192 each time; a slot read again when the manager's array is full could teach a model a variant's
+  id as its own; and the docs said "the mesh the bake made before" where a model with one material moves to a
+  packed atlas, as it does under the other flag box.
   **Not checked, and named as such:** the flag in the game. A descriptor id honoured per pawn was seen with an
   existing descriptor; a variant written by this code has not been seen, and neither has a fragment on a cloned
-  layer painted with a file read at run time (the hand prop is the nearest precedent). Not built: animated bakes
+  layer painted with a file read at run time (the hand prop is the nearest precedent). The shader's own handling of
+  a descriptor id some 8,000 above the game's is not in the decompiled code. A nation's layer is cloned from the
+  first model that needs it and shared by every model of the pack; whether two host layers differ in a way that
+  shows is not known. Not built: animated bakes
   (the Lab's striking and folding flags), a setting to turn or mirror the picture, removing a flag while the game
   runs (it keeps showing until the next load).
 - **A Nation Flags window: one flag picture per nation, kept in the pack (2026-12-16, user: "we would need a
