@@ -10,6 +10,51 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **A unit shows the flag of the nation that owns it (2026-12-16, user: "now start on the runtime nation flag";
+  built and drilled, NOT yet seen in the game).** The last piece of the user's design of 2026-12-15 ("the Banner
+  should always display the primary country colour while the flag should project the country's flag when
+  configured, or keep it unchanged"). Two halves that meet on two mesh names.
+  **The bake** (the Model Factory's new box **Nation flag on the Flag part**, static bakes): the part marked Flag in
+  the Vehicle Lab leaves the body as a draw piece of its own, `<name>_ModelMesh_Flag` - an overflow chunk by its
+  name, so a plugin that knows nothing of this draws the model whole - and is shipped a second time as
+  `<name>_NationFlagMesh`, with texture coordinates that run 0..1 across a flag picture. Which faces: those whose
+  corners lie in the atlas cell of a marked flag material (`NationFlagCut`, no Unity), which survives every step of
+  the bake that moves or copies vertices. Where the picture lies: the part's own mapping, carried into its cell and
+  stretched per material; a part with no mapping gets a projection. The skeleton is baked from a second prefab so
+  the copy is in the unit's mesh collection without being drawn by any preview.
+  **The plugin** (`UniversalInject.NationFlags.cs`): the unit shader has no per-pawn texture, but a pawn's descriptor
+  id is per pawn and the GPU honours a write to it (seen in the game 2026-07-19). So a pawn of a nation with a
+  picture wears a VARIANT of its model's descriptor: the same fragment block with the flag piece replaced by the
+  picture copy on an output layer of the nation's own (a clone of the model's layer, painted with
+  `<pack>/flags/<nation id>.png`). **Whose pawn it is needed no probe**: the game colours a unit's pawns from
+  `Interop.Snapshots.GameSnapshot.PresentationData.EmpireInfo[i]` (`PresentationUnit.UpdatePawnsColors`), and the same
+  record names the empire's current nation (`CurrentFactionDefinitionName`), so the three colours in the pawn entry
+  are the key; two empires of different nations on the same three colours both keep the baked flag, by name in the
+  log. Only the pawn's copy in the manager's array changes, so everything else in the plugin identifies the pawn as
+  before. A variant is derived state: once a frame per base descriptor in use the base is compared raw with what its
+  variants were written from, and a reload, a hide, a hand prop or a formation scale is followed at the next frame.
+  Variant ids start 8,192 above the game's own descriptors, because the game numbers a definition by its list and
+  writes the descriptor by its table. [Architecture](docs/Architecture.md) §3b holds the five rules.
+  **Checked:** the bake in a real Unity editor on five flag models, each baked with the box clear, with both flag
+  boxes, with this one alone and clear again (`tools/flag_tint_unity_drill.sh`: body and flag piece together are the
+  old mesh face for face and coordinate for coordinate, the atlas and the mask unchanged, nothing left behind when
+  the box is cleared), and on a snapshot of the user's frigate (14 s, 4,202 flag faces, the Dutch tricolour red on
+  top on both sides, no smeared face); the plugin's code from the hook's call to the pawn's descriptor on stand-ins
+  of the game's types (17 tests; seven planted faults each caught by name), its arithmetic (24 tests), the bake's
+  kernel (23 tests), and every game member it names against the installed game (`check-bindings`: 162 of 162).
+  **What those runs found.** (1) The frigate's Flag part is a stern flag and a pennant; stretched together, the
+  pennant got the white middle stripe of the tricolour and nothing else. Each material of the Flag part now shows
+  the whole picture on its own. (2) The static bake folds a texture coordinate into its tile (`u - floor(u)`): a
+  flag mapped exactly 0..1 has its far edge sent to the near edge of its cell - every corner of the drill's first
+  textured flag read one texel. That fold is old and stays for every other part; the flag piece of this box is placed
+  without it, whenever its mapping lies in one tile. (3) Every preview in the editor draws all the renderers of
+  `<name>_Model.prefab`, so the picture copy could not live there; it is in `<name>_Split.prefab`, the animated
+  split's precedent.
+  **Not checked, and named as such:** the flag in the game. A descriptor id honoured per pawn was seen with an
+  existing descriptor; a variant written by this code has not been seen, and neither has a fragment on a cloned
+  layer painted with a file read at run time (the hand prop is the nearest precedent). Not built: animated bakes
+  (the Lab's striking and folding flags), a setting to turn or mirror the picture, removing a flag while the game
+  runs (it keeps showing until the next load).
 - **A Nation Flags window: one flag picture per nation, kept in the pack (2026-12-16, user: "we would need a
   separate dialog to configure every nation flag ... the flag should project the countries flag when configured or
   keep it unchanged").** `Tools ▸ HAF ▸ Nation Flags` lists the game's nations (its cultures: 87 with the four DLCs
@@ -21,8 +66,8 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   writer, no version and nothing to parse. Every action is immediate (no Save, nothing unsaved across a recompile).
   The picture is written to the project's pack and to the game's `haf_packs/<pack>/flags` when the game is found;
   **Copy to the game** brings that copy back in step. A PNG within 1,024 pixels is stored as the file it is; a JPG or
-  a larger picture as a PNG of the stored size. **Nothing reads these pictures yet**: the bake and the plugin's part
-  (a nation's flag on a unit's Flag part) is not built, and the window's header says so. Rules and store without
+  a larger picture as a PNG of the stored size. **Nothing read these pictures when the window was built**: the bake
+  and the plugin's part (a nation's flag on a unit's Flag part) is the entry above. Rules and store without
   Unity (`NationFlagRules`, `NationFlagStore`, 79 unit tests); the window in a temporary Unity project
   (`tools/nation_flags_unity_drill.sh`, 55 checks). Its first pictures showed two layout faults no check saw: the
   list stayed at its least width (a layout group given a MinWidth stays at it) and the header's path took four

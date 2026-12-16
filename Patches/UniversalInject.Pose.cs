@@ -336,6 +336,7 @@ namespace HumankindAssetFramework
                 }
 
                 ForceOurSkeleton(ctx, e);
+                ApplyNationFlag(pawnManager, ctx, e);   // the owner's nation flag: this pawn's COPY in the array takes a variant of the descriptor (ctx.descId stays the base)
                 // Each times ITSELF, inside its own throttle (PoseSweep / PoseNear): a Begin/End here counted every
                 // "ours" add as a sweep, so the sweep's runs/frame read ~50× too high and its ns/run ~50× too low.
                 SweepForStrays(ctx, e);   // stale same-descriptor slots the game no longer rewrites (the ghost-donor fix)
@@ -568,17 +569,18 @@ namespace HumankindAssetFramework
                         var slot = arr.GetValue(i);
                         int d = -1, s = -1; object animId = null;
                         try { d = Convert.ToInt32(GetMember(slot, "PawnDescriptorId")); s = Convert.ToInt32(GetMember(slot, "SkeletonId")); } catch { }
+                        int dOurs = NationBaseDescriptor(d);   // a pawn wearing its nation's flag variant carries the variant's id: it is this model's all the same
                         var os = GetMember(slot, "ObjectSpace");
                         bool near = GetMember(os, "Translation") is UnityEngine.Vector3 p && (p - p0).sqrMagnitude <= 9f;
                         bool beyond = i >= cnt;
-                        if (!near && !(beyond && d == e.descId)) continue;
+                        if (!near && !(beyond && dOurs == e.descId)) continue;
                         var pose0 = GetMember(slot, "Pose0");
                         if (pose0 != null) animId = GetMember(pose0, "AnimationId");
                         var pv = GetMember(os, "Translation") is UnityEngine.Vector3 pp ? pp : default;
-                        bool clearing = beyond && d == e.descId;
+                        bool clearing = beyond && dOurs == e.descId;
                         // The census is diagnostic (up to 24 lines every 10 s, at Info, for every hideSubPawns unit on screen);
                         // only a slot actually CLEARED is an event for the default log.
-                        string tag = clearing ? "  <<< STALE GHOST SLOT — CLEARING" : d == e.descId ? "  <ours>" : "  <<< FOREIGN DESC — ghost candidate";
+                        string tag = clearing ? "  <<< STALE GHOST SLOT — CLEARING" : dOurs == e.descId ? (d == dOurs ? "  <ours>" : "  <ours, nation flag variant>") : "  <<< FOREIGN DESC — ghost candidate";
                         string line = Plugin.Inv($"[Uni][NEAR] '{e.resourceName}' mgr#{m} slot[{i}]{(beyond ? " (BEYOND pawnCount=" + cnt + ")" : "")} desc={d} skel={s} pose0={animId} at ({pv.x:0.0},{pv.y:0.0},{pv.z:0.0}){tag}");
                         if (clearing) Plugin.Log.LogInfo(line); else Plugin.Diag(line);
                         shown++;

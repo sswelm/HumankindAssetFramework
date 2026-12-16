@@ -588,9 +588,13 @@ toggle. *Writes:* the unit's entry in `pack.json`; sound files under the pack's 
 
 ### Nation Flags — `Tools ▸ HAF ▸ Nation Flags`
 *(2026-12-16.)* One flag picture per nation (the game's cultures: 87 with the four DLCs, plus any your project defines),
-kept in the pack. **The game does not show these flags yet**: putting a nation's flag on a unit's Flag part is not
-built, and the window's header says so. Until it is, a Flag part keeps its own picture, or takes the owner's colour
-under the Model Factory's box, and a Banner part always takes the owner's colour.
+kept in the pack. **In the game** a unit shows the flag of the nation that owns it on its Flag part when its model
+was baked with the Model Factory's **Nation flag on the Flag part** box
+([Factory-Manual.md](Factory-Manual.md); static bakes, built 2026-12-16 and not yet seen in the game). A nation
+without a picture leaves the Flag part as the bake made it (its own picture, or the owner's colour under the Factory's
+other box), and a Banner part always takes the owner's colour. The game reads a picture when it first needs it and
+again when its file changes, so a flag chosen or replaced here with the game running shows within about ten seconds,
+without a restart; a flag removed here keeps showing until the game is next loaded.
 *Key controls:* the nations by era, with their name in the game where the project holds the game's translations
 ("Dutch" for `Civilization_Era4_Holland`), else the id in words; a search box (words of the name or the id) and a filter
 (all / with a flag / without); per nation **Choose image…** (a PNG or JPG, or drag the file onto the nation) and

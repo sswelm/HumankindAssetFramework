@@ -39,6 +39,7 @@ public struct BakeConfig
     public bool    opaqueAlbedo;     // the Factory's "Solid atlas (ignore texture alpha)": the atlas is opaque whatever alpha the source albedos carry (BakerRules.KeepsAlpha)
     public bool    keepBlack;        // MULTI-MATERIAL only: skip the near-black->grey remap so an intentionally black material (glossy canopy, dark cockpit) stays black. Default false = neutralize (hides UV dead-zones / packing gaps)
     public bool    empireFlags;      // the Factory's "Flags in the owner's colour". The Vehicle Lab's Flag part is made pale in the atlas and named in <name>_TintMask.asset; the game then multiplies it by the owner's first colour. Animated: the faces on the rig's Flag bone (EmpireFlagBake.Apply). Static: the part is marked in the .glb before extraction and its atlas cells are the flag (EmpireFlagGlb, EmpireFlagBake.ApplyCells). The parts on the Banner bone are tinted with this false too (2026-12-15)
+    public bool    nationFlags;      // the Factory's "Nation flag on the Flag part" (static bakes). The Vehicle Lab's Flag part is cut out of the body as a draw piece of its own (<name>_ModelMesh_Flag) and shipped a second time mapped for a flag picture (<name>_NationFlagMesh); the plugin draws that copy with the picture of the nation that owns the unit (the Nation Flags window, <pack>/flags). Off = the bake is what it was.
     public MaterialMode materialMode; // Auto/Single/Multi atlas mode. The animated path uses this to decide single vs packed multi-material atlas (previously animated was always single).
     public int     atlasMaxDim;      // longest side of the baked atlas in px (256 / 512 / 1024 / 2048). Smaller = smaller shipped _Atlas.asset. A unit is ~80px at map zoom so 512-1024 is plenty; 0 = default (512)
     public int     targetTris;      // >0 = quadric-decimate the source to ~this many triangles (Blender) before baking, to fit the engine's shared vertex/index buffer
@@ -199,6 +200,10 @@ public static class UniversalBaker
                                                 // therefore lives in Resources, not FactorySource) so backup/restore carries it WITH its
                                                 // .meta — the same reason the static path's _Model.prefab is on this list.
                                                 "_Split.prefab",
+                                                // Nation flags (2026-12-16): the Flag part as a draw piece of its own and its copy mapped for
+                                                // a flag picture (NationFlagBake). Listed so a bake with the box cleared again sweeps them and
+                                                // a failed re-bake puts them back beside the skeleton that names them.
+                                                "_ModelMesh_Flag.asset", "_NationFlagMesh.asset",
                                                 "_ClipsMove.asset", "_ClipsMovePoseData.bytes", "_ClipsAfter.asset", "_ClipsAfterPoseData.bytes",
                                                 "_ClipsAttack.asset", "_ClipsAttackPoseData.bytes",
                                                 "_ClipsCombat.asset", "_ClipsCombatPoseData.bytes",
@@ -1018,6 +1023,8 @@ public static class UniversalBaker
         // Establish coverage at shipping resolution while the atlas can still be edited.
         // A Banner part always takes the owner's colour; a Flag part under the box (EmpireFlagBake.Apply reads the rig's bones).
         Texture2D tintMask = atlas != null ? EmpireFlagBake.Apply(fbxGo, atlas, name, cfg.empireFlags) : null;
+        if (cfg.nationFlags)
+            Debug.LogWarning($"[Factory] {name} nation flag: the box is for static bakes. An animated bake does not cut the Flag part out, so its units show the flag as baked.");
         FinalizeAtlas(atlas, name);
         string atlasPath = "Assets/Resources/" + name + "_Atlas.asset";
         AssetDatabase.DeleteAsset(atlasPath);
@@ -2232,6 +2239,9 @@ public static class UniversalBaker
         string flagStamp = Path.Combine(projRoot, flagDir, name + ".extract.args.txt");
         string sharedStamp = Path.Combine(projRoot, sourceDir, name + ".extract.args.txt");
         bool canTint = cfg.convertGrid <= 0 && !cfg.heightUV;
+        // The Flag part is given materials of its own for either of two boxes: to take the owner's colour, or to be cut
+        // out for a nation's flag. The tint itself stays the first box's alone (tintCells below).
+        bool wantFlags = cfg.empireFlags || cfg.nationFlags;
         bool useMarked;
         bool sourceBanner = false;
         if (noModelFile)
@@ -2239,14 +2249,14 @@ public static class UniversalBaker
             bool HaveExtract(string dir) => File.Exists(Path.Combine(projRoot, dir, name + ".obj")) ||
                                             File.Exists(Path.Combine(projRoot, dir, name + ".fbx"));
             useMarked = EmpireFlagGlb.UseMarkedExtraction(selectionPath, flagStamp, sharedStamp,
-                HaveExtract(flagDir), HaveExtract(sourceDir), cfg.empireFlags && canTint);
+                HaveExtract(flagDir), HaveExtract(sourceDir), wantFlags && canTint);
         }
         else
         {
             bool? probe = EmpireFlagGlb.ProbeBannerJoint(cfg.modelFile);
             if (!probe.HasValue) return Fail($"could not read the Model file: {cfg.modelFile}");
             sourceBanner = probe.Value;
-            useMarked = (cfg.empireFlags || sourceBanner) && canTint &&
+            useMarked = (wantFlags || sourceBanner) && canTint &&
                 (wantStrip || wantReduce || Path.GetExtension(cfg.modelFile).Equals(".glb", StringComparison.OrdinalIgnoreCase));
         }
         bool markFlags = useMarked && canTint;
@@ -2289,7 +2299,7 @@ public static class UniversalBaker
             cfg.doubleSided ? "1" : "0",    // double-sided halves the reduce target -> shapes the OBJ
             "v3",   // extractor-convention stamp: v3 = single Z-up frame + skinned bind-pose evaluation (2026-09-12)
             BlenderPrep.CacheRevision + (HafModelLoader.CanRead(cfg.modelFile) ? ":" + HafModelLoader.CacheRevision : "")   // C# prep and either reader invalidate reused extracts; the Python script's mtime cannot see them
-                + (markFlags ? (cfg.empireFlags ? ":flags4" : ":banners4") : ""));   // 4: keep material groups even when the sole material is marked
+                + (markFlags ? (wantFlags ? ":flags4" : ":banners4") : ""));   // 4: keep material groups even when the sole material is marked
         string extractArgsFull = useMarked ? flagStamp : sharedStamp;
         string[] extractStamp = File.Exists(extractArgsFull) ? File.ReadAllLines(extractArgsFull) : Array.Empty<string>();
         string cachedArgs = extractStamp.FirstOrDefault();
@@ -2371,7 +2381,7 @@ public static class UniversalBaker
             {
                 // FLAGS IN THE OWNER'S COLOUR, STATIC (2026-12-15): the converter writes plain geometry, so the Lab's Flag
                 // part is marked in a copy of the file first - its faces on materials of their own (EmpireFlagGlb).
-                string flagGlb = markFlags ? MarkFlagSource(srcFile, name, cfg.empireFlags, markedMaterials, markedBanners, out cacheExtraction) : null;
+                string flagGlb = markFlags ? MarkFlagSource(srcFile, name, wantFlags, markedMaterials, markedBanners, out cacheExtraction) : null;
                 try
                 {
                     if (!ConvertGlb(flagGlb ?? srcFile, converted.OutputDirectory, name, cfg.convertGrid)) return Fail("GLB conversion failed (see console)");
@@ -2500,7 +2510,17 @@ public static class UniversalBaker
         var tintCells = matList.Select(m =>
             EmpireFlagGlb.IsBannerMaterial(m.name, markedBanners) ||
             (cfg.empireFlags && EmpireFlagGlb.IsFlagMaterial(m.name, markedMaterials))).ToArray();
-        bool packMaterials = matList.Count > 1 || tintCells.Any(tinted => tinted);
+        // NATION FLAGS: the cells of the Flag part's materials (never a banner's: a banner is the owner's colour, always).
+        var nationCells = matList.Select(m => cfg.nationFlags && canTint &&
+            EmpireFlagGlb.IsFlagMaterial(m.name, markedMaterials) && !EmpireFlagGlb.IsBannerMaterial(m.name, markedBanners)).ToArray();
+        bool anyNationCell = nationCells.Any(cell => cell);
+        if (cfg.nationFlags && !anyNationCell)
+            Debug.LogWarning($"[Factory] {name} nation flag: " + (!canTint
+                ? (cfg.convertGrid > 0 ? "Convert grid above 0 merges the materials" : "Height-based UVs replace the model's texture coordinates") + ", so the Flag part cannot be told from the body. The model is baked whole."
+                : "the extracted model has no part marked Flag. Mark the flag as Flag in the Vehicle Lab, generate, and bake that .glb. The model is baked whole." +
+                  (noModelFile ? " With the Model file field empty the bake reuses the last extraction, which may be older than this box: choose the model file again." : "")));
+        bool packMaterials = matList.Count > 1 || tintCells.Any(tinted => tinted) || anyNationCell;
+        bool[] nationOwnMapping = null;   // per material, set once the materials' texture runs are measured (tileSpans, below)
         Lap("extract + source import");
         Texture2D packedAtlas = null; Rect[] atlasRects = null;
         bool[] flatSwatch = null;   // per matList index: albedo is a <=8px solid swatch (flat-colour material) — see the animated path's note
@@ -2541,6 +2561,11 @@ public static class UniversalBaker
                 string ol = tileSpans[i0].Resolve(matList[i0] != null ? matList[i0].name : "?");
                 if (ol != null && !flatSwatch[i0]) Debug.Log($"[Factory] {name} span outliers in material {ol}");
             }
+            // NATION FLAGS: is a flag material's own mapping one that can be carried into its cell whole? Along each axis
+            // it must be tiled (the whole run then fills the cell) or lie inside one tile.
+            nationOwnMapping = Enumerable.Range(0, matList.Count).Select(i => nationCells[i] &&
+                (tileSpans[i].TiledU || NationFlagCut.WithinOneTile(tileSpans[i].RawU0, tileSpans[i].RawU1)) &&
+                (tileSpans[i].TiledV || NationFlagCut.WithinOneTile(tileSpans[i].RawV0, tileSpans[i].RawV1))).ToArray();
             foreach (string line in PointSwatches(albs, tileSpans, flatSwatch, matList.Select(mm => mm != null ? mm.name : "?").ToArray())) Debug.Log($"[Factory] {name} point-UV material {line}");
             foreach (string line in PreTileAlbedos(albs, tileSpans, flatSwatch, matList.Select(mm => mm != null ? mm.name : "?").ToArray())) Debug.Log($"[Factory] {name} tiled material {line}");
             // Does any source albedo carry REAL transparency (alpha-MASK foliage cards etc.)? Checked BEFORE packing:
@@ -2582,6 +2607,7 @@ public static class UniversalBaker
         Matrix4x4 srcToBaker = viaGlbconv ? Matrix4x4.identity : Matrix4x4.Rotate(Quaternion.AngleAxis(90f, new Vector3(1f, 0f, 0f)));
         var cVerts = new List<Vector3>(); var cUV = new List<Vector2>(); var cNorm = new List<Vector3>(); var cTris = new List<int>();
         bool haveUV = false, haveNorm = false;
+        bool facesWithoutMaterial = false;   // such faces are mapped over the WHOLE atlas: they could not be told from a flag's by their cell
         foreach (var mf in src.GetComponentsInChildren<MeshFilter>())
         {
             var m = mf.sharedMesh; if (m == null) continue;
@@ -2615,6 +2641,12 @@ public static class UniversalBaker
                     // Flat-colour material: the source UVs carry nothing — pin every vertex to the rect centre
                     // (same reasoning and detection as the animated path's flatSwatch note).
                     bool flat = flatSwatch != null && mi >= 0 && mi < flatSwatch.Length && flatSwatch[mi];
+                    // NATION FLAGS: a flag's vertices keep their place inside the cell even when the cell is one flat
+                    // colour - that place is the flag's own mapping, which the picture copy is made from after the last
+                    // step that moves vertices (NationFlagBake.Cut pins the atlas copy back to the centre).
+                    bool nationHere = anyNationCell && mi >= 0 && nationCells[mi];
+                    if (nationHere) flat = false;
+                    if (mi < 0) facesWithoutMaterial = true;
                     var tris = m.GetTriangles(s);
                     var remap = new Dictionary<int, int>();
                     foreach (int oldI in tris)
@@ -2633,8 +2665,19 @@ public static class UniversalBaker
                             // (a TILED axis maps the material's whole span across the cell instead — TileSpan.Cell)
                             var ts0 = (tileSpans != null && mi >= 0 && mi < tileSpans.Length) ? tileSpans[mi] : null;
                             if (ts0 == null) { u.x -= Mathf.Floor(u.x); u.y -= Mathf.Floor(u.y); }
-                            cUV.Add(flat ? new Vector2(r.x + r.width * 0.5f, r.y + r.height * 0.5f)
-                                         : ts0 != null ? ts0.Cell(u, r) : new Vector2(r.x + u.x * r.width, r.y + u.y * r.height));
+                            Vector2 inCell = flat ? new Vector2(r.x + r.width * 0.5f, r.y + r.height * 0.5f)
+                                           : ts0 != null ? ts0.Cell(u, r) : new Vector2(r.x + u.x * r.width, r.y + u.y * r.height);
+                            if (nationHere && nationOwnMapping != null && nationOwnMapping[mi] && ts0 != null)
+                            {
+                                // a flag mapped exactly 0..1: the fold sends its far edge (1) to the near edge of the cell
+                                // (0). Inside one tile the coordinate is placed without folding - the same place for every
+                                // other value, and the far edge where it belongs (NationFlagCut.WithinOneTile). Only when
+                                // this material's whole mapping can be carried (nationOwnMapping): else its cell is filled
+                                // as ever and the picture is projected onto its faces.
+                                if (!ts0.TiledU && NationFlagCut.WithinOneTile(ts0.RawU0, ts0.RawU1)) inCell.x = r.x + NationFlagCut.PlaceInTile(u.x, ts0.RawU0) * r.width;
+                                if (!ts0.TiledV && NationFlagCut.WithinOneTile(ts0.RawV0, ts0.RawV1)) inCell.y = r.y + NationFlagCut.PlaceInTile(u.y, ts0.RawV0) * r.height;
+                            }
+                            cUV.Add(inCell);
                             cNorm.Add(mNorm ? local.MultiplyVector(nr[oldI]).normalized : Vector3.up);
                         }
                         cTris.Add(ni);
@@ -2767,7 +2810,7 @@ public static class UniversalBaker
         atlas = ResizeAtlas(atlas, cfg.atlasMaxDim);
         // Flags in the owner's colour: the cells of the materials the extraction marked, while the atlas can still be edited.
         // A banner's cells always; a flag's under the box.
-        if (cfg.empireFlags && markFlags && noModelFile &&
+        if (wantFlags && markFlags && noModelFile &&
             (cachedArgs?.EndsWith(":banners4", StringComparison.Ordinal) == true ||
              cachedArgs?.EndsWith(":banners3", StringComparison.Ordinal) == true))
             Debug.LogWarning($"[Factory] {name} flags in the owner's colour: the extracted model was made with the box clear, so only its banners are marked. " +
@@ -2832,10 +2875,23 @@ public static class UniversalBaker
         // so the whole ship draws. Off (the default) keeps the classic single mesh + warn-and-clip: extra fragments
         // are extra draw work, so going multi-fragment stays a conscious per-model choice.
         Lap("rig + bind + tangents");
+        // NATION FLAGS: the Flag part leaves the body here - after the last step that moves or copies vertices, before
+        // the body is split for the quad ceiling. The body keeps the name the plugin renames onto the donor's.
+        NationFlagBake.Pieces flagPieces = null;
+        if (anyNationCell)
+        {
+            if (facesWithoutMaterial)
+                Debug.LogWarning($"[Factory] {name} nation flag: the model has faces with no material, which are mapped over the whole atlas and cannot be told from the Flag part. The model is baked whole.");
+            else flagPieces = NationFlagBake.Cut(mesh, name, atlasRects, nationCells, flatSwatch, nationOwnMapping, EngineQuadCeiling);
+            if (flagPieces != null) mesh = flagPieces.Body;
+            Lap("nation flag cut");
+        }
         var chunks = cfg.multiMesh ? SplitForQuadCeiling(mesh, name) : new List<Mesh> { mesh };
         Lap("multi-mesh split");
         if (chunks == null)
             return Fail(OverFragmentsMessage(name, mesh.triangles));
+        int bodyChunks = chunks.Count;
+        if (flagPieces != null) chunks.Add(flagPieces.Chunk);   // a draw piece like the overflow chunks: asset, renderer in the prefab, fragment in the game
         // Re-bake = clean slate: delete prior outputs so nothing is overwritten IN PLACE. In-place overwrite leaves Unity
         // serving a stale cached mesh/prefab to the skeleton bake below -> the shipped skeleton lags a bake behind and the
         // ship renders 90 deg off in-game even though the (force-reimported) preview looks right. Fresh assets == first bake.
@@ -2852,6 +2908,7 @@ public static class UniversalBaker
             AssetDatabase.DeleteAsset(sourceDir + "/" + name + pv);
         foreach (var chunk in chunks)
             AssetDatabase.CreateAsset(chunk, "Assets/Resources/" + chunk.name + ".asset");
+        if (flagPieces != null) AssetDatabase.CreateAsset(flagPieces.Picture, "Assets/Resources/" + flagPieces.Picture.name + ".asset");
 
         var mat = new Material(Shader.Find("Standard")) { name = name + "_Mat", mainTexture = atlas };
         mat.SetFloat("_Glossiness", 0f); mat.SetFloat("_Metallic", 0f);   // matte (Standard defaults to 0.5 smoothness -> glossy on dark textures, e.g. tyres)
@@ -2870,7 +2927,7 @@ public static class UniversalBaker
 
         for (int ci = 0; ci < chunks.Count; ci++)
         {
-            var meshGO = new GameObject("Unit_" + name + (ci == 0 ? "" : "_" + (char)('A' + ci))); meshGO.transform.SetParent(root.transform);
+            var meshGO = new GameObject("Unit_" + name + (ci == 0 ? "" : ci >= bodyChunks ? "_Flag" : "_" + (char)('A' + ci))); meshGO.transform.SetParent(root.transform);
             meshGO.transform.localRotation = Quaternion.Euler(270f, 0f, 0f);
             var smr = meshGO.AddComponent<SkinnedMeshRenderer>();
             smr.sharedMesh = chunks[ci]; smr.bones = new[] { bone.transform }; smr.rootBone = bone.transform; smr.sharedMaterial = mat; smr.updateWhenOffscreen = true;
@@ -2880,6 +2937,20 @@ public static class UniversalBaker
         anim.avatar = AvatarBuilder.BuildGenericAvatar(root, "");
         string prefabPath = "Assets/Resources/" + name + "_Model.prefab";
         PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
+        // NATION FLAGS: the skeleton is baked from a second prefab that also holds the picture copy of the Flag part, so
+        // the copy is in the unit's mesh collection without being in <name>_Model.prefab - every preview in the editor
+        // draws that prefab's renderers, and the copy lies exactly on the flag with texture coordinates that mean
+        // nothing on the atlas. The animated split's prefab (SplitPrefabPath) is the precedent and the same file name.
+        string skeletonPrefabPath = prefabPath;
+        if (flagPieces != null)
+        {
+            var pictureGO = new GameObject("Unit_" + name + "_NationFlag"); pictureGO.transform.SetParent(root.transform);
+            pictureGO.transform.localRotation = Quaternion.Euler(270f, 0f, 0f);
+            var pictureSmr = pictureGO.AddComponent<SkinnedMeshRenderer>();
+            pictureSmr.sharedMesh = flagPieces.Picture; pictureSmr.bones = new[] { bone.transform }; pictureSmr.rootBone = bone.transform; pictureSmr.sharedMaterial = mat; pictureSmr.updateWhenOffscreen = true;
+            skeletonPrefabPath = SplitPrefabPath(name);
+            PrefabUtility.SaveAsPrefabAsset(root, skeletonPrefabPath);
+        }
         UnityEngine.Object.DestroyImmediate(root);
         AssetDatabase.SaveAssets(); AssetDatabase.Refresh();
         TestPoll();
@@ -2889,7 +2960,13 @@ public static class UniversalBaker
         foreach (var chunk in chunks)
             AssetDatabase.ImportAsset("Assets/Resources/" + chunk.name + ".asset", ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
         AssetDatabase.ImportAsset(prefabPath, ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
-        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
+        if (flagPieces != null)
+        {
+            AssetDatabase.ImportAsset("Assets/Resources/" + flagPieces.Picture.name + ".asset", ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
+            AssetDatabase.ImportAsset(skeletonPrefabPath, ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
+        }
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(skeletonPrefabPath);
+        if (prefab == null && flagPieces != null) return Fail($"{name}: the prefab the skeleton is baked from did not import ({skeletonPrefabPath}).");
         Lap("mesh assets + prefab (imports)");
 
         var skelType = AppDomain.CurrentDomain.GetAssemblies().SelectMany(SafeTypes)

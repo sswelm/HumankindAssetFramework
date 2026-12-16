@@ -131,6 +131,11 @@ namespace HumankindAssetFramework
         internal static Type ProjectileAsset     => Cached("Amplitude.Mercury.Data.World.ProjectileAsset");
         internal static Type CharacterPaletteColorEntries => Cached("Amplitude.Mercury.Data.Presentation.CharacterPaletteColorEntries");   // a pawn definition's palette: where its rows sit in the palette texture (the F8 empire tint test)
         internal static Type CharacterPaletteManagerAsset => Cached("Amplitude.Mercury.Data.Presentation.CharacterPaletteManagerAsset");   // owns the palette texture the unit shader reads
+        // ---- nation flags: the presentation's copy of the empires (colours + current nation), the same record the game colours a unit's pawns from ----
+        internal static Type InteropSnapshots    => Cached("Amplitude.Mercury.Interop.Snapshots");
+        internal static Type GameSnapshot        => CachedDerived("GameSnapshot",        () => FieldOrPropType(InteropSnapshots, "GameSnapshot"));
+        internal static Type GameSnapshotData    => CachedDerived("GameSnapshotData",    () => FieldOrPropType(GameSnapshot, "PresentationData"));
+        internal static Type InteropEmpireInfo   => CachedDerived("InteropEmpireInfo",   () => ElementType(FieldOrPropType(GameSnapshotData, "EmpireInfo")));
         // ---- district scoped-visual (mesh footprint + strategic footprint) — the newest + most reflection-heavy subsystem ----
         internal static Type FxEvolverMaterialLevelBuildElement  => Cached("Amplitude.Mercury.Terrain.Fx.FxEvolverMaterialLevelBuildElement");
         internal static Type FxEvolverMaterialLevelBuildSelector => Cached("Amplitude.Mercury.Terrain.Fx.FxEvolverMaterialLevelBuildSelector");
@@ -527,7 +532,13 @@ namespace HumankindAssetFramework
                 "UpdateLevelBuild", "UpdateGroundMaterial", "UpdateHexagonSculpting", "mainLevelBuildComponantLayer", "visualAffinityName", "initialVisualAffinityName", "hexagonSculptingDefinitionIndex"),
             // animation / pawn
             new Dep(PawnManager, nameof(PawnManager), "Load", "AddPawnEntry", "gpuPawnDescriptorEntries",
-                "Instance", "gpuPawnDescriptorFragmentEntries", "descriptorBufferDirty", "persistentFragmentEntryCount", "pawnDefinitions", "pawnEntries", "pawnCount"),
+                "Instance", "gpuPawnDescriptorFragmentEntries", "descriptorBufferDirty", "persistentFragmentEntryCount", "persistentPawnDefinitionCount", "pawnDefinitions", "pawnEntries", "pawnCount"),
+            // NATION FLAGS (UniversalInject.NationFlags.cs): whose pawn is it. The owner colours in a pawn entry are packed from
+            // the empire record below; the record's faction name is the nation whose flag the unit shows.
+            new Dep(InteropSnapshots, nameof(InteropSnapshots), "GameSnapshot"),
+            new Dep(GameSnapshot, nameof(GameSnapshot), "PresentationData"),
+            new Dep(GameSnapshotData, nameof(GameSnapshotData), "EmpireInfo"),
+            new Dep(InteropEmpireInfo, nameof(InteropEmpireInfo), "PrimaryColor", "SecondaryColor", "TertiaryColor", "CurrentFactionDefinitionName"),
             new Dep(AnimationManager, nameof(AnimationManager), "Instance", "instance", "skeletonBufferSize", "FxComponentRenderer", "FxComponentMeshContentManager", "FXMeshLayerIndex",
                 "AnimationLoad", "RegisterMeshCollection", "Apply", "loadedAnimationClipCollections", "GetAnimationId", "GetAnimationDuration", "GetPoseTRS",
                 "gpuAnimationEntryBuffer", "gpuSkeletonEntriesBuffer", "gpuSkeletonBoneEntiesBuffer", "meshCollections"),
@@ -606,7 +617,7 @@ namespace HumankindAssetFramework
             // member was renamed (the derivation chain broke); a [MISSING MEMBER] means the struct itself changed.
             // Every pose and bone-rotation slot: the PoseNames / BoneRotationNames tables (UniversalInject.Pose.cs) index all of
             // them by name, and since 2026-10-11 the catalog gate reads those tables (pass 3), so the endpoints alone no longer cover.
-            new Dep(PawnEntry, nameof(PawnEntry), "ObjectSpace", "HideFactor", "SkeletonId", "PawnDescriptorId",
+            new Dep(PawnEntry, nameof(PawnEntry), "ObjectSpace", "HideFactor", "SkeletonId", "PawnDescriptorId", "PrimaryEmpireColor", "SecondaryEmpireColor", "ThirdEmpireColor",
                 "Pose0", "Pose1", "Pose2", "Pose3", "Pose4", "Pose5", "Pose6", "Pose7", "Pose8", "BoneRotation0", "BoneRotation1", "BoneRotation2", "BoneRotation3"),
             new Dep(PawnObjectSpace, nameof(PawnObjectSpace), "Translation", "Rotation", "Scale"),
             new Dep(PawnEntryPose, nameof(PawnEntryPose), "AnimationId", "Time", "Weight"),

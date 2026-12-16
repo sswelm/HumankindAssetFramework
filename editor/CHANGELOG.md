@@ -5,9 +5,16 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Model Factory: "Nation flag on the Flag part"** (2026-12-16, static bakes). Tick it and a unit of that model
+  shows the flag of the nation that owns it, in the game: the picture set for that nation in the Nation Flags window.
+  The bake ships the part marked Flag in the Vehicle Lab as a draw piece of its own and a second time mapped for a
+  flag picture (by the part's own texture mapping, or by projection when it has none); a nation without a picture
+  leaves the flag as baked, and a Banner part is never given a nation's flag. Needs the plugin of the same date or
+  later in the game; an older plugin draws the model unchanged. Off by default: with the box clear a bake is what it
+  was. Not yet seen in the game.
 - **Nation Flags window** (2026-12-16). `Tools ▸ HAF ▸ Nation Flags`: choose one flag picture per nation (PNG or JPG,
   or drag the file onto the nation). The pictures are kept in the pack's `flags/` folder and mirrored to the game's
-  pack folder. **The game does not show them yet**; this window only stores them for the step that will.
+  pack folder. The game shows them on models baked with the Model Factory's **Nation flag on the Flag part** box.
 - **Vehicle Lab: a Banner role beside Flag** (2026-12-15). Mark a ship's streamers and pennants **Banner** and its
   flag proper **Flag**. A banner always takes the colour of the empire that owns the unit, with the Model Factory's
   **Flags in the owner's colour** box ticked or clear; the box now decides for the Flag parts alone, which keep

@@ -136,6 +136,7 @@ namespace HumankindAssetFramework
         // match - the _01, _02 variants of one unit), each with its own addon. Cleared on re-arm.
         [MainThread("the injection sites (addon Load hook) write, ReloadFragments and the F8 smoke read, RearmModelRegistration clears")] public readonly List<AppendedFragment> appended = new List<AppendedFragment>();
         public bool fragsLogged;         // one-shot: dump the donor's fragment mesh names once, so the modder can find hide targets
+        public bool nationFlagReady;     // session-scoped: the bake shipped the Flag part as a piece of its own plus its picture copy, and the piece is in the unit's draw list (UniversalInject.NationFlags.cs). Cleared on re-arm.
         public bool repointed;
         public float lastPoseHookAt = -1f;   // Time.time the pose hook last matched a live pawn to this entry (smoke: pose-hook liveness); -1 = never this session
         // PER-INSTANCE fire, so only the howitzer that actually bombarded animates (not every howitzer of the type):
@@ -1755,6 +1756,7 @@ namespace HumankindAssetFramework
         internal static void RearmModelRegistration(bool resetDistricts = true)
         {
             ResetTintTest();   // restore tint bindings and switch off BEFORE the registry discards the backups
+            ResetNationFlags();   // the nation layers are clones of this session's layers and the variants sit in its descriptor tables: destroyed and forgotten by hand, in that order
             MarkSubPawnsDirtyAndReverify();   // session-1 sub-pawn components are corpses; the shared scan must refresh (and re-verify the walk once)
             int cleared = SessionState.Reset(SessionScope.Model);   // EVERY [SessionScoped] static collection (the declared registry — Patches/SessionState.cs), incl. the unit->entry cache, every descId-keyed map, the turn/hug/aim states
             Plugin.Diag($"[Session] model re-arm: {cleared} registry-managed collection(s) cleared");

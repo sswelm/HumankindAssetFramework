@@ -149,6 +149,37 @@ the compressed facts:
    the retry can register; and `animMgrRef` is captured *before* the zero-model early return (a rules-only pack still
    needs the manager for scaling).
 
+### 3b. A pawn's descriptor: the game's own, or a nation-flag variant
+
+Since 2026-12-16 the pawn hook may give a pawn's COPY in the manager's array a different `PawnDescriptorId` than the
+game wrote: a variant of its model's descriptor whose flag piece is drawn with the owner's nation flag
+(`UniversalInject.NationFlags.cs`, [Code-Map.md](Code-Map.md)).
+
+**Invariants:**
+
+1. **Only the array copy changes.** The game's own pawn struct keeps the base id and writes it again every frame, and
+   `ctx.descId` in the hook is that base id. Everything that identifies a pawn by its descriptor (`e.descId`, the
+   resize and turn maps, the wrong-skeleton rescue) therefore keeps working unchanged. Code that reads the LIVE
+   array instead (the F8 smoke, the ghost census) maps the id back with `NationBaseDescriptor`; a new reader of live
+   slots must do the same or it will not recognise a pawn that wears a flag.
+2. **A variant is derived, never authoritative.** It is a copy of the base descriptor's fragment block with one entry
+   changed. Whatever rewrites a base (a fragment reload, a hide, a hand prop or chunk repoint, a formation scale)
+   needs to know nothing about variants: once a frame per base in use, the base is compared raw with what its
+   variants were written from, and they are written again. A site that patched variants directly would be a second
+   writer.
+3. **Variant ids live far above the game's.** The game numbers a pawn definition by the count of its definition
+   list and writes the descriptor at the count of its table; an entry slipped in between would shift every later
+   unit onto another unit's fragments. Variants start `ZoneGap` (8,192) above the table as it was when the first
+   was made, and a game that ever registered that far switches the feature off for the session, loudly.
+4. **The manager's two tables are read at every use.** A definition registered between two pawns of one frame can
+   make the game replace either table with a longer copy; a reference kept across calls would write into the old
+   one, or write it back over the game's.
+5. **Session state, reset by hand.** The nation layers are clones of this session's layers and the variants sit in
+   this session's tables: `ResetNationFlags` destroys and forgets them at the re-arm, before the registry's bulk
+   clear. New tables WITHOUT a re-arm (the manager loads before the re-arm is consumed) are noticed at the next
+   pawn: every variant is forgotten first, and that pawn keeps its base. The pictures are files, kept across
+   sessions and read again when a file changes.
+
 ## 4. Reflection — the contract with a closed engine
 
 HAF binds to `Amplitude.*` by **name**, at runtime, through Harmony. That is inherently fragile; the project's answer

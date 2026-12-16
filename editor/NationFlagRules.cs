@@ -4,8 +4,10 @@
 // role). The user's next step (2026-12-15: "the flag should project the countries flag when configured or keep it
 // unchanged ... we would need a separate dialog to configure every nation flag") is a flag PICTURE per nation: the
 // Dutch tricolour on a ship of the Dutch. This file and NationFlagStore.cs are that dialog's half: which nations
-// there are, where a nation's picture is kept, how large it may be. Nothing here reaches the game yet - putting the
-// picture on a unit's Flag part is the bake's and the plugin's work, not built.
+// there are, where a nation's picture is kept, how large it may be. The pictures reach the game through the bake
+// (editor/NationFlagBake.cs: the Flag part as a draw piece of its own, and a copy mapped for a picture) and the plugin
+// (Patches/UniversalInject.NationFlags.cs: that copy drawn with the picture of the owner's nation). This file is
+// compiled into the plugin too, so the folder, a nation's file name and the two pieces' names are one source.
 //
 // THE STORE IS THE FOLDER. A nation has a flag when <pack>/flags/<nation id>.png exists; there is no settings file
 // beside it. One writer (the editor), no version to keep in step, nothing to parse, and a file a person can drop in
@@ -29,10 +31,21 @@ public static class NationFlagRules
 
     const string Prefix = "Civilization_Era";
 
+    /// <summary>The draw piece that is a model's Flag part, cut out of the body by the bake. Named as an overflow chunk
+    /// (the plugin draws every mesh whose name starts with <c>name_ModelMesh_</c>), so the model draws whole on a plugin
+    /// that knows nothing of nation flags.</summary>
+    public static string FlagChunkOf(string resourceName) => resourceName + "_ModelMesh_Flag";
+
+    /// <summary>The copy of the Flag part whose texture coordinates run 0..1 across a flag picture. Not an overflow
+    /// chunk by its name: it is drawn only for a unit whose owner's nation has a picture.</summary>
+    public static string PictureMeshOf(string resourceName) => resourceName + "_NationFlagMesh";
+
     /// <summary>The game's eras by number, as the game names them.</summary>
+    [HumankindAssetFramework.ProcessLived("literal table: the game's eras by number")]
     public static readonly string[] EraNames = { "Neolithic", "Ancient", "Classical", "Medieval", "Early Modern", "Industrial", "Contemporary" };
 
     /// <summary>The nations of the game with its four DLCs, by era and name (read from the game's CivilizationDefinition assets, 2026-12-16).</summary>
+    [HumankindAssetFramework.ProcessLived("literal table: the game's own nations")]
     public static readonly string[] BuiltIn =
     {
         // era 0
