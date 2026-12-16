@@ -154,7 +154,7 @@ public static class NationFlagWindowDrill
                     Check("opening made no folder: not the pack's, not the game's", !Directory.Exists(Pack) && !Directory.Exists(Path.Combine(work, "game", "haf_packs")));
                     Check("a nation's name is the game's title where the project has one, else the id in words",
                           window.TitleOf(Dutch) == "Dutch" && window.TitleOf("Civilization_Era4_TokugawaShogunate") == "Tokugawa Shogunate" && window.TitleOf(Atlantis) == "Atlantis");
-                    Check("the header says the game does not show the flags yet, and names the folder", NationFlagWindow.HeaderText(Pack).Contains("does NOT show these flags yet") &&
+                    Check("the header says which models show the flags in the game, and names the folder", NationFlagWindow.HeaderText(Pack).Contains("Nation flag on the Flag part") &&
                           NationFlagWindow.HeaderText(Pack).Contains(Pack.Replace('\\', '/')), NationFlagWindow.HeaderText(Pack));
                     Check("a folder in this project is shown from Assets/ on, forward slashes", NationFlagWindow.ShortPath(Application.dataPath + "\\Pack\\Mine\\flags") == "Assets/Pack/Mine/flags",
                           NationFlagWindow.ShortPath(Application.dataPath + "\\Pack\\Mine\\flags"));

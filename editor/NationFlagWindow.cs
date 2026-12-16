@@ -336,8 +336,8 @@ public class NationFlagWindow : EditorWindow
 
     internal static string HeaderText(string folder) =>
         "One flag picture per nation, kept in this pack: " + ShortPath(folder) + "\n" +
-        "The game does NOT show these flags yet: putting a nation's flag on a unit's Flag part is not built. Until it is, a Flag part " +
-        "keeps its own picture, or takes the owner's colour under the Model Factory's box.";
+        "In the game a unit shows its owner's nation flag on its Flag part when its model was baked with the Model Factory's " +
+        "\"Nation flag on the Flag part\" box. A nation without a picture leaves the flag as the bake made it.";
 
     /// <summary>A folder as the header shows it: forward slashes, and from "Assets/" on when it lies in this project.</summary>
     internal static string ShortPath(string folder)

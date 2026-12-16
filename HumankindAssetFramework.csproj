@@ -56,6 +56,8 @@
     <Compile Include="editor\YieldIconFile.cs" Link="Patches\YieldIconFile.cs" />
     <!-- where a tech screen link runs: the plugin's hook (Patches\TechLinkPatch.cs) and the editor's Tech Tree window draw by it -->
     <Compile Include="editor\TechLinkRules.cs" Link="Patches\TechLinkRules.cs" />
+    <!-- nation flags: the flags folder, a nation's file name and the names of the two flag pieces the bake ships; the plugin finds them by these -->
+    <Compile Include="editor\NationFlagRules.cs" Link="Patches\NationFlagRules.cs" />
   </ItemGroup>
 
   <!-- baker/ is the Unity *editor* mesh baker (needs UnityEditor); it ships in the mod, not this plugin. -->

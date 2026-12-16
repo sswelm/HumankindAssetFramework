@@ -100,7 +100,7 @@ HAF_FLAG_EDITOR="$(cygpath -m "$EDITOR")" HAF_FLAG_PROJECT="$WTMP/project" HAF_F
   $runArguments = @("-batchmode", "-projectPath", ("`"" + $env:HAF_FLAG_PROJECT + "`""), "-executeMethod", "FlagTintBakeDrill.Run", "-hafFlagTintOutput", ("`"" + $env:HAF_FLAG_OUTPUT + "`""), "-logFile", ("`"" + $env:HAF_FLAG_LOG + "`""))
   try {
     $runner = Start-Process -FilePath $env:HAF_FLAG_EDITOR -ArgumentList ($runArguments + "-quit") -WindowStyle Hidden -PassThru
-    if (!$runner.WaitForExit(180000)) {
+    if (!$runner.WaitForExit(1500000)) {
       if (!$runner.HasExited) { $runner.Kill() }
       $runner.WaitForExit()
       throw "The flag drill runner timed out."
@@ -116,5 +116,5 @@ rc=$?
 [ -f "$TMPD/result.txt" ] || { tail -40 "$TMPD/unity.log"; echo 'FAIL — the flag drill did not run'; exit 1; }
 cat "$TMPD/result.txt"
 [ "$rc" -eq 0 ] && grep -Eq '^TOTAL failed 0[[:space:]]*$' "$TMPD/result.txt" || { grep -n "flags in the owner" "$TMPD/unity.log" | head -20; echo "FAIL — flag bake step under Unity (rc=$rc)"; exit 1; }
-grep "flags in the owner" "$TMPD/unity.log" | sort -u | head -20
+grep -E "flags in the owner|nation flag" "$TMPD/unity.log" | sort -u | head -40
 echo 'PASS — flag bake step under Unity'

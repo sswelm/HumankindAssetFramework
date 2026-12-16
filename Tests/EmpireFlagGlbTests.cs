@@ -314,7 +314,7 @@ namespace HumankindAssetFramework.Tests
 
             string baker = File.ReadAllText(Path.Combine(dir.FullName, "editor", "UniversalBaker.cs"));
             Assert.Contains("string flagDir = sourceDir + \"/static-flags\";", baker);
-            Assert.Contains("string flagGlb = markFlags ? MarkFlagSource(srcFile, name, cfg.empireFlags, markedMaterials, markedBanners, out cacheExtraction) : null;", baker);
+            Assert.Contains("string flagGlb = markFlags ? MarkFlagSource(srcFile, name, wantFlags, markedMaterials, markedBanners, out cacheExtraction) : null;", baker);
             Assert.Contains("ConvertGlb(flagGlb ?? srcFile, converted.OutputDirectory, name, cfg.convertGrid)", baker);
             Assert.Contains("finally { DeleteTemporaryFbxGlb(flagGlb); }", baker);
             int resize = baker.LastIndexOf("atlas = ResizeAtlas(atlas, cfg.atlasMaxDim);", StringComparison.Ordinal);
@@ -326,7 +326,8 @@ namespace HumankindAssetFramework.Tests
             // the Banner role (2026-12-15): tinted with the box clear - the marked extraction is made for a banner alone, its mask too
             Assert.All(G.BannerMarker, c => Assert.True(char.IsLetterOrDigit(c) || c == '_'));
             Assert.False(G.BannerMarker.StartsWith(G.Marker) || G.Marker.StartsWith(G.BannerMarker));   // neither name reads as the other's
-            Assert.Contains("useMarked = (cfg.empireFlags || sourceBanner) && canTint &&", baker);
+            Assert.Contains("useMarked = (wantFlags || sourceBanner) && canTint &&", baker);
+            Assert.Contains("bool wantFlags = cfg.empireFlags || cfg.nationFlags;", baker);   // the Flag part is marked for the owner's colour or for a nation's flag; only the first tints it
             Assert.Contains("bool markFlags = useMarked && canTint;", baker);
             Assert.Contains("if (useMarked) EmpireFlagGlb.ReadStamp(extractStamp, markedMaterials, markedBanners);", baker);
             Assert.Contains("Texture2D tintMask = (cfg.empireFlags || markedBanners.Count > 0) && atlas != null", baker);
@@ -348,7 +349,7 @@ namespace HumankindAssetFramework.Tests
             string animated = File.ReadAllText(Path.Combine(dir.FullName, "editor", "EmpireFlagBake.cs"));
             Assert.Contains("if (!flags && !HasBannerBone(root)) return null;", animated);
             Assert.Contains("EmpireFlagMask.IsTintBone(bones[i].name, flags)", animated);
-            Assert.Contains("+ (markFlags ? (cfg.empireFlags ? \":flags4\" : \":banners4\") : \"\"));", baker);   // ticking the box later re-extracts: the flags were left unmarked
+            Assert.Contains("+ (markFlags ? (wantFlags ? \":flags4\" : \":banners4\") : \"\"));", baker);   // ticking the box later re-extracts: the flags were left unmarked
             Assert.Contains("var marked = EmpireFlagGlb.Mark(File.ReadAllBytes(glb), flags);", baker);
         }
 

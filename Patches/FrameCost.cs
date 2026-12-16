@@ -67,7 +67,11 @@ namespace HumankindAssetFramework
                          PoseNear = 44,
                          // The yield icon restyle's poll (2026-12-09): a bool test while it is off, a walk over the
                          // feedback layer's materials every 15th frame while it is on (YieldIconStyle.Tick).
-                         YieldIcons = 45;
+                         YieldIcons = 45,
+                         // The nation flag's per-pawn switch (2026-12-16), nested inside PoseOurs: a bool test for a
+                         // model without a flag piece; for one with it, the owner lookup and one raw comparison of
+                         // the base descriptor per frame.
+                         NationFlag = 46;
         [ProcessLived("literal bucket label table")] static readonly string[] names =
         {
             "Update(total)", "PoseVanilla", "TickTexture", "RespawnPostLoad", "FireQueues", "DeployState", "AnimStates", "EngineAudio",
@@ -80,6 +84,7 @@ namespace HumankindAssetFramework
             "HugScan",
             "PoseNear",
             "YieldIcons",
+            "NationFlag",
         };
         public static int Count => names.Length;
         public static string Name(int bucket) => names[bucket];

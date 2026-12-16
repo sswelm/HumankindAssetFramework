@@ -323,6 +323,44 @@ their settings and work together**:
     shares, overlapping UVs) can only tint regions with room for the mask's filtered samples. The log counts shared
     texels. If the bake finds no usable region, it keeps the original atlas colours. A larger atlas can help when
     the flag has its own UV space.
+- **Nation flag on the Flag part** — *static bakes; built 2026-12-16, not yet seen in the game.* A unit of this
+  model shows the flag of the nation that owns it: the picture set for that nation in
+  [`Tools ▸ HAF ▸ Nation Flags`](Editor-Tools.md#nation-flags--tools--haf--nation-flags). Off by default; with the box
+  clear the bake is what it was.
+  - **What the bake does:** it reads the part marked **Flag** from the Vehicle Lab's `.glb` (Convert grid 0,
+    Height-based UVs off), cuts it out of the body as a draw piece of its own (`<name>_ModelMesh_Flag`) and ships it
+    a second time with texture coordinates that run across a flag picture (`<name>_NationFlagMesh`). Body and flag
+    piece together are the same faces in the same places as before. Like **Flags in the owner's colour**, the box
+    gives the Flag part materials of its own, so a model with a single material is packed into an atlas the way a
+    model with several is; when that other box is ticked already, the atlas, the mask and every texture coordinate
+    stay what they were.
+  - **What it costs:** one more draw piece per unit; the picture copy is loaded with the model whether or not any
+    nation has a picture; and each nation picture in use adds one material layer in the game.
+  - **When the Flag part cannot be cut out** (the log says which: no part marked Flag in the extracted model, a
+    model that is nothing but its flag, faces with no material, a Flag part too large for one draw piece) the model
+    is baked whole, as with the box clear.
+  - **What the game does:** each unit's owner is looked up from the game's own record of the empires; when the
+    pack's `flags/` folder holds a picture for that empire's current nation, the unit's flag piece is drawn with
+    the picture instead. An empire that moves on to its next culture changes flag with it. A nation without a
+    picture leaves the flag as baked - its own picture, or the owner's colour when **Flags in the owner's colour**
+    is ticked too. A part marked **Banner** is never given a nation's flag.
+  - **How the picture lies on the flag:** by the Flag part's own texture mapping, stretched so the part shows the
+    whole picture (a flag mapped onto a corner of a texture sheet shows all of it, not that corner). Each material
+    of the Flag part shows the whole picture on its own, so an ensign and a jack on materials of their own each fly
+    the flag. A material with no mapping (every corner on one point), or one whose mapping crosses a tile edge,
+    gets the picture by projection instead: upright, across the part's longest horizontal side. The bake log
+    (`[Factory] <name> nation flag: ...`) says which, and how many faces it cut out.
+  - **To use it:** mark the flag as **Flag** in the Vehicle Lab (streamers and pennants as **Banner**), Generate,
+    tick the box, Bake, rebuild the mod; give the nations their pictures in the Nation Flags window.
+  - **Limits:** static bakes only (an animated bake ignores the box). The picture follows the model's mapping: if
+    it comes out mirrored or turned, that is how the model maps its flag, and there is no setting to turn it yet;
+    a projected picture's left and right are chosen by the part's position, not by where the flagstaff is. Two
+    empires that share all three of their colours and are of different nations both keep the baked flag (the log
+    names them). The flag follows the unit's colours: a unit lent to another empire wears the lender's colours and
+    so the lender's flag. A model outside a pack folder (the base registry) has no flags folder, and the game's log
+    says so. The flag's far edge: the static bake folds a texture coordinate of exactly 1 back to 0, which
+    smears a flag mapped exactly edge to edge along one side; the flag piece of this box is placed without that
+    fold, so with the box ticked such a flag's own texture reads right as well.
 - **Keep black (glass/cockpit)** — *multi-material models only.* By default the bake repaints near-black atlas regions
   neutral grey, to hide UV dead-zones and packing gaps that would otherwise render as black patches. That also flattens
   an **intentionally black material** (a glossy canopy, a dark cockpit) to grey. Tick this to keep true black on such a
@@ -581,6 +619,8 @@ strategic map.
 - **Baked assets (shipped):** `Assets/Resources/<name>_Skeleton.asset`, `_Atlas.asset`, `_Mat.mat`, `_ModelMesh.asset`
   (static); animated adds `_Clips.asset` and a `<name>/anim/<name>_anim.fbx`. Either kind adds `_TintMask.asset` when
   **Flags in the owner's colour** is ticked and the model has a part marked Flag, or the model has a part marked Banner.
+  A static bake with **Nation flag on the Flag part** adds `_ModelMesh_Flag.asset`, `_NationFlagMesh.asset` and
+  `_Split.prefab` (the prefab the skeleton is baked from; `_Model.prefab` stays the one the previews draw).
 - **Bake inputs (NOT shipped):** the imported model + extracted OBJ/albedo sit in `Assets/FactorySource/<name>/`, kept out
   of the built mod so licensed source models aren't redistributed. Safe to delete to reclaim space (a re-bake re-extracts).
 - **Registry source of truth:** `Assets/Pack/<PackName>/pack.json` — git-tracked and read/written by the editor. It holds

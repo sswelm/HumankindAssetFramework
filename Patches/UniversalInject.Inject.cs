@@ -256,6 +256,7 @@ namespace HumankindAssetFramework
                 ReloadFragments(addon, animMgr, e.skeleton, e);
                 InjectHandProp(addon, animMgr, e.skeleton, e);
                 InjectExtraMeshFragments(addon, animMgr, e.skeleton, e);
+                DiscoverNationFlag(addon, e);   // after the chunks: the Flag part is one of them when the bake cut it out
                 ApplyTexture(e, animMgr);
                 NoteTintDefinition(def, e.flagMaskTex != null && e.tex != null && e.hostOutputLayer != null);
                 DumpFxIndices(donorSkel0, e, bodyName, animMgr);   // ghost hunt: donor vs our FxMeshIndex + StartIndex needle + descriptor scan
@@ -283,6 +284,7 @@ namespace HumankindAssetFramework
                 if (e.handPropLayer != null && e.propAtlasTex != null)
                     PaintLayer(e.handPropLayer, e.propAtlasTex, e.resourceName);
             }
+            TickNationFlags();   // a bool test until a model with a flag piece is on the map
         }
 
         // ---- helpers (per-entry generalizations of StealthCruiserInject) ----

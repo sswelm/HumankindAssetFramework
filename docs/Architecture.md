@@ -149,6 +149,43 @@ the compressed facts:
    the retry can register; and `animMgrRef` is captured *before* the zero-model early return (a rules-only pack still
    needs the manager for scaling).
 
+### 3b. A pawn's descriptor: the game's own, or a nation-flag variant
+
+Since 2026-12-16 the pawn hook may give a pawn's COPY in the manager's array a different `PawnDescriptorId` than the
+game wrote: a variant of its model's descriptor whose flag piece is drawn with the owner's nation flag
+(`UniversalInject.NationFlags.cs`, [Code-Map.md](Code-Map.md)).
+
+**Invariants:**
+
+1. **Only the array copy changes.** The game's own pawn struct keeps the base id and writes it again every frame, and
+   `ctx.descId` in the hook is that base id. Everything that identifies a pawn by its descriptor (`e.descId`, the
+   resize and turn maps, the wrong-skeleton rescue) therefore keeps working unchanged. Code that reads the LIVE
+   array instead (the F8 smoke, the ghost census) maps the id back with `NationBaseDescriptor`; a new reader of live
+   slots must do the same or it will not recognise a pawn that wears a flag. The stray sweep reads live slots by the
+   base id alone and so passes over a variant's slot: such a slot is on our skeleton by construction (the variant is
+   written after the skeleton is forced), which is all the sweep looks for; its count of slots is the base's only.
+   The pose hook also normalizes the id when reading the array. If the array is full, the game skips the add and
+   the hook can reread a slot that already carries a variant. The mapping belongs to the manager that owns its tables.
+2. **A variant is derived, never authoritative.** It is a copy of the base descriptor's fragment block with one entry
+   changed. Whatever rewrites a base (a fragment reload, a hide, a hand prop or chunk repoint, a formation scale)
+   needs to know nothing about variants: once a frame per base in use, and before another variant is built on that
+   base, the base is compared raw with what its variants were written from, and they are all written again, the
+   picture copy encoded afresh. "Before another variant is built" is not a detail: a build ends by taking the base's
+   snapshot, and built first it hid the change from the older variants for good (the review of PR #381 showed it
+   with two nations and one re-encode). A site that patched variants directly would be a second writer.
+3. **Flag descriptors and fragments use separate ranges in the game's tables.** The game writes temporary
+   entries directly after its persistent entries in both tables. The plugin places each variant range 8,192
+   entries above the corresponding game count (persistent plus temporary) and keeps its own allocation cursors.
+   The game uploads the full arrays. The plugin falls back to baked flags if the game reaches either reserved range.
+4. **The manager's two tables are read at every use.** A definition registered between two pawns of one frame can
+   make the game replace either table with a longer copy; a reference kept across calls would write into the old
+   one, or write it back over the game's.
+5. **Session state, reset by hand.** The nation layers are clones of this session's layers and the variants sit in
+   this session's tables: `ResetNationFlags` destroys and forgets them at the re-arm, before the registry's bulk
+   clear. New tables WITHOUT a re-arm (the manager loads before the re-arm is consumed) are noticed at the next
+   pawn: every variant is forgotten first, and that pawn keeps its base. The pictures are files, kept across
+   sessions and read again when a file changes.
+
 ## 4. Reflection — the contract with a closed engine
 
 HAF binds to `Amplitude.*` by **name**, at runtime, through Harmony. That is inherently fragile; the project's answer

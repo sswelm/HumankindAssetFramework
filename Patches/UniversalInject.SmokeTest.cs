@@ -639,7 +639,7 @@ namespace HumankindAssetFramework
                 for (int i = 0; i < cnt; i++)
                 {
                     var slot = arr.GetValue(i);
-                    try { r.Add(new LiveSlot(ReadDescId(slot), ReadSkelId(slot))); } catch { }
+                    try { r.Add(new LiveSlot(NationBaseDescriptor(knownManagers[m], ReadDescId(slot)), ReadSkelId(slot))); } catch { }   // a pawn wearing its nation's flag variant is its model's pawn
                 }
             }
             return r;

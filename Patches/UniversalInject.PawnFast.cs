@@ -21,6 +21,8 @@ namespace HumankindAssetFramework
             static Type builtFor;
             public static Func<object, int> SkelId, DescId;
             public static Action<object, int> SetSkelId;
+            public static Action<object, int> SetDescId;                   // OPTIONAL: the nation flag's descriptor variant (UniversalInject.NationFlags.cs)
+            public static Func<object, uint> Colour1, Colour2, Colour3;    // OPTIONAL: the owner's three colours, as the game packed them
             public static Func<object, float> HideFactor;
             public static Action<object, float> SetHideFactor;
             public static Func<object, UnityEngine.Vector3> Translation;
@@ -102,6 +104,8 @@ namespace HumankindAssetFramework
                     Scale = FastMember.Getter<float>(t, "ObjectSpace.Scale"); SetScale = FastMember.Setter<float>(t, "ObjectSpace.Scale");
                     Rotation = FastMember.Getter<UnityEngine.Quaternion>(t, "ObjectSpace.Rotation");
                     SetRotation = FastMember.Setter<UnityEngine.Quaternion>(t, "ObjectSpace.Rotation");
+                    SetDescId = FastMember.Setter<int>(t, "PawnDescriptorId");
+                    Colour1 = FastMember.Getter<uint>(t, "PrimaryEmpireColor"); Colour2 = FastMember.Getter<uint>(t, "SecondaryEmpireColor"); Colour3 = FastMember.Getter<uint>(t, "ThirdEmpireColor");
                     var optional = new List<string>();
                     if (SetHideFactor == null) optional.Add("HideFactor"); if (Rotation == null || SetRotation == null) optional.Add("ObjectSpace.Rotation"); if (!BRReady) optional.Add("BoneRotation slots");
                     Plugin.Log.LogInfo(Ready
@@ -177,6 +181,14 @@ namespace HumankindAssetFramework
         static int ReadSkelId(object entry) => PawnFast.Ready ? PawnFast.SkelId(entry) : Convert.ToInt32(GetMember(entry, "SkeletonId"));
         static int ReadDescId(object entry) => PawnFast.Ready ? PawnFast.DescId(entry) : Convert.ToInt32(GetMember(entry, "PawnDescriptorId"));
         static void WriteSkelId(object entry, int id) { if (PawnFast.Ready) PawnFast.SetSkelId(entry, id); else SetMember(entry, "SkeletonId", id); }
+        static void WriteDescId(object entry, int id) { if (PawnFast.SetDescId != null) PawnFast.SetDescId(entry, id); else SetMember(entry, "PawnDescriptorId", id); }
+        // The owner's three colours as the game packed them into this pawn (PawnEntry.EncodeColorUint).
+        static void ReadOwnerColours(object entry, out uint first, out uint second, out uint third)
+        {
+            if (PawnFast.Colour1 != null && PawnFast.Colour2 != null && PawnFast.Colour3 != null)
+            { first = PawnFast.Colour1(entry); second = PawnFast.Colour2(entry); third = PawnFast.Colour3(entry); return; }
+            first = MemberUInt(entry, "PrimaryEmpireColor", 0); second = MemberUInt(entry, "SecondaryEmpireColor", 0); third = MemberUInt(entry, "ThirdEmpireColor", 0);
+        }
         static void WriteHideFactor(object entry, float f) { if (PawnFast.SetHideFactor != null) PawnFast.SetHideFactor(entry, f); else SetMember(entry, "HideFactor", f); }
     }
 }

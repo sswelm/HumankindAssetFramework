@@ -1440,6 +1440,14 @@ public class ModelFactoryWindow : EditorWindow
             "its flag is always up. A part marked BANNER in the Vehicle Lab takes the owner's colour whether this box is " +
             "ticked or not; the box decides for the parts marked Flag, which keep their own picture when it is clear. " +
             "Re-bake to apply."), cur.empireFlags);
+        cur.nationFlags = EditorGUILayout.Toggle(new GUIContent("Nation flag on the Flag part",
+            "Tick this and a unit of this model shows the flag of the nation that owns it, in the game: the picture set for " +
+            "that nation in Tools > HAF > Nation Flags. A nation without a picture leaves the flag as the bake made it - its " +
+            "own picture, or the owner's colour when the box above is ticked. Static bakes only: the bake reads the part " +
+            "marked Flag from the Vehicle Lab's .glb (Convert grid 0, Height-based UVs off), ships it as a draw piece of its own and a second " +
+            "time mapped for a flag picture. The picture follows the part's own texture mapping; a part with none (a flat " +
+            "colour) gets the picture upright across its longest side. It costs one more draw piece per unit. A part " +
+            "marked BANNER is never given a nation's flag. Re-bake to apply; the bake log says what it found."), cur.nationFlags);
         cur.bakeSurfaceDetail = EditorGUILayout.Toggle(new GUIContent("Bake surface detail",
             "Many models (most from Sketchfab) carry three maps besides their colour: ambient occlusion (dark in grooves and under " +
             "overlapping plates), a normal map (the relief of rivets, seams and plate edges) and a metal map. A viewer like Sketchfab " +
@@ -2262,7 +2270,7 @@ public class ModelFactoryWindow : EditorWindow
         rotationEuler = cur.rotation, positionOffset = cur.position, size = cur.size,
         normals = (NormalsMode)cur.normalsMode, smoothingAngle = cur.smoothingAngle, convertGrid = cur.convertGrid,
         reuseExtracted = cur.reuseExtracted, doubleSided = cur.doubleSided, windingFix = cur.windingFix, multiMesh = cur.multiMesh, heightUV = cur.heightUV, targetTris = cur.targetTris,
-        albedoBrightness = cur.albedoBrightness, albedoSaturation = cur.albedoSaturation, keepBlack = cur.keepBlack, opaqueAlbedo = cur.opaqueAlbedo, empireFlags = cur.empireFlags, bakeSurfaceDetail = cur.bakeSurfaceDetail, occlusionStrength = cur.occlusionStrength, reliefStrength = cur.reliefStrength, sheenStrength = cur.sheenStrength, materialMode = cur.materialMode,
+        albedoBrightness = cur.albedoBrightness, albedoSaturation = cur.albedoSaturation, keepBlack = cur.keepBlack, opaqueAlbedo = cur.opaqueAlbedo, empireFlags = cur.empireFlags, nationFlags = cur.nationFlags, bakeSurfaceDetail = cur.bakeSurfaceDetail, occlusionStrength = cur.occlusionStrength, reliefStrength = cur.reliefStrength, sheenStrength = cur.sheenStrength, materialMode = cur.materialMode,
         atlasMaxDim = cur.atlasMaxDim <= 0 ? 512 : cur.atlasMaxDim,
         stripParts = cur.stripParts,
         animated = cur.animated, animClip = (cur.animClip ?? "").Trim(), animateBones = (cur.animateBones ?? "").Trim(), staticParts = (cur.staticParts ?? "").Trim(), localNodeAnim = cur.localNodeAnim, animUnitFix = cur.animUnitFix, convertRig = cur.convertRig, autoGroundWheels = cur.autoGroundWheels, keepTranslations = cur.keepTranslations, socketBones = (cur.socketBones ?? "").Trim(),
@@ -2360,7 +2368,7 @@ public class ModelFactoryWindow : EditorWindow
         cur.rotation = form.rotation; cur.position = form.position; cur.size = form.size; cur.waterOffset = form.waterOffset;
         cur.normalsMode = form.normalsMode; cur.smoothingAngle = form.smoothingAngle; cur.convertGrid = form.convertGrid;
         cur.reuseExtracted = form.reuseExtracted; cur.doubleSided = form.doubleSided; cur.windingFix = form.windingFix; cur.multiMesh = form.multiMesh; cur.heightUV = form.heightUV;
-        cur.albedoBrightness = form.albedoBrightness; cur.albedoSaturation = form.albedoSaturation; cur.keepBlack = form.keepBlack; cur.opaqueAlbedo = form.opaqueAlbedo; cur.empireFlags = form.empireFlags; cur.bakeSurfaceDetail = form.bakeSurfaceDetail; cur.occlusionStrength = form.occlusionStrength; cur.reliefStrength = form.reliefStrength; cur.sheenStrength = form.sheenStrength;
+        cur.albedoBrightness = form.albedoBrightness; cur.albedoSaturation = form.albedoSaturation; cur.keepBlack = form.keepBlack; cur.opaqueAlbedo = form.opaqueAlbedo; cur.empireFlags = form.empireFlags; cur.nationFlags = form.nationFlags; cur.bakeSurfaceDetail = form.bakeSurfaceDetail; cur.occlusionStrength = form.occlusionStrength; cur.reliefStrength = form.reliefStrength; cur.sheenStrength = form.sheenStrength;
         cur.materialMode = form.materialMode; cur.atlasMaxDim = form.atlasMaxDim; cur.targetTris = form.targetTris;
         cur.stripParts = form.stripParts; cur.hideMeshes = form.hideMeshes;
         // BAKED GUIDs (skel/atlas/clip) are deliberately NOT overlaid from the form (review finding 5, 2026-09-07):

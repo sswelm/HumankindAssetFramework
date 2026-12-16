@@ -186,6 +186,276 @@ public static class FlagTintBakeDrill
             refused.commitFailed && File.ReadAllText(selection) == "shared");
     }
 
+    // NATION FLAGS (the Factory's "Nation flag on the Flag part"): a Vehicle Lab shaped file - a hull on the Root joint, a
+    // cloth on the Flag joint with a mapping of its own - through the Factory's static bake, the box off and on.
+    // `cloth`: "flat" = a flat-colour material (its atlas cell is one colour, read at its centre), "textured" = a material
+    // with a picture, mapped exactly 0..1, "inset" = the same picture mapped 0.1..0.9, "unmapped" = flat with every
+    // texture coordinate at one point (the picture is projected), "wrapped" = textured with a mapping that crosses a
+    // tile edge (0.5..1.5: the picture is projected).
+    static string NationSource(string cloth)
+    {
+        string path = Path.GetFullPath("flag-drill-nation-" + cloth + ".glb");
+        var model = new HafModel { Scene = 0 };
+        model.Materials.Add(new HafMaterial { Name = "Hull", BaseColorFactor = new[] { 0.3, 0.25, 0.2, 1.0 } });
+        var clothMaterial = new HafMaterial { Name = "Cloth", BaseColorFactor = new[] { 0.9, 0.9, 0.9, 1.0 } };
+        if (cloth == "textured" || cloth == "inset" || cloth == "wrapped")
+        {
+            var picture = new Texture2D(32, 16, TextureFormat.RGBA32, false);
+            var px = new Color32[32 * 16];
+            for (int i = 0; i < px.Length; i++) px[i] = (i / 32) < 8 ? new Color32(200, 30, 30, 255) : new Color32(30, 30, 200, 255);
+            picture.SetPixels32(px); picture.Apply();
+            model.Images.Add(new HafImage { Name = "cloth", MimeType = "image/png", Bytes = picture.EncodeToPNG() });
+            UnityEngine.Object.DestroyImmediate(picture);
+            model.Textures.Add(new HafTexture { Source = 0 });
+            clothMaterial.BaseColorFactor = new[] { 1.0, 1.0, 1.0, 1.0 };
+            clothMaterial.BaseColorTexture = 0;
+        }
+        model.Materials.Add(clothMaterial);
+        ushort[] On(int joint, int vertices) { var j = new ushort[vertices * 4]; for (int i = 0; i < vertices; i++) j[i * 4] = (ushort)joint; return j; }
+        float[] Full(int vertices) { var w = new float[vertices * 4]; for (int i = 0; i < vertices; i++) w[i * 4] = 1f; return w; }
+        // the file is Y up: the hull lies on the ground and stands one high, the cloth flies above it, two wide and one high
+        var ship = new HafMesh { Name = "Ship" };
+        model.Meshes.Add(ship);
+        // "alone": a model that is nothing but its flag - the cut is refused (there would be no body) and the bake goes on whole
+        if (cloth != "alone")
+            ship.Primitives.Add(
+                new HafPrimitive
+                {
+                    Material = 0, VertexCount = 8, Indices = new[] { 0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7 },
+                    Positions = new float[] { -2, 0, -1, 2, 0, -1, 2, 0, 1, -2, 0, 1,   -2, 0, 0, 2, 0, 0, 2, 1, 0, -2, 1, 0 },
+                    Uv0 = new float[] { 0, 0, 1, 0, 1, 1, 0, 1,   0, 0, 1, 0, 1, 1, 0, 1 },
+                    Joints = On(0, 8), Weights = Full(8)
+                });
+        ship.Primitives.Add(
+                new HafPrimitive
+                {
+                    Material = 1, VertexCount = 4, Indices = new[] { 0, 1, 2, 0, 2, 3 },
+                    Positions = new float[] { 0, 2, 0, 2, 2, 0, 2, 3, 0, 0, 3, 0 },
+                    // a glTF picture's top row is v = 0: the cloth's upper edge (y = 3) is the picture's top
+                    Uv0 = cloth == "unmapped" ? new float[8]
+                        : cloth == "inset" ? new float[] { 0.1f, 0.9f, 0.9f, 0.9f, 0.9f, 0.1f, 0.1f, 0.1f }
+                        : cloth == "wrapped" ? new float[] { 0.5f, 1, 1.5f, 1, 1.5f, 0, 0.5f, 0 }
+                        : new float[] { 0, 1, 1, 1, 1, 0, 0, 0 },
+                    Joints = On(1, 4), Weights = Full(4)
+                });
+        model.Nodes.Add(new HafNode { Name = "Ship", Mesh = 0, Skin = 0 });
+        model.Nodes.Add(new HafNode { Name = "Root", Children = { 2 } });   // the joints of one skin hang under one root
+        model.Nodes.Add(new HafNode { Name = "Flag", Parent = 1 });
+        model.Skins.Add(new HafSkin { Joints = new[] { 1, 2 } });
+        model.Scenes.Add(new HafScene { Nodes = { 0, 1 } });
+        GlbWriter.Write(model, path);
+        return path;
+    }
+
+    // Every triangle of the meshes as text: its three corners (position and texture coordinate), the corners in a fixed order.
+    static List<string> Soup(params Mesh[] meshes) => Soup(true, meshes);
+    static List<string> Soup(bool withUv, params Mesh[] meshes)
+    {
+        var all = new List<string>();
+        foreach (var m in meshes)
+        {
+            if (m == null) continue;
+            var v = m.vertices; var u = m.uv; var t = m.triangles;
+            for (int i = 0; i + 2 < t.Length; i += 3)
+            {
+                var corners = new List<string>();
+                for (int k = 0; k < 3; k++)
+                {
+                    int vi = t[i + k];
+                    corners.Add(v[vi].x.ToString("0.0000") + "," + v[vi].y.ToString("0.0000") + "," + v[vi].z.ToString("0.0000") + (withUv ? "|" + u[vi].x.ToString("0.00000") + "," + u[vi].y.ToString("0.00000") : ""));
+                }
+                corners.Sort(StringComparer.Ordinal);
+                all.Add(string.Join(" ", corners));
+            }
+        }
+        all.Sort(StringComparer.Ordinal);
+        return all;
+    }
+
+    static Mesh Baked(string name, string suffix) => AssetDatabase.LoadAssetAtPath<Mesh>("Assets/Resources/" + name + suffix + ".asset");
+    static List<string> Renderers(string path)
+    {
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+        return prefab == null ? null : prefab.GetComponentsInChildren<SkinnedMeshRenderer>(true).Select(r => r.sharedMesh != null ? r.sharedMesh.name : "(none)").OrderBy(n => n, StringComparer.Ordinal).ToList();
+    }
+
+    static void NationFlagBakes()
+    {
+        foreach (string cloth in new[] { "flat", "textured", "inset", "unmapped", "wrapped" })
+        {
+            string name = "__flag_drill_nation_" + cloth;
+            string chunkName = NationFlagRules.FlagChunkOf(name), pictureName = NationFlagRules.PictureMeshOf(name);
+            string model = "Assets/Resources/" + name + "_Model.prefab", split = UniversalBaker.SplitPrefabPath(name);
+            var cfg = new BakeConfig { resourceName = name, modelFile = NationSource(cloth), reuseExtracted = true, atlasMaxDim = 128, empireFlags = true };
+
+            // A: the owner's colour alone - the bake as it was
+            var a = UniversalBaker.Build(cfg);
+            if (!a.ok) { Check("nation " + cloth + ": the bake with the box clear succeeds (" + a.error + ")", false); continue; }
+            var whole = Baked(name, "_ModelMesh");
+            var soupA = Soup(whole); var placesA = Soup(false, whole);
+            int facesA = whole.triangles.Length / 3;
+            byte[] atlasA = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Resources/" + name + "_Atlas.asset").GetRawTextureData();
+            Check("nation " + cloth + ": box clear - one mesh of 6 faces, no flag piece, no picture copy, the skeleton baked from the model's own prefab",
+                facesA == 6 && Baked(name, "_ModelMesh_Flag") == null && Baked(name, "_NationFlagMesh") == null && !File.Exists(split) &&
+                Amplitude.Mercury.Animation.Skeleton.LastPrefab == name + "_Model");
+
+            // B: both boxes
+            cfg.nationFlags = true;
+            var b = UniversalBaker.Build(cfg);
+            if (!b.ok) { Check("nation " + cloth + ": the bake with the box ticked succeeds (" + b.error + ")", false); continue; }
+            Mesh body = Baked(name, "_ModelMesh"), chunk = Baked(name, "_ModelMesh_Flag"), picture = Baked(name, "_NationFlagMesh");
+            bool three = body != null && chunk != null && picture != null;
+            Check("nation " + cloth + ": box ticked - the body (4 faces), the flag piece (2) and its picture copy (2), named as the plugin looks for them",
+                three && body.triangles.Length == 12 && chunk.triangles.Length == 6 && picture.triangles.Length == 6 && chunk.name == chunkName && picture.name == pictureName && body.name == name + "_ModelMesh");
+            if (!three) continue;
+            // a flag mapped exactly 0..1: the bake's fold puts its far edge on the near edge of the cell (with the box clear,
+            // every corner of this cloth reads one texel). The flag piece is placed without the fold, so there the texture
+            // coordinates differ, on purpose; everywhere else the two bakes agree to the coordinate.
+            if (cloth == "textured")
+                Check("nation " + cloth + ": body and flag piece together are, face for face, the mesh the bake made with the box clear (a flag mapped exactly 0..1: its texture coordinates are not folded onto one edge)",
+                    Soup(false, body, chunk).SequenceEqual(placesA));
+            else
+                Check("nation " + cloth + ": body and flag piece together are, face for face and coordinate for coordinate, the mesh the bake made with the box clear",
+                    Soup(body, chunk).SequenceEqual(soupA));
+            Check("nation " + cloth + ": the atlas and the flag mask are what they were",
+                AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Resources/" + name + "_Atlas.asset").GetRawTextureData().SequenceEqual(atlasA) && b.tintMaskGuid == a.tintMaskGuid && !string.IsNullOrEmpty(b.tintMaskGuid));
+            var pv = picture.vertices; var pu = picture.uv; var cv = chunk.vertices;
+            Check("nation " + cloth + ": the picture copy has the flag piece's vertices, bone weights and bind pose",
+                pv.Length == cv.Length && pv.Zip(cv, (p, c) => (p - c).sqrMagnitude < 1e-10f).All(same => same) &&
+                picture.boneWeights.Length == pv.Length && picture.bindposes.Length == 1 && chunk.bindposes.Length == 1 && body.bindposes.Length == 1);
+            float minU = pu.Min(x => x.x), maxU = pu.Max(x => x.x), minV = pu.Min(x => x.y), maxV = pu.Max(x => x.y);
+            int top = Enumerable.Range(0, pv.Length).OrderByDescending(i => pv[i].z).First(), bottom = Enumerable.Range(0, pv.Length).OrderBy(i => pv[i].z).First();
+            Check("nation " + cloth + ": its texture coordinates run 0..1 across the picture, the picture's top on the cloth's upper edge (" + minU + ".." + maxU + ", " + minV + ".." + maxV + ")",
+                Mathf.Abs(minU) < 1e-3f && Mathf.Abs(maxU - 1f) < 1e-3f && Mathf.Abs(minV) < 1e-3f && Mathf.Abs(maxV - 1f) < 1e-3f && pu[top].y > 0.999f && pu[bottom].y < 0.001f);
+            var cu = chunk.uv;
+            bool onePoint = cu.All(x => (x - cu[0]).sqrMagnitude < 1e-12f);
+            bool flatCell = cloth == "flat" || cloth == "unmapped";
+            float spanU = cu.Max(x => x.x) - cu.Min(x => x.x), spanV = cu.Max(x => x.y) - cu.Min(x => x.y);
+            // "wrapped" is left to the comparison above: across a tile edge the fold stands as the bake makes it, and this
+            // cloth's corners (0.5 and 1.5, 0 and 1) all fold onto one texel, with the box clear as with it ticked
+            if (cloth != "wrapped")
+                Check("nation " + cloth + ": the flag piece reads the atlas " + (flatCell ? "at one point, the centre of its flat cell" : "across its cell (" + spanU + " x " + spanV + ")"),
+                    flatCell ? onePoint : spanU > 0.1f && spanV > 0.1f);
+            var inModel = Renderers(model); var inSplit = Renderers(split);
+            Check("nation " + cloth + ": the model's prefab draws the body and the flag piece, never the picture copy; the skeleton is baked from a second prefab that holds all three",
+                inModel != null && inSplit != null && inModel.SequenceEqual(new[] { name + "_ModelMesh", chunkName }.OrderBy(n => n, StringComparer.Ordinal)) &&
+                inSplit.SequenceEqual(new[] { name + "_ModelMesh", chunkName, pictureName }.OrderBy(n => n, StringComparer.Ordinal)) &&
+                Amplitude.Mercury.Animation.Skeleton.LastPrefab == name + "_Split");
+
+            // C: the nation's flag alone - the Flag part is cut out and not tinted
+            cfg.empireFlags = false;
+            var c = UniversalBaker.Build(cfg);
+            Check("nation " + cloth + ": with only this box ticked the flag piece and its copy are still shipped, and nothing takes the owner's colour",
+                c.ok && string.IsNullOrEmpty(c.tintMaskGuid) && Baked(name, "_ModelMesh_Flag") != null && Baked(name, "_NationFlagMesh") != null &&
+                Baked(name, "_ModelMesh").triangles.Length == 12);
+            var placesC = c.ok ? Soup(false, Baked(name, "_ModelMesh"), Baked(name, "_ModelMesh_Flag")) : null;
+
+            // D: both clear again - the pieces of the earlier bake do not outlive it
+            cfg.nationFlags = false;
+            var d = UniversalBaker.Build(cfg);
+            Check("nation " + cloth + ": with the box cleared again the model is one mesh and the flag piece, its copy and the second prefab are gone",
+                d.ok && Baked(name, "_ModelMesh") != null && Baked(name, "_ModelMesh").triangles.Length == 18 &&
+                Baked(name, "_ModelMesh_Flag") == null && Baked(name, "_NationFlagMesh") == null && !File.Exists(split) &&
+                Amplitude.Mercury.Animation.Skeleton.LastPrefab == name + "_Model");
+            // geometry only: with every flag box clear the flag is not marked, so the materials, the atlas and the texture
+            // coordinates are another bake's - the faces and where they stand are the same
+            Check("nation " + cloth + ": this box alone moved no face - body and flag piece stand where the mesh of the bake with every box clear stands",
+                d.ok && placesC != null && placesC.SequenceEqual(Soup(false, Baked(name, "_ModelMesh"))));
+        }
+
+        // A cut the bake refuses: the model is nothing but its flag. "Baked whole" must be the mesh the bake makes with
+        // the box clear - the flat-colour cell read at its centre, not across its eight texels.
+        {
+            const string name = "__flag_drill_nation_alone";
+            var cfg = new BakeConfig { resourceName = name, modelFile = NationSource("alone"), reuseExtracted = true, atlasMaxDim = 128, empireFlags = true };
+            var a = UniversalBaker.Build(cfg);
+            var soupA = a.ok ? Soup(Baked(name, "_ModelMesh")) : null;
+            cfg.nationFlags = true;
+            var b = UniversalBaker.Build(cfg);
+            var whole = b.ok ? Baked(name, "_ModelMesh") : null;
+            Check("nation alone: a model that is only its flag is baked whole - no flag piece, no copy, the mesh of the bake with the box clear to the coordinate (" + (a.ok && b.ok ? "ok" : a.error + " / " + b.error) + ")",
+                a.ok && b.ok && whole != null && whole.triangles.Length == 6 && Baked(name, "_ModelMesh_Flag") == null && Baked(name, "_NationFlagMesh") == null &&
+                Soup(whole).SequenceEqual(soupA) && whole.uv.All(x => (x - whole.uv[0]).sqrMagnitude < 1e-12f));
+        }
+    }
+
+    // A REAL Vehicle Lab file through the same bake, by hand:
+    //   HAF_FLAG_DRILL_NATION_GLB=<file.glb> [HAF_FLAG_DRILL_NATION_PICTURE=<flag.png> HAF_FLAG_DRILL_NATION_OUT=<folder>]
+    //   [HAF_FLAG_DRILL_NATION_ROTATION=<y degrees>] [HAF_FLAG_DRILL_NATION_ATLAS=<max side>]
+    // Says what the bake found, and how the picture lies on the Flag part: its extent, how much of the picture the
+    // faces cover (1 = once, 2 = a part with two sides) and the longest edge of any face across the picture (a face
+    // that spans the picture from side to side is a smear). With a picture it draws the copy from both sides.
+    static void NationRealFile()
+    {
+        string glb = Environment.GetEnvironmentVariable("HAF_FLAG_DRILL_NATION_GLB");
+        if (string.IsNullOrEmpty(glb)) return;
+        const string name = "__flag_drill_nation_real";
+        float.TryParse(Environment.GetEnvironmentVariable("HAF_FLAG_DRILL_NATION_ROTATION") ?? "0", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float yaw);
+        if (!int.TryParse(Environment.GetEnvironmentVariable("HAF_FLAG_DRILL_NATION_ATLAS") ?? "", out int atlasMax)) atlasMax = 2048;
+        var cfg = new BakeConfig { resourceName = name, modelFile = glb, reuseExtracted = false, atlasMaxDim = atlasMax, multiMesh = true, empireFlags = true, nationFlags = true, size = 4.5f, rotationEuler = new Vector3(0f, yaw, 0f) };
+        var started = DateTime.UtcNow;
+        var result = UniversalBaker.Build(cfg);
+        Check("real file: the static bake with both flag boxes succeeds (" + (result.ok ? (DateTime.UtcNow - started).TotalSeconds.ToString("0") + " s" : result.error) + ")", result.ok);
+        if (!result.ok) return;
+        Mesh chunk = Baked(name, "_ModelMesh_Flag"), picture = Baked(name, "_NationFlagMesh");
+        Check("real file: the Flag part was cut out and its picture copy made", chunk != null && picture != null);
+        if (chunk == null || picture == null) return;
+        var u = picture.uv; var t = picture.triangles;
+        double covered = 0, longest = 0;
+        for (int i = 0; i + 2 < t.Length; i += 3)
+        {
+            Vector2 a = u[t[i]], b = u[t[i + 1]], c = u[t[i + 2]];
+            covered += Math.Abs((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)) * 0.5;
+            longest = Math.Max(longest, Math.Max((b - a).magnitude, Math.Max((c - b).magnitude, (a - c).magnitude)));
+        }
+        var bodyMeshes = AssetDatabase.FindAssets(name + "_ModelMesh t:Mesh", new[] { "Assets/Resources" }).Select(g => AssetDatabase.LoadAssetAtPath<Mesh>(AssetDatabase.GUIDToAssetPath(g))).Where(m => m != null).ToList();
+        log.AppendLine("INFO real file: " + (t.Length / 3) + " flag face(s), " + picture.vertexCount + " vertice(s); draw pieces " + string.Join(", ", bodyMeshes.Select(m => m.name.Substring(name.Length) + "=" + (m.triangles.Length / 3))) +
+                       "; picture extent u " + u.Min(x => x.x).ToString("0.###") + ".." + u.Max(x => x.x).ToString("0.###") + " v " + u.Min(x => x.y).ToString("0.###") + ".." + u.Max(x => x.y).ToString("0.###") +
+                       "; picture covered " + covered.ToString("0.###") + " time(s); longest face edge across the picture " + longest.ToString("0.###") +
+                       "; flag piece bounds " + chunk.bounds.size.ToString("0.###"));
+        string picturePath = Environment.GetEnvironmentVariable("HAF_FLAG_DRILL_NATION_PICTURE"), outDir = Environment.GetEnvironmentVariable("HAF_FLAG_DRILL_NATION_OUT");
+        if (string.IsNullOrEmpty(picturePath) || string.IsNullOrEmpty(outDir)) return;
+        var flag = new Texture2D(2, 2, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp };
+        flag.LoadImage(File.ReadAllBytes(picturePath));
+        var flagMaterial = new Material(Shader.Find("Unlit/Texture")) { mainTexture = flag };
+        var hullMaterial = new Material(Shader.Find("Unlit/Texture")) { mainTexture = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Resources/" + name + "_Atlas.asset") };
+        // the unit as the game draws it for a nation with a picture: every draw piece but the baked flag piece, and the picture copy
+        var hull = bodyMeshes.Where(m => m.name != chunk.name).ToList();
+        var whole = hull[0].bounds; foreach (var m in hull) whole.Encapsulate(m.bounds); whole.Encapsulate(picture.bounds);
+        // the bake's frame: z is up. The view runs along the model's thinner horizontal side (its beam).
+        Vector3 along = whole.size.x < whole.size.y ? Vector3.right : Vector3.up;
+        Directory.CreateDirectory(outDir);
+        foreach (string view in new[] { "ship", "flag" })
+        {
+            var framed = view == "ship" ? whole : picture.bounds;
+            float half = Mathf.Max(framed.extents.z, whole.size.x < whole.size.y ? framed.extents.y : framed.extents.x) * 1.08f;
+            foreach (float side in new[] { 1f, -1f })
+            {
+                var rt = new RenderTexture(1000, 1000, 24, RenderTextureFormat.ARGB32);
+                var previous = RenderTexture.active;
+                RenderTexture.active = rt;
+                GL.Clear(true, true, new Color(0.35f, 0.4f, 0.45f, 1f));
+                var eye = Matrix4x4.TRS(framed.center + along * side * (whole.size.magnitude + 1f), Quaternion.LookRotation(-along * side, Vector3.forward), Vector3.one);
+                GL.PushMatrix();
+                // not "for a render texture": ReadPixels below reads the texture back the right way up as it is (with the
+                // flip the ship came out keel up, 2026-12-16)
+                GL.LoadProjectionMatrix(GL.GetGPUProjectionMatrix(Matrix4x4.Ortho(-half, half, -half, half, 0.01f, whole.size.magnitude * 2f + 2f), false));
+                GL.modelview = Matrix4x4.Scale(new Vector3(1f, 1f, -1f)) * eye.inverse;
+                hullMaterial.SetPass(0);
+                foreach (var m in hull) Graphics.DrawMeshNow(m, Matrix4x4.identity);
+                flagMaterial.SetPass(0);
+                Graphics.DrawMeshNow(picture, Matrix4x4.identity);
+                GL.PopMatrix();
+                var shot = new Texture2D(1000, 1000, TextureFormat.RGBA32, false);
+                shot.ReadPixels(new Rect(0, 0, 1000, 1000), 0, 0); shot.Apply();
+                RenderTexture.active = previous;
+                File.WriteAllBytes(Path.Combine(outDir, "nation_" + view + "_" + (side > 0 ? "a" : "b") + ".png"), shot.EncodeToPNG());
+                UnityEngine.Object.DestroyImmediate(shot); rt.Release();
+            }
+        }
+        log.AppendLine("INFO real file: the unit with the picture copy in place of its baked flag piece, drawn from both sides, whole and close on the flag, into " + outDir);
+    }
+
     static Texture2D Solid(int w, int h, Color32 c)
     {
         var t = new Texture2D(w, h, TextureFormat.RGBA32, false);
@@ -602,6 +872,10 @@ public static class FlagTintBakeDrill
         catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
         try { StaticCells(); PackRealExtraction(MarkRealFile()); }
         catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
+        try { NationFlagBakes(); }
+        catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
+        try { NationRealFile(); }
+        catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
         try { FactoryPreview(); }
         catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
         log.AppendLine("TOTAL failed " + failed);
@@ -615,7 +889,8 @@ namespace Amplitude.Mercury.Animation
 {
     public sealed class Skeleton : ScriptableObject
     {
-        public void SetPrefab(GameObject prefab) { }
+        public static string LastPrefab;   // the prefab the Factory last baked a skeleton from, by name
+        public void SetPrefab(GameObject prefab) { LastPrefab = prefab != null ? prefab.name : null; }
         public void Reimport() { }
     }
 }
