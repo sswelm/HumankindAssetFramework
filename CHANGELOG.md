@@ -10,6 +10,42 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **A Nation Flags window: one flag picture per nation, kept in the pack (2026-12-16, user: "we would need a
+  separate dialog to configure every nation flag ... the flag should project the countries flag when configured or
+  keep it unchanged").** `Tools ▸ HAF ▸ Nation Flags` lists the game's nations (its cultures: 87 with the four DLCs
+  and the default tribe, read from the game's `CivilizationDefinition` assets, plus the `FactionDefinition`s named
+  `Civilization_Era<n>_...` that the editor finds in the project by that type or in a `CivilizationDefinition`
+  asset) by era, under their name in the game where the project has the game's
+  translations. A nation gets a PNG or JPG by **Choose image…** or by a file dragged onto it. **The store is the
+  folder**: a nation has a flag when `<pack>/flags/<nation id>.png` exists; there is no settings file, so there is one
+  writer, no version and nothing to parse. Every action is immediate (no Save, nothing unsaved across a recompile).
+  The picture is written to the project's pack and to the game's `haf_packs/<pack>/flags` when the game is found;
+  **Copy to the game** brings that copy back in step. A PNG within 1,024 pixels is stored as the file it is; a JPG or
+  a larger picture as a PNG of the stored size. **Nothing reads these pictures yet**: the bake and the plugin's part
+  (a nation's flag on a unit's Flag part) is not built, and the window's header says so. Rules and store without
+  Unity (`NationFlagRules`, `NationFlagStore`, 79 unit tests); the window in a temporary Unity project
+  (`tools/nation_flags_unity_drill.sh`, 55 checks). Its first pictures showed two layout faults no check saw: the
+  list stayed at its least width (a layout group given a MinWidth stays at it) and the header's path took four
+  lines. `TechTreeData.TryLocalizeQuietly` reads the project's translations once for a window that never built the
+  tech tree. Not checked: the window in the real project (its nation definitions and translations), a click or a
+  drag by hand.
+  **Its review (2026-12-16), fixed before the merge.** (1) A script reload restores a window's private fields too:
+  the first version came back with its list of nations, so it did not read again, and with no flags - "0 of 88 have
+  a flag" until the window was clicked - and with the game not found its folder came back as an empty string and
+  read as found. Every field but the six view fields is `[NonSerialized]` now, and the drill holds that rule (its
+  first recompile check, a JSON round trip, could not see the fault). (2) A PNG of no bytes in the pack made **Copy
+  to the game** throw out of `OnGUI`; such a file is a stranger now, and every action answers a file's or a
+  folder's trouble with a status line. (3) A file named like a nation and no listed nation's (a misspelt
+  `..._Hollland.png`) was invisible yet copied to the game; it is a row of its own, marked. Letter case aside a
+  file is its nation's flag (Windows holds one file for `HOLLAND.png` and `Holland.png`; as two keys a copy would
+  have written the one and removed the other, the same file). (4) The game's folder is asked for again at every
+  write, so it is written only while its config folder is there. (5) The status line is above the list, where a
+  long line of stray files cannot push it out. (6) The names in the game were read by loading every ScriptableObject
+  of the project (1,600 assets in the home project) inside the first draw; `TryLocalizeQuietly` now loads the
+  translation collections alone, found by their type. A flag is decoded when its row is first in view, and two
+  unchanged files are not compared byte for byte again. Named and left: a JPG's EXIF rotation is not applied; a
+  config-folder override that names a folder which is not the game's gets a pack folder made in it, as in every
+  other window.
 - **A Banner role beside Flag in the Vehicle Lab: banners always in the owner's colour (2026-12-15, user: "split up
   the flag group into flag and vaandel", then "we should call it Banner and it should always use the Team Primary
   Color ... while the flag should project the countries flag when configured or keep it unchanged").** The Flag role

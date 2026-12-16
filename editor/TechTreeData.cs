@@ -279,7 +279,7 @@ public static class TechTreeData
     }
 
     // ── Resolver 2: build the %key -> text dictionary once ────────────────────
-    static Dictionary<string, string> BuildLocalizationDict()
+    static Dictionary<string, string> BuildLocalizationDict(IEnumerable<UnityEngine.Object> collections = null)
     {
         var dict = new Dictionary<string, string>(48000);
 
@@ -288,7 +288,7 @@ public static class TechTreeData
         var collType = FindType("Amplitude.Framework.Localization.LocalizedStringElementCollection");
         if (collType == null) { Debug.LogWarning("[TechTree] Localization collection type not found; labels will fall back to keys."); return dict; }
 
-        foreach (var coll in LoadAllOfType(collType))
+        foreach (var coll in collections ?? LoadAllOfType(collType))
         {
             // prefer en-US if multiple languages are present
             string lang = GetString(coll, "LanguageId");
@@ -460,6 +460,35 @@ public static class TechTreeData
     {
         text = null;
         return !string.IsNullOrEmpty(key) && Localization != null && Localization.TryGetValue(key, out text);
+    }
+
+    static Dictionary<string, string> quietLocalization;
+
+    /// <summary>
+    /// TryLocalize for a window that never built the tree (Nation Flags, 2026-12-16). When a Build has read the
+    /// translations, its dictionary answers. Else the project's translation collections are read once per domain, and
+    /// ONLY they: found by their type, not by loading every ScriptableObject of the project as Build does (1,600 assets
+    /// in the home project; the review of PR #380). A project without the game's localization type reads nothing and
+    /// gets no "[TechTree] Localization collection type not found" from a window that is not the tech tree.
+    /// </summary>
+    internal static bool TryLocalizeQuietly(string key, out string text)
+    {
+        if (Localization != null && Localization.Count > 0) return TryLocalize(key, out text);
+        if (quietLocalization == null)
+        {
+            quietLocalization = new Dictionary<string, string>();
+            var type = FindType("Amplitude.Framework.Localization.LocalizedStringElementCollection");
+            if (type != null)
+            {
+                var collections = new List<UnityEngine.Object>();
+                foreach (var guid in AssetDatabase.FindAssets("t:" + type.Name))
+                    foreach (var o in AssetDatabase.LoadAllAssetsAtPath(AssetDatabase.GUIDToAssetPath(guid)))
+                        if (o != null && type.IsInstanceOfType(o)) collections.Add(o);
+                if (collections.Count > 0) quietLocalization = BuildLocalizationDict(collections);
+            }
+        }
+        text = null;
+        return !string.IsNullOrEmpty(key) && quietLocalization.TryGetValue(key, out text);
     }
 
     // ── Which pictures the mod's asset bundle takes ───────────────────────────

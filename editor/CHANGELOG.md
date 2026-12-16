@@ -5,6 +5,9 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Nation Flags window** (2026-12-16). `Tools ▸ HAF ▸ Nation Flags`: choose one flag picture per nation (PNG or JPG,
+  or drag the file onto the nation). The pictures are kept in the pack's `flags/` folder and mirrored to the game's
+  pack folder. **The game does not show them yet**; this window only stores them for the step that will.
 - **Vehicle Lab: a Banner role beside Flag** (2026-12-15). Mark a ship's streamers and pennants **Banner** and its
   flag proper **Flag**. A banner always takes the colour of the empire that owns the unit, with the Model Factory's
   **Flags in the owner's colour** box ticked or clear; the box now decides for the Flag parts alone, which keep

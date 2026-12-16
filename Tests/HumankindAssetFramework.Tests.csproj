@@ -43,6 +43,8 @@
     <Compile Include="..\editor\PreviewRules.cs" Link="PreviewRules.cs" />
     <Compile Include="..\editor\EmpireFlagMask.cs" Link="EmpireFlagMask.cs" />
     <Compile Include="..\editor\EmpireFlagGlb.cs" Link="EmpireFlagGlb.cs" />
+    <Compile Include="..\editor\NationFlagRules.cs" Link="NationFlagRules.cs" />
+    <Compile Include="..\editor\NationFlagStore.cs" Link="NationFlagStore.cs" />
     <!-- Pure editor decision kernels (extraction freshness, natural ordering) — same pattern. -->
     <Compile Include="..\editor\GlbDisconnectedParts.Explain.cs" Link="GlbDisconnectedParts.Explain.cs" />
     <Compile Include="..\editor\BlenderExecutable.cs" Link="BlenderExecutable.cs" />
