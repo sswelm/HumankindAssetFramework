@@ -10,6 +10,24 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **A Nation Flags window: one flag picture per nation, kept in the pack (2026-12-16, user: "we would need a
+  separate dialog to configure every nation flag ... the flag should project the countries flag when configured or
+  keep it unchanged").** `Tools ▸ HAF ▸ Nation Flags` lists the game's nations (its cultures: 87 with the four DLCs
+  and the default tribe, read from the game's `CivilizationDefinition` assets, plus any `FactionDefinition` named
+  `Civilization_Era<n>_...` the project holds) by era, under their name in the game where the project has the game's
+  translations. A nation gets a PNG or JPG by **Choose image…** or by a file dragged onto it. **The store is the
+  folder**: a nation has a flag when `<pack>/flags/<nation id>.png` exists; there is no settings file, so there is one
+  writer, no version and nothing to parse. Every action is immediate (no Save, nothing unsaved across a recompile).
+  The picture is written to the project's pack and to the game's `haf_packs/<pack>/flags` when the game is found;
+  **Copy to the game** brings that copy back in step. A PNG within 1,024 pixels is stored as the file it is; a JPG or
+  a larger picture as a PNG of the stored size. **Nothing reads these pictures yet**: the bake and the plugin's part
+  (a nation's flag on a unit's Flag part) is not built, and the window's header says so. Rules and store without
+  Unity (`NationFlagRules`, `NationFlagStore`, 70 unit tests); the window in a temporary Unity project
+  (`tools/nation_flags_unity_drill.sh`, 42 checks). Its first pictures showed two layout faults no check saw: the
+  list stayed at its least width (a layout group given a MinWidth stays at it) and the header's path took four
+  lines. `TechTreeData.TryLocalizeQuietly` reads the project's translations once for a window that never built the
+  tech tree. Not checked: the window in the real project (its nation definitions and translations), a click or a
+  drag by hand.
 - **A Banner role beside Flag in the Vehicle Lab: banners always in the owner's colour (2026-12-15, user: "split up
   the flag group into flag and vaandel", then "we should call it Banner and it should always use the Team Primary
   Color ... while the flag should project the countries flag when configured or keep it unchanged").** The Flag role

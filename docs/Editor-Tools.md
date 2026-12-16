@@ -49,6 +49,10 @@ pinpointed corruption and one-click recovery in each window). The runtime plugin
 | **Technologies that require all prerequisites** (`haf_tech_requires_all.json`) | `config/haf_tech_requires_all.json` (artifact) | `Assets/Databases/haf_tech_requires_all.backup.json` (THE source) | Tech Requires All |
 | **Props** (`haf_props.json`) | `Assets/Databases/haf_props.json` | — | Prop Lab (editor-side recipe store; the runtime reads the baked GUIDs, not this file) |
 
+> **Files beside the registry.** Unit Retexture, Sound Studio and Nation Flags keep files in the pack's own folders
+> (`skins/`, `sounds/`, `flags/`), in the project and mirrored to the game's pack folder. Nation Flags keeps nothing
+> else: the `flags/` folder is its whole store.
+
 > **One window writes outside this scheme.** Yield Icons edits `config/haf_yield_icons.json` directly and keeps no
 > project copy: the game's own dialog saves that file too, so the project could not be its one source. See
 > [Yield Icons](#yield-icons--tools--haf--yield-icons).
@@ -581,6 +585,22 @@ attack roar, death/battle cries, movement WAVs (spool-up → loop → spool-down
 controls:* pawn Pick, silence-donor, per-clip fields with ▶ preview / ■ stop, start offsets, one-voice radius, engine-event
 toggle. *Writes:* the unit's entry in `pack.json`; sound files under the pack's `sounds/`. **Deep dive:**
 [Factory-Manual.md](Factory-Manual.md) §13–14.
+
+### Nation Flags — `Tools ▸ HAF ▸ Nation Flags`
+*(2026-12-16.)* One flag picture per nation (the game's cultures: 87 with the four DLCs, plus any your project defines),
+kept in the pack. **The game does not show these flags yet**: putting a nation's flag on a unit's Flag part is not
+built, and the window's header says so. Until it is, a Flag part keeps its own picture, or takes the owner's colour
+under the Model Factory's box, and a Banner part always takes the owner's colour.
+*Key controls:* the nations by era, with their name in the game where the project holds the game's translations
+("Dutch" for `Civilization_Era4_Holland`), else the id in words; a search box (words of the name or the id) and a filter
+(all / with a flag / without); per nation **Choose image…** (a PNG or JPG, or drag the file onto the nation) and
+**Remove** (asks first); **Copy to the game** when the game's copy differs; **Refresh**.
+*Every action is immediate*, as in Unit Retexture and Sound Studio: there is no Save and nothing unsaved to lose when the
+editor recompiles. *Writes:* `<nation id>.png` under the pack's `flags/`, and the same file under the game's
+`config/haf_packs/<PackName>/flags/` when the game is found (the game's config folder is never made by this window).
+There is no settings file: a nation has a flag when its file exists. A PNG whose longer side is within 1,024 pixels is
+stored as the file it is; a JPG, or a larger picture, is stored as a PNG of the stored size (scaled down with the
+proportions kept). A file in the folder that is no nation's flag is named in the window and left alone.
 
 ### Game Sound Lab — `Tools ▸ HAF ▸ Game Sound Lab`
 Author **global** audio overrides — silence any vanilla Wwise *event* by name-substring (units / ambient / music / UI).

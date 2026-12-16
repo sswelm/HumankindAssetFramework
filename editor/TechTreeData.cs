@@ -462,6 +462,23 @@ public static class TechTreeData
         return !string.IsNullOrEmpty(key) && Localization != null && Localization.TryGetValue(key, out text);
     }
 
+    static bool localizationAsked;
+
+    /// <summary>
+    /// TryLocalize for a window that never built the tree (Nation Flags, 2026-12-16): the project's translations are read
+    /// once per domain when no Build has, and only in a project that holds the game's localization type - so a project
+    /// without it gets no "[TechTree] Localization collection type not found" from a window that is not the tech tree.
+    /// </summary>
+    internal static bool TryLocalizeQuietly(string key, out string text)
+    {
+        if (!localizationAsked && (Localization == null || Localization.Count == 0))
+        {
+            localizationAsked = true;
+            if (FindType("Amplitude.Framework.Localization.LocalizedStringElementCollection") != null) Localization = BuildLocalizationDict();
+        }
+        return TryLocalize(key, out text);
+    }
+
     // ── Which pictures the mod's asset bundle takes ───────────────────────────
     // The game finds a mod's picture by its GUID in the mod's asset bundle only (Amplitude.Framework.AssetDatabase.
     // TryLoadAsset; review of PR #309, 2026-11-22). The bundle takes what the project's AssetBundleBuildSettings

@@ -427,6 +427,18 @@ the table; the window's source uses every text and draws no control with a bare 
 square fits a narrow row. `YieldIconStyleFileTests` holds the game's
 side of the two writers: a file saved elsewhere since the game's dialog read it is kept as `.bak` by the game's
 Save, and the game's own Save is not "elsewhere" at the next one.
+**The Nation Flags window (2026-12-16).** `Tests/NationFlagRulesTests.cs` holds the rules and the folder store on real
+temp folders: the 87 built-in nation ids, an id that is safe as a file name, the id in words, the stored size, the
+search, a write that replaces a flag whole, what lies in the folder and is no flag, and the copy to the game that
+writes what differs, removes nation flags the pack dropped and leaves the rest. `bash tools/nation_flags_unity_drill.sh`
+drives the real window in a temporary Unity project (hidden, with graphics, 42 checks, not in the push gate): the
+pack's and the game's flags folders are temp folders through the window's seams. It chooses a PNG (stored as the file
+it is) and a 2,400-pixel JPG (stored as a 1,024 x 683 PNG with its stripes' colours and order kept), is refused a text
+file, a missing file and a name that is no nation's, searches by the game's title, removes with and without a yes,
+brings the game's copy in step, stores with the game not found, keeps the selection across a recompile, and draws at
+its smallest size. `--picture <png>` saves the window as the editor drew it. Not covered: the real project's nation
+definitions and translations (the drill gives the window its nations and titles), and a click or a drag by hand.
+
 `bash tools/yield_icons_editor_unity_drill.sh` drives the **real window in a temporary Unity 2021.3 project**
 (hidden, with graphics, about half a minute, 57 checks, not in the push gate): the window's own methods are
 called and its `OnGUI` is drawn between the steps. The game's config folder is a temp folder through the window's
