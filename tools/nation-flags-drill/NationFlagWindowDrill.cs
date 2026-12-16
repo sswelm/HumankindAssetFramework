@@ -74,6 +74,18 @@ public static class NationFlagWindowDrill
         return "";
     }
 
+    static Color32 Pixel(string path, float u, float v, out int width, out int height)
+    {
+        var t = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+        t.LoadImage(File.ReadAllBytes(path));
+        width = t.width; height = t.height;
+        Color32 c = t.GetPixel((int)(u * t.width), (int)(v * t.height));
+        UnityEngine.Object.DestroyImmediate(t);
+        return c;
+    }
+
+    static bool IsPngFile(string path) { var b = File.ReadAllBytes(path); return b.Length > 8 && b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4E && b[3] == 0x47; }
+
     static bool SameBytes(string a, string b) => File.Exists(a) && File.Exists(b) && File.ReadAllBytes(a).SequenceEqual(File.ReadAllBytes(b));
     static string[] Files(string folder) => Directory.Exists(folder) ? Directory.GetFiles(folder).Select(Path.GetFileName).OrderBy(x => x, StringComparer.Ordinal).ToArray() : new string[0];
 
@@ -102,6 +114,13 @@ public static class NationFlagWindowDrill
             Write("russia.jpg", Stripes(2400, 1600, White, new Color32(0, 57, 166, 255), new Color32(213, 43, 30, 255)), true);
             Write("usa.png", Stripes(300, 200, Red, White, Red), false);
             File.WriteAllText(Source("text.png"), "this is a text file with a picture's name");
+            // a large PNG whose left half is see-through, and a small JPG: the two shapes the first drill did not hold
+            var half = new Texture2D(2000, 1000, TextureFormat.RGBA32, false);
+            var hp = new Color32[2000 * 1000];
+            for (int y = 0; y < 1000; y++) for (int x = 0; x < 2000; x++) hp[y * 2000 + x] = x < 1000 ? new Color32(0, 0, 0, 0) : new Color32(20, 160, 60, 255);
+            half.SetPixels32(hp); half.Apply();
+            Write("half.png", half, false);
+            Write("small.jpg", Stripes(300, 200, Blue, White, Red), true);
             window = ScriptableObject.CreateInstance<NationFlagWindow>();           // its first OnGUI reads the folders
             window.position = new Rect(80, 80, 760, 560);
             window.ShowUtility();
@@ -246,17 +265,73 @@ public static class NationFlagWindowDrill
                     var again = ScriptableObject.CreateInstance<NationFlagWindow>();
                     EditorJsonUtility.FromJsonOverwrite(kept, again);
                     again.Reload(rescan: false);
-                    Check("a recompile keeps what was looked at: the selection, the search, the filter", again.Selected == Russia && again.Search == "rus" && again.Filter == R.ShowWithFlag,
+                    Check("the view fields are carried by Unity's serializer: the selection, the search, the filter", again.Selected == Russia && again.Search == "rus" && again.Filter == R.ShowWithFlag,
                           again.Selected + " / " + again.Search + " / " + again.Filter);
-                    Check("... and reads the flags from the folder again, there being nothing unsaved to lose", again.HasFlag(Russia) && again.HasFlag(Usa) && again.FlagCount == 2);
+                    Check("... and a window that has them reads the flags from the folder, there being nothing unsaved to lose", again.HasFlag(Russia) && again.HasFlag(Usa) && again.FlagCount == 2);
+                    // A SCRIPT RELOAD restores private fields too, unless they say otherwise: the first version came back with its
+                    // nations (so it did not read again) and no flags. Every field is one of the six kept, or NonSerialized.
+                    const BindingFlags all = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+                    var fields = typeof(NationFlagWindow).GetFields(all);
+                    var carried = fields.Where(f => f.GetCustomAttribute<SerializeField>() != null).Select(f => f.Name).OrderBy(x => x, StringComparer.Ordinal).ToArray();
+                    var stray = fields.Where(f => f.GetCustomAttribute<SerializeField>() == null && !f.IsNotSerialized).Select(f => f.Name).ToArray();
+                    Check("a script reload keeps the six view fields and nothing else: every other field is NonSerialized",
+                          carried.SequenceEqual(new[] { "closedEras", "filter", "lastFolder", "listScroll", "search", "selected" }) && stray.Length == 0 && fields.Length > 10,
+                          "kept " + string.Join(",", carried) + "; stray " + string.Join(",", stray));
                     UnityEngine.Object.DestroyImmediate(again);
                     window.Search = ""; window.Filter = R.ShowAll; window.Selected = Russia;
+                    break;
+                }
+                case 11:
+                {
+                    // the pictures the first drill did not hold: a large PNG with a see-through half, a small JPG, a flag replaced
+                    var before = window.PictureOf(Usa);
+                    bool wasSmall = before != null && before.width == 300;
+                    bool ok = window.Assign(Usa, Source("half.png"));
+                    string stored = Path.Combine(Pack, Usa + ".png");
+                    var left = Pixel(stored, 0.25f, 0.5f, out int w, out int h); var right = Pixel(stored, 0.75f, 0.5f, out _, out _);
+                    Check("a 2000 x 1000 PNG is stored as a PNG of 1024 x 512", ok && IsPngFile(stored) && w == 1024 && h == 512, w + "x" + h + " " + window.status);
+                    Check("... its see-through half is still see-through, its other half still solid and green", left.a <= 2 && right.a >= 253 && Near(right, new Color32(20, 160, 60, 255), 3), left + " " + right);
+                    var after = window.PictureOf(Usa);
+                    Check("... a flag replaced is shown as the new picture, not the one held before", wasSmall && after != null && after.width == 1024 && after.height == 512,
+                          (before == null ? "none" : "was held") + " -> " + (after == null ? "none" : after.width + "x" + after.height));
+                    Check("... the game's copy was replaced too", SameBytes(Path.Combine(Game, Usa + ".png"), stored) && window.GamePending == 0);
+                    ok = window.Assign(Atlantis, Source("small.jpg"));
+                    stored = Path.Combine(Pack, Atlantis + ".png");
+                    var mid = Pixel(stored, 0.5f, 0.5f, out w, out h);
+                    Check("a small JPG is stored as a PNG of its own size", ok && IsPngFile(stored) && w == 300 && h == 200 && Near(mid, White, 6) &&
+                          window.status.Contains("300 x 200, as a PNG") && !window.status.Contains("scaled"), w + "x" + h + " " + window.status);
+                    break;
+                }
+                case 12:
+                {
+                    // files put in the folder by hand: one of no bytes, one misspelt, one in other letters
+                    File.WriteAllBytes(Path.Combine(Pack, "Civilization_Era1_Assyria.png"), new byte[0]);
+                    File.Copy(Source("dutch.png"), Path.Combine(Pack, "Civilization_Era4_Hollland.png"));
+                    File.Copy(Source("dutch.png"), Path.Combine(Pack, "Civilization_Era4_HOLLAND.png"));
+                    window.Reload(rescan: false);
+                    Check("a file of no bytes is no flag and is named as a stranger", !window.HasFlag("Civilization_Era1_Assyria") && window.Strangers.Contains("Civilization_Era1_Assyria.png"), string.Join(",", window.Strangers));
+                    Check("a misspelt nation file is a row of its own, marked as no listed nation", window.Nations.Contains("Civilization_Era4_Hollland") && window.IsUnlisted("Civilization_Era4_Hollland") &&
+                          window.HasFlag("Civilization_Era4_Hollland") && window.Nations.Count == 89, window.Nations.Count + "");
+                    Check("a file in other letters is its nation's flag, and no row of its own", window.HasFlag(Dutch) && !window.IsUnlisted(Dutch) && !window.Nations.Contains("Civilization_Era4_HOLLAND"));
+                    bool ok = window.CopyToGame();
+                    Check("'Copy to the game' goes through with all three lying there, and says which flags it wrote", ok && window.GamePending == 0 && window.GameProblem == null &&
+                          window.status.Contains("2 flag(s) written (") && Files(Game).Count(f => f.Equals(Dutch + ".png", StringComparison.OrdinalIgnoreCase)) == 1, window.status);
+                    confirm = true;
+                    Check("the misspelt row can be removed, and is gone from the list with its file", window.Remove("Civilization_Era4_Hollland") && !window.Nations.Contains("Civilization_Era4_Hollland") &&
+                          !File.Exists(Path.Combine(Pack, "Civilization_Era4_Hollland.png")) && !File.Exists(Path.Combine(Game, "Civilization_Era4_Hollland.png")), window.status);
+                    Check("the line about stray files names six and counts the rest", NationFlagWindow.StrangersText(Enumerable.Range(1, 20).Select(i => "f" + i + ".txt").ToList()).Contains("f6.txt, and 14 more") &&
+                          !NationFlagWindow.StrangersText(Enumerable.Range(1, 20).Select(i => "f" + i + ".txt").ToList()).Contains("f7.txt"));
+                    window.position = new Rect(80, 80, 760, 560);
+                    break;
+                }
+                case 13:
+                    Check("the window draws these hand-placed files without an error", errors.Count == 0, string.Join(" | ", errors));
+                    window.Selected = Russia;
                     // drawn next at its smallest: a utility window does not shrink to a position alone, the limit holds it there
                     window.maxSize = new Vector2(NationFlagWindow.MinWidth, NationFlagWindow.MinHeight);
                     window.position = new Rect(80, 80, NationFlagWindow.MinWidth, NationFlagWindow.MinHeight);
                     break;
-                }
-                case 11:
+                case 14:
                     Check("at its smallest size the window draws without an error", errors.Count == 0 &&
                           Mathf.Approximately(window.position.width, NationFlagWindow.MinWidth) && Mathf.Approximately(window.position.height, NationFlagWindow.MinHeight),
                           window.position + " min " + window.minSize + " max " + window.maxSize + " " + string.Join(" | ", errors));
@@ -267,7 +342,7 @@ public static class NationFlagWindowDrill
                     window.Selected = Dutch; window.Filter = R.ShowWithFlag;
                     window.position = new Rect(80, 80, 760, 520);
                     break;
-                case 12:
+                case 15:
                     break;   // one more drawn frame before the picture: it grabs the LAST drawn one
                 default:
                     if (picture != null) Picture(picture);

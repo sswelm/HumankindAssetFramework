@@ -24,6 +24,12 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(new[] { 1, 14, 14, 15, 15, 14, 14 }, Enumerable.Range(0, 7).Select(era => R.BuiltIn.Count(id => R.EraOf(id) == era)));
             // every era the table holds has a name
             Assert.All(R.BuiltIn, id => Assert.InRange(R.EraOf(id), 0, R.EraNames.Length - 1));
+            // The table as it was read from the game's CivilizationDefinition assets on 2026-12-16 (the review of PR #380
+            // held all 87 against those assets, each with a title in the game). A slip of the hand in it - one id misspelt,
+            // one swapped for another - changes this digest; a deliberate change is made against the game's data again.
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+                Assert.Equal("63d3d1762b739dda9e1008bfbc76f3f7a38121e977a42cbe357d478737c61cbe",
+                    BitConverter.ToString(sha.ComputeHash(System.Text.Encoding.ASCII.GetBytes(string.Join("\n", R.BuiltIn)))).Replace("-", "").ToLowerInvariant());
         }
 
         [Theory]
@@ -40,6 +46,11 @@ namespace HumankindAssetFramework.Tests
         [InlineData("Civilization_Era4_..\\Holland", false)]       // no way out of the folder
         [InlineData("Civilization_Era4_Hol/land", false)]
         [InlineData("Civilization_Era4_Höland", false)]
+        [InlineData("Civilization_Era4_Hol:land", false)]          // nor a colon (a stream of the file), nor a hyphen
+        [InlineData("Civilization_Era4_Hol-land", false)]
+        [InlineData("Civilization_Era4__", false)]                 // a name starts with a letter or a digit
+        [InlineData("Civilization_Era4__Holland", false)]
+        [InlineData("Civilization_Era4_9Lives", true)]
         [InlineData("civilization_era4_holland", false)]           // the game's spelling, to the letter
         [InlineData("Era4_Common_SailFrigate_01", false)]
         [InlineData("", false)]
@@ -62,7 +73,7 @@ namespace HumankindAssetFramework.Tests
         [InlineData("Civilization_Era6_USAir", "US Air")]            // a capital a small letter follows starts a word
         [InlineData("Civilization_Era2_DLC1_Foo", "DLC1 Foo")]
         [InlineData("Civilization_Era3_Area51Base", "Area51 Base")]
-        [InlineData("Civilization_Era3___Odd__Name_", "Odd Name")]
+        [InlineData("Civilization_Era3_Odd__Name_", "Odd Name")]
         [InlineData("NotANation", "NotANation")]
         [InlineData(null, "")]
         public void ANationsPlainNameIsItsIdInWords(string id, string name) => Assert.Equal(name, R.PlainName(id));
@@ -107,6 +118,7 @@ namespace HumankindAssetFramework.Tests
         [InlineData(1280, 1920, 683, 1024)]
         [InlineData(4000, 3, 1024, 1)]               // no side falls to nothing
         [InlineData(1, 5000, 1, 1024)]
+        [InlineData(5000, 1, 1024, 1)]               // either way
         [InlineData(8192, 4096, 1024, 512)]
         public void APictureIsStoredAtItsSize_OrScaledToTheLimit(int width, int height, int storedWidth, int storedHeight)
         {
@@ -142,6 +154,16 @@ namespace HumankindAssetFramework.Tests
             Assert.True(R.Matches("shogunate", "Civilization_Era4_TokugawaShogunate", "Edo Japanese"));
             Assert.True(R.Matches("japanese", "Civilization_Era4_TokugawaShogunate", "Edo Japanese"));
             Assert.False(R.Matches("japanese", "Civilization_Era4_TokugawaShogunate", null));
+        }
+
+        [Fact]
+        public void AFilesIdIsTheListedNationsWhateverItsLetterCase_OrItsOwn()
+        {
+            var known = R.Nations(null);
+            Assert.Equal("Civilization_Era4_Holland", R.Canonical("Civilization_Era4_Holland", known));
+            Assert.Equal("Civilization_Era4_Holland", R.Canonical("Civilization_Era4_HOLLAND", known));    // one file on Windows
+            Assert.Equal("Civilization_Era4_Hollland", R.Canonical("Civilization_Era4_Hollland", known));  // a misspelt file: a nation no list knows
+            Assert.Null(R.Canonical(null, known)); Assert.Equal("x", R.Canonical("x", null));
         }
 
         [Fact]
@@ -204,6 +226,46 @@ namespace HumankindAssetFramework.Tests
                 var flags = S.Read(pack, strangers);
                 Assert.Equal(new[] { Dutch }, flags.Keys);
                 Assert.Equal(new[] { Russia + ".jpg", "Flag_of_Russia.png", "notes.txt" }, strangers);
+                // a flag of no bytes is no picture: named, and never a flag (a copy to the game could not write it)
+                File.WriteAllBytes(Path.Combine(pack, Russia + ".png"), new byte[0]);
+                strangers.Clear(); flags = S.Read(pack, strangers);
+                Assert.Equal(new[] { Dutch }, flags.Keys); Assert.Contains(Russia + ".png", strangers);
+                Assert.Equal(1, S.Mirror(pack, game));                                    // the copy goes through with it lying there
+                Assert.Equal(new[] { Dutch + ".png" }, Directory.GetFiles(game).Select(Path.GetFileName));
+            });
+
+        // Windows holds one file for HOLLAND.png and Holland.png: one nation's flag here too, or a copy to the game
+        // would write the one spelling and then remove the other - the same file.
+        [Fact]
+        public void AFlagIsItsNationsWhateverTheLetterCaseOfItsFileName()
+            => InFolders((pack, game) =>
+            {
+                Directory.CreateDirectory(pack);
+                File.WriteAllBytes(Path.Combine(pack, "Civilization_Era4_HOLLAND.png"), new byte[] { 1, 2 });
+                var flags = S.Read(pack);
+                Assert.True(flags.ContainsKey(Dutch)); Assert.Single(flags);
+                S.Put(game, Dutch, new byte[] { 1, 2 });
+                var write = new List<string>(); var remove = new List<string>();
+                S.Compare(pack, game, write, remove);
+                Assert.Empty(write); Assert.Empty(remove);                               // in step, the spelling aside
+                File.WriteAllBytes(Path.Combine(game, Dutch + ".png"), new byte[] { 3, 4, 5 });
+                var written = new List<string>(); var removed = new List<string>();
+                Assert.Equal(1, S.Mirror(pack, game, written, removed));
+                Assert.Single(written); Assert.Empty(removed);
+                Assert.Equal(new byte[] { 1, 2 }, File.ReadAllBytes(Path.Combine(game, Dutch + ".png")));   // written, and still there
+                Assert.Single(Directory.GetFiles(game));
+            });
+
+        [Fact]
+        public void AWriteThatFailsLeavesTheFlagThatWasThere_AndNothingBeside()
+            => InFolders((pack, game) =>
+            {
+                S.Put(pack, Dutch, new byte[] { 1, 2, 3 });
+                string target = Path.Combine(pack, Dutch + ".png");
+                using (new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.None))   // another program holds it
+                    Assert.ThrowsAny<IOException>(() => S.Put(pack, Dutch, new byte[] { 9 }));
+                Assert.Equal(new byte[] { 1, 2, 3 }, File.ReadAllBytes(target));
+                Assert.Equal(new[] { Dutch + ".png" }, Directory.GetFiles(pack).Select(Path.GetFileName));   // the pending file is gone
             });
 
         [Fact]
@@ -250,6 +312,23 @@ namespace HumankindAssetFramework.Tests
                 Assert.True(S.Same(a, Path.Combine(game, Dutch + ".png")));
                 Assert.False(S.Same(a, Path.Combine(game, Russia + ".png")));
                 Assert.False(S.Same(a, Path.Combine(game, "missing.png"))); Assert.False(S.Same(Path.Combine(pack, "missing.png"), a));
+                // a longer copy that starts with the same bytes is another file
+                S.Put(game, Dutch, new byte[] { 1, 2, 0 });
+                Assert.False(S.Same(a, Path.Combine(game, Dutch + ".png")));
+                // The answer is remembered by the two files' sizes and times - and forgotten for a file this store wrote. Held
+                // with the clock taken out of it: both files are given ONE time before and after the write, the case of two
+                // writes within one tick, where size and time alone would repeat and the remembered "same" would be wrong.
+                string b = Path.Combine(game, Dutch + ".png");
+                var instant = new DateTime(2026, 12, 16, 0, 0, 0, DateTimeKind.Utc);
+                S.Put(game, Dutch, new byte[] { 1, 2 });
+                File.SetLastWriteTimeUtc(a, instant); File.SetLastWriteTimeUtc(b, instant);
+                Assert.True(S.Same(a, b));
+                S.Put(game, Dutch, new byte[] { 1, 7 });                       // the same size
+                File.SetLastWriteTimeUtc(b, instant);                         // and, as far as the file system says, the same instant
+                Assert.False(S.Same(a, b));
+                Assert.True(S.Remove(game, Dutch));
+                File.WriteAllBytes(b, new byte[] { 1, 2 }); File.SetLastWriteTimeUtc(b, instant);   // back by another hand, after a Remove
+                Assert.True(S.Same(a, b));
             });
     }
 }

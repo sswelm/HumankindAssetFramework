@@ -64,19 +64,34 @@ public static class NationFlagRules
     };
 
     /// <summary>
-    /// True for a name this window takes as a nation's: "Civilization_Era", one digit, "_", then letters, digits and
-    /// "_" only. The id becomes a file name, so nothing else may pass: no dot, no slash, no space.
+    /// True for a name this window takes as a nation's: "Civilization_Era", one digit, "_", then a name of letters,
+    /// digits and "_" that starts with a letter or a digit. The id becomes a file name, so nothing else may pass: no
+    /// dot, no slash, no space.
     /// </summary>
     public static bool IsNationId(string id)
     {
         if (id == null || id.Length <= Prefix.Length + 2 || !id.StartsWith(Prefix, StringComparison.Ordinal)) return false;
         if (id[Prefix.Length] < '0' || id[Prefix.Length] > '9' || id[Prefix.Length + 1] != '_') return false;
+        if (id[Prefix.Length + 2] == '_') return false;   // "Civilization_Era4__" has no name to show
         for (int i = Prefix.Length + 2; i < id.Length; i++)
         {
             char c = id[i];
             if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_')) return false;
         }
         return true;
+    }
+
+    /// <summary>
+    /// The id a file's name stands for among `known` ids: itself when listed; the listed id that differs only in letter
+    /// case (Windows holds one file for HOLLAND.png and Holland.png, and the file's own spelling is whatever it was
+    /// first written with); else itself, a nation no list knows. The window shows that one as a row of its own, so a
+    /// misspelt file is seen where it would otherwise be copied to the game unseen.
+    /// </summary>
+    public static string Canonical(string id, ICollection<string> known)
+    {
+        if (id == null || known == null || known.Contains(id)) return id;
+        foreach (string listed in known) if (string.Equals(listed, id, StringComparison.OrdinalIgnoreCase)) return listed;
+        return id;
     }
 
     /// <summary>The era in a nation's id, 0..9; -1 for a name that is no nation's.</summary>

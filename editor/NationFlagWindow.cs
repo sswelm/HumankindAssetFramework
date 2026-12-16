@@ -3,7 +3,10 @@
 //
 // EVERY ACTION IS IMMEDIATE, like Unit Retexture and Sound Studio: choosing a picture writes it, Remove deletes it.
 // There is no Save and so nothing unsaved to lose when the editor recompiles (which it does whenever a session
-// saves under editor/). What survives a recompile by [SerializeField] is only what the user was looking at.
+// saves under editor/). What survives a recompile is only what the user was looking at: the six [SerializeField]
+// fields. EVERY OTHER FIELD IS [NonSerialized], because a script reload restores private fields too - the first
+// version came back from one with its list of nations (so it did not read again) and with no flags, and showed
+// "0 of 88 have a flag" (the review of PR #380; YieldIconEditorWindow and ModelWorkshopWindow record the same trap).
 //
 // TWO FOLDERS. The project's <pack>/flags is the store and is in git; the game's haf_packs/<pack>/flags is a copy
 // the plugin will read, written with every change when the game is found and brought back in step by one button
@@ -24,7 +27,12 @@ public class NationFlagWindow : EditorWindow
 {
     // ---- seams for the drill (tools/nation_flags_unity_drill.sh): it must never write into the modding project or the game ----
     internal static Func<string> RepoDirImpl = () => Path.Combine(ModelRegistry.PackRepoDir, R.FolderName);
-    internal static Func<string> LiveDirImpl = () => Directory.Exists(ModelRegistry.ConfigDir) ? Path.Combine(ModelRegistry.PackLiveDir, R.FolderName) : null;
+    // the game's config folder is looked up ONCE per ask (the lookup reads EditorPrefs and Steam's library files)
+    internal static Func<string> LiveDirImpl = () =>
+    {
+        string config = ModelRegistry.ConfigDir;
+        return !string.IsNullOrEmpty(config) && Directory.Exists(config) ? Path.Combine(config, "haf_packs", HafPackageContext.PackName, R.FolderName) : null;
+    };
     internal static Func<string, string, bool> ConfirmImpl = (title, text) => EditorUtility.DisplayDialog(title, text, "Remove", "Cancel");
     internal static Func<string, string, string> PickImpl = (title, folder) => EditorUtility.OpenFilePanelWithFilters(title, folder, new[] { "Pictures", "png,jpg,jpeg" });
     internal static Func<IEnumerable<string>> FoundNationsImpl = FoundInProject;
@@ -42,17 +50,21 @@ public class NationFlagWindow : EditorWindow
     [SerializeField] Vector2 listScroll;
     [SerializeField] List<int> closedEras = new List<int>();
 
-    // ---- what was read ----
-    List<string> nations;
-    readonly Dictionary<string, string> titles = new Dictionary<string, string>(StringComparer.Ordinal);
-    Dictionary<string, S.Entry> flags = new Dictionary<string, S.Entry>(StringComparer.Ordinal);
-    readonly List<string> strangers = new List<string>();
-    readonly List<string> gameToWrite = new List<string>(), gameToRemove = new List<string>();
-    string repoDir = "", liveDir;
-    internal string status = "";
+    // ---- what was read (never kept across a script reload: see the top of the file) ----
+    [NonSerialized] List<string> nations;
+    [NonSerialized] readonly Dictionary<string, string> titles = new Dictionary<string, string>(StringComparer.Ordinal);
+    [NonSerialized] Dictionary<string, S.Entry> flags = new Dictionary<string, S.Entry>(StringComparer.OrdinalIgnoreCase);
+    [NonSerialized] readonly HashSet<string> unlisted = new HashSet<string>(StringComparer.Ordinal);   // flags of a nation no list knows: rows of their own
+    [NonSerialized] readonly List<string> strangers = new List<string>();
+    [NonSerialized] readonly List<string> gameToWrite = new List<string>(), gameToRemove = new List<string>();
+    [NonSerialized] string repoDir = "", liveDir, gameProblem;
+    [NonSerialized] internal string status = "";
 
     sealed class Shown { public Texture2D Texture; public DateTime WrittenUtc; public long Bytes; }
-    readonly Dictionary<string, Shown> pictures = new Dictionary<string, Shown>(StringComparer.Ordinal);
+    [NonSerialized] readonly Dictionary<string, Shown> pictures = new Dictionary<string, Shown>(StringComparer.Ordinal);
+
+    // a file or a folder that will not do what was asked: every action answers these with a status line, never with an exception out of OnGUI
+    static bool FileTrouble(Exception e) => e is IOException || e is UnauthorizedAccessException || e is ArgumentException || e is NotSupportedException;
 
     [MenuItem("Tools/HAF/Nation Flags")]
     static void Open() => GetWindow<NationFlagWindow>("Nation Flags").minSize = new Vector2(MinWidth, MinHeight);
@@ -67,16 +79,22 @@ public class NationFlagWindow : EditorWindow
 
     static List<string> foundCache;   // the project's own nation definitions: one scan per domain, or per Refresh
 
+    // The project's own nations: FactionDefinition objects named like a nation, in the assets the editor finds by that
+    // type and in those whose file name holds "CivilizationDefinition" (the game's own files; a definition kept as a
+    // sub-asset is not always found by its type).
     static IEnumerable<string> FoundInProject()
     {
         var found = new List<string>();
-        foreach (string guid in AssetDatabase.FindAssets("CivilizationDefinition"))
-        {
-            string path = AssetDatabase.GUIDToAssetPath(guid);
-            if (path == null || !path.EndsWith(".asset", StringComparison.OrdinalIgnoreCase)) continue;
+        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string filter in new[] { "t:FactionDefinition", "CivilizationDefinition" })
+            foreach (string guid in AssetDatabase.FindAssets(filter))
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guid);
+                if (path != null && path.EndsWith(".asset", StringComparison.OrdinalIgnoreCase)) paths.Add(path);
+            }
+        foreach (string path in paths)
             foreach (var asset in AssetDatabase.LoadAllAssetsAtPath(path))
                 if (asset != null && asset.GetType().Name == "FactionDefinition" && R.IsNationId(asset.name)) found.Add(asset.name);
-        }
         return found;
     }
 
@@ -89,23 +107,32 @@ public class NationFlagWindow : EditorWindow
         try
         {
             if (rescan || foundCache == null) { foundCache = new List<string>(FoundNationsImpl() ?? new string[0]); titles.Clear(); }
-            nations = R.Nations(foundCache);
-            foreach (string id in nations) if (!titles.ContainsKey(id)) titles[id] = TitleImpl(id) ?? R.PlainName(id);
             repoDir = RepoDirImpl() ?? "";
             liveDir = LiveDirImpl();
             strangers.Clear();
             flags = S.Read(repoDir, strangers);
-            gameToWrite.Clear(); gameToRemove.Clear();
-            if (liveDir != null) S.Compare(repoDir, liveDir, gameToWrite, gameToRemove);
+            // a flag whose name is a nation's id and no listed nation's (a misspelt file, a nation of a mod not in this
+            // project) is a row of its own: seen, and removable, where it would otherwise only be copied to the game
+            var listed = R.Nations(foundCache);
+            unlisted.Clear();
+            foreach (string id in flags.Keys) if (ReferenceEquals(R.Canonical(id, listed), id) && !listed.Contains(id)) unlisted.Add(id);
+            nations = unlisted.Count == 0 ? listed : R.Nations(foundCache.Concat(unlisted));
+            foreach (string id in nations) if (!titles.ContainsKey(id)) titles[id] = TitleImpl(id) ?? R.PlainName(id);
             foreach (string id in pictures.Keys.ToList())
                 if (!flags.TryGetValue(id, out var entry) || entry.WrittenUtc != pictures[id].WrittenUtc || entry.Bytes != pictures[id].Bytes) DropPicture(id);
             if (!string.IsNullOrEmpty(selected) && !nations.Contains(selected)) selected = "";
         }
-        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+        catch (Exception e) when (FileTrouble(e))
         {
             if (nations == null) nations = R.Nations(null);
             status = "The flags folder could not be read: " + e.Message;
         }
+        // the game's copy is compared apart: a file held there by another program must not hide the pack's flags, and the
+        // line about the game must not say "the same" of a folder that could not be read
+        gameToWrite.Clear(); gameToRemove.Clear(); gameProblem = null;
+        if (!string.IsNullOrEmpty(liveDir))
+            try { S.Compare(repoDir, liveDir, gameToWrite, gameToRemove); }
+            catch (Exception e) when (FileTrouble(e)) { gameToWrite.Clear(); gameToRemove.Clear(); gameProblem = e.Message; }
         Repaint();
     }
 
@@ -129,7 +156,7 @@ public class NationFlagWindow : EditorWindow
             byte[] bytes = File.ReadAllBytes(entry.Path);
             if (!IsPicture(bytes) || !texture.LoadImage(bytes, true)) { DestroyImmediate(texture); texture = null; }
         }
-        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { if (texture != null) DestroyImmediate(texture); texture = null; }
+        catch (Exception e) when (FileTrouble(e)) { if (texture != null) DestroyImmediate(texture); texture = null; }
         pictures[id] = new Shown { Texture = texture, WrittenUtc = entry.WrittenUtc, Bytes = entry.Bytes };
         return texture;
     }
@@ -144,7 +171,9 @@ public class NationFlagWindow : EditorWindow
     internal string Search { get => search; set { search = value ?? ""; Repaint(); } }
     internal int Filter { get => filter; set { filter = value; Repaint(); } }
     internal IReadOnlyList<string> Strangers => strangers;
-    internal bool GameFound => liveDir != null;
+    internal bool GameFound => !string.IsNullOrEmpty(liveDir);
+    internal bool IsUnlisted(string id) => unlisted.Contains(id);
+    internal string GameProblem => gameProblem;
     internal int GamePending => gameToWrite.Count + gameToRemove.Count;
     internal string RepoDir => repoDir;
 
@@ -185,10 +214,11 @@ public class NationFlagWindow : EditorWindow
             if (string.IsNullOrEmpty(repoDir)) { status = "Not stored: this project has no pack folder."; return false; }
             S.Put(repoDir, id, png);
             string where = "";
-            if (liveDir != null)
+            liveDir = LiveDirImpl();   // asked again at the door: the game's folder is written only while its config folder is there
+            if (!string.IsNullOrEmpty(liveDir))
             {
                 try { S.Put(liveDir, id, png); where = "; copied to the game's pack folder"; }
-                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { where = "; NOT copied to the game's pack folder (" + e.Message + ")"; }
+                catch (Exception e) when (FileTrouble(e)) { where = "; NOT copied to the game's pack folder (" + e.Message + ")"; }
             }
             else where = "; the game was not found, so its pack folder has no copy";
             lastFolder = Path.GetDirectoryName(imagePath) ?? "";
@@ -199,7 +229,7 @@ public class NationFlagWindow : EditorWindow
             Reload(rescan: false);
             return true;
         }
-        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { status = "Not stored: " + e.Message; Reload(rescan: false); return false; }
+        catch (Exception e) when (FileTrouble(e)) { string why = "Not stored: " + e.Message; Reload(rescan: false); status = why; return false; }
         finally
         {
             if (source != null) DestroyImmediate(source);
@@ -230,38 +260,46 @@ public class NationFlagWindow : EditorWindow
     {
         if (!HasFlag(id)) { status = TitleOf(id) + " has no flag to remove."; return false; }
         if (!ConfirmImpl("Remove the flag of " + TitleOf(id) + "?",
-                "This deletes " + R.FileOf(id) + " from the pack's flags folder" + (liveDir != null ? " and from the game's copy" : "") +
+                "This deletes " + R.FileOf(id) + " from the pack's flags folder" + (GameFound ? " and from the game's copy" : "") +
                 ". The picture you chose it from is not touched.")) { status = "Nothing removed."; return false; }
         try
         {
+            string name = TitleOf(id);
             S.Remove(repoDir, id);
             string where = "";
-            if (liveDir != null)
+            liveDir = LiveDirImpl();
+            if (!string.IsNullOrEmpty(liveDir))
             {
                 try { S.Remove(liveDir, id); }
-                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { where = " The game's copy could not be removed (" + e.Message + ")."; }
+                catch (Exception e) when (FileTrouble(e)) { where = " The game's copy could not be removed (" + e.Message + ")."; }
             }
-            status = TitleOf(id) + ": flag removed." + where;
             RefreshImpl();
             Reload(rescan: false);
+            status = name + ": flag removed." + where;
             return true;
         }
-        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { status = "Not removed: " + e.Message; Reload(rescan: false); return false; }
+        catch (Exception e) when (FileTrouble(e)) { string why = "Not removed: " + e.Message; Reload(rescan: false); status = why; return false; }
     }
 
     /// <summary>Brings the game's copy in step with the pack: writes what differs, removes nation flags the pack no longer has.</summary>
     internal bool CopyToGame()
     {
-        if (liveDir == null) { status = "Not copied: the game's BepInEx/config folder was not found."; return false; }
+        liveDir = LiveDirImpl();
+        if (string.IsNullOrEmpty(liveDir)) { status = "Not copied: the game's BepInEx/config folder was not found."; Reload(rescan: false); status = "Not copied: the game's BepInEx/config folder was not found."; return false; }
         try
         {
-            int changed = S.Mirror(repoDir, liveDir);
-            status = changed == 0 ? "The game's pack folder already held the same flags." : "The game's pack folder is in step again: " + changed + " file(s) written or removed.";
+            var written = new List<string>(); var removed = new List<string>();
+            int changed = S.Mirror(repoDir, liveDir, written, removed);
             Reload(rescan: false);
+            status = changed == 0 ? "The game's pack folder already held the same flags."
+                   : "The game's pack folder is in step again: " + written.Count + " flag(s) written" + Named(written) + ", " + removed.Count + " removed" + Named(removed) + ".";
             return true;
         }
-        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { status = "Not copied: " + e.Message; Reload(rescan: false); return false; }
+        catch (Exception e) when (FileTrouble(e)) { string why = "Not copied: " + e.Message; Reload(rescan: false); status = why; return false; }
     }
+
+    // the nations of a list, by name, the first five: what a copy wrote or deleted is said, not only counted
+    string Named(List<string> ids) => ids.Count == 0 ? "" : " (" + string.Join(", ", ids.Take(5).Select(TitleOf)) + (ids.Count > 5 ? ", and " + (ids.Count - 5) + " more" : "") + ")";
 
     static string Size(long bytes) => bytes < 1024 ? bytes + " bytes" : bytes < 1024 * 1024 ? (bytes / 1024.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " KB"
                                                                          : (bytes / (1024.0 * 1024.0)).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + " MB";
@@ -287,16 +325,21 @@ public class NationFlagWindow : EditorWindow
         EditorGUILayout.HelpBox(HeaderText(repoDir), MessageType.Info);
         Toolbar();
         GameLine();
+        // what the last action did, ABOVE the list: under it, a long list of stray files could push it out of the window
+        if (!string.IsNullOrEmpty(status)) EditorGUILayout.HelpBox(status, MessageType.None);
         using (new EditorGUILayout.HorizontalScope())
         {
             List();
             GUILayout.Space(6f);
             Detail();
         }
-        if (strangers.Count > 0)
-            EditorGUILayout.HelpBox("In the flags folder, and no nation's flag (a flag is '<nation id>.png'): " + string.Join(", ", strangers) + ".", MessageType.Warning);
-        if (!string.IsNullOrEmpty(status)) EditorGUILayout.HelpBox(status, MessageType.None);
+        if (strangers.Count > 0) EditorGUILayout.HelpBox(StrangersText(strangers), MessageType.Warning);
     }
+
+    /// <summary>The line about the files in the flags folder that are no flag: the first six by name, the rest counted, so it stays two lines.</summary>
+    internal static string StrangersText(IReadOnlyList<string> names) =>
+        "In the flags folder, and no nation's flag (a flag is '<nation id>.png' with a picture in it): " + string.Join(", ", names.Take(6)) +
+        (names.Count > 6 ? ", and " + (names.Count - 6) + " more" : "") + ". They are left alone.";
 
     void Toolbar()
     {
@@ -306,7 +349,7 @@ public class NationFlagWindow : EditorWindow
             search = EditorGUILayout.TextField(search, GUILayout.MinWidth(80));
             filter = EditorGUILayout.Popup(filter, FilterNames, GUILayout.Width(118));
             GUILayout.Label(FlagCount + " of " + nations.Count + " have a flag", EditorStyles.miniLabel, GUILayout.Width(118));
-            if (GUILayout.Button(new GUIContent("Refresh", "Read the flags folder again, and the project's nation definitions and their names."), GUILayout.Width(62))) Reload(rescan: true);
+            if (GUILayout.Button(new GUIContent("Refresh", "Read the flags folder again, and the project's nation definitions. (The names in the game are read once per editor session.)"), GUILayout.Width(62))) Reload(rescan: true);
         }
     }
 
@@ -314,14 +357,17 @@ public class NationFlagWindow : EditorWindow
     {
         using (new EditorGUILayout.HorizontalScope())
         {
-            if (liveDir == null)
+            if (!GameFound)
                 GUILayout.Label("The game's BepInEx/config folder was not found: the flags are kept in the pack only.", EditorStyles.miniLabel);
+            else if (gameProblem != null)
+                GUILayout.Label("The game's pack folder could not be compared: " + gameProblem, EditorStyles.miniLabel);
             else if (GamePending == 0)
                 GUILayout.Label("The game's pack folder holds the same flags.", EditorStyles.miniLabel);
             else
             {
                 GUILayout.Label("The game's pack folder differs: " + gameToWrite.Count + " flag(s) to write, " + gameToRemove.Count + " to remove.", EditorStyles.miniLabel);
-                if (GUILayout.Button(new GUIContent("Copy to the game", "Make the game's haf_packs/<pack>/flags hold the flags of this pack: write what differs, remove nation flags this pack no longer has."), GUILayout.Width(118))) CopyToGame();
+                if (GUILayout.Button(new GUIContent("Copy to the game", "Make the game's haf_packs/<pack>/flags hold the flags of this pack: write what differs, and DELETE there the nation flags this pack does not have (" +
+                        (gameToRemove.Count == 0 ? "none now" : string.Join(", ", gameToRemove.Take(5).Select(TitleOf)) + (gameToRemove.Count > 5 ? ", ..." : "")) + "). Other files there are left alone."), GUILayout.Width(118))) { CopyToGame(); GUIUtility.ExitGUI(); }
             }
             GUILayout.FlexibleSpace();
         }
@@ -360,11 +406,13 @@ public class NationFlagWindow : EditorWindow
         {
             if (id == selected) EditorGUI.DrawRect(row, new Color(0.24f, 0.37f, 0.59f, 0.85f));
             var thumb = new Rect(row.x + 18f, row.y + 3f, 36f, RowHeight - 6f);
-            var picture = PictureOf(id);
+            // a flag is decoded when its row is first IN VIEW, not for the whole list at the first draw
+            bool inView = row.yMax >= listScroll.y - RowHeight && row.y <= listScroll.y + position.height;
+            var picture = inView || pictures.ContainsKey(id) ? PictureOf(id) : null;
             if (picture != null) GUI.DrawTexture(thumb, picture, ScaleMode.ScaleToFit);
-            else if (HasFlag(id)) GUI.Label(thumb, "?", EditorStyles.centeredGreyMiniLabel);   // a file that is no picture
-            else EditorGUI.DrawRect(new Rect(thumb.x, thumb.y + thumb.height - 1f, thumb.width, 1f), new Color(0.5f, 0.5f, 0.5f, 0.5f));
-            GUI.Label(new Rect(row.x + 62f, row.y + 1f, row.width - 66f, 16f), TitleOf(id), EditorStyles.label);
+            else if (HasFlag(id) && inView) GUI.Label(thumb, "?", EditorStyles.centeredGreyMiniLabel);   // a file that is no picture
+            else if (!HasFlag(id)) EditorGUI.DrawRect(new Rect(thumb.x, thumb.y + thumb.height - 1f, thumb.width, 1f), new Color(0.5f, 0.5f, 0.5f, 0.5f));
+            GUI.Label(new Rect(row.x + 62f, row.y + 1f, row.width - 66f, 16f), unlisted.Contains(id) ? TitleOf(id) + "   (no nation this project lists)" : TitleOf(id), EditorStyles.label);
             GUI.Label(new Rect(row.x + 62f, row.y + 15f, row.width - 66f, 14f), id, EditorStyles.miniLabel);
         }
         else if (e.type == EventType.MouseDown && e.button == 0 && row.Contains(e.mousePosition)) { selected = id; GUI.FocusControl(null); e.Use(); Repaint(); }
@@ -380,7 +428,12 @@ public class NationFlagWindow : EditorWindow
         bool one = paths != null && paths.Length == 1 && (paths[0].EndsWith(".png", StringComparison.OrdinalIgnoreCase) ||
                    paths[0].EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) || paths[0].EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase));
         DragAndDrop.visualMode = one ? DragAndDropVisualMode.Copy : DragAndDropVisualMode.Rejected;
-        if (e.type == EventType.DragPerform && one) { DragAndDrop.AcceptDrag(); selected = id; Assign(id, paths[0]); }
+        if (e.type == EventType.DragPerform && one)
+        {
+            DragAndDrop.AcceptDrag(); selected = id; e.Use();
+            Assign(id, paths[0]);
+            GUIUtility.ExitGUI();   // the folders were read again and the project refreshed: this pass's layout is no longer the window's
+        }
         e.Use();
     }
 
@@ -409,8 +462,12 @@ public class NationFlagWindow : EditorWindow
             {
                 var picture = PictureOf(selected);
                 GUILayout.Label((picture != null ? picture.width + " x " + picture.height + ", " : "") + Size(entry.Bytes), EditorStyles.miniLabel);
+                if (picture != null && Mathf.Max(picture.width, picture.height) > R.MaxSide)
+                    GUILayout.Label("Larger than " + R.MaxSide + " pixels: it was put in the folder by hand. Choose it here to store it scaled.", EditorStyles.wordWrappedMiniLabel);
+                if (unlisted.Contains(selected))
+                    GUILayout.Label("No nation of the game or of this project has this id. A misspelt file name? Remove it, or leave it for a mod that defines the nation.", EditorStyles.wordWrappedMiniLabel);
             }
-            else GUILayout.Label("Keeps the unit's own flag picture.", EditorStyles.miniLabel);
+            else GUILayout.Label("No flag picture for this nation.", EditorStyles.miniLabel);
             using (new EditorGUILayout.HorizontalScope())
             {
                 if (GUILayout.Button(new GUIContent(HasFlag(selected) ? "Choose another…" : "Choose image…",

@@ -600,7 +600,13 @@ editor recompiles. *Writes:* `<nation id>.png` under the pack's `flags/`, and th
 `config/haf_packs/<PackName>/flags/` when the game is found (the game's config folder is never made by this window).
 There is no settings file: a nation has a flag when its file exists. A PNG whose longer side is within 1,024 pixels is
 stored as the file it is; a JPG, or a larger picture, is stored as a PNG of the stored size (scaled down with the
-proportions kept). A file in the folder that is no nation's flag is named in the window and left alone.
+proportions kept; a JPG's EXIF rotation is not applied). A file in the folder that is no flag (another name, another
+extension, no bytes) is named in the window and left alone. A PNG whose name is a nation's id, but of no nation the
+game or the project lists (a misspelt file, a nation of a mod that is not in this project), is shown as a row of its
+own and marked so: it is copied to the game like any flag, and can be removed from its row. **Copy to the game**
+writes what differs and DELETES from the game's folder the nation flags the pack does not have; its tooltip names
+them, and the status line says what it wrote and removed. What survives an editor recompile is what you were looking
+at (the selection, the search, the filter, the scroll position); everything else is read from the folders again.
 
 ### Game Sound Lab — `Tools ▸ HAF ▸ Game Sound Lab`
 Author **global** audio overrides — silence any vanilla Wwise *event* by name-substring (units / ambient / music / UI).
