@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run the Unity side of "Flags in the owner's colour" (editor/EmpireFlagBake.cs) in a temporary Unity editor project:
+# Run the Unity side of "Banner in owner's colour" (editor/EmpireFlagBake.cs) in a temporary Unity editor project:
 # skinned meshes with bone weights, a readable atlas, and a mask texture saved and reloaded as an asset.
 # It also runs static extraction selection through the Factory with SDK stand-ins. It starts a Unity editor.
 #   bash tools/flag_tint_unity_drill.sh

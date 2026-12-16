@@ -10,6 +10,11 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **The Model Factory's "Flags in the owner's colour" box is now "Banner in owner's colour" (2026-12-16, user).** Next to
+  "Nation flag on the Flag part" the old name read as a contradiction: one flag, both the owner's colour and the
+  nation's picture. Name and tooltip only; the registry key stays `empireFlags`, and what the box does is unchanged.
+  Older entries below use the old name.
+
 - **A unit shows the flag of the nation that owns it (2026-12-16, user: "now start on the runtime nation flag";
   built and drilled, NOT yet seen in the game).** The last piece of the user's design of 2026-12-15 ("the Banner
   should always display the primary country colour while the flag should project the country's flag when

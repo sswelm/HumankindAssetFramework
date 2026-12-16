@@ -33,7 +33,7 @@ namespace HumankindAssetFramework
         public string coreDesc = "";     // pawnDescription minus the trailing _NN instance suffix, computed ONCE at registry publish. The per-frame movement polls + the sim-thread FindEntryForUnitDefinition matched units by re-running Regex.Replace(pawnDescription,"_[0-9]+$","") per entry per unit — pure garbage since it's a load-time constant. Read-only after publish (safe from any thread).
         public string bakedUtc = "";     // when the Factory last baked this entry (UTC, ISO 8601; "" = baked before 2026-11-19, when the registry began to keep it). Shown in the F8 unit table; nothing else reads it.
         public int sa, sb, sc, sd, ta, tb, tc, td;   // skeleton + atlas Amplitude guid components
-        public int ma, mb, mc, md;                   // the baked FLAG MASK's Amplitude guid (registry `tintMask`; all 0 = none): the Model Factory's "Flags in the owner's colour"
+        public int ma, mb, mc, md;                   // the baked FLAG MASK's Amplitude guid (registry `tintMask`; all 0 = none): the Model Factory's "Banner in owner's colour"
         public UnityEngine.Texture2D flagMaskTex;    // that mask, loaded (a bundle asset: never Destroy it). null = this model tints nothing
         public bool flagMaskTried;                   // one load attempt per session
         public object skeleton;
@@ -1745,7 +1745,7 @@ namespace HumankindAssetFramework
             return r;
         }
 
-        // The F8 window's count: models whose baked flag mask is loaded ("Flags in the owner's colour").
+        // The F8 window's count: models whose baked flag mask is loaded ("Banner in owner's colour").
         internal static int FlagMaskModels()
         {
             var list = entries; int n = 0;

@@ -880,7 +880,7 @@ namespace HumankindAssetFramework
             }
             if (UniversalInject.TintTestOn)
                 foreach (var l in UniversalInject.TintTestLines()) GUILayout.Label(l);
-            int flagModels = UniversalInject.FlagMaskModels();   // the Model Factory's "Flags in the owner's colour"
+            int flagModels = UniversalInject.FlagMaskModels();   // the Model Factory's "Banner in owner's colour"
             if (flagModels > 0) GUILayout.Label($"Flags in the owner's colour: {flagModels} model(s) carry a baked flag mask");
             string nationFlags = UniversalInject.NationFlagStatus();   // the Model Factory's "Nation flag on the Flag part"
             if (nationFlags != null) GUILayout.Label(nationFlags);

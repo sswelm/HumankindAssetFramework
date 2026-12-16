@@ -101,7 +101,7 @@ can do; it is not an ordered tutorial. Start with [Getting started](Getting-Star
   skinned mesh's UVs are remapped per-submesh then merged to one draw. A **Material mode** (Auto/Single/Multi) control
   forces or skips it. Near-black UV dead-zones are filled neutral so unused regions don't render black; tick **Keep black**
   for a genuinely dark material (rubber tyre, glossy canopy) so it isn't lightened.
-  **Flags in the owner's colour** (animated and static bakes; seen in the game on a static bake, 2026-12-15): the parts marked Flag in the Vehicle Lab
+  **Banner in owner's colour** (animated and static bakes; seen in the game on a static bake, 2026-12-15): the parts marked Flag in the Vehicle Lab
   are baked pale with a mask texture, and the game multiplies them by the owning empire's first colour, so one ship
   model flies every empire's colour. A part marked **Banner** takes the owner's colour without the box, so a flag can
   keep its own picture beside it ([Factory Manual](Factory-Manual.md)).

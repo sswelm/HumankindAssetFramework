@@ -1,4 +1,4 @@
-// The Model Factory's preview of "Flags in the owner's colour": the baked atlas, with the texels the flag mask names
+// The Model Factory's preview of "Banner in owner's colour": the baked atlas, with the texels the flag mask names
 // multiplied by a stand-in colour - the game's own rule (albedo x owner's colour, weighted by the mask's red channel)
 // with a colour no empire is likely to have. Preview only: the window swaps this in for the baked material while it
 // draws; nothing of it is saved with the model.

@@ -275,10 +275,12 @@ their settings and work together**:
   (0 = greyscale, >1 = punchier). Baked into the atlas, so **re-bake to apply** (no re-import needed — quick to iterate).
   Cheaper and repeatable vs hand-editing the extracted albedo. Note: the Factory preview is dim, so judge the final
   amount **in-game** (brighter lighting) and dial back if over-warm.
-- **Flags in the owner's colour** — *animated and static bakes; seen in the game on a static bake (2026-12-15, a
+- **Banner in owner's colour** — *animated and static bakes; seen in the game on a static bake (2026-12-15, a
   frigate under two empires), not yet on an animated one.* One model serves every empire,
-  so a national flag on it is wrong for most of them. Tick this and the parts you marked **Flag** in the Vehicle Lab
-  take the first colour of the empire that owns the unit, in the game.
+  so a national flag on it is wrong for most of them. A part marked **Banner** in the Vehicle Lab always takes the first
+  colour of the empire that owns the unit; tick this and the parts marked **Flag** take it too. With **Nation flag on
+  the Flag part** ticked as well, a nation's picture goes before the colour. *(Until 2026-12-16 the box was named
+  "Flags in the owner's colour"; only the name changed.)*
   - **Banners need no box** *(2026-12-15; the bake of a banner has not been seen in the game yet).* A part marked
     **Banner** in the Vehicle Lab always takes the owner's first colour, with this box ticked or clear: mark the
     streamers and pennants Banner and the flag proper Flag, and the flag keeps its own picture while the banners
@@ -330,7 +332,7 @@ their settings and work together**:
   - **What the bake does:** it reads the part marked **Flag** from the Vehicle Lab's `.glb` (Convert grid 0,
     Height-based UVs off), cuts it out of the body as a draw piece of its own (`<name>_ModelMesh_Flag`) and ships it
     a second time with texture coordinates that run across a flag picture (`<name>_NationFlagMesh`). Body and flag
-    piece together are the same faces in the same places as before. Like **Flags in the owner's colour**, the box
+    piece together are the same faces in the same places as before. Like **Banner in owner's colour**, the box
     gives the Flag part materials of its own, so a model with a single material is packed into an atlas the way a
     model with several is; when that other box is ticked already, the atlas, the mask and every texture coordinate
     stay what they were.
@@ -342,7 +344,7 @@ their settings and work together**:
   - **What the game does:** each unit's owner is looked up from the game's own record of the empires; when the
     pack's `flags/` folder holds a picture for that empire's current nation, the unit's flag piece is drawn with
     the picture instead. An empire that moves on to its next culture changes flag with it. A nation without a
-    picture leaves the flag as baked - its own picture, or the owner's colour when **Flags in the owner's colour**
+    picture leaves the flag as baked - its own picture, or the owner's colour when **Banner in owner's colour**
     is ticked too. A part marked **Banner** is never given a nation's flag.
   - **How the picture lies on the flag:** by the Flag part's own texture mapping, stretched so the part shows the
     whole picture (a flag mapped onto a corner of a texture sheet shows all of it, not that corner). Each material
@@ -618,7 +620,7 @@ strategic map.
 
 - **Baked assets (shipped):** `Assets/Resources/<name>_Skeleton.asset`, `_Atlas.asset`, `_Mat.mat`, `_ModelMesh.asset`
   (static); animated adds `_Clips.asset` and a `<name>/anim/<name>_anim.fbx`. Either kind adds `_TintMask.asset` when
-  **Flags in the owner's colour** is ticked and the model has a part marked Flag, or the model has a part marked Banner.
+  **Banner in owner's colour** is ticked and the model has a part marked Flag, or the model has a part marked Banner.
   A static bake with **Nation flag on the Flag part** adds `_ModelMesh_Flag.asset`, `_NationFlagMesh.asset` and
   `_Split.prefab` (the prefab the skeleton is baked from; `_Model.prefab` stays the one the previews draw).
 - **Bake inputs (NOT shipped):** the imported model + extracted OBJ/albedo sit in `Assets/FactorySource/<name>/`, kept out

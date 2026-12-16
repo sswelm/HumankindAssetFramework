@@ -19,7 +19,7 @@ internal static class EmpireFlagBake
 
     /// <summary>
     /// The animated bake: the faces skinned to a Banner bone, always, and those skinned to a Flag bone when `flags` (the
-    /// Factory's "Flags in the owner's colour"). A rig with neither asked for costs a look at its bone names and nothing more.
+    /// Factory's "Banner in owner's colour"). A rig with neither asked for costs a look at its bone names and nothing more.
     /// </summary>
     internal static Texture2D Apply(GameObject root, Texture2D atlas, string name, bool flags)
     {
@@ -76,7 +76,7 @@ internal static class EmpireFlagBake
         if (flagOnly == 0 || masked == 0)
         {
             string hint = shared > 0 && withFlags != null && FlagTintFreesSharedTexels(coverage, withFlags(w, h))
-                ? " Ticking 'Flags in the owner's colour' makes the shared Flag and Banner region eligible for tint."
+                ? " Ticking 'Banner in owner's colour' makes the shared Flag and Banner region eligible for tint."
                 : "";
             Debug.LogWarning($"{log}: no exclusive flag region at the {mw}x{mh} mask resolution " +
                              $"({shared} shared atlas texel(s)). The atlas keeps its original colours. " +
