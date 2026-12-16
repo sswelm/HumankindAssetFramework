@@ -244,6 +244,57 @@ namespace HumankindAssetFramework.Tests
         }
 
         [Fact]
+        public void The_back_of_the_cloth_on_a_material_of_its_own_is_no_staff()
+        {
+            // front (cell 1) and back (cell 2) 0.02 apart, the staff 0.1 off the cloth's right side: each face of the cloth
+            // is nearer to the other than to the staff, on both edges alike
+            float[] pos = { 0, 0, 2, 2, 0, 2, 2, 0, 3, 0, 0, 3,   0, 0.02f, 2, 2, 0.02f, 2, 2, 0.02f, 3, 0, 0.02f, 3,   2.1f, 0, 0, 2.1f, 0, 4, 2.1f, 0.01f, 4 };
+            int[] tris = { 0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6, 8, 9, 10 }, cellOf = { 1, 1, 2, 2, -1 };
+            var picture = new float[22]; Array.Copy(AsMapped, 0, picture, 0, 8); Array.Copy(AsMapped, 0, picture, 8, 8);
+            foreach (int cell in new[] { 1, 2 })
+            {
+                var side = NationFlagCut.AtStaff(pos, tris, cellOf, picture, 2, cell);
+                Assert.True(side.Known && side.Mirrored, "cell " + cell);
+            }
+            for (int i = 0; i < 8; i++) { Assert.Equal(Mirrored[i], picture[i], 5); Assert.Equal(Mirrored[i], picture[8 + i], 5); }
+        }
+
+        [Fact]
+        public void A_flag_of_one_quad_hung_by_its_top_corner_is_measured_along_its_edge()
+        {
+            // the body is a spar that ends at the cloth's upper right corner: the edge's two corners are 0 and 1 away from it,
+            // the middle of the edge half
+            float[] pos = { 0, 0, 2, 2, 0, 2, 2, 0, 3, 0, 0, 3,   2, 0, 3, 5, 0, 3, 5, 0, 3.01f };
+            var picture = new float[14]; Array.Copy(AsMapped, picture, 8);
+            var side = NationFlagCut.AtStaff(pos, new[] { 0, 1, 2, 0, 2, 3, 4, 5, 6 }, new[] { 1, 1, -1 }, picture, 2, 1);
+            Assert.True(side.Known && side.Mirrored, side.Near + " / " + side.Far);
+            Assert.InRange(side.Near, 0.4f, 0.6f);
+        }
+
+        [Fact]
+        public void Two_sides_that_both_lie_on_the_body_name_no_staff()
+        {
+            // a cloth lying 0.001 and 0.01 from a wall along its whole width: ten times nearer, and no staff
+            float[] pos = { 0, 0, 2, 2, 0, 2, 2, 0, 3, 0, 0, 3,   -1, -0.0145f, 0, 3, 0.0035f, 0, 3, 0.0035f, 9, -1, -0.0145f, 9 };
+            var picture = new float[16]; Array.Copy(AsMapped, picture, 8);
+            var side = NationFlagCut.AtStaff(pos, new[] { 0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7 }, new[] { 1, 1, -1, -1 }, picture, 2, 1);
+            Assert.True(side.Near < side.Far * 0.5f);
+            Assert.False(side.Known);
+            Is(AsMapped, picture);
+        }
+
+        [Theory]
+        [InlineData(4, 4, 5)] [InlineData(4, 5, 5)] [InlineData(4, 5, 4)]
+        public void A_staff_of_a_face_collapsed_to_a_line_is_measured_as_that_line(int a, int b, int c)
+        {
+            float[] pos = { 0, 0, 2, 2, 0, 2, 2, 0, 3, 0, 0, 3,   2, 0.05f, -9, 2, 0.05f, 14 };
+            var picture = new float[12]; Array.Copy(AsMapped, picture, 8);
+            var side = NationFlagCut.AtStaff(pos, new[] { 0, 1, 2, 0, 2, 3, a, b, c }, new[] { 1, 1, -1 }, picture, 2, 1);
+            Assert.True(side.Known && side.Mirrored);
+            Assert.Equal(0.05f, side.Near, 4);
+        }
+
+        [Fact]
         public void A_flag_with_nothing_to_project_on_is_refused()
         {
             float[] flatOnTheDeck = { 0, 0, 1,   3, 0, 1,   3, 2, 1 };          // no height
@@ -303,7 +354,7 @@ namespace HumankindAssetFramework.Tests
             Assert.Contains("EmpireFlagGlb.IsFlagMaterial(m.name, markedMaterials) && !EmpireFlagGlb.IsBannerMaterial(m.name, markedBanners)).ToArray();", baker);   // a banner is never a nation's flag
             Assert.Contains("if (nationHere) flat = false;", baker);                                                           // the flag's mapping is carried through the bake
             Assert.Contains("if (!ts0.TiledU && NationFlagCut.WithinOneTile(ts0.RawU0, ts0.RawU1)) inCell.x = r.x + NationFlagCut.PlaceInTile(u.x, ts0.RawU0) * r.width;", baker);   // and unfolded
-            int cut = baker.IndexOf("flagPieces = NationFlagBake.Cut(mesh, name, atlasRects, nationCells, flatSwatch, nationOwnMapping, EngineQuadCeiling);", StringComparison.Ordinal);
+            int cut = baker.IndexOf("flagPieces = NationFlagBake.Cut(mesh, name, atlasRects, nationCells, flatSwatch, nationOwnMapping, EngineQuadCeiling, cfg.nationFlagMirror);", StringComparison.Ordinal);
             int tangents = baker.IndexOf("mesh.RecalculateTangents();", baker.IndexOf("// --- 6) rig + bake skeleton", StringComparison.Ordinal), StringComparison.Ordinal);
             int split = baker.IndexOf("var chunks = cfg.multiMesh ? SplitForQuadCeiling(mesh, name)", StringComparison.Ordinal);
             Assert.True(tangents > 0 && tangents < cut && cut < split, "the Flag part leaves the body after the last step that moves vertices and before the split");
@@ -319,6 +370,9 @@ namespace HumankindAssetFramework.Tests
             string window = Editor("ModelFactoryWindow.cs"), registry = Editor("ModelRegistry.cs");
             Assert.Contains("cur.nationFlags = EditorGUILayout.Toggle(", window);
             Assert.Contains("nationFlags = cur.nationFlags,", window);                 // ConfigFor: the entry into the bake
+            Assert.Contains("nationFlagMirror = cur.nationFlagMirror,", window);
+            Assert.Contains("cur.nationFlagMirror = form.nationFlagMirror;", window);
+            Assert.Contains("public bool nationFlagMirror = false;", registry);
             Assert.Contains("cur.nationFlags = form.nationFlags;", window);            // RebaseLabOwnedOnRegistry: the Factory owns it
             Assert.Contains("public bool nationFlags = false;", registry);             // an entry saved before the box reads off
         }

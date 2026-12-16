@@ -24,7 +24,8 @@ internal static class NationFlagBake
     /// <summary>Null, with the reason logged, when the mesh cannot be cut: the bake then goes on whole.</summary>
     /// <param name="ownMapping">per cell: the material's texture coordinates were carried into the cell unfolded
     /// (NationFlagCut.WithinOneTile, or a tiled axis), so a face's place in the cell is its own mapping</param>
-    internal static Pieces Cut(Mesh mesh, string name, Rect[] cells, bool[] flagCells, bool[] flatCells, bool[] ownMapping, int quadCeiling)
+    /// <param name="mirror">the Factory's "Mirror the nation flag": the picture is turned left to right after all else</param>
+    internal static Pieces Cut(Mesh mesh, string name, Rect[] cells, bool[] flagCells, bool[] flatCells, bool[] ownMapping, int quadCeiling, bool mirror = false)
     {
         string log = $"[Factory] {name} nation flag";
         var uvs = mesh.uv; var tris = mesh.triangles; var verts = mesh.vertices;
@@ -46,7 +47,7 @@ internal static class NationFlagBake
         var picture = new float[uv.Length];
         var pos = new float[verts.Length * 3];
         for (int i = 0; i < verts.Length; i++) { pos[i * 3] = verts[i].x; pos[i * 3 + 1] = verts[i].y; pos[i * 3 + 2] = verts[i].z; }
-        int staffKnown = 0, staffUnknown = 0, mirrored = 0, upsideDown = 0;
+        int staffKnown = 0, staffUnknown = 0, mirrored = 0, upsideDown = 0; float near = 0f, far = 0f;
         int byMapping = 0, byProjection = 0; var crossing = new List<int>(); var unmapped = new List<int>();
         for (int c = 0; c < flagCells.Length; c++)
         {
@@ -62,8 +63,9 @@ internal static class NationFlagBake
         {
             var side = NationFlagCut.AtStaff(pos, tris, cellOf, picture, UpAxis, c);
             if (!side.Known) staffUnknown++;
-            else { staffKnown++; if (side.Mirrored) mirrored++; if (side.UpsideDown) upsideDown++; }
+            else { staffKnown++; near = side.Near; far = side.Far; if (side.Mirrored) mirrored++; if (side.UpsideDown) upsideDown++; }
         }
+        if (mirror) for (int i = 0; i < picture.Length; i += 2) picture[i] = 1f - picture[i];   // the body's are not read
 
         var bodyFaces = new List<int>(total - flagFaces); var flagList = new List<int>(flagFaces);
         for (int t = 0; t < total; t++) (cellOf[t] < 0 ? bodyFaces : flagList).Add(t);
@@ -83,9 +85,12 @@ internal static class NationFlagBake
                      (unmapped.Count > 0 ? ": " + (byMapping > 0 || crossing.Count > 0 ? $"{unmapped.Count} material(s) have" : "the part has") + " no texture mapping of its own" : "") +
                      (crossing.Count > 0 ? (unmapped.Count > 0 ? "; " : ": ") + (byMapping > 0 || unmapped.Count > 0 ? $"the mapping of {crossing.Count} material(s) crosses" : "the part's texture mapping crosses") + " a tile edge" : "") +
                      ", so there the picture stands upright across the longest side";
-        string staff = staffKnown == 0 ? " Neither side of the flag is clearly at a flagstaff, so the picture's left and right are the mapping's."
-                     : " The picture's left edge is at the flagstaff" + (staffUnknown > 0 ? $" on {staffKnown} of {staffKnown + staffUnknown} materials (on the others neither side clearly is, and the mapping's left and right stay)" : "") +
-                       (mirrored > 0 ? "; the model's mapping had it at the loose end and was mirrored" : "") + (upsideDown > 0 ? "; the mapping was upside down and was turned" : "") + ".";
+        int parts = staffKnown + staffUnknown;
+        string Of(int n) => parts > 1 ? $" on {n} of {parts} materials" : "";
+        string staff = staffKnown == 0 ? " Neither side of the flag is clearly nearer to the rest of the model, so the picture's left and right were not turned to a flagstaff."
+                     : $" The picture's left edge is on the side nearest to the rest of the model, taken for the flagstaff's{Of(staffKnown)} ({near:0.###} away, the other side {far:0.###})" +
+                       (mirrored > 0 ? "; it was mirrored for that" + Of(mirrored) : "") + (upsideDown > 0 ? "; it was upside down and was turned up" + Of(upsideDown) : "") + ".";
+        if (mirror) staff += " 'Mirror the nation flag' is ticked: the picture was then mirrored.";
         Debug.Log($"{log}: {flagFaces:N0} face(s) of the Flag part are a draw piece of their own ({pieces.Chunk.name}, ~{quads:N0} quads), with a copy mapped for a flag picture ({pieces.Picture.name}) {how}.{staff} " +
                   "Each of the part's materials shows the whole picture. A unit shows the flag of its owner's nation when the pack's flags folder holds that nation's picture.");
         return pieces;

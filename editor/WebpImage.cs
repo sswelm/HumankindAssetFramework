@@ -15,7 +15,7 @@ public static class WebpImage
 {
     /// <summary>More than any flag picture; a file that claims more is refused before its pixels are asked for.</summary>
     public const int MaxSide = 16384;
-    const long MaxPixels = 100L * 1000 * 1000;
+    const long MaxPixels = 40L * 1000 * 1000;   // 160 MB a copy; a stored flag is at most 1,024 a side
 
     /// <summary>RIFF....WEBP: the file's own first bytes, whatever its name.</summary>
     public static bool IsWebp(byte[] b) => b != null && b.Length >= 16 && b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F' &&

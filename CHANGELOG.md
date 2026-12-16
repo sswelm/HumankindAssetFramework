@@ -13,12 +13,13 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 - **Nation flags seen in the game, and the first one flew mirrored; WebP pictures (2026-12-16, user).** The Soviet flag on
   the sailing frigate had its hammer and sickle at the loose end: "it should only display in reverse on the other side ...
   that way the hammer and sickle is always displayed near the flag pole". The frigate's own mapping runs from the loose
-  end to the staff (measured on the baked mesh: the picture's right edge 0.02 from the ship, its left edge 0.43), which
+  end to the staff (measured on the baked mesh: the picture's right edge 0.04 from the ship, its left edge 0.43), which
   the Dutch flag of the first trial, the same both ways, could not show. `NationFlagCut.AtStaff` measures which side
   lies against the rest of the model and puts the picture's left edge there, its top up; where neither side is
-  clearly nearer the mapping stays, and the bake log says which. Chosen over a "mirror" tick box: the rule holds for every
-  model, and a tick box is only known to be needed after a game run. Not covered: a mapping turned a quarter, a pole that
-  is part of the Flag part itself.
+  clearly nearer the mapping stays, and the bake log says which. Nearness is not proof, so "Mirror the nation flag" turns
+  the result by hand. From the review before the push: a cloth's back on a material of its own counted as "the rest of
+  the model" and hid the staff; a flag of one quad was measured at its two corners only. Not covered: a mapping turned a
+  quarter, a cloth whose two sides are each mapped to read normally.
   **WebP:** the user's flag pictures come from a browser, which saves `.webp`. `WebpImage` asks Windows' own decoder
   (WIC, called through its COM tables), so lossy, lossless and transparent files work without a decoder in the package;
   on Unity's Mono its pixels were those of libwebp (Pillow) on the user's four flags and four made files. A PC

@@ -377,14 +377,14 @@ public static class FlagTintBakeDrill
 
         // The picture's left edge at the flagstaff (2026-12-16: a Soviet flag flew with its hammer and sickle at the loose
         // end): the same cloth with its staff on the mapping's left, on its right, and mapped upside down.
-        foreach (string cloth in new[] { "staff-left", "staff-right", "staff-turned" })
+        foreach (string cloth in new[] { "staff-left", "staff-right", "staff-turned", "staff-mirror" })
         {
             string name = "__flag_drill_nation_" + cloth;
             string said = null;
             void Hear(string message, string stack, LogType type) { if (message.StartsWith("[Factory] " + name + " nation flag: ", StringComparison.Ordinal)) said = message; }
             Application.logMessageReceived += Hear;
             BakeResult r;
-            try { r = UniversalBaker.Build(new BakeConfig { resourceName = name, modelFile = NationSource(cloth), reuseExtracted = true, atlasMaxDim = 128, nationFlags = true }); }
+            try { r = UniversalBaker.Build(new BakeConfig { resourceName = name, modelFile = NationSource(cloth), reuseExtracted = true, atlasMaxDim = 128, nationFlags = true, nationFlagMirror = cloth == "staff-mirror" }); }
             finally { Application.logMessageReceived -= Hear; }
             Mesh body = r.ok ? Baked(name, "_ModelMesh") : null, picture = r.ok ? Baked(name, "_NationFlagMesh") : null;
             if (body == null || picture == null) { Check("nation " + cloth + ": the bake cuts the flag out (" + r.error + ")", false); continue; }
@@ -393,10 +393,10 @@ public static class FlagTintBakeDrill
             var pv = picture.vertices; var pu = picture.uv;
             float Away(Vector3 v) => new Vector2(v.x - top.x, v.y - top.y).magnitude;
             float reach = pv.Max(Away), mid = (pv.Max(v => v.z) + pv.Min(v => v.z)) * 0.5f;
-            bool right = Enumerable.Range(0, pv.Length).All(i => Mathf.Abs(pu[i].x - (Away(pv[i]) < reach * 0.5f ? 0f : 1f)) < 1e-3f && Mathf.Abs(pu[i].y - (pv[i].z > mid ? 1f : 0f)) < 1e-3f);
-            Check("nation " + cloth + ": the picture's left edge is at the flagstaff and its top is up", right);
-            Check("nation " + cloth + ": the bake log says so, and what it turned", said != null && said.Contains("left edge is at the flagstaff") &&
-                said.Contains("was mirrored") == (cloth == "staff-right") && said.Contains("upside down") == (cloth == "staff-turned"));
+            bool right = Enumerable.Range(0, pv.Length).All(i => Mathf.Abs(pu[i].x - (Away(pv[i]) < reach * 0.5f != (cloth == "staff-mirror") ? 0f : 1f)) < 1e-3f && Mathf.Abs(pu[i].y - (pv[i].z > mid ? 1f : 0f)) < 1e-3f);
+            Check("nation " + cloth + ": the picture's left edge is " + (cloth == "staff-mirror" ? "at the loose end, as the mirror box asks," : "at the flagstaff") + " and its top is up", right);
+            Check("nation " + cloth + ": the bake log says so, and what it turned", said != null && said.Contains("taken for the flagstaff's") &&
+                said.Contains("it was mirrored for that") == (cloth == "staff-right") && said.Contains("'Mirror the nation flag' is ticked") == (cloth == "staff-mirror") && said.Contains("upside down") == (cloth == "staff-turned"));
         }
 
         // A cut the bake refuses: the model is nothing but its flag. "Baked whole" must be the mesh the bake makes with

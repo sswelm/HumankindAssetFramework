@@ -354,14 +354,16 @@ their settings and work together**:
     (`[Factory] <name> nation flag: ...`) says which, and how many faces it cut out.
   - **To use it:** mark the flag as **Flag** in the Vehicle Lab (streamers and pennants as **Banner**), Generate,
     tick the box, Bake, rebuild the mod; give the nations their pictures in the Nation Flags window.
-  - **The picture's left edge is at the flagstaff** *(since 2026-12-16).* The bake measures which side of the flag lies
-    against the rest of the model and mirrors the picture when the model's mapping has it the other way; a picture
-    upside down along the staff is turned up. So a canton is always at the pole: from one side the flag reads as in
-    the Nation Flags window, from the other it is reversed, as on a real flag. The bake log says what it did. When
-    neither side is clearly nearer (a staff in the middle, a pole that is itself part of the Flag part), the mapping
-    stays as it is and the log says that. **A model baked before this must be baked again.**
-  - **Limits:** static bakes only (an animated bake ignores the box). There is no setting to turn or mirror the
-    picture by hand, and a mapping turned a quarter stays turned. Two
+  - **The picture's left edge goes to the flagstaff** *(since 2026-12-16).* The bake takes the side of the flag that lies
+    nearer to the rest of the model for the staff's and mirrors the picture when the model's mapping has it the other
+    way; a picture upside down along the staff is turned up. From one side the flag then reads as in the Nation Flags
+    window, from the other it is reversed, as on a real flag. The bake log names both distances and what was turned;
+    when neither side is clearly nearer, left and right stay as they were and the log says that. **A model baked before
+    this must be baked again.**
+  - **Mirror the nation flag** (shown under the box): turns the picture left to right after all that. For a model the
+    bake reads the wrong way round - a loose end that blows close to a sail, a staff that is itself marked Flag.
+  - **Limits:** static bakes only (an animated bake ignores the box). A mapping turned a quarter stays turned, and
+    so does one side of a cloth whose two sides are mapped to read normally each. Two
     empires that share all three of their colours and are of different nations both keep the baked flag (the log
     names them). The flag follows the unit's colours: a unit lent to another empire wears the lender's colours and
     so the lender's flag. A model outside a pack folder (the base registry) has no flags folder, and the game's log

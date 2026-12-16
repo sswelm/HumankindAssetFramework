@@ -21,7 +21,9 @@
 //   - a picture's LEFT edge belongs at the flagstaff (2026-12-16, the first Soviet flag seen in the game: "the hammer and
 //     sickle is always displayed near the flag pole"). A model's mapping says nothing about that - the frigate's runs
 //     from the loose end to the staff, which the symmetrical Dutch flag could not show - so AtStaff measures it: the side
-//     of the cloth that touches the rest of the model is the staff's. Where neither side clearly does, the mapping stays.
+//     of the cloth nearer to the rest of the model is taken for the staff's. Where neither side clearly is, the mapping
+//     stays. Nearness is not proof (a loose end beside a sail, a staff that is part of the Flag part): the Factory's
+//     "Mirror the nation flag" box turns the result round by hand.
 //     A cloth is seen from both sides: from one the picture reads as drawn, from the other reversed, as on a real flag.
 //
 // No Unity in this file: the tests run it.
@@ -163,8 +165,10 @@ public static class NationFlagCut
 
     /// <summary>Puts the picture's left edge at the flagstaff and its top up, for the faces of cell `cell`, whose picture
     /// coordinates (0..1 over the part) are already in `picture`. The staff's side is the left or right edge that lies
-    /// nearer to the model's OTHER faces: the median distance of up to 24 corners of each edge to the nearest face.
-    /// Needs the near side within half the far side's distance; else nothing is touched and Known is false.</summary>
+    /// nearer to the BODY's faces (cell -1: the back of the cloth or a second stripe on a flag material of its own is no
+    /// staff): the median distance of 24 points along each edge to the nearest face. Needs the near side within half the
+    /// far side's distance, and the far side a tenth of the cloth's width away; else nothing is touched and Known is
+    /// false.</summary>
     public static StaffSide AtStaff(float[] positions, int[] triangles, int[] cellOf, float[] picture, int upAxis, int cell)
     {
         if (upAxis < 0 || upAxis > 2) throw new ArgumentOutOfRangeException(nameof(upAxis));
@@ -173,15 +177,19 @@ public static class NationFlagCut
         var mine = new System.Collections.Generic.List<int>(); var others = new System.Collections.Generic.List<int>();
         for (int t = 0; t < cellOf.Length; t++)
         {
-            if (cellOf[t] != cell || cell < 0) { others.Add(t); continue; }
+            if (cellOf[t] < 0) { others.Add(t); continue; }
+            if (cellOf[t] != cell) continue;
             for (int k = 0; k < 3; k++) { int vi = triangles[t * 3 + k]; if (!seen[vi]) { seen[vi] = true; mine.Add(vi); } }
         }
         if (mine.Count == 0 || others.Count == 0) return side;
         int[] left = Edge(mine, picture, false), right = Edge(mine, picture, true);
         if (left.Length == 0 || right.Length == 0) return side;
-        double l = MedianDistance(left, positions, triangles, others), r = MedianDistance(right, positions, triangles, others);
+        double[] pl = Along(left, positions, picture), pr = Along(right, positions, picture);
+        double l = MedianDistance(pl, positions, triangles, others), r = MedianDistance(pr, positions, triangles, others);
         side.Near = (float)Math.Min(l, r); side.Far = (float)Math.Max(l, r);
-        if (!(side.Near < side.Far * StaffNearer)) return side;
+        double wide = 0;
+        for (int k = 0; k < 3; k++) { double d = 0; for (int i = k; i < pl.Length; i += 3) d += pr[i] - pl[i]; d /= StaffSamples; wide += d * d; }
+        if (!(side.Near < side.Far * StaffNearer) || !(side.Far > 0.1 * Math.Sqrt(wide))) return side;
         side.Known = true; side.Mirrored = r < l;
         // along the staff the picture's top is the higher end: the mean height of the edge's upper half against its lower
         double up = 0, down = 0; int ups = 0, downs = 0;
@@ -196,23 +204,37 @@ public static class NationFlagCut
         return side;
     }
 
-    // the corners in the outer tenth of the picture on one side, spread evenly from its bottom to its top
+    // the corners in the outer tenth of the picture on one side, from its bottom to its top
     static int[] Edge(System.Collections.Generic.List<int> vertices, float[] picture, bool right)
     {
         var all = vertices.FindAll(vi => right ? picture[vi * 2] >= 0.9f : picture[vi * 2] <= 0.1f);
         all.Sort((a, b) => { int by = picture[a * 2 + 1].CompareTo(picture[b * 2 + 1]); return by != 0 ? by : a.CompareTo(b); });
-        if (all.Count <= StaffSamples) return all.ToArray();
-        var some = new int[StaffSamples];
-        for (int i = 0; i < StaffSamples; i++) some[i] = all[(int)((long)i * (all.Count - 1) / (StaffSamples - 1))];
-        return some;
+        return all.ToArray();
     }
 
-    static double MedianDistance(int[] vertices, float[] p, int[] triangles, System.Collections.Generic.List<int> faces)
+    // points spread evenly along an edge from its bottom to its top, between its corners too: a flag of one quad has
+    // only two corners there, and is measured as the same flag cut finer is
+    static double[] Along(int[] edge, float[] positions, float[] picture)
     {
-        var d = new double[vertices.Length];
+        var points = new double[StaffSamples * 3];
+        float lo = picture[edge[0] * 2 + 1], hi = picture[edge[edge.Length - 1] * 2 + 1];
+        for (int i = 0, at = 0; i < StaffSamples; i++)
+        {
+            double v = lo + (double)(hi - lo) * i / (StaffSamples - 1);
+            while (at + 2 < edge.Length && picture[edge[at + 1] * 2 + 1] < v) at++;
+            int a = edge[at], b = edge[Math.Min(at + 1, edge.Length - 1)];
+            double va = picture[a * 2 + 1], vb = picture[b * 2 + 1], f = vb > va ? Math.Max(0, Math.Min(1, (v - va) / (vb - va))) : 0;
+            for (int k = 0; k < 3; k++) points[i * 3 + k] = positions[a * 3 + k] + f * ((double)positions[b * 3 + k] - positions[a * 3 + k]);
+        }
+        return points;
+    }
+
+    static double MedianDistance(double[] points, float[] p, int[] triangles, System.Collections.Generic.List<int> faces)
+    {
+        var d = new double[points.Length / 3];
         for (int i = 0; i < d.Length; i++)
         {
-            double best = double.PositiveInfinity; int o = vertices[i] * 3;
+            double best = double.PositiveInfinity;
             foreach (int t in faces)
             {
                 int a = triangles[t * 3] * 3, b = triangles[t * 3 + 1] * 3, c = triangles[t * 3 + 2] * 3;
@@ -220,25 +242,27 @@ public static class NationFlagCut
                 double box = 0;
                 for (int k = 0; k < 3 && box < best; k++)
                 {
-                    float q = p[o + k], lo = Math.Min(p[a + k], Math.Min(p[b + k], p[c + k])), hi = Math.Max(p[a + k], Math.Max(p[b + k], p[c + k]));
-                    double off = q < lo ? (double)lo - q : q > hi ? (double)q - hi : 0; box += off * off;
+                    double q = points[i * 3 + k]; float lo = Math.Min(p[a + k], Math.Min(p[b + k], p[c + k])), hi = Math.Max(p[a + k], Math.Max(p[b + k], p[c + k]));
+                    double off = q < lo ? lo - q : q > hi ? q - hi : 0; box += off * off;
                 }
-                if (box < best) best = Math.Min(best, SquaredDistance(p, o, a, b, c));
+                if (box < best) best = Math.Min(best, SquaredDistance(points, i * 3, p, a, b, c));
             }
             d[i] = Math.Sqrt(best);
         }
         Array.Sort(d);
-        return d[d.Length / 2];
+        return (d[(d.Length - 1) / 2] + d[d.Length / 2]) * 0.5;
     }
 
-    // point to triangle, squared (Ericson, Real-Time Collision Detection 5.1.5); offsets into p
-    static double SquaredDistance(float[] p, int o, int a, int b, int c)
+    // point to triangle, squared (Ericson, Real-Time Collision Detection 5.1.5); `o` into the points, the corners into p
+    static double SquaredDistance(double[] points, int o, float[] p, int a, int b, int c)
     {
         double abx = (double)p[b] - p[a], aby = (double)p[b + 1] - p[a + 1], abz = (double)p[b + 2] - p[a + 2];
         double acx = (double)p[c] - p[a], acy = (double)p[c + 1] - p[a + 1], acz = (double)p[c + 2] - p[a + 2];
-        double apx = (double)p[o] - p[a], apy = (double)p[o + 1] - p[a + 1], apz = (double)p[o + 2] - p[a + 2];
+        double apx = points[o] - p[a], apy = points[o + 1] - p[a + 1], apz = points[o + 2] - p[a + 2];
         double d1 = abx * apx + aby * apy + abz * apz, d2 = acx * apx + acy * apy + acz * apz;
         double ab2 = abx * abx + aby * aby + abz * abz, ac2 = acx * acx + acy * acy + acz * acz, abac = abx * acx + aby * acy + abz * acz;
+        if (ab2 == 0)   // a face collapsed to the edge AC (or to a point): measured as that edge
+        { double f = ac2 > 0 ? Math.Max(0, Math.Min(1, d2 / ac2)) : 0, ex = apx - f * acx, ey = apy - f * acy, ez = apz - f * acz; return ex * ex + ey * ey + ez * ez; }
         double d3 = d1 - ab2, d4 = d2 - abac, d5 = d1 - abac, d6 = d2 - ac2, s, w;
         double vc = d1 * d4 - d3 * d2, vb = d5 * d2 - d1 * d6, va = d3 * d6 - d5 * d4;
         if (d1 <= 0 && d2 <= 0) { s = 0; w = 0; }
