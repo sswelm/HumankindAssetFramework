@@ -34,9 +34,11 @@ internal static class EmpireFlagBake
             return null;
         }
         // With the box clear a Flag part is "another part" to the banner: a banner that samples the same texture area as
-        // the flag has no texel of its own. The static bake gives it a material copy; here the texels are the rig's.
+        // the flag has no texel of its own. The static bake gives it a material copy; here the texels are the rig's. The
+        // hint is added by Bake only when texels ARE shared: every Lab rig with a banner has a Flag bone (the Banner
+        // bone's parent), so the bone alone says nothing.
         string hint = !flags && HasBone(root, EmpireFlagMask.IsFlagBone)
-            ? " The banner shares its texture area with other parts - a Flag part among them, perhaps: with 'Flags in the owner's colour' ticked the two are tinted together."
+            ? " If it is a Flag part that shares the banner's texture area: with 'Flags in the owner's colour' ticked the two are tinted together."
             : null;
         return Bake((width, height) => Coverage(meshes, width, height), Gutter, atlas, name, hint);
     }
@@ -82,7 +84,7 @@ internal static class EmpireFlagBake
         {
             Debug.LogWarning($"{log}: no exclusive flag region at the {mw}x{mh} mask resolution " +
                              $"({shared} shared atlas texel(s)). The atlas keeps its original colours. " +
-                             "Give the flag its own texture area or try a larger Atlas size." + hint);
+                             "Give the flag its own texture area or try a larger Atlas size." + (shared > 0 ? hint : null));
             return null;
         }
 

@@ -2227,7 +2227,7 @@ public static class UniversalBaker
         bool extractedThisBake = false;
         bool bannerWanted = EmpireFlagGlb.BannerWanted(!noModelFile, sourceBanner, flagExtractIsLatest, StampNamesBanner(flagStamp));
         if (!noModelFile && !sourceBanner.HasValue && bannerWanted)
-            Debug.LogWarning($"[Factory] {name}: the model file could not be opened to ask for a Banner part ({cfg.modelFile}); going by the last extraction, which has one.");
+            Debug.LogWarning($"[Factory] {name}: the model file could not be opened to ask for a Banner part ({cfg.modelFile}); the last extraction has one, so its folder is the one looked at.");
         if (bannerWanted && (cfg.convertGrid > 0 || cfg.heightUV))
             Debug.LogWarning($"[Factory] {name}: the model has parts marked Banner, but " +
                 (cfg.convertGrid > 0 ? "Convert grid above 0 merges the materials" : "Height-based UVs replace the model's texture coordinates") +
@@ -2294,6 +2294,10 @@ public static class UniversalBaker
         //        arg still re-extracts. Always imports on the first bake, or whenever reuse is off. ---
         if (!string.IsNullOrEmpty(cfg.modelFile) && (!cfg.reuseExtracted || !haveObj || toolNewer || srcNewer || argsChanged))
         {
+            // A model file that cannot be opened ends the bake HERE, before the stamp and the extracted files of the folder
+            // in use are cleared for their replacement: a mistyped path must not cost a hand-edited extraction.
+            string unopenable = EmpireFlagGlb.ModelFileProblem(cfg.modelFile);
+            if (unopenable != null) return Fail(unopenable + ". Nothing was extracted and the files of the last extraction are as they were.");
             string srcFile = cfg.modelFile;
             // Optional PRE-BAKE PREP (strip + reduce) in ONE Blender session: import once, delete named objects (+ their
             // children) so the donor's rotor shows through, then per-object quadric-decimate to ~targetTris (thin parts
@@ -4320,6 +4324,8 @@ public static class UniversalBaker
             int flagPieces = marked.Pieces - marked.BannerPieces, flagFaces = marked.Faces - marked.BannerFaces;
             // the box asked for the flags and none was marked: say why (a banner needs no box and no word when absent)
             // ... and a rig with banners alone still has its Flag bone, the Banner bone's parent: no word then either
+            if (flags && flagPieces == 0 && marked.BannerPieces > 0 && marked.Notes.Count == 0)
+                Debug.Log($"{log}: the box is ticked and no part is marked Flag, so only the banners take the owner's colour.");
             if (flags && flagPieces == 0 && marked.BannerPieces == 0 && marked.Notes.Count == 0)
                 Debug.LogWarning(marked.HasFlagBone
                     ? $"{log}: the model file has a Flag bone but no face rides it. Mark the flag as Flag in the Vehicle Lab and generate again."

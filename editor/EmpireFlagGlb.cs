@@ -130,9 +130,33 @@ public static class EmpireFlagGlb
     /// last extraction's: the marked folder's stamp names a banner AND that folder is the one the last bake used. Without
     /// the second half an old banner extraction came back on an empty-field re-bake after a later bake of another file
     /// had gone to the shared folder (the review of PR #378, 2026-12-16).
+    /// THE LIMIT: this decides for a banner with the box CLEAR. With the box ticked an empty field takes the marked
+    /// folder whenever it holds a model, as before the Banner role (the marked folder is then the one with the flags'
+    /// marks, and the newer of the two is no better a guide: clear, bake, tick again must come back to the marks).
+    /// "Last used" is the last bake that got as far as its extraction, whether or not it finished.
     /// </summary>
     public static bool BannerWanted(bool modelFileGiven, bool? sourceNamesBanner, bool markedExtractionIsLatest, bool stampNamesBanner)
         => modelFileGiven && sourceNamesBanner.HasValue ? sourceNamesBanner.Value : markedExtractionIsLatest && stampNamesBanner;
+
+    /// <summary>
+    /// Why the model file at `path` cannot be read, or null when it opens. The static bake asks BEFORE it clears the stamp and
+    /// the extracted files of the folder it is about to refill: a mistyped or locked model file must end the bake with
+    /// the last extraction whole (the review of PR #379: an unopenable file steered the bake into the marked folder and
+    /// stripped it before the converter failed).
+    /// </summary>
+    public static string ModelFileProblem(string path)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(path)) return "no Model file is named";
+            if (Directory.Exists(path)) return "the Model file is a folder: " + path;
+            if (!File.Exists(path)) return "the Model file does not exist: " + path;
+            using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) { }
+            return null;
+        }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException || e is NotSupportedException)
+        { return "the Model file cannot be opened (" + e.Message + "): " + path; }
+    }
 
     /// <summary>The line of an extraction stamp that names a banner material ("banner 62"). A flag's line is the bare index.</summary>
     public const string BannerStampPrefix = "banner ";

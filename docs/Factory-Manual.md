@@ -289,8 +289,10 @@ their settings and work together**:
     listed below apply to a banner with no box ticked: the `static-flags` folder, a second atlas cell for a
     textured material, a single-material model packed as an atlas, and the banner's faces at the end of the
     model. Ticking or clearing the box on a model with a banner re-extracts it (the two states mark different
-    pieces), so hand-edited albedos in `static-flags` do not survive that toggle. With **Model file** empty the
-    bake uses the extraction the last bake used.
+    pieces), so hand-edited albedos in `static-flags` do not survive that toggle. With **Model file** empty and the
+    box clear, a model with a banner is baked from the extraction the last bake used; with the box ticked an empty
+    field takes the `static-flags` extraction whenever there is one. A Model file that does not exist or cannot be
+    opened ends the bake before any extracted file is touched.
   - **What the bake does:** it finds the faces on the rig's `Flag` bone, turns their texels pale in the atlas (white
     stays white, the darkest part stops at 65 % grey, so the folds and a faint trace of the picture remain), and
     writes a small mask texture, `<name>_TintMask.asset`, that says where the flag is.

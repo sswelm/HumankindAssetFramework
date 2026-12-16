@@ -502,6 +502,51 @@ namespace HumankindAssetFramework.Tests
         public void ABannerBakeIsChosenByTheFile_OrByTheLastExtraction(bool given, bool? fileAnswer, bool markedLatest, bool stampBanner, bool expected)
             => Assert.Equal(expected, G.BannerWanted(given, fileAnswer, markedLatest, stampBanner));
 
+        // The review of PR #379: a model file that cannot be opened must end the bake before an extraction is cleared.
+        [Fact]
+        public void AModelFileThatCannotBeReadIsNamedBeforeAnythingIsCleared()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "model-file-test-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            try
+            {
+                string file = Path.Combine(dir, "ship.glb");
+                File.WriteAllBytes(file, new byte[] { 1, 2, 3 });
+                Assert.Null(G.ModelFileProblem(file));
+                using (new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite)) Assert.Null(G.ModelFileProblem(file));   // another program still writing it, sharing: it opens
+                using (new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                    Assert.StartsWith("the Model file cannot be opened (", G.ModelFileProblem(file));
+                Assert.Equal("the Model file does not exist: " + Path.Combine(dir, "shp.glb"), G.ModelFileProblem(Path.Combine(dir, "shp.glb")));
+                Assert.Equal("the Model file is a folder: " + dir, G.ModelFileProblem(dir));
+                Assert.Equal("no Model file is named", G.ModelFileProblem(null)); Assert.Equal("no Model file is named", G.ModelFileProblem("  "));
+                Assert.NotNull(G.ModelFileProblem(dir + "\\bad<name>|?.glb"));                      // a name the file system refuses is a problem, not a throw
+            }
+            finally { Directory.Delete(dir, true); }
+
+            // the bake asks before its first delete, and the marked folder's stamp is read from the marked folder
+            var root = new DirectoryInfo(AppContext.BaseDirectory);
+            while (root != null && !File.Exists(Path.Combine(root.FullName, "HumankindAssetFramework.csproj"))) root = root.Parent;
+            Assert.NotNull(root);
+            string baker = File.ReadAllText(Path.Combine(root.FullName, "editor", "UniversalBaker.cs"));
+            int asks = baker.IndexOf("string unopenable = EmpireFlagGlb.ModelFileProblem(cfg.modelFile);", StringComparison.Ordinal);
+            int fails = baker.IndexOf("if (unopenable != null) return Fail(unopenable + ", StringComparison.Ordinal);
+            int clears = baker.IndexOf("DeleteExtractionFile(extractArgsFull);", StringComparison.Ordinal);
+            int prep = baker.IndexOf("if (!preparedSource.Run(srcFile, cfg.stripParts,", StringComparison.Ordinal);
+            Assert.True(asks > 0 && fails > asks && clears > fails && prep > fails, "the model file is asked for before the prep runs and before the stamp is cleared");
+            Assert.Contains("string flagStamp = Path.Combine(projRoot, flagDir, name + \".extract.args.txt\"), sharedStamp = Path.Combine(projRoot, sourceDir, name + \".extract.args.txt\");", baker);
+            Assert.Contains("bool flagExtractIsLatest = haveFlagObj && File.Exists(flagStamp) &&", baker);
+            Assert.Contains("bool extractedThisBake = false;", baker);
+            Assert.Contains("extractedThisBake = true;", baker);
+            Assert.Contains("try { File.SetLastWriteTimeUtc(extractArgsFull, DateTime.UtcNow); }", baker);
+            Assert.Contains("try { return File.Exists(path) && EmpireFlagGlb.StampNamesBanner(File.ReadAllLines(path)); }", baker);
+            Assert.Contains("if (!noModelFile && !sourceBanner.HasValue && bannerWanted)", baker);
+            // the animated hint: only with the box clear and a Flag bone on the rig, and shown only when texels are shared
+            string animated = File.ReadAllText(Path.Combine(root.FullName, "editor", "EmpireFlagBake.cs"));
+            Assert.Contains("string hint = !flags && HasBone(root, EmpireFlagMask.IsFlagBone)", animated);
+            Assert.Contains("return Bake((width, height) => Coverage(meshes, width, height), Gutter, atlas, name, hint);", animated);
+            Assert.Contains("\"Give the flag its own texture area or try a larger Atlas size.\" + (shared > 0 ? hint : null));", animated);
+        }
+
         [Fact]
         public void TheExtractionStampCarriesBothKinds_AndReadsThemBack()
         {
