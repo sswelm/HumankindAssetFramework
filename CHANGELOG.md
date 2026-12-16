@@ -22,15 +22,31 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   own (`Mesh_Banner`). The bake reads that bone. On an animated bake `EmpireFlagBake.Apply` tints the faces on a
   Banner bone always and those on a Flag bone under the box; on a static bake `EmpireFlagGlb.Mark` gives banner
   pieces materials named `HAFBanner_...` beside the flags' `HAFFlag_...` (the flags' only under the box: a marked
-  copy of a textured material takes a second atlas cell), the extraction stamp records both kinds (key `:flags3`,
-  or `:banners3` with the box clear), and the mask covers a banner's cells always, a flag's under the box. A model file is asked for a
+  copy of a textured material takes a second atlas cell), the extraction stamp records both kinds (key `:flags4`,
+  or `:banners4` with the box clear), and the mask covers a banner's cells always, a flag's under the box. A model file is asked for a
   Banner joint from its JSON chunk alone (`EmpireFlagGlb.NamesBannerJoint`) before the static bake decides which
-  extraction to make. With the box clear and no banner, a bake does what it did. A bone named `Banner` on a rig that
-  is not the Lab's is tinted too: the name is the mark. Fixtures `fx_e2_banner_flying`, `_fold`, `_alone` and
+  extraction to make. With the box clear and no banner, a bake does what it did. A bone named exactly `Banner` on a rig that
+  is not the Lab's is tinted too: the name is the mark (`War_Banner` is not: beside the bare name only the rig
+  slimmer's numbered prefixes count, `b012_Banner`). Fixtures `fx_e2_banner_flying`, `_fold`, `_alone` and
   `_stances`; an older project copy of `vehicle_rig.py` is refused by name when a part is marked Banner. Also here:
   the Factory Manual and Capabilities said the flag tint was "not yet seen in the game" - it was, on 2026-12-15, on
   a static bake under two empires. Not built yet: the nation's own flag on a Flag part, and the window that would
   name a flag per nation. Not seen yet: a banner in the game.
+  **What a user meets (the review, 2026-12-16).** A part named *banner*, *pennant*, *streamer*, *vaandel* or
+  *wimpel* is now GUESSED Banner on a probe with no saved role (banner and pennant used to guess Flag), so it is
+  tinted without the box. The new stamp key re-extracts every static model baked with the box ticked once, on its
+  next bake with a model file, and replaces the albedos in `static-flags`; on a model with a banner, ticking or
+  clearing the box re-extracts each time (the two states mark different pieces), so hand-edited albedos there do
+  not survive the toggle. With the Model file field empty and the box clear, a static bake reuses the extraction
+  recorded by the last successful static bake, regardless of the extraction stamps' timestamps or material lists.
+  Until a successful bake records that choice, existing projects fall back to their extraction stamps. With the box
+  ticked and settings that allow tint, an empty field prefers an available marked extraction. A named Model file
+  that cannot be opened stops the bake before cache reuse or replacement. Converter output is staged so a failed
+  conversion leaves the existing extraction in place. On an animated bake, the warning about
+  shared texture area suggests enabling Flag tint only if doing so frees shared texels for the mask.
+  With the box ticked and no Flag pieces marked during extraction, the log says that only the banners are tinted. A piece whose
+  faces all have corners on both bones is named in the log instead of dropped. Fixture `fx_e2_banner_insideout`
+  holds the script's own inside-out exclusion of the Banner group.
 - **The Model Factory's preview shows a tinted flag in pink (2026-12-15, asked for by the user: "an uncommon colour
   in the preview so you can already see how it is expected to display in game").** A model baked with **Flags in the
   owner's colour** used to show its flag pale in the preview, and whether the right part would take the colour was

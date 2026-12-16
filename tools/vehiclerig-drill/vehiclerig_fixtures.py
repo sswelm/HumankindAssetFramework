@@ -236,12 +236,12 @@ Stage 4 e2:
   fx_e2_stances      a reversed 360-degree curl with sag .98 about a Y yard, a folding flag, different Furl endpoints and a wheel
   fx_e2_sail_strike / fx_e2_sail_curl  sail-only strike or 180-degree draped curl; explicit raised Spin holds
   fx_e2_flag_flying / fx_e2_flag_fold flag-only flying or folding stances; the latter evaluated by a wheel's frame_set
-  fx_e2_banner_flying / _fold / _alone / _stances  the Banner role (banners=, 2026-12-15): a streamer ("Wimpel") marked Banner
+  fx_e2_banner_flying / _fold / _alone / _stances / _insideout  the Banner role (banners=, 2026-12-15): a streamer ("Wimpel") marked Banner
                      beside the flag part - in the flags' box and hinge, on the Banner bone (a child of the Flag bone, never
                      keyed), a mesh of its own, doubled at export; struck through Spin, folded, with no flag at all (a Flag bone
                      with no vertex of its own) and beside a curled sail. Each also lists the flag part (the node the older
                      fixtures named "Banner", marked Flag) under the Banner role too - it stays a flag - and a Banner name the
-                     scene has not (the flags' WARN)
+                     scene has not (the flags' WARN). _insideout runs Fix inside-out: Mesh_Banner is left out of it like Mesh_Flag
   fx_e2_action_names source Spin and Furl actions collide with both authored names (the .001 actions are purged)
   fx_e2_clamps       argument variant: blank fold frames, NaN curl (30 degrees), infinite sag (1, drape capped at .98)
   fx_e2_missing      missing sail and flag names make WARNs, no Furl action and an empty Spin
@@ -1794,6 +1794,8 @@ def main(out):
     stance("fx_e2_banner_flying", sail=False, fold=False, banner=True)
     stance("fx_e2_banner_fold", sail=False, wheel=True, banner=True, flagFoldOn=True, flagFoldDeg=110, flagFoldFrames=6)
     stance("fx_e2_banner_alone", sail=False, flag=False, fold=False, banner=True)
+    # Fix inside-out leaves a canvas mesh alone by its vertex group: the script's own line for the Banner group (the C# shares one test)
+    stance("fx_e2_banner_insideout", sail=False, fold=False, banner=True, fixInsideOut=True)
     stance("fx_e2_banner_stances", wheel=True, banner=True, sailFoldFrames=8, sailFoldAngleDeg=360, sailFoldSag=.98, sailFoldReverse=True,
            flagFoldOn=True, flagFoldDeg=-90, flagFoldFrames=13)
     stance("fx_e2_action_names", fold=False, collide=True)

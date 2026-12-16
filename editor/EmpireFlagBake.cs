@@ -33,7 +33,9 @@ internal static class EmpireFlagBake
                 : $"{log}: the rig has a Banner bone but no vertex rides it. Mark the banner as Banner in the Vehicle Lab and generate the rig again.");
             return null;
         }
-        return Bake((width, height) => Coverage(meshes, width, height), Gutter, atlas, name);
+        // Check the effect of enabling Flag tint only if the mask failed due to shared texels.
+        Func<int, int, byte[]> withFlags = flags ? null : (width, height) => Coverage(Collect(root, true, out _), width, height);
+        return Bake((width, height) => Coverage(meshes, width, height), Gutter, atlas, name, withFlags);
     }
 
     static bool HasBannerBone(GameObject root)
@@ -60,7 +62,7 @@ internal static class EmpireFlagBake
     }
 
     // `coverageAt` gives the Flag / Other raster at a size; the atlas is made pale and the mask built from it.
-    static Texture2D Bake(Func<int, int, byte[]> coverageAt, int gutter, Texture2D atlas, string name)
+    static Texture2D Bake(Func<int, int, byte[]> coverageAt, int gutter, Texture2D atlas, string name, Func<int, int, byte[]> withFlags = null)
     {
         string log = $"[Factory] {name} flags in the owner's colour";
         int w = atlas.width, h = atlas.height;
@@ -73,9 +75,12 @@ internal static class EmpireFlagBake
         foreach (byte value in mask) if (value != 0) masked++;
         if (flagOnly == 0 || masked == 0)
         {
+            string hint = shared > 0 && withFlags != null && FlagTintFreesSharedTexels(coverage, withFlags(w, h))
+                ? " Ticking 'Flags in the owner's colour' makes the shared Flag and Banner region eligible for tint."
+                : "";
             Debug.LogWarning($"{log}: no exclusive flag region at the {mw}x{mh} mask resolution " +
                              $"({shared} shared atlas texel(s)). The atlas keeps its original colours. " +
-                             "Give the flag its own texture area or try a larger Atlas size.");
+                             "Give the cloth its own texture area or try a larger Atlas size." + hint);
             return null;
         }
 
@@ -109,6 +114,14 @@ internal static class EmpireFlagBake
         }
         Debug.Log($"{log}: {flagOnly} exclusive atlas texel(s), {shared} shared and kept, {masked} mask texel(s) on");
         return texture;
+    }
+
+    static bool FlagTintFreesSharedTexels(byte[] bannerCoverage, byte[] withFlags)
+    {
+        for (int i = 0; i < bannerCoverage.Length; i++)
+            if (bannerCoverage[i] == (EmpireFlagMask.Flag | EmpireFlagMask.Other) && withFlags[i] == EmpireFlagMask.Flag)
+                return true;
+        return false;
     }
 
     static List<Faces> Collect(GameObject root, bool flags, out int flagVertices)

@@ -801,6 +801,15 @@ public class GlbUnseenFacesTests
     [InlineData("OarBlade", VehicleLabNameGuess.Oar)]
     [InlineData("Hull", VehicleLabNameGuess.Default)]
     [InlineData(null, VehicleLabNameGuess.Default)]
+    // 2026-12-15, the Banner role: the streamers' names guess Banner (banner and pennant used to guess Flag); "flag" stays Flag
+    [InlineData("Mast_Banner_01", VehicleLabNameGuess.Banner)]
+    [InlineData("pennant", VehicleLabNameGuess.Banner)]
+    [InlineData("Streamer.003", VehicleLabNameGuess.Banner)]
+    [InlineData("Vaandel", VehicleLabNameGuess.Banner)]
+    [InlineData("wimpel_groot", VehicleLabNameGuess.Banner)]
+    [InlineData("Flag_Banner", VehicleLabNameGuess.Banner)]            // both words: the banner's rule stands first
+    [InlineData("Ensign_Flag", VehicleLabNameGuess.Flag)]
+    [InlineData("FlagPole", VehicleLabNameGuess.Flag)]
     public void The_Lab_guesses_a_role_from_a_name(string name, int role)
     {
         Assert.Equal(role, VehicleLabNameGuess.RoleOf(name));

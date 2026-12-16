@@ -1,13 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using UnityEditor;
 using UnityEngine;
 
 // The Unity side of "Flags in the owner's colour" (editor/EmpireFlagBake.Apply) run in a real Unity editor: skinned
-// meshes with bone weights, a readable atlas, the mask texture, its asset and its read-back. It does NOT run the Model
-// Factory's bake: the mesh and the atlas here are built by hand, with the shapes the bake hands over.
+// meshes with bone weights, a readable atlas, the mask texture, its asset and its read-back.
+// The static extraction selection also runs through UniversalBaker.Build with SDK stand-ins.
 // The STATIC bake's step too (EmpireFlagBake.ApplyCells): material albedos packed by Unity's own packer, as the static
 // path packs them, the flag's a flat 8 x 8 swatch. And, when HAF_FLAG_DRILL_GLB names a Vehicle Lab .glb, the marking
 // of its Flag part (EmpireFlagGlb.Mark) on Unity's Mono, with HAF_FLAG_DRILL_GLB_SHA256 = the hash the marked file
@@ -19,11 +20,14 @@ public static class FlagTintBakeDrill
     static void Check(string name, bool ok) { log.AppendLine((ok ? "PASS " : "FAIL ") + name); if (!ok) failed++; }
 
     // A model of two quads under `root`: a hull quad on bone "Root" and a flag quad on `flagBone`, each over its own UV box.
-    static GameObject Model(string flagBone, float[] hullUv, float[] flagUv, bool twoRenderers = false)
+    static GameObject Model(string flagBone, float[] hullUv, float[] flagUv, bool twoRenderers = false, float[] bannerUv = null)
     {
         var root = new GameObject("drill_model");
         var bRoot = new GameObject("Root").transform; bRoot.SetParent(root.transform);
         var bFlag = new GameObject(flagBone).transform; bFlag.SetParent(bRoot);
+        var bBanner = bannerUv == null ? null : new GameObject("Banner").transform;
+        if (bBanner != null) bBanner.SetParent(bFlag);
+        var bones = bBanner != null ? new[] { bRoot, bFlag, bBanner } : new[] { bRoot, bFlag };
         Mesh Quads(params (float[] uv, int bone)[] quads)
         {
             var v = new List<Vector3>(); var uv = new List<Vector2>(); var bw = new List<BoneWeight>(); var t = new List<int>();
@@ -37,16 +41,19 @@ public static class FlagTintBakeDrill
             }
             var m = new Mesh { name = "drill_mesh" };
             m.SetVertices(v); m.SetUVs(0, uv); m.boneWeights = bw.ToArray(); m.SetTriangles(t, 0);
-            m.bindposes = new[] { Matrix4x4.identity, Matrix4x4.identity };
+            var bindposes = new Matrix4x4[bones.Length];
+            for (int i = 0; i < bindposes.Length; i++) bindposes[i] = Matrix4x4.identity;
+            m.bindposes = bindposes;
             return m;
         }
         void Add(string n, Mesh m)
         {
             var go = new GameObject(n); go.transform.SetParent(root.transform);
             var smr = go.AddComponent<SkinnedMeshRenderer>();
-            smr.bones = new[] { bRoot, bFlag }; smr.sharedMesh = m;
+            smr.bones = bones; smr.sharedMesh = m;
         }
-        if (twoRenderers) { Add("hull", Quads((hullUv, 0))); Add("Mesh_Flag", Quads((flagUv, 1))); }
+        if (bBanner != null) Add("merged", Quads((hullUv, 0), (flagUv, 1), (bannerUv, 2)));
+        else if (twoRenderers) { Add("hull", Quads((hullUv, 0))); Add("Mesh_Flag", Quads((flagUv, 1))); }
         else Add("merged", Quads((hullUv, 0), (flagUv, 1)));
         return root;
     }
@@ -72,6 +79,111 @@ public static class FlagTintBakeDrill
     {
         for (int i = 0; i < a.Length; i++) if (a[i].r != b[i].r || a[i].g != b[i].g || a[i].b != b[i].b || a[i].a != b[i].a) return false;
         return true;
+    }
+
+    static void CheckAnimatedSharedBanner(float[] hullUv, float[] clothUv)
+    {
+        const string prefix = "[Factory] drill-banner-overlap ";
+        const string hint = "Ticking 'Flags in the owner's colour'";
+        string warning = null;
+        void Capture(string message, string stack, LogType type)
+        {
+            if (type == LogType.Warning && message.StartsWith(prefix, StringComparison.Ordinal)) warning = message;
+        }
+        Application.logMessageReceived += Capture;
+        try
+        {
+            var flagOverlap = Model("Flag", hullUv, clothUv, bannerUv: clothUv);
+            Check("animated: overlap with Flag prevents Banner tint and the warning names the box",
+                EmpireFlagBake.Apply(flagOverlap, Atlas(), "drill-banner-overlap", false) == null && warning?.Contains(hint) == true);
+            Check("animated: enabling Flag tint masks the shared cloth",
+                EmpireFlagBake.Apply(flagOverlap, Atlas(), "drill-banner-overlap", true) != null);
+
+            var hullOverlap = Model("Flag", hullUv, clothUv, bannerUv: hullUv);
+            warning = null;
+            Check("animated: overlap with the hull gives no Flag hint, even when the mesh has a Flag part",
+                EmpireFlagBake.Apply(hullOverlap, Atlas(), "drill-banner-overlap", false) == null &&
+                warning?.Contains("shared atlas texel") == true && !warning.Contains(hint));
+        }
+        finally { Application.logMessageReceived -= Capture; }
+    }
+
+    static void StaticExtractionSelection()
+    {
+        const string name = "__flag_drill_static";
+        const string cache = "Assets/FactorySource/" + name + "/";
+        const string marked = cache + "static-flags/";
+        const string selection = cache + name + ".extract.last.txt";
+        const string markedStamp = marked + name + ".extract.args.txt";
+        const string geometry = "\nv 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nf 1/1 2/2 3/3\n";
+        string bannerSource = Path.GetFullPath("flag-drill-banner.glb");
+        var model = new HafModel { Scene = 0 };
+        model.Materials.Add(new HafMaterial { Name = "Cloth", BaseColorFactor = new[] { 0.75, 0.2, 0.2, 1.0 } });
+        model.Meshes.Add(new HafMesh
+        {
+            Name = "Cloth",
+            Primitives = { new HafPrimitive
+            {
+                Material = 0, VertexCount = 3, Indices = new[] { 0, 1, 2 },
+                Positions = new float[] { 0, 0, 0, 1, 0, 0, 0, 1, 0 },
+                Uv0 = new float[] { 0, 0, 1, 0, 0, 1 },
+                Joints = new ushort[12], Weights = new float[] { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 }
+            } }
+        });
+        model.Nodes.Add(new HafNode { Name = "Cloth", Mesh = 0, Skin = 0 });
+        model.Nodes.Add(new HafNode { Name = "Banner" });
+        model.Skins.Add(new HafSkin { Joints = new[] { 1 } });
+        model.Scenes.Add(new HafScene { Nodes = { 0, 1 } });
+        GlbWriter.Write(model, bannerSource);
+
+        var cfg = new BakeConfig { resourceName = name, modelFile = bannerSource, reuseExtracted = true, atlasMaxDim = 128 };
+        var banner = UniversalBaker.Build(cfg);
+        Check("static Factory: a Banner GLB extracts into the marked folder and bakes a mask with the box clear",
+            banner.ok && !string.IsNullOrEmpty(banner.tintMaskGuid) && File.Exists(selection) && File.ReadAllText(selection) == "static-flags");
+        if (!banner.ok) throw new InvalidOperationException(banner.error);
+
+        string editedAlbedo = Directory.GetFiles(marked, "*_albedo.tga")[0];
+        byte[] editedPixels = File.ReadAllBytes(editedAlbedo);
+        editedPixels[18] ^= 0x40; // edit the first pixel after the TGA header
+        File.WriteAllBytes(editedAlbedo, editedPixels);
+        string previousStamp = File.ReadAllText(markedStamp);
+        string previousMtl = File.ReadAllText(marked + name + ".mtl");
+        string broken = Path.GetFullPath("flag-drill-broken.glb");
+        File.WriteAllText(broken, "broken GLB");
+        cfg.modelFile = broken;
+        cfg.empireFlags = true;
+        var failedConversion = UniversalBaker.Build(cfg);
+        Check("static Factory: a failed converter leaves the marked stamp, material table and edited albedo intact",
+            !failedConversion.ok && failedConversion.error?.Contains("GLB conversion failed") == true &&
+            File.Exists(markedStamp) && File.ReadAllText(markedStamp) == previousStamp &&
+            File.Exists(marked + name + ".mtl") && File.ReadAllText(marked + name + ".mtl") == previousMtl &&
+            File.Exists(editedAlbedo) && File.ReadAllBytes(editedAlbedo).SequenceEqual(editedPixels));
+
+        string plain = Path.GetFullPath("flag-drill-plain.obj");
+        File.WriteAllText(plain, geometry);
+        cfg.modelFile = plain;
+        cfg.empireFlags = false;
+        var shared = UniversalBaker.Build(cfg);
+        Check("static Factory: baking a plain source records the shared extraction",
+            shared.ok && string.IsNullOrEmpty(shared.tintMaskGuid) && File.Exists(selection) && File.ReadAllText(selection) == "shared");
+
+        using (new FileStream(plain, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            var rejected = UniversalBaker.Build(cfg);
+            Check("static Factory: a locked named source fails even with a reusable cache",
+                !rejected.ok && rejected.error?.Contains("cannot be opened") == true && File.ReadAllText(selection) == "shared");
+        }
+
+        File.SetLastWriteTimeUtc(markedStamp, DateTime.UtcNow.AddMinutes(5));
+        cfg.modelFile = "";
+        var reused = UniversalBaker.Build(cfg);
+        Check("static Factory: an empty source ignores the newer Banner stamp and reuses the last successful extraction",
+            reused.ok && string.IsNullOrEmpty(reused.tintMaskGuid) && File.ReadAllText(selection) == "shared");
+
+        cfg.empireFlags = true;
+        var refused = UniversalBaker.Build(cfg, _ => RegistryRules.SaveOutcome.Refused);
+        Check("static Factory: a registry refusal leaves the last successful extraction selected",
+            refused.commitFailed && File.ReadAllText(selection) == "shared");
     }
 
     static Texture2D Solid(int w, int h, Color32 c)
@@ -465,6 +577,7 @@ public static class FlagTintBakeDrill
             var atlasF = Atlas(); var beforeF = atlasF.GetPixels32();
             Check("a Flag bone with the box clear: no mask, the atlas unchanged",
                 EmpireFlagBake.Apply(Model("Flag", hull, flag), atlasF, "drill-flag-unasked", false) == null && Same(beforeF, atlasF.GetPixels32()));
+            CheckAnimatedSharedBanner(hull, flag);
 
             // ---- nothing marked Flag ----
             var atlasN = Atlas(); var beforeN = atlasN.GetPixels32();
@@ -485,6 +598,8 @@ public static class FlagTintBakeDrill
             Check("a hull face 600,000 tiles wide: Apply returns (in " + (DateTime.UtcNow - started).TotalSeconds.ToString("0.0") + " s), no mask, the atlas unchanged", maskG == null && Same(beforeG, atlasG.GetPixels32()));
         }
         catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
+        try { StaticExtractionSelection(); }
+        catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
         try { StaticCells(); PackRealExtraction(MarkRealFile()); }
         catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
         try { FactoryPreview(); }
@@ -492,6 +607,16 @@ public static class FlagTintBakeDrill
         log.AppendLine("TOTAL failed " + failed);
         File.WriteAllText(output, log.ToString());
         EditorApplication.Exit(failed == 0 ? 0 : 1);
+    }
+}
+
+// The temporary project exercises Factory extraction and tinting without installing the game SDK.
+namespace Amplitude.Mercury.Animation
+{
+    public sealed class Skeleton : ScriptableObject
+    {
+        public void SetPrefab(GameObject prefab) { }
+        public void Reimport() { }
     }
 }
 
