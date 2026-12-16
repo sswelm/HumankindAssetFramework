@@ -17,7 +17,12 @@
 //     PlaceInTile instead, whenever the mapping lies in one tile (WithinOneTile);
 //   - a flag whose corners all share one coordinate along an axis (a flat colour with no mapping) has no picture
 //     coordinate of its own. It is given one by projection: height in the model is the picture's height, the
-//     flag's longest horizontal run is the picture's width.
+//     flag's longest horizontal run is the picture's width;
+//   - a picture's LEFT edge belongs at the flagstaff (2026-12-16, the first Soviet flag seen in the game: "the hammer and
+//     sickle is always displayed near the flag pole"). A model's mapping says nothing about that - the frigate's runs
+//     from the loose end to the staff, which the symmetrical Dutch flag could not show - so AtStaff measures it: the side
+//     of the cloth that touches the rest of the model is the staff's. Where neither side clearly does, the mapping stays.
+//     A cloth is seen from both sides: from one the picture reads as drawn, from the other reversed, as on a real flag.
 //
 // No Unity in this file: the tests run it.
 
@@ -146,6 +151,106 @@ public static class NationFlagCut
         if (!(maxU - minU > 0f) || !(maxV - minV > 0f)) return false;
         Stretch(triangles, cellOf, picture, cell, minU, maxU, minV, maxV);
         return true;
+    }
+
+    /// <summary>What AtStaff found: no side of the cloth clearly at the staff (nothing changed), or the staff's side
+    /// known - with the picture turned left to right, and top to bottom, where the mapping had it the other way.</summary>
+    public struct StaffSide { public bool Known, Mirrored, UpsideDown; public float Near, Far; }
+
+    /// <summary>The staff's side is known when it is this much nearer to the rest of the model than the loose one.</summary>
+    const double StaffNearer = 0.5;
+    const int StaffSamples = 24;
+
+    /// <summary>Puts the picture's left edge at the flagstaff and its top up, for the faces of cell `cell`, whose picture
+    /// coordinates (0..1 over the part) are already in `picture`. The staff's side is the left or right edge that lies
+    /// nearer to the model's OTHER faces: the median distance of up to 24 corners of each edge to the nearest face.
+    /// Needs the near side within half the far side's distance; else nothing is touched and Known is false.</summary>
+    public static StaffSide AtStaff(float[] positions, int[] triangles, int[] cellOf, float[] picture, int upAxis, int cell)
+    {
+        if (upAxis < 0 || upAxis > 2) throw new ArgumentOutOfRangeException(nameof(upAxis));
+        var side = new StaffSide();
+        var seen = new bool[picture.Length / 2];
+        var mine = new System.Collections.Generic.List<int>(); var others = new System.Collections.Generic.List<int>();
+        for (int t = 0; t < cellOf.Length; t++)
+        {
+            if (cellOf[t] != cell || cell < 0) { others.Add(t); continue; }
+            for (int k = 0; k < 3; k++) { int vi = triangles[t * 3 + k]; if (!seen[vi]) { seen[vi] = true; mine.Add(vi); } }
+        }
+        if (mine.Count == 0 || others.Count == 0) return side;
+        int[] left = Edge(mine, picture, false), right = Edge(mine, picture, true);
+        if (left.Length == 0 || right.Length == 0) return side;
+        double l = MedianDistance(left, positions, triangles, others), r = MedianDistance(right, positions, triangles, others);
+        side.Near = (float)Math.Min(l, r); side.Far = (float)Math.Max(l, r);
+        if (!(side.Near < side.Far * StaffNearer)) return side;
+        side.Known = true; side.Mirrored = r < l;
+        // along the staff the picture's top is the higher end: the mean height of the edge's upper half against its lower
+        double up = 0, down = 0; int ups = 0, downs = 0;
+        foreach (int vi in side.Mirrored ? right : left)
+            if (picture[vi * 2 + 1] >= 0.5f) { up += positions[vi * 3 + upAxis]; ups++; } else { down += positions[vi * 3 + upAxis]; downs++; }
+        side.UpsideDown = ups > 0 && downs > 0 && up / ups < down / downs;
+        foreach (int vi in mine)
+        {
+            if (side.Mirrored) picture[vi * 2] = 1f - picture[vi * 2];
+            if (side.UpsideDown) picture[vi * 2 + 1] = 1f - picture[vi * 2 + 1];
+        }
+        return side;
+    }
+
+    // the corners in the outer tenth of the picture on one side, spread evenly from its bottom to its top
+    static int[] Edge(System.Collections.Generic.List<int> vertices, float[] picture, bool right)
+    {
+        var all = vertices.FindAll(vi => right ? picture[vi * 2] >= 0.9f : picture[vi * 2] <= 0.1f);
+        all.Sort((a, b) => { int by = picture[a * 2 + 1].CompareTo(picture[b * 2 + 1]); return by != 0 ? by : a.CompareTo(b); });
+        if (all.Count <= StaffSamples) return all.ToArray();
+        var some = new int[StaffSamples];
+        for (int i = 0; i < StaffSamples; i++) some[i] = all[(int)((long)i * (all.Count - 1) / (StaffSamples - 1))];
+        return some;
+    }
+
+    static double MedianDistance(int[] vertices, float[] p, int[] triangles, System.Collections.Generic.List<int> faces)
+    {
+        var d = new double[vertices.Length];
+        for (int i = 0; i < d.Length; i++)
+        {
+            double best = double.PositiveInfinity; int o = vertices[i] * 3;
+            foreach (int t in faces)
+            {
+                int a = triangles[t * 3] * 3, b = triangles[t * 3 + 1] * 3, c = triangles[t * 3 + 2] * 3;
+                // a face whose box is already farther than the best is not measured
+                double box = 0;
+                for (int k = 0; k < 3 && box < best; k++)
+                {
+                    float q = p[o + k], lo = Math.Min(p[a + k], Math.Min(p[b + k], p[c + k])), hi = Math.Max(p[a + k], Math.Max(p[b + k], p[c + k]));
+                    double off = q < lo ? (double)lo - q : q > hi ? (double)q - hi : 0; box += off * off;
+                }
+                if (box < best) best = Math.Min(best, SquaredDistance(p, o, a, b, c));
+            }
+            d[i] = Math.Sqrt(best);
+        }
+        Array.Sort(d);
+        return d[d.Length / 2];
+    }
+
+    // point to triangle, squared (Ericson, Real-Time Collision Detection 5.1.5); offsets into p
+    static double SquaredDistance(float[] p, int o, int a, int b, int c)
+    {
+        double abx = (double)p[b] - p[a], aby = (double)p[b + 1] - p[a + 1], abz = (double)p[b + 2] - p[a + 2];
+        double acx = (double)p[c] - p[a], acy = (double)p[c + 1] - p[a + 1], acz = (double)p[c + 2] - p[a + 2];
+        double apx = (double)p[o] - p[a], apy = (double)p[o + 1] - p[a + 1], apz = (double)p[o + 2] - p[a + 2];
+        double d1 = abx * apx + aby * apy + abz * apz, d2 = acx * apx + acy * apy + acz * apz;
+        double ab2 = abx * abx + aby * aby + abz * abz, ac2 = acx * acx + acy * acy + acz * acz, abac = abx * acx + aby * acy + abz * acz;
+        double d3 = d1 - ab2, d4 = d2 - abac, d5 = d1 - abac, d6 = d2 - ac2, s, w;
+        double vc = d1 * d4 - d3 * d2, vb = d5 * d2 - d1 * d6, va = d3 * d6 - d5 * d4;
+        if (d1 <= 0 && d2 <= 0) { s = 0; w = 0; }
+        else if (d3 >= 0 && d4 <= d3) { s = 1; w = 0; }
+        else if (vc <= 0 && d1 >= 0 && d3 <= 0) { s = d1 / (d1 - d3); w = 0; }
+        else if (d6 >= 0 && d5 <= d6) { s = 0; w = 1; }
+        else if (vb <= 0 && d2 >= 0 && d6 <= 0) { s = 0; w = d2 / (d2 - d6); }
+        else if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) { w = (d4 - d3) / (d4 - d3 + (d5 - d6)); s = 1 - w; }
+        else { double sum = va + vb + vc; s = vb / sum; w = vc / sum; }
+        if (double.IsNaN(s) || double.IsNaN(w)) { s = 0; w = 0; }   // a face without area: its corner stands for it
+        double x = apx - s * abx - w * acx, y = apy - s * aby - w * acy, z = apz - s * abz - w * acz;
+        return x * x + y * y + z * z;
     }
 
     static void Stretch(int[] triangles, int[] cellOf, float[] picture, int cell, float minU, float maxU, float minV, float maxV)

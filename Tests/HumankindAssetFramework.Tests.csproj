@@ -46,6 +46,7 @@
     <!-- NationFlagRules.cs is not listed: the plugin's project links it (the runtime finds the flag pieces by its names), so the tests reach it through the plugin -->
     <Compile Include="..\editor\NationFlagStore.cs" Link="NationFlagStore.cs" />
     <Compile Include="..\editor\NationFlagCut.cs" Link="NationFlagCut.cs" />
+    <Compile Include="..\editor\WebpImage.cs" Link="WebpImage.cs" />
     <!-- Pure editor decision kernels (extraction freshness, natural ordering) — same pattern. -->
     <Compile Include="..\editor\GlbDisconnectedParts.Explain.cs" Link="GlbDisconnectedParts.Explain.cs" />
     <Compile Include="..\editor\BlenderExecutable.cs" Link="BlenderExecutable.cs" />

@@ -433,10 +433,11 @@ id that is safe as a file name, the id in words, the stored size, the search, a 
 that fails and leaves the old flag with nothing beside it, what lies in the folder and is no flag (a file of no bytes
 among them), a file name in other letter case, and the copy to the game that writes what differs, removes nation
 flags the pack dropped and leaves the rest. `bash tools/nation_flags_unity_drill.sh` drives the real window in a
-temporary Unity project (hidden, with graphics, 57 checks, outside the push gate): the pack's and the game's flags
+temporary Unity project (hidden, with graphics, 62 checks, outside the push gate): the pack's and the game's flags
 folders are temp folders through the window's seams. It chooses a PNG (stored as the file it is), a 2,400-pixel JPG
 (stored as a 1,024 x 683 PNG with its stripes' colours and order kept), a 2,000-pixel PNG with a see-through half
-(stored at 1,024 x 512 with the half still see-through) and a small JPG (stored as a PNG of its own size); replaces a
+(stored at 1,024 x 512 with the half still see-through), a small JPG (stored as a PNG of its own size) and a lossy
+WebP with a see-through end, under its own name and under a PNG's (canton at the top left, the end still clear); replaces a
 flag and sees the new picture; is refused a text file, a missing file and a name that is no nation's; searches by the
 game's title; removes with and without a yes; brings the game's copy in step; stores with the game not found; meets
 files put in the folder by hand (no bytes, misspelt, other letter case); and draws at its smallest size.

@@ -5,6 +5,11 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Nation flags: the picture's left edge is at the flagstaff** (2026-12-16). A model whose flag is mapped from the loose
+  end showed every nation's picture mirrored. The bake now finds the staff's side and mirrors (or turns up) the picture.
+  **Bake a model again** to get it; a model whose mapping was right is unchanged.
+- **Nation Flags window: WebP pictures** (2026-12-16), chosen or dragged in, stored as PNG. Read through Windows' own
+  decoder: part of Windows 11; on Windows 10 install the free "WebP Image Extensions".
 - **Model Factory: "Flags in the owner's colour" is now named "Banner in owner's colour"** (2026-12-16). The name and
   the tooltip only: a Banner part takes the owner's colour with the box ticked or clear, and ticked, so does a Flag
   part that shows no nation's picture. Saved entries and bakes are unchanged.

@@ -10,6 +10,20 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Nation flags seen in the game, and the first one flew mirrored; WebP pictures (2026-12-16, user).** The Soviet flag on
+  the sailing frigate had its hammer and sickle at the loose end: "it should only display in reverse on the other side ...
+  that way the hammer and sickle is always displayed near the flag pole". The frigate's own mapping runs from the loose
+  end to the staff (measured on the baked mesh: the picture's right edge 0.02 from the ship, its left edge 0.43), which
+  the Dutch flag of the first trial, the same both ways, could not show. `NationFlagCut.AtStaff` measures which side
+  lies against the rest of the model and puts the picture's left edge there, its top up; where neither side is
+  clearly nearer the mapping stays, and the bake log says which. Chosen over a "mirror" tick box: the rule holds for every
+  model, and a tick box is only known to be needed after a game run. Not covered: a mapping turned a quarter, a pole that
+  is part of the Flag part itself.
+  **WebP:** the user's flag pictures come from a browser, which saves `.webp`. `WebpImage` asks Windows' own decoder
+  (WIC, called through its COM tables), so lossy, lossless and transparent files work without a decoder in the package;
+  on Unity's Mono its pixels were those of libwebp (Pillow) on the user's four flags and four made files. A PC
+  without the Windows component is told what to install.
+
 - **The Model Factory's "Flags in the owner's colour" box is now "Banner in owner's colour" (2026-12-16, user).** Next to
   "Nation flag on the Flag part" the old name read as a contradiction: one flag, both the owner's colour and the
   nation's picture. Name and tooltip only; the registry key stays `empireFlags`, and what the box does is unchanged.

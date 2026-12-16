@@ -44,21 +44,25 @@ internal static class NationFlagBake
         // every flag material on its own: its faces show the whole picture, by their own mapping where they have
         // one, else by projection
         var picture = new float[uv.Length];
-        float[] pos = null;
+        var pos = new float[verts.Length * 3];
+        for (int i = 0; i < verts.Length; i++) { pos[i * 3] = verts[i].x; pos[i * 3 + 1] = verts[i].y; pos[i * 3 + 2] = verts[i].z; }
+        int staffKnown = 0, staffUnknown = 0, mirrored = 0, upsideDown = 0;
         int byMapping = 0, byProjection = 0; var crossing = new List<int>(); var unmapped = new List<int>();
         for (int c = 0; c < flagCells.Length; c++)
         {
             if (!flagCells[c] || !cellOf.Contains(c)) continue;
             bool carried = ownMapping != null && c < ownMapping.Length && ownMapping[c];
-            if (carried && NationFlagCut.PictureFromCells(uv, tris, cellOf, rects, picture, c)) { byMapping++; continue; }
-            if (pos == null)
-            {
-                pos = new float[verts.Length * 3];
-                for (int i = 0; i < verts.Length; i++) { pos[i * 3] = verts[i].x; pos[i * 3 + 1] = verts[i].y; pos[i * 3 + 2] = verts[i].z; }
-            }
+            if (carried && NationFlagCut.PictureFromCells(uv, tris, cellOf, rects, picture, c)) { byMapping++; Turn(c); continue; }
             if (!NationFlagCut.PictureFromProjection(pos, tris, cellOf, picture, UpAxis, c))
             { Debug.LogWarning($"{log}: a part of the Flag part has no texture mapping of its own and no extent to project a picture on. The model is baked whole."); return null; }
-            byProjection++; (carried ? unmapped : crossing).Add(c);
+            byProjection++; (carried ? unmapped : crossing).Add(c); Turn(c);
+        }
+        // the picture's left edge at the flagstaff, its top up
+        void Turn(int c)
+        {
+            var side = NationFlagCut.AtStaff(pos, tris, cellOf, picture, UpAxis, c);
+            if (!side.Known) staffUnknown++;
+            else { staffKnown++; if (side.Mirrored) mirrored++; if (side.UpsideDown) upsideDown++; }
         }
 
         var bodyFaces = new List<int>(total - flagFaces); var flagList = new List<int>(flagFaces);
@@ -79,7 +83,10 @@ internal static class NationFlagBake
                      (unmapped.Count > 0 ? ": " + (byMapping > 0 || crossing.Count > 0 ? $"{unmapped.Count} material(s) have" : "the part has") + " no texture mapping of its own" : "") +
                      (crossing.Count > 0 ? (unmapped.Count > 0 ? "; " : ": ") + (byMapping > 0 || unmapped.Count > 0 ? $"the mapping of {crossing.Count} material(s) crosses" : "the part's texture mapping crosses") + " a tile edge" : "") +
                      ", so there the picture stands upright across the longest side";
-        Debug.Log($"{log}: {flagFaces:N0} face(s) of the Flag part are a draw piece of their own ({pieces.Chunk.name}, ~{quads:N0} quads), with a copy mapped for a flag picture ({pieces.Picture.name}) {how}. " +
+        string staff = staffKnown == 0 ? " Neither side of the flag is clearly at a flagstaff, so the picture's left and right are the mapping's."
+                     : " The picture's left edge is at the flagstaff" + (staffUnknown > 0 ? $" on {staffKnown} of {staffKnown + staffUnknown} materials (on the others neither side clearly is, and the mapping's left and right stay)" : "") +
+                       (mirrored > 0 ? "; the model's mapping had it at the loose end and was mirrored" : "") + (upsideDown > 0 ? "; the mapping was upside down and was turned" : "") + ".";
+        Debug.Log($"{log}: {flagFaces:N0} face(s) of the Flag part are a draw piece of their own ({pieces.Chunk.name}, ~{quads:N0} quads), with a copy mapped for a flag picture ({pieces.Picture.name}) {how}.{staff} " +
                   "Each of the part's materials shows the whole picture. A unit shows the flag of its owner's nation when the pack's flags folder holds that nation's picture.");
         return pieces;
     }

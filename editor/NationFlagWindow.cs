@@ -34,7 +34,7 @@ public class NationFlagWindow : EditorWindow
         return !string.IsNullOrEmpty(config) && Directory.Exists(config) ? Path.Combine(config, "haf_packs", HafPackageContext.PackName, R.FolderName) : null;
     };
     internal static Func<string, string, bool> ConfirmImpl = (title, text) => EditorUtility.DisplayDialog(title, text, "Remove", "Cancel");
-    internal static Func<string, string, string> PickImpl = (title, folder) => EditorUtility.OpenFilePanelWithFilters(title, folder, new[] { "Pictures", "png,jpg,jpeg" });
+    internal static Func<string, string, string> PickImpl = (title, folder) => EditorUtility.OpenFilePanelWithFilters(title, folder, new[] { "Pictures", "png,jpg,jpeg,webp" });
     internal static Func<IEnumerable<string>> FoundNationsImpl = FoundInProject;
     internal static Func<string, string> TitleImpl = TitleInProject;
     internal static Action RefreshImpl = () => AssetDatabase.Refresh();
@@ -194,7 +194,7 @@ public class NationFlagWindow : EditorWindow
 
     /// <summary>
     /// Makes the picture at `imagePath` the nation's flag: a PNG within the size limit is stored as it is, anything else
-    /// (a JPG, a larger picture) as a PNG of the stored size. Written to the pack, then to the game's copy when the
+    /// (a JPG, a WebP, a larger picture) as a PNG of the stored size. Written to the pack, then to the game's copy when the
     /// game is found. False with the reason in `status` when nothing was stored.
     /// </summary>
     internal bool Assign(string id, string imagePath)
@@ -206,9 +206,17 @@ public class NationFlagWindow : EditorWindow
         {
             if (string.IsNullOrEmpty(imagePath) || !File.Exists(imagePath)) { status = "Not stored: no file at " + imagePath + "."; return false; }
             byte[] bytes = File.ReadAllBytes(imagePath);
-            if (!IsPicture(bytes)) { status = "Not stored: " + Path.GetFileName(imagePath) + " is not a PNG or JPG picture."; return false; }
-            source = new Texture2D(2, 2, TextureFormat.RGBA32, true) { hideFlags = HideFlags.HideAndDontSave };
-            if (!source.LoadImage(bytes, false)) { status = "Not stored: " + Path.GetFileName(imagePath) + " could not be read as a picture."; return false; }
+            bool webp = WebpImage.IsWebp(bytes);   // by its first bytes: a browser also saves one under a .png or .jpg name
+            if (!webp && !IsPicture(bytes)) { status = "Not stored: " + Path.GetFileName(imagePath) + " is not a PNG, JPG or WebP picture."; return false; }
+            if (webp)
+            {
+                byte[] pixels = WebpImage.Decode(bytes, out int w, out int h, out string unread);
+                if (pixels == null) { status = "Not stored: " + Path.GetFileName(imagePath) + " could not be read: " + unread + "."; return false; }
+                source = new Texture2D(w, h, TextureFormat.RGBA32, true) { hideFlags = HideFlags.HideAndDontSave };
+                source.SetPixelData(pixels, 0); source.Apply(true);
+            }
+            else source = new Texture2D(2, 2, TextureFormat.RGBA32, true) { hideFlags = HideFlags.HideAndDontSave };
+            if (!webp && !source.LoadImage(bytes, false)) { status = "Not stored: " + Path.GetFileName(imagePath) + " could not be read as a picture."; return false; }
             R.Fit(source.width, source.height, out int width, out int height);
             bool asItIs = IsPng(bytes) && width == source.width && height == source.height;
             byte[] png = bytes;
@@ -447,14 +455,15 @@ public class NationFlagWindow : EditorWindow
         Dropped(row, id);
     }
 
-    // one PNG or JPG dragged from the file manager onto a nation becomes its flag
+    // one PNG, JPG or WebP dragged from the file manager onto a nation becomes its flag
     void Dropped(Rect area, string id)
     {
         var e = Event.current;
         if ((e.type != EventType.DragUpdated && e.type != EventType.DragPerform) || !area.Contains(e.mousePosition)) return;
         string[] paths = DragAndDrop.paths;
         bool one = paths != null && paths.Length == 1 && (paths[0].EndsWith(".png", StringComparison.OrdinalIgnoreCase) ||
-                   paths[0].EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) || paths[0].EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase));
+                   paths[0].EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) || paths[0].EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase) ||
+                   paths[0].EndsWith(".webp", StringComparison.OrdinalIgnoreCase));
         DragAndDrop.visualMode = one ? DragAndDropVisualMode.Copy : DragAndDropVisualMode.Rejected;
         if (e.type == EventType.DragPerform && one)
         {
@@ -472,7 +481,7 @@ public class NationFlagWindow : EditorWindow
             if (string.IsNullOrEmpty(selected))
             {
                 GUILayout.Label("Select a nation on the left.", EditorStyles.wordWrappedMiniLabel);
-                GUILayout.Label("Its flag is one picture, a PNG or a JPG. Choose it here, or drag the file onto the nation.", EditorStyles.wordWrappedMiniLabel);
+                GUILayout.Label("Its flag is one picture, a PNG, a JPG or a WebP. Choose it here, or drag the file onto the nation.", EditorStyles.wordWrappedMiniLabel);
                 return;
             }
             GUILayout.Label(TitleOf(selected), EditorStyles.boldLabel);
@@ -499,7 +508,7 @@ public class NationFlagWindow : EditorWindow
             using (new EditorGUILayout.HorizontalScope())
             {
                 if (GUILayout.Button(new GUIContent(HasFlag(selected) ? "Choose another…" : "Choose image…",
-                        "A PNG or JPG. Stored in the pack as a PNG; a picture with a side over " + R.MaxSide + " pixels is scaled down to it.")))
+                        "A PNG, JPG or WebP. Stored in the pack as a PNG; a picture with a side over " + R.MaxSide + " pixels is scaled down to it.")))
                 {
                     string picked = PickImpl("Flag of " + TitleOf(selected), lastFolder);
                     if (!string.IsNullOrEmpty(picked)) Assign(selected, picked);

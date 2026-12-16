@@ -171,6 +171,78 @@ namespace HumankindAssetFramework.Tests
             for (int i = 0; i < 8; i++) { Assert.Equal(expected[i], picture[i], 4); Assert.Equal(expected[i], picture[8 + i], 4); }
         }
 
+        // a cloth of 2 x 1 standing at height 2 (z up), x 0..2, its picture mapped left to right and bottom to top, and one
+        // face of the model: a pole of 3 high at x = `pole`
+        static NationFlagCut.StaffSide AtPole(float pole, float[] picture, out float[] turned)
+        {
+            float[] pos = { 0, 0, 2, 2, 0, 2, 2, 0, 3, 0, 0, 3,   pole, 0.01f, 0, pole, 0.01f, 3, pole, 0.02f, 3 };
+            int[] tris = { 0, 1, 2, 0, 2, 3, 4, 5, 6 };
+            turned = new float[14];
+            Array.Copy(picture, turned, 8);
+            for (int i = 8; i < 14; i++) turned[i] = 7f;     // the body's: never touched
+            var side = NationFlagCut.AtStaff(pos, tris, new[] { 1, 1, -1 }, turned, 2, 1);
+            for (int i = 8; i < 14; i++) Assert.Equal(7f, turned[i]);
+            return side;
+        }
+
+        static readonly float[] AsMapped = { 0, 0, 1, 0, 1, 1, 0, 1 }, Mirrored = { 1, 0, 0, 0, 0, 1, 1, 1 }, Turned = { 0, 1, 1, 1, 1, 0, 0, 0 };
+
+        static void Is(float[] expected, float[] got) { for (int i = 0; i < 8; i++) Assert.Equal(expected[i], got[i], 5); }
+
+        [Fact]
+        public void A_picture_whose_left_edge_is_at_the_staff_stays_as_mapped()
+        {
+            var side = AtPole(0f, AsMapped, out var picture);
+            Assert.True(side.Known); Assert.False(side.Mirrored); Assert.False(side.UpsideDown);
+            Is(AsMapped, picture);
+        }
+
+        [Fact]
+        public void A_picture_whose_left_edge_is_at_the_loose_end_is_mirrored_to_the_staff()
+        {
+            var side = AtPole(2f, AsMapped, out var picture);
+            Assert.True(side.Known); Assert.True(side.Mirrored); Assert.False(side.UpsideDown);
+            Is(Mirrored, picture);
+            Assert.True(side.Near < 0.05f && side.Far > 1.9f);
+            // and the other way about: a mapping that runs from the loose end is right for a staff on the left once mirrored
+            AtPole(0f, Mirrored, out picture);
+            Is(AsMapped, picture);
+        }
+
+        [Fact]
+        public void A_picture_upside_down_on_its_staff_is_turned()
+        {
+            var side = AtPole(0f, Turned, out var picture);
+            Assert.True(side.Known); Assert.False(side.Mirrored); Assert.True(side.UpsideDown);
+            Is(AsMapped, picture);
+        }
+
+        [Fact]
+        public void Where_neither_side_is_clearly_at_a_staff_the_mapping_stays()
+        {
+            // a pole in the middle, one far away on the right, and a model with no other face at all
+            foreach (float pole in new[] { 1f, 9f })
+            {
+                var side = AtPole(pole, Turned, out var picture);
+                Assert.False(side.Known); Assert.False(side.Mirrored); Assert.False(side.UpsideDown);
+                Is(Turned, picture);
+            }
+            var alone = (float[])Turned.Clone();
+            Assert.False(NationFlagCut.AtStaff(new float[] { 0, 0, 2, 2, 0, 2, 2, 0, 3, 0, 0, 3 }, new[] { 0, 1, 2, 0, 2, 3 }, new[] { 1, 1 }, alone, 2, 1).Known);
+            Is(Turned, alone);
+        }
+
+        [Fact]
+        public void The_distance_to_the_staff_is_to_its_faces_not_to_its_corners()
+        {
+            // the pole's corners lie 3 below and 10 above the cloth's height: nearer corner-wise to neither side by half
+            float[] pos = { 0, 0, 2, 2, 0, 2, 2, 0, 3, 0, 0, 3,   2, 0.01f, -9, 2, 0.01f, 14, 2, 0.02f, 14 };
+            var picture = new float[14]; Array.Copy(AsMapped, picture, 8);
+            var side = NationFlagCut.AtStaff(pos, new[] { 0, 1, 2, 0, 2, 3, 4, 5, 6 }, new[] { 1, 1, -1 }, picture, 2, 1);
+            Assert.True(side.Known && side.Mirrored);
+            Assert.True(side.Near < 0.05f, side.Near.ToString());
+        }
+
         [Fact]
         public void A_flag_with_nothing_to_project_on_is_refused()
         {

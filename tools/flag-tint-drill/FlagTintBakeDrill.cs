@@ -198,7 +198,7 @@ public static class FlagTintBakeDrill
         var model = new HafModel { Scene = 0 };
         model.Materials.Add(new HafMaterial { Name = "Hull", BaseColorFactor = new[] { 0.3, 0.25, 0.2, 1.0 } });
         var clothMaterial = new HafMaterial { Name = "Cloth", BaseColorFactor = new[] { 0.9, 0.9, 0.9, 1.0 } };
-        if (cloth == "textured" || cloth == "inset" || cloth == "wrapped")
+        if (cloth == "textured" || cloth == "inset" || cloth == "wrapped" || cloth.StartsWith("staff", StringComparison.Ordinal))
         {
             var picture = new Texture2D(32, 16, TextureFormat.RGBA32, false);
             var px = new Color32[32 * 16];
@@ -226,6 +226,17 @@ public static class FlagTintBakeDrill
                     Uv0 = new float[] { 0, 0, 1, 0, 1, 1, 0, 1,   0, 0, 1, 0, 1, 1, 0, 1 },
                     Joints = On(0, 8), Weights = Full(8)
                 });
+        // a flagstaff at the cloth's left side as the file maps it (x = 0) or at its right (x = 2): a pole of one face
+        if (cloth.StartsWith("staff", StringComparison.Ordinal))
+        {
+            float x = cloth == "staff-right" ? 2f : 0f;
+            ship.Primitives.Add(
+                new HafPrimitive
+                {
+                    Material = 0, VertexCount = 3, Indices = new[] { 0, 1, 2 }, Positions = new float[] { x, 0, 0.01f, x, 4, 0.01f, x, 4, 0.02f },
+                    Uv0 = new float[] { 0, 0, 1, 0, 1, 1 }, Joints = On(0, 3), Weights = Full(3)
+                });
+        }
         ship.Primitives.Add(
                 new HafPrimitive
                 {
@@ -234,6 +245,7 @@ public static class FlagTintBakeDrill
                     // a glTF picture's top row is v = 0: the cloth's upper edge (y = 3) is the picture's top
                     Uv0 = cloth == "unmapped" ? new float[8]
                         : cloth == "inset" ? new float[] { 0.1f, 0.9f, 0.9f, 0.9f, 0.9f, 0.1f, 0.1f, 0.1f }
+                        : cloth == "staff-turned" ? new float[] { 0, 0, 1, 0, 1, 1, 0, 1 }   // upside down
                         : cloth == "wrapped" ? new float[] { 0.5f, 1, 1.5f, 1, 1.5f, 0, 0.5f, 0 }
                         : new float[] { 0, 1, 1, 1, 1, 0, 0, 0 },
                     Joints = On(1, 4), Weights = Full(4)
@@ -361,6 +373,30 @@ public static class FlagTintBakeDrill
             // coordinates are another bake's - the faces and where they stand are the same
             Check("nation " + cloth + ": this box alone moved no face - body and flag piece stand where the mesh of the bake with every box clear stands",
                 d.ok && placesC != null && placesC.SequenceEqual(Soup(false, Baked(name, "_ModelMesh"))));
+        }
+
+        // The picture's left edge at the flagstaff (2026-12-16: a Soviet flag flew with its hammer and sickle at the loose
+        // end): the same cloth with its staff on the mapping's left, on its right, and mapped upside down.
+        foreach (string cloth in new[] { "staff-left", "staff-right", "staff-turned" })
+        {
+            string name = "__flag_drill_nation_" + cloth;
+            string said = null;
+            void Hear(string message, string stack, LogType type) { if (message.StartsWith("[Factory] " + name + " nation flag: ", StringComparison.Ordinal)) said = message; }
+            Application.logMessageReceived += Hear;
+            BakeResult r;
+            try { r = UniversalBaker.Build(new BakeConfig { resourceName = name, modelFile = NationSource(cloth), reuseExtracted = true, atlasMaxDim = 128, nationFlags = true }); }
+            finally { Application.logMessageReceived -= Hear; }
+            Mesh body = r.ok ? Baked(name, "_ModelMesh") : null, picture = r.ok ? Baked(name, "_NationFlagMesh") : null;
+            if (body == null || picture == null) { Check("nation " + cloth + ": the bake cuts the flag out (" + r.error + ")", false); continue; }
+            // the pole's top is the highest corner of the body; the cloth's corners nearest to it across the ground are the staff's side
+            var bv = body.vertices; var top = bv.OrderByDescending(v => v.z).First();
+            var pv = picture.vertices; var pu = picture.uv;
+            float Away(Vector3 v) => new Vector2(v.x - top.x, v.y - top.y).magnitude;
+            float reach = pv.Max(Away), mid = (pv.Max(v => v.z) + pv.Min(v => v.z)) * 0.5f;
+            bool right = Enumerable.Range(0, pv.Length).All(i => Mathf.Abs(pu[i].x - (Away(pv[i]) < reach * 0.5f ? 0f : 1f)) < 1e-3f && Mathf.Abs(pu[i].y - (pv[i].z > mid ? 1f : 0f)) < 1e-3f);
+            Check("nation " + cloth + ": the picture's left edge is at the flagstaff and its top is up", right);
+            Check("nation " + cloth + ": the bake log says so, and what it turned", said != null && said.Contains("left edge is at the flagstaff") &&
+                said.Contains("was mirrored") == (cloth == "staff-right") && said.Contains("upside down") == (cloth == "staff-turned"));
         }
 
         // A cut the bake refuses: the model is nothing but its flag. "Baked whole" must be the mesh the bake makes with
