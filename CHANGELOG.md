@@ -25,10 +25,10 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   on Unity's Mono its pixels were those of libwebp (Pillow) on the user's four flags and four made files. A PC
   without the Windows component is told what to install.
 
-- **The Model Factory's "Flags in the owner's colour" box is now "Banner in owner's colour" (2026-12-16, user).** Next to
-  "Nation flag on the Flag part" the old name read as a contradiction: one flag, both the owner's colour and the
-  nation's picture. Name and tooltip only; the registry key stays `empireFlags`, and what the box does is unchanged.
-  Older entries below use the old name.
+- **The Model Factory's "Flags in the owner's colour" box is now "Tint Flag in owner's colour" (2026-12-16).**
+  The checkbox sets the tint for parts marked Flag. Parts marked Banner use the owner's colour in either setting.
+  A nation picture takes precedence on static bakes when the game can display it. Saved settings still use
+  `empireFlags`. Older entries below use the previous name.
 
 - **A unit shows the flag of the nation that owns it (2026-12-16, user: "now start on the runtime nation flag";
   built and drilled, NOT yet seen in the game).** The last piece of the user's design of 2026-12-15 ("the Banner

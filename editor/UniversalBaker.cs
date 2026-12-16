@@ -38,7 +38,7 @@ public struct BakeConfig
     public float   occlusionStrength, reliefStrength, sheenStrength; // 0..1 each (BakerRules.Occlude / ReliefFactor / Sheen); 0 = that part off
     public bool    opaqueAlbedo;     // the Factory's "Solid atlas (ignore texture alpha)": the atlas is opaque whatever alpha the source albedos carry (BakerRules.KeepsAlpha)
     public bool    keepBlack;        // MULTI-MATERIAL only: skip the near-black->grey remap so an intentionally black material (glossy canopy, dark cockpit) stays black. Default false = neutralize (hides UV dead-zones / packing gaps)
-    public bool    empireFlags;      // the Factory's "Banner in owner's colour". The Vehicle Lab's Flag part is made pale in the atlas and named in <name>_TintMask.asset; the game then multiplies it by the owner's first colour. Animated: the faces on the rig's Flag bone (EmpireFlagBake.Apply). Static: the part is marked in the .glb before extraction and its atlas cells are the flag (EmpireFlagGlb, EmpireFlagBake.ApplyCells). The parts on the Banner bone are tinted with this false too (2026-12-15)
+    public bool    empireFlags;      // the Factory's "Tint Flag in owner's colour". When enabled, the Vehicle Lab's Flag part is made pale in the atlas and named in <name>_TintMask.asset; the game then multiplies it by the owner's first colour. Animated: the faces on the rig's Flag bone (EmpireFlagBake.Apply). Static: the part is marked in the .glb before extraction and its atlas cells are the flag (EmpireFlagGlb, EmpireFlagBake.ApplyCells). The parts on the Banner bone are tinted with this false too (2026-12-15)
     public bool    nationFlags;      // the Factory's "Nation flag on the Flag part" (static bakes). The Vehicle Lab's Flag part is cut out of the body as a draw piece of its own (<name>_ModelMesh_Flag) and shipped a second time mapped for a flag picture (<name>_NationFlagMesh); the plugin draws that copy with the picture of the nation that owns the unit (the Nation Flags window, <pack>/flags). Off = the bake is what it was.
     public bool    nationFlagMirror; // the Factory's "Mirror the nation flag": the picture turned left to right after the bake has put its left edge at the side it takes for the flagstaff's
     public MaterialMode materialMode; // Auto/Single/Multi atlas mode. The animated path uses this to decide single vs packed multi-material atlas (previously animated was always single).
@@ -217,8 +217,8 @@ public static class UniversalBaker
                                                 // different packing rects (shipped normal map silently indexing wrong rects), and
                                                 // Remove/sweep orphaned all three in force-shipped Resources.
                                                 "_NormalAtlas.asset", "_RoughAtlas.asset", "_NormalAtlasPrev.asset",
-                                                // The flag mask of "Banner in owner's colour" (either path, only with the box ticked).
-                                                // Swept with the rest, so a re-bake with the box cleared leaves no mask behind.
+                                                // Rebuild the flag mask on either bake path. It can cover Banner parts
+                                                // even when Flag tint is off.
                                                 "_TintMask.asset" };
 
     // CROSS-PATH SWEEP: each bake path deletes-then-recreates only its OWN assets, so re-baking a model on the OTHER
@@ -2813,8 +2813,7 @@ public static class UniversalBaker
         // --- 4) atlas (multi-material: the packed atlas built above; single: pick the one extracted albedo) ---
         var atlas = packMaterials ? packedAtlas : BuildAtlas(resDir, name, cfg, staticDetail);
         atlas = ResizeAtlas(atlas, cfg.atlasMaxDim);
-        // Banner in owner's colour: the cells of the materials the extraction marked, while the atlas can still be edited.
-        // A banner's cells always; a flag's under the box.
+        // Tint the marked Banner cells and, when enabled, the marked Flag cells while the atlas is writable.
         if (wantFlags && markFlags && noModelFile &&
             (cachedArgs?.EndsWith(":banners4", StringComparison.Ordinal) == true ||
              cachedArgs?.EndsWith(":banners3", StringComparison.Ordinal) == true))

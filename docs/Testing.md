@@ -471,7 +471,7 @@ runs), and it does not start the game. Planted (2026-12-11): twenty-nine faults,
 a version not followed after the window's own Save had no row until the plants were listed, and neither had a
 backup replaced by the second Save after a file with a wrong entry.
 
-**Banner in owner's colour.** `bash tools/flag_tint_unity_drill.sh` runs the bake step (`EmpireFlagBake.Apply`) in a hidden
+**Flag and Banner tint.** `bash tools/flag_tint_unity_drill.sh` runs the bake step (`EmpireFlagBake.Apply`) in a hidden
 temporary Unity editor. It checks hand-built skinned meshes and atlases through the mask's asset save and reload, with a
 face of absurd UVs that must not hang the bake. The manual drill restores recent projects when its launch accounts for the
 change. `Tests/ParseModelsTests.cs` covers `tintMask` on the object parser and verifies that fallback recovery preserves position
