@@ -18,7 +18,7 @@ public static class WebpImage
     const long MaxPixels = 40L * 1000 * 1000;   // 160 MB a copy; a stored flag is at most 1,024 a side
 
     /// <summary>RIFF....WEBP: the file's own first bytes, whatever its name.</summary>
-    public static bool IsWebp(byte[] b) => b != null && b.Length >= 16 && b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F' &&
+    public static bool IsWebp(byte[] b) => b != null && b.Length >= 12 && b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F' &&
                                            b[8] == 'W' && b[9] == 'E' && b[10] == 'B' && b[11] == 'P';
 
     /// <summary>The picture (an animation's first frame) as RGBA, four bytes a pixel, not premultiplied, the BOTTOM row
@@ -27,6 +27,14 @@ public static class WebpImage
     {
         width = height = 0; why = null;
         if (!IsWebp(file)) { why = "it is not a WebP file"; return null; }
+        // RIFF stores the container length, excluding the first eight bytes, as a little-endian uint.
+        // Reject incomplete files before asking Windows for a codec; trailing bytes can be ignored.
+        uint size = file[4] | (uint)file[5] << 8 | (uint)file[6] << 16 | (uint)file[7] << 24;
+        if (size < 12 || size > file.Length - 8 || (size & 1) != 0)
+        {
+            why = "the WebP container is damaged or incomplete";
+            return null;
+        }
         IntPtr factory = IntPtr.Zero, stream = IntPtr.Zero, decoder = IntPtr.Zero, frame = IntPtr.Zero, converter = IntPtr.Zero;
         var pin = GCHandle.Alloc(file, GCHandleType.Pinned);
         bool began = false;
@@ -37,26 +45,41 @@ public static class WebpImage
             Guid clsid = new Guid("cacaf262-9370-4615-a13b-9f5539da4c0a"), iid = new Guid("ec5ec8a9-c395-4314-9c77-54d7a935ff70");
             int hr = CoCreateInstance(ref clsid, IntPtr.Zero, 1, ref iid, out factory);
             if (hr < 0) { why = "Windows' image decoder did not start" + Code(hr); return null; }
-            // IWICImagingFactory: 4 CreateDecoderFromStream, 10 CreateFormatConverter, 14 CreateStream
+            // IWICImagingFactory: 7 CreateDecoder, 10 CreateFormatConverter, 14 CreateStream.
+            // Creating the decoder by format keeps codec availability separate from stream errors.
+            Guid webp = new Guid("e094b0e2-67f2-45b3-b0ea-115337ca7cf3");   // GUID_ContainerFormatWebp
+            hr = Slot<CreateDecoder>(factory, 7)(factory, ref webp, IntPtr.Zero, out decoder);
+            if (hr == unchecked((int)0x88982F50) || hr == unchecked((int)0x88982F8B) || hr == unchecked((int)0x80040154))
+            {
+                why = "Windows' WebP decoder is unavailable: install \"WebP Image Extensions\" from the Microsoft Store, or save the picture as PNG";
+                return null;
+            }
+            if (hr < 0) { why = "Windows' WebP decoder did not start" + Code(hr); return null; }
             Check(Slot<Create>(factory, 14)(factory, out stream));
-            Check(Slot<FromMemory>(stream, 16)(stream, pin.AddrOfPinnedObject(), (uint)file.Length));   // IWICStream: InitializeFromMemory
-            hr = Slot<FromStream>(factory, 4)(factory, stream, IntPtr.Zero, 0, out decoder);
-            if (hr == unchecked((int)0x88982F50) || hr == unchecked((int)0x88982F8B) || hr == unchecked((int)0x80040154))   // component not found, component initialise failure, class not registered
-            { why = "this PC has no WebP decoder: install \"WebP Image Extensions\" from the Microsoft Store, or save the picture as PNG"; return null; }
-            Check(hr);
+            Check(Slot<FromMemory>(stream, 16)(stream, pin.AddrOfPinnedObject(), size + 8));   // IWICStream: InitializeFromMemory
+            Check(Slot<InitializeDecoder>(decoder, 4)(decoder, stream, 0));
             Check(Slot<GetFrame>(decoder, 13)(decoder, 0, out frame));
             Check(Slot<GetSize>(frame, 3)(frame, out uint w, out uint h));
-            if (w == 0 || h == 0 || w > MaxSide || h > MaxSide || (long)w * h > MaxPixels) { why = "its size, " + w + " x " + h + ", is not a picture's this window takes"; return null; }
+            if (w == 0 || h == 0 || w > MaxSide || h > MaxSide || (long)w * h > MaxPixels)
+            {
+                why = "the WebP dimensions (" + w + " x " + h + ") are outside the supported range";
+                return null;
+            }
             Check(Slot<Create>(factory, 10)(factory, out converter));
             Guid rgba = new Guid("f5c7ad2d-6a8d-43dd-a7a8-a29935261ae9");   // GUID_WICPixelFormat32bppRGBA
             Check(Slot<InitConverter>(converter, 8)(converter, frame, ref rgba, 0, IntPtr.Zero, 0.0, 0));
             int stride = (int)w * 4;
-            var top = new byte[stride * (int)h];
-            var pinned = GCHandle.Alloc(top, GCHandleType.Pinned);
-            try { Check(Slot<CopyPixels>(converter, 7)(converter, IntPtr.Zero, (uint)stride, (uint)top.Length, pinned.AddrOfPinnedObject())); }
+            var pixels = new byte[stride * (int)h];
+            var pinned = GCHandle.Alloc(pixels, GCHandleType.Pinned);
+            try { Check(Slot<CopyPixels>(converter, 7)(converter, IntPtr.Zero, (uint)stride, (uint)pixels.Length, pinned.AddrOfPinnedObject())); }
             finally { pinned.Free(); }
-            var pixels = new byte[top.Length];
-            for (int y = 0; y < (int)h; y++) Buffer.BlockCopy(top, y * stride, pixels, ((int)h - 1 - y) * stride, stride);
+            var row = new byte[stride];
+            for (int top = 0, bottom = pixels.Length - stride; top < bottom; top += stride, bottom -= stride)
+            {
+                Buffer.BlockCopy(pixels, top, row, 0, stride);
+                Buffer.BlockCopy(pixels, bottom, pixels, top, stride);
+                Buffer.BlockCopy(row, 0, pixels, bottom, stride);
+            }
             width = (int)w; height = (int)h;
             return pixels;
         }
@@ -78,7 +101,8 @@ public static class WebpImage
 
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int Create(IntPtr self, out IntPtr made);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int FromMemory(IntPtr self, IntPtr bytes, uint size);
-    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int FromStream(IntPtr self, IntPtr stream, IntPtr vendor, int options, out IntPtr decoder);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int CreateDecoder(IntPtr self, ref Guid format, IntPtr vendor, out IntPtr decoder);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int InitializeDecoder(IntPtr self, IntPtr stream, int options);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int GetFrame(IntPtr self, uint index, out IntPtr frame);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int GetSize(IntPtr self, out uint width, out uint height);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int InitConverter(IntPtr self, IntPtr source, ref Guid format, int dither, IntPtr palette, double alphaThreshold, int paletteKind);

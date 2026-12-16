@@ -25,13 +25,16 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(new byte[] { 10, 200, 20, 255 }, At(3, 1));
         }
 
-        [Fact]
-        public void A_damaged_file_is_refused_with_a_reason()
+        [Theory]
+        [InlineData(12)]
+        [InlineData(24)]
+        public void A_truncated_webp_is_reported_as_incomplete(int length)
         {
-            byte[] cut = Convert.FromBase64String(Four); Array.Resize(ref cut, 24);
+            byte[] cut = Convert.FromBase64String(Four); Array.Resize(ref cut, length);
+            Assert.True(WebpImage.IsWebp(cut));
             Assert.Null(WebpImage.Decode(cut, out int w, out int h, out string why));
             Assert.Equal(0, w); Assert.Equal(0, h);
-            Assert.False(string.IsNullOrEmpty(why));
+            Assert.Contains("damaged or incomplete", why);
         }
 
         [Fact]

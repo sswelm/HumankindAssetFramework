@@ -272,6 +272,55 @@ namespace HumankindAssetFramework.Tests
         }
 
         [Fact]
+        public void Staff_detection_does_not_interpolate_across_a_gap_in_the_cloth()
+        {
+            // Two cloths reuse one material. The pole is between them, near only the imaginary right edge
+            // that would connect their two UV islands.
+            float[] pos =
+            {
+                0, 0, 0, 2, 0, 0, 2, 0, 1, 0, 0, 1,
+                0, 0, 5, 2, 0, 5, 2, 0, 6, 0, 0, 6,
+                2, 0.01f, 2, 2, 0.01f, 4, 2, 0.02f, 4
+            };
+            int[] tris = { 0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7, 8, 9, 10 };
+            int[] cellOf = { 1, 1, 1, 1, -1 };
+            float[] picture = { 0, 0, 1, 0, 1, 0.2f, 0, 0.2f, 0, 0.8f, 1, 0.8f, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0 };
+            var original = (float[])picture.Clone();
+
+            var side = NationFlagCut.AtStaff(pos, tris, cellOf, picture, 2, 1);
+
+            Assert.False(side.Known);
+            Assert.Equal(original, picture);
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void Staff_detection_requires_agreement_between_surfaces_sharing_a_mapping(bool conflicting)
+        {
+            // A front and back use the same material. Offset the two surfaces by the cloth's thickness.
+            float[] pos =
+            {
+                2, 0.03f, 0, 0, 0.03f, 0, 0, 0, 0, 2, 0, 0,
+                2, 0, 1, 0, 0, 1, 0, 0.03f, 1, 2, 0.03f, 1,
+                2, 0.05f, 0, 2, 0.05f, 1, 2, 0.06f, 1
+            };
+            int[] tris = { 2, 3, 4, 2, 4, 5, 0, 6, 1, 0, 7, 6, 8, 9, 10 };
+            int[] cellOf = { 1, 1, 1, 1, -1 };
+            float[] picture = { 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0, 1, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0 };
+            if (!conflicting)
+                foreach (int i in new[] { 0, 2, 12, 14 }) picture[i] = 1f - picture[i];
+            var expected = (float[])picture.Clone();
+            if (!conflicting)
+                for (int i = 0; i < 16; i += 2) expected[i] = 1f - expected[i];
+
+            var side = NationFlagCut.AtStaff(pos, tris, cellOf, picture, 2, 1);
+
+            Assert.Equal(!conflicting, side.Known);
+            Assert.Equal(expected, picture);
+        }
+
+        [Fact]
         public void Two_sides_that_both_lie_on_the_body_name_no_staff()
         {
             // a cloth lying 0.001 and 0.01 from a wall along its whole width: ten times nearer, and no staff

@@ -29,6 +29,7 @@
 // No Unity in this file: the tests run it.
 
 using System;
+using System.Collections.Generic;
 
 public static class NationFlagCut
 {
@@ -162,40 +163,48 @@ public static class NationFlagCut
     /// <summary>The staff's side is known when it is this much nearer to the rest of the model than the loose one.</summary>
     const double StaffNearer = 0.5;
     const int StaffSamples = 24;
+    const double EdgeBand = 0.1;
+    const double EdgeOverlap = 0.02;
 
     /// <summary>Puts the picture's left edge at the flagstaff and its top up, for the faces of cell `cell`, whose picture
     /// coordinates (0..1 over the part) are already in `picture`. The staff's side is the left or right edge that lies
     /// nearer to the BODY's faces (cell -1: the back of the cloth or a second stripe on a flag material of its own is no
-    /// staff): the median distance of 24 points along each edge to the nearest face. Needs the near side within half the
-    /// far side's distance, and the far side a tenth of the cloth's width away; else nothing is touched and Known is
-    /// false.</summary>
+    /// staff). It compares the median distances from the sampled cloth edges to the nearest face. Each sample must
+    /// lie on the cloth and map to a single physical edge. The near side must be within half the far side's
+    /// distance, with the far side more than a tenth of the cloth's width away.</summary>
     public static StaffSide AtStaff(float[] positions, int[] triangles, int[] cellOf, float[] picture, int upAxis, int cell)
     {
         if (upAxis < 0 || upAxis > 2) throw new ArgumentOutOfRangeException(nameof(upAxis));
         var side = new StaffSide();
         var seen = new bool[picture.Length / 2];
-        var mine = new System.Collections.Generic.List<int>(); var others = new System.Collections.Generic.List<int>();
+        var mine = new List<int>();
+        var cloth = new List<int>();
+        var others = new List<int>();
         for (int t = 0; t < cellOf.Length; t++)
         {
             if (cellOf[t] < 0) { others.Add(t); continue; }
             if (cellOf[t] != cell) continue;
+            cloth.Add(t);
             for (int k = 0; k < 3; k++) { int vi = triangles[t * 3 + k]; if (!seen[vi]) { seen[vi] = true; mine.Add(vi); } }
         }
         if (mine.Count == 0 || others.Count == 0) return side;
-        int[] left = Edge(mine, picture, false), right = Edge(mine, picture, true);
-        if (left.Length == 0 || right.Length == 0) return side;
-        double[] pl = Along(left, positions, picture), pr = Along(right, positions, picture);
-        double l = MedianDistance(pl, positions, triangles, others), r = MedianDistance(pr, positions, triangles, others);
-        side.Near = (float)Math.Min(l, r); side.Far = (float)Math.Max(l, r);
+        double[] pl = SampleEdge(mine, cloth, positions, triangles, picture, false, out double leftSpread);
+        double[] pr = SampleEdge(mine, cloth, positions, triangles, picture, true, out double rightSpread);
+        if (pl == null || pr == null) return side;
         double wide = 0;
         for (int k = 0; k < 3; k++) { double d = 0; for (int i = k; i < pl.Length; i += 3) d += pr[i] - pl[i]; d /= StaffSamples; wide += d * d; }
-        if (!(side.Near < side.Far * StaffNearer) || !(side.Far > 0.1 * Math.Sqrt(wide))) return side;
+        // Coincident UV edges on physically different parts disagree about which side to turn.
+        // Allow thin front and back surfaces to share the same UV edge.
+        if (Math.Max(leftSpread, rightSpread) > wide * EdgeOverlap * EdgeOverlap) return side;
+        double l = MedianDistance(pl, positions, triangles, others), r = MedianDistance(pr, positions, triangles, others);
+        side.Near = (float)Math.Min(l, r); side.Far = (float)Math.Max(l, r);
+        if (!(side.Near < side.Far * StaffNearer) || !(side.Far > EdgeBand * Math.Sqrt(wide))) return side;
         side.Known = true; side.Mirrored = r < l;
-        // along the staff the picture's top is the higher end: the mean height of the edge's upper half against its lower
-        double up = 0, down = 0; int ups = 0, downs = 0;
-        foreach (int vi in side.Mirrored ? right : left)
-            if (picture[vi * 2 + 1] >= 0.5f) { up += positions[vi * 3 + upAxis]; ups++; } else { down += positions[vi * 3 + upAxis]; downs++; }
-        side.UpsideDown = ups > 0 && downs > 0 && up / ups < down / downs;
+        var staff = side.Mirrored ? pr : pl;
+        double rise = 0;
+        for (int i = 0; i < StaffSamples / 2; i++)
+            rise += staff[(StaffSamples - 1 - i) * 3 + upAxis] - staff[i * 3 + upAxis];
+        side.UpsideDown = rise < 0;
         foreach (int vi in mine)
         {
             if (side.Mirrored) picture[vi * 2] = 1f - picture[vi * 2];
@@ -204,29 +213,81 @@ public static class NationFlagCut
         return side;
     }
 
-    // the corners in the outer tenth of the picture on one side, from its bottom to its top
-    static int[] Edge(System.Collections.Generic.List<int> vertices, float[] picture, bool right)
+    // At each sampled V, use the outermost U on the actual triangles. Sorting and joining UV vertices
+    // would connect separate islands and can pick different physical edges after a vertex reorder.
+    static double[] SampleEdge(List<int> vertices, List<int> faces, float[] positions, int[] triangles, float[] picture,
+                               bool right, out double spreadSquared)
     {
-        var all = vertices.FindAll(vi => right ? picture[vi * 2] >= 0.9f : picture[vi * 2] <= 0.1f);
-        all.Sort((a, b) => { int by = picture[a * 2 + 1].CompareTo(picture[b * 2 + 1]); return by != 0 ? by : a.CompareTo(b); });
-        return all.ToArray();
-    }
-
-    // points spread evenly along an edge from its bottom to its top, between its corners too: a flag of one quad has
-    // only two corners there, and is measured as the same flag cut finer is
-    static double[] Along(int[] edge, float[] positions, float[] picture)
-    {
-        var points = new double[StaffSamples * 3];
-        float lo = picture[edge[0] * 2 + 1], hi = picture[edge[edge.Length - 1] * 2 + 1];
-        for (int i = 0, at = 0; i < StaffSamples; i++)
+        spreadSquared = 0;
+        double lo = double.PositiveInfinity, hi = double.NegativeInfinity;
+        foreach (int vertex in vertices)
         {
-            double v = lo + (double)(hi - lo) * i / (StaffSamples - 1);
-            while (at + 2 < edge.Length && picture[edge[at + 1] * 2 + 1] < v) at++;
-            int a = edge[at], b = edge[Math.Min(at + 1, edge.Length - 1)];
-            double va = picture[a * 2 + 1], vb = picture[b * 2 + 1], f = vb > va ? Math.Max(0, Math.Min(1, (v - va) / (vb - va))) : 0;
-            for (int k = 0; k < 3; k++) points[i * 3 + k] = positions[a * 3 + k] + f * ((double)positions[b * 3 + k] - positions[a * 3 + k]);
+            if (EdgeDistance(vertex) > EdgeBand + CellSlack) continue;
+            lo = Math.Min(lo, picture[vertex * 2 + 1]);
+            hi = Math.Max(hi, picture[vertex * 2 + 1]);
+        }
+        if (lo > hi) return null;
+
+        var points = new double[StaffSamples * 3];
+        var min = new double[3];
+        var max = new double[3];
+        for (int i = 0; i < StaffSamples; i++)
+        {
+            double v = i == StaffSamples - 1 ? hi : lo + (hi - lo) * i / (StaffSamples - 1);
+            double best = double.PositiveInfinity;
+            int offset = i * 3;
+            foreach (int face in faces)
+            {
+                int a = triangles[face * 3], b = triangles[face * 3 + 1], c = triangles[face * 3 + 2];
+                Intersect(a, b);
+                Intersect(b, c);
+                Intersect(c, a);
+            }
+            if (best > EdgeBand + CellSlack) return null;
+            double spread = 0;
+            for (int k = 0; k < 3; k++)
+            {
+                double extent = max[k] - min[k];
+                spread += extent * extent;
+            }
+            spreadSquared = Math.Max(spreadSquared, spread);
+
+            void Intersect(int a, int b)
+            {
+                double va = picture[a * 2 + 1], vb = picture[b * 2 + 1];
+                if (v < Math.Min(va, vb) || v > Math.Max(va, vb)) return;
+                double ua = EdgeDistance(a), ub = EdgeDistance(b);
+                if (va == vb)
+                {
+                    Consider(a, b, 0, ua);
+                    Consider(a, b, 1, ub);
+                    return;
+                }
+                double f = (v - va) / (vb - va);
+                Consider(a, b, f, ua + f * (ub - ua));
+            }
+
+            void Consider(int a, int b, double f, double distance)
+            {
+                if (distance > best + CellSlack) return;
+                bool closer = distance < best - CellSlack;
+                best = Math.Min(best, distance);
+                for (int k = 0; k < 3; k++)
+                {
+                    double start = positions[a * 3 + k];
+                    double point = start + f * (positions[b * 3 + k] - start);
+                    if (closer) points[offset + k] = min[k] = max[k] = point;
+                    else
+                    {
+                        min[k] = Math.Min(min[k], point);
+                        max[k] = Math.Max(max[k], point);
+                    }
+                }
+            }
         }
         return points;
+
+        double EdgeDistance(int vertex) => right ? 1.0 - picture[vertex * 2] : picture[vertex * 2];
     }
 
     static double MedianDistance(double[] points, float[] p, int[] triangles, System.Collections.Generic.List<int> faces)

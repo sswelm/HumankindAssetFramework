@@ -356,8 +356,9 @@ their settings and work together**:
   - **The picture's left edge goes to the flagstaff** *(since 2026-12-16).* The bake takes the side of the flag that lies
     nearer to the rest of the model for the staff's and mirrors the picture when the model's mapping has it the other
     way; a picture upside down along the staff is turned up. From one side the flag then reads as in the Nation Flags
-    window, from the other it is reversed, as on a real flag. The bake log names both distances and what was turned;
-    when neither side is clearly nearer, left and right stay as they were and the log says that. **A model baked before
+    window, from the other it is reversed, as on a real flag. The bake keeps the original orientation when the edges
+    are ambiguous, for example when both sides are equally close to the body or share a material with conflicting
+    mappings. The bake log reports whether it found a staff and how it oriented the picture. **A model baked before
     this must be baked again.**
   - **Mirror the nation flag** (shown under the box): turns the picture left to right after all that. For a model the
     bake reads the wrong way round - a loose end that blows close to a sail, a staff that is itself marked Flag.
