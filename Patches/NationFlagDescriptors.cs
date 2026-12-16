@@ -13,8 +13,8 @@ namespace HumankindAssetFramework
     //
     //   - whose pawn it is: the three owner colours the game writes into every pawn come from the same record
     //     (Interop.EmpireInfo) that names the empire's current nation, so the colours are the key;
-    //   - the variant block: a copy of the base block with one entry replaced, at the tail of the fragment array
-    //     or over the variant's own earlier block;
+    //   - the variant block: a copy of the base block with one entry replaced, allocated from its own fragment
+    //     range or written over its earlier block;
     //   - where a variant's descriptor lives: far above the game's own, because the game numbers a definition by
     //     the count of its definition LIST while it writes the descriptor at the count of the TABLE - an entry
     //     slipped in between would move every later unit onto another unit's fragments;
@@ -94,9 +94,8 @@ namespace HumankindAssetFramework
         internal const int ZoneGap = 8192;
         internal const int ZoneSlack = 64;
 
-        /// <summary>The first variant id, chosen once per session: above what the game has REGISTERED, which is where
-        /// it writes next. Not above the table's length - the table keeps the length an earlier session's variants
-        /// gave it when the game does not rebuild it, and each re-arm would then start another 8,192 higher.</summary>
+        /// <summary>The first entry reserved for variants, above the number of entries the game is using.
+        /// Starting from the used count also lets a new session reuse the space in an already grown array.</summary>
         internal static int ZoneStart(int registered) => Math.Max(0, registered) + ZoneGap;
 
         /// <summary>The table, long enough to hold `index`. A longer copy when it was not: the caller writes it back.</summary>
@@ -115,15 +114,16 @@ namespace HumankindAssetFramework
         internal struct VariantOutcome
         {
             public int Start, Count;   // the variant's block now
-            public int NewTail;        // the manager's persistentFragmentEntryCount after the write
+            public int NextFree;       // the variant allocator's cursor after the write
             public bool Grown;         // `gfrags` was replaced - the caller must write it back
         }
 
         /// <summary>Writes descriptor `variantId` as descriptor `baseId` with entry `flagIndex` of its block replaced
         /// by `flagEntry`. The block goes over the variant's own earlier block when that has the same length
-        /// (`ownStart`, `ownCount`), else to `tail`. Nothing is written when it returns false.</summary>
+        /// (`ownStart`, `ownCount`), else at `nextFree`, which can be beyond the current array.
+        /// Nothing is written when it returns false.</summary>
         internal static bool WriteVariant(ref Array gfrags, Array descs, int baseId, int variantId, int flagIndex, object flagEntry,
-                                          int tail, int ownStart, int ownCount, out VariantOutcome o, out string error)
+                                          int nextFree, int ownStart, int ownCount, out VariantOutcome o, out string error)
         {
             o = default; error = null;
             if (gfrags == null || descs == null) { error = "descriptor arrays unreadable"; return false; }
@@ -131,7 +131,7 @@ namespace HumankindAssetFramework
             if (variantId < 0 || variantId >= descs.Length) { error = $"variant descriptor {variantId} is outside the table ({descs.Length})"; return false; }
             if (variantId == baseId) { error = "the variant is the base"; return false; }
             if (flagEntry == null || !gfrags.GetType().GetElementType().IsInstanceOfType(flagEntry)) { error = "the flag entry is not a fragment entry"; return false; }
-            if (tail < 0 || tail > gfrags.Length) { error = $"tail {tail} is outside the fragment array ({gfrags.Length})"; return false; }
+            if (nextFree < 0) { error = $"negative fragment allocation cursor {nextFree}"; return false; }
             var baseDesc = descs.GetValue(baseId);
             if (baseDesc == null) { error = $"descriptor {baseId} is null"; return false; }
             var dT = baseDesc.GetType();
@@ -140,17 +140,19 @@ namespace HumankindAssetFramework
             int start = Convert.ToInt32(startF.GetValue(baseDesc));
             int count = Convert.ToInt32(countF.GetValue(baseDesc));
             if (count == 0) { error = $"base descriptor {baseId} draws nothing yet"; return false; }
-            if (start < 0 || count < 0 || start + count > gfrags.Length) { error = $"base block {start}+{count} is outside the fragment array ({gfrags.Length})"; return false; }
+            if (start < 0 || count < 0 || (long)start + count > gfrags.Length) { error = $"base block {start}+{count} is outside the fragment array ({gfrags.Length})"; return false; }
             if (flagIndex < 0 || flagIndex >= count) { error = $"the flag piece is entry {flagIndex} of a block of {count}"; return false; }
 
-            bool reuse = ownStart >= 0 && ownCount == count && ownStart + ownCount <= gfrags.Length
+            bool reuse = ownStart >= 0 && ownCount == count && (long)ownStart + ownCount <= gfrags.Length
                          && (ownStart + ownCount <= start || ownStart >= start + count);   // never over the base itself
-            int target = reuse ? ownStart : tail;
-            int newTail = reuse ? tail : tail + count;
+            int target = reuse ? ownStart : nextFree;
+            if (target < start + count && (long)target + count > start)
+            { error = "the variant would overwrite the base block"; return false; }
+            int newNextFree = reuse ? nextFree : checked(nextFree + count);
             bool grown = false;
-            if (gfrags.Length < newTail)
+            if (gfrags.Length < newNextFree)
             {
-                var bigger = Array.CreateInstance(gfrags.GetType().GetElementType(), newTail + DescriptorRepoint.GrowSlack);
+                var bigger = Array.CreateInstance(gfrags.GetType().GetElementType(), checked(newNextFree + DescriptorRepoint.GrowSlack));
                 Array.Copy(gfrags, bigger, gfrags.Length);
                 gfrags = bigger; grown = true;
             }
@@ -158,7 +160,7 @@ namespace HumankindAssetFramework
             // GetValue boxed a COPY of the base: bounding box and bone count ride along, only the block moves
             startF.SetValue(baseDesc, Convert.ChangeType(target, startF.FieldType));
             descs.SetValue(baseDesc, variantId);
-            o = new VariantOutcome { Start = target, Count = count, NewTail = newTail, Grown = grown };
+            o = new VariantOutcome { Start = target, Count = count, NextFree = newNextFree, Grown = grown };
             return true;
         }
 

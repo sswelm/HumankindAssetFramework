@@ -164,9 +164,8 @@ game wrote: a variant of its model's descriptor whose flag piece is drawn with t
    slots must do the same or it will not recognise a pawn that wears a flag. The stray sweep reads live slots by the
    base id alone and so passes over a variant's slot: such a slot is on our skeleton by construction (the variant is
    written after the skeleton is forced), which is all the sweep looks for; its count of slots is the base's only.
-   One read of the array can come back with a variant's id in the hook itself - when the manager's array is full
-   the game adds nothing and the hook reads the previous slot again - so the hook maps what it learns
-   (`e.descId = NationBaseDescriptor(...)`).
+   The pose hook also normalizes the id when reading the array. If the array is full, the game skips the add and
+   the hook can reread a slot that already carries a variant. The mapping belongs to the manager that owns its tables.
 2. **A variant is derived, never authoritative.** It is a copy of the base descriptor's fragment block with one entry
    changed. Whatever rewrites a base (a fragment reload, a hide, a hand prop or chunk repoint, a formation scale)
    needs to know nothing about variants: once a frame per base in use, and before another variant is built on that
@@ -174,11 +173,10 @@ game wrote: a variant of its model's descriptor whose flag piece is drawn with t
    picture copy encoded afresh. "Before another variant is built" is not a detail: a build ends by taking the base's
    snapshot, and built first it hid the change from the older variants for good (the review of PR #381 showed it
    with two nations and one re-encode). A site that patched variants directly would be a second writer.
-3. **Variant ids live far above the game's.** The game numbers a pawn definition by the count of its definition
-   list and writes the descriptor at the count of its table; an entry slipped in between would shift every later
-   unit onto another unit's fragments. Variants start `ZoneGap` (8,192) above the count the game had REGISTERED when
-   the first was made (not above the table's length, which an earlier session's variants may have left long), and a
-   game that ever registered that far switches the feature off for the session, loudly.
+3. **Flag descriptors and fragments use separate ranges in the game's tables.** The game writes temporary
+   entries directly after its persistent entries in both tables. The plugin places each variant range 8,192
+   entries above the corresponding game count (persistent plus temporary) and keeps its own allocation cursors.
+   The game uploads the full arrays. The plugin falls back to baked flags if the game reaches either reserved range.
 4. **The manager's two tables are read at every use.** A definition registered between two pawns of one frame can
    make the game replace either table with a longer copy; a reference kept across calls would write into the old
    one, or write it back over the game's.

@@ -109,7 +109,7 @@ namespace HumankindAssetFramework.Tests
         {
             var (g, d) = Fixture();
             Assert.True(NationFlagDescriptors.WriteVariant(ref g, d, 2, 5, 1, Frag(900, layer: 7), 20, -1, 0, out var o, out string err), err);
-            Assert.Equal(20, o.Start); Assert.Equal(3, o.Count); Assert.Equal(23, o.NewTail); Assert.False(o.Grown);
+            Assert.Equal(20, o.Start); Assert.Equal(3, o.Count); Assert.Equal(23, o.NextFree); Assert.False(o.Grown);
             Assert.Equal(100u, At(g, 20).EncodedMeshAndVisualParticleCountFxMeshIndex);
             Assert.Equal(900u, At(g, 21).EncodedMeshAndVisualParticleCountFxMeshIndex);     // the picture copy in the flag piece's place
             Assert.Equal(7u, At(g, 21).FxOutputLayerIndex);                                 // on the nation's layer
@@ -130,8 +130,8 @@ namespace HumankindAssetFramework.Tests
             var (g, d) = Fixture();
             Assert.True(NationFlagDescriptors.WriteVariant(ref g, d, 2, 5, 1, Frag(900), 20, -1, 0, out var first, out _));
             g.SetValue(Frag(555), 10);   // the base changed: its first piece was encoded again
-            Assert.True(NationFlagDescriptors.WriteVariant(ref g, d, 2, 5, 1, Frag(900), first.NewTail, first.Start, first.Count, out var again, out _));
-            Assert.Equal(20, again.Start); Assert.Equal(23, again.NewTail);
+            Assert.True(NationFlagDescriptors.WriteVariant(ref g, d, 2, 5, 1, Frag(900), first.NextFree, first.Start, first.Count, out var again, out _));
+            Assert.Equal(20, again.Start); Assert.Equal(23, again.NextFree);
             Assert.Equal(555u, At(g, 20).EncodedMeshAndVisualParticleCountFxMeshIndex);
             Assert.Equal(900u, At(g, 21).EncodedMeshAndVisualParticleCountFxMeshIndex);
         }
@@ -145,7 +145,7 @@ namespace HumankindAssetFramework.Tests
             for (int i = 0; i < 4; i++) g.SetValue(Frag(200u + (uint)i), 30 + i);
             d.SetValue(new Desc { BonesCount = 5, StartFragment = 30, FragmentCount = 4 }, 2);
             Assert.True(NationFlagDescriptors.WriteVariant(ref g, d, 2, 5, 1, Frag(900), 34, first.Start, first.Count, out var o, out _));
-            Assert.Equal(34, o.Start); Assert.Equal(4, o.Count); Assert.Equal(38, o.NewTail);
+            Assert.Equal(34, o.Start); Assert.Equal(4, o.Count); Assert.Equal(38, o.NextFree);
             Assert.Equal(900u, At(g, 35).EncodedMeshAndVisualParticleCountFxMeshIndex);
             Assert.Equal(203u, At(g, 37).EncodedMeshAndVisualParticleCountFxMeshIndex);
             Assert.Equal(34u, ((Desc)d.GetValue(5)).StartFragment);
@@ -169,7 +169,8 @@ namespace HumankindAssetFramework.Tests
         [InlineData(2, 8, 1, 20, "variant descriptor 8 is outside the table (8)")]
         [InlineData(9, 5, 1, 20, "base descriptor 9 is outside the table (8)")]
         [InlineData(3, 5, 0, 20, "base descriptor 3 draws nothing yet")]                    // allocated, not registered yet
-        [InlineData(2, 5, 1, 65, "tail 65 is outside the fragment array (64)")]
+        [InlineData(2, 5, 1, -1, "negative fragment allocation cursor -1")]
+        [InlineData(2, 5, 1, 9, "the variant would overwrite the base block")]
         public void A_write_that_cannot_be_right_is_refused_and_writes_nothing(int baseId, int variantId, int flagIndex, int tail, string expected)
         {
             var (g, d) = Fixture();

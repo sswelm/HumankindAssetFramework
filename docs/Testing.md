@@ -503,9 +503,9 @@ tests hold two materials, and the real frigate below has two and a split of five
 With `HAF_FLAG_DRILL_NATION_GLB=<file.glb>` (and `HAF_FLAG_DRILL_NATION_PICTURE`, `HAF_FLAG_DRILL_NATION_OUT`) the
 same bake runs on a real Vehicle Lab file and draws the unit with the picture copy in place of its flag, from both
 sides: the picture to look at before a game run. On the run time side `Tests/NationFlagDescriptorsTests.cs` holds the
-arithmetic (`Patches/NationFlagDescriptors.cs`: whose pawn it is by its colours, the variant block, the room for
-its id, the raw snapshot of a base) and `Tests/NationFlagRuntimeTests.cs` (25 tests; the eleven faults planted so
-far each failed one by name) drives the plugin's own code
+arithmetic for owner colours, variant allocation and descriptor snapshots. `Tests/NationFlagRuntimeTests.cs`
+checks that variants preserve the game's temporary pawn entries and that a missing owner snapshot or full renderer
+falls back to the baked flag. It drives the plugin's own code
 (`UniversalInject.NationFlags.cs`) from the pawn hook's call to the descriptor the pawn ends up with, on stand-ins
 that carry the member names the plugin reflects on: a pawn manager with its two tables, an add-on with its fragment
 entries, a pawn entry with its colours. What does not run there, behind two seams: the engine's clock, and the step

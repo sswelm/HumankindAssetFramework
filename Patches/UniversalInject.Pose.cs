@@ -268,7 +268,7 @@ namespace HumankindAssetFramework
                 }
 
                 var e = hooked; if (e != null) errSite = "pose:" + e.resourceName;
-                if (e != null) e.descId = NationBaseDescriptor(ctx.descId);   // learn our unit's descriptor from the correct pawn (a slot re-read when the manager's array is full may carry a nation flag variant's id: its base)
+                if (e != null) e.descId = ctx.descId;                  // learn our unit's descriptor from the correct pawn
                 else if (ctx.descId >= 0)
                 {
                     // plain loop, NOT FirstOrDefault: the lambda captured ctx into a fresh closure allocation for
@@ -418,7 +418,7 @@ namespace HumankindAssetFramework
             {
                 pawnEntries = pawnEntries, idx = idx, entry = entry,
                 skelId = ReadSkelId(entry),
-                descId = ReadDescId(entry),
+                descId = NationBaseDescriptor(pawnManager, ReadDescId(entry)),
                 pawnCount = pawnCount,
             };
             return true;
@@ -569,7 +569,7 @@ namespace HumankindAssetFramework
                         var slot = arr.GetValue(i);
                         int d = -1, s = -1; object animId = null;
                         try { d = Convert.ToInt32(GetMember(slot, "PawnDescriptorId")); s = Convert.ToInt32(GetMember(slot, "SkeletonId")); } catch { }
-                        int dOurs = NationBaseDescriptor(d);   // a pawn wearing its nation's flag variant carries the variant's id: it is this model's all the same
+                        int dOurs = NationBaseDescriptor(knownManagers[m], d);   // a pawn wearing its nation's flag variant carries the variant's id: it is this model's all the same
                         var os = GetMember(slot, "ObjectSpace");
                         bool near = GetMember(os, "Translation") is UnityEngine.Vector3 p && (p - p0).sqrMagnitude <= 9f;
                         bool beyond = i >= cnt;

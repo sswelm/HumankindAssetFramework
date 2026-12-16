@@ -51,7 +51,6 @@ namespace HumankindAssetFramework
             public ModelEntry Entry;
             public WeakReference Addon;            // the definition add-on this descriptor was registered from (the game owns it)
             public int BaseDesc, FlagIndex;
-            public object Collection;              // the collection the flag piece is drawn from: a formation scale swaps it
             public int[] Snapshot; public int SnapshotLength;
             public int CheckedFrame = -1; public bool Ok;
             public float SlowCheckAt;              // the comparison's fallback clock, when the structs cannot be read raw
@@ -66,7 +65,6 @@ namespace HumankindAssetFramework
             public int Id = -1;                    // the id kept for it in the table, from its first write on: a variant dropped and built again takes no second one
             public float RetryAt;                  // when a variant that is none is tried again
             public NationLayer Layer;
-            public object FlagEntry;               // the GPU fragment entry of the picture copy on the nation's layer
             public int Start = -1, Count;          // its own block in the fragment array
         }
 
@@ -90,10 +88,12 @@ namespace HumankindAssetFramework
         static float nationOwnersAt = -10f, nationPicturesAt;
         static object nationPm;                                 // the pawn manager whose tables hold the variants
         static int nationZoneStart = -1, nationZoneNext;        // the variants' descriptor ids
+        static int nationFragmentStart, nationFragmentNext;     // the variants' fragment blocks
         static bool nationOff;                                  // the session's tables left no room: stop, loudly, once
         static Array nationDescs, nationFrags;                  // the manager's two tables as NationArrays last read them: read again at every use, the game replaces them when they grow
         [ProcessLived("scratch for one comparison of a base descriptor; nothing is read from it later")] static int[] nationScratch;
-        static FieldInfo nfDescs, nfFrags, nfTail, nfRegistered, nfDirty; static Type nfFor;
+        static FieldInfo nfDescs, nfFrags, nfTail, nfRegistered, nfTemporaryDescs, nfTemporaryFrags, nfDirty;
+        static Type nfFor;
 
         const float NationRetrySeconds = 10f;   // a nation without a picture is looked for again: the editor can copy one in while the game runs
 
@@ -147,7 +147,7 @@ namespace HumankindAssetFramework
         static void ApplyNationFlag(object pawnManager, PawnCtx ctx, ModelEntry e)
         {
             if (!e.nationFlagReady || nationOff || ctx.descId < 0) return;
-            ApplyNationFlag(pawnManager, ctx.entry, NationBaseDescriptor(ctx.descId), e);
+            ApplyNationFlag(pawnManager, ctx.entry, ctx.descId, e);
         }
 
         /// <summary>`entry`: the boxed pawn entry the hook is working on; `descId`: the descriptor the game gave it.</summary>
@@ -192,21 +192,27 @@ namespace HumankindAssetFramework
         }
 
         /// <summary>The descriptor a live slot draws with, as the rest of the plugin knows it: a variant reads as its base.</summary>
-        internal static int NationBaseDescriptor(int desc) => nationVariantBase.TryGetValue(desc, out int b) ? b : desc;
+        internal static int NationBaseDescriptor(object manager, int desc) =>
+            ReferenceEquals(manager, nationPm) && desc >= nationZoneStart && nationVariantBase.TryGetValue(desc, out int b) ? b : desc;
 
         // ---------------------------------------------------------------- the manager's tables
 
         static bool NationFields(object pm)
         {
             var t = pm.GetType();
-            if (t == nfFor) return nfDescs != null && nfFrags != null && nfTail != null && nfRegistered != null;
-            nfFor = t;
-            nfDescs = AccessTools.Field(t, "gpuPawnDescriptorEntries");
-            nfFrags = AccessTools.Field(t, "gpuPawnDescriptorFragmentEntries");
-            nfTail = AccessTools.Field(t, "persistentFragmentEntryCount");
-            nfRegistered = AccessTools.Field(t, "persistentPawnDefinitionCount");
-            nfDirty = AccessTools.Field(t, "descriptorBufferDirty");
-            return nfDescs != null && nfFrags != null && nfTail != null && nfRegistered != null;
+            if (t != nfFor)
+            {
+                nfFor = t;
+                nfDescs = AccessTools.Field(t, "gpuPawnDescriptorEntries");
+                nfFrags = AccessTools.Field(t, "gpuPawnDescriptorFragmentEntries");
+                nfTail = AccessTools.Field(t, "persistentFragmentEntryCount");
+                nfRegistered = AccessTools.Field(t, "persistentPawnDefinitionCount");
+                nfTemporaryDescs = AccessTools.Field(t, "temporaryPawnDefinitionCount");
+                nfTemporaryFrags = AccessTools.Field(t, "temporaryFragmentEntryCount");
+                nfDirty = AccessTools.Field(t, "descriptorBufferDirty");
+            }
+            return nfDescs != null && nfFrags != null && nfTail != null && nfRegistered != null &&
+                   nfTemporaryDescs != null && nfTemporaryFrags != null && nfDirty != null;
         }
 
         // NEVER kept from one call to the next: a definition registered between two pawns of the same frame can make
@@ -237,7 +243,7 @@ namespace HumankindAssetFramework
             bool gone = nationPm == null || (nationPm is UnityEngine.Object dead && !dead);
             if (!gone)
             {
-                var held = nfDescs?.GetValue(nationPm) as Array;
+                var held = AccessTools.Field(nationPm.GetType(), "gpuPawnDescriptorEntries")?.GetValue(nationPm) as Array;
                 gone = held == null || held.Length <= nationZoneStart;
             }
             if (!gone)
@@ -246,6 +252,24 @@ namespace HumankindAssetFramework
                 return false;
             }
             ForgetNationVariants("a new pawn manager replaced the one that held them");
+            return false;
+        }
+
+        // RegisterTemporaryPawnDefinition writes after the persistent entries in both tables. Moving the
+        // game's fragment tail would overwrite temporary fragments already referenced by this frame's pawns.
+        static bool CheckNationRoom(object pm)
+        {
+            int descriptors = (int)nfRegistered.GetValue(pm) + (int)nfTemporaryDescs.GetValue(pm);
+            int fragments = (int)nfTail.GetValue(pm) + (int)nfTemporaryFrags.GetValue(pm);
+            if (nationZoneStart < 0)
+            {
+                nationZoneStart = nationZoneNext = NationFlagDescriptors.ZoneStart(descriptors);
+                nationFragmentStart = nationFragmentNext = NationFlagDescriptors.ZoneStart(fragments);
+                nationPm = pm;
+                return true;
+            }
+            if (descriptors < nationZoneStart && fragments < nationFragmentStart) return true;
+            NationOff($"the game used {descriptors} descriptor slots and {fragments} fragment slots, reaching the flag variants ({nationZoneStart} and {nationFragmentStart})");
             return false;
         }
 
@@ -284,10 +308,8 @@ namespace HumankindAssetFramework
                 }
                 nationBases[baseDesc] = b;
             }
-            // 3. room for the descriptor
-            int registered = Convert.ToInt32(nfRegistered.GetValue(pm));
-            if (nationZoneStart < 0) { nationZoneStart = NationFlagDescriptors.ZoneStart(registered); nationZoneNext = nationZoneStart; nationPm = pm; }
-            if (registered >= nationZoneStart) { NationOff($"the game registered {registered} pawn definitions, into the room kept for the flag variants ({nationZoneStart})"); return NoNationVariant(key, v, b, nation); }
+            // 3. room for the descriptor and fragments
+            if (nationOff || !CheckNationRoom(pm)) return NoNationVariant(key, v, b, nation);
             if (v == null) { v = new NationVariant(); nationVariants[key] = v; }
             v.Base = b; v.Nation = nation; v.Layer = layer;
             int id = v.Id >= 0 ? v.Id : nationZoneNext;
@@ -296,7 +318,7 @@ namespace HumankindAssetFramework
             // 4. the picture copy as a fragment on the nation's layer, and the block. The id becomes the pawns' only
             // once its descriptor is written: until then (and if the write throws) they keep the base.
             v.Desc = -1;
-            if (!WriteNationVariant(pm, v, id, rebuildEntry: true, out string why))
+            if (!WriteNationVariant(pm, v, id, out string why))
             {
                 if (nationLogged.Add("write:" + e.resourceName + ":" + nation + ":" + why))
                     Plugin.Log.LogWarning($"[NationFlag] {e.resourceName}: no flag of {nation} on descriptor {baseDesc} - {why}");
@@ -326,9 +348,8 @@ namespace HumankindAssetFramework
             return null;
         }
 
-        /// <summary>Writes (or rewrites) descriptor `id` as one variant of the base as it is now. `rebuildEntry`:
-        /// encode the picture copy again - on the first write, and when the base's collection has been swapped.</summary>
-        static bool WriteNationVariant(object pm, NationVariant v, int id, bool rebuildEntry, out string why)
+        /// <summary>Writes a variant from the current base and encodes the picture against the current collection and layer.</summary>
+        static bool WriteNationVariant(object pm, NationVariant v, int id, out string why)
         {
             why = null;
             var b = v.Base;
@@ -351,18 +372,13 @@ namespace HumankindAssetFramework
             if (liveEnc == 0 || liveEnc != addonEnc) { why = "the flag piece is not what the descriptor draws at its place"; return false; }
 
             object coll = CachedField(fragType, "meshCollection")?.GetValue(baseFrag) ?? GetMember(addon, "Skeleton");
-            if (rebuildEntry || v.FlagEntry == null || !ReferenceEquals(coll, b.Collection))
-            {
-                var entry = EncodeNationPicture(addon, b, v.Layer, fragType, baseFrag, coll, feType, out why);
-                if (entry == null) return false;
-                v.FlagEntry = entry; b.Collection = coll;
-            }
-            int tail = Convert.ToInt32(nfTail.GetValue(pm));
+            var entry = EncodeNationPicture(addon, b, v.Layer, fragType, baseFrag, coll, feType, out why);
+            if (entry == null) return false;
             var gfrags = nationFrags;
-            if (!NationFlagDescriptors.WriteVariant(ref gfrags, nationDescs, b.BaseDesc, id, b.FlagIndex, v.FlagEntry, tail, v.Start, v.Count, out var o, out why)) return false;
+            if (!NationFlagDescriptors.WriteVariant(ref gfrags, nationDescs, b.BaseDesc, id, b.FlagIndex, entry, nationFragmentNext, v.Start, v.Count, out var o, out why)) return false;
             if (o.Grown) { nfFrags.SetValue(pm, gfrags); nationFrags = gfrags; }
-            if (o.NewTail != tail) nfTail.SetValue(pm, o.NewTail);
-            nfDirty?.SetValue(pm, true);
+            nationFragmentNext = o.NextFree;
+            nfDirty.SetValue(pm, true);
             v.Start = o.Start; v.Count = o.Count;
             return true;
         }
@@ -382,6 +398,15 @@ namespace HumankindAssetFramework
             string boneName = CachedField(fragType, "boneName")?.GetValue(baseFrag) as string ?? "";
             var item = ctor5.Invoke(new object[] { 0, coll, picture, layer.Layer, boneName });
             var renderer = GetMember(animMgr, "FxComponentRenderer");
+            if (renderer == null) { why = "the animation renderer is not ready"; return null; }
+            if (!Equals(GetMember(layer.Layer, "Loaded"), true) &&
+                GetMember(renderer, "fxOutputLayers") is Array outputLayers &&
+                CachedField(renderer.GetType(), "GIRRenderMaxLayerCount")?.GetValue(null) is int layerLimit &&
+                outputLayers.Length >= layerLimit)
+            {
+                why = $"the renderer already uses its {layerLimit} output layers";
+                return null;
+            }
             var mcm = GetMember(animMgr, "FxComponentMeshContentManager");
             var layerObj = GetMember(animMgr, "FXMeshLayerIndex");
             int meshLayer = layerObj is int li ? li : Convert.ToInt32(layerObj ?? 0);
@@ -419,7 +444,7 @@ namespace HumankindAssetFramework
         /// <summary>Once a frame per base descriptor in use: are the variants still a copy of it?</summary>
         static bool SyncNationBase(object pm, NationBase b)
         {
-            if (!NationArrays(pm) || !NationTablesStand(pm)) return false;
+            if (!NationArrays(pm) || !NationTablesStand(pm) || !CheckNationRoom(pm)) return false;
             if (b.Addon.Target == null) { DropNationBase(b, "the unit's definition was unloaded"); return false; }
             bool changed;
             if (b.SnapshotLength >= 0 && NationFlagDescriptors.TrySnapshot(nationDescs, b.BaseDesc, nationFrags, ref nationScratch, out int n))
@@ -438,7 +463,7 @@ namespace HumankindAssetFramework
             try
             {
                 foreach (var v in b.Variants)
-                    if (v.Desc >= 0 && !WriteNationVariant(pm, v, v.Desc, rebuildEntry: true, out why)) break;   // encoded again each time: the entry holds the layer's index and the mesh's place, and a change to the base is rare
+                    if (v.Desc >= 0 && !WriteNationVariant(pm, v, v.Desc, out why)) break;
             }
             catch (Exception ex) { why = "it failed: " + ex.Message; }
             if (why != null)
@@ -459,7 +484,7 @@ namespace HumankindAssetFramework
             foreach (var v in b.Variants)
             {
                 if (v.Desc >= 0) nationVariantBase.Remove(v.Desc);
-                v.Desc = -1; v.Start = -1; v.Count = 0; v.FlagEntry = null; v.RetryAt = NationClock() + 1f;
+                v.Desc = -1; v.RetryAt = NationClock() + 1f;
             }
             b.Variants.Clear();
             nationBases.Remove(b.BaseDesc);
@@ -470,6 +495,7 @@ namespace HumankindAssetFramework
         {
             if (nationOff) return;
             nationOff = true;
+            nationVariantBase.Clear();
             Plugin.Log.LogError($"[NationFlag] switched off for this session: {why}. Every unit shows its baked flag.");
         }
 
@@ -499,6 +525,7 @@ namespace HumankindAssetFramework
 
         static UnityEngine.Texture2D LoadNationPicture(string path, string nation)
         {
+            UnityEngine.Texture2D candidate = null;
             try
             {
                 var info = new FileInfo(path);
@@ -514,30 +541,30 @@ namespace HumankindAssetFramework
                     return kept ? have.Texture : null;
                 }
                 // into a texture of its own first: a file that cannot be decoded must not spoil the picture already shown
-                var t = new UnityEngine.Texture2D(2, 2, UnityEngine.TextureFormat.RGBA32, true) { name = "HAF_NationFlag_" + nation, wrapMode = UnityEngine.TextureWrapMode.Clamp };
                 byte[] bytes = File.ReadAllBytes(path);
-                if (!UnityEngine.ImageConversion.LoadImage(t, bytes))
+                candidate = new UnityEngine.Texture2D(2, 2, UnityEngine.TextureFormat.RGBA32, true) { name = "HAF_NationFlag_" + nation };
+                if (!UnityEngine.ImageConversion.LoadImage(candidate, bytes))
                 {
-                    UnityEngine.Object.Destroy(t);
                     if (nationLogged.Add("badpng:" + path)) Plugin.Log.LogWarning($"[NationFlag] {path} is not a picture the game can read - that nation's units keep {(kept ? "the picture read before" : "the baked flag")}");
                     nationPictures[path] = new NationPicture { Texture = kept ? have.Texture : null, Stamp = info.LastWriteTimeUtc, Size = info.Length, Unreadable = true };
                     return kept ? have.Texture : null;
                 }
-                if (kept)
-                {
-                    // a picture replaced on disk goes into the SAME texture object: the materials keep their binding
-                    UnityEngine.Object.Destroy(t);
-                    t = have.Texture;
-                    UnityEngine.ImageConversion.LoadImage(t, bytes);
-                }
-                t.wrapMode = UnityEngine.TextureWrapMode.Clamp;
-                nationPictures[path] = new NationPicture { Texture = t, Stamp = info.LastWriteTimeUtc, Size = info.Length };
-                return t;
+                // Refresh the existing texture so the materials keep their binding.
+                var texture = kept ? have.Texture : candidate;
+                if (kept && !UnityEngine.ImageConversion.LoadImage(texture, bytes)) return texture;
+                texture.wrapMode = UnityEngine.TextureWrapMode.Clamp;
+                nationPictures[path] = new NationPicture { Texture = texture, Stamp = info.LastWriteTimeUtc, Size = info.Length };
+                if (!kept) candidate = null; // the cache owns it now
+                return texture;
             }
             catch (Exception ex)
             {
                 if (nationLogged.Add("readpng:" + path)) Plugin.Log.LogWarning($"[NationFlag] {path} could not be read ({ex.Message}) - that nation's units keep the baked flag");
                 return null;
+            }
+            finally
+            {
+                if (candidate) UnityEngine.Object.Destroy(candidate);
             }
         }
 
@@ -569,13 +596,17 @@ namespace HumankindAssetFramework
                 var game = snaps == null ? null : AccessTools.Field(snaps, "GameSnapshot")?.GetValue(null);
                 var data = game == null ? null : GetMember(game, "PresentationData");
                 var infos = data == null ? null : GetMember(data, "EmpireInfo") as Array;
-                if (infos == null) return;   // no game running: the table stays as it was
+                if (infos == null) { SetNationOwners(null); return; }
                 var owners = new List<NationFlagDescriptors.Owner>(infos.Length);
                 foreach (var info in infos)
                 {
                     if (info == null) continue;
                     if (!(GetMember(info, "PrimaryColor") is UnityEngine.Color c1) || !(GetMember(info, "SecondaryColor") is UnityEngine.Color c2) || !(GetMember(info, "TertiaryColor") is UnityEngine.Color c3))
-                    { Plugin.LogOnceWarning("nationflag:colours", "[NationFlag] an empire's colours could not be read (game update?) - no nation flags"); return; }
+                    {
+                        SetNationOwners(null);
+                        Plugin.LogOnceWarning("nationflag:colours", "[NationFlag] an empire's colours could not be read (game update?) - no nation flags");
+                        return;
+                    }
                     owners.Add(new NationFlagDescriptors.Owner
                     {
                         Primary = PackOwnerColour(c1), Secondary = PackOwnerColour(c2), Third = PackOwnerColour(c3),
@@ -584,35 +615,44 @@ namespace HumankindAssetFramework
                 }
                 SetNationOwners(owners);
             }
-            catch (Exception ex) { Plugin.LogOnceWarning("nationflag:owners", "[NationFlag] the empires could not be read (logged once): " + ex.Message); }
+            catch (Exception ex)
+            {
+                SetNationOwners(null);
+                Plugin.LogOnceWarning("nationflag:owners", "[NationFlag] the empires could not be read (logged once): " + ex.Message);
+            }
         }
 
         /// <summary>The empires as read from the game: whose colours are whose, and a number for each nation.</summary>
         internal static void SetNationOwners(IList<NationFlagDescriptors.Owner> owners)
         {
+            if (owners == null)
             {
-                // Only the game's nations are nations here. Every other faction (the independent peoples, which all
-                // wear one colour set) is "none": together they are one row, not a collision among themselves - but
-                // a nation on the SAME colours as one of them still names nobody, since the pawns cannot be told apart.
-                var known = new List<NationFlagDescriptors.Owner>(owners.Count);
-                foreach (var o in owners)
-                    known.Add(new NationFlagDescriptors.Owner { Primary = o.Primary, Secondary = o.Secondary, Third = o.Third, Nation = NationFlagRules.IsNationId(o.Nation) ? o.Nation : "" });
-                var table = NationFlagDescriptors.BuildOwners(known);
-                if (table.SameAs(nationOwners)) return;
-                var rows = new int[table.Count];
-                for (int i = 0; i < rows.Length; i++)
-                {
-                    string nation = table.NationAt(i);
-                    if (string.IsNullOrEmpty(nation) || !NationFlagRules.IsNationId(nation)) { rows[i] = -1; continue; }
-                    if (!nationNumbers.TryGetValue(nation, out int number)) { number = nationNumbers.Count; nationNumbers[nation] = number; }
-                    rows[i] = number;
-                }
-                nationOfRow = rows; nationOwners = table;   // rows first: a row past the old array reads as none
-                foreach (string shared in table.Shared)
-                    if (!string.IsNullOrEmpty(shared) && nationLogged.Add("shared:" + shared))
-                        Plugin.Log.LogWarning($"[NationFlag] {shared} shares all three of its colours with another empire (of another nation, or of none) - the units of both keep the baked flag");
-                Plugin.Diag($"[NationFlag] owners: {table.Count} colour set(s), nations [{string.Join(", ", Enumerable.Range(0, table.Count).Select(i => table.NationAt(i) ?? "(shared)"))}]");
+                nationOwners = null;
+                nationOfRow = Array.Empty<int>();
+                return;
             }
+
+            // Only the game's nations are nations here. Every other faction (the independent peoples, which all
+            // wear one colour set) is "none": together they are one row, not a collision among themselves - but
+            // a nation on the SAME colours as one of them still names nobody, since the pawns cannot be told apart.
+            var known = new List<NationFlagDescriptors.Owner>(owners.Count);
+            foreach (var o in owners)
+                known.Add(new NationFlagDescriptors.Owner { Primary = o.Primary, Secondary = o.Secondary, Third = o.Third, Nation = NationFlagRules.IsNationId(o.Nation) ? o.Nation : "" });
+            var table = NationFlagDescriptors.BuildOwners(known);
+            if (table.SameAs(nationOwners)) return;
+            var rows = new int[table.Count];
+            for (int i = 0; i < rows.Length; i++)
+            {
+                string nation = table.NationAt(i);
+                if (string.IsNullOrEmpty(nation) || !NationFlagRules.IsNationId(nation)) { rows[i] = -1; continue; }
+                if (!nationNumbers.TryGetValue(nation, out int number)) { number = nationNumbers.Count; nationNumbers[nation] = number; }
+                rows[i] = number;
+            }
+            nationOfRow = rows; nationOwners = table;   // rows first: a row past the old array reads as none
+            foreach (string shared in table.Shared)
+                if (!string.IsNullOrEmpty(shared) && nationLogged.Add("shared:" + shared))
+                    Plugin.Log.LogWarning($"[NationFlag] {shared} shares all three of its colours with another empire (of another nation, or of none) - the units of both keep the baked flag");
+            Plugin.Diag($"[NationFlag] owners: {table.Count} colour set(s), nations [{string.Join(", ", Enumerable.Range(0, table.Count).Select(i => table.NationAt(i) ?? "(shared)"))}]");
         }
 
         /// <summary>The game's PawnEntry.EncodeColorUint, through the same Color -> Color32 conversion.</summary>
@@ -628,7 +668,7 @@ namespace HumankindAssetFramework
         {
             if (nationVariants.Count > 0 || nationBases.Count > 0) Plugin.Diag($"[NationFlag] {nationVariants.Count} variant(s) forgotten: {why}");
             nationVariants.Clear(); nationBases.Clear(); nationVariantBase.Clear();
-            nationZoneStart = -1; nationZoneNext = 0; nationPm = null;
+            nationZoneStart = -1; nationZoneNext = 0; nationFragmentStart = nationFragmentNext = 0; nationPm = null;
             nationDescs = null; nationFrags = null;
         }
 

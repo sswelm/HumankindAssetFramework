@@ -532,7 +532,7 @@ namespace HumankindAssetFramework
                 "UpdateLevelBuild", "UpdateGroundMaterial", "UpdateHexagonSculpting", "mainLevelBuildComponantLayer", "visualAffinityName", "initialVisualAffinityName", "hexagonSculptingDefinitionIndex"),
             // animation / pawn
             new Dep(PawnManager, nameof(PawnManager), "Load", "AddPawnEntry", "gpuPawnDescriptorEntries",
-                "Instance", "gpuPawnDescriptorFragmentEntries", "descriptorBufferDirty", "persistentFragmentEntryCount", "persistentPawnDefinitionCount", "pawnDefinitions", "pawnEntries", "pawnCount"),
+                "Instance", "gpuPawnDescriptorFragmentEntries", "descriptorBufferDirty", "persistentFragmentEntryCount", "persistentPawnDefinitionCount", "temporaryPawnDefinitionCount", "temporaryFragmentEntryCount", "pawnDefinitions", "pawnEntries", "pawnCount"),
             // NATION FLAGS (UniversalInject.NationFlags.cs): whose pawn is it. The owner colours in a pawn entry are packed from
             // the empire record below; the record's faction name is the nation whose flag the unit shows.
             new Dep(InteropSnapshots, nameof(InteropSnapshots), "GameSnapshot"),
@@ -675,7 +675,7 @@ namespace HumankindAssetFramework
             // (assetContentManagerTexture's AddNullAtlasInfo is on the RUNTIME manager subclass — called null-tolerant off GetType(), not catalogued)
             new Dep(FxAtlas, nameof(FxAtlas), "atlasEntries", "elementData", "outputEntries", "owner"),
             // the yield icon restyle (YieldIconStyle.FindLayer): the registered output layers, searched by name for the feedback layer
-            new Dep(FxComponentRenderer, nameof(FxComponentRenderer), "fxOutputLayers", "GetLayerIndexAddItIFN"),
+            new Dep(FxComponentRenderer, nameof(FxComponentRenderer), "fxOutputLayers", "GetLayerIndexAddItIFN", "GIRRenderMaxLayerCount"),
             // small amounts as icons (YieldIconClusters): the type table it extends, the packed tiles it recodes a copy of,
             // and the two managers the game itself filled that table from
             new Dep(FxComponentFIMS, nameof(FxComponentFIMS), "fimsiEvolverMaterialInfoBuffer", "fimsiEvolverMaterialBufferContent", "contentBuffer", "SetTileEncodedContent", "textureAtlasManager", "fxComponentRenderer"),
