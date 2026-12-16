@@ -1428,22 +1428,17 @@ public class ModelFactoryWindow : EditorWindow
             "Some textures carry alpha that was never meant as transparency - a cut-out (MASK) material whose visible pixels all " +
             "pass its cutoff, a gloss map stored in alpha - and the unit then comes out partly see-through in game. Tick this to " +
             "bake a fully opaque atlas. Leave it off for real transparency (leaf cards, glass). Re-bake to apply."), cur.opaqueAlbedo);
-        cur.empireFlags = EditorGUILayout.Toggle(new GUIContent("Banner in owner's colour",
-            "A part marked BANNER in the Vehicle Lab takes the first colour of the empire that owns the unit, in the game, " +
-            "whether this box is ticked or not. Ticked, the parts marked FLAG take that colour too; clear, they keep their own " +
-            "picture. With 'Nation flag on the Flag part' ticked as well, a nation's picture goes before the colour: the Flag " +
-            "part shows the colour only for a nation without a picture. The bake turns the " +
-            "flag pale in the atlas (its folds and a faint trace of its picture stay) and writes a small mask texture; the " +
-            "preview shows the flag in pink where the game will apply the owner's colour. An animated bake reads the rig's Flag bone; a static " +
-            "bake reads the Flag part from the Vehicle Lab's .glb (Convert grid 0) and gives it an atlas cell of its own. The " +
-            "bake log says what it found, or why nothing is tinted. On an animated bake a flag that shares its texture area " +
-            "with other parts cannot be tinted alone, and the Flag role strikes its parts while the unit moves, so the colour " +
-            "shows on a unit at rest unless the Vehicle Lab's Fold mode (angle 0) keeps the flag up. A static bake has no rig: " +
-            "its flag is always up. Re-bake to apply."), cur.empireFlags);
+        cur.empireFlags = EditorGUILayout.Toggle(new GUIContent(EmpireFlagBake.FlagTintLabel,
+            "Tick to tint parts marked Flag in the Vehicle Lab with the owning empire's first colour. Clear to keep their " +
+            "original texture. On static bakes, if Nation flag on the Flag part supplies a picture in the game, that " +
+            "picture takes precedence in either case. Parts marked Banner use the owner's colour in both settings. " +
+            "The Factory preview shows tintable areas in pink. Shared atlas texels can prevent tinting on animated " +
+            "bakes. Static tinting uses the Vehicle Lab's .glb with Convert grid 0. Re-bake to apply."), cur.empireFlags);
         cur.nationFlags = EditorGUILayout.Toggle(new GUIContent("Nation flag on the Flag part",
             "Tick this and a unit of this model shows the flag of the nation that owns it, in the game: the picture set for " +
-            "that nation in Tools > HAF > Nation Flags. A nation without a picture leaves the flag as the bake made it - its " +
-            "own picture, or the owner's colour when the box above is ticked. Static bakes only: the bake reads the part " +
+            "that nation in Tools > HAF > Nation Flags. If the game cannot show a nation's picture, the Flag part uses " +
+            "the owner's colour when " + EmpireFlagBake.FlagTintLabel + " is ticked, or its original texture when clear. " +
+            "Static bakes only. The bake reads the part " +
             "marked Flag from the Vehicle Lab's .glb (Convert grid 0, Height-based UVs off), ships it as a draw piece of its own and a second " +
             "time mapped for a flag picture. The picture follows the part's own texture mapping; a part with none (a flat " +
             "colour) gets the picture upright across its longest side. It costs one more draw piece per unit. A part " +

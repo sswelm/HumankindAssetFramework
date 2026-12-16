@@ -101,14 +101,13 @@ can do; it is not an ordered tutorial. Start with [Getting started](Getting-Star
   skinned mesh's UVs are remapped per-submesh then merged to one draw. A **Material mode** (Auto/Single/Multi) control
   forces or skips it. Near-black UV dead-zones are filled neutral so unused regions don't render black; tick **Keep black**
   for a genuinely dark material (rubber tyre, glossy canopy) so it isn't lightened.
-  **Banner in owner's colour** (animated and static bakes; seen in the game on a static bake, 2026-12-15): the parts marked Flag in the Vehicle Lab
-  are baked pale with a mask texture, and the game multiplies them by the owning empire's first colour, so one ship
-  model flies every empire's colour. A part marked **Banner** takes the owner's colour without the box, so a flag can
-  keep its own picture beside it ([Factory Manual](Factory-Manual.md)).
+  **Tint Flag in owner's colour** (animated and static bakes, seen in the game on a static bake on 2026-12-15) bakes
+  parts marked **Flag** pale with a mask texture. The game multiplies the masked areas by the owning empire's first
+  colour. Parts marked **Banner** use the owner's colour in either setting ([Factory Manual](Factory-Manual.md)).
   **A nation's own flag on the Flag part** (static bakes; built 2026-12-16, **not yet seen in the game**): tick the
   Model Factory's **Nation flag on the Flag part** and a unit of that model shows the flag of the nation that owns it -
-  the picture set for that nation in the editor's Nation Flags window, kept in the pack. A nation without a picture
-  leaves the flag as the bake made it; a Banner part is never given a nation's flag
+  the picture set for that nation in the editor's Nation Flags window, kept in the pack. If the game cannot show the
+  picture, the Flag part uses its baked appearance. The nation picture applies only to the Flag part
   ([Factory Manual](Factory-Manual.md), [Editor Tools](Editor-Tools.md#nation-flags--tools--haf--nation-flags)).
 - **Heavy or single-sided/CAD meshes, handled.** A built-in **vertex reducer** (Blender quadric decimation, per-object
   so thin parts survive) shrinks oversized models to fit the engine's shared mesh buffer. A **winding fix** rewinds
