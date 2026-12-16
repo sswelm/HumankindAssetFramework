@@ -1,7 +1,7 @@
 // EmpireFlagGlb.cs - the flag of a STATIC bake, marked in the model file before the converter sees it. No Unity
 // (UniversalBaker calls these; Tests/EmpireFlagGlbTests.cs locks them).
 //
-// WHY (2026-12-15). "Flags in the owner's colour" found its flag by the rig's Flag bone, and a static bake has no rig:
+// WHY (2026-12-15). Flag tint used to find its flag by the rig's Flag bone, and a static bake has no rig:
 // the converter evaluates the Vehicle Lab's GLB at its bind pose and writes plain geometry, grouped by material. The
 // user's sailing ships - the models that carry the flags - are static bakes, so the box did nothing on them (seen in the
 // game on the SailFrigate: registry flag mask 0,0,0,0, the flag grey).

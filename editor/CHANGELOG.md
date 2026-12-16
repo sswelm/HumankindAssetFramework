@@ -5,6 +5,9 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Model Factory: "Flags in the owner's colour" is now named "Tint Flag in owner's colour"** (2026-12-16).
+  The checkbox controls Flag tint. Banner parts use the owner's colour in either setting. On static bakes,
+  an available nation picture takes precedence when enabled.
 - **Model Factory: "Nation flag on the Flag part"** (2026-12-16, static bakes). Tick it and a unit of that model
   shows the flag of the nation that owns it, in the game: the picture set for that nation in the Nation Flags window.
   The bake ships the part marked Flag in the Vehicle Lab (a `.glb`, Convert grid 0, Height-based UVs off) as a draw

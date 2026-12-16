@@ -5,6 +5,8 @@ using UnityEngine;
 // Bake the atlas and mask together after resizing, while the atlas is still writable.
 internal static class EmpireFlagBake
 {
+    internal const string FlagTintLabel = "Tint Flag in owner's colour";
+
     sealed class Faces
     {
         internal float[] uv;
@@ -18,8 +20,8 @@ internal static class EmpireFlagBake
     const int CellGutter = 1;
 
     /// <summary>
-    /// The animated bake: the faces skinned to a Banner bone, always, and those skinned to a Flag bone when `flags` (the
-    /// Factory's "Flags in the owner's colour"). A rig with neither asked for costs a look at its bone names and nothing more.
+    /// The animated bake covers faces skinned to a Banner bone and includes the Flag bone when Flag tint is enabled.
+    /// A rig with neither asked for costs a look at its bone names and nothing more.
     /// </summary>
     internal static Texture2D Apply(GameObject root, Texture2D atlas, string name, bool flags)
     {
@@ -76,7 +78,7 @@ internal static class EmpireFlagBake
         if (flagOnly == 0 || masked == 0)
         {
             string hint = shared > 0 && withFlags != null && FlagTintFreesSharedTexels(coverage, withFlags(w, h))
-                ? " Ticking 'Flags in the owner's colour' makes the shared Flag and Banner region eligible for tint."
+                ? $" Ticking \"{FlagTintLabel}\" makes the shared Flag and Banner region eligible for tint."
                 : "";
             Debug.LogWarning($"{log}: no exclusive flag region at the {mw}x{mh} mask resolution " +
                              $"({shared} shared atlas texel(s)). The atlas keeps its original colours. " +

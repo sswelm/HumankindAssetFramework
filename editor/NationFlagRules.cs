@@ -1,7 +1,7 @@
 // NationFlagRules.cs (HAF editor) - the rules of the Nation Flags window (Tools > HAF > Nation Flags, 2026-12-16).
 //
-// WHY. A unit's flag takes its owner's colour (the Factory's "Flags in the owner's colour", the Vehicle Lab's Banner
-// role). The user's next step (2026-12-15: "the flag should project the countries flag when configured or keep it
+// WHY. A unit's Banner takes its owner's colour. The Factory's Flag tint setting applies the same colour to its Flag.
+// The user's next step (2026-12-15: "the flag should project the countries flag when configured or keep it
 // unchanged ... we would need a separate dialog to configure every nation flag") is a flag PICTURE per nation: the
 // Dutch tricolour on a ship of the Dutch. This file and NationFlagStore.cs are that dialog's half: which nations
 // there are, where a nation's picture is kept, how large it may be. The pictures reach the game through the bake

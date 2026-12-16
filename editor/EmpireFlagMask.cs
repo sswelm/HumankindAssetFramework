@@ -22,7 +22,7 @@ public static class EmpireFlagMask
 
     /// <summary>The Banner bone the rig makes for the parts marked Banner (2026-12-15), a child of the Flag bone: "Banner", or
     /// "b012_Banner" after the rig is converted. A banner is a flag to the rig; the bake tells the two apart by this bone:
-    /// a banner ALWAYS takes the owner's first colour, a flag only under the Factory's "Flags in the owner's colour".</summary>
+    /// a Banner is always eligible for the owner's first colour. A Flag is eligible when Flag tint is enabled.</summary>
     public static bool IsBannerBone(string name)
     {
         if (name == "Banner") return true;

@@ -10,6 +10,11 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **The Model Factory's "Flags in the owner's colour" box is now "Tint Flag in owner's colour" (2026-12-16).**
+  The checkbox sets the tint for parts marked Flag. Parts marked Banner use the owner's colour in either setting.
+  A nation picture takes precedence on static bakes when the game can display it. Saved settings still use
+  `empireFlags`. Older entries below use the previous name.
+
 - **A unit shows the flag of the nation that owns it (2026-12-16, user: "now start on the runtime nation flag";
   built and drilled, NOT yet seen in the game).** The last piece of the user's design of 2026-12-15 ("the Banner
   should always display the primary country colour while the flag should project the country's flag when

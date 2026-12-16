@@ -6,7 +6,7 @@ using System.Reflection;
 using UnityEditor;
 using UnityEngine;
 
-// The Unity side of "Flags in the owner's colour" (editor/EmpireFlagBake.Apply) run in a real Unity editor: skinned
+// The flag tint bake (editor/EmpireFlagBake.Apply) run in a real Unity editor: skinned
 // meshes with bone weights, a readable atlas, the mask texture, its asset and its read-back.
 // The static extraction selection also runs through UniversalBaker.Build with SDK stand-ins.
 // The STATIC bake's step too (EmpireFlagBake.ApplyCells): material albedos packed by Unity's own packer, as the static
@@ -84,7 +84,7 @@ public static class FlagTintBakeDrill
     static void CheckAnimatedSharedBanner(float[] hullUv, float[] clothUv)
     {
         const string prefix = "[Factory] drill-banner-overlap ";
-        const string hint = "Ticking 'Flags in the owner's colour'";
+        const string hint = "Ticking \"Tint Flag in owner's colour\"";
         string warning = null;
         void Capture(string message, string stack, LogType type)
         {
