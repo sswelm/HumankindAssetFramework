@@ -139,6 +139,8 @@ public static class NationFlagRules
     {
         if (fileName == null || !fileName.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) return null;
         string id = fileName.Substring(0, fileName.Length - 4);
+        if (!id.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase)) return null;
+        id = Prefix + id.Substring(Prefix.Length);
         return IsNationId(id) ? id : null;
     }
 
@@ -148,7 +150,7 @@ public static class NationFlagRules
     /// </summary>
     public static List<string> Nations(IEnumerable<string> found)
     {
-        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var all = new List<string>();
         foreach (string id in BuiltIn) if (seen.Add(id)) all.Add(id);
         if (found != null) foreach (string id in found) if (IsNationId(id) && seen.Add(id)) all.Add(id);

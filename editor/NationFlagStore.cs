@@ -1,5 +1,4 @@
-// NationFlagStore.cs (HAF editor) - the files of the Nation Flags window: one PNG per nation in a folder (see
-// NationFlagRules.cs for why the folder is the whole store). System.IO only, so the tests run it on real folders.
+// NationFlagStore.cs (HAF editor) - the files of the Nation Flags window: one PNG per nation in a folder.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -13,42 +12,86 @@ public static class NationFlagStore
         public DateTime WrittenUtc;
     }
 
-    /// <summary>
-    /// The flags in `folder` by nation id, and into `strangers` the names of the files that are no nation's flag
-    /// (another extension, a name that is no nation's id, a file of no bytes): the window shows them rather than hide
-    /// what lies there. Unity's own .meta files are no strangers. A folder that does not exist holds nothing.
-    /// </summary>
+    /// <summary>Reads the flags and reports stray files, excluding Unity's .meta files.</summary>
     public static Dictionary<string, Entry> Read(string folder, List<string> strangers = null)
     {
-        // Letter case aside: Windows holds ONE file for HOLLAND.png and Holland.png, so the two spellings are one nation's
-        // flag here too. (Were they two keys, a copy to the game would write the one and then remove the other - the same file.)
+        var flags = Scan(folder, strangers, requireUnique: false);
+        var empty = new List<string>();
+        foreach (var flag in flags)
+            if (flag.Value.Bytes == 0) empty.Add(flag.Key);
+        foreach (string id in empty) flags.Remove(id);
+        return flags;
+    }
+
+    static string[] Files(string folder)
+    {
+        if (string.IsNullOrEmpty(folder)) return Array.Empty<string>();
+        FileAttributes attributes;
+        try { attributes = File.GetAttributes(folder); }
+        catch (FileNotFoundException) { return Array.Empty<string>(); }
+        catch (DirectoryNotFoundException) { return Array.Empty<string>(); }
+
+        // Directory.Exists also returns false for an inaccessible directory or an ordinary file at this path.
+        if ((attributes & FileAttributes.Directory) == 0)
+            throw new IOException("Expected a flags folder at " + folder);
+        return Directory.GetFiles(folder);
+    }
+
+    static Dictionary<string, Entry> Scan(string folder, List<string> strangers, bool requireUnique)
+    {
         var flags = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
-        if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) return flags;
-        var names = new List<string>();
-        foreach (string path in Directory.GetFiles(folder)) names.Add(System.IO.Path.GetFileName(path));
-        names.Sort(StringComparer.Ordinal);
-        foreach (string name in names)
+        var paths = Files(folder);
+        Array.Sort(paths, StringComparer.Ordinal);
+        foreach (string path in paths)
         {
+            string name = System.IO.Path.GetFileName(path);
             if (name.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)) continue;
             string id = NationFlagRules.IdOfFile(name);
-            // where the file system does tell two such names apart, the first stands and the other is a stranger
-            if (id == null || flags.ContainsKey(id)) { strangers?.Add(name); continue; }
-            var info = new FileInfo(System.IO.Path.Combine(folder, name));
-            if (info.Length == 0) { strangers?.Add(name); continue; }   // no picture: a flag of no bytes could not be copied either
-            flags[id] = new Entry { Id = id, Path = info.FullName, Bytes = info.Length, WrittenUtc = info.LastWriteTimeUtc };
+            if (id == null) { strangers?.Add(name); continue; }
+
+            var info = new FileInfo(path);
+            long bytes = info.Length;
+            if (flags.TryGetValue(id, out var existing))
+            {
+                if (requireUnique) throw Duplicate(existing.Path, path);
+                if (existing.Bytes > 0) { strangers?.Add(name); continue; }
+            }
+
+            // Keep the path even for an empty file. Copy can repair an empty destination, and an empty
+            // source must not be interpreted as a request to delete a deployed flag.
+            if (bytes == 0) strangers?.Add(name);
+            flags[id] = new Entry { Id = id, Path = info.FullName, Bytes = bytes, WrittenUtc = info.LastWriteTimeUtc };
         }
         return flags;
     }
 
-    /// <summary>
-    /// Writes a nation's flag into `folder` (made when missing): the bytes go to a file beside the target first and
-    /// take its place in one step, so a write that fails halfway leaves the flag that was there.
-    /// </summary>
+    static IOException Duplicate(string first, string second) =>
+        new IOException("Two flag files have the same nation ID: " + first + " and " + second);
+
+    static string FindTarget(string folder, string id)
+    {
+        string filename = NationFlagRules.FileOf(id);
+        string target = null;
+        foreach (string path in Files(folder))
+        {
+            if (!string.Equals(System.IO.Path.GetFileName(path), filename, StringComparison.OrdinalIgnoreCase)) continue;
+            if (target != null) throw Duplicate(target, path);
+            target = path;
+        }
+        return target;
+    }
+
+    /// <summary>Writes a flag atomically and preserves the spelling and .meta of an existing file.</summary>
     public static void Put(string folder, string id, byte[] png)
     {
+        string target = FindTarget(folder, id) ?? System.IO.Path.Combine(folder, NationFlagRules.FileOf(id));
+        PutAt(target, png);
+    }
+
+    static void PutAt(string target, byte[] png)
+    {
         if (png == null || png.Length == 0) throw new ArgumentException("no picture to write", nameof(png));
-        string target = System.IO.Path.Combine(folder, NationFlagRules.FileOf(id));
-        Directory.CreateDirectory(folder);
+        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(target)));
         string pending = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
@@ -58,85 +101,124 @@ public static class NationFlagStore
         }
         finally
         {
-            Forget(target);
-            try { if (File.Exists(pending)) File.Delete(pending); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            try { File.Delete(pending); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
     }
 
-    // a file this store wrote or deleted is compared afresh: its size and time alone could repeat within one tick of the clock
-    static void Forget(string path)
-    {
-        string full = System.IO.Path.GetFullPath(path);
-        lock (sameCache)
-        {
-            var gone = new List<string>();
-            foreach (string key in sameCache.Keys)
-                if (key.StartsWith(full + "|", StringComparison.OrdinalIgnoreCase) || key.EndsWith("|" + full, StringComparison.OrdinalIgnoreCase)) gone.Add(key);
-            foreach (string key in gone) sameCache.Remove(key);
-        }
-    }
-
-    /// <summary>Takes a nation's flag out of `folder`, with Unity's .meta beside it. False when there was none.</summary>
+    /// <summary>Takes a nation's flag out of the folder, with Unity's .meta beside it.</summary>
     public static bool Remove(string folder, string id)
     {
         if (string.IsNullOrEmpty(folder)) return false;
-        string target = System.IO.Path.Combine(folder, NationFlagRules.FileOf(id));
-        if (!File.Exists(target)) return false;
-        File.Delete(target);
-        Forget(target);
-        if (File.Exists(target + ".meta")) File.Delete(target + ".meta");
+        string target = FindTarget(folder, id);
+        if (target == null) return false;
+        RemoveAt(target);
         return true;
     }
 
-    // What the last comparison of two files found, by their paths, sizes and write times: the window compares both
-    // folders whenever it is looked at again, and two files that have not changed need not be read again.
-    static readonly Dictionary<string, string> sameCache = new Dictionary<string, string>(StringComparer.Ordinal);
+    static void RemoveAt(string target)
+    {
+        File.Delete(target);
+        File.Delete(target + ".meta");
+    }
 
     /// <summary>True when both files exist and hold the same bytes.</summary>
     public static bool Same(string a, string b)
     {
-        var x = new FileInfo(a); var y = new FileInfo(b);
-        if (!x.Exists || !y.Exists) return false;
-        if (x.Length != y.Length) return false;
-        string key = x.FullName + "|" + y.FullName;
-        string state = x.Length + "|" + x.LastWriteTimeUtc.Ticks + "|" + y.LastWriteTimeUtc.Ticks;
-        lock (sameCache)
-            if (sameCache.TryGetValue(key, out string known) && known.StartsWith(state + "|", StringComparison.Ordinal)) return known.EndsWith("|1", StringComparison.Ordinal);
-        byte[] p = File.ReadAllBytes(a), q = File.ReadAllBytes(b);
-        bool same = p.Length == q.Length;
-        for (int i = 0; same && i < p.Length; i++) same = p[i] == q[i];
-        lock (sameCache)
+        try
         {
-            if (sameCache.Count > 4096) sameCache.Clear();
-            sameCache[key] = state + (same ? "|1" : "|0");
+            using (var left = File.OpenRead(a))
+            using (var right = File.OpenRead(b))
+            {
+                if (left.Length != right.Length) return false;
+                var x = new byte[16 * 1024];
+                var y = new byte[x.Length];
+                int count;
+                while ((count = ReadBlock(left, x)) != 0)
+                {
+                    if (ReadBlock(right, y) != count) return false;
+                    for (int i = 0; i < count; i++) if (x[i] != y[i]) return false;
+                }
+                return right.ReadByte() == -1;
+            }
         }
-        return same;
+        catch (FileNotFoundException) { return false; }
+        catch (DirectoryNotFoundException) { return false; }
     }
 
-    /// <summary>
-    /// What a copy of `source` into `copy` would do, by nation id: flags the copy lacks or holds differently
-    /// (`toWrite`) and flags the copy holds that the source no longer has (`toRemove`). The copy's strangers are left alone.
-    /// </summary>
+    static int ReadBlock(Stream stream, byte[] buffer)
+    {
+        int count = 0;
+        while (count < buffer.Length)
+        {
+            int read = stream.Read(buffer, count, buffer.Length - count);
+            if (read == 0) break;
+            count += read;
+        }
+        return count;
+    }
+
+    /// <summary>Reports the nation IDs that a sync of these folders would write or remove.</summary>
     public static void Compare(string source, string copy, List<string> toWrite, List<string> toRemove)
     {
-        var from = Read(source); var to = Read(copy);
-        foreach (var flag in from)
-            if (!to.TryGetValue(flag.Key, out var there) || !Same(flag.Value.Path, there.Path)) toWrite.Add(flag.Key);
-        foreach (var flag in to) if (!from.ContainsKey(flag.Key)) toRemove.Add(flag.Key);
-        toWrite.Sort(StringComparer.Ordinal); toRemove.Sort(StringComparer.Ordinal);
+        var from = ScanSource(source);
+        var to = Scan(copy, null, requireUnique: true);
+        Compare(from, to, toWrite, toRemove);
+        RequireSourceForRemoval(source, toRemove);
     }
 
-    /// <summary>
-    /// Makes `copy` hold the nation flags `source` holds, and none other. Returns how many files it wrote or removed;
-    /// `written` and `removed`, when given, take their nation ids, so the caller can name what a copy deleted.
-    /// </summary>
+    static void RequireSourceForRemoval(string source, List<string> toRemove)
+    {
+        if (toRemove.Count > 0 && !Directory.Exists(source))
+            throw new IOException("Cannot remove deployed flags while the project flags folder is missing: " + source);
+    }
+
+    static Dictionary<string, Entry> ScanSource(string source)
+    {
+        if (string.IsNullOrEmpty(source)) throw new ArgumentException("No project flags folder was supplied.", nameof(source));
+        return Scan(source, null, requireUnique: true);
+    }
+
+    static void Compare(Dictionary<string, Entry> from, Dictionary<string, Entry> to, List<string> toWrite, List<string> toRemove)
+    {
+        foreach (var flag in from)
+        {
+            to.TryGetValue(flag.Key, out var there);
+            if (flag.Value.Bytes == 0)
+            {
+                if (there != null && there.Bytes > 0)
+                    throw new IOException("The project flag is empty: " + flag.Value.Path);
+                continue;
+            }
+
+            if (there == null || !Same(flag.Value.Path, there.Path)) toWrite.Add(flag.Key);
+        }
+        foreach (var flag in to)
+            if (flag.Value.Bytes > 0 && !from.ContainsKey(flag.Key)) toRemove.Add(flag.Key);
+        toWrite.Sort(StringComparer.Ordinal);
+        toRemove.Sort(StringComparer.Ordinal);
+    }
+
+    /// <summary>Brings the deployed flags in step with the project and reports the changes made.</summary>
     public static int Mirror(string source, string copy, List<string> written = null, List<string> removed = null)
     {
-        var toWrite = new List<string>(); var toRemove = new List<string>();
-        Compare(source, copy, toWrite, toRemove);
-        var from = Read(source);
-        foreach (string id in toWrite) { Put(copy, id, File.ReadAllBytes(from[id].Path)); written?.Add(id); }
-        foreach (string id in toRemove) { Remove(copy, id); removed?.Add(id); }
+        var from = ScanSource(source);
+        var to = Scan(copy, null, requireUnique: true);
+        var toWrite = new List<string>();
+        var toRemove = new List<string>();
+        Compare(from, to, toWrite, toRemove);
+        RequireSourceForRemoval(source, toRemove);
+        foreach (string id in toWrite)
+        {
+            string target = to.TryGetValue(id, out var entry) ? entry.Path : System.IO.Path.Combine(copy, NationFlagRules.FileOf(id));
+            PutAt(target, File.ReadAllBytes(from[id].Path));
+            written?.Add(id);
+        }
+        RequireSourceForRemoval(source, toRemove);
+        foreach (string id in toRemove)
+        {
+            RemoveAt(to[id].Path);
+            removed?.Add(id);
+        }
         return toWrite.Count + toRemove.Count;
     }
 }

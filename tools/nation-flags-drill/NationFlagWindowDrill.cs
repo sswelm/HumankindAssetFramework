@@ -343,7 +343,30 @@ public static class NationFlagWindowDrill
                     window.position = new Rect(80, 80, 760, 520);
                     break;
                 case 15:
-                    break;   // one more drawn frame before the picture: it grabs the LAST drawn one
+                {
+                    string deployed = Path.Combine(Game, Dutch + ".png");
+                    string moved = Pack + "-moved";
+                    Directory.Move(Pack, moved);
+                    try
+                    {
+                        Check("a missing project flags folder cannot clear the deployed flags",
+                              !window.CopyToGame() && File.Exists(deployed) && window.GameProblem != null, window.status);
+                    }
+                    finally { Directory.Move(moved, Pack); }
+
+                    var findGame = NationFlagWindow.LiveDirImpl;
+                    try
+                    {
+                        NationFlagWindow.LiveDirImpl = () => throw new IOException("game lookup blocked");
+                        bool ok = window.Assign(Dutch, Source("dutch.png"));
+                        Check("a game lookup failure still reports the completed project write",
+                              ok && SameBytes(Path.Combine(Pack, Dutch + ".png"), Source("dutch.png")) &&
+                              window.status.Contains("flag stored") && window.status.Contains("game lookup blocked"), window.status);
+                    }
+                    finally { NationFlagWindow.LiveDirImpl = findGame; }
+                    window.Reload(rescan: false);
+                    break;
+                }
                 default:
                     if (picture != null) Picture(picture);
                     Check("no error or exception was logged in the whole run", errors.Count == 0, string.Join(" | ", errors));

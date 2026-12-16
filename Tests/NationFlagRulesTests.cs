@@ -88,6 +88,7 @@ namespace HumankindAssetFramework.Tests
         [Theory]
         [InlineData("Civilization_Era4_Holland.png", "Civilization_Era4_Holland")]
         [InlineData("Civilization_Era4_Holland.PNG", "Civilization_Era4_Holland")]
+        [InlineData("civilization_era4_holland.PNG", "Civilization_Era4_holland")]
         [InlineData("Civilization_Era4_Holland.png.meta", null)]
         [InlineData("Civilization_Era4_Holland.jpg", null)]          // the store holds PNGs
         [InlineData("Civilization_Era4_Holland", null)]
@@ -99,7 +100,7 @@ namespace HumankindAssetFramework.Tests
         [Fact]
         public void AProjectsOwnNationsJoinTheList_OnceAndInTheirEra()
         {
-            var all = R.Nations(new[] { "Civilization_Era4_Holland", "Civilization_Era4_Atlantis", "Civilization_Era4_Atlantis", "Civilization_Era9_Future", "not a nation", null, "Civilization_Era4_Bad.Name" });
+            var all = R.Nations(new[] { "Civilization_Era4_HOLLAND", "Civilization_Era4_Atlantis", "Civilization_Era4_ATLANTIS", "Civilization_Era9_Future", "not a nation", null, "Civilization_Era4_Bad.Name" });
             Assert.Equal(R.BuiltIn.Length + 2, all.Count);
             Assert.Equal(all.Count, all.Distinct().Count());
             int atlantis = all.IndexOf("Civilization_Era4_Atlantis");
@@ -257,6 +258,51 @@ namespace HumankindAssetFramework.Tests
             });
 
         [Fact]
+        public void ChangesUseTheExistingSpellingInBothFolders()
+            => InFolders((pack, game) =>
+            {
+                Directory.CreateDirectory(pack);
+                Directory.CreateDirectory(game);
+                string source = Path.Combine(pack, "civilization_era4_holland.PNG");
+                string deployed = Path.Combine(game, "Civilization_Era4_HOLLAND.PNG");
+                File.WriteAllBytes(source, new byte[] { 1 });
+                File.WriteAllBytes(deployed, new byte[] { 2 });
+                File.WriteAllText(source + ".meta", "source GUID");
+
+                Assert.Equal(1, S.Mirror(pack, game));
+                Assert.Equal(new byte[] { 1 }, File.ReadAllBytes(deployed));
+                Assert.Equal(deployed, Assert.Single(Directory.GetFiles(game)));
+
+                S.Put(pack, Dutch, new byte[] { 3 });
+                Assert.Equal(new byte[] { 3 }, File.ReadAllBytes(source));
+                Assert.Equal("source GUID", File.ReadAllText(source + ".meta"));
+                Assert.True(S.Remove(pack, Dutch));
+                Assert.Empty(Directory.GetFiles(pack));
+                Assert.Equal(1, S.Mirror(pack, game));
+                Assert.Empty(Directory.GetFiles(game));
+            });
+
+        [Fact]
+        public void AnUnavailableOrEmptySourceDoesNotDeleteADeployedFlag()
+            => InFolders((pack, game) =>
+            {
+                S.Put(game, Dutch, new byte[] { 1 });
+                string deployed = Path.Combine(game, Dutch + ".png");
+                Assert.Throws<ArgumentException>(() => S.Mirror(null, game));
+                Assert.ThrowsAny<IOException>(() => S.Mirror(pack, game));
+                Directory.CreateDirectory(Path.GetDirectoryName(pack));
+                File.WriteAllText(pack, "a file where the flags folder should be");
+                Assert.ThrowsAny<IOException>(() => S.Mirror(pack, game));
+                Assert.Equal(new byte[] { 1 }, File.ReadAllBytes(deployed));
+
+                File.Delete(pack);
+                Directory.CreateDirectory(pack);
+                File.WriteAllBytes(Path.Combine(pack, Dutch + ".png"), new byte[0]);
+                Assert.ThrowsAny<IOException>(() => S.Mirror(pack, game));
+                Assert.Equal(new byte[] { 1 }, File.ReadAllBytes(deployed));
+            });
+
+        [Fact]
         public void AWriteThatFailsLeavesTheFlagThatWasThere_AndNothingBeside()
             => InFolders((pack, game) =>
             {
@@ -315,16 +361,14 @@ namespace HumankindAssetFramework.Tests
                 // a longer copy that starts with the same bytes is another file
                 S.Put(game, Dutch, new byte[] { 1, 2, 0 });
                 Assert.False(S.Same(a, Path.Combine(game, Dutch + ".png")));
-                // The answer is remembered by the two files' sizes and times - and forgotten for a file this store wrote. Held
-                // with the clock taken out of it: both files are given ONE time before and after the write, the case of two
-                // writes within one tick, where size and time alone would repeat and the remembered "same" would be wrong.
+                // An external writer can preserve both attributes. Compare the bytes even in that case.
                 string b = Path.Combine(game, Dutch + ".png");
                 var instant = new DateTime(2026, 12, 16, 0, 0, 0, DateTimeKind.Utc);
                 S.Put(game, Dutch, new byte[] { 1, 2 });
                 File.SetLastWriteTimeUtc(a, instant); File.SetLastWriteTimeUtc(b, instant);
                 Assert.True(S.Same(a, b));
-                S.Put(game, Dutch, new byte[] { 1, 7 });                       // the same size
-                File.SetLastWriteTimeUtc(b, instant);                         // and, as far as the file system says, the same instant
+                File.WriteAllBytes(b, new byte[] { 1, 7 });
+                File.SetLastWriteTimeUtc(b, instant);
                 Assert.False(S.Same(a, b));
                 Assert.True(S.Remove(game, Dutch));
                 File.WriteAllBytes(b, new byte[] { 1, 2 }); File.SetLastWriteTimeUtc(b, instant);   // back by another hand, after a Remove

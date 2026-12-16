@@ -605,8 +605,11 @@ extension, no bytes) is named in the window and left alone. A PNG whose name is 
 game or the project lists (a misspelt file, a nation of a mod that is not in this project), is shown as a row of its
 own and marked so: it is copied to the game like any flag, and can be removed from its row. **Copy to the game**
 writes what differs and DELETES from the game's folder the nation flags the pack does not have; its tooltip names
-them, and the status line says what it wrote and removed. What survives an editor recompile is what you were looking
-at (the selection, the search, the filter, the scroll position); everything else is read from the folders again.
+them, and the status line says what it wrote and removed. Different casing still refers to the same nation. Rename
+or remove duplicate spellings before copying. Keep the project's flags folder in place when clearing deployed flags.
+If a project flag file is empty and the game has a copy, replace or remove the empty file before syncing. What survives
+an editor recompile is what you were looking at (the selection, the search, the filter, the scroll position);
+everything else is read from the folders again.
 
 ### Game Sound Lab — `Tools ▸ HAF ▸ Game Sound Lab`
 Author **global** audio overrides — silence any vanilla Wwise *event* by name-substring (units / ambient / music / UI).
