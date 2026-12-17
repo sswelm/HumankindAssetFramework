@@ -39,11 +39,18 @@ namespace HumankindAssetFramework
                 .FirstOrDefault(m => m.Name == "Save" && m.GetParameters().Length >= 1
                     && m.GetParameters()[0].ParameterType.Name == "StorageContainerInfo");
         }
+        static void Prefix(object __instance)
+        {
+            try { CameraPersist.BeginSave(__instance); } catch (Exception ex) { Plugin.Log.LogError("[Camera] capture hook: " + ex); }
+        }
+
         static void Postfix(object __0)
         {
             try { FacingPersist.OnSave(__0); } catch (Exception ex) { Plugin.Log.LogError("[Facing] save hook: " + ex); }
             try { CameraPersist.OnSave(__0); } catch (Exception ex) { Plugin.Log.LogError("[Camera] save hook: " + ex); }
         }
+
+        static void Finalizer() => CameraPersist.EndSave();
     }
 
     // ---- LOAD hook: Sandbox.Load(StorageContainerInfo). Fires when the SIM is deserialized (presentation not built

@@ -27,8 +27,10 @@ Humankind's save holds no camera.
 BepInEx/config/haf_state/camera/<saveName>.camera
 ```
 
-One line of text: `<the save's time>,<x>,<z>,<zoom>`, for example `12/17/2026 08:00:03,1000,600,1`. `x` and `z` are the point on the map at the centre of the screen; `zoom` is
-the game's own ratio, 0 (closest) to 1 (farthest). Deleting the file is safe: that save opens on the capital again.
+The file contains one line with the save identity, the centre point's `x` and `z` coordinates, and the zoom ratio
+from 0 (closest) to 1 (farthest). Deleting the file makes that save open on the capital again.
+Sidecars written by the earlier preview used a timestamp with one-second precision. Saving again replaces them
+with the current format.
 The game's save is never touched. A save copied to another PC takes its view along only if this file is copied too.
 
 ## Config
@@ -44,17 +46,17 @@ The game's save is never touched. A save copied to another PC takes its view alo
   `SetPresentationStartupFlag` behind the loading screen (zoom 0.3), and in `OnGameStarted` (zoom 0.1).
 - **Restore.** A postfix on each of the two asks the same `PresentationCameraController.FocusCameraAt` for the saved view.
   `FocusAt` only sets what the camera still has to travel, so the later call in the same frame replaces the game's.
-- **Capture.** `CameraPersist.Tick` (main thread, ~4x a second) keeps the current view, because `Sandbox.Save` runs on the
-  simulation thread and may not touch Unity objects. It starts at `OnGameStarted`, and waits while
+- **Capture.** `CameraPersist.Tick` samples the view every 15 frames on the main thread. `Sandbox.Save` runs on the
+  simulation thread. Sampling starts at `OnGameStarted` and pauses while
   `PresentationCameraSequenceController.currentPlayingSequence` says a cinematic is playing.
 - **One point is enough.** The camera's height and tilt follow from the zoom alone
   (`MercuryCameraMoverProfile.Altitude` / `CameraAngle`), and the focus puts the camera on the line from the given point
   back along the view direction. The point is taken on the plane y = 0, so it needs no terrain.
-- **The save's time.** Save names are reused: `quick-save`, or the next free `auto-save` number, can be another game's, and
-  a save overwritten without HAF leaves the old view file beside it. The file therefore carries the time the game wrote
-  into the save's own metadata (`GameSaveMetadata::DateTime`), and a view is used only for the save with that time.
-- **A load that was given up.** Its view is kept with the loaded game's `Sandbox.GameID`, and the restore compares that with
-  the running game's, so the next new game does not open on it.
+- **Save identity.** The sidecar uses the campaign GUID and full timestamp from the serialized save descriptor. The
+  full timestamp distinguishes overwrites within the same second. HAF captures the view at the start of the save and
+  replaces the sidecar after the game's save call completes.
+- **Session ownership.** A reload creates its own sandbox, even within the same campaign. Each sandbox owns its
+  captured and pending views, so an abandoned load or the previous presentation can't supply the next session's view.
 
 `bash tools/camera_view_game_drill.sh` runs all of this in Unity against the installed game's own assemblies
 ([Testing](Testing.md)).

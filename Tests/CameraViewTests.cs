@@ -71,7 +71,7 @@ namespace HumankindAssetFramework.Tests
             try
             {
                 Thread.CurrentThread.CurrentCulture = new CultureInfo("nl-NL");
-                var view = new CameraView("07/03/2024 06:55:47", -1234.5678f, 0.1f, 1f / 3f);
+                var view = new CameraView("56d608ec23d3475ba528c79ca6511265:5258722082427387905", -1234.5678f, 0.1f, 1f / 3f);
                 Assert.True(CameraView.TryParse(view.Format() + "\r\n", out var read));
                 Assert.Equal(view.Save, read.Save);
                 Assert.Equal(view.X, read.X);

@@ -1,13 +1,13 @@
 using System; using System.Collections.Generic; using System.IO; using System.Reflection; using System.Reflection.Emit; using System.Runtime.Serialization;
 using HarmonyLib; using HumankindAssetFramework; using UnityEngine;
 // Map view persistence (Patches/CameraPersistPatch.cs) on the installed game's own code, in a Unity editor:
-// PresentationStartupController, PresentationCameraController, PresentationCameraMover and StorageContainerInfo, with a
+// PresentationStartupController, PresentationCameraController, PresentationCameraMover and SaveHelper, with a
 // real Camera. First without the hooks, as the control (the game opens on the capital); then save, quit and load with the
 // plugin's hooks applied as the plugin applies them. Built and run by tools/camera_view_game_drill.sh.
 //
 // NOT the game's here: the map (a flat plane), the zoom's height and tilt curves, where the capital is, the player's input
-// (none, or a held rotation key), the bodies of Sandbox.Save and Sandbox.Load (the hooks on them run), and the store a
-// save's metadata is kept in (a container filled by the drill; the game's StorageContainerInfo reads it).
+// (none, or a held rotation key), and the bodies of Sandbox.Save and Sandbox.Load. The save stand-in writes a real
+// descriptor with SaveHelper into an isolated container, and the load stand-in reads it with the same helper.
 public class Ground : IPickableZone {
   public const float W=2000f, H=1200f;
   public bool UseMapCycling => true; public float WorldWidth => W;
@@ -21,7 +21,7 @@ public class Ground : IPickableZone {
 }
 public static class CameraViewGameDrill {
   const BindingFlags ALL=BindingFlags.Instance|BindingFlags.Static|BindingFlags.Public|BindingFlags.NonPublic;
-  static StreamWriter o; static int checks, fails; static Assembly game, first; static Type P(string n)=>game.GetType("Amplitude.Mercury.Presentation."+n,true);
+  static StreamWriter o; static int checks, fails; static Assembly game; static Type P(string n)=>game.GetType("Amplitude.Mercury.Presentation."+n,true);
   static void Check(string w,bool ok,string d=""){ checks++; if(!ok) fails++; o.WriteLine((ok?"PASS  ":"FAIL  ")+w+(d!=""?"   ["+d+"]":"")); o.Flush(); }
   static readonly Vector3 Capital=new Vector3(300,3,300);
   static Camera cam; static object mover, ctl, startup, seq; static object sandbox; static Type tSandbox,tInfo; static Action<object,float> update; static Vector4 keys;
@@ -56,23 +56,74 @@ public static class CameraViewGameDrill {
     Frames(3);
   }
   static Vector3 behindPos;
-  static void Start(){ var m=AccessTools.Method(startup.GetType(),"SetPresentationStartupFlag"); var e=m.GetParameters()[0].ParameterType;
+  static void Start(bool sample = true){ var m=AccessTools.Method(startup.GetType(),"SetPresentationStartupFlag"); var e=m.GetParameters()[0].ParameterType;
     m.Invoke(startup,new[]{Enum.ToObject(e,1)}); Frames(2); m.Invoke(startup,new[]{Enum.ToObject(e,2)}); Frames(30); behindPos=cam.transform.position;
-    AccessTools.Method(startup.GetType(),"OnGameStarted").Invoke(startup,null); Frames(1); firstShown=cam.transform.position; Frames(120); Ticks(); }
+    AccessTools.Method(startup.GetType(),"OnGameStarted").Invoke(startup,null); Frames(1); firstShown=cam.transform.position; Frames(120); if(sample) Ticks(); }
   static Vector3 firstShown;
   static void End(){ foreach(var f in new[]{"PresentationCameraController","PresentationCameraSequenceController","PresentationStartupController","PresentationVisibilityController"}) Stat(f,null); Ticks(); }
-  static object Info(string n){ object b=FormatterServices.GetUninitializedObject(tInfo); foreach(var f in tInfo.GetFields(ALL)) if(f.Name=="Name"||f.Name.Contains("<Name>")||f.Name=="name") f.SetValue(b,n); if((string)UniversalInject.GetMember(b,"Name")!=n) throw new Exception("StorageContainerInfo.Name"); return b; }
+  static object Info(string n)=>Activator.CreateInstance(tInfo,n,"camera-drill");
   static MethodInfo Sb(string n){ foreach(var m in tSandbox.GetMethods(ALL)) if(m.Name==n&&m.GetParameters().Length>=1&&m.GetParameters()[0].ParameterType==tInfo) return m; throw new Exception(n); }
-  // ---- the saves' own metadata: name -> what TryGetMetadata finds ----
-  static readonly Dictionary<string,object> containers=new Dictionary<string,object>(); static int clock;
-  static bool Container(string name, ref object storageContainer, ref bool __result){ __result=containers.TryGetValue(name,out storageContainer); return false; }
-  static void Written(string n,bool withTime=true){   // the game has written save n (again): a new time in its metadata
-    var t=GameBinding.Cached("Amplitude.Framework.Storage.LocalDrive.LocalDriveStorageContainer"); var c=FormatterServices.GetUninitializedObject(t); GC.SuppressFinalize(c);
-    var meta=new Dictionary<string,string>(); if(withTime) meta["GameSaveMetadata::DateTime"]=(string)Convert.ChangeType(new DateTime(2026,12,17,8,0,0).AddSeconds(++clock),typeof(string),System.Globalization.CultureInfo.InvariantCulture);
-    AccessTools.Field(t,"metadataDictionary").SetValue(c,meta); containers[n]=c; }
-  static void Save(string n){ Written(n); var m=Sb("Save"); var a=new object[m.GetParameters().Length]; a[0]=Info(n); a[1]=Enum.ToObject(m.GetParameters()[1].ParameterType,0); m.Invoke(sandbox,a); }
-  static void Load(string n){ Sb("Load").Invoke(sandbox,new[]{Info(n)}); }
-  static void Game(string id)=>AccessTools.Field(tSandbox,"GameID").SetValue(null,id);
+  static string descriptorDir;
+  static bool failSave;
+  static Guid campaign = Guid.NewGuid();
+  static DateTime clock = new DateTime(2026,12,17,8,0,0,DateTimeKind.Utc);
+  static string DescriptorPath(string name, string extension) => Path.Combine(descriptorDir,name + extension);
+
+  static void Written(string name, DateTime? timestamp = null, string extension = ".bin")
+  {
+    var descriptor = Activator.CreateInstance(GameBinding.GameSaveDescriptor);
+    Set(descriptor,"GUID",campaign);
+    Set(descriptor,"DateTime",timestamp ?? clock.AddSeconds(1));
+    Set(descriptor,"Title",name);
+    var session = AccessTools.Field(descriptor.GetType(),"GameSaveSessionDescriptor");
+    session.SetValue(descriptor,Activator.CreateInstance(session.FieldType));
+    var container = FormatterServices.GetUninitializedObject(GameBinding.Cached("Amplitude.Framework.Storage.LocalDrive.LocalDriveStorageContainer"));
+    GC.SuppressFinalize(container);
+    Set(container,"mountPath",descriptorDir);
+    var state = AccessTools.Field(container.GetType(),"<CurrentState>k__BackingField");
+    state.SetValue(container,Enum.Parse(state.FieldType,"OpenWrite"));
+    var write = AccessTools.Method(GameBinding.SaveHelper,"SaveGameSaveDescriptor");
+    var metadata = Activator.CreateInstance(write.GetParameters()[1].ParameterType);
+    Set(metadata,"DescriptorFileName",Path.GetFileName(DescriptorPath(name,extension)));
+    write.Invoke(null,new[]{container,metadata,descriptor});
+    if (!timestamp.HasValue) clock = clock.AddSeconds(1);
+  }
+
+  static bool SaveBody(object __0)
+  {
+    Written((string)Get(__0,"Name"));
+    if (failSave) throw new InvalidOperationException("simulated failed save after writing the descriptor");
+    return false;
+  }
+
+  static void Save(string name)
+  {
+    var method = Sb("Save");
+    var format = Enum.Parse(method.GetParameters()[1].ParameterType,"Binary");
+    method.Invoke(sandbox,new[]{Info(name),format,null});
+  }
+
+  static object ReadDescriptor(string name, string extension = ".bin")
+  {
+    var path = DescriptorPath(name,extension);
+    var descriptor = AccessTools.Method(GameBinding.SaveHelper,"LoadGameSaveDescriptor",new[]{typeof(string)}).Invoke(null,new object[]{path});
+    Set(descriptor,"StorageContainerInfo",Info(name));
+    return descriptor;
+  }
+
+  static void Load(string name)
+  {
+    NewSandbox();
+    AccessTools.Property(tSandbox,"LastAutoSave").SetValue(sandbox,ReadDescriptor(name));
+    Sb("Load").Invoke(sandbox,new[]{Info(name)});
+  }
+
+  static void NewSandbox()
+  {
+    sandbox = FormatterServices.GetUninitializedObject(tSandbox);
+    AccessTools.Field(GameBinding.SandboxManager,"Sandbox").SetValue(null,sandbox);
+    AccessTools.Field(tSandbox,"GameID").SetValue(null,campaign.ToString());
+  }
   static void Look(Vector3 p,float z){ AccessTools.Method(ctl.GetType(),"FocusCameraAt",new[]{typeof(Vector3),typeof(Vector2),typeof(float),typeof(float)}).Invoke(ctl,new object[]{p,new Vector2(.5f,.5f),z,1f}); Frames(240); }
   static Vector3 Centre(){ var t=cam.transform; return t.position+t.forward*(t.position.y/-t.forward.y); }
   static bool Near(Vector3 a,Vector3 b,float e=.05f)=>(a-b).magnitude<e;
@@ -83,7 +134,8 @@ public static class CameraViewGameDrill {
   public static int Run(string work){
     o=new StreamWriter(work+"/result.txt"); game=Assembly.Load("Assembly-CSharp"); o.WriteLine("game "+game.Location);
     tSandbox=GameBinding.Sandbox; var lm=0; foreach(var m in tSandbox.GetMethods(ALL)) if(m.Name=="Load"&&m.GetParameters().Length==1&&m.GetParameters()[0].ParameterType.Name=="StorageContainerInfo"){ tInfo=m.GetParameters()[0].ParameterType; lm++; } if(lm!=1) throw new Exception("Load x"+lm);
-    string cfg=work+"/config"; if(Directory.Exists(cfg)) Directory.Delete(cfg,true); Directory.CreateDirectory(cfg);
+    string cfg=work+"/config"; Directory.CreateDirectory(cfg);
+    descriptorDir=work+"/descriptors"; Directory.CreateDirectory(descriptorDir);
     AccessTools.Property(typeof(BepInEx.Paths),"ConfigPath").SetValue(null,cfg); AccessTools.Property(typeof(BepInEx.Paths),"BepInExConfigPath").SetValue(null,cfg+"/BepInEx.cfg");
     Plugin.Log=new BepInEx.Logging.ManualLogSource("drill"); Plugin.Log.LogEvent+=(s,e)=>log.Add(e.Level+": "+e.Data);
     var cf=new BepInEx.Configuration.ConfigFile(cfg+"/drill.cfg",true); Plugin.PersistCameraView=cf.Bind("Factory","PersistCameraView",true); Plugin.PersistUnitFacing=cf.Bind("Factory","PersistUnitFacing",false); Plugin.VerboseLog=cf.Bind("General","VerboseLog",true);
@@ -98,12 +150,12 @@ public static class CameraViewGameDrill {
     var snaps=GameBinding.InteropSnapshots; var ss=AccessTools.Field(snaps,"SandboxSnapshot"); object snap=FormatterServices.GetUninitializedObject(ss!=null?ss.FieldType:AccessTools.Property(snaps,"SandboxSnapshot").PropertyType); FillEvents(snap); if(ss!=null) ss.SetValue(null,snap); else { var sp=AccessTools.Property(snaps,"SandboxSnapshot"); sp.SetValue(null,snap); }
     var evt=AccessTools.Inner(GameBinding.Cached("Amplitude.Mercury.Interop.Snapshot"),"PresentationDataChangedCollection"); h.Patch(AccessTools.Method(evt,"op_Addition"),H("Skip"));
     var dm=new DynamicMethod("upd",null,new[]{typeof(object),typeof(float)},abs,true); var il=dm.GetILGenerator(); il.Emit(OpCodes.Ldarg_0); il.Emit(OpCodes.Castclass,abs); il.Emit(OpCodes.Ldarg_1); il.Emit(OpCodes.Call,AccessTools.Method(abs,"UpdateCamera")); il.Emit(OpCodes.Ret); update=(Action<object,float>)dm.CreateDelegate(typeof(Action<object,float>));
-    h.Patch(Sb("Save"),H("Skip")); h.Patch(Sb("Load"),H("Skip")); sandbox=FormatterServices.GetUninitializedObject(tSandbox);
-    h.Patch(AccessTools.Method(GameBinding.Cached("Amplitude.Framework.Storage.StorageContainer"),"TryGetStorageContainer",new[]{typeof(string),typeof(string),GameBinding.Cached("Amplitude.Framework.Storage.StorageContainer").MakeByRefType()}),H("Container"));
-    cam=new GameObject("cam").AddComponent<Camera>(); cam.fieldOfView=35; Game("A");
+    var saveBody = H("SaveBody"); saveBody.priority = Priority.Last;
+    h.Patch(Sb("Save"),saveBody); h.Patch(Sb("Load"),H("Skip")); NewSandbox();
+    cam=new GameObject("cam").AddComponent<Camera>(); cam.fieldOfView=35;
 
     Begin(); Start(); Check("CONTROL, no hooks: the game opens on the capital at zoom 0.1",AtCapital(),S(Centre())); End();
-    foreach(var t in new[]{typeof(Hk_SandboxSave),typeof(Hk_SandboxLoad),typeof(Hk_CameraStartupFocus),typeof(Hk_CameraGameStarted)}){ var r=h.CreateClassProcessor(t).Patch(); Check(t.Name+" applies to the game's method",r!=null&&r.Count==1); }
+    foreach(var t in new[]{typeof(Hk_SandboxSave),typeof(Hk_SandboxLoad),typeof(Hk_CameraStartupFocus),typeof(Hk_CameraGameStarted),typeof(Hk_CameraSaveDescriptor)}){ var r=h.CreateClassProcessor(t).Patch(); Check(t.Name+" applies to the game's method",r!=null&&r.Count==1); }
 
     Begin(); Start(); Check("a new game (no load) still opens on the capital",AtCapital(),S(Centre()));
     var cases=new (string n,Vector3 p,float z)[]{ ("mid map",new Vector3(700,0,500),.45f),("closest",new Vector3(1500,0,900),0f),("farthest",new Vector3(1000,0,600),1f),("map edge",new Vector3(900,0,1190),.2f),("scrolled 2 worlds east",new Vector3(4700,0,400),.3f),("scrolled west",new Vector3(-900,0,400),.15f) };
@@ -112,15 +164,30 @@ public static class CameraViewGameDrill {
       Check(c.n+": already there behind the loading screen, and on the first frame shown",Near(pos,behindPos,.5f)&&Near(pos,firstShown,.5f),behindPos.ToString("F3")+" / "+firstShown.ToString("F3")); }
     Look(new Vector3(800,0,500),.3f); keys=new Vector4(0,0,0,1); Frames(25); Ticks(); var ce=Centre(); float yaw=cam.transform.eulerAngles.y; Save("turned"); keys=Vector4.zero; End(); Load("turned"); Begin(); Start();
     Check("saved while turned: the same point at the centre, the map straight again",Near(ce,Centre())&&yaw>3&&Mathf.Abs(cam.transform.eulerAngles.y)<.01f,"yaw "+yaw+" centre "+ce+" -> "+Centre());
-    Look(new Vector3(600,0,400),.25f); Ticks(); var keep=cam.transform.position; Set(seq,"currentPlayingSequence",0); Look(new Vector3(1700,0,200),.05f); Ticks(); Save("cinematic"); End(); Load("cinematic"); Begin(); Start();
+    Look(new Vector3(600,0,400),.25f); Ticks(); var keep=cam.transform.position; Set(seq,"currentPlayingSequence",0); Look(new Vector3(1700,0,200),.05f); Ticks(); Save("cinematic"); End(); Load("cinematic"); Begin(); Start(sample: false);
     Check("saved during a cinematic: the player's own last view",Near(keep,cam.transform.position),S(cam.transform.position));
-    Save("at once"); End(); Load("at once"); Begin(); Start(); Check("loaded and saved again without moving",Near(keep,cam.transform.position),S(cam.transform.position));
+    Save("at once"); End(); Load("at once"); Begin(); Start(); Check("loaded and saved again before the first capture",Near(keep,cam.transform.position),S(cam.transform.position));
     Look(new Vector3(650,0,450),.35f); Ticks(); Save("quick-save"); End(); Written("quick-save"); Load("quick-save"); Begin(); Start(); Check("the save overwritten without HAF: the old view is not used",AtCapital(),S(Centre()));
+    Look(new Vector3(650,0,450),.35f); Ticks(); Save("same-second"); End();
+    var written=(DateTime)Get(ReadDescriptor("same-second"),"DateTime");
+    Written("same-second",written.AddTicks(1)); Load("same-second"); Begin(); Start();
+    Check("two same-campaign saves in the same second: the old view is not used",AtCapital(),S(Centre()));
+    var precise=written.AddTicks(123);
+    Written("xml",precise,".xml");
+    Check("the XML descriptor also retains sub-second timestamps",(DateTime)Get(ReadDescriptor("xml",".xml"),"DateTime")==precise);
     Look(new Vector3(650,0,450),.35f); Ticks(); Save("quick-save"); Plugin.PersistCameraView.Value=false; Look(new Vector3(1200,0,700),.35f); Save("quick-save"); Plugin.PersistCameraView.Value=true; End(); Load("quick-save"); Begin(); Start(); Check("the save overwritten with the switch off: the old view is not used",AtCapital(),S(Centre()));
     Look(new Vector3(650,0,450),.35f); Ticks(); Save("quick-save"); Look(new Vector3(1200,0,700),.35f); Ticks(); Save("quick-save"); End(); Load("quick-save"); Begin(); Start(); Check("the save overwritten with HAF: the newer view",Near(new Vector3(1200,0,700),Centre(),.1f),S(Centre()));
-    Written("old format",false); End(); Load("old format"); Begin(); Start(); Check("a save without a time: the capital",AtCapital(),S(Centre()));
+    Look(new Vector3(650,0,450),.35f); Ticks(); Save("old format"); End(); Written("old format",default(DateTime)); Load("old format"); Begin(); Start(); Check("a save without a time: the capital",AtCapital(),S(Centre()));
     End(); Written("no such save"); Load("no such save"); Begin(); Start(); Check("a save without a file: the capital",AtCapital(),S(Centre()));
-    End(); Load("mid map"); Game("NEW"); Begin(); Start(); Check("a load that was given up, then a new game: the capital",AtCapital(),S(Centre())); Game("A");
+    End(); Load("mid map"); NewSandbox(); Begin(); Start(); Check("a load that was given up, then another sandbox with the same campaign: the capital",AtCapital(),S(Centre()));
+    Look(new Vector3(650,0,450),.35f); Ticks(); Load("mid map"); Ticks(); Save("before startup");
+    Check("an early save during reload has no snapshot from the previous presentation",!File.Exists(CameraPersist.FileFor("before startup")));
+    End(); Begin(); Start();
+    Look(new Vector3(650,0,450),.35f); Ticks(); Save("failed-save");
+    var previous=File.ReadAllText(CameraPersist.FileFor("failed-save")); failSave=true;
+    try { Save("failed-save"); } catch (TargetInvocationException ex) when (ex.InnerException is InvalidOperationException) { }
+    finally { failSave=false; }
+    Check("a failed game save leaves the existing sidecar intact",File.ReadAllText(CameraPersist.FileFor("failed-save"))==previous);
     End(); Load("mid map"); Begin(); Start(); Check("and the save still opens on its view afterwards",!AtCapital()&&Near(new Vector3(700,0,500),Centre(),.1f),S(Centre()));
     End(); log.Clear(); File.WriteAllText(CameraPersist.FileFor("mid map"),"rubbish"); Load("mid map"); Begin(); Start(); Check("an unreadable file: the capital, and one warning",AtCapital()&&log.FindAll(l=>l.StartsWith("Warning")).Count==1,string.Join(" | ",log.ToArray()));
     End(); Plugin.PersistCameraView.Value=false; Load("closest"); Begin(); Start(); Check("switched off: the capital",AtCapital(),S(Centre())); var before=Directory.GetFiles(cfg+"/haf_state/camera").Length; Look(new Vector3(700,0,500),.4f); Ticks(); Save("off"); Check("switched off: no file written",Directory.GetFiles(cfg+"/haf_state/camera").Length==before); Plugin.PersistCameraView.Value=true;

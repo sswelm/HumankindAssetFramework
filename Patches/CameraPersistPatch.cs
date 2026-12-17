@@ -5,16 +5,15 @@
 // (SetPresentationStartupFlag, zoom 0.3) and once as the game appears (OnGameStarted, zoom 0.1).
 //
 // HOW:
-//   • MAIN THREAD (Plugin.Update -> CameraPersist.Tick): keep the current view, 4x a second, not during a cinematic.
+//   • MAIN THREAD (Plugin.Update -> CameraPersist.Tick): sample the view every 15 frames outside cinematics.
 //   • SAVE (Hk_SandboxSave, sim thread): write it to BepInEx/config/haf_state/camera/<saveName>.camera.
 //   • LOAD (Hk_SandboxLoad, sim thread): read that file; the presentation does not exist yet.
-//   • START (the two hooks below, main thread): right after each of the game's own two moves, ask the same method for
-//     the saved view instead. A move only sets what the camera still has to travel, so the game's never shows.
+//   • START (main thread): replace each of the game's two opening focus requests before the camera moves.
 //
-// The file carries the time its save was made, which the save holds too (GameSaveMetadata::DateTime). Save names are
-// reused ("quick-save", "auto-save 7"), and a save written without HAF leaves the old view file beside it: only the save
-// the view was written with may use it. Docs: docs/Camera-Persistence.md.
+// The save descriptor's campaign GUID and full timestamp identify the save even when its name is reused.
+// Docs: docs/Camera-Persistence.md.
 using System;
+using System.Globalization;
 using System.IO;
 using System.Reflection;
 using BepInEx;
@@ -45,82 +44,150 @@ namespace HumankindAssetFramework
         }
     }
 
+    [HarmonyPatch]
+    internal static class Hk_CameraSaveDescriptor
+    {
+        static MethodBase TargetMethod() => AccessTools.Method(GameBinding.SaveHelper, "SaveGameSaveDescriptor");
+
+        static void Postfix(object __2)
+        {
+            try { CameraPersist.OnDescriptorWritten(__2); }
+            catch (Exception ex) { Plugin.Log.LogError("[Camera] save descriptor hook: " + ex); }
+        }
+    }
+
     internal static class CameraPersist
     {
         const int AllStartupFlags = 3;   // PresentationStartupFlags.All (Presentation | UI): the game moves the camera only then
 
-        static readonly object gate = new object();
-        // Both under `gate`: the save and load hooks run on the simulation thread.
-        static CameraView live;      // the view now; what a save writes
-        static CameraView pending;   // the view of the save being loaded, until the game has started
-        static string pendingGame;   // Sandbox.GameID of that load
-        // Main thread only.
-        static bool running;         // from OnGameStarted until the presentation goes: before it the camera is the game's
+        sealed class SessionView
+        {
+            // Both fields are protected by the owning SessionView's lock.
+            internal CameraView Live;
+            internal CameraView Pending;
+        }
+
+        sealed class SaveCapture
+        {
+            internal readonly CameraView View;
+            internal string Identity;
+
+            internal SaveCapture(CameraView view) => View = view;
+        }
+
+        // A reload starts a fresh Sandbox even when it has the same campaign GUID. Weak keys let abandoned loads expire.
+        [ProcessLived("weak keys scope each camera view to its Sandbox")]
+        static readonly WeakKeyed<SessionView> sessions = new WeakKeyed<SessionView>();
+        // Main-thread sampling state.
+        static SessionView running;
         static int frame;
+
+        // SaveGameSaveDescriptor runs synchronously inside Sandbox.Save. Keep the capture on that thread and discard it
+        // in the outer hook's finalizer on success or failure.
+        [ThreadStatic] static SaveCapture saving;
 
         static string Dir => Path.Combine(Paths.ConfigPath, "haf_state", "camera");
         internal static string FileFor(string save) => Path.Combine(Dir, FacingPersist.Sanitize(save) + ".camera");
 
         // ---------------- SAVE (simulation thread) ----------------
+        internal static void BeginSave(object sandbox)
+        {
+            if (!Plugin.PersistCameraView.Value || !sessions.TryGetValue(sandbox, out var session)) return;
+            lock (session)
+            {
+                if (session.Live != null) saving = new SaveCapture(session.Live);
+            }
+        }
+
+        internal static void OnDescriptorWritten(object descriptor)
+        {
+            if (saving != null) saving.Identity = SaveIdentity(descriptor);
+        }
+
+        internal static void EndSave() => saving = null;
+
         internal static void OnSave(object storageContainerInfo)
         {
-            if (!Plugin.PersistCameraView.Value) return;
-            string name = UniversalInject.GetMember(storageContainerInfo, "Name")?.ToString();
-            CameraView view; lock (gate) view = live;
-            if (string.IsNullOrEmpty(name) || view == null) return;
-            string made = SaveTime(storageContainerInfo);
-            if (made == null) return;
+            var capture = saving;
+            if (capture?.Identity == null) return;
+            string name = UniversalInject.GetMember(storageContainerInfo, "Name") as string;
+            if (string.IsNullOrEmpty(name)) return;
             Directory.CreateDirectory(Dir);
-            File.WriteAllText(FileFor(name), view.ForSave(made).Format() + "\n");
+            string file = FileFor(name);
+            string staged = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                File.WriteAllText(staged, capture.View.ForSave(capture.Identity).Format() + "\n");
+                if (File.Exists(file)) File.Replace(staged, file, null);
+                else File.Move(staged, file);
+            }
+            finally { File.Delete(staged); }
             Plugin.Diag($"[Camera] saved the map view -> '{name}.camera'");
         }
 
         // ---------------- LOAD (simulation thread) ----------------
         internal static void OnLoad(object sandbox, object storageContainerInfo)
         {
-            lock (gate) { live = null; pending = null; }   // first, whatever follows: neither belongs to the game being loaded
+            sessions.Remove(sandbox);
             if (!Plugin.PersistCameraView.Value) return;
-            string name = UniversalInject.GetMember(storageContainerInfo, "Name")?.ToString();
+            string name = UniversalInject.GetMember(storageContainerInfo, "Name") as string;
             if (string.IsNullOrEmpty(name)) return;
             string file = FileFor(name);
             if (!File.Exists(file)) { Plugin.Diag($"[Camera] no saved map view for '{name}' — the game opens on the capital"); return; }
             if (!CameraView.TryParse(File.ReadAllText(file), out var view)) { Plugin.Log.LogWarning($"[Camera] '{file}' is not readable as a map view — the game opens on the capital"); return; }
-            if (view.Save != SaveTime(storageContainerInfo)) { Plugin.Diag($"[Camera] the map view beside '{name}' is of an earlier save — the game opens on the capital"); return; }
-            string game = UniversalInject.GetMember(sandbox, "GameID")?.ToString();
-            lock (gate) { pending = view; pendingGame = game; }
+            // Sandbox sets LastAutoSave to the selected descriptor before deserializing a saved campaign.
+            var descriptor = UniversalInject.GetMember(sandbox, "LastAutoSave");
+            if (!storageContainerInfo.Equals(UniversalInject.GetMember(descriptor, "StorageContainerInfo"))
+                || view.Save != SaveIdentity(descriptor))
+            {
+                Plugin.Diag($"[Camera] the map view beside '{name}' belongs to a different save");
+                return;
+            }
+            var session = sessions.GetValue(sandbox, _ => new SessionView());
+            lock (session) session.Pending = view;
         }
 
-        // The time the save was made, as text: the game writes it into every save. Null when the save has none.
-        static string SaveTime(object storageContainerInfo)
+        // The descriptor preserves ticks in both save formats. The menu metadata drops fractional seconds.
+        static string SaveIdentity(object descriptor)
         {
-            var read = AccessTools.Method(storageContainerInfo.GetType(), "TryGetMetadata", new[] { typeof(string), typeof(string).MakeByRefType() });
-            if (read == null) { Plugin.LogOnceWarning("camera:savetime", "[Camera] the game's save metadata is not as HAF knows it — map views are neither kept nor restored"); return null; }
-            var args = new object[] { "GameSaveMetadata::DateTime", null };
-            return (bool)read.Invoke(storageContainerInfo, args) && !string.IsNullOrEmpty((string)args[1]) ? (string)args[1] : null;
+            if (!(UniversalInject.GetMember(descriptor, "GUID") is Guid campaign) || campaign == Guid.Empty
+                || !(UniversalInject.GetMember(descriptor, "DateTime") is DateTime written) || written == default)
+                return null;
+            return campaign.ToString("N") + ":" + written.ToBinary().ToString(CultureInfo.InvariantCulture);
         }
 
         // ---------------- START (main thread) ----------------
         internal static void OnStartupFlag(object startupController)
         {
-            if (UniversalInject.MemberInt(startupController, "startupFlags", 0) == AllStartupFlags) Restore();
+            if (UniversalInject.MemberInt(startupController, "startupFlags", 0) != AllStartupFlags) return;
+            var sandbox = CurrentSandbox();
+            if (!sessions.TryGetValue(sandbox, out var session)) return;
+            CameraView view;
+            lock (session) view = session.Pending;
+            Restore(view);
         }
 
         internal static void OnGameStarted()
         {
-            var restored = Restore();
-            lock (gate) { live = restored; pending = null; }   // restored: a save before the next Tick still has a view
-            running = true;
+            var sandbox = CurrentSandbox();
+            running = sandbox == null ? null : sessions.GetValue(sandbox, _ => new SessionView());
+            if (running == null) return;
+            frame = 0;
+            CameraView view;
+            lock (running)
+            {
+                view = running.Pending;
+                running.Pending = null;
+            }
+            var restored = Restore(view);
+            lock (running) running.Live = restored;  // A save before the next Tick still has the restored view.
             if (restored != null) Plugin.Diag("[Camera] restored the saved map view");
         }
 
         // Returns the view it asked the camera for, or null when the game's own opening view stays.
-        static CameraView Restore()
+        static CameraView Restore(CameraView view)
         {
-            CameraView view; string loaded; lock (gate) { view = pending; loaded = pendingGame; }
             if (view == null || !Plugin.PersistCameraView.Value) return null;
-            // A load that never got this far leaves `pending` behind: the next new game must not open on it.
-            string game = GameBinding.Sandbox == null ? null : UniversalInject.CachedField(GameBinding.Sandbox, "GameID")?.GetValue(null) as string;
-            if (string.IsNullOrEmpty(game) || loaded != game) { Plugin.Diag("[Camera] the saved map view is of another game — not applied"); return null; }
             var controller = Controller("PresentationCameraController");
             if (controller == null) return null;
             var focus = AccessTools.Method(controller.GetType(), "FocusCameraAt", new[] { typeof(Vector3), typeof(Vector2), typeof(float), typeof(float) });
@@ -132,16 +199,27 @@ namespace HumankindAssetFramework
         // ---------------- MAIN THREAD (Plugin.Update) ----------------
         internal static void Tick()
         {
-            if (!running || ++frame % 15 != 0) return;   // ~4x a second
+            if (running == null || ++frame % 15 != 0) return;   // ~4x a second at 60 FPS
+            var sandbox = CurrentSandbox();
             var controller = Controller("PresentationCameraController");
-            if (controller == null) { running = false; lock (gate) live = null; return; }   // the session ended
+            if (controller == null || sandbox == null || !sessions.TryGetValue(sandbox, out var session) || session != running)
+            {
+                running = null;
+                return;
+            }
             // A cinematic (wonder, nuclear strike, end of game) moves the camera itself: keep the player's last view.
             if (UniversalInject.MemberInt(Controller("PresentationCameraSequenceController"), "currentPlayingSequence", -1) >= 0) return;
             var mover = UniversalInject.GetMember(controller, "mercuryCameraMover");
             var camera = UniversalInject.GetMember(mover, "Camera") as Camera;
             if (camera == null || !UniversalInject.TryMemberFloat(mover, "ZoomRatio", out float zoom)) return;
             var t = camera.transform;
-            if (CameraView.TryFromCamera(t.position, t.forward, zoom, out var view)) lock (gate) live = view;
+            if (CameraView.TryFromCamera(t.position, t.forward, zoom, out var view)) lock (session) session.Live = view;
+        }
+
+        static object CurrentSandbox()
+        {
+            var manager = GameBinding.SandboxManager;
+            return manager == null ? null : UniversalInject.CachedField(manager, "Sandbox")?.GetValue(null);
         }
 
         // One of Presentation's static controllers. The Unity comparison also refuses one that was destroyed.

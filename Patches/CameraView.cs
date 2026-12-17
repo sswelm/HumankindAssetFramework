@@ -9,7 +9,7 @@ namespace HumankindAssetFramework
 {
     internal sealed class CameraView
     {
-        internal readonly string Save;    // when the save was made, as the save itself says: names the one save the view belongs to
+        internal readonly string Save;    // campaign GUID and exact timestamp from the save descriptor
         internal readonly float X, Z;     // the point at the centre of the screen, on the plane y = 0
         internal readonly float Zoom;     // the game's zoom ratio: 0 = closest, 1 = farthest
 
@@ -33,7 +33,7 @@ namespace HumankindAssetFramework
 
         internal CameraView ForSave(string save) => new CameraView(save, X, Z, Zoom);
 
-        // One line: <the save's time>,<x>,<z>,<zoom>
+        // One line: <save identity>,<x>,<z>,<zoom>
         internal string Format() =>
             string.Join(",", Save, X.ToString("R", CultureInfo.InvariantCulture), Z.ToString("R", CultureInfo.InvariantCulture), Zoom.ToString("R", CultureInfo.InvariantCulture));
 

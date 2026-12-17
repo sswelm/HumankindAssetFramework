@@ -154,7 +154,10 @@ namespace HumankindAssetFramework
         internal static Type GameObjectPoolController        => Cached("PresentationGameObjectPoolController");
         // ---- world state ----
         internal static Type Sandbox             => Cached("Amplitude.Mercury.Sandbox.Sandbox");
-        internal static Type StorageContainerInfo => Cached("Amplitude.Framework.Storage.StorageContainerInfo");   // one save: its name and its metadata
+        internal static Type SandboxManager      => Cached("Amplitude.Mercury.Sandbox.SandboxManager");
+        internal static Type StorageContainerInfo => Cached("Amplitude.Framework.Storage.StorageContainerInfo");
+        internal static Type GameSaveDescriptor  => Cached("Amplitude.Mercury.Game.GameSaveDescriptor");
+        internal static Type SaveHelper          => Cached("Amplitude.Mercury.SaveHelper");
         // ---- technologies (Patches/TechRequireAllPatch.cs: listed technologies need ALL their prerequisites) ----
         internal static Type SimulationTechnology       => Cached("Amplitude.Mercury.Simulation.Technology");                   // one technology of one empire (state, queued)
         internal static Type TechnologyQueue            => Cached("Amplitude.Mercury.Simulation.TechnologyQueue");
@@ -600,8 +603,11 @@ namespace HumankindAssetFramework
             new Dep(EntityFactoryControllerSettings, nameof(EntityFactoryControllerSettings), "Instance", "Formation3DPrefab"),
             new Dep(GameObjectPoolController, nameof(GameObjectPoolController), "DoStart"),
             // world
-            new Dep(Sandbox, nameof(Sandbox), "MajorEmpires", "NumberOfMajorEmpires", "Timeline", "GameID"),
-            new Dep(StorageContainerInfo, nameof(StorageContainerInfo), "Name", "TryGetMetadata"),   // camera persistence
+            new Dep(Sandbox, nameof(Sandbox), "MajorEmpires", "NumberOfMajorEmpires", "Timeline", "LastAutoSave"),
+            new Dep(SandboxManager, nameof(SandboxManager), "Sandbox"),
+            new Dep(StorageContainerInfo, nameof(StorageContainerInfo), "Name"),
+            new Dep(GameSaveDescriptor, nameof(GameSaveDescriptor), "StorageContainerInfo", "GUID", "DateTime"),
+            new Dep(SaveHelper, nameof(SaveHelper), "SaveGameSaveDescriptor"),
             // technologies that need ALL prerequisites (TechRequireAllPatch.cs) - every member its Bind resolves (DepartmentOfScience's own row is further down, with the era reads)
             new Dep(SimulationTechnology, nameof(SimulationTechnology), "TechnologyDefinition", "TechnologyState", "IsInQueue"),
             new Dep(TechnologyQueue, nameof(TechnologyQueue), "QueuedTechnologyConstraints"),
