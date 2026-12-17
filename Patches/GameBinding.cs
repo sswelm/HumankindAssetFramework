@@ -109,6 +109,10 @@ namespace HumankindAssetFramework
         internal static Type PresentationUnit    => Cached("Amplitude.Mercury.Presentation.PresentationUnit", "PresentationUnit");
         internal static Type PresentationUnitHolder => Cached("Amplitude.Mercury.Presentation.PresentationUnitHolder");
         internal static Type PresentationDistrict => Cached("Amplitude.Mercury.Presentation.PresentationDistrict");
+        internal static Type PresentationStartupController => Cached("Amplitude.Mercury.Presentation.PresentationStartupController");   // sends the camera to the capital when a session starts (CameraPersist)
+        internal static Type PresentationCameraController  => Cached("Amplitude.Mercury.Presentation.PresentationCameraController");
+        internal static Type PresentationCameraSequenceController => Cached("Amplitude.Mercury.Presentation.PresentationCameraSequenceController");
+        internal static Type PresentationCameraMover       => CachedDerived("PresentationCameraMover", () => FieldOrPropType(PresentationCameraController, "mercuryCameraMover"));
         internal static Type PresentationEntityFactoryController => Cached("Amplitude.Mercury.Presentation.PresentationEntityFactoryController", "PresentationEntityFactoryController");   // the army-walk root; read as a STATIC field off Presentation by respawn/facing/class-scan/census
         // ---- animation / pawn ----
         internal static Type PawnManager         => Cached("Amplitude.Mercury.Animation.PawnManager");
@@ -150,6 +154,10 @@ namespace HumankindAssetFramework
         internal static Type GameObjectPoolController        => Cached("PresentationGameObjectPoolController");
         // ---- world state ----
         internal static Type Sandbox             => Cached("Amplitude.Mercury.Sandbox.Sandbox");
+        internal static Type SandboxManager      => Cached("Amplitude.Mercury.Sandbox.SandboxManager");
+        internal static Type StorageContainerInfo => Cached("Amplitude.Framework.Storage.StorageContainerInfo");
+        internal static Type GameSaveDescriptor  => Cached("Amplitude.Mercury.Game.GameSaveDescriptor");
+        internal static Type SaveHelper          => Cached("Amplitude.Mercury.SaveHelper");
         // ---- technologies (Patches/TechRequireAllPatch.cs: listed technologies need ALL their prerequisites) ----
         internal static Type SimulationTechnology       => Cached("Amplitude.Mercury.Simulation.Technology");                   // one technology of one empire (state, queued)
         internal static Type TechnologyQueue            => Cached("Amplitude.Mercury.Simulation.TechnologyQueue");
@@ -519,7 +527,11 @@ namespace HumankindAssetFramework
             new Dep(MecanimEventInterpreter, nameof(MecanimEventInterpreter), "presentationSubPawn"),
             new Dep(AlterationFireProjectile, nameof(AlterationFireProjectile), "StartEvent"),   // the muzzle offset-stash hook's target
             // presentation core
-            new Dep(Presentation, nameof(Presentation), "PresentationEntityFactoryController", "PresentationBattleReportController", "PresentationAirPatrolController"),   // the STATIC army-walk root — read by respawn / facing / class-scan / census; a rename silently no-ops all four (was uncatalogued: critical-review #5)
+            new Dep(Presentation, nameof(Presentation), "PresentationEntityFactoryController", "PresentationBattleReportController", "PresentationAirPatrolController", "PresentationCameraController", "PresentationCameraSequenceController"),   // the STATIC army-walk root — read by respawn / facing / class-scan / census; a rename silently no-ops all four (was uncatalogued: critical-review #5)
+            new Dep(PresentationStartupController, nameof(PresentationStartupController), "SetPresentationStartupFlag", "OnGameStarted", "startupFlags"),   // camera persistence
+            new Dep(PresentationCameraController, nameof(PresentationCameraController), "FocusCameraAt", "mercuryCameraMover"),
+            new Dep(PresentationCameraSequenceController, nameof(PresentationCameraSequenceController), "currentPlayingSequence"),
+            new Dep(PresentationCameraMover, nameof(PresentationCameraMover), "Camera", "ZoomRatio"),
             new Dep(PresentationEntityFactoryController, nameof(PresentationEntityFactoryController), "PresentationArmyEntities", "presentationSquadronEntities"),   // the next hops off that root — the army array every walk enumerates, and the AIR units (squadrons) beside it
             new Dep(PresentationPawn, nameof(PresentationPawn), "Transform", "PresentationUnit",
                 "SubPawns", "SubPawnCount", "IsTurning", "PlayAnimationState", "TriggerDeath", "InstantiatePawn", "rotationTransformInfos", "Dummy"),   // + battle hold-fire replay, death cue, pawn-spawn hook, turret census
@@ -591,7 +603,11 @@ namespace HumankindAssetFramework
             new Dep(EntityFactoryControllerSettings, nameof(EntityFactoryControllerSettings), "Instance", "Formation3DPrefab"),
             new Dep(GameObjectPoolController, nameof(GameObjectPoolController), "DoStart"),
             // world
-            new Dep(Sandbox, nameof(Sandbox), "MajorEmpires", "NumberOfMajorEmpires", "Timeline"),
+            new Dep(Sandbox, nameof(Sandbox), "MajorEmpires", "NumberOfMajorEmpires", "Timeline", "LastAutoSave"),
+            new Dep(SandboxManager, nameof(SandboxManager), "Sandbox"),
+            new Dep(StorageContainerInfo, nameof(StorageContainerInfo), "Name"),
+            new Dep(GameSaveDescriptor, nameof(GameSaveDescriptor), "StorageContainerInfo", "GUID", "DateTime"),
+            new Dep(SaveHelper, nameof(SaveHelper), "SaveGameSaveDescriptor"),
             // technologies that need ALL prerequisites (TechRequireAllPatch.cs) - every member its Bind resolves (DepartmentOfScience's own row is further down, with the era reads)
             new Dep(SimulationTechnology, nameof(SimulationTechnology), "TechnologyDefinition", "TechnologyState", "IsInQueue"),
             new Dep(TechnologyQueue, nameof(TechnologyQueue), "QueuedTechnologyConstraints"),

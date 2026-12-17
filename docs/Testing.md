@@ -78,6 +78,13 @@ cases pass after the fixes. An isolated Unity 2021.3.1 embedded-Mono probe also 
 and parallel live-key lookups with incremental GC enabled, plus factory re-entry and cross-thread access. This checks
 the replacement's behavior; the original native game crash was not reproduced by a standalone test.
 
+**Map view persistence (2026-12-17):** `CameraViewTests` holds the geometry (against the game's focus formula, copied
+into the test) and the side-file's format. `bash tools/camera_view_game_drill.sh` runs the hooks in a temporary Unity
+project on the installed game's startup controller, camera controller, camera mover and descriptor serializer, with a
+real `Camera` (37 checks, about half a minute, outside the push gate). The control opens on the capital. The drill covers
+same-second overwrites, failed saves, and transitions between sandboxes in the same campaign. It uses a flat map,
+synthetic zoom curves and input, and stand-ins for the bodies of `Sandbox.Save` and `Sandbox.Load`.
+
 **Technologies that require all prerequisites (2026-11-20):** `TechRequireAllRulesTests` (26 cases) holds the pure
 rules: the list parser (a broken file is no names plus a reason, never an empty list), the ALL rule, and the queue plan
 (both parents, a completed parent left out, a diamond, a parent already queued, an era lock, a cycle, an unknown name).

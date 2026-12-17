@@ -39,7 +39,18 @@ namespace HumankindAssetFramework
                 .FirstOrDefault(m => m.Name == "Save" && m.GetParameters().Length >= 1
                     && m.GetParameters()[0].ParameterType.Name == "StorageContainerInfo");
         }
-        static void Postfix(object __0) { try { FacingPersist.OnSave(__0); } catch (Exception ex) { Plugin.Log.LogError("[Facing] save hook: " + ex); } }
+        static void Prefix(object __instance)
+        {
+            try { CameraPersist.BeginSave(__instance); } catch (Exception ex) { Plugin.Log.LogError("[Camera] capture hook: " + ex); }
+        }
+
+        static void Postfix(object __0)
+        {
+            try { FacingPersist.OnSave(__0); } catch (Exception ex) { Plugin.Log.LogError("[Facing] save hook: " + ex); }
+            try { CameraPersist.OnSave(__0); } catch (Exception ex) { Plugin.Log.LogError("[Camera] save hook: " + ex); }
+        }
+
+        static void Finalizer() => CameraPersist.EndSave();
     }
 
     // ---- LOAD hook: Sandbox.Load(StorageContainerInfo). Fires when the SIM is deserialized (presentation not built
@@ -54,9 +65,10 @@ namespace HumankindAssetFramework
                 .FirstOrDefault(m => m.Name == "Load" && m.GetParameters().Length >= 1
                     && m.GetParameters()[0].ParameterType.Name == "StorageContainerInfo");
         }
-        static void Postfix(object __0)
+        static void Postfix(object __instance, object __0)
         {
             try { FacingPersist.OnLoad(__0); } catch (Exception ex) { Plugin.Log.LogError("[Facing] load hook: " + ex); }
+            try { CameraPersist.OnLoad(__instance, __0); } catch (Exception ex) { Plugin.Log.LogError("[Camera] load hook: " + ex); }
             // A save-load rebuilds the world WITHOUT re-firing AnimationManager.AnimationLoad (proven 2026-08-16:
             // AnimationLoad fires once per PROCESS), so the model+district re-arm that hangs off it never runs on the
             // 2nd load. Re-arm here instead: RequestSaveLoadRearm FLAGS the DISTRICT reset (consumed on the main thread
@@ -93,7 +105,7 @@ namespace HumankindAssetFramework
         static int frame;
 
         static string Dir => Path.Combine(Paths.ConfigPath, "haf_state", "facing");
-        static string Sanitize(string s) => string.Join("_", (string.IsNullOrEmpty(s) ? "save" : s).Split(Path.GetInvalidFileNameChars()));
+        internal static string Sanitize(string s) => string.Join("_", (string.IsNullOrEmpty(s) ? "save" : s).Split(Path.GetInvalidFileNameChars()));
         static string FileFor(string save) => Path.Combine(Dir, Sanitize(save) + ".facing");
 
         // ---------------- SAVE (may be off the main thread): dump the last main-thread snapshot ----------------

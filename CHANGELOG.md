@@ -10,6 +10,20 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **A loaded game opens on the map position and zoom it was saved at (2026-12-17, user: "the viewer map position and zoom
+  level is something that gets reset after every load"; drilled, NOT yet seen in the game).** The game's save holds no
+  camera: `PresentationStartupController` sends it to the capital at every session start, a load included, once behind
+  the loading screen and once as the game appears. HAF keeps the view of each save in
+  `haf_state/camera/<save>.camera`, beside the unit headings, and asks for it right after each of those two moves.
+  The file identifies the save by the campaign GUID and full timestamp in its serialized descriptor, including for
+  same-second overwrites. Each sandbox owns its view. `[Factory] PersistCameraView` is on by default. The map opens straight.
+  Drilled in Unity on the installed game's own `PresentationStartupController`, `PresentationCameraController` and
+  camera mover with a real `Camera`: without the hooks it opens on the capital; with them the camera came back to
+  within 0.001 in the middle of the map, at both ends of the zoom, at the map's edge and after scrolling round the world,
+  and was there before the loading screen went. The drill uses a flat map, synthetic zoom curves and input, and
+  stand-in save and load bodies that serialize real save descriptors. `tools/camera_view_game_drill.sh` runs 37 checks.
+  See [Camera-Persistence](docs/Camera-Persistence.md).
+
 - **Nation flags seen in the game, and the first one flew mirrored; WebP pictures (2026-12-16, user).** The Soviet flag on
   the sailing frigate had its hammer and sickle at the loose end: "it should only display in reverse on the other side ...
   that way the hammer and sickle is always displayed near the flag pole". The frigate's own mapping runs from the loose

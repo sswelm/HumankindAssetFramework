@@ -71,7 +71,8 @@ namespace HumankindAssetFramework
                          // The nation flag's per-pawn switch (2026-12-16), nested inside PoseOurs: a bool test for a
                          // model without a flag piece; for one with it, the owner lookup and one raw comparison of
                          // the base descriptor per frame.
-                         NationFlag = 46;
+                         NationFlag = 46,
+                         CameraPersist = 47;   // the map view kept for the next save: a few member reads every 15th frame
         [ProcessLived("literal bucket label table")] static readonly string[] names =
         {
             "Update(total)", "PoseVanilla", "TickTexture", "RespawnPostLoad", "FireQueues", "DeployState", "AnimStates", "EngineAudio",
@@ -85,6 +86,7 @@ namespace HumankindAssetFramework
             "PoseNear",
             "YieldIcons",
             "NationFlag",
+            "CameraPersist",
         };
         public static int Count => names.Length;
         public static string Name(int bucket) => names[bucket];

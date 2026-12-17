@@ -32,6 +32,7 @@
 - [Firing on Attack](Firing-On-Attack)
 - [Turn Ease](Turn-Ease)
 - [Facing Persistence](Facing-Persistence)
+- [Camera Persistence](Camera-Persistence)
 - [Yield Icons](Yield-Icons)
 - [Donor Clip Flight](Donor-Clip-Flight)
 

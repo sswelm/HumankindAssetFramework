@@ -196,6 +196,9 @@ history and shipped examples.
   orphaned native layers or textures.
 - **Unit facing survives save/load** — a HAF side-file restores each unit's heading on load (the game save has none),
   including `respawnAfterLoad` units (helicopters) whose post-load pawn rebuild would otherwise reset it to neutral.
+- **A loaded game opens where you saved it** — the map position and zoom of each save are kept in a HAF side-file and
+  restored on load; the game itself opens every load on your capital. See
+  [Camera-Persistence.md](docs/Camera-Persistence.md).
 
 > **Polishing:** moving **caterpillar tracks** (treadize) run in-game, with a remaining idle micro-twitch to smooth out;
 > the **death / battle-start war-cry** creature voices are built and awaiting in-game verification. See [CHANGELOG.md](CHANGELOG.md).
