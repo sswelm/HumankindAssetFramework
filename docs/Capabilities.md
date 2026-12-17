@@ -104,10 +104,11 @@ can do; it is not an ordered tutorial. Start with [Getting started](Getting-Star
   **Tint Flag in owner's colour** (animated and static bakes, seen in the game on a static bake on 2026-12-15) bakes
   parts marked **Flag** pale with a mask texture. The game multiplies the masked areas by the owning empire's first
   colour. Parts marked **Banner** use the owner's colour in either setting ([Factory Manual](Factory-Manual.md)).
-  **A nation's own flag on the Flag part** (static bakes; built 2026-12-16, **not yet seen in the game**): tick the
+  **A nation's own flag on the Flag part** (static bakes; seen in the game 2026-12-16): tick the
   Model Factory's **Nation flag on the Flag part** and a unit of that model shows the flag of the nation that owns it -
-  the picture set for that nation in the editor's Nation Flags window, kept in the pack. If the game cannot show the
-  picture, the Flag part uses its baked appearance. The nation picture applies only to the Flag part
+  the picture set for that nation in the editor's Nation Flags window, kept in the pack. The bake puts the picture's
+  left edge at the flagstaff, with a box to mirror it by hand. If the game cannot show the picture, the Flag part uses
+  its baked appearance. The nation picture applies only to the Flag part
   ([Factory Manual](Factory-Manual.md), [Editor Tools](Editor-Tools.md#nation-flags--tools--haf--nation-flags)).
 - **Heavy or single-sided/CAD meshes, handled.** A built-in **vertex reducer** (Blender quadric decimation, per-object
   so thin parts survive) shrinks oversized models to fit the engine's shared mesh buffer. A **winding fix** rewinds

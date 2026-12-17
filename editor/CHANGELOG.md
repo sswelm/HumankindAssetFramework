@@ -5,6 +5,12 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Nation flags: the picture's left edge is at the flagstaff** (2026-12-16). A model whose flag is mapped from the loose
+  end showed every nation's picture mirrored. The bake now finds the staff's side and mirrors (or turns up) the picture.
+  It takes the side nearest to the rest of the model for the staff's; for a model it reads wrong there is a new box,
+  **Mirror the nation flag**. **Bake a model again** to get it.
+- **Nation Flags window: WebP pictures** (2026-12-16), chosen or dragged in, stored as PNG. Read through Windows' own
+  decoder: part of Windows 11; on Windows 10 install the free "WebP Image Extensions".
 - **Model Factory: "Flags in the owner's colour" is now named "Tint Flag in owner's colour"** (2026-12-16).
   The checkbox controls Flag tint. Banner parts use the owner's colour in either setting. On static bakes,
   an available nation picture takes precedence when enabled.

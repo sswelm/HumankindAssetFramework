@@ -25,6 +25,8 @@ public static class NationFlagWindowDrill
     const string Dutch = "Civilization_Era4_Holland", Russia = "Civilization_Era5_RussianEmpire", Atlantis = "Civilization_Era4_Atlantis", Usa = "Civilization_Era6_USA";
     static string Pack => Path.Combine(work, "pack", "flags");
     static string Game => Path.Combine(work, "game", "haf_packs", "Drill", "flags");
+    // 60 x 30, lossy with alpha: red, a yellow canton at the TOP LEFT (20 x 12), the right third see-through
+    const string Webp = "UklGRtoAAABXRUJQVlA4WAoAAAAQAAAAOwAAHQAAQUxQSBYAAAABDzD/EREayIQh9C8tgtci+h+F/DsBVlA4IJ4AAAAwBwCdASo8AB4APhkKhEGhBQEABABhLGAO4L5n+AH6wbwD9VcIB+AHsA/gH4AXf/uAG8AfwABhIOFJoD6sjS/s1gAA/v9qBq/8O79///dOtAFc06kKUzHEHOw///sF24NFJGevilroDRF5/xDkjvYOfwASaDm9v/lO53POnrcsQMkvnh9B31ejMAmT7/5Ct6ni8bcHSaUb9zF5lAAAAA==";
     static string Source(string name) => Path.Combine(work, "pictures", name);
 
     static void Check(string name, bool ok, string detail = "")
@@ -114,6 +116,9 @@ public static class NationFlagWindowDrill
             Write("russia.jpg", Stripes(2400, 1600, White, new Color32(0, 57, 166, 255), new Color32(213, 43, 30, 255)), true);
             Write("usa.png", Stripes(300, 200, Red, White, Red), false);
             File.WriteAllText(Source("text.png"), "this is a text file with a picture's name");
+            byte[] webp = Convert.FromBase64String(Webp);
+            File.WriteAllBytes(Source("soviet.svg.webp"), webp); File.WriteAllBytes(Source("webp-named.png"), webp);
+            File.WriteAllBytes(Source("cut.webp"), webp.Take(40).ToArray());
             // a large PNG whose left half is see-through, and a small JPG: the two shapes the first drill did not hold
             var half = new Texture2D(2000, 1000, TextureFormat.RGBA32, false);
             var hp = new Color32[2000 * 1000];
@@ -189,10 +194,11 @@ public static class NationFlagWindowDrill
                 case 3:
                 {
                     var before = Files(Pack);
-                    Check("a text file with a picture's name is refused by name", !window.Assign(Usa, Source("text.png")) && window.status.Contains("text.png is not a PNG or JPG picture"), window.status);
+                    Check("a text file with a picture's name is refused by name", !window.Assign(Usa, Source("text.png")) && window.status.Contains("text.png is not a PNG, JPG or WebP picture"), window.status);
+                    Check("a damaged WebP is refused by name, with the reason", !window.Assign(Usa, Source("cut.webp")) && window.status.StartsWith("Not stored: cut.webp could not be read: "), window.status);
                     Check("a file that is not there is refused", !window.Assign(Usa, Source("missing.png")) && window.status.StartsWith("Not stored: no file at"), window.status);
                     Check("a name that is no nation's is refused, and nothing leaves the folder", !window.Assign("..\\escape", Source("usa.png")) && window.status.Contains("is no nation's id") && !File.Exists(Path.Combine(work, "pack", "escape.png")), window.status);
-                    Check("the three refusals wrote nothing", Files(Pack).SequenceEqual(before) && !window.HasFlag(Usa), string.Join(",", Files(Pack)));
+                    Check("the four refusals wrote nothing", Files(Pack).SequenceEqual(before) && !window.HasFlag(Usa), string.Join(",", Files(Pack)));
                     break;
                 }
                 case 4:
@@ -300,6 +306,16 @@ public static class NationFlagWindowDrill
                     var mid = Pixel(stored, 0.5f, 0.5f, out w, out h);
                     Check("a small JPG is stored as a PNG of its own size", ok && IsPngFile(stored) && w == 300 && h == 200 && Near(mid, White, 6) &&
                           window.status.Contains("300 x 200, as a PNG") && !window.status.Contains("scaled"), w + "x" + h + " " + window.status);
+                    // WebP, as browsers save a flag: lossy, with a see-through part, under its own name and under a PNG's
+                    foreach (string webp in new[] { "soviet.svg.webp", "webp-named.png" })
+                    {
+                        ok = window.Assign(Atlantis, Source(webp));
+                        var canton = Pixel(stored, 0.15f, 0.85f, out w, out h); var field = Pixel(stored, 0.15f, 0.15f, out _, out _); var clear = Pixel(stored, 0.9f, 0.5f, out _, out _);
+                        Check(webp + ": a WebP is stored as a PNG of its own size, in the pack and the game", ok && IsPngFile(stored) && w == 60 && h == 30 && window.status.Contains("60 x 30, as a PNG") &&
+                              SameBytes(Path.Combine(Game, Atlantis + ".png"), stored), w + "x" + h + " " + window.status);
+                        Check(webp + ": ... its canton at the top left, its field below, its see-through end see-through", Near(canton, new Color32(240, 220, 0, 255), 25) && Near(field, new Color32(200, 0, 0, 255), 25) &&
+                              canton.a >= 250 && clear.a <= 5, canton + " " + field + " " + clear);
+                    }
                     break;
                 }
                 case 12:

@@ -590,20 +590,21 @@ toggle. *Writes:* the unit's entry in `pack.json`; sound files under the pack's 
 *(2026-12-16.)* One flag picture per nation (the game's cultures: 87 with the four DLCs, plus any your project defines),
 kept in the pack. **In the game** a unit shows the flag of the nation that owns it on its Flag part when its model
 was baked with the Model Factory's **Nation flag on the Flag part** box
-([Factory-Manual.md](Factory-Manual.md); static bakes, built 2026-12-16 and not yet seen in the game). A nation
+([Factory-Manual.md](Factory-Manual.md); static bakes, seen in the game 2026-12-16). A nation
 without a picture leaves the Flag part as the bake made it (its own picture, or the owner's colour under the Factory's
 other box), and a Banner part always takes the owner's colour. The game reads a picture when it first needs it and
 again when its file changes, so a flag chosen or replaced here with the game running shows within about ten seconds,
 without a restart; a flag removed here keeps showing until the game is next loaded.
 *Key controls:* the nations by era, with their name in the game where the project holds the game's translations
 ("Dutch" for `Civilization_Era4_Holland`), else the id in words; a search box (words of the name or the id) and a filter
-(all / with a flag / without); per nation **Choose image…** (a PNG or JPG, or drag the file onto the nation) and
+(all / with a flag / without); per nation **Choose image…** (a PNG, JPG or WebP, or drag the file onto the nation) and
 **Remove** (asks first); **Copy to the game** when the game's copy differs; **Refresh**.
 *Every action is immediate*, as in Unit Retexture and Sound Studio: there is no Save and nothing unsaved to lose when the
 editor recompiles. *Writes:* `<nation id>.png` under the pack's `flags/`, and the same file under the game's
 `config/haf_packs/<PackName>/flags/` when the game is found (the game's config folder is never made by this window).
 There is no settings file: a nation has a flag when its file exists. A PNG whose longer side is within 1,024 pixels is
-stored as the file it is; a JPG, or a larger picture, is stored as a PNG of the stored size (scaled down with the
+stored as the file it is; a JPG, a WebP (read through Windows' own decoder: part of Windows 11, the free "WebP Image
+Extensions" on Windows 10), or a larger picture, is stored as a PNG of the stored size (scaled down with the
 proportions kept; a JPG's EXIF rotation is not applied). A file in the folder that is no flag (another name, another
 extension, no bytes) is named in the window and left alone. A PNG whose name is a nation's id, but of no nation the
 game or the project lists (a misspelt file, a nation of a mod that is not in this project), is shown as a row of its
