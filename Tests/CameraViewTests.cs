@@ -29,7 +29,7 @@ namespace HumankindAssetFramework.Tests
         [InlineData(28, 0, 12f)]      // the flattest and the steepest tilt the game uses
         [InlineData(55, 0, 60f)]
         [InlineData(80, 0, 300f)]
-        [InlineData(40, 25, 30f)]     // saved while the map was turned
+        [InlineData(40, 25, 30f)]     // the geometry holds for a turned map too
         public void TheStoredPointBringsTheCameraBack(double down, double heading, float altitude)
         {
             var position = new Vector3(431.5f, altitude, 87.25f);
@@ -39,6 +39,17 @@ namespace HumankindAssetFramework.Tests
             var back = GameFocus(view.Point, forward, altitude);
             Assert.Equal(position.x, back.x, 2);
             Assert.Equal(position.z, back.z, 2);
+        }
+
+        // The game straightens the map on a load. The stored point is then still the one at the centre, at map height 0.
+        [Fact]
+        public void SavedOnATurnedMap_TheSamePointIsAtTheCentreOfTheStraightOne()
+        {
+            Assert.True(CameraView.TryFromCamera(new Vector3(431.5f, 30f, 87.25f), Looking(40, 25), 0.2f, out var view));
+            var straight = Looking(40, 0);
+            Assert.True(CameraView.TryFromCamera(GameFocus(view.Point, straight, 30f), straight, 0.2f, out var after));
+            Assert.Equal(view.X, after.X, 2);
+            Assert.Equal(view.Z, after.Z, 2);
         }
 
         [Fact]
@@ -60,9 +71,9 @@ namespace HumankindAssetFramework.Tests
             try
             {
                 Thread.CurrentThread.CurrentCulture = new CultureInfo("nl-NL");
-                var view = new CameraView("0f8fad5b-d9cb-469f-a165-70867728950e", -1234.5678f, 0.1f, 1f / 3f);
+                var view = new CameraView("07/03/2024 06:55:47", -1234.5678f, 0.1f, 1f / 3f);
                 Assert.True(CameraView.TryParse(view.Format() + "\r\n", out var read));
-                Assert.Equal(view.Game, read.Game);
+                Assert.Equal(view.Save, read.Save);
                 Assert.Equal(view.X, read.X);
                 Assert.Equal(view.Z, read.Z);
                 Assert.Equal(view.Zoom, read.Zoom);
@@ -75,7 +86,7 @@ namespace HumankindAssetFramework.Tests
         [InlineData("")]
         [InlineData("id,1,2")]          // cut off
         [InlineData("id,1,2,0.5,9")]
-        [InlineData(",1,2,0.5")]        // no game
+        [InlineData(",1,2,0.5")]        // no save time
         [InlineData("id,one,2,0.5")]
         [InlineData("id,NaN,2,0.5")]
         [InlineData("id,1,Infinity,0.5")]

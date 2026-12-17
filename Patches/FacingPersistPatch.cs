@@ -39,10 +39,10 @@ namespace HumankindAssetFramework
                 .FirstOrDefault(m => m.Name == "Save" && m.GetParameters().Length >= 1
                     && m.GetParameters()[0].ParameterType.Name == "StorageContainerInfo");
         }
-        static void Postfix(object __instance, object __0)
+        static void Postfix(object __0)
         {
             try { FacingPersist.OnSave(__0); } catch (Exception ex) { Plugin.Log.LogError("[Facing] save hook: " + ex); }
-            try { CameraPersist.OnSave(__instance, __0); } catch (Exception ex) { Plugin.Log.LogError("[Camera] save hook: " + ex); }
+            try { CameraPersist.OnSave(__0); } catch (Exception ex) { Plugin.Log.LogError("[Camera] save hook: " + ex); }
         }
     }
 
@@ -58,10 +58,10 @@ namespace HumankindAssetFramework
                 .FirstOrDefault(m => m.Name == "Load" && m.GetParameters().Length >= 1
                     && m.GetParameters()[0].ParameterType.Name == "StorageContainerInfo");
         }
-        static void Postfix(object __0)
+        static void Postfix(object __instance, object __0)
         {
             try { FacingPersist.OnLoad(__0); } catch (Exception ex) { Plugin.Log.LogError("[Facing] load hook: " + ex); }
-            try { CameraPersist.OnLoad(__0); } catch (Exception ex) { Plugin.Log.LogError("[Camera] load hook: " + ex); }
+            try { CameraPersist.OnLoad(__instance, __0); } catch (Exception ex) { Plugin.Log.LogError("[Camera] load hook: " + ex); }
             // A save-load rebuilds the world WITHOUT re-firing AnimationManager.AnimationLoad (proven 2026-08-16:
             // AnimationLoad fires once per PROCESS), so the model+district re-arm that hangs off it never runs on the
             // 2nd load. Re-arm here instead: RequestSaveLoadRearm FLAGS the DISTRICT reset (consumed on the main thread

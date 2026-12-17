@@ -11,8 +11,9 @@
 //   • START (the two hooks below, main thread): right after each of the game's own two moves, ask the same method for
 //     the saved view instead. A move only sets what the camera still has to travel, so the game's never shows.
 //
-// The file names the game it belongs to (Sandbox.GameID, serialized in the save). Save names are reused ("auto-save 7",
-// "quick-save"), and a view of another game's map must not be applied. Docs: docs/Camera-Persistence.md.
+// The file carries the time its save was made, which the save holds too (GameSaveMetadata::DateTime). Save names are
+// reused ("quick-save", "auto-save 7"), and a save written without HAF leaves the old view file beside it: only the save
+// the view was written with may use it. Docs: docs/Camera-Persistence.md.
 using System;
 using System.IO;
 using System.Reflection;
@@ -52,6 +53,7 @@ namespace HumankindAssetFramework
         // Both under `gate`: the save and load hooks run on the simulation thread.
         static CameraView live;      // the view now; what a save writes
         static CameraView pending;   // the view of the save being loaded, until the game has started
+        static string pendingGame;   // Sandbox.GameID of that load
         // Main thread only.
         static bool running;         // from OnGameStarted until the presentation goes: before it the camera is the game's
         static int frame;
@@ -60,20 +62,21 @@ namespace HumankindAssetFramework
         internal static string FileFor(string save) => Path.Combine(Dir, FacingPersist.Sanitize(save) + ".camera");
 
         // ---------------- SAVE (simulation thread) ----------------
-        internal static void OnSave(object sandbox, object storageContainerInfo)
+        internal static void OnSave(object storageContainerInfo)
         {
             if (!Plugin.PersistCameraView.Value) return;
             string name = UniversalInject.GetMember(storageContainerInfo, "Name")?.ToString();
-            string game = UniversalInject.GetMember(sandbox, "GameID")?.ToString();
             CameraView view; lock (gate) view = live;
-            if (string.IsNullOrEmpty(name) || string.IsNullOrEmpty(game) || view == null) return;
+            if (string.IsNullOrEmpty(name) || view == null) return;
+            string made = SaveTime(storageContainerInfo);
+            if (made == null) return;
             Directory.CreateDirectory(Dir);
-            File.WriteAllText(FileFor(name), view.ForGame(game).Format() + "\n");
+            File.WriteAllText(FileFor(name), view.ForSave(made).Format() + "\n");
             Plugin.Diag($"[Camera] saved the map view -> '{name}.camera'");
         }
 
         // ---------------- LOAD (simulation thread) ----------------
-        internal static void OnLoad(object storageContainerInfo)
+        internal static void OnLoad(object sandbox, object storageContainerInfo)
         {
             lock (gate) { live = null; pending = null; }   // first, whatever follows: neither belongs to the game being loaded
             if (!Plugin.PersistCameraView.Value) return;
@@ -82,7 +85,18 @@ namespace HumankindAssetFramework
             string file = FileFor(name);
             if (!File.Exists(file)) { Plugin.Diag($"[Camera] no saved map view for '{name}' — the game opens on the capital"); return; }
             if (!CameraView.TryParse(File.ReadAllText(file), out var view)) { Plugin.Log.LogWarning($"[Camera] '{file}' is not readable as a map view — the game opens on the capital"); return; }
-            lock (gate) pending = view;
+            if (view.Save != SaveTime(storageContainerInfo)) { Plugin.Diag($"[Camera] the map view beside '{name}' is of an earlier save — the game opens on the capital"); return; }
+            string game = UniversalInject.GetMember(sandbox, "GameID")?.ToString();
+            lock (gate) { pending = view; pendingGame = game; }
+        }
+
+        // The time the save was made, as text: the game writes it into every save. Null when the save has none.
+        static string SaveTime(object storageContainerInfo)
+        {
+            var read = AccessTools.Method(storageContainerInfo.GetType(), "TryGetMetadata", new[] { typeof(string), typeof(string).MakeByRefType() });
+            if (read == null) { Plugin.LogOnceWarning("camera:savetime", "[Camera] the game's save metadata is not as HAF knows it — map views are neither kept nor restored"); return null; }
+            var args = new object[] { "GameSaveMetadata::DateTime", null };
+            return (bool)read.Invoke(storageContainerInfo, args) && !string.IsNullOrEmpty((string)args[1]) ? (string)args[1] : null;
         }
 
         // ---------------- START (main thread) ----------------
@@ -102,12 +116,11 @@ namespace HumankindAssetFramework
         // Returns the view it asked the camera for, or null when the game's own opening view stays.
         static CameraView Restore()
         {
-            CameraView view; lock (gate) view = pending;
+            CameraView view; string loaded; lock (gate) { view = pending; loaded = pendingGame; }
             if (view == null || !Plugin.PersistCameraView.Value) return null;
-            // Compared here and not at the load: a load that never got this far leaves `pending` behind for the next game,
-            // and a scenario gets its new id only after its file is read.
+            // A load that never got this far leaves `pending` behind: the next new game must not open on it.
             string game = GameBinding.Sandbox == null ? null : UniversalInject.CachedField(GameBinding.Sandbox, "GameID")?.GetValue(null) as string;
-            if (view.Game != game) { Plugin.Diag("[Camera] the saved map view is of another game — not applied"); return null; }
+            if (string.IsNullOrEmpty(game) || loaded != game) { Plugin.Diag("[Camera] the saved map view is of another game — not applied"); return null; }
             var controller = Controller("PresentationCameraController");
             if (controller == null) return null;
             var focus = AccessTools.Method(controller.GetType(), "FocusCameraAt", new[] { typeof(Vector3), typeof(Vector2), typeof(float), typeof(float) });

@@ -154,6 +154,7 @@ namespace HumankindAssetFramework
         internal static Type GameObjectPoolController        => Cached("PresentationGameObjectPoolController");
         // ---- world state ----
         internal static Type Sandbox             => Cached("Amplitude.Mercury.Sandbox.Sandbox");
+        internal static Type StorageContainerInfo => Cached("Amplitude.Framework.Storage.StorageContainerInfo");   // one save: its name and its metadata
         // ---- technologies (Patches/TechRequireAllPatch.cs: listed technologies need ALL their prerequisites) ----
         internal static Type SimulationTechnology       => Cached("Amplitude.Mercury.Simulation.Technology");                   // one technology of one empire (state, queued)
         internal static Type TechnologyQueue            => Cached("Amplitude.Mercury.Simulation.TechnologyQueue");
@@ -600,6 +601,7 @@ namespace HumankindAssetFramework
             new Dep(GameObjectPoolController, nameof(GameObjectPoolController), "DoStart"),
             // world
             new Dep(Sandbox, nameof(Sandbox), "MajorEmpires", "NumberOfMajorEmpires", "Timeline", "GameID"),
+            new Dep(StorageContainerInfo, nameof(StorageContainerInfo), "Name", "TryGetMetadata"),   // camera persistence
             // technologies that need ALL prerequisites (TechRequireAllPatch.cs) - every member its Bind resolves (DepartmentOfScience's own row is further down, with the era reads)
             new Dep(SimulationTechnology, nameof(SimulationTechnology), "TechnologyDefinition", "TechnologyState", "IsInQueue"),
             new Dep(TechnologyQueue, nameof(TechnologyQueue), "QueuedTechnologyConstraints"),

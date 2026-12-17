@@ -9,11 +9,11 @@ namespace HumankindAssetFramework
 {
     internal sealed class CameraView
     {
-        internal readonly string Game;    // Sandbox.GameID: serialized in the save, so it names the game the view belongs to
+        internal readonly string Save;    // when the save was made, as the save itself says: names the one save the view belongs to
         internal readonly float X, Z;     // the point at the centre of the screen, on the plane y = 0
         internal readonly float Zoom;     // the game's zoom ratio: 0 = closest, 1 = farthest
 
-        internal CameraView(string game, float x, float z, float zoom) { Game = game; X = x; Z = z; Zoom = zoom; }
+        internal CameraView(string save, float x, float z, float zoom) { Save = save; X = x; Z = z; Zoom = zoom; }
 
         internal Vector3 Point => new Vector3(X, 0f, Z);
 
@@ -31,11 +31,11 @@ namespace HumankindAssetFramework
             return true;
         }
 
-        internal CameraView ForGame(string game) => new CameraView(game, X, Z, Zoom);
+        internal CameraView ForSave(string save) => new CameraView(save, X, Z, Zoom);
 
-        // One line: <game id>,<x>,<z>,<zoom>
+        // One line: <the save's time>,<x>,<z>,<zoom>
         internal string Format() =>
-            string.Join(",", Game, X.ToString("R", CultureInfo.InvariantCulture), Z.ToString("R", CultureInfo.InvariantCulture), Zoom.ToString("R", CultureInfo.InvariantCulture));
+            string.Join(",", Save, X.ToString("R", CultureInfo.InvariantCulture), Z.ToString("R", CultureInfo.InvariantCulture), Zoom.ToString("R", CultureInfo.InvariantCulture));
 
         internal static bool TryParse(string text, out CameraView view)
         {
