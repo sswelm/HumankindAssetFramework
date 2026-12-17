@@ -267,6 +267,11 @@ the mechanics are detailed in [Animated-Runtime §3b](Animated-Runtime.md#3b-run
   nothing new in HAF. The only per-pawn state is small bookkeeping dictionaries (movement, deploy, phase), and they're
   **pruned when a pawn despawns** (`PruneGone`), so state can't accumulate; per-hit FX one-shots self-destruct on clip
   end. There's no per-instance asset streaming to leak or fragment.
+- **A loaded game looks as you left it (map view 2026-12-17).** The game's save holds neither the direction units face
+  nor the camera. HAF keeps both in side-files per save: every army's heading
+  ([Facing-Persistence](Facing-Persistence.md)), and the map position and zoom, so a load opens where you saved instead
+  of on your capital ([Camera-Persistence](Camera-Persistence.md); drilled on the game's camera code, not yet seen in
+  the game). Each has its own switch in the config, both on by default.
 - **Late-game saves load.** Loading a 180-turn save no longer crashes the game (2026-11-05): the drop watch's weak table
   used a Mono collection that throws under the game's runtime, and was replaced by HAF's own weak-keyed store.
 - **Fail-soft.** Every injection path (repoint, register, clip-reload, pose hook) is individually try/catch-wrapped:

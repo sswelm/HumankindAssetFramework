@@ -92,6 +92,7 @@ Follow the linked page rather than assuming every axis is a `models[]` field.
 - [**Unit-Combat-Behavior.md**](Unit-Combat-Behavior.md) — how the game drives combat animation, and what's data-driven vs hardcoded.
 - [**Firing-On-Attack.md**](Firing-On-Attack.md) — the one-shot fire trigger, off Humankind's `SimulationEvent` bus.
 - [**Facing-Persistence.md**](Facing-Persistence.md) — how unit facing survives save/load, given the save has no facing field.
+- [**Camera-Persistence.md**](Camera-Persistence.md) — a loaded game opens on the map position and zoom it was saved at, not on the capital.
 - [**Vertex-Budget.md**](Vertex-Budget.md) — the shared GPU mesh-buffer ceiling, and how to budget by model *type*.
 - [**Capabilities.md**](Capabilities.md) — the full capability list + known limitations, in reference form.
 - [**Headless-CLI.md**](Headless-CLI.md) — run re-bake and the full mod build + deploy from the command line, so a script, CI, or an agent can drive HAF without the GUI.
