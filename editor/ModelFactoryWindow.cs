@@ -1472,8 +1472,11 @@ public class ModelFactoryWindow : EditorWindow
             "Longest side of the baked atlas, in pixels. The atlas is DXT1-compressed and saved to the shipped _Atlas.asset, " +
             "so SMALLER = smaller mod bundle. A unit is ~80px at map zoom (and its info card uses your 2D portrait, not the " +
             "model), so 512-1024 is plenty; pick 2048 for a unit you zoom in on closely, and 4096 only when the source " +
-            "texture is that large AND you really want to read fine detail (heaviest bundle + VRAM). Re-bake to apply."),
-            cur.atlasMaxDim, new[] { new GUIContent("256"), new GUIContent("512"), new GUIContent("1024"), new GUIContent("2048"), new GUIContent("4096") }, new[] { 256, 512, 1024, 2048, 4096 });
+            "texture is that large AND you really want to read fine detail. 8192 is for a model with several very large " +
+            "pictures that you look at from close by: four times the size of 4096 (a 64 MB _Atlas.asset in the project, " +
+            "32 MB of texture in the game). The pictures share the atlas - all are shrunk by one factor until they fit - " +
+            "so a picture gets a part of this size, and never more pixels than its own file has. Re-bake to apply."),
+            cur.atlasMaxDim, AtlasCellRules.AtlasSizes.Select(s => new GUIContent(s.ToString())).ToArray(), AtlasCellRules.AtlasSizes);
         cur.materialMode = (MaterialMode)EditorGUILayout.EnumPopup(new GUIContent("Material mode",
             "How the bake handles a model with MORE THAN ONE material. Auto = pack a multi-material atlas when the model has >1 " +
             "material, else a single texture (right for most). Single = force one texture — correct for CLOSED models (tanks, " +

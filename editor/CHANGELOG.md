@@ -5,6 +5,14 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Model Factory: Atlas size 8192** (2026-12-19). One more choice in the Atlas size list, for a model with several
+  very large pictures that you look at from close by. The pictures share the atlas, so each gets a part of it: the
+  galleon with three 8192 px pictures gets 3456 px a picture, against 1728 px at 4096. It costs four times as much
+  as 4096: a 64 MB `_Atlas.asset` in the project and 32 MB of texture in the game (4096: 16 MB and 8 MB). The bake
+  itself took 2 to 3 seconds longer on that ship. A picture is never packed larger than its own file, so 8192 pays
+  only where 4096 still shrinks the pictures: a frigate with 49 smaller pictures gained 1.19 times a side for the
+  same fourfold cost. **Bake a model again** after choosing it. The District Factory's list still ends at 4096.
+
 - **Model Factory: one atlas cell per picture** (2026-12-18). A model that uses one texture file under several
   material names (Blender's `Hull`, `Hull.001`, `Hull.002` copies) had that picture packed into the atlas once per
   material, each copy a fraction of the size it could have. Materials whose albedo files hold the same bytes now share
