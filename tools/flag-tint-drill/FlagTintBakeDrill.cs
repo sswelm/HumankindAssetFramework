@@ -81,6 +81,40 @@ public static class FlagTintBakeDrill
         return true;
     }
 
+    static void CheckAnimatedAtlasSharing()
+    {
+        // Both materials sample the same area of their image, so sharing would leave no exclusive flag texels.
+        float[] uv = { 0.125f, 0.125f, 0.875f, 0.875f };
+        var shader = Shader.Find("Standard");
+        var hull = new Material(shader) { name = "hull" };
+        var cloth = new Material(shader) { name = "cloth" };
+
+        void Bake(string bone, bool tint, bool share)
+        {
+            var root = Model(bone, uv, uv, twoRenderers: true);
+            var renderers = root.GetComponentsInChildren<SkinnedMeshRenderer>();
+            renderers[0].sharedMaterial = hull;
+            renderers[1].sharedMaterial = cloth;
+            var sources = new List<KeyValuePair<string, Texture2D>>
+            {
+                new KeyValuePair<string, Texture2D>(hull.name, Atlas()),
+                new KeyValuePair<string, Texture2D>(cloth.name, Atlas())
+            };
+            string id = AtlasCellRules.AlbedoContentId(sources[0].Value.EncodeToPNG(), tga: false);
+            var cfg = new BakeConfig { atlasMaxDim = 128, empireFlags = tint, albedoBrightness = 1, albedoSaturation = 1 };
+            var atlas = UniversalBaker.BuildSharedAtlasAndRemap(root, sources, new[] { id, id }, "drill-repeat", cfg, null, out var meshes);
+            bool uvShared = meshes.Count == 2 && meshes[0].uv.SequenceEqual(meshes[1].uv);
+            var mask = EmpireFlagBake.Apply(root, atlas, "drill-repeat", tint);
+            string mode = bone + (tint ? " with tint on" : " with tint off");
+            Check("animated duplicate cloth: " + mode + (share ? " shares the cell" : " keeps separate cells and produces a mask"),
+                atlas.width == (share ? 64 : 128) && uvShared == share && (mask != null) == !share);
+        }
+
+        Bake("Flag", false, true);
+        Bake("Flag", true, false);
+        Bake("Banner", false, false);
+    }
+
     static void CheckAnimatedSharedBanner(float[] hullUv, float[] clothUv)
     {
         const string prefix = "[Factory] drill-banner-overlap ";
@@ -903,6 +937,8 @@ public static class FlagTintBakeDrill
             var maskG = EmpireFlagBake.Apply(Model("Flag", new[] { 0f, 0f, 6e5f, 6e5f }, flag), atlasG, "drill-garbage", true);
             Check("a hull face 600,000 tiles wide: Apply returns (in " + (DateTime.UtcNow - started).TotalSeconds.ToString("0.0") + " s), no mask, the atlas unchanged", maskG == null && Same(beforeG, atlasG.GetPixels32()));
         }
+        catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
+        try { CheckAnimatedAtlasSharing(); }
         catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
         try { StaticExtractionSelection(); }
         catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }

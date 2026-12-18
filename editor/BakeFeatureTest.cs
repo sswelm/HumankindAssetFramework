@@ -236,6 +236,25 @@ public static class BakeFeatureTest
                 else { Skip(res, "materialMode=Multi packs BOTH materials", "baked atlas not CPU-readable"); skip++; }
             }
 
+            // Two material slots with byte-identical albedos. Height UVs sample the whole layout.
+            {
+                string twin = WriteCube(tmp, "cube_shared_albedo", true);
+                string twinDir = Path.GetDirectoryName(twin);
+                File.Copy(Path.Combine(twinDir, "cube_shared_albedoA_albedo.png"), Path.Combine(twinDir, "cube_shared_albedoB_albedo.png"), true);
+                var c = Cfg("shared_albedo", twin); c.materialMode = MaterialMode.Multi; c.atlasMaxDim = 1024;
+                var t = BakeAtlas(c, used);
+                Check(res, ref pass, ref fail, "two materials with the same picture share one atlas cell",
+                    t != null && t.width == 512 && t.height == 512,
+                    t == null ? "no atlas" : $"atlas {t.width}x{t.height}");
+
+                c.resourceName = Prefix + "shared_albedo_height_uv";
+                c.heightUV = true;
+                var full = BakeAtlas(c, used);
+                Check(res, ref pass, ref fail, "height UVs retain both atlas cells for the same picture",
+                    full != null && full.width == 1024 && full.height == 1024,
+                    full == null ? "no atlas" : $"atlas {full.width}x{full.height}");
+            }
+
             // ---- flat-colour .tga swatches (0.5.2): glbconv writes untextured materials as 8x8 TGAs, which
             //      Texture2D.LoadImage cannot decode — before the shared decoder they baked as Unity's red
             //      placeholder (animated path) or the grey tile (static). Assert both swatch COLOURS actually

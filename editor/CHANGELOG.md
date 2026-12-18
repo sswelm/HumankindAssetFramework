@@ -5,6 +5,17 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Model Factory: one atlas cell per picture** (2026-12-18). A model that uses one texture file under several
+  material names (Blender's `Hull`, `Hull.001`, `Hull.002` copies) had that picture packed into the atlas once per
+  material, each copy a fraction of the size it could have. Materials whose albedo files hold the same bytes now share
+  one cell, so every picture gets more of the atlas: a galleon with 13 materials over three 8192 px pictures went from
+  972 px to 1728 px a picture in the same 4096 atlas. Static and animated bakes. **Bake a model again** to get it; the
+  log line `one atlas cell per picture` names the materials that share. A material another step reads by its own cell
+  keeps one: a flat colour, a part that is tinted in the owner's colour or shows a nation flag, a material with baked
+  surface detail or with normal / roughness maps, and a hand-edited copy of a picture (its bytes differ); an animated
+  rig with a tinted Flag or a Banner keeps per-material packing, as do whole-atlas UV mappings. Bakes that share
+  cells change the atlas layout. Unit Retexture images painted over the old layout need to be updated.
+
 - **Nation flags: the picture's left edge is at the flagstaff** (2026-12-16). A model whose flag is mapped from the loose
   end showed every nation's picture mirrored. The bake now finds the staff's side and mirrors (or turns up) the picture.
   It takes the side nearest to the rest of the model for the staff's; for a model it reads wrong there is a new box,

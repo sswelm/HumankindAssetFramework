@@ -10,6 +10,30 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Model Factory: one atlas cell per picture (2026-12-18, user: "in the Vehicle Lab I can still see the wood texture,
+  in the Model Factory it seems to get lost despite baking it at the highest resolution"; drilled, NOT yet seen in the
+  user's Factory or in the game).** The atlas gave every MATERIAL a cell. The Galeoncete has 13 materials over three
+  8192 px pictures (`Galleon1`, `Galleon1.001`, ... - Blender's copies of one material), so its 4096 atlas held each
+  picture four or five times at 972 px, with a quarter of the sheet empty; the Lab draws the 8192 px originals.
+  Materials whose cell image is the same picture now share one cell (`UniversalBaker.PackCells`, both atlas paths):
+  matching decoded inputs by file content, image size, and baked repeats. A cell that another step reads
+  by itself keeps its own: a flat swatch, a shaded image, a tinted or nation flag cell, a material with normal or
+  roughness maps; and an animated rig whose flag or banner is tinted shares nothing (the tint covers the texels the
+  flag's faces read and leaves alone a texel another part reads too). Height-based UVs and faces mapped over the whole
+  atlas retain their previous atlas layout. The packer still returns one rect per material for the UV remap.
+  **Measured on a copy of the ship's file of 17:11, old against new in a throwaway Unity project:** 13 materials in 3
+  cells, 1728 px a picture (1.78 times each way). The baked pieces are the same 221,794 vertices in the same order;
+  every vertex's new texture coordinate is its old one times 1.7778 plus one shift per material (spread at most
+  0.0004 of the atlas), so each reads the same place of its picture; unlit drawings of both bakes agree and the new
+  one is the sharper. **The animated path, on a copy of the TankDestroyers' file** (10 textured materials over 7
+  pictures, one of them tiled 5 x 1, an atlas that keeps alpha), baked animated and static, old against new: 7
+  cells, the same vertices (51,376 and 60,984), every texture coordinate the old one times 1.3333 plus one shift per
+  material. In the user's registry 22 models repeat a picture across textured materials (UniversalTanks 99 materials
+  over 5 pictures, AntiTankHalftrack 42 over 2, MotorTorpedoBoats 23 over 7; five are animated): an upper count,
+  taken from the extracted files' bytes, of what the next bake of each packs closer. Not done: Unity's packer steps three 8192 px pictures down to 1728 px in a 4096 atlas, a
+  quarter of the sheet still empty (whether a closer fit can be had from it was not tried), and the Atlas size list
+  still ends at 4096.
+
 - **Vehicle Lab: the Verify report opens on the screen the Lab is on (2026-12-18, user: "the dialog appeared on the
   other window, which made it hard to notice ... should display on the same screen as the verify window is"; drilled on
   the real windows of a hidden batch editor, NOT yet seen in the user's editor).** The report is a utility window of its
