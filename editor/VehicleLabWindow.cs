@@ -2647,15 +2647,75 @@ public class VehicleLabWindow : EditorWindow
     {
         VehicleLabWindow lab; List<(string text, string part)> rows; Vector2 scroll;
         string activePart;   // the row whose Show was pressed last — highlighted, so the reading position is never lost
+        // Unity restores the utility window's saved rect and updates its screen position before OnGUI.
+        // Moving between display scales can resize the window in points, so retain the original size
+        // until it settles. Only Layout events spend a retry.
+        Rect? placeBy;
+        Rect placeAt;
+        Vector2? placeSize;
+        int placeTries;
         public static void Open(VehicleLabWindow lab, List<(string text, string part)> rows, bool warn)
         {
+            // NO WINDOW WITHOUT A GRAPHICS DEVICE (2026-12-18): an editor started with -nographics (the batch drills) still "shows"
+            // the window, with an empty rect, and Unity saves that rect in the editor's preferences, which every project shares:
+            // one run of tools/vehiclerig_unity_generate_drill.sh left the user's report at 0,0 0x0. The report is in the log.
+            if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null) return;
+            Rect by = lab.position;
             var w = GetWindow<VerifyReportWindow>(utility: true, title: warn ? "Verify — warnings" : "Verify — looks sane", focus: true);
             w.lab = lab; w.rows = rows; w.activePart = null;
             w.minSize = new Vector2(520, 220);
+            // Repeat presses at the same spot let the move settle. A new Lab position gets a fresh target.
+            if (w.placeBy != by) { w.placeBy = by; w.placeTries = 0; }
+            w.Repaint();
+        }
+        const int PlaceDraws = 5;   // four sets, and a fifth draw that only looks
+        // Unity's own fit, the one it gives a window it opens: it knows the title bar and the taskbar, which the screen's bounds
+        // do not show (the drill: a report clamped to the bottom of the bounds had its last 48 points under the taskbar). An
+        // internal of the editor, so asked for by name; without it the rect stays as the rule gave it.
+        static Rect FitToScreen(Rect r)
+        {
+            try
+            {
+                var fit = typeof(EditorWindow).Assembly.GetType("UnityEditor.ContainerWindow")?.GetMethod("FitRectToScreen",
+                    System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
+                    null, new[] { typeof(Rect), typeof(bool), typeof(bool) }, null);
+                if (fit != null && fit.Invoke(null, new object[] { r, true, false }) is Rect fitted && fitted.width > 0f && fitted.height > 0f) return fitted;
+            }
+            catch (Exception) { }
+            return r;
+        }
+        void PlaceOnTheLabsScreen(Rect by)
+        {
+            Rect at = position;
+            if (placeTries == 0)
+            {
+                Rect screen = UnityEditorInternal.InternalEditorUtility.GetBoundsOfDesktopAtPoint(by.center);
+                Vector2 size = placeSize ?? at.size;
+                var to = VehicleLabVerification.ReportPlace((by.x, by.y, by.width, by.height), (at.x, at.y, size.x, size.y),
+                    (screen.x, screen.y, screen.width, screen.height), keepParked: !placeSize.HasValue);
+                placeAt = new Rect(to.x, to.y, to.w, to.h);
+                if (placeAt != at)
+                {
+                    placeSize = size;
+                    placeAt = FitToScreen(placeAt);
+                }
+                placeTries = PlaceDraws;
+            }
+            bool there = Mathf.Abs(at.x - placeAt.x) <= 1f && Mathf.Abs(at.y - placeAt.y) <= 1f
+                      && Mathf.Abs(at.width - placeAt.width) <= 1f && Mathf.Abs(at.height - placeAt.height) <= 1f;
+            if (there || --placeTries == 0)
+            {
+                placeBy = null;
+                placeSize = null;
+                placeTries = 0;
+                return;
+            }
+            position = placeAt; Repaint();
         }
         void OnGUI()
         {
             if (rows == null) { Close(); return; }   // stale after a domain reload — just re-run Verify
+            if (placeBy is Rect by && Event.current.type == EventType.Layout) PlaceOnTheLabsScreen(by);
             scroll = EditorGUILayout.BeginScrollView(scroll);
             var wrap = new GUIStyle(EditorStyles.label) { wordWrap = true };
             var wrapActive = new GUIStyle(wrap) { fontStyle = FontStyle.Bold };

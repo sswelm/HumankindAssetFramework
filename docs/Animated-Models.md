@@ -118,7 +118,9 @@ escape-ray visibility pass now shoots through one combined BVH and the preview e
   Without a wheel it lists what Generate builds from the other marks (sails, flags and banners, rudders, trails, the gun,
   oars, Wave rock, two-sided parts). Its statistics start with the raw model's vertices, triangles and
   estimated quads, the unit of the game's 16,320-quad draw ceiling (after a **Probe parts** in the editor;
-  a probe that ran in Blender shows vertices only).
+  a probe that ran in Blender shows vertices only). The report is a window of its own and opens on the screen the
+  Lab is on: one left on another screen is brought over the Lab at each press of Verify, one whose middle is on the
+  Lab's screen stays where you put it.
 - **The generated rig** — wheel parts **cluster per hub**: the biggest part (the tire) anchors each wheel — its
   bbox center is the axle point, its thinnest extent the axle direction — and every member shard (spokes, rim,
   bolts) skins to that ONE bone, so off-center wheel furniture is safe to mark Wheel *by design*. A screw or
