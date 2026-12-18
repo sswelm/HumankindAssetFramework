@@ -46,6 +46,9 @@ public static partial class BlenderVehicleRig
             bool weld = label != "RIGGING" && label != "SHROUD" && label != "RAILING" && label != "CHAIN";
             bool add = weld && pct < -0.5;   // a negative dial on a weld tier: the ADD pass (the rope tiers' dials stop at 0)
             if (rnames.Count == 0 || (pct <= 0.5 && !add)) continue;
+            // _weld_watch / _weld_lost: a SAIL or RUDDER tier whose role's doubling is switched off counts what its weld removes
+            bool weldWatch = (label == "SAIL" && !a.SailDouble) || (label == "RUDDER" && !a.RudderDouble);
+            var weldLost = new Dictionary<string, (int twins, int lost)>(StringComparer.Ordinal);
             // bpy.ops.object.mode_set: the operator call updates the view layer first - every object's bounds_eval is current again
             foreach (var so in s.Objects) { so.EvalMin = null; so.EvalMax = null; }
             var needs = new List<int>();   // an ADD tier: per row, the smallest step a part's dial was too small for
@@ -57,7 +60,8 @@ public static partial class BlenderVehicleRig
                 int vraw = o.Mesh.Vertices;
                 if (add)
                 {
-                    AddVertices(o, pct, out int av0, out int av1, out int atarget, out int aneed, checkpoint);
+                    AddVertices(o, pct, out int av0, out int av1, out int atarget, out int aneed, checkpoint,
+                        weldWatch ? (tw, lost) => { if (!weldLost.ContainsKey(o.Name)) weldLost[o.Name] = (tw, lost); } : (Action<int, int>)null);
                     rows.Add((null, av0, av1, atarget, av1, vraw, weld, rn, 1f)); needs.Add(aneed);
                     Note(s, "a weld tier at a negative dial: the ADD pass");
                     if (av1 > av0) Note(s, "the ADD pass added vertices");
@@ -103,7 +107,9 @@ public static partial class BlenderVehicleRig
                 int welded = 0, sharp = 0;
                 if (weld)
                 {
+                    int twins0 = weldWatch ? TwinFaceCount(bm) : 0, faces0 = bm.TotFace;
                     foreach (var g in groups) welded += BlenderWeld.RemoveDoubles(bm, layers, g.verts, dist);
+                    if (weldWatch && !weldLost.ContainsKey(o.Name)) weldLost[o.Name] = (twins0, faces0 - bm.TotFace);
                     if (timing) Console.Error.WriteLine($"TIME {rn}: {vraw} verts, weld {sw.ElapsedMilliseconds} ms ({welded} merged)");
                     sharp = BlenderWeld.MarkSharpOverAngle(bm, 40.0);
                     if (timing) Console.Error.WriteLine($"TIME   sharp marked {sw.ElapsedMilliseconds} ms");
@@ -180,6 +186,18 @@ public static partial class BlenderVehicleRig
             }
             if (rrN > 0 && add) s.Logs2.Add("VEHICLE " + label + ": " + rrN + " part(s) smoothed, " + rrV0 + " -> " + rrV1 + " verts total (" + Py(100.0 * ((double)rrV1 / Math.Max(1L, rrV0) - 1.0), 0) + "% added)");
             else if (rrN > 0) s.Logs2.Add("VEHICLE " + label + ": " + rrN + " part(s) reduced, " + rrV0 + " -> " + rrV1 + " verts total (" + Py(100.0 * (1.0 - (double)rrV1 / Math.Max(1L, rrV0)), 0) + "% cut)");
+            if (weldWatch)
+            {
+                var said = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var r in rows)
+                {
+                    if (!said.Add(r.name) || !weldLost.TryGetValue(r.name, out var wl) || wl.twins <= 0 || wl.lost <= 0) continue;
+                    s.Logs2.Add("VEHICLE *** WARNING: " + label + " '" + r.name + "': " + wl.twins + " face(s) lay exactly on another face of the part and the reduce dial's weld removed " + wl.lost + " face(s) - " +
+                        "a back side modelled on its front's own positions is gone. The " + (label == "SAIL" ? "Sail" : "Rudder") + " row's 2-sided box is unticked (" + (label == "SAIL" ? "saildouble=off" : "rudderdouble=off") + "), so the part ships " +
+                        "ONE-sided there: tick the box, or set the dial to 0.");
+                    Note(s, "an unticked role's weld removed faces lying on other faces (a back side on its front's positions)");
+                }
+            }
             Note(s, "the " + label + " tier");
         }
     }
@@ -522,6 +540,41 @@ public static partial class BlenderVehicleRig
 
     /// <summary>... and need: the size of the smallest step when the part has edges to round and the dial was too small for any.</summary>
     internal static void AddVertices(BlenderRigAnim.SceneObject o, double pct, out int v0, out int v1, out int target, out int need, Action checkpoint)
+        => AddVertices(o, pct, out v0, out v1, out target, out need, checkpoint, null);
+
+    /// <summary>vehicle_rig.py's _twin_face_count: the faces that lie exactly on another face of the mesh - the same set of corner
+    /// positions, whatever the winding (a frozenset of the corners' coordinates: equal corners count once, 0 and -0 are one
+    /// value, a NaN equals nothing).</summary>
+    internal static int TwinFaceCount(BMesh bm)
+    {
+        var seen = new Dictionary<string, int>(StringComparer.Ordinal); var loops = new List<int>(); var pts = new List<(float x, float y, float z)>();
+        var sb = new System.Text.StringBuilder(); int lonely = 0;
+        for (int f = 0; f < bm.FaceCount; f++)
+        {
+            if (!bm.FAlive[f]) continue;
+            bm.LoopsOfFace(f, loops); pts.Clear(); bool nan = false;
+            foreach (int l in loops)
+            {
+                int v = bm.LV[l]; float x = bm.VCo[3 * v], y = bm.VCo[3 * v + 1], z = bm.VCo[3 * v + 2];
+                if (float.IsNaN(x) || float.IsNaN(y) || float.IsNaN(z)) nan = true;
+                pts.Add((x == 0f ? 0f : x, y == 0f ? 0f : y, z == 0f ? 0f : z));
+            }
+            if (nan) { lonely++; continue; }   // a NaN corner equals no corner: the face's set is its own
+            pts.Sort(); sb.Clear();
+            for (int i = 0; i < pts.Count; i++)
+            {
+                if (i > 0 && pts[i].Equals(pts[i - 1])) continue;
+                sb.Append(BitConverter.ToInt32(BitConverter.GetBytes(pts[i].x), 0).ToString("x8")).Append(BitConverter.ToInt32(BitConverter.GetBytes(pts[i].y), 0).ToString("x8")).Append(BitConverter.ToInt32(BitConverter.GetBytes(pts[i].z), 0).ToString("x8"));
+            }
+            string key = sb.ToString(); seen[key] = (seen.TryGetValue(key, out int n) ? n : 0) + 1;
+        }
+        int twins = 0; foreach (var n in seen.Values) if (n > 1) twins += n;
+        return twins;
+    }
+
+    /// <summary>... and weldLoss, when given: the faces lying exactly on another before the weld and the faces the weld removed
+    /// (the script's _weld_lost, for a SAIL or RUDDER tier whose role's doubling is switched off).</summary>
+    internal static void AddVertices(BlenderRigAnim.SceneObject o, double pct, out int v0, out int v1, out int target, out int need, Action checkpoint, Action<int, int> weldLoss)
     {
         need = 0;
         // max(o.dimensions) or 1.0: the bounds as last evaluated, as the weld tiers read them
@@ -536,7 +589,9 @@ public static partial class BlenderVehicleRig
         var bm = FromMeshData(src, layers, faceNormals: true, vertexNormals: false);
         var all = new List<int>();
         for (int v = 0; v < bm.VertCount; v++) if (bm.VAlive[v]) all.Add(v);
+        int twins0 = weldLoss != null ? TwinFaceCount(bm) : 0, faces0 = bm.TotFace;
         BlenderWeld.RemoveDoubles(bm, layers, all, (float)(dimD * 1e-5));
+        weldLoss?.Invoke(twins0, faces0 - bm.TotFace);
         if (BlenderPolyfill.TriangulateAll(bm, layers) > 0) BlenderDissolve.FaceNormalsUpdateAll(bm);
         var d = ToMeshData(bm, layers, src);
         v0 = d.Vertices;

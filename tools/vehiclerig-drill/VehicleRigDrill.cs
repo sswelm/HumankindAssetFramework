@@ -421,6 +421,7 @@ static class VehicleRigDrill
         ("a FLIP applied at export", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE FLIP applied:"))),
         ("double-sided at export", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE double-sided"))),
         ("a role's doubling switched off (saildouble=off / rudderdouble=off)", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE not doubled: "))),
+        ("an unticked role's weld removed a back side on its front's positions (the WARNING)", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE *** WARNING: SAIL '") || l.StartsWith("VEHICLE *** WARNING: RUDDER '"))),
         ("a WARN line", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE WARN:"))),
         ("the bone-index wall: a finished rig past the budget (*** WARNING)", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE *** WARNING:") && l.Contains("past the 126-bone budget"))),
         ("the script's exit (a VEHICLE ERROR)", d => d.Exit == "1"),

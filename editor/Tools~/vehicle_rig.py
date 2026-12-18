@@ -1264,9 +1264,11 @@ def _role_doubled(name, groups, sail, rudder):
     # Does a joined mesh get the every-face doubling of its ROLE? By its name and its vertex groups' names: the canvas of a
     # role whose doubling is on (Sail - `sail` -, Flag and Banner always) or a rudder (`rudder`); never the rigging on the
     # Sail bone. A rudder's own mesh that also carries the Sail bone's group (a part listed as sail and as rudder) is doubled
-    # while either role still asks for it; under the sail fold such a part carries the fold bands' groups only (SailF1..3),
-    # and its doubling is the rudder's alone - as it was before the tags.
-    return (((sail and "Sail" in groups) or "Flag" in groups or "Banner" in groups
+    # while either role still asks for it; under the sail fold a part's groups are its fold bands' (the lowest band is named
+    # "Sail", the others SailF1..3), so such a rudder counts as canvas only where it hangs in the lowest band - as before the
+    # tags. The Flag and Banner bones' meshes have no box: a part listed as sail AND flag rides the Flag bone with the sail's
+    # band groups and no "Flag" group, and stays doubled whatever the Sail switch says (review of the tags, 2026-12-18).
+    return ((((sail or name in ("Mesh_Flag", "Mesh_Banner")) and "Sail" in groups) or "Flag" in groups or "Banner" in groups
              or (rudder and name.startswith("Mesh___rud__")))
             and not name.startswith("Mesh___rigsail__"))
 # WAVE ROCK (argv[17] amplitude in degrees, argv[18] cycle length in frames; canoe finding 2026-07-31): a slow
@@ -1898,6 +1900,22 @@ def _add_pass(me, first, budget, tol, relax):
         bm.to_mesh(me)
     bm.free()
     return len(take), need
+# A BACK SIDE ON ITS FRONT'S OWN POSITIONS, AND THE WELD (2026-12-18, the review of the unticked Sail / Rudder box). A source
+# can model both sides of a sheet as two faces in ONE place, wound opposite ways. A weld tier's weld merges their vertices,
+# and of two faces on the same vertices one is dropped: the part comes out one-sided. With the role's doubling on nobody
+# saw it - the doubling gave the back again. With the box unticked ("ships as authored") the part would be see-through
+# from behind while the log says as authored. So the SAIL and RUDDER tiers, while their role's doubling is off, count the
+# faces that lie exactly on another face before the weld and the faces the weld removes, and say so (_weld_lost; the
+# line is printed after the tier's own). Two skins a gap apart are not welded; a back side on ANOTHER MATERIAL is not
+# welded by a tier at a positive dial, which welds within a material, and IS by the ADD pass, which welds every vertex.
+def _twin_face_count(bm):
+    seen = {}
+    for f in bm.faces:
+        k = frozenset(tuple(v.co) for v in f.verts)
+        seen[k] = seen.get(k, 0) + 1
+    return sum(n for n in seen.values() if n > 1)
+_weld_watch = False   # the tier being reduced is SAIL or RUDDER and its role's doubling is switched off
+_weld_lost = {}       # part name -> (faces lying exactly on another before the weld, faces the weld removed); the first pass of a name
 def _add_vertices(o, pct):
     """A weld tier at a negative dial on one part: returns (welded count, final count, target, need) - need the size of the
     smallest step when the part has edges to round and the dial was too small for any (0 otherwise)."""
@@ -1906,7 +1924,10 @@ def _add_vertices(o, pct):
     if "custom_normal" in me.attributes:    # the file's normals describe the flat panels: gone before anything is welded
         me.attributes.remove(me.attributes["custom_normal"])
     bm = bmesh.new(); bm.from_mesh(me)
+    _tw0 = _twin_face_count(bm) if _weld_watch else 0; _fw0 = len(bm.faces)
     bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=dim * 1e-5)
+    if _weld_watch:
+        _weld_lost.setdefault(o.name, (_tw0, _fw0 - len(bm.faces)))
     bmesh.ops.triangulate(bm, faces=list(bm.faces))
     bm.to_mesh(me); bm.free()
     v0 = len(me.vertices)
@@ -1952,6 +1973,7 @@ for _rlabel, _rnames, _rpct in (("DEFAULT", default_names, default_reduce), ("RI
         bpy.ops.object.mode_set(mode='OBJECT')
     except Exception:
         pass
+    _weld_watch = (_rlabel == "SAIL" and not sail_double) or (_rlabel == "RUDDER" and not rudder_double); _weld_lost.clear()
     _rr_v0 = 0; _rr_v1 = 0; _rr_n = 0
     _rows = []      # (obj_or_None, v0, vmid, target, final_v1_or_None) — printed after the batch, in marking order
     _needs = []     # an ADD tier: per row, the smallest step a part's dial was too small for (0: it added, or had nothing to round)
@@ -1966,6 +1988,7 @@ for _rlabel, _rnames, _rpct in (("DEFAULT", default_names, default_reduce), ("RI
         _rb = bmesh.new(); _rb.from_mesh(_ro2.data)
         if _weld:
             _dim = max(_ro2.dimensions) or 1.0
+            _tw0 = _twin_face_count(_rb) if _weld_watch else 0; _fw0 = len(_rb.faces)
             # Weld WITHIN each material only. A ripped hull paints its plating, boot-topping stripe and portholes as
             # per-face materials with point UVs; a weld across a material border lets the collapse slide a vertex
             # from a black plate into the gold stripe for free (the surface is flat there, the quadric sees no
@@ -1983,6 +2006,8 @@ for _rlabel, _rnames, _rpct in (("DEFAULT", default_names, default_reduce), ("RI
                     _bym.setdefault(_m0, []).append(_v)
             for _vs in _bym.values():
                 bmesh.ops.remove_doubles(_rb, verts=_vs, dist=_dim * 1e-5)
+            if _weld_watch:
+                _weld_lost.setdefault(_ro2.name, (_tw0, _fw0 - len(_rb.faces)))
             for _e in _rb.edges:   # hard edges survive the weld as sharp edges: the export splits normals there again
                 if len(_e.link_faces) == 2:
                     _fa = _e.calc_face_angle(None)
@@ -2046,6 +2071,13 @@ for _rlabel, _rnames, _rpct in (("DEFAULT", default_names, default_reduce), ("RI
     elif _rr_n:
         print("VEHICLE %s: %d part(s) reduced, %d -> %d verts total (%.0f%% cut)"
               % (_rlabel, _rr_n, _rr_v0, _rr_v1, 100.0 * (1.0 - float(_rr_v1) / max(1, _rr_v0))))
+    if _weld_watch:
+        for _wn in dict.fromkeys(_rnames_ok):   # each part once, in marking order
+            _tw0, _lost = _weld_lost.get(_wn, (0, 0))
+            if _tw0 > 0 and _lost > 0:
+                print("VEHICLE *** WARNING: %s '%s': %d face(s) lay exactly on another face of the part and the reduce dial's weld removed %d face(s) - a back side modelled on its front's own positions is gone. The %s row's 2-sided box is unticked (%s), so the part ships ONE-sided there: tick the box, or set the dial to 0."
+                      % (_rlabel, _wn, _tw0, _lost, _rlabel.capitalize(), "saildouble=off" if _rlabel == "SAIL" else "rudderdouble=off"))
+        _weld_watch = False
 _lap("reduce")
 
 # ---- wheel clustering ----

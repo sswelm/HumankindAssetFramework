@@ -392,8 +392,8 @@ public static class UnityVehicleGenerateTests
             string saved=Path.Combine(fixtures,"role_doubling_saved.json");File.WriteAllText(saved,json);
             verify=null;try{Method("VerifySelection").Invoke(w,null);}catch(Exception e){Row("NOTE role doubling: Verify's report window did not open in batch mode ("+(e.InnerException??e).GetType().Name+"); its log line is read instead");}
             Check("role doubling: Verify says the unticked roles ship as authored",
-                verify!=null&&verify.Contains("1 sail part(s) on the Sail bone, shipped as authored (the Sail row's 2-sided box is unticked: no back faces added)")
-                &&verify.Contains("1 rudder part(s), shipped as authored (the Rudder row's 2-sided box is unticked: no back faces added)."),verify??"no Verify line");
+                verify!=null&&verify.Contains("1 sail part(s) on the Sail bone, not doubled (the Sail row's 2-sided box is unticked: no back faces added)")
+                &&verify.Contains("1 rudder part(s), not doubled (the Rudder row's 2-sided box is unticked: no back faces added)."),verify??"no Verify line");
             // These recipes keep the default 75% Rigging reduction: the eight rope vertices project to two.
             Check("role doubling: Verify projects only the flag's back faces with both boxes unticked",
                 verify!=null&&verify.Contains("Full back-face copies add ~8 projected verts.")&&verify.Contains("TOTAL: 64 verts → projected ~66"),verify??"no Verify line");
@@ -409,6 +409,38 @@ public static class UnityVehicleGenerateTests
             Check("role doubling: Verify leaves both unticked roles out with the global switch on",
                 verify!=null&&verify.Contains("Full back-face copies add ~26 projected verts.")&&verify.Contains("TOTAL: 64 verts → projected ~84"),verify??"no Verify line");
             Method("LoadRecipeFromPath").Invoke(w,new object[]{saved});Check("role doubling: the saved boxes survive a reload",Sail()&&Rudder(),"sail "+Sail()+" rudder "+Rudder());
+            // A LONE RUDDER (the review, 2026-12-18): with its box unticked nothing is doubled and nothing else is asked for, so the
+            // gate stays shut and says which box; ticked, the doubled mesh is rig work and Generate opens. Verify asks the button's gate.
+            Method("LoadRecipeFromPath").Invoke(w,new object[]{Path.Combine(fixtures,"recipes_gate","fx_g_rudder_alone_single.json")});
+            verify=null;try{Method("VerifySelection").Invoke(w,null);}catch(Exception){}
+            Check("role doubling: a lone rudder with its box unticked does not open Generate",
+                verify!=null&&verify.Contains("\u2717 Generate unavailable: ")&&verify.Contains("Rudder (with its 2-sided box ticked)"),verify??"no Verify line");
+            Method("LoadRecipeFromPath").Invoke(w,new object[]{Path.Combine(fixtures,"recipes_gate","fx_g_rudder_alone.json")});
+            verify=null;try{Method("VerifySelection").Invoke(w,null);}catch(Exception){}
+            Check("role doubling: a lone rudder with its box ticked opens Generate",verify!=null&&!verify.Contains("Generate unavailable")&&verify.Contains("1 rudder part(s), every face two-sided."),verify??"no Verify line");
+            // THE BLENDER BACKEND WITH AN OUT-OF-DATE PROJECT SCRIPT: refused by name while a part of an unticked role is marked, not asked
+            // about otherwise. The script is this drill project's own copy (Tools/vehicle_rig.py), put back afterwards.
+            string script=HafPackageContext.ToolPath("vehicle_rig.py"),projectTools=Path.Combine(Directory.GetParent(Application.dataPath).FullName,"Tools");
+            if(!Path.GetFullPath(script).StartsWith(Path.GetFullPath(projectTools),StringComparison.OrdinalIgnoreCase))Check("role doubling: the script under test is the drill project's copy",false,script);
+            else
+            {
+                byte[] kept=File.ReadAllBytes(script);
+                try
+                {
+                    File.WriteAllText(script,"# a vehicle_rig.py from before the Sail and Rudder boxes\nwheel_group_part = any(a.strip() == \"wheelgroup=part\" for a in argv)\n");
+                    Method("LoadRecipeFromPath").Invoke(w,new object[]{on});
+                    string refusal=(string)Method("GenerateScriptRefusal").Invoke(w,new object[]{Field("parts").GetValue(w),false});
+                    Check("role doubling: an out-of-date project script is refused while a box is unticked",refusal!=null&&refusal.Contains("2-sided box is unticked")&&refusal.Contains("vehicle_rig.py"),refusal??"no refusal");
+                    Method("LoadRecipeFromPath").Invoke(w,new object[]{off});
+                    refusal=(string)Method("GenerateScriptRefusal").Invoke(w,new object[]{Field("parts").GetValue(w),false});
+                    Check("role doubling: the same script is not asked about with both boxes ticked",refusal==null,refusal??"no refusal");
+                }
+                finally{File.WriteAllBytes(script,kept);}
+                Method("LoadRecipeFromPath").Invoke(w,new object[]{on});
+                string current=(string)Method("GenerateScriptRefusal").Invoke(w,new object[]{Field("parts").GetValue(w),false});
+                Check("role doubling: the package's own script is accepted with a box unticked",current==null,current??"no refusal");
+            }
+            Method("LoadRecipeFromPath").Invoke(w,new object[]{saved});
             Method("NewModel").Invoke(w,null);Check("role doubling: New model returns to both boxes ticked",!Sail()&&!Rudder(),"no previous recipe's box leaks");
         }
         finally{Application.logMessageReceived-=capture;UnityEngine.Object.DestroyImmediate(w);}

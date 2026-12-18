@@ -11,7 +11,7 @@ import unittest
 SCRIPT = Path(__file__).parents[1] / "editor" / "Tools~" / "vehicle_rig.py"
 SOURCE = SCRIPT.read_text(encoding="utf-8")
 TREE = ast.parse(SOURCE, filename=str(SCRIPT))
-PURE_NAMES = {"_role_doubled", "_add_dial_for", "_fitted_cycle_count", "_oar_recovery_metrics", "_merge2_scale", "_tagged_reduce_pct", "_tagged_names_pct", "_rigid_link_budget", "_two_sided_origin", "_area_centroid", "_reduce_dial", "_add_angle", "_add_plan", "_turret_floor_edges_meet", "_turret_floor_ears"}
+PURE_NAMES = {"_role_doubled", "_twin_face_count", "_add_dial_for", "_fitted_cycle_count", "_oar_recovery_metrics", "_merge2_scale", "_tagged_reduce_pct", "_tagged_names_pct", "_rigid_link_budget", "_two_sided_origin", "_area_centroid", "_reduce_dial", "_add_angle", "_add_plan", "_turret_floor_edges_meet", "_turret_floor_ears"}
 PURE_DEFS = [node for node in TREE.body if isinstance(node, ast.FunctionDef) and node.name in PURE_NAMES]
 if {node.name for node in PURE_DEFS} != PURE_NAMES:
     raise RuntimeError("Vehicle Lab pure helper contract changed; update this test deliberately")
@@ -825,7 +825,8 @@ class RoleDoublingTests(unittest.TestCase):
     # expectations come from the request: an unticked role is not doubled, everything else is doubled exactly as it was.
     MESHES = [("Mesh_Sail", ["Sail"]), ("Mesh_Sail", ["Sail", "SailF1", "SailF2", "SailF3"]), ("Mesh_Flag", ["Flag"]), ("Mesh_Banner", ["Banner"]),
               ("Mesh___rud__Helm", ["Root"]), ("Mesh___rigsail__", ["Sail"]), ("Mesh_Root", ["Root"]), ("Mesh___oar__Bank", ["Oar_00", "Oar_01"]),
-              ("Mesh___keep__Keep", ["Root"]), ("Mesh___two__Wall", ["Root"]), ("Mesh___rud__Jib", ["Sail"]), ("Mesh_Flag", ["Flag", "Sail"])]
+              ("Mesh___keep__Keep", ["Root"]), ("Mesh___two__Wall", ["Root"]), ("Mesh___rud__Jib", ["Sail"]), ("Mesh_Flag", ["Flag", "Sail"]),
+              ("Mesh_Flag", ["Sail", "SailF3"]), ("Mesh_Banner", ["Sail"]), ("Mesh___rud__Jib", ["SailF2", "SailF3"])]
 
     @staticmethod
     def _before(name, groups):
@@ -845,10 +846,13 @@ class RoleDoublingTests(unittest.TestCase):
         # listed as sail AND rudder without the fold (the rudder's own mesh carrying the Sail bone's group; under the fold it
         # carries the bands' groups only and is case 4), 11 a burgee listed as sail and flag (in the Flag mesh). Never: the
         # rigging on the Sail bone (5), the hull (6), the oars (7), Preserve (8), a Two-sided part (9)
-        self.assertEqual([0, 1, 2, 3, 4, 10, 11], got[(True, True)])
-        self.assertEqual([2, 3, 4, 10, 11], got[(False, True)])       # the sails left; the part that is also a rudder still doubled, as a rudder
-        self.assertEqual([0, 1, 2, 3, 10, 11], got[(True, False)])    # the rudder left; the part that is also a sail still doubled, as canvas
-        self.assertEqual([2, 3, 11], got[(False, False)])             # flags and banners have no box: doubled as ever
+        # 12, 13: a part listed as sail AND flag (or banner) under the fold - the Flag bone's mesh with the sail's band groups
+        # and no "Flag" group: flags have no box, so it is doubled whatever the Sail switch says. 14: a sail-and-rudder part
+        # hanging in the upper fold bands only - no "Sail" group, the rudder's doubling alone
+        self.assertEqual([0, 1, 2, 3, 4, 10, 11, 12, 13, 14], got[(True, True)])
+        self.assertEqual([2, 3, 4, 10, 11, 12, 13, 14], got[(False, True)])       # the sails left; the part that is also a rudder still doubled, as a rudder
+        self.assertEqual([0, 1, 2, 3, 10, 11, 12, 13], got[(True, False)])        # the rudder left; the part that is also a sail still doubled, as canvas
+        self.assertEqual([2, 3, 11, 12, 13], got[(False, False)])                 # flags and banners have no box: doubled as ever
 
     def test_the_tags_are_read_as_written_and_both_doubling_paths_ask_the_one_rule(self):
         self.assertEqual(1, SOURCE.count('sail_double = not any(a.strip() == "saildouble=off" for a in argv)'))
@@ -859,9 +863,45 @@ class RoleDoublingTests(unittest.TestCase):
         # the global switch's pass leaves them (beside the oars, Preserve and the Two-sided parts), the role pass asks the rule itself
         self.assertIn('and not o.name.startswith("Mesh___two__") and o.name not in _dsingle]', block)
         self.assertIn("if _role_doubled(o.name, _dgroups(o), sail_double, rudder_double)])", block)
-        # nothing else reads the switches: the assignment, the role line's wording, and this block's three (the meshes left, their line, the role pass)
-        self.assertEqual(5, SOURCE.count("sail_double")); self.assertEqual(5, SOURCE.count("rudder_double"))
+        # nothing else reads the switches: the assignment, the role line's wording, the reduce tier's weld watch (TwinFaceTests), and
+        # this block's three (the meshes left, their line, the role pass)
+        self.assertEqual(6, SOURCE.count("sail_double")); self.assertEqual(6, SOURCE.count("rudder_double"))
         self.assertEqual(3, block.count("sail_double")); self.assertEqual(3, block.count("rudder_double"))
+
+
+class TwinFaceTests(unittest.TestCase):
+    # 2026-12-18, the review of the unticked box: a back side modelled on its front's own positions is merged away by a weld
+    # tier's weld. The tier counts the faces lying exactly on another face before the weld; a face counts when another face
+    # has the same SET of corner positions, whatever its winding and whichever vertices it uses.
+    class _V:
+        def __init__(self, co): self.co = co
+    class _F:
+        def __init__(self, *cos): self.verts = [TwinFaceTests._V(c) for c in cos]
+    class _BM:
+        def __init__(self, faces): self.faces = faces
+
+    A, B, C, D = (0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (1.0, 1.0, 0.5)
+
+    def count(self, *faces):
+        return NAMESPACE["_twin_face_count"](self._BM([self._F(*f) for f in faces]))
+
+    def test_a_face_and_its_back_on_the_same_positions_are_two(self):
+        self.assertEqual(2, self.count((self.A, self.B, self.C), (self.A, self.C, self.B)))    # wound the other way
+        self.assertEqual(2, self.count((self.A, self.B, self.C), (self.B, self.C, self.A)))    # a plain duplicate counts too: the weld drops it alike
+        self.assertEqual(3, self.count((self.A, self.B, self.C), (self.A, self.C, self.B), (self.C, self.A, self.B)))
+        self.assertEqual(2, self.count((self.A, self.B, self.C), (self.A, self.C, self.B), (self.B, self.D, self.C)))   # a neighbour sharing an edge is no twin
+
+    def test_faces_on_other_positions_are_none(self):
+        self.assertEqual(0, self.count((self.A, self.B, self.C), (self.B, self.D, self.C)))
+        self.assertEqual(0, self.count((self.A, self.B, self.C), (self.A, self.B, (0.0, 1.0, 1e-7))))   # a hair apart: not in one place
+        self.assertEqual(0, self.count())
+        self.assertEqual(2, self.count((self.A, self.B, self.C), ((-0.0, 0.0, 0.0), self.C, self.B)))   # 0 and -0 are one position
+
+    def test_only_a_Sail_or_Rudder_tier_with_its_doubling_off_watches_and_it_speaks_only_of_a_real_loss(self):
+        self.assertEqual(1, SOURCE.count('_weld_watch = (_rlabel == "SAIL" and not sail_double) or (_rlabel == "RUDDER" and not rudder_double); _weld_lost.clear()'))
+        self.assertEqual(1, SOURCE.count("            if _tw0 > 0 and _lost > 0:"))            # faces in one place AND faces removed: slivers alone say nothing
+        self.assertEqual(2, SOURCE.count("_twin_face_count(bm) if _weld_watch else 0") + SOURCE.count("_twin_face_count(_rb) if _weld_watch else 0"))   # the weld tier and the ADD pass
+        self.assertEqual(2, SOURCE.count("_weld_lost.setdefault("))                            # the first pass of a part listed twice is the one that lost them
 
 
 if __name__ == "__main__":

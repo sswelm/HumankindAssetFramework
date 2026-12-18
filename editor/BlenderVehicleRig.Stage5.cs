@@ -14,7 +14,8 @@ public static partial class BlenderVehicleRig
     // is on (Sail - `sail` -, Flag and Banner always) or a rudder (`rudder`); never the rigging on the Sail bone. Both true is the
     // rule every recipe before 2026-12-18 ran (the tags saildouble=off / rudderdouble=off switch one off).
     static bool RoleDoubled(BlenderRigAnim.SceneObject o, bool sail, bool rudder)
-        => ((sail && o.Mesh.Groups.Any(g => g == "Sail")) || o.Mesh.Groups.Any(g => g == "Flag" || g == "Banner") || (rudder && o.Name.StartsWith("Mesh___rud__", StringComparison.Ordinal)))
+        => (((sail || o.Name == "Mesh_Flag" || o.Name == "Mesh_Banner") && o.Mesh.Groups.Any(g => g == "Sail"))   // the Flag and Banner bones' meshes have no box, whatever groups a part listed twice brought
+            || o.Mesh.Groups.Any(g => g == "Flag" || g == "Banner") || (rudder && o.Name.StartsWith("Mesh___rud__", StringComparison.Ordinal)))
            && !o.Name.StartsWith("Mesh___rigsail__", StringComparison.Ordinal);
 
     // BM_mesh_normals_update: disk edges then radial loops, angle-weighted face normals; loose/zero

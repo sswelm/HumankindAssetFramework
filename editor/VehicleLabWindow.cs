@@ -49,7 +49,7 @@ public class VehicleLabWindow : EditorWindow
     // role, ONE marked part becomes MANY bones. Appended LAST so saved-recipe role ints stay valid. Hotkey: O.
     // Sail (2026-09-04): marked canvas — a role, not a heuristic (auto-detecting sails broke on every next surface;
     // the user's verdict: "instead of a complex algorithm, why not just mark it?"). All sail parts weld to ONE Sail
-    // bone: always exported double-sided, excluded from the inside-out flip, and HIDDEN at idle — Spin frame 0 drops
+    // bone: exported double-sided (unless the Sail row's 2-sided box is unticked, 2026-12-18), excluded from the inside-out flip, and HIDDEN at idle — Spin frame 0 drops
     // the bone below the hull, frames 1..N hold it raised (Movement = Spin[1..N]). Appended LAST. Dropdown-only
     // since 2026-09-06: S now marks Structure (user request — a review pass marks far more railings than canvases).
     // Rigging (2026-09-05): marked rope/line geometry — dense tube meshes barely visible at game distance (the
@@ -182,7 +182,7 @@ public class VehicleLabWindow : EditorWindow
     // Cut in the same pre-armature pass, so clustering/skinning land on the slim mesh. Default 0 = untouched.
     [SerializeField] float oarReducePct = 0f;
     [SerializeField] float sailReducePct = 0f;
-    [SerializeField] float rudderReducePct = 0f;   // rudders ship double-sided — every kept vertex counts twice
+    [SerializeField] float rudderReducePct = 0f;   // rudders ship double-sided (while their row's 2-sided box is ticked) — every kept vertex counts twice
     [SerializeField] float wheelReducePct = 0f;    // CAD-style rims/spokes are dense for what reads as a spinning disc
     [SerializeField] float flipReducePct = 0f;     // Flip role: reduced like Body; winding reversed once at export
     [SerializeField] float preserveReducePct = 0f; // Preserve role: 0 = byte-identical (the promise); >0 opts reduction in
@@ -538,8 +538,11 @@ public class VehicleLabWindow : EditorWindow
         doubled = EditorGUILayout.ToggleLeft(new GUIContent("2-sided",
             "TICKED (as it always was): " + ticked + "\n\nUNTICKED: " + unticked + " The " + role + " parts then ship exactly as the source has " +
             "them, with no extra layer - the Double-sided switch above leaves them alone too. Use it for a source that models both sides " +
-            "already (a front and a back sheet, or a part with thickness): doubling that costs its vertices and quads a second time for " +
-            "nothing. A part that really is one sheet shows from one side only without the box.\n\nEverything else the role does stays. " +
+            "already as TWO SKINS A SMALL GAP APART (canvas with thickness): doubling that costs its vertices and quads a second time for " +
+            "nothing. A part that really is one sheet shows from one side only without the box - look at it from behind after Generate.\n\n" +
+            "A back side lying EXACTLY ON its front (two faces in one place) is another case: a reduce dial's weld merges the two and " +
+            "the back is gone. Generate warns when that happens with the box unticked; keep the box ticked there, or the dial at 0.\n\n" +
+            "Everything else the role does stays. " +
             "Not on the source-skeleton fast path, which doubles nothing."), doubled, GUILayout.Width(TwoSidedBoxWidth));
         EditorGUI.indentLevel = indent;
         return doubled;
@@ -1264,7 +1267,7 @@ public class VehicleLabWindow : EditorWindow
                 string reduceSummary = null;
                 var twoSidedGroupsNow = TwoSidedGroupRoles(); bool boxesCount = !FastPath;   // on the fast path the boxes are inert, like the dials
                 void Tier(int n, string label, float pct, Role? group = null) { if (n > 0) reduceSummary = (reduceSummary == null ? "" : reduceSummary + " · ") + $"{n} {label} @ {pct:0}%" + (boxesCount && group.HasValue && twoSidedGroupsNow.Contains((int)group.Value) ? " 2-sided" : ""); }
-                Tier(nDef, "default", defaultReducePct, Role.Default); Tier(nRig, "rigging", riggingReducePct); Tier(nShr, "shroud", shroudReducePct, Role.Shroud); Tier(nRai, "railing", railingReducePct, Role.Railing); Tier(nCha, "chain", chainReducePct, Role.Chain); Tier(nStr, "structure", structureReducePct, Role.Structure); Tier(nBod, "body", bodyReducePct, Role.Body); Tier(nDck, "deck", deckReducePct, Role.Deck); Tier(nOar, "oar", oarReducePct); Tier(nSail, "sail", sailReducePct); Tier(nRud, "rudder", rudderReducePct); Tier(nWhl, "wheel", wheelReducePct); Tier(nFlp, "flip", flipReducePct); Tier(nPre, "preserve", preserveReducePct); Tier(nDet, "detail", detailReducePct, Role.Detail); Tier(nTur, "turret", turretReducePct, Role.Turret); Tier(nGun, "gun", gunReducePct, Role.Gun); Tier(nSec, "secondaries", secondariesReducePct, Role.Secondaries); Tier(nWin, "window", windowReducePct, Role.Window);
+                Tier(nDef, "default", defaultReducePct, Role.Default); Tier(nRig, "rigging", riggingReducePct); Tier(nShr, "shroud", shroudReducePct, Role.Shroud); Tier(nRai, "railing", railingReducePct, Role.Railing); Tier(nCha, "chain", chainReducePct, Role.Chain); Tier(nStr, "structure", structureReducePct, Role.Structure); Tier(nBod, "body", bodyReducePct, Role.Body); Tier(nDck, "deck", deckReducePct, Role.Deck); Tier(nOar, "oar", oarReducePct); Tier(nSail, sailSingleSided && boxesCount ? "sail (not doubled)" : "sail", sailReducePct); Tier(nRud, rudderSingleSided && boxesCount ? "rudder (not doubled)" : "rudder", rudderReducePct); Tier(nWhl, "wheel", wheelReducePct); Tier(nFlp, "flip", flipReducePct); Tier(nPre, "preserve", preserveReducePct); Tier(nDet, "detail", detailReducePct, Role.Detail); Tier(nTur, "turret", turretReducePct, Role.Turret); Tier(nGun, "gun", gunReducePct, Role.Gun); Tier(nSec, "secondaries", secondariesReducePct, Role.Secondaries); Tier(nWin, "window", windowReducePct, Role.Window);
                 if (Section(ref foldReduce, "Vertices control — facing & density at the source",
                         facingSummary == null && reduceSummary == null ? "geometry exported as authored"
                             : facingSummary == null ? reduceSummary
@@ -2458,7 +2461,7 @@ public class VehicleLabWindow : EditorWindow
             int nSail = N(Role.Sail), nRigging = N(Role.Rigging), nFlag = N(Role.Flag), nBanner = N(Role.Banner), nRudder = N(Role.Rudder), nTrail = N(Role.Trail), nOar = N(Role.Oar);
             int nGun = N(Role.Gun) + N(Role.Muzzle) + N(Role.Cradle), nTwoSided = TwoSidedParts(vlist).Count();
             if (nSail > 0)
-                report.Add(($"• {nSail} sail part(s) on the Sail bone{(sailFoldIdle ? " and SailF1..F3 fold chain" : "")}, {(sailSingleSided ? "shipped as authored (the Sail row's 2-sided box is unticked: no back faces added)" : "every face two-sided")}. The Furl clip " +
+                report.Add(($"• {nSail} sail part(s) on the Sail bone{(sailFoldIdle ? " and SailF1..F3 fold chain" : "")}, {(sailSingleSided ? "not doubled (the Sail row's 2-sided box is unticked: no back faces added)" : "every face two-sided")}. The Furl clip " +
                     (sailFoldIdle ? $"curls the canvas up to the yard over {Mathf.Max(1, sailFoldFrames)} frame(s)." : "flips the canvas below the keel (the idle stance, not an animation to play).") +
                     (nRigging > 0 ? $" {nRigging} rigging part(s) ride the Sail bone." : ""), null));
             if (nFlag + nBanner > 0)
@@ -2470,7 +2473,7 @@ public class VehicleLabWindow : EditorWindow
                     (flagFoldOn ? $"Fold {flagFoldDeg:0.#}° at the top hinge over {flagFoldFrames} frame(s) in the Furl clip." :
                                   "Fly at idle and strike below the keel while moving."), null));
             }
-            if (nRudder > 0) report.Add((rudderSingleSided ? $"• {nRudder} rudder part(s), shipped as authored (the Rudder row's 2-sided box is unticked: no back faces added)." : $"• {nRudder} rudder part(s), every face two-sided.", null));
+            if (nRudder > 0) report.Add((rudderSingleSided ? $"• {nRudder} rudder part(s), not doubled (the Rudder row's 2-sided box is unticked: no back faces added)." : $"• {nRudder} rudder part(s), every face two-sided.", null));
             if (nTrail > 0)
                 report.Add(($"• {nTrail} trail part(s), each on its own bone. " +
                     (trailSpreadDeg > 0.01f ? $"The Deploy clip opens them {trailSpreadDeg:0.#}° over {trailFrames} frames." : "Spread is 0: no Deploy clip."), null));

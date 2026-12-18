@@ -27,6 +27,13 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   authored, 92 to 94 % from behind, so its box stays ticked although unticking would save 7,850 vertices. The Lab does
   not tell the two kinds apart; the box is the user's call. Blender and the C# backend wrote byte-identical files on
   eight new fixtures. See [Vehicle Lab quickstart](docs/Vehicle-Lab-Quickstart.md#sails-and-rudders-that-are-two-sided-already).
+  **From the review (same day):** a back side lying exactly on its front is merged away by a reduce dial's weld -
+  the role's doubling had always hidden that, and unticked the part would ship one-sided while the log said "as
+  authored". The Sail and Rudder tiers now print a `VEHICLE *** WARNING` naming the part when that happens with the
+  box unticked (nine two-sided cloth fixtures, equal on both backends); the quickstart tells the three kinds of
+  "two-sided" source apart. Neither of the two measured ships has such faces. Verify now projects the roles' back
+  faces with the Double-sided switch off as well, and a polygon rudder with its box unticked stays in C# (the
+  second reviewer's commits).
 
 - **The map view per save: seen in the game, and a box to switch it off (2026-12-18, user: "it seems to work quite
   well, make sure ... we can configure it somehow (turned off)").** The entry below was first seen working in the game

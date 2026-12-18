@@ -134,6 +134,13 @@ Stage 3 (step (d), part d2: the sail, rigging on the sail, the flag):
   fx_f_sail_single / fx_f_rudder_single / fx_f_both_single / fx_f_global_single / fx_f_alone_single  stage 5's role exclusions with the
                      boxes unticked: one role left, both left, both left under the Double-sided switch (the rigging on the Sail bone
                      and the banner still doubled), and a model where nothing is left to double
+  fx_f_twin_single / _single_add / _single_zero / fx_f_twin_ticked / fx_f_twin_rudder_single / fx_f_twin_shared_single / fx_f_twin_gap_single / fx_f_twin_material_single
+                     a cloth modelled with BOTH sides under the unticked box: the back on its own vertices at the front's positions (a
+                     weld tier's weld, and the ADD pass's, drop it: the WARNING; at dial 0 and with the box ticked none), on the
+                     front's own vertices (the import keeps one of the two), 0.05 behind the front (both sides ship), and on
+                     another material at the front's positions (a positive dial welds within a material: both sides ship, no line;
+                     the ADD pass welds every vertex: the WARNING)
+  fx_f_sail_flag_single  a part listed as sail AND flag under the fold, the Sail box unticked: the Flag bone's mesh stays doubled
 Stage 3 (step (d), part d3: the turret, the gun assembly, the trails):
   fx_r_turret        two turret parts, a gun on the turret with a muzzle brake and recoil (RecoilArm + Barrel), a trail arm, a trail of
                      three vertices and one of four coincident vertices (no bone for either)
@@ -1413,8 +1420,8 @@ def main(out):
     # identity in the bands and the box); a struck flag (the 0.3 rise floor); a wheel
     # fx_r_sail_single / fx_r_sail_rudder_single (2026-12-18): the same model with the Sail row's, then the Rudder row's 2-sided box
     # unticked (saildouble=off / rudderdouble=off). The jib is listed as sail AND rudder: a rudder's own mesh, which under the fold
-    # carries the fold bands' groups only (SailF2, SailF3 - no "Sail" group), so its doubling is the RUDDER's: doubled with the
-    # Sail box unticked, left with the Rudder box unticked. The burgee (sail and flag) is in the Flag mesh, which has no box; the
+    # carries the groups of the bands it hangs in (here SailF2 and SailF3; the lowest band is the one named "Sail"), so its doubling
+    # is the RUDDER's: doubled with the Sail box unticked, left with the Rudder box unticked. The burgee (sail and flag) is in the Flag mesh, which has no box; the
     # rigging on the Sail bone was never doubled with the canvas
     for key, single in (("fx_r_sail", {}), ("fx_r_sail_single", {"sailSingleSided": True}), ("fx_r_sail_rudder_single", {"rudderSingleSided": True})):
         r = Rig(); ma = r.material("Canvas", (0.9, 0.9, 0.8))
@@ -1887,6 +1894,63 @@ def main(out):
     r.node("Canvas",mesh=r.mesh("Canvas",material=ma),translation=[0,3,0],scale=[.05,1,1])
     r.node("Rudder",mesh=r.mesh("Rudder",material=ma),translation=[0,1,3],scale=[.05,1,1])
     recipe(out,"fx_f_alone_single",r.write(models,"fx_f_alone_single"),[("Hull",0,{}),("Canvas",14,{}),("Rudder",18,{})],sailSingleSided=True,rudderSingleSided=True)
+    # fx_f_twin_* (2026-12-18, the review of the unticked box): a cloth the source models with BOTH sides - a bumpy 7 x 7 sheet of 72
+    # triangles and its back. `own`: the back on its own vertices at the front's positions (a weld tier's weld merges them and one of
+    # two faces on the same vertices is dropped: the cloth comes out one-sided, and with the box unticked the script must say so);
+    # `shared`: the back on the front's own vertices (the import keeps one face of two on the same vertices: nothing for a weld to
+    # lose, no line); `gap`: the back 0.05 behind the front (never welded: both sides ship); `material`: the back on its own vertices
+    # at the front's positions but on ANOTHER material (the tier welds within a material: faces in one place, none removed, no line).
+    def twin_cloth(key, back, role=14, **fields):
+        r = Rig(); ma = r.material("Canvas", (.8, .8, .7)); n = 7; pos = []; idx = []
+        for j in range(n):
+            for i in range(n):
+                x, y = i / (n - 1.0), j / (n - 1.0)
+                pos.append((2.0 * x - 1.0, 1.0 + 2.0 * y, 0.15 * math.sin(3.0 * x) * math.cos(2.0 * y)))
+        for j in range(n - 1):
+            for i in range(n - 1):
+                a = j * n + i; b = a + 1; c = a + n; d = c + 1
+                idx += [a, b, d, a, d, c]
+        front = len(pos); tris = [idx[k:k + 3] for k in range(0, len(idx), 3)]
+        if back == "own":
+            pos += pos[:front]
+            for a, b, c in tris: idx += [front + a, front + c, front + b]
+        elif back == "shared":
+            for a, b, c in tris: idx += [a, c, b]
+        elif back == "gap":
+            pos += [(px, py, pz - 0.05) for px, py, pz in pos[:front]]
+            for a, b, c in tris: idx += [front + a, front + c, front + b]
+        r.node("Hull", mesh=r.mesh("Hull", material=ma), translation=[-2, 0, -1], scale=[4, 1, 2])
+        if back == "material":
+            lining = r.material("Lining", (.3, .3, .5)); bidx = []
+            for a, b, c in tris: bidx += [a, c, b]
+            cloth = raw_mesh(r, "Cloth", ma, pos, idx)
+            r.meshes[cloth]["primitives"].append({"attributes": {"POSITION": r.b.accessor(pos, "f", "VEC3")}, "indices": r.b.accessor(bidx, "H", "SCALAR", minmax=False), "material": lining})
+        else:
+            cloth = raw_mesh(r, "Cloth", ma, pos, idx)
+        r.node("Cloth", mesh=cloth, translation=[0, 0, 0.5])
+        recipe(out, key, r.write(models, key), [("Hull", 0, {}), ("Cloth", role, {})], **fields)
+    # fx_g_rudder_alone / _single (the window's gate only, sub recipes_gate: no stage job): a hull and a rudder and nothing else. With
+    # the Rudder box ticked the doubled mesh is rig work and Generate opens; unticked nothing is asked for and it stays shut.
+    for key, fields in (("fx_g_rudder_alone", {}), ("fx_g_rudder_alone_single", {"rudderSingleSided": True})):
+        r = Rig(); ma = r.material("Paint", (.5, .4, .3))
+        r.node("Hull",mesh=r.mesh("Hull",material=ma),translation=[-2,0,-1],scale=[4,1,2])
+        r.node("Rudder",mesh=r.mesh("Rudder",material=ma),translation=[0,1,3],scale=[.05,1,1])
+        recipe(out,key,r.write(models,key),[("Hull",0,{}),("Rudder",18,{})],sub="recipes_gate",**fields)
+    twin_cloth("fx_f_twin_single", "own", sailReducePct=30.0, sailSingleSided=True)             # the weld drops the back: the WARNING
+    twin_cloth("fx_f_twin_single_add", "own", sailReducePct=-50.0, sailSingleSided=True)        # the ADD pass welds too: the WARNING
+    twin_cloth("fx_f_twin_single_zero", "own", sailSingleSided=True)                            # the dial at 0: no weld, both sides ship
+    twin_cloth("fx_f_twin_ticked", "own", sailReducePct=30.0)                                   # ticked: the doubling gives the back again, no line
+    twin_cloth("fx_f_twin_rudder_single", "own", role=18, rudderReducePct=30.0, rudderSingleSided=True)   # the same for a rudder
+    twin_cloth("fx_f_twin_shared_single", "shared", sailReducePct=30.0, sailSingleSided=True)   # one face of two survives the import: no line
+    twin_cloth("fx_f_twin_gap_single", "gap", sailReducePct=30.0, sailSingleSided=True)         # two skins a gap apart: both ship reduced, no line
+    twin_cloth("fx_f_twin_material_single", "material", sailReducePct=30.0, sailSingleSided=True)   # the back on another material: in one place, not welded, no line
+    twin_cloth("fx_f_twin_material_single_add", "material", sailReducePct=-50.0, sailSingleSided=True)   # ... but the ADD pass welds every vertex: the WARNING
+    # fx_f_sail_flag_single (the review, 2026-12-18): the canvas listed as sail AND flag, the only flag, under the fold. It rides the
+    # Flag bone (Mesh_Flag) with the sail's band groups and no "Flag" group. Flags have no box: doubled with the Sail box unticked.
+    r = Rig(); ma = r.material("Paint", (.5, .4, .3))
+    r.node("Hull",mesh=r.mesh("Hull",material=ma),translation=[-2,0,-1],scale=[4,1,2])
+    r.node("Canvas",mesh=r.mesh("Canvas",material=ma),translation=[0,3,0],scale=[.05,1,1])
+    recipe(out,"fx_f_sail_flag_single",r.write(models,"fx_f_sail_flag_single"),[("Hull",0,{}),("Canvas",14,{}),("Canvas",17,{})],sailFoldIdle=True,sailSingleSided=True)
     r = Rig(); ma = r.material("Paint", (.5,.4,.3))
     r.node("Hull",mesh=r.mesh("Hull",material=ma),translation=[-5,0,-1],scale=[10,1,2])
     r.node("Rudder",mesh=r.mesh("Rudder",material=ma),translation=[0,0,3],scale=[.1,1,.1])
