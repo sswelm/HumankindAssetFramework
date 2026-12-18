@@ -5,7 +5,7 @@
 // vehicle_rig.py on exactly the arguments a Generate runs it on. The Lab's gate rows hold the two fillings to the same
 // line on every saved recipe (VehicleLabWindow.GenerateHeadless), the unit tests hold the template to the script's
 // argv table (argv[1..75] positional, then the tagged merge2= bright= flagfold= defaultreduce= shroudreduce= gunreduce=
-// windowreduce= railingreduce= chainreduce= deckreduce= secondariesreduce= twosided= secwheels= banners= treadmode= wheelcentre= wheelgroup= parttx= arguments, each quoted as one token).
+// windowreduce= railingreduce= chainreduce= deckreduce= secondariesreduce= twosided= secwheels= banners= treadmode= wheelcentre= wheelgroup= saildouble= rudderdouble= parttx= arguments, each quoted as one token).
 // twosided= names its OWN file (VehicleRigArgs.twoSidedFile): the Two-sided role's parts and those of every group whose box is checked.
 using System;
 using System.Collections.Generic;
@@ -41,6 +41,15 @@ public sealed class VehicleRigArgs
     /// long, such as an axle fused with both its wheels. Reaches the script as the tagged argument <c>wheelgroup=part</c>;
     /// absent at 0 and on the source-skeleton fast path, where the source's own bones are the wheels.</summary>
     public int wheelGroup;
+    /// <summary>THE SAIL AND RUDDER ROWS' 2-SIDED BOX, UNTICKED (2026-12-18, user: "sometimes the sails are already double
+    /// sided so there should be an ability to untick the double sided checkbox so it won't get an extra layer wasting quads
+    /// and vertices"). The Sail and the Rudder role double EVERY face at export; true here = that role's parts ship as
+    /// authored instead, also under the Double-sided switch. Everything else the role does stays (the Sail bone, the Furl
+    /// stance, the fold; a rudder's own mesh). Reach the script as the tagged arguments <c>saildouble=off</c> and
+    /// <c>rudderdouble=off</c>; absent at false (every recipe before, whose rows showed the box ticked and greyed) and on
+    /// the source-skeleton fast path, which doubles nothing. The fields name the UNTICKED state so an absent recipe key
+    /// is the doubling every earlier recipe got.</summary>
+    public bool sailSingleSided, rudderSingleSided;
     public bool waveEnabled; public float rockDegrees; public int rockFrames = 120, rockAxisChoice; public float rockHeading, rockPitchDeg = 2.4f;
     public int rockPitchCycles = 1, rockRollCycles = 1; public float rockPitchPhase = 90f;
     public float modelRotX, modelRotY, modelRotZ;
@@ -143,6 +152,8 @@ public static class VehicleRigArgLine
         if (a.treadMode == 1 && a.treadFollowWheels && !a.tracksStatic && a.spinEnabled) Q("treadpace=wheels");   // absent = the speed dial, as every recipe before 2026-12-07; rigid links only
         if (a.wheelCentre == 1 && !a.fast) Q("wheelcentre=area");   // absent = the box centre, as every recipe before 2026-11-23; never on the fast path, which places no wheel bone
         if (a.wheelGroup == 1 && !a.fast) Q("wheelgroup=part");   // absent = grouped by distance, as every recipe before 2026-12-14; never on the fast path, which groups no wheel part
+        if (a.sailSingleSided && !a.fast) Q("saildouble=off");   // absent = the Sail role doubles its canvas, as every recipe before 2026-12-18; never on the fast path, which doubles nothing
+        if (a.rudderSingleSided && !a.fast) Q("rudderdouble=off");   // the same for the Rudder role
         if (a.partTxFile != null) Q("parttx=@" + a.partTxFile);
         return t;
     }
@@ -206,7 +217,8 @@ public static class VehicleRigArgLine
     /// read Mesh_Barrel alone and now counts the two-sided meshes on the Barrel bone with it (vehicle_rig.py
     /// _two_on_barrel, RigState.TwoOnBarrel). Left out on purpose: Wheel (the spoke snap reads Mesh_&lt;wheel bone&gt;),
     /// Rigging (on the Sail bone the canvas rule would double every face of it), Oar/Sail/Rudder (the role already decides
-    /// both sides), Flip and Preserve (the role is a promise about the winding).</summary>
+    /// both sides - Sail and Rudder have a box of ANOTHER kind since 2026-12-18, the role's own doubling of every face on
+    /// or off: VehicleRigArgs.sailSingleSided), Flip and Preserve (the role is a promise about the winding).</summary>
     public static readonly (string key, int role)[] TwoSidedGroups =
     {
         ("defaultTwoSided", 4), ("shroudTwoSided", 22), ("railingTwoSided", 24), ("chainTwoSided", 26), ("turretTwoSided", 2),
@@ -227,10 +239,13 @@ public static class VehicleRigArgLine
     /// mesh path builds something for from the mark alone (vehicle_rig.py): Sail, Flag and Banner a bone and the Furl clip, Rudder
     /// a doubled mesh, Trail a bone (and the Deploy clip at a spread above 0), Turret a bone, Gun / Muzzle / Cradle the one Gun bone.
     /// Caterpillar is NOT here: a tread without a wheel was not looked at. Mesh path only: the source-skeleton fast path
-    /// spins the source's wheel bones and builds none of these.</summary>
+    /// spins the source's wheel bones and builds none of these.
+    /// A RUDDER WHOSE 2-SIDED BOX IS UNTICKED (2026-12-18) is no rig work: the doubled mesh was all the mark built, and
+    /// without it the part ships as the source has it (<paramref name="rudderDoubled"/> false). A Sail stays rig work
+    /// with its box unticked: the Sail bone and the Furl stance do not depend on the doubling.</summary>
     public static readonly string[] RigWorkNamesFiles = { "sails", "flags", "banners", "rudders", "trails", "turrets", "guns", "muzzles", "cradles" };
-    public static bool IsRigWorkAlone(int role, bool fastPath)
-        => !fastPath && RigWorkNamesFiles.Any(n => RoleOfNamesFile[n] == role);
+    public static bool IsRigWorkAlone(int role, bool fastPath, bool rudderDoubled = true)
+        => !fastPath && RigWorkNamesFiles.Any(n => RoleOfNamesFile[n] == role) && (rudderDoubled || role != RoleOfNamesFile["rudders"]);
 
     /// <summary>The names of every two-sided part among the active list, in the recipe's order - the twosided= file's lines.</summary>
     public static string[] TwoSidedNames(Recipe r) => r.ActiveParts.Where(p => IsTwoSided(p.role, r.FastPath, r.twoSidedGroups)).Select(p => p.name).ToArray();
@@ -268,6 +283,7 @@ public static class VehicleRigArgLine
         a.treadFollowWheels = Bool(o, "treadFollowWheels", false);
         a.wheelCentre = Int(o, "wheelCentre", 0) == 1 ? 1 : 0;
         a.wheelGroup = Int(o, "wheelGroup", 0) == 1 ? 1 : 0;
+        a.sailSingleSided = Bool(o, "sailSingleSided", false); a.rudderSingleSided = Bool(o, "rudderSingleSided", false);
         var mr = Vec(o, "modelRot", 0, 0, 0); a.modelRotX = mr[0]; a.modelRotY = mr[1]; a.modelRotZ = mr[2];
         a.tracksStatic = Bool(o, "tracksStatic", false); a.spinEnabled = Bool(o, "spinEnabled", true); a.doubleSided = Bool(o, "doubleSided", false); a.fixInsideOut = Bool(o, "fixInsideOut", false);
         a.oarSweepDeg = Flt(o, "oarSweepDeg", 24f); a.oarDipDeg = Flt(o, "oarDipDeg", 18f); a.oarFrames = Int(o, "oarFrames", 24);

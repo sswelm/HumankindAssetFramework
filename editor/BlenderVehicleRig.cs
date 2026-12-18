@@ -40,6 +40,8 @@ public static partial class BlenderVehicleRig
         public bool TreadFollowWheels;              // a `treadpace=wheels` argument on rigid links: the belt at the drive wheel's rim speed
         public bool WheelCentreArea;                // a `wheelcentre=area` argument: a wheel bone at its cluster's surface centroid across the axle
         public bool WheelGroupPart;                 // a `wheelgroup=part` argument: every part marked Wheel its own wheel, no grouping by distance
+        public bool SailDouble = true;              // false under a `saildouble=off` argument: the Sail canvas ships as authored, no doubling at export
+        public bool RudderDouble = true;            // false under a `rudderdouble=off` argument: the Rudder parts ship as authored, no doubling at export
         public bool PreserveJpegAlpha;              // not an argument: the caller's export option, for the fast path (it exports inside stage 1)
         public int TreadAdvCells = 3;               // max(1, min(8, int(float(argv[12])))) or 3: the conveyor's advance per loop, in cells
         public double TreadCellsPerLink = 4.0;      // max(0.25, min(4.0, float(argv[15]))) or 4: cells per molded link (the Lab's Tread detail)
@@ -183,6 +185,8 @@ public static partial class BlenderVehicleRig
         a.TreadFollowWheels = a.TreadLinks && argv.Any(x => VehicleProbe.Input.PyStrip(x) == "treadpace=wheels");
         a.WheelCentreArea = argv.Any(x => VehicleProbe.Input.PyStrip(x) == "wheelcentre=area");
         a.WheelGroupPart = argv.Any(x => VehicleProbe.Input.PyStrip(x) == "wheelgroup=part");
+        a.SailDouble = !argv.Any(x => VehicleProbe.Input.PyStrip(x) == "saildouble=off");
+        a.RudderDouble = !argv.Any(x => VehicleProbe.Input.PyStrip(x) == "rudderdouble=off");
         a.DoubleSided = VehicleProbe.Input.PyStrip(At(41)) == "1";
         a.FixInsideOut = VehicleProbe.Input.PyStrip(At(46)) == "1";
         // the reduce tags in the script's order - defaultreduce, shroudreduce, gunreduce, turretreduce, windowreduce, railingreduce, chainreduce, deckreduce, secondariesreduce -, the names before the LAST

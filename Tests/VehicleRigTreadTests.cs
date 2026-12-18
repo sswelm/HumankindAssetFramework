@@ -190,6 +190,30 @@ public class VehicleRigTreadTests
         Assert.Equal(reason, s.Fallback);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_polygon_rudder_exports_without_doubling_when_its_box_is_unticked(bool globalDouble)
+    {
+        var a = TrackedArgs("rudderdouble=off");
+        a.DoubleSided = globalDouble;
+        Mark(a, "rudders", "Belt");
+        var s = Stages(Tracked(), a, 4);
+        Assert.Null(s.Fallback);
+        const string name = "Mesh___rud__Belt";
+        var rudder = Mesh(s, name);
+        Assert.NotNull(rudder.PolyStart);
+
+        var export = BlenderVehicleRig.RunStage5(s, a);
+
+        Assert.Null(s.Fallback);
+        Assert.NotNull(export);
+        Assert.Null(export.Fallback);
+        Assert.Same(rudder, Mesh(s, name));
+        Assert.Contains(s.Logs5, line => line.StartsWith("VEHICLE not doubled: 1 mesh(es)", StringComparison.Ordinal));
+        Assert.DoesNotContain(s.Logs5, line => line.StartsWith("VEHICLE double-sided '" + name + "'", StringComparison.Ordinal));
+    }
+
     /// <summary>The one case still named: a part marked both a live tread and Two-sided keeps the Two-sided mesh name, so the pass's
     /// own faces would be polygons.</summary>
     [Fact]

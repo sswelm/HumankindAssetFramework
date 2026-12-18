@@ -37,6 +37,43 @@ public class VehicleRigInProcessTests : IDisposable
         Assert.Contains(outcome.Log, line => line.Contains("VEHICLE SAIL: 1 part(s)"));
         Assert.StartsWith("VEHICLE RIG DONE:", outcome.Log.Last());
     }
+    // 2026-12-18, the Sail and Rudder rows' 2-sided box: "sometimes the sails are already double sided so there should be an
+    // ability to untick the double sided checkbox so it won't get an extra layer wasting quads and vertices". The source is ONE
+    // triangle, so the written file's triangle count is the layer count: 2 with the role's doubling, 1 without - under the
+    // Double-sided switch too. The other role's tag changes nothing for this role.
+    [Theory]
+    [InlineData(48, null, false, 2)]                 // a sail, as every recipe before: doubled
+    [InlineData(48, "saildouble=off", false, 1)]     // the box unticked: as authored
+    [InlineData(48, "saildouble=off", true, 1)]      // ... and the Double-sided switch leaves it alone as well
+    [InlineData(48, "rudderdouble=off", false, 2)]   // the Rudder's tag is not the Sail's
+    [InlineData(48, null, true, 2)]                  // the switch alone: one copy, as before
+    [InlineData(60, null, false, 2)]                 // a rudder: doubled
+    [InlineData(60, "rudderdouble=off", false, 1)]
+    [InlineData(60, "rudderdouble=off", true, 1)]
+    [InlineData(60, "saildouble=off", false, 2)]
+    [InlineData(60, null, true, 2)]
+    public void An_unticked_Sail_or_Rudder_box_writes_the_part_as_authored(int namesArg, string tag, bool globalDouble, int triangles)
+    {
+        var args = Args(); args[namesArg] = "Hull"; args[50] = "0"; args[52] = "0"; if (globalDouble) args[41] = "1";
+        var argv = tag == null ? args : args.Concat(new[] { tag }).ToArray();
+        var parsed = BlenderVehicleRig.ParseArgs(argv.ToList());
+        Assert.Equal(tag != "saildouble=off", parsed.SailDouble); Assert.Equal(tag != "rudderdouble=off", parsed.RudderDouble);
+
+        var outcome = BlenderVehicleRigInProcess.Run(argv);
+        Assert.True(outcome.Written, outcome.Error ?? outcome.UseBlender);
+        Assert.Null(outcome.UseBlender); Assert.False(outcome.ScriptExit);
+        var model = GlbReader.Read(argv[2]);
+        Assert.Equal(triangles, model.Meshes.SelectMany(mesh => mesh.Primitives).Sum(p => p.Indices.Length / 3));
+        Assert.Equal(namesArg == 48, model.Nodes.Any(node => node.Name == "Sail"));                       // the Sail bone does not depend on the box
+        Assert.Equal(namesArg == 48, model.Animations.Any(animation => animation.Name == "Furl"));        // nor does the Furl stance
+        bool off = (namesArg == 48 && tag == "saildouble=off") || (namesArg == 60 && tag == "rudderdouble=off");
+        string roleLine = outcome.Log.Single(line => line.StartsWith(namesArg == 48 ? "VEHICLE SAIL:" : "VEHICLE RUDDER:"));
+        Assert.Equal(off, roleLine.Contains("not doubled (" + tag + ")")); Assert.Equal(!off, roleLine.Contains("double-sided"));
+        Assert.Equal(off, outcome.Log.Any(line => line.StartsWith("VEHICLE not doubled: 1 mesh(es) left as authored - the role's doubling is switched off (" + tag + ")")));
+        Assert.Equal(triangles == 2, outcome.Log.Any(line => line.StartsWith("VEHICLE double-sided: 1 mesh(es) made two-sided at the source")));
+        Assert.StartsWith("VEHICLE RIG DONE:", outcome.Log.Last());
+    }
+
     [Theory]
     [InlineData(null,null,true)] [InlineData("", "csharp",true)] [InlineData("blender","csharp",false)]
     [InlineData("csharp","blender",true)] [InlineData(" CSharp ","blender",true)] [InlineData("unknown", "bad",true)]

@@ -45,6 +45,24 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     report is open; the give-up after four sets; and, by unit cases only, a screen the editor cannot name, a report
     straddling two screens and one larger than the screen. See [Testing](docs/Testing.md).
 
+- **Vehicle Lab: the Sail and Rudder rows' 2-sided box can be unticked (2026-12-18, user: "sometimes the sails are
+  already double sided so there should be an ability to untick the double sided checkbox so it won't get an extra layer
+  wasting quads and vertices"; drilled, NOT yet seen in the game).** The Sail and the Rudder role double every face at
+  Generate, and their reduce rows showed the box ticked and greyed. It is a live box now: ticked is the doubling every
+  recipe had, unticked ships the role's parts as the source has them, under the Double-sided switch too. The Sail bone,
+  the `Furl` clip, the fold and a rudder's own mesh stay; flags, banners and the rigging on the Sail bone are as before.
+  Recipe keys `sailSingleSided` / `rudderSingleSided` (absent = doubled, so no saved recipe changes), tagged arguments
+  `saildouble=off` / `rudderdouble=off`, in `vehicle_rig.py` and the C# stages alike (one rule, `_role_doubled` /
+  `RoleDoubled`); a project script older than the tags is refused by name on the Blender backend. Verify and the
+  Generate log say which it will be. A Rudder with its box unticked no longer opens Generate on its own.
+  **Measured on two of the user's ships** (C# backend, copies of the sources; see-through rays at the game's camera
+  tilts): the galleon in the Lab that morning has a two-skinned sail - 0.57 % of the rays see through it as authored -
+  and exports 148,720 vertices and 217,901 triangles unticked against 150,059 and 220,173 ticked (the ticked figures
+  are those of the user's own Generate of 10:44). The Laurore frigate's sail is one sheet: 27 % see-through as
+  authored, 92 to 94 % from behind, so its box stays ticked although unticking would save 7,850 vertices. The Lab does
+  not tell the two kinds apart; the box is the user's call. Blender and the C# backend wrote byte-identical files on
+  eight new fixtures. See [Vehicle Lab quickstart](docs/Vehicle-Lab-Quickstart.md#sails-and-rudders-that-are-two-sided-already).
+
 - **The map view per save: seen in the game, and a box to switch it off (2026-12-18, user: "it seems to work quite
   well, make sure ... we can configure it somehow (turned off)").** The entry below was first seen working in the game
   on this date, with the build of 2026-12-18 (`cfbbd9ca`). The switch was already there (`[Factory] PersistCameraView`),

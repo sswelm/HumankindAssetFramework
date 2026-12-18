@@ -338,14 +338,16 @@ namespace HumankindAssetFramework.Tests
             Assert.Contains("if (flags && flagPieces == 0 && marked.BannerPieces == 0 && marked.Notes.Count == 0)", baker);
             string window = File.ReadAllText(Path.Combine(dir.FullName, "editor", "VehicleLabWindow.cs"));
             Assert.Contains("bool banners = !FastPath && src.Any(p => p.role == Role.Banner);", window);
-            Assert.Contains("&& !wheelGroupOn && !banners) return null;", window);
+            Assert.Contains("&& !wheelGroupOn && !banners && !roleSingle) return null;", window);   // (the Sail and Rudder boxes joined the list after the banners, 2026-12-18)
             Assert.Contains("string oldForBanners = banners ? VehicleLabRules.BannersScriptRefusal(script, source) : null;", window);
             Assert.Contains("static bool FixSkipsRole(Role r) => r == Role.Sail || r == Role.Oar || IsFlag(r) || r == Role.Rudder", window);
             Assert.Contains("int deployFlags = ActiveParts.Count(p => IsFlag(p.role));", window);
             // the script's two tests of a canvas mesh by its vertex groups: the inside-out exclusion and the doubling
             string script = File.ReadAllText(Path.Combine(dir.FullName, "editor", "Tools~", "vehicle_rig.py"));
             Assert.Contains("if any(g.name.startswith(\"Oar_\") or g.name in (\"Sail\", \"Flag\", \"Banner\") for g in _fo.vertex_groups)", script);
-            Assert.Contains("if (any(g.name in (\"Sail\", \"Flag\", \"Banner\") for g in o.vertex_groups) or o.name.startswith(\"Mesh___rud__\"))", script);
+            // (the doubling asks one rule since 2026-12-18, _role_doubled: a banner's mesh is canvas there whatever the Sail and Rudder boxes say)
+            Assert.Contains("return (((sail and \"Sail\" in groups) or \"Flag\" in groups or \"Banner\" in groups", script);
+            Assert.Contains("if _role_doubled(o.name, _dgroups(o), sail_double, rudder_double)])", script);
             string animated = File.ReadAllText(Path.Combine(dir.FullName, "editor", "EmpireFlagBake.cs"));
             Assert.Contains("if (!flags && !HasBannerBone(root)) return null;", animated);
             Assert.Contains("EmpireFlagMask.IsTintBone(bones[i].name, flags)", animated);
