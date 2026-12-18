@@ -1104,6 +1104,10 @@ Press **F8** in a loaded game for HAF's runtime panel. It's trimmed to what a mo
   buckets. The same line is written to the log once a minute as `[FrameCost]`. If a number here grows after you add
   units or districts, the bucket names where. (`DistrictDebug = true` in the config's `[Debug]` section adds ~40 ms/frame for the first
   seconds of every load — a diagnostic, keep it off for play.)
+- **Open a loaded save on the map position and zoom it was saved at** — the switch of
+  [map view persistence](Camera-Persistence.md#turning-it-off), on by default. Clear the box and every load opens on
+  your capital again, as in the game itself; it works at once and is kept in the config file
+  (`[Factory] PersistCameraView`).
 - **Empire tint test** — a box and a palette-row slider (cape to sash). **Not yet seen working in the game: it is a
   test of the game's rule, written out in `Patches/EmpireTintRules.cs`.** The question it asks: can a marked part,
   such as a ship's flag, take its owner's colour? While the box is ticked, HAF binds a part-id texture naming the

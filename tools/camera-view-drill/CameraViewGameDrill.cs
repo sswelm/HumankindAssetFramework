@@ -89,18 +89,23 @@ public static class CameraViewGameDrill {
     if (!timestamp.HasValue) clock = clock.AddSeconds(1);
   }
 
+  static Action afterDescriptorWritten;
+
   static bool SaveBody(object __0)
   {
     Written((string)Get(__0,"Name"));
+    afterDescriptorWritten?.Invoke();
     if (failSave) throw new InvalidOperationException("simulated failed save after writing the descriptor");
     return false;
   }
 
-  static void Save(string name)
+  static void Save(string name, Action afterWrite = null)
   {
     var method = Sb("Save");
     var format = Enum.Parse(method.GetParameters()[1].ParameterType,"Binary");
-    method.Invoke(sandbox,new[]{Info(name),format,null});
+    afterDescriptorWritten = afterWrite;
+    try { method.Invoke(sandbox,new[]{Info(name),format,null}); }
+    finally { afterDescriptorWritten = null; }
   }
 
   static object ReadDescriptor(string name, string extension = ".bin")
@@ -138,7 +143,7 @@ public static class CameraViewGameDrill {
     descriptorDir=work+"/descriptors"; Directory.CreateDirectory(descriptorDir);
     AccessTools.Property(typeof(BepInEx.Paths),"ConfigPath").SetValue(null,cfg); AccessTools.Property(typeof(BepInEx.Paths),"BepInExConfigPath").SetValue(null,cfg+"/BepInEx.cfg");
     Plugin.Log=new BepInEx.Logging.ManualLogSource("drill"); Plugin.Log.LogEvent+=(s,e)=>log.Add(e.Level+": "+e.Data);
-    var cf=new BepInEx.Configuration.ConfigFile(cfg+"/drill.cfg",true); Plugin.PersistCameraView=cf.Bind("Factory","PersistCameraView",true); Plugin.PersistUnitFacing=cf.Bind("Factory","PersistUnitFacing",false); Plugin.VerboseLog=cf.Bind("General","VerboseLog",true);
+    var cf=new BepInEx.Configuration.ConfigFile(cfg+"/drill.cfg",true); Plugin.PersistCameraView=CameraPersist.BindSetting(cf); Plugin.PersistUnitFacing=cf.Bind("Factory","PersistUnitFacing",false); Plugin.VerboseLog=cf.Bind("General","VerboseLog",true);
     var h=new Harmony("drill"); var me=typeof(CameraViewGameDrill); Func<string,HarmonyMethod> H=n=>new HarmonyMethod(me.GetMethod(n,ALL));
     var tm=P("PresentationCameraMover"); var abs=game.GetType("AbstractMercuryCameraMover",true);
     h.Patch(AccessTools.Method(tm,"GetBaseKeyboardAndControllerMove"),H("Keys")); h.Patch(AccessTools.Method(tm,"GetZoomInOnCursor"),H("Zero")); h.Patch(AccessTools.Method(tm,"GetActionMouseGrabbing"),H("No"));
@@ -191,6 +196,46 @@ public static class CameraViewGameDrill {
     End(); Load("mid map"); Begin(); Start(); Check("and the save still opens on its view afterwards",!AtCapital()&&Near(new Vector3(700,0,500),Centre(),.1f),S(Centre()));
     End(); log.Clear(); File.WriteAllText(CameraPersist.FileFor("mid map"),"rubbish"); Load("mid map"); Begin(); Start(); Check("an unreadable file: the capital, and one warning",AtCapital()&&log.FindAll(l=>l.StartsWith("Warning")).Count==1,string.Join(" | ",log.ToArray()));
     End(); Plugin.PersistCameraView.Value=false; Load("closest"); Begin(); Start(); Check("switched off: the capital",AtCapital(),S(Centre())); var before=Directory.GetFiles(cfg+"/haf_state/camera").Length; Look(new Vector3(700,0,500),.4f); Ticks(); Save("off"); Check("switched off: no file written",Directory.GetFiles(cfg+"/haf_state/camera").Length==before); Plugin.PersistCameraView.Value=true;
+    // The F8 box, in the running game. This game was loaded and started with the switch off; it is on again since the line above.
+    Look(new Vector3(900,0,550),.4f); Ticks(); Save("back on"); End(); Load("back on"); Begin(); Start();
+    Check("switched on in a game that was loaded with it off: the next save keeps its view",Near(new Vector3(900,0,550),Centre(),.1f),S(Centre()));
+    Look(new Vector3(650,0,450),.35f); Ticks(); CameraPersist.SetEnabled(false); Look(new Vector3(1200,0,700),.35f); CameraPersist.SetEnabled(true); Save("off and on");
+    Check("switched off and on: a save before the next capture keeps no view from before the switch",!File.Exists(CameraPersist.FileFor("off and on")));
+    Ticks(); Save("off and on"); End(); Load("off and on"); Begin(); Start();
+    Check("and after the next capture: the view of now",Near(new Vector3(1200,0,700),Centre(),.1f),S(Centre()));
+    Look(new Vector3(650,0,450),.35f); Ticks(); File.SetAttributes(cf.ConfigFilePath,FileAttributes.ReadOnly); log.Clear();
+    bool offSaved, onSaved, heldOff;
+    try
+    {
+      offSaved = CameraPersist.SetEnabled(false);
+      heldOff = !Plugin.PersistCameraView.Value;
+      onSaved = CameraPersist.SetEnabled(true);
+    }
+    finally { File.SetAttributes(cf.ConfigFilePath,FileAttributes.Normal); }
+    Save("locked config");
+    Check("a config file that cannot be written: the switch works for the session, one warning each time, the sampled view dropped",
+      !offSaved&&!onSaved&&heldOff&&Plugin.PersistCameraView.Value&&log.FindAll(l=>l.StartsWith("Warning")).Count==2&&!File.Exists(CameraPersist.FileFor("locked config")),string.Join(" | ",log.ToArray()));
+    Ticks();
+    bool toggleSaved = CameraPersist.SetEnabled(false); End(); Load("back on"); Begin(); Start(); Check("switched off in the running game: the next load opens on the capital",AtCapital(),S(Centre()));
+    Check("the box writes the config file",toggleSaved&&File.ReadAllText(cf.ConfigFilePath).Contains("PersistCameraView = false"));
+    End(); CameraPersist.SetEnabled(true); CameraPersist.SetEnabled(false); CameraPersist.SetEnabled(true);
+    Check("switched with no game running: nothing thrown, and the switch holds",Plugin.PersistCameraView.Value);
+    Load("back on"); CameraPersist.SetEnabled(false); Begin(); Start();
+    Check("switched off after the save was read and before the game appeared: the capital",AtCapital(),S(Centre()));
+    CameraPersist.SetEnabled(true); Look(new Vector3(650,0,450),.35f); Ticks();
+    Save("disabled during save", () => CameraPersist.SetEnabled(false));
+    Check("switching off during a save discards its captured view",!File.Exists(CameraPersist.FileFor("disabled during save")));
+    CameraPersist.SetEnabled(true); Ticks();
+    Save("re-enabled during save", () =>
+    {
+      CameraPersist.SetEnabled(false);
+      CameraPersist.SetEnabled(true);
+      Look(new Vector3(1200,0,700),.35f);
+      Ticks();
+    });
+    Check("switching off and on during a save still discards its original view",!File.Exists(CameraPersist.FileFor("re-enabled during save")));
+    Plugin.PersistCameraView.Value=false; Plugin.PersistCameraView.Value=true; Save("direct config change");
+    Check("a live config change also invalidates the sampled view",!File.Exists(CameraPersist.FileFor("direct config change")));
     Check("no error logged",log.FindAll(l=>l.StartsWith("Error")).Count==0,string.Join(" | ",log.FindAll(l=>l.StartsWith("Error")).ToArray()));
     o.WriteLine("a view file: "+File.ReadAllText(CameraPersist.FileFor("farthest")).Trim()); o.WriteLine("TOTAL checks "+checks+" failed "+fails); o.Close(); return fails==0?0:1;
   }

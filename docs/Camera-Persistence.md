@@ -3,7 +3,8 @@
 A loaded game opens on the map position and zoom it was saved at. Without HAF every load opens on your capital:
 Humankind's save holds no camera.
 
-**Status (2026-12-17):** drilled on the game's own camera code in Unity, not yet seen in the game itself.
+**Status:** seen working in the game on 2026-12-18 (user: "it seems to work quite well"), single player. It is on by
+default; [Turning it off](#turning-it-off) has the two ways to switch it off.
 
 ## What you get
 
@@ -33,9 +34,61 @@ Sidecars written by the earlier preview used a timestamp with one-second precisi
 with the current format.
 The game's save is never touched. A save copied to another PC takes its view along only if this file is copied too.
 
-## Config
+## Turning it off
 
-`Factory / PersistCameraView` (BepInEx config), default **on**. Off: no view is written and none is restored.
+The feature is one switch, **on** by default. There are two ways to set it, and both set the same value.
+
+**In the game.** Press **F8** (the HAF window's key, `[General] ToggleWindowKey`) in a loaded game and clear the box
+**Open a loaded save on the map position and zoom it was saved at**. The change takes effect immediately and is
+saved to the config file. If the panel reports a write failure, the change still applies to the running game.
+Check the file before relying on the setting for the next launch. Tick the box to switch it back on.
+
+**In the config file.** With the game closed, open
+
+```
+<Humankind>\BepInEx\config\community.humankind.haf.cfg
+```
+
+and under `[Factory]` set
+
+```
+PersistCameraView = false
+```
+
+The game reads this file when it starts, and the plugin writes the whole file again whenever a setting changes in the
+game. An edit made while the game runs therefore does nothing, and can be overwritten: close the game first. The
+plugin writes the file the first time the game runs with it; if the line is missing, start the game once.
+
+**What off means.**
+
+- Loads use the game's usual opening view, typically your capital.
+- Saves made with the switch off keep no view. Turning it off during a save also discards that save's camera capture.
+- The files that are already there are left alone. They are not deleted and not used.
+- It changes nothing else. Unit headings have their own switch
+  ([Facing-Persistence](Facing-Persistence.md), `PersistUnitFacing`).
+
+**Switching it back on.** A save made while it was on opens on its view again. A save made, or overwritten, while it
+was off opens on the capital: it has no view, and the older file beside it belongs to the save it replaced. Save
+once more and that save has a view again.
+
+## If a load opens on the capital anyway
+
+| What you see | Why |
+|---|---|
+| A save from before this feature, or made without HAF | It has no view yet. Save again. |
+| A save made or overwritten while the switch was off | The same: no view was written for it. |
+| A new game | A new game has no saved view. |
+| A save copied from another PC | The `.camera` file was not copied with it. |
+| The `.camera` file was edited by hand, or is damaged | It is not readable as a view. The log has a warning that names the file; delete the file and save again. |
+| A save loaded while the switch was off, with the box ticked before the game appeared | The switch is read when the save is loaded. Load the save again. |
+| The camera opens on your view and then moves | A narrative event's window, or a cinematic that was not finished, moved it ([Limits](#limits)). |
+
+To see what HAF decided, set `VerboseLog = true` under `[General]` in the same config file and search
+`BepInEx\LogOutput.log` for `[Camera]`. A successful sidecar write logs `saved the map view`. A load can log
+`restored the saved map view`, `no saved map view for ...` or `belongs to a different save`. Check the F8 switch
+if there is no line at a save or load. A save before the first camera sample or during a switch change can
+also produce no line. Switch changes from the F8 panel and warnings about unreadable views or config write
+failures appear regardless of `VerboseLog`.
 
 ## How
 
@@ -57,6 +110,10 @@ The game's save is never touched. A save copied to another PC takes its view alo
   replaces the sidecar after the game's save call completes.
 - **Session ownership.** A reload creates its own sandbox, even within the same campaign. Each sandbox owns its
   captured and pending views, so an abandoned load or the previous presentation can't supply the next session's view.
+- **The switch.** `Plugin.PersistCameraView` gates sampling, saving and restoring. A change invalidates sampled
+  views and captures from saves still in progress. A save made after re-enabling and before a fresh sample has no
+  sidecar. The F8 box invalidates the captures before writing the config file, so the switch takes effect in the
+  running game even if the write fails. Changes through BepInEx also invalidate captures on `SettingChanged`.
 
 `bash tools/camera_view_game_drill.sh` runs all of this in Unity against the installed game's own assemblies
 ([Testing](Testing.md)).
