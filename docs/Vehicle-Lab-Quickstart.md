@@ -575,7 +575,8 @@ file (you probed one model and then put the path of another back): saving would 
 model's recipe. Cancel and press **Probe** first, or choose **Save anyway**.
 
 Press **Verify**, resolve meaningful warnings, optionally **Save recipe**, then press **Generate rig**. The Verify report
-is a separate window on the screen the Lab is on; drag it beside the Lab and it stays there for the next press. The output path is
+is a separate window on the screen the Lab is on; drag it anywhere on that screen and it stays there for the next press
+(left on another screen, it is brought back over the Lab). The output path is
 copied to the clipboard and the generated animation appears in the preview. Re-run **Generate rig** after changing any
 role, orientation, axle, or motion control; Animation Lab otherwise keeps using the older GLB on disk.
 

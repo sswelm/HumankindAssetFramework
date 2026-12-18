@@ -12,24 +12,38 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 - **Vehicle Lab: the Verify report opens on the screen the Lab is on (2026-12-18, user: "the dialog appeared on the
   other window, which made it hard to notice ... should display on the same screen as the verify window is"; drilled on
-  real windows, NOT yet seen in the user's editor).** The report is a utility window of its own, and Unity reopens such a
-  window where it was last closed: `ContainerWindow` keeps the rect per window type in the editor's preferences. The
-  user's held 3233,1080 on a second screen that starts at x 2560, so a Verify pressed in a Lab on the first screen
-  opened its report on the second. Every press now takes the Lab's place. A report whose centre is on the Lab's screen
-  stays where it was put, so it can be parked beside the Lab; any other is centred over the Lab and kept inside that
-  screen (`VehicleLabVerification.ReportPlace`, 12 unit cases). The move waits for the report's next draw: straight
-  after `GetWindow` a new window's `position` is still a window-local rect, and Unity writes the place on the screen
-  just before it draws.
-  - **What the drill found.** The two screens have different display scales, and a window that crosses keeps its
-    pixels: the report's 611 x 309 points became 925 x 483 on arrival, off the Lab's centre, and with the Lab at the
-    screen's edge a part of the report hung off the screen. The rect decided at the first draw is now set again at the
-    next draws until the window holds it, four times at most.
-  - **Run in Unity:** `bash tools/vehiclelab_verify_place_unity_drill.sh` opens the real report in a temporary editor
-    and reads the native window: 23 checks on two screens (the report open on the other screen, closed there, the Lab on
-    the other screen, at the edge of its own, shown in a dock area and moved as a drag moves it, and a report parked on
-    the Lab's screen, which stays). With the placement taken out 9 fail, the first on the user's own saved rect. On one
-    screen only 5 checks run and it ends with SKIP. Not exercised: a screen the editor cannot name (unit cases only),
-    three or more screens, a display scale changed while the report is open. See [Testing](docs/Testing.md).
+  the real windows of a hidden batch editor, NOT yet seen in the user's editor).** The report is a utility window of its
+  own, and Unity reopens such a window where it was last closed: `ContainerWindow` keeps the rect per window type in the
+  editor's preferences. The user's held 3233,1080 on a second screen that starts at x 2560, so a Verify pressed in a Lab
+  on the first screen opened its report on the second. Every press now takes the Lab's place. A report whose centre is
+  on the Lab's screen stays where it was put, so it can be parked anywhere on that screen. Any other is centred over the
+  Lab, inside that screen (`VehicleLabVerification.ReportPlace`, 12 unit cases), and then given the fit Unity gives a
+  window it opens, which knows the taskbar. The move waits for the report's next draw: straight after `GetWindow` a new
+  window's `position` is still a window-local rect, and Unity writes the place on the screen just before it draws.
+  - **What the drill and the review found.** (1) The two screens have different display scales, and a report set onto
+    the other arrived with another size in points (611 x 309 became 925 x 483; the cause was not probed): off the Lab's
+    centre, and with the Lab at the screen's edge partly off the screen. The rect decided at the first draw is set at
+    the following draws too until the window holds it, four sets at most. (2) A second press of Verify while the report
+    was arriving took the half-arrived report for a parked one and left it inflated (1057 x 619 for 700 x 400). A press
+    during a placement now keeps the rect already decided. (3) A report clamped to the bottom of the screen's bounds had
+    its last 48 points under the taskbar; Unity's fit lifts it. The review's worry about a title bar above the screen
+    did not hold: Windows keeps it on the screen (read from the native window's own rect).
+  - **A drill that reset the report's place.** `tools/vehiclerig_unity_generate_drill.sh` presses Verify in an editor
+    without a graphics device. The report window "opened" there with an empty rect and Unity saved it: one run left the
+    preferences at 0,0 0x0 (seen 2026-12-18 and repeated on purpose; the user's rect was put back by hand). Verify now
+    opens no window without a graphics device, the report being in the log. The place drill below starts with that
+    case: a marked rect must come out as it went in, and with the guard removed it reads 0,0,0,0. After the change a
+    run of the Generate checks left a marked rect as it was.
+  - **Run in Unity:** `bash tools/vehiclelab_verify_place_unity_drill.sh` starts a temporary editor twice. Without a
+    graphics device: 5 checks. With graphics it opens the real report and reads the native window: 49 checks on two
+    screens. Fails by planted fault: a window without a graphics device 3, no placement 14, the rect set once
+    only 12, a second press deciding afresh 2, without Unity's fit 1, a placement that never ends 14. On one screen 7
+    checks would run and the script ends with SKIP (by the code: this machine has two screens, that path was not run).
+    Not exercised: an interactive editor, a real click and a real drag (the editor is a hidden batch one, the drill
+    calls `VerifySelection` and moves windows by code); a Lab docked in the main window or maximised (their `position`
+    is a screen rect by Unity's code, read and not run); three or more screens; a display scale changed while the
+    report is open; the give-up after four sets; and, by unit cases only, a screen the editor cannot name, a report
+    straddling two screens and one larger than the screen. See [Testing](docs/Testing.md).
 
 - **A loaded game opens on the map position and zoom it was saved at (2026-12-17, user: "the viewer map position and zoom
   level is something that gets reset after every load"; drilled, NOT yet seen in the game).** The game's save holds no

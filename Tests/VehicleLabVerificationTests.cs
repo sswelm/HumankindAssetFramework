@@ -73,6 +73,9 @@ public class VehicleLabVerificationTests
         Assert.Equal((2440f, 390f, 520f, 220f), VehicleLabVerification.ReportPlace(Lab, (3580f, 100f, 520f, 220f), LabScreen));
         Assert.Equal((3579f, 100f, 520f, 220f), VehicleLabVerification.ReportPlace(Lab, (3579f, 100f, 520f, 220f), LabScreen));
         Assert.Equal((2440f, 390f, 520f, 220f), VehicleLabVerification.ReportPlace(Lab, (2000f, 970f, 520f, 220f), LabScreen));
+        // the left and top edges are the screen's own: a centre exactly on x = 1920 or on y = 0 stays
+        Assert.Equal((1660f, 100f, 520f, 220f), VehicleLabVerification.ReportPlace(Lab, (1660f, 100f, 520f, 220f), LabScreen));
+        Assert.Equal((2000f, -110f, 520f, 220f), VehicleLabVerification.ReportPlace(Lab, (2000f, -110f, 520f, 220f), LabScreen));
     }
 
     [Fact]

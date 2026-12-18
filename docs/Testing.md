@@ -4414,20 +4414,36 @@ with no Blender resolver, and verifies that an unsupported input and a direct Bl
 without claiming completion or replacing the previous GLB. It runs in the normal native suite, or on its own with
 `HAF_GENERATE_TEST_METHOD=RunAvailability bash tools/vehiclerig_unity_generate_drill.sh`.
 
-**Where the Vehicle Lab's Verify report opens (2026-12-18):** `bash tools/vehiclelab_verify_place_unity_drill.sh` opens
-the real report window in a temporary Unity editor with graphics and reads its place from the native window. The Lab
-stands on one screen and Verify is pressed with the report in five states: never opened by this run (Unity puts it at the
-rect in the editor's preferences), parked elsewhere on the Lab's screen, open on the other screen, closed on the other
-screen, and with the Lab moved to the other screen or to the edge of its own. The last rows show the Lab as a real
-window in a dock area and move its native window, as a drag does. The report must be on the Lab's screen, over the Lab,
-whole inside the screen and at the size it had; parked on the Lab's screen it must not move. 23 checks; with the
-placement taken out 9 fail, the first on the rect the editor's preferences held from the user's own session. It needs
-**two screens**: on one screen 5 checks run and the script ends with SKIP (exit 3), so it is not part of the gate. The
-drill writes the report's and the Lab's rects in the editor's preferences, which every Unity project on the machine
-shares, and puts back the values it found. `VehicleLabVerification.ReportPlace` (the rule: which report stays, where a
-moved one goes) has 12 unit cases in `Tests/VehicleLabVerificationTests.cs`. Not exercised: a screen whose bounds the
-editor cannot name (unit cases only), three or more screens, a display scale changed while the report is open, and a
-Verify pressed by a real click (the drill calls `VerifySelection`).
+**Where the Vehicle Lab's Verify report opens (2026-12-18; not yet seen in the user's own editor):**
+`bash tools/vehiclelab_verify_place_unity_drill.sh` opens the real report window in a temporary, hidden batch editor with
+graphics and reads its place from the native window. Verify is pressed ten times: with the report's saved rect on the
+other screen (Unity opens it there, the case the user reported), parked on the Lab's screen, open on the other screen,
+closed on the other screen, pressed twice in a row while the report arrives, and with the Lab on the other screen, at
+the bottom right and at the top left of its own, and shown as a real window in a dock area whose native window the
+drill moves by code. After every press the report must be on the Lab's screen and the placement must have ended (the
+window's pending field is empty). After a move across screens it must be over the Lab (centre within 24 points, 40 for
+the shown Lab) at the size it had; parked on the Lab's screen it must not move. At the two edges the whole native
+window, title bar included, is read from Windows (`GetWindowRect`) against the monitor's work area. 49 checks. Fails by
+planted fault: no placement 14, the rect set once only 12, a second press deciding afresh 2, without Unity's fit 1, a
+placement that never ends 14. It needs **two screens**: on one screen 7 of the 49 would run and the script ends with
+SKIP (exit 3; by the code, that path was not run on this machine), so it is not part of the gate. The drill writes the
+report's and the Lab's rects in the editor's preferences, which every Unity project on the machine shares, and puts
+back the values it found when it ends by itself (not when the editor is killed at the script's 300 s limit or
+crashes). `VehicleLabVerification.ReportPlace` (the rule: which report stays, where a moved one goes) has 12 unit cases
+in `Tests/VehicleLabVerificationTests.cs`; five faults planted in it each fail one (the right edge made inclusive, no
+clamp, always centred, never shrunk, an unknown screen treated as known). Not exercised: an interactive editor, a real
+click and a real drag (the drill calls `VerifySelection` and moves windows by code); a Lab docked in the main window or
+maximised; three or more screens; a display scale changed while the report is open; the give-up after four sets; and,
+by unit cases only, a screen whose bounds the editor cannot name, a report straddling two screens and one larger than
+the screen.
+
+**Verify without a graphics device (2026-12-18):** the same script first starts the editor with `-nographics`, as the
+batch drills that press Verify run (the Generate checks, `tools/vehiclerig_unity_generate_drill.sh`). It writes a marked
+rect into the editor's preferences, presses Verify twice, and requires the report in the log, the rect unchanged, no
+report window and no logged error: 5 checks. With the guard taken out of `VerifyReportWindow.Open` three fail: the rect
+reads 0,0,0,0 (the empty rect Unity saved for a window it could not show), a window exists, and Unity logs "No graphic
+device is available". One run of the Generate checks after the change left a marked rect as it was (by hand, with a
+row that is not in the repository: that drill's harness is covered by the parity stamp).
 
 **Vehicle Lab filter resets (PR #296 review, 2026-11-19):** `bash tools/vehiclelab_filter_unity_drill.sh` runs the real
 window in a temporary Unity project, without Blender. Mesh-part and source-bone recipes have a saved vertex threshold
