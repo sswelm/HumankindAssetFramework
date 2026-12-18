@@ -4414,6 +4414,21 @@ with no Blender resolver, and verifies that an unsupported input and a direct Bl
 without claiming completion or replacing the previous GLB. It runs in the normal native suite, or on its own with
 `HAF_GENERATE_TEST_METHOD=RunAvailability bash tools/vehiclerig_unity_generate_drill.sh`.
 
+**Where the Vehicle Lab's Verify report opens (2026-12-18):** `bash tools/vehiclelab_verify_place_unity_drill.sh` opens
+the real report window in a temporary Unity editor with graphics and reads its place from the native window. The Lab
+stands on one screen and Verify is pressed with the report in five states: never opened by this run (Unity puts it at the
+rect in the editor's preferences), parked elsewhere on the Lab's screen, open on the other screen, closed on the other
+screen, and with the Lab moved to the other screen or to the edge of its own. The last rows show the Lab as a real
+window in a dock area and move its native window, as a drag does. The report must be on the Lab's screen, over the Lab,
+whole inside the screen and at the size it had; parked on the Lab's screen it must not move. 23 checks; with the
+placement taken out 9 fail, the first on the rect the editor's preferences held from the user's own session. It needs
+**two screens**: on one screen 5 checks run and the script ends with SKIP (exit 3), so it is not part of the gate. The
+drill writes the report's and the Lab's rects in the editor's preferences, which every Unity project on the machine
+shares, and puts back the values it found. `VehicleLabVerification.ReportPlace` (the rule: which report stays, where a
+moved one goes) has 12 unit cases in `Tests/VehicleLabVerificationTests.cs`. Not exercised: a screen whose bounds the
+editor cannot name (unit cases only), three or more screens, a display scale changed while the report is open, and a
+Verify pressed by a real click (the drill calls `VerifySelection`).
+
 **Vehicle Lab filter resets (PR #296 review, 2026-11-19):** `bash tools/vehiclelab_filter_unity_drill.sh` runs the real
 window in a temporary Unity project, without Blender. Mesh-part and source-bone recipes have a saved vertex threshold
 of 100, parts with 3/20/200 vertices, interior/exterior visibility, marked roles, and centers beyond +/-999. The loaded

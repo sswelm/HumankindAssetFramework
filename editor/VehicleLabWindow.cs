@@ -2605,15 +2605,45 @@ public class VehicleLabWindow : EditorWindow
     {
         VehicleLabWindow lab; List<(string text, string part)> rows; Vector2 scroll;
         string activePart;   // the row whose Show was pressed last — highlighted, so the reading position is never lost
+        // ON THE LAB'S SCREEN (2026-12-18, the user: the report "appeared on the other window, which made it hard to notice ... should
+        // display on the same screen as the verify window is"). Unity reopens a utility window where it was last closed (ContainerWindow
+        // keeps the rect per window type in the editor's preferences), and an open one stays where it was dragged: either can be another
+        // screen. Every Verify press takes the Lab's place here; the move waits for this window's next draw, the one moment its own
+        // `position` is sure to be its place on the screen (the host view writes it just before OnGUI; straight after GetWindow a new
+        // window still holds a window-local rect). The rule is VehicleLabVerification.ReportPlace.
+        // ONE SET IS NOT ENOUGH (the drill, on two screens with different display scales): a window that arrives on a screen with
+        // another scale keeps its pixels, so its size in the editor's points changes on arrival (611 x 309 became 925 x 483), and it
+        // sat off the Lab's centre and over the screen's edge. The rect decided at the first draw is therefore set again at the next
+        // draws until the window holds it, four times at most. A draw is counted at its Layout event, the one every frame starts
+        // with: counted per event, the Layout and the Repaint of one frame would spend two tries before the window had arrived.
+        Rect? placeBy; Rect placeAt; int placeTries;   // the Lab's rect at the press; the rect decided for this window; draws left to reach it
         public static void Open(VehicleLabWindow lab, List<(string text, string part)> rows, bool warn)
         {
             var w = GetWindow<VerifyReportWindow>(utility: true, title: warn ? "Verify — warnings" : "Verify — looks sane", focus: true);
             w.lab = lab; w.rows = rows; w.activePart = null;
             w.minSize = new Vector2(520, 220);
+            w.placeBy = lab.position; w.placeTries = 0; w.Repaint();
+        }
+        void PlaceOnTheLabsScreen(Rect by)
+        {
+            Rect at = position;
+            if (placeTries == 0)
+            {
+                Rect screen = UnityEditorInternal.InternalEditorUtility.GetBoundsOfDesktopAtPoint(by.center);
+                var to = VehicleLabVerification.ReportPlace((by.x, by.y, by.width, by.height), (at.x, at.y, at.width, at.height),
+                    (screen.x, screen.y, screen.width, screen.height));
+                placeAt = new Rect(to.x, to.y, to.w, to.h);
+                placeTries = 5;
+            }
+            bool there = Mathf.Abs(at.x - placeAt.x) <= 1f && Mathf.Abs(at.y - placeAt.y) <= 1f
+                      && Mathf.Abs(at.width - placeAt.width) <= 1f && Mathf.Abs(at.height - placeAt.height) <= 1f;
+            if (there || --placeTries == 0) { placeBy = null; placeTries = 0; return; }
+            position = placeAt; Repaint();
         }
         void OnGUI()
         {
             if (rows == null) { Close(); return; }   // stale after a domain reload — just re-run Verify
+            if (placeBy is Rect by && Event.current.type == EventType.Layout) PlaceOnTheLabsScreen(by);
             scroll = EditorGUILayout.BeginScrollView(scroll);
             var wrap = new GUIStyle(EditorStyles.label) { wordWrap = true };
             var wrapActive = new GUIStyle(wrap) { fontStyle = FontStyle.Bold };

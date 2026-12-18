@@ -10,6 +10,27 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Vehicle Lab: the Verify report opens on the screen the Lab is on (2026-12-18, user: "the dialog appeared on the
+  other window, which made it hard to notice ... should display on the same screen as the verify window is"; drilled on
+  real windows, NOT yet seen in the user's editor).** The report is a utility window of its own, and Unity reopens such a
+  window where it was last closed: `ContainerWindow` keeps the rect per window type in the editor's preferences. The
+  user's held 3233,1080 on a second screen that starts at x 2560, so a Verify pressed in a Lab on the first screen
+  opened its report on the second. Every press now takes the Lab's place. A report whose centre is on the Lab's screen
+  stays where it was put, so it can be parked beside the Lab; any other is centred over the Lab and kept inside that
+  screen (`VehicleLabVerification.ReportPlace`, 12 unit cases). The move waits for the report's next draw: straight
+  after `GetWindow` a new window's `position` is still a window-local rect, and Unity writes the place on the screen
+  just before it draws.
+  - **What the drill found.** The two screens have different display scales, and a window that crosses keeps its
+    pixels: the report's 611 x 309 points became 925 x 483 on arrival, off the Lab's centre, and with the Lab at the
+    screen's edge a part of the report hung off the screen. The rect decided at the first draw is now set again at the
+    next draws until the window holds it, four times at most.
+  - **Run in Unity:** `bash tools/vehiclelab_verify_place_unity_drill.sh` opens the real report in a temporary editor
+    and reads the native window: 23 checks on two screens (the report open on the other screen, closed there, the Lab on
+    the other screen, at the edge of its own, shown in a dock area and moved as a drag moves it, and a report parked on
+    the Lab's screen, which stays). With the placement taken out 9 fail, the first on the user's own saved rect. On one
+    screen only 5 checks run and it ends with SKIP. Not exercised: a screen the editor cannot name (unit cases only),
+    three or more screens, a display scale changed while the report is open. See [Testing](docs/Testing.md).
+
 - **A loaded game opens on the map position and zoom it was saved at (2026-12-17, user: "the viewer map position and zoom
   level is something that gets reset after every load"; drilled, NOT yet seen in the game).** The game's save holds no
   camera: `PresentationStartupController` sends it to the capital at every session start, a load included, once behind
