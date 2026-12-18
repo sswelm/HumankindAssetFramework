@@ -254,8 +254,8 @@ shown ticked and greyed before; now you can untick it.
 
 | The source's back side | Box unticked | Advice |
 |---|---|---|
-| A second skin a small gap behind the front (canvas with thickness, a rudder slab) | Both skins ship, reduced by the dial | Untick: this is what the box is for |
-| A second face **exactly on** the front, on vertices of its own | Both ship at dial 0. With a dial set, the dial's weld merges the two and the back is **gone**: Generate prints a `VEHICLE *** WARNING` naming the part | Keep the box ticked (with a dial set, ticked ships exactly two layers), or keep the dial at 0 |
+| A second skin separated by more than the weld distance (canvas with thickness, a rudder slab) | The weld keeps the two skins separate | Untick and check both sides after Generate |
+| A second face **exactly on** the front, on vertices of its own | Both reach export at dial 0. An active dial can weld the two together. Generate warns and names the part when the weld removes coincident faces | Keep the box ticked, or use dial 0 to skip the weld |
 | A second face on the front's **own vertices**, or only a "double sided" flag on the material | The import keeps one face of the two, and the game ignores the flag: one-sided, with no warning | Keep the box ticked |
 
 The Lab cannot see which one you have before Generate. The preview draws back faces culled, as the game does, so
@@ -277,7 +277,7 @@ The Lab cannot see which one you have before Generate. The preview draws back fa
   built. A marked sail still does (its bone and the `Furl` clip).
 - **Verify** reports whether each role adds back faces and includes those vertices in its projection even when the
   global Double-sided switch is off. The Generate log reports the settings on the `VEHICLE SAIL:` and `VEHICLE RUDDER:` lines
-  and adds `VEHICLE not doubled: N mesh(es) left as authored`.
+  and reports how many meshes skipped doubling.
 - **Saved with the recipe** as `sailSingleSided` and `rudderSingleSided`; a recipe without the keys doubles, so no
   saved recipe changes. Sent to the rig as `saildouble=off` and `rudderdouble=off`. Not on the source-skeleton fast
   path, which doubles nothing.
@@ -640,7 +640,9 @@ Save asks one more thing, when the recipe and **Raw model** agree but the parts 
 file (you probed one model and then put the path of another back): saving would store that file's parts in this
 model's recipe. Cancel and press **Probe** first, or choose **Save anyway**.
 
-Press **Verify**, resolve meaningful warnings, optionally **Save recipe**, then press **Generate rig**. The output path is
+Press **Verify**, resolve meaningful warnings, optionally **Save recipe**, then press **Generate rig**. The Verify report
+is a separate window on the screen the Lab is on; drag it anywhere on that screen and it stays there for the next press
+(left on another screen, it is brought back over the Lab). The output path is
 copied to the clipboard and the generated animation appears in the preview. Re-run **Generate rig** after changing any
 role, orientation, axle, or motion control; Animation Lab otherwise keeps using the older GLB on disk.
 

@@ -4003,27 +4003,18 @@ and the old-script refusal accepting one tag or never firing.
 **A back side on its front's own positions under the unticked box (2026-12-18, the review of PR #387).** A reviewer's
 probe on the C# backend: a cloth of 72 triangles a side whose back lies exactly on its front ships 144 triangles
 unticked at dial 0, and 70 at a dial of 1 % - the weld tier's weld merges the two sides and one of two faces on the
-same vertices is dropped; ticked, the doubling had always given the back again. The Sail and Rudder tiers now count,
-while their role's doubling is off, the faces lying exactly on another before the weld and the faces the weld removes,
-and print a `VEHICLE *** WARNING` after the tier's own lines when both are above zero (script `_twin_face_count`,
-`_weld_lost`; C# `TwinFaceCount`). Nine fixtures on one cloth, `fx_f_twin_*`: the weld (warned: 144 faces in one place,
-72 removed), the ADD pass (warned), the dial at 0 (both sides ship), the box ticked (no line), a rudder (warned), the
-back on the front's own vertices (the import keeps one face of two: one-sided, **no line** - a limit, named in the
-quickstart), the back 0.05 behind (both sides ship reduced) and the back on another material at the front's
-positions - at a positive dial (the tier welds within a material: faces in one place, none removed, no line) and under
-the ADD pass (which welds every vertex: warned; a second reviewer caught my comment claiming a back side on another
-material is never welded). The drill requires all nine equal through the export and exactly four warnings on each side.
-`fx_f_sail_flag_single` is that reviewer's hand-listed case: a part listed as sail AND flag under the fold rides the Flag
-bone with the sail's band groups and no "Flag" group, and `saildouble=off` left it undoubled although flags have no box;
-the rule now keeps the Flag and Banner bones' meshes doubled whatever the Sail switch says. `TwinFaceTests` in `Tests/test_vehicle_rig_math.py` holds the count on hand
-shapes (either winding, a neighbour sharing an edge, a hair apart, 0 and -0); `Tests/VehicleRigInProcessTests.cs`
-generates a triangle with its back on its own vertices under seven settings and reads the written triangles (2 at dial
-0, 1 once a dial welds unticked, 2 ticked) and the warning's place and words, and a cloth lined on another material
-(both sides written, no warning). The user's galleon, rebuilt with the
+same vertices is dropped; ticked, the doubling gives the back again. With the box unticked, the Sail and Rudder tiers
+track faces with identical corner positions across the weld. Generate warns after the tier summary when the weld removes
+one of those faces. The ten `fx_f_twin_*` fixtures cover positive and negative dials, dial 0, the ticked box, a rudder,
+shared vertices, separate skins and different materials. The material-and-sliver fixture checks that the positive dial
+can collapse a nearby sliver without warning about the intact two-sided cloth. The drill requires byte-identical exports
+and four warnings on each backend. `fx_f_sail_flag_single` checks that a flag also listed as a sail still doubles, even
+when its vertices all use a lower Sail fold band. The join key identifies flags and banners independently of those weights.
+`Tests/VehicleRigInProcessTests.cs` checks the warning and exported triangle counts for both dial directions, including
+the different-material case with and without a collapsing sliver. The user's galleon, rebuilt with the
 change, prints no warning and exports the same counts. The same round added, in batch Unity (`RoleDoubling`): a lone
 rudder shuts the gate with its box unticked and opens it ticked (two fixtures under `recipes_gate`, no stage job), and an
-out-of-date project script is refused while a box is unticked, not asked about with both ticked, and the package's own
-accepted. The second reviewer ran 129 jobs of their own on both backends at the PR's reviewed head (tags with
+project script needs the doubling tags for an unticked role and the weld warning when that role has an active dial. The second reviewer ran 129 jobs of their own on both backends at the PR's reviewed head (tags with
 negative and positive dials, the fold with Double-sided and the inside-out fix, a rudder or sail also Preserve, Two-sided
 or Flip, a second merged model, polygon tread parts, direct FBX quads, tag spellings, the fast path, and the branch
 script against master's with no tag): 123 equal in bytes and lines, 5 the C#'s named fallback, 1 a C# exception on an
@@ -4483,6 +4474,39 @@ entries and removal. Native `RunAvailability` checks the unavailable/available l
 with no Blender resolver, and verifies that an unsupported input and a direct Blender request explain unavailability
 without claiming completion or replacing the previous GLB. It runs in the normal native suite, or on its own with
 `HAF_GENERATE_TEST_METHOD=RunAvailability bash tools/vehiclerig_unity_generate_drill.sh`.
+
+**Where the Vehicle Lab's Verify report opens (2026-12-18; not yet seen in the user's own editor):**
+`bash tools/vehiclelab_verify_place_unity_drill.sh` opens the real report window in a temporary, hidden batch editor with
+graphics and reads its place from the native window. Verify is pressed twelve times: with the report's saved rect on the
+other screen (Unity opens it there, the case the user reported), parked on the Lab's screen, open on the other screen,
+closed on the other screen, pressed twice in a row while the report arrives, pressed twice with the Lab changing
+screens between presses, and with the Lab on the other screen, at
+the bottom right and at the top left of its own, and shown as a real window in a dock area whose native window the
+drill moves by code. After every press the report must be on the Lab's screen and the placement must have ended (the
+window's pending field is empty). After a move across screens it must be over the Lab (centre within 24 points, 40 for
+the shown Lab) at the size it had; parked on the Lab's screen it must not move. At the two edges the whole native
+window, title bar included, is read from Windows (`GetWindowRect`) against the monitor's work area. The two-screen
+run has 55 checks. The original 49 checks failed as follows by
+planted fault: no placement 14, the rect set once only 12, a second press deciding afresh 2, without Unity's fit 1, a
+placement that never ends 14. It needs **two screens**: on one screen 7 of the 55 run and the script ends with
+SKIP (exit 3; by the code, that path was not run on this machine), so it is not part of the gate. The drill writes the
+report's and the Lab's rects in the editor's shared preferences. The launcher snapshots those values and restores
+them when Unity exits, including after a crash or after the launcher stops Unity at its 300 s limit.
+`VehicleLabVerification.ReportPlace` (the rule: which report stays, where a moved one goes) has 12 unit cases
+in `Tests/VehicleLabVerificationTests.cs`; five faults planted in it each fail one (the right edge made inclusive, no
+clamp, always centred, never shrunk, an unknown screen treated as known). Not exercised: an interactive editor, a real
+click and a real drag (the drill calls `VerifySelection` and moves windows by code); a Lab docked in the main window or
+maximised; three or more screens; a display scale changed while the report is open; the give-up after four sets; and,
+by unit cases only, a screen whose bounds the editor cannot name, a report straddling two screens and one larger than
+the screen.
+
+**Verify without a graphics device (2026-12-18):** the same script first starts the editor with `-nographics`, as the
+batch drills that press Verify run (the Generate checks, `tools/vehiclerig_unity_generate_drill.sh`). It writes a marked
+rect into the editor's preferences, presses Verify twice, and requires the report in the log, the rect unchanged, no
+report window and no logged error: 5 checks. With the guard taken out of `VerifyReportWindow.Open` three fail: the rect
+reads 0,0,0,0 (the empty rect Unity saved for a window it could not show), a window exists, and Unity logs "No graphic
+device is available". One run of the Generate checks after the change left a marked rect as it was (by hand, with a
+row that is not in the repository: that drill's harness is covered by the parity stamp).
 
 **Vehicle Lab filter resets (PR #296 review, 2026-11-19):** `bash tools/vehiclelab_filter_unity_drill.sh` runs the real
 window in a temporary Unity project, without Blender. Mesh-part and source-bone recipes have a saved vertex threshold

@@ -468,7 +468,10 @@ public class VehicleLabWindow : EditorWindow
         bool treadPace = treadMode == 1 && treadFollowWheels && !tracksStatic && spinEnabled && src.Any(p => p.role == Role.Caterpillar);   // an older script ignores treadpace=wheels: the dial's pace with the dial greyed out
         bool wheelGroupOn = !FastPath && wheelGroup == 1 && src.Any(p => IsWheel(p.role));   // an older script ignores wheelgroup=part: grouped by distance again, DONE all the same
         bool banners = !FastPath && src.Any(p => p.role == Role.Banner);   // an older script ignores banners=: the parts would be no flags at all
-        bool roleSingle = !FastPath && ((sailSingleSided && src.Any(p => p.role == Role.Sail)) || (rudderSingleSided && src.Any(p => p.role == Role.Rudder)));   // an older script ignores saildouble=off / rudderdouble=off: doubled again, DONE all the same
+        bool sailSingle = !FastPath && sailSingleSided && src.Any(p => p.role == Role.Sail);
+        bool rudderSingle = !FastPath && rudderSingleSided && src.Any(p => p.role == Role.Rudder);
+        bool roleSingle = sailSingle || rudderSingle;
+        bool roleWeld = (sailSingle && DialActive(Role.Sail, sailReducePct)) || (rudderSingle && DialActive(Role.Rudder, rudderReducePct));
         if (!adds && !hasTwoSidedUnmarked && !secondaries && !gunBox && !turretFloor && !secWheels && !treadPace && !wheelGroupOn && !banners && !roleSingle) return null;
         string script = HafPackageContext.ToolPath("vehicle_rig.py");
         try
@@ -488,7 +491,7 @@ public class VehicleLabWindow : EditorWindow
             if (oldForTreadPace != null) return oldForTreadPace;
             string oldForWheelGroup = wheelGroupOn ? VehicleLabRules.WheelGroupScriptRefusal(script, source, axisChoice >= 1 && axisChoice <= 3) : null;
             if (oldForWheelGroup != null) return oldForWheelGroup;
-            string oldForRoleSingle = roleSingle ? VehicleLabRules.RoleSingleSidedScriptRefusal(script, source) : null;
+            string oldForRoleSingle = roleSingle ? VehicleLabRules.RoleSingleSidedScriptRefusal(script, source, roleWeld) : null;
             if (oldForRoleSingle != null) return oldForRoleSingle;
             string oldForGunBox = gunBox ? VehicleLabRules.GunBoxScriptRefusal(script, source) : null;
             if (oldForGunBox != null) return oldForGunBox;
@@ -531,19 +534,17 @@ public class VehicleLabWindow : EditorWindow
         return on;
     }
     // THE BOX OF A ROLE THAT DOUBLES EVERY FACE (Sail, Rudder; 2026-12-18): the same cell as a group's box, another meaning -
-    // ticked is the role's own doubling, which every recipe before had; unticked ships the role's parts as authored.
+    // ticked is the role's own doubling, which every recipe before had; unticked skips the role's doubling.
     static bool RoleDoubledBox(bool doubled, string role, string ticked, string unticked)
     {
         int indent = EditorGUI.indentLevel; EditorGUI.indentLevel = 0;
         doubled = EditorGUILayout.ToggleLeft(new GUIContent("2-sided",
-            "TICKED (as it always was): " + ticked + "\n\nUNTICKED: " + unticked + " The " + role + " parts then ship exactly as the source has " +
-            "them, with no extra layer - the Double-sided switch above leaves them alone too. Use it for a source that models both sides " +
-            "already as TWO SKINS A SMALL GAP APART (canvas with thickness): doubling that costs its vertices and quads a second time for " +
-            "nothing. A part that really is one sheet shows from one side only without the box - look at it from behind after Generate.\n\n" +
-            "A back side lying EXACTLY ON its front (two faces in one place) is another case: a reduce dial's weld merges the two and " +
-            "the back is gone. Generate warns when that happens with the box unticked; keep the box ticked there, or the dial at 0.\n\n" +
-            "Everything else the role does stays. " +
-            "Not on the source-skeleton fast path, which doubles nothing."), doubled, GUILayout.Width(TwoSidedBoxWidth));
+            "TICKED: " + ticked + "\n\nUNTICKED: " + unticked + " The reduce dial still applies. " +
+            "Use this for two skins separated by more than the weld distance. Check the " + role + " from both sides after Generate.\n\n" +
+            "If the front and back use separate vertices at identical positions, a nonzero reduce dial can weld them together. " +
+            "Generate warns when the weld removes coincident faces. Keep the box ticked or use a dial of 0.\n\n" +
+            "If the front and back use the same vertices, import keeps one face. Keep the box ticked to add a back face.\n\n" +
+            "This control applies to generated rigs."), doubled, GUILayout.Width(TwoSidedBoxWidth));
         EditorGUI.indentLevel = indent;
         return doubled;
     }
@@ -2647,15 +2648,75 @@ public class VehicleLabWindow : EditorWindow
     {
         VehicleLabWindow lab; List<(string text, string part)> rows; Vector2 scroll;
         string activePart;   // the row whose Show was pressed last — highlighted, so the reading position is never lost
+        // Unity restores the utility window's saved rect and updates its screen position before OnGUI.
+        // Moving between display scales can resize the window in points, so retain the original size
+        // until it settles. Only Layout events spend a retry.
+        Rect? placeBy;
+        Rect placeAt;
+        Vector2? placeSize;
+        int placeTries;
         public static void Open(VehicleLabWindow lab, List<(string text, string part)> rows, bool warn)
         {
+            // NO WINDOW WITHOUT A GRAPHICS DEVICE (2026-12-18): an editor started with -nographics (the batch drills) still "shows"
+            // the window, with an empty rect, and Unity saves that rect in the editor's preferences, which every project shares:
+            // one run of tools/vehiclerig_unity_generate_drill.sh left the user's report at 0,0 0x0. The report is in the log.
+            if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null) return;
+            Rect by = lab.position;
             var w = GetWindow<VerifyReportWindow>(utility: true, title: warn ? "Verify — warnings" : "Verify — looks sane", focus: true);
             w.lab = lab; w.rows = rows; w.activePart = null;
             w.minSize = new Vector2(520, 220);
+            // Repeat presses at the same spot let the move settle. A new Lab position gets a fresh target.
+            if (w.placeBy != by) { w.placeBy = by; w.placeTries = 0; }
+            w.Repaint();
+        }
+        const int PlaceDraws = 5;   // four sets, and a fifth draw that only looks
+        // Unity's own fit, the one it gives a window it opens: it knows the title bar and the taskbar, which the screen's bounds
+        // do not show (the drill: a report clamped to the bottom of the bounds had its last 48 points under the taskbar). An
+        // internal of the editor, so asked for by name; without it the rect stays as the rule gave it.
+        static Rect FitToScreen(Rect r)
+        {
+            try
+            {
+                var fit = typeof(EditorWindow).Assembly.GetType("UnityEditor.ContainerWindow")?.GetMethod("FitRectToScreen",
+                    System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
+                    null, new[] { typeof(Rect), typeof(bool), typeof(bool) }, null);
+                if (fit != null && fit.Invoke(null, new object[] { r, true, false }) is Rect fitted && fitted.width > 0f && fitted.height > 0f) return fitted;
+            }
+            catch (Exception) { }
+            return r;
+        }
+        void PlaceOnTheLabsScreen(Rect by)
+        {
+            Rect at = position;
+            if (placeTries == 0)
+            {
+                Rect screen = UnityEditorInternal.InternalEditorUtility.GetBoundsOfDesktopAtPoint(by.center);
+                Vector2 size = placeSize ?? at.size;
+                var to = VehicleLabVerification.ReportPlace((by.x, by.y, by.width, by.height), (at.x, at.y, size.x, size.y),
+                    (screen.x, screen.y, screen.width, screen.height), keepParked: !placeSize.HasValue);
+                placeAt = new Rect(to.x, to.y, to.w, to.h);
+                if (placeAt != at)
+                {
+                    placeSize = size;
+                    placeAt = FitToScreen(placeAt);
+                }
+                placeTries = PlaceDraws;
+            }
+            bool there = Mathf.Abs(at.x - placeAt.x) <= 1f && Mathf.Abs(at.y - placeAt.y) <= 1f
+                      && Mathf.Abs(at.width - placeAt.width) <= 1f && Mathf.Abs(at.height - placeAt.height) <= 1f;
+            if (there || --placeTries == 0)
+            {
+                placeBy = null;
+                placeSize = null;
+                placeTries = 0;
+                return;
+            }
+            position = placeAt; Repaint();
         }
         void OnGUI()
         {
             if (rows == null) { Close(); return; }   // stale after a domain reload — just re-run Verify
+            if (placeBy is Rect by && Event.current.type == EventType.Layout) PlaceOnTheLabsScreen(by);
             scroll = EditorGUILayout.BeginScrollView(scroll);
             var wrap = new GUIStyle(EditorStyles.label) { wordWrap = true };
             var wrapActive = new GUIStyle(wrap) { fontStyle = FontStyle.Bold };

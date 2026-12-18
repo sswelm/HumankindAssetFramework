@@ -577,7 +577,7 @@ public static partial class BlenderVehicleRig
                 Note(s, "the sail's fold chain");
             }
             s.Logs3.Add("VEHICLE SAIL: " + sailFound.Count + " part(s) on one Sail bone" + (a.SailFold ? " + SailF1..F3 fold chain" : "") +
-                        " (" + (a.SailDouble ? "double-sided" : "as authored, not doubled (saildouble=off)") + " at export; " + (a.SailFold ? "FOLDED at the yard" : "struck/raised") + " by the 'Furl' clip)");
+                        " (" + (a.SailDouble ? "double-sided" : "not doubled (saildouble=off)") + " at export; " + (a.SailFold ? "FOLDED at the yard" : "struck/raised") + " by the 'Furl' clip)");
             Note(s, "the sail bone");
         }
         // ---- RIGGING rides the Sail bone when there is one: its own mesh, never Mesh_Sail (find_opt: a missing name is skipped silently)
@@ -605,7 +605,7 @@ public static partial class BlenderVehicleRig
         var twoSided = NameSet("twosided", "two-sided");
         if (twoSided.Count > 0) s.Logs3.Add("VEHICLE TWO-SIDED: " + twoSided.Count + " part(s) — a face whose back shows is doubled at export, every other face left");
         var rudders = NameSet("rudders", "rudder");
-        if (rudders.Count > 0) s.Logs3.Add("VEHICLE RUDDER: " + rudders.Count + " part(s) — " + (a.RudderDouble ? "double-sided at export" : "as authored at export, not doubled (rudderdouble=off)") + ", always visible, authored winding kept");
+        if (rudders.Count > 0) s.Logs3.Add("VEHICLE RUDDER: " + rudders.Count + " part(s) — " + (a.RudderDouble ? "double-sided at export" : "not doubled at export (rudderdouble=off)") + ", always visible, authored winding kept");
         var preserve = NameSet("preserve", "preserve");
         if (preserve.Count > 0)
         {
@@ -990,6 +990,7 @@ public static partial class BlenderVehicleRig
         }
         var twoOnBarrel = new HashSet<string>(StringComparer.Ordinal);   // _two_on_barrel: the two-sided meshes on the Barrel bone, by the name given below
         var onTurret = new HashSet<string>(StringComparer.Ordinal);      // _on_turret: the two-sided meshes on the Turret bone (the Turret group's 2-sided box), for stage 5's turret floor
+        var flagMeshes = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (key, members) in groups)
         {
             var active = members[0];
@@ -1003,6 +1004,7 @@ public static partial class BlenderVehicleRig
             string want = "Mesh_" + key;
             if (active.Name != want) { names.ObjectPool.Remove(active.Name); active.Name = names.ObjectPool.Unique(want); }
             if (active.Name != want) Note(s, "a joined mesh's name taken (Mesh_<bone>.NNN)");
+            if (key == "Flag" || key == "Banner") flagMeshes.Add(active.Name);
             // a two-sided tube part (the Gun group's box, 2026-12-03) is a mesh of its own on the Barrel bone: stage 4's breech clearance counts it with Mesh_Barrel
             if (key.StartsWith("__two__", StringComparison.Ordinal) && boneOf.TryGetValue(key.Substring(7), out var twoBone) && twoBone == "Barrel") twoOnBarrel.Add(active.Name);
             if (key.StartsWith("__two__", StringComparison.Ordinal) && boneOf.TryGetValue(key.Substring(7), out var floorBone) && floorBone == "Turret") onTurret.Add(active.Name);   // (the plain Mesh_Turret gets no floor: it comes with the box)
@@ -1019,7 +1021,7 @@ public static partial class BlenderVehicleRig
             Oars = oarStrokes, SailYard = sailYard, FlagAxis = flagAxis, WheelAxes = wheelAxes,
             Trails = trails, GunAxis = retainedGunAxis, GunBore = retainedGunBore,
             RecoilPivot = recoilPivot, RecoilAxis = recoilAxis, RecoilBore = recoilBore, RecoilCentre = recoilCentre,
-            RecoilSlide = recoilSlide, RecoilRadius = recoilRadius, TwoOnBarrel = twoOnBarrel, OnTurret = onTurret,
+            RecoilSlide = recoilSlide, RecoilRadius = recoilRadius, TwoOnBarrel = twoOnBarrel, OnTurret = onTurret, FlagMeshes = flagMeshes,
         };
         foreach (int id in clusterBoneIds) rs.ClusterBones.Add(boneNames[id - RigBoneBase]);
         rs.Tracks = trackInfos;

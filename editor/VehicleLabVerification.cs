@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 // Pure presentation rules shared by the Generate tooltip and Verify, independent of Unity.
@@ -37,4 +38,21 @@ public static class VehicleLabVerification
         return $", {tris:N0} tris, ~{quads:N0} quads";
     }
 
+    /// <summary>Keep a parked report on the Lab's screen or centre it over the Lab, clamped to that screen when its
+    /// bounds are known. Pass keepParked: false when retargeting a move in progress. Rects use editor screen coordinates.</summary>
+    public static (float x, float y, float w, float h) ReportPlace((float x, float y, float w, float h) lab,
+        (float x, float y, float w, float h) report, (float x, float y, float w, float h) screen, bool keepParked = true)
+    {
+        bool known = screen.w > 0f && screen.h > 0f;
+        float cx = report.x + report.w / 2f, cy = report.y + report.h / 2f;
+        if (keepParked && known && cx >= screen.x && cx < screen.x + screen.w && cy >= screen.y && cy < screen.y + screen.h) return report;
+        float w = known ? Math.Min(report.w, screen.w) : report.w, h = known ? Math.Min(report.h, screen.h) : report.h;
+        float x = (float)Math.Round(lab.x + (lab.w - w) / 2f), y = (float)Math.Round(lab.y + (lab.h - h) / 2f);
+        if (known)
+        {
+            x = Math.Max(screen.x, Math.Min(x, screen.x + screen.w - w));
+            y = Math.Max(screen.y, Math.Min(y, screen.y + screen.h - h));
+        }
+        return (x, y, w, h);
+    }
 }
