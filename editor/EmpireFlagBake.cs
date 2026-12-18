@@ -40,6 +40,12 @@ internal static class EmpireFlagBake
         return Bake((width, height) => Coverage(meshes, width, height), Gutter, atlas, name, withFlags);
     }
 
+    /// <summary>Will <see cref="Apply"/> look for faces to tint on this rig (its own first test: the Flag box ticked, or
+    /// a Banner bone)? The atlas packing asks before the atlas exists: a flag is tinted by the texels its faces cover,
+    /// and a texel another part reads as well is left alone, so on such a rig no two materials share a cell
+    /// (UniversalBaker.PackCells).</summary>
+    internal static bool Asked(GameObject root, bool flags) => flags || HasBannerBone(root);
+
     static bool HasBannerBone(GameObject root)
     {
         foreach (var renderer in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))

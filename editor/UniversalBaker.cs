@@ -1018,7 +1018,7 @@ public static class UniversalBaker
         //        (fsResDir / orderedAlb / multiMat were computed up front so the importer could gate tangent-stripping.) ---
         List<Mesh> previewMeshes = null;
         Texture2D atlas = multiMat
-            ? BuildSharedAtlasAndRemap(fbxGo, orderedAlb, albedoFiles.ToArray(), name, cfg, animatedShaded, out previewMeshes)   // pack + remap the skinned mesh UVs in place (SetPrefab below reads them)
+            ? BuildSharedAtlasAndRemap(fbxGo, orderedAlb, EmpireFlagBake.Asked(fbxGo, cfg.empireFlags) ? null : albedoFiles.ToArray(), name, cfg, animatedShaded, out previewMeshes)   // pack + remap the skinned mesh UVs in place (SetPrefab below reads them)
             : BuildAtlas(resDir, name, cfg, animatedDetail, preferCanonical: true);
         if (glbRoute && multiMat) PersistNativeRigMeshes(fbxGo, animDir, name);
         atlas = ResizeAtlas(atlas, cfg.atlasMaxDim);
@@ -4082,7 +4082,9 @@ public static class UniversalBaker
         => BuildSharedAtlasAndRemap(fbxGo, orderedAlb, null, name, cfg, shaded, out remappedPreviewMeshes);
 
     // `albedoFiles`: beside orderedAlb, the file each albedo was decoded from - materials with equal files share one cell
-    // (PackCells), and each still maps its own UVs into it.
+    // (PackCells), and each still maps its own UVs into it. Null on a rig whose flag or banner the bake tints
+    // (EmpireFlagBake.Asked): the tint covers the texels the flag's faces read and leaves a texel alone that another part
+    // reads too, so a flag sharing a cell with a sail over the same cloth picture would lose its tint.
     static Texture2D BuildSharedAtlasAndRemap(GameObject fbxGo, List<KeyValuePair<string, Texture2D>> orderedAlb, string[] albedoFiles, string name, BakeConfig cfg, bool[] shaded, out List<Mesh> remappedPreviewMeshes)
     {
         remappedPreviewMeshes = new List<Mesh>();

@@ -12,7 +12,9 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   972 px to 1728 px a picture in the same 4096 atlas. Static and animated bakes. **Bake a model again** to get it; the
   log line `one atlas cell per picture` names the materials that share. A material another step reads by its own cell
   keeps one: a flat colour, a part that is tinted in the owner's colour or shows a nation flag, a material with baked
-  surface detail or with normal / roughness maps, and a hand-edited copy of a picture (its bytes differ).
+  surface detail or with normal / roughness maps, and a hand-edited copy of a picture (its bytes differ); an animated
+  rig with a tinted Flag or a Banner shares nothing. The atlas of a model that shares cells is laid out anew: a
+  picture painted over its old atlas for the Unit Retexture window no longer fits after the next bake.
 
 - **Nation flags: the picture's left edge is at the flagstaff** (2026-12-16). A model whose flag is mapped from the loose
   end showed every nation's picture mirrored. The bake now finds the staff's side and mirrors (or turns up) the picture.

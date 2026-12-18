@@ -19,13 +19,20 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   equal albedo files byte for byte, at one size, with the same repeats baked in (`AtlasCellRules.SameFileAs`,
   `CellShareKey`, `SharedCells`), and a 16 x 16 sample of the two images has to agree. A cell that another step reads
   by itself keeps its own: a flat swatch, a shaded image, a tinted or nation flag cell, a material with normal or
-  roughness maps. The rects stay one per material, so the UV remap and every other reader of them is unchanged, and a
-  model with nothing to share packs exactly as before.
+  roughness maps; and an animated rig whose flag or banner is tinted shares nothing (the tint covers the texels the
+  flag's faces read and leaves alone a texel another part reads too: `EmpireFlagBake.Asked`). The rects stay one per
+  material, so the UV remap and every other reader of them is unchanged, and a model with nothing to share packs
+  exactly as before.
   **Measured on a copy of the ship's file of 17:11, old against new in a throwaway Unity project:** 13 materials in 3
   cells, 1728 px a picture (1.78 times each way). The baked pieces are the same 221,794 vertices in the same order;
   every vertex's new texture coordinate is its old one times 1.7778 plus one shift per material (spread at most
   0.0004 of the atlas), so each reads the same place of its picture; unlit drawings of both bakes agree and the new
-  one is the sharper. Not done: Unity's packer steps three 8192 px pictures down to 1728 px in a 4096 atlas, a
+  one is the sharper. **The animated path, on a copy of the TankDestroyers' file** (10 textured materials over 7
+  pictures, one of them tiled 5 x 1, an atlas that keeps alpha), baked animated and static, old against new: 7
+  cells, the same vertices (51,376 and 60,984), every texture coordinate the old one times 1.3333 plus one shift per
+  material. In the user's registry 22 models repeat a picture across textured materials (UniversalTanks 99 materials
+  over 5 pictures, AntiTankHalftrack 42 over 2, MotorTorpedoBoats 23 over 7; five are animated): an upper count,
+  taken from the extracted files' bytes, of what the next bake of each packs closer. Not done: Unity's packer steps three 8192 px pictures down to 1728 px in a 4096 atlas, a
   quarter of the sheet still empty (whether a closer fit can be had from it was not tried), and the Atlas size list
   still ends at 4096.
 

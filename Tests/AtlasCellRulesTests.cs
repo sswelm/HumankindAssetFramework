@@ -72,6 +72,10 @@ public class AtlasCellRulesTests
         Assert.Contains("flatSwatch[i] || (shaded != null && shaded[i]) || tintCells[i] || nationCells[i] ||", baker);   // static: swatch, shaded, tinted, nation flag
         Assert.Contains("(manyMaterials && HasSurfaceMaps(cfg, matList[i]))", baker);                         // ... and a material with surface maps
         Assert.Contains("flatSwatch[i] || (shaded != null && i < shaded.Length && shaded[i])", baker);        // animated: swatch, shaded
-        Assert.Contains("BuildSharedAtlasAndRemap(fbxGo, orderedAlb, albedoFiles.ToArray(), name, cfg, animatedShaded, out previewMeshes)", baker);   // the bake hands the files over
+        // the bake hands the files over - but not on a rig whose flag or banner is tinted by the texels its faces cover
+        Assert.Contains("BuildSharedAtlasAndRemap(fbxGo, orderedAlb, EmpireFlagBake.Asked(fbxGo, cfg.empireFlags) ? null : albedoFiles.ToArray(), name, cfg, animatedShaded, out previewMeshes)", baker);
+        string flags = System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", "EmpireFlagBake.cs"));
+        Assert.Contains("internal static bool Asked(GameObject root, bool flags) => flags || HasBannerBone(root);", flags);
+        Assert.Contains("if (!flags && !HasBannerBone(root)) return null;", flags);   // Apply's own test: the two say the same
     }
 }
