@@ -10,7 +10,7 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 UNITY="${UNITY:-/c/Program Files/Unity 2021.3.1f1/Editor/Data}"
 EDITOR="${UNITY_EDITOR:-$UNITY/../Unity.exe}"
-EXPECT=49      # the checks with two screens: a run that stops early, or a step that goes missing, is not a PASS
+EXPECT=55      # the checks with two screens: a run that stops early, or a step that goes missing, is not a PASS
 EXPECT_NOGFX=5   # the checks of the start without a graphics device
 EXPECT_ONE=7   # the checks that run on one screen
 [ -f "$EDITOR" ] || { echo 'SKIP — Unity missing; the place of the Verify report was NOT tested'; exit 3; }
@@ -57,6 +57,36 @@ rc=$?; [ "$rc" -eq 0 ] || { cat "$TMPD/compile.log"; echo 'FAIL — the Verify p
 HAF_VP_EDITOR="$(cygpath -m "$EDITOR")" HAF_VP_PROJECT="$WTMP/project" HAF_VP_OUTPUT="$WTMP/result.txt" HAF_VP_LOG="$WTMP/unity.log" HAF_VP_OUTPUT_FIRST="$WTMP/nographics.txt" HAF_VP_LOG_FIRST="$WTMP/unity-nographics.log" powershell -NoProfile -Command '
   $ErrorActionPreference = "Stop"
   $key = "HKCU:\Software\Unity Technologies\Unity Editor 5.x"
+  # Unity normally restores these window preferences before exiting. Keep a second copy in the
+  # launcher because a timeout or crash can interrupt that cleanup.
+  function Read-WindowPreferences {
+    $values = @{}
+    if (Test-Path -LiteralPath $key) {
+      $registry = Get-Item -LiteralPath $key
+      foreach ($name in $registry.GetValueNames()) {
+        if ($name -cmatch "^VehicleLabWindow(\+VerifyReportWindow)?[xywhz]_h[0-9]+$") {
+          $values[$name] = @{ Value = $registry.GetValue($name); Kind = $registry.GetValueKind($name) }
+        }
+      }
+    }
+    return ,$values
+  }
+
+  function Restore-WindowPreferences($before) {
+    $after = Read-WindowPreferences
+    foreach ($name in $after.Keys) {
+      if (!$before.ContainsKey($name)) { Remove-ItemProperty -LiteralPath $key -Name $name }
+    }
+    foreach ($name in $before.Keys) {
+      $saved = $before[$name]
+      $current = $after[$name]
+      if ($null -eq $current -or $saved.Kind -ne $current.Kind -or
+          ![Collections.StructuralComparisons]::StructuralEqualityComparer.Equals($saved.Value, $current.Value)) {
+        New-ItemProperty -LiteralPath $key -Name $name -Value $saved.Value -PropertyType $saved.Kind -Force | Out-Null
+      }
+    }
+  }
+
   function Read-RecentProjects {
     $paths = [ordered]@{}
     if (Test-Path -LiteralPath $key) {
@@ -97,6 +127,7 @@ HAF_VP_EDITOR="$(cygpath -m "$EDITOR")" HAF_VP_PROJECT="$WTMP/project" HAF_VP_OU
   }
 
   $recent = Read-RecentProjects
+  $windowPreferences = Read-WindowPreferences
   $firstArguments = @("-batchmode", "-nographics", "-quit", "-projectPath", ("`"" + $env:HAF_VP_PROJECT + "`""), "-executeMethod", "VehicleLabVerifyPlaceDrill.RunNoGraphics", "-hafVerifyPlaceOutput", ("`"" + $env:HAF_VP_OUTPUT_FIRST + "`""), "-logFile", ("`"" + $env:HAF_VP_LOG_FIRST + "`""))
   $runArguments = @("-batchmode", "-projectPath", ("`"" + $env:HAF_VP_PROJECT + "`""), "-executeMethod", "VehicleLabVerifyPlaceDrill.Run", "-hafVerifyPlaceOutput", ("`"" + $env:HAF_VP_OUTPUT + "`""), "-logFile", ("`"" + $env:HAF_VP_LOG + "`""))
   try {
@@ -118,7 +149,8 @@ HAF_VP_EDITOR="$(cygpath -m "$EDITOR")" HAF_VP_PROJECT="$WTMP/project" HAF_VP_OU
     }
   }
   finally {
-    Remove-DrillProject $recent
+    try { Restore-WindowPreferences $windowPreferences }
+    finally { Remove-DrillProject $recent }
   }
   exit $result
 '

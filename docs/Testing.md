@@ -4451,20 +4451,22 @@ without claiming completion or replacing the previous GLB. It runs in the normal
 
 **Where the Vehicle Lab's Verify report opens (2026-12-18; not yet seen in the user's own editor):**
 `bash tools/vehiclelab_verify_place_unity_drill.sh` opens the real report window in a temporary, hidden batch editor with
-graphics and reads its place from the native window. Verify is pressed ten times: with the report's saved rect on the
+graphics and reads its place from the native window. Verify is pressed twelve times: with the report's saved rect on the
 other screen (Unity opens it there, the case the user reported), parked on the Lab's screen, open on the other screen,
-closed on the other screen, pressed twice in a row while the report arrives, and with the Lab on the other screen, at
+closed on the other screen, pressed twice in a row while the report arrives, pressed twice with the Lab changing
+screens between presses, and with the Lab on the other screen, at
 the bottom right and at the top left of its own, and shown as a real window in a dock area whose native window the
 drill moves by code. After every press the report must be on the Lab's screen and the placement must have ended (the
 window's pending field is empty). After a move across screens it must be over the Lab (centre within 24 points, 40 for
 the shown Lab) at the size it had; parked on the Lab's screen it must not move. At the two edges the whole native
-window, title bar included, is read from Windows (`GetWindowRect`) against the monitor's work area. 49 checks. Fails by
+window, title bar included, is read from Windows (`GetWindowRect`) against the monitor's work area. The two-screen
+run has 55 checks. The original 49 checks failed as follows by
 planted fault: no placement 14, the rect set once only 12, a second press deciding afresh 2, without Unity's fit 1, a
-placement that never ends 14. It needs **two screens**: on one screen 7 of the 49 would run and the script ends with
+placement that never ends 14. It needs **two screens**: on one screen 7 of the 55 run and the script ends with
 SKIP (exit 3; by the code, that path was not run on this machine), so it is not part of the gate. The drill writes the
-report's and the Lab's rects in the editor's preferences, which every Unity project on the machine shares, and puts
-back the values it found when it ends by itself (not when the editor is killed at the script's 300 s limit or
-crashes). `VehicleLabVerification.ReportPlace` (the rule: which report stays, where a moved one goes) has 12 unit cases
+report's and the Lab's rects in the editor's shared preferences. The launcher snapshots those values and restores
+them when Unity exits, including after a crash or after the launcher stops Unity at its 300 s limit.
+`VehicleLabVerification.ReportPlace` (the rule: which report stays, where a moved one goes) has 12 unit cases
 in `Tests/VehicleLabVerificationTests.cs`; five faults planted in it each fail one (the right edge made inclusive, no
 clamp, always centred, never shrunk, an unknown screen treated as known). Not exercised: an interactive editor, a real
 click and a real drag (the drill calls `VerifySelection` and moves windows by code); a Lab docked in the main window or

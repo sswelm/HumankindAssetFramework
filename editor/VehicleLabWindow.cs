@@ -2644,32 +2644,25 @@ public class VehicleLabWindow : EditorWindow
     {
         VehicleLabWindow lab; List<(string text, string part)> rows; Vector2 scroll;
         string activePart;   // the row whose Show was pressed last — highlighted, so the reading position is never lost
-        // ON THE LAB'S SCREEN (2026-12-18, the user: the report "appeared on the other window, which made it hard to notice ... should
-        // display on the same screen as the verify window is"). Unity reopens a utility window where it was last closed (ContainerWindow
-        // keeps the rect per window type in the editor's preferences), and an open one stays where it was dragged: either can be another
-        // screen. Every Verify press takes the Lab's place here; the move waits for this window's next draw, the one moment its own
-        // `position` is sure to be its place on the screen (the host view writes it just before OnGUI; straight after GetWindow a new
-        // window still holds a window-local rect). The rule is VehicleLabVerification.ReportPlace.
-        // ONE SET IS NOT ENOUGH (the drill, on two screens with different display scales): a window set onto a screen with another
-        // scale arrives with another size in the editor's points (611 x 309 became 925 x 483; why was not probed), and it sat off
-        // the Lab's centre and over the screen's edge. The rect decided at the first draw is therefore set at the next draws too,
-        // until the window holds it: four sets at most, counted at Layout events (every drawn frame starts with one; counted per
-        // event, the Layout and the Repaint of one frame would spend two tries before the window had arrived).
-        Rect? placeBy; Rect placeAt; int placeTries;   // the Lab's rect at the press; the rect decided for this window; draws left to reach it
+        // Unity restores the utility window's saved rect and updates its screen position before OnGUI.
+        // Moving between display scales can resize the window in points, so retain the original size
+        // until it settles. Only Layout events spend a retry.
+        Rect? placeBy;
+        Rect placeAt;
+        Vector2? placeSize;
+        int placeTries;
         public static void Open(VehicleLabWindow lab, List<(string text, string part)> rows, bool warn)
         {
             // NO WINDOW WITHOUT A GRAPHICS DEVICE (2026-12-18): an editor started with -nographics (the batch drills) still "shows"
             // the window, with an empty rect, and Unity saves that rect in the editor's preferences, which every project shares:
             // one run of tools/vehiclerig_unity_generate_drill.sh left the user's report at 0,0 0x0. The report is in the log.
             if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null) return;
+            Rect by = lab.position;
             var w = GetWindow<VerifyReportWindow>(utility: true, title: warn ? "Verify — warnings" : "Verify — looks sane", focus: true);
             w.lab = lab; w.rows = rows; w.activePart = null;
             w.minSize = new Vector2(520, 220);
-            // A SECOND PRESS WHILE THE REPORT IS ARRIVING keeps the rect already decided (review of PR #386): after the first set the
-            // report is on the Lab's screen with the size the other screen left it, and a fresh decision would take that for a
-            // report parked there and leave it so.
-            if (w.placeBy != null && w.placeTries > 0) w.placeTries = PlaceDraws;
-            else { w.placeBy = lab.position; w.placeTries = 0; }
+            // Repeat presses at the same spot let the move settle. A new Lab position gets a fresh target.
+            if (w.placeBy != by) { w.placeBy = by; w.placeTries = 0; }
             w.Repaint();
         }
         const int PlaceDraws = 5;   // four sets, and a fifth draw that only looks
@@ -2681,7 +2674,8 @@ public class VehicleLabWindow : EditorWindow
             try
             {
                 var fit = typeof(EditorWindow).Assembly.GetType("UnityEditor.ContainerWindow")?.GetMethod("FitRectToScreen",
-                    System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
+                    System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
+                    null, new[] { typeof(Rect), typeof(bool), typeof(bool) }, null);
                 if (fit != null && fit.Invoke(null, new object[] { r, true, false }) is Rect fitted && fitted.width > 0f && fitted.height > 0f) return fitted;
             }
             catch (Exception) { }
@@ -2693,15 +2687,26 @@ public class VehicleLabWindow : EditorWindow
             if (placeTries == 0)
             {
                 Rect screen = UnityEditorInternal.InternalEditorUtility.GetBoundsOfDesktopAtPoint(by.center);
-                var to = VehicleLabVerification.ReportPlace((by.x, by.y, by.width, by.height), (at.x, at.y, at.width, at.height),
-                    (screen.x, screen.y, screen.width, screen.height));
+                Vector2 size = placeSize ?? at.size;
+                var to = VehicleLabVerification.ReportPlace((by.x, by.y, by.width, by.height), (at.x, at.y, size.x, size.y),
+                    (screen.x, screen.y, screen.width, screen.height), keepParked: !placeSize.HasValue);
                 placeAt = new Rect(to.x, to.y, to.w, to.h);
-                if (placeAt != at) placeAt = FitToScreen(placeAt);   // a report that stays is not touched, wherever it hangs
+                if (placeAt != at)
+                {
+                    placeSize = size;
+                    placeAt = FitToScreen(placeAt);
+                }
                 placeTries = PlaceDraws;
             }
             bool there = Mathf.Abs(at.x - placeAt.x) <= 1f && Mathf.Abs(at.y - placeAt.y) <= 1f
                       && Mathf.Abs(at.width - placeAt.width) <= 1f && Mathf.Abs(at.height - placeAt.height) <= 1f;
-            if (there || --placeTries == 0) { placeBy = null; placeTries = 0; return; }
+            if (there || --placeTries == 0)
+            {
+                placeBy = null;
+                placeSize = null;
+                placeTries = 0;
+                return;
+            }
             position = placeAt; Repaint();
         }
         void OnGUI()

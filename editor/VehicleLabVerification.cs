@@ -38,17 +38,14 @@ public static class VehicleLabVerification
         return $", {tris:N0} tris, ~{quads:N0} quads";
     }
 
-    /// <summary>Where the Verify report window goes: on the screen the Lab is on (2026-12-18, the user: the report "appeared on the
-    /// other window, which made it hard to notice"). A report whose centre is on the Lab's screen stays where it was put, so it can be
-    /// parked beside the Lab. Any other report is centred over the Lab and kept inside that screen, shrunk when it is larger. A screen
-    /// without a size means the screen is not known: the report is then centred over the Lab every time. All rects are x, y, width,
-    /// height in the editor's screen coordinates.</summary>
+    /// <summary>Keep a parked report on the Lab's screen or centre it over the Lab, clamped to that screen when its
+    /// bounds are known. Pass keepParked: false when retargeting a move in progress. Rects use editor screen coordinates.</summary>
     public static (float x, float y, float w, float h) ReportPlace((float x, float y, float w, float h) lab,
-        (float x, float y, float w, float h) report, (float x, float y, float w, float h) screen)
+        (float x, float y, float w, float h) report, (float x, float y, float w, float h) screen, bool keepParked = true)
     {
         bool known = screen.w > 0f && screen.h > 0f;
         float cx = report.x + report.w / 2f, cy = report.y + report.h / 2f;
-        if (known && cx >= screen.x && cx < screen.x + screen.w && cy >= screen.y && cy < screen.y + screen.h) return report;
+        if (keepParked && known && cx >= screen.x && cx < screen.x + screen.w && cy >= screen.y && cy < screen.y + screen.h) return report;
         float w = known ? Math.Min(report.w, screen.w) : report.w, h = known ? Math.Min(report.h, screen.h) : report.h;
         float x = (float)Math.Round(lab.x + (lab.w - w) / 2f), y = (float)Math.Round(lab.y + (lab.h - h) / 2f);
         if (known)

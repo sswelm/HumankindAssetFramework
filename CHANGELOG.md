@@ -25,7 +25,8 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     centre, and with the Lab at the screen's edge partly off the screen. The rect decided at the first draw is set at
     the following draws too until the window holds it, four sets at most. (2) A second press of Verify while the report
     was arriving took the half-arrived report for a parked one and left it inflated (1057 x 619 for 700 x 400). A press
-    during a placement now keeps the rect already decided. (3) A report clamped to the bottom of the screen's bounds had
+    during a placement keeps the target if the Lab stayed put. If the Lab moved, the latest press sets a new target
+    using the report's size from before the move. (3) A report clamped to the bottom of the screen's bounds had
     its last 48 points under the taskbar; Unity's fit lifts it. The review's worry about a title bar above the screen
     did not hold: Windows keeps it on the screen (read from the native window's own rect).
   - **A drill that reset the report's place.** `tools/vehiclerig_unity_generate_drill.sh` presses Verify in an editor
@@ -35,8 +36,9 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     case: a marked rect must come out as it went in, and with the guard removed it reads 0,0,0,0. After the change a
     run of the Generate checks left a marked rect as it was.
   - **Run in Unity:** `bash tools/vehiclelab_verify_place_unity_drill.sh` starts a temporary editor twice. Without a
-    graphics device: 5 checks. With graphics it opens the real report and reads the native window: 49 checks on two
-    screens. Fails by planted fault: a window without a graphics device 3, no placement 14, the rect set once
+    graphics device: 5 checks. With graphics it opens the real report and reads the native window: 55 checks on two
+    screens, including a second press after moving the Lab to the other screen. The original 49 checks failed
+    as follows when faults were planted: a window without a graphics device 3, no placement 14, the rect set once
     only 12, a second press deciding afresh 2, without Unity's fit 1, a placement that never ends 14. On one screen 7
     checks would run and the script ends with SKIP (by the code: this machine has two screens, that path was not run).
     Not exercised: an interactive editor, a real click and a real drag (the editor is a hidden batch one, the drill

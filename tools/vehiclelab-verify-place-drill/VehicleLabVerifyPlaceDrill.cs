@@ -323,6 +323,27 @@ public static class VehicleLabVerifyPlaceDrill
             Check("the Lab at the top left of its screen: the report keeps its size", SameSize(n, beforeMove), "report " + Show(n) + ", before " + Show(beforeMove));
             WholeWindow("the Lab at the top left of its screen");
             Ended("the Lab at the top left of its screen");
+            lab.position = At(here.center.x, here.center.y, 900f, 700f);
+            Put(At(there.center.x, there.center.y, 700f, 400f));
+        });
+        script.Add(() =>
+        {
+            beforeMove = Native(Report());
+            Check("precondition: the report starts on the other screen before the Lab changes screens", On(there, beforeMove),
+                "report " + Show(beforeMove));
+            Verify();
+            Report().SendEvent(new Event { type = EventType.Layout });
+            Check("precondition: the first placement has taken the report to the first screen",
+                On(here, Native(Report())), "report " + Show(Native(Report())));
+            lab.position = At(there.center.x + there.width / 8f, there.center.y, 900f, 700f);
+            Verify();
+        });
+        script.Add(() =>
+        {
+            Rect n = Native(Report());
+            Check("the Lab changes screens between presses: the report follows the latest Verify", On(there, n), "report " + Show(n));
+            Arrived("the Lab changes screens between presses", n, lab.position);
+            Ended("the Lab changes screens between presses");
             // THE LAB AS A REAL WINDOW. Until here its place was a rect set on an unshown window. Shown, it sits in a dock
             // area of a window of its own, and Unity writes its `position` while it draws. The drill moves the NATIVE
             // window by code (no real drag): after Show the Lab's `position` is not yet its place on the other screen.
