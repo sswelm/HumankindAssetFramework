@@ -2560,6 +2560,8 @@ public class VehicleLabWindow : EditorWindow
             {
                 float DialFor(Role r) => ReduceDialOf(r);
                 long totalV = 0, totalProj = 0, doubledV = 0; bool treadUnknown = false;
+                var twoSidedGroups = TwoSidedGroupRoles();
+                bool hasSelectiveBackFaces = false;
                 bool movingTreads = !FastPath && !tracksStatic && spinEnabled;
                 bool treadMeasured = movingTreads && treadMeasureIn > 0
                     && treadMeasureCount == vlist.Count(p => p.role == Role.Caterpillar)
@@ -2588,21 +2590,25 @@ public class VehicleLabWindow : EditorWindow
                             line += " — Generate with the current settings to measure the tread step.";
                         }
                     }
-                    // Match the global back-shell pass's exclusions.
-                    if (backs && grp.Key != Role.Oar && grp.Key != Role.Preserve && grp.Key != Role.TwoSided
-                        && !(grp.Key == Role.Sail && sailSingleSided) && !(grp.Key == Role.Rudder && rudderSingleSided)) doubledV += proj;
+                    var role = grp.Key;
+                    if (VehicleRigArgLine.IsTwoSided((int)role, false, twoSidedGroups))
+                        hasSelectiveBackFaces = true;
+                    else if (role == Role.Sail ? !sailSingleSided
+                        : role == Role.Rudder ? !rudderSingleSided
+                        : IsFlag(role) || (backs && role != Role.Oar && role != Role.Preserve))
+                        doubledV += proj;
                     totalV += v; totalProj += proj;
                     report.Add((line, null));
                 }
                 long ignored = vlist.Where(p => p.role == Role.Ignore).Sum(p => (long)p.verts);
                 if (ignored > 0) report.Add(($"  Ignore: {vlist.Count(p => p.role == Role.Ignore)} part(s), {ignored:N0} verts DELETED at generate", null));
-                if (backs)
+                if (doubledV > 0)
                 {
-                    report.Add(($"  Double-sided adds ~{doubledV:N0} verts for the back faces of eligible parts.", null));
+                    report.Add(($"  Full back-face copies add ~{doubledV:N0} projected verts.", null));
                     totalProj += doubledV;
                 }
                 report.Add(($"  TOTAL: {totalV:N0} verts → projected ~{totalProj:N0}"
-                            + $"{(treadUnknown ? " before the tread step" : "")}. {(backs ? "" : "Automatic back faces for sails, flags and rudders can add vertices. ")}"
+                            + $"{(treadUnknown ? " before the tread step" : "")}. {(hasSelectiveBackFaces ? "Selective Two-sided faces can add vertices. " : "")}"
                             + "The Generate log reports the geometry sent to export.", null));
             }
         }

@@ -259,8 +259,8 @@ shown ticked and greyed before; now you can untick it.
   have: look at the model from behind after Generate, or leave the box ticked when unsure.
 - **A lone rudder no longer enables Generate when its box is unticked:** the doubled mesh was all a Rudder mark
   built. A marked sail still does (its bone and the `Furl` clip).
-- **Verify** says which it will be: `every face two-sided` or `shipped as authored (the Sail row's 2-sided box is
-  unticked: no back faces added)`. The Generate log says the same on the `VEHICLE SAIL:` and `VEHICLE RUDDER:` lines
+- **Verify** reports whether each role adds back faces and includes those vertices in its projection even when the
+  global Double-sided switch is off. The Generate log reports the settings on the `VEHICLE SAIL:` and `VEHICLE RUDDER:` lines
   and adds `VEHICLE not doubled: N mesh(es) left as authored`.
 - **Saved with the recipe** as `sailSingleSided` and `rudderSingleSided`; a recipe without the keys doubles, so no
   saved recipe changes. Sent to the rig as `saildouble=off` and `rudderdouble=off`. Not on the source-skeleton fast

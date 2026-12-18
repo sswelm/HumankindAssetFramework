@@ -3987,9 +3987,11 @@ keys, the window's save, load, reset and argument filling and the rule that a Ru
 work on its own; `Tests/VehicleLabRulesTests.cs` the refusal of a project script older than the tags;
 `tools/vehiclerig-drill/UnityVehicleGenerateTests.cs` (`RoleDoubling`) the window in batch Unity: Generate with both
 boxes unticked and with neither key, the boxes saved, loaded, cleared by a recipe without them and by New model, and
-Verify's two wordings. The real-data figures are in the [Vehicle Lab quickstart](Vehicle-Lab-Quickstart.md#sails-and-rudders-that-are-two-sided-already).
-Not covered: a polygon mesh (a subdivided tread part, or a direct FBX import's part) that is a Sail or Rudder with its
-box unticked is still left to Blender by the C# backend, as it is with the box ticked. Twenty-four planted defects
+Verify's wording and projected vertices with the global Double-sided switch on and off.
+`Tests/VehicleRigTreadTests.cs` covers native export of a polygon rudder with its box unticked in either global setting.
+The C# backend still defers a polygon mesh to Blender if it needs the role's own shell with the global switch off.
+The real-data figures are in the [Vehicle Lab quickstart](Vehicle-Lab-Quickstart.md#sails-and-rudders-that-are-two-sided-already).
+Twenty-four planted defects in the original implementation
 each failed its named test: the script's rule ignoring either switch, doubling the rigging on the Sail bone or dropping the
 flags with the sails, the Double-sided switch doubling an unticked role (script and C#), a tag read for the other role
 (script, C#, the argument line, the recipe reader), the C# ignoring the tag or its role pass ignoring the switches, the

@@ -300,10 +300,9 @@ public class VehicleRigArgsTests
         Assert.Contains("sailSingleSided = !RoleDoubledBox(!sailSingleSided, \"Sail\",", window);
         Assert.Contains("rudderSingleSided = !RoleDoubledBox(!rudderSingleSided, \"Rudder\",", window);
         Assert.DoesNotContain("NoTwoSidedBox(true,", window);                                                                         // no row shows a box that is on and cannot be unticked
-        // Verify says what will ship, and its projection under the Double-sided switch leaves the unticked roles out
+        // Verify says what will ship. The Unity Generate drill checks its projected counts.
         Assert.Contains("sailSingleSided ? \"shipped as authored (the Sail row's 2-sided box is unticked: no back faces added)\" : \"every face two-sided\"", window);
         Assert.Contains("rudderSingleSided ? $\"• {nRudder} rudder part(s), shipped as authored (the Rudder row's 2-sided box is unticked: no back faces added).\"", window);
-        Assert.Contains("&& !(grp.Key == Role.Sail && sailSingleSided) && !(grp.Key == Role.Rudder && rudderSingleSided)) doubledV += proj;", window);
         // the Blender backend: an older project script is refused by name, only when a part of the unticked role is marked
         Assert.Contains("bool roleSingle = !FastPath && ((sailSingleSided && src.Any(p => p.role == Role.Sail)) || (rudderSingleSided && src.Any(p => p.role == Role.Rudder)));", window);
         Assert.Contains("string oldForRoleSingle = roleSingle ? VehicleLabRules.RoleSingleSidedScriptRefusal(script, source) : null;", window);

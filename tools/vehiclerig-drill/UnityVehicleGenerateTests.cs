@@ -394,11 +394,19 @@ public static class UnityVehicleGenerateTests
             Check("role doubling: Verify says the unticked roles ship as authored",
                 verify!=null&&verify.Contains("1 sail part(s) on the Sail bone, shipped as authored (the Sail row's 2-sided box is unticked: no back faces added)")
                 &&verify.Contains("1 rudder part(s), shipped as authored (the Rudder row's 2-sided box is unticked: no back faces added)."),verify??"no Verify line");
+            Check("role doubling: Verify projects only the flag's back faces with both boxes unticked",
+                verify!=null&&verify.Contains("Full back-face copies add ~8 projected verts.")&&verify.Contains("TOTAL: 64 verts → projected ~72"),verify??"no Verify line");
             Method("LoadRecipeFromPath").Invoke(w,new object[]{off});
             Check("role doubling: a recipe without the keys shows both boxes ticked",!Sail()&&!Rudder(),"sail "+Sail()+" rudder "+Rudder());
             verify=null;try{Method("VerifySelection").Invoke(w,null);}catch(Exception){}
             Check("role doubling: Verify says the ticked roles are two-sided",
                 verify!=null&&verify.Contains("1 sail part(s) on the Sail bone, every face two-sided.")&&verify.Contains("1 rudder part(s), every face two-sided.")&&!verify.Contains("shipped as authored"),verify??"no Verify line");
+            Check("role doubling: Verify projects the sail, rudder and flag back faces with the global switch off",
+                verify!=null&&verify.Contains("Full back-face copies add ~24 projected verts.")&&verify.Contains("TOTAL: 64 verts → projected ~88"),verify??"no Verify line");
+            Method("LoadRecipeFromPath").Invoke(w,new object[]{Path.Combine(fixtures,"recipes","fx_f_global_single.json")});
+            verify=null;try{Method("VerifySelection").Invoke(w,null);}catch(Exception){}
+            Check("role doubling: Verify leaves both unticked roles out with the global switch on",
+                verify!=null&&verify.Contains("Full back-face copies add ~32 projected verts.")&&verify.Contains("TOTAL: 64 verts → projected ~96"),verify??"no Verify line");
             Method("LoadRecipeFromPath").Invoke(w,new object[]{saved});Check("role doubling: the saved boxes survive a reload",Sail()&&Rudder(),"sail "+Sail()+" rudder "+Rudder());
             Method("NewModel").Invoke(w,null);Check("role doubling: New model returns to both boxes ticked",!Sail()&&!Rudder(),"no previous recipe's box leaks");
         }
