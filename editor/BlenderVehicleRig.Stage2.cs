@@ -46,6 +46,13 @@ public static partial class BlenderVehicleRig
             bool weld = label != "RIGGING" && label != "SHROUD" && label != "RAILING" && label != "CHAIN";
             bool add = weld && pct < -0.5;   // a negative dial on a weld tier: the ADD pass (the rope tiers' dials stop at 0)
             if (rnames.Count == 0 || (pct <= 0.5 && !add)) continue;
+            // _weld_watch / _weld_lost: a SAIL or RUDDER tier whose role's doubling is switched off counts what its weld removes
+            bool weldWatch = (label == "SAIL" && !a.SailDouble) || (label == "RUDDER" && !a.RudderDouble);
+            var weldLost = weldWatch ? new Dictionary<string, int>(StringComparer.Ordinal) : null;
+            void RecordWeldLoss(string name, int lost)
+            {
+                if (lost > 0) weldLost[name] = weldLost.TryGetValue(name, out int earlier) ? earlier + lost : lost;
+            }
             // bpy.ops.object.mode_set: the operator call updates the view layer first - every object's bounds_eval is current again
             foreach (var so in s.Objects) { so.EvalMin = null; so.EvalMax = null; }
             var needs = new List<int>();   // an ADD tier: per row, the smallest step a part's dial was too small for
@@ -57,7 +64,8 @@ public static partial class BlenderVehicleRig
                 int vraw = o.Mesh.Vertices;
                 if (add)
                 {
-                    AddVertices(o, pct, out int av0, out int av1, out int atarget, out int aneed, checkpoint);
+                    AddVertices(o, pct, out int av0, out int av1, out int atarget, out int aneed, checkpoint, weldWatch, out int lost);
+                    RecordWeldLoss(rn, lost);
                     rows.Add((null, av0, av1, atarget, av1, vraw, weld, rn, 1f)); needs.Add(aneed);
                     Note(s, "a weld tier at a negative dial: the ADD pass");
                     if (av1 > av0) Note(s, "the ADD pass added vertices");
@@ -103,7 +111,9 @@ public static partial class BlenderVehicleRig
                 int welded = 0, sharp = 0;
                 if (weld)
                 {
+                    var coincident = weldWatch ? CoincidentFaces(bm) : null;
                     foreach (var g in groups) welded += BlenderWeld.RemoveDoubles(bm, layers, g.verts, dist);
+                    if (coincident != null) RecordWeldLoss(rn, RemovedCoincidentFaces(bm, coincident));
                     if (timing) Console.Error.WriteLine($"TIME {rn}: {vraw} verts, weld {sw.ElapsedMilliseconds} ms ({welded} merged)");
                     sharp = BlenderWeld.MarkSharpOverAngle(bm, 40.0);
                     if (timing) Console.Error.WriteLine($"TIME   sharp marked {sw.ElapsedMilliseconds} ms");
@@ -180,6 +190,20 @@ public static partial class BlenderVehicleRig
             }
             if (rrN > 0 && add) s.Logs2.Add("VEHICLE " + label + ": " + rrN + " part(s) smoothed, " + rrV0 + " -> " + rrV1 + " verts total (" + Py(100.0 * ((double)rrV1 / Math.Max(1L, rrV0) - 1.0), 0) + "% added)");
             else if (rrN > 0) s.Logs2.Add("VEHICLE " + label + ": " + rrN + " part(s) reduced, " + rrV0 + " -> " + rrV1 + " verts total (" + Py(100.0 * (1.0 - (double)rrV1 / Math.Max(1L, rrV0)), 0) + "% cut)");
+            if (weldWatch)
+            {
+                var said = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var r in rows)
+                {
+                    if (!said.Add(r.name) || !weldLost.TryGetValue(r.name, out int lost)) continue;
+                    string roleName = label == "SAIL" ? "Sail" : "Rudder";
+                    string tag = label == "SAIL" ? "saildouble=off" : "rudderdouble=off";
+                    s.Logs2.Add($"VEHICLE *** WARNING: {label} '{r.name}': the reduce dial's weld removed {lost} face(s) that lay exactly on another face. " +
+                        $"If those faces formed a back side, it may be missing. The {roleName} row's 2-sided box is unticked ({tag}). " +
+                        "Check both sides of the part after Generate. To avoid a missing back side, tick the box, or set the dial to 0.");
+                    Note(s, "an unticked role's weld removed coincident faces");
+                }
+            }
             Note(s, "the " + label + " tier");
         }
     }
@@ -522,6 +546,51 @@ public static partial class BlenderVehicleRig
 
     /// <summary>... and need: the size of the smallest step when the part has edges to round and the dial was too small for any.</summary>
     internal static void AddVertices(BlenderRigAnim.SceneObject o, double pct, out int v0, out int v1, out int target, out int need, Action checkpoint)
+        => AddVertices(o, pct, out v0, out v1, out target, out need, checkpoint, false, out _);
+
+    // Match exact sets of corner positions regardless of winding or vertex identity. Use the same position ID for 0 and -0.
+    static HashSet<int> CoincidentFaces(BMesh bm)
+    {
+        var positions = new Dictionary<(float x, float y, float z), int>();
+        var firstFaces = new Dictionary<string, int>(StringComparer.Ordinal);
+        var coincident = new HashSet<int>();
+        var loops = new List<int>();
+        var corners = new SortedSet<int>();
+        for (int face = 0; face < bm.FaceCount; face++)
+        {
+            if (!bm.FAlive[face]) continue;
+            bm.LoopsOfFace(face, loops);
+            corners.Clear();
+            bool valid = true;
+            foreach (int loop in loops)
+            {
+                int offset = 3 * bm.LV[loop];
+                var position = (x: bm.VCo[offset], y: bm.VCo[offset + 1], z: bm.VCo[offset + 2]);
+                if (float.IsNaN(position.x) || float.IsNaN(position.y) || float.IsNaN(position.z))
+                {
+                    valid = false;
+                    break;
+                }
+                if (!positions.TryGetValue(position, out int id)) positions.Add(position, id = positions.Count);
+                corners.Add(id);
+            }
+            if (!valid) continue;
+            string key = string.Join(",", corners);
+            if (firstFaces.TryGetValue(key, out int first))
+            {
+                coincident.Add(first);
+                coincident.Add(face);
+            }
+            else firstFaces.Add(key, face);
+        }
+        return coincident;
+    }
+
+    // WeldVerts keeps surviving faces in their original slots, even if it rebuilds their corners.
+    static int RemovedCoincidentFaces(BMesh bm, HashSet<int> coincident) => coincident.Count(face => !bm.FAlive[face]);
+
+    static void AddVertices(BlenderRigAnim.SceneObject o, double pct, out int v0, out int v1, out int target, out int need,
+        Action checkpoint, bool weldWatch, out int weldLoss)
     {
         need = 0;
         // max(o.dimensions) or 1.0: the bounds as last evaluated, as the weld tiers read them
@@ -536,7 +605,9 @@ public static partial class BlenderVehicleRig
         var bm = FromMeshData(src, layers, faceNormals: true, vertexNormals: false);
         var all = new List<int>();
         for (int v = 0; v < bm.VertCount; v++) if (bm.VAlive[v]) all.Add(v);
+        var coincident = weldWatch ? CoincidentFaces(bm) : null;
         BlenderWeld.RemoveDoubles(bm, layers, all, (float)(dimD * 1e-5));
+        weldLoss = coincident == null ? 0 : RemovedCoincidentFaces(bm, coincident);
         if (BlenderPolyfill.TriangulateAll(bm, layers) > 0) BlenderDissolve.FaceNormalsUpdateAll(bm);
         var d = ToMeshData(bm, layers, src);
         v0 = d.Vertices;

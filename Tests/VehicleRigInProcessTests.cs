@@ -68,10 +68,86 @@ public class VehicleRigInProcessTests : IDisposable
         Assert.Equal(namesArg == 48, model.Animations.Any(animation => animation.Name == "Furl"));        // nor does the Furl stance
         bool off = (namesArg == 48 && tag == "saildouble=off") || (namesArg == 60 && tag == "rudderdouble=off");
         string roleLine = outcome.Log.Single(line => line.StartsWith(namesArg == 48 ? "VEHICLE SAIL:" : "VEHICLE RUDDER:"));
-        Assert.Equal(off, roleLine.Contains("not doubled (" + tag + ")")); Assert.Equal(!off, roleLine.Contains("double-sided"));
-        Assert.Equal(off, outcome.Log.Any(line => line.StartsWith("VEHICLE not doubled: 1 mesh(es) left as authored - the role's doubling is switched off (" + tag + ")")));
+        Assert.Equal(off, roleLine.Contains("not doubled") && roleLine.Contains("(" + tag + ")"));
+        Assert.Equal(!off, roleLine.Contains("double-sided"));
+        Assert.Equal(off, outcome.Log.Any(line => line.StartsWith("VEHICLE not doubled: 1 mesh(es) skipped - the role's doubling is switched off (" + tag + ")")));
         Assert.Equal(triangles == 2, outcome.Log.Any(line => line.StartsWith("VEHICLE double-sided: 1 mesh(es) made two-sided at the source")));
         Assert.StartsWith("VEHICLE RIG DONE:", outcome.Log.Last());
+    }
+
+    // The review of the box (2026-12-18): a source can model both sides as two faces in ONE place. A reduce dial's weld merges
+    // their vertices and one of the two faces is dropped; with the role's doubling on, the doubling gave the back again. With
+    // the box unticked the part would ship one-sided while the log said "as authored" - so the tier says what its weld removed.
+    // The source: a hull of one triangle (a part of its own, or the script would split a single mesh into its loose pieces and
+    // the two sides would be two parts) and a cloth of one triangle with its back on vertices of their own at the same positions.
+    // The cloth's written triangles: 2 when nothing welds (dial 0), 1 once a dial welds with the box unticked (and the WARNING),
+    // 2 with the box ticked (the one face left, doubled).
+    [Theory]
+    [InlineData(48, 62, "0", "saildouble=off", 2, false)]      // dial 0: no weld, both sides ship, nothing to say
+    [InlineData(48, 62, "30", "saildouble=off", 1, true)]      // the weld drops the back: said
+    [InlineData(48, 62, "-50", "saildouble=off", 1, true)]     // the ADD pass welds too: said
+    [InlineData(48, 62, "30", null, 2, false)]                 // ticked: the doubling restores a back, no line
+    [InlineData(48, 62, "30", "rudderdouble=off", 2, false)]   // the other role's tag is not this role's
+    [InlineData(60, 64, "30", "rudderdouble=off", 1, true)]    // a rudder alike
+    [InlineData(60, 64, "30", null, 2, false)]
+    public void An_unticked_role_whose_weld_drops_a_back_side_on_its_fronts_positions_says_so(int namesArg, int dialArg, string dial, string tag, int triangles, bool warned)
+    {
+        string src = Path.Combine(dir, "twin.glb");
+        var m = new HafModel { Scene = 0 }; m.Scenes.Add(new HafScene()); m.Scenes[0].Nodes.Add(0); m.Scenes[0].Nodes.Add(1);
+        m.Nodes.Add(new HafNode { Name = "Hull", Mesh = 0 }); var hull = new HafMesh { Name = "Hull" }; m.Meshes.Add(hull);
+        hull.Primitives.Add(new HafPrimitive { VertexCount = 3, Positions = new float[] { -1,0,-3, 1,0,-3, 0,1,-3 }, Indices = new[] { 0,1,2 } });
+        m.Nodes.Add(new HafNode { Name = "Cloth", Mesh = 1 }); var mesh = new HafMesh { Name = "Cloth" }; m.Meshes.Add(mesh);
+        mesh.Primitives.Add(new HafPrimitive { VertexCount = 6, Positions = new float[] { -1,0,0, 1,0,0, 0,1,1,  -1,0,0, 1,0,0, 0,1,1 }, Indices = new[] { 0,1,2, 3,5,4 } });
+        GlbWriter.Write(m, src);
+        var args = Args(); args[1] = src; args[namesArg] = "Cloth"; args[50] = "0"; args[52] = "0"; args[dialArg] = dial;
+        var argv = tag == null ? args : args.Concat(new[] { tag }).ToArray();
+
+        var outcome = BlenderVehicleRigInProcess.Run(argv);
+        Assert.True(outcome.Written, outcome.Error ?? outcome.UseBlender);
+        Assert.Null(outcome.UseBlender); Assert.False(outcome.ScriptExit);
+        Assert.Equal(1 + triangles, GlbReader.Read(argv[2]).Meshes.SelectMany(x => x.Primitives).Sum(p => p.Indices.Length / 3));   // the hull's one
+        string role = namesArg == 48 ? "SAIL" : "RUDDER";
+        var warnings = outcome.Log.Where(line => line.StartsWith("VEHICLE *** WARNING: " + role + " 'Cloth': ")).ToList();
+        Assert.Equal(warned ? 1 : 0, warnings.Count);
+        if (warned)
+        {
+            Assert.Contains("the reduce dial's weld removed 1 face(s) that lay exactly on another face", warnings[0]);
+            Assert.Contains("The " + (namesArg == 48 ? "Sail" : "Rudder") + " row's 2-sided box is unticked (" + tag + ")", warnings[0]);
+            Assert.Contains("tick the box, or set the dial to 0.", warnings[0]);
+            // after the tier's own lines: the part's line, the tier's total, then the warning
+            int at = outcome.Log.ToList().IndexOf(warnings[0]);
+            Assert.StartsWith("VEHICLE " + role + ": 1 part(s) ", outcome.Log.ElementAt(at - 1));
+        }
+        Assert.DoesNotContain(outcome.Log, line => line.StartsWith("VEHICLE *** WARNING: ") && !line.StartsWith("VEHICLE *** WARNING: " + role + " 'Cloth': "));
+    }
+
+    // ... and a back side on ANOTHER material is not welded to its front (the tier welds within a material): faces lie in one
+    // place, the weld removes none, both sides ship and there is nothing to warn of.
+    [Theory]
+    [InlineData(false, 6, 6)]
+    [InlineData(true, 9, 8)]
+    public void A_back_side_on_another_material_survives_the_weld_and_is_not_warned_of(bool sliver, int rawVertices, int weldedVertices)
+    {
+        string src = Path.Combine(dir, "lined.glb");
+        var m = new HafModel { Scene = 0 }; m.Scenes.Add(new HafScene()); m.Scenes[0].Nodes.Add(0); m.Scenes[0].Nodes.Add(1);
+        m.Materials.Add(new HafMaterial { Name = "Canvas" }); m.Materials.Add(new HafMaterial { Name = "Lining" });
+        m.Nodes.Add(new HafNode { Name = "Hull", Mesh = 0 }); var hull = new HafMesh { Name = "Hull" }; m.Meshes.Add(hull);
+        hull.Primitives.Add(new HafPrimitive { Material = 0, VertexCount = 3, Positions = new float[] { -1,0,-3, 1,0,-3, 0,1,-3 }, Indices = new[] { 0,1,2 } });
+        m.Nodes.Add(new HafNode { Name = "Cloth", Mesh = 1 }); var mesh = new HafMesh { Name = "Cloth" }; m.Meshes.Add(mesh);
+        float[] canvas = { -1,0,0, 1,0,0, 0,1,1 };
+        if (sliver) canvas = canvas.Concat(new float[] { 2,0,0, 2.000001f,0,0, 2,1,0 }).ToArray();
+        mesh.Primitives.Add(new HafPrimitive { Material = 0, VertexCount = canvas.Length / 3, Positions = canvas, Indices = sliver ? new[] { 0,1,2, 3,4,5 } : new[] { 0,1,2 } });
+        mesh.Primitives.Add(new HafPrimitive { Material = 1, VertexCount = 3, Positions = new float[] { -1,0,0, 1,0,0, 0,1,1 }, Indices = new[] { 0,2,1 } });
+        GlbWriter.Write(m, src);
+        var args = Args(); args[1] = src; args[48] = "Cloth"; args[50] = "0"; args[52] = "0"; args[62] = "30";
+        var argv = args.Concat(new[] { "saildouble=off" }).ToArray();
+
+        var outcome = BlenderVehicleRigInProcess.Run(argv);
+        Assert.True(outcome.Written, outcome.Error ?? outcome.UseBlender);
+        Assert.Null(outcome.UseBlender); Assert.False(outcome.ScriptExit);
+        Assert.Equal(1 + 2, GlbReader.Read(argv[2]).Meshes.SelectMany(x => x.Primitives).Sum(p => p.Indices.Length / 3));   // the hull's one, the cloth's two
+        Assert.Contains(outcome.Log, line => line.Contains($"(welded from {rawVertices} raw;") && line.StartsWith($"VEHICLE SAIL 'Cloth': {weldedVertices} -> "));
+        Assert.DoesNotContain(outcome.Log, line => line.StartsWith("VEHICLE *** WARNING: "));
     }
 
     [Theory]

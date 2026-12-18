@@ -3975,7 +3975,8 @@ switch, which still doubles the hull, the Flip part, the flag and the rigging on
 (a hull, a canvas and a rudder: nothing left to double, so no inset is measured and no "made two-sided" line printed).
 `fx_e2_sail_curl_single` is the curled sail with the box unticked (the fold chain on a canvas that is not doubled).
 `fx_r_sail_single` and `fx_r_sail_rudder_single` are `fx_r_sail` under each tag; its jib is listed as sail and as rudder,
-a rudder's own mesh that under the fold carries the bands' groups only, so the Rudder box decides it. The drill requires
+a rudder's own mesh that under the fold carries the groups of the bands it hangs in (here SailF2 and SailF3; the lowest
+band is the one named `Sail`), so the Rudder box decides it. The drill requires
 all eight equal through the export, the C#'s own note of the branch and Blender's `VEHICLE not doubled:` line in the
 census (stage 5's notes join the census since this change). It states parity only. What a correct run doubles is held
 from the input: `RoleDoublingTests` in `Tests/test_vehicle_rig_math.py` runs the script's own rule on twelve mesh shapes
@@ -3998,6 +3999,31 @@ flags with the sails, the Double-sided switch doubling an unticked role (script 
 role line's wording and the line of the meshes left, the tag on the fast path, an absent key read as unticked, the
 Rudder's rig-work rule in both directions and at the window's gate, the window's load and reset, Verify's projection,
 and the old-script refusal accepting one tag or never firing.
+
+**A back side on its front's own positions under the unticked box (2026-12-18, the review of PR #387).** A reviewer's
+probe on the C# backend: a cloth of 72 triangles a side whose back lies exactly on its front ships 144 triangles
+unticked at dial 0, and 70 at a dial of 1 % - the weld tier's weld merges the two sides and one of two faces on the
+same vertices is dropped; ticked, the doubling gives the back again. With the box unticked, the Sail and Rudder tiers
+track faces with identical corner positions across the weld. Generate warns after the tier summary when the weld removes
+one of those faces. The ten `fx_f_twin_*` fixtures cover positive and negative dials, dial 0, the ticked box, a rudder,
+shared vertices, separate skins and different materials. The material-and-sliver fixture checks that the positive dial
+can collapse a nearby sliver without warning about the intact two-sided cloth. The drill requires byte-identical exports
+and four warnings on each backend. `fx_f_sail_flag_single` checks that a flag also listed as a sail still doubles, even
+when its vertices all use a lower Sail fold band. The join key identifies flags and banners independently of those weights.
+`Tests/VehicleRigInProcessTests.cs` checks the warning and exported triangle counts for both dial directions, including
+the different-material case with and without a collapsing sliver. The user's galleon, rebuilt with the
+change, prints no warning and exports the same counts. The same round added, in batch Unity (`RoleDoubling`): a lone
+rudder shuts the gate with its box unticked and opens it ticked (two fixtures under `recipes_gate`, no stage job), and an
+project script needs the doubling tags for an unticked role and the weld warning when that role has an active dial. The second reviewer ran 129 jobs of their own on both backends at the PR's reviewed head (tags with
+negative and positive dials, the fold with Double-sided and the inside-out fix, a rudder or sail also Preserve, Two-sided
+or Flip, a second merged model, polygon tread parts, direct FBX quads, tag spellings, the fast path, and the branch
+script against master's with no tag): 123 equal in bytes and lines, 5 the C#'s named fallback, 1 a C# exception on an
+FBX polygon part at a negative dial that is the same with the boxes ticked (handed to Blender; not this change). Left
+as they are, hand-listed inputs only (the Lab gives a part one role): a rudder that the `twosided=` file lists too is
+neither doubled nor seen by the Two-sided pass under `rudderdouble=off`, and the `VEHICLE not doubled` line names every
+tag present, also one whose role has no part. Only the exact value `off` switches a doubling off, as the other tags
+read theirs. Not covered: the box drawn and clicked (no test draws the window); a back side on the front's own vertices
+gets no warning (nothing is welded, so nothing is counted).
 
 **Wheel parts (2026-12-14, `wheelgroup=part`).** Eight fixtures, five on one model: two axles, each one part 1.8 long and 0.52
 thick (the rear 1.81, so it sorts first), their centres 1.0 apart - inside 3/4 of the rear's largest extent, so by distance

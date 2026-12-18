@@ -301,11 +301,10 @@ public class VehicleRigArgsTests
         Assert.Contains("rudderSingleSided = !RoleDoubledBox(!rudderSingleSided, \"Rudder\",", window);
         Assert.DoesNotContain("NoTwoSidedBox(true,", window);                                                                         // no row shows a box that is on and cannot be unticked
         // Verify says what will ship. The Unity Generate drill checks its projected counts.
-        Assert.Contains("sailSingleSided ? \"shipped as authored (the Sail row's 2-sided box is unticked: no back faces added)\" : \"every face two-sided\"", window);
-        Assert.Contains("rudderSingleSided ? $\"• {nRudder} rudder part(s), shipped as authored (the Rudder row's 2-sided box is unticked: no back faces added).\"", window);
-        // the Blender backend: an older project script is refused by name, only when a part of the unticked role is marked
-        Assert.Contains("bool roleSingle = !FastPath && ((sailSingleSided && src.Any(p => p.role == Role.Sail)) || (rudderSingleSided && src.Any(p => p.role == Role.Rudder)));", window);
-        Assert.Contains("string oldForRoleSingle = roleSingle ? VehicleLabRules.RoleSingleSidedScriptRefusal(script, source) : null;", window);
+        Assert.Contains("sailSingleSided ? \"not doubled (the Sail row's 2-sided box is unticked: no back faces added)\" : \"every face two-sided\"", window);
+        Assert.Contains("rudderSingleSided ? $\"• {nRudder} rudder part(s), not doubled (the Rudder row's 2-sided box is unticked: no back faces added).\"", window);
+        // Batch Unity verifies when the warning capability is required.
+        Assert.Contains("RoleSingleSidedScriptRefusal(script, source, roleWeld)", window);
     }
 
     static VehicleRigArgs WithNames(VehicleRigArgs a) { foreach (var role in VehicleRigArgLine.NamesRoles) a.namesFiles[role] = "C:/p/a_" + role + ".txt"; return a; }

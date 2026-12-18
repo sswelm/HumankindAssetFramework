@@ -239,8 +239,8 @@ it works as before.
 
 *(2026-12-18.)* The **Sail** and the **Rudder** role double **every** face at Generate: each face gets a copy facing
 the other way, set a hair inside the part, so a sail of one sheet shows from both tacks. That is right for a
-one-sheet sail and wasted on a sail the source already models with both sides - a front and a back sheet, or canvas
-with thickness. Such a part ships four layers where two show, and pays its vertices and quads twice.
+one-sheet sail and wasted on a sail the source already models with both sides as **two skins a small gap apart**
+(canvas with thickness). Such a part ships four layers where two show, and pays its vertices and quads twice.
 
 The **2-sided** box at the end of the **Sail reduce** and **Rudder reduce** rows switches the role's doubling. It was
 shown ticked and greyed before; now you can untick it.
@@ -248,20 +248,36 @@ shown ticked and greyed before; now you can untick it.
 | Box | What Generate does with the role's parts |
 |---|---|
 | Ticked (the default, and every recipe saved before) | Doubles every face, as before |
-| Unticked | Ships them as the source has them: no copy, no extra layer |
+| Unticked | Adds no copy and no extra layer: the parts ship with the faces the source has (after the reduce dial, if one is set) |
+
+**Which kind of two-sided is it?** Three sources look alike in a viewer and behave differently here:
+
+| The source's back side | Box unticked | Advice |
+|---|---|---|
+| A second skin separated by more than the weld distance (canvas with thickness, a rudder slab) | The weld keeps the two skins separate | Untick and check both sides after Generate |
+| A second face **exactly on** the front, on vertices of its own | Both reach export at dial 0. An active dial can weld the two together. Generate warns and names the part when the weld removes coincident faces | Keep the box ticked, or use dial 0 to skip the weld |
+| A second face on the front's **own vertices**, or only a "double sided" flag on the material | The import keeps one face of the two, and the game ignores the flag: one-sided, with no warning | Keep the box ticked |
+
+The Lab cannot see which one you have before Generate. The preview draws back faces culled, as the game does, so
+**turn the model and look at the sail from behind after Generate**.
 
 - **Everything else the role does stays.** The sails still ride the `Sail` bone, are struck or folded by the `Furl`
   clip and stay out of the inside-out fix. A rudder is still a mesh of its own that the fix leaves alone.
 - **The Double-sided switch leaves an unticked role alone too,** as it leaves the oars and Preserve parts alone.
 - **Rigging on the Sail bone is not part of this.** It was never doubled with the canvas and is not now.
 - **Flags and banners have no such box.** They are doubled as before.
-- **A one-sheet part with the box unticked shows from one side only.** The Lab does not check which kind of part you
-  have: look at the model from behind after Generate, or leave the box ticked when unsure.
+- **A one-sheet part with the box unticked shows from one side only.** Leave the box ticked when unsure.
+- **Two faces in one place and the bake.** A sail whose two sides lie in one place and that ships unticked at dial 0
+  reaches the bake as coincident faces, which the game misdraws. The **static** bake moves each copy 0.004 game units
+  off its face (*Two-sided for a whole group*, above); the **animated** bake does not. A registry entry that still
+  carries the Factory's old `doubleSided` setting doubles every triangle of the model, an unticked sail included.
+- **An open Lab after the update** shows its loaded recipe as changed once (the recipe gained two keys) and a
+  measured tread step as unmeasured until the next Generate.
 - **A lone rudder no longer enables Generate when its box is unticked:** the doubled mesh was all a Rudder mark
   built. A marked sail still does (its bone and the `Furl` clip).
 - **Verify** reports whether each role adds back faces and includes those vertices in its projection even when the
   global Double-sided switch is off. The Generate log reports the settings on the `VEHICLE SAIL:` and `VEHICLE RUDDER:` lines
-  and adds `VEHICLE not doubled: N mesh(es) left as authored`.
+  and reports how many meshes skipped doubling.
 - **Saved with the recipe** as `sailSingleSided` and `rudderSingleSided`; a recipe without the keys doubles, so no
   saved recipe changes. Sent to the rig as `saildouble=off` and `rudderdouble=off`. Not on the source-skeleton fast
   path, which doubles nothing.
@@ -269,9 +285,10 @@ shown ticked and greyed before; now you can untick it.
   role is marked. Copy the package's `Tools~/vehicle_rig.py` over the project copy or use the C# backend.
 - **A model baked before needs a new Generate and a re-bake** to lose the extra layer.
 
-**Measure before you untick: two ships, two answers** (2026-12-18, the C# backend on copies of the sources; rays at
-the game's camera tilts, 28 to 80 degrees above the horizon from twelve sides, counted see-through when they meet a
-sail face from behind with no front face of the sail within 1 % of its size behind it):
+**Two ships, two answers** (2026-12-18, the C# backend on copies of the sources; rays at the game's camera tilts, 28
+to 80 degrees above the horizon from twelve sides, counted see-through when they meet a sail face from behind with no
+front-facing surface within 1 % of the sail's size behind it). The counting script is a scratch tool, not part of
+the package; in the Lab the check is the look from behind:
 
 | Ship | Sail as the source has it | Box unticked | Box ticked |
 |---|---|---|---|
@@ -506,8 +523,8 @@ those **Sail** instead. (A blunt whole-model recalc, and then a sheet-detection 
 rejected: each flipped or missed authored surfaces; explicit marking wins.) Global **Double-sided** remains for
 models that need both sides everywhere; when combined, this fix runs first.
 
-**Sails.** Mark the canvas **Sail** (dropdown; `S` marks Structure). All sail parts weld to one `Sail` bone and are **always exported
-double-sided** — canvas must read from both tacks — with the artist's winding untouched. The rig also authors a
+**Sails.** Mark the canvas **Sail** (dropdown; `S` marks Structure). All sail parts weld to one `Sail` bone and are **exported
+double-sided** (unless the Sail row's **2-sided** box is unticked) — canvas must read from both tacks — with the artist's winding untouched. The rig also authors a
 separate **`Furl` clip** whose frame 1 **flips the canvas 180° below the keel** (rotation-only — the same
 Deploy-proven stance mechanism the trails use; an earlier translation-based strike fought the converter's
 rest-fold and location-strip and shipped misplaced). Use it as a **stance, never as an animation to play**: the

@@ -49,6 +49,7 @@ public static partial class BlenderVehicleRig
         public float[][] GunAxis, GunBore;
         public float[] RecoilPivot, RecoilAxis, RecoilBore, RecoilCentre;
         public double RecoilSlide, RecoilRadius;
+        public HashSet<string> FlagMeshes = new HashSet<string>(StringComparer.Ordinal);   // joined Flag and Banner meshes, even when skinned to sail fold bands
         public HashSet<string> OnTurret = new HashSet<string>(StringComparer.Ordinal);      // the meshes on the Turret bone, by object name: stage 5 closes their open undersides (TurretFloor)
         public HashSet<string> TwoOnBarrel = new HashSet<string>(StringComparer.Ordinal);   // the two-sided meshes on the Barrel bone (a checked Gun group's tube parts), by object name
         public Dictionary<int, float[]> EvaluatedPose;
