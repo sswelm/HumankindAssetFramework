@@ -1044,6 +1044,15 @@ public static class VehicleLabRules
             + " is out of date: " + reason + ". Copy the package's Tools~/vehicle_rig.py over it, or pick the C# Generate backend.";
     }
 
+    /// <summary>The Blender backend with the Sail or Rudder row's 2-sided box unticked needs a vehicle_rig.py that knows the
+    /// tagged arguments saildouble=off / rudderdouble=off (2026-12-18). An older project copy ignores them: the parts are
+    /// doubled again - the layer the box was unticked against - while Generate reports DONE and the Lab says they ship
+    /// as authored. Null when the script is fine or cannot be read.</summary>
+    public static string RoleSingleSidedScriptRefusal(string scriptPath, string scriptText)
+        => scriptText != null && !(scriptText.Contains("saildouble=off") && scriptText.Contains("rudderdouble=off"))
+            ? "The Sail or Rudder row's 2-sided box is unticked, but the Blender script at " + scriptPath + " is older than that box: it would double those parts all the same. Copy the package's Tools~/vehicle_rig.py over it, or pick the C# Generate backend."
+            : null;
+
     /// <summary>The Blender backend with "Tracks keep pace with the wheels" needs a vehicle_rig.py that knows the tagged
     /// argument treadpace=wheels (2026-12-07). An older project copy ignores it: the track runs at the speed dial's pace
     /// while the Lab shows the dial greyed out. Null when the script is fine or cannot be read.</summary>

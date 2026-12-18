@@ -275,6 +275,17 @@ grep -qE "^MODEL [0-9]+ every wheel part its own wheel \(wheelgroup=part\)" "$TM
 grep -qE "^MODEL [0-9]+ a wheel's diameter across the forced axle, smaller than its largest extent \(wheelgroup=part\)" "$TMPD/s1.txt" \
   || { echo "FAIL — vehicle_rig drill: the C# never read a wheel's diameter across a forced axle on the fixtures"; exit 1; }
 grep -F "every wheel part its own wheel (wheelgroup=part)" "$TMPD/cs.txt" | grep -qE "^COVER[[:space:]]+[1-9]" || { echo "FAIL — vehicle_rig drill: no fixture's Blender run shows the wheel grouping line (wheelgroup=part)"; exit 1; }
+# THE UNTICKED SAIL AND RUDDER BOXES ARE COMPARED, NOT LEFT (2026-12-18, saildouble=off / rudderdouble=off): the canvas left as
+# authored, the rudder left, both left, both left under the Double-sided switch, a model with nothing left to double, the curled
+# sail (the fold on a canvas that is not doubled) and the part listed as sail AND rudder under each tag must each come out equal
+# through the export; the C# must have taken the branch itself (its MODEL note) and Blender's side must have printed the script's
+# line (its COVER row). Equal LOG rows already mean the C# printed that line, and the role lines' wording, as Blender did.
+for key in fx_f_sail_single fx_f_rudder_single fx_f_both_single fx_f_global_single fx_f_alone_single fx_e2_sail_curl_single fx_r_sail_single fx_r_sail_rudder_single; do
+  grep -qE "^EXPORT $key: equal - .* byte-identical GLB" "$TMPD/s1.txt" || { grep -E "^(FAIL|STAGE[0-9]) $key" "$TMPD/s1.txt" | head -3 | cut -c1-300; echo "FAIL — vehicle_rig drill: the unticked 2-sided box fixture $key is not equal to Blender through the export"; exit 1; }
+done
+grep -qE "^MODEL [0-9]+ a role's doubling switched off \(saildouble=off / rudderdouble=off\)" "$TMPD/s1.txt" \
+  || { echo "FAIL — vehicle_rig drill: the C# never left a mesh as authored under saildouble=off / rudderdouble=off on the fixtures"; exit 1; }
+grep -F "a role's doubling switched off (saildouble=off / rudderdouble=off)" "$TMPD/cs.txt" | grep -qE "^COVER[[:space:]]+[1-9]" || { echo "FAIL — vehicle_rig drill: no fixture's Blender run shows the line of a role's doubling switched off"; exit 1; }
 # THE ADD PASS FIXTURES ARE COMPARED, NOT LEFT (2026-12-02, a weld tier at a negative dial adds vertices): the dome, the six tiers,
 # the dial too small for an even step, the rope tiers and the clamp, the edge of three faces, the extra layers, the scaled node,
 # Preserve, the oars and the wheel, the sail with a window and a Flip part, the needle face and the doubled sheet must each come out equal through the export - every added vertex's float32 bits are in the stage rows and the GLB; a leave

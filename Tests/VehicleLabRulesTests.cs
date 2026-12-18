@@ -724,6 +724,22 @@ namespace HumankindAssetFramework.Tests
             Assert.Null(VehicleLabRules.TreadPaceScriptRefusal("editor/Tools~/vehicle_rig.py", System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", "Tools~", "vehicle_rig.py"))));
         }
 
+        // 2026-12-18: an older project script ignores saildouble=off / rudderdouble=off - the parts would be doubled again, DONE all the same
+        [Fact]
+        public void A_blender_script_from_before_the_Sail_and_Rudder_boxes_is_refused_by_name()
+        {
+            const string oldScript = "wheel_group_part = any(a.strip() == \"wheelgroup=part\" for a in argv)\n";
+            string refusal = VehicleLabRules.RoleSingleSidedScriptRefusal("C:/p/Tools/vehicle_rig.py", oldScript);
+            Assert.Contains("C:/p/Tools/vehicle_rig.py", refusal); Assert.Contains("2-sided box is unticked", refusal); Assert.Contains("C# Generate backend", refusal);
+            // a script that knows one of the two tags only is refused as well: the window asks once for both roles
+            Assert.NotNull(VehicleLabRules.RoleSingleSidedScriptRefusal("C:/p/Tools/vehicle_rig.py", oldScript + "sail_double = not any(a.strip() == \"saildouble=off\" for a in argv)\n"));
+            Assert.Null(VehicleLabRules.RoleSingleSidedScriptRefusal("C:/p/Tools/vehicle_rig.py", null));   // unreadable or missing: the run's own error
+            var dir = new System.IO.DirectoryInfo(System.AppContext.BaseDirectory);
+            while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "editor", "Tools~", "vehicle_rig.py"))) dir = dir.Parent;
+            Assert.NotNull(dir);
+            Assert.Null(VehicleLabRules.RoleSingleSidedScriptRefusal("editor/Tools~/vehicle_rig.py", System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", "Tools~", "vehicle_rig.py"))));
+        }
+
         // 2026-12-14: an older project script ignores wheelgroup=part - the wheel parts would group by distance again, DONE all the same
         [Fact]
         public void A_blender_script_from_before_the_Wheel_parts_setting_is_refused_by_name()

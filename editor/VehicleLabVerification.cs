@@ -18,7 +18,7 @@ public static class VehicleLabVerification
             if (model2) return "Disable the source-skeleton fast path to merge a second model.";
             if (flagFold) return "Disable the source-skeleton fast path to use Flag fold.";
             return fastPath ? "Mark at least one source bone as Wheel — the fast path spins wheel bones."
-                : "No parts marked Wheel / Rotor / Tail rotor, and no other rig work requested. Mark Sail / Flag / Rudder / Trail / Turret / Gun / Muzzle / Cradle / Oar, enable Wave rock, or request geometry work (Flip, Two-sided, a facing fix, an active reduce dial).";
+                : "No parts marked Wheel / Rotor / Tail rotor, and no other rig work requested. Mark Sail / Flag / Rudder (with its 2-sided box ticked) / Trail / Turret / Gun / Muzzle / Cradle / Oar, enable Wave rock, or request geometry work (Flip, Two-sided, a facing fix, an active reduce dial).";
         }
         return string.IsNullOrEmpty(outGlb) ? "Set the Output GLB before generating the rig." : null;
     }
