@@ -198,8 +198,17 @@ public static class CameraViewGameDrill {
     Check("switched off and on: a save before the next capture keeps no view from before the switch",!File.Exists(CameraPersist.FileFor("off and on")));
     Ticks(); Save("off and on"); End(); Load("off and on"); Begin(); Start();
     Check("and after the next capture: the view of now",Near(new Vector3(1200,0,700),Centre(),.1f),S(Centre()));
+    Look(new Vector3(650,0,450),.35f); Ticks(); File.SetAttributes(cfg+"/drill.cfg",FileAttributes.ReadOnly); log.Clear();
+    CameraPersist.SetEnabled(false); bool heldOff=!Plugin.PersistCameraView.Value; CameraPersist.SetEnabled(true); File.SetAttributes(cfg+"/drill.cfg",FileAttributes.Normal); Save("locked config");
+    Check("a config file that cannot be written: the switch works for the session, one warning each time, the sampled view dropped",
+      heldOff&&Plugin.PersistCameraView.Value&&log.FindAll(l=>l.StartsWith("Warning")).Count==2&&!File.Exists(CameraPersist.FileFor("locked config")),string.Join(" | ",log.ToArray()));
+    Ticks();
     CameraPersist.SetEnabled(false); End(); Load("back on"); Begin(); Start(); Check("switched off in the running game: the next load opens on the capital",AtCapital(),S(Centre()));
     Check("the box writes the config file",File.ReadAllText(cfg+"/drill.cfg").Contains("PersistCameraView = false"));
+    End(); CameraPersist.SetEnabled(true); CameraPersist.SetEnabled(false); CameraPersist.SetEnabled(true);
+    Check("switched with no game running: nothing thrown, and the switch holds",Plugin.PersistCameraView.Value);
+    Load("back on"); CameraPersist.SetEnabled(false); Begin(); Start();
+    Check("switched off after the save was read and before the game appeared: the capital",AtCapital(),S(Centre()));
     Check("no error logged",log.FindAll(l=>l.StartsWith("Error")).Count==0,string.Join(" | ",log.FindAll(l=>l.StartsWith("Error")).ToArray()));
     o.WriteLine("a view file: "+File.ReadAllText(CameraPersist.FileFor("farthest")).Trim()); o.WriteLine("TOTAL checks "+checks+" failed "+fails); o.Close(); return fails==0?0:1;
   }

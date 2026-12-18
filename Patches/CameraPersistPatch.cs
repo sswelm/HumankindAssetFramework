@@ -9,6 +9,7 @@
 //   • SAVE (Hk_SandboxSave, sim thread): write it to BepInEx/config/haf_state/camera/<saveName>.camera.
 //   • LOAD (Hk_SandboxLoad, sim thread): read that file; the presentation does not exist yet.
 //   • START (main thread): replace each of the game's two opening focus requests before the camera moves.
+//   • SWITCH: [Factory] PersistCameraView, read at every one of the above. SetEnabled is the F8 window's box.
 //
 // The save descriptor's campaign GUID and full timestamp identify the save even when its name is reused.
 // Docs: docs/Camera-Persistence.md.
@@ -222,9 +223,12 @@ namespace HumankindAssetFramework
         internal static void SetEnabled(bool on)
         {
             if (Plugin.PersistCameraView.Value == on) return;
-            Plugin.PersistCameraView.Value = on;   // BepInEx writes the config file
             var session = running;
-            if (!on && session != null) lock (session) session.Live = null;
+            if (!on && session != null) lock (session) session.Live = null;   // first: the write below can throw
+            // The entry takes the value, then BepInEx writes the whole config file. A file that cannot be written
+            // (read-only, held by another program) throws after the value is set: the switch holds for this session.
+            try { Plugin.PersistCameraView.Value = on; }
+            catch (Exception ex) { Plugin.Log.LogWarning("[Camera] the switch is set for this session, but the config file could not be written, so the next start of the game has the old setting: " + ex.Message); }
             Plugin.Log.LogInfo(on ? "[Camera] map view per save: switched on" : "[Camera] map view per save: switched off — loads open on the capital, as in the game itself");
         }
 

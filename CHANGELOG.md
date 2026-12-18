@@ -16,9 +16,10 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   but only as a line in the config file, which the game reads once at start. The in-game F8 window now has the box
   **Open a loaded save on the map position and zoom it was saved at**: it works in the running game and is kept in
   the config file. Switching off drops the sampled view, so a save right after switching back on keeps no view from
-  before. The drill gained 5 checks for this (42); with that one line removed, exactly the check
+  before. The drill gained 8 checks for this (45); at its first 5, with that one line removed, exactly the check
   `switched off and on: a save before the next capture keeps no view from before the switch` failed. The box itself
-  has not been clicked in the game yet. [Camera-Persistence](docs/Camera-Persistence.md) has a section on turning it
+  has not been clicked in the game yet. From the PR review: the view is dropped before the config file is written, and
+  a config file that cannot be written is a warning, not a half-made switch (drilled with a read-only file). [Camera-Persistence](docs/Camera-Persistence.md) has a section on turning it
   off and a table for a load that opens on the capital anyway.
 
 - **A loaded game opens on the map position and zoom it was saved at (2026-12-17, user: "the viewer map position and zoom
@@ -32,7 +33,7 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   camera mover with a real `Camera`: without the hooks it opens on the capital; with them the camera came back to
   within 0.001 in the middle of the map, at both ends of the zoom, at the map's edge and after scrolling round the world,
   and was there before the loading screen went. The drill uses a flat map, synthetic zoom curves and input, and
-  stand-in save and load bodies that serialize real save descriptors. `tools/camera_view_game_drill.sh` ran 37 checks then (42 since the switch box).
+  stand-in save and load bodies that serialize real save descriptors. `tools/camera_view_game_drill.sh` ran 37 checks then (45 since the switch box).
   See [Camera-Persistence](docs/Camera-Persistence.md).
 
 - **Nation flags seen in the game, and the first one flew mirrored; WebP pictures (2026-12-16, user).** The Soviet flag on

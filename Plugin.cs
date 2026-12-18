@@ -290,7 +290,8 @@ namespace HumankindAssetFramework
             PersistCameraView = Config.Bind("Factory", "PersistCameraView", true,
                                   "Keep the map position and zoom of each save in a HAF side-file " +
                                   "(BepInEx/config/haf_state/camera/<save>.camera), and open the save there. The game's own save has no " +
-                                  "camera: every load opens on your capital. Never touches the standard save. true = on (default).");
+                                  "camera: every load opens on your capital. Never touches the standard save. true = on (default). " +
+                                  "The in-game HAF window (F8) has a box for it, which works without a restart.");
 
             // --- EXPERIMENTAL district-visual repoint (docs/District-Visuals.md). Off by default; scoped to ONE district by
             //     name so the shared visual affinity other districts borrow is never touched. Two independent modes below. ---
@@ -845,7 +846,7 @@ namespace HumankindAssetFramework
             // turned off without editing the config file and restarting the game.
             {
                 bool cv = PersistCameraView.Value;
-                bool ncv = GUILayout.Toggle(cv, " Open a loaded save on the map position and zoom it was saved at (off: on your capital)");
+                bool ncv = GUILayout.Toggle(cv, " Open a loaded save on the map position and zoom it was saved at");
                 if (ncv != cv) CameraPersist.SetEnabled(ncv);
             }
             GUILayout.Space(4);
