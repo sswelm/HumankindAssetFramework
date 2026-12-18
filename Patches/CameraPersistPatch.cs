@@ -18,6 +18,7 @@ using System.Globalization;
 using System.IO;
 using System.Reflection;
 using BepInEx;
+using BepInEx.Configuration;
 using HarmonyLib;
 using UnityEngine;
 
@@ -63,22 +64,30 @@ namespace HumankindAssetFramework
 
         sealed class SessionView
         {
-            // Both fields are protected by the owning SessionView's lock.
             internal CameraView Live;
+            internal long LiveGeneration;
             internal CameraView Pending;
         }
 
         sealed class SaveCapture
         {
             internal readonly CameraView View;
+            internal readonly long Generation;
             internal string Identity;
 
-            internal SaveCapture(CameraView view) => View = view;
+            internal SaveCapture(CameraView view, long generation)
+            {
+                View = view;
+                Generation = generation;
+            }
         }
 
         // A reload starts a fresh Sandbox even when it has the same campaign GUID. Weak keys let abandoned loads expire.
         [ProcessLived("weak keys scope each camera view to its Sandbox")]
         static readonly WeakKeyed<SessionView> sessions = new WeakKeyed<SessionView>();
+        // Protects SessionView fields and serializes config invalidation with sidecar publication.
+        static readonly object viewLock = new object();
+        static long captureGeneration;
         // Main-thread sampling state.
         static SessionView running;
         static int frame;
@@ -90,13 +99,30 @@ namespace HumankindAssetFramework
         static string Dir => Path.Combine(Paths.ConfigPath, "haf_state", "camera");
         internal static string FileFor(string save) => Path.Combine(Dir, FacingPersist.Sanitize(save) + ".camera");
 
+        internal static ConfigEntry<bool> BindSetting(ConfigFile config)
+        {
+            var entry = config.Bind("Factory", "PersistCameraView", true,
+                "Keep the map position and zoom of each save in a HAF side-file " +
+                "(BepInEx/config/haf_state/camera/<save>.camera), and open the save there. " +
+                "Never touches the standard save. true = on (default). " +
+                "The in-game HAF window (F8) can change this setting without a restart.");
+            entry.SettingChanged += (_, __) => InvalidateCaptures();
+            return entry;
+        }
+
+        static void InvalidateCaptures()
+        {
+            lock (viewLock) captureGeneration++;
+        }
+
         // ---------------- SAVE (simulation thread) ----------------
         internal static void BeginSave(object sandbox)
         {
-            if (!Plugin.PersistCameraView.Value || !sessions.TryGetValue(sandbox, out var session)) return;
-            lock (session)
+            lock (viewLock)
             {
-                if (session.Live != null) saving = new SaveCapture(session.Live);
+                if (!Plugin.PersistCameraView.Value || !sessions.TryGetValue(sandbox, out var session)) return;
+                if (session.Live != null && session.LiveGeneration == captureGeneration)
+                    saving = new SaveCapture(session.Live, captureGeneration);
             }
         }
 
@@ -111,6 +137,8 @@ namespace HumankindAssetFramework
         {
             var capture = saving;
             if (capture?.Identity == null) return;
+            lock (viewLock)
+                if (!CanPublish(capture)) return;
             string name = UniversalInject.GetMember(storageContainerInfo, "Name") as string;
             if (string.IsNullOrEmpty(name)) return;
             Directory.CreateDirectory(Dir);
@@ -119,12 +147,20 @@ namespace HumankindAssetFramework
             try
             {
                 File.WriteAllText(staged, capture.View.ForSave(capture.Identity).Format() + "\n");
-                if (File.Exists(file)) File.Replace(staged, file, null);
-                else File.Move(staged, file);
+                lock (viewLock)
+                {
+                    if (!CanPublish(capture)) return;
+                    if (File.Exists(file)) File.Replace(staged, file, null);
+                    else File.Move(staged, file);
+                }
             }
             finally { File.Delete(staged); }
             Plugin.Diag($"[Camera] saved the map view -> '{name}.camera'");
         }
+
+        // Caller holds viewLock. A save that began before a toggle must not publish after it.
+        static bool CanPublish(SaveCapture capture) =>
+            Plugin.PersistCameraView.Value && capture.Generation == captureGeneration;
 
         // ---------------- LOAD (simulation thread) ----------------
         internal static void OnLoad(object sandbox, object storageContainerInfo)
@@ -145,7 +181,7 @@ namespace HumankindAssetFramework
                 return;
             }
             var session = sessions.GetValue(sandbox, _ => new SessionView());
-            lock (session) session.Pending = view;
+            lock (viewLock) session.Pending = view;
         }
 
         // The descriptor preserves ticks in both save formats. The menu metadata drops fractional seconds.
@@ -164,7 +200,7 @@ namespace HumankindAssetFramework
             var sandbox = CurrentSandbox();
             if (!sessions.TryGetValue(sandbox, out var session)) return;
             CameraView view;
-            lock (session) view = session.Pending;
+            lock (viewLock) view = session.Pending;
             Restore(view);
         }
 
@@ -175,13 +211,20 @@ namespace HumankindAssetFramework
             if (running == null) return;
             frame = 0;
             CameraView view;
-            lock (running)
+            long generation;
+            lock (viewLock)
             {
+                generation = captureGeneration;
                 view = running.Pending;
                 running.Pending = null;
             }
             var restored = Restore(view);
-            lock (running) running.Live = restored;  // A save before the next Tick still has the restored view.
+            // A save before the next Tick still has the restored view if the setting stayed enabled.
+            lock (viewLock)
+            {
+                running.Live = restored;
+                running.LiveGeneration = generation;
+            }
             if (restored != null) Plugin.Diag("[Camera] restored the saved map view");
         }
 
@@ -201,6 +244,12 @@ namespace HumankindAssetFramework
         internal static void Tick()
         {
             if (running == null || ++frame % 15 != 0) return;   // ~4x a second at 60 FPS
+            long generation;
+            lock (viewLock)
+            {
+                if (!Plugin.PersistCameraView.Value) return;
+                generation = captureGeneration;
+            }
             var sandbox = CurrentSandbox();
             var controller = Controller("PresentationCameraController");
             if (controller == null || sandbox == null || !sessions.TryGetValue(sandbox, out var session) || session != running)
@@ -214,22 +263,30 @@ namespace HumankindAssetFramework
             var camera = UniversalInject.GetMember(mover, "Camera") as Camera;
             if (camera == null || !UniversalInject.TryMemberFloat(mover, "ZoomRatio", out float zoom)) return;
             var t = camera.transform;
-            if (CameraView.TryFromCamera(t.position, t.forward, zoom, out var view)) lock (session) session.Live = view;
+            if (!CameraView.TryFromCamera(t.position, t.forward, zoom, out var view)) return;
+            lock (viewLock)
+            {
+                session.Live = view;
+                session.LiveGeneration = generation;
+            }
         }
 
-        // The F8 window's box (main thread). The switch is read at every save, load and start, so it works in a running
-        // game. Sampling stops with it: the sampled view is dropped, or a save in the frames after switching back on
-        // would keep the view from before it went off.
-        internal static void SetEnabled(bool on)
+        // The F8 window's box (main thread). Returns whether the config write succeeded.
+        internal static bool SetEnabled(bool on)
         {
-            if (Plugin.PersistCameraView.Value == on) return;
-            var session = running;
-            if (!on && session != null) lock (session) session.Live = null;   // first: the write below can throw
-            // The entry takes the value, then BepInEx writes the whole config file. A file that cannot be written
-            // (read-only, held by another program) throws after the value is set: the switch holds for this session.
+            if (Plugin.PersistCameraView.Value == on) return true;
+            // BepInEx sets the value and writes the file before notifying listeners. Invalidate first so a failed
+            // write still drops earlier captures. Keep the config write outside viewLock.
+            InvalidateCaptures();
+            bool saved = true;
             try { Plugin.PersistCameraView.Value = on; }
-            catch (Exception ex) { Plugin.Log.LogWarning("[Camera] the switch is set for this session, but the config file could not be written, so the next start of the game has the old setting: " + ex.Message); }
-            Plugin.Log.LogInfo(on ? "[Camera] map view per save: switched on" : "[Camera] map view per save: switched off — loads open on the capital, as in the game itself");
+            catch (Exception ex)
+            {
+                saved = false;
+                Plugin.Log.LogWarning("[Camera] could not save the camera setting to the config file: " + ex.Message);
+            }
+            Plugin.Log.LogInfo(on ? "[Camera] map view per save: switched on" : "[Camera] map view per save: switched off");
+            return saved;
         }
 
         static object CurrentSandbox()

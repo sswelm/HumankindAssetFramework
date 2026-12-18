@@ -161,6 +161,7 @@ namespace HumankindAssetFramework
         internal static ConfigEntry<bool>   TechLinkElbows;       // TECHNOLOGIES: a tech screen link between cards that are close together keeps its elbow (vanilla: a straight line from centre to centre); display only
 
         private bool show;
+        private bool cameraSettingWriteFailed;
         private Rect winRect = new Rect(60, 60, 520, 420);
         // True while the cursor is over the (open) F8 window, in GUI coordinates — read by Hk_MouseCoverExtend so the
         // game treats our window like one of its own (map input suppressed under it). Written every OnGUI event.
@@ -287,11 +288,7 @@ namespace HumankindAssetFramework
                                   "save has NO facing field — units otherwise reset heading on reload. Keyed by the army's serialized " +
                                   "GUID; never touches the standard save. true = on (default).");
 
-            PersistCameraView = Config.Bind("Factory", "PersistCameraView", true,
-                                  "Keep the map position and zoom of each save in a HAF side-file " +
-                                  "(BepInEx/config/haf_state/camera/<save>.camera), and open the save there. The game's own save has no " +
-                                  "camera: every load opens on your capital. Never touches the standard save. true = on (default). " +
-                                  "The in-game HAF window (F8) has a box for it, which works without a restart.");
+            PersistCameraView = CameraPersist.BindSetting(Config);
 
             // --- EXPERIMENTAL district-visual repoint (docs/District-Visuals.md). Off by default; scoped to ONE district by
             //     name so the shared visual affinity other districts borrow is never touched. Two independent modes below. ---
@@ -842,13 +839,12 @@ namespace HumankindAssetFramework
                 if (GUILayout.Button("Play Event", GUILayout.Width(90))) UniversalInject.PlayEventByName(previewEvent);
                 if (GUILayout.Button("Stop", GUILayout.Width(50))) UniversalInject.StopEventAudition();   // cut a looping "_Start" audition
             }
-            // MAP VIEW PER SAVE (docs/Camera-Persistence.md): the [Factory] PersistCameraView switch, here so it can be
-            // turned off without editing the config file and restarting the game.
-            {
-                bool cv = PersistCameraView.Value;
-                bool ncv = GUILayout.Toggle(cv, " Open a loaded save on the map position and zoom it was saved at");
-                if (ncv != cv) CameraPersist.SetEnabled(ncv);
-            }
+            bool cameraViewEnabled = PersistCameraView.Value;
+            bool keepCameraView = GUILayout.Toggle(cameraViewEnabled, " Open a loaded save on the map position and zoom it was saved at");
+            if (keepCameraView != cameraViewEnabled)
+                cameraSettingWriteFailed = !CameraPersist.SetEnabled(keepCameraView);
+            if (cameraSettingWriteFailed)
+                GUILayout.Label("The last camera setting change could not be saved to disk.");
             GUILayout.Space(4);
             // Unit resize / era ageing (live): the global era drives the Global Era Lab grid, so seeing both the era
             // and each ruled unit's composed size here is what makes an authoring pass verifiable without the log.

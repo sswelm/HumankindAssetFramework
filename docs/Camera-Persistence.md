@@ -38,9 +38,10 @@ The game's save is never touched. A save copied to another PC takes its view alo
 
 The feature is one switch, **on** by default. There are two ways to set it, and both set the same value.
 
-**In the game.** Press **F8** (the HAF window's key, `[General] ToggleWindowKey`) in a loaded game and clear the box **Open a loaded save on the map position and zoom it
-was saved at**. It works at once, without a restart, and the choice is written to the config file, so it is still
-off the next time you start the game. Tick the box to switch it back on.
+**In the game.** Press **F8** (the HAF window's key, `[General] ToggleWindowKey`) in a loaded game and clear the box
+**Open a loaded save on the map position and zoom it was saved at**. The change takes effect immediately and is
+saved to the config file. If the panel reports a write failure, the change still applies to the running game.
+Check the file before relying on the setting for the next launch. Tick the box to switch it back on.
 
 **In the config file.** With the game closed, open
 
@@ -60,8 +61,8 @@ plugin writes the file the first time the game runs with it; if the line is miss
 
 **What off means.**
 
-- Every load opens on your capital, as in the game without HAF.
-- Saves keep no view: nothing is written to `haf_state/camera`.
+- Loads use the game's usual opening view, typically your capital.
+- Saves made with the switch off keep no view. Turning it off during a save also discards that save's camera capture.
 - The files that are already there are left alone. They are not deleted and not used.
 - It changes nothing else. Unit headings have their own switch
   ([Facing-Persistence](Facing-Persistence.md), `PersistUnitFacing`).
@@ -83,12 +84,11 @@ once more and that save has a view again.
 | The camera opens on your view and then moves | A narrative event's window, or a cinematic that was not finished, moved it ([Limits](#limits)). |
 
 To see what HAF decided, set `VerboseLog = true` under `[General]` in the same config file and search
-`BepInEx\LogOutput.log` for `[Camera]`. With the switch on, a save writes `saved the map view`, and a load writes
-one of `restored the saved map view`, `no saved map view for ...` or `belongs to a different save`. **No `[Camera]`
-line at a save or a load means the switch is off**; a save made before the first view was sampled (in the first
-quarter second of a session) writes none either. Two lines do not need `VerboseLog`: the warning
-`is not readable as a map view`, and the `[Camera] map view per save: switched on` or `switched off` line that the box
-in the F8 window writes.
+`BepInEx\LogOutput.log` for `[Camera]`. A successful sidecar write logs `saved the map view`. A load can log
+`restored the saved map view`, `no saved map view for ...` or `belongs to a different save`. Check the F8 switch
+if there is no line at a save or load. A save before the first camera sample or during a switch change can
+also produce no line. Switch changes from the F8 panel and warnings about unreadable views or config write
+failures appear regardless of `VerboseLog`.
 
 ## How
 
@@ -110,12 +110,10 @@ in the F8 window writes.
   replaces the sidecar after the game's save call completes.
 - **Session ownership.** A reload creates its own sandbox, even within the same campaign. Each sandbox owns its
   captured and pending views, so an abandoned load or the previous presentation can't supply the next session's view.
-- **The switch.** `Plugin.PersistCameraView` is read at every save, load and session start, and it gates the capture
-  poll, so `CameraPersist.SetEnabled` (the F8 box) works in a running game. Switching off drops the sampled view:
-  sampling stops with the switch, and a save in the frames after switching back on would otherwise keep the view from
-  before it went off. The view is dropped before the config file is written, and a file that cannot be written is a
-  warning: the switch then holds for the session only. A writer that sets the entry directly (another plugin) skips
-  the drop.
+- **The switch.** `Plugin.PersistCameraView` gates sampling, saving and restoring. A change invalidates sampled
+  views and captures from saves still in progress. A save made after re-enabling and before a fresh sample has no
+  sidecar. The F8 box invalidates the captures before writing the config file, so the switch takes effect in the
+  running game even if the write fails. Changes through BepInEx also invalidate captures on `SettingChanged`.
 
 `bash tools/camera_view_game_drill.sh` runs all of this in Unity against the installed game's own assemblies
 ([Testing](Testing.md)).
