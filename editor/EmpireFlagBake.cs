@@ -25,7 +25,7 @@ internal static class EmpireFlagBake
     /// </summary>
     internal static Texture2D Apply(GameObject root, Texture2D atlas, string name, bool flags)
     {
-        if (!flags && !HasBannerBone(root)) return null;   // nothing asked for: no banner on the rig, the box clear
+        if (!Asked(root, flags)) return null;   // nothing asked for: no banner on the rig, the box clear
         var meshes = Collect(root, flags, out int flagVertices);
         string log = $"[Factory] {name} flags in the owner's colour";
         if (flagVertices == 0)

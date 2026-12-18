@@ -349,7 +349,7 @@ namespace HumankindAssetFramework.Tests
             Assert.Contains("o.name in _flag_meshes)", script);
             Assert.Contains("if _mesh_role_doubled(o, sail_double, rudder_double)])", script);
             string animated = File.ReadAllText(Path.Combine(dir.FullName, "editor", "EmpireFlagBake.cs"));
-            Assert.Contains("if (!flags && !HasBannerBone(root)) return null;", animated);
+            Assert.Contains("if (!Asked(root, flags)) return null;", animated);
             Assert.Contains("EmpireFlagMask.IsTintBone(bones[i].name, flags)", animated);
             Assert.Contains("+ (markFlags ? (wantFlags ? \":flags4\" : \":banners4\") : \"\"));", baker);   // ticking the box later re-extracts: the flags were left unmarked
             Assert.Contains("var marked = EmpireFlagGlb.Mark(File.ReadAllBytes(glb), flags);", baker);

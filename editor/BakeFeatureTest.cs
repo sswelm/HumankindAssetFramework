@@ -236,20 +236,23 @@ public static class BakeFeatureTest
                 else { Skip(res, "materialMode=Multi packs BOTH materials", "baked atlas not CPU-readable"); skip++; }
             }
 
-            // ---- one atlas cell per picture (2026-12-18, the Galeoncete: 13 materials over three pictures, each picture
-            //      packed four or five times at an eighth of its size). Two materials whose albedo FILES hold the same
-            //      bytes share one cell: matB is given matA's picture, and under a 1024 cap the atlas is that one 512 px
-            //      picture - not the 1024 px sheet of a cell per material. The row above is the control: two
-            //      different pictures keep a cell each. ----
+            // Two material slots with byte-identical albedos. Height UVs sample the whole layout.
             {
-                string twin = WriteCube(tmp, "cubetwin", true);
+                string twin = WriteCube(tmp, "cube_shared_albedo", true);
                 string twinDir = Path.GetDirectoryName(twin);
-                File.Copy(Path.Combine(twinDir, "cubetwinA_albedo.png"), Path.Combine(twinDir, "cubetwinB_albedo.png"), true);
-                var c = Cfg("twin", twin); c.materialMode = MaterialMode.Multi; c.atlasMaxDim = 1024;
+                File.Copy(Path.Combine(twinDir, "cube_shared_albedoA_albedo.png"), Path.Combine(twinDir, "cube_shared_albedoB_albedo.png"), true);
+                var c = Cfg("shared_albedo", twin); c.materialMode = MaterialMode.Multi; c.atlasMaxDim = 1024;
                 var t = BakeAtlas(c, used);
-                Check(res, ref pass, ref fail, "two materials with the same picture share ONE atlas cell",
+                Check(res, ref pass, ref fail, "two materials with the same picture share one atlas cell",
                     t != null && t.width == 512 && t.height == 512,
-                    t == null ? "no atlas" : $"atlas {t.width}x{t.height} (512x512 = the one picture; wider = a cell per material)");
+                    t == null ? "no atlas" : $"atlas {t.width}x{t.height}");
+
+                c.resourceName = Prefix + "shared_albedo_height_uv";
+                c.heightUV = true;
+                var full = BakeAtlas(c, used);
+                Check(res, ref pass, ref fail, "height UVs retain both atlas cells for the same picture",
+                    full != null && full.width == 1024 && full.height == 1024,
+                    full == null ? "no atlas" : $"atlas {full.width}x{full.height}");
             }
 
             // ---- flat-colour .tga swatches (0.5.2): glbconv writes untextured materials as 8x8 TGAs, which

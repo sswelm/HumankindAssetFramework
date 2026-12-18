@@ -10,9 +10,11 @@ the tooling or a one-checkbox recipe below.
 
 At bake time, each source material's **albedo** is extracted to
 `Assets/FactorySource/<Model>/<Model>_matNN_<matname>_albedo.png` (Blender-side, from the GLB/FBX's textures).
-The baker then packs them into **one atlas** (`<Model>_Atlas`) - one cell per distinct picture: materials whose
-albedo files hold the same bytes share a cell (since 0.5.7; the log says `one atlas cell per picture`) - remaps every submesh's UVs into its
-material's rect, merges the submeshes, and block-compresses the result. Opaque atlases use **DXT1**; when a
+The baker packs the textures into **one atlas** (`<Model>_Atlas`), remaps each submesh's UVs to its material's
+rectangle, merges the submeshes, and block-compresses the result. Since 0.5.7, eligible materials with identical
+albedo file contents and baked repeats share a cell. The bake log names the sharing materials. Swatches, cells
+with baked surface detail, static flag or tint cells, and static materials with surface maps keep separate cells.
+Whole-atlas UVs and animated flag or banner tinting preserve per-material packing. Opaque atlases use **DXT1**; when a
 source albedo carries meaningful alpha (>1% transparent samples — cutout foliage, rigging cards), **every**
 atlas path preserves it and compresses **DXT5** (since editor 0.5.6; before that only the static
 multi-material path did — animated and single-material bakes flattened cutouts into solid triangles). See the
@@ -25,7 +27,7 @@ root causes, which is why the failure catalog below leads with symptoms.
 
 | Knob | What it really does | Recipe guidance |
 | --- | --- | --- |
-| **Atlas size** | The packed atlas's max dimension. | **Budget ~texture-area per distinct picture** (materials that use the same picture share one cell): 100 pictures in a 512 = ~50px each = mush. A multi-material vehicle wants **2048**. Cost: 2048 DXT1 ≈ 2.7 MB with mipmaps; alpha-bearing DXT5 is roughly double. |
+| **Atlas size** | The packed atlas's max dimension. | **Budget texture area per packed cell** (eligible copies of the same picture share a cell): 100 pictures in a 512 = ~50px each = mush. A multi-material vehicle wants **2048**. Cost: 2048 DXT1 ≈ 2.7 MB with mipmaps; alpha-bearing DXT5 is roughly double. |
 | **Material mode** | Single collapses every polygon to material slot 0; Auto/Multi keep slots for per-material atlas rects. | Multi-material sources need Auto/Multi. NOTE: on the **animated** path, Multi rebuilds the mesh and needs tangents (see Animated-Models). |
 | **Keep black (glass/cockpit)** | OFF (default) replaces every near-black texel (<32,32,32) with pale grey-blue (160,160,168) — a rescue for models whose "glass" is solid black. | **Dark/camo models MUST turn this ON** — otherwise every shadow, dark camo spot and rubber part paints pale grey-blue ("the washed-out tank"). |
 | **Albedo brightness / saturation** | Post-multipliers on the packed atlas. | Leave 1/1 unless the source is uniformly too dark/garish; they cannot fix mapping problems. |
@@ -69,13 +71,12 @@ writes a tiny white swatch. Recipe: overwrite the swatch file
 texture works well (flat color = UV-proof) — then bake with **Keep extracted texture ✓**.
 
 **Blurry/mushy everywhere but correctly mapped** → atlas too small for the number of pictures. Raise Atlas size.
-The atlas shrinks every picture by the same factor until all of them fit, so what one picture gets is the atlas
-divided over the pictures - never the source's own size: three 8192 px pictures in a 4096 atlas get 1728 px each.
+When the pictures exceed the atlas size, the packer scales them down to fit. In the galleon bake, three 8192 px
+pictures packed at 1728 px each in a 4096 atlas.
 **Before 0.5.7 the divisor was the number of MATERIALS**: a model that uses one texture file under several material
 names (Blender's `Hull`, `Hull.001`, `Hull.002` copies) had that picture packed once per name. A galleon with 13
 materials over three pictures showed its wood grain in the Vehicle Lab and lost it in the Factory at Atlas size 4096:
-each picture was in the atlas four or five times, at 972 px. Equal pictures now share one cell - **bake the model
-again**. Still too coarse: fewer or smaller pictures in the source is the only other lever.
+each picture was in the atlas four or five times, at 972 px. Equal pictures now share one cell. **Bake the model again** to apply the new packing.
 
 **Texture vanishes or renders flat although Blender shows it fine** → UVs parked in a non-[0,1] integer tile
 relying on texture wrap. The static path's glbconv integer-shifts them back; the animated path folds each UV
