@@ -380,7 +380,7 @@ their settings and work together**:
   kit** (a towed gun's wheels/legs/barrel each on their own material) where otherwise every part samples the wrong region
   (e.g. the wheel comes out scrambled). Costs atlas space. *(Works for both static and ANIMATED models now — the animated
   path was single-material only before.)* If a dark part (rubber tyre) shows light patches, also tick **Keep black**. Re-bake to apply.
-- **Atlas size** (256 / 512 / 1024 / 2048) — longest side of the baked atlas. Opaque atlases are DXT1-compressed;
+- **Atlas size** (256 / 512 / 1024 / 2048 / 4096) — longest side of the baked atlas. Opaque atlases are DXT1-compressed;
   a static multi-material atlas with meaningful source alpha uses DXT5, so **smaller = smaller mod bundle**. A unit is
   ~80 px at map zoom and its info card uses your 2D
   portrait (not the model), so **512–1024 is ample** (256 for very simple units); pick 2048 only for a unit you zoom in

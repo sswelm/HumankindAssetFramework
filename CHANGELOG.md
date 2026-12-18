@@ -10,6 +10,25 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Model Factory: one atlas cell per picture (2026-12-18, user: "in the Vehicle Lab I can still see the wood texture,
+  in the Model Factory it seems to get lost despite baking it at the highest resolution"; drilled, NOT yet seen in the
+  user's Factory or in the game).** The atlas gave every MATERIAL a cell. The Galeoncete has 13 materials over three
+  8192 px pictures (`Galleon1`, `Galleon1.001`, ... - Blender's copies of one material), so its 4096 atlas held each
+  picture four or five times at 972 px, with a quarter of the sheet empty; the Lab draws the 8192 px originals.
+  Materials whose cell image is the same picture now share one cell (`UniversalBaker.PackCells`, both atlas paths):
+  equal albedo files byte for byte, at one size, with the same repeats baked in (`AtlasCellRules.SameFileAs`,
+  `CellShareKey`, `SharedCells`), and a 16 x 16 sample of the two images has to agree. A cell that another step reads
+  by itself keeps its own: a flat swatch, a shaded image, a tinted or nation flag cell, a material with normal or
+  roughness maps. The rects stay one per material, so the UV remap and every other reader of them is unchanged, and a
+  model with nothing to share packs exactly as before.
+  **Measured on a copy of the ship's file of 17:11, old against new in a throwaway Unity project:** 13 materials in 3
+  cells, 1728 px a picture (1.78 times each way). The baked pieces are the same 221,794 vertices in the same order;
+  every vertex's new texture coordinate is its old one times 1.7778 plus one shift per material (spread at most
+  0.0004 of the atlas), so each reads the same place of its picture; unlit drawings of both bakes agree and the new
+  one is the sharper. Not done: Unity's packer steps three 8192 px pictures down to 1728 px in a 4096 atlas, a
+  quarter of the sheet still empty (whether a closer fit can be had from it was not tried), and the Atlas size list
+  still ends at 4096.
+
 - **Vehicle Lab: the Sail and Rudder rows' 2-sided box can be unticked (2026-12-18, user: "sometimes the sails are
   already double sided so there should be an ability to untick the double sided checkbox so it won't get an extra layer
   wasting quads and vertices"; drilled, NOT yet seen in the game).** The Sail and the Rudder role double every face at

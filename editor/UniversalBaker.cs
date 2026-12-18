@@ -886,7 +886,8 @@ public static class UniversalBaker
                 File.WriteAllText(stampPath, stamp);
             }
         }
-        var orderedAlb = LoadOrderedAlbedos(fsResDir, name);   // MTL-ordered (materialName -> albedo texture)
+        var albedoFiles = new List<string>();   // beside orderedAlb: the file each albedo was decoded from (equal files share an atlas cell)
+        var orderedAlb = LoadOrderedAlbedos(fsResDir, name, albedoFiles);   // MTL-ordered (materialName -> albedo texture)
         // Need >1 REAL albedo to pack a multi-material atlas. Multi/Auto with 0-1 albedos (e.g. a fresh extraction that
         // didn't regenerate the per-material albedos, or a misconfig) falls back to a single atlas instead of building a
         // blank 2x2 and spamming "no atlas rect — left unmapped" for every submesh. Multi still forces multi whenever
@@ -1017,7 +1018,7 @@ public static class UniversalBaker
         //        (fsResDir / orderedAlb / multiMat were computed up front so the importer could gate tangent-stripping.) ---
         List<Mesh> previewMeshes = null;
         Texture2D atlas = multiMat
-            ? BuildMultiAtlasAndRemap(fbxGo, orderedAlb, name, cfg, animatedShaded, out previewMeshes)   // pack + remap the skinned mesh UVs in place (SetPrefab below reads them)
+            ? BuildSharedAtlasAndRemap(fbxGo, orderedAlb, albedoFiles.ToArray(), name, cfg, animatedShaded, out previewMeshes)   // pack + remap the skinned mesh UVs in place (SetPrefab below reads them)
             : BuildAtlas(resDir, name, cfg, animatedDetail, preferCanonical: true);
         if (glbRoute && multiMat) PersistNativeRigMeshes(fbxGo, animDir, name);
         atlas = ResizeAtlas(atlas, cfg.atlasMaxDim);
@@ -1968,7 +1969,7 @@ public static class UniversalBaker
         try
         {
             if (rects == null || matList == null || w <= 0 || h <= 0) return;
-            string texDir = Path.Combine(Path.GetDirectoryName(cfg.modelFile ?? "") ?? "", "Textures");
+            string texDir = SurfaceMapDir(cfg);
             if (!Directory.Exists(texDir)) { Debug.Log($"[Factory] {name}: no Textures/ folder next to the model — surface atlases skipped."); return; }
 
             var normal = FilledTex(w, h, new Color32(128, 128, 255, 255));   // flat tangent normal
@@ -1976,9 +1977,9 @@ public static class UniversalBaker
             int found = 0;
             for (int i = 0; i < matList.Count && i < rects.Length; i++)
             {
-                string clean = System.Text.RegularExpressions.Regex.Replace(matList[i] != null ? matList[i].name : "", @"^mat\d+_", "");
-                if (BlitFileIntoRect(Path.Combine(texDir, clean + "_Normal.png"), normal, rects[i])) found++;
-                BlitFileIntoRect(Path.Combine(texDir, clean + "_Roughness.png"), rough, rects[i]);
+                string clean = SurfaceMapStem(matList[i]);
+                if (BlitFileIntoRect(Path.Combine(texDir, clean + SurfaceNormalSuffix), normal, rects[i])) found++;
+                BlitFileIntoRect(Path.Combine(texDir, clean + SurfaceRoughSuffix), rough, rects[i]);
             }
             if (found == 0)
             {
@@ -2048,6 +2049,21 @@ public static class UniversalBaker
     // Load a PNG (any size, readable via LoadImage) and AREA-AVERAGE it into the atlas rect (normalized).
     // A single bilinear tap per destination pixel ALIASES high-frequency content into rainbow static (the temple's
     // dense normal maps, measured) — each destination pixel must average its whole source box, like a mip chain would.
+    // Where a material's normal and roughness maps are looked for: read by BuildSurfaceAtlases, and by the albedo packing,
+    // which gives a material that has such a map a cell of its own (its maps are blitted into its rect).
+    const string SurfaceNormalSuffix = "_Normal.png", SurfaceRoughSuffix = "_Roughness.png";
+    static string SurfaceMapDir(BakeConfig cfg) => Path.Combine(Path.GetDirectoryName(cfg.modelFile ?? "") ?? "", "Textures");
+    static string SurfaceMapStem(Material material) => System.Text.RegularExpressions.Regex.Replace(material != null ? material.name : "", @"^mat\d+_", "");
+    static bool HasSurfaceMaps(BakeConfig cfg, Material material)
+    {
+        try
+        {
+            string dir = SurfaceMapDir(cfg), stem = SurfaceMapStem(material);
+            return Directory.Exists(dir) && (File.Exists(Path.Combine(dir, stem + SurfaceNormalSuffix)) || File.Exists(Path.Combine(dir, stem + SurfaceRoughSuffix)));
+        }
+        catch { return false; }   // no model file to look beside: BuildSurfaceAtlases stops on the same path
+    }
+
     static bool BlitFileIntoRect(string file, Texture2D atlas, Rect r)
     {
         if (!File.Exists(file)) return false;
@@ -2535,11 +2551,13 @@ public static class UniversalBaker
         if (packMaterials)
         {
             var albs = new Texture2D[matList.Count];
+            var albedoFiles = new string[matList.Count];   // the file each cell image was decoded from (PackCells: equal files share a cell)
             bool[] shaded = staticDetail != null ? new bool[matList.Count] : null;
             for (int i = 0; i < matList.Count; i++)
             {
                 var material = matList[i];
                 albs[i] = LoadReadableAlbedo(fsResDir, material, out string albedoPath);
+                albedoFiles[i] = albedoPath;
                 if (staticDetail == null || albedoPath == null || Path.GetExtension(albedoPath).Equals(".tga", StringComparison.OrdinalIgnoreCase)) continue;
                 string materialKey = material.name;
                 shaded[i] = ApplySurfaceDetail(albs[i], DetailMaterialIndex(staticDetail, materialKey, indexed: true), staticDetail, cfg, name, materialKey);
@@ -2587,7 +2605,14 @@ public static class UniversalBaker
                 if (BakerRules.KeepsAlpha(cfg.opaqueAlbedo, tr, seen)) srcHasAlpha = true;   // >1% transparent samples = intentional alpha, not noise - unless the entry asks for a solid atlas
             }
             packedAtlas = new Texture2D(2, 2, TextureFormat.RGBA32, false) { name = name + "_Atlas" };
-            atlasRects = packedAtlas.PackTextures(albs, 2, cfg.atlasMaxDim > 0 ? cfg.atlasMaxDim : AtlasMaxDimDefault);   // cap packing at the final size (was 4096) — no need to pack huge then shrink
+            // A cell of its own for every material a later step reads by its cell: a flat swatch (pinned to its centre), a
+            // shaded image, a tinted or a nation flag cell (the flag is told from the body by its cell), and a material with
+            // normal or roughness maps (BuildSurfaceAtlases blits them into its rect). The others share one cell per picture.
+            bool manyMaterials = matList.Count > 1;
+            var ownCell = Enumerable.Range(0, matList.Count).Select(i => flatSwatch[i] || (shaded != null && shaded[i]) || tintCells[i] || nationCells[i] ||
+                (manyMaterials && HasSurfaceMaps(cfg, matList[i]))).ToArray();
+            atlasRects = PackCells(packedAtlas, albs, albedoFiles, ownCell, tileSpans, cfg.atlasMaxDim > 0 ? cfg.atlasMaxDim : AtlasMaxDimDefault,   // cap packing at the final size (was 4096) — no need to pack huge then shrink
+                name, matList.Select(mm => mm != null ? mm.name : "?").ToArray());
             foreach (var a in albs) if (a != null) UnityEngine.Object.DestroyImmediate(a);   // E8: free the packed source albedos — Unity objects don't GC, so they leak (tens of MB) per bake until a domain reload
             FinishPackedAlbedo(packedAtlas, atlasRects, srcHasAlpha, cfg, shaded);
             if (srcHasAlpha) Debug.Log($"[Factory] {name}: source albedo carries transparency — atlas keeps alpha (cutout foliage etc.).");
@@ -3244,6 +3269,65 @@ public static class UniversalBaker
         int made = 0;
         for (int i = 0; i < apx.Length && i < inside.Length; i++) if (!inside[i] && apx[i].a < 255) { apx[i].a = 255; made++; }
         if (made > 0) Debug.Log($"[Factory] atlas gaps made opaque: {made:N0} texels ({100.0 * made / apx.Length:0.#}% of the atlas) - only the materials' own transparency is kept");
+    }
+
+    // ONE ATLAS CELL PER PICTURE (AtlasCellRules.SharedCells, 2026-12-18): packs the materials' cell images with one cell for
+    // every run of materials whose image is the same picture, and returns a rect per MATERIAL, as PackTextures does - the
+    // sharers hold the same rect - so every reader of the rects (the UV remap, the surface atlases, the flag cells) goes on
+    // unchanged. With nothing to share it is PackTextures over every image, as before.
+    // `files`: per material, the albedo file its image was decoded from; null (an imported texture, the grey tile, or no
+    // list at all) never shares. `ownCell`: per material, true keeps a cell of its own whatever its picture.
+    static Rect[] PackCells(Texture2D atlas, Texture2D[] albs, string[] files, bool[] ownCell, TileSpan[] spans, int maxDim, string name, string[] labels)
+    {
+        int n = albs.Length;
+        var candidate = new string[n];
+        for (int i = 0; i < n; i++)
+            if (files != null && i < files.Length && albs[i] != null && !(ownCell != null && i < ownCell.Length && ownCell[i])) candidate[i] = files[i];
+        int[] sameFile = AtlasCellRules.SameFileAs(candidate);
+        var keys = new string[n];
+        for (int i = 0; i < n; i++)
+        {
+            if (candidate[i] == null) continue;
+            var ts = spans != null && i < spans.Length ? spans[i] : null;
+            keys[i] = AtlasCellRules.CellShareKey(false, sameFile[i], albs[i].width, albs[i].height, ts != null ? ts.RU : 1, ts != null ? ts.RV : 1);
+        }
+        int[] owner = AtlasCellRules.SharedCells(keys);
+        string Label(int i) => labels != null && i < labels.Length ? labels[i] : "material " + i;
+        // The key says two images are one picture. A sample of their pixels has to agree: a step that changed one of
+        // them after it was decoded (none does today, outside the cells kept apart above) must not make it share.
+        for (int i = 0; i < n; i++)
+        {
+            if (owner[i] == i || SamePictureSampled(albs[i], albs[owner[i]])) continue;
+            Debug.LogWarning($"[Factory] {name} atlas cells: '{Label(i)}' and '{Label(owner[i])}' come from equal files, but their images differ. '{Label(i)}' keeps a cell of its own.");
+            owner[i] = i;
+        }
+        var cells = Enumerable.Range(0, n).Where(i => owner[i] == i).ToArray();
+        if (cells.Length == n) return atlas.PackTextures(albs, 2, maxDim);
+        var packed = atlas.PackTextures(cells.Select(i => albs[i]).ToArray(), 2, maxDim);
+        if (packed == null) return null;
+        var slot = new int[n];
+        for (int k = 0; k < cells.Length; k++) slot[cells[k]] = k;
+        var rects = new Rect[n];
+        for (int i = 0; i < n; i++) rects[i] = packed[slot[owner[i]]];
+        var shared = cells.Select(c => Enumerable.Range(0, n).Where(i => owner[i] == c).ToArray()).Where(g => g.Length > 1).ToArray();
+        Debug.Log($"[Factory] {name} one atlas cell per picture: {n} materials in {cells.Length} cell(s) - the same picture is packed once, " +
+                  $"so each picture gets more of the atlas ({string.Join("; ", shared.Select(g => string.Join(" = ", g.Select(Label))))})");
+        return rects;
+    }
+
+    // Do two cell images agree at a 16 x 16 grid of texels (and in size)? The check behind PackCells' file identity.
+    static bool SamePictureSampled(Texture2D a, Texture2D b)
+    {
+        if (a == null || b == null || a.width != b.width || a.height != b.height) return false;
+        const int Grid = 16;
+        for (int gy = 0; gy < Grid; gy++)
+            for (int gx = 0; gx < Grid; gx++)
+            {
+                int x = (int)((gx + 0.5) * a.width / Grid), y = (int)((gy + 0.5) * a.height / Grid);
+                Color32 ca = a.GetPixel(x, y), cb = b.GetPixel(x, y);
+                if (ca.r != cb.r || ca.g != cb.g || ca.b != cb.b || ca.a != cb.a) return false;
+            }
+        return true;
     }
 
     static void FinishPackedAlbedo(Texture2D atlas, Rect[] rects, bool srcHasAlpha, BakeConfig cfg, bool[] shaded)
@@ -3908,7 +3992,7 @@ public static class UniversalBaker
     }
 
     // MTL order determines atlas order. An empty list selects the single-texture fallback.
-    static List<KeyValuePair<string, Texture2D>> LoadOrderedAlbedos(string fsResDir, string name)
+    static List<KeyValuePair<string, Texture2D>> LoadOrderedAlbedos(string fsResDir, string name, List<string> files = null)
     {
         var list = new List<KeyValuePair<string, Texture2D>>();
         string mtl = Path.Combine(fsResDir, name + ".mtl");
@@ -3927,7 +4011,7 @@ public static class UniversalBaker
             else if (t.StartsWith("map_Kd ") && cur != null)
             {
                 string p = Path.Combine(fsResDir, t.Substring(7).Trim());
-                if (File.Exists(p)) list.Add(new KeyValuePair<string, Texture2D>(cur, LoadAlbedoFile(p, cur)));
+                if (File.Exists(p)) { list.Add(new KeyValuePair<string, Texture2D>(cur, LoadAlbedoFile(p, cur))); files?.Add(p); }
                 else Debug.LogWarning($"[Factory] MTL references missing albedo '{Path.GetFileName(p)}' — material '{cur}' dropped from the atlas order; every later material shifts one rect.");
                 cur = null;
             }
@@ -3993,7 +4077,13 @@ public static class UniversalBaker
     // so each part samples its own texture. The mesh is CLONED (we never mutate the imported asset) and re-assigned to the
     // renderer, so the skeleton bake (SetPrefab, run after this) reads the remapped UVs. Submesh->rect is matched by material
     // base-name, falling back to submesh index (submesh order == MTL order for a glbconv/rig_anim pair from the same GLB).
+    // (Without the albedos' files, every material keeps a cell of its own: the drills call this by name with six arguments.)
     static Texture2D BuildMultiAtlasAndRemap(GameObject fbxGo, List<KeyValuePair<string, Texture2D>> orderedAlb, string name, BakeConfig cfg, bool[] shaded, out List<Mesh> remappedPreviewMeshes)
+        => BuildSharedAtlasAndRemap(fbxGo, orderedAlb, null, name, cfg, shaded, out remappedPreviewMeshes);
+
+    // `albedoFiles`: beside orderedAlb, the file each albedo was decoded from - materials with equal files share one cell
+    // (PackCells), and each still maps its own UVs into it.
+    static Texture2D BuildSharedAtlasAndRemap(GameObject fbxGo, List<KeyValuePair<string, Texture2D>> orderedAlb, string[] albedoFiles, string name, BakeConfig cfg, bool[] shaded, out List<Mesh> remappedPreviewMeshes)
     {
         remappedPreviewMeshes = new List<Mesh>();
         var albs = orderedAlb.Select(kv => kv.Value).ToArray();
@@ -4049,7 +4139,10 @@ public static class UniversalBaker
         }
         foreach (string line in PointSwatches(albs, tileSpans, flatSwatch, orderedAlb.Select(kv => kv.Key).ToArray())) Debug.Log($"[Factory] {name} point-UV material {line}");
         foreach (string line in PreTileAlbedos(albs, tileSpans, flatSwatch, orderedAlb.Select(kv => kv.Key).ToArray())) Debug.Log($"[Factory] {name} tiled material {line}");
-        var rects = atlas.PackTextures(albs, 2, cfg.atlasMaxDim > 0 ? cfg.atlasMaxDim : AtlasMaxDimDefault);
+        // a flat swatch (pinned to its cell's centre) and a shaded image keep a cell of their own
+        var ownCell = albs.Select((a, i) => flatSwatch[i] || (shaded != null && i < shaded.Length && shaded[i])).ToArray();
+        var rects = PackCells(atlas, albs, albedoFiles, ownCell, tileSpans, cfg.atlasMaxDim > 0 ? cfg.atlasMaxDim : AtlasMaxDimDefault,
+            name, orderedAlb.Select(kv => kv.Key).ToArray());
         FinishPackedAlbedo(atlas, rects, srcHasAlpha, cfg, shaded);
         if (srcHasAlpha) Debug.Log($"[Factory] {name}: source albedo carries transparency — atlas keeps alpha (cutout foliage etc.).");
         Debug.Log($"[Factory] {name} ANIMATED MULTI-MATERIAL: {albs.Length} materials [{string.Join(", ", orderedAlb.Select(kv => kv.Key))}] -> packed atlas {atlas.width}x{atlas.height}");

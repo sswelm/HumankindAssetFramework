@@ -166,7 +166,7 @@ can do; it is not an ordered tutorial. Start with [Getting started](Getting-Star
   would otherwise flatten.
 - **Small shipped bundle.** Bake *inputs* (the source model + extracted OBJ/albedos) live in `Assets/FactorySource/`,
   which is **not** part of the shipped mod — so licensed source models are never redistributed. The baked atlas is capped
-  by a configurable **Atlas size** (256 / 512 / 1024 / 2048, default 512) and block-compressed (DXT1 opaque; DXT5 when
+  by a configurable **Atlas size** (256 / 512 / 1024 / 2048 / 4096, default 512) and block-compressed (DXT1 opaque; DXT5 when
   static multi-material source alpha must survive), so each shipped skin is
   ~0.1–2 MB (a big airship wants 1024; a small unit is fine at 512).
 

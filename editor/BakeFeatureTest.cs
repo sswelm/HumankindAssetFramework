@@ -236,6 +236,22 @@ public static class BakeFeatureTest
                 else { Skip(res, "materialMode=Multi packs BOTH materials", "baked atlas not CPU-readable"); skip++; }
             }
 
+            // ---- one atlas cell per picture (2026-12-18, the Galeoncete: 13 materials over three pictures, each picture
+            //      packed four or five times at an eighth of its size). Two materials whose albedo FILES hold the same
+            //      bytes share one cell: matB is given matA's picture, and under a 1024 cap the atlas is that one 512 px
+            //      picture - not the 1024 px sheet of a cell per material. The row above is the control: two
+            //      different pictures keep a cell each. ----
+            {
+                string twin = WriteCube(tmp, "cubetwin", true);
+                string twinDir = Path.GetDirectoryName(twin);
+                File.Copy(Path.Combine(twinDir, "cubetwinA_albedo.png"), Path.Combine(twinDir, "cubetwinB_albedo.png"), true);
+                var c = Cfg("twin", twin); c.materialMode = MaterialMode.Multi; c.atlasMaxDim = 1024;
+                var t = BakeAtlas(c, used);
+                Check(res, ref pass, ref fail, "two materials with the same picture share ONE atlas cell",
+                    t != null && t.width == 512 && t.height == 512,
+                    t == null ? "no atlas" : $"atlas {t.width}x{t.height} (512x512 = the one picture; wider = a cell per material)");
+            }
+
             // ---- flat-colour .tga swatches (0.5.2): glbconv writes untextured materials as 8x8 TGAs, which
             //      Texture2D.LoadImage cannot decode — before the shared decoder they baked as Unity's red
             //      placeholder (animated path) or the grey tile (static). Assert both swatch COLOURS actually
