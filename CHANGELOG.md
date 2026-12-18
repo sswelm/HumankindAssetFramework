@@ -10,8 +10,19 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **The map view per save: seen in the game, and a box to switch it off (2026-12-18, user: "it seems to work quite
+  well, make sure ... we can configure it somehow (turned off)").** The entry below was first seen working in the game
+  on this date, with the build of 2026-12-18 (`cfbbd9ca`). The switch was already there (`[Factory] PersistCameraView`),
+  but only as a line in the config file, which the game reads once at start. The in-game F8 window now has the box
+  **Open a loaded save on the map position and zoom it was saved at**: it works in the running game and is kept in
+  the config file. Switching off drops the sampled view, so a save right after switching back on keeps no view from
+  before. The drill gained 5 checks for this (42); with that one line removed, exactly the check
+  `switched off and on: a save before the next capture keeps no view from before the switch` failed. The box itself
+  has not been clicked in the game yet. [Camera-Persistence](docs/Camera-Persistence.md) has a section on turning it
+  off and a table for a load that opens on the capital anyway.
+
 - **A loaded game opens on the map position and zoom it was saved at (2026-12-17, user: "the viewer map position and zoom
-  level is something that gets reset after every load"; drilled, NOT yet seen in the game).** The game's save holds no
+  level is something that gets reset after every load"; drilled; seen in the game 2026-12-18).** The game's save holds no
   camera: `PresentationStartupController` sends it to the capital at every session start, a load included, once behind
   the loading screen and once as the game appears. HAF keeps the view of each save in
   `haf_state/camera/<save>.camera`, beside the unit headings, and asks for it right after each of those two moves.
@@ -21,7 +32,7 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   camera mover with a real `Camera`: without the hooks it opens on the capital; with them the camera came back to
   within 0.001 in the middle of the map, at both ends of the zoom, at the map's edge and after scrolling round the world,
   and was there before the loading screen went. The drill uses a flat map, synthetic zoom curves and input, and
-  stand-in save and load bodies that serialize real save descriptors. `tools/camera_view_game_drill.sh` runs 37 checks.
+  stand-in save and load bodies that serialize real save descriptors. `tools/camera_view_game_drill.sh` ran 37 checks then (42 since the switch box).
   See [Camera-Persistence](docs/Camera-Persistence.md).
 
 - **Nation flags seen in the game, and the first one flew mirrored; WebP pictures (2026-12-16, user).** The Soviet flag on

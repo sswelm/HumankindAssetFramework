@@ -841,6 +841,13 @@ namespace HumankindAssetFramework
                 if (GUILayout.Button("Play Event", GUILayout.Width(90))) UniversalInject.PlayEventByName(previewEvent);
                 if (GUILayout.Button("Stop", GUILayout.Width(50))) UniversalInject.StopEventAudition();   // cut a looping "_Start" audition
             }
+            // MAP VIEW PER SAVE (docs/Camera-Persistence.md): the [Factory] PersistCameraView switch, here so it can be
+            // turned off without editing the config file and restarting the game.
+            {
+                bool cv = PersistCameraView.Value;
+                bool ncv = GUILayout.Toggle(cv, " Open a loaded save on the map position and zoom it was saved at (off: on your capital)");
+                if (ncv != cv) CameraPersist.SetEnabled(ncv);
+            }
             GUILayout.Space(4);
             // Unit resize / era ageing (live): the global era drives the Global Era Lab grid, so seeing both the era
             // and each ruled unit's composed size here is what makes an authoring pass verifiable without the log.

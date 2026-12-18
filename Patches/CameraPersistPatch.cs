@@ -216,6 +216,18 @@ namespace HumankindAssetFramework
             if (CameraView.TryFromCamera(t.position, t.forward, zoom, out var view)) lock (session) session.Live = view;
         }
 
+        // The F8 window's box (main thread). The switch is read at every save, load and start, so it works in a running
+        // game. Sampling stops with it: the sampled view is dropped, or a save in the frames after switching back on
+        // would keep the view from before it went off.
+        internal static void SetEnabled(bool on)
+        {
+            if (Plugin.PersistCameraView.Value == on) return;
+            Plugin.PersistCameraView.Value = on;   // BepInEx writes the config file
+            var session = running;
+            if (!on && session != null) lock (session) session.Live = null;
+            Plugin.Log.LogInfo(on ? "[Camera] map view per save: switched on" : "[Camera] map view per save: switched off — loads open on the capital, as in the game itself");
+        }
+
         static object CurrentSandbox()
         {
             var manager = GameBinding.SandboxManager;

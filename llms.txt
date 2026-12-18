@@ -75,7 +75,7 @@ so an agent can crawl the whole doc set from here with no authentication. The hu
 - [docs/Unit-Combat-Behavior.md](docs/Unit-Combat-Behavior.md): how the game drives combat animation and how HAF hooks it.
 - [docs/Firing-On-Attack.md](docs/Firing-On-Attack.md): the one-shot fire trigger via Humankind's SimulationEvent bus.
 - [docs/Facing-Persistence.md](docs/Facing-Persistence.md): how unit facing survives save/load.
-- [docs/Camera-Persistence.md](docs/Camera-Persistence.md): how a loaded game opens on the map position and zoom it was saved at.
+- [docs/Camera-Persistence.md](docs/Camera-Persistence.md): how a loaded game opens on the map position and zoom it was saved at, and how to switch that off (F8 box or `[Factory] PersistCameraView`).
 - [docs/Vertex-Budget.md](docs/Vertex-Budget.md): the shared GPU mesh-buffer ceiling and how to budget by model type.
 - [docs/Capabilities.md](docs/Capabilities.md): the full capability list and known limitations, in reference form.
 - [docs/Animation-Pitfalls.md](docs/Animation-Pitfalls.md): hard-won post-mortems — what broke, why, and the fix.

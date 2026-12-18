@@ -191,6 +191,15 @@ public static class CameraViewGameDrill {
     End(); Load("mid map"); Begin(); Start(); Check("and the save still opens on its view afterwards",!AtCapital()&&Near(new Vector3(700,0,500),Centre(),.1f),S(Centre()));
     End(); log.Clear(); File.WriteAllText(CameraPersist.FileFor("mid map"),"rubbish"); Load("mid map"); Begin(); Start(); Check("an unreadable file: the capital, and one warning",AtCapital()&&log.FindAll(l=>l.StartsWith("Warning")).Count==1,string.Join(" | ",log.ToArray()));
     End(); Plugin.PersistCameraView.Value=false; Load("closest"); Begin(); Start(); Check("switched off: the capital",AtCapital(),S(Centre())); var before=Directory.GetFiles(cfg+"/haf_state/camera").Length; Look(new Vector3(700,0,500),.4f); Ticks(); Save("off"); Check("switched off: no file written",Directory.GetFiles(cfg+"/haf_state/camera").Length==before); Plugin.PersistCameraView.Value=true;
+    // The F8 box, in the running game. This game was loaded and started with the switch off; it is on again since the line above.
+    Look(new Vector3(900,0,550),.4f); Ticks(); Save("back on"); End(); Load("back on"); Begin(); Start();
+    Check("switched on in a game that was loaded with it off: the next save keeps its view",Near(new Vector3(900,0,550),Centre(),.1f),S(Centre()));
+    Look(new Vector3(650,0,450),.35f); Ticks(); CameraPersist.SetEnabled(false); Look(new Vector3(1200,0,700),.35f); CameraPersist.SetEnabled(true); Save("off and on");
+    Check("switched off and on: a save before the next capture keeps no view from before the switch",!File.Exists(CameraPersist.FileFor("off and on")));
+    Ticks(); Save("off and on"); End(); Load("off and on"); Begin(); Start();
+    Check("and after the next capture: the view of now",Near(new Vector3(1200,0,700),Centre(),.1f),S(Centre()));
+    CameraPersist.SetEnabled(false); End(); Load("back on"); Begin(); Start(); Check("switched off in the running game: the next load opens on the capital",AtCapital(),S(Centre()));
+    Check("the box writes the config file",File.ReadAllText(cfg+"/drill.cfg").Contains("PersistCameraView = false"));
     Check("no error logged",log.FindAll(l=>l.StartsWith("Error")).Count==0,string.Join(" | ",log.FindAll(l=>l.StartsWith("Error")).ToArray()));
     o.WriteLine("a view file: "+File.ReadAllText(CameraPersist.FileFor("farthest")).Trim()); o.WriteLine("TOTAL checks "+checks+" failed "+fails); o.Close(); return fails==0?0:1;
   }

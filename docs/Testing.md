@@ -81,8 +81,9 @@ the replacement's behavior; the original native game crash was not reproduced by
 **Map view persistence (2026-12-17):** `CameraViewTests` holds the geometry (against the game's focus formula, copied
 into the test) and the side-file's format. `bash tools/camera_view_game_drill.sh` runs the hooks in a temporary Unity
 project on the installed game's startup controller, camera controller, camera mover and descriptor serializer, with a
-real `Camera` (37 checks, about half a minute, outside the push gate). The control opens on the capital. The drill covers
-same-second overwrites, failed saves, and transitions between sandboxes in the same campaign. It uses a flat map,
+real `Camera` (42 checks, about half a minute, outside the push gate). The control opens on the capital. The drill covers
+same-second overwrites, failed saves, transitions between sandboxes in the same campaign, and the switch being turned
+off and on in a running game (`CameraPersist.SetEnabled`, what the F8 box calls; the box itself is not clicked). It uses a flat map,
 synthetic zoom curves and input, and stand-ins for the bodies of `Sandbox.Save` and `Sandbox.Load`.
 
 **Technologies that require all prerequisites (2026-11-20):** `TechRequireAllRulesTests` (26 cases) holds the pure

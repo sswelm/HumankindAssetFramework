@@ -3,7 +3,8 @@
 A loaded game opens on the map position and zoom it was saved at. Without HAF every load opens on your capital:
 Humankind's save holds no camera.
 
-**Status (2026-12-17):** drilled on the game's own camera code in Unity, not yet seen in the game itself.
+**Status:** seen working in the game on 2026-12-18 (user: "it seems to work quite well"), single player. It is on by
+default; [Turning it off](#turning-it-off) has the two ways to switch it off.
 
 ## What you get
 
@@ -33,9 +34,55 @@ Sidecars written by the earlier preview used a timestamp with one-second precisi
 with the current format.
 The game's save is never touched. A save copied to another PC takes its view along only if this file is copied too.
 
-## Config
+## Turning it off
 
-`Factory / PersistCameraView` (BepInEx config), default **on**. Off: no view is written and none is restored.
+The feature is one switch, **on** by default. There are two ways to set it, and both set the same value.
+
+**In the game.** Press **F8** in a loaded game and clear the box **Open a loaded save on the map position and zoom it
+was saved at**. It works at once, without a restart, and the choice is written to the config file, so it is still
+off the next time you start the game. Tick the box to switch it back on.
+
+**In the config file.** With the game closed, open
+
+```
+<Humankind>\BepInEx\config\community.humankind.haf.cfg
+```
+
+and under `[Factory]` set
+
+```
+PersistCameraView = false
+```
+
+The game reads this file when it starts, so an edit made while the game runs does nothing until the next start. The
+plugin writes the file the first time the game runs with it; if the line is missing, start the game once.
+
+**What off means.**
+
+- Every load opens on your capital, as in the game without HAF.
+- Saves keep no view: nothing is written to `haf_state/camera`.
+- The files that are already there are left alone. They are not deleted and not used.
+- It changes nothing else. Unit headings have their own switch
+  ([Facing-Persistence](Facing-Persistence.md), `PersistUnitFacing`).
+
+**Switching it back on.** A save made while it was on opens on its view again. A save made, or overwritten, while it
+was off opens on the capital: it has no view, and the older file beside it belongs to the save it replaced. Save
+once more and that save has a view again.
+
+## If a load opens on the capital anyway
+
+| What you see | Why |
+|---|---|
+| A save from before this feature, or made without HAF | It has no view yet. Save again. |
+| A save made or overwritten while the switch was off | The same: no view was written for it. |
+| A new game | A new game has no saved view. |
+| A save copied from another PC | The `.camera` file was not copied with it. |
+| The camera opens on your view and then moves | A narrative event's window, or a cinematic that was not finished, moved it ([Limits](#limits)). |
+
+To see what HAF decided, set `VerboseLog = true` under `[General]` in the same config file and search
+`BepInEx\LogOutput.log` for `[Camera]`. Each save writes `saved the map view`, and each load writes one of
+`restored the saved map view`, `no saved map view for ...` or `belongs to a different save`. Switching the box in the
+F8 window always writes a `[Camera] map view per save: switched on` or `switched off` line.
 
 ## How
 
@@ -57,6 +104,10 @@ The game's save is never touched. A save copied to another PC takes its view alo
   replaces the sidecar after the game's save call completes.
 - **Session ownership.** A reload creates its own sandbox, even within the same campaign. Each sandbox owns its
   captured and pending views, so an abandoned load or the previous presentation can't supply the next session's view.
+- **The switch.** `Plugin.PersistCameraView` is read at every save, load and session start, and it gates the capture
+  poll, so `CameraPersist.SetEnabled` (the F8 box) works in a running game. Switching off drops the sampled view:
+  sampling stops with the switch, and a save in the frames after switching back on would otherwise keep the view from
+  before it went off.
 
 `bash tools/camera_view_game_drill.sh` runs all of this in Unity against the installed game's own assemblies
 ([Testing](Testing.md)).
