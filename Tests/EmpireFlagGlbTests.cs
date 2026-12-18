@@ -346,8 +346,8 @@ namespace HumankindAssetFramework.Tests
             string script = File.ReadAllText(Path.Combine(dir.FullName, "editor", "Tools~", "vehicle_rig.py"));
             Assert.Contains("if any(g.name.startswith(\"Oar_\") or g.name in (\"Sail\", \"Flag\", \"Banner\") for g in _fo.vertex_groups)", script);
             // (the doubling asks one rule since 2026-12-18, _role_doubled: a banner's mesh is canvas there whatever the Sail and Rudder boxes say)
-            Assert.Contains("return ((((sail or name in (\"Mesh_Flag\", \"Mesh_Banner\")) and \"Sail\" in groups) or \"Flag\" in groups or \"Banner\" in groups", script);
-            Assert.Contains("if _role_doubled(o.name, _dgroups(o), sail_double, rudder_double)])", script);
+            Assert.Contains("o.name in _flag_meshes)", script);
+            Assert.Contains("if _mesh_role_doubled(o, sail_double, rudder_double)])", script);
             string animated = File.ReadAllText(Path.Combine(dir.FullName, "editor", "EmpireFlagBake.cs"));
             Assert.Contains("if (!flags && !HasBannerBone(root)) return null;", animated);
             Assert.Contains("EmpireFlagMask.IsTintBone(bones[i].name, flags)", animated);

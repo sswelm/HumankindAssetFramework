@@ -10,13 +10,11 @@ public static partial class BlenderVehicleRig
 {
     static bool OarMesh(BlenderRigAnim.SceneObject o) => o.Mesh.Groups.Any(g => g.StartsWith("Oar_", StringComparison.Ordinal));
     static bool CanvasMesh(BlenderRigAnim.SceneObject o) => o.Mesh.Groups.Any(g => g == "Sail" || g == "Flag" || g == "Banner");
-    // The script's _role_doubled: does a joined mesh get the every-face doubling of its ROLE? The canvas of a role whose doubling
-    // is on (Sail - `sail` -, Flag and Banner always) or a rudder (`rudder`); never the rigging on the Sail bone. Both true is the
-    // rule every recipe before 2026-12-18 ran (the tags saildouble=off / rudderdouble=off switch one off).
-    static bool RoleDoubled(BlenderRigAnim.SceneObject o, bool sail, bool rudder)
-        => (((sail || o.Name == "Mesh_Flag" || o.Name == "Mesh_Banner") && o.Mesh.Groups.Any(g => g == "Sail"))   // the Flag and Banner bones' meshes have no box, whatever groups a part listed twice brought
-            || o.Mesh.Groups.Any(g => g == "Flag" || g == "Banner") || (rudder && o.Name.StartsWith("Mesh___rud__", StringComparison.Ordinal)))
-           && !o.Name.StartsWith("Mesh___rigsail__", StringComparison.Ordinal);
+    // The join key identifies flags and banners even when a part also marked Sail only has fold-band groups.
+    static bool RoleDoubled(BlenderRigAnim.SceneObject o, bool sail, bool rudder, bool flagMesh)
+        => !o.Name.StartsWith("Mesh___rigsail__", StringComparison.Ordinal)
+            && (flagMesh || o.Mesh.Groups.Any(g => g == "Flag" || g == "Banner" || (sail && g == "Sail"))
+                || (rudder && o.Name.StartsWith("Mesh___rud__", StringComparison.Ordinal)));
 
     // BM_mesh_normals_update: disk edges then radial loops, angle-weighted face normals; loose/zero
     // normals fall back to the vertex coordinate. This differs from Mesh's vertex-normal accumulation.
@@ -672,7 +670,7 @@ public static partial class BlenderVehicleRig
             // NOT PROVEN ON POLYGONS, kept from the review of PR 290: a tread part that is also marked Flip or a rudder/canvas (its own
             // shell outside Double-sided) - no fixture holds either against Blender, so each is left by name
             bool windingFlip = meshes.Any(o => Poly(o) && o.Name.StartsWith("Mesh___flip__", StringComparison.Ordinal));
-            bool partShell = !a.DoubleSided && meshes.Any(o => Poly(o) && RoleDoubled(o, a.SailDouble, a.RudderDouble));
+            bool partShell = !a.DoubleSided && meshes.Any(o => Poly(o) && RoleDoubled(o, a.SailDouble, a.RudderDouble, st.FlagMeshes.Contains(o.Name)));
             string pass = windingFlip ? "the winding flip" : partShell ? "the double-sided shell" : null;
             if (pass != null) { s.Fallback = "stage 5: " + pass + " of a mesh of polygons (a subdivided tread, or a direct FBX import's part) is not modelled yet"; return null; }
         }
@@ -696,14 +694,14 @@ public static partial class BlenderVehicleRig
         var twoTargets = meshes.Where(o => o.Name.StartsWith("Mesh___two__", StringComparison.Ordinal)).ToList();
         if (twoTargets.Count > 0) TwoSidedPass(s, twoTargets, meshes, checkpoint);
         // a canvas or a rudder whose role's doubling is switched off (2026-12-18): its role would double it, the tags say no - left by BOTH paths
-        var single = new HashSet<string>(meshes.Where(o => RoleDoubled(o, true, true) && !RoleDoubled(o, a.SailDouble, a.RudderDouble)).Select(o => o.Name), StringComparer.Ordinal);
+        var single = new HashSet<string>(meshes.Where(o => RoleDoubled(o, true, true, st.FlagMeshes.Contains(o.Name)) && !RoleDoubled(o, a.SailDouble, a.RudderDouble, st.FlagMeshes.Contains(o.Name))).Select(o => o.Name), StringComparer.Ordinal);
         if (single.Count > 0)
         {
-            s.Logs5.Add("VEHICLE not doubled: " + single.Count + " mesh(es) left as authored - the role's doubling is switched off (" + string.Join(", ", new[] { a.SailDouble ? null : "saildouble=off", a.RudderDouble ? null : "rudderdouble=off" }.Where(t => t != null)) + ")");
+            s.Logs5.Add("VEHICLE not doubled: " + single.Count + " mesh(es) skipped - the role's doubling is switched off (" + string.Join(", ", new[] { a.SailDouble ? null : "saildouble=off", a.RudderDouble ? null : "rudderdouble=off" }.Where(t => t != null)) + ")");
             Note(s, "a role's doubling switched off (saildouble=off / rudderdouble=off)");
         }
         var targets = a.DoubleSided ? meshes.Where(o => !OarMesh(o) && !o.Name.StartsWith("Mesh___keep__", StringComparison.Ordinal) && !o.Name.StartsWith("Mesh___two__", StringComparison.Ordinal) && !single.Contains(o.Name)).ToList()
-            : meshes.Where(o => RoleDoubled(o, a.SailDouble, a.RudderDouble)).ToList();
+            : meshes.Where(o => RoleDoubled(o, a.SailDouble, a.RudderDouble, st.FlagMeshes.Contains(o.Name))).ToList();
         if (targets.Count > 0)
         {
             // Bound boxes come from the evaluated modifier state, not necessarily the original's final pose.

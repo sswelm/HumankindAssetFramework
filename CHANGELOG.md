@@ -51,7 +51,7 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   already double sided so there should be an ability to untick the double sided checkbox so it won't get an extra layer
   wasting quads and vertices"; drilled, NOT yet seen in the game).** The Sail and the Rudder role double every face at
   Generate, and their reduce rows showed the box ticked and greyed. It is a live box now: ticked is the doubling every
-  recipe had, unticked ships the role's parts as the source has them, under the Double-sided switch too. The Sail bone,
+  recipe had, and unticked skips the role's extra layer even with the global Double-sided switch on. The Sail bone,
   the `Furl` clip, the fold and a rudder's own mesh stay; flags, banners and the rigging on the Sail bone are as before.
   Recipe keys `sailSingleSided` / `rudderSingleSided` (absent = doubled, so no saved recipe changes), tagged arguments
   `saildouble=off` / `rudderdouble=off`, in `vehicle_rig.py` and the C# stages alike (one rule, `_role_doubled` /
@@ -67,7 +67,7 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   **From the review (same day):** a back side lying exactly on its front is merged away by a reduce dial's weld -
   the role's doubling had always hidden that, and unticked the part would ship one-sided while the log said "as
   authored". The Sail and Rudder tiers now print a `VEHICLE *** WARNING` naming the part when that happens with the
-  box unticked (nine two-sided cloth fixtures, equal on both backends); the quickstart tells the three kinds of
+  box unticked. The warning tracks the coincident faces themselves through the weld, including when a separate sliver disappears; the quickstart tells the three kinds of
   "two-sided" source apart. Neither of the two measured ships has such faces. Verify now projects the roles' back
   faces with the Double-sided switch off as well, and a polygon rudder with its box unticked stays in C# (the
   second reviewer's commits).

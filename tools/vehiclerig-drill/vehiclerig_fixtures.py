@@ -1900,7 +1900,7 @@ def main(out):
     # `shared`: the back on the front's own vertices (the import keeps one face of two on the same vertices: nothing for a weld to
     # lose, no line); `gap`: the back 0.05 behind the front (never welded: both sides ship); `material`: the back on its own vertices
     # at the front's positions but on ANOTHER material (the tier welds within a material: faces in one place, none removed, no line).
-    def twin_cloth(key, back, role=14, **fields):
+    def twin_cloth(key, back, role=14, sliver=False, **fields):
         r = Rig(); ma = r.material("Canvas", (.8, .8, .7)); n = 7; pos = []; idx = []
         for j in range(n):
             for i in range(n):
@@ -1923,7 +1923,11 @@ def main(out):
         if back == "material":
             lining = r.material("Lining", (.3, .3, .5)); bidx = []
             for a, b, c in tris: bidx += [a, c, b]
-            cloth = raw_mesh(r, "Cloth", ma, pos, idx)
+            front_pos = pos
+            if sliver:
+                front_pos = pos + [(2, 1, 0), (2.000001, 1, 0), (2, 2, 0)]
+                idx += [front, front + 1, front + 2]
+            cloth = raw_mesh(r, "Cloth", ma, front_pos, idx)
             r.meshes[cloth]["primitives"].append({"attributes": {"POSITION": r.b.accessor(pos, "f", "VEC3")}, "indices": r.b.accessor(bidx, "H", "SCALAR", minmax=False), "material": lining})
         else:
             cloth = raw_mesh(r, "Cloth", ma, pos, idx)
@@ -1945,12 +1949,14 @@ def main(out):
     twin_cloth("fx_f_twin_gap_single", "gap", sailReducePct=30.0, sailSingleSided=True)         # two skins a gap apart: both ship reduced, no line
     twin_cloth("fx_f_twin_material_single", "material", sailReducePct=30.0, sailSingleSided=True)   # the back on another material: in one place, not welded, no line
     twin_cloth("fx_f_twin_material_single_add", "material", sailReducePct=-50.0, sailSingleSided=True)   # ... but the ADD pass welds every vertex: the WARNING
-    # fx_f_sail_flag_single (the review, 2026-12-18): the canvas listed as sail AND flag, the only flag, under the fold. It rides the
-    # Flag bone (Mesh_Flag) with the sail's band groups and no "Flag" group. Flags have no box: doubled with the Sail box unticked.
+    twin_cloth("fx_f_twin_material_sliver", "material", sliver=True, sailReducePct=30.0, sailSingleSided=True)
+    # The flag is also listed as a sail and sits entirely below the first fold cut. It keeps only SailF3 weights.
     r = Rig(); ma = r.material("Paint", (.5, .4, .3))
     r.node("Hull",mesh=r.mesh("Hull",material=ma),translation=[-2,0,-1],scale=[4,1,2])
-    r.node("Canvas",mesh=r.mesh("Canvas",material=ma),translation=[0,3,0],scale=[.05,1,1])
-    recipe(out,"fx_f_sail_flag_single",r.write(models,"fx_f_sail_flag_single"),[("Hull",0,{}),("Canvas",14,{}),("Canvas",17,{})],sailFoldIdle=True,sailSingleSided=True)
+    r.node("Canvas",mesh=r.mesh("Canvas",material=ma),translation=[0,5,0],scale=[.05,1,1])
+    r.node("Pennant",mesh=r.mesh("Pennant",material=ma),translation=[0,2,0],scale=[.05,.2,.3])
+    recipe(out,"fx_f_sail_flag_single",r.write(models,"fx_f_sail_flag_single"),
+           [("Hull",0,{}),("Canvas",14,{}),("Pennant",14,{}),("Pennant",17,{})],sailFoldIdle=True,sailSingleSided=True)
     r = Rig(); ma = r.material("Paint", (.5,.4,.3))
     r.node("Hull",mesh=r.mesh("Hull",material=ma),translation=[-5,0,-1],scale=[10,1,2])
     r.node("Rudder",mesh=r.mesh("Rudder",material=ma),translation=[0,0,3],scale=[.1,1,.1])

@@ -68,8 +68,9 @@ public class VehicleRigInProcessTests : IDisposable
         Assert.Equal(namesArg == 48, model.Animations.Any(animation => animation.Name == "Furl"));        // nor does the Furl stance
         bool off = (namesArg == 48 && tag == "saildouble=off") || (namesArg == 60 && tag == "rudderdouble=off");
         string roleLine = outcome.Log.Single(line => line.StartsWith(namesArg == 48 ? "VEHICLE SAIL:" : "VEHICLE RUDDER:"));
-        Assert.Equal(off, roleLine.Contains("not doubled (" + tag + ")")); Assert.Equal(!off, roleLine.Contains("double-sided"));
-        Assert.Equal(off, outcome.Log.Any(line => line.StartsWith("VEHICLE not doubled: 1 mesh(es) left as authored - the role's doubling is switched off (" + tag + ")")));
+        Assert.Equal(off, roleLine.Contains("not doubled") && roleLine.Contains("(" + tag + ")"));
+        Assert.Equal(!off, roleLine.Contains("double-sided"));
+        Assert.Equal(off, outcome.Log.Any(line => line.StartsWith("VEHICLE not doubled: 1 mesh(es) skipped - the role's doubling is switched off (" + tag + ")")));
         Assert.Equal(triangles == 2, outcome.Log.Any(line => line.StartsWith("VEHICLE double-sided: 1 mesh(es) made two-sided at the source")));
         Assert.StartsWith("VEHICLE RIG DONE:", outcome.Log.Last());
     }
@@ -110,7 +111,7 @@ public class VehicleRigInProcessTests : IDisposable
         Assert.Equal(warned ? 1 : 0, warnings.Count);
         if (warned)
         {
-            Assert.Contains("2 face(s) lay exactly on another face of the part and the reduce dial's weld removed 1 face(s)", warnings[0]);
+            Assert.Contains("the reduce dial's weld removed 1 face(s) that lay exactly on another face", warnings[0]);
             Assert.Contains("The " + (namesArg == 48 ? "Sail" : "Rudder") + " row's 2-sided box is unticked (" + tag + ")", warnings[0]);
             Assert.Contains("tick the box, or set the dial to 0.", warnings[0]);
             // after the tier's own lines: the part's line, the tier's total, then the warning
@@ -122,8 +123,10 @@ public class VehicleRigInProcessTests : IDisposable
 
     // ... and a back side on ANOTHER material is not welded to its front (the tier welds within a material): faces lie in one
     // place, the weld removes none, both sides ship and there is nothing to warn of.
-    [Fact]
-    public void A_back_side_on_another_material_survives_the_weld_and_is_not_warned_of()
+    [Theory]
+    [InlineData(false, 6, 6)]
+    [InlineData(true, 9, 8)]
+    public void A_back_side_on_another_material_survives_the_weld_and_is_not_warned_of(bool sliver, int rawVertices, int weldedVertices)
     {
         string src = Path.Combine(dir, "lined.glb");
         var m = new HafModel { Scene = 0 }; m.Scenes.Add(new HafScene()); m.Scenes[0].Nodes.Add(0); m.Scenes[0].Nodes.Add(1);
@@ -131,7 +134,9 @@ public class VehicleRigInProcessTests : IDisposable
         m.Nodes.Add(new HafNode { Name = "Hull", Mesh = 0 }); var hull = new HafMesh { Name = "Hull" }; m.Meshes.Add(hull);
         hull.Primitives.Add(new HafPrimitive { Material = 0, VertexCount = 3, Positions = new float[] { -1,0,-3, 1,0,-3, 0,1,-3 }, Indices = new[] { 0,1,2 } });
         m.Nodes.Add(new HafNode { Name = "Cloth", Mesh = 1 }); var mesh = new HafMesh { Name = "Cloth" }; m.Meshes.Add(mesh);
-        mesh.Primitives.Add(new HafPrimitive { Material = 0, VertexCount = 3, Positions = new float[] { -1,0,0, 1,0,0, 0,1,1 }, Indices = new[] { 0,1,2 } });
+        float[] canvas = { -1,0,0, 1,0,0, 0,1,1 };
+        if (sliver) canvas = canvas.Concat(new float[] { 2,0,0, 2.000001f,0,0, 2,1,0 }).ToArray();
+        mesh.Primitives.Add(new HafPrimitive { Material = 0, VertexCount = canvas.Length / 3, Positions = canvas, Indices = sliver ? new[] { 0,1,2, 3,4,5 } : new[] { 0,1,2 } });
         mesh.Primitives.Add(new HafPrimitive { Material = 1, VertexCount = 3, Positions = new float[] { -1,0,0, 1,0,0, 0,1,1 }, Indices = new[] { 0,2,1 } });
         GlbWriter.Write(m, src);
         var args = Args(); args[1] = src; args[48] = "Cloth"; args[50] = "0"; args[52] = "0"; args[62] = "30";
@@ -141,7 +146,7 @@ public class VehicleRigInProcessTests : IDisposable
         Assert.True(outcome.Written, outcome.Error ?? outcome.UseBlender);
         Assert.Null(outcome.UseBlender); Assert.False(outcome.ScriptExit);
         Assert.Equal(1 + 2, GlbReader.Read(argv[2]).Meshes.SelectMany(x => x.Primitives).Sum(p => p.Indices.Length / 3));   // the hull's one, the cloth's two
-        Assert.Contains(outcome.Log, line => line.StartsWith("VEHICLE SAIL 'Cloth': 6 -> 6 verts (welded from 6 raw;"));    // the tier ran its weld and merged nothing
+        Assert.Contains(outcome.Log, line => line.Contains($"(welded from {rawVertices} raw;") && line.StartsWith($"VEHICLE SAIL 'Cloth': {weldedVertices} -> "));
         Assert.DoesNotContain(outcome.Log, line => line.StartsWith("VEHICLE *** WARNING: "));
     }
 

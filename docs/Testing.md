@@ -4003,27 +4003,18 @@ and the old-script refusal accepting one tag or never firing.
 **A back side on its front's own positions under the unticked box (2026-12-18, the review of PR #387).** A reviewer's
 probe on the C# backend: a cloth of 72 triangles a side whose back lies exactly on its front ships 144 triangles
 unticked at dial 0, and 70 at a dial of 1 % - the weld tier's weld merges the two sides and one of two faces on the
-same vertices is dropped; ticked, the doubling had always given the back again. The Sail and Rudder tiers now count,
-while their role's doubling is off, the faces lying exactly on another before the weld and the faces the weld removes,
-and print a `VEHICLE *** WARNING` after the tier's own lines when both are above zero (script `_twin_face_count`,
-`_weld_lost`; C# `TwinFaceCount`). Nine fixtures on one cloth, `fx_f_twin_*`: the weld (warned: 144 faces in one place,
-72 removed), the ADD pass (warned), the dial at 0 (both sides ship), the box ticked (no line), a rudder (warned), the
-back on the front's own vertices (the import keeps one face of two: one-sided, **no line** - a limit, named in the
-quickstart), the back 0.05 behind (both sides ship reduced) and the back on another material at the front's
-positions - at a positive dial (the tier welds within a material: faces in one place, none removed, no line) and under
-the ADD pass (which welds every vertex: warned; a second reviewer caught my comment claiming a back side on another
-material is never welded). The drill requires all nine equal through the export and exactly four warnings on each side.
-`fx_f_sail_flag_single` is that reviewer's hand-listed case: a part listed as sail AND flag under the fold rides the Flag
-bone with the sail's band groups and no "Flag" group, and `saildouble=off` left it undoubled although flags have no box;
-the rule now keeps the Flag and Banner bones' meshes doubled whatever the Sail switch says. `TwinFaceTests` in `Tests/test_vehicle_rig_math.py` holds the count on hand
-shapes (either winding, a neighbour sharing an edge, a hair apart, 0 and -0); `Tests/VehicleRigInProcessTests.cs`
-generates a triangle with its back on its own vertices under seven settings and reads the written triangles (2 at dial
-0, 1 once a dial welds unticked, 2 ticked) and the warning's place and words, and a cloth lined on another material
-(both sides written, no warning). The user's galleon, rebuilt with the
+same vertices is dropped; ticked, the doubling gives the back again. With the box unticked, the Sail and Rudder tiers
+track faces with identical corner positions across the weld. Generate warns after the tier summary when the weld removes
+one of those faces. The ten `fx_f_twin_*` fixtures cover positive and negative dials, dial 0, the ticked box, a rudder,
+shared vertices, separate skins and different materials. The material-and-sliver fixture checks that the positive dial
+can collapse a nearby sliver without warning about the intact two-sided cloth. The drill requires byte-identical exports
+and four warnings on each backend. `fx_f_sail_flag_single` checks that a flag also listed as a sail still doubles, even
+when its vertices all use a lower Sail fold band. The join key identifies flags and banners independently of those weights.
+`Tests/VehicleRigInProcessTests.cs` checks the warning and exported triangle counts for both dial directions, including
+the different-material case with and without a collapsing sliver. The user's galleon, rebuilt with the
 change, prints no warning and exports the same counts. The same round added, in batch Unity (`RoleDoubling`): a lone
 rudder shuts the gate with its box unticked and opens it ticked (two fixtures under `recipes_gate`, no stage job), and an
-out-of-date project script is refused while a box is unticked, not asked about with both ticked, and the package's own
-accepted. The second reviewer ran 129 jobs of their own on both backends at the PR's reviewed head (tags with
+project script needs the doubling tags for an unticked role and the weld warning when that role has an active dial. The second reviewer ran 129 jobs of their own on both backends at the PR's reviewed head (tags with
 negative and positive dials, the fold with Double-sided and the inside-out fix, a rudder or sail also Preserve, Two-sided
 or Flip, a second merged model, polygon tread parts, direct FBX quads, tag spellings, the fast path, and the branch
 script against master's with no tag): 123 equal in bytes and lines, 5 the C#'s named fallback, 1 a C# exception on an

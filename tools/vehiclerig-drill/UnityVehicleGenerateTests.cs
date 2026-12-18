@@ -371,8 +371,8 @@ public static class UnityVehicleGenerateTests
         string on=Path.Combine(fixtures,"recipes","fx_f_both_single.json"),off=Path.Combine(fixtures,"recipes","fx_f_roles.json");
         bool a=VehicleLabWindow.GenerateHeadless(on,"Logs/role_doubling/on","csharp",out string la,out string sa,out _,out string ra,out string fa);
         Check("role doubling: both boxes unticked generates the canvas and the rudder as authored",a&&ra=="csharp"
-            &&la.Contains("VEHICLE not doubled: 2 mesh(es) left as authored - the role's doubling is switched off (saildouble=off, rudderdouble=off)")
-            &&la.Contains("(as authored, not doubled (saildouble=off) at export;")&&la.Contains("as authored at export, not doubled (rudderdouble=off)")
+            &&la.Contains("VEHICLE not doubled: 2 mesh(es) skipped - the role's doubling is switched off (saildouble=off, rudderdouble=off)")
+            &&la.Contains("(not doubled (saildouble=off) at export;")&&la.Contains("not doubled at export (rudderdouble=off)")
             &&la.Contains("VEHICLE double-sided: 1 mesh(es) made two-sided at the source"),sa+" | route "+ra+" "+fa);   // the banner alone: flags have no box
         bool b=VehicleLabWindow.GenerateHeadless(off,"Logs/role_doubling/off","csharp",out string lb,out string sb,out _,out string rb,out string fb);
         Check("role doubling: a recipe without the keys doubles both roles",b&&rb=="csharp"&&!lb.Contains("VEHICLE not doubled")
@@ -391,7 +391,7 @@ public static class UnityVehicleGenerateTests
             Check("role doubling: the unticked boxes save",json.Contains("\"sailSingleSided\":true")&&json.Contains("\"rudderSingleSided\":true"),"recipe state");
             string saved=Path.Combine(fixtures,"role_doubling_saved.json");File.WriteAllText(saved,json);
             verify=null;try{Method("VerifySelection").Invoke(w,null);}catch(Exception e){Row("NOTE role doubling: Verify's report window did not open in batch mode ("+(e.InnerException??e).GetType().Name+"); its log line is read instead");}
-            Check("role doubling: Verify says the unticked roles ship as authored",
+            Check("role doubling: Verify says the unticked roles skip doubling",
                 verify!=null&&verify.Contains("1 sail part(s) on the Sail bone, not doubled (the Sail row's 2-sided box is unticked: no back faces added)")
                 &&verify.Contains("1 rudder part(s), not doubled (the Rudder row's 2-sided box is unticked: no back faces added)."),verify??"no Verify line");
             // These recipes keep the default 75% Rigging reduction: the eight rope vertices project to two.
@@ -434,9 +434,13 @@ public static class UnityVehicleGenerateTests
                     Method("LoadRecipeFromPath").Invoke(w,new object[]{off});
                     refusal=(string)Method("GenerateScriptRefusal").Invoke(w,new object[]{Field("parts").GetValue(w),false});
                     Check("role doubling: the same script is not asked about with both boxes ticked",refusal==null,refusal??"no refusal");
+                    File.WriteAllText(script,"# knows the boxes but predates the weld warning\nsaildouble=off rudderdouble=off\n");
+                    Method("LoadRecipeFromPath").Invoke(w,new object[]{Path.Combine(fixtures,"recipes","fx_f_twin_single.json")});
+                    refusal=(string)Method("GenerateScriptRefusal").Invoke(w,new object[]{Field("parts").GetValue(w),false});
+                    Check("role doubling: an older script that knows the box is refused when the dial welds",refusal!=null&&refusal.Contains("cannot warn"),refusal??"no refusal");
                 }
                 finally{File.WriteAllBytes(script,kept);}
-                Method("LoadRecipeFromPath").Invoke(w,new object[]{on});
+                Method("LoadRecipeFromPath").Invoke(w,new object[]{Path.Combine(fixtures,"recipes","fx_f_twin_single.json")});
                 string current=(string)Method("GenerateScriptRefusal").Invoke(w,new object[]{Field("parts").GetValue(w),false});
                 Check("role doubling: the package's own script is accepted with a box unticked",current==null,current??"no refusal");
             }

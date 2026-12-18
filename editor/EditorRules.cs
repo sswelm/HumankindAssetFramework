@@ -1044,14 +1044,20 @@ public static class VehicleLabRules
             + " is out of date: " + reason + ". Copy the package's Tools~/vehicle_rig.py over it, or pick the C# Generate backend.";
     }
 
-    /// <summary>The Blender backend with the Sail or Rudder row's 2-sided box unticked needs a vehicle_rig.py that knows the
-    /// tagged arguments saildouble=off / rudderdouble=off (2026-12-18). An older project copy ignores them: the parts are
-    /// doubled again - the layer the box was unticked against - while Generate reports DONE and the Lab says they ship
-    /// as authored. Null when the script is fine or cannot be read.</summary>
-    public static string RoleSingleSidedScriptRefusal(string scriptPath, string scriptText)
-        => scriptText != null && !(scriptText.Contains("saildouble=off") && scriptText.Contains("rudderdouble=off"))
-            ? "The Sail or Rudder row's 2-sided box is unticked, but the Blender script at " + scriptPath + " is older than that box: it would double those parts all the same. Copy the package's Tools~/vehicle_rig.py over it, or pick the C# Generate backend."
-            : null;
+    /// <summary>Unticked roles need the doubling tags. When the reduce dial welds them, they also need the coincident-face warning.</summary>
+    public static string RoleSingleSidedScriptRefusal(string scriptPath, string scriptText, bool weld = false)
+    {
+        if (scriptText == null) return null;
+        string reason;
+        if (!scriptText.Contains("saildouble=off") || !scriptText.Contains("rudderdouble=off"))
+            reason = "it would still double those parts";
+        else if (weld && !scriptText.Contains(" face(s) that lay exactly on another face."))
+            reason = "it cannot warn when the reduce dial weld removes coincident faces";
+        else return null;
+
+        return "The Sail or Rudder row's 2-sided box is unticked, but the Blender script at " + scriptPath
+            + " is out of date and " + reason + ". Copy the package's Tools~/vehicle_rig.py over it, or pick the C# Generate backend.";
+    }
 
     /// <summary>The Blender backend with "Tracks keep pace with the wheels" needs a vehicle_rig.py that knows the tagged
     /// argument treadpace=wheels (2026-12-07). An older project copy ignores it: the track runs at the speed dial's pace

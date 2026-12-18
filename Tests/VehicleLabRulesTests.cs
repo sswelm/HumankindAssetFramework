@@ -737,7 +737,11 @@ namespace HumankindAssetFramework.Tests
             var dir = new System.IO.DirectoryInfo(System.AppContext.BaseDirectory);
             while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "editor", "Tools~", "vehicle_rig.py"))) dir = dir.Parent;
             Assert.NotNull(dir);
-            Assert.Null(VehicleLabRules.RoleSingleSidedScriptRefusal("editor/Tools~/vehicle_rig.py", System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", "Tools~", "vehicle_rig.py"))));
+            string current = System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", "Tools~", "vehicle_rig.py"));
+            Assert.Null(VehicleLabRules.RoleSingleSidedScriptRefusal("editor/Tools~/vehicle_rig.py", current, weld: true));
+            const string tagsOnly = "saildouble=off rudderdouble=off";
+            Assert.Null(VehicleLabRules.RoleSingleSidedScriptRefusal("C:/p/Tools/vehicle_rig.py", tagsOnly));
+            Assert.Contains("cannot warn", VehicleLabRules.RoleSingleSidedScriptRefusal("C:/p/Tools/vehicle_rig.py", tagsOnly, weld: true));
         }
 
         // 2026-12-14: an older project script ignores wheelgroup=part - the wheel parts would group by distance again, DONE all the same
