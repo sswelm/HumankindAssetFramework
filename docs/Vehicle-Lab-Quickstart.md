@@ -105,12 +105,12 @@ axle disagreement, unpaired wheels, turret outliers, and visible interior geomet
 | **Muzzle** | Muzzle brake/flash-hider; refines the measured muzzle end and follows the tube (`Gun`, or `Barrel` when recoil creates that split). |
 | **Trail** | Split-trail arm; receives a body-end hinge and the generated `Deploy` action. |
 | **Oar** (`O`) | A galley oar bank — one merged mesh of poles/blades spanning **both** sides. Split into one bone per oar with a baked rowing stroke. Optional **Oar reduce (%)** dial (runs before clustering, so bones land on the slim mesh). |
-| **Sail** | Marked canvas. Always exported double-sided, kept out of the inside-out flip, and struck/raised by its own generated `Furl` clip — hidden at idle, up while moving. Optional **Sail reduce (%)** dial — every vertex kept ships twice (double-sided), but the first non-zero step already cuts hard on flat canvas, so go gently. |
+| **Sail** | Marked canvas. Exported double-sided (unless you untick the **2-sided** box on its reduce row: *Sails and rudders that are two-sided already*, below), kept out of the inside-out flip, and struck/raised by its own generated `Furl` clip — hidden at idle, up while moving. Optional **Sail reduce (%)** dial — every vertex kept ships twice (while the canvas is doubled), but the first non-zero step already cuts hard on flat canvas, so go gently. |
 | **Rigging** (`R`) | Rope/line geometry — dense but barely visible at game distance. Reduced at Generate by the **Rigging reduce (%)** dial, at the source. When sails are marked, rigging **rides the Sail bone**: struck below the keel with the canvas at idle, raised underway — but single-sided (its own mesh, never doubled with the canvas). Without sails it welds to the hull as before. |
 | **Structure** (`S`) | Dense detail geometry (deckhouses, a carved bow; railings have their own **Railing** role) — more visible than rigging, so its own usually-gentler **Structure reduce (%)** dial. |
 | **Flag** | Flags (the ensign; streamers and pennants have the **Banner** role below) — the **opposite of sails**: they fly at anchor and are struck below the keel while the ship moves (one Flag bone, held flipped through `Spin`). Double-sided. On a land unit the same strike makes the part **disappear into the terrain** while moving (a TOW's tripod); tick **Fold mode** in the Deploy section to fold it at its top hinge instead — see *Flag fold* below. The Model Factory's **Tint Flag in owner's colour** box selects the owning empire's first colour for the Flag part. With the box clear the Flag part uses its original texture. On static bakes an available nation picture takes precedence when **Nation flag on the Flag part** is enabled ([Factory Manual](Factory-Manual.md)). |
 | **Banner** | *(2026-12-15.)* A flag that **always shows the owner's first colour**: the streamers and pennants at the mastheads, where **Flag** is for the flag proper (the ensign). To the rig a banner is a flag in everything: it counts in the flags' box and hinge, folds or is struck with them, and is double-sided. It rides a bone of its own, `Banner`, a child of the `Flag` bone that is never keyed, and so becomes a mesh of its own (`Mesh_Banner`) that the bake finds. Dropdown only; a part named *banner*, *pennant*, *streamer*, *vaandel* or *wimpel* is guessed Banner. Sent to the rig as `banners=@file`, only when a part is marked. |
-| **Rudder** | Double-sided and **always visible**, winding kept — for slabs the inside-out test cannot decide (a half-inverted rudder scores ~0; no flip can repair it). No bone, no clip. |
+| **Rudder** | Double-sided (unless you untick the **2-sided** box on its reduce row) and **always visible**, winding kept — for slabs the inside-out test cannot decide (a half-inverted rudder scores ~0; no flip can repair it). No bone, no clip. |
 | **Preserve** | Shipped as authored: never winding-flipped, never doubled (not even under the global Double-sided switch). Its **Preserve reduce (%)** dial (default 0 = byte-identical, the original promise) can opt reduction in. For parts every automatic pass keeps getting wrong. |
 | **Two-sided** | For a part that **mixes closed solids with single sheets** in one piece (a conning tower: thick walls, periscope tubes, and one wall that is a single sheet). Rudder doubles *every* face and pushes the copy inward by a fraction of the whole model, which fattens or shreds thin closed parts. Two-sided doubles **only the faces whose back can be seen** — from outside, or from an open pocket such as a cockpit — and puts the copy exactly on the original, like the pairs game rips ship. Every other face is left, and a face that already has an authored opposite twin is kept as it is. Nothing is reversed. The Generate log says how many (`VEHICLE two-sided '…'`). Rigid with the hull, no bone, no reduce dial. For a part that needs a reduce dial or a bone as well, or for a whole group, use the group's **2-sided** box (*Two-sided for a whole group* below). |
 | **Flip** (`F`) | Winding reversed **once** at export, applied on top of the inside-out fix — an XOR **per island**: islands the fix flipped land back on their authored winding, and with the fix off (or on islands the fix left alone) the mark alone reverses them. A part whose islands got *mixed* fix verdicts can't be fully repaired by Flip — split it in the Workshop, or use Rudder (double-sided) there. Own **Flip reduce (%)** dial. Mesh rig only (the fast path refuses it loudly). |
@@ -185,7 +185,7 @@ is see-through.
 | Group | 2-sided box |
 |---|---|
 | Default, Shroud, Railing, Chain, Turret, Gun, Secondaries, Window, Structure, Body, Deck, Detail | Yes |
-| Sail, Rudder | Greyed, checked: the role already doubles every face |
+| Sail, Rudder | A box of another kind, **ticked by default**: the role's own doubling of every face. Untick it for a part the source models with both sides already: *Sails and rudders that are two-sided already*, below |
 | Rigging, Oar, Wheel, Flip, Preserve | Greyed: hover the box for the reason. Mark a single part **Two-sided** instead where that fits |
 
 What a checked box does at Generate:
@@ -234,6 +234,55 @@ Three things to know before checking the box of a large group (Body, Default):
 
 The box is saved with the recipe. The **Two-sided** role stays for one part on its own, and every recipe that uses
 it works as before.
+
+### Sails and rudders that are two-sided already
+
+*(2026-12-18.)* The **Sail** and the **Rudder** role double **every** face at Generate: each face gets a copy facing
+the other way, set a hair inside the part, so a sail of one sheet shows from both tacks. That is right for a
+one-sheet sail and wasted on a sail the source already models with both sides - a front and a back sheet, or canvas
+with thickness. Such a part ships four layers where two show, and pays its vertices and quads twice.
+
+The **2-sided** box at the end of the **Sail reduce** and **Rudder reduce** rows switches the role's doubling. It was
+shown ticked and greyed before; now you can untick it.
+
+| Box | What Generate does with the role's parts |
+|---|---|
+| Ticked (the default, and every recipe saved before) | Doubles every face, as before |
+| Unticked | Ships them as the source has them: no copy, no extra layer |
+
+- **Everything else the role does stays.** The sails still ride the `Sail` bone, are struck or folded by the `Furl`
+  clip and stay out of the inside-out fix. A rudder is still a mesh of its own that the fix leaves alone.
+- **The Double-sided switch leaves an unticked role alone too,** as it leaves the oars and Preserve parts alone.
+- **Rigging on the Sail bone is not part of this.** It was never doubled with the canvas and is not now.
+- **Flags and banners have no such box.** They are doubled as before.
+- **A one-sheet part with the box unticked shows from one side only.** The Lab does not check which kind of part you
+  have: look at the model from behind after Generate, or leave the box ticked when unsure.
+- **A lone rudder no longer enables Generate when its box is unticked:** the doubled mesh was all a Rudder mark
+  built. A marked sail still does (its bone and the `Furl` clip).
+- **Verify** says which it will be: `every face two-sided` or `shipped as authored (the Sail row's 2-sided box is
+  unticked: no back faces added)`. The Generate log says the same on the `VEHICLE SAIL:` and `VEHICLE RUDDER:` lines
+  and adds `VEHICLE not doubled: N mesh(es) left as authored`.
+- **Saved with the recipe** as `sailSingleSided` and `rudderSingleSided`; a recipe without the keys doubles, so no
+  saved recipe changes. Sent to the rig as `saildouble=off` and `rudderdouble=off`. Not on the source-skeleton fast
+  path, which doubles nothing.
+- **Blender backend:** Generate stops and names the project script if it predates the boxes and a part of an unticked
+  role is marked. Copy the package's `Tools~/vehicle_rig.py` over the project copy or use the C# backend.
+- **A model baked before needs a new Generate and a re-bake** to lose the extra layer.
+
+**Measure before you untick: two ships, two answers** (2026-12-18, the C# backend on copies of the sources; rays at
+the game's camera tilts, 28 to 80 degrees above the horizon from twelve sides, counted see-through when they meet a
+sail face from behind with no front face of the sail within 1 % of its size behind it):
+
+| Ship | Sail as the source has it | Box unticked | Box ticked |
+|---|---|---|---|
+| A galleon whose sail is modelled with two skins (5,684 triangles, Sail reduce 60 %) | 301 of 53,143 rays see-through (0.57 %; worst view 3.7 %, from almost straight above) | 148,720 vertices, 217,901 triangles exported; 301 of 53,164 rays see-through (0.57 %) | 150,059 vertices, 220,173 triangles; 40 of 53,362 rays (0.07 %) |
+| The Laurore frigate, whose sail is one sheet (5,171 triangles) | 17,655 of 65,321 rays see-through (27 %; 92 to 94 % from the side behind the canvas) | 188,612 vertices, 136,872 triangles exported | 196,462 vertices, 142,043 triangles |
+
+On the galleon the box saves 1,339 vertices and 2,272 triangles and costs half a percent of see-through rays. On
+the Laurore it would save 7,850 vertices and 5,171 triangles and open the sails from behind: leave it ticked there.
+Counting triangles does not tell the two apart: on both sails about two thirds of the faces have another face close
+behind them (yards, ropes and other thin solids in the sail part count too). Only the view from behind does. The
+Laurore's two exports were not ray-counted; its row's see-through figure is the source's.
 
 ### A negative reduce dial adds vertices
 
@@ -700,7 +749,7 @@ reduction never has to choose what survives**:
    care about, and the game will not tell you.
 5. **The escape hatches for stubborn parts.** A surface see-through from one side (mirrored halves import with
    inverted winding; bow/stern-facing surfaces sit in the inside-out fix's deliberate blind spot; artists leave
-   backfaces behind occluders you may Ignore away) → mark it **Rudder** (always double-sided, winding-proof).
+   backfaces behind occluders you may Ignore away) → mark it **Rudder** (double-sided, winding-proof).
    If Rudder makes the part look worse — tubes swell, ladder rungs turn into blobs — the part holds closed solids
    too: mark it **Two-sided** instead, which doubles only the faces that need it.
    A part every automatic pass keeps damaging → **Preserve** (shipped byte-identical). Sail-attached fittings

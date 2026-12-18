@@ -577,7 +577,7 @@ public static partial class BlenderVehicleRig
                 Note(s, "the sail's fold chain");
             }
             s.Logs3.Add("VEHICLE SAIL: " + sailFound.Count + " part(s) on one Sail bone" + (a.SailFold ? " + SailF1..F3 fold chain" : "") +
-                        " (double-sided at export; " + (a.SailFold ? "FOLDED at the yard" : "struck/raised") + " by the 'Furl' clip)");
+                        " (" + (a.SailDouble ? "double-sided" : "as authored, not doubled (saildouble=off)") + " at export; " + (a.SailFold ? "FOLDED at the yard" : "struck/raised") + " by the 'Furl' clip)");
             Note(s, "the sail bone");
         }
         // ---- RIGGING rides the Sail bone when there is one: its own mesh, never Mesh_Sail (find_opt: a missing name is skipped silently)
@@ -605,7 +605,7 @@ public static partial class BlenderVehicleRig
         var twoSided = NameSet("twosided", "two-sided");
         if (twoSided.Count > 0) s.Logs3.Add("VEHICLE TWO-SIDED: " + twoSided.Count + " part(s) — a face whose back shows is doubled at export, every other face left");
         var rudders = NameSet("rudders", "rudder");
-        if (rudders.Count > 0) s.Logs3.Add("VEHICLE RUDDER: " + rudders.Count + " part(s) — double-sided at export, always visible, authored winding kept");
+        if (rudders.Count > 0) s.Logs3.Add("VEHICLE RUDDER: " + rudders.Count + " part(s) — " + (a.RudderDouble ? "double-sided at export" : "as authored at export, not doubled (rudderdouble=off)") + ", always visible, authored winding kept");
         var preserve = NameSet("preserve", "preserve");
         if (preserve.Count > 0)
         {

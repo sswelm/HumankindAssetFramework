@@ -420,6 +420,7 @@ static class VehicleRigDrill
         ("the inside-out fix", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE inside-out fix:"))),
         ("a FLIP applied at export", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE FLIP applied:"))),
         ("double-sided at export", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE double-sided"))),
+        ("a role's doubling switched off (saildouble=off / rudderdouble=off)", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE not doubled: "))),
         ("a WARN line", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE WARN:"))),
         ("the bone-index wall: a finished rig past the budget (*** WARNING)", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE *** WARNING:") && l.Contains("past the 126-bone budget"))),
         ("the script's exit (a VEHICLE ERROR)", d => d.Exit == "1"),
@@ -889,8 +890,11 @@ static class StageDrill
         if (problems.Count == 0 && stages >= 5 && !model.Exits && model.Dies == null)
         {
             BlenderDeployExport.Result exported = null;
+            int notes5 = model.Notes.Count;
             try { exported = BlenderVehicleRig.RunStage5(model, args); }
             catch (Exception e) { problems.Add("stage 5 model: " + e.GetType().Name + ": " + e.Message); }
+            // stage 5's own notes join the census like every earlier stage's (2026-12-18: a role's doubling switched off is decided here)
+            for (int i = notes5; i < model.Notes.Count; i++) Census[model.Notes[i]] = (Census.TryGetValue(model.Notes[i], out int c5) ? c5 : 0) + 1;
             if (model.Dies != null && model.Fallback == null && problems.Count == 0)
             {
                 // the script dies in stage 5, before it writes anything (rigid links past the bone wall)

@@ -241,6 +241,74 @@ public class VehicleRigArgsTests
         Assert.Equal(expected == 1, VehicleRigArgLine.RigArgv(WithNames(r.args)).Any(v => v.value == "wheelgroup=part"));
     }
 
+    /// <summary>The Sail and Rudder rows' 2-sided box (2026-12-18, "sometimes the sails are already double sided ... untick the
+    /// double sided checkbox so it won't get an extra layer"): unticked travels as a tag of its own per role; ticked - every
+    /// recipe before - gives the argument line it always gave.</summary>
+    [Fact]
+    public void An_unticked_Sail_or_Rudder_box_is_a_tag_of_its_own()
+    {
+        var a = Sample();
+        var doubled = VehicleRigArgLine.RigArgv(a).Select(v => v.value).ToList();
+        Assert.DoesNotContain(doubled, v => v.StartsWith("saildouble=", StringComparison.Ordinal) || v.StartsWith("rudderdouble=", StringComparison.Ordinal));
+        a.sailSingleSided = true;
+        var sail = VehicleRigArgLine.RigArgv(a);
+        Assert.Equal(("saildouble=off", true), Assert.Single(sail.Where(v => v.value.StartsWith("saildouble=", StringComparison.Ordinal))));
+        Assert.Equal(doubled, sail.Select(v => v.value).Where(v => v != "saildouble=off").ToList());   // the tag is the only difference
+        Assert.DoesNotContain(sail, v => v.value.StartsWith("rudderdouble=", StringComparison.Ordinal));   // one role's box says nothing of the other's
+        Assert.Contains("\"saildouble=off\"", VehicleRigArgLine.RigArgLine(a));                           // one quoted token, like every tagged argument
+        a.sailSingleSided = false; a.rudderSingleSided = true;
+        var rudder = VehicleRigArgLine.RigArgv(a);
+        Assert.Equal(("rudderdouble=off", true), Assert.Single(rudder.Where(v => v.value.StartsWith("rudderdouble=", StringComparison.Ordinal))));
+        Assert.Equal(doubled, rudder.Select(v => v.value).Where(v => v != "rudderdouble=off").ToList());
+        Assert.DoesNotContain(rudder, v => v.value.StartsWith("saildouble=", StringComparison.Ordinal));
+        a.sailSingleSided = true; a.doubleSided = true;                                                    // beside the Double-sided switch: both sent, the script leaves the role out of that pass too
+        var both = VehicleRigArgLine.RigArgv(a).Select(v => v.value).ToList();
+        Assert.Contains("saildouble=off", both); Assert.Contains("rudderdouble=off", both); Assert.Equal("1", both[41]);
+        a.fast = true;                                                                                     // the fast path doubles nothing
+        Assert.DoesNotContain(VehicleRigArgLine.RigArgv(a), v => v.value.StartsWith("saildouble=", StringComparison.Ordinal) || v.value.StartsWith("rudderdouble=", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("", false, false)]                                            // every recipe before the boxes: both roles doubled
+    [InlineData(",\"sailSingleSided\":true", true, false)]
+    [InlineData(",\"rudderSingleSided\":true", false, true)]
+    [InlineData(",\"sailSingleSided\":true,\"rudderSingleSided\":true", true, true)]
+    [InlineData(",\"sailSingleSided\":false,\"rudderSingleSided\":null", false, false)]
+    [InlineData(",\"sailSingleSided\":1,\"rudderSingleSided\":\"true\"", false, false)]   // not a JSON boolean: the doubling, never a guess
+    public void A_recipe_names_an_unticked_Sail_or_Rudder_box_or_means_doubled(string field, bool sail, bool rudder)
+    {
+        var r = VehicleRigArgLine.RigArgsFromRecipe("{\"srcFile\":\"D:/m/a.glb\",\"outGlb\":\"D:/m/a_Spin.glb\",\"frames\":15,\"axisChoice\":0,\"minVerts\":1,\"degrees\":60.0" + field + ",\"parts\":[{\"name\":\"P\",\"verts\":8,\"role\":14},{\"name\":\"R\",\"verts\":8,\"role\":18}]}");
+        Assert.Equal(sail, r.args.sailSingleSided); Assert.Equal(rudder, r.args.rudderSingleSided);
+        var argv = VehicleRigArgLine.RigArgv(WithNames(r.args));
+        Assert.Equal(sail, argv.Any(v => v.value == "saildouble=off")); Assert.Equal(rudder, argv.Any(v => v.value == "rudderdouble=off"));
+    }
+
+    /// <summary>The window holds the two boxes in every place a recipe field lives: the field, the recipe, save, load, New model's
+    /// reset and the argument filling - and draws them as live boxes on the Sail and Rudder rows.</summary>
+    [Fact]
+    public void The_window_carries_the_Sail_and_Rudder_boxes_through_save_load_reset_and_the_argument_line()
+    {
+        var dir = new System.IO.DirectoryInfo(System.AppContext.BaseDirectory);
+        while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "editor", "VehicleLabWindow.cs"))) dir = dir.Parent;
+        Assert.NotNull(dir);
+        string window = System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", "VehicleLabWindow.cs"));
+        Assert.Contains("[SerializeField] bool sailSingleSided, rudderSingleSided;", window);
+        Assert.Contains("public bool sailSingleSided, rudderSingleSided;", window);                                                    // the recipe: absent key = false = doubled
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(window, "sailSingleSided = sailSingleSided, rudderSingleSided = rudderSingleSided,").Count);   // BuildRecipe and RigArgsFromFields
+        Assert.Contains("sailSingleSided = r.sailSingleSided; rudderSingleSided = r.rudderSingleSided;", window);                     // load
+        Assert.Contains("doubleSided = false; fixInsideOut = false; sailSingleSided = false; rudderSingleSided = false;", window);    // New model: no previous recipe's box leaks
+        Assert.Contains("sailSingleSided = !RoleDoubledBox(!sailSingleSided, \"Sail\",", window);
+        Assert.Contains("rudderSingleSided = !RoleDoubledBox(!rudderSingleSided, \"Rudder\",", window);
+        Assert.DoesNotContain("NoTwoSidedBox(true,", window);                                                                         // no row shows a box that is on and cannot be unticked
+        // Verify says what will ship, and its projection under the Double-sided switch leaves the unticked roles out
+        Assert.Contains("sailSingleSided ? \"shipped as authored (the Sail row's 2-sided box is unticked: no back faces added)\" : \"every face two-sided\"", window);
+        Assert.Contains("rudderSingleSided ? $\"• {nRudder} rudder part(s), shipped as authored (the Rudder row's 2-sided box is unticked: no back faces added).\"", window);
+        Assert.Contains("&& !(grp.Key == Role.Sail && sailSingleSided) && !(grp.Key == Role.Rudder && rudderSingleSided)) doubledV += proj;", window);
+        // the Blender backend: an older project script is refused by name, only when a part of the unticked role is marked
+        Assert.Contains("bool roleSingle = !FastPath && ((sailSingleSided && src.Any(p => p.role == Role.Sail)) || (rudderSingleSided && src.Any(p => p.role == Role.Rudder)));", window);
+        Assert.Contains("string oldForRoleSingle = roleSingle ? VehicleLabRules.RoleSingleSidedScriptRefusal(script, source) : null;", window);
+    }
+
     static VehicleRigArgs WithNames(VehicleRigArgs a) { foreach (var role in VehicleRigArgLine.NamesRoles) a.namesFiles[role] = "C:/p/a_" + role + ".txt"; return a; }
 
     [Fact]
@@ -617,14 +685,20 @@ public class VehicleRigArgsTests
             Assert.False(VehicleRigArgLine.IsRigWorkAlone(role, true), roleNames[role] + " on the fast path");
         }
         // the window's gate asks the rule, on the mesh path's side of the gate
-        Assert.Contains("bool roleWork = list.Any(x => VehicleRigArgLine.IsRigWorkAlone((int)x.role, FastPath));", window);
+        Assert.Contains("bool roleWork = list.Any(x => VehicleRigArgLine.IsRigWorkAlone((int)x.role, FastPath, !rudderSingleSided));", window);
         Assert.Matches(@": \(wheels > 0 \|\| [^;\n]*\|\| roleWork \|\|", window);
         // the user's rule (2026-12-12): "whenever something becomes double sided, the generate button should become available".
-        // Every role whose dial row shows the 2-sided box as always on opens the gate; a new such role must join the list
-        var alwaysTwoSided = System.Text.RegularExpressions.Regex.Matches(window, @"NoTwoSidedBox\(true, ""Always on: the (\w+) role")
+        // Every role whose dial row shows the role's own doubling box (ticked unless the user unticks it, 2026-12-18) opens the
+        // gate while it doubles; a new such role must join the list
+        var roleDoubled = System.Text.RegularExpressions.Regex.Matches(window, @"= !RoleDoubledBox\(!\w+, ""(\w+)"",")
             .Cast<System.Text.RegularExpressions.Match>().Select(m => m.Groups[1].Value).ToArray();
-        Assert.Equal(new[] { "Sail", "Rudder" }, alwaysTwoSided);
-        Assert.All(alwaysTwoSided, name => Assert.True(VehicleRigArgLine.IsRigWorkAlone(Array.IndexOf(roleNames, name), false), name));
+        Assert.Equal(new[] { "Sail", "Rudder" }, roleDoubled);
+        Assert.All(roleDoubled, name => Assert.True(VehicleRigArgLine.IsRigWorkAlone(Array.IndexOf(roleNames, name), false), name));
+        // unticked, nothing becomes double sided: a Rudder then builds nothing and no longer opens the gate on its own; a Sail
+        // still does (its bone and the Furl stance), and no other role's answer depends on the Rudder's box
+        for (int role = 0; role < roleNames.Length; role++)
+            Assert.True((opens.Contains(roleNames[role]) && roleNames[role] != "Rudder") == VehicleRigArgLine.IsRigWorkAlone(role, false, false), roleNames[role] + " with the Rudder box unticked");
+        Assert.False(VehicleRigArgLine.IsRigWorkAlone(Array.IndexOf(roleNames, "Rudder"), true, false));
         // the button and Verify ask ONE gate: Verify never calls a model idle that the button would generate
         Assert.Contains("var gate = Gate(list);", window); Assert.Contains("var gate = Gate(vlist);", window);
         Assert.Contains("if (gate.refusal != null) { report.Add((\"✗ Generate unavailable: \" + gate.refusal, null)); warn = true; }", window);

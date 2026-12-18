@@ -1250,6 +1250,25 @@ wheel_centre_area = any(a.strip() == "wheelcentre=area" for a in argv)
 # speed; read by their lengths the shorter turned 1.2 times as fast. On AUTO, and without the tag, every part reads as
 # before. Rotors keep their own grouping.
 wheel_group_part = any(a.strip() == "wheelgroup=part" for a in argv)
+# THE ROLE'S DOUBLING, SWITCHED OFF (tagged, 2026-12-18, user: "sometimes the sails are already double sided so there
+# should be an ability to untick the double sided checkbox so it won't get an extra layer wasting quads and vertices"):
+# "saildouble=off" = the Sail canvas ships AS AUTHORED, "rudderdouble=off" = the Rudder parts do. The export's doubling
+# leaves such a mesh out - under the global Double-sided switch too, as it leaves the oars, and for the same reason: both
+# sides are in the source already, and a second pair of layers costs the vertices again and shimmers. Everything else the
+# roles do stays: the Sail bone, the Furl stance and the fold; a rudder's own mesh, kept out of the inside-out fix.
+# Absent = doubled, as every recipe before. Flags and banners have no such tag. Rigging riding the Sail bone is a mesh of
+# its own and was never under the canvas rule: unchanged (single-sided by its role, doubled by the global switch).
+sail_double = not any(a.strip() == "saildouble=off" for a in argv)
+rudder_double = not any(a.strip() == "rudderdouble=off" for a in argv)
+def _role_doubled(name, groups, sail, rudder):
+    # Does a joined mesh get the every-face doubling of its ROLE? By its name and its vertex groups' names: the canvas of a
+    # role whose doubling is on (Sail - `sail` -, Flag and Banner always) or a rudder (`rudder`); never the rigging on the
+    # Sail bone. A rudder's own mesh that also carries the Sail bone's group (a part listed as sail and as rudder) is doubled
+    # while either role still asks for it; under the sail fold such a part carries the fold bands' groups only (SailF1..3),
+    # and its doubling is the rudder's alone - as it was before the tags.
+    return (((sail and "Sail" in groups) or "Flag" in groups or "Banner" in groups
+             or (rudder and name.startswith("Mesh___rud__")))
+            and not name.startswith("Mesh___rigsail__"))
 # WAVE ROCK (argv[17] amplitude in degrees, argv[18] cycle length in frames; canoe finding 2026-07-31): a slow
 # idle sway for FLOATING units. Authored on a dedicated "Hull" bone (child of Root, carrying every part that
 # would otherwise skin to Root) so the engine's root anchor stays identity. Rotation-only by construction —
@@ -2537,8 +2556,9 @@ if sail_names:
                 _sf.tail = _sf.head + Vector((0.0, 0.0, -max(0.1, 0.25 * _sh / 4.0)))
                 _sf.parent = _sfprev
                 _sfprev = _sf
-        print("VEHICLE SAIL: %d part(s) on one Sail bone%s (double-sided at export; %s by the 'Furl' clip)"
+        print("VEHICLE SAIL: %d part(s) on one Sail bone%s (%s at export; %s by the 'Furl' clip)"
               % (len(sail_found), " + SailF1..F3 fold chain" if sail_fold else "",
+                 "double-sided" if sail_double else "as authored, not doubled (saildouble=off)",
                  "FOLDED at the yard" if sail_fold else "struck/raised"))
 
 # ---- RIGGING rides the SAIL bone (2026-09-08 user request: "they will move away like sails except they are
@@ -2577,7 +2597,8 @@ for _fn3 in rudder_names:
         print("VEHICLE WARN: rudder part '%s' not found — skipped" % _fn3); continue
     rudder_by_name.add(_fo3.name)
 if rudder_by_name:
-    print("VEHICLE RUDDER: %d part(s) — double-sided at export, always visible, authored winding kept" % len(rudder_by_name))
+    print("VEHICLE RUDDER: %d part(s) — %s, always visible, authored winding kept"
+          % (len(rudder_by_name), "double-sided at export" if rudder_double else "as authored at export, not doubled (rudderdouble=off)"))
 
 # ---- PRESERVE parts: resolved to a name set — own mesh through the join, exempt from every mutating pass ----
 preserve_by_name = set()
@@ -4820,7 +4841,9 @@ if _flip_done:
 # layer, so each duplicated vertex keeps its bone weights (no vert falls to bone 0 -> the skeleton bake still
 # validates). The back shell is nudged INWARD along the normal by a small fraction of the model size, so front and
 # back faces are NOT coincident — coincident faces make the game's alpha-to-coverage shader read ~50% transparent.
-# Marked SAIL, FLAG and RUDDER meshes are ALWAYS double-sided — the role says so, no guessing.
+# Marked SAIL, FLAG and RUDDER meshes are ALWAYS double-sided — the role says so, no guessing. (Sail and Rudder: unless
+# the role's doubling is switched off, saildouble=off / rudderdouble=off, 2026-12-18 - then NEITHER path below doubles
+# that mesh: _role_doubled.)
 # Marked OAR meshes are NEVER doubled — not even under the global switch (review find 2026-09-05: the global
 # path used to include them): the Khalandian's blades ship as authored front/back sheet pairs, already
 # two-sided, and doubling them z-shimmered four near-coincident layers. The role's nature decides, both ways.
@@ -5238,11 +5261,17 @@ _dall = [o for o in bpy.context.scene.objects if o.type == 'MESH' and o.data.pol
 _two_targets = [o for o in _dall if o.name.startswith("Mesh___two__")]
 if _two_targets:
     _two_sided_pass(_two_targets, _dall)
-_dtargets = ([o for o in _dall if not any(g.name.startswith("Oar_") for g in o.vertex_groups) and not o.name.startswith("Mesh___keep__") and not o.name.startswith("Mesh___two__")]
+def _dgroups(o):
+    return [g.name for g in o.vertex_groups]
+# a canvas or a rudder whose role's doubling is switched off: its role would double it, the tags say no - left by BOTH paths
+_dsingle = set(o.name for o in _dall if _role_doubled(o.name, _dgroups(o), True, True) and not _role_doubled(o.name, _dgroups(o), sail_double, rudder_double))
+if _dsingle:
+    print("VEHICLE not doubled: %d mesh(es) left as authored - the role's doubling is switched off (%s)"
+          % (len(_dsingle), ", ".join(_t for _t, _on in (("saildouble=off", sail_double), ("rudderdouble=off", rudder_double)) if not _on)))
+_dtargets = ([o for o in _dall if not any(g.name.startswith("Oar_") for g in o.vertex_groups) and not o.name.startswith("Mesh___keep__") and not o.name.startswith("Mesh___two__") and o.name not in _dsingle]
              if double_sided else
              [o for o in _dall
-              if (any(g.name in ("Sail", "Flag", "Banner") for g in o.vertex_groups) or o.name.startswith("Mesh___rud__"))
-              and not o.name.startswith("Mesh___rigsail__")])   # rigging rides the Sail BONE but stays SINGLE-sided (2026-09-08) — the vgroup test alone would double it with the canvas
+              if _role_doubled(o.name, _dgroups(o), sail_double, rudder_double)])   # rigging rides the Sail BONE but stays SINGLE-sided (2026-09-08) — the vgroup test alone would double it with the canvas
 if _dtargets:
     # The inset is a fraction of the WHOLE model, not each part. A per-mesh dimension would give a tiny single-sided
     # part (a bolt, an antenna) a tiny inset that can fall below depth precision -> that part reads transparent again.

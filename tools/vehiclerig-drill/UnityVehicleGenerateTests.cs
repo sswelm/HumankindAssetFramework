@@ -362,6 +362,48 @@ public static class UnityVehicleGenerateTests
         }
         finally{Application.logMessageReceived-=capture;UnityEngine.Object.DestroyImmediate(w);}
     }
+    // The Sail and Rudder rows' 2-sided box (2026-12-18, saildouble=off / rudderdouble=off) through the WINDOW: a recipe with both
+    // boxes unticked generates the canvas and the rudder as authored - the rig's own lines say so - and one without the keys doubles
+    // them as before (GenerateHeadless also holds the window's argument line to the recipe reader's); the boxes are recipe state -
+    // saved, loaded, cleared by a recipe without them and by New model; Verify says what ships.
+    static void RoleDoubling()
+    {
+        string on=Path.Combine(fixtures,"recipes","fx_f_both_single.json"),off=Path.Combine(fixtures,"recipes","fx_f_roles.json");
+        bool a=VehicleLabWindow.GenerateHeadless(on,"Logs/role_doubling/on","csharp",out string la,out string sa,out _,out string ra,out string fa);
+        Check("role doubling: both boxes unticked generates the canvas and the rudder as authored",a&&ra=="csharp"
+            &&la.Contains("VEHICLE not doubled: 2 mesh(es) left as authored - the role's doubling is switched off (saildouble=off, rudderdouble=off)")
+            &&la.Contains("(as authored, not doubled (saildouble=off) at export;")&&la.Contains("as authored at export, not doubled (rudderdouble=off)")
+            &&la.Contains("VEHICLE double-sided: 1 mesh(es) made two-sided at the source"),sa+" | route "+ra+" "+fa);   // the banner alone: flags have no box
+        bool b=VehicleLabWindow.GenerateHeadless(off,"Logs/role_doubling/off","csharp",out string lb,out string sb,out _,out string rb,out string fb);
+        Check("role doubling: a recipe without the keys doubles both roles",b&&rb=="csharp"&&!lb.Contains("VEHICLE not doubled")
+            &&lb.Contains("(double-sided at export;")&&lb.Contains("double-sided at export, always visible")
+            &&lb.Contains("VEHICLE double-sided: 3 mesh(es) made two-sided at the source"),sb+" | route "+rb+" "+fb);
+        var w=ScriptableObject.CreateInstance<VehicleLabWindow>();
+        string verify=null;
+        Application.LogCallback capture=(message,trace,type)=>{if(message.StartsWith("[VehicleLab] Verify:",StringComparison.Ordinal))verify=message;};
+        Application.logMessageReceived+=capture;
+        try
+        {
+            bool Sail()=>(bool)Field("sailSingleSided").GetValue(w); bool Rudder()=>(bool)Field("rudderSingleSided").GetValue(w);
+            Method("LoadRecipeFromPath").Invoke(w,new object[]{on});
+            Check("role doubling: the recipe's unticked boxes load",Sail()&&Rudder(),"sail "+Sail()+" rudder "+Rudder());
+            string json=JsonUtility.ToJson(Method("BuildRecipe").Invoke(w,null));
+            Check("role doubling: the unticked boxes save",json.Contains("\"sailSingleSided\":true")&&json.Contains("\"rudderSingleSided\":true"),"recipe state");
+            string saved=Path.Combine(fixtures,"role_doubling_saved.json");File.WriteAllText(saved,json);
+            verify=null;try{Method("VerifySelection").Invoke(w,null);}catch(Exception e){Row("NOTE role doubling: Verify's report window did not open in batch mode ("+(e.InnerException??e).GetType().Name+"); its log line is read instead");}
+            Check("role doubling: Verify says the unticked roles ship as authored",
+                verify!=null&&verify.Contains("1 sail part(s) on the Sail bone, shipped as authored (the Sail row's 2-sided box is unticked: no back faces added)")
+                &&verify.Contains("1 rudder part(s), shipped as authored (the Rudder row's 2-sided box is unticked: no back faces added)."),verify??"no Verify line");
+            Method("LoadRecipeFromPath").Invoke(w,new object[]{off});
+            Check("role doubling: a recipe without the keys shows both boxes ticked",!Sail()&&!Rudder(),"sail "+Sail()+" rudder "+Rudder());
+            verify=null;try{Method("VerifySelection").Invoke(w,null);}catch(Exception){}
+            Check("role doubling: Verify says the ticked roles are two-sided",
+                verify!=null&&verify.Contains("1 sail part(s) on the Sail bone, every face two-sided.")&&verify.Contains("1 rudder part(s), every face two-sided.")&&!verify.Contains("shipped as authored"),verify??"no Verify line");
+            Method("LoadRecipeFromPath").Invoke(w,new object[]{saved});Check("role doubling: the saved boxes survive a reload",Sail()&&Rudder(),"sail "+Sail()+" rudder "+Rudder());
+            Method("NewModel").Invoke(w,null);Check("role doubling: New model returns to both boxes ticked",!Sail()&&!Rudder(),"no previous recipe's box leaks");
+        }
+        finally{Application.logMessageReceived-=capture;UnityEngine.Object.DestroyImmediate(w);}
+    }
     static List<Vector3> Expected(HafModel model,int animation,double time)
     {
         var world=HafTransforms.WorldMatrices(model,animation<0?null:HafTransforms.PoseAt(model,animation,time));var points=new List<Vector3>();
@@ -541,7 +583,7 @@ public static class UnityVehicleGenerateTests
         try
         {
             ParallelNormals();NativeRigMeshPersistence();ImageEncodingParity();Availability();SecondSourceFingerprint();foreach(string key in new[]{"fx_e2_stances","fx_e3_deploy","fx_f_layers"})Preview(key);
-            StaleBaseline();WheelGrouping();
+            StaleBaseline();WheelGrouping();RoleDoubling();
         }
         catch(Exception e){Check("exception",false,e.ToString());}
         Row("TOTAL failed "+failed);EditorApplication.Exit(failed==0?0:1);
@@ -591,7 +633,7 @@ public static class UnityVehicleGenerateTests
             var keys=new[]{"fx_e2_stances","fx_e3_deploy","fx_f_global","fx_f_layers","fx_f_merge_textures","fx_f_uv_inactive","fx_f_signed_zero"};
             var jobs=keys.Select(k=>Path.Combine(fixtures,"recipes",k+".json")).ToArray();
             ParallelNormals();NativeRigMeshPersistence();ImageEncodingParity();Availability();SecondSourceFingerprint();Persistence(jobs[0]);StaleBaseline();Recipes("fixtures",jobs,"Tools/fixture_goldens");
-            GeneratedPlayback(); WheelGrouping(); foreach(string key in new[]{"fx_e2_stances","fx_e3_deploy","fx_f_layers"})Preview(key);
+            GeneratedPlayback(); WheelGrouping(); RoleDoubling(); foreach(string key in new[]{"fx_e2_stances","fx_e3_deploy","fx_f_layers"})Preview(key);
             string saved=Arg("-hafGenerateRecipes");if(Directory.Exists(saved))Recipes("saved",Directory.GetFiles(saved,"*.json"),"Tools/lab_golden");else Check("saved recipes",false,"recipes not found");
         }
         catch(Exception e){Check("exception",false,e.ToString());}

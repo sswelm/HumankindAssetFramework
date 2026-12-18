@@ -127,6 +127,13 @@ Stage 3 (step (d), part d2: the sail, rigging on the sail, the flag):
                      wheel, a jib also a rudder, a burgee sail and flag, an animated sail part, rigging on the sail, a halyard rigging
                      and flag, missing sail and rigging names, a struck flag on the 0.3 floor, a wheel
   fx_r_flagfold      the flag hinged at its top (flagfold=-30|8), a missing flag name, rigging with no sail (stays on the body)
+  fx_r_sail_single / fx_r_sail_rudder_single  fx_r_sail with the Sail row's, then the Rudder row's 2-sided box unticked (saildouble=off /
+                     rudderdouble=off, 2026-12-18): the canvas left as authored, then the jib (sail AND rudder: a rudder's own mesh, under
+                     the fold without the "Sail" group, so the Rudder box decides it)
+  fx_e2_sail_curl_single  the curled sail with the Sail box unticked: the fold on a canvas the export does not double
+  fx_f_sail_single / fx_f_rudder_single / fx_f_both_single / fx_f_global_single / fx_f_alone_single  stage 5's role exclusions with the
+                     boxes unticked: one role left, both left, both left under the Double-sided switch (the rigging on the Sail bone
+                     and the banner still doubled), and a model where nothing is left to double
 Stage 3 (step (d), part d3: the turret, the gun assembly, the trails):
   fx_r_turret        two turret parts, a gun on the turret with a muzzle brake and recoil (RecoilArm + Barrel), a trail arm, a trail of
                      three vertices and one of four coincident vertices (no bone for either)
@@ -1404,22 +1411,28 @@ def main(out):
     # flag (the Flag bone, banded inside Mesh_Flag); rigging riding the sail (its own mesh), a halyard that is rigging and flag, and a
     # rigging name the scene has not (skipped silently); a missing sail name (the WARN); an animated sail part (its world off the
     # identity in the bands and the box); a struck flag (the 0.3 rise floor); a wheel
-    r = Rig(); ma = r.material("Canvas", (0.9, 0.9, 0.8))
-    r.node("Hull", mesh=r.mesh("Hull", at=(-2.0, -1.0, 0.0), size=2.0, material=ma))
-    r.node("Canvas", mesh=flat_grid(r, "Canvas", ma, 5, 9), translation=[-1.0, 0.0, 2.0], scale=[2.0, 4.0, 1.0])
-    r.node("Topsail", mesh=r.mesh("Topsail", at=(-0.2, 4.2, 1.8), size=0.4, material=ma))
-    r.node("Jib", mesh=r.mesh("Jib", at=(1.2, 1.0, 1.8), size=0.6, material=ma))
-    r.node("Burgee", mesh=r.mesh("Burgee", at=(-1.6, 2.5, 1.8), size=0.3, material=ma))
-    streamer = r.node("Streamer", mesh=r.mesh("Streamer", at=(0.8, 3.0, 1.8), size=0.3, material=ma))
-    a1 = r.anim("Flutter"); r.key(a1, streamer, "translation", [0.0, 1.0], [(0.0, 0.5, 0.0), (0.0, 0.9, 0.0)])
-    r.node("Rope", mesh=r.mesh("Rope", at=(1.5, 0.0, 1.0), size=0.2, material=ma))
-    r.node("Halyard", mesh=r.mesh("Halyard", at=(1.9, 0.5, 1.0), size=0.2, material=ma))
-    r.node("Pennant", mesh=r.mesh("Pennant", at=(-3.0, 0.0, 3.0), size=0.5, material=ma))
-    r.node("Wheel", mesh=r.mesh("Wheel", at=(-0.5, -1.5, -0.5), material=ma), scale=[1.0, 0.3, 1.0])
-    recipe(out, "fx_r_sail", r.write(models, "fx_r_sail"),
-           [("Hull", 0, {}), ("Canvas", 14, {}), ("Topsail", 14, {}), ("Topsail", 1, {}), ("Jib", 14, {}), ("Jib", 18, {}), ("Burgee", 14, {}),
-            ("Burgee", 17, {}), ("Streamer", 14, {}), ("GhostSail", 14, {}), ("Rope", 15, {}), ("Halyard", 15, {}), ("Halyard", 17, {}),
-            ("GhostRope", 15, {}), ("Pennant", 17, {}), ("Wheel", 1, {})], sailFoldIdle=True)
+    # fx_r_sail_single / fx_r_sail_rudder_single (2026-12-18): the same model with the Sail row's, then the Rudder row's 2-sided box
+    # unticked (saildouble=off / rudderdouble=off). The jib is listed as sail AND rudder: a rudder's own mesh, which under the fold
+    # carries the fold bands' groups only (SailF2, SailF3 - no "Sail" group), so its doubling is the RUDDER's: doubled with the
+    # Sail box unticked, left with the Rudder box unticked. The burgee (sail and flag) is in the Flag mesh, which has no box; the
+    # rigging on the Sail bone was never doubled with the canvas
+    for key, single in (("fx_r_sail", {}), ("fx_r_sail_single", {"sailSingleSided": True}), ("fx_r_sail_rudder_single", {"rudderSingleSided": True})):
+        r = Rig(); ma = r.material("Canvas", (0.9, 0.9, 0.8))
+        r.node("Hull", mesh=r.mesh("Hull", at=(-2.0, -1.0, 0.0), size=2.0, material=ma))
+        r.node("Canvas", mesh=flat_grid(r, "Canvas", ma, 5, 9), translation=[-1.0, 0.0, 2.0], scale=[2.0, 4.0, 1.0])
+        r.node("Topsail", mesh=r.mesh("Topsail", at=(-0.2, 4.2, 1.8), size=0.4, material=ma))
+        r.node("Jib", mesh=r.mesh("Jib", at=(1.2, 1.0, 1.8), size=0.6, material=ma))
+        r.node("Burgee", mesh=r.mesh("Burgee", at=(-1.6, 2.5, 1.8), size=0.3, material=ma))
+        streamer = r.node("Streamer", mesh=r.mesh("Streamer", at=(0.8, 3.0, 1.8), size=0.3, material=ma))
+        a1 = r.anim("Flutter"); r.key(a1, streamer, "translation", [0.0, 1.0], [(0.0, 0.5, 0.0), (0.0, 0.9, 0.0)])
+        r.node("Rope", mesh=r.mesh("Rope", at=(1.5, 0.0, 1.0), size=0.2, material=ma))
+        r.node("Halyard", mesh=r.mesh("Halyard", at=(1.9, 0.5, 1.0), size=0.2, material=ma))
+        r.node("Pennant", mesh=r.mesh("Pennant", at=(-3.0, 0.0, 3.0), size=0.5, material=ma))
+        r.node("Wheel", mesh=r.mesh("Wheel", at=(-0.5, -1.5, -0.5), material=ma), scale=[1.0, 0.3, 1.0])
+        recipe(out, key, r.write(models, key),
+               [("Hull", 0, {}), ("Canvas", 14, {}), ("Topsail", 14, {}), ("Topsail", 1, {}), ("Jib", 14, {}), ("Jib", 18, {}), ("Burgee", 14, {}),
+                ("Burgee", 17, {}), ("Streamer", 14, {}), ("GhostSail", 14, {}), ("Rope", 15, {}), ("Halyard", 15, {}), ("Halyard", 17, {}),
+                ("GhostRope", 15, {}), ("Pennant", 17, {}), ("Wheel", 1, {})], sailFoldIdle=True, **single)
     # fx_r_flagfold: the flag hinged at its top under flagfold= (-30 degrees over 8 frames); a missing flag name (the WARN); rigging with
     # no sail stays on the body
     r = Rig(); ma = r.material("Cloth", (0.8, 0.2, 0.2))
@@ -1788,6 +1801,9 @@ def main(out):
            flagFoldOn=True, flagFoldDeg=-90, flagFoldFrames=13)
     stance("fx_e2_sail_strike", flag=False, fold=False)
     stance("fx_e2_sail_curl", flag=False, sailFoldFrames=7, sailFoldAngleDeg=180, sailFoldSag=.5)
+    # the same curl with the Sail row's 2-sided box unticked (2026-12-18): the fold chain, its bands and the Furl clip on a canvas
+    # the export leaves as authored - and no mesh at all to double
+    stance("fx_e2_sail_curl_single", flag=False, sailFoldFrames=7, sailFoldAngleDeg=180, sailFoldSag=.5, sailSingleSided=True)
     stance("fx_e2_flag_flying", sail=False, fold=False)
     stance("fx_e2_flag_fold", sail=False, wheel=True, flagFoldOn=True, flagFoldDeg=110, flagFoldFrames=6)
     # the Banner role (banners=, 2026-12-15): flags on the Banner bone, a child of the Flag bone
@@ -1843,18 +1859,34 @@ def main(out):
     recipe(out, "fx_b_bright", r.write(models, "fx_b_bright"), [("A", 0, {}), ("B", 0, {}), ("C", 0, {})], model1Bright=1.5)
 
     # Stage 5: finishing role exclusions, XOR flips, attributes, evaluated bounds, materials and action ranges.
-    for key, global_double, fix in (("fx_f_roles", False, True), ("fx_f_global", True, True), ("fx_f_xor", False, True), ("fx_f_layers", True, False)):
+    # fx_f_*_single (2026-12-18, the Sail and Rudder rows' 2-sided box unticked: saildouble=off / rudderdouble=off) are fx_f_roles'
+    # and fx_f_global's model again: _sail_single leaves the canvas (the banner, a flag, and the rudder still doubled), _rudder_single
+    # the rudder, _both_single both (the banner alone is doubled), _global_single both under the Double-sided switch (the hull, the
+    # Flip part, the banner and the rigging on the Sail bone doubled; the canvas and the rudder left beside the oars and Preserve)
+    single_of = {"fx_f_sail_single": {"sailSingleSided": True}, "fx_f_rudder_single": {"rudderSingleSided": True},
+                 "fx_f_both_single": {"sailSingleSided": True, "rudderSingleSided": True},
+                 "fx_f_global_single": {"sailSingleSided": True, "rudderSingleSided": True}}
+    for key, global_double, fix in (("fx_f_roles", False, True), ("fx_f_global", True, True), ("fx_f_xor", False, True), ("fx_f_layers", True, False),
+                                    ("fx_f_sail_single", False, True), ("fx_f_rudder_single", False, True), ("fx_f_both_single", False, True),
+                                    ("fx_f_global_single", True, True)):
         r = Rig(); ma = r.material("Paint", (.5, .4, .3)); parts = []
         for name, role, at, scale in (("Hull", 0, (-2, 0, -1), [4, 1, 2]), ("Flip", 20, (2, 0, -1), [2, 1, 1])):
             mi = r.mesh(name, material=ma, colors=key == "fx_f_layers", uv2=True)
             idx = [0,3,1,0,2,3,4,7,6,4,5,7,0,5,4,0,1,5,2,7,3,2,6,7,0,6,2,0,4,6,1,7,5,1,3,7]
             r.meshes[mi]["primitives"][0]["indices"] = r.b.accessor(idx, "H", "SCALAR", minmax=False)
             r.node(name, mesh=mi, translation=list(at), scale=scale); parts.append((name, role, {}))
-        if key in ("fx_f_roles", "fx_f_global"):
+        if key in ("fx_f_roles", "fx_f_global") or key in single_of:
             for name, role, at in (("Canvas",14,(0,3,0)),("Banner",17,(0,5,0)),("Rudder",18,(0,1,3)),("Keep",19,(0,2,0)),("Rope",15,(1,3,0))):
                 r.node(name,mesh=r.mesh(name,material=ma),translation=list(at),scale=[.05,1,1]);parts.append((name,role,{}))
             r.node("Oars",mesh=oar_bank(r,"Oars",ma,[(0,1,.2,.1,False),(0,-1,.2,.1,False)]));parts.append(("Oars",13,{}))
-        recipe(out,key,r.write(models,key),parts,doubleSided=global_double,fixInsideOut=fix)
+        recipe(out,key,r.write(models,key),parts,doubleSided=global_double,fixInsideOut=fix,**single_of.get(key,{}))
+    # fx_f_alone_single: a hull, a canvas and a rudder with both boxes unticked and nothing else that doubles - the export has no
+    # mesh to double at all (no inset is measured, no "made two-sided" line), only the line naming the two left
+    r = Rig(); ma = r.material("Paint", (.5, .4, .3))
+    r.node("Hull",mesh=r.mesh("Hull",material=ma),translation=[-2,0,-1],scale=[4,1,2])
+    r.node("Canvas",mesh=r.mesh("Canvas",material=ma),translation=[0,3,0],scale=[.05,1,1])
+    r.node("Rudder",mesh=r.mesh("Rudder",material=ma),translation=[0,1,3],scale=[.05,1,1])
+    recipe(out,"fx_f_alone_single",r.write(models,"fx_f_alone_single"),[("Hull",0,{}),("Canvas",14,{}),("Rudder",18,{})],sailSingleSided=True,rudderSingleSided=True)
     r = Rig(); ma = r.material("Paint", (.5,.4,.3))
     r.node("Hull",mesh=r.mesh("Hull",material=ma),translation=[-5,0,-1],scale=[10,1,2])
     r.node("Rudder",mesh=r.mesh("Rudder",material=ma),translation=[0,0,3],scale=[.1,1,.1])

@@ -3964,6 +3964,36 @@ The concave-face cases use an L-shaped polygon with an area centroid of (1.5, 0,
 winding orders give that centroid. The original triangle fan gave (1.75, 0, 1.167) by counting area in the notch.
 A native Blender rig of a `.blend` containing the L-shaped wheel exported at the corrected pivot.
 
+**The Sail and Rudder rows' 2-sided box (2026-12-18, `saildouble=off` / `rudderdouble=off`).** Eight fixtures.
+Five are stage 5's role model again (a hull, a Flip part, a canvas, a flag, a rudder, a Preserve part, rigging on the
+Sail bone, oars): `fx_f_sail_single` (the canvas left; the flag and the rudder doubled), `fx_f_rudder_single` (the rudder
+left), `fx_f_both_single` (both left; the flag alone doubled), `fx_f_global_single` (both left under the Double-sided
+switch, which still doubles the hull, the Flip part, the flag and the rigging on the Sail bone) and `fx_f_alone_single`
+(a hull, a canvas and a rudder: nothing left to double, so no inset is measured and no "made two-sided" line printed).
+`fx_e2_sail_curl_single` is the curled sail with the box unticked (the fold chain on a canvas that is not doubled).
+`fx_r_sail_single` and `fx_r_sail_rudder_single` are `fx_r_sail` under each tag; its jib is listed as sail and as rudder,
+a rudder's own mesh that under the fold carries the bands' groups only, so the Rudder box decides it. The drill requires
+all eight equal through the export, the C#'s own note of the branch and Blender's `VEHICLE not doubled:` line in the
+census (stage 5's notes join the census since this change). It states parity only. What a correct run doubles is held
+from the input: `RoleDoublingTests` in `Tests/test_vehicle_rig_math.py` runs the script's own rule on twelve mesh shapes
+under the four settings (with both roles doubling it must equal the one line every recipe ran before), and
+`Tests/VehicleRigInProcessTests.cs` generates a sail and a rudder of ONE triangle through the C# stages, so the written
+file's triangle count is the layer count: 2 doubled, 1 with the role's tag, 1 with the tag under the Double-sided
+switch, 2 under the other role's tag. `Tests/VehicleRigArgsTests.cs` holds the tags on the argument line, the recipe
+keys, the window's save, load, reset and argument filling and the rule that a Rudder with its box unticked is no rig
+work on its own; `Tests/VehicleLabRulesTests.cs` the refusal of a project script older than the tags;
+`tools/vehiclerig-drill/UnityVehicleGenerateTests.cs` (`RoleDoubling`) the window in batch Unity: Generate with both
+boxes unticked and with neither key, the boxes saved, loaded, cleared by a recipe without them and by New model, and
+Verify's two wordings. The real-data figures are in the [Vehicle Lab quickstart](Vehicle-Lab-Quickstart.md#sails-and-rudders-that-are-two-sided-already).
+Not covered: a polygon mesh (a subdivided tread part, or a direct FBX import's part) that is a Sail or Rudder with its
+box unticked is still left to Blender by the C# backend, as it is with the box ticked. Twenty-four planted defects
+each failed its named test: the script's rule ignoring either switch, doubling the rigging on the Sail bone or dropping the
+flags with the sails, the Double-sided switch doubling an unticked role (script and C#), a tag read for the other role
+(script, C#, the argument line, the recipe reader), the C# ignoring the tag or its role pass ignoring the switches, the
+role line's wording and the line of the meshes left, the tag on the fast path, an absent key read as unticked, the
+Rudder's rig-work rule in both directions and at the window's gate, the window's load and reset, Verify's projection,
+and the old-script refusal accepting one tag or never firing.
+
 **Wheel parts (2026-12-14, `wheelgroup=part`).** Eight fixtures, five on one model: two axles, each one part 1.8 long and 0.52
 thick (the rear 1.81, so it sorts first), their centres 1.0 apart - inside 3/4 of the rear's largest extent, so by distance
 both go to one hub -, a tire with a bolt in its reach, and the rear axle listed twice. `fx_r_wheel_group` (the tag, the axle
