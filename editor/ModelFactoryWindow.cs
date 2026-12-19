@@ -21,6 +21,11 @@ public class ModelFactoryWindow : EditorWindow
         "512–1024 is usually enough at map zoom. Use 8192 for close-up detail if 4096 still shrinks the images. " +
         "A full 8192×8192 albedo atlas uses 32 MiB of DXT1 texture data when opaque or 64 MiB with DXT5 alpha. " +
         "Text-serialized project assets are about twice as large. Re-bake to apply.");
+    static readonly GUIContent AnimatedMaterialModeLabel = new GUIContent("Material mode",
+        "Single uses one texture for the whole model. Auto and Multi use a packed atlas when multiple albedos are available. " +
+        "Use Auto for models with separately textured parts. Re-bake to apply.");
+    static readonly GUIContent StaticMaterialModeLabel = new GUIContent("Material mode (animated bakes only)",
+        "Static bakes choose the atlas from the imported materials. Save an animated setup in the Animation Lab to use this setting.");
 
     // [SerializeField] so Unity preserves the form across a DOMAIN RELOAD (any script recompile, entering/exiting Play
     // mode, etc.). Without it these are wiped back to defaults mid-edit — the "fields went empty on their own" bug.
@@ -1156,10 +1161,10 @@ public class ModelFactoryWindow : EditorWindow
         // dropdown still reads <New>. The near-miss that prompted this: a cloned entry saved fine, the form was then
         // left on <New> holding the same name and an EMPTY model file, and one more Save would have overwritten the
         // working entry with a model-less one and orphaned its baked assets.
+        var saved = ModelRegistry.Load();
         {
             string formName = (cur.resourceName ?? "").Trim();
             string formPawn = (cur.pawnDescription ?? "").Trim();
-            var saved = ModelRegistry.Load();
             nameCollides = formName.Length > 0
                              && !formName.Equals((loadedName ?? "").Trim(), StringComparison.OrdinalIgnoreCase)
                              && saved.Any(m => string.Equals(m.resourceName, formName, StringComparison.OrdinalIgnoreCase));
@@ -1477,12 +1482,12 @@ public class ModelFactoryWindow : EditorWindow
         }
         if (cur.atlasMaxDim <= 0) cur.atlasMaxDim = 512;   // default / migrate old registries
         cur.atlasMaxDim = EditorGUILayout.IntPopup(AtlasSizeLabel, cur.atlasMaxDim, AtlasSizeLabels, AtlasSizes);
-        cur.materialMode = (MaterialMode)EditorGUILayout.EnumPopup(new GUIContent("Material mode",
-            "How the bake handles a model with MORE THAN ONE material. Auto = pack a multi-material atlas when the model has >1 " +
-            "material, else a single texture (right for most). Single = force one texture — correct for CLOSED models (tanks, " +
-            "planes) sharing a skin. Multi = force the multi-material atlas — needed for OPEN kit (a towed gun's wheels/legs/" +
-            "barrel each on their own material) where the wheel would otherwise sample the wrong texture. Costs atlas space. Re-bake to apply."),
-            cur.materialMode);
+        // Bake rebases animation settings from the registry. A Lab save can enable this control while the Factory form is still open.
+        var savedEntry = FindSavedEntry(saved);
+        bool bakeAnimated = cur.animated || (savedEntry != null && (savedEntry.animated || LooksAnimated(savedEntry)));
+        using (new EditorGUI.DisabledScope(!bakeAnimated))
+            cur.materialMode = (MaterialMode)EditorGUILayout.EnumPopup(
+                bakeAnimated ? AnimatedMaterialModeLabel : StaticMaterialModeLabel, cur.materialMode);
 
         EditorGUILayout.Space();
         EditorGUILayout.LabelField("Runtime — applied on load, no re-bake", EditorStyles.miniBoldLabel);
@@ -2367,7 +2372,7 @@ public class ModelFactoryWindow : EditorWindow
 
     void RebaseLabOwnedOnRegistry()
     {
-        var regE = ModelRegistry.Load().FirstOrDefault(x => x.resourceName == (LoadedResourceKey() ?? cur.resourceName));
+        var regE = FindSavedEntry(ModelRegistry.Load());
         if (regE == null) return;
         var form = JsonUtility.FromJson<ModelDef>(JsonUtility.ToJson(cur));   // snapshot the form — the Factory-owned values live here
         JsonUtility.FromJsonOverwrite(JsonUtility.ToJson(regE), cur);         // cur := the saved entry IN PLACE (every field preserved, no reference swap)
@@ -2407,6 +2412,12 @@ public class ModelFactoryWindow : EditorWindow
             if (cur.animUnitFix == g) browseUnitFixGuess = -1;
             else cur.animUnitFix = g;
         }
+    }
+
+    ModelDef FindSavedEntry(List<ModelDef> entries)
+    {
+        string key = LoadedResourceKey() ?? (cur.resourceName ?? "").Trim();
+        return entries.FirstOrDefault(entry => entry.resourceName == key);
     }
 
     // ANIMATED -> STATIC downgrade that STICKS (user verdict 2026-07-26: "when I removed the animation
@@ -2475,7 +2486,7 @@ public class ModelFactoryWindow : EditorWindow
         cur.stripParts = (cur.stripParts ?? "").Trim();
         cur.hideMeshes = (cur.hideMeshes ?? "").Trim();
         if (BlockedByRenameClobber()) return;
-        var regE = ModelRegistry.Load().FirstOrDefault(x => x.resourceName == (LoadedResourceKey() ?? cur.resourceName));
+        var regE = FindSavedEntry(ModelRegistry.Load());
         RebaseLabOwnedOnRegistry();
         bool modelFileChanged = false;
         if (regE != null)

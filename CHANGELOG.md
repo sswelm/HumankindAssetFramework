@@ -10,6 +10,11 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Model Factory: Material mode greyed out on a static model (2026-12-19).** The Factory labels the disabled
+  control "Material mode (animated bakes only)". Static bakes choose an atlas based on the imported materials.
+  The control becomes available when an animated setup is saved in the Animation Lab, including when the Factory
+  window already has the entry open.
+
 - **Model Factory: Atlas size 8192 (2026-12-19, user: "add the 8192 atlas size option"; drilled, NOT yet seen in the
   user's Factory or in the game).** The Factory's popup now offers 8192 as the maximum atlas dimension.
   **Measured on the Galeoncete snapshot of

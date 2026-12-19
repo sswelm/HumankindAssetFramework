@@ -5,6 +5,10 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Model Factory: Material mode is greyed out on a static model** (2026-12-19). The control reads
+  "Material mode (animated bakes only)" and becomes available when an animated configuration is saved. Auto and
+  Multi use a packed atlas when multiple albedos are available. Single uses one texture across the whole model.
+
 - **Model Factory: Atlas size 8192** (2026-12-19). One more choice in the Atlas size list, for a model with several
   very large pictures that you look at from close by. The pictures share the atlas, so each gets a part of it: the
   galleon with three 8192 px pictures gets 3456 px a picture, against 1728 px at 4096. It costs four times as much
