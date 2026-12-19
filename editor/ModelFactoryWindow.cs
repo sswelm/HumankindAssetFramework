@@ -1477,12 +1477,21 @@ public class ModelFactoryWindow : EditorWindow
         }
         if (cur.atlasMaxDim <= 0) cur.atlasMaxDim = 512;   // default / migrate old registries
         cur.atlasMaxDim = EditorGUILayout.IntPopup(AtlasSizeLabel, cur.atlasMaxDim, AtlasSizeLabels, AtlasSizes);
-        cur.materialMode = (MaterialMode)EditorGUILayout.EnumPopup(new GUIContent("Material mode",
-            "How the bake handles a model with MORE THAN ONE material. Auto = pack a multi-material atlas when the model has >1 " +
-            "material, else a single texture (right for most). Single = force one texture — correct for CLOSED models (tanks, " +
-            "planes) sharing a skin. Multi = force the multi-material atlas — needed for OPEN kit (a towed gun's wheels/legs/" +
-            "barrel each on their own material) where the wheel would otherwise sample the wrong texture. Costs atlas space. Re-bake to apply."),
-            cur.materialMode);
+        // Only the ANIMATED bake reads the mode (UniversalBaker.BuildAnimatedInner). A static bake packs the multi-material
+        // atlas whenever the model has more than one material, whatever this says: the control is greyed out there, with
+        // the reason in its label, so Single and Multi cannot look like choices that then change nothing (2026-12-19).
+        using (new EditorGUI.DisabledScope(!cur.animated))
+            cur.materialMode = (MaterialMode)EditorGUILayout.EnumPopup(cur.animated
+                ? new GUIContent("Material mode",
+                    "How the bake handles a model with MORE THAN ONE material. Auto = pack a multi-material atlas when the model has >1 " +
+                    "material, else a single texture (right for most). Single = force one texture — correct for CLOSED models (tanks, " +
+                    "planes) sharing a skin. Multi = force the multi-material atlas — needed for OPEN kit (a towed gun's wheels/legs/" +
+                    "barrel each on their own material) where the wheel would otherwise sample the wrong texture. Costs atlas space. Re-bake to apply.")
+                : new GUIContent("Material mode (animated bakes only)",
+                    "This model bakes STATIC, and a static bake does not read this setting: a model with more than one material " +
+                    "always gets the multi-material atlas, one cell per picture. Auto, Single and Multi give the same bake here. " +
+                    "The setting applies once the model bakes animated (Animation Lab)."),
+                cur.materialMode);
 
         EditorGUILayout.Space();
         EditorGUILayout.LabelField("Runtime — applied on load, no re-bake", EditorStyles.miniBoldLabel);

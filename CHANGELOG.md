@@ -10,6 +10,18 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Model Factory: Material mode greyed out on a static model (2026-12-19, user, after baking the Galeoncete in
+  Single and in Multi: "does not make any difference - tells me something is wrong"; compiled, NOT yet seen in the
+  user's Factory).** The setting is read only in `UniversalBaker.BuildAnimatedInner`; `BuildInner` (the static bake)
+  packs the multi-material atlas whenever the model has more than one material. All four of the user's bakes that
+  night logged `MULTI-MATERIAL: 13 materials`. The window now greys the control out when the entry is not animated
+  and labels it "Material mode (animated bakes only)"; the manual and the Textures page say the same. A test pins
+  both halves: the window's disabled scope and the fact that the static bake does not read the setting, so a later
+  static Single path has to re-enable the control. **Not done:** a single-texture path for static bakes. **The
+  blur the user was chasing has another cause:** the galleon's year rings are 1 to 2 px lines in its 8192 px
+  pictures, and an 8192 atlas holds each picture at 3456 px (42 %); the `.glb` files along the way hold the same
+  JPGs byte for byte.
+
 - **Model Factory: Atlas size 8192 (2026-12-19, user: "add the 8192 atlas size option"; drilled, NOT yet seen in the
   user's Factory or in the game).** The Factory's popup now offers 8192 as the maximum atlas dimension.
   **Measured on the Galeoncete snapshot of

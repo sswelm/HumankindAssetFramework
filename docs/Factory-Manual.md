@@ -378,8 +378,10 @@ their settings and work together**:
   multi-material atlas when the model has >1 material, else one texture (right for most). **Single** forces one texture —
   correct for CLOSED models (tanks, planes) sharing a skin. **Multi** forces the multi-material atlas — needed for **OPEN
   kit** (a towed gun's wheels/legs/barrel each on their own material) where otherwise every part samples the wrong region
-  (e.g. the wheel comes out scrambled). Costs atlas space. *(Works for both static and ANIMATED models now — the animated
-  path was single-material only before.)* If a dark part (rubber tyre) shows light patches, also tick **Keep black**. Re-bake to apply.
+  (e.g. the wheel comes out scrambled). Costs atlas space. **Animated bakes only:** a static bake does not read this
+  setting - a static model with more than one material always gets the multi-material atlas, so Auto, Single and Multi
+  give the same bake there, and the Factory greys the control out. If a dark part (rubber tyre) shows light patches,
+  also tick **Keep black**. Re-bake to apply.
 - **Atlas size** (256 / 512 / 1024 / 2048 / 4096 / 8192) — maximum atlas width or height. **512–1024** is usually enough
   at map zoom. Default 512. Use higher values for close-up detail when the current atlas still shrinks the source images.
   A full square albedo atlas uses 2 MiB at 2048, 8 MiB at 4096 or 32 MiB at 8192 with DXT1. DXT5 doubles that when the
@@ -459,8 +461,8 @@ each material's UVs. That makes reduction a texture variable as well as a geomet
    rubber, or cockpit materials are intentional.
 2. If the mapping is correct, lower the triangle ceiling gradually and re-bake after each change. A small threshold
    change can matter: a real rotorcraft mapped incorrectly at 20,000 and correctly at 24,000.
-3. If the whole vehicle takes one material's colour, check **Material mode** before editing textures: **Single** deliberately
-   collapses every polygon to material slot 0. If only intentional black became grey, that is **Keep black**, not mapping.
+3. If the whole vehicle takes one material's colour, check **Material mode** before editing textures: on an animated
+   bake **Single** deliberately collapses every polygon to material slot 0 (a static bake ignores the setting). If only intentional black became grey, that is **Keep black**, not mapping.
 4. If a reduced bake scrambles or flattens materials, return to `0` to prove the source/material pipeline, then choose the
    lowest known-good ceiling. Do not compensate with brightness or saturation.
 
