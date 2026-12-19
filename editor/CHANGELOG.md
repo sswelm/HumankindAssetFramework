@@ -5,6 +5,17 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Model Factory: Full-size pictures** (2026-12-19, static bakes). A new box. A model's pictures share one atlas,
+  so each is shrunk to fit: three 8192 px pictures get 3456 px each in an 8192 atlas, and detail one or two pixels
+  wide in the source (the year rings of a deck plank) is gone. With the box ticked every picture of 1024 px or more
+  gets a texture of its own, at its own size up to the Atlas size, and the faces that use it become draw pieces of
+  their own. On that galleon: 4096 px a picture at Atlas size 4096 (1728 px in one atlas) and the full 8192 px at
+  Atlas size 8192. Flat colours, flag, banner and nation flag cells, shaded and tiled materials stay in the atlas,
+  so a ship with flags bakes as before beside its pictures. At most 8 such textures per model, the largest pictures
+  first. Costs: 8 MiB a picture at 4096, 32 MiB at 8192, and a few more draw pieces. **The game needs the plugin
+  of this version**: an older plugin draws those pieces with the body's texture. Unit Retexture paints the atlas
+  only. The box is greyed out on an animated model. **Bake a model again** after ticking it.
+
 - **Model Factory: Material mode is greyed out on a static model** (2026-12-19). A static bake never read the
   setting: a static model with more than one material always gets the multi-material atlas, so Auto, Single and
   Multi gave the same bake while the dropdown and its tooltip promised a difference. The control now reads

@@ -255,6 +255,39 @@ public static class BakeFeatureTest
                     full == null ? "no atlas" : $"atlas {full.width}x{full.height}");
             }
 
+            // ---- Full-size pictures (2026-12-19, TexturePageRules.cs): two materials with a large picture each. Without the
+            //      box both share one atlas, each at half its size; with it each is a texture of its own at its own size,
+            //      and the faces that use the second are a draw piece of their own, shown with that texture. ----
+            {
+                string paged = WriteCube(tmp, "cube_pages", true);
+                string pagedDir = Path.GetDirectoryName(paged);
+                WriteAlbedo(Path.Combine(pagedDir, "cube_pagesA_albedo.png"), new Color(1f, 0.55f, 0.2f), TexturePageRules.MinPictureSide);
+                WriteAlbedo(Path.Combine(pagedDir, "cube_pagesB_albedo.png"), new Color(0.3f, 0.5f, 1f), TexturePageRules.MinPictureSide);
+                var c = Cfg("pages", paged); c.materialMode = MaterialMode.Multi; c.atlasMaxDim = 1024; c.texturePages = true;
+                Bake(c, used, out BakeResult paged0);
+                string rn = c.resourceName;
+                var slot0 = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Resources/" + TexturePageRules.TextureName(rn, 0) + ".asset");
+                var slot1 = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Resources/" + TexturePageRules.TextureName(rn, 1) + ".asset");
+                var piece1 = AssetDatabase.LoadAssetAtPath<Mesh>("Assets/Resources/" + rn + "_ModelMesh" + TexturePageRules.MeshTag(1) + ".asset");
+                var pagedPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Resources/" + rn + "_Model.prefab");
+                var shown = pagedPrefab != null && piece1 != null ? pagedPrefab.GetComponentsInChildren<SkinnedMeshRenderer>(true).FirstOrDefault(s => s.sharedMesh == piece1) : null;
+                var pictureA = new Color32(140, 77, 28, 255);    // the two materials' mid rows, as in the Multi row above
+                var pictureB = new Color32(42, 70, 140, 255);
+                bool whole = slot0 != null && slot1 != null && slot0.width == 1024 && slot0.height == 1024 && slot1.width == 1024 && slot1.height == 1024;
+                bool inSquare = piece1 != null && piece1.uv.Length > 0 && piece1.uv.All(uv => uv.x >= -0.001f && uv.x <= 1.001f && uv.y >= -0.001f && uv.y <= 1.001f);
+                bool ownMaterial = shown != null && shown.sharedMaterial != null && shown.sharedMaterial.mainTexture == slot1;
+                bool named = paged0.ok && paged0.pageAtlasGuids != null && paged0.pageAtlasGuids.Length == 1;
+                // each texture is ONE picture: its own colour is in it, the other's is not
+                float a0 = 999f, b0 = 999f, a1 = 999f, b1 = 999f;
+                bool read = whole && TryNearestColour(slot0, pictureA, out a0) && TryNearestColour(slot0, pictureB, out b0) && TryNearestColour(slot1, pictureA, out a1) && TryNearestColour(slot1, pictureB, out b1);
+                if (whole && !read) { Skip(res, "Full-size pictures: each picture is a texture of its own", "baked textures not CPU-readable"); skip++; }
+                else Check(res, ref pass, ref fail, "Full-size pictures: each picture is a texture of its own, shown by its own draw piece",
+                    named && whole && inSquare && ownMaterial && a0 <= 40f && b0 > 40f && b1 <= 40f && a1 > 40f,
+                    !paged0.ok ? "bake failed: " + paged0.error
+                    : $"pictures named {paged0.pageAtlasGuids?.Length ?? 0}; slot 0 {(slot0 != null ? slot0.width + "x" + slot0.height : "missing")}, slot 1 {(slot1 != null ? slot1.width + "x" + slot1.height : "missing")}; " +
+                      $"piece {(piece1 != null ? piece1.name : "missing")} in the unit square {inSquare}, on its own material {ownMaterial}; nearest-texel Δ slot 0 A={a0:0} B={b0:0}, slot 1 A={a1:0} B={b1:0}");
+            }
+
             // ---- flat-colour .tga swatches (0.5.2): glbconv writes untextured materials as 8x8 TGAs, which
             //      Texture2D.LoadImage cannot decode — before the shared decoder they baked as Unity's red
             //      placeholder (animated path) or the grey tile (static). Assert both swatch COLOURS actually
@@ -701,9 +734,9 @@ public static class BakeFeatureTest
         catch { return false; }
     }
 
-    static void WriteAlbedo(string path, Color tint)
+    static void WriteAlbedo(string path, Color tint, int size = 512)
     {
-        const int S = 512;
+        int S = size;
         var t = new Texture2D(S, S, TextureFormat.RGBA32, false);
         var px = new Color32[S * S];
         for (int y = 0; y < S; y++)

@@ -58,6 +58,8 @@
     <Compile Include="editor\TechLinkRules.cs" Link="Patches\TechLinkRules.cs" />
     <!-- nation flags: the flags folder, a nation's file name and the names of the two flag pieces the bake ships; the plugin finds them by these -->
     <Compile Include="editor\NationFlagRules.cs" Link="Patches\NationFlagRules.cs" />
+    <!-- full-size pictures: which chunk shows which texture, and the names the bake writes; the plugin finds a slot's draw pieces and its texture by these -->
+    <Compile Include="editor\TexturePageRules.cs" Link="Patches\TexturePageRules.cs" />
   </ItemGroup>
 
   <!-- baker/ is the Unity *editor* mesh baker (needs UnityEditor); it ships in the mod, not this plugin. -->
