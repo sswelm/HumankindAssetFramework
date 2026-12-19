@@ -493,6 +493,22 @@ class ReviewRound2(unittest.TestCase):
         parts2, _ = evaluate.load_corpus(out)
         self.assertEqual(sorted(r["name"] for r in evaluate.population("split", parts2)), ["LinesFirst", "LinesLast", "OwnVertices", "Plain"])
 
+    def test_invalid_modes_and_draco_do_not_become_triangle_parts(self):
+        for mode in ("4", 4.0, False, None, 10**23):
+            with self.subTest(mode=mode):
+                source = make_glb(nodes=[{"name": "Hull", "mesh": 0}], meshes=[[(0, 0)]],
+                                  positions=[ONE_TRI], index_lists=[[0, 1, 2]], modes={0: mode})
+                row = corpus.analyse_mesh(corpus.Glb(source), 0)
+                self.assertEqual((row["blocked"], row["tris"], row["triangle_free"]),
+                                 ("Only TRIANGLES primitives can be split safely.", 0, False))
+        source = make_glb(nodes=[{"name": "Hull", "mesh": 0}], meshes=[[(0, 0), (0, 1)]],
+                          positions=[ONE_TRI], index_lists=[[0, 1], [0, 1, 2]], modes={0: [1, 4]})
+        for compressed in (0, 1):
+            glb = corpus.Glb(source)
+            glb.meshes[0]["primitives"][compressed]["extensions"] = {"KHR_draco_mesh_compression": {}}
+            row = corpus.analyse_mesh(glb, 0)
+            self.assertEqual((row["blocked"], row["tris"]), ("Draco-compressed primitives are not supported.", 0))
+
     def test_a_blocked_mesh_has_no_box(self):
         # its vertices are not read, so its size is not known: empty cells, not the nan and -inf a translated node's
         # empty loop once left (which every size threshold was "above", so the delete proposer proposed every such part)

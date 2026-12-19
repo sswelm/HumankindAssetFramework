@@ -73,7 +73,7 @@ public abstract class ModelWorkshopWindow : EditorWindow
     [SerializeField] string probedFile = "";   // the file `rows` (and the checks/preview/output path) were built from — serialized so a domain reload doesn't read surviving rows as stale (review finding 8)
     [SerializeField] string probedStamp = "";  // …and WHICH file was there: its length and write time, so a file rewritten in place under the window is not read as the file the rows describe (WorkshopRules.RowsStillDescribe)
     [SerializeField] List<Row> rows = new List<Row>();
-    [SerializeField] int triangleFreeCleanupVersion;   // one-time upgrade of rows restored from a layout predating line cleanup
+    [SerializeField] int triangleFreeCleanupVersion;   // 1: line cleanup applied; 2: mixed-primitive rows re-probed
     [SerializeField] bool hideWhole = false;   // filter: hide "1 island — already whole" rows (nothing to split there)
     // LIST FILTERS (2026-09-16, the Vehicle Lab's sliders brought over — user: "make these selection tools also available in
     // the Model Workshop"): the same bands, over the node bbox the analyzer reads from the accessors. Height is glTF +Y, the
@@ -378,7 +378,11 @@ public abstract class ModelWorkshopWindow : EditorWindow
         // whole GLB on every mouse move (seconds per tick on a real ship). Recount once, on the first Layout
         // pass AFTER the drag ends.
         if (analyzePending && Event.current.type == EventType.Layout && GUIUtility.hotControl == 0)
-        { analyzePending = false; Analyze(); }
+        {
+            analyzePending = false;
+            if (triangleFreeCleanupVersion < 2) Probe();
+            else Analyze();
+        }
         // SOURCE-SWITCH HYGIENE (review finding 8, 2026-09-07): only the Browse button cleared the probe state —
         // TYPING or pasting a different path kept the previous file's rows, checked node indices, preview and
         // output path live: Split then ran the NEW file with the OLD file's node indices (splitting whatever

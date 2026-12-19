@@ -201,6 +201,7 @@ public class GlbDisconnectedPartsTests
             if (modes[i] is string text && text == "no object") primitives[i] = 7;                      // a token that is no primitive at all
             else if (modes[i] is string huge && huge.StartsWith("9")) primitives[i]["mode"] = JToken.Parse(huge);
             else if (modes[i] == null) ((JObject)primitives[i]).Remove("mode");
+            else if (modes[i] is JToken token) primitives[i]["mode"] = token;
             else primitives[i]["mode"] = JToken.FromObject(modes[i]);
         }
     });
@@ -218,11 +219,16 @@ public class GlbDisconnectedPartsTests
         new object[] { new object[] { 1, 4, "no object" } },
         new object[] { new object[] { 1, 4, "99999999999999999999999" } },   // threw OverflowException out of the probe
         new object[] { new object[] { 5, "99999999999999999999999" } },      // no line in the file at all: the same throw
+        new object[] { new object[] { "99999999999999999999999", 1, 4 } },
+        new object[] { new object[] { "abc", 1, 4 } },
+        new object[] { new object[] { "4" } },
+        new object[] { new object[] { 4.1 } },
+        new object[] { new object[] { JValue.CreateNull(), 4 } },
     };
 
     [Theory]
     [MemberData(nameof(MixedWithSomethingElse))]
-    public void A_line_beside_triangles_and_anything_else_is_refused_whole_without_a_throw(object[] modes)
+    public void An_unsupported_mode_is_refused_whole_without_a_throw(object[] modes)
     {
         byte[] source = WithModes(modes);
         var info = Assert.Single(GlbDisconnectedParts.Analyze(source));   // the probe lists the row; it does not fail
@@ -250,6 +256,46 @@ public class GlbDisconnectedPartsTests
         var info = Assert.Single(GlbDisconnectedParts.Analyze(source));
         Assert.Equal("Primitive has no POSITION attribute.", info.Blocked);
         Assert.Equal(0, info.LoosePrimitives);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void A_mixed_mesh_with_a_draco_primitive_is_still_refused(int compressed)
+    {
+        byte[] source = BuildGlb(TwoFarTriangles, edit: root =>
+        {
+            var primitives = (JArray)root["meshes"][0]["primitives"];
+            primitives.Add(primitives[0].DeepClone());
+            primitives[0]["mode"] = 1;
+            primitives[compressed]["extensions"] = new JObject { ["KHR_draco_mesh_compression"] = new JObject() };
+        });
+        var info = Assert.Single(GlbDisconnectedParts.Analyze(source));
+        Assert.Equal("Draco-compressed primitives are not supported.", info.Blocked);
+        Assert.Equal(0, info.LoosePrimitives);
+        Assert.Empty(GlbDisconnectedParts.ExtractAll(source));
+    }
+
+    [Fact]
+    public void The_row_bounds_exclude_points_that_share_the_triangles_position_accessor()
+    {
+        float[] positions = TwoFarTriangles.Concat(new[] { 500f, 0f, 0f }).ToArray();
+        byte[] source = BuildGlb(positions, edit: root =>
+        {
+            var accessors = (JArray)root["accessors"];
+            accessors[0]["min"] = new JArray(0, 0, 0);
+            accessors[0]["max"] = new JArray(500, 1, 0);
+            accessors[1]["count"] = 6;
+            accessors.Add(new JObject { ["bufferView"] = 1, ["byteOffset"] = 12, ["componentType"] = 5123, ["count"] = 1, ["type"] = "SCALAR" });
+            ((JArray)root["meshes"][0]["primitives"]).Add(
+                new JObject { ["attributes"] = new JObject { ["POSITION"] = 0 }, ["indices"] = 2, ["mode"] = 0 });
+        });
+        var info = Assert.Single(GlbDisconnectedParts.Analyze(source));
+        var preview = Assert.Single(GlbDisconnectedParts.ExtractAll(source));
+        Assert.Null(info.Blocked);
+        Assert.Equal(6, info.Vertices);
+        Assert.Equal(preview.Min, info.Min);
+        Assert.Equal(preview.Max, info.Max);
     }
 
     // The loose primitives as a converter may write them: LINES first, non-indexed, on a POSITION accessor of their own

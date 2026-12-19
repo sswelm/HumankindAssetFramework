@@ -217,6 +217,7 @@ public static partial class GlbDisconnectedParts
         public int TriangleCount;
         public int ReferencedVertices;
         public double[] WeldCellSize;
+        public double[] Min, Max;
         public string TearNote;   // Tear's report line for this mesh (null for Split)
         public readonly List<int> NewMeshIndices = new List<int>();
     }
@@ -470,11 +471,9 @@ public static partial class GlbDisconnectedParts
             if (node?["mesh"] == null) continue;
             int meshIndex = node.Value<int>("mesh");
             var info = new PartInfo { NodeIndex = nodeIndex, NodeName = (string)node["name"] ?? ("node " + nodeIndex), MeshName = (string)meshes[meshIndex]?["name"] ?? ("mesh " + meshIndex) };
-            info.TriangleFree = ((meshes[meshIndex]?["primitives"] as JArray) ?? new JArray()).All(token =>
-                token is JObject primitive && primitive["mode"]?.Type == JTokenType.Integer &&
-                (long)primitive["mode"] >= 0 && (long)primitive["mode"] <= 3);
-            info.LoosePrimitives = LooseBesideTriangles(meshes[meshIndex]?["primitives"] as JArray);
-            MeasureNode(root, nodes, nodeIndex, meshes[meshIndex] as JObject, info);
+            var mesh = meshes[meshIndex] as JObject;
+            var primitives = mesh?["primitives"] as JArray;
+            info.TriangleFree = primitives == null || primitives.All(IsPointsOrLines);
             info.ParentIndex = parentOf.TryGetValue(nodeIndex, out int pi) ? pi : -1;
             if (node["extensions"]?["EXT_mesh_gpu_instancing"] != null)
                 info.Blocked = "GPU-instanced node";
@@ -492,8 +491,14 @@ public static partial class GlbDisconnectedParts
                     { blockedByMesh[meshIndex] = info.Blocked = ex.Message; }
                 }
             }
-            if (info.Blocked != null) info.LoosePrimitives = 0;   // refused for another reason (Draco, no POSITION): nothing is passed over
-            if (info.Blocked == null && byMesh.TryGetValue(meshIndex, out MeshPlan p) && p != null)
+            MeshPlan p = null;
+            if (info.Blocked == null)
+            {
+                info.LoosePrimitives = LooseBesideTriangles(primitives);
+                byMesh.TryGetValue(meshIndex, out p);
+            }
+            MeasureNode(root, nodes, nodeIndex, mesh, info, info.LoosePrimitives > 0 ? p : null);
+            if (p != null)
             { info.Triangles = p.TriangleCount; info.Islands = p.Components.Count; info.Vertices = p.ReferencedVertices; }
             else if (info.Blocked == null) { info.Islands = 1; info.Vertices = 0; }   // empty/primitive-less mesh: nothing to split
             infos.Add(info);
@@ -503,7 +508,7 @@ public static partial class GlbDisconnectedParts
 
     // world bbox + vertex count of a node's mesh from accessor min/max (see PartInfo); never throws — a part the
     // file does not describe simply carries no box
-    static void MeasureNode(JObject root, JArray nodes, int nodeIndex, JObject mesh, PartInfo info)
+    static void MeasureNode(JObject root, JArray nodes, int nodeIndex, JObject mesh, PartInfo info, MeshPlan trianglePlan)
     {
         try
         {
@@ -513,20 +518,29 @@ public static partial class GlbDisconnectedParts
             double[] mn = { double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity };
             double[] mx = { double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity };
             bool any = false;
-            bool passedOver = LooseBesideTriangles(primitives) > 0;   // the row's size is the size of what is drawn: lines with a POSITION accessor of their own reached far outside the triangles (review of PR #394)
-            foreach (JObject primitive in primitives.OfType<JObject>())
+            void IncludeBox(Vec3 min, Vec3 max)
             {
-                if (passedOver && IsPointsOrLines(primitive)) continue;
+                for (int corner = 0; corner < 8; corner++)
+                {
+                    var c = new Vec3 { X = (corner & 1) == 0 ? min.X : max.X, Y = (corner & 2) == 0 ? min.Y : max.Y, Z = (corner & 4) == 0 ? min.Z : max.Z };
+                    UpdateBounds(mn, mx, XForm(world, c));
+                }
+                any = true;
+            }
+            // Lines can share the triangle POSITION accessor, whose bounds include line-only vertices.
+            if (trianglePlan != null)
+                IncludeBox(new Vec3 { X = trianglePlan.Min[0], Y = trianglePlan.Min[1], Z = trianglePlan.Min[2] },
+                           new Vec3 { X = trianglePlan.Max[0], Y = trianglePlan.Max[1], Z = trianglePlan.Max[2] });
+            else foreach (JObject primitive in primitives.OfType<JObject>())
+            {
+                if (info.LoosePrimitives > 0 && IsPointsOrLines(primitive)) continue;
                 var attrs = primitive["attributes"] as JObject; if (attrs?["POSITION"] == null) continue;
                 var acc = accessors[attrs.Value<int>("POSITION")] as JObject; if (acc == null) continue;
                 info.Vertices += acc.Value<int?>("count") ?? 0;
                 var amin = acc["min"] as JArray; var amax = acc["max"] as JArray;
                 if (amin == null || amax == null || amin.Count < 3 || amax.Count < 3) continue;
-                for (int corner = 0; corner < 8; corner++)
-                {
-                    var c = new Vec3 { X = ((corner & 1) == 0 ? amin[0] : amax[0]).Value<double>(), Y = ((corner & 2) == 0 ? amin[1] : amax[1]).Value<double>(), Z = ((corner & 4) == 0 ? amin[2] : amax[2]).Value<double>() };
-                    UpdateBounds(mn, mx, XForm(world, c)); any = true;
-                }
+                IncludeBox(new Vec3 { X = amin[0].Value<double>(), Y = amin[1].Value<double>(), Z = amin[2].Value<double>() },
+                           new Vec3 { X = amax[0].Value<double>(), Y = amax[1].Value<double>(), Z = amax[2].Value<double>() });
             }
             if (any) { info.Min = mn; info.Max = mx; }
         }
@@ -4884,10 +4898,8 @@ public static partial class GlbDisconnectedParts
     // rewritten as triangles first.
     // ONLY A MESH WHOSE EVERY PRIMITIVE IS ONE OR THE OTHER (review of PR #394). With a strip, a fan, an undefined mode,
     // a mode written as text or a token that is no object anywhere in the mesh, nothing is passed over and the walk
-    // refuses at the first primitive that is not triangles, as it did before - so it never walks PAST a line into a
-    // token master never read (a mode of "abc" behind a line threw FormatException out of the probe), and a strip
-    // behind a line and a triangle is never dropped in silence. The two predicates are total: they read the token's
-    // own value and convert nothing (a mode of 1e20 made the casts they had throw out of Analyze).
+    // refuses at the first primitive that is not triangles. Classify the raw mode here and in the reader so malformed
+    // modes cannot be rounded, coerced or allowed to throw a conversion exception out of the probe.
     static bool ModeIs(JToken token, long lo, long hi) =>
         token is JObject primitive && primitive["mode"] is JValue value && value.Type == JTokenType.Integer && value.Value is long mode && mode >= lo && mode <= hi;
 
@@ -4895,12 +4907,12 @@ public static partial class GlbDisconnectedParts
 
     // a primitive the file says is triangles (no mode means triangles)
     static bool SaysTriangles(JToken token) =>
-        token is JObject primitive && (primitive["mode"] == null || primitive["mode"].Type == JTokenType.Null || ModeIs(token, 4, 4));
+        token is JObject primitive && (primitive["mode"] == null || ModeIs(token, 4, 4));
 
     /// <summary>The point and line primitives of a mesh that also has triangles and holds nothing else: what the walks
     /// pass over, and what a rebuilt part leaves behind. 0 for a mesh without them, for a mesh of points or lines alone,
     /// and for a mesh with any other kind of primitive (both refused whole). Never throws.</summary>
-    internal static int LooseBesideTriangles(JArray primitives)
+    static int LooseBesideTriangles(JArray primitives)
     {
         if (primitives == null) return 0;
         int loose = 0; bool triangles = false;
@@ -4929,14 +4941,16 @@ public static partial class GlbDisconnectedParts
         for (int index = 0; index < primitives.Count; index++)
         {
             var primitive = primitives[index] as JObject ?? throw new InvalidDataException("Primitive is not an object.");
-            if ((primitive.Value<int?>("mode") ?? 4) != 4)
+            bool triangle = SaysTriangles(primitive);
+            if (!triangle)
             {
                 if (loose < 0) loose = LooseBesideTriangles(primitives);
-                if (loose > 0 && IsPointsOrLines(primitive)) continue;
-                throw new InvalidDataException("Only TRIANGLES primitives can be split safely.");
+                if (loose == 0 || !IsPointsOrLines(primitive))
+                    throw new InvalidDataException("Only TRIANGLES primitives can be split safely.");
             }
-            if (primitive["extensions"]?["KHR_draco_mesh_compression"] != null)
+            if ((primitive["extensions"] as JObject)?["KHR_draco_mesh_compression"] != null)
                 throw new InvalidDataException("Draco-compressed primitives are not supported.");
+            if (!triangle) continue;
             var attributes = primitive["attributes"] as JObject ?? throw new InvalidDataException("Primitive has no attributes.");
             if (attributes["POSITION"] == null) throw new InvalidDataException("Primitive has no POSITION attribute.");
             yield return new KeyValuePair<int, JObject>(index, primitive);
@@ -5055,21 +5069,11 @@ public static partial class GlbDisconnectedParts
         var dsu = new DisjointSet();
         int order = 0, referencedVertices = 0;
         HashSet<int> reusedAccessorIds = null;
-        int loose = -1;   // LINES BESIDE TRIANGLES (TrianglePrimitivesAt): passed over; Triangle.Primitive stays the place in the mesh's own list
-
-        for (int primitiveIndex = 0; primitiveIndex < primitives.Count; primitiveIndex++)
+        foreach (KeyValuePair<int, JObject> at in TrianglePrimitivesAt(primitives))
         {
-            var primitive = primitives[primitiveIndex] as JObject ?? throw new InvalidDataException("Primitive is not an object.");
-            if ((primitive.Value<int?>("mode") ?? 4) != 4)
-            {
-                if (loose < 0) loose = LooseBesideTriangles(primitives);
-                if (loose > 0 && IsPointsOrLines(primitive)) continue;
-                throw new InvalidDataException("Only TRIANGLES primitives can be split safely.");
-            }
-            if (primitive["extensions"]?["KHR_draco_mesh_compression"] != null)
-                throw new InvalidDataException("Draco-compressed primitives are not supported.");
-            var attributes = primitive["attributes"] as JObject ?? throw new InvalidDataException("Primitive has no attributes.");
-            if (attributes["POSITION"] == null) throw new InvalidDataException("Primitive has no POSITION attribute.");
+            int primitiveIndex = at.Key;
+            JObject primitive = at.Value;
+            var attributes = (JObject)primitive["attributes"];
             int positionAccessor = attributes.Value<int>("POSITION");
             bool indexed = primitive["indices"] != null;   // the accessor looked up once, not three times per triangle
             int indexAccessor = indexed ? primitive.Value<int>("indices") : -1;
@@ -5282,7 +5286,9 @@ public static partial class GlbDisconnectedParts
             Components = components,
             TriangleCount = triangles.Count,
             ReferencedVertices = referencedVertices,
-            WeldCellSize = epsilon
+            WeldCellSize = epsilon,
+            Min = min,
+            Max = max
         };
     }
 
