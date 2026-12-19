@@ -931,7 +931,7 @@ public class ModelFactoryWindow : EditorWindow
                     var clone = JsonUtility.FromJson<ModelDef>(curJson);
                     clone.resourceName = "";     // name the clone yourself — and an unnamed clone can't Bake/Save, so the source can never be overwritten by accident
                     clone.pawnDescription = "";
-                    clone.skel = new int[4]; clone.atlas = new int[4]; clone.tintMask = new int[4]; clone.clip = new int[4];
+                    clone.skel = new int[4]; clone.atlas = new int[4]; clone.tintMask = new int[4]; clone.pageAtlas = new int[4]; clone.clip = new int[4];   // pageAtlas: four zeros name no texture (TexturePageRules.PageGuid), and the hand-list gate reads this line by its `new int[4]`
                     clone.clipMove = new int[4]; clone.clipAfter = new int[4]; clone.clipAttack = new int[4]; clone.clipCombat = new int[4];
                     // EVERY int[4] guid in ModelDef must be listed here — a clone owns no assets until its own bake,
                     // and an inherited guid silently points the clone at the SOURCE's ClipCollection. clipIdleAlt2
@@ -1488,6 +1488,16 @@ public class ModelFactoryWindow : EditorWindow
         using (new EditorGUI.DisabledScope(!bakeAnimated))
             cur.materialMode = (MaterialMode)EditorGUILayout.EnumPopup(
                 bakeAnimated ? AnimatedMaterialModeLabel : StaticMaterialModeLabel, cur.materialMode);
+        // FULL-SIZE PICTURES (TexturePageRules.cs): only the STATIC bake builds them, so the box is greyed out on an
+        // animated model, with the reason in its label - the same honesty as Material mode above.
+        using (new EditorGUI.DisabledScope(bakeAnimated))
+            cur.texturePages = EditorGUILayout.Toggle(new GUIContent(bakeAnimated ? "Full-size pictures (static bakes only)" : "Full-size pictures",
+                "A model's pictures share one atlas, so each is shrunk to fit: three 8192 px pictures get 3456 px each in an 8192 atlas. " +
+                "Eligible pictures of 1024 px or more get a texture of its own, at its own size up to the Atlas size, and the " +
+                "faces that use it become draw pieces of their own. Flat colours, flag and banner cells, materials with surface maps, shaded and tiled materials stay " +
+                "in the atlas. It costs texture memory (a full 8192 px picture is 32 MiB, three of them 96 MiB) and a few more draw pieces; " +
+                "a model gets at most 8 such textures. The game needs the plugin of this version to show them. Re-bake to apply; the bake " +
+                "log says what it did."), cur.texturePages);
 
         EditorGUILayout.Space();
         EditorGUILayout.LabelField("Runtime — applied on load, no re-bake", EditorStyles.miniBoldLabel);
@@ -2263,6 +2273,8 @@ public class ModelFactoryWindow : EditorWindow
         d.bakedUtc = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture);   // the date belongs to the assets these guids name
         d.skel = ModelRegistry.ParseGuid(r.skeletonGuid);
         d.atlas = ModelRegistry.ParseGuid(r.atlasGuid);
+        // "Full-size pictures": four numbers per slot from 1 on; empty when this bake made one atlas (a stale list would send the game to textures this bake swept)
+        d.pageAtlas = r.pageAtlasGuids == null ? new int[0] : r.pageAtlasGuids.SelectMany(guid => ModelRegistry.ParseGuid(guid)).ToArray();
         d.tintMask = string.IsNullOrEmpty(r.tintMaskGuid) ? new int[4] : ModelRegistry.ParseGuid(r.tintMaskGuid);   // none: this bake tints nothing (the box cleared and no Banner part, or no Flag part found)
         d.clip = cfg.animated ? ModelRegistry.ParseGuid(r.clipGuid) : new int[4];
         d.clipMove = sd ? ModelRegistry.ParseGuid(r.clipMoveGuid) : new int[4];
@@ -2283,7 +2295,7 @@ public class ModelFactoryWindow : EditorWindow
         rotationEuler = cur.rotation, positionOffset = cur.position, size = cur.size,
         normals = (NormalsMode)cur.normalsMode, smoothingAngle = cur.smoothingAngle, convertGrid = cur.convertGrid,
         reuseExtracted = cur.reuseExtracted, doubleSided = cur.doubleSided, windingFix = cur.windingFix, multiMesh = cur.multiMesh, heightUV = cur.heightUV, targetTris = cur.targetTris,
-        albedoBrightness = cur.albedoBrightness, albedoSaturation = cur.albedoSaturation, keepBlack = cur.keepBlack, opaqueAlbedo = cur.opaqueAlbedo, empireFlags = cur.empireFlags, nationFlags = cur.nationFlags, nationFlagMirror = cur.nationFlagMirror, bakeSurfaceDetail = cur.bakeSurfaceDetail, occlusionStrength = cur.occlusionStrength, reliefStrength = cur.reliefStrength, sheenStrength = cur.sheenStrength, materialMode = cur.materialMode,
+        albedoBrightness = cur.albedoBrightness, albedoSaturation = cur.albedoSaturation, keepBlack = cur.keepBlack, opaqueAlbedo = cur.opaqueAlbedo, empireFlags = cur.empireFlags, nationFlags = cur.nationFlags, nationFlagMirror = cur.nationFlagMirror, texturePages = cur.texturePages, bakeSurfaceDetail = cur.bakeSurfaceDetail, occlusionStrength = cur.occlusionStrength, reliefStrength = cur.reliefStrength, sheenStrength = cur.sheenStrength, materialMode = cur.materialMode,
         atlasMaxDim = cur.atlasMaxDim <= 0 ? 512 : cur.atlasMaxDim,
         stripParts = cur.stripParts,
         animated = cur.animated, animClip = (cur.animClip ?? "").Trim(), animateBones = (cur.animateBones ?? "").Trim(), staticParts = (cur.staticParts ?? "").Trim(), localNodeAnim = cur.localNodeAnim, animUnitFix = cur.animUnitFix, convertRig = cur.convertRig, autoGroundWheels = cur.autoGroundWheels, keepTranslations = cur.keepTranslations, socketBones = (cur.socketBones ?? "").Trim(),
@@ -2381,7 +2393,7 @@ public class ModelFactoryWindow : EditorWindow
         cur.rotation = form.rotation; cur.position = form.position; cur.size = form.size; cur.waterOffset = form.waterOffset;
         cur.normalsMode = form.normalsMode; cur.smoothingAngle = form.smoothingAngle; cur.convertGrid = form.convertGrid;
         cur.reuseExtracted = form.reuseExtracted; cur.doubleSided = form.doubleSided; cur.windingFix = form.windingFix; cur.multiMesh = form.multiMesh; cur.heightUV = form.heightUV;
-        cur.albedoBrightness = form.albedoBrightness; cur.albedoSaturation = form.albedoSaturation; cur.keepBlack = form.keepBlack; cur.opaqueAlbedo = form.opaqueAlbedo; cur.empireFlags = form.empireFlags; cur.nationFlags = form.nationFlags; cur.nationFlagMirror = form.nationFlagMirror; cur.bakeSurfaceDetail = form.bakeSurfaceDetail; cur.occlusionStrength = form.occlusionStrength; cur.reliefStrength = form.reliefStrength; cur.sheenStrength = form.sheenStrength;
+        cur.albedoBrightness = form.albedoBrightness; cur.albedoSaturation = form.albedoSaturation; cur.keepBlack = form.keepBlack; cur.opaqueAlbedo = form.opaqueAlbedo; cur.empireFlags = form.empireFlags; cur.nationFlags = form.nationFlags; cur.nationFlagMirror = form.nationFlagMirror; cur.texturePages = form.texturePages; cur.bakeSurfaceDetail = form.bakeSurfaceDetail; cur.occlusionStrength = form.occlusionStrength; cur.reliefStrength = form.reliefStrength; cur.sheenStrength = form.sheenStrength;
         cur.materialMode = form.materialMode; cur.atlasMaxDim = form.atlasMaxDim; cur.targetTris = form.targetTris;
         cur.stripParts = form.stripParts; cur.hideMeshes = form.hideMeshes;
         // BAKED GUIDs (skel/atlas/clip) are deliberately NOT overlaid from the form (review finding 5, 2026-09-07):
@@ -2491,7 +2503,7 @@ public class ModelFactoryWindow : EditorWindow
         bool modelFileChanged = false;
         if (regE != null)
         {
-            cur.skel = regE.skel; cur.atlas = regE.atlas; cur.tintMask = regE.tintMask; cur.clip = regE.clip; cur.bakedUtc = regE.bakedUtc;
+            cur.skel = regE.skel; cur.atlas = regE.atlas; cur.tintMask = regE.tintMask; cur.pageAtlas = regE.pageAtlas; cur.clip = regE.clip; cur.bakedUtc = regE.bakedUtc;
             cur.clipMove = regE.clipMove; cur.clipAfter = regE.clipAfter; cur.clipAttack = regE.clipAttack;
             cur.clipCombat = regE.clipCombat; cur.clipPreMove = regE.clipPreMove; cur.clipIdle = regE.clipIdle;
             cur.clipIdleAlt = regE.clipIdleAlt; cur.clipIdleAlt2 = regE.clipIdleAlt2;

@@ -28,6 +28,7 @@ root causes, which is why the failure catalog below leads with symptoms.
 | Knob | What it really does | Recipe guidance |
 | --- | --- | --- |
 | **Atlas size** | The packed albedo atlas's maximum width or height. | **Budget texture area per packed cell**. A 512×512 atlas leaves about 50 px per side for 100 equal cells. A square albedo atlas uses 2 MiB at 2048, 8 MiB at 4096 or 32 MiB at 8192 with DXT1 and one mip level. DXT5 doubles that. Text-serialized project assets are about twice the size of the compressed data. Separate surface atlases have mipmaps and add to the total. |
+| **Full-size pictures** | Static bakes. Every picture of 1024 px or more that nothing reads by its atlas cell becomes a texture of its own (`<name>_Atlas_P<n>`), at its own size up to the Atlas size; its faces become draw pieces `<name>_ModelMesh_P<n>`, drawn by the plugin on a layer of their own. Flat colours, flag, banner and nation flag cells, shaded and tiled materials stay in the atlas. | The cure when the atlas shrinks large pictures: a model with a few big sheets (a ship with three 8192 px pictures) shows them at 4096 px each at Atlas size 4096, where one atlas gives 1728 px. At most 8 per model. Each is 8 MiB at 4096 and 32 MiB at 8192 (DXT1). Needs the plugin of the same version in the game. |
 | **Material mode** | **Animated bakes only.** Single uses one texture for the whole model. Auto and Multi pack a shared atlas when multiple albedos are available. The Factory greys out the control for static bakes, which choose an atlas based on the imported materials. | Use Auto or Multi for separately textured parts. When the animated bake packs an atlas, it rebuilds the skinned mesh and needs tangents (see Animated-Models). |
 | **Keep black (glass/cockpit)** | OFF (default) replaces every near-black texel (<32,32,32) with pale grey-blue (160,160,168) — a rescue for models whose "glass" is solid black. | **Dark/camo models MUST turn this ON** — otherwise every shadow, dark camo spot and rubber part paints pale grey-blue ("the washed-out tank"). |
 | **Albedo brightness / saturation** | Post-multipliers on the packed atlas. | Leave 1/1 unless the source is uniformly too dark/garish; they cannot fix mapping problems. |
@@ -75,6 +76,10 @@ When the pictures exceed the atlas size, the packer scales them down to fit. In 
 pictures packed at 1728 px each in a 4096 atlas and at 3456 px each in an 8192 atlas (available since 0.5.7).
 The packer never upscales the source images. A frigate with 49 smaller pictures gained only 1.19 times the cell width
 at 8192, for four times the albedo data.
+**To show a large picture at its own size, tick Full-size pictures** (static bakes, since 0.5.7): the picture leaves
+the atlas and becomes a texture of its own. On the galleon, at Atlas size 4096, each of the three pictures is then
+4096 px instead of 1728 px, and at 8192 it is the 8192 px the Vehicle Lab draws - the year rings in its deck planks
+are lines one or two pixels wide in the source, so no atlas that shrinks the picture can keep them.
 **Before 0.5.7 the divisor was the number of MATERIALS**: a model that uses one texture file under several material
 names (Blender's `Hull`, `Hull.001`, `Hull.002` copies) had that picture packed once per name. A galleon with 13
 materials over three pictures showed its wood grain in the Vehicle Lab and lost it in the Factory at Atlas size 4096:

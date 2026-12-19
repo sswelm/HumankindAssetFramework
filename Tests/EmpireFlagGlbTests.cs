@@ -318,7 +318,7 @@ namespace HumankindAssetFramework.Tests
             Assert.Contains("ConvertGlb(flagGlb ?? srcFile, converted.OutputDirectory, name, cfg.convertGrid)", baker);
             Assert.Contains("finally { DeleteTemporaryFbxGlb(flagGlb); }", baker);
             int resize = baker.LastIndexOf("atlas = ResizeAtlas(atlas, cfg.atlasMaxDim);", StringComparison.Ordinal);
-            int mask = baker.IndexOf("StaticFlagMask(atlas, name, cfg, atlasRects, tintCells)", StringComparison.Ordinal);
+            int mask = baker.IndexOf("StaticFlagMask(atlas, name, cfg, AtlasOnly(atlasRects, pagePlan), AtlasOnly(tintCells, pagePlan))", StringComparison.Ordinal);   // the atlas's own cells: a full-size picture has none
             int finalize = baker.IndexOf("FinalizeAtlas(atlas, name);", mask < 0 ? 0 : mask, StringComparison.Ordinal);
             Assert.True(resize >= 0 && mask > resize && finalize > mask, "the static flag mask uses the final atlas before compression");
             Assert.Contains("tintMaskGuid = tintMaskGuid, bbox = dims };", baker);                       // the static result carries the mask

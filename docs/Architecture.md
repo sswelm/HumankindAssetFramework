@@ -187,6 +187,26 @@ game wrote: a variant of its model's descriptor whose flag piece is drawn with t
    pawn: every variant is forgotten first, and that pawn keeps its base. The pictures are files, kept across
    sessions and read again when a file changes.
 
+### 3c. A draw piece's layer: the body's, or a full-size picture's own
+
+Since 2026-12-19 a model baked with the Factory's **Full-size pictures** ships draw pieces named
+`<name>_ModelMesh_P<slot>[_B..]` whose texture coordinates run over a whole picture, `<name>_Atlas_P<slot>`, named in
+the registry's `pageAtlas` (`UniversalInject.Pages.cs`, `editor/TexturePageRules.cs`, [Code-Map.md](Code-Map.md)).
+
+**Invariants:**
+
+1. **They are overflow chunks.** Found, appended and repointed by `InjectExtraMeshFragments` like every other chunk;
+   only the output layer differs. A reader of chunks needs to know nothing about slots.
+2. **One layer per slot per model, a clone of the model's own layer.** Made where the first chunk of the slot is
+   appended, kept on the entry, reused by every later append (a reload, a second definition of the model). The
+   GPU entry names the chunk's own layer index, read after its load gave the layer a place.
+3. **Painted like the hand prop's layer.** After the loads, and on the body's five-frame recovery clock
+   (`TickTexture`): the game can take a material back. No flag mask: tinted cells stay in the atlas.
+4. **A slot falls back to the body's layer when its texture or output layer is unavailable.** The log names
+   the fallback, and the geometry draws with the body texture. Older plugins also draw these pieces with the body texture.
+5. **Session state on the entry.** The layers are clones of this session's layer: `DropPages` destroys them at the
+   re-arm with the other clones; the textures are bundle assets, dropped and loaded again.
+
 ## 4. Reflection — the contract with a closed engine
 
 HAF binds to `Amplitude.*` by **name**, at runtime, through Harmony. That is inherently fragile; the project's answer

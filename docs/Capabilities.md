@@ -168,7 +168,9 @@ can do; it is not an ordered tutorial. Start with [Getting started](Getting-Star
   which is **not** part of the shipped mod — so licensed source models are never redistributed. The baked atlas is capped
   by a configurable **Atlas size** (256 / 512 / 1024 / 2048 / 4096 / 8192, default 512) and block-compressed. A
   square albedo atlas uses 128 KiB at 512 or 32 MiB at 8192 with DXT1. DXT5 doubles that when the bake preserves
-  source alpha.
+  source alpha. A static bake can keep its large pictures out of the atlas (**Full-size pictures**): each becomes a
+  texture of its own, at its own size up to the Atlas size, drawn on its own layer in the game - a ship with three
+  8192 px sheets shows each at 4096 px at Atlas size 4096, where one atlas holds them at 1728 px.
 
 ## What runs without Blender (updated 2026-11-08)
 

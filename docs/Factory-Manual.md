@@ -385,6 +385,16 @@ their settings and work together**:
   A full square albedo atlas uses 2 MiB at 2048, 8 MiB at 4096 or 32 MiB at 8192 with DXT1. DXT5 doubles that when the
   bake preserves source alpha. Text serialization roughly doubles the project `_Atlas.asset` size again. Tint masks and
   surface atlases add their own texture data. Re-bake to apply.
+- **Full-size pictures** (static bakes; greyed out on an animated model) — a model's pictures share one atlas, so each
+  is shrunk to fit: three 8192 px pictures get 3456 px each in an 8192 atlas. Tick this and every picture of 1024 px
+  or more gets a **texture of its own**, at its own size up to the Atlas size, and the faces that use it become draw
+  pieces of their own. Flat colours, flag and banner cells, materials with surface maps, and shaded and tiled materials
+  stay in the atlas. If the nation flag cut would leave the atlas with no body faces, the smallest eligible body picture
+  stays there as well. A full 8192 px picture uses 32 MiB
+  with DXT1 (8 MiB at 4096). Each texture adds draw pieces. A model gets at most 8 such textures, the largest pictures
+  first. The game needs the plugin of the same version: an older plugin draws those pieces with the body's texture.
+  Unit Retexture paints the atlas only. The bake log's `full-size pictures` lines say which picture went where; when
+  nothing can leave the atlas the log says so and the bake is the one without the box. Re-bake to apply.
 - **Reduce to ~tris (0 = off)** — quadric-decimate a heavy model to about this many triangles to fit the
   engine's shared mesh buffer. The value is a **triangle ceiling, not a vertex count or quota**: a model already under it
   passes through untouched, and the imported vertex count may be higher because UV/material seams split vertices. The
