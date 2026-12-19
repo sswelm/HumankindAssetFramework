@@ -36,6 +36,19 @@ public class TexturePageRulesTests
     }
 
     [Fact]
+    public void The_primary_atlas_keeps_a_body_picture_when_its_other_cells_will_be_cut_as_nation_flags()
+    {
+        var plan = TexturePageRules.PlanPages(
+            new[] { "hull", null, "deck", "deck" }, new[] { 4096, 8, 2048, 2048 },
+            nationCells: new[] { false, true, false, false });
+        Assert.True(plan.Atlas);
+        Assert.Equal(2, plan.Slots);
+        Assert.Equal(new[] { 1, 0, 0, 0 }, plan.Slot);
+        Assert.Equal(new[] { true, false, false, false }, plan.WholeTexture);
+        Assert.Equal(0, plan.Refused);
+    }
+
+    [Fact]
     public void A_picture_of_exactly_the_least_side_gets_a_slot_and_one_pixel_less_does_not()
     {
         var plan = TexturePageRules.PlanPages(new[] { "a", "b", "c" }, new[] { TexturePageRules.MinPictureSide, TexturePageRules.MinPictureSide - 1, 4096 });
@@ -161,9 +174,23 @@ public class TexturePageRulesTests
         Assert.Equal("X", e.resourceName);
         Assert.Equal(new[] { 21, -22, 23, -24, 31, 32, 33, 34 }, e.pageGuids);
         Assert.Equal(new[] { 5, 6, 7, 8 }, new[] { e.ta, e.tb, e.tc, e.td });
-        Assert.Null(UniversalInject.IntList(""));
-        Assert.Null(UniversalInject.IntList("  "));
-        Assert.Equal(new[] { 1, -2, 0 }, UniversalInject.IntList(" 1, -2 ,x"));
+    }
+
+    [Theory]
+    [InlineData("1,2147483648,3,4")]
+    [InlineData("1,null,3,4")]
+    [InlineData("1,,3,4")]
+    public void A_bad_picture_guid_preserves_the_model_and_the_next_slot_on_both_parse_paths(string firstSlot)
+    {
+        foreach (string scale in new[] { "1", "'invalid'" })
+        {
+            string model = "{'models':[{'resourceName':'Ship','scale':" + scale
+                + ",'pageAtlas':[" + firstSlot + ",21,-22,23,-24]}]}";
+            var e = Assert.Single(UniversalInject.ParseModels(model.Replace('\'', '"')));
+            Assert.Equal("Ship", e.resourceName);
+            Assert.Null(TexturePageRules.PageGuid(e.pageGuids, 1));
+            Assert.Equal(new[] { 21, -22, 23, -24 }, TexturePageRules.PageGuid(e.pageGuids, 2));
+        }
     }
 
     // ---------------------------------------------------------------- the seams, from the sources
@@ -176,7 +203,7 @@ public class TexturePageRulesTests
         Assert.True(still > 0);
         string body = baker.Substring(still);
         // only with the box, and only the static bake
-        Assert.Contains("if (cfg.texturePages) pagePlan = PlanTexturePages(name, cfg, canShareCells, albs, albedoIds, ownCell, tileSpans);", body);
+        Assert.Contains("if (cfg.texturePages) pagePlan = PlanTexturePages(name, cfg, canShareCells, albs, albedoIds, ownCell, tileSpans, nationCells);", body);
         Assert.DoesNotContain("texturePages", baker.Substring(0, still).Substring(baker.IndexOf("static BakeResult BuildAnimatedInner(BakeConfig cfg)", StringComparison.Ordinal)));
         // a picture leaves the atlas only when nothing reads it by its cell and it does not tile
         Assert.Contains("bool tiles = span.RU != 1 || span.RV != 1 || span.TiledU || span.TiledV;", baker);
@@ -214,11 +241,12 @@ public class TexturePageRulesTests
         int extra = inject.IndexOf("static void InjectExtraMeshFragments(object addon, object animMgr, object skel, ModelEntry e)", StringComparison.Ordinal);
         Assert.True(extra > 0);
         string body = inject.Substring(extra);
-        Assert.Contains("object chunkLayer = PageLayer(e, chunkName, fol);", body);
-        Assert.Contains("var item = ctor5.Invoke(new object[] { 0, skel, chunkName, chunkLayer, boneName });", body);
-        // the GPU entry names the chunk's OWN layer, read after its load gave the layer a place
-        Assert.Contains("try { chunkLayerIdx = (uint)Convert.ToInt32(GetMember(madeLayers[i], \"LayerIndex\")); } catch { }", body);
-        Assert.Contains("feType.GetField(\"FxOutputLayerIndex\").SetValue(ge, chunkLayerIdx);", body);
+        Assert.Contains("object chunkLayer = PageLayer(e, chunkName, fol, renderer);", body);
+        Assert.Contains("var item = LoadChunk(chunkName, chunkLayer);", body);
+        // The addon and GPU descriptor use the same layer, including the fallback when the picture layer fails.
+        Assert.Contains("int registeredIndex = MemberInt(GetMember(item, \"FxOutputLayer\"), \"LayerIndex\", -1);", body);
+        Assert.Contains("item = LoadChunk(chunkName, fol);", body);
+        Assert.Contains("feType.GetField(\"FxOutputLayerIndex\").SetValue(ge, layerIndices[i]);", body);
         // painted after the loads, and on the body's recovery clock
         Assert.Contains("PaintPages(e);   // after the loads", body);
         int tick = inject.IndexOf("internal static void TickTexture()", StringComparison.Ordinal);

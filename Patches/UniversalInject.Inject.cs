@@ -2087,18 +2087,45 @@ namespace HumankindAssetFramework
                 var layerObj = GetMember(animMgr, "FXMeshLayerIndex");
                 int layer = layerObj is int li3 ? li3 : Convert.ToInt32(layerObj ?? 0);
                 var made = new List<object>(); var encs = new List<uint>(); var bidxs = new List<uint>(); var smiIdxs = new List<uint>(); var madeNames = new List<string>();
-                var madeLayers = new List<object>();   // per chunk: the layer it draws on - the body's, or a full-size picture's own (UniversalInject.Pages.cs)
+                var layerIndices = new List<uint>();
+                var load = AccessTools.Method(fragType, "Load");
+                uint bodyLayerIndex = MemberUInt(fol, "LayerIndex", 0);
+                object LoadChunk(string chunkName, object outputLayer)
+                {
+                    var item = ctor5.Invoke(new object[] { 0, skel, chunkName, outputLayer, boneName });
+                    try
+                    {
+                        load?.Invoke(item, new object[] { skel, renderer, mcm, layer });
+                        return item;
+                    }
+                    catch (Exception ex)
+                    {
+                        Plugin.Log.LogWarning($"[Uni][Multi] chunk '{chunkName}' Load: " + (ex.InnerException ?? ex).Message);
+                        return null;
+                    }
+                }
                 for (int xi = 0; xi < extraNames.Count; xi++)
                 {
                     string chunkName = extraNames[xi]; uint smiIndex = extraSmi[xi];
                     // FULL-SIZE PICTURES: a chunk of slot 1.. draws on this model's layer for that slot's texture; every other chunk on the body's
-                    object chunkLayer = PageLayer(e, chunkName, fol);
-                    var item = ctor5.Invoke(new object[] { 0, skel, chunkName, chunkLayer, boneName });
-                    try { AccessTools.Method(fragType, "Load")?.Invoke(item, new object[] { skel, renderer, mcm, layer }); }
-                    catch (Exception ex) { Plugin.Log.LogWarning($"[Uni][Multi] chunk '{chunkName}' Load: " + (ex.InnerException ?? ex).Message); continue; }
+                    object chunkLayer = PageLayer(e, chunkName, fol, renderer);
+                    var item = LoadChunk(chunkName, chunkLayer);
                     uint enc = MemberUInt(item, "EncodedMeshAndVisualParticleCount", 0);
+                    uint chunkLayerIndex = bodyLayerIndex;
+                    if (!ReferenceEquals(chunkLayer, fol))
+                    {
+                        int registeredIndex = MemberInt(GetMember(item, "FxOutputLayer"), "LayerIndex", -1);
+                        if (enc != 0 && registeredIndex >= 0 && (uint)registeredIndex != bodyLayerIndex)
+                            chunkLayerIndex = (uint)registeredIndex;
+                        else
+                        {
+                            Plugin.Log.LogWarning($"[Pictures] {e.resourceName}: could not register the layer for '{chunkName}'; drawing it with the body's texture.");
+                            item = LoadChunk(chunkName, fol);
+                            enc = MemberUInt(item, "EncodedMeshAndVisualParticleCount", 0);
+                        }
+                    }
                     if (enc == 0) { Plugin.Log.LogWarning($"[Uni][Multi] chunk '{chunkName}' encoded to 0 (name not in the collection?) — skipped"); continue; }
-                    made.Add(item); encs.Add(enc); bidxs.Add(MemberUInt(item, "BoneIndex", 0)); smiIdxs.Add(smiIndex); madeNames.Add(chunkName); madeLayers.Add(chunkLayer);
+                    made.Add(item); encs.Add(enc); bidxs.Add(MemberUInt(item, "BoneIndex", 0)); smiIdxs.Add(smiIndex); madeNames.Add(chunkName); layerIndices.Add(chunkLayerIndex);
                     Plugin.Diag($"[Uni][Multi] '{e.resourceName}' chunk '{chunkName}' encoded 0x{enc:X8} (smi {smiIndex}, bone '{boneName}')");
                 }
                 if (made.Count == 0) return;
@@ -2131,19 +2158,14 @@ namespace HumankindAssetFramework
                     if (descs == null || gfrags == null || cntF == null || defId >= descs.Length)
                     { Plugin.Log.LogWarning($"[Uni][Multi] '{e.resourceName}': descriptor arrays unreadable (defId {defId}) — overflow chunks stay invisible"); return; }
                     var feType = gfrags.GetType().GetElementType();
-                    uint folIdx = 0;
-                    try { folIdx = (uint)Convert.ToInt32(GetMember(fol, "LayerIndex")); } catch { }
                     var ges = new List<object>(made.Count);
                     for (int i = 0; i < made.Count; i++)
                     {
-                        uint chunkLayerIdx = folIdx;   // the body's layer; a full-size picture's chunk names its own (read after its Load gave the layer a place)
-                        if (!ReferenceEquals(madeLayers[i], fol))
-                            try { chunkLayerIdx = (uint)Convert.ToInt32(GetMember(madeLayers[i], "LayerIndex")); } catch { }
                         var ge = Activator.CreateInstance(feType);
                         feType.GetField("SkinnedMeshIndex").SetValue(ge, smiIdxs[i]);
                         feType.GetField("EncodedMeshAndVisualParticleCountFxMeshIndex").SetValue(ge, encs[i]);
                         feType.GetField("BoneIndex").SetValue(ge, bidxs[i]);
-                        feType.GetField("FxOutputLayerIndex").SetValue(ge, chunkLayerIdx);
+                        feType.GetField("FxOutputLayerIndex").SetValue(ge, layerIndices[i]);
                         ges.Add(ge);
                     }
                     // the arithmetic is the shared, unit-tested kernel (DescriptorRepoint.cs); this site keeps the game-side writes.
@@ -2158,8 +2180,7 @@ namespace HumankindAssetFramework
                     if (rp.Grown) fragF.SetValue(pm, gfrags);
                     cntF.SetValue(pm, rp.NewTail);
                     dirtyF?.SetValue(pm, true);
-                    Plugin.Diag($"[Uni][Multi] descriptor[{defId}] repointed: fragments {rp.OldStart}+{rp.OldCount} -> {rp.NewStart}+{rp.NewCount} ({made.Count} overflow chunk(s), layer {folIdx}" +
-                                (madeLayers.Any(l => !ReferenceEquals(l, fol)) ? ", picture layers " + string.Join(",", madeLayers.Where(l => !ReferenceEquals(l, fol)).Distinct().Select(l => { try { return Convert.ToInt32(GetMember(l, "LayerIndex")).ToString(); } catch { return "?"; } })) : "") + ")");
+                    Plugin.Diag($"[Uni][Multi] descriptor[{defId}] repointed: fragments {rp.OldStart}+{rp.OldCount} -> {rp.NewStart}+{rp.NewCount} ({made.Count} overflow chunk(s), layers {string.Join(",", layerIndices.Distinct())})");
                 }
                 catch (Exception ex) { Plugin.Log.LogWarning("[Uni][Multi] descriptor patch: " + ex.Message); }
             }

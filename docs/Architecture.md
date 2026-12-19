@@ -202,8 +202,8 @@ the registry's `pageAtlas` (`UniversalInject.Pages.cs`, `editor/TexturePageRules
    GPU entry names the chunk's own layer index, read after its load gave the layer a place.
 3. **Painted like the hand prop's layer.** After the loads, and on the body's five-frame recovery clock
    (`TickTexture`): the game can take a material back. No flag mask: tinted cells stay in the atlas.
-4. **A slot whose texture is missing is drawn on the body's layer, and said once.** It then shows the wrong
-   picture; nothing is hidden. The same happens under a plugin older than the bake.
+4. **A slot falls back to the body's layer when its texture or output layer is unavailable.** The log names
+   the fallback, and the geometry draws with the body texture. Older plugins also draw these pieces with the body texture.
 5. **Session state on the entry.** The layers are clones of this session's layer: `DropPages` destroys them at the
    re-arm with the other clones; the textures are bundle assets, dropped and loaded again.
 

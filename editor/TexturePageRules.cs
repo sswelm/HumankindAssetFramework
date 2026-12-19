@@ -35,8 +35,10 @@ public static class TexturePageRules
     /// <summary>Which materials get a texture of their own. `keys`: per material, the identity of its picture
     /// (AtlasCellRules.CellShareKey), null for a material that must have an atlas cell. `longSide`: the picture's longest
     /// side in pixels. Materials with equal keys share a slot. More pictures than `maxPages`: the largest keep a texture
-    /// (ties: the first in material order), the others go to the atlas.</summary>
-    public static Plan PlanPages(IList<string> keys, IList<int> longSide, int minSide = MinPictureSide, int maxPages = MaxPages)
+    /// (ties: the first in material order), the others go to the atlas. When only nation flag cells would be left
+    /// in the atlas, keep the smallest eligible body picture there so its primary fragment still has faces.</summary>
+    public static Plan PlanPages(IList<string> keys, IList<int> longSide, int minSide = MinPictureSide, int maxPages = MaxPages,
+                                 IList<bool> nationCells = null)
     {
         int n = keys?.Count ?? 0;
         var plan = new Plan { Slot = new int[n], WholeTexture = new bool[n] };
@@ -58,6 +60,20 @@ public static class TexturePageRules
         }
         for (int i = 0; i < n; i++)
             if (keys[i] == null || !keep.Contains(keys[i])) plan.Atlas = true;
+        if (plan.Atlas && nationCells != null && nationCells.Count == n && keep.Count > 0)
+        {
+            bool bodyUsesAtlas = false;
+            for (int i = 0; i < n; i++)
+                if (!nationCells[i] && (keys[i] == null || !keep.Contains(keys[i]))) { bodyUsesAtlas = true; break; }
+            if (!bodyUsesAtlas)
+            {
+                string smallest = null;
+                foreach (string key in order)
+                    if (keep.Contains(key) && (smallest == null || longSide[first[key]] < longSide[first[smallest]]))
+                        smallest = key;
+                keep.Remove(smallest);
+            }
+        }
         var slotOf = new Dictionary<string, int>(StringComparer.Ordinal);
         int next = plan.Atlas ? 1 : 0;
         foreach (string key in order)
@@ -106,7 +122,7 @@ public static class TexturePageRules
     /// null when the registry does not hold it.</summary>
     public static int[] PageGuid(IList<int> pageAtlas, int slot)
     {
-        if (pageAtlas == null || slot < 1 || slot * 4 > pageAtlas.Count) return null;
+        if (pageAtlas == null || slot < 1 || slot > pageAtlas.Count / 4) return null;
         var guid = new[] { pageAtlas[(slot - 1) * 4], pageAtlas[(slot - 1) * 4 + 1], pageAtlas[(slot - 1) * 4 + 2], pageAtlas[(slot - 1) * 4 + 3] };
         return (guid[0] | guid[1] | guid[2] | guid[3]) == 0 ? null : guid;
     }

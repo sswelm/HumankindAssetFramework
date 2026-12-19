@@ -2638,7 +2638,7 @@ public static class UniversalBaker
             var ownCell = canShareCells ? Enumerable.Range(0, matList.Count).Select(i =>
                 flatSwatch[i] || (shaded != null && shaded[i]) || tintCells[i] || nationCells[i] || HasSurfaceMaps(cfg, matList[i])).ToArray() : null;
             string[] cellLabels = matList.Select(mm => mm != null ? mm.name : "?").ToArray();
-            if (cfg.texturePages) pagePlan = PlanTexturePages(name, cfg, canShareCells, albs, albedoIds, ownCell, tileSpans);
+            if (cfg.texturePages) pagePlan = PlanTexturePages(name, cfg, canShareCells, albs, albedoIds, ownCell, tileSpans, nationCells);
             if (pagePlan == null)
             {
                 atlasRects = PackCells(packedAtlas, albs, albedoIds, ownCell, tileSpans, cfg.atlasMaxDim > 0 ? cfg.atlasMaxDim : AtlasMaxDimDefault,   // cap packing at the final size (was 4096) — no need to pack huge then shrink
@@ -2735,13 +2735,12 @@ public static class UniversalBaker
                             if (ts0 == null) { u.x -= Mathf.Floor(u.x); u.y -= Mathf.Floor(u.y); }
                             Vector2 inCell = flat ? new Vector2(r.x + r.width * 0.5f, r.y + r.height * 0.5f)
                                            : ts0 != null ? ts0.Cell(u, r) : new Vector2(r.x + u.x * r.width, r.y + u.y * r.height);
-                            if (nationHere && nationOwnMapping != null && nationOwnMapping[mi] && ts0 != null)
+                            if (ts0 != null && ((nationHere && nationOwnMapping != null && nationOwnMapping[mi])
+                                             || (pagePlan != null && pagePlan.WholeTexture[mi])))
                             {
-                                // a flag mapped exactly 0..1: the fold sends its far edge (1) to the near edge of the cell
-                                // (0). Inside one tile the coordinate is placed without folding - the same place for every
-                                // other value, and the far edge where it belongs (NationFlagCut.WithinOneTile). Only when
-                                // this material's whole mapping can be carried (nationOwnMapping): else its cell is filled
-                                // as ever and the picture is projected onto its faces.
+                                // A full picture or flag mapped exactly 0..1 needs both edges. Folding 1 back to 0
+                                // collapses a quad that spans the whole image. Keep the unwrapped coordinate when
+                                // the material's mapping fits within a single tile.
                                 if (!ts0.TiledU && NationFlagCut.WithinOneTile(ts0.RawU0, ts0.RawU1)) inCell.x = r.x + NationFlagCut.PlaceInTile(u.x, ts0.RawU0) * r.width;
                                 if (!ts0.TiledV && NationFlagCut.WithinOneTile(ts0.RawV0, ts0.RawV1)) inCell.y = r.y + NationFlagCut.PlaceInTile(u.y, ts0.RawV0) * r.height;
                             }
@@ -3350,7 +3349,7 @@ public static class UniversalBaker
     // Which materials get a texture of their own, or null: one atlas, as without the box (the log says why).
     // A picture can leave the atlas when nothing reads it by its cell (ownCell: a flat colour, a shaded image, a tinted
     // or nation flag cell, a material with surface maps) and its material does not tile.
-    static TexturePageRules.Plan PlanTexturePages(string name, BakeConfig cfg, bool canShareCells, Texture2D[] albs, IReadOnlyList<string> albedoIds, bool[] ownCell, TileSpan[] spans)
+    static TexturePageRules.Plan PlanTexturePages(string name, BakeConfig cfg, bool canShareCells, Texture2D[] albs, IReadOnlyList<string> albedoIds, bool[] ownCell, TileSpan[] spans, bool[] nationCells)
     {
         string log = $"[Factory] {name} full-size pictures";
         if (!canShareCells || albedoIds == null || ownCell == null)
@@ -3369,10 +3368,10 @@ public static class UniversalBaker
             side[i] = Mathf.Max(albs[i].width, albs[i].height);
             keys[i] = tiles ? null : AtlasCellRules.CellShareKey(ownCell[i], albedoIds[i], albs[i].width, albs[i].height, 1, 1);
         }
-        var plan = TexturePageRules.PlanPages(keys, side);
+        var plan = TexturePageRules.PlanPages(keys, side, nationCells: nationCells);
         if (plan.Slots < 2)
         {
-            Debug.Log($"{log}: " + (plan.Atlas ? $"no picture of {TexturePageRules.MinPictureSide} px or more can leave the atlas (flat colours, flag cells, shaded and tiled materials stay in it)"
+            Debug.Log($"{log}: " + (plan.Atlas ? $"no picture of {TexturePageRules.MinPictureSide} px or more can leave the atlas while preserving its required cells and primary fragment"
                 : "every material uses the one picture, which fills the atlas already") + ". One atlas, as without the box.");
             return null;
         }
@@ -3403,13 +3402,12 @@ public static class UniversalBaker
             else foreach (int i in inAtlas) rects[i] = new Rect(0, 0, 1, 1);   // as the UV remap reads a missing rect
             slotTextures[0] = packedAtlas;
         }
-        var whole = new[] { new Rect(0, 0, 1, 1) };
         for (int slot = plan.Atlas ? 1 : 0; slot < plan.Slots; slot++)
         {
             var users = Enumerable.Range(0, n).Where(i => plan.WholeTexture[i] && plan.Slot[i] == slot).ToArray();
             var picture = albs[users[0]]; albs[users[0]] = null;   // kept: it is the slot's texture; every other albedo is freed below
             picture.name = TexturePageRules.TextureName(name, slot);
-            FinishPackedAlbedo(picture, whole, srcHasAlpha, cfg, null);   // the atlas's own colour steps (brightness, saturation, Keep black, alpha), over one cell that is the whole texture
+            FinishPackedAlbedo(picture, null, srcHasAlpha, cfg, null);   // a whole picture has no packed-cell gaps
             slotTextures[slot] = picture;
             foreach (int i in users) rects[i] = new Rect(TexturePageRules.SlotOffset(slot), 0f, 1f, 1f);
             Debug.Log($"[Factory] {name} full-size pictures: slot {slot} = {picture.width}x{picture.height} ({string.Join(" = ", users.Select(i => labels[i]))})");

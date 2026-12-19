@@ -388,9 +388,10 @@ their settings and work together**:
 - **Full-size pictures** (static bakes; greyed out on an animated model) — a model's pictures share one atlas, so each
   is shrunk to fit: three 8192 px pictures get 3456 px each in an 8192 atlas. Tick this and every picture of 1024 px
   or more gets a **texture of its own**, at its own size up to the Atlas size, and the faces that use it become draw
-  pieces of their own. Flat colours, flag and banner cells, shaded and tiled materials stay in the atlas, so a ship
-  with flags bakes as before beside its full-size pictures. Costs: texture memory (a full 8192 px picture is 32 MiB
-  of DXT1, 8 MiB at 4096) and a few more draw pieces; a model gets at most 8 such textures, the largest pictures
+  pieces of their own. Flat colours, flag and banner cells, materials with surface maps, and shaded and tiled materials
+  stay in the atlas. If the nation flag cut would leave the atlas with no body faces, the smallest eligible body picture
+  stays there as well. A full 8192 px picture uses 32 MiB
+  with DXT1 (8 MiB at 4096). Each texture adds draw pieces. A model gets at most 8 such textures, the largest pictures
   first. The game needs the plugin of the same version: an older plugin draws those pieces with the body's texture.
   Unit Retexture paints the atlas only. The bake log's `full-size pictures` lines say which picture went where; when
   nothing can leave the atlas the log says so and the bake is the one without the box. Re-bake to apply.

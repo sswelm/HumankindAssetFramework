@@ -1265,15 +1265,26 @@ namespace HumankindAssetFramework
         // review of PR #315). float.TryParse still decides what is a number: 1.2.3 is matched whole and refused.
         internal const string JsonNumber = @"[+-]?[0-9.]+(?:[eE][+-]?[0-9]+)?";
 
-        // What a reader appends after `"key"\s*:\s*`: the number as ONE capture group, in quotes or not. The JSON parser
-        // takes "0.5" for a float field, so the fallback does too; before, a quoted number was never matched and the
-        // dial fell to its default.
-        /// <summary>The whole numbers of a JSON array's inside ("1, -2,3"); null when there is none. A part that is no number reads 0, as a GUID quad's does.</summary>
-        internal static int[] IntList(string inside)
+        // A bad component invalidates its whole GUID and leaves the later slots in place.
+        // Ignore incomplete and unsupported slots on both parser paths.
+        static int[] ParsePageGuids(IEnumerable<string> components)
         {
-            var parts = (inside ?? "").Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries).Select(p => p.Trim()).Where(p => p.Length > 0).ToArray();
-            return parts.Length == 0 ? null : parts.Select(p => int.TryParse(p, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int v) ? v : 0).ToArray();
+            var parts = components.Take(TexturePageRules.MaxPages * 4).ToArray();
+            int count = parts.Length - parts.Length % 4;
+            if (count == 0) return null;
+            var guids = new int[count];
+            for (int p = 0; p < count; p += 4)
+            {
+                bool valid = true;
+                for (int i = p; i < p + 4; i++)
+                    valid &= int.TryParse(parts[i], System.Globalization.NumberStyles.Integer,
+                        System.Globalization.CultureInfo.InvariantCulture, out guids[i]);
+                if (!valid) Array.Clear(guids, p, 4);
+            }
+            return guids;
         }
+
+        // Match a float in a single capture group, with optional quotes.
         internal const string JsonFloat = "\"?(" + JsonNumber + ")\"?";
 
         internal static List<ModelEntry> ParseModels(string doc)
@@ -1331,8 +1342,9 @@ namespace HumankindAssetFramework
                                 var tmk = m["tintMask"];   // absent in a registry written before 2026-12-13: all zeros, no flag mask
                                 e.ma = A(tmk, 0); e.mb = A(tmk, 1); e.mc = A(tmk, 2); e.md = A(tmk, 3);
                                 // "Full-size pictures": absent in a registry written before 2026-12-19 and on every model with one atlas
-                                if (m["pageAtlas"] is JArray pages && pages.Count > 0)
-                                    e.pageGuids = pages.Select(v => v.Type == JTokenType.Integer ? (int)v : 0).ToArray();
+                                if (m["pageAtlas"] is JArray pages)
+                                    e.pageGuids = ParsePageGuids(pages.Select(v => v.Type == JTokenType.Integer
+                                        ? v.ToString(Newtonsoft.Json.Formatting.None) : null));
                                 // clip-role guid quads → the ROLE TABLE. One line per role, each reading its whole array:
                                 // no per-component hand-copy (the `alc` class of typo) is possible here.
                                 void R(ClipRole r, JToken arr) => e.Role(r).Set(A(arr, 0), A(arr, 1), A(arr, 2), A(arr, 3));
@@ -1408,7 +1420,7 @@ namespace HumankindAssetFramework
                 var hm = Regex.Matches(text, "\"hideMeshes\"\\s*:\\s*\"([^\"]*)\"");
                 var sk = Regex.Matches(text, "\"skel\"\\s*:\\s*" + i4);
                 var at = Regex.Matches(text, "\"atlas\"\\s*:\\s*" + i4);
-                var paR = Regex.Matches(text, "\"pageAtlas\"\\s*:\\s*\\[([-\\d\\s,]*)\\]");   // parity: the full-size pictures' guids, four numbers per slot (any count; absent or empty = one atlas)
+                var pageArrays = Regex.Matches(text, "\"pageAtlas\"\\s*:\\s*\\[([^\\[\\]]*)\\]");
                 var tmR = Regex.Matches(text, "\"tintMask\"\\s*:\\s*" + i4);   // parity: the baked flag mask guid (written for every model, zeros = none)
                 var cl = Regex.Matches(text, "\"clip\"\\s*:\\s*" + i4);   // ClipCollection guid (animated models); absent on static models
                 var cmvR = Regex.Matches(text, "\"clipMove\"\\s*:\\s*" + i4);    // parity: STATE-DRIVEN movement ClipCollection guid
@@ -1514,7 +1526,7 @@ namespace HumankindAssetFramework
                         sa = i < sk.Count ? G(sk[i], 1) : 0, sb = i < sk.Count ? G(sk[i], 2) : 0, sc = i < sk.Count ? G(sk[i], 3) : 0, sd = i < sk.Count ? G(sk[i], 4) : 0,
                         ta = i < at.Count ? G(at[i], 1) : 0, tb = i < at.Count ? G(at[i], 2) : 0, tc = i < at.Count ? G(at[i], 3) : 0, td = i < at.Count ? G(at[i], 4) : 0,
                         ma = i < tmR.Count ? G(tmR[i], 1) : 0, mb = i < tmR.Count ? G(tmR[i], 2) : 0, mc = i < tmR.Count ? G(tmR[i], 3) : 0, md = i < tmR.Count ? G(tmR[i], 4) : 0,
-                        pageGuids = i < paR.Count ? IntList(paR[i].Groups[1].Value) : null,
+                        pageGuids = i < pageArrays.Count ? ParsePageGuids(pageArrays[i].Groups[1].Value.Split(',')) : null,
                         animStateDriven = i < asd.Count && asd[i].Groups[1].Value == "true",
                         idleAltInterval = i < iai.Count && float.TryParse(iai[i].Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var _iai) ? _iai : 25f,   // the schema's default, as the JSON path leaves it: 0 switched the idle-alt one-shots off (2026-11-23)
                         animPhaseSpread = i < aps.Count && float.TryParse(aps[i].Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var _aps) ? _aps : 0.5f,

@@ -43,7 +43,7 @@ namespace HumankindAssetFramework
 
         /// <summary>The layer an overflow chunk draws on: the body's, or - for a chunk of slot 1.. whose texture
         /// loaded - this model's clone of it that shows that texture (made on first use, kept on the entry).</summary>
-        static object PageLayer(ModelEntry e, string chunkName, object bodyLayer)
+        static object PageLayer(ModelEntry e, string chunkName, object bodyLayer, object renderer)
         {
             string prefix = e.resourceName + "_ModelMesh_";
             if (chunkName == null || chunkName.Length <= prefix.Length || !chunkName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return bodyLayer;
@@ -60,7 +60,15 @@ namespace HumankindAssetFramework
                 return bodyLayer;
             }
             if (e.pageLayers == null || e.pageLayers.Length != e.pageTex.Length) e.pageLayers = new object[e.pageTex.Length];
-            if (e.pageLayers[slot - 1] is UnityEngine.Object have && have) return have;
+            var existing = e.pageLayers[slot - 1] as UnityEngine.Object;
+            if (existing && MemberBool(existing, "Loaded", false)) return existing;
+            if (ReachedOutputLayerLimit(renderer, out int limit))
+            {
+                if (pictureLogged.Add("layer-limit:" + e.resourceName + ":" + slot))
+                    Plugin.Log.LogWarning($"[Pictures] {e.resourceName}: the renderer already uses its {limit} output layers; slot {slot} will draw with the body's texture.");
+                return bodyLayer;
+            }
+            if (existing) return existing;
             if (!(bodyLayer is UnityEngine.Object host) || !host) return bodyLayer;
             var clone = UnityEngine.Object.Instantiate(host);
             clone.name = e.resourceName + "_PictureLayer" + slot;
@@ -69,13 +77,14 @@ namespace HumankindAssetFramework
             return clone;
         }
 
-        /// <summary>Is this layer one of the model's picture layers? Its slot, or 0.</summary>
-        static int PageSlotOfLayer(ModelEntry e, object layer)
+        static bool ReachedOutputLayerLimit(object renderer, out int limit)
         {
-            if (e.pageLayers == null || layer == null) return 0;
-            for (int i = 0; i < e.pageLayers.Length; i++)
-                if (ReferenceEquals(e.pageLayers[i], layer)) return i + 1;
-            return 0;
+            limit = 0;
+            if (!(GetMember(renderer, "fxOutputLayers") is Array layers) ||
+                !(CachedField(renderer.GetType(), "GIRRenderMaxLayerCount")?.GetValue(null) is int maxLayers))
+                return false;
+            limit = maxLayers;
+            return layers.Length >= limit;
         }
 
         /// <summary>Paints every picture layer of the model with its texture. A layer has its materials only once a
@@ -85,7 +94,7 @@ namespace HumankindAssetFramework
         {
             if (e.pageLayers == null || e.pageTex == null) return;
             for (int i = 0; i < e.pageLayers.Length && i < e.pageTex.Length; i++)
-                if (e.pageTex[i] != null && e.pageLayers[i] is UnityEngine.Object layer && layer)
+                if (e.pageTex[i] != null && e.pageLayers[i] is UnityEngine.Object layer && layer && MemberBool(layer, "Loaded", false))
                     PaintLayer(e.pageLayers[i], e.pageTex[i], e.resourceName + " picture " + (i + 1));
         }
 
