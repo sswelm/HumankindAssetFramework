@@ -32,7 +32,23 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   primitive). **Tests:** each operation on a part with a point/line primitive before or after its triangles (modes
   0-3 x both orders) must draw and write what it does for the same file without that primitive; what is still
   refused; a part nobody rebuilds keeps its lines; the unseen pass hides and asks such a part like any other. Four
-  planted regressions each failed the cases written for them. **Not done:** a native `.obj` reader (not needed for
+  planted regressions each failed the cases written for them. **Review of the PR (#394, one independent round, on
+  the same day):** (1) `tools/advisor/corpus.py` held its own copy of the rule ("THE PROBE'S PRIMITIVE RULE") and
+  still blocked the two rope meshes as rows of 0 triangles; it now passes the lines over, `FEATURES_VERSION` 8, with a
+  test that failed on the old rule. (2) Only a mesh whose EVERY primitive is triangles or points/lines is read that
+  way: with a strip, a fan, an undefined mode, a mode written as text or a token that is no object anywhere in it,
+  nothing is passed over and the part is refused at its first non-triangle primitive, as on master. Before, the walk
+  went past a line into a token master never read (`mode: "abc"` threw FormatException out of the probe), and one
+  planted `if (loose > 0) continue;` dropped a strip behind a line and a triangle with the whole suite green. The
+  predicates no longer cast (a mode of 23 digits threw OverflowException out of `Analyze`, on a file with no line in it).
+  (3) A window open across the update kept its restored rows, "skipped" included, until Probe was pressed: the
+  restore now probes again once. (4) The plane cut's note was a second detail line and the window shows the first:
+  it is part of that line. (5) The Split's note named the mesh (`Object_35` for the row `Object_37`): it names the
+  part. (6) A refused row no longer counts lines as passed over; the row's size skips them (lines on an accessor of
+  their own reached far outside the triangles). The reviewer also ran, and found equal to the same file without its
+  loose primitives: lines non-indexed on their own accessor, points with their own indices between two triangle
+  primitives, a mesh shared by two nodes, a mirrored node, `FuseGroups`, and Tear with real mirror cuts on the Hulk;
+  the tear with a mirror cut and the own-accessor case are now tests. **Not done:** a native `.obj` reader (not needed for
   this file: the conversion lost 22 triangles of 1.1 million, not looked at further); a LOOSE mirrored part with
   lines beside its triangles, in a file with no plain part, is still left unturned by "Check mirrored parts"
   (`UnmirrorLooseParts` asks every primitive for normals; pinned by `Review_a_loose_part_with_one_primitive_that_

@@ -492,6 +492,7 @@ public static partial class GlbDisconnectedParts
                     { blockedByMesh[meshIndex] = info.Blocked = ex.Message; }
                 }
             }
+            if (info.Blocked != null) info.LoosePrimitives = 0;   // refused for another reason (Draco, no POSITION): nothing is passed over
             if (info.Blocked == null && byMesh.TryGetValue(meshIndex, out MeshPlan p) && p != null)
             { info.Triangles = p.TriangleCount; info.Islands = p.Components.Count; info.Vertices = p.ReferencedVertices; }
             else if (info.Blocked == null) { info.Islands = 1; info.Vertices = 0; }   // empty/primitive-less mesh: nothing to split
@@ -512,8 +513,10 @@ public static partial class GlbDisconnectedParts
             double[] mn = { double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity };
             double[] mx = { double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity };
             bool any = false;
+            bool passedOver = LooseBesideTriangles(primitives) > 0;   // the row's size is the size of what is drawn: lines with a POSITION accessor of their own reached far outside the triangles (review of PR #394)
             foreach (JObject primitive in primitives.OfType<JObject>())
             {
+                if (passedOver && IsPointsOrLines(primitive)) continue;
                 var attrs = primitive["attributes"] as JObject; if (attrs?["POSITION"] == null) continue;
                 var acc = accessors[attrs.Value<int>("POSITION")] as JObject; if (acc == null) continue;
                 info.Vertices += acc.Value<int?>("count") ?? 0;
@@ -927,7 +930,9 @@ public static partial class GlbDisconnectedParts
             result.MeshesSplit++;
             result.SourceTriangles += plan.TriangleCount;
             result.Details.Add(plan.Name + ": " + plan.Components.Count + " disconnected part(s), " + plan.TriangleCount + " triangles");
-            if (LooseBesideTriangles(primitives) > 0) result.Details.Add(plan.Name + ": " + LooseNote(LooseBesideTriangles(primitives)));
+            // by the PART's name (the row the user sees), not the mesh's: the Hulk's rope rows Object_37 and Object_39 hold the meshes "Object_35" and "Object_37"
+            if (LooseBesideTriangles(primitives) > 0)
+                result.Details.Add(((nodes[firstNodeOfMesh[plan.MeshIndex]] as JObject)?["name"]?.Type == JTokenType.String ? (string)nodes[firstNodeOfMesh[plan.MeshIndex]]["name"] : plan.Name) + ": " + LooseNote(LooseBesideTriangles(primitives)));
         }
 
         var nodeNames = new HashSet<string>(nodes.OfType<JObject>().Select(n => (string)n["name"]).Where(n => !string.IsNullOrEmpty(n)));
@@ -1636,9 +1641,10 @@ public static partial class GlbDisconnectedParts
         RetargetWeightAnimations(root, new Dictionary<int, List<int>> { { nodeIndex, newChildren } });
         result.MeshesSplit = 1;
         result.NodesSplit = 1;
+        // in the ONE line the window shows for a cut (its status reads Details.FirstOrDefault(): a second line was never seen - review of PR #394)
         result.Details.Add(nodeBase + ": " + detail +
-                           " -> " + nodeBase + "_CutA " + trisA + " tri(s) / " + nodeBase + "_CutB " + trisB + " tri(s)");
-        if (LooseBesideTriangles(primitives) > 0) result.Details.Add(nodeBase + ": " + LooseNote(LooseBesideTriangles(primitives)));
+                           " -> " + nodeBase + "_CutA " + trisA + " tri(s) / " + nodeBase + "_CutB " + trisB + " tri(s)" +
+                           (LooseBesideTriangles(primitives) > 0 ? "; " + LooseNote(LooseBesideTriangles(primitives)) : ""));
         foreach (int otherNode in Enumerable.Range(0, nodes.Count).Where(i => i != nodeIndex && (nodes[i] as JObject)?["mesh"]?.Value<int>() == meshIndex))
             result.Warnings.Add("Node " + otherNode + " shares the cut mesh and keeps the ORIGINAL (uncut) geometry.");
 
@@ -1996,6 +2002,9 @@ public static partial class GlbDisconnectedParts
             && extras[CorrectedMirrorWinding]?.Type == JTokenType.Boolean && extras.Value<bool>(CorrectedMirrorWinding);
     }
 
+    // (every primitive, a line beside the triangles included: such a mesh is never "corrected" - UnmirrorLooseParts
+    // below leaves a part with a primitive that cannot answer alone, and pairs turned[k] with primitives[k] by place.
+    // Both must change together the day a loose part with lines beside its triangles is turned.)
     static bool HasCorrectedMirrorWinding(JObject root, JArray primitives) =>
         primitives.Count > 0 && primitives.All(p => p is JObject && HasCorrectedMirrorWinding(root, p));
 
@@ -4873,21 +4882,34 @@ public static partial class GlbDisconnectedParts
     // them). A part nobody rebuilds keeps them, as it keeps everything else. A mesh of points or lines ALONE is refused
     // as before - there is nothing in it to split - and so is a strip or a fan (modes 5, 6), which would have to be
     // rewritten as triangles first.
-    static bool IsPointsOrLines(JToken token) =>
-        token is JObject primitive && primitive["mode"]?.Type == JTokenType.Integer && (long)primitive["mode"] >= 0 && (long)primitive["mode"] <= 3;
+    // ONLY A MESH WHOSE EVERY PRIMITIVE IS ONE OR THE OTHER (review of PR #394). With a strip, a fan, an undefined mode,
+    // a mode written as text or a token that is no object anywhere in the mesh, nothing is passed over and the walk
+    // refuses at the first primitive that is not triangles, as it did before - so it never walks PAST a line into a
+    // token master never read (a mode of "abc" behind a line threw FormatException out of the probe), and a strip
+    // behind a line and a triangle is never dropped in silence. The two predicates are total: they read the token's
+    // own value and convert nothing (a mode of 1e20 made the casts they had throw out of Analyze).
+    static bool ModeIs(JToken token, long lo, long hi) =>
+        token is JObject primitive && primitive["mode"] is JValue value && value.Type == JTokenType.Integer && value.Value is long mode && mode >= lo && mode <= hi;
 
-    // a primitive the file says is triangles (no mode means triangles); asked without throwing, of every primitive
+    static bool IsPointsOrLines(JToken token) => ModeIs(token, 0, 3);
+
+    // a primitive the file says is triangles (no mode means triangles)
     static bool SaysTriangles(JToken token) =>
-        token is JObject primitive && (primitive["mode"] == null || primitive["mode"].Type == JTokenType.Null
-            || (primitive["mode"].Type == JTokenType.Integer && (long)primitive["mode"] == 4));
+        token is JObject primitive && (primitive["mode"] == null || primitive["mode"].Type == JTokenType.Null || ModeIs(token, 4, 4));
 
-    /// <summary>The point and line primitives of a mesh that also has triangles: what the walks pass over, and what a
-    /// rebuilt part leaves behind. 0 for a mesh without them, and for a mesh of points or lines alone (refused whole).</summary>
+    /// <summary>The point and line primitives of a mesh that also has triangles and holds nothing else: what the walks
+    /// pass over, and what a rebuilt part leaves behind. 0 for a mesh without them, for a mesh of points or lines alone,
+    /// and for a mesh with any other kind of primitive (both refused whole). Never throws.</summary>
     internal static int LooseBesideTriangles(JArray primitives)
     {
         if (primitives == null) return 0;
         int loose = 0; bool triangles = false;
-        foreach (JToken token in primitives) { if (IsPointsOrLines(token)) loose++; else if (SaysTriangles(token)) triangles = true; }
+        foreach (JToken token in primitives)
+        {
+            if (IsPointsOrLines(token)) loose++;
+            else if (SaysTriangles(token)) triangles = true;
+            else return 0;
+        }
         return triangles ? loose : 0;
     }
 

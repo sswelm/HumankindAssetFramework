@@ -276,9 +276,17 @@ def analyse_mesh(glb, mesh_index):
     # "Only TRIANGLES primitives can be split safely." and the whole mesh is Blocked - no triangles, no islands. A
     # line or point mesh counted here instead made every vertex its own island (review of this file: 1,246 real rows,
     # the Espana's 787 rigging lines among them, every one a false split candidate).
+    # LINES BESIDE TRIANGLES (2026-12-19, GlbDisconnectedParts.LooseBesideTriangles; review of PR #394, where this copy
+    # of the rule had stayed behind): a mesh whose EVERY primitive is triangles or points/lines (modes 0-3), with at
+    # least one of each, is read as its triangles - the point and line primitives are passed over, their vertices not
+    # counted. The Hulk's two rope parts (14,520 and 3,744 triangles, one LINES primitive each) were rows of 0 triangles.
     modes = [p.get("mode", 4) for p in prims if isinstance(p, dict)]
     triangle_free = bool(modes) and all(isinstance(m, int) and 0 <= m <= 3 for m in modes)
-    if any(m != 4 for m in modes):
+    passed_over = (len(modes) == len(prims) and any(m == 4 for m in modes) and any(m != 4 for m in modes)
+                   and all(isinstance(m, int) and not isinstance(m, bool) and (m == 4 or 0 <= m <= 3) for m in modes))
+    if passed_over:
+        prims = [p for p in prims if p.get("mode", 4) == 4]
+    elif any(m != 4 for m in modes):
         pos_count = 0
         for p in prims:
             if isinstance(p, dict) and isinstance(p.get("attributes"), dict) and "POSITION" in p["attributes"]:
@@ -833,7 +841,7 @@ def recipe_dials(j):
 
 # Bump when a feature's definition changes: the cache below is keyed on it, so an old export never serves stale
 # features for a file that did not change (the referenced-vertices fix would have been masked by the cache otherwise).
-FEATURES_VERSION = 7   # 3: non-TRIANGLES primitives block the mesh; triangle_free carried. 4: the islands after the Workshop's 1 % distance merge. 5: a blocked mesh's bounds are empty, not nan. 6: island_shapes and file_nodes. 7: a near-zero extent is compared against the island's size
+FEATURES_VERSION = 8   # 8: point/line primitives beside triangles are passed over, the mesh is read as its triangles (was blocked). 3: non-TRIANGLES primitives block the mesh; triangle_free carried. 4: the islands after the Workshop's 1 % distance merge. 5: a blocked mesh's bounds are empty, not nan. 6: island_shapes and file_nodes. 7: a near-zero extent is compared against the island's size
 
 
 WINDOWS_EPOCH_TICKS = 621355968000000000   # .NET ticks (100 ns) at 1970-01-01, what FileInfo.LastWriteTimeUtc.Ticks counts from

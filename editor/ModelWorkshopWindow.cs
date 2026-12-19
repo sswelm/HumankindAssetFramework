@@ -221,7 +221,9 @@ public abstract class ModelWorkshopWindow : EditorWindow
     void OnEnable()
     {
         groupsAtOnce = EditorPrefs.GetInt(GroupsAtOncePref, 0);   // Unity forbids EditorPrefs reads in ScriptableObject field initializers
-        if (rows.Count > 0 && triangleFreeCleanupVersion < 1) analyzePending = true;
+        // (< 2, 2026-12-19: rows a window held across the update that reads lines beside triangles still said "skipped"
+        // for such a part, with nothing to make them current - the file had not changed - review of PR #394)
+        if (rows.Count > 0 && triangleFreeCleanupVersion < 2) analyzePending = true;
         // a script reload brings null strings back as "" and null arrays as empty ones (WorkshopRules.RestoredReason)
         foreach (Row r in rows)
         {
@@ -1111,7 +1113,7 @@ public abstract class ModelWorkshopWindow : EditorWindow
             // Apply the default once per loaded file, after restoring explicit assignments. Re-probes and merge
             // slider recounts preserve a Delete mark the user cleared; they must not silently select it again.
             int tinyMarked = firstLoad ? MarkTinyPartsForDeletion() : triangleFreeCleanupVersion < 1 ? MarkTinyPartsForDeletion(true) : 0;
-            triangleFreeCleanupVersion = 1;
+            triangleFreeCleanupVersion = 2;   // 1: the line cleanup ran once (the test above); 2: the rows were probed with lines beside triangles read (OnEnable)
             int multi = rows.Count(r => r.islands > 1 && r.blocked == null);
             probedFile = srcFile; probedStamp = stamp;   // the rows now describe THIS file, this version of it (the source-switch hygiene above keys on both)
             // …AND SAY SO WHEN THERE ARE GROUPS ON DISK AND NONE IN THE WINDOW (2026-09-27, user: "my work is back, I
@@ -1345,7 +1347,7 @@ public abstract class ModelWorkshopWindow : EditorWindow
     // figure the Vehicle Lab prints, from the box Analyze already read out of the accessors. Blank for a part the file
     // does not measure.
     // lines beside the triangles (rigging a converter kept as loose edges): said on the row, because the preview does not draw them
-    static string LooseOf(Row r) => r.loose <= 0 ? "" : ", + " + r.loose + " line primitive" + (r.loose == 1 ? "" : "s") + " not drawn";
+    static string LooseOf(Row r) => r.loose <= 0 ? "" : ", + " + r.loose + " point/line primitive" + (r.loose == 1 ? "" : "s") + " not drawn";
 
     static string SizeOf(Row r) =>
         r.min == null || r.max == null ? "" :

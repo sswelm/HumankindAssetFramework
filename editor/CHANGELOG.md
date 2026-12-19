@@ -11,11 +11,14 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   in the preview and took no Split, Tear, cut or group letter, so its triangles never reached the fused model. On the
   Hulk that was the ladder's ropes, the rope bands on the masts, the anchor rope and the flag's pole: two parts,
   18,264 triangles, each refused for one primitive of 9 loose edges. The part is now read as its triangles, and its
-  row ends with `+ 1 line primitive not drawn`. The parts a Split, Tear, plane cut or Fuse writes for it leave the
-  lines out (the report says `1 point/line primitive left out`); a part nothing rebuilds keeps them. A part of points
-  or lines alone is still skipped, and so is one with triangle strips or fans. **If you marked such a row ✕ because it
-  showed nothing: remove the mark, Split again and give the part a letter in the Fuser.** The unseen-faces pass now
-  reads these parts as well: they hide what is behind them and can lose faces nothing sees, like any other part.
+  row ends with `+ 1 point/line primitive not drawn`. The parts a Split, Tear, plane cut or Fuse writes for it leave
+  the lines out (the report says `1 point/line primitive left out`); a part nothing rebuilds keeps them. A part of
+  points or lines alone is still skipped, and so is one that holds anything else besides triangles (a triangle strip
+  or fan). A window left open across the update probes its file again by itself. **If you marked such a row ✕ because
+  it showed nothing: remove the mark in the file where you made it (on a split output: in the Fuser, or a new Split
+  carries it onto the part again) and give the part a letter in the Fuser.** The unseen-faces pass now reads these
+  parts as well: they hide what is behind them, and where the pass asks a part (an opted shell in the Fuser) it can
+  lose the faces nothing sees, like any other.
 
 - **Model Factory: Full-size pictures** (2026-12-19, static bakes). A new box. A model's pictures share one atlas,
   so each is shrunk to fit: three 8192 px pictures get 3456 px each in an 8192 atlas, and detail one or two pixels
