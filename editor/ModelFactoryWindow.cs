@@ -14,6 +14,14 @@ using UnityEngine;
 
 public class ModelFactoryWindow : EditorWindow
 {
+    static readonly int[] AtlasSizes = { 256, 512, 1024, 2048, 4096, 8192 };
+    static readonly GUIContent[] AtlasSizeLabels = AtlasSizes.Select(size => new GUIContent(size.ToString())).ToArray();
+    static readonly GUIContent AtlasSizeLabel = new GUIContent("Atlas size",
+        "Maximum atlas width or height, in pixels. The source images share the atlas and may be scaled down to fit. " +
+        "512–1024 is usually enough at map zoom. Use 8192 for close-up detail if 4096 still shrinks the images. " +
+        "A full 8192×8192 albedo atlas uses 32 MiB of DXT1 texture data when opaque or 64 MiB with DXT5 alpha. " +
+        "Text-serialized project assets are about twice as large. Re-bake to apply.");
+
     // [SerializeField] so Unity preserves the form across a DOMAIN RELOAD (any script recompile, entering/exiting Play
     // mode, etc.). Without it these are wiped back to defaults mid-edit — the "fields went empty on their own" bug.
     // (ModelDef is [Serializable], so the whole edited entry round-trips.)
@@ -1468,15 +1476,7 @@ public class ModelFactoryWindow : EditorWindow
             EditorGUI.indentLevel--;
         }
         if (cur.atlasMaxDim <= 0) cur.atlasMaxDim = 512;   // default / migrate old registries
-        cur.atlasMaxDim = EditorGUILayout.IntPopup(new GUIContent("Atlas size",
-            "Longest side of the baked atlas, in pixels. The atlas is DXT1-compressed and saved to the shipped _Atlas.asset, " +
-            "so SMALLER = smaller mod bundle. A unit is ~80px at map zoom (and its info card uses your 2D portrait, not the " +
-            "model), so 512-1024 is plenty; pick 2048 for a unit you zoom in on closely, and 4096 only when the source " +
-            "texture is that large AND you really want to read fine detail. 8192 is for a model with several very large " +
-            "pictures that you look at from close by: four times the size of 4096 (a 64 MB _Atlas.asset in the project, " +
-            "32 MB of texture in the game). The pictures share the atlas - all are shrunk by one factor until they fit - " +
-            "so a picture gets a part of this size, and never more pixels than its own file has. Re-bake to apply."),
-            cur.atlasMaxDim, AtlasCellRules.AtlasSizes.Select(s => new GUIContent(s.ToString())).ToArray(), AtlasCellRules.AtlasSizes);
+        cur.atlasMaxDim = EditorGUILayout.IntPopup(AtlasSizeLabel, cur.atlasMaxDim, AtlasSizeLabels, AtlasSizes);
         cur.materialMode = (MaterialMode)EditorGUILayout.EnumPopup(new GUIContent("Material mode",
             "How the bake handles a model with MORE THAN ONE material. Auto = pack a multi-material atlas when the model has >1 " +
             "material, else a single texture (right for most). Single = force one texture — correct for CLOSED models (tanks, " +

@@ -6,9 +6,6 @@ using System.Security.Cryptography;
 
 public static class AtlasCellRules
 {
-    /// <summary>The Model Factory's Atlas size choices: the longest side of the baked atlas, in pixels.</summary>
-    public static readonly int[] AtlasSizes = { 256, 512, 1024, 2048, 4096, 8192 };
-
     /// <summary>Per material, the index of the material whose atlas cell it uses: its own, or that of the first material
     /// with the same key. A null key never shares.</summary>
     public static int[] SharedCells(IList<string> keys)

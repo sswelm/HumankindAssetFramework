@@ -142,6 +142,44 @@ public static class FlagTintBakeDrill
         finally { Application.logMessageReceived -= Capture; }
     }
 
+    static void CheckAnimatedLargeAtlas()
+    {
+        float[] uv = { 0.125f, 0.125f, 0.875f, 0.875f };
+        var root = Model("Flag", uv, uv, twoRenderers: true);
+        var renderers = root.GetComponentsInChildren<SkinnedMeshRenderer>();
+        var shader = Shader.Find("Standard");
+        renderers[0].sharedMaterial = new Material(shader) { name = "hull" };
+        renderers[1].sharedMaterial = new Material(shader) { name = "cloth" };
+
+        // A wide, short texture exercises the 8192 limit while keeping the fixture small.
+        var hullColor = new Color32(40, 100, 180, 255);
+        var clothColor = new Color32(128, 40, 100, 255);
+        Texture2D Solid(int width, Color32 color)
+        {
+            var texture = new Texture2D(width, 32, TextureFormat.RGBA32, false);
+            texture.SetPixels32(Enumerable.Repeat(color, width * texture.height).ToArray());
+            texture.Apply();
+            return texture;
+        }
+        var sources = new List<KeyValuePair<string, Texture2D>>
+        {
+            new KeyValuePair<string, Texture2D>("hull", Solid(8192, hullColor)),
+            new KeyValuePair<string, Texture2D>("cloth", Solid(32, clothColor))
+        };
+        var cfg = new BakeConfig { atlasMaxDim = 8192, albedoBrightness = 1, albedoSaturation = 1 };
+        var atlas = UniversalBaker.BuildSharedAtlasAndRemap(root, sources, null, "drill-atlas-8192", cfg, null, out var meshes);
+        Check($"animated atlas uses the 8192 size ({atlas.width}x{atlas.height})",
+            Mathf.Max(atlas.width, atlas.height) == 8192 && atlas.mipmapCount == 1);
+        bool Samples(Mesh mesh, Color32 expected)
+        {
+            var center = mesh.uv.Aggregate(Vector2.zero, (sum, point) => sum + point) / mesh.vertexCount;
+            Color32 actual = atlas.GetPixelBilinear(center.x, center.y);
+            return actual.Equals(expected);
+        }
+        Check("animated 8192 atlas UVs sample each material's own cell", meshes.Count == 2 &&
+            Samples(meshes[0], hullColor) && Samples(meshes[1], clothColor));
+    }
+
     static void StaticExtractionSelection()
     {
         const string name = "__flag_drill_static";
@@ -939,6 +977,8 @@ public static class FlagTintBakeDrill
         }
         catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
         try { CheckAnimatedAtlasSharing(); }
+        catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
+        try { CheckAnimatedLargeAtlas(); }
         catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
         try { StaticExtractionSelection(); }
         catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }

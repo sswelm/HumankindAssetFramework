@@ -11,8 +11,8 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 ## Infrastructure
 
 - **Model Factory: Atlas size 8192 (2026-12-19, user: "add the 8192 atlas size option"; drilled, NOT yet seen in the
-  user's Factory or in the game).** The list of sizes is now `AtlasCellRules.AtlasSizes` (256 to 8192) and the
-  Factory's popup reads it; nothing in the bake capped the size at 4096. **Measured on the Galeoncete snapshot of
+  user's Factory or in the game).** The Factory's popup now offers 8192 as the maximum atlas dimension.
+  **Measured on the Galeoncete snapshot of
   12-18 17:11 in a throwaway Unity project, 4096 against 8192:** both bakes ok; 13 materials in 3 cells in both;
   cell size read from the atlas pictures 1728 px against 3456 px; 221,794 vertices, 0 differ in position or normal,
   UV scale 1.000000 with one shift (spread 0.00024); the colour a vertex reads differs by 1.5 of 255 on average
@@ -26,7 +26,7 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   A picture is never packed larger than its file, so 8192 pays only where 4096 still shrinks the pictures.
   **Not measured:** the bake's peak memory (Unity's Mono reports no peak working set), an animated bake at 8192,
   a bake with surface atlases at 8192, and anything in the game. **Not done:** the District Factory keeps its own list, which ends at 4096. **Found on the way:** no bake
-  path writes mipmaps (static and animated atlases both report `mips=1`), where `docs/Textures.md` said "2.7 MB
+  path writes albedo mipmaps (static and animated albedo atlases both report `mips=1`), where `docs/Textures.md` said "2.7 MB
   with mipmaps" - the page is corrected; whether a large atlas without mipmaps shimmers at map zoom in the game is
   not known.
 
