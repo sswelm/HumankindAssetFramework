@@ -10,6 +10,50 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Model Cutter / Fuser: lines beside triangles no longer cost the part (2026-12-19, user, on a Sketchfab `.glb` of
+  the Hulk: "appears to be a conversion that is missing some of its parts", then "the ropes that connect the stairs
+  to the mast are missing in the glb", and whether the original `.obj` could be imported instead).** The `.glb` was
+  whole: 1,118,670 triangles against the `.obj`'s 1,118,692 (fan count), the same bounds, the same 24 materials. What
+  was missing was ours. The `.obj` has 8 loose `l` polylines; the converter wrote them as LINES primitives, one on a
+  mesh of its own (`Object_3`) and one each on the two rope meshes (`Object_37`, 14,520 triangles, and `Object_39`,
+  3,744: 9 loose edges each). `AnalyzeMesh` and `TrianglePrimitives` threw "Only TRIANGLES primitives can be split
+  safely" at the first primitive that was not triangles, so a part was refused WHOLE for 18 indices: `ExtractAll`
+  left it out of the preview and its row took no Split, Tear, cut or group letter (both rows carry an ✕ in the
+  user's sidecars). Measured with the Workshop's own code on a snapshot of the file: master draws 39 parts,
+  1,100,406 triangles; the fix draws 41, 1,118,670, and a fuse of the two parts keeps their 18,264. Rendered, the
+  18,264 are the ladder's side ropes, the rope bands on the masts, the anchor rope, stays and the flag's pole.
+  **The rule** (`GlbDisconnectedParts.TrianglePrimitivesAt`, `LooseBesideTriangles`): a mesh that HAS a triangles
+  primitive is read as its triangles; its point and line primitives (modes 0-3) are passed over, and the meshes a
+  Split, Tear, plane cut or Fuse writes for it do not carry them (each report counts them). A part nothing rebuilds
+  keeps them. Points or lines ALONE, and strips or fans, are refused as before. **Found by the tests, not by
+  reading:** the plane cut copied `primitives[n]` by a count of the walk's own primitives, which a line primitive in
+  front shifts (the walk now yields each primitive's own place); and the unseen-faces pass emptied a node when
+  `emptied == primitives.Count`, so a part that lost every face kept a mesh of lines only (now: every TRIANGLE
+  primitive). **Tests:** each operation on a part with a point/line primitive before or after its triangles (modes
+  0-3 x both orders) must draw and write what it does for the same file without that primitive; what is still
+  refused; a part nobody rebuilds keeps its lines; the unseen pass hides and asks such a part like any other. Four
+  planted regressions each failed the cases written for them. **Review of the PR (#394, one independent round, on
+  the same day):** (1) `tools/advisor/corpus.py` held its own copy of the rule ("THE PROBE'S PRIMITIVE RULE") and
+  still blocked the two rope meshes as rows of 0 triangles; it now passes the lines over, `FEATURES_VERSION` 8, with a
+  test that failed on the old rule. (2) Only a mesh whose EVERY primitive is triangles or points/lines is read that
+  way: with a strip, a fan, an undefined mode, a mode written as text or a token that is no object anywhere in it,
+  nothing is passed over and the part is refused at its first non-triangle primitive, as on master. Before, the walk
+  went past a line into a token master never read (`mode: "abc"` threw FormatException out of the probe), and one
+  planted `if (loose > 0) continue;` dropped a strip behind a line and a triangle with the whole suite green. The
+  predicates no longer cast (a mode of 23 digits threw OverflowException out of `Analyze`, on a file with no line in it).
+  (3) A window open across the update kept its restored rows, "skipped" included, until Probe was pressed: the
+  restore now probes again once. (4) The plane cut's note was a second detail line and the window shows the first:
+  it is part of that line. (5) The Split's note named the mesh (`Object_35` for the row `Object_37`): it names the
+  part. (6) A refused row no longer counts lines as passed over; the row's size skips them (lines on an accessor of
+  their own reached far outside the triangles). The reviewer also ran, and found equal to the same file without its
+  loose primitives: lines non-indexed on their own accessor, points with their own indices between two triangle
+  primitives, a mesh shared by two nodes, a mirrored node, `FuseGroups`, and Tear with real mirror cuts on the Hulk;
+  the tear with a mirror cut and the own-accessor case are now tests. **Not done:** a native `.obj` reader (not needed for
+  this file: the conversion lost 22 triangles of 1.1 million, not looked at further); a LOOSE mirrored part with
+  lines beside its triangles, in a file with no plain part, is still left unturned by "Check mirrored parts"
+  (`UnmirrorLooseParts` asks every primitive for normals; pinned by `Review_a_loose_part_with_one_primitive_that_
+  cannot_answer_is_left_wholly_alone`); the Workshop window's row text was compiled, not looked at.
+
 - **Model Factory: Full-size pictures (2026-12-19, user, after baking the Galeoncete at Atlas size 8192: "in the
   Vehicle Lab I can count the year rings in the wood, on the baked model it is just a blur", then "build the
   per-picture textures"; the bake drilled, the game side NOT seen in game).** The cause was the atlas itself: the

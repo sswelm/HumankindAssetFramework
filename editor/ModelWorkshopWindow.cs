@@ -39,6 +39,7 @@ public abstract class ModelWorkshopWindow : EditorWindow
         public int islands;      // 1 = nothing to split (row disabled)
         public string blocked;   // non-null = the analyzer's reason this part cannot be split
         public bool triangleFree; // confirmed points/lines-only geometry, distinct from an unknown triangle count
+        public int loose;        // point/line primitives BESIDE the part's triangles (GlbDisconnectedParts.LooseBesideTriangles): not drawn, left behind by a split, cut or fuse
         public bool split;       // the checkbox (Split)
         public bool tear;        // TEAR (2026-09-25): Split, plus a cut wherever the other side of the ship has the welded object as a separate island; T key or the row popup
         public bool delete;      // MARKED FOR DELETION (2026-09-18): the part loses its mesh in the output — Delete key or the row popup, in both windows; exclusive with split and fuse
@@ -72,7 +73,7 @@ public abstract class ModelWorkshopWindow : EditorWindow
     [SerializeField] string probedFile = "";   // the file `rows` (and the checks/preview/output path) were built from — serialized so a domain reload doesn't read surviving rows as stale (review finding 8)
     [SerializeField] string probedStamp = "";  // …and WHICH file was there: its length and write time, so a file rewritten in place under the window is not read as the file the rows describe (WorkshopRules.RowsStillDescribe)
     [SerializeField] List<Row> rows = new List<Row>();
-    [SerializeField] int triangleFreeCleanupVersion;   // one-time upgrade of rows restored from a layout predating line cleanup
+    [SerializeField] int triangleFreeCleanupVersion;   // 1: line cleanup applied; 2: mixed-primitive rows re-probed
     [SerializeField] bool hideWhole = false;   // filter: hide "1 island — already whole" rows (nothing to split there)
     // LIST FILTERS (2026-09-16, the Vehicle Lab's sliders brought over — user: "make these selection tools also available in
     // the Model Workshop"): the same bands, over the node bbox the analyzer reads from the accessors. Height is glTF +Y, the
@@ -220,7 +221,9 @@ public abstract class ModelWorkshopWindow : EditorWindow
     void OnEnable()
     {
         groupsAtOnce = EditorPrefs.GetInt(GroupsAtOncePref, 0);   // Unity forbids EditorPrefs reads in ScriptableObject field initializers
-        if (rows.Count > 0 && triangleFreeCleanupVersion < 1) analyzePending = true;
+        // (< 2, 2026-12-19: rows a window held across the update that reads lines beside triangles still said "skipped"
+        // for such a part, with nothing to make them current - the file had not changed - review of PR #394)
+        if (rows.Count > 0 && triangleFreeCleanupVersion < 2) analyzePending = true;
         // a script reload brings null strings back as "" and null arrays as empty ones (WorkshopRules.RestoredReason)
         foreach (Row r in rows)
         {
@@ -375,7 +378,11 @@ public abstract class ModelWorkshopWindow : EditorWindow
         // whole GLB on every mouse move (seconds per tick on a real ship). Recount once, on the first Layout
         // pass AFTER the drag ends.
         if (analyzePending && Event.current.type == EventType.Layout && GUIUtility.hotControl == 0)
-        { analyzePending = false; Analyze(); }
+        {
+            analyzePending = false;
+            if (triangleFreeCleanupVersion < 2) Probe();
+            else Analyze();
+        }
         // SOURCE-SWITCH HYGIENE (review finding 8, 2026-09-07): only the Browse button cleared the probe state —
         // TYPING or pasting a different path kept the previous file's rows, checked node indices, preview and
         // output path live: Split then ran the NEW file with the OLD file's node indices (splitting whatever
@@ -646,8 +653,8 @@ public abstract class ModelWorkshopWindow : EditorWindow
                     if (r.nodeIndex == selectedIdx && (r.split != splitBefore || r.tear != tearBefore || r.fuse != fuseBefore || r.delete != deleteBefore)) advanceFrom = ri;   // the mouse path of the A–Z / Space keys
                     bool isSel = selectedIdx == r.nodeIndex;
                     string label = r.blocked != null ? $"{(isSel ? "◉ " : "")}{r.node}   — skipped: {r.blocked}{(r.delete ? "   ✕ deleted in the output" : "")}"
-                                 : Fusing ? $"{(isSel ? "◉ " : "")}{r.node}   ({r.tris:N0} tris, {r.islands:N0} island{(r.islands == 1 ? "" : "s")}{SizeOf(r)}){(r.delete ? "   ✕ deleted in the output" : "")}"
-                                 : $"{(isSel ? "◉ " : "")}{r.node}   ({r.tris:N0} tris, {(r.islands == 1 ? "1 island — already whole" : r.islands.ToString("N0") + " islands")}{SizeOf(r)}){(r.delete ? "   ✕ deleted in the output" : "")}";
+                                 : Fusing ? $"{(isSel ? "◉ " : "")}{r.node}   ({r.tris:N0} tris, {r.islands:N0} island{(r.islands == 1 ? "" : "s")}{SizeOf(r)}{LooseOf(r)}){(r.delete ? "   ✕ deleted in the output" : "")}"
+                                 : $"{(isSel ? "◉ " : "")}{r.node}   ({r.tris:N0} tris, {(r.islands == 1 ? "1 island — already whole" : r.islands.ToString("N0") + " islands")}{SizeOf(r)}{LooseOf(r)}){(r.delete ? "   ✕ deleted in the output" : "")}";
                     // the row label is a BUTTON, exactly like the Vehicle Lab: click = highlight + frame in the preview
                     if (GUILayout.Button(label, isSel ? EditorStyles.whiteLabel : (r.blocked == null && (Fusing || r.islands > 1) ? EditorStyles.label : EditorStyles.miniLabel)))   // the Splitter dims what it cannot split
                     { ExitCutMode(); selectedIdx = isSel ? -1 : r.nodeIndex; SelectRow(isSel ? null : r); }
@@ -1092,7 +1099,7 @@ public abstract class ModelWorkshopWindow : EditorWindow
         {
             var fileNames = GlbDisconnectedParts.NodeNames(File.ReadAllBytes(srcFile)).ToDictionary(kv => kv.Key, kv => kv.Value);
             rows = GlbDisconnectedParts.Analyze(UniqueBytes(srcFile), mergePct / 100.0)
-                .Select(p => new Row { nodeIndex = p.NodeIndex, node = p.NodeName, fileName = fileNames.TryGetValue(p.NodeIndex, out string fn) ? fn : p.NodeName, mesh = p.MeshName, tris = p.Triangles, islands = p.Islands, blocked = WorkshopRules.AnalyzerReason(p.Blocked), triangleFree = p.TriangleFree, split = kept.Contains(p.NodeIndex), tear = keptTear.Contains(p.NodeIndex), delete = keptDelete.Contains(p.NodeIndex),
+                .Select(p => new Row { nodeIndex = p.NodeIndex, node = p.NodeName, fileName = fileNames.TryGetValue(p.NodeIndex, out string fn) ? fn : p.NodeName, mesh = p.MeshName, tris = p.Triangles, islands = p.Islands, blocked = WorkshopRules.AnalyzerReason(p.Blocked), triangleFree = p.TriangleFree, loose = p.LoosePrimitives, split = kept.Contains(p.NodeIndex), tear = keptTear.Contains(p.NodeIndex), delete = keptDelete.Contains(p.NodeIndex),
                                        fuse = keptFuse.TryGetValue(p.NodeIndex, out string kf) ? kf : "",
                                        verts = p.Vertices, min = p.Min?.Select(d => (float)d).ToArray(), max = p.Max?.Select(d => (float)d).ToArray() })
                 .OrderBy(r => NaturalPrefix(r.node), StringComparer.OrdinalIgnoreCase)
@@ -1110,7 +1117,7 @@ public abstract class ModelWorkshopWindow : EditorWindow
             // Apply the default once per loaded file, after restoring explicit assignments. Re-probes and merge
             // slider recounts preserve a Delete mark the user cleared; they must not silently select it again.
             int tinyMarked = firstLoad ? MarkTinyPartsForDeletion() : triangleFreeCleanupVersion < 1 ? MarkTinyPartsForDeletion(true) : 0;
-            triangleFreeCleanupVersion = 1;
+            triangleFreeCleanupVersion = 2;   // 1: the line cleanup ran once (the test above); 2: the rows were probed with lines beside triangles read (OnEnable)
             int multi = rows.Count(r => r.islands > 1 && r.blocked == null);
             probedFile = srcFile; probedStamp = stamp;   // the rows now describe THIS file, this version of it (the source-switch hygiene above keys on both)
             // …AND SAY SO WHEN THERE ARE GROUPS ON DISK AND NONE IN THE WINDOW (2026-09-27, user: "my work is back, I
@@ -1343,6 +1350,9 @@ public abstract class ModelWorkshopWindow : EditorWindow
     // SIZE ON THE ROW (2026-09-20, user: "it would really help if this list also included the dimensions"): the same
     // figure the Vehicle Lab prints, from the box Analyze already read out of the accessors. Blank for a part the file
     // does not measure.
+    // lines beside the triangles (rigging a converter kept as loose edges): said on the row, because the preview does not draw them
+    static string LooseOf(Row r) => r.loose <= 0 ? "" : ", + " + r.loose + " point/line primitive" + (r.loose == 1 ? "" : "s") + " not drawn";
+
     static string SizeOf(Row r) =>
         r.min == null || r.max == null ? "" :
         string.Format(System.Globalization.CultureInfo.InvariantCulture, ", size {0:0.##}×{1:0.##}×{2:0.##}",

@@ -2041,6 +2041,44 @@ public partial class GlbFuseTests
         Assert.False(GlbDisconnectedParts.Tear(BuildGlb(WeldedDeckWithDavit("Deck")), new HashSet<int> { 0 }, 0).Changed);
     }
 
+    // LINES BESIDE TRIANGLES (2026-12-19, review of PR #394): the torn part and both parts of its mirror side each carry a
+    // LINES primitive, before or after the triangles. The mirror cut reads primitives[k] for a component's triangles
+    // (TearComponents, BuildTearTemplates): it must cut the same two pieces, face for face, as without the lines - and
+    // the mirror parts, refused whole before, must still serve as the other side.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Tear_cuts_a_part_with_lines_beside_its_triangles_as_it_cuts_it_without_them(bool linesFirst)
+    {
+        var deckMirror = new Part { Name = "DeckM", Positions = MirrorDeck, Indices = MirrorDeckIdx };
+        byte[] plain = BuildGlb(WeldedDeckWithDavit("Deck"), deckMirror, MirrorDavit());
+        var d = RvOpen(plain);
+        foreach (JObject mesh in d.Meshes)
+        {
+            var primitives = (JArray)mesh["primitives"]; var lines = (JObject)primitives[0].DeepClone(); lines["mode"] = 1;
+            if (linesFirst) primitives.Insert(0, lines); else primitives.Add(lines);
+        }
+        byte[] mixed = d.Write();
+        Assert.All(GlbDisconnectedParts.Analyze(mixed), p => Assert.Equal((null, 1), (p.Blocked, p.LoosePrimitives)));
+        var want = GlbDisconnectedParts.Tear(plain, new HashSet<int> { 0 }, 0); var got = GlbDisconnectedParts.Tear(mixed, new HashSet<int> { 0 }, 0);
+        Assert.Equal((1, 2), (want.NodesSplit, want.ChildPartsCreated));
+        Assert.Equal((want.NodesSplit, want.ChildPartsCreated, want.SourceTriangles, want.OutputTriangles), (got.NodesSplit, got.ChildPartsCreated, got.SourceTriangles, got.OutputTriangles));
+        Assert.Equal(want.Details.Single(x => x.StartsWith("tear ", StringComparison.Ordinal)), got.Details.Single(x => x.StartsWith("tear ", StringComparison.Ordinal)));
+        Assert.Contains("Deck: 1 point/line primitive left out (not triangles: nothing draws it)", got.Details);
+        List<string> Pieces(byte[] glb) => GlbDisconnectedParts.ExtractAll(glb).Where(g => g.NodeName.StartsWith("Deck_Part_", StringComparison.Ordinal))
+            .Select(g => g.NodeName + " | " + string.Join(" ", g.Triangles.Select(v => g.Positions[3 * v] + "," + g.Positions[3 * v + 1] + "," + g.Positions[3 * v + 2]))).ToList();
+        Assert.Equal(2, Pieces(want.Bytes).Count);
+        Assert.Equal(Pieces(want.Bytes), Pieces(got.Bytes));
+        // the pieces are triangles only; the mirror parts, which nothing rebuilt, keep their lines
+        var root = Read(got.Bytes).Root; var nodes = (JArray)root["nodes"];
+        foreach (JObject node in nodes.OfType<JObject>().Where(n => n["mesh"] != null))
+        {
+            var modes = ((JArray)root["meshes"][node.Value<int>("mesh")]["primitives"]).Select(p => (int?)p["mode"] ?? 4).ToList();
+            if (((string)node["name"]).StartsWith("Deck_Part_", StringComparison.Ordinal)) Assert.Equal(new[] { 4 }, modes);
+            else Assert.Equal(linesFirst ? new[] { 1, 4 } : new[] { 4, 1 }, modes);
+        }
+    }
+
     [Fact]
     public void Tear_does_not_cut_where_the_mirror_side_is_welded_too()
     {

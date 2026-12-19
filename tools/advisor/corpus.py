@@ -272,22 +272,24 @@ def analyse_mesh(glb, mesh_index):
     lo = [math.inf] * 3
     hi = [-math.inf] * 3
     blocked = None
-    # THE PROBE'S PRIMITIVE RULE (GlbDisconnectedParts.AnalyzeMesh): a primitive that is not TRIANGLES (mode 4) throws
-    # "Only TRIANGLES primitives can be split safely." and the whole mesh is Blocked - no triangles, no islands. A
-    # line or point mesh counted here instead made every vertex its own island (review of this file: 1,246 real rows,
-    # the Espana's 787 rigging lines among them, every one a false split candidate).
-    modes = [p.get("mode", 4) for p in prims if isinstance(p, dict)]
-    triangle_free = bool(modes) and all(isinstance(m, int) and 0 <= m <= 3 for m in modes)
-    if any(m != 4 for m in modes):
+    # Match the Workshop's TrianglePrimitivesAt. An omitted mode defaults to triangles.
+    # Points and lines are skipped only if the other primitives are supported triangles.
+    modes = [p.get("mode", 4) if isinstance(p, dict) else None for p in prims]
+    triangle_free = all(type(m) is int and 0 <= m <= 3 for m in modes)
+    if prims and (triangle_free or any(type(m) is not int or not 0 <= m <= 4 for m in modes)):
+        blocked = "Only TRIANGLES primitives can be split safely."
+    elif any(isinstance(p.get("extensions"), dict) and "KHR_draco_mesh_compression" in p["extensions"] for p in prims):
+        blocked = "Draco-compressed primitives are not supported."
+    if blocked:
         pos_count = 0
         for p in prims:
             if isinstance(p, dict) and isinstance(p.get("attributes"), dict) and "POSITION" in p["attributes"]:
                 arr, nc = glb.accessor_array(p["attributes"]["POSITION"])
                 pos_count += len(arr) // 3 if arr is not None and nc == 3 else 0
         return {"verts": pos_count, "tris": 0, "islands": 0, "lo": [0.0] * 3, "hi": [0.0] * 3, "unique": [],
-                "blocked": "Only TRIANGLES primitives can be split safely.", "triangle_free": triangle_free}
-    for prim in prims:
-        if not isinstance(prim, dict):
+                "blocked": blocked, "triangle_free": triangle_free}
+    for prim, mode in zip(prims, modes):
+        if mode != 4:
             continue
         attrs = prim.get("attributes") or {}
         if not isinstance(attrs, dict) or "POSITION" not in attrs:
@@ -300,7 +302,6 @@ def analyse_mesh(glb, mesh_index):
             blocked = "POSITION is not VEC3"
             continue
         n = len(pos) // 3
-        mode = prim.get("mode", 4)
         if "indices" in prim:
             idx, _ = glb.accessor_array(prim["indices"])
             if idx is None:
@@ -334,14 +335,7 @@ def analyse_mesh(glb, mesh_index):
             if y > hi[1]: hi[1] = y
             if z < lo[2]: lo[2] = z
             if z > hi[2]: hi[2] = z
-        if mode == 4:
-            tri_list = [(idx[k], idx[k + 1], idx[k + 2]) for k in range(0, len(idx) - 2, 3)]
-        elif mode == 5:
-            tri_list = [(idx[k], idx[k + 1], idx[k + 2]) for k in range(len(idx) - 2)]
-        elif mode == 6:
-            tri_list = [(idx[0], idx[k], idx[k + 1]) for k in range(1, len(idx) - 1)]
-        else:
-            tri_list = []   # points and lines: no triangles, no connectivity
+        tri_list = [(idx[k], idx[k + 1], idx[k + 2]) for k in range(0, len(idx) - 2, 3)]
         tris += len(tri_list)
         dsu = Dsu(0)
         dsu.p = dsu_parent
@@ -833,7 +827,7 @@ def recipe_dials(j):
 
 # Bump when a feature's definition changes: the cache below is keyed on it, so an old export never serves stale
 # features for a file that did not change (the referenced-vertices fix would have been masked by the cache otherwise).
-FEATURES_VERSION = 7   # 3: non-TRIANGLES primitives block the mesh; triangle_free carried. 4: the islands after the Workshop's 1 % distance merge. 5: a blocked mesh's bounds are empty, not nan. 6: island_shapes and file_nodes. 7: a near-zero extent is compared against the island's size
+FEATURES_VERSION = 9   # 8: pass over points and lines beside triangles. 9: reject malformed modes and Draco before reading triangles.
 
 
 WINDOWS_EPOCH_TICKS = 621355968000000000   # .NET ticks (100 ns) at 1970-01-01, what FileInfo.LastWriteTimeUtc.Ticks counts from

@@ -55,7 +55,8 @@ def make_glb(nodes, meshes, positions, index_lists, modes=None):
     for mi, prims in enumerate(meshes):
         ps = []
         for pa, ia in prims:
-            prim = {"attributes": {"POSITION": pos_acc[pa]}, "mode": (modes or {}).get(mi, 4)}
+            mode = (modes or {}).get(mi, 4)   # one mode for the mesh, or a list with one per primitive
+            prim = {"attributes": {"POSITION": pos_acc[pa]}, "mode": mode[len(ps)] if isinstance(mode, list) else mode}
             if ia is not None:
                 prim["indices"] = idx_acc[ia]
             ps.append(prim)
@@ -472,6 +473,41 @@ class ReviewRound2(unittest.TestCase):
         self.assertEqual([r["name"] for r in evaluate.population("split", parts2)], ["Hull"])    # a blocked part is no split candidate
         self.assertEqual(len(evaluate.population("delete", parts2)), 2)
         self.assertEqual(evaluate.population("delete-hand", parts2), [])                        # both deletions are the tool's
+
+    def test_lines_beside_triangles_are_passed_over_as_the_probe_passes_them(self):
+        # GlbDisconnectedParts.LooseBesideTriangles (2026-12-19): the mesh is its triangles, whichever comes first; with
+        # a strip in it nothing is passed over. Each mixed row must read as the same mesh without its lines (Plain).
+        lines, tris = [0, 1, 1, 2, 3, 4], [0, 1, 2, 3, 4, 5]
+        glb = make_glb(nodes=[{"name": "LinesFirst", "mesh": 0}, {"name": "LinesLast", "mesh": 1}, {"name": "Plain", "mesh": 2},
+                              {"name": "WithStrip", "mesh": 3}, {"name": "OwnVertices", "mesh": 4}],
+                       meshes=[[(0, 0), (0, 1)], [(0, 1), (0, 0)], [(0, 1)], [(0, 0), (0, 1), (0, 1)], [(1, 0), (0, 1)]],
+                       positions=[TWO_ISLANDS, [(500 + x, y, z) for x, y, z in TWO_ISLANDS]], index_lists=[lines, tris],
+                       modes={0: [1, 4], 1: [4, 1], 3: [1, 4, 5], 4: [1, 4]})
+        parts, _, rep, out = self.write_folder("Rah66", glb, sidecars={".marks.txt": "#fuse-groups v2\nS|2|Plain\n"})   # a file without a sidecar is not exported
+        row = {r["name"]: r for r in parts}
+        keys = ["verts", "tris", "islands", "cx", "cy", "cz", "sx", "sy", "sz", "blocked", "triangle_free", "islands_merged", "island_top_pct", "island_second_pct", "islands_big", "island_shapes"]   # what the mesh is; not who it is or how it was marked
+        self.assertEqual((row["Plain"]["blocked"], row["Plain"]["tris"], row["Plain"]["islands"], row["Plain"]["verts"], row["Plain"]["triangle_free"]), ("", 2, 2, 6, 0))
+        for name in ("LinesFirst", "LinesLast", "OwnVertices"):   # OwnVertices: the lines sit 500 away in an accessor of their own - not counted, not in the box
+            self.assertEqual({k: row[name][k] for k in keys}, {k: row["Plain"][k] for k in keys}, name)
+        self.assertEqual((row["WithStrip"]["blocked"], row["WithStrip"]["tris"], row["WithStrip"]["triangle_free"]), ("Only TRIANGLES primitives can be split safely.", 0, 0))
+        parts2, _ = evaluate.load_corpus(out)
+        self.assertEqual(sorted(r["name"] for r in evaluate.population("split", parts2)), ["LinesFirst", "LinesLast", "OwnVertices", "Plain"])
+
+    def test_invalid_modes_and_draco_do_not_become_triangle_parts(self):
+        for mode in ("4", 4.0, False, None, 10**23):
+            with self.subTest(mode=mode):
+                source = make_glb(nodes=[{"name": "Hull", "mesh": 0}], meshes=[[(0, 0)]],
+                                  positions=[ONE_TRI], index_lists=[[0, 1, 2]], modes={0: mode})
+                row = corpus.analyse_mesh(corpus.Glb(source), 0)
+                self.assertEqual((row["blocked"], row["tris"], row["triangle_free"]),
+                                 ("Only TRIANGLES primitives can be split safely.", 0, False))
+        source = make_glb(nodes=[{"name": "Hull", "mesh": 0}], meshes=[[(0, 0), (0, 1)]],
+                          positions=[ONE_TRI], index_lists=[[0, 1], [0, 1, 2]], modes={0: [1, 4]})
+        for compressed in (0, 1):
+            glb = corpus.Glb(source)
+            glb.meshes[0]["primitives"][compressed]["extensions"] = {"KHR_draco_mesh_compression": {}}
+            row = corpus.analyse_mesh(glb, 0)
+            self.assertEqual((row["blocked"], row["tris"]), ("Draco-compressed primitives are not supported.", 0))
 
     def test_a_blocked_mesh_has_no_box(self):
         # its vertices are not read, so its size is not known: empty cells, not the nan and -inf a translated node's

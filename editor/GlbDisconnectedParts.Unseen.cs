@@ -346,7 +346,9 @@ public static partial class GlbDisconnectedParts
             if (leftOut == 0) continue;
             // a node that loses every face loses its mesh, and the mesh stays as it was: glTF forbids a mesh with no
             // primitives, and Write's compaction, which drops a mesh no node uses, may be refused (review of the first cut)
-            if (emptied.Count == primitives.Count) { node.Remove("mesh"); result.NodesEmptied.Add(g.NodeIndex); }
+            // (every FACE: prims are the triangle primitives. Lines beside them - TrianglePrimitivesAt - are no face, and a mesh
+            // left holding only those would be a part of nothing that the Workshop lists as skipped)
+            if (emptied.Count == prims.Count) { node.Remove("mesh"); result.NodesEmptied.Add(g.NodeIndex); }
             else foreach (JObject p in emptied) primitives.Remove(p);
             result.LeftOutByNode[g.NodeIndex] = leftOut; result.FacesLeftOut += leftOut;
             result.VerticesLeftOut += vertsBefore - vertsAfter;
