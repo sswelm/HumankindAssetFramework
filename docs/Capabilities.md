@@ -134,11 +134,14 @@ can do; it is not an ordered tutorial. Start with [Getting started](Getting-Star
   before the flip — because the atlas packs each texture into a fixed rect and can't wrap, so un-shifted tiled UVs would
   sample outside the rect and the skin would vanish (fine in Blender, blank in-engine). Integer shift, so tile-crossing
   triangles never tear. `glbconv`'s shift is a single **global** offset (right when the whole model shares one tile), so
-  the **atlas remapper also folds per-vertex** (`u -= floor(u)`) as each sub-mesh's UVs are placed into its rect — this
+  the **atlas remapper also folds** as each sub-mesh's UVs are placed into its rect — this
   catches a **multi-material** model whose materials each sit in a *different* tile, which no single global shift can
   gather. Proven on the AH-1 Cobra: 51 materials spread across U 0→23 / V −11→0 (100% outside [0,1]) baked **black** until
-  the per-vertex fold; an island wholly in one tile subtracts a uniform integer (lossless), and only a triangle straddling
-  a tile edge smears. Genuine *repeat*-tiling (a small texture spanning [0,N]) remains outside what an atlas can do.
+  the fold; an island wholly in one tile subtracts a uniform integer (lossless). The static bake folds **face by face**
+  since 2026-12-19 (`AtlasFoldRules`: the three corners of a face lose the same whole tiles, so a face mapped 0 to 1
+  exactly keeps both edges, and only a face that itself crosses a tile edge is held at the cell's border); the animated
+  bake still folds per vertex (`u -= floor(u)`), where a face that touches a tile edge can collapse onto one line of
+  its picture. Genuine *repeat*-tiling (a small texture spanning [0,N]) remains outside what an atlas can do.
   Two special cases are recognised before packing: a **tiled** material (its UV span exceeds 1.5 tiles, measured over
   the triangles that stretch the texture no more than 50× the material's median, so a broken edge-strip projection
   cannot make a part tiled) gets its

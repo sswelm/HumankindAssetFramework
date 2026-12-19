@@ -12,9 +12,10 @@
 //     the bake carried into the cell. Stretched to the box of the corners in that cell, so a flag mapped onto a part
 //     of a texture sheet still shows the whole picture - and cell by cell, so a ship with an ensign and a jack on
 //     materials of their own shows the whole picture on each (measured on a frigate whose Flag part is a stern flag
-//     and a pennant: stretched together, the pennant got the middle stripe of the tricolour and nothing else). The bake folds a coordinate into its tile (u - floor(u)), which
-//     sends the far edge of a flag mapped exactly 0..1 back to the near edge; a flag's cell is therefore filled by
-//     PlaceInTile instead, whenever the mapping lies in one tile (WithinOneTile);
+//     and a pennant: stretched together, the pennant got the middle stripe of the tricolour and nothing else). The bake folds a face's coordinates into its cell by the tile of that
+//     face (AtlasFoldRules), so one flag's faces could lose different tiles; a flag's cell is therefore filled by
+//     PlaceInTile instead - one tile for the whole flag, its far edge at the cell's far edge - whenever the mapping
+//     lies in one tile (WithinOneTile);
 //   - a flag whose corners all share one coordinate along an axis (a flat colour with no mapping) has no picture
 //     coordinate of its own. It is given one by projection: height in the model is the picture's height, the
 //     flag's longest horizontal run is the picture's width;
@@ -41,9 +42,9 @@ public static class NationFlagCut
     public const float FlatExtent = 1e-4f;
 
     /// <summary>Does a material's whole run of one texture coordinate lie inside one tile, k..k+1? Then the flag's
-    /// place in its cell can be carried without the bake's fold, which sends a coordinate of exactly k+1 - the far
-    /// edge of a flag mapped 0..1 - to the near edge of the cell. A run that crosses a tile edge has no such place:
-    /// the picture is projected instead.</summary>
+    /// place in its cell can be carried without the bake's fold, which goes face by face (a strip lying on k+1 - the
+    /// far edge of a flag mapped 0..1 - would land on the near edge of the cell). A run that crosses a tile edge has
+    /// no such place: the picture is projected instead.</summary>
     public static bool WithinOneTile(float rawMin, float rawMax) =>
         rawMax >= rawMin && rawMax - (float)Math.Floor(rawMin) <= 1f + CellSlack;
 

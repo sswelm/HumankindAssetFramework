@@ -16,7 +16,9 @@
 // coordinates the vertex fold gave it; a face that ends on a tile edge keeps that edge at the far side of the cell
 // instead of the near side; a face that crosses an edge is held at the cell's border past it (a cell cannot wrap) and
 // is otherwise in place. One vertex can then need two places - the last face of one repeat and the first of the next
-// meet at it - so the bake keeps a corner per (vertex, tiles taken off): Corner is that key.
+// meet at it - so the bake keeps a corner per (vertex, tiles taken off): Corner is that key. The corners of one vertex
+// stay one point of the surface: SeamOf names them, and the bake works out normals across them
+// (UniversalBaker.RecalculateNormalsAcrossSeams), so a smooth surface gets no crease where the picture repeats.
 //
 // No Unity in this file: the tests run it.
 
@@ -25,13 +27,27 @@ using System.Collections.Generic;
 
 public static class AtlasFoldRules
 {
+    /// <summary>Is one axis of a material folded face by face? Not when the mesh has no mapping, the material is a
+    /// flat colour pinned to its cell's centre, or the mapping is overwritten after the combine (height-based UVs);
+    /// and where the material's run was measured, not on a tiled axis (the whole run fills the cell) nor on an axis
+    /// whose mapping is carried whole (a nation flag's or a full-size picture's, inside one tile).</summary>
+    public static bool Folds(bool mapped, bool flat, bool overwritten, bool measured, bool tiled, bool carried) =>
+        mapped && !flat && !overwritten && (!measured || (!tiled && !carried));
+
     /// <summary>The whole tiles to take off a triangle's three coordinates along one axis: the tile its run's middle
-    /// lies in. A coordinate that is not a number folds by nothing.</summary>
+    /// lies in. A corner that is not a number has no say; with no number at all the face folds by nothing.</summary>
     public static double Tile(float a, float b, float c)
     {
-        double lo = Math.Min(a, Math.Min(b, c)), hi = Math.Max(a, Math.Max(b, c));
-        double tile = Math.Floor(lo + (hi - lo) * 0.5);
-        return double.IsNaN(tile) || double.IsInfinity(tile) ? 0.0 : tile;
+        double lo = double.PositiveInfinity, hi = double.NegativeInfinity;
+        Widen(a, ref lo, ref hi); Widen(b, ref lo, ref hi); Widen(c, ref lo, ref hi);
+        return lo > hi ? 0.0 : Math.Floor(lo + (hi - lo) * 0.5);
+    }
+
+    static void Widen(float u, ref double lo, ref double hi)
+    {
+        if (float.IsNaN(u) || float.IsInfinity(u)) return;
+        if (u < lo) lo = u;
+        if (u > hi) hi = u;
     }
 
     /// <summary>A coordinate's place in its cell, 0..1, once `tile` whole tiles are taken off. Past the cell's border
@@ -46,7 +62,7 @@ public static class AtlasFoldRules
     /// a mapping. `triangles`: three vertex numbers per face. `foldU` / `foldV`: is that axis folded face by face (not
     /// on a tiled axis, a flat colour, or a mapping carried whole). Fills `corners` in the order the faces first use
     /// them and returns, per entry of `triangles`, its corner's number in that list. Indices left over after the
-    /// last whole face are written as they are.</summary>
+    /// last whole face (a triangle list has none) are written with no tiles taken off.</summary>
     public static int[] Corners(float[] uv, int[] triangles, bool foldU, bool foldV, List<Corner> corners)
     {
         if (triangles == null) throw new ArgumentNullException(nameof(triangles));
@@ -72,6 +88,22 @@ public static class AtlasFoldRules
             }
         }
         return cornerOf;
+    }
+
+    /// <summary>Per corner, the number of the first corner written for the same source vertex: its own number unless
+    /// the fold wrote that vertex more than once. The corners of one vertex are one point of the surface - whatever
+    /// is worked out per point (a normal over the faces that meet there) has to treat them as one.</summary>
+    public static int[] SeamOf(List<Corner> corners)
+    {
+        if (corners == null) throw new ArgumentNullException(nameof(corners));
+        var first = new Dictionary<int, int>();
+        var seamOf = new int[corners.Count];
+        for (int i = 0; i < seamOf.Length; i++)
+        {
+            if (!first.TryGetValue(corners[i].Vertex, out int number)) { number = i; first[corners[i].Vertex] = i; }
+            seamOf[i] = number;
+        }
+        return seamOf;
     }
 
     /// <summary>One corner the bake writes: a source vertex and the tiles taken off it along each axis. Two faces

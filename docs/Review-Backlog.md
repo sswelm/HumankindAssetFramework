@@ -2012,6 +2012,14 @@ stern panel and windows). Left as it was:
   that was looked at shows it; not counted over the registry.
 - **A strip lying exactly ON a tile edge** (all three corners at 3.0) is folded to the near side of the cell, as
   before. A viewer blends the picture's two edge columns there; the cell shows one.
+- **A face that ends ON a tile edge now ends on the cell's border**, next to the atlas's 2 px padding: a face mapped
+  0 to 1 exactly samples half a texel of padding along all four edges where it used to along two. The near edge
+  always had this; whether it shows as a line (a window's rim) at the game's zoom was not looked at.
+- **A face whose run's middle lies on a tile edge** (0.5 to 1.5) picks its side by the last bit, so neighbours along
+  such a line can be held at opposite borders. It is a face that crosses an edge either way; no such face was met.
+- **Normals where a vertex is written twice**: joined for the Winding fix's recalculation and the Double-sided
+  shell (`RecalculateNormalsAcrossSeams`), drilled on the Cog with Winding fix ticked. A later step that recalculated
+  normals on its own would crease there; the static bake has three recalculations, the third for Faceted normals.
 - **The District Factory's bake** (`DistrictBaker`) was not looked at for this: whether it folds, and how, is
   unread.
 

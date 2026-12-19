@@ -21,7 +21,12 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   stern showed it. **The rule** (`AtlasFoldRules`, pure, in a file of its own): a face is folded by the whole tiles
   that hold the MIDDLE of its run, the same for its three corners; a vertex where one repeat ends and the next
   begins is written once for each; a face that itself crosses an edge is held at the cell's border. Tiled axes, flat
-  swatches, and a nation flag's or a full-size picture's carried mapping are as they were. **Measured** on a
+  swatches, and a nation flag's or a full-size picture's carried mapping are as they were; a bake with height-based
+  UVs folds nothing (its mapping is replaced). The two corners of a vertex written twice are one point for normals
+  (`RecalculateNormalsAcrossSeams`: found by the review - Unity averages per index, so the Winding fix would have
+  creased a smooth hull along every tile edge of its picture and the Double-sided shell opened there; measured on
+  the Cog baked with Winding fix: 1,616 faces got another normal than master's without it, none with it, and on a
+  small two-material fixture baked Double-sided the shell's 16 seam faces moved without it, none with it). **Measured** on a
   snapshot of the user's file, the Factory's own static bake run in a temporary Unity project with master's code and
   with the fix: 17,604 of 226,453 faces changed their coordinates - the very number the extraction predicts (faces
   whose corners fold by different tiles on an untiled axis: 15,554 of the hull planking, 750 + 897 + 125 + 70 + 45 +
