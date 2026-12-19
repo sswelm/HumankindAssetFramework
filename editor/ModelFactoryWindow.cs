@@ -926,7 +926,7 @@ public class ModelFactoryWindow : EditorWindow
                     var clone = JsonUtility.FromJson<ModelDef>(curJson);
                     clone.resourceName = "";     // name the clone yourself — and an unnamed clone can't Bake/Save, so the source can never be overwritten by accident
                     clone.pawnDescription = "";
-                    clone.skel = new int[4]; clone.atlas = new int[4]; clone.tintMask = new int[4]; clone.pageAtlas = new int[0]; clone.clip = new int[4];
+                    clone.skel = new int[4]; clone.atlas = new int[4]; clone.tintMask = new int[4]; clone.pageAtlas = new int[4]; clone.clip = new int[4];   // pageAtlas: four zeros name no texture (TexturePageRules.PageGuid), and the hand-list gate reads this line by its `new int[4]`
                     clone.clipMove = new int[4]; clone.clipAfter = new int[4]; clone.clipAttack = new int[4]; clone.clipCombat = new int[4];
                     // EVERY int[4] guid in ModelDef must be listed here — a clone owns no assets until its own bake,
                     // and an inherited guid silently points the clone at the SOURCE's ClipCollection. clipIdleAlt2
