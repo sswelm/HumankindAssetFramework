@@ -10,6 +10,26 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Model Factory: Atlas size 8192 (2026-12-19, user: "add the 8192 atlas size option"; drilled, NOT yet seen in the
+  user's Factory or in the game).** The Factory's popup now offers 8192 as the maximum atlas dimension.
+  **Measured on the Galeoncete snapshot of
+  12-18 17:11 in a throwaway Unity project, 4096 against 8192:** both bakes ok; 13 materials in 3 cells in both;
+  cell size read from the atlas pictures 1728 px against 3456 px; 221,794 vertices, 0 differ in position or normal,
+  UV scale 1.000000 with one shift (spread 0.00024); the colour a vertex reads differs by 1.5 of 255 on average
+  (p99 7.1) against 66.8 for a random pair; `_Atlas.asset` 16,778,291 against 67,109,941 bytes; DXT1 without
+  mipmaps in both (`mips=1`), so 8 MB against 32 MB of texture data; bake 33.0 s against 36.1 s, and 30.2 s
+  against 32.0 s in a second pair of runs. **A ship with flags, the SailFrigate (tint and nation flag ticked, 61
+  materials in 49 cells), same pair of sizes:** both bakes ok, the flag and banner lines and the nation flag cut
+  the same in both, 215,196 vertices, 0 differ; its pictures are smaller than the galleon's, so they grow by
+  1.185 a side, not 2, in an atlas four times the size, and the layout is a different one (22 shifts); the colour
+  a vertex reads differs by 5.2 on average (p99 34.8) against 31.7 for a random pair; bake 15.0 s against 17.0 s.
+  A picture is never packed larger than its file, so 8192 pays only where 4096 still shrinks the pictures.
+  **Not measured:** the bake's peak memory (Unity's Mono reports no peak working set), an animated bake at 8192,
+  a bake with surface atlases at 8192, and anything in the game. **Not done:** the District Factory keeps its own list, which ends at 4096. **Found on the way:** no bake
+  path writes albedo mipmaps (static and animated albedo atlases both report `mips=1`), where `docs/Textures.md` said "2.7 MB
+  with mipmaps" - the page is corrected; whether a large atlas without mipmaps shimmers at map zoom in the game is
+  not known.
+
 - **Model Factory: one atlas cell per picture (2026-12-18, user: "in the Vehicle Lab I can still see the wood texture,
   in the Model Factory it seems to get lost despite baking it at the highest resolution"; drilled, NOT yet seen in the
   user's Factory or in the game).** The atlas gave every MATERIAL a cell. The Galeoncete has 13 materials over three

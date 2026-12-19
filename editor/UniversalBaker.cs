@@ -42,7 +42,7 @@ public struct BakeConfig
     public bool    nationFlags;      // the Factory's "Nation flag on the Flag part" (static bakes). The Vehicle Lab's Flag part is cut out of the body as a draw piece of its own (<name>_ModelMesh_Flag) and shipped a second time mapped for a flag picture (<name>_NationFlagMesh); the plugin draws that copy with the picture of the nation that owns the unit (the Nation Flags window, <pack>/flags). Off = the bake is what it was.
     public bool    nationFlagMirror; // the Factory's "Mirror the nation flag": the picture turned left to right after the bake has put its left edge at the side it takes for the flagstaff's
     public MaterialMode materialMode; // Auto/Single/Multi atlas mode. The animated path uses this to decide single vs packed multi-material atlas (previously animated was always single).
-    public int     atlasMaxDim;      // longest side of the baked atlas in px (256 / 512 / 1024 / 2048). Smaller = smaller shipped _Atlas.asset. A unit is ~80px at map zoom so 512-1024 is plenty; 0 = default (512)
+    public int     atlasMaxDim;      // maximum albedo atlas width or height in pixels (0 = default 512)
     public int     targetTris;      // >0 = quadric-decimate the source to ~this many triangles (Blender) before baking, to fit the engine's shared vertex/index buffer
     public string  stripParts;      // bake-time (Blender): comma-separated object-name substrings to DELETE from the source before baking (e.g. a helicopter's own rotor so the donor's spinning rotor shows through). Empty = keep everything.
     public bool    animated;        // true = ANIMATED path: bake from the model's OWN armature + clip (Skeleton + ClipCollection), not the procedural vehicle rig
@@ -1972,18 +1972,25 @@ public static class UniversalBaker
             string texDir = SurfaceMapDir(cfg);
             if (!Directory.Exists(texDir)) { Debug.Log($"[Factory] {name}: no Textures/ folder next to the model — surface atlases skipped."); return; }
 
+            // Avoid two full-size mipmapped textures when the source only has albedos or unrelated maps.
+            var stems = matList.Take(rects.Length).Select(SurfaceMapStem).ToArray();
+            if (!stems.Any(stem => File.Exists(Path.Combine(texDir, stem + SurfaceNormalSuffix))))
+            {
+                Debug.Log($"[Factory] {name}: Textures/ has no matching *_Normal.png — surface atlases skipped.");
+                return;
+            }
+
             var normal = FilledTex(w, h, new Color32(128, 128, 255, 255));   // flat tangent normal
             var rough = FilledTex(w, h, new Color32(140, 140, 140, 255));    // matte
             int found = 0;
-            for (int i = 0; i < matList.Count && i < rects.Length; i++)
+            for (int i = 0; i < stems.Length; i++)
             {
-                string clean = SurfaceMapStem(matList[i]);
-                if (BlitFileIntoRect(Path.Combine(texDir, clean + SurfaceNormalSuffix), normal, rects[i])) found++;
-                BlitFileIntoRect(Path.Combine(texDir, clean + SurfaceRoughSuffix), rough, rects[i]);
+                if (BlitFileIntoRect(Path.Combine(texDir, stems[i] + SurfaceNormalSuffix), normal, rects[i])) found++;
+                BlitFileIntoRect(Path.Combine(texDir, stems[i] + SurfaceRoughSuffix), rough, rects[i]);
             }
             if (found == 0)
             {
-                Debug.Log($"[Factory] {name}: Textures/ has no matching *_Normal.png — surface atlases skipped.");
+                Debug.Log($"[Factory] {name}: Textures/ has no readable *_Normal.png — surface atlases skipped.");
                 UnityEngine.Object.DestroyImmediate(normal); UnityEngine.Object.DestroyImmediate(rough);
                 return;
             }

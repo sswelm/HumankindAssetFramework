@@ -380,12 +380,11 @@ their settings and work together**:
   kit** (a towed gun's wheels/legs/barrel each on their own material) where otherwise every part samples the wrong region
   (e.g. the wheel comes out scrambled). Costs atlas space. *(Works for both static and ANIMATED models now — the animated
   path was single-material only before.)* If a dark part (rubber tyre) shows light patches, also tick **Keep black**. Re-bake to apply.
-- **Atlas size** (256 / 512 / 1024 / 2048 / 4096) — longest side of the baked atlas. Opaque atlases are DXT1-compressed;
-  a static multi-material atlas with meaningful source alpha uses DXT5, so **smaller = smaller mod bundle**. A unit is
-  ~80 px at map zoom and its info card uses your 2D
-  portrait (not the model), so **512–1024 is ample** (256 for very simple units); pick 2048 only for a unit you zoom in
-  on closely. Default 512. (Before this existed, atlases baked uncompressed at up to 4096×8192 — a single `_Atlas.asset`
-  could be 128 MB. DXT1 sizes: 2048 ≈ 2 MB, 1024 ≈ 0.5 MB, 512 ≈ 0.1 MB, 256 ≈ 32 KB.) Re-bake to apply.
+- **Atlas size** (256 / 512 / 1024 / 2048 / 4096 / 8192) — maximum atlas width or height. **512–1024** is usually enough
+  at map zoom. Default 512. Use higher values for close-up detail when the current atlas still shrinks the source images.
+  A full square albedo atlas uses 2 MiB at 2048, 8 MiB at 4096 or 32 MiB at 8192 with DXT1. DXT5 doubles that when the
+  bake preserves source alpha. Text serialization roughly doubles the project `_Atlas.asset` size again. Tint masks and
+  surface atlases add their own texture data. Re-bake to apply.
 - **Reduce to ~tris (0 = off)** — quadric-decimate a heavy model to about this many triangles to fit the
   engine's shared mesh buffer. The value is a **triangle ceiling, not a vertex count or quota**: a model already under it
   passes through untouched, and the imported vertex count may be higher because UV/material seams split vertices. The

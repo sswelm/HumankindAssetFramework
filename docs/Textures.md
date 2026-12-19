@@ -27,7 +27,7 @@ root causes, which is why the failure catalog below leads with symptoms.
 
 | Knob | What it really does | Recipe guidance |
 | --- | --- | --- |
-| **Atlas size** | The packed atlas's max dimension. | **Budget texture area per packed cell** (eligible copies of the same picture share a cell): 100 pictures in a 512 = ~50px each = mush. A multi-material vehicle wants **2048**. Cost: 2048 DXT1 ≈ 2.7 MB with mipmaps; alpha-bearing DXT5 is roughly double. |
+| **Atlas size** | The packed albedo atlas's maximum width or height. | **Budget texture area per packed cell**. A 512×512 atlas leaves about 50 px per side for 100 equal cells. A square albedo atlas uses 2 MiB at 2048, 8 MiB at 4096 or 32 MiB at 8192 with DXT1 and one mip level. DXT5 doubles that. Text-serialized project assets are about twice the size of the compressed data. Separate surface atlases have mipmaps and add to the total. |
 | **Material mode** | Single collapses every polygon to material slot 0; Auto/Multi keep slots for per-material atlas rects. | Multi-material sources need Auto/Multi. NOTE: on the **animated** path, Multi rebuilds the mesh and needs tangents (see Animated-Models). |
 | **Keep black (glass/cockpit)** | OFF (default) replaces every near-black texel (<32,32,32) with pale grey-blue (160,160,168) — a rescue for models whose "glass" is solid black. | **Dark/camo models MUST turn this ON** — otherwise every shadow, dark camo spot and rubber part paints pale grey-blue ("the washed-out tank"). |
 | **Albedo brightness / saturation** | Post-multipliers on the packed atlas. | Leave 1/1 unless the source is uniformly too dark/garish; they cannot fix mapping problems. |
@@ -72,7 +72,9 @@ texture works well (flat color = UV-proof) — then bake with **Keep extracted t
 
 **Blurry/mushy everywhere but correctly mapped** → atlas too small for the number of pictures. Raise Atlas size.
 When the pictures exceed the atlas size, the packer scales them down to fit. In the galleon bake, three 8192 px
-pictures packed at 1728 px each in a 4096 atlas.
+pictures packed at 1728 px each in a 4096 atlas and at 3456 px each in an 8192 atlas (available since 0.5.7).
+The packer never upscales the source images. A frigate with 49 smaller pictures gained only 1.19 times the cell width
+at 8192, for four times the albedo data.
 **Before 0.5.7 the divisor was the number of MATERIALS**: a model that uses one texture file under several material
 names (Blender's `Hull`, `Hull.001`, `Hull.002` copies) had that picture packed once per name. A galleon with 13
 materials over three pictures showed its wood grain in the Vehicle Lab and lost it in the Factory at Atlas size 4096:
