@@ -6,6 +6,7 @@ using System.Reflection;
 using System.Text.RegularExpressions;
 using BepInEx;
 using HarmonyLib;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;             // provided by the game (mod.io); robust registry parse where JsonUtility no-ops in the game runtime
 
 namespace HumankindAssetFramework
@@ -1284,6 +1285,25 @@ namespace HumankindAssetFramework
             return guids;
         }
 
+        static int[] ReadPageGuids(JArray pages) => pages == null ? null :
+            ParsePageGuids(pages.Select(value => value.Type == JTokenType.Integer ? value.ToString(Formatting.None) : null));
+
+        static int[] RecoverPageGuids(string modelText, int arrayStart)
+        {
+            string arrayText = modelText.Substring(arrayStart);
+            try
+            {
+                using (var reader = new JsonTextReader(new StringReader(arrayText)))
+                    return ReadPageGuids(JArray.Load(reader));
+            }
+            catch (JsonReaderException)
+            {
+                // A syntax error inside a flat array can still leave complete GUIDs after a bad component.
+                var flat = Regex.Match(arrayText, @"^\[([^\[\]]*)\]");
+                return flat.Success ? ParsePageGuids(flat.Groups[1].Value.Split(',')) : null;
+            }
+        }
+
         // Match a float in a single capture group, with optional quotes.
         internal const string JsonFloat = "\"?(" + JsonNumber + ")\"?";
 
@@ -1342,9 +1362,7 @@ namespace HumankindAssetFramework
                                 var tmk = m["tintMask"];   // absent in a registry written before 2026-12-13: all zeros, no flag mask
                                 e.ma = A(tmk, 0); e.mb = A(tmk, 1); e.mc = A(tmk, 2); e.md = A(tmk, 3);
                                 // "Full-size pictures": absent in a registry written before 2026-12-19 and on every model with one atlas
-                                if (m["pageAtlas"] is JArray pages)
-                                    e.pageGuids = ParsePageGuids(pages.Select(v => v.Type == JTokenType.Integer
-                                        ? v.ToString(Newtonsoft.Json.Formatting.None) : null));
+                                e.pageGuids = ReadPageGuids(m["pageAtlas"] as JArray);
                                 // clip-role guid quads → the ROLE TABLE. One line per role, each reading its whole array:
                                 // no per-component hand-copy (the `alc` class of typo) is possible here.
                                 void R(ClipRole r, JToken arr) => e.Role(r).Set(A(arr, 0), A(arr, 1), A(arr, 2), A(arr, 3));
@@ -1420,7 +1438,7 @@ namespace HumankindAssetFramework
                 var hm = Regex.Matches(text, "\"hideMeshes\"\\s*:\\s*\"([^\"]*)\"");
                 var sk = Regex.Matches(text, "\"skel\"\\s*:\\s*" + i4);
                 var at = Regex.Matches(text, "\"atlas\"\\s*:\\s*" + i4);
-                var pageArrays = Regex.Matches(text, "\"pageAtlas\"\\s*:\\s*\\[([^\\[\\]]*)\\]");
+                var pageArrays = Regex.Matches(text, "\"pageAtlas\"\\s*:\\s*\\[");
                 var tmR = Regex.Matches(text, "\"tintMask\"\\s*:\\s*" + i4);   // parity: the baked flag mask guid (written for every model, zeros = none)
                 var cl = Regex.Matches(text, "\"clip\"\\s*:\\s*" + i4);   // ClipCollection guid (animated models); absent on static models
                 var cmvR = Regex.Matches(text, "\"clipMove\"\\s*:\\s*" + i4);    // parity: STATE-DRIVEN movement ClipCollection guid
@@ -1526,7 +1544,7 @@ namespace HumankindAssetFramework
                         sa = i < sk.Count ? G(sk[i], 1) : 0, sb = i < sk.Count ? G(sk[i], 2) : 0, sc = i < sk.Count ? G(sk[i], 3) : 0, sd = i < sk.Count ? G(sk[i], 4) : 0,
                         ta = i < at.Count ? G(at[i], 1) : 0, tb = i < at.Count ? G(at[i], 2) : 0, tc = i < at.Count ? G(at[i], 3) : 0, td = i < at.Count ? G(at[i], 4) : 0,
                         ma = i < tmR.Count ? G(tmR[i], 1) : 0, mb = i < tmR.Count ? G(tmR[i], 2) : 0, mc = i < tmR.Count ? G(tmR[i], 3) : 0, md = i < tmR.Count ? G(tmR[i], 4) : 0,
-                        pageGuids = i < pageArrays.Count ? ParsePageGuids(pageArrays[i].Groups[1].Value.Split(',')) : null,
+                        pageGuids = i < pageArrays.Count ? RecoverPageGuids(text, pageArrays[i].Index + pageArrays[i].Length - 1) : null,
                         animStateDriven = i < asd.Count && asd[i].Groups[1].Value == "true",
                         idleAltInterval = i < iai.Count && float.TryParse(iai[i].Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var _iai) ? _iai : 25f,   // the schema's default, as the JSON path leaves it: 0 switched the idle-alt one-shots off (2026-11-23)
                         animPhaseSpread = i < aps.Count && float.TryParse(aps[i].Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var _aps) ? _aps : 0.5f,

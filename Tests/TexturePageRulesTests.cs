@@ -180,6 +180,9 @@ public class TexturePageRulesTests
     [InlineData("1,2147483648,3,4")]
     [InlineData("1,null,3,4")]
     [InlineData("1,,3,4")]
+    [InlineData("1,invalid,3,4")]
+    [InlineData("1,\"bad,component\",3,4")]
+    [InlineData("1,[2,3],3,4")]
     public void A_bad_picture_guid_preserves_the_model_and_the_next_slot_on_both_parse_paths(string firstSlot)
     {
         foreach (string scale in new[] { "1", "'invalid'" })

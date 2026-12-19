@@ -2583,7 +2583,7 @@ public static class UniversalBaker
             for (int i = 0; i < matList.Count; i++)
             {
                 var material = matList[i];
-                albs[i] = LoadReadableAlbedo(fsResDir, material, canShareCells, out string albedoPath, out string albedoId);
+                albs[i] = LoadReadableAlbedo(fsResDir, material, canShareCells, cfg.texturePages, out string albedoPath, out string albedoId);
                 if (albedoIds != null) albedoIds[i] = albedoId;
                 if (staticDetail == null || albedoPath == null || Path.GetExtension(albedoPath).Equals(".tga", StringComparison.OrdinalIgnoreCase)) continue;
                 string materialKey = material.name;
@@ -2964,7 +2964,11 @@ public static class UniversalBaker
         if (anyNationCell)
         {
             flagPieces = NationFlagBake.Cut(mesh, name, atlasRects, nationCells, flatSwatch, nationOwnMapping, EngineQuadCeiling, cfg.nationFlagMirror);
-            if (flagPieces != null) mesh = flagPieces.Body;
+            if (flagPieces != null)
+            {
+                UnityEngine.Object.DestroyImmediate(mesh);
+                mesh = flagPieces.Body;
+            }
             // a cut that was refused (the log says why): "baked whole" must be the bake's own mesh, so the flag's vertices
             // go back to the centre of a flat-colour cell, where the bake reads every flat material (review of PR #381)
             else NationFlagBake.PinFlatCells(mesh, atlasRects, nationCells, flatSwatch);
@@ -2976,8 +2980,22 @@ public static class UniversalBaker
         var chunks = pagePlan != null ? SplitTexturePages(mesh, name, pagePlan.Slots, cfg.multiMesh, out chunkSlot, out pageRefusal)
                    : cfg.multiMesh ? SplitForQuadCeiling(mesh, name) : new List<Mesh> { mesh };
         Lap("multi-mesh split");
+        // The split returns new meshes. Keep only the pieces that will become assets.
+        if (pagePlan != null)
+        {
+            UnityEngine.Object.DestroyImmediate(mesh);
+            if (chunks == null)
+            {
+                if (flagPieces != null)
+                {
+                    UnityEngine.Object.DestroyImmediate(flagPieces.Chunk);
+                    UnityEngine.Object.DestroyImmediate(flagPieces.Picture);
+                }
+                return Fail(pageRefusal);
+            }
+        }
         if (chunks == null)
-            return Fail(pageRefusal ?? OverFragmentsMessage(name, mesh.triangles));
+            return Fail(OverFragmentsMessage(name, mesh.triangles));
         int bodyChunks = chunks.Count;
         if (flagPieces != null) chunks.Add(flagPieces.Chunk);   // a draw piece like the overflow chunks: asset, renderer in the prefab, fragment in the game
         // Re-bake = clean slate: delete prior outputs so nothing is overwritten IN PLACE. In-place overwrite leaves Unity
@@ -3301,7 +3319,7 @@ public static class UniversalBaker
 
     // A readable albedo for one material, for multi-material atlas packing. Prefer the extracted png on disk whose name
     // matches the material's texture (so hand-edits still flow in); else copy the imported texture; else a grey tile.
-    static Texture2D LoadReadableAlbedo(string fsDir, Material mat, bool identifyAlbedo, out string png, out string albedoId)
+    static Texture2D LoadReadableAlbedo(string fsDir, Material mat, bool identifyAlbedo, bool texturePages, out string png, out string albedoId)
     {
         albedoId = null;
         string texName = mat != null && mat.mainTexture != null ? mat.mainTexture.name : (mat != null ? mat.name : null);
@@ -3326,7 +3344,14 @@ public static class UniversalBaker
             Debug.Log($"[Factory]   material '{(mat != null ? mat.name : "?")}' -> albedo {Path.GetFileName(png)}");
             return t;
         }
-        if (mat != null && mat.mainTexture is Texture2D mt) { Debug.Log($"[Factory]   material '{mat.name}' -> imported texture '{mt.name}'"); return ReadableCopy(mt); }
+        if (mat != null && mat.mainTexture is Texture2D mt)
+        {
+            // Embedded albedos have no extracted bytes. Use the source texture's identity within this bake.
+            if (identifyAlbedo && texturePages)
+                albedoId = "unity-texture:" + mt.GetInstanceID().ToString(System.Globalization.CultureInfo.InvariantCulture);
+            Debug.Log($"[Factory]   material '{mat.name}' -> imported texture '{mt.name}'");
+            return ReadableCopy(mt);
+        }
         Debug.LogWarning($"[Factory]   material '{(mat != null ? mat.name : "?")}' has no albedo -> grey tile");
         var g = new Texture2D(64, 64, TextureFormat.RGBA32, false) { name = texName ?? "grey" };
         var gpx = new Color[64 * 64]; for (int i = 0; i < gpx.Length; i++) gpx[i] = new Color(0.62f, 0.64f, 0.67f, 1f);
@@ -3480,12 +3505,20 @@ public static class UniversalBaker
             piece.SetTriangles(ct, 0);
             piece.RecalculateBounds();
             var cut = multiMesh ? SplitForQuadCeiling(piece, name, tag) : new List<Mesh> { piece };
-            if (cut == null) { refusal = OverFragmentsMessage(name + " (the faces of one full-size picture)", piece.triangles); return null; }
+            if (cut == null)
+            {
+                refusal = OverFragmentsMessage(name + " (the faces of one full-size picture)", piece.triangles);
+                UnityEngine.Object.DestroyImmediate(piece);
+                foreach (var chunk in result) UnityEngine.Object.DestroyImmediate(chunk);
+                return null;
+            }
+            if (cut[0] != piece) UnityEngine.Object.DestroyImmediate(piece);
             foreach (var chunk in cut) { result.Add(chunk); slotOf.Add(slot); }
         }
         int room = MaxMeshChunks + slots - 1;   // the whole body's budget, and one more piece for every cut between two pictures
         if (result.Count > room)
         {
+            foreach (var chunk in result) UnityEngine.Object.DestroyImmediate(chunk);
             refusal = $"{name}: with full-size pictures the model needs {result.Count} draw pieces, and {room} is the most a model with {slots} textures may have. " +
                       "Lower 'Reduce to ~tris' or the Vehicle Lab dials, or clear the 'Full-size pictures' box.";
             return null;
