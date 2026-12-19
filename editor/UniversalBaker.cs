@@ -40,6 +40,7 @@ public struct BakeConfig
     public bool    keepBlack;        // MULTI-MATERIAL only: skip the near-black->grey remap so an intentionally black material (glossy canopy, dark cockpit) stays black. Default false = neutralize (hides UV dead-zones / packing gaps)
     public bool    empireFlags;      // the Factory's "Tint Flag in owner's colour". When enabled, the Vehicle Lab's Flag part is made pale in the atlas and named in <name>_TintMask.asset; the game then multiplies it by the owner's first colour. Animated: the faces on the rig's Flag bone (EmpireFlagBake.Apply). Static: the part is marked in the .glb before extraction and its atlas cells are the flag (EmpireFlagGlb, EmpireFlagBake.ApplyCells). The parts on the Banner bone are tinted with this false too (2026-12-15)
     public bool    nationFlags;      // the Factory's "Nation flag on the Flag part" (static bakes). The Vehicle Lab's Flag part is cut out of the body as a draw piece of its own (<name>_ModelMesh_Flag) and shipped a second time mapped for a flag picture (<name>_NationFlagMesh); the plugin draws that copy with the picture of the nation that owns the unit (the Nation Flags window, <pack>/flags). Off = the bake is what it was.
+    public bool    texturePages;     // the Factory's "Full-size pictures" (STATIC bakes): a large picture gets a texture of its own, at its own size up to the Atlas size, instead of a cell in the atlas; the faces that use it become draw pieces of their own (TexturePageRules.cs). Off = one atlas, as ever
     public bool    nationFlagMirror; // the Factory's "Mirror the nation flag": the picture turned left to right after the bake has put its left edge at the side it takes for the flagstaff's
     public MaterialMode materialMode; // Animated bakes only. Auto and Multi pack an atlas when multiple albedos are available. Single uses one texture.
     public int     atlasMaxDim;      // maximum albedo atlas width or height in pixels (0 = default 512)
@@ -76,6 +77,7 @@ public struct BakeConfig
 public struct BakeResult
 {
     public bool ok; public string error; public string skeletonGuid, atlasGuid, clipGuid; public Vector3 bbox;
+    public string[] pageAtlasGuids;         // "Full-size pictures": the textures of slots 1.. ({name}_Atlas_P{slot}.asset), in slot order; null/empty = the model has one atlas
     public string tintMaskGuid;             // the flag mask (<name>_TintMask.asset), or null/empty: no flag or banner is tinted
     public string rigRoute, rigRouteNote;   // ANIMATED only (step (h)): "blender", "csharp", or "csharp-fallback" with the port's reason in the note
     public bool commitFailed;   // the bake itself succeeded, but the caller's commit (the registry write) did not — the outputs were rolled back...
@@ -189,7 +191,7 @@ public static class UniversalBaker
     // The FULL union of both paths' shipped outputs. Used by the E5 backup/rollback AND the cross-path sweep below —
     // "_ClipsPoseData.bytes" (the clip's baked pose stream, written by ClipCollection.Reimport next to _Clips) was
     // missing from this list, so a failed animated re-bake could restore an OLD _Clips next to NEW pose bytes.
-    internal static readonly string[] OutputSuffixes = { "_ModelMesh.asset", "_Atlas.asset", "_Mat.mat", "_Model.prefab", "_Skeleton.asset", "_Clips.asset", "_ClipsPoseData.bytes",
+    static readonly string[] FixedOutputSuffixes = { "_ModelMesh.asset", "_Atlas.asset", "_Mat.mat", "_Model.prefab", "_Skeleton.asset", "_Clips.asset", "_ClipsPoseData.bytes",
                                                 // Multi-mesh split overflow chunks (2026-09-13, the Bremen): a bake over the 16,320-quad
                                                 // per-fragment ceiling ships extra _ModelMesh_B.. meshes in the same collection.
                                                 "_ModelMesh_B.asset", "_ModelMesh_C.asset", "_ModelMesh_D.asset", "_ModelMesh_E.asset",
@@ -220,6 +222,22 @@ public static class UniversalBaker
                                                 // Rebuild the flag mask on either bake path. It can cover Banner parts
                                                 // even when Flag tint is off.
                                                 "_TintMask.asset" };
+    // The whole list: the names above and, generated, the outputs of "Full-size pictures" for every slot a bake can make.
+    // (Declared after FixedOutputSuffixes: static fields are filled in the order they are written.)
+    internal static readonly string[] OutputSuffixes = FixedOutputSuffixes.Concat(TexturePageOutputs()).ToArray();
+    // "Full-size pictures" (TexturePageRules.cs): a slot's texture, editor material and draw pieces. Listed for every slot
+    // a bake can make, so a bake with the box cleared again sweeps them and a failed re-bake puts them back.
+    static IEnumerable<string> TexturePageOutputs()
+    {
+        for (int slot = 1; slot <= TexturePageRules.MaxPages; slot++)
+        {
+            string tag = TexturePageRules.MeshTag(slot);
+            yield return "_Atlas" + tag + ".asset";
+            yield return "_Mat" + tag + ".mat";
+            yield return "_ModelMesh" + tag + ".asset";
+            for (char c = 'B'; c < 'A' + MaxMeshChunks; c++) yield return "_ModelMesh" + tag + "_" + c + ".asset";
+        }
+    }
 
     // CROSS-PATH SWEEP: each bake path deletes-then-recreates only its OWN assets, so re-baking a model on the OTHER
     // path (animated <-> static) used to orphan the previous path's outputs in shipped Resources — Unity force-ships
@@ -2552,6 +2570,7 @@ public static class UniversalBaker
         bool[] nationOwnMapping = null;   // per material, set once the materials' texture runs are measured (tileSpans, below)
         Lap("extract + source import");
         Texture2D packedAtlas = null; Rect[] atlasRects = null;
+        TexturePageRules.Plan pagePlan = null; Texture2D[] slotTextures = null;   // "Full-size pictures": null = one atlas, as ever
         bool[] flatSwatch = null;   // per matList index: albedo is a <=8px solid swatch (flat-colour material) — see the animated path's note
         TileSpan[] tileSpans = null;   // per matList index: the material's UV span and the repeats baked into its cell (tiled materials)
         if (packMaterials)
@@ -2564,7 +2583,7 @@ public static class UniversalBaker
             for (int i = 0; i < matList.Count; i++)
             {
                 var material = matList[i];
-                albs[i] = LoadReadableAlbedo(fsResDir, material, canShareCells, out string albedoPath, out string albedoId);
+                albs[i] = LoadReadableAlbedo(fsResDir, material, canShareCells, cfg.texturePages, out string albedoPath, out string albedoId);
                 if (albedoIds != null) albedoIds[i] = albedoId;
                 if (staticDetail == null || albedoPath == null || Path.GetExtension(albedoPath).Equals(".tga", StringComparison.OrdinalIgnoreCase)) continue;
                 string materialKey = material.name;
@@ -2618,12 +2637,24 @@ public static class UniversalBaker
             // normal or roughness maps (BuildSurfaceAtlases blits them into its rect). The others share one cell per picture.
             var ownCell = canShareCells ? Enumerable.Range(0, matList.Count).Select(i =>
                 flatSwatch[i] || (shaded != null && shaded[i]) || tintCells[i] || nationCells[i] || HasSurfaceMaps(cfg, matList[i])).ToArray() : null;
-            atlasRects = PackCells(packedAtlas, albs, albedoIds, ownCell, tileSpans, cfg.atlasMaxDim > 0 ? cfg.atlasMaxDim : AtlasMaxDimDefault,   // cap packing at the final size (was 4096) — no need to pack huge then shrink
-                name, matList.Select(mm => mm != null ? mm.name : "?").ToArray());
-            foreach (var a in albs) if (a != null) UnityEngine.Object.DestroyImmediate(a);   // E8: free the packed source albedos — Unity objects don't GC, so they leak (tens of MB) per bake until a domain reload
-            FinishPackedAlbedo(packedAtlas, atlasRects, srcHasAlpha, cfg, shaded);
+            string[] cellLabels = matList.Select(mm => mm != null ? mm.name : "?").ToArray();
+            if (cfg.texturePages) pagePlan = PlanTexturePages(name, cfg, canShareCells, albs, albedoIds, ownCell, tileSpans, nationCells);
+            if (pagePlan == null)
+            {
+                atlasRects = PackCells(packedAtlas, albs, albedoIds, ownCell, tileSpans, cfg.atlasMaxDim > 0 ? cfg.atlasMaxDim : AtlasMaxDimDefault,   // cap packing at the final size (was 4096) — no need to pack huge then shrink
+                    name, cellLabels);
+                foreach (var a in albs) if (a != null) UnityEngine.Object.DestroyImmediate(a);   // E8: free the packed source albedos — Unity objects don't GC, so they leak (tens of MB) per bake until a domain reload
+                FinishPackedAlbedo(packedAtlas, atlasRects, srcHasAlpha, cfg, shaded);
+            }
+            else
+                // FULL-SIZE PICTURES: the pictures that get a texture of their own leave the packing; what is left is
+                // packed as ever. Their materials get the unit square of their slot (TexturePageRules.SlotOffset).
+                atlasRects = PackTexturePages(pagePlan, ref packedAtlas, albs, albedoIds, ownCell, tileSpans, cfg.atlasMaxDim > 0 ? cfg.atlasMaxDim : AtlasMaxDimDefault,
+                    name, cellLabels, srcHasAlpha, cfg, shaded, out slotTextures);
             if (srcHasAlpha) Debug.Log($"[Factory] {name}: source albedo carries transparency — atlas keeps alpha (cutout foliage etc.).");
-            Debug.Log($"[Factory] {name} MULTI-MATERIAL: {matList.Count} materials [{string.Join(", ", matList.Select(mm => mm.name))}] -> packed atlas {packedAtlas.width}x{packedAtlas.height}");
+            Debug.Log($"[Factory] {name} MULTI-MATERIAL: {matList.Count} materials [{string.Join(", ", matList.Select(mm => mm.name))}] -> " +
+                (pagePlan == null ? $"packed atlas {packedAtlas.width}x{packedAtlas.height}"
+                 : $"{pagePlan.Slots} texture(s): " + (pagePlan.Atlas ? $"packed atlas {packedAtlas.width}x{packedAtlas.height} and " : "") + $"{pagePlan.Slots - (pagePlan.Atlas ? 1 : 0)} full-size picture(s)"));
         }
 
         // Read meshes STRAIGHT FROM THE IMPORTED ASSET — not an Instantiate'd copy. Unity has a known bug where a
@@ -2704,13 +2735,12 @@ public static class UniversalBaker
                             if (ts0 == null) { u.x -= Mathf.Floor(u.x); u.y -= Mathf.Floor(u.y); }
                             Vector2 inCell = flat ? new Vector2(r.x + r.width * 0.5f, r.y + r.height * 0.5f)
                                            : ts0 != null ? ts0.Cell(u, r) : new Vector2(r.x + u.x * r.width, r.y + u.y * r.height);
-                            if (nationHere && nationOwnMapping != null && nationOwnMapping[mi] && ts0 != null)
+                            if (ts0 != null && ((nationHere && nationOwnMapping != null && nationOwnMapping[mi])
+                                             || (pagePlan != null && pagePlan.WholeTexture[mi])))
                             {
-                                // a flag mapped exactly 0..1: the fold sends its far edge (1) to the near edge of the cell
-                                // (0). Inside one tile the coordinate is placed without folding - the same place for every
-                                // other value, and the far edge where it belongs (NationFlagCut.WithinOneTile). Only when
-                                // this material's whole mapping can be carried (nationOwnMapping): else its cell is filled
-                                // as ever and the picture is projected onto its faces.
+                                // A full picture or flag mapped exactly 0..1 needs both edges. Folding 1 back to 0
+                                // collapses a quad that spans the whole image. Keep the unwrapped coordinate when
+                                // the material's mapping fits within a single tile.
                                 if (!ts0.TiledU && NationFlagCut.WithinOneTile(ts0.RawU0, ts0.RawU1)) inCell.x = r.x + NationFlagCut.PlaceInTile(u.x, ts0.RawU0) * r.width;
                                 if (!ts0.TiledV && NationFlagCut.WithinOneTile(ts0.RawV0, ts0.RawV1)) inCell.y = r.y + NationFlagCut.PlaceInTile(u.y, ts0.RawV0) * r.height;
                             }
@@ -2852,7 +2882,7 @@ public static class UniversalBaker
             Debug.LogWarning($"[Factory] {name} flags in the owner's colour: the extracted model was made with the box clear, so only its banners are marked. " +
                              "Choose the model file again and bake to tint the flags too.");
         Texture2D tintMask = (cfg.empireFlags || markedBanners.Count > 0) && atlas != null
-            ? StaticFlagMask(atlas, name, cfg, atlasRects, tintCells) : null;
+            ? StaticFlagMask(atlas, name, cfg, AtlasOnly(atlasRects, pagePlan), AtlasOnly(tintCells, pagePlan)) : null;
         FinalizeAtlas(atlas, name);
         // delete-first like the animated path: CreateAsset over an existing _Atlas.asset can keep the STALE atlas (old
         // skin) on a re-bake -- the same in-place-overwrite trap the mesh/prefab/skeleton delete-first block below fixes.
@@ -2864,7 +2894,24 @@ public static class UniversalBaker
             AssetDatabase.DeleteAsset(tintMaskPath);   // delete-first, like the atlas
             AssetDatabase.CreateAsset(tintMask, tintMaskPath);
         }
-        if (matList.Count > 1) BuildSurfaceAtlases(name, cfg, matList, atlasRects, atlas.width, atlas.height);   // normal/roughness packed with the SAME rects (docs/Wonder-Spike.md)
+        // FULL-SIZE PICTURES: slot 0 is the atlas asset above (the atlas, or the first picture when nothing needs one);
+        // every further slot's picture is capped at the Atlas size, compressed and saved the same way.
+        foreach (string stale in TexturePageOutputs()) AssetDatabase.DeleteAsset("Assets/Resources/" + name + stale);
+        if (pagePlan != null)
+        {
+            slotTextures[0] = atlas;
+            for (int slot = 1; slot < slotTextures.Length; slot++)
+            {
+                var picture = ResizeAtlas(slotTextures[slot], cfg.atlasMaxDim);
+                picture.name = TexturePageRules.TextureName(name, slot);
+                FinalizeAtlas(picture, name);
+                AssetDatabase.CreateAsset(picture, "Assets/Resources/" + picture.name + ".asset");
+                slotTextures[slot] = picture;
+            }
+            Debug.Log($"[Factory] {name} full-size pictures: " + string.Join(", ", slotTextures.Select((tex, slot) =>
+                $"{tex.name} {tex.width}x{tex.height} {tex.format}" + (slot == 0 && pagePlan.Atlas ? " (the atlas)" : ""))));
+        }
+        if (matList.Count > 1) BuildSurfaceAtlases(name, cfg, pagePlan == null ? matList : AtlasOnly(matList.ToArray(), pagePlan).ToList(), AtlasOnly(atlasRects, pagePlan), atlas.width, atlas.height);   // normal/roughness packed with the SAME rects (docs/Wonder-Spike.md)
         Lap("combine + transforms + atlas DXT/surface");
 
         // --- 5) Faceted shading: unweld so each triangle gets its own face normal ---
@@ -2917,14 +2964,36 @@ public static class UniversalBaker
         if (anyNationCell)
         {
             flagPieces = NationFlagBake.Cut(mesh, name, atlasRects, nationCells, flatSwatch, nationOwnMapping, EngineQuadCeiling, cfg.nationFlagMirror);
-            if (flagPieces != null) mesh = flagPieces.Body;
+            if (flagPieces != null)
+            {
+                UnityEngine.Object.DestroyImmediate(mesh);
+                mesh = flagPieces.Body;
+            }
             // a cut that was refused (the log says why): "baked whole" must be the bake's own mesh, so the flag's vertices
             // go back to the centre of a flat-colour cell, where the bake reads every flat material (review of PR #381)
             else NationFlagBake.PinFlatCells(mesh, atlasRects, nationCells, flatSwatch);
             Lap("nation flag cut");
         }
-        var chunks = cfg.multiMesh ? SplitForQuadCeiling(mesh, name) : new List<Mesh> { mesh };
+        // FULL-SIZE PICTURES: every slot's faces become draw pieces of their own, each cut for the quad ceiling as the
+        // whole body is without the box. chunkSlot: per draw piece, the slot whose texture it shows.
+        int[] chunkSlot = null; string pageRefusal = null;
+        var chunks = pagePlan != null ? SplitTexturePages(mesh, name, pagePlan.Slots, cfg.multiMesh, out chunkSlot, out pageRefusal)
+                   : cfg.multiMesh ? SplitForQuadCeiling(mesh, name) : new List<Mesh> { mesh };
         Lap("multi-mesh split");
+        // The split returns new meshes. Keep only the pieces that will become assets.
+        if (pagePlan != null)
+        {
+            UnityEngine.Object.DestroyImmediate(mesh);
+            if (chunks == null)
+            {
+                if (flagPieces != null)
+                {
+                    UnityEngine.Object.DestroyImmediate(flagPieces.Chunk);
+                    UnityEngine.Object.DestroyImmediate(flagPieces.Picture);
+                }
+                return Fail(pageRefusal);
+            }
+        }
         if (chunks == null)
             return Fail(OverFragmentsMessage(name, mesh.triangles));
         int bodyChunks = chunks.Count;
@@ -2961,13 +3030,24 @@ public static class UniversalBaker
             Debug.Log($"[Factory] {name} preview bump bound: {bumpPrev.name} (relief baked at 35%)");
         }
         AssetDatabase.CreateAsset(mat, "Assets/Resources/" + name + "_Mat.mat");
+        // FULL-SIZE PICTURES: a material per slot, so every preview in the editor (they draw this prefab's renderers with
+        // their own materials) shows each draw piece with its picture, as the plugin does in the game.
+        var slotMats = new List<Material> { mat };
+        for (int slot = 1; pagePlan != null && slot < slotTextures.Length; slot++)
+        {
+            var slotMat = new Material(Shader.Find("Standard")) { name = TexturePageRules.MaterialName(name, slot), mainTexture = slotTextures[slot] };
+            slotMat.SetFloat("_Glossiness", 0f); slotMat.SetFloat("_Metallic", 0f);
+            AssetDatabase.CreateAsset(slotMat, "Assets/Resources/" + slotMat.name + ".mat");
+            slotMats.Add(slotMat);
+        }
 
         for (int ci = 0; ci < chunks.Count; ci++)
         {
             var meshGO = new GameObject("Unit_" + name + (ci == 0 ? "" : ci >= bodyChunks ? "_Flag" : "_" + (char)('A' + ci))); meshGO.transform.SetParent(root.transform);
             meshGO.transform.localRotation = Quaternion.Euler(270f, 0f, 0f);
             var smr = meshGO.AddComponent<SkinnedMeshRenderer>();
-            smr.sharedMesh = chunks[ci]; smr.bones = new[] { bone.transform }; smr.rootBone = bone.transform; smr.sharedMaterial = mat; smr.updateWhenOffscreen = true;
+            smr.sharedMesh = chunks[ci]; smr.bones = new[] { bone.transform }; smr.rootBone = bone.transform; smr.updateWhenOffscreen = true;
+            smr.sharedMaterial = chunkSlot != null && ci < chunkSlot.Length ? slotMats[chunkSlot[ci]] : mat;   // the flag piece, added after the split, reads the atlas
         }
 
         var anim = root.AddComponent<Animator>();
@@ -3035,9 +3115,13 @@ public static class UniversalBaker
         if (tintMask != null && (string.IsNullOrEmpty(tintMaskGuid) || tintMaskGuid == "0,0,0,0"))
             return Fail($"{name}: the flag mask asset produced an empty GUID.");
         Lap("quad report + finish");
-        Debug.Log($"[Factory] {name} DONE. skeleton={skelGuid} atlas={atlasGuid}" + (tintMask != null ? $" flagMask={tintMaskGuid}" : ""));
+        string[] pageGuids = pagePlan != null ? slotTextures.Skip(1).Select(AmplitudeGuid).ToArray() : null;
+        if (pageGuids != null && pageGuids.Any(guid => string.IsNullOrEmpty(guid) || guid == "0,0,0,0"))
+            return Fail($"{name}: a full-size picture was saved without a GUID, so the game could not load it.");
+        Debug.Log($"[Factory] {name} DONE. skeleton={skelGuid} atlas={atlasGuid}" + (tintMask != null ? $" flagMask={tintMaskGuid}" : "") +
+                  (pageGuids != null ? $" pictures={string.Join(" ", pageGuids)}" : ""));
         extraction = (selectionPath, useMarked);
-        return new BakeResult { ok = true, skeletonGuid = skelGuid, atlasGuid = atlasGuid, tintMaskGuid = tintMaskGuid, bbox = dims };
+        return new BakeResult { ok = true, skeletonGuid = skelGuid, atlasGuid = atlasGuid, pageAtlasGuids = pageGuids, tintMaskGuid = tintMaskGuid, bbox = dims };
     }
 
     // QUAD REPORT (2026-09-06, "how to see the quads after bake?"): the engine draws AT MOST 16,320 quads per baked
@@ -3091,7 +3175,7 @@ public static class UniversalBaker
     // attribute remapped per chunk. Chunk 0 keeps the plain _ModelMesh name (the body the donor fragment
     // renames onto); overflow chunks get _ModelMesh_B.. and draw through plugin-appended fragments.
     // Returns the input mesh alone when it already fits; null when even 8 chunks can't hold it.
-    static List<Mesh> SplitForQuadCeiling(Mesh mesh, string name)
+    static List<Mesh> SplitForQuadCeiling(Mesh mesh, string name, string tag = "")   // tag: TexturePageRules.MeshTag of the slot whose faces these are
     {
         int[] tris = mesh.triangles;
         int total = tris.Length / 3;
@@ -3132,7 +3216,7 @@ public static class UniversalBaker
                     }
                     ct.Add(newIdx);
                 }
-            var m2 = new Mesh { name = name + "_ModelMesh" + (ci == 0 ? "" : "_" + (char)('A' + ci)), indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+            var m2 = new Mesh { name = name + "_ModelMesh" + tag + (ci == 0 ? "" : "_" + (char)('A' + ci)), indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
             m2.SetVertices(cv);
             if (hasN) m2.SetNormals(cn);
             if (hasU) m2.SetUVs(0, cu);
@@ -3235,7 +3319,7 @@ public static class UniversalBaker
 
     // A readable albedo for one material, for multi-material atlas packing. Prefer the extracted png on disk whose name
     // matches the material's texture (so hand-edits still flow in); else copy the imported texture; else a grey tile.
-    static Texture2D LoadReadableAlbedo(string fsDir, Material mat, bool identifyAlbedo, out string png, out string albedoId)
+    static Texture2D LoadReadableAlbedo(string fsDir, Material mat, bool identifyAlbedo, bool texturePages, out string png, out string albedoId)
     {
         albedoId = null;
         string texName = mat != null && mat.mainTexture != null ? mat.mainTexture.name : (mat != null ? mat.name : null);
@@ -3260,7 +3344,14 @@ public static class UniversalBaker
             Debug.Log($"[Factory]   material '{(mat != null ? mat.name : "?")}' -> albedo {Path.GetFileName(png)}");
             return t;
         }
-        if (mat != null && mat.mainTexture is Texture2D mt) { Debug.Log($"[Factory]   material '{mat.name}' -> imported texture '{mt.name}'"); return ReadableCopy(mt); }
+        if (mat != null && mat.mainTexture is Texture2D mt)
+        {
+            // Embedded albedos have no extracted bytes. Use the source texture's identity within this bake.
+            if (identifyAlbedo && texturePages)
+                albedoId = "unity-texture:" + mt.GetInstanceID().ToString(System.Globalization.CultureInfo.InvariantCulture);
+            Debug.Log($"[Factory]   material '{mat.name}' -> imported texture '{mt.name}'");
+            return ReadableCopy(mt);
+        }
         Debug.LogWarning($"[Factory]   material '{(mat != null ? mat.name : "?")}' has no albedo -> grey tile");
         var g = new Texture2D(64, 64, TextureFormat.RGBA32, false) { name = texName ?? "grey" };
         var gpx = new Color[64 * 64]; for (int i = 0; i < gpx.Length; i++) gpx[i] = new Color(0.62f, 0.64f, 0.67f, 1f);
@@ -3277,6 +3368,164 @@ public static class UniversalBaker
         int made = 0;
         for (int i = 0; i < apx.Length && i < inside.Length; i++) if (!inside[i] && apx[i].a < 255) { apx[i].a = 255; made++; }
         if (made > 0) Debug.Log($"[Factory] atlas gaps made opaque: {made:N0} texels ({100.0 * made / apx.Length:0.#}% of the atlas) - only the materials' own transparency is kept");
+    }
+
+    // ---- FULL-SIZE PICTURES (TexturePageRules.cs, 2026-12-19) ----
+    // Which materials get a texture of their own, or null: one atlas, as without the box (the log says why).
+    // A picture can leave the atlas when nothing reads it by its cell (ownCell: a flat colour, a shaded image, a tinted
+    // or nation flag cell, a material with surface maps) and its material does not tile.
+    static TexturePageRules.Plan PlanTexturePages(string name, BakeConfig cfg, bool canShareCells, Texture2D[] albs, IReadOnlyList<string> albedoIds, bool[] ownCell, TileSpan[] spans, bool[] nationCells)
+    {
+        string log = $"[Factory] {name} full-size pictures";
+        if (!canShareCells || albedoIds == null || ownCell == null)
+        {
+            Debug.LogWarning($"{log}: " + (cfg.heightUV ? "Height-based UVs replace the model's texture coordinates" : albs.Length < 2 ? "the model has one material, which fills its atlas already"
+                : "the model has faces with no material, which are mapped over the whole atlas") + ". One atlas, as without the box.");
+            return null;
+        }
+        int n = albs.Length;
+        var keys = new string[n]; var side = new int[n];
+        for (int i = 0; i < n; i++)
+        {
+            if (albs[i] == null) continue;
+            var span = spans[i];
+            bool tiles = span.RU != 1 || span.RV != 1 || span.TiledU || span.TiledV;
+            side[i] = Mathf.Max(albs[i].width, albs[i].height);
+            keys[i] = tiles ? null : AtlasCellRules.CellShareKey(ownCell[i], albedoIds[i], albs[i].width, albs[i].height, 1, 1);
+        }
+        var plan = TexturePageRules.PlanPages(keys, side, nationCells: nationCells);
+        if (plan.Slots < 2)
+        {
+            Debug.Log($"{log}: " + (plan.Atlas ? $"no picture of {TexturePageRules.MinPictureSide} px or more can leave the atlas while preserving its required cells and primary fragment"
+                : "every material uses the one picture, which fills the atlas already") + ". One atlas, as without the box.");
+            return null;
+        }
+        if (plan.Refused > 0)
+            Debug.LogWarning($"{log}: {plan.Refused} more picture(s) of {TexturePageRules.MinPictureSide} px or more stay in the atlas - a model gets at most {TexturePageRules.MaxPages} textures of its own, the largest pictures first.");
+        return plan;
+    }
+
+    // Packs the atlas of the materials that keep a cell and readies every other slot's picture: one rect per material,
+    // as PackCells gives - an atlas cell, or the unit square of the material's slot. slotTextures[0] is the atlas, or
+    // the first picture when no material needs one (it then takes the atlas's place and name).
+    static Rect[] PackTexturePages(TexturePageRules.Plan plan, ref Texture2D packedAtlas, Texture2D[] albs, IReadOnlyList<string> albedoIds, bool[] ownCell, TileSpan[] spans, int maxDim,
+        string name, string[] labels, bool srcHasAlpha, BakeConfig cfg, bool[] shaded, out Texture2D[] slotTextures)
+    {
+        int n = albs.Length;
+        var rects = new Rect[n];
+        slotTextures = new Texture2D[plan.Slots];
+        if (plan.Atlas)
+        {
+            var inAtlas = Enumerable.Range(0, n).Where(i => !plan.WholeTexture[i]).ToArray();
+            var cells = PackCells(packedAtlas, inAtlas.Select(i => albs[i]).ToArray(), inAtlas.Select(i => albedoIds[i]).ToArray(), inAtlas.Select(i => ownCell[i]).ToArray(),
+                inAtlas.Select(i => spans[i]).ToArray(), maxDim, name, inAtlas.Select(i => labels[i]).ToArray());
+            if (cells != null)
+            {
+                for (int k = 0; k < inAtlas.Length; k++) rects[inAtlas[k]] = cells[k];
+                FinishPackedAlbedo(packedAtlas, cells, srcHasAlpha, cfg, shaded != null ? inAtlas.Select(i => shaded[i]).ToArray() : null);
+            }
+            else foreach (int i in inAtlas) rects[i] = new Rect(0, 0, 1, 1);   // as the UV remap reads a missing rect
+            slotTextures[0] = packedAtlas;
+        }
+        for (int slot = plan.Atlas ? 1 : 0; slot < plan.Slots; slot++)
+        {
+            var users = Enumerable.Range(0, n).Where(i => plan.WholeTexture[i] && plan.Slot[i] == slot).ToArray();
+            var picture = albs[users[0]]; albs[users[0]] = null;   // kept: it is the slot's texture; every other albedo is freed below
+            picture.name = TexturePageRules.TextureName(name, slot);
+            FinishPackedAlbedo(picture, null, srcHasAlpha, cfg, null);   // a whole picture has no packed-cell gaps
+            slotTextures[slot] = picture;
+            foreach (int i in users) rects[i] = new Rect(TexturePageRules.SlotOffset(slot), 0f, 1f, 1f);
+            Debug.Log($"[Factory] {name} full-size pictures: slot {slot} = {picture.width}x{picture.height} ({string.Join(" = ", users.Select(i => labels[i]))})");
+        }
+        if (!plan.Atlas) { UnityEngine.Object.DestroyImmediate(packedAtlas); packedAtlas = slotTextures[0]; packedAtlas.name = name + "_Atlas"; }
+        foreach (var a in albs) if (a != null) UnityEngine.Object.DestroyImmediate(a);
+        return rects;
+    }
+
+    // The entries of the materials that have a cell in the ATLAS, for the steps that read the atlas's pixels by cell
+    // (the flag mask, the surface atlases). Without a plan, or with every material in the atlas: the array itself.
+    static T[] AtlasOnly<T>(T[] perMaterial, TexturePageRules.Plan plan)
+    {
+        if (plan == null || perMaterial == null || perMaterial.Length != plan.WholeTexture.Length) return perMaterial;
+        return perMaterial.Where((_, i) => !plan.WholeTexture[i]).ToArray();
+    }
+
+    // Cuts the baked mesh into its slots' draw pieces. A face says which slot it reads by where its texture coordinates
+    // lie (TexturePageRules.SlotOfU); each slot's faces move back into the unit square and are cut for the quad ceiling
+    // as a whole body is. Slot 0's first piece keeps the body's name. null + `refusal`: the bake cannot ship this.
+    static List<Mesh> SplitTexturePages(Mesh mesh, string name, int slots, bool multiMesh, out int[] chunkSlot, out string refusal)
+    {
+        chunkSlot = null; refusal = null;
+        int[] tris = mesh.triangles;
+        var v = mesh.vertices; var nr = mesh.normals; var u = mesh.uv; var t4 = mesh.tangents;
+        var bw = mesh.boneWeights; var bp = mesh.bindposes;
+        bool hasN = nr != null && nr.Length == v.Length, hasU = u != null && u.Length == v.Length,
+             hasT = t4 != null && t4.Length == v.Length, hasB = bw != null && bw.Length == v.Length;
+        if (!hasU) { refusal = $"{name}: full-size pictures need the model's texture coordinates, and the baked mesh has none."; return null; }
+        var faces = Enumerable.Range(0, slots).Select(_ => new List<int>()).ToArray();
+        for (int f = 0; f < tris.Length / 3; f++)
+            faces[Mathf.Min(slots - 1, TexturePageRules.SlotOfU(u[tris[f * 3]].x))].Add(f);
+        if (faces[0].Count == 0)
+        {
+            refusal = $"{name}: with full-size pictures no face is left for the unit's body piece (the atlas's materials have no faces). Clear the 'Full-size pictures' box and bake again.";
+            return null;
+        }
+        var result = new List<Mesh>(); var slotOf = new List<int>();
+        for (int slot = 0; slot < slots; slot++)
+        {
+            if (faces[slot].Count == 0) continue;   // a picture no face reads: its texture ships unused
+            float back = TexturePageRules.SlotOffset(slot);
+            var map = new Dictionary<int, int>();
+            var cv = new List<Vector3>(); var cn = new List<Vector3>(); var cu = new List<Vector2>();
+            var ct4 = new List<Vector4>(); var cbw = new List<BoneWeight>();
+            var ct = new List<int>(faces[slot].Count * 3);
+            foreach (int f in faces[slot])
+                for (int k = 0; k < 3; k++)
+                {
+                    int oldIdx = tris[f * 3 + k];
+                    if (!map.TryGetValue(oldIdx, out int newIdx))
+                    {
+                        newIdx = cv.Count; map.Add(oldIdx, newIdx);
+                        cv.Add(v[oldIdx]);
+                        if (hasN) cn.Add(nr[oldIdx]);
+                        cu.Add(new Vector2(u[oldIdx].x - back, u[oldIdx].y));
+                        if (hasT) ct4.Add(t4[oldIdx]);
+                        if (hasB) cbw.Add(bw[oldIdx]);
+                    }
+                    ct.Add(newIdx);
+                }
+            string tag = TexturePageRules.MeshTag(slot);
+            var piece = new Mesh { name = name + "_ModelMesh" + tag, indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+            piece.SetVertices(cv);
+            if (hasN) piece.SetNormals(cn);
+            piece.SetUVs(0, cu);
+            if (hasT) piece.SetTangents(ct4);
+            if (hasB) piece.boneWeights = cbw.ToArray();
+            if (bp != null && bp.Length > 0) piece.bindposes = bp;
+            piece.SetTriangles(ct, 0);
+            piece.RecalculateBounds();
+            var cut = multiMesh ? SplitForQuadCeiling(piece, name, tag) : new List<Mesh> { piece };
+            if (cut == null)
+            {
+                refusal = OverFragmentsMessage(name + " (the faces of one full-size picture)", piece.triangles);
+                UnityEngine.Object.DestroyImmediate(piece);
+                foreach (var chunk in result) UnityEngine.Object.DestroyImmediate(chunk);
+                return null;
+            }
+            if (cut[0] != piece) UnityEngine.Object.DestroyImmediate(piece);
+            foreach (var chunk in cut) { result.Add(chunk); slotOf.Add(slot); }
+        }
+        int room = MaxMeshChunks + slots - 1;   // the whole body's budget, and one more piece for every cut between two pictures
+        if (result.Count > room)
+        {
+            foreach (var chunk in result) UnityEngine.Object.DestroyImmediate(chunk);
+            refusal = $"{name}: with full-size pictures the model needs {result.Count} draw pieces, and {room} is the most a model with {slots} textures may have. " +
+                      "Lower 'Reduce to ~tris' or the Vehicle Lab dials, or clear the 'Full-size pictures' box.";
+            return null;
+        }
+        chunkSlot = slotOf.ToArray();
+        Debug.Log($"[Factory] {name} full-size pictures: {result.Count} draw piece(s) - " + string.Join(", ", result.Select((chunk, i) => $"{chunk.name.Substring(name.Length)} (slot {slotOf[i]}, {chunk.triangles.Length / 3:N0} tris)")));
+        return result;
     }
 
     // Packs one cell per eligible albedo and expands the result back to one rect per material.

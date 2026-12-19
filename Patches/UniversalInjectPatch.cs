@@ -6,6 +6,7 @@ using System.Reflection;
 using System.Text.RegularExpressions;
 using BepInEx;
 using HarmonyLib;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;             // provided by the game (mod.io); robust registry parse where JsonUtility no-ops in the game runtime
 
 namespace HumankindAssetFramework
@@ -36,6 +37,12 @@ namespace HumankindAssetFramework
         public int ma, mb, mc, md;                   // The baked Flag and Banner tint mask's Amplitude GUID (registry `tintMask`, all 0 = none).
         public UnityEngine.Texture2D flagMaskTex;    // that mask, loaded (a bundle asset: never Destroy it). null = this model tints nothing
         public bool flagMaskTried;                   // one load attempt per session
+        // FULL-SIZE PICTURES (UniversalInject.Pages.cs): the registry's `pageAtlas`, four numbers (an Amplitude GUID) per slot from 1 on;
+        // null or empty = the model has one atlas. NOT named after the key: a whitelisted key binds to a public field of its name.
+        public int[] pageGuids;
+        public UnityEngine.Texture2D[] pageTex;      // those textures, loaded (bundle assets: never Destroy them); [slot - 1], null = did not load
+        public bool pageTexTried;                    // one load attempt per session
+        public object[] pageLayers;                  // [slot - 1]: our clone of the model's layer that shows that slot's texture (ours to Destroy on re-arm)
         public object skeleton;
         public object hostOutputLayer;
         public UnityEngine.Texture2D tex;
@@ -704,7 +711,7 @@ namespace HumankindAssetFramework
         [ProcessLived("constant")] static readonly HashSet<string> registryHandReadKeys = new HashSet<string>(StringComparer.Ordinal)
         {
             "position",
-            "skel", "atlas", "tintMask", "clip", "clipMove", "clipAfter", "clipAttack", "clipCombat",
+            "skel", "atlas", "tintMask", "pageAtlas", "clip", "clipMove", "clipAfter", "clipAttack", "clipCombat",
             "clipPreMove", "clipIdle", "clipIdleAlt", "clipIdleAlt2",
         };
 
@@ -1259,9 +1266,45 @@ namespace HumankindAssetFramework
         // review of PR #315). float.TryParse still decides what is a number: 1.2.3 is matched whole and refused.
         internal const string JsonNumber = @"[+-]?[0-9.]+(?:[eE][+-]?[0-9]+)?";
 
-        // What a reader appends after `"key"\s*:\s*`: the number as ONE capture group, in quotes or not. The JSON parser
-        // takes "0.5" for a float field, so the fallback does too; before, a quoted number was never matched and the
-        // dial fell to its default.
+        // A bad component invalidates its whole GUID and leaves the later slots in place.
+        // Ignore incomplete and unsupported slots on both parser paths.
+        static int[] ParsePageGuids(IEnumerable<string> components)
+        {
+            var parts = components.Take(TexturePageRules.MaxPages * 4).ToArray();
+            int count = parts.Length - parts.Length % 4;
+            if (count == 0) return null;
+            var guids = new int[count];
+            for (int p = 0; p < count; p += 4)
+            {
+                bool valid = true;
+                for (int i = p; i < p + 4; i++)
+                    valid &= int.TryParse(parts[i], System.Globalization.NumberStyles.Integer,
+                        System.Globalization.CultureInfo.InvariantCulture, out guids[i]);
+                if (!valid) Array.Clear(guids, p, 4);
+            }
+            return guids;
+        }
+
+        static int[] ReadPageGuids(JArray pages) => pages == null ? null :
+            ParsePageGuids(pages.Select(value => value.Type == JTokenType.Integer ? value.ToString(Formatting.None) : null));
+
+        static int[] RecoverPageGuids(string modelText, int arrayStart)
+        {
+            string arrayText = modelText.Substring(arrayStart);
+            try
+            {
+                using (var reader = new JsonTextReader(new StringReader(arrayText)))
+                    return ReadPageGuids(JArray.Load(reader));
+            }
+            catch (JsonReaderException)
+            {
+                // A syntax error inside a flat array can still leave complete GUIDs after a bad component.
+                var flat = Regex.Match(arrayText, @"^\[([^\[\]]*)\]");
+                return flat.Success ? ParsePageGuids(flat.Groups[1].Value.Split(',')) : null;
+            }
+        }
+
+        // Match a float in a single capture group, with optional quotes.
         internal const string JsonFloat = "\"?(" + JsonNumber + ")\"?";
 
         internal static List<ModelEntry> ParseModels(string doc)
@@ -1318,6 +1361,8 @@ namespace HumankindAssetFramework
                                 e.ta = A(t, 0); e.tb = A(t, 1); e.tc = A(t, 2); e.td = A(t, 3);
                                 var tmk = m["tintMask"];   // absent in a registry written before 2026-12-13: all zeros, no flag mask
                                 e.ma = A(tmk, 0); e.mb = A(tmk, 1); e.mc = A(tmk, 2); e.md = A(tmk, 3);
+                                // "Full-size pictures": absent in a registry written before 2026-12-19 and on every model with one atlas
+                                e.pageGuids = ReadPageGuids(m["pageAtlas"] as JArray);
                                 // clip-role guid quads → the ROLE TABLE. One line per role, each reading its whole array:
                                 // no per-component hand-copy (the `alc` class of typo) is possible here.
                                 void R(ClipRole r, JToken arr) => e.Role(r).Set(A(arr, 0), A(arr, 1), A(arr, 2), A(arr, 3));
@@ -1393,6 +1438,7 @@ namespace HumankindAssetFramework
                 var hm = Regex.Matches(text, "\"hideMeshes\"\\s*:\\s*\"([^\"]*)\"");
                 var sk = Regex.Matches(text, "\"skel\"\\s*:\\s*" + i4);
                 var at = Regex.Matches(text, "\"atlas\"\\s*:\\s*" + i4);
+                var pageArrays = Regex.Matches(text, "\"pageAtlas\"\\s*:\\s*\\[");
                 var tmR = Regex.Matches(text, "\"tintMask\"\\s*:\\s*" + i4);   // parity: the baked flag mask guid (written for every model, zeros = none)
                 var cl = Regex.Matches(text, "\"clip\"\\s*:\\s*" + i4);   // ClipCollection guid (animated models); absent on static models
                 var cmvR = Regex.Matches(text, "\"clipMove\"\\s*:\\s*" + i4);    // parity: STATE-DRIVEN movement ClipCollection guid
@@ -1498,6 +1544,7 @@ namespace HumankindAssetFramework
                         sa = i < sk.Count ? G(sk[i], 1) : 0, sb = i < sk.Count ? G(sk[i], 2) : 0, sc = i < sk.Count ? G(sk[i], 3) : 0, sd = i < sk.Count ? G(sk[i], 4) : 0,
                         ta = i < at.Count ? G(at[i], 1) : 0, tb = i < at.Count ? G(at[i], 2) : 0, tc = i < at.Count ? G(at[i], 3) : 0, td = i < at.Count ? G(at[i], 4) : 0,
                         ma = i < tmR.Count ? G(tmR[i], 1) : 0, mb = i < tmR.Count ? G(tmR[i], 2) : 0, mc = i < tmR.Count ? G(tmR[i], 3) : 0, md = i < tmR.Count ? G(tmR[i], 4) : 0,
+                        pageGuids = i < pageArrays.Count ? RecoverPageGuids(text, pageArrays[i].Index + pageArrays[i].Length - 1) : null,
                         animStateDriven = i < asd.Count && asd[i].Groups[1].Value == "true",
                         idleAltInterval = i < iai.Count && float.TryParse(iai[i].Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var _iai) ? _iai : 25f,   // the schema's default, as the JSON path leaves it: 0 switched the idle-alt one-shots off (2026-11-23)
                         animPhaseSpread = i < aps.Count && float.TryParse(aps[i].Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var _aps) ? _aps : 0.5f,
@@ -1809,6 +1856,7 @@ namespace HumankindAssetFramework
                     // save-reload, so the model loses its skin and falls back to the donor look (organ gun turned red).
                     if (e.tex != null) { if (e.texOwned) { try { UnityEngine.Object.Destroy(e.tex); } catch { } } e.tex = null; e.texOwned = false; }
                     e.flagMaskTex = null; e.flagMaskTried = false;   // the flag mask is a bundle asset: dropped, never destroyed; loaded again with the next session's atlas
+                    UniversalInject.DropPages(e);   // full-size pictures: the layer clones destroyed, the textures dropped
                     // Per-instance state keyed by session-scoped ids (unit GUIDs / sub-pawn instance ids): a new game
                     // can REUSE those ids, so stale entries would feed the first poll wrong moving/deploy decisions,
                     // and the maps otherwise only ever grow. The AudioSources rode session-1 pawn objects (destroyed

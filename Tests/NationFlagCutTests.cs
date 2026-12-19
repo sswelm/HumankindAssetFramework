@@ -405,7 +405,7 @@ namespace HumankindAssetFramework.Tests
             Assert.Contains("if (!ts0.TiledU && NationFlagCut.WithinOneTile(ts0.RawU0, ts0.RawU1)) inCell.x = r.x + NationFlagCut.PlaceInTile(u.x, ts0.RawU0) * r.width;", baker);   // and unfolded
             int cut = baker.IndexOf("flagPieces = NationFlagBake.Cut(mesh, name, atlasRects, nationCells, flatSwatch, nationOwnMapping, EngineQuadCeiling, cfg.nationFlagMirror);", StringComparison.Ordinal);
             int tangents = baker.IndexOf("mesh.RecalculateTangents();", baker.IndexOf("// --- 6) rig + bake skeleton", StringComparison.Ordinal), StringComparison.Ordinal);
-            int split = baker.IndexOf("var chunks = cfg.multiMesh ? SplitForQuadCeiling(mesh, name)", StringComparison.Ordinal);
+            int split = baker.IndexOf("var chunks = pagePlan != null ? SplitTexturePages(mesh, name, pagePlan.Slots, cfg.multiMesh, out chunkSlot, out pageRefusal)", StringComparison.Ordinal);
             Assert.True(tangents > 0 && tangents < cut && cut < split, "the Flag part leaves the body after the last step that moves vertices and before the split");
             Assert.Contains("else NationFlagBake.PinFlatCells(mesh, atlasRects, nationCells, flatSwatch);", baker);                 // a refused cut leaves the bake's own mesh
             Assert.Contains("var nationCells = matList.Select(m => cfg.nationFlags && canTint && !facesWithoutMaterial &&", baker);  // decided before anything is un-pinned

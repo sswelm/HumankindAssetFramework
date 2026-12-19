@@ -399,10 +399,7 @@ namespace HumankindAssetFramework
             var item = ctor5.Invoke(new object[] { 0, coll, picture, layer.Layer, boneName });
             var renderer = GetMember(animMgr, "FxComponentRenderer");
             if (renderer == null) { why = "the animation renderer is not ready"; return null; }
-            if (!Equals(GetMember(layer.Layer, "Loaded"), true) &&
-                GetMember(renderer, "fxOutputLayers") is Array outputLayers &&
-                CachedField(renderer.GetType(), "GIRRenderMaxLayerCount")?.GetValue(null) is int layerLimit &&
-                outputLayers.Length >= layerLimit)
+            if (!Equals(GetMember(layer.Layer, "Loaded"), true) && ReachedOutputLayerLimit(renderer, out int layerLimit))
             {
                 why = $"the renderer already uses its {layerLimit} output layers";
                 return null;

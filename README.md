@@ -138,7 +138,9 @@ history and shipped examples.
 - **Correct, isolated skins** out of the box — glTF/OBJ V-convention reconciled, off-tile UVs shifted back in range, and
   each model gets a private layer so its skin never bleeds onto the donor.
 - **Bake-time skin tuning** — albedo brightness/saturation, a keep-black toggle for glass canopies, and atlas sizing
-  (256–2048, DXT1 for opaque or DXT5 when static material alpha must survive) that keeps shipped skins compact.
+  (256–8192, DXT1 for opaque or DXT5 when static material alpha must survive) that keeps shipped skins compact.
+- **Full-size pictures** (static bakes) — a model's large pictures as textures of their own instead of shrunk into
+  the atlas, each drawn on its own layer in the game.
 - **Runtime retexture / recolour without a bake** — a hot-loaded PNG or a live desaturate + RGB adjust, per unit, free on
   the vertex budget. Works on baked custom models too.
 

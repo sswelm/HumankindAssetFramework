@@ -10,6 +10,39 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Model Factory: Full-size pictures (2026-12-19, user, after baking the Galeoncete at Atlas size 8192: "in the
+  Vehicle Lab I can count the year rings in the wood, on the baked model it is just a blur", then "build the
+  per-picture textures"; the bake drilled, the game side NOT seen in game).** The cause was the atlas itself: the
+  ship's `.glb` files hold the same three 8192 px JPGs byte for byte, the rings are lines one or two pixels wide in
+  them, and an 8192 atlas holds each picture at 3456 px. **The bake** (`UniversalBaker.PlanTexturePages`,
+  `PackTexturePages`, `SplitTexturePages`; rules in `editor/TexturePageRules.cs`): with the box, a picture of 1024 px
+  or more that nothing reads by its atlas cell and whose material does not tile leaves the packing and becomes
+  `<name>_Atlas_P<slot>` at its own size up to the Atlas size; slot 0 stays `<name>_Atlas` - the atlas of what is
+  left, or the first picture when nothing is. Its faces are placed in the unit square moved 2 x slot along U, so a
+  face says which texture it reads through every later step that copies vertices, and the split cuts them into
+  `<name>_ModelMesh_P<slot>[_B..]`, each cut for the quad ceiling. One editor material per slot, so the Factory's
+  preview shows each piece with its picture. The registry carries the textures in `pageAtlas`. **The plugin**
+  (`Patches/UniversalInject.Pages.cs`): where the overflow chunks are appended, a chunk of slot 1.. gets a clone of
+  the model's output layer, painted with the slot's texture and kept painted on the body's recovery clock - the
+  hand prop's and the nation flag's mechanism. `docs/Architecture.md` 3c has the five rules.
+  **Measured in a throwaway Unity project, on snapshots of two ships, one atlas against full-size pictures:**
+  Galeoncete (13 materials, three 8192 px pictures, no atlas left): 3 textures of 4096 px at Atlas size 4096 (one
+  atlas: 1728 px a picture) and of 8192 px at 8192; 10 draw pieces against 8; bake 30.3 s against 31.0 s, and
+  32.3 s at 8192; every one of 218,340 vertices has the old bake's vertex at its place and normal, and reads a
+  colour 6.3 of 255 away on average (p99 32.1) against 68.0 for a random pair; every texture coordinate in 0..1.
+  SailFrigate (61 materials, tint and nation flag ticked): the atlas stays with 53 materials in 41 cells, flag mask
+  and nation flag cut logged as without the box; 8 pictures of their own (seven of 2048 px, one of 4096 px), 9 more
+  of 1024 px or more refused for want of slots; 13 draw pieces against 6; sampled at full resolution every piece
+  reads within 3.4 to 7.6 of 255 on average of the one-atlas bake, at most 1.12 % of a piece's vertices over 40.
+  (Sampled through three halvings the body read 19.9 % over 40: tiny cells blended with other neighbours in the
+  new layout - the full-resolution run settled it, the flag piece going from a constant 21.3 to 0.0.)
+  The Bake Tests row "Full-size pictures" passes in that project (26 of 27 rows; the one failure is the SDK
+  stand-in's, as before this change). Unit tests 4,578, 27 of them new; eight planted defects each failed a named
+  test. **Not done:** animated bakes (the box is greyed out there); tiled materials (they stay in the atlas, where
+  a texture of their own could repeat for real); more than 8 pictures; mipmaps. **Not measured:** anything in the
+  game - the layer code follows the hand prop's and the nation flag's, which were seen working, but this path was
+  not; the bake's peak memory.
+
 - **Model Factory: Material mode greyed out on a static model (2026-12-19).** The Factory labels the disabled
   control "Material mode (animated bakes only)". Static bakes choose an atlas based on the imported materials.
   The control becomes available when an animated setup is saved in the Animation Lab, including when the Factory
