@@ -121,7 +121,9 @@ What the export found about the corpus itself, before any metric:
   accessor, a child has hundreds of vertices it never draws, each a singleton island; the export counts referenced
   vertices only (the triangle sums then equal the fuse report's to the face).
 - 1,246 parts are line or point meshes (the Espana's 787 rigging lines, the Dragon's 422). The Workshop blocks them
-  ("Only TRIANGLES primitives can be split safely"); counted as geometry they were one island per vertex and 1,035
+  ("Only TRIANGLES primitives can be split safely"; since 2026-12-19 only a part of points or lines ALONE, or one with
+  strips or fans - a part with lines beside triangles is read as its triangles and is no longer blocked. The 1,246
+  was counted before that and was not re-counted: how many of them are such mixed parts is not measured); counted as geometry they were one island per vertex and 1,035
   false split candidates. And the Workshop marks X itself, on first load, every part of two triangles or fewer that
   is not blocked (or is triangle-free) and has no split, tear or group of its own: 1,673 of the 6,998 X marks are
   the tool's, not the user's. The table carries `blocked`, `triangle_free` and `auto_mark`, and the deletion task is

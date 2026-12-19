@@ -39,6 +39,7 @@ public abstract class ModelWorkshopWindow : EditorWindow
         public int islands;      // 1 = nothing to split (row disabled)
         public string blocked;   // non-null = the analyzer's reason this part cannot be split
         public bool triangleFree; // confirmed points/lines-only geometry, distinct from an unknown triangle count
+        public int loose;        // point/line primitives BESIDE the part's triangles (GlbDisconnectedParts.LooseBesideTriangles): not drawn, left behind by a split, cut or fuse
         public bool split;       // the checkbox (Split)
         public bool tear;        // TEAR (2026-09-25): Split, plus a cut wherever the other side of the ship has the welded object as a separate island; T key or the row popup
         public bool delete;      // MARKED FOR DELETION (2026-09-18): the part loses its mesh in the output — Delete key or the row popup, in both windows; exclusive with split and fuse
@@ -646,8 +647,8 @@ public abstract class ModelWorkshopWindow : EditorWindow
                     if (r.nodeIndex == selectedIdx && (r.split != splitBefore || r.tear != tearBefore || r.fuse != fuseBefore || r.delete != deleteBefore)) advanceFrom = ri;   // the mouse path of the A–Z / Space keys
                     bool isSel = selectedIdx == r.nodeIndex;
                     string label = r.blocked != null ? $"{(isSel ? "◉ " : "")}{r.node}   — skipped: {r.blocked}{(r.delete ? "   ✕ deleted in the output" : "")}"
-                                 : Fusing ? $"{(isSel ? "◉ " : "")}{r.node}   ({r.tris:N0} tris, {r.islands:N0} island{(r.islands == 1 ? "" : "s")}{SizeOf(r)}){(r.delete ? "   ✕ deleted in the output" : "")}"
-                                 : $"{(isSel ? "◉ " : "")}{r.node}   ({r.tris:N0} tris, {(r.islands == 1 ? "1 island — already whole" : r.islands.ToString("N0") + " islands")}{SizeOf(r)}){(r.delete ? "   ✕ deleted in the output" : "")}";
+                                 : Fusing ? $"{(isSel ? "◉ " : "")}{r.node}   ({r.tris:N0} tris, {r.islands:N0} island{(r.islands == 1 ? "" : "s")}{SizeOf(r)}{LooseOf(r)}){(r.delete ? "   ✕ deleted in the output" : "")}"
+                                 : $"{(isSel ? "◉ " : "")}{r.node}   ({r.tris:N0} tris, {(r.islands == 1 ? "1 island — already whole" : r.islands.ToString("N0") + " islands")}{SizeOf(r)}{LooseOf(r)}){(r.delete ? "   ✕ deleted in the output" : "")}";
                     // the row label is a BUTTON, exactly like the Vehicle Lab: click = highlight + frame in the preview
                     if (GUILayout.Button(label, isSel ? EditorStyles.whiteLabel : (r.blocked == null && (Fusing || r.islands > 1) ? EditorStyles.label : EditorStyles.miniLabel)))   // the Splitter dims what it cannot split
                     { ExitCutMode(); selectedIdx = isSel ? -1 : r.nodeIndex; SelectRow(isSel ? null : r); }
@@ -1092,7 +1093,7 @@ public abstract class ModelWorkshopWindow : EditorWindow
         {
             var fileNames = GlbDisconnectedParts.NodeNames(File.ReadAllBytes(srcFile)).ToDictionary(kv => kv.Key, kv => kv.Value);
             rows = GlbDisconnectedParts.Analyze(UniqueBytes(srcFile), mergePct / 100.0)
-                .Select(p => new Row { nodeIndex = p.NodeIndex, node = p.NodeName, fileName = fileNames.TryGetValue(p.NodeIndex, out string fn) ? fn : p.NodeName, mesh = p.MeshName, tris = p.Triangles, islands = p.Islands, blocked = WorkshopRules.AnalyzerReason(p.Blocked), triangleFree = p.TriangleFree, split = kept.Contains(p.NodeIndex), tear = keptTear.Contains(p.NodeIndex), delete = keptDelete.Contains(p.NodeIndex),
+                .Select(p => new Row { nodeIndex = p.NodeIndex, node = p.NodeName, fileName = fileNames.TryGetValue(p.NodeIndex, out string fn) ? fn : p.NodeName, mesh = p.MeshName, tris = p.Triangles, islands = p.Islands, blocked = WorkshopRules.AnalyzerReason(p.Blocked), triangleFree = p.TriangleFree, loose = p.LoosePrimitives, split = kept.Contains(p.NodeIndex), tear = keptTear.Contains(p.NodeIndex), delete = keptDelete.Contains(p.NodeIndex),
                                        fuse = keptFuse.TryGetValue(p.NodeIndex, out string kf) ? kf : "",
                                        verts = p.Vertices, min = p.Min?.Select(d => (float)d).ToArray(), max = p.Max?.Select(d => (float)d).ToArray() })
                 .OrderBy(r => NaturalPrefix(r.node), StringComparer.OrdinalIgnoreCase)
@@ -1343,6 +1344,9 @@ public abstract class ModelWorkshopWindow : EditorWindow
     // SIZE ON THE ROW (2026-09-20, user: "it would really help if this list also included the dimensions"): the same
     // figure the Vehicle Lab prints, from the box Analyze already read out of the accessors. Blank for a part the file
     // does not measure.
+    // lines beside the triangles (rigging a converter kept as loose edges): said on the row, because the preview does not draw them
+    static string LooseOf(Row r) => r.loose <= 0 ? "" : ", + " + r.loose + " line primitive" + (r.loose == 1 ? "" : "s") + " not drawn";
+
     static string SizeOf(Row r) =>
         r.min == null || r.max == null ? "" :
         string.Format(System.Globalization.CultureInfo.InvariantCulture, ", size {0:0.##}×{1:0.##}×{2:0.##}",

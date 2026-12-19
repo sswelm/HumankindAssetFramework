@@ -5,6 +5,18 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Model Cutter and Model Fuser: a part with lines beside its triangles is no longer skipped** (2026-12-19). Some
+  converters keep a model's loose edges as a lines primitive on the part they came from (a Sketchfab `.glb` of an
+  `.obj` with `l` lines). Such a part read `skipped: Only TRIANGLES primitives can be split safely`: it was not drawn
+  in the preview and took no Split, Tear, cut or group letter, so its triangles never reached the fused model. On the
+  Hulk that was the ladder's ropes, the rope bands on the masts, the anchor rope and the flag's pole: two parts,
+  18,264 triangles, each refused for one primitive of 9 loose edges. The part is now read as its triangles, and its
+  row ends with `+ 1 line primitive not drawn`. The parts a Split, Tear, plane cut or Fuse writes for it leave the
+  lines out (the report says `1 point/line primitive left out`); a part nothing rebuilds keeps them. A part of points
+  or lines alone is still skipped, and so is one with triangle strips or fans. **If you marked such a row ✕ because it
+  showed nothing: remove the mark, Split again and give the part a letter in the Fuser.** The unseen-faces pass now
+  reads these parts as well: they hide what is behind them and can lose faces nothing sees, like any other part.
+
 - **Model Factory: Full-size pictures** (2026-12-19, static bakes). A new box. A model's pictures share one atlas,
   so each is shrunk to fit: three 8192 px pictures get 3456 px each in an 8192 atlas, and detail one or two pixels
   wide in the source (the year rings of a deck plank) is gone. With the box ticked every picture of 1024 px or more

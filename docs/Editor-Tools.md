@@ -666,7 +666,15 @@ The window and the game read, limit and write the file with the same source code
   decimals: type 0.3 (or 0,3) in the box and press Enter, or drag — the slider is square-root scaled, so 0–1 % fills
   about a third of its track, and it snaps to 0.01 %. The
   **Output GLB** auto-follows the source file until you edit it, and changing the source — typed or browsed —
-  resets the probe so a stale part list can never split the wrong file. The preview is built straight from the GLB
+  resets the probe so a stale part list can never split the wrong file. **Lines beside triangles** (2026-12-19): a
+  converter that keeps a model's loose edges writes them as a lines primitive on the part they came from (a Sketchfab
+  download of an `.obj` with `l` lines: the Hulk's two rope parts, 9 loose edges beside 14,520 and 3,744 triangles).
+  Such a part is read as its triangles and its row ends with `+ 1 line primitive not drawn`; the parts a Split, a
+  Tear, a plane cut or a Fuse writes for it leave the lines out, and the report says so (`1 point/line primitive left
+  out`); a part nothing rebuilds keeps them. Until then the whole part read `skipped: Only TRIANGLES primitives can be
+  split safely`: missing from the preview, and not to be split or grouped, so its triangles never reached the fused
+  model. A part of points or lines alone is still skipped (and marked ✕ on first load), and so is a part with triangle
+  strips or fans. The preview is built straight from the GLB
   (0.5.7: no Blender export, no FBX import — a 214 MB ship probes in about ten seconds), one object per node, so a
   row lights exactly its own part even in a file whose nodes all share one name. The preview is a MIRROR image of the
   model (glTF and Unity disagree on handedness, and correcting it would invert every face), so screen-left is the

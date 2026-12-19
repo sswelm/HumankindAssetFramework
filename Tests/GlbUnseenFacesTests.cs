@@ -142,6 +142,34 @@ public class GlbUnseenFacesTests
         Assert.Contains(1, Run(shared).NodesEmptied);
     }
 
+    // LINES BESIDE TRIANGLES (2026-12-19, GlbDisconnectedParts.TrianglePrimitivesAt): a part that carries a line
+    // primitive next to its triangles was "kept whole and hides nothing". It is read as its triangles: the hull hides
+    // the gun, and the gun inside it loses its faces, exactly as in the same file without the lines.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_part_with_lines_beside_its_triangles_hides_and_is_asked_like_any_other(bool linesFirst)
+    {
+        Part hull = Hull(), gun = Gun();
+        byte[] plain = BuildGlb(null, hull, gun);
+        byte[] mixed = BuildGlb(null, (root, bin) =>
+        {
+            foreach (JObject mesh in (JArray)root["meshes"])
+            {
+                var primitives = (JArray)mesh["primitives"]; var lines = (JObject)primitives[0].DeepClone(); lines["mode"] = 1;
+                if (linesFirst) primitives.Insert(0, lines); else primitives.Add(lines);
+            }
+        }, hull, gun);
+        var want = Run(plain); var got = Run(mixed);
+        Assert.Contains(1, want.NodesEmptied);   // the fixture: the hull hides the whole gun
+        Assert.DoesNotContain(got.Warnings, w => w.Contains("kept whole and hides nothing"));
+        Assert.Equal(want.Hiders, got.Hiders);
+        Assert.Equal((want.FacesAsked, want.FacesLeftOut), (got.FacesAsked, got.FacesLeftOut));
+        Assert.Equal(want.NodesEmptied, got.NodesEmptied);
+        Assert.Equal(KeptTags(want.Bytes, hull), KeptTags(got.Bytes, hull));
+        Assert.Equal(KeptTags(want.Bytes, gun), KeptTags(got.Bytes, gun));
+    }
+
     [Theory]
     [InlineData(0, false)]
     [InlineData(0, true)]

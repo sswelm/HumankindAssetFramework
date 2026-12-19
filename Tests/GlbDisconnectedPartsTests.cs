@@ -65,8 +65,129 @@ public class GlbDisconnectedPartsTests
             primitives[lineFirst ? 0 : 1]["mode"] = 1;
         });
         var info = Assert.Single(GlbDisconnectedParts.Analyze(source));
-        Assert.NotNull(info.Blocked);
+        Assert.False(info.TriangleFree);   // the tiny-part cleanup's "lines only" must never take a part that has a triangle
+        // 2026-12-19: no longer refused for the line beside its triangle (the Hulk's ropes) - read as its one triangle
+        Assert.Null(info.Blocked);
+        Assert.Equal(1, info.Triangles);
+        Assert.Equal(1, info.LoosePrimitives);
+    }
+
+    // ---- LINES BESIDE TRIANGLES (2026-12-19, the Hulk: its two rope parts each carried one LINES primitive of 9 loose
+    // edges beside 14,520 and 3,744 triangles, and were refused whole - no preview, no split, no group). Two far
+    // triangles, and a point or line primitive on the same mesh, before or after them. What every operation reads and
+    // writes must be what it reads and writes for the same file WITHOUT that primitive.
+    static readonly float[] TwoFarTriangles = { 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f,   10f, 0f, 0f, 11f, 0f, 0f, 10f, 1f, 0f };
+
+    static byte[] WithLoose(int mode, bool looseFirst) => BuildGlb(TwoFarTriangles, edit: root =>
+    {
+        var primitives = (JArray)root["meshes"][0]["primitives"];
+        var loose = (JObject)primitives[0].DeepClone(); loose["mode"] = mode; loose["material"] = 3;
+        if (looseFirst) primitives.Insert(0, loose); else primitives.Add(loose);
+    });
+
+    // every drawn part: its name, its triangles as world positions in the order stored, and its primitives' materials
+    static List<string> Drawn(byte[] glb)
+    {
+        JObject root = ReadJson(glb); var nodes = (JArray)root["nodes"]; var meshes = (JArray)root["meshes"];
+        var rows = new List<string>();
+        foreach (GlbDisconnectedParts.PartGeometry g in GlbDisconnectedParts.ExtractAll(glb))
+        {
+            var prims = ((JArray)meshes[nodes[g.NodeIndex].Value<int>("mesh")]["primitives"]).OfType<JObject>().ToList();
+            Assert.All(prims, p => Assert.True(p["mode"] == null || p.Value<int>("mode") == 4, g.NodeName + " carries a primitive of mode " + p["mode"]));
+            rows.Add(g.NodeName + " | " + string.Join(" ", g.Triangles.Select(v => g.Positions[3 * v] + "," + g.Positions[3 * v + 1] + "," + g.Positions[3 * v + 2]))
+                     + " | materials " + string.Join(",", prims.Select(p => (string)p["material"])));
+        }
+        return rows;
+    }
+
+    public static IEnumerable<object[]> LooseCases() =>
+        from mode in new[] { 0, 1, 2, 3 } from first in new[] { true, false } select new object[] { mode, first };
+
+    [Theory]
+    [MemberData(nameof(LooseCases))]
+    public void A_part_with_points_or_lines_beside_its_triangles_is_read_as_its_triangles(int mode, bool looseFirst)
+    {
+        byte[] mixed = WithLoose(mode, looseFirst), plain = BuildGlb(TwoFarTriangles);
+        var info = Assert.Single(GlbDisconnectedParts.Analyze(mixed)); var plainInfo = Assert.Single(GlbDisconnectedParts.Analyze(plain));
+        Assert.Null(info.Blocked);
         Assert.False(info.TriangleFree);
+        Assert.Equal(1, info.LoosePrimitives);
+        Assert.Equal(0, plainInfo.LoosePrimitives);
+        Assert.Equal((plainInfo.Triangles, plainInfo.Islands, plainInfo.Vertices), (info.Triangles, info.Islands, info.Vertices));
+        Assert.Equal((2, 2, 6), (info.Triangles, info.Islands, info.Vertices));
+        // the preview: the part is drawn (it was left out), and what is drawn is the two triangles
+        var drawn = Assert.Single(GlbDisconnectedParts.ExtractAll(mixed)); var plainDrawn = Assert.Single(GlbDisconnectedParts.ExtractAll(plain));
+        Assert.Equal(plainDrawn.Positions, drawn.Positions);
+        Assert.Equal(plainDrawn.Triangles, drawn.Triangles);
+        Assert.Equal(new[] { 0 }, drawn.PrimitiveStart);
+    }
+
+    [Theory]
+    [MemberData(nameof(LooseCases))]
+    public void Split_tear_cut_and_fuse_write_such_a_part_as_they_write_it_without_the_lines(int mode, bool looseFirst)
+    {
+        byte[] mixed = WithLoose(mode, looseFirst), plain = BuildGlb(TwoFarTriangles);
+        const string said = "1 point/line primitive left out";
+        void Same(string what, GlbDisconnectedParts.Result m, GlbDisconnectedParts.Result p, int parts)
+        {
+            Assert.True(m.Changed && p.Changed, what + ": changed " + m.Changed + " / " + p.Changed + " — " + string.Join(" | ", m.Warnings));
+            List<string> got = Drawn(m.Bytes), want = Drawn(p.Bytes);
+            Assert.Equal(parts, want.Count);
+            Assert.Equal(want, got);
+            Assert.True(got.All(r => r.EndsWith("materials 7", StringComparison.Ordinal)), what + ": a part took the line primitive's material - " + string.Join(" || ", got));
+            Assert.Contains(m.Details, d => d.Contains(said));
+            Assert.DoesNotContain(p.Details, d => d.Contains("left out (not triangles"));
+            Assert.Equal((p.SourceTriangles, p.OutputTriangles), (m.SourceTriangles, m.OutputTriangles));
+        }
+        Same("split", GlbDisconnectedParts.Split(mixed), GlbDisconnectedParts.Split(plain), 2);
+        // the node sits at x + 2: the plane x = 7 has one triangle on each side
+        Same("cut", GlbDisconnectedParts.CutNodeByPlane(mixed, 0, 0, 7.0), GlbDisconnectedParts.CutNodeByPlane(plain, 0, 0, 7.0), 2);
+        Same("fuse", GlbDisconnectedParts.FuseNodes(mixed, new[] { 0 }, 0.0, "Fused", false, false), GlbDisconnectedParts.FuseNodes(plain, new[] { 0 }, 0.0, "Fused", false, false), 1);
+        // a tear of a part the mirror does not cut is a split of it: the same two pieces, the same way
+        GlbDisconnectedParts.Result tornMixed = GlbDisconnectedParts.Tear(mixed, new HashSet<int> { 0 }, 0.0), tornPlain = GlbDisconnectedParts.Tear(plain, new HashSet<int> { 0 }, 0.0);
+        Assert.Equal(Drawn(tornPlain.Bytes ?? plain), Drawn(tornMixed.Bytes ?? mixed));
+        Assert.Equal(tornPlain.Changed, tornMixed.Changed);
+    }
+
+    [Fact]
+    public void A_part_nobody_rebuilds_keeps_its_lines()
+    {
+        // two nodes; only the second is split: the first one's mesh, its line primitive included, is written as it was
+        byte[] mixed = BuildGlb(TwoFarTriangles, edit: root =>
+        {
+            var primitives = (JArray)root["meshes"][0]["primitives"];
+            var loose = (JObject)primitives[0].DeepClone(); loose["mode"] = 1; primitives.Add(loose);
+            ((JArray)root["meshes"]).Add(new JObject { ["name"] = "OtherMesh", ["primitives"] = new JArray(primitives[0].DeepClone()) });
+            ((JObject)root["nodes"][1])["mesh"] = 1;
+        });
+        GlbDisconnectedParts.Result result = GlbDisconnectedParts.Split(mixed, new HashSet<int> { 1 }, 0.0);
+        Assert.True(result.Changed);
+        JObject root2 = ReadJson(result.Bytes);
+        var kept = (JArray)root2["meshes"][root2["nodes"][0].Value<int>("mesh")]["primitives"];
+        Assert.Equal(new int?[] { null, 1 }, kept.Select(p => (int?)p["mode"]).ToArray());
+        Assert.DoesNotContain(result.Details, d => d.Contains("left out (not triangles"));
+        Assert.Equal(1, GlbDisconnectedParts.Analyze(result.Bytes).Single(p => p.NodeName == "Hull").LoosePrimitives);
+    }
+
+    [Theory]
+    [InlineData(1, 1)]   // lines alone: nothing to split
+    [InlineData(1, 5)]   // a line beside a strip: no TRIANGLES primitive to read
+    [InlineData(4, 5)]   // a strip beside triangles: it would have to be rewritten as triangles first
+    [InlineData(4, 6)]
+    [InlineData(1, 7)]   // a mode glTF does not define
+    public void What_is_still_refused_whole(int firstMode, int secondMode)
+    {
+        byte[] source = BuildGlb(TwoFarTriangles, edit: root =>
+        {
+            var primitives = (JArray)root["meshes"][0]["primitives"];
+            primitives.Add(primitives[0].DeepClone());
+            primitives[0]["mode"] = firstMode; primitives[1]["mode"] = secondMode;
+        });
+        var info = Assert.Single(GlbDisconnectedParts.Analyze(source));
+        Assert.Equal("Only TRIANGLES primitives can be split safely.", info.Blocked);
+        Assert.Equal(0, info.LoosePrimitives);   // nothing is passed over: the part is refused
+        Assert.Empty(GlbDisconnectedParts.ExtractAll(source));
+        Assert.False(GlbDisconnectedParts.Split(source).Changed);
     }
 
     [Fact]
