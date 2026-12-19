@@ -690,7 +690,8 @@ Set Size and the target pawn in Model Factory. A donor with no unwanted animated
 
 ## 7. Prove materials before reducing geometry
 
-For an animated multi-material vehicle, make the first bake a control:
+Click **Save (no bake)** in the Animation Lab, then return to Model Factory. For an animated multi-material
+vehicle, make the first bake a control:
 
 - **Material mode = Auto** (or Multi)
 - **Reduce to ~tris = 0**
@@ -838,7 +839,7 @@ group, and on this galley that is wrong for four groups.
 | Rotor/shaft cannot be assigned separately | They are connected topology. Split the moving piece in the source, then Probe again. |
 | Generated animation still uses old roles or axes | Press **Generate rig** again before re-baking. |
 | Checker/missing texture in Vehicle Lab | Expected rigging preview; inspect the post-Bake Factory preview and atlas. |
-| Whole model takes one material or becomes uniformly dark | Use **Material mode Auto/Multi**; Single collapses everything to slot 0. Control-bake with reduction 0. |
+| Whole model takes one material or becomes uniformly dark | Use **Material mode Auto/Multi** in Model Factory. Single uses one texture for the whole model. Control-bake with reduction 0. |
 | Black cockpit becomes grey | Turn on **Keep black** and re-bake. |
 | Materials work at reduction 0 but break when reduced | Raise the triangle ceiling until mapping is stable. |
 | Tail rotor spins in the wrong plane | Adjust Tail-rotor axle/trim, then **Generate rig** again. |
