@@ -42,7 +42,7 @@ public struct BakeConfig
     public bool    nationFlags;      // the Factory's "Nation flag on the Flag part" (static bakes). The Vehicle Lab's Flag part is cut out of the body as a draw piece of its own (<name>_ModelMesh_Flag) and shipped a second time mapped for a flag picture (<name>_NationFlagMesh); the plugin draws that copy with the picture of the nation that owns the unit (the Nation Flags window, <pack>/flags). Off = the bake is what it was.
     public bool    texturePages;     // the Factory's "Full-size pictures" (STATIC bakes): a large picture gets a texture of its own, at its own size up to the Atlas size, instead of a cell in the atlas; the faces that use it become draw pieces of their own (TexturePageRules.cs). Off = one atlas, as ever
     public bool    nationFlagMirror; // the Factory's "Mirror the nation flag": the picture turned left to right after the bake has put its left edge at the side it takes for the flagstaff's
-    public MaterialMode materialMode; // Auto/Single/Multi atlas mode. The animated path uses this to decide single vs packed multi-material atlas (previously animated was always single).
+    public MaterialMode materialMode; // Animated bakes only. Auto and Multi pack an atlas when multiple albedos are available. Single uses one texture.
     public int     atlasMaxDim;      // maximum albedo atlas width or height in pixels (0 = default 512)
     public int     targetTris;      // >0 = quadric-decimate the source to ~this many triangles (Blender) before baking, to fit the engine's shared vertex/index buffer
     public string  stripParts;      // bake-time (Blender): comma-separated object-name substrings to DELETE from the source before baking (e.g. a helicopter's own rotor so the donor's spinning rotor shows through). Empty = keep everything.
@@ -908,8 +908,7 @@ public static class UniversalBaker
         var orderedAlb = LoadOrderedAlbedos(fsResDir, name, albedoIds);   // MTL-ordered (materialName -> albedo texture)
         // Need >1 REAL albedo to pack a multi-material atlas. Multi/Auto with 0-1 albedos (e.g. a fresh extraction that
         // didn't regenerate the per-material albedos, or a misconfig) falls back to a single atlas instead of building a
-        // blank 2x2 and spamming "no atlas rect — left unmapped" for every submesh. Multi still forces multi whenever
-        // the albedos are actually present (>1); it just can't conjure a multi-atlas from nothing.
+        // blank 2x2 and spamming "no atlas rect — left unmapped" for every submesh.
         bool multiMat = orderedAlb.Count > 1
                         && (cfg.materialMode == MaterialMode.Multi || cfg.materialMode == MaterialMode.Auto);
         // A MULTI-MATERIAL SOURCE BAKED SINGLE MUST SAY SO (2026-09-02). Material mode Single with a 10-material
@@ -1031,8 +1030,8 @@ public static class UniversalBaker
 
         Lap("2) rig import (ModelImporter, or the GLB rig)");
         // --- 3) atlas: SINGLE albedo, or (for a multi-material OPEN model like a towed gun) a PACKED atlas with the skinned
-        //        mesh UVs remapped per-submesh. MaterialMode gates it: Single = one texture; Multi = force packing; Auto =
-        //        pack when the model has >1 material. Without this, every part samples one texture and e.g. a wheel maps wrong.
+        //        mesh UVs remapped per-submesh. Auto and Multi both pack when multiple albedos are available.
+        //        Single makes every part sample one texture, which can mis-map separately textured parts.
         //        (fsResDir / orderedAlb / multiMat were computed up front so the importer could gate tangent-stripping.) ---
         List<Mesh> previewMeshes = null;
         Texture2D atlas = multiMat

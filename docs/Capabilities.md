@@ -98,9 +98,9 @@ can do; it is not an ordered tutorial. Start with [Getting started](Getting-Star
   8×8 solid-colour swatch for any flat, textureless material) so a **multi-material GLB keeps its per-material split**,
   just like FBX. The **animated** path supports this too now (it was single-material only before — an open model like a
   towed gun would texture its wheels/legs/barrel wrong): `rig_anim.py` keeps the material slots, the atlas packs them, the
-  skinned mesh's UVs are remapped per-submesh then merged to one draw. A **Material mode** (Auto/Single/Multi) control
-  forces or skips it. Near-black UV dead-zones are filled neutral so unused regions don't render black; tick **Keep black**
-  for a genuinely dark material (rubber tyre, glossy canopy) so it isn't lightened.
+  skinned mesh's UVs are remapped per-submesh then merged to one draw. For animated bakes, **Material mode** selects a
+  single texture or packs an atlas when multiple albedos are available. Near-black UV dead-zones are filled neutral.
+  Tick **Keep black** to preserve dark materials such as rubber tyres and glossy canopies.
   **Tint Flag in owner's colour** (animated and static bakes, seen in the game on a static bake on 2026-12-15) bakes
   parts marked **Flag** pale with a mask texture. The game multiplies the masked areas by the owning empire's first
   colour. Parts marked **Banner** use the owner's colour in either setting ([Factory Manual](Factory-Manual.md)).

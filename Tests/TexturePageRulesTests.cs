@@ -201,7 +201,7 @@ public class TexturePageRulesTests
         Assert.Contains("texturePages = cur.texturePages,", window);
         Assert.Contains("cur.texturePages = form.texturePages;", window);
         Assert.Contains("clone.pageAtlas = new int[4];", window);   // a clone owns no assets until its own bake: a zero quad names no texture (tools/check_handlists.sh reads the reset by its `new int[4]`)
-        Assert.Contains("using (new EditorGUI.DisabledScope(cur.animated))\n            cur.texturePages = EditorGUILayout.Toggle(", window.Replace("\r\n", "\n"));
+        Assert.Contains("using (new EditorGUI.DisabledScope(bakeAnimated))\n            cur.texturePages = EditorGUILayout.Toggle(", window.Replace("\r\n", "\n"));
         string registry = Source("editor", "ModelRegistry.cs");
         Assert.Contains("public bool texturePages = false;", registry);
         Assert.Contains("public int[] pageAtlas = new int[0];", registry);

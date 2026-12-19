@@ -374,14 +374,12 @@ their settings and work together**:
   neutral grey, to hide UV dead-zones and packing gaps that would otherwise render as black patches. That also flattens
   an **intentionally black material** (a glossy canopy, a dark cockpit) to grey. Tick this to keep true black on such a
   model. Off by default (existing behaviour). Re-bake to apply.
-- **Material mode** (Auto / Single / Multi) — how a model with **more than one material** is textured. **Auto** packs a
-  multi-material atlas when the model has >1 material, else one texture (right for most). **Single** forces one texture —
-  correct for CLOSED models (tanks, planes) sharing a skin. **Multi** forces the multi-material atlas — needed for **OPEN
-  kit** (a towed gun's wheels/legs/barrel each on their own material) where otherwise every part samples the wrong region
-  (e.g. the wheel comes out scrambled). Costs atlas space. **Animated bakes only:** a static bake does not read this
-  setting - a static model with more than one material always gets the multi-material atlas, so Auto, Single and Multi
-  give the same bake there, and the Factory greys the control out. If a dark part (rubber tyre) shows light patches,
-  also tick **Keep black**. Re-bake to apply.
+- **Material mode** (Auto / Single / Multi) applies to animated bakes. **Auto** and **Multi** keep separate material
+  slots and pack an atlas when multiple albedos are available. Use **Auto** for most models, including ones with separately
+  textured parts such as a towed gun. **Single** uses one texture across the whole model. Use it when all parts share a
+  skin. The Factory greys out the control for static bakes, which choose an atlas based on the imported materials.
+  To enable it for a new animated setup, click **Save (no bake)** in the Animation Lab and return to the Factory.
+  Re-bake to apply.
 - **Atlas size** (256 / 512 / 1024 / 2048 / 4096 / 8192) — maximum atlas width or height. **512–1024** is usually enough
   at map zoom. Default 512. Use higher values for close-up detail when the current atlas still shrinks the source images.
   A full square albedo atlas uses 2 MiB at 2048, 8 MiB at 4096 or 32 MiB at 8192 with DXT1. DXT5 doubles that when the
@@ -470,8 +468,8 @@ each material's UVs. That makes reduction a texture variable as well as a geomet
    rubber, or cockpit materials are intentional.
 2. If the mapping is correct, lower the triangle ceiling gradually and re-bake after each change. A small threshold
    change can matter: a real rotorcraft mapped incorrectly at 20,000 and correctly at 24,000.
-3. If the whole vehicle takes one material's colour, check **Material mode** before editing textures: on an animated
-   bake **Single** deliberately collapses every polygon to material slot 0 (a static bake ignores the setting). If only intentional black became grey, that is **Keep black**, not mapping.
+3. If the whole vehicle takes one material's colour, check **Material mode** before editing textures. **Single** makes
+   the whole model sample one texture. If intentional black became grey, turn on **Keep black**.
 4. If a reduced bake scrambles or flattens materials, return to `0` to prove the source/material pipeline, then choose the
    lowest known-good ceiling. Do not compensate with brightness or saturation.
 
@@ -607,7 +605,7 @@ strategic map.
 | **Re-baked static model is 90° off / tipped up in-game** (preview looks fine) | An older Factory shipped a **stale skeleton** on re-bake (the static outputs were overwritten in place, so the skeleton baked from cached geometry). Fixed now — the static path deletes its outputs and force-reimports before baking the skeleton, so a re-bake matches a first bake. Just **re-bake → rebuild → relaunch**. |
 | **Texture looks stale in the editor** | A Unity texture-residency quirk after a multi-material bake — open the source textures in the Project view and back. The in-game result is correct. |
 | **Vehicle Lab preview has a checker skin or does not show the final texture** | The Vehicle Lab is a rigging preview. **Checker** intentionally overrides the source materials so motion is readable, and neither state represents the packed HAF atlas. Use it for part assignment, pivots, axes, and animation; use the **post-Bake Model Factory preview**, the exported `<name>_Atlas`, and finally the game for materials. |
-| **Animated multi-material model is one flat colour / entirely dark after Vehicle Lab** | First set **Material mode = Auto or Multi**; **Single** collapses all polygons to material slot 0. Then set **Reduce to ~tris = 0** and re-bake. If that restores the mapping, decimation crossed a topology/material threshold: increase the ceiling gradually (20k failed while 24k worked on one rotorcraft). Turn on **Keep black** only to preserve intentional black; it cannot repair wrong UV/material mapping. |
+| **Animated multi-material model is one flat colour / entirely dark after Vehicle Lab** | First set **Material mode = Auto or Multi**. **Single** makes the whole model sample one texture. Then set **Reduce to ~tris = 0** and re-bake. If that restores the mapping, decimation crossed a topology/material threshold: increase the ceiling gradually (20k failed while 24k worked on one rotorcraft). Turn on **Keep black** to preserve intentional black. |
 | **Flat-colour (untextured) parts bake pure RED — or grey on the static path** | Fixed in editor **0.5.2** — update the tools and re-bake; nothing in your model is wrong. The full story is in the [Textures.md failure catalog](Textures.md#failure-catalog--match-your-symptom). |
 | **Multi-material GLB comes out untextured / grey** | Fixed — `glbconv` now emits `usemtl` groups + a `.mtl` (and solid-colour swatches for flat parts), so a multi-material GLB atlases like FBX. **Re-bake** an older GLB model to pick this up (it was baked before the converter preserved materials). Keep **Weld & simplify = 0** (faithful mode; material grouping only runs there). |
 | **The unit looks flat and washed out in game next to the same model on Sketchfab** (no depth in grooves and seams, no relief on rivets and plates; a tank's track links blur into one grey band) | Sketchfab draws the model's **occlusion map, normal map and metal reflections**; the game takes the colour texture alone. Tick **Bake surface detail** and re-bake: the three are painted into every material's colour, each at its own strength (**Occlusion**, **Relief (normal map)**, **Metal sheen**; 0 = off). The Console logs `surface detail baked into material ...` and what it left out. The Occlusion dial scales the source material's occlusion strength. A re-bake uses the recorded GLB/glTF extraction source. If the Console says it cannot verify that source, refresh the extraction with the original model. |
