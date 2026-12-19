@@ -10,6 +10,29 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Static bake: a picture drawn as stripes, a window drawn as its frame (2026-12-19, user, on a Cog baked from a
+  Vehicle Lab file: "something is going wrong in the texture of the motif on the back of the ship", then "the
+  texture of the windows is not correct for most windows even with 0 tris reduction").** The atlas was right: the
+  carpet picture sat in its cell, once. The mapping was not. The stern panel runs 2.008 to 3.007 along U - a hair
+  past a tile edge - and each window is mapped across its whole picture, 0 to 1 exactly. The static combine folded
+  every VERTEX into the cell on its own (`u - floor(u)`), so the panel's two ends landed at 0.008 and 0.007 and the
+  panel drew one column of the carpet, its cream border, as stripes; a window's four corners all landed on 0 and it
+  drew the frame's colour. The bow panel (2.07 to 2.91) lay inside one tile and was fine, which is why only the
+  stern showed it. **The rule** (`AtlasFoldRules`, pure, in a file of its own): a face is folded by the whole tiles
+  that hold the MIDDLE of its run, the same for its three corners; a vertex where one repeat ends and the next
+  begins is written once for each; a face that itself crosses an edge is held at the cell's border. Tiled axes, flat
+  swatches, and a nation flag's or a full-size picture's carried mapping are as they were. **Measured** on a
+  snapshot of the user's file, the Factory's own static bake run in a temporary Unity project with master's code and
+  with the fix: 17,604 of 226,453 faces changed their coordinates - the very number the extraction predicts (faces
+  whose corners fold by different tiles on an untiled axis: 15,554 of the hull planking, 750 + 897 + 125 + 70 + 45 +
+  43 and the shields) - and the other 208,849 are equal to the bit; 3,573 faces had no picture area before, 16 after;
+  151,668 vertices became 151,784. Drawn, the old bake is the user's screenshot and the new one shows the carpet and
+  every window's panes. The same pair of bakes with Full-size pictures ticked changes the same 17,604 faces; on a
+  frigate with nation flags 783 of 142,043 faces change (774 with Full-size pictures), every other face is equal to
+  the bit, and the faces that changed cover a twelfth of the atlas area they did (they had run backwards across
+  their cells). **Not done:** the animated bake folds per vertex as before (its skinned mesh cannot take a
+  split vertex without more work: `docs/Review-Backlog.md`). Every model baked statically gets these faces right on
+  its next bake; a bake already in the pack is unchanged until then.
 - **Model Cutter / Fuser: lines beside triangles no longer cost the part (2026-12-19, user, on a Sketchfab `.glb` of
   the Hulk: "appears to be a conversion that is missing some of its parts", then "the ropes that connect the stairs
   to the mast are missing in the glb", and whether the original `.obj` could be imported instead).** The `.glb` was

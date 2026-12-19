@@ -2702,6 +2702,8 @@ public static class UniversalBaker
                 // Verts are split per submesh (a vertex shared by two materials needs two different atlas UVs).
                 var mr = mf.GetComponent<MeshRenderer>(); var mats = mr != null ? mr.sharedMaterials : null;
                 int sc = Mathf.Max(1, m.subMeshCount);
+                float[] uvFlat = null;   // two per vertex, for the fold (AtlasFoldRules has no Unity types)
+                if (mUV) { uvFlat = new float[uv.Length * 2]; for (int i = 0; i < uv.Length; i++) { uvFlat[2 * i] = uv[i].x; uvFlat[2 * i + 1] = uv[i].y; } }
                 for (int s = 0; s < sc; s++)
                 {
                     var smat = (mats != null && mats.Length > 0) ? mats[Mathf.Min(s, mats.Length - 1)] : null;
@@ -2716,39 +2718,43 @@ public static class UniversalBaker
                     bool nationHere = anyNationCell && mi >= 0 && nationCells[mi];
                     if (nationHere) flat = false;
                     var tris = m.GetTriangles(s);
-                    var remap = new Dictionary<int, int>();
-                    foreach (int oldI in tris)
+                    // Atlas cells have no texture WRAP, but many source models park each material's UV
+                    // island in a distant integer tile (this AH-1 runs U up to ~23) relying on wrap. Fold
+                    // every UV into its cell so it lands inside its packed rect instead of flying into the black
+                    // gaps between islands. The fold is per FACE, not per vertex (AtlasFoldRules): the three
+                    // corners of a face lose the same whole tiles, so a face that ends on a tile edge - a window
+                    // mapped 0..1 exactly - keeps both its edges; a vertex where one repeat ends and the next
+                    // begins is written once for each. Only a face that crosses a tile edge is held at the
+                    // cell's border, which is unavoidable when emulating wrap on a packed atlas.
+                    // (a TILED axis maps the material's whole span across the cell instead - TileSpan.Cell)
+                    var ts0 = (tileSpans != null && mi >= 0 && mi < tileSpans.Length) ? tileSpans[mi] : null;
+                    // A full picture or flag mapped exactly 0..1 needs both edges, and its place in the cell is
+                    // read back later (NationFlagCut, the page split): its mapping is carried whole wherever the
+                    // material's run fits within a single tile, by the two lines in the loop below.
+                    bool carried = ts0 != null && ((nationHere && nationOwnMapping != null && nationOwnMapping[mi])
+                                                || (pagePlan != null && pagePlan.WholeTexture[mi]));
+                    bool foldU = mUV && !flat && (ts0 == null || (!ts0.TiledU && !(carried && NationFlagCut.WithinOneTile(ts0.RawU0, ts0.RawU1))));
+                    bool foldV = mUV && !flat && (ts0 == null || (!ts0.TiledV && !(carried && NationFlagCut.WithinOneTile(ts0.RawV0, ts0.RawV1))));
+                    var corners = new List<AtlasFoldRules.Corner>();
+                    int[] cornerOf = AtlasFoldRules.Corners(uvFlat, tris, foldU, foldV, corners);
+                    int firstCorner = cVerts.Count;
+                    foreach (var corner in corners)
                     {
-                        if (!remap.TryGetValue(oldI, out int ni))
+                        int oldI = corner.Vertex;
+                        cVerts.Add(local.MultiplyPoint3x4(v[oldI]));
+                        Vector2 u = mUV ? uv[oldI] : Vector2.zero;
+                        Vector2 inCell = flat ? new Vector2(r.x + r.width * 0.5f, r.y + r.height * 0.5f)
+                                       : ts0 != null ? ts0.Cell(u, r, corner.TileU, corner.TileV)
+                                       : new Vector2(r.x + AtlasFoldRules.Place(u.x, corner.TileU) * r.width, r.y + AtlasFoldRules.Place(u.y, corner.TileV) * r.height);
+                        if (carried)
                         {
-                            ni = cVerts.Count; remap[oldI] = ni;
-                            cVerts.Add(local.MultiplyPoint3x4(v[oldI]));
-                            Vector2 u = mUV ? uv[oldI] : Vector2.zero;
-                            // Atlas cells have no texture WRAP, but many source models park each material's UV
-                            // island in a distant integer tile (this AH-1 runs U up to ~23) relying on wrap. Fold
-                            // every UV into [0,1) so it lands inside its packed rect instead of flying into the black
-                            // gaps between islands. An island that sits wholly within one tile has all its verts
-                            // subtract the same integer -> no distortion; only a triangle straddling a tile edge
-                            // smears slightly, which is unavoidable when emulating wrap on a packed atlas.
-                            // (a TILED axis maps the material's whole span across the cell instead — TileSpan.Cell)
-                            var ts0 = (tileSpans != null && mi >= 0 && mi < tileSpans.Length) ? tileSpans[mi] : null;
-                            if (ts0 == null) { u.x -= Mathf.Floor(u.x); u.y -= Mathf.Floor(u.y); }
-                            Vector2 inCell = flat ? new Vector2(r.x + r.width * 0.5f, r.y + r.height * 0.5f)
-                                           : ts0 != null ? ts0.Cell(u, r) : new Vector2(r.x + u.x * r.width, r.y + u.y * r.height);
-                            if (ts0 != null && ((nationHere && nationOwnMapping != null && nationOwnMapping[mi])
-                                             || (pagePlan != null && pagePlan.WholeTexture[mi])))
-                            {
-                                // A full picture or flag mapped exactly 0..1 needs both edges. Folding 1 back to 0
-                                // collapses a quad that spans the whole image. Keep the unwrapped coordinate when
-                                // the material's mapping fits within a single tile.
-                                if (!ts0.TiledU && NationFlagCut.WithinOneTile(ts0.RawU0, ts0.RawU1)) inCell.x = r.x + NationFlagCut.PlaceInTile(u.x, ts0.RawU0) * r.width;
-                                if (!ts0.TiledV && NationFlagCut.WithinOneTile(ts0.RawV0, ts0.RawV1)) inCell.y = r.y + NationFlagCut.PlaceInTile(u.y, ts0.RawV0) * r.height;
-                            }
-                            cUV.Add(inCell);
-                            cNorm.Add(mNorm ? local.MultiplyVector(nr[oldI]).normalized : Vector3.up);
+                            if (!ts0.TiledU && NationFlagCut.WithinOneTile(ts0.RawU0, ts0.RawU1)) inCell.x = r.x + NationFlagCut.PlaceInTile(u.x, ts0.RawU0) * r.width;
+                            if (!ts0.TiledV && NationFlagCut.WithinOneTile(ts0.RawV0, ts0.RawV1)) inCell.y = r.y + NationFlagCut.PlaceInTile(u.y, ts0.RawV0) * r.height;
                         }
-                        cTris.Add(ni);
+                        cUV.Add(inCell);
+                        cNorm.Add(mNorm ? local.MultiplyVector(nr[oldI]).normalized : Vector3.up);
                     }
+                    foreach (int number in cornerOf) cTris.Add(firstCorner + number);
                     haveUV |= mUV; haveNorm = true;
                 }
             }
@@ -3640,6 +3646,13 @@ public static class UniversalBaker
         }
         // the UV inside its cell: a tiled axis maps the whole span across the cell once (clamped: an outlier left out of the
         // span stays inside its own cell), an untiled axis folds as before
+        // the same, with an untiled axis folded by the whole tiles its FACE loses (AtlasFoldRules: the static bake)
+        public Vector2 Cell(Vector2 uv, Rect r, double tileU, double tileV)
+        {
+            float fu = TiledU ? Mathf.Clamp01((uv.x - U0) / SpanU) : AtlasFoldRules.Place(uv.x, tileU);
+            float fv = TiledV ? Mathf.Clamp01((uv.y - V0) / SpanV) : AtlasFoldRules.Place(uv.y, tileV);
+            return new Vector2(r.x + fu * r.width, r.y + fv * r.height);
+        }
         public Vector2 Cell(Vector2 uv, Rect r)
         {
             float fu = TiledU ? Mathf.Clamp01((uv.x - U0) / SpanU) : uv.x - Mathf.Floor(uv.x);
