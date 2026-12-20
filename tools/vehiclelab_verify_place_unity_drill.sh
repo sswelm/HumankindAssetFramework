@@ -18,6 +18,7 @@ TASK_TEMP_ROOT="$(cd "${TMPDIR:-/tmp}" && pwd -P)" || exit 2
 TMPD="$(mktemp -d "$TASK_TEMP_ROOT/haf-verify-place.XXXXXXXXXX")" || exit 2
 cleanup() {
   local result=$?
+  winlock_free
   if [ "$result" -ne 0 ] && [ "$result" -ne 3 ]; then echo "EVIDENCE retained $TMPD"; return 0; fi
   [ -d "$TMPD" ] || return 0
   local resolved="$(cd "$TMPD" && pwd -P)"
@@ -29,6 +30,7 @@ cleanup() {
     *) echo "FAIL — refusing cleanup outside the runner temp root: $resolved"; return 1;;
   esac
 }
+. "$ROOT/tools/unity_window_lock.sh"
 trap cleanup EXIT
 echo "EVIDENCE $TMPD"
 WROOT="$(cygpath -m "$ROOT")"; WTMP="$(cygpath -m "$TMPD")"; WUNITY="$(cygpath -m "$UNITY")"
@@ -54,9 +56,12 @@ rc=$?; [ "$rc" -eq 0 ] || { cat "$TMPD/compile.log"; echo 'FAIL — the Verify p
 # window may open there (Unity would save its empty rect in the preferences every project shares); -quit, the method
 # is done when it returns. THEN with graphics, which real windows need. Start it hidden; it exits from the drill. Unity puts the
 # temporary project at the head of the recent projects (the Hub's list): it is taken out again afterwards.
+# One Unity window drill at a time: see tools/unity_window_lock.sh.
+winlock_take || exit 1
 HAF_VP_EDITOR="$(cygpath -m "$EDITOR")" HAF_VP_PROJECT="$WTMP/project" HAF_VP_OUTPUT="$WTMP/result.txt" HAF_VP_LOG="$WTMP/unity.log" HAF_VP_OUTPUT_FIRST="$WTMP/nographics.txt" HAF_VP_LOG_FIRST="$WTMP/unity-nographics.log" powershell -NoProfile -Command '
   $ErrorActionPreference = "Stop"
   $key = "HKCU:\Software\Unity Technologies\Unity Editor 5.x"
+  Add-Type -TypeDefinition "using System; using System.Runtime.InteropServices; public static class HafRegistry { [DllImport(""advapi32.dll"", CharSet = CharSet.Unicode)] static extern int RegOpenKeyEx(UIntPtr hKey, string subKey, int options, int sam, out IntPtr result); [DllImport(""advapi32.dll"", CharSet = CharSet.Unicode)] static extern int RegSetValueEx(IntPtr hKey, string name, int reserved, int type, byte[] data, int size); [DllImport(""advapi32.dll"")] static extern int RegCloseKey(IntPtr hKey); public static int Set(string subKey, string name, int type, byte[] data) { IntPtr h; int rc = RegOpenKeyEx(new UIntPtr(0x80000001u), subKey, 0, 0x0002, out h); if (rc != 0) return rc; try { return RegSetValueEx(h, name, 0, type, data, data.Length); } finally { RegCloseKey(h); } } }"
   # Unity normally restores these window preferences before exiting. Keep a second copy in the
   # launcher because a timeout or crash can interrupt that cleanup.
   function Read-WindowPreferences {
@@ -82,7 +87,16 @@ HAF_VP_EDITOR="$(cygpath -m "$EDITOR")" HAF_VP_PROJECT="$WTMP/project" HAF_VP_OU
       $current = $after[$name]
       if ($null -eq $current -or $saved.Kind -ne $current.Kind -or
           ![Collections.StructuralComparisons]::StructuralEqualityComparer.Equals($saved.Value, $current.Value)) {
-        New-ItemProperty -LiteralPath $key -Name $name -Value $saved.Value -PropertyType $saved.Kind -Force | Out-Null
+        if ($saved.Kind -eq "DWord") {
+          # Unity keeps a float preference as 8 bytes of type REG_DWORD. .NET reads that as a long, and
+          # New-ItemProperty cannot write it back ("Cannot convert value ... to type System.UInt32": this restore
+          # threw exactly when it was needed; the review of PR #396). The bytes go back as they were.
+          $bytes = if ($saved.Value -is [long]) { [BitConverter]::GetBytes([long]$saved.Value) } else { [BitConverter]::GetBytes([int]$saved.Value) }
+          $code = [HafRegistry]::Set("Software\Unity Technologies\Unity Editor 5.x", $name, 4, $bytes)
+          if ($code -ne 0) { throw ("The window preference " + $name + " could not be put back (error " + $code + ").") }
+        } else {
+          New-ItemProperty -LiteralPath $key -Name $name -Value $saved.Value -PropertyType $saved.Kind -Force | Out-Null
+        }
       }
     }
   }

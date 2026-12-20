@@ -26,11 +26,11 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     UI to the screen, so the same numbers are the same part of a card at every resolution; the window scales them
     with its zoom.
   - **In the editor:** the Tech Tree window's side strip has an **Offset** row under the Image row (X, Y and a
-    button back to 0, 0), and Shift + drag on the canvas moves a card's image instead of the card. Staged like a
-    position; Save writes it to a list of its own, `Assets/Databases/haf_tech_card_art.backup.json`, and deploys
+    button back to 0, 0), and Shift + drag on the canvas moves a card's image instead of the card. Staged as one
+    pair; Save writes it to a list of its own, `Assets/Databases/haf_tech_card_art.backup.json`, and deploys
     `haf_tech_card_art.json` (the single-source registry engine, like the Tech Requires All list). A list that
-    cannot be read is said in the strip with the engine's ways out; `RegistryBanner` got a narrow form for that
-    (its three buttons side by side need 400 px, the strip has 270).
+    cannot be read is said at the top of the side strip, whatever is selected, with the engine's ways out;
+    `RegistryBanner` got a narrow form for that (its three buttons side by side need 400 px, the strip has 272).
   - **In the game:** `Hk_TechCardArt`, a postfix on `TechnologyItem.Bind`, finds the one image that hangs on the
     card's right and bottom edges (by that shape, not by its index), and writes the offset into the two anchors
     through the game's own setters. The backdrop stays. The cards come out of a pool and are bound once per loaded
@@ -44,7 +44,7 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     would open on the card itself; there the hook writes the card's own transform into that field (and the box back
     when the image goes back), so the tooltip opens at the card's right edge.
   - **Measured** (`tools/tech_card_art_game_drill.sh`, the hook on the installed game's own code on Unity's Mono,
-    107 checks in seven runs): the game's own layout step puts the box where the window's rule draws it, to the
+    121 checks in eight runs): the game's own layout step puts the box where the window's rule draws it, to the
     bit, for -40 / 12, 30 / 0 and the limit both ways; a box with a valid sorting range, as a card under the loaded
     tech screen has, is moved by the game's setter alone; 200 binds of one card through four technologies end where
     they began; binding 215 cards, 162 of them listed, took about 2 ms. Its first run found what no unit test
@@ -57,11 +57,38 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     not looked at by this change: the drill runs the game's layout code, not its renderer. What else is open
     (which of two cards is drawn on top, the tech screen's header over an image moved up, a picture that is not
     square) is in `docs/Review-Backlog.md`.
+  - **The review on the real data** (a scratch project with copies of ENC's databases): an offset alone touches
+    no technology asset, and one Save with a position, an image, a rule switch and two offsets writes each part
+    once. What it found, fixed here: with a list that cannot be read and nothing selected the window said nothing
+    (every saved offset was simply drawn as none); a file another program held for a moment stayed "unreadable"
+    until Reload, and Save said "cannot be used" about a list with nothing wrong in it (Save reads the list again
+    first now, and the window looks again when it gets the focus); a list file deleted outside was rebuilt from the
+    game's copy by a Save, because Save's own asset refresh dropped the `.meta` the engine judges by (the same read
+    comes before the refresh now); a list changed outside under a staged offset was overwritten unsaid (said in the
+    Console now).
+  - **The registry engine no longer waits for a file that never was.** Every load of a registry whose source is
+    missing waited a quarter of a second, in case another program was saving it by rename. ENC has no card image
+    list until the first offset is saved, so each reload of the Tech Tree window cost 637 ms where it had cost 351
+    (measured on the real data). The wait now needs something that says there WAS a file: Unity's `.meta`, or a
+    deployed copy. With neither, a reload of the drill's small tree takes 23 ms. For every registry on this engine.
+  - **The review's planted defects** (144 wrong versions of the new code; 43 passed every check, 4 of them
+    indistinguishable from the right code). The ones that mattered: the hook passed the whole game drill as a
+    PREFIX, where it would read the name of the technology the card had before (the drill wrote the name ahead of
+    the call; its stand-in for the body of `Bind` writes it inside the call now); the Offset row could be taken
+    out, its fields swapped or its button half working (the drill set offsets by a call; it types into the row's
+    fields and presses its button now); "which image is the box" was held by no card with an image hung on three
+    edges or on one. Not closed: the Tech Tree window's drill needs a Unity editor with graphics and is NOT a step
+    of the push gate, so on a push the editor side of this is held by the compile check alone.
   - **A drill that left traces:** `tools/tech_requires_all_unity_drill.sh` shows the two tech windows, and Unity
     keeps a floating window's place in preferences every project on the machine shares. Each run saved its own
     places over the user's Tech Tree window and left a temporary project in Unity Hub's list. It now puts both
-    back, as `tools/vehiclelab_verify_place_unity_drill.sh` does, and takes pictures of the window on request
-    (`--picture <prefix>`).
+    back and takes pictures of the window on request (`--picture <prefix>`). Two things the review found in that:
+    the launcher's second copy (for a run that is killed) could not write a place back at all - Unity keeps a float
+    preference as 8 bytes of type REG_DWORD, which PowerShell's `New-ItemProperty` refuses - and two such drills
+    running at once put each other's drill window back as "the place before" (it happened: the user's place was
+    replaced, and restored by hand). The bytes are written back as they were now, in
+    `tools/vehiclelab_verify_place_unity_drill.sh` too, and both drills take one lock
+    (`tools/unity_window_lock.sh`). It also has an expected count of checks now (348), as the game drills have.
 - **Static bake: a picture drawn as stripes, a window drawn as its frame (2026-12-19, user, on a Cog baked from a
   Vehicle Lab file: "something is going wrong in the texture of the motif on the back of the ship", then "the
   texture of the windows is not correct for most windows even with 0 tris reduction").** The atlas was right: the

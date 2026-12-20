@@ -2139,8 +2139,26 @@ its review left open, each as a belief to re-check before acting on it:
   transpiler on the two constants would cure it; it was not written because nothing here can run that method.
 - **The style sheets were not read.** No transform of the card's prefab names a style, and a style on a material
   modifier cannot write a transform; the sheets themselves are in another bundle.
-- **A project without the list file pays the registry engine's wait** (250 ms and one `git ls-files`) on each
-  reload of the Tech Tree window that reads the lists, until the first offset is saved.
+- **The tech screen's header over an image moved up.** Read by the review from the screen's prefab: `Header`
+  (1920 x 160, opaque) is a later sibling of `Content`, so it is drawn over the tree, and a top-row card's image
+  already starts 36 units inside its band. An image moved up would go under it. Not seen, and the window does not
+  draw the header.
+- **The Tech Tree window's drill is not in the push gate** (it needs a Unity editor with graphics). On a push the
+  editor side of this feature is held by the compile check alone; the 63 checks run when someone runs
+  `tools/tech_requires_all_unity_drill.sh`.
+- **The list is read once per launch.** A file another program holds at the first card bind leaves every image at
+  the game's place until the game is started again (one error says so).
+- **Opening the window can adopt another project's offsets.** With no list in the project and a
+  `haf_tech_card_art.json` in the game's config folder (one folder for every project on the machine), the engine
+  rebuilds the project's list from it, as it does for every registry; the Console says so. Entries for
+  technologies the project does not have can be neither seen nor removed in the window.
+- **An offset is accepted for a technology the game shows no card or no image for** (switched off, hidden, no
+  image); harmless, and the note about the screen's edge is shown for it all the same.
+- **Not held by a check:** that the offsets' Save line reads its own list's "deploy owed" state and not the other
+  list's (no fixture owes a deploy); that an equal anchor value is not written again; `--picture` once produced a
+  picture of a window corner while another Unity ran.
+- **Older than this, seen by the review at 500 x 300:** the "Reference folder not found" help box overlaps the top
+  rows of the side strip.
 
 ## Tech Requires All — open after PR #298 (2026-11-20)
 

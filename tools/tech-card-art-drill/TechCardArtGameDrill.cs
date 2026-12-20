@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
+using System.Reflection.Emit;
 using System.Runtime.Serialization;
 using HarmonyLib;
 using HumankindAssetFramework;
@@ -18,8 +19,11 @@ using R = HumankindAssetFramework.TechCardArtRules;
 // anchors the hook wrote, compared with editor/TechCardArtRules.cs by number.
 //
 // NOT the game's code here:
-//   - the body of TechnologyItem.Bind is skipped by a drill prefix (it writes a dozen live widgets); the hook is a
-//     postfix and runs all the same, entered the way the game enters it;
+//   - the body of TechnologyItem.Bind is replaced by a stand-in (the real one writes a dozen live widgets). The
+//     stand-in does the one thing of the real body the hook depends on, AT THE PLACE the real body does it: it
+//     writes the card's new technology name (the game's `cache = new Cache(ref technologyInfo)`). So a hook that
+//     ran BEFORE the body would read the name of the technology the card had before, as it would in the game (the
+//     review of PR #396: with the name written ahead of the call, the hook passed every check as a prefix too);
 //   - most widgets here have their sorting range set to Invalid, the state of a widget that is not registered in
 //     the UI hierarchy: the game's setter then stores the anchor and returns, and the drill calls the game's layout
 //     step itself. IN THE GAME a pooled card under the loaded tech screen has a VALID range (the range is not tied
@@ -36,7 +40,7 @@ using R = HumankindAssetFramework.TechCardArtRules;
 // ONLY ON MONO, the game's runtime, entered through tools/deploy-drill/MonoHost.cs: Bind names engine calls, and
 // .NET Framework refuses to compile (and so to hook) a method that does.
 //
-//   <exe> <Humankind_Data/Managed> <a scratch folder>      HAF_DRILL_STAGE = full | nofile | broken | off | twoboxes | nobox | unknown
+//   <exe> <Humankind_Data/Managed> <a scratch folder>      HAF_DRILL_STAGE = full | nofile | broken | locked | off | twoboxes | nobox | unknown
 static class TechCardArtGameDrill
 {
     const BindingFlags ALL = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
@@ -55,7 +59,23 @@ static class TechCardArtGameDrill
     static MethodInfo bindMethod, layoutMethod;
     static bool rightAnchorThrowsOnce;
 
-    static bool SkipBindBody() => false;   // the game's Bind writes live widgets; the hook's postfix still runs
+    // The stand-in for the body of the game's Bind: the card's new technology name, written inside the call.
+    static string nextName;
+    static void BindBodyStandIn(object item)
+    {
+        if (nextName == null) return;
+        var cache = F(tItem, "cache"); object boxed = cache.GetValue(item);
+        var name = F(cache.FieldType, "DefinitionName");
+        name.SetValue(boxed, Activator.CreateInstance(name.FieldType, nextName));
+        cache.SetValue(item, boxed);
+        nextName = null;
+    }
+    static IEnumerable<CodeInstruction> ReplaceBindBody(IEnumerable<CodeInstruction> original)
+    {
+        yield return new CodeInstruction(OpCodes.Ldarg_0);
+        yield return new CodeInstruction(OpCodes.Call, typeof(TechCardArtGameDrill).GetMethod(nameof(BindBodyStandIn), ALL));
+        yield return new CodeInstruction(OpCodes.Ret);
+    }
     static void PlantedSetter()
     {
         if (!rightAnchorThrowsOnce) return;
@@ -98,14 +118,16 @@ static class TechCardArtGameDrill
         return image;
     }
 
-    sealed class Card { public object Item, Root, Box, Backdrop, Front; }
+    sealed class Card { public object Item, Root, Box, Backdrop, Front, Back; public string Technology; }
 
     // The card as the game's prefab has it: 310 x 116; "Artwork", 200 x 200, hung on the card's right edge (Offset
     // -90) and bottom edge (Offset -24); and the backdrop, 450 x 450, centred by its pivot anchors in a group of
     // 306 x 112 that sits 2 inside the card. `extraBox`: a second image hung like the first (a card of another shape).
-    static Card NewCard(string technology, float rightOffset = R.PrefabRightOffset, float bottomOffset = R.PrefabBottomOffset, bool box = true, bool extraBox = false)
+    // `decoys`: two more images that are NOT the box: one hung on the right, the bottom AND the left edge, one on the
+    // right edge only. The card is made WITHOUT a name: it gets its technology when it is bound, inside Bind.
+    static Card NewCard(string technology, float rightOffset = R.PrefabRightOffset, float bottomOffset = R.PrefabBottomOffset, bool box = true, bool extraBox = false, bool decoys = false)
     {
-        var c = new Card { Item = Uninitialized(tItem) };
+        var c = new Card { Item = Uninitialized(tItem), Technology = technology };
         object card = Transform(387.98f, 568.9f, 310f, 116f, 0.5f, 0.5f, null);
         c.Root = card;
         F(tItem, "UITransform").SetValue(c.Item, card);
@@ -124,9 +146,9 @@ static class TechCardArtGameDrill
         c.Backdrop = Transform(7f, 7f, 450f, 450f, 0.5f, 0.5f, group);
         F(tTransform, "pivotXAnchor").SetValue(c.Backdrop, Pivot(true, 0.5f));
         F(tTransform, "pivotYAnchor").SetValue(c.Backdrop, Pivot(true, 0.5f));
-        var images = Array.CreateInstance(tAbstractImage, extraBox ? 3 : 2);
-        c.Front = Image(c.Box);
-        images.SetValue(c.Front, 0); images.SetValue(Image(c.Backdrop), 1);
+        var images = Array.CreateInstance(tAbstractImage, extraBox ? 3 : decoys ? 4 : 2);
+        c.Front = Image(c.Box); c.Back = Image(c.Backdrop);
+        images.SetValue(c.Front, 0); images.SetValue(c.Back, 1);
         if (extraBox)
         {
             object second = Transform(0f, 0f, 50f, 50f, 0f, 0f, card);
@@ -134,22 +156,30 @@ static class TechCardArtGameDrill
             F(tTransform, "bottomAnchor").SetValue(second, Border(true, 1f, 0f));
             images.SetValue(Image(second), 2);
         }
+        if (decoys)
+        {
+            object threeEdges = Transform(0f, 0f, 50f, 50f, 0f, 0f, card);
+            F(tTransform, "rightAnchor").SetValue(threeEdges, Border(true, 1f, 0f));
+            F(tTransform, "bottomAnchor").SetValue(threeEdges, Border(true, 1f, 0f));
+            F(tTransform, "leftAnchor").SetValue(threeEdges, Border(true, 0f, 0f));
+            object rightOnly = Transform(0f, 0f, 50f, 50f, 0f, 0f, card);
+            F(tTransform, "rightAnchor").SetValue(rightOnly, Border(true, 1f, 0f));
+            images.SetValue(Image(threeEdges), 2); images.SetValue(Image(rightOnly), 3);
+        }
         F(tItem, "artworkImages").SetValue(c.Item, images);
-        Rename(c, technology);
         return c;
     }
-    // A pooled card given another technology: the game's Bind writes this name into the card's cache.
-    static void Rename(Card c, string technology)
+    // The card bound to a technology: its own (the first bind) or another (a pooled card handed out again). The
+    // name goes into the card INSIDE the call, where the game's Bind writes it.
+    static void CallBind(Card c, string technology)
     {
-        var cache = F(tItem, "cache"); object boxed = cache.GetValue(c.Item);
-        var name = F(cache.FieldType, "DefinitionName");
-        name.SetValue(boxed, Activator.CreateInstance(name.FieldType, technology));
-        cache.SetValue(c.Item, boxed);
+        if (technology != null) c.Technology = technology;
+        nextName = c.Technology;
+        bindMethod.Invoke(c.Item, new object[] { Activator.CreateInstance(tInfo) });
     }
     static string Bind(Card c, string technology = null)
     {
-        if (technology != null) Rename(c, technology);
-        try { bindMethod.Invoke(c.Item, new object[] { Activator.CreateInstance(tInfo) }); }
+        try { CallBind(c, technology); }
         catch (TargetInvocationException ex) { var inner = ex.InnerException ?? ex; return "THREW " + inner.GetType().Name + ": " + inner.Message; }
         Layout(c.Box); Layout(c.Backdrop);
         return Show(c);
@@ -158,8 +188,7 @@ static class TechCardArtGameDrill
     // valid sorting range is laid out by the setter itself; one with an Invalid range is not moved at all).
     static string BindLive(Card c, string technology = null)
     {
-        if (technology != null) Rename(c, technology);
-        try { bindMethod.Invoke(c.Item, new object[] { Activator.CreateInstance(tInfo) }); }
+        try { CallBind(c, technology); }
         catch (TargetInvocationException ex) { var inner = ex.InnerException ?? ex; return "THREW " + inner.GetType().Name + ": " + inner.Message; }
         return Place(c.Box);
     }
@@ -269,7 +298,7 @@ static class TechCardArtGameDrill
 
         var me = typeof(TechCardArtGameDrill);
         var h = new Harmony("drill");
-        h.Patch(bindMethod, prefix: new HarmonyMethod(me.GetMethod(nameof(SkipBindBody), ALL)));
+        h.Patch(bindMethod, transpiler: new HarmonyMethod(me.GetMethod(nameof(ReplaceBindBody), ALL)));
         h.Patch(AccessTools.Property(tTransform, "RightAnchor").GetSetMethod(true), prefix: new HarmonyMethod(me.GetMethod(nameof(PlantedSetter), ALL)));
 
         Console.WriteLine("--- CONTROL: the game's own code, HAF's hook not applied ---");
@@ -287,7 +316,7 @@ static class TechCardArtGameDrill
         Check("no word in the log so far", log.Count == 0, Log());
 
         Console.WriteLine("--- the hook, applied as the plugin applies it ---");
-        if (stage == "full" || stage == "off")
+        if (stage == "full" || stage == "off" || stage == "locked")
             File.WriteAllText(listFile, "{\n    \"offsets\": [\n        {\n            \"technology\": \"Technology_A\",\n            \"x\": -40,\n            \"y\": 12\n        },\n" +
                 "        {\n            \"technology\": \"Technology_B\",\n            \"x\": 30,\n            \"y\": 0\n        },\n" +
                 "        {\n            \"technology\": \"Technology_D\",\n            \"x\": 4000,\n            \"y\": -4000\n        },\n        {\n            \"x\": 5,\n            \"y\": 5\n        }\n    ]\n}");
@@ -313,6 +342,19 @@ static class TechCardArtGameDrill
             long least = BytesOver2000Binds(bare);
             Check("    2,000 calls of the game's Bind, hooked, on a card that has no images at all: nothing read, nothing allocated, nothing logged",
                   least == 0 && log.Count == (stage == "nofile" ? 0 : 1), least + " bytes over 2,000 binds | " + Log());
+            return Verdict();
+        }
+
+        if (stage == "locked")
+        {
+            // the list file held by another program at the moment the game binds its first card
+            var card = NewCard("Technology_A");
+            string bound;
+            using (new FileStream(listFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) bound = Bind(card);
+            Check("a list file another program holds at the first bind: the game's Bind does not see the failure, the image stays where the game has it", bound == Unmoved && TechCardArt.Remembered == 0, bound);
+            Check("    said once, as an error that names the file, the cause, and that it is read once per launch",
+                  log.Count == 1 && log[0].StartsWith("Error: [TechArt] " + R.FileName + " could not be read (it is read once per launch") && log[0].Contains("IOException"), Log());
+            Check("    the file free again, the next bind: still the game's place and no second line (read once per launch)", Bind(card) == Unmoved && log.Count == 1, Show(card) + " | " + Log());
             return Verdict();
         }
 
@@ -376,6 +418,18 @@ static class TechCardArtGameDrill
         var c = NewCard("Technology_C");
         Check("C is not in the list: where the game has it, and nothing remembered for it", Bind(c) == Unmoved && !TechCardArt.Remembers(c.Box), Show(c));
         Check("    three boxes are remembered as moved", TechCardArt.Remembered == 3 && TechCardArt.Remembers(a.Box) && TechCardArt.Remembers(b.Box) && TechCardArt.Remembers(d.Box), TechCardArt.Remembered + " remembered");
+
+        // ---- which image is the box: hung on the right and the bottom edge AND ON NOTHING ELSE ----
+        var decoy = NewCard("Technology_A", decoys: true);
+        int beforeDecoy = log.Count;
+        Check("a card with two more images that are not the box (one hung on right, bottom AND left; one on the right only): the one box is found and moved, nothing said",
+              Bind(decoy) == MovedA && log.Count == beforeDecoy, Show(decoy) + " | " + Log());
+        var backLate = NewCard("Technology_A");
+        F(tImage, "UITransform").SetValue(backLate.Back, null);
+        TechCardArt.ComponentOf = (image, type) => null;
+        Check("the BACKDROP without a transform, the box with one: the box is found and moved all the same, nothing said",
+              Bind(backLate) == MovedA && log.Count == beforeDecoy, Show(backLate) + " | " + Log());
+        TechCardArt.ComponentOf = (image, type) => throw new InvalidOperationException("the drill's widgets have no native half: Unity was asked for a component");
 
         // ---- the cards are pooled: one card, one technology after another ----
         Check("the card of A given to B (a pooled card): B's place, from the game's own anchors and not on top of A's", Bind(a, "Technology_B") == MovedB, Show(a));
@@ -448,10 +502,17 @@ static class TechCardArtGameDrill
               failed == Unmoved && !rightAnchorThrowsOnce, failed);
         Check("    and the failure is in the log, as a warning, by its cause",
               log.Count == before3 + 1 && log[before3].StartsWith("Warning: [TechArt] moving the image of a tech screen card failed") && log[before3].Contains("planted: the anchor could not be written"), Log());
+        Check("    the cause itself is what is named, not the reflection call's wrapper around it",
+              log[before3].Contains("(first occurrence of this failure): System.InvalidOperationException: planted") && !log[before3].Split('\n')[0].Contains("TargetInvocationException"), log[before3].Split('\n')[0]);
         Check("    the next bind of that card moves it", Bind(failing) == MovedA && log.Count == before3 + 1, Show(failing));
         rightAnchorThrowsOnce = true;
         Bind(NewCard("Technology_A"));
         Check("    the same failure a second time: no second line in the log", !rightAnchorThrowsOnce && log.Count == before3 + 1, Log());
+        var failTip = NewCard("Technology_G");
+        rightAnchorThrowsOnce = true;
+        string failedTip = Bind(failTip);
+        Check("    the same failure on a card whose tooltips would go to the card (G = -300): the image is not moved and the tooltips stay at the box (the anchors are written first)",
+              failedTip == Unmoved && Tip(failTip) == "box" && !rightAnchorThrowsOnce, failedTip + " tip " + Tip(failTip));
 
         // ---- the switch: [Technologies] TechCardImageOffsets ----
         // BepInEx's ConfigFile opens its own core file when the class is first touched: point that at the scratch folder
@@ -470,12 +531,12 @@ static class TechCardArtGameDrill
         Plugin.TechCardImageOffsets.Value = true;
         Check("TechCardImageOffsets = true again, bound: moved", Bind(b) == MovedB, Show(b));
 
-        // ---- what binding a whole tech screen costs (the ENC tree has 215 cards) ----
+        // ---- what binding a whole tech screen costs (215 cards: about the size of the ENC tree, 216 to 229 technologies in 2026) ----
         {
             var deck = new List<Card>();
             for (int i = 0; i < 215; i++) deck.Add(NewCard(i % 4 == 0 ? "Technology_A" : i % 4 == 1 ? "Technology_B" : i % 4 == 2 ? "Technology_D" : "Technology_C"));
             var args = new object[] { Activator.CreateInstance(tInfo) };
-            foreach (var card in deck) bindMethod.Invoke(card.Item, args);   // the first bind of each: its anchors are read and written
+            foreach (var card in deck) CallBind(card, null);   // the first bind of each: it gets its name, its anchors are read and written
             var watch = System.Diagnostics.Stopwatch.StartNew();
             for (int round = 0; round < 20; round++) foreach (var card in deck) bindMethod.Invoke(card.Item, args);
             watch.Stop();

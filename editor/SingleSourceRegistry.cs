@@ -153,8 +153,13 @@ public class SingleSourceRegistry<TFile> where TFile : class, new()
             if (!File.Exists(SourcePath))
             {
                 // Don't declare the registry dead on ONE glance: an external editor's save-by-rename leaves a
-                // milliseconds-wide window where the file doesn't exist. Re-check briefly.
-                System.Threading.Thread.Sleep(250);
+                // milliseconds-wide window where the file doesn't exist. Re-check briefly. Only where something
+                // says there WAS a file: Unity's .meta, or a deployed copy. With neither there has never been a
+                // registry here, and the wait was paid on every load of a project that simply has none (measured
+                // on the ENC data, 2026-12-20: 282 ms of a Tech Tree reload of 637). What a missing source means
+                // is still judged below, by the same rule as before.
+                if (File.Exists(SourcePath + ".meta") || File.Exists(ArtifactPath))
+                    System.Threading.Thread.Sleep(250);
                 if (!File.Exists(SourcePath))
                 {
                     LastLoadCorrupt = false; corruptLogged = false;

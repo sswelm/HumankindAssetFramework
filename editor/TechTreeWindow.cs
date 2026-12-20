@@ -180,6 +180,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
     [NonSerialized] Dictionary<string, ArtRules.Offset> _artOffsets = new Dictionary<string, ArtRules.Offset>(StringComparer.Ordinal);
     [NonSerialized] RegistryLoadVerdict _artVerdict = new RegistryLoadVerdict();
     bool ArtUnreadable => _artVerdict != null && _artVerdict.Failed;   // the list could not be read: no saved offset is shown, none can be set
+    [NonSerialized] bool _artReadBefore;   // _artOffsets is what an earlier read of THIS window found (a later read can be compared with it)
 
     // mod path (editable, persisted)
     string _modPath = TechTreeData.DefaultModPath;
@@ -448,9 +449,12 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
             }
     }
 
-    // Read HAF's card image list. A staged offset that the list now already holds is no longer a change.
+    // Read HAF's card image list. A staged offset that the list now already holds is no longer a change. One that the
+    // list changed UNDER (git, a hand edit, another project's deploy adopted) is kept, and said: Save writes the
+    // staged pair over whatever the list holds by then (the review of PR #396 on the real data: it went unsaid).
     void LoadArtOffsets()
     {
+        var held = _artReadBefore && !ArtUnreadable ? _artOffsets : null;   // what this window believed the list held
         try
         {
             _artOffsets = TechCardArtRegistry.Load();
@@ -469,8 +473,27 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         {
             _artOffsets.TryGetValue(kv.Key, out var saved);
             if (kv.Value.ArtX == saved.X && kv.Value.ArtY == saved.Y) { kv.Value.ArtX = null; kv.Value.ArtY = null; }
+            else if (kv.Value.ArtX.HasValue && held != null)
+            {
+                held.TryGetValue(kv.Key, out var was);
+                if (was.X != saved.X || was.Y != saved.Y)
+                    Debug.LogWarning(ArtChangedUnderNote(kv.Key, was.X, was.Y, saved.X, saved.Y, kv.Value.ArtX.Value, kv.Value.ArtY ?? 0));
+            }
             if (kv.Value.IsEmpty) _pending.Remove(kv.Key);
         }
+        _artReadBefore = true;
+    }
+
+    internal static string ArtChangedUnderNote(string technology, int wasX, int wasY, int nowX, int nowY, int stagedX, int stagedY) =>
+        $"[TechTree] the card image list now holds {nowX}, {nowY} for '{technology}' (it held {wasX}, {wasY} when this window last read it). The offset staged here, {stagedX}, {stagedY}, " +
+        "is kept, and the next Save writes it over the list's. To take the list's instead, type its numbers into the Offset row.";
+
+    // A list that could not be READ (another program had the file) is looked at again when the window gets the focus:
+    // the banner's own words are that it comes back by itself. The other failed states wait for Reload: asking again
+    // costs a quarter of a second each time while a file is missing.
+    void OnFocus()
+    {
+        if (_artVerdict != null && _artVerdict.Locked) { LoadArtOffsets(); Repaint(); }
     }
 
     // ── Effective (pending-over-base) accessors ───────────────────────────────
@@ -1337,6 +1360,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         _sideScroll = EditorGUILayout.BeginScrollView(_sideScroll, false, false, GUIStyle.none, GUI.skin.verticalScrollbar, GUIStyle.none);
         EditorGUILayout.BeginVertical(GUILayout.Width(SideContentWidth(side.width)));
 
+        DrawArtListState();
         if (_selected == null)
             EditorGUILayout.LabelField("Click a node to inspect.", EditorStyles.wordWrappedMiniLabel);
         else
@@ -1641,39 +1665,69 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
     internal static readonly GUIContent ArtOffsetLabel = new GUIContent("Offset",
         "Moves the image on this technology's card: X to the right, Y down (negative = left, up), in the game's own units. A card is " + ArtRules.CardWidth + " x " + ArtRules.CardHeight +
         " of them and the image's box " + ArtRules.BoxSide + " x " + ArtRules.BoxSide + ", so the same numbers are the same part of a card at every zoom here and at every screen resolution in the game. " +
-        "Type a number, drag the X / Y label, or hold Shift and drag the card on the canvas. At most " + ArtRules.Limit + " either way.\n" +
+        "Type a number, drag the X / Y label, or hold Shift and then drag the card on the canvas (Shift before the mouse button; not while zoomed out so far that a row of the tree is under two pixels). " +
+        "Where a card's image lies over another card, a Shift + drag there moves that image. At most " + ArtRules.Limit + " either way.\n" +
         "Only the image that stands out of the card moves; the faint copy inside the card stays. The card's tooltip opens beside the image in the game, so it moves along; from X = " + (int)(ArtRules.CardWidth - ArtRules.BoxLeft - ArtRules.BoxSide - 1) + " to the left, where the image no longer reaches past the card, it opens beside the card. " +
         "Save writes it to HAF's card image list (" + TechCardArtRegistry.ArtifactName +
         "), which HAF's plugin applies in the game: relaunch the game to see it. Without the plugin, or with [Technologies] TechCardImageOffsets = false, the game shows every image at its own place.");
+
+    // For the drill, which types into the row's real fields and presses its button (the review of PR #396: the
+    // offsets were set by a call, so the row itself could be taken out and every check passed).
+    internal const string ArtXControl = "TechTree.OffsetX", ArtYControl = "TechTree.OffsetY";
+    /// <summary>Where the last repaint drew the row's 0 button, in the window's own coordinates.</summary>
+    internal Rect ArtZeroRect;
+    /// <summary>Whether the last repaint drew the row's fields live (false: greyed out).</summary>
+    internal bool ArtRowLive;
 
     void DrawArtOffset(TechTreeData.Node n)
     {
         var art = EffArt(n);
         using (new EditorGUI.DisabledScope(ArtUnreadable))
         {
+            if (Event.current.type == EventType.Repaint) ArtRowLive = GUI.enabled;
             float labelWidth = EditorGUIUtility.labelWidth;
             EditorGUILayout.BeginHorizontal();
             GUILayout.Label(ArtOffsetLabel, GUILayout.Width(54));
             EditorGUIUtility.labelWidth = 14;
+            GUI.SetNextControlName(ArtXControl);
             int x = EditorGUILayout.IntField("X", art.x);
+            GUI.SetNextControlName(ArtYControl);
             int y = EditorGUILayout.IntField("Y", art.y);
             EditorGUIUtility.labelWidth = labelWidth;
             using (new EditorGUI.DisabledScope(art == Vector2Int.zero))
                 if (GUILayout.Button(new GUIContent("0", "Back to where the game has the image: no offset."), EditorStyles.miniButton, GUILayout.Width(22)))
                 { x = 0; y = 0; GUIUtility.keyboardControl = 0; }
+            if (Event.current.type == EventType.Repaint)
+            {
+                Rect drawn = GUILayoutUtility.GetLastRect();
+                ArtZeroRect = new Rect(GUIUtility.GUIToScreenPoint(drawn.position) - position.position, drawn.size);
+            }
             EditorGUILayout.EndHorizontal();
             if (x != art.x || y != art.y) SetArtOffset(n, x, y);
         }
         string note = ArtOffsetNote(EffArt(n).x, ArtUnreadable);
         if (note != "") EditorGUILayout.LabelField(note, EditorStyles.wordWrappedMiniLabel);
-        // The list's states and the ways out of them (a broken or missing file, a deploy that is behind): this
-        // window is the only one that edits the list, so the banner is here. With Edit off it is drawn too, greyed
-        // out like the rest of the strip: the note above points at it.
-        if (_artVerdict != null)
-        {
-            string done = RegistryBanner.Draw(_artVerdict, "card image", TechCardArtRegistry.BannerActions, narrow: true);
-            if (done != null) { Debug.Log("[TechTree] the card image list: " + done); Reload(keepView: true); GUIUtility.ExitGUI(); }
-        }
+    }
+
+    internal static int ArtListStateDraws;   // counted so that a drill, which draws the window itself, can see the state was drawn
+    internal const string ArtListUnreadableLine =
+        "Card image offsets: the list cannot be used as it is. The saved offsets are NOT drawn (every image stands where the game has it) and none can be set until this is resolved. " +
+        "Reload, top left, reads the list again.";
+
+    /// <summary>
+    /// The state of HAF's card image list and the ways out of it (a broken or missing file, a deploy that is behind),
+    /// at the top of the side strip: this window is the only one that edits the list. Drawn whatever is selected, and
+    /// with Edit off too, its buttons live: with a broken list every saved offset is drawn as none, and under a
+    /// selected card's Offset row alone nobody would see why (the review of PR #396).
+    /// </summary>
+    void DrawArtListState()
+    {
+        if (_artVerdict == null || !(_artVerdict.Failed || _artVerdict.Stale || _artVerdict.DeployHandEdited)) return;
+        if (Event.current.type == EventType.Repaint) ArtListStateDraws++;
+        if (ArtUnreadable) EditorGUILayout.LabelField(ArtListUnreadableLine, EditorStyles.wordWrappedMiniLabel);
+        string done = RegistryBanner.Draw(_artVerdict, "card image", TechCardArtRegistry.BannerActions, narrow: true);
+        if (done != null) { Debug.Log("[TechTree] the card image list: " + done); Reload(keepView: true); GUIUtility.ExitGUI(); }
+        EditorGUILayout.Space();
     }
 
     /// <summary>
@@ -1683,7 +1737,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
     /// </summary>
     internal static string ArtOffsetNote(int x, bool unreadable)
     {
-        if (unreadable) return "The card image list cannot be used as it is (see below): the saved offsets are not shown and none can be set. An offset staged before is kept.";
+        if (unreadable) return "The card image list cannot be used as it is (see the top of this strip): the saved offsets are not shown and none can be set. An offset staged before is kept.";
         float cut = ArtRules.CutAtScreenEdge(x);
         if (cut <= 0f) return "";
         string why = $"the game hides a whole card once it is {ArtRules.CullMargin:0} units outside the screen. An X from {ArtRules.UncutMinX} to {ArtRules.UncutMaxX} is free of that.";
@@ -2110,6 +2164,16 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
     void CommitChanges()
     {
         if (_pending.Count == 0) return;
+        // With an offset to write, the list is read again FIRST, before anything of this Save touches the project:
+        // a file another program held a moment ago is readable by now (the verdict of the last read stuck, and Save
+        // said "cannot be used" about a list with nothing wrong in it), and a source that went missing is found
+        // missing while Unity's .meta still says it existed (the AssetDatabase.Refresh below drops that .meta, and
+        // the write after it would then start a new list from the deployed copy). The review of PR #396.
+        if (_pending.Values.Any(p => p.ArtX.HasValue || p.ArtY.HasValue))
+        {
+            LoadArtOffsets();
+            if (_pending.Count == 0) { Repaint(); return; }   // the list held every staged offset already
+        }
         GUIUtility.keyboardControl = 0;
         _shiftNote = "";   // "Staged: Save writes it" is over
         // Each PART leaves the overlay when it is written, and only then: a skipped part stays staged, a written one

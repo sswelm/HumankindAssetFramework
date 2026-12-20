@@ -22,9 +22,11 @@
 // left half of the screen (TechnologyItem.rightTooltipAnchor; editor/TechCardArtRules.cs has the detail), so they
 // move with the image, as the game has it: beside the image. Where the moved box no longer reaches past the card's
 // right edge (X below -90) the tooltip would open on the card itself; there the card's own transform is written
-// into rightTooltipAnchor instead, and the box is written back when the image is. The game reads that field each
-// time the card comes into view (TechnologyScreen.RefreshTechnologyItemsVisibility -> SetTooltipsOnLeft). A card
-// whose rightTooltipAnchor is not the box (another game version) has its tooltips left alone.
+// into rightTooltipAnchor instead, and the box is written back when the image is. The game hands that field to
+// the tooltips in SetTooltipsOnLeft: once inside Bind, BEFORE this postfix, and again for every card in view whenever
+// the range of cards in view changes (TechnologyScreen.RefreshTechnologyItemsVisibility; the range is reset each time
+// the screen is hidden, so each showing of the screen does it). Read from the game's code, not run. A card whose
+// rightTooltipAnchor is not the box (another game version) has its tooltips left alone.
 //
 // Presentation only, MAIN thread, nothing saved, no baked asset: switch [Technologies] TechCardImageOffsets off,
 // empty the list or remove the plugin, and every image is where the game has it the next time its card is bound
@@ -71,8 +73,9 @@ namespace HumankindAssetFramework
             return found;
         }
 
-        // A number of the file as a whole number of units: an absent one is 0, a fraction is rounded, anything else
-        // (a text, a list) is not a number.
+        // A number of the file as a whole number of units: an absent one is 0, a fraction loses what is behind the
+        // point (as the editor's reader takes it: the window and the game must show the same place for the same
+        // file), anything else (a text, a list) is not a number. The editor only ever writes whole numbers.
         static bool Whole(JToken token, out int value)
         {
             value = 0;
@@ -80,7 +83,7 @@ namespace HumankindAssetFramework
             if (token.Type != JTokenType.Integer && token.Type != JTokenType.Float) return false;
             double number = (double)token;
             if (double.IsNaN(number) || double.IsInfinity(number)) return false;
-            value = (int)Math.Round(Math.Max(-TechCardArtRules.Limit, Math.Min(TechCardArtRules.Limit, number)), MidpointRounding.AwayFromZero);
+            value = (int)Math.Max(-TechCardArtRules.Limit, Math.Min(TechCardArtRules.Limit, number));
             return true;
         }
 
@@ -114,7 +117,7 @@ namespace HumankindAssetFramework
                 if (parsed.Count > 0)
                     Plugin.Log.LogInfo($"[TechArt] {parsed.Count} technolog{(parsed.Count == 1 ? "y has" : "ies have")} the image of {(parsed.Count == 1 ? "its" : "their")} tech screen card moved ({TechCardArtRules.FileName})");
             }
-            catch (Exception ex) { Plugin.Log.LogError($"[TechArt] {TechCardArtRules.FileName} could not be read: " + ex); }
+            catch (Exception ex) { Plugin.Log.LogError($"[TechArt] {TechCardArtRules.FileName} could not be read (it is read once per launch: every image stays where the game has it until the game is started again): " + ex); }
         }
 
         // ---- the game's members, resolved once; a missing one throws with its name ----

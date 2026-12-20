@@ -193,14 +193,70 @@ namespace HumankindAssetFramework.Tests
         }
 
         [Fact]
-        public void ParseOffsets_a_missing_number_is_zero_a_fraction_is_rounded_and_a_far_one_is_limited()
+        public void ParseOffsets_a_missing_number_is_zero_a_fraction_is_cut_off_and_a_far_one_is_limited()
         {
             var offsets = TechCardArt.ParseOffsets(
                 "{\"offsets\":[{\"technology\":\"A\",\"x\":7}, {\"technology\":\"B\",\"y\":-7,\"x\":null}, {\"technology\":\"C\",\"x\":2.5,\"y\":-2.5}, " +
-                "{\"technology\":\"D\",\"x\":4000,\"y\":-1e9}, {\"technology\":\"E\",\"x\":0.4,\"y\":3}]}", out string problem, out int skipped);
+                "{\"technology\":\"D\",\"x\":4000,\"y\":-1e9}, {\"technology\":\"E\",\"x\":0.9,\"y\":3}, {\"technology\":\"F\",\"x\":10.7,\"y\":-10.7}]}", out string problem, out int skipped);
             Assert.Equal("", problem);
             Assert.Equal(0, skipped);
-            Assert.Equal("A 7 0 | B 0 -7 | C 3 -3 | D 400 -400 | E 0 3", Show(offsets));
+            // what is behind the point goes, towards zero: the editor's reader does the same (held by the window drill)
+            Assert.Equal("A 7 0 | B 0 -7 | C 2 -2 | D 400 -400 | E 0 3 | F 10 -10", Show(offsets));
+        }
+
+        // Found by the review's planted defects: each of these wrong versions passed every test.
+        [Fact]
+        public void ParseOffsets_a_number_far_beyond_a_whole_number_is_limited_before_it_is_made_one()
+        {
+            // 1e300 does not fit a whole number: cast first and limited after, it is whatever the cast leaves
+            var offsets = TechCardArt.ParseOffsets("{\"offsets\":[{\"technology\":\"A\",\"x\":1e300,\"y\":-1e300}]}", out string problem, out int skipped);
+            Assert.Equal("", problem);
+            Assert.Equal(0, skipped);
+            Assert.Equal("A 400 -400", Show(offsets));
+        }
+
+        [Fact]
+        public void ParseOffsets_not_a_number_and_infinity_are_not_offsets()
+        {
+            var offsets = TechCardArt.ParseOffsets(
+                "{\"offsets\":[{\"technology\":\"A\",\"x\":NaN,\"y\":1}, {\"technology\":\"B\",\"x\":1,\"y\":Infinity}, {\"technology\":\"C\",\"x\":-Infinity,\"y\":1}, {\"technology\":\"D\",\"x\":1,\"y\":1}]}",
+                out string problem, out int skipped);
+            Assert.Equal("", problem);
+            Assert.Equal(3, skipped);
+            Assert.Equal("D 1 1", Show(offsets));
+        }
+
+        [Fact]
+        public void ParseOffsets_names_that_differ_in_case_are_two_technologies()
+        {
+            var offsets = TechCardArt.ParseOffsets("{\"offsets\":[{\"technology\":\"Technology_a\",\"x\":1,\"y\":1}, {\"technology\":\"Technology_A\",\"x\":2,\"y\":2}]}", out _, out _);
+            Assert.Equal("Technology_A 2 2 | Technology_a 1 1", Show(offsets));
+            Assert.False(offsets.ContainsKey("TECHNOLOGY_A"));
+        }
+
+        // The names the editor writes, the plugin reads, six pages of the docs name and every deployed copy carries.
+        [Fact]
+        public void The_files_name_and_its_lists_key_are_what_the_docs_and_the_deployed_copies_say()
+        {
+            Assert.Equal("haf_tech_card_art.json", R.FileName);
+            Assert.Equal("offsets", R.ArrayKey);
+        }
+
+        // "On by default" is in the docs and in the config text; the section and the key are what a user types.
+        [Fact]
+        public void The_switch_is_Technologies_TechCardImageOffsets_and_on_by_default()
+        {
+            string plugin = System.IO.File.ReadAllText(RepoFile("Plugin.cs"));
+            Assert.Contains("TechCardImageOffsets = Config.Bind(\"Technologies\", \"TechCardImageOffsets\", true,", plugin);
+            Assert.True(TechCardArt.On);   // not bound (no game): the hook treats the switch as on
+        }
+
+        static string RepoFile(string rel)
+        {
+            var dir = new System.IO.DirectoryInfo(AppContext.BaseDirectory);
+            while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "HumankindAssetFramework.csproj"))) dir = dir.Parent;
+            Assert.True(dir != null, "the repository root (HumankindAssetFramework.csproj) was not found above " + AppContext.BaseDirectory);
+            return System.IO.Path.Combine(dir.FullName, rel);
         }
 
         [Fact]

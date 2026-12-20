@@ -6,11 +6,12 @@
 # as the plugin applies it: a listed technology's image is moved through the game's own anchor setters and the
 # game's own layout puts it where the Tech Tree window draws it (editor/TechCardArtRules.cs), a pooled card given
 # another technology goes to that one's place or back where the game has it, a failure leaves the card as it was,
-# and the switch turns it off. Six more runs, each in a process of its own: no list file, a list file that is cut
-# off, the switch off from the start, a card with two such images, a card with none, and a card class the hook does
-# not know. In each of those every image must stay where the game has it, said once where something is wrong and not
+# and the switch turns it off. Seven more runs, each in a process of its own: no list file, a list file that is cut
+# off, a list file another program holds, the switch off from the start, a card with two such images, a card with
+# none, and a card class the hook does not know. In each of those every image must stay where the game has it, said once where something is wrong and not
 # at all where nothing is.
-# What is not the game's code: the body of Bind (skipped; the hook is its postfix), most widgets' sorting range (set
+# What is not the game's code: the body of Bind (a stand-in that writes the card's new technology name where the
+# real body does; the hook is its postfix), most widgets' sorting range (set
 # to Invalid, the state of a widget outside the hierarchy: the game's setter then stores the anchor and the drill
 # calls the game's layout step itself; one block gives a box a valid range, as in the game, and there the setter
 # alone moves it) and Unity's GetComponent (a seam). What it cannot show: the image and the card's tooltip on screen.
@@ -26,9 +27,10 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." && ROOT="$(pwd)" || exit 2
 # the drill's checks per run: a run that stops early, or a part that goes missing, is not a PASS
-EXPECT_FULL=47
+EXPECT_FULL=51
 EXPECT_NOFILE=10
 EXPECT_BROKEN=10
+EXPECT_LOCKED=10
 EXPECT_OFF=11
 EXPECT_TWOBOXES=10
 EXPECT_NOBOX=10
@@ -75,7 +77,10 @@ judge() {   # judge <label> <stage> <expected checks> <rc> <output>: the runtime
   [ "$rc" -eq 0 ] || { echo "FAIL — tech card image drill, $label exited $rc after DRILL PASS"; exit 1; }
   counted=$(printf '%s\n' "$output" | sed -n 's/^\([0-9][0-9]*\) checks, 0 failed$/\1/p' | tail -1)
   [ "$counted" = "$expect" ] || { echo "FAIL — tech card image drill, $label ran ${counted:-no} checks, $expect expected (a check was added or lost: the EXPECT values in tools/tech_card_art_game_drill.sh follow the drill)"; exit 1; }
+  RUNS=$((RUNS + 1)); TOTAL=$((TOTAL + counted)); COUNTS="${COUNTS:+$COUNTS + }$counted"
 }
+RUNS=0; TOTAL=0; COUNTS=""
+EXPECT_RUNS=8   # a run that is taken out of the list below is not a PASS either (the final line printed the EXPECT values, whatever had run)
 
 run() {   # run <label> <stage> <expected checks>. The stage is this script's to set, never the shell's.
   local out rc
@@ -85,8 +90,10 @@ run() {   # run <label> <stage> <expected checks>. The stage is this script's to
 run "the hook" full "$EXPECT_FULL"
 run "no list file" nofile "$EXPECT_NOFILE"
 run "a list file that is cut off" broken "$EXPECT_BROKEN"
+run "a list file another program holds" locked "$EXPECT_LOCKED"
 run "the switch off from the start" off "$EXPECT_OFF"
 run "a card with two such images" twoboxes "$EXPECT_TWOBOXES"
 run "a card with no such image" nobox "$EXPECT_NOBOX"
 run "a card class of another shape" unknown "$EXPECT_UNKNOWN"
-echo "PASS — tech card image hook against the game assemblies on Unity's 64-bit Mono, $EXPECT_FULL + $EXPECT_NOFILE + $EXPECT_BROKEN + $EXPECT_OFF + $EXPECT_TWOBOXES + $EXPECT_NOBOX + $EXPECT_UNKNOWN checks"
+[ "$RUNS" -eq "$EXPECT_RUNS" ] || { echo "FAIL — tech card image drill: $RUNS runs, $EXPECT_RUNS expected (a run was taken out of this script)"; exit 1; }
+echo "PASS — tech card image hook against the game assemblies on Unity's 64-bit Mono, $COUNTS = $TOTAL checks in $RUNS runs"

@@ -13,7 +13,7 @@
 //   stale deploy      -> Deploy the source (the game still reads an older copy)
 // Returns the status line of an action it ran (the window reloads and shows it), else null.
 // `narrow` (the Tech Tree window's side strip, 2026-12-20): the buttons one under the other and as wide as the room
-// there is. Side by side at their fixed widths they need 400 px, and a strip of 270 cut the third one off.
+// there is. Side by side at their fixed widths they need 400 px, and the strip, 272 wide inside, cut the third one off.
 using System;
 using UnityEditor;
 using UnityEngine;
@@ -30,6 +30,12 @@ public static class RegistryBanner
     // The buttons of one state: side by side at fixed widths, or (narrow) stacked at the room's width.
     static IDisposable Buttons(bool narrow) => narrow ? (IDisposable)new EditorGUILayout.VerticalScope() : new EditorGUILayout.HorizontalScope();
     static GUILayoutOption Wide(bool narrow, float width) => narrow ? GUILayout.ExpandWidth(true) : GUILayout.Width(width);
+    /// <summary>
+    /// The room the last repaint gave a state's group of buttons (for a drill: side by side they are 400 wide and
+    /// one row high, stacked they are as wide as the strip and three rows high).
+    /// </summary>
+    internal static Rect LastButtons;
+    static void NoteButtons() { if (Event.current.type == EventType.Repaint) LastButtons = GUILayoutUtility.GetLastRect(); }
 
     public static string Draw(RegistryLoadVerdict v, string label, Actions a, bool narrow = false)
     {
@@ -54,6 +60,7 @@ public static class RegistryBanner
                 if (GUILayout.Button(new GUIContent("Open broken file", "Reveal the source in Explorer to fix the reported line by hand — then Refresh."), Wide(narrow, 120)))
                     EditorUtility.RevealInFinder(a.SourcePath);
             }
+            NoteButtons();
             return null;
         }
         if (v.NoCopy)

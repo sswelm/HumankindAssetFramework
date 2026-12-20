@@ -9,6 +9,7 @@
 #                                                                    moved, the Offset row) and <prefix>-broken.png (the
 #                                                                    card image list's banner in the side strip)
 set -uo pipefail
+EXPECT=348   # the drill's checks: see the count at the end of this script
 PICTURE=""
 [ "${1:-}" = "--picture" ] && { PICTURE="$(cygpath -m "$(cd "$(dirname "$2")" && pwd)/$(basename "$2")")" || exit 2; }
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -19,6 +20,7 @@ TASK_TEMP_ROOT="$(cd "${TMPDIR:-/tmp}" && pwd -P)" || exit 2
 TMPD="$(mktemp -d "$TASK_TEMP_ROOT/haf-tech-all.XXXXXXXXXX")" || exit 2
 cleanup() {
   local result=$?
+  winlock_free
   if [ "$result" -ne 0 ]; then echo "EVIDENCE retained $TMPD"; return 0; fi
   [ -d "$TMPD" ] || return 0
   local resolved="$(cd "$TMPD" && pwd -P)"
@@ -30,6 +32,7 @@ cleanup() {
     *) echo "FAIL — refusing cleanup outside the runner temp root: $resolved"; return 1;;
   esac
 }
+. "$ROOT/tools/unity_window_lock.sh"
 trap cleanup EXIT
 echo "EVIDENCE $TMPD"
 dotnet build "$ROOT/HumankindAssetFramework.csproj" -c Release --nologo -v q -p:WarningLevel=0 > "$TMPD/build.log" 2>&1
@@ -51,13 +54,18 @@ rc=$?; [ "$rc" -eq 0 ] || { cat "$TMPD/compile.log"; echo 'FAIL — the window h
 # bounded wait that terminates only this runner's process if initialization prevents the drill from starting.
 # The drill SHOWS the two windows, and Unity keeps a floating window's place in preferences every project on the
 # machine shares (the user's own Tech Tree window among them): the drill puts back what it found (in Finish), and
-# this launcher keeps a second copy, because a timeout or a crash can interrupt that. Unity also puts the temporary
-# project at the head of the recent projects (the Hub's list): it is taken out again afterwards. Both as
-# tools/vehiclelab_verify_place_unity_drill.sh does it (2026-12-20; until then every run of this drill left its
-# window places and one more temporary project behind).
+# this launcher keeps a second copy, because a timeout or a crash can interrupt that (written back byte for byte:
+# see Restore-WindowPreferences). Unity also puts the temporary project at the head of the recent projects (the
+# Hub's list): it is taken out again afterwards. Both as tools/vehiclelab_verify_place_unity_drill.sh does it
+# (2026-12-20; until then every run of this drill left its window places and one more temporary project behind).
+# What this does NOT cover: a window the user moves in their own editor while the drill runs is put back to where
+# it was when the drill started.
+# One Unity window drill at a time: see tools/unity_window_lock.sh.
+winlock_take || exit 1
 HAF_TA_EDITOR="$(cygpath -m "$EDITOR")" HAF_TA_PROJECT="$WTMP/project" HAF_TA_OUTPUT="$WTMP/result.txt" HAF_TA_CONFIG="$WTMP/config" HAF_TA_LOG="$WTMP/unity.log" HAF_TA_PICTURE="$PICTURE" powershell -NoProfile -Command '
   $ErrorActionPreference = "Stop"
   $key = "HKCU:\Software\Unity Technologies\Unity Editor 5.x"
+  Add-Type -TypeDefinition "using System; using System.Runtime.InteropServices; public static class HafRegistry { [DllImport(""advapi32.dll"", CharSet = CharSet.Unicode)] static extern int RegOpenKeyEx(UIntPtr hKey, string subKey, int options, int sam, out IntPtr result); [DllImport(""advapi32.dll"", CharSet = CharSet.Unicode)] static extern int RegSetValueEx(IntPtr hKey, string name, int reserved, int type, byte[] data, int size); [DllImport(""advapi32.dll"")] static extern int RegCloseKey(IntPtr hKey); public static int Set(string subKey, string name, int type, byte[] data) { IntPtr h; int rc = RegOpenKeyEx(new UIntPtr(0x80000001u), subKey, 0, 0x0002, out h); if (rc != 0) return rc; try { return RegSetValueEx(h, name, 0, type, data, data.Length); } finally { RegCloseKey(h); } } }"
   # Unity normally restores these window preferences before exiting. Keep a second copy in the
   # launcher because a timeout or crash can interrupt that cleanup.
   function Read-WindowPreferences {
@@ -83,7 +91,16 @@ HAF_TA_EDITOR="$(cygpath -m "$EDITOR")" HAF_TA_PROJECT="$WTMP/project" HAF_TA_OU
       $current = $after[$name]
       if ($null -eq $current -or $saved.Kind -ne $current.Kind -or
           ![Collections.StructuralComparisons]::StructuralEqualityComparer.Equals($saved.Value, $current.Value)) {
-        New-ItemProperty -LiteralPath $key -Name $name -Value $saved.Value -PropertyType $saved.Kind -Force | Out-Null
+        if ($saved.Kind -eq "DWord") {
+          # Unity keeps a float preference as 8 bytes of type REG_DWORD. .NET reads that as a long, and
+          # New-ItemProperty cannot write it back ("Cannot convert value ... to type System.UInt32": this restore
+          # threw exactly when it was needed; the review of PR #396). The bytes go back as they were.
+          $bytes = if ($saved.Value -is [long]) { [BitConverter]::GetBytes([long]$saved.Value) } else { [BitConverter]::GetBytes([int]$saved.Value) }
+          $code = [HafRegistry]::Set("Software\Unity Technologies\Unity Editor 5.x", $name, 4, $bytes)
+          if ($code -ne 0) { throw ("The window preference " + $name + " could not be put back (error " + $code + ").") }
+        } else {
+          New-ItemProperty -LiteralPath $key -Name $name -Value $saved.Value -PropertyType $saved.Kind -Force | Out-Null
+        }
       }
     }
   }
@@ -151,4 +168,8 @@ rc=$?
 [ -f "$TMPD/result.txt" ] || { tail -40 "$TMPD/unity.log"; echo 'FAIL — the window harness did not run'; exit 1; }
 cat "$TMPD/result.txt"
 [ "$rc" -eq 0 ] && grep -q '^TOTAL failed 0' "$TMPD/result.txt" || { echo "FAIL — Tech Requires All window (rc=$rc)"; exit 1; }
-echo 'PASS — Tech Requires All window under Unity'
+# The drill's own checks, counted in its result file (this script's last line is not one of them): a step that stops
+# early or goes missing is not a PASS. The number follows the drill.
+counted=$(grep -c '^PASS ' "$TMPD/result.txt")
+[ "$counted" = "$EXPECT" ] || { echo "FAIL — Tech Requires All window ran $counted checks, $EXPECT expected (a check was added or lost: EXPECT in tools/tech_requires_all_unity_drill.sh follows the drill)"; exit 1; }
+echo "PASS — Tech Requires All window and Tech Tree viewer under Unity, $counted checks"
