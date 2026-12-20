@@ -1111,7 +1111,9 @@ The window and the game read, limit and write the file with the same source code
         and on Save each move is checked against the definition it comes from: if the effect at that place is no
         longer the same (the file changed meanwhile), that move is dropped and the Console says which.
       - **Save** writes both definitions; a technology that exists only in the reference folder is copied first,
-        as for any edit. Where in the list the effect lands makes no difference to the card: the game sorts the
+        as for any edit. If one move out of a technology cannot be written, none out of it is: they stay staged
+        together, and the Save line says how many were skipped. A drag is refused if the technology's definition
+        changed since the window last read it (Reload first). Where in the list the effect lands makes no difference to the card: the game sorts the
         icons. The game keeps this list through Odin (the definition's `serializationData`), not through Unity's
         own fields; checked on a copy of the ENC data (every effect the same to the last field after reading the
         file back, no other technology changed). Not seen in the game yet.
