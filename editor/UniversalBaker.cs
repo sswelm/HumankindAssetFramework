@@ -1862,18 +1862,50 @@ public static class UniversalBaker
         return count;
     }
 
-    /// <summary>CoincidentTwinGap on the static bake's combined mesh (positions, normals, one UV set, one submesh): every
-    /// reversed copy lying exactly on a face is moved CoincidentTwinGap.Gap off it along its own facing direction, because
-    /// the game misdraws two faces in one place. The face it lay on, and every face that is no copy, keeps its vertices
-    /// and positions; a vertex the copy shares with them is split, so the mesh is rebuilt when any was. Says what it did
-    /// in one [Factory] line; a mesh without such a copy is not touched.</summary>
-    internal static bool PartCoincidentTwins(Mesh mesh, string name)
+    // Normals over the faces that meet at a vertex - also where the atlas fold wrote that vertex twice, once for each
+    // repeat of the picture (AtlasFoldRules). `seamOf`: per vertex, the first render index at its logical vertex. Unity
+    // averages per index, so the two corners would each get the normal of their own faces and a smooth surface a
+    // crease along every tile edge of its picture (and the Double-sided back shell, moved along the normal, a gap).
+    // The corners are joined for the calculation and get its one normal. PartCoincidentTwins updates the seam
+    // map when it moves copies away from their original faces.
+    internal static void RecalculateNormalsAcrossSeams(Mesh mesh, IList<int> seamOf)
+    {
+        var p = mesh.vertices;
+        int[] first = null;
+        for (int i = 0; seamOf != null && i < seamOf.Count && i < p.Length; i++)
+        {
+            int f = seamOf[i];
+            if (f == i || f < 0 || f >= p.Length || p[f].x != p[i].x || p[f].y != p[i].y || p[f].z != p[i].z) continue;
+            if (first == null) { first = new int[p.Length]; for (int k = 0; k < first.Length; k++) first[k] = k; }
+            first[i] = f;
+        }
+        if (first == null || mesh.subMeshCount != 1) { mesh.RecalculateNormals(); return; }
+        var tris = mesh.triangles; var joined = new int[tris.Length];
+        for (int i = 0; i < tris.Length; i++) joined[i] = first[tris[i]];
+        Vector3[] normals;
+        mesh.SetTriangles(joined, 0, calculateBounds: false);
+        try
+        {
+            mesh.RecalculateNormals();
+            normals = mesh.normals;
+        }
+        finally
+        {
+            mesh.SetTriangles(tris, 0, calculateBounds: false);
+        }
+        for (int i = 0; i < first.Length; i++) if (first[i] != i) normals[i] = normals[first[i]];
+        mesh.normals = normals;
+    }
+
+    /// <summary>Move coincident reversed copies off their original faces. Copies sharing a logical vertex move
+    /// together across atlas seams when their facing directions agree. The seam map follows the parted geometry.</summary>
+    internal static bool PartCoincidentTwins(Mesh mesh, string name, List<int> seamOf = null)
     {
         if (mesh.subMeshCount != 1 || mesh.GetTopology(0) != MeshTopology.Triangles) return false;
         var t = mesh.triangles;
         if (t.Length == 0) return false;
         int vertexCount = mesh.vertexCount;
-        var res = CoincidentTwinGap.Apply(FlattenPositions(mesh.vertices), t);
+        var res = CoincidentTwinGap.ApplyAcrossSeams(FlattenPositions(mesh.vertices), t, seamOf);
         if (res.Pairs == 0) return false;
         string line = CoincidentTwinGap.Summary(res);
         if (!res.Changed)
@@ -1904,6 +1936,11 @@ public static class UniversalBaker
             }
             mesh.Clear(); mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
             mesh.SetVertices(nv); if (hasN) mesh.SetNormals(nn); if (hasUV) mesh.SetUVs(0, nu); mesh.SetTriangles(res.Triangles, 0);
+        }
+        if (res.SeamOf != null)
+        {
+            seamOf.Clear();
+            seamOf.AddRange(res.SeamOf);
         }
         Debug.Log($"[Factory] {name} coincident twins: {line}");
         return true;
@@ -2676,6 +2713,7 @@ public static class UniversalBaker
                        || !string.IsNullOrWhiteSpace(cfg.stripParts) || cfg.targetTris > 0;
         Matrix4x4 srcToBaker = viaGlbconv ? Matrix4x4.identity : Matrix4x4.Rotate(Quaternion.AngleAxis(90f, new Vector3(1f, 0f, 0f)));
         var cVerts = new List<Vector3>(); var cUV = new List<Vector2>(); var cNorm = new List<Vector3>(); var cTris = new List<int>();
+        var seamOf = new List<int>();   // per written vertex: the first one written for its source vertex (AtlasFoldRules.SeamOf)
         bool haveUV = false, haveNorm = false;
         foreach (var mf in src.GetComponentsInChildren<MeshFilter>())
         {
@@ -2691,6 +2729,7 @@ public static class UniversalBaker
                     cVerts.Add(local.MultiplyPoint3x4(v[i]));
                     cUV.Add(mUV ? uv[i] : Vector2.zero);
                     cNorm.Add(mNorm ? local.MultiplyVector(nr[i]).normalized : Vector3.up);
+                    seamOf.Add(baseIdx + i);
                 }
                 haveUV |= mUV; haveNorm |= mNorm;
                 var tris = m.triangles;
@@ -2702,6 +2741,8 @@ public static class UniversalBaker
                 // Verts are split per submesh (a vertex shared by two materials needs two different atlas UVs).
                 var mr = mf.GetComponent<MeshRenderer>(); var mats = mr != null ? mr.sharedMaterials : null;
                 int sc = Mathf.Max(1, m.subMeshCount);
+                float[] uvFlat = null;   // two per vertex, for the fold (AtlasFoldRules has no Unity types)
+                if (mUV) { uvFlat = new float[uv.Length * 2]; for (int i = 0; i < uv.Length; i++) { uvFlat[2 * i] = uv[i].x; uvFlat[2 * i + 1] = uv[i].y; } }
                 for (int s = 0; s < sc; s++)
                 {
                     var smat = (mats != null && mats.Length > 0) ? mats[Mathf.Min(s, mats.Length - 1)] : null;
@@ -2716,39 +2757,45 @@ public static class UniversalBaker
                     bool nationHere = anyNationCell && mi >= 0 && nationCells[mi];
                     if (nationHere) flat = false;
                     var tris = m.GetTriangles(s);
-                    var remap = new Dictionary<int, int>();
-                    foreach (int oldI in tris)
+                    // Atlas cells have no texture WRAP, but many source models park each material's UV
+                    // island in a distant integer tile (this AH-1 runs U up to ~23) relying on wrap. Fold
+                    // every UV into its cell so it lands inside its packed rect instead of flying into the black
+                    // gaps between islands. The fold is per FACE, not per vertex (AtlasFoldRules): the three
+                    // corners of a face lose the same whole tiles, so a face that ends on a tile edge - a window
+                    // mapped 0..1 exactly - keeps both its edges; a vertex where one repeat ends and the next
+                    // begins is written once for each. Only a face that crosses a tile edge is held at the
+                    // cell's border, which is unavoidable when emulating wrap on a packed atlas.
+                    // (a TILED axis maps the material's whole span across the cell instead - TileSpan.Cell)
+                    var ts0 = (tileSpans != null && mi >= 0 && mi < tileSpans.Length) ? tileSpans[mi] : null;
+                    // A full picture or flag mapped exactly 0..1 needs both edges, and its place in the cell is
+                    // read back later (NationFlagCut, the page split): its mapping is carried whole wherever the
+                    // material's run fits within a single tile, by the two lines in the loop below.
+                    bool carried = ts0 != null && ((nationHere && nationOwnMapping != null && nationOwnMapping[mi])
+                                                || (pagePlan != null && pagePlan.WholeTexture[mi]));
+                    // (height-based UVs overwrite the mapping after the combine: nothing to fold, no vertex written twice)
+                    bool foldU = AtlasFoldRules.Folds(mUV, flat, cfg.heightUV, ts0 != null, ts0 != null && ts0.TiledU, carried && NationFlagCut.WithinOneTile(ts0.RawU0, ts0.RawU1));
+                    bool foldV = AtlasFoldRules.Folds(mUV, flat, cfg.heightUV, ts0 != null, ts0 != null && ts0.TiledV, carried && NationFlagCut.WithinOneTile(ts0.RawV0, ts0.RawV1));
+                    var corners = new List<AtlasFoldRules.Corner>();
+                    int[] cornerOf = AtlasFoldRules.Corners(uvFlat, tris, foldU, foldV, corners);
+                    int firstCorner = cVerts.Count;
+                    foreach (var corner in corners)
                     {
-                        if (!remap.TryGetValue(oldI, out int ni))
+                        int oldI = corner.Vertex;
+                        cVerts.Add(local.MultiplyPoint3x4(v[oldI]));
+                        Vector2 u = mUV ? uv[oldI] : Vector2.zero;
+                        Vector2 inCell = flat ? new Vector2(r.x + r.width * 0.5f, r.y + r.height * 0.5f)
+                                       : ts0 != null ? ts0.Cell(u, r, corner.TileU, corner.TileV)
+                                       : new Vector2(r.x + AtlasFoldRules.Place(u.x, corner.TileU) * r.width, r.y + AtlasFoldRules.Place(u.y, corner.TileV) * r.height);
+                        if (carried)
                         {
-                            ni = cVerts.Count; remap[oldI] = ni;
-                            cVerts.Add(local.MultiplyPoint3x4(v[oldI]));
-                            Vector2 u = mUV ? uv[oldI] : Vector2.zero;
-                            // Atlas cells have no texture WRAP, but many source models park each material's UV
-                            // island in a distant integer tile (this AH-1 runs U up to ~23) relying on wrap. Fold
-                            // every UV into [0,1) so it lands inside its packed rect instead of flying into the black
-                            // gaps between islands. An island that sits wholly within one tile has all its verts
-                            // subtract the same integer -> no distortion; only a triangle straddling a tile edge
-                            // smears slightly, which is unavoidable when emulating wrap on a packed atlas.
-                            // (a TILED axis maps the material's whole span across the cell instead — TileSpan.Cell)
-                            var ts0 = (tileSpans != null && mi >= 0 && mi < tileSpans.Length) ? tileSpans[mi] : null;
-                            if (ts0 == null) { u.x -= Mathf.Floor(u.x); u.y -= Mathf.Floor(u.y); }
-                            Vector2 inCell = flat ? new Vector2(r.x + r.width * 0.5f, r.y + r.height * 0.5f)
-                                           : ts0 != null ? ts0.Cell(u, r) : new Vector2(r.x + u.x * r.width, r.y + u.y * r.height);
-                            if (ts0 != null && ((nationHere && nationOwnMapping != null && nationOwnMapping[mi])
-                                             || (pagePlan != null && pagePlan.WholeTexture[mi])))
-                            {
-                                // A full picture or flag mapped exactly 0..1 needs both edges. Folding 1 back to 0
-                                // collapses a quad that spans the whole image. Keep the unwrapped coordinate when
-                                // the material's mapping fits within a single tile.
-                                if (!ts0.TiledU && NationFlagCut.WithinOneTile(ts0.RawU0, ts0.RawU1)) inCell.x = r.x + NationFlagCut.PlaceInTile(u.x, ts0.RawU0) * r.width;
-                                if (!ts0.TiledV && NationFlagCut.WithinOneTile(ts0.RawV0, ts0.RawV1)) inCell.y = r.y + NationFlagCut.PlaceInTile(u.y, ts0.RawV0) * r.height;
-                            }
-                            cUV.Add(inCell);
-                            cNorm.Add(mNorm ? local.MultiplyVector(nr[oldI]).normalized : Vector3.up);
+                            if (!ts0.TiledU && NationFlagCut.WithinOneTile(ts0.RawU0, ts0.RawU1)) inCell.x = r.x + NationFlagCut.PlaceInTile(u.x, ts0.RawU0) * r.width;
+                            if (!ts0.TiledV && NationFlagCut.WithinOneTile(ts0.RawV0, ts0.RawV1)) inCell.y = r.y + NationFlagCut.PlaceInTile(u.y, ts0.RawV0) * r.height;
                         }
-                        cTris.Add(ni);
+                        cUV.Add(inCell);
+                        cNorm.Add(mNorm ? local.MultiplyVector(nr[oldI]).normalized : Vector3.up);
                     }
+                    foreach (int number in cornerOf) cTris.Add(firstCorner + number);
+                    foreach (int first in AtlasFoldRules.SeamOf(corners)) seamOf.Add(firstCorner + first);
                     haveUV |= mUV; haveNorm = true;
                 }
             }
@@ -2824,7 +2871,7 @@ public static class UniversalBaker
         if (cfg.windingFix)
         {
             int flipped = FixStaticWinding(mesh);
-            if (cfg.doubleSided) mesh.RecalculateNormals();   // the legacy back shell needs normals for its offset
+            if (cfg.doubleSided) RecalculateNormalsAcrossSeams(mesh, seamOf);   // the legacy back shell needs normals for its offset
             Debug.Log($"[Factory] {name} winding fix flipped {flipped}/{mesh.GetIndexCount(0) / 3} tris");
         }
 
@@ -2869,6 +2916,7 @@ public static class UniversalBaker
             { nt[st.Length + i] = st[i] + vn; nt[st.Length + i + 1] = st[i + 2] + vn; nt[st.Length + i + 2] = st[i + 1] + vn; }
             mesh.Clear(); mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
             mesh.SetVertices(nv); if (hasN) mesh.SetNormals(nn); if (hasU) mesh.SetUVs(0, nu); mesh.SetTriangles(nt, 0);
+            if (seamOf.Count == vn) for (int i = 0; i < vn; i++) seamOf.Add(vn + seamOf[i]);   // the back shell's corners pair up as the front's do
             Debug.Log($"[Factory] {name} double-sided: {st.Length / 3} -> {nt.Length / 3} tris");
         }
 
@@ -2932,9 +2980,9 @@ public static class UniversalBaker
         // have separate vertices and their normals can no longer cancel on a shared corner.
         bool faceted = cfg.normals == NormalsMode.Faceted;
         if (faceted) mesh.RecalculateNormals();
-        bool parted = PartCoincidentTwins(mesh, name);
+        bool parted = PartCoincidentTwins(mesh, name, faceted ? null : seamOf);
         if (!faceted && ((cfg.windingFix && (!cfg.doubleSided || parted)) || !mesh.HasVertexAttribute(VertexAttribute.Normal)))
-            mesh.RecalculateNormals();
+            RecalculateNormalsAcrossSeams(mesh, seamOf);
         Lap("coincident twins parted");
 
         // --- 6) rig + bake skeleton (the proven vehicle rig) ---
@@ -3640,6 +3688,13 @@ public static class UniversalBaker
         }
         // the UV inside its cell: a tiled axis maps the whole span across the cell once (clamped: an outlier left out of the
         // span stays inside its own cell), an untiled axis folds as before
+        // the same, with an untiled axis folded by the whole tiles its FACE loses (AtlasFoldRules: the static bake)
+        public Vector2 Cell(Vector2 uv, Rect r, double tileU, double tileV)
+        {
+            float fu = TiledU ? Mathf.Clamp01((uv.x - U0) / SpanU) : AtlasFoldRules.Place(uv.x, tileU);
+            float fv = TiledV ? Mathf.Clamp01((uv.y - V0) / SpanV) : AtlasFoldRules.Place(uv.y, tileV);
+            return new Vector2(r.x + fu * r.width, r.y + fv * r.height);
+        }
         public Vector2 Cell(Vector2 uv, Rect r)
         {
             float fu = TiledU ? Mathf.Clamp01((uv.x - U0) / SpanU) : uv.x - Mathf.Floor(uv.x);

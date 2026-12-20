@@ -1995,6 +1995,34 @@ Found while fixing a battering ram whose two axle parts shared one wheel bone (t
 - **Before acting:** rig the Mark I both ways and look at the tread at the road wheels; the roller radius may not
   matter where the belt's path is fitted to the tread's own mesh.
 
+## Model Factory — the atlas fold, face by face: left open (2026-12-19)
+
+The static bake folds a texture coordinate into its atlas cell per FACE since 2026-12-19 (`AtlasFoldRules`, the Cog's
+stern panel and windows). Left as it was:
+
+- **The animated bake still folds per vertex** (`BuildMultiAtlasAndRemap`, `TileSpan.Cell(uv, r)`). A face mapped
+  0 to 1 exactly, or running a hair past a tile edge, collapses there exactly as it did on the Cog. The per-face
+  fold needs one vertex written twice where two repeats meet; that mesh is skinned (bone weights, bind poses,
+  possibly blend shapes) and the preview matches the persisted `_PreviewMesh` to the FBX's mesh BY VERTEX COUNT, so
+  a split there changes more than the mapping. Not measured: how many of the registry's animated models have faces
+  that touch a tile edge. Measure before building (the check in the Factory Manual's troubleshooting row, per
+  material of the extraction).
+- **A face that crosses a tile edge is held at the cell's border, not cut.** Its part past the edge shows the
+  border's texels drawn out. Exact would be to cut the face at the edge and write both halves. On the Cog no face
+  that was looked at shows it; not counted over the registry.
+- **A strip lying exactly ON a tile edge** (all three corners at 3.0) is folded to the near side of the cell, as
+  before. A viewer blends the picture's two edge columns there; the cell shows one.
+- **A face that ends ON a tile edge now ends on the cell's border**, next to the atlas's 2 px padding: a face mapped
+  0 to 1 exactly samples half a texel of padding along all four edges where it used to along two. The near edge
+  always had this; whether it shows as a line (a window's rim) at the game's zoom was not looked at.
+- **A face whose run's middle lies on a tile edge** (0.5 to 1.5) picks its side by the last bit, so neighbours along
+  such a line can be held at opposite borders. It is a face that crosses an edge either way; no such face was met.
+- **Normals where a vertex is written twice**: joined for the Winding fix's recalculation and the Double-sided
+  shell (`RecalculateNormalsAcrossSeams`), drilled on the Cog with Winding fix ticked. A later step that recalculated
+  normals on its own would crease there; the static bake has three recalculations, the third for Faceted normals.
+- **The District Factory's bake** (`DistrictBaker`) was not looked at for this: whether it folds, and how, is
+  unread.
+
 ## Model Factory — a reversed copy lying on a face, left open (2026-12-04)
 
 - **Why the game misdraws two faces in one place is not known.** Equal normals on the two did not help; a gap did.

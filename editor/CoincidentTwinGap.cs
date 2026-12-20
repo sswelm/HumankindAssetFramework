@@ -48,6 +48,8 @@ public static class CoincidentTwinGap
         public int[] Triangles;
         /// <summary>Per added vertex (number = the input's count + its place here): the vertex it copies everything but the position from.</summary>
         public int[] AddedFrom = new int[0];
+        /// <summary>After parting atlas seams, the first render vertex at each resulting logical vertex.</summary>
+        internal int[] SeamOf;
         /// <summary>Reversed copies found; of those moved; of those left because they have no area.</summary>
         public int Pairs, Moved, Flat;
         /// <summary>Vertices moved where they were (only copies used them).</summary>
@@ -152,5 +154,81 @@ public static class CoincidentTwinGap
         }
         r.Positions = outP; r.Triangles = outT; r.AddedFrom = addedFrom.ToArray();
         return r;
+    }
+
+    // UV copies share the original vertex's offset decision. Project the separated geometry back onto the
+    // render vertices so each corner keeps its own UV and only deliberate geometric splits break smoothing.
+    internal static Result ApplyAcrossSeams(float[] positions, int[] triangles, IReadOnlyList<int> seamOf, float gap = Gap)
+    {
+        int vertexCount = positions.Length / 3;
+        if (seamOf == null || seamOf.Count != vertexCount) return Apply(positions, triangles, gap);
+        int firstSeam = 0;
+        while (firstSeam < vertexCount && seamOf[firstSeam] == firstSeam) firstSeam++;
+        if (firstSeam == vertexCount) return Apply(positions, triangles, gap);
+
+        var joined = new int[triangles.Length];
+        for (int i = 0; i < joined.Length; i++) joined[i] = seamOf[triangles[i]];
+        var result = Apply(positions, joined, gap);
+        var points = result.Triangles;
+        result.Triangles = triangles;
+        if (!result.Changed) return result;
+
+        var rendered = new int[triangles.Length];
+        var pointOf = new List<int>(vertexCount);
+        for (int i = 0; i < vertexCount; i++) pointOf.Add(-1);
+        // Keep the original render index for corners the gap pass left on their original logical vertex,
+        // even when a moved corner uses the same render index earlier in the triangle list.
+        for (int i = 0; i < triangles.Length; i++)
+        {
+            int vertex = triangles[i];
+            if (points[i] == seamOf[vertex]) pointOf[vertex] = points[i];
+        }
+        var addedFrom = new List<int>();
+        var split = new Dictionary<(int Vertex, int Point), int>();
+        for (int i = 0; i < triangles.Length; i++)
+        {
+            int vertex = triangles[i], point = points[i];
+            if (pointOf[vertex] == -1) pointOf[vertex] = point;
+            if (point == pointOf[vertex])
+            {
+                rendered[i] = vertex;
+                continue;
+            }
+            if (!split.TryGetValue((vertex, point), out int index))
+            {
+                index = pointOf.Count;
+                split.Add((vertex, point), index);
+                pointOf.Add(point);
+                addedFrom.Add(vertex);
+            }
+            rendered[i] = index;
+        }
+
+        var separated = new float[pointOf.Count * 3];
+        var representatives = new int[result.Positions.Length / 3];
+        var separatedSeams = new int[pointOf.Count];
+        int moved = 0;
+        for (int i = 0; i < pointOf.Count; i++)
+        {
+            int point = pointOf[i];
+            separatedSeams[i] = i;
+            if (point == -1)
+            {
+                Array.Copy(positions, 3 * i, separated, 3 * i, 3);
+                continue;
+            }
+            Array.Copy(result.Positions, 3 * point, separated, 3 * i, 3);
+            if (representatives[point] == 0) representatives[point] = i + 1;
+            separatedSeams[i] = representatives[point] - 1;
+            if (i < vertexCount && (positions[3 * i] != separated[3 * i] ||
+                positions[3 * i + 1] != separated[3 * i + 1] || positions[3 * i + 2] != separated[3 * i + 2])) moved++;
+        }
+
+        result.Positions = separated;
+        result.Triangles = rendered;
+        result.AddedFrom = addedFrom.ToArray();
+        result.VerticesMoved = moved;
+        result.SeamOf = separatedSeams;
+        return result;
     }
 }

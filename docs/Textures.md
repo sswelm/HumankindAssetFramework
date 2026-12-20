@@ -86,9 +86,15 @@ materials over three pictures showed its wood grain in the Vehicle Lab and lost 
 each picture was in the atlas four or five times, at 972 px. Equal pictures now share one cell. **Bake the model again** to apply the new packing.
 
 **Texture vanishes or renders flat although Blender shows it fine** → UVs parked in a non-[0,1] integer tile
-relying on texture wrap. The static path's glbconv integer-shifts them back; the animated path folds each UV
-into [0,1) at remap time. Diagnose via the OBJ's `vt` range or a GLB accessor scan — if UVs span e.g.
+relying on texture wrap. The static path's glbconv integer-shifts them back, and its atlas remap folds each
+FACE into its cell (the three corners lose the same whole tiles, `AtlasFoldRules`); the animated path folds each
+UV on its own into [0,1) at remap time. Diagnose via the OBJ's `vt` range or a GLB accessor scan — if UVs span e.g.
 [3.0..4.0], this was it (pre-fix bakes).
+
+**A panel drawn as stripes, a window drawn as its frame's colour (static bake)** → the face's mapping touches a
+tile edge (0 to 1 exactly, or a hair past it) and the bake folded its corners one by one onto the same line of the
+picture. Fixed 2026-12-19: the static bake folds face by face. **Bake the model again.** Details and the measured
+case: [Factory Manual, troubleshooting](Factory-Manual.md#8-troubleshooting).
 
 **Subtle washed "dirt" layer differs from the source render** → the source material is **alphaMode=BLEND**
 (Sketchfab layering: dirt/decals in alpha, blended over the layer beneath). The atlas preserves the alpha
