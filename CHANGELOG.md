@@ -10,6 +10,47 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Tech screen: a card's image can be moved, per technology (2026-12-20, user, with a screenshot of the Tech Tree
+  window: the boat of Clinker Boat Building lay over the Theology card beside it; "add an offset to the displayed
+  image in both the viewer and the game tech tree, it should work consistently regardless of displayed
+  resolution").** The game puts the image at the same place on every card and a `TechnologyUIMapper` has no field to
+  say otherwise.
+  - **What the game has** (the card's prefab in `AssetBundles/UI_Textures`, read with UnityPy): a card is 310 x 116
+    in the units the game's UI is laid out in. It holds its image TWICE (`TechnologyItem.artworkImages`): the one
+    that stands out of the card, a box of 200 x 200 placed 200 right of the card's left edge and 60 above its top,
+    and a faint backdrop (450 x 450, alpha 0.2) centred inside the card. The box is not placed by a position: it
+    hangs on the card's right and bottom edges by two anchors (Offset -90 and -24), and the game computes the
+    position from them whenever it lays the card out, so a position written directly would be lost again.
+  - **The rule** (`editor/TechCardArtRules.cs`, one source for the plugin and the Tech Tree window): an offset is
+    two whole numbers in those units, X to the right and Y down, at most 400 either way. The game scales its whole
+    UI to the screen, so the same numbers are the same part of a card at every resolution; the window scales them
+    with its zoom.
+  - **In the editor:** the Tech Tree window's side strip has an **Offset** row under the Image row (X, Y and a
+    button back to 0, 0), and Shift + drag on the canvas moves a card's image instead of the card. Staged like a
+    position; Save writes it to a list of its own, `Assets/Databases/haf_tech_card_art.backup.json`, and deploys
+    `haf_tech_card_art.json` (the single-source registry engine, like the Tech Requires All list). A list that
+    cannot be read is said in the strip with the engine's ways out; `RegistryBanner` got a narrow form for that
+    (its three buttons side by side need 400 px, the strip has 270).
+  - **In the game:** `Hk_TechCardArt`, a postfix on `TechnologyItem.Bind`, finds the one image that hangs on the
+    card's right and bottom edges (by that shape, not by its index), and writes the offset into the two anchors
+    through the game's own setters. The backdrop stays. The cards are pooled: the anchors of a moved image are
+    remembered as the game had them and put back when the card is bound to a technology without an offset. Display
+    only, nothing saved. `[Technologies] TechCardImageOffsets = false` gives every image its own place back.
+  - **Measured** (`tools/tech_card_art_game_drill.sh`, the hook on the installed game's own code on Unity's Mono,
+    77 checks in six runs): the game's own layout step puts the box where the window's rule draws it, to the bit,
+    for -40 / 12, 30 / 0 and the limit both ways; 200 binds of one card through four technologies end where they
+    began; binding 215 cards, 162 of them listed, took 1.8 ms. Its first run found what no unit test could: with
+    NO list the hook allocated 22 bytes on every card bind (a lambda's closure, made at the top of the method before
+    the early return); 0 now, and a check holds it there.
+  - **Not covered:** the game hides a whole card once it is 100 units outside the screen. An image moved more
+    than 10 to the right or 300 to the left still has a strip on screen then and loses it with the card, a moment
+    early while scrolling. The window says so for such an X; the game's culling is left alone. And the image on
+    the game's screen was not looked at by this change: the drill runs the game's layout code, not its renderer.
+  - **A drill that left traces:** `tools/tech_requires_all_unity_drill.sh` shows the two tech windows, and Unity
+    keeps a floating window's place in preferences every project on the machine shares. Each run saved its own
+    places over the user's Tech Tree window and left a temporary project in Unity Hub's list. It now puts both
+    back, as `tools/vehiclelab_verify_place_unity_drill.sh` does, and takes pictures of the window on request
+    (`--picture <prefix>`).
 - **Static bake: a picture drawn as stripes, a window drawn as its frame (2026-12-19, user, on a Cog baked from a
   Vehicle Lab file: "something is going wrong in the texture of the motif on the back of the ship", then "the
   texture of the windows is not correct for most windows even with 0 tris reduction").** The atlas was right: the

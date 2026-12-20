@@ -461,6 +461,17 @@ push_step run_lane "yield cluster game drill (small amounts as icons against the
 # holds the hook to what the game's every-frame refresh can afford: no rectangle read, nothing allocated over 334
 # hidden links (the first form: 54 KB per refresh; five checks fail on it).
 push_step run_lane "tech link game drill (the tech screen's link hook against the installed game's assemblies on Unity's Mono: the game's own routes untouched, close cards get the elbow or the vertical line, a failure hands the link back, the switch; SKIP without the game or the Unity editor)" bash "$ROOT/tools/tech_link_game_drill.sh"
+# THE TECH SCREEN'S CARD IMAGE HOOK AGAINST THE GAME'S OWN CODE (2026-12-20). The unit suite holds the pure rule
+# (TechCardArtRules: where a card's image stands for an offset) and the list's parser; the hook - finding the one image
+# that stands out of the card by its anchors, writing the offset into those anchors through the game's own setters,
+# putting a pooled card's image back - runs only here, entered through the game's TechnologyItem.Bind, and the place
+# is then computed by the game's own layout step (UITransform.RecomputeLocalPosAndSizeWithAnchoring) and compared
+# with the rule the Tech Tree window draws by. The control is the game's code unhooked on the prefab's numbers. Its
+# first run found what no unit test could: with no list at all the hook allocated 22 bytes on every card bind (a
+# closure made at the top of the method); a check holds that at 0. ON UNITY'S 64-BIT MONO ONLY, like the link drill
+# and for its reason, so it SKIPs when either the game or the Unity editor is missing. After the link drill on the
+# same lane: both build the plugin, and never at once.
+push_step run_lane "tech card image game drill (the tech screen's card image hook against the installed game's assemblies on Unity's Mono: the game's own layout puts a moved image where the Tech Tree window draws it, pooled cards, a failure leaves the card alone, the switch, no list costs nothing; SKIP without the game or the Unity editor)" bash "$ROOT/tools/tech_card_art_game_drill.sh"
 run_lane_go
 run_bg_wait
 

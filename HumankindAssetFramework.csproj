@@ -56,6 +56,8 @@
     <Compile Include="editor\YieldIconFile.cs" Link="Patches\YieldIconFile.cs" />
     <!-- where a tech screen link runs: the plugin's hook (Patches\TechLinkPatch.cs) and the editor's Tech Tree window draw by it -->
     <Compile Include="editor\TechLinkRules.cs" Link="Patches\TechLinkRules.cs" />
+    <!-- where the image of a tech screen card stands: the plugin's hook (Patches\TechCardArtPatch.cs) and the editor's Tech Tree window place it by it -->
+    <Compile Include="editor\TechCardArtRules.cs" Link="Patches\TechCardArtRules.cs" />
     <!-- nation flags: the flags folder, a nation's file name and the names of the two flag pieces the bake ships; the plugin finds them by these -->
     <Compile Include="editor\NationFlagRules.cs" Link="Patches\NationFlagRules.cs" />
     <!-- full-size pictures: which chunk shows which texture, and the names the bake writes; the plugin finds a slot's draw pieces and its texture by these -->

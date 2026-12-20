@@ -1,0 +1,181 @@
+using System;
+using System.Linq;
+using Xunit;
+using R = HumankindAssetFramework.TechCardArtRules;
+
+namespace HumankindAssetFramework.Tests
+{
+    // Where the image of a tech screen card stands (editor/TechCardArtRules.cs) and how the plugin reads the list
+    // of offsets (TechCardArt.ParseOffsets). The expected numbers are worked out by hand from the game's card prefab
+    // (card 310 x 116; the image box 200 x 200, hung on the card's right edge with Offset -90 and on its bottom
+    // edge with Offset -24) and from the game's own anchoring, written out below as the game has it
+    // (UITransform.ComputeHorizontalAnchoring / ComputeVerticalAnchoring, the branch for one attached edge). The
+    // game's own code is run on the same anchors by tools/tech_card_art_game_drill.sh.
+    public class TechCardArtRulesTests
+    {
+        // The game: newPosition.x = (parentWidth - rightAnchor.Margin) * rightAnchor.Percent - Width - rightAnchor.Offset
+        static float GameLeft(float anchorOffset) => (310f - 0f) * 1f - 200f - anchorOffset;
+        // The game: newPosition.y = (parentHeight - bottomAnchor.Margin) * bottomAnchor.Percent - Height - bottomAnchor.Offset
+        static float GameTop(float anchorOffset) => (116f - 0f) * 1f - 200f - anchorOffset;
+
+        static string Box(float cardLeft, float cardTop, float scale, int x, int y)
+        {
+            R.Box(cardLeft, cardTop, scale, new R.Offset(x, y), out float left, out float top, out float side);
+            return FormattableString.Invariant($"{left} {top} {side}");
+        }
+
+        [Fact]
+        public void The_prefabs_anchors_put_the_box_where_the_rule_has_it()
+        {
+            Assert.Equal(R.BoxLeft, GameLeft(R.PrefabRightOffset));
+            Assert.Equal(R.BoxTop, GameTop(R.PrefabBottomOffset));
+        }
+
+        [Fact]
+        public void Without_an_offset_the_box_is_the_games()
+            => Assert.Equal("200 -60 200", Box(0, 0, 1f, 0, 0));
+
+        [Fact]
+        public void X_moves_the_box_to_the_right_and_Y_moves_it_down()
+        {
+            Assert.Equal("230 -60 200", Box(0, 0, 1f, 30, 0));
+            Assert.Equal("160 -60 200", Box(0, 0, 1f, -40, 0));
+            Assert.Equal("200 -48 200", Box(0, 0, 1f, 0, 12));
+            Assert.Equal("200 -85 200", Box(0, 0, 1f, 0, -25));
+        }
+
+        [Fact]
+        public void The_box_follows_its_card_and_the_offset_scales_with_the_card()
+        {
+            // a card at (1000, 500): at the game's size, at half of it and at twice
+            Assert.Equal("1160 452 200", Box(1000, 500, 1f, -40, 12));
+            Assert.Equal("1080 476 100", Box(1000, 500, 0.5f, -40, 12));
+            Assert.Equal("1320 404 400", Box(1000, 500, 2f, -40, 12));
+        }
+
+        [Theory]
+        [InlineData(0, 0)]
+        [InlineData(30, 0)]
+        [InlineData(-40, 12)]
+        [InlineData(-400, 400)]
+        [InlineData(400, -400)]
+        public void The_anchors_the_hook_writes_make_the_game_put_the_box_where_the_window_draws_it(int x, int y)
+        {
+            R.Box(0, 0, 1f, new R.Offset(x, y), out float left, out float top, out _);
+            Assert.Equal(left, GameLeft(R.RightAnchorOffset(R.PrefabRightOffset, x)));
+            Assert.Equal(top, GameTop(R.BottomAnchorOffset(R.PrefabBottomOffset, y)));
+        }
+
+        [Fact]
+        public void The_anchor_offsets_are_taken_from_what_the_card_has_not_from_the_prefabs_numbers()
+        {
+            Assert.Equal(-130f, R.RightAnchorOffset(-100f, 30));
+            Assert.Equal(-12f, R.BottomAnchorOffset(0f, 12));
+            Assert.Equal(-90f, R.RightAnchorOffset(-90f, 0));   // no offset: exactly what it was
+        }
+
+        [Theory]
+        [InlineData(0, 0)]
+        [InlineData(400, 400)]
+        [InlineData(401, 400)]
+        [InlineData(-400, -400)]
+        [InlineData(-401, -400)]
+        [InlineData(4000, 400)]
+        [InlineData(int.MinValue, -400)]
+        public void An_offset_is_kept_within_the_limit(int typed, int kept)
+        {
+            Assert.Equal(kept, R.Clamp(typed));
+            var both = R.Clamp(new R.Offset(typed, typed));
+            Assert.Equal(kept, both.X); Assert.Equal(kept, both.Y);
+        }
+
+        // The game shows a card while its own rectangle is within 100 of the screen. The box reaches 90 past the
+        // card's right edge (200 + 200 - 310) and starts 200 inside its left edge.
+        [Theory]
+        [InlineData(0, 0f)]
+        [InlineData(10, 0f)]      // 100 past the right edge: gone exactly when the card goes
+        [InlineData(11, 1f)]
+        [InlineData(60, 50f)]
+        [InlineData(400, 390f)]
+        [InlineData(-200, 0f)]    // flush with the card's left edge
+        [InlineData(-300, 0f)]    // 100 past the left edge
+        [InlineData(-301, 1f)]
+        [InlineData(-400, 100f)]
+        public void How_much_of_the_box_is_on_screen_when_the_game_hides_its_card(int x, float strip)
+            => Assert.Equal(strip, R.CutAtScreenEdge(x));
+
+        // ---- the list as the plugin reads it ----
+
+        // The file as the editor writes it (JsonUtility, pretty printed).
+        const string AsWritten = "{\n    \"offsets\": [\n        {\n            \"technology\": \"Technology_Era3_ClinkerBoatBuilding\",\n            \"x\": -40,\n            \"y\": 12\n        },\n" +
+                                 "        {\n            \"technology\": \"Technology_Era3_01\",\n            \"x\": 0,\n            \"y\": -25\n        }\n    ]\n}";
+
+        static string Show(System.Collections.Generic.Dictionary<string, R.Offset> offsets) =>
+            string.Join(" | ", offsets.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + " " + kv.Value.X + " " + kv.Value.Y));
+
+        [Fact]
+        public void ParseOffsets_reads_the_file_the_editor_writes()
+        {
+            var offsets = TechCardArt.ParseOffsets(AsWritten, out string problem, out int skipped);
+            Assert.Equal("", problem);
+            Assert.Equal(0, skipped);
+            Assert.Equal("Technology_Era3_01 0 -25 | Technology_Era3_ClinkerBoatBuilding -40 12", Show(offsets));
+        }
+
+        [Theory]
+        [InlineData("")]
+        [InlineData("{}")]
+        [InlineData("{\"offsets\":{\"technology\":\"A\",\"x\":1,\"y\":1}}")]
+        [InlineData("{\"offsets\":[{\"technology\":\"A\",\"x\":1,\"y\":1}")]
+        [InlineData("{\"technologies\":[\"A\"]}")]
+        public void ParseOffsets_a_broken_file_is_no_offsets_and_a_problem_never_an_empty_list(string json)
+        {
+            var offsets = TechCardArt.ParseOffsets(json, out string problem, out _);
+            Assert.Empty(offsets);
+            Assert.NotEqual("", problem);
+        }
+
+        [Fact]
+        public void ParseOffsets_an_empty_list_is_valid()
+        {
+            var offsets = TechCardArt.ParseOffsets("{\"offsets\":[]}", out string problem, out int skipped);
+            Assert.Empty(offsets);
+            Assert.Equal("", problem);
+            Assert.Equal(0, skipped);
+        }
+
+        [Fact]
+        public void ParseOffsets_entries_that_are_not_an_offset_are_left_out_and_counted()
+        {
+            var offsets = TechCardArt.ParseOffsets(
+                "{\"offsets\":[1, null, \"A\", {\"x\":5,\"y\":5}, {\"technology\":\"  \",\"x\":5,\"y\":5}, {\"technology\":7,\"x\":5,\"y\":5}, " +
+                "{\"technology\":\"B\",\"x\":\"5\",\"y\":5}, {\"technology\":\"C\",\"x\":5,\"y\":[5]}, {\"technology\":\" D \",\"x\":5,\"y\":6}]}",
+                out string problem, out int skipped);
+            Assert.Equal("", problem);
+            Assert.Equal(8, skipped);
+            Assert.Equal("D 5 6", Show(offsets));
+        }
+
+        [Fact]
+        public void ParseOffsets_a_missing_number_is_zero_a_fraction_is_rounded_and_a_far_one_is_limited()
+        {
+            var offsets = TechCardArt.ParseOffsets(
+                "{\"offsets\":[{\"technology\":\"A\",\"x\":7}, {\"technology\":\"B\",\"y\":-7,\"x\":null}, {\"technology\":\"C\",\"x\":2.5,\"y\":-2.5}, " +
+                "{\"technology\":\"D\",\"x\":4000,\"y\":-1e9}, {\"technology\":\"E\",\"x\":0.4,\"y\":3}]}", out string problem, out int skipped);
+            Assert.Equal("", problem);
+            Assert.Equal(0, skipped);
+            Assert.Equal("A 7 0 | B 0 -7 | C 3 -3 | D 400 -400 | E 0 3", Show(offsets));
+        }
+
+        [Fact]
+        public void ParseOffsets_an_offset_that_moves_nothing_is_not_kept_and_a_name_twice_takes_the_later_entry()
+        {
+            var offsets = TechCardArt.ParseOffsets(
+                "{\"offsets\":[{\"technology\":\"A\",\"x\":0,\"y\":0}, {\"technology\":\"B\",\"x\":1,\"y\":1}, {\"technology\":\"B\",\"x\":9,\"y\":8}, " +
+                "{\"technology\":\"C\",\"x\":1,\"y\":1}, {\"technology\":\"C\",\"x\":0,\"y\":0}]}", out string problem, out int skipped);
+            Assert.Equal("", problem);
+            Assert.Equal(0, skipped);
+            Assert.Equal("B 9 8", Show(offsets));
+        }
+    }
+}

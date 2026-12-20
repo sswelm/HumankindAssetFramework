@@ -4,6 +4,7 @@ using System.Linq;
 using UnityEditor;
 using UnityEditor.IMGUI.Controls;
 using UnityEngine;
+using ArtRules = HumankindAssetFramework.TechCardArtRules;
 
 /// <summary>
 /// Tech-tree viewer/editor. Edit mode adds position drag (snap to grid) and prereq
@@ -58,6 +59,12 @@ using UnityEngine;
 ///    (ShiftRightOf; asked for by the user, 2026-11-21, to make room in the tree without moving cards one by one).
 ///    To the left it stops only where a moving card would run into a card that stays (ShiftLimit; 2026-12-12, when
 ///    cards could stand closer together), and the last shift has a Take it back button.
+///  - Where a card's image stands (asked for by the user, 2026-12-20: an image lay over the card beside it): an
+///    offset per technology, X to the right and Y down in the game's own units, so it is the same part of a card
+///    at every zoom here and at every screen resolution in the game. Typed in the side strip's Offset row or
+///    dragged with Shift held, staged like a position, and saved into HAF's card image list
+///    (TechCardArtRegistry), which the plugin applies to the game's card (Patches/TechCardArtPatch.cs). One rule
+///    for both: editor/TechCardArtRules.cs.
 /// </summary>
 public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
 {
@@ -71,8 +78,9 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         public string Era;               // staged era name, TechnologyDefinition.EraReference (null = unchanged)
         public string Title, Description;   // staged mapper texts (null = unchanged)
         public string Image;             // staged image as a Unity GUID text (null = unchanged)
+        public int? ArtX, ArtY;          // staged offset of the card's image, in the game's units: both set, or both null (= unchanged)
         public bool IsEmpty => X == null && Y == null && Prereqs == null && RequireAll == null && Visibility == null && Era == null
-                               && Title == null && Description == null && Image == null;
+                               && Title == null && Description == null && Image == null && ArtX == null && ArtY == null;
     }
     readonly Dictionary<string, Pending> _pending = new();
 
@@ -82,8 +90,8 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
     struct PendingRecord
     {
         public string name;
-        public bool hasX, hasY, hasPrereqs, hasRule, hasVisibility, hasEra, hasTitle, hasDescription, hasImage;
-        public int x, y, visibility;
+        public bool hasX, hasY, hasPrereqs, hasRule, hasVisibility, hasEra, hasTitle, hasDescription, hasImage, hasArtX, hasArtY;
+        public int x, y, visibility, artX, artY;
         public string era, title, description, image;
         public bool requireAll;
         public List<string> prereqs;
@@ -125,6 +133,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
                 hasTitle = p.Title != null, title = p.Title ?? "",
                 hasDescription = p.Description != null, description = p.Description ?? "",
                 hasImage = p.Image != null, image = p.Image ?? "",
+                hasArtX = p.ArtX.HasValue, artX = p.ArtX ?? 0, hasArtY = p.ArtY.HasValue, artY = p.ArtY ?? 0,
             });
         }
         if (_selected != null) _selectedName = _selected.Name;
@@ -146,6 +155,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
                 Title = r.hasTitle ? (r.title ?? "") : null,
                 Description = r.hasDescription ? (r.description ?? "") : null,
                 Image = r.hasImage ? (r.image ?? "") : null,
+                ArtX = r.hasArtX ? r.artX : (int?)null, ArtY = r.hasArtY ? r.artY : (int?)null,
             };
             if (!p.IsEmpty) _pending[r.name] = p;
         }
@@ -164,6 +174,12 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
     bool _rulesStoreStale;    // TechRequireAllRegistry.LastLoadStale when _requireAll was read
     bool _dropFocus;          // a reload changed values under a possibly focused field: drop the focus at the next draw
     string _rulesVersion;     // TechRequireAllRegistry.LoadedVersion when _requireAll was read (null after a failed read)
+
+    // HAF's card image list as this window last read it: the technologies whose image is moved, and what that read
+    // found. Not kept across a script reload (OnEnable reads again): a dictionary would come back empty.
+    [NonSerialized] Dictionary<string, ArtRules.Offset> _artOffsets = new Dictionary<string, ArtRules.Offset>(StringComparer.Ordinal);
+    [NonSerialized] RegistryLoadVerdict _artVerdict = new RegistryLoadVerdict();
+    bool ArtUnreadable => _artVerdict != null && _artVerdict.Failed;   // the list could not be read: no saved offset is shown, none can be set
 
     // mod path (editable, persisted)
     string _modPath = TechTreeData.DefaultModPath;
@@ -185,6 +201,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
     TechTreeData.Node _dragNode;
     Vector2 _dragStartMouse;
     int _dragStartX, _dragStartY;
+    bool _dragArt;            // this drag moves the card's image (Shift was held when it began), not the card
 
     // view transform (kept across a script reload)
     [SerializeField] Vector2 _pan;
@@ -373,8 +390,9 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
     internal static Func<string, List<TechTreeData.Node>> BuildTreeImpl = modPath => TechTreeData.Build(modPath);
     internal static Func<List<TechTreeData.Era>> ErasImpl = () => TechTreeData.Eras();
 
-    // `rules` = also read the Tech Requires All list again. Not needed where the list cannot have changed (undo,
-    // Revert, a save without a rule switch): in a project without the list each read waits a quarter of a second.
+    // `rules` = also read HAF's two lists again: the Tech Requires All list and the card image list. Not needed where
+    // neither can have changed (undo, Revert, a save that wrote to neither): in a project without a list each read of
+    // it waits a quarter of a second.
     void Reload(bool keepView = false, bool rules = true)
     {
         _nodes = BuildTreeImpl(_modPath);
@@ -395,7 +413,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         string keep = _selected != null ? _selected.Name : _selectedName;
         _selected = keep != null && _byName.TryGetValue(keep, out var again) ? again : null;
         _selectedName = keep;   // also while the technology is missing: it is selected again when it is back
-        if (rules) LoadRules();
+        if (rules) { LoadRules(); LoadArtOffsets(); }
         if (!keepView) _framed = false;   // re-frame only on first load / explicit Frame All
         Repaint();
     }
@@ -430,6 +448,31 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
             }
     }
 
+    // Read HAF's card image list. A staged offset that the list now already holds is no longer a change.
+    void LoadArtOffsets()
+    {
+        try
+        {
+            _artOffsets = TechCardArtRegistry.Load();
+            _artVerdict = TechCardArtRegistry.Snapshot();
+            string notice = TechCardArtRegistry.TakeNotice();
+            if (notice != "") Debug.Log("[TechTree] reading the card image list: " + notice);
+        }
+        catch (Exception e)
+        {
+            _artOffsets = new Dictionary<string, ArtRules.Offset>(StringComparer.Ordinal);
+            _artVerdict = new RegistryLoadVerdict { Locked = true, LockDetail = e.Message, LockAdvice = "Reload reads it again." };
+            Debug.LogError("[TechTree] the card image list could not be read: " + e);
+        }
+        if (ArtUnreadable) { _artOffsets.Clear(); return; }   // what the list holds is unknown: every staged offset stays
+        foreach (var kv in _pending.ToList())
+        {
+            _artOffsets.TryGetValue(kv.Key, out var saved);
+            if (kv.Value.ArtX == saved.X && kv.Value.ArtY == saved.Y) { kv.Value.ArtX = null; kv.Value.ArtY = null; }
+            if (kv.Value.IsEmpty) _pending.Remove(kv.Key);
+        }
+    }
+
     // ── Effective (pending-over-base) accessors ───────────────────────────────
     int EffX(TechTreeData.Node n) => _pending.TryGetValue(n.Name, out var p) && p.X.HasValue ? p.X.Value : n.BaseX;
     int EffY(TechTreeData.Node n) => _pending.TryGetValue(n.Name, out var p) && p.Y.HasValue ? p.Y.Value : n.BaseY;
@@ -453,6 +496,15 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
     /// <summary>The card's image as a Unity GUID text (staged or saved); null when none is named.</summary>
     internal string EffImage(TechTreeData.Node n) => _pending.TryGetValue(n.Name, out var p) && p.Image != null ? p.Image : n.ArtGuid;
     string EffEra(TechTreeData.Node n) => _pending.TryGetValue(n.Name, out var p) && p.Era != null ? p.Era : (n.Era ?? "");
+    /// <summary>The offset of the card's image as the list has it (0, 0 for a technology that is not in it).</summary>
+    ArtRules.Offset SavedArt(TechTreeData.Node n) => _artOffsets.TryGetValue(n.Name, out var saved) ? saved : default(ArtRules.Offset);
+    /// <summary>The offset of the card's image, staged or saved: X to the right and Y down, in the game's units.</summary>
+    internal Vector2Int EffArt(TechTreeData.Node n)
+    {
+        var saved = SavedArt(n);
+        _pending.TryGetValue(n.Name, out var p);
+        return new Vector2Int(p?.ArtX ?? saved.X, p?.ArtY ?? saved.Y);
+    }
     /// <summary>The game's index of that era (EraDefinition.EraIndex); -1 for a name the project has no era for.</summary>
     internal static int EraIndexOf(IList<TechTreeData.Era> eras, string name)
     {
@@ -532,7 +584,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         EditorGUILayout.BeginHorizontal(EditorStyles.toolbar);
         GUI.backgroundColor = _editMode ? EDIT_DOT : Color.white;
         bool edit = GUILayout.Toggle(_editMode, new GUIContent(_editMode ? "● Edit: ON" : "Edit: OFF",
-            "ON: drag a card or type its X / Y, switch it off in the game, switch OR / AND, add or remove prerequisites. Nothing is written until Save. OFF: look only."),
+            "ON: drag a card or type its X / Y, hold Shift and drag to move its image, switch it off in the game, switch OR / AND, add or remove prerequisites. Nothing is written until Save. OFF: look only."),
             EditorStyles.toolbarButton, GUILayout.Width(80));
         GUI.backgroundColor = Color.white;
         if (edit != _editMode) { _editMode = edit; EditorPrefs.SetBool(EditModeKey, edit); }
@@ -549,7 +601,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         using (new EditorGUI.DisabledScope(live == 0))
         {
             GUI.backgroundColor = live > 0 ? EDIT_DOT : Color.white;
-            if (GUILayout.Button(new GUIContent(SaveLabel(live, missing), "Writes the staged edits into the assets and the Tech Requires All list. A Save is not part of Undo: Ctrl+Z does not take it back (Revert discards edits BEFORE they are saved)."),
+            if (GUILayout.Button(new GUIContent(SaveLabel(live, missing), "Writes the staged edits into the assets and HAF's two lists (Tech Requires All, the card images' offsets). A Save is not part of Undo: Ctrl+Z does not take it back (Revert discards edits BEFORE they are saved)."),
                                  EditorStyles.toolbarButton, GUILayout.Width(missing > 0 ? 150 : 80)))
                 CommitChanges();
             GUI.backgroundColor = Color.white;
@@ -675,8 +727,11 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
                 {
                     _dragNode = hit; _dragMoved = false;
                     _dragStartMouse = e.mousePosition;
-                    _dragStartX = EffX(hit);
-                    _dragStartY = EffY(hit);
+                    // Shift held: the drag moves the card's image, in the game's units, and the card stays (also
+                    // while the list cannot be read: the image then stays too, SetArtOffset refuses)
+                    _dragArt = e.shift;
+                    _dragStartX = _dragArt ? EffArt(hit).x : EffX(hit);
+                    _dragStartY = _dragArt ? EffArt(hit).y : EffY(hit);
                 }
                 e.Use(); Repaint();
             }
@@ -686,6 +741,13 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
             // a click that slips a pixel or two is a click
             if (!_dragMoved && (e.mousePosition - _dragStartMouse).sqrMagnitude < DRAG_START * DRAG_START) { e.Use(); return; }
             _dragMoved = true;
+            if (_dragArt)
+            {
+                // one unit of the game is _zoom pixels here
+                SetArtOffset(_dragNode, _dragStartX + Mathf.RoundToInt((e.mousePosition.x - _dragStartMouse.x) / _zoom),
+                                        _dragStartY + Mathf.RoundToInt((e.mousePosition.y - _dragStartMouse.y) / _zoom));
+                e.Use(); return;
+            }
             int dx = Mathf.RoundToInt((e.mousePosition.x - _dragStartMouse.x) / (COL * _zoom));
             int dy = Mathf.RoundToInt((e.mousePosition.y - _dragStartMouse.y) / (ROW * _zoom));
             int nx = Mathf.Max(FloorOf(_dragNode.BaseX, _dragStartX), _dragStartX + dx);
@@ -787,7 +849,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         foreach (var n in _nodes)
         {
             Rect r = NodeRect(n);
-            Rect artRect = ArtRect(r);
+            Rect artRect = ArtRect(r, EffArt(n));
             if (!r.Overlaps(local) && !((n.ArtNamed || EffImage(n) != n.ArtGuid) && artRect.Overlaps(local))) continue;
 
             bool selected = n == _selected;
@@ -1203,10 +1265,16 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
     /// card, from 200 right of the card's left edge and 60 above its top. So it stands 90 beyond the card's right
     /// edge, 60 above it and 24 below it.
     /// </summary>
-    internal static Rect ArtRect(Rect card)
+    internal static Rect ArtRect(Rect card) => ArtRect(card, Vector2Int.zero);
+
+    /// <summary>
+    /// The same box moved by a technology's offset (X to the right, Y down, in the game's units): the one rule the
+    /// plugin's hook writes into the game's card too (editor/TechCardArtRules.cs, Patches/TechCardArtPatch.cs).
+    /// </summary>
+    internal static Rect ArtRect(Rect card, Vector2Int offset)
     {
-        float s = card.width / NODE_W;
-        return new Rect(card.x + 200f * s, card.y - 60f * s, 200f * s, 200f * s);
+        ArtRules.Box(card.x, card.y, card.width / NODE_W, new ArtRules.Offset(offset.x, offset.y), out float left, out float top, out float side);
+        return new Rect(left, top, side, side);
     }
 
     readonly List<Vector2> _linkPath = new List<Vector2>();
@@ -1292,7 +1360,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
                 EditorGUILayout.LabelField(ArtLine(n, gameImage ? shown.Output : null, artProblem), EditorStyles.wordWrappedMiniLabel);
 
             if (!_editMode)
-                EditorGUILayout.HelpBox("Edit is OFF, so the title, description, image, position, era, game switch, rule and prerequisites are greyed out. Switch on \"Edit\" at the top left to change them.", MessageType.Info);
+                EditorGUILayout.HelpBox("Edit is OFF, so the title, description, image, its offset, position, era, game switch, rule and prerequisites are greyed out. Switch on \"Edit\" at the top left to change them.", MessageType.Info);
 
             // the card's title, description and image, staged like the rest and saved into the UI mapper
             using (new EditorGUI.DisabledScope(!_editMode))
@@ -1566,6 +1634,75 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
             if (imageWarning) EditorGUILayout.HelpBox(imageNote, MessageType.Warning);
             else EditorGUILayout.LabelField(imageNote, EditorStyles.wordWrappedMiniLabel);
         }
+        DrawArtOffset(n);
+    }
+
+    // ── Where the card's image stands ─────────────────────────────────────────
+    internal static readonly GUIContent ArtOffsetLabel = new GUIContent("Offset",
+        "Moves the image on this technology's card: X to the right, Y down (negative = left, up), in the game's own units. A card is " + ArtRules.CardWidth + " x " + ArtRules.CardHeight +
+        " of them and the image's box " + ArtRules.BoxSide + " x " + ArtRules.BoxSide + ", so the same numbers are the same part of a card at every zoom here and at every screen resolution in the game. " +
+        "Type a number, drag the X / Y label, or hold Shift and drag the card on the canvas. At most " + ArtRules.Limit + " either way.\n" +
+        "Only the image that stands out of the card moves; the faint copy inside the card stays. Save writes it to HAF's card image list (" + TechCardArtRegistry.ArtifactName +
+        "), which HAF's plugin applies in the game: relaunch the game to see it. Without the plugin, or with [Technologies] TechCardImageOffsets = false, the game shows every image at its own place.");
+
+    void DrawArtOffset(TechTreeData.Node n)
+    {
+        var art = EffArt(n);
+        using (new EditorGUI.DisabledScope(ArtUnreadable))
+        {
+            float labelWidth = EditorGUIUtility.labelWidth;
+            EditorGUILayout.BeginHorizontal();
+            GUILayout.Label(ArtOffsetLabel, GUILayout.Width(54));
+            EditorGUIUtility.labelWidth = 14;
+            int x = EditorGUILayout.IntField("X", art.x);
+            int y = EditorGUILayout.IntField("Y", art.y);
+            EditorGUIUtility.labelWidth = labelWidth;
+            using (new EditorGUI.DisabledScope(art == Vector2Int.zero))
+                if (GUILayout.Button(new GUIContent("0", "Back to where the game has the image: no offset."), EditorStyles.miniButton, GUILayout.Width(22)))
+                { x = 0; y = 0; GUIUtility.keyboardControl = 0; }
+            EditorGUILayout.EndHorizontal();
+            if (x != art.x || y != art.y) SetArtOffset(n, x, y);
+        }
+        string note = ArtOffsetNote(EffArt(n).x, ArtUnreadable);
+        if (note != "") EditorGUILayout.LabelField(note, EditorStyles.wordWrappedMiniLabel);
+        // The list's states and the ways out of them (a broken or missing file, a deploy that is behind): this
+        // window is the only one that edits the list, so the banner is here. With Edit off it is drawn too, greyed
+        // out like the rest of the strip: the note above points at it.
+        if (_artVerdict != null)
+        {
+            string done = RegistryBanner.Draw(_artVerdict, "card image", TechCardArtRegistry.BannerActions, narrow: true);
+            if (done != null) { Debug.Log("[TechTree] the card image list: " + done); Reload(keepView: true); GUIUtility.ExitGUI(); }
+        }
+    }
+
+    /// <summary>
+    /// What the side strip says under the Offset row: that the list cannot be read, or how much of the image's box
+    /// the game cuts off at the screen's edge for an X this far out (the game hides a whole card once it is 100 units
+    /// outside the screen; ArtRules.CutAtScreenEdge). "" where there is nothing to say.
+    /// </summary>
+    internal static string ArtOffsetNote(int x, bool unreadable)
+    {
+        if (unreadable) return "The card image list cannot be used as it is (see below): the saved offsets are not shown and none can be set. An offset staged before is kept.";
+        float cut = ArtRules.CutAtScreenEdge(x);
+        if (cut <= 0f) return "";
+        return $"In the game the image loses up to {cut:0} units at the screen's {(x > 0 ? "left" : "right")} edge a moment before it has scrolled out: " +
+               $"the game hides a whole card once it is {ArtRules.CullMargin:0} units outside the screen. An X from {ArtRules.UncutMinX} to {ArtRules.UncutMaxX} is free of that.";
+    }
+
+    void SetArtOffset(TechTreeData.Node n, int x, int y)
+    {
+        if (ArtUnreadable) return;   // what the list holds is unknown: nothing to compare a staged offset with
+        // A limited field loses the focus, or it would go on showing the typed number.
+        if (x != ArtRules.Clamp(x) || y != ArtRules.Clamp(y)) { x = ArtRules.Clamp(x); y = ArtRules.Clamp(y); _dropFocus = true; }
+        var saved = SavedArt(n);
+        var p = Stage(n);
+        // An offset is ONE value: staged as the pair, or not at all. Staged by halves, the half that was not typed
+        // would follow the list, and show as 0 whenever the list could not be read.
+        bool same = x == saved.X && y == saved.Y;   // equal to the list's own = no change
+        p.ArtX = same ? (int?)null : x;
+        p.ArtY = same ? (int?)null : y;
+        DropIfClean(n);
+        Repaint();
     }
 
     /// <summary>
@@ -1974,6 +2111,11 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         // Each PART leaves the overlay when it is written, and only then: a skipped part stays staged, a written one
         // does not (it stayed staged with a skipped one, and was written again by the next Save; review 2026-11-21).
         int pos = 0, pre = 0, vis = 0, eras = 0, texts = 0, images = 0, skipped = 0, absent = 0;
+        // Read BEFORE anything is written: an offset is saved as the pair the window shows.
+        var arts = ArtUnreadable ? new Dictionary<string, ArtRules.Offset>()
+                 : _pending.Where(kv => (kv.Value.ArtX.HasValue || kv.Value.ArtY.HasValue) && _byName.ContainsKey(kv.Key))
+                           .ToDictionary(kv => kv.Key, kv => { var a = EffArt(_byName[kv.Key]); return new ArtRules.Offset(a.x, a.y); });
+        int artsHeld = ArtUnreadable ? _pending.Count(kv => (kv.Value.ArtX.HasValue || kv.Value.ArtY.HasValue) && _byName.ContainsKey(kv.Key)) : 0;
         foreach (var kv in _pending)
         {
             if (!_byName.TryGetValue(kv.Key, out var node)) { absent++; continue; }   // not in the tree right now: kept
@@ -2052,18 +2194,37 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         // after an unsettled write, which may have landed.
         if (pre > 0 || (rules.Count > 0 && outcome != RegistryRules.SaveOutcome.Refused)) TechRequireAllWindow.RefreshOpenWindows();
 
+        // The image offsets go to HAF's card image list in one write, the same way: each as an operation on the list
+        // as it is now. An offset leaves the overlay only when the list is known to hold it.
+        string artNote = "";
+        if (arts.Count > 0)
+        {
+            var artOutcome = TechCardArtRegistry.SetOffsets(arts, out bool artChanged);
+            artNote = ListNote($"{arts.Count} image offset{(arts.Count == 1 ? "" : "s")}", arts.Count, TechCardArtRegistry.ArtifactName, artOutcome, artChanged, TechCardArtRegistry.DeployPending);
+            if (artOutcome == RegistryRules.SaveOutcome.Saved)
+                foreach (var k in arts.Keys) { _pending[k].ArtX = null; _pending[k].ArtY = null; }
+        }
+        else if (artsHeld > 0)
+            artNote = $" · {artsHeld} image offset{(artsHeld == 1 ? "" : "s")} NOT written: the card image list cannot be used as it is (the side strip says why); KEPT staged";
+
         Debug.Log($"[TechTree] Saved: {pos} position, {pre} prerequisite, {vis} visibility change(s)" + (eras > 0 ? $", {eras} era change{(eras == 1 ? "" : "s")}" : "")
-                + (texts > 0 ? $", {texts} title / description change{(texts == 1 ? "" : "s")}" : "") + (images > 0 ? $", {images} image change{(images == 1 ? "" : "s")}" : "") + ruleNote
+                + (texts > 0 ? $", {texts} title / description change{(texts == 1 ? "" : "s")}" : "") + (images > 0 ? $", {images} image change{(images == 1 ? "" : "s")}" : "") + ruleNote + artNote
                 + (skipped > 0 ? $" · {skipped} skipped (no writable target — see step 5; those edits are KEPT staged)" : "")
                 + (absent > 0 ? $" · {absent} technolog{(absent == 1 ? "y" : "ies")} with staged edits {(absent == 1 ? "is" : "are")} not in the tree right now: those edits are KEPT staged (Revert discards them)" : "") + ".");
         foreach (var k in _pending.Where(kv => kv.Value.IsEmpty).Select(kv => kv.Key).ToList()) _pending.Remove(k);
-        Reload(keepView: true, rules: rules.Count > 0);
+        Reload(keepView: true, rules: rules.Count > 0 || arts.Count > 0);
     }
 
     /// <summary>The part of the Save line about the rule switches: what the outcome guarantees, and no more.</summary>
-    internal static string RuleNote(int count, RegistryRules.SaveOutcome outcome, bool changed, bool deployPending)
+    internal static string RuleNote(int count, RegistryRules.SaveOutcome outcome, bool changed, bool deployPending) =>
+        ListNote($"{count} rule switch{(count == 1 ? "" : "es")} (OR / AND)", count, TechRequireAllRegistry.ArtifactName, outcome, changed, deployPending);
+
+    /// <summary>
+    /// The part of the Save line about what went to one of HAF's lists (the rule switches, the image offsets):
+    /// <paramref name="what"/> names them, <paramref name="artifact"/> is the file the game reads.
+    /// </summary>
+    internal static string ListNote(string what, int count, string artifact, RegistryRules.SaveOutcome outcome, bool changed, bool deployPending)
     {
-        string what = $"{count} rule switch{(count == 1 ? "" : "es")} (OR / AND)";
         if (outcome == RegistryRules.SaveOutcome.Refused)
             return $" · {what} REFUSED — nothing of {(count == 1 ? "it" : "them")} was written (the Console says why); KEPT staged";
         if (outcome != RegistryRules.SaveOutcome.Saved)
@@ -2071,8 +2232,8 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         if (!changed)
             return $", {what}: the list already held {(count == 1 ? "it" : "them")}, so nothing was written or deployed";
         return (deployPending
-            ? $", {what} — written to the project, but the game's {TechRequireAllRegistry.ArtifactName} is not refreshed yet (see the Console)"
-            : $", {what} -> {TechRequireAllRegistry.ArtifactName}; relaunch the game to apply");
+            ? $", {what} — written to the project, but the game's {artifact} is not refreshed yet (see the Console)"
+            : $", {what} -> {artifact}; relaunch the game to apply");
     }
 
     void RevertChanges()
