@@ -1084,7 +1084,7 @@ public static class TechRequireAllWindowDrill
                           (int)VCall("EffX", N(M)) == 99 && warnings.Count(w => w.Contains("Undo / Redo changed 1 technology in memory (Em)")) == warnedBefore + 1, string.Join(" | ", warnings.Where(w => w.Contains("Undo"))));
                     mMap.TechTreeX = 20;
                     VCall("OnUndoRedo");
-                    Check("    and the wording for several", TechTreeWindow.UndoNote(3, "Em").StartsWith("Undo / Redo changed 3 technologies in memory (Em, ...): position, era, title, description, image, prerequisites or visibility are now different from the file on disk"));
+                    Check("    and the wording for several", TechTreeWindow.UndoNote(3, "Em").StartsWith("Undo / Redo changed 3 technologies in memory (Em, ...): position, era, title, description, image, prerequisites, visibility or unlocks are now different from the file on disk"));
                     // an undo elsewhere that changes only the era is one of those too
                     int eraWarned = warnings.Count(w => w.Contains("Undo / Redo changed 1 technology in memory (Em)"));
                     mDef.EraReference = new TechTreeDrillTypes.Reference("Era0");
@@ -2299,6 +2299,44 @@ public static class TechRequireAllWindowDrill
                           Row(U1) == "Bonus_D#1,Walls#2" && Row(U2) == "Bonus_E#0,Res_A#1,Res_B#1,Bank#2" && Row(U3) == "" && !(bool)VCall("IsEdited", N(U1)) && !(bool)VCall("IsEdited", N(U2)),
                           Row(U1) + " / " + Row(U2) + " / " + Row(U3));
                     Picture("unlocks-saved");
+                    // A save that cannot write one move out of a technology writes none out of it: a written one would shift
+                    // the places the others are named by (the review of 2026-12-20: such a move was dropped on the reload).
+                    // U4's definition is in the reference folder only, and a file of its name is in the mod folder already
+                    // (its mapper): the copy is refused, so U4 cannot be written.
+                    const string U4 = "Technology_U4";
+                    NewAsset<TechTreeDrillDefinition>(RefDefs + "/" + U4 + ".asset", d => d.SimulationEventEffects = new TechTreeDrillTypes.SimulationEventEffect[0]);
+                    NewAsset<TechTreeDrillMapper>(ModPath + "/" + U4 + ".asset", m => { m.TechTreeX = 105; m.TechTreeY = 8; m.Title = "You Four"; });
+                    AssetDatabase.SaveAssets();
+                    TechTreeWindow.BuildTreeImpl = _ => { var t = plainTree(null); t.Add(UNode(U1, "You One")); t.Add(UNode(U2, "You Two")); t.Add(UNode(U3, "You Three")); t.Add(UNode(U4, "You Four")); return t; };
+                    VCall("Reload", true, false); Draw(); Draw();
+                    Drag(Icon(U2, "Bonus_E"), Card(U1));   // U2#0: written alone, it would shift Bank to #1
+                    Drag(Icon(U2, "Bank"), Card(U4));      // U2#2 and its twin #3: U4 cannot be written
+                    var keys2b = Asset<TechTreeDrillDefinition>(DbDefs + "/" + U2 + ".asset").SimulationEventEffects.Select(TechTreeUnlocks.EffectKey).ToList();
+                    Check("    staged: Bonus_E to U1, Bank with its twin to U4", moves.Count == 3 && moves.Count(m => m.to == U4) == 2 && moves.Count(m => m.to == U1 && m.index == 0) == 1, Moves());
+                    VCall("CommitChanges");
+                    var keys2c = Asset<TechTreeDrillDefinition>(DbDefs + "/" + U2 + ".asset").SimulationEventEffects.Select(TechTreeUnlocks.EffectKey).ToList();
+                    Check("partial save: no move out of a technology is written while another move out of it cannot be, and the Save line says so",
+                          keys2c.SequenceEqual(keys2b) && LastSave.Contains("3 unlock moves skipped") && !LastSave.Contains("unlocks moved") && !LastSave.Contains("unlock moved"), LastSave);
+                    Check("    after the save's reload all three are still staged, none dropped as changed", moves.Count == 3 && !warnings.Any(w => w.Contains("from Technology_U2 to") && w.Contains("was dropped")), Moves());
+                    var bankBack = viewer.TakeBackButtons.FirstOrDefault(b => b.Value == U2 + "#2");
+                    VSet("_selected", N(U2)); Draw(); Draw();
+                    bankBack = viewer.TakeBackButtons.FirstOrDefault(b => b.Value == U2 + "#2");
+                    ClickViewer(bankBack.Key.center); Draw();
+                    VCall("CommitChanges");
+                    var d2b = Asset<TechTreeDrillDefinition>(DbDefs + "/" + U2 + ".asset").SimulationEventEffects.Select(TechTreeUnlocks.EffectKey).ToList();
+                    Check("    with the unwritable move taken back, the next save writes the other: Bonus_E left U2, the rest stays in order",
+                          moves.Count == 0 && d2b.SequenceEqual(keys2b.Skip(1)) && LastSave.Contains("1 unlock moved"), LastSave + " | " + Moves());
+                    // The definition changed in memory since the window read it (an Inspector edit): the icon's place now
+                    // holds another effect. The drag is refused; another effect must never move in its name.
+                    var u1Now = Asset<TechTreeDrillDefinition>(DbDefs + "/" + U1 + ".asset");
+                    var saved1 = u1Now.SimulationEventEffects;
+                    Draw(); Draw();
+                    Vector2 walls = Icon(U1, "Walls");
+                    u1Now.SimulationEventEffects = saved1.Reverse().ToArray();
+                    Drag(walls, Card(U2));
+                    Check("a definition changed in memory since the window read it: the drag is refused and said, nothing staged",
+                          walls.x > 0 && moves.Count == 0 && Note().StartsWith("Walls! was not moved: You One's definition changed since the window read it"), "at " + walls + " " + Note() + " | " + Moves());
+                    u1Now.SimulationEventEffects = saved1;
                     TechTreeWindow.BuildTreeImpl = plainTree;
                     TechTreeData.UnlockIndex = null;
                     viewer.position = placeWas;

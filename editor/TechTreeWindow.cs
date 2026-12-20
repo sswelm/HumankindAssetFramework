@@ -416,7 +416,8 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
                 if (before.TryGetValue(n.Name, out var was)
                     && (was.BaseX != n.BaseX || was.BaseY != n.BaseY || was.BaseVisibility != n.BaseVisibility || (was.Era ?? "") != (n.Era ?? "")
                         || (was.TitleKey ?? "") != (n.TitleKey ?? "") || (was.BaseDescription ?? "") != (n.BaseDescription ?? "") || (was.ArtGuid ?? "") != (n.ArtGuid ?? "")
-                        || !(was.BasePrereqs ?? new string[0]).SequenceEqual(n.BasePrereqs ?? new string[0])))
+                        || !(was.BasePrereqs ?? new string[0]).SequenceEqual(n.BasePrereqs ?? new string[0])
+                        || UnlockText(was) != UnlockText(n)))
                 { changed++; if (example == null) example = n.Label ?? n.Name; }
         if (changed > 0)
         {
@@ -427,8 +428,10 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         Repaint();
     }
 
+    static string UnlockText(TechTreeData.Node n) => n.Unlocks == null ? "" : string.Join("|", n.Unlocks.Select(u => u.Effect + ":" + u.ElementName + "#" + u.EffectIndex));
+
     internal static string UndoNote(int changed, string example) =>
-        $"Undo / Redo changed {changed} technolog{(changed == 1 ? "y" : "ies")} in memory ({example}{(changed > 1 ? ", ..." : "")}): position, era, title, description, image, prerequisites or visibility " +
+        $"Undo / Redo changed {changed} technolog{(changed == 1 ? "y" : "ies")} in memory ({example}{(changed > 1 ? ", ..." : "")}): position, era, title, description, image, prerequisites, visibility or unlocks " +
         "are now different from the file on disk, and the next save of the project writes them as they are shown here. Redo (or Undo) once more takes this back.";
 
     // Seam for the drill (tools/tech_requires_all_unity_drill.sh): its temporary project holds no technology assets.
@@ -639,6 +642,8 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         if (Event.current.type == EventType.MouseMove) Repaint();
         if (_atNextLayout != null && Event.current.type == EventType.Layout) { var act = _atNextLayout; _atNextLayout = null; act(); }
         _windowScreen = GUIUtility.GUIToScreenPoint(Vector2.zero);
+        // the unlock drag's control: asked for in every event, so the id is the drag's own and no other control gets it
+        _unlockControl = GUIUtility.GetControlID(UnlockDragHint, FocusType.Passive);
         if (_dropFocus && Event.current.type == EventType.Layout)
         { _dropFocus = false; GUIUtility.keyboardControl = 0; EditorGUIUtility.editingTextField = false; }
         // The Tech Requires All window (or this one) saved the list since this window read it: show the list as it is now.
@@ -2377,7 +2382,11 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         var effects = EffEffects(n);   // the saved list itself when no move touches it: the index of Read over that list
         if (u.EffectIndex >= effects.Count) return false;
         at = effects[u.EffectIndex];
-        return at.Effect != null;
+        if (at.Effect == null) return false;
+        // The entry was read at the last reload; the definition may have changed in memory since (an Inspector edit, a
+        // reimport). The effect now at that place must still make this entry, or another effect would be moved.
+        var made = TechTreeUnlocks.ReadEffects(new[] { at.Effect }, TechTreeData.UnlockIndex ?? new TechTreeUnlocks.Index(), null);
+        return made.Any(e => e.Effect == u.Effect && e.ElementName == u.ElementName);
     }
 
     static string UnlockName(TechTreeUnlocks.Unlock u) => !string.IsNullOrEmpty(u.Title) ? u.Title : u.ElementName != "" ? u.ElementName : UnlockWord(u);
@@ -2392,7 +2401,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         if (from == null || to == null || u == null || from == to) return "";
         if (!_editMode) return "Edit is OFF: nothing was moved.";
         string what = UnlockName(u), fromLabel = EffLabel(from), toLabel = EffLabel(to);
-        if (!SourceOf(from, u, out var lead)) return $"{what} was not moved: the window does not know which effect of {fromLabel} it comes from.";
+        if (!SourceOf(from, u, out var lead)) return $"{what} was not moved: {fromLabel}'s definition changed since the window read it (or the window does not know which effect it comes from). Reload, then drag it again.";
         if (to.ActiveDef == null) return $"{what} was not moved: {toLabel} has no technology definition to add it to.";
         var together = EffUnlocks(from).Where(o => o.EffectIndex == u.EffectIndex).Select(UnlockName).ToList();
         string title = string.Join(", ", together);
@@ -2476,15 +2485,14 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         _unlockFrom = from; _unlockDragged = u; _unlockMoved = false; _unlockMouseKnown = false; _unlockTarget = null;
         _unlockDragStart = GUIUtility.GUIToScreenPoint(Event.current.mousePosition);
         // the window gets the button's release also outside itself
-        _unlockControl = GUIUtility.GetControlID(FocusType.Passive);
         GUIUtility.hotControl = _unlockControl;
     }
     int _unlockControl;
+    static readonly int UnlockDragHint = "TechTreeWindow.UnlockDrag".GetHashCode();
 
     void EndUnlockDrag()
     {
         if (_unlockControl != 0 && GUIUtility.hotControl == _unlockControl) GUIUtility.hotControl = 0;
-        _unlockControl = 0;
         _unlockFrom = null; _unlockDragged = null; _unlockMoved = false; _unlockMouseKnown = false; _unlockTarget = null;
     }
 
@@ -2583,6 +2591,8 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
     int SaveUnlockMoves(out string note)
     {
         note = "";
+        int waiting = _unlockMoves.Count(m => !MoveLive(m));
+        if (waiting > 0) note = $" · {waiting} unlock move{(waiting == 1 ? "" : "s")} with a technology that is not in the tree right now: KEPT staged";
         var live = _unlockMoves.Where(MoveLive).ToList();
         if (live.Count == 0) return 0;
         var writable = new Dictionary<string, UnityEngine.Object>(StringComparer.Ordinal);
@@ -2601,6 +2611,12 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
             if (source == null || m.index < 0 || m.index >= source.Count || TechTreeUnlocks.EffectKey(source[m.index]) != m.key) { stale.Add(m); continue; }
             go.Add(m);
         }
+        // A move is named by its effect's place in the saved list of `from`: writing one move out of a technology shifts
+        // every later effect there, and a move of it that stays staged would name the wrong place afterwards (and be
+        // dropped as changed on the next reload). So the moves out of one technology are written all or none.
+        var held = new HashSet<string>(_unlockMoves.Where(m => !go.Contains(m) && !stale.Contains(m)).Select(m => m.from), StringComparer.Ordinal);
+        int heldBack = go.RemoveAll(m => held.Contains(m.from));
+        kept += heldBack;
         var lists2 = new Dictionary<string, List<object>>(StringComparer.Ordinal);
         foreach (string name in go.SelectMany(m => new[] { m.from, m.to }).Distinct())
         {
@@ -2616,7 +2632,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         {
             Debug.LogError("[TechTree] the unlock moves were not written: a definition's effect list does not take the effects it would get (" +
                            string.Join(", ", lists2.Where(kv => !TechTreeData.CanWriteEffects(writable[kv.Key], kv.Value)).Select(kv => kv.Key)) + ").");
-            note = $" · {go.Count} unlock move{(go.Count == 1 ? "" : "s")} NOT written (see the Console); KEPT staged";
+            note += $" · {go.Count} unlock move{(go.Count == 1 ? "" : "s")} NOT written (see the Console); KEPT staged";
             return 0;
         }
         foreach (var kv in lists2) { TechTreeData.WriteEffects(writable[kv.Key], kv.Value); EditorUtility.SetDirty(writable[kv.Key]); }
@@ -2625,7 +2641,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         ForgetEffUnlocks();
         _unlockNote = "";
         if (stale.Count > 0) note += $" · {stale.Count} unlock move{(stale.Count == 1 ? "" : "s")} DROPPED: the effect is no longer where it was staged (see the Console)";
-        if (kept > 0) note += $" · {kept} unlock move{(kept == 1 ? "" : "s")} skipped (no writable definition, see the Console); KEPT staged";
+        if (kept > 0) note += $" · {kept} unlock move{(kept == 1 ? "" : "s")} skipped (no writable definition for it, or for another move out of the same technology; see the Console); KEPT staged";
         // counted as a person made them: a hidden twin that went along is said, not counted
         int moves = go.Select(m => m.group).Distinct().Count(), twins = go.Count - moves;
         if (twins > 0) note = $" (with {twins} hidden twin{(twins == 1 ? "" : "s")})" + note;
