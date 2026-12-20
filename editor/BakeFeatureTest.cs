@@ -155,6 +155,40 @@ public static class BakeFeatureTest
                     m != null ? $"{outer} outward faces at the cube top, {inner} inward faces one gap below" : r.error);
             }
 
+            // Two slightly bent triangles meet at a UV wrap seam. Their reversed copies must offset together,
+            // then smooth across the seam on their own side while retaining their separate atlas UVs.
+            {
+                var mesh = new Mesh();
+                try
+                {
+                    var a = Vector3.zero;
+                    var b = Vector3.up;
+                    mesh.vertices = new[] { a, b, Vector3.left, a, new Vector3(1f, 0f, 0.25f), b };
+                    var uv = new[] { Vector2.right, Vector2.one, new Vector2(0.5f, 0.5f),
+                        Vector2.zero, new Vector2(0.5f, 0.5f), Vector2.up };
+                    mesh.uv = uv;
+                    var triangles = new[] { 0, 1, 2, 3, 4, 5, 0, 2, 1, 3, 5, 4 };
+                    mesh.triangles = triangles;
+                    var seams = new List<int> { 0, 1, 2, 0, 4, 1 };
+                    bool parted = UniversalBaker.PartCoincidentTwins(mesh, Prefix + "atlas_seam_twins", seams);
+                    UniversalBaker.RecalculateNormalsAcrossSeams(mesh, seams);
+
+                    var mapped = mesh.triangles;
+                    var points = mesh.vertices;
+                    var normals = mesh.normals;
+                    var remappedUv = mesh.uv;
+                    bool intact = parted && points[mapped[0]] == a && points[mapped[1]] == b
+                        && points[mapped[6]] == points[mapped[9]] && points[mapped[8]] == points[mapped[10]]
+                        && points[mapped[6]].z < 0f && normals[mapped[6]].z < 0f && normals[mapped[0]].z > 0f
+                        && normals[mapped[0]] == normals[mapped[3]] && normals[mapped[1]] == normals[mapped[5]]
+                        && normals[mapped[6]] == normals[mapped[9]] && normals[mapped[8]] == normals[mapped[10]]
+                        && Enumerable.Range(0, triangles.Length).All(i => remappedUv[mapped[i]] == uv[triangles[i]]);
+                    Check(res, ref pass, ref fail, "parted copies stay joined and smooth across an atlas seam", intact,
+                        $"{mesh.vertexCount} vertices, reversed edge gaps {(points[mapped[6]] - points[mapped[9]]).magnitude:G3} and {(points[mapped[8]] - points[mapped[10]]).magnitude:G3}");
+                }
+                finally { UnityEngine.Object.DestroyImmediate(mesh); }
+            }
+
             // ---- MULTI-MESH SPLIT (2026-09-13, the Bremen): a bake over the 16,320-quad per-fragment ceiling
             //      must ship overflow chunks (_ModelMesh_B..) instead of silently not drawing the tail in-game.
             //      The 70,844-tri grid is about 35,400 quads -> 3 chunks (4 by halving, until 2026-11-25); assert every chunk fits,

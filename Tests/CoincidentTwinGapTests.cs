@@ -115,6 +115,51 @@ public class CoincidentTwinGapTests
         Assert.Equal(G, Off(m, r, c1), 5); Assert.Equal(G, Off(m, r, c2), 5);
     }
 
+    [Theory]
+    [InlineData(0.25, false)]
+    [InlineData(0.25, true)]
+    [InlineData(1.0, true)]
+    public void Atlas_seams_preserve_the_geometry_and_smoothing_groups_of_parted_copies(double height, bool welded)
+    {
+        var m = new Model();
+        int a = m.Vert(V(0, 0, 0)), b = m.Vert(V(0, 1, 0));
+        int c = m.Vert(V(-1, 0, 0)), d = m.Vert(V(1, 0, height));
+        int copyBase = welded ? 0 : 4;
+        if (!welded) m.P.AddRange(m.P.ToArray());
+        m.TriOn(a, b, c);
+        m.TriOn(a, d, b);
+        m.TriOn(a + copyBase, c + copyBase, b + copyBase);
+        m.TriOn(a + copyBase, b + copyBase, d + copyBase);
+
+        float[] uv = { 1f, 0.2f, 1f, 0.8f, 0.5f, 0.5f, 1.5f, 0.5f };
+        if (!welded)
+        {
+            // This original face shares a vertex with the first reversed copy and is listed after it.
+            m.TriOn(a + copyBase, m.Vert(V(-2, 2, 2)), m.Vert(V(-2, -2, 2)));
+            uv = uv.Concat(uv).Concat(new[] { 0.5f, 0f, 0.5f, 1f }).ToArray();
+        }
+        var beforeFold = m.Run();
+        var corners = new List<AtlasFoldRules.Corner>();
+        int[] triangles = AtlasFoldRules.Corners(uv, m.T.ToArray(), true, false, corners);
+        float[] positions = corners.SelectMany(corner => m.P.Skip(3 * corner.Vertex).Take(3)).ToArray();
+        Assert.True(corners.Count > m.P.Count / 3);
+
+        var parted = CoincidentTwinGap.ApplyAcrossSeams(positions, triangles, AtlasFoldRules.SeamOf(corners), G);
+        Assert.Equal(2, parted.Moved);
+        if (!welded) Assert.Equal(triangles.Skip(12), parted.Triangles.Skip(12));
+        for (int i = 0; i < triangles.Length; i++)
+        {
+            Assert.Equal(Corner(beforeFold.Positions, beforeFold.Triangles, i / 3, i % 3),
+                         Corner(parted.Positions, parted.Triangles, i / 3, i % 3));
+            int renderVertex = parted.Triangles[i];
+            int original = renderVertex < corners.Count ? renderVertex : parted.AddedFrom[renderVertex - corners.Count];
+            Assert.Equal(triangles[i], original);
+            for (int j = 0; j < i; j++)
+                Assert.Equal(beforeFold.Triangles[i] == beforeFold.Triangles[j],
+                             parted.SeamOf[renderVertex] == parted.SeamOf[parted.Triangles[j]]);
+        }
+    }
+
     [Fact]
     public void A_copy_on_the_SAME_vertices_as_its_face_gets_vertices_of_its_own()
     {

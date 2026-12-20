@@ -1862,18 +1862,12 @@ public static class UniversalBaker
         return count;
     }
 
-    /// <summary>CoincidentTwinGap on the static bake's combined mesh (positions, normals, one UV set, one submesh): every
-    /// reversed copy lying exactly on a face is moved CoincidentTwinGap.Gap off it along its own facing direction, because
-    /// the game misdraws two faces in one place. The face it lay on, and every face that is no copy, keeps its vertices
-    /// and positions; a vertex the copy shares with them is split, so the mesh is rebuilt when any was. Says what it did
-    /// in one [Factory] line; a mesh without such a copy is not touched.</summary>
     // Normals over the faces that meet at a vertex - also where the atlas fold wrote that vertex twice, once for each
-    // repeat of the picture (AtlasFoldRules). `seamOf`: per vertex, the first one written for its source vertex. Unity
+    // repeat of the picture (AtlasFoldRules). `seamOf`: per vertex, the first render index at its logical vertex. Unity
     // averages per index, so the two corners would each get the normal of their own faces and a smooth surface a
     // crease along every tile edge of its picture (and the Double-sided back shell, moved along the normal, a gap).
-    // The corners are joined for the calculation and get its one normal. A pair is joined only while both are still
-    // in one place: the coincident twin step moves a reversed copy off its face. Vertices past the list (added by a
-    // later step) stand alone.
+    // The corners are joined for the calculation and get its one normal. PartCoincidentTwins updates the seam
+    // map when it moves copies away from their original faces.
     internal static void RecalculateNormalsAcrossSeams(Mesh mesh, IList<int> seamOf)
     {
         var p = mesh.vertices;
@@ -1888,21 +1882,30 @@ public static class UniversalBaker
         if (first == null || mesh.subMeshCount != 1) { mesh.RecalculateNormals(); return; }
         var tris = mesh.triangles; var joined = new int[tris.Length];
         for (int i = 0; i < tris.Length; i++) joined[i] = first[tris[i]];
-        mesh.SetTriangles(joined, 0);
-        mesh.RecalculateNormals();
-        var normals = mesh.normals;
+        Vector3[] normals;
+        mesh.SetTriangles(joined, 0, calculateBounds: false);
+        try
+        {
+            mesh.RecalculateNormals();
+            normals = mesh.normals;
+        }
+        finally
+        {
+            mesh.SetTriangles(tris, 0, calculateBounds: false);
+        }
         for (int i = 0; i < first.Length; i++) if (first[i] != i) normals[i] = normals[first[i]];
-        mesh.SetTriangles(tris, 0);
         mesh.normals = normals;
     }
 
-    internal static bool PartCoincidentTwins(Mesh mesh, string name)
+    /// <summary>Move coincident reversed copies off their original faces. Copies sharing a logical vertex move
+    /// together across atlas seams when their facing directions agree. The seam map follows the parted geometry.</summary>
+    internal static bool PartCoincidentTwins(Mesh mesh, string name, List<int> seamOf = null)
     {
         if (mesh.subMeshCount != 1 || mesh.GetTopology(0) != MeshTopology.Triangles) return false;
         var t = mesh.triangles;
         if (t.Length == 0) return false;
         int vertexCount = mesh.vertexCount;
-        var res = CoincidentTwinGap.Apply(FlattenPositions(mesh.vertices), t);
+        var res = CoincidentTwinGap.ApplyAcrossSeams(FlattenPositions(mesh.vertices), t, seamOf);
         if (res.Pairs == 0) return false;
         string line = CoincidentTwinGap.Summary(res);
         if (!res.Changed)
@@ -1933,6 +1936,11 @@ public static class UniversalBaker
             }
             mesh.Clear(); mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
             mesh.SetVertices(nv); if (hasN) mesh.SetNormals(nn); if (hasUV) mesh.SetUVs(0, nu); mesh.SetTriangles(res.Triangles, 0);
+        }
+        if (res.SeamOf != null)
+        {
+            seamOf.Clear();
+            seamOf.AddRange(res.SeamOf);
         }
         Debug.Log($"[Factory] {name} coincident twins: {line}");
         return true;
@@ -2972,7 +2980,7 @@ public static class UniversalBaker
         // have separate vertices and their normals can no longer cancel on a shared corner.
         bool faceted = cfg.normals == NormalsMode.Faceted;
         if (faceted) mesh.RecalculateNormals();
-        bool parted = PartCoincidentTwins(mesh, name);
+        bool parted = PartCoincidentTwins(mesh, name, faceted ? null : seamOf);
         if (!faceted && ((cfg.windingFix && (!cfg.doubleSided || parted)) || !mesh.HasVertexAttribute(VertexAttribute.Normal)))
             RecalculateNormalsAcrossSeams(mesh, seamOf);
         Lap("coincident twins parted");

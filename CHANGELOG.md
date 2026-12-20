@@ -26,7 +26,8 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   (`RecalculateNormalsAcrossSeams`: found by the review - Unity averages per index, so the Winding fix would have
   creased a smooth hull along every tile edge of its picture and the Double-sided shell opened there; measured on
   the Cog baked with Winding fix: 1,616 faces got another normal than master's without it, none with it, and on a
-  small two-material fixture baked Double-sided the shell's 16 seam faces moved without it, none with it). **Measured** on a
+  small two-material fixture baked Double-sided the shell's 16 seam faces moved without it, none with it). Reversed
+  copies that share a smooth edge also offset and shade together across atlas UV seams. **Measured** on a
   snapshot of the user's file, the Factory's own static bake run in a temporary Unity project with master's code and
   with the fix: 17,604 of 226,453 faces changed their coordinates - the very number the extraction predicts (faces
   whose corners fold by different tiles on an untiled axis: 15,554 of the hull planking, 750 + 897 + 125 + 70 + 45 +
