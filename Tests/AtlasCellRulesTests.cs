@@ -33,8 +33,12 @@ public class AtlasCellRulesTests
         // the second sail picture is the flag: tinted in the owner's colour, so a cell of its own
         var own = AtlasCellRules.OwnCells(4, null, null, new[] { false, true, false, false }, null, null);
         Assert.Equal(new[] { 0, 1, 0, 3 }, AtlasCellRules.CellOwners(own, ids, size, size, one, one));
-        // the same picture repeated three times across: another cell
+        // the same picture repeated three times down, or across: another cell
         Assert.Equal(new[] { 0, 0, 2, 3 }, AtlasCellRules.CellOwners(new bool[4], ids, size, size, one, new[] { 1, 1, 3, 1 }));
+        Assert.Equal(new[] { 0, 0, 2, 3 }, AtlasCellRules.CellOwners(new bool[4], ids, size, size, new[] { 1, 1, 3, 1 }, one));
+        // the same picture decoded at another height (or width): another cell
+        Assert.Equal(new[] { 0, 0, 2, 3 }, AtlasCellRules.CellOwners(new bool[4], ids, size, new[] { 64, 64, 32, 64 }, one, one));
+        Assert.Equal(new[] { 0, 0, 2, 3 }, AtlasCellRules.CellOwners(new bool[4], ids, new[] { 64, 64, 32, 64 }, size, one, one));
     }
 
     [Fact]
@@ -43,9 +47,9 @@ public class AtlasCellRulesTests
         for (int reason = 0; reason < 5; reason++)
         {
             var lists = new bool[5][];
-            lists[reason] = new[] { false, true, false };
-            var own = AtlasCellRules.OwnCells(3, lists[0], lists[1], lists[2], lists[3], lists[4]);
-            Assert.Equal(new[] { false, true, false }, own);
+            lists[reason] = new[] { true, false, true, false, true };   // the first, a middle one and the last
+            var own = AtlasCellRules.OwnCells(5, lists[0], lists[1], lists[2], lists[3], lists[4]);
+            Assert.Equal(new[] { true, false, true, false, true }, own);
         }
         Assert.Equal(new bool[3], AtlasCellRules.OwnCells(3, null, null, null, null, null));
     }

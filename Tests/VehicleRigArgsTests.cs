@@ -305,7 +305,7 @@ public class VehicleRigArgsTests
         Assert.Contains("rudderSingleSided ? $\"• {nRudder} rudder part(s), not doubled (the Rudder row's 2-sided box is unticked: no back faces added).\"", window);
         // Batch Unity verifies when the warning capability is required.
         Assert.Contains("RoleSingleSidedScriptRefusal(script, source, roleWeld)", window);
-        Assert.Contains("bool roleSingle = VehicleRigArgs.RoleSingleSidedAsked(rigArgs, src.Select(p => (int)p.role), out bool roleWeld);", window);
+        Assert.Contains("bool roleSingle = VehicleRigArgs.RoleSingleSidedAsked(sentArgs, src.Select(p => (int)p.role), out bool roleWeld);", window);
     }
 
     [Fact]
@@ -318,10 +318,13 @@ public class VehicleRigArgsTests
         Assert.False(VehicleRigArgs.RoleSingleSidedAsked(new VehicleRigArgs { sailSingleSided = true }, new[] { body }, out weld));             // no Sail part: nothing to keep single
         Assert.False(VehicleRigArgs.RoleSingleSidedAsked(new VehicleRigArgs { rudderSingleSided = true }, new[] { sail }, out weld));           // the other row's box
         Assert.False(VehicleRigArgs.RoleSingleSidedAsked(new VehicleRigArgs { sailSingleSided = true, fast = true }, new[] { sail }, out weld)); // the fast path doubles nothing
+        Assert.False(VehicleRigArgs.RoleSingleSidedAsked(new VehicleRigArgs { rudderSingleSided = true, fast = true }, new[] { rudder }, out weld));
         Assert.False(VehicleRigArgs.RoleSingleSidedAsked(new VehicleRigArgs(), new[] { sail, rudder }, out weld));                              // both boxes ticked: doubled, as ever
         // the weld: that role's dial as the line sends it (one decimal) - 0.54 goes out as 0.5 and welds nothing
         Assert.True(VehicleRigArgs.RoleSingleSidedAsked(new VehicleRigArgs { sailSingleSided = true, sailReducePct = 50f }, new[] { sail }, out weld)); Assert.True(weld);
         Assert.True(VehicleRigArgs.RoleSingleSidedAsked(new VehicleRigArgs { sailSingleSided = true, sailReducePct = 0.54f }, new[] { sail }, out weld)); Assert.False(weld);
+        // below zero the Sail tier ADDS vertices and welds them (a weld tier, not a rope tier: VehicleLabRules.ReduceDialActive)
+        Assert.True(VehicleRigArgs.RoleSingleSidedAsked(new VehicleRigArgs { sailSingleSided = true, sailReducePct = -50f }, new[] { sail }, out weld)); Assert.True(weld);
         Assert.True(VehicleRigArgs.RoleSingleSidedAsked(new VehicleRigArgs { rudderSingleSided = true, rudderReducePct = 30f }, new[] { rudder }, out weld)); Assert.True(weld);
         Assert.True(VehicleRigArgs.RoleSingleSidedAsked(new VehicleRigArgs { rudderSingleSided = true, sailReducePct = 50f }, new[] { rudder, sail }, out weld)); Assert.False(weld);   // the Sail dial welds doubled sails
     }

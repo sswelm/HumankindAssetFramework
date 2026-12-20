@@ -23,15 +23,16 @@ public class StaticBakeStepsTests
     }
 
     [Fact]
-    public void The_flag_cell_keeps_its_place_on_an_atlas_that_is_not_square()
+    public void The_flag_cell_keeps_its_place_and_shape_on_an_atlas_that_is_not_square()
     {
-        // a flag in a narrow band near the top of a 16 x 8 atlas: rows 6 and 7, columns 4 to 7
-        var cells = new[] { new Rect(0.25f, 0.75f, 0.25f, 0.25f) };
+        // a flag in a wide band near the top of a 16 x 8 atlas - half the width, a quarter of the height: columns 4 to 11,
+        // rows 6 and 7. Width and height differ in texture space too, so a cell read on its side lands elsewhere.
+        var cells = new[] { new Rect(0.25f, 0.75f, 0.5f, 0.25f) };
         var coverage = StaticBakeSteps.FlagCellCoverage(cells, new[] { true }, 16, 8);
         var flagged = new List<(int, int)>();
         for (int i = 0; i < coverage.Length; i++) if (coverage[i] == EmpireFlagMask.Flag) flagged.Add((i % 16, i / 16));
-        Assert.Equal(8, flagged.Count);
-        Assert.All(flagged, t => Assert.True(t.Item1 >= 4 && t.Item1 < 8 && t.Item2 >= 6, $"flag texel at {t}"));
+        Assert.Equal(16, flagged.Count);
+        Assert.All(flagged, t => Assert.True(t.Item1 >= 4 && t.Item1 < 12 && t.Item2 >= 6, $"flag texel at {t}"));
     }
 
     // Two faces of a roof meeting at its ridge. The atlas fold wrote the ridge's two corners twice (render indices 3 and
@@ -67,6 +68,9 @@ public class StaticBakeStepsTests
     [Fact]
     public void Corners_the_fold_wrote_twice_get_one_smooth_normal_across_the_seam()
     {
+        // the fixture creases without the join (the engine's normals over the faces as written): what the join is for
+        var creased = FaceNormalsPerIndex(Roof, RoofTriangles);
+        Assert.True(Math.Abs(creased[0].x - creased[3].x) > 1, "the fixture must crease without the join");
         int[] first = StaticBakeSteps.SeamFirsts(Roof, RoofSeams);
         Assert.Equal(new[] { 0, 1, 2, 0, 1, 5 }, first);
         var normals = StaticBakeSteps.NormalsAcrossSeams(RoofTriangles, first, joined => FaceNormalsPerIndex(Roof, joined));
@@ -78,14 +82,6 @@ public class StaticBakeStepsTests
     }
 
     [Fact]
-    public void Without_the_join_the_ridge_creases_which_is_what_the_join_is_for()
-    {
-        // the counterfactual: the engine's normals over the faces as written - the two copies of a ridge corner differ
-        var creased = FaceNormalsPerIndex(Roof, RoofTriangles);
-        Assert.True(Math.Abs(creased[0].x - creased[3].x) > 1, "the fixture must crease without the join");
-    }
-
-    [Fact]
     public void A_seam_joins_only_corners_at_the_same_place_and_none_means_no_join()
     {
         Assert.Null(StaticBakeSteps.SeamFirsts(Roof, new[] { 0, 1, 2, 3, 4, 5 }));   // every corner its own first
@@ -94,5 +90,9 @@ public class StaticBakeStepsTests
         Assert.Null(StaticBakeSteps.SeamFirsts(Roof, new[] { 0, 1, 2, 3, 4, 2 }));
         // out of range is ignored
         Assert.Null(StaticBakeSteps.SeamFirsts(Roof, new[] { 0, 1, 2, -1, 9, 5 }));
+        // a copy one hair off on any single axis is another place (a twin moved off its face, PartCoincidentTwins)
+        var near = new[] { new Vector3(1, 2, 3), new Vector3(1.001f, 2, 3), new Vector3(1, 2.001f, 3), new Vector3(1, 2, 3.001f), new Vector3(1, 2, 3) };
+        Assert.Null(StaticBakeSteps.SeamFirsts(near, new[] { 0, 0, 0, 0, 4 }));
+        Assert.Equal(new[] { 0, 1, 2, 3, 0 }, StaticBakeSteps.SeamFirsts(near, new[] { 0, 0, 0, 0, 0 }));
     }
 }
