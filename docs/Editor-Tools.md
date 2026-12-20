@@ -1089,8 +1089,34 @@ The window and the game read, limit and write the file with the same source code
       (`Unlocks (3) + 3 for other cultures + 1 without an icon in the game`).
     - **Not shown:** whether the player owns the DLC an unlock needs (the line says `needs` and the DLC), the
       striped overlay of some unit classes, and the emblematic decoration.
-    - Unlocks are not edited here. The internal name of a technology sits behind era and tier on its card,
-      without the `Technology_` prefix, from zoom 0.6 up.
+    - **Moving an unlock to another technology** (Edit ON). Drag an icon of a card's unlock row, or a row of the
+      side strip's Unlocks list, onto another card (or its image). While dragging, the card under the mouse gets a
+      green edge and the icon follows the mouse with the target's name; **Esc** cancels, and so does a drop on its
+      own card or off the canvas. A click on an icon without dragging only selects the card; a card is dragged by
+      its title or face.
+      - **What moves** is the game's own unit: ONE effect of the definition's `SimulationEventEffects`, which
+        leaves the one technology and is added to the other. The entries one effect makes go together: an unlock
+        of several resources, or a common unit with the emblematic ones other cultures get instead.
+      - **Hidden twins go along.** The game applies an effect marked hidden as well; hidden only keeps it off the
+        card. A hidden effect of the same kind on the same card that names the same thing would still unlock it
+        there, so it moves with the icon, and the note says so. In ENC on 2026-12-20 there is one: Chartered
+        Companies' Bank.
+      - **Other technologies that unlock the same thing** are named in the note after the drop (a hidden one
+        says `(hidden)`). The game unlocks it with whichever of them is researched first, so a move does not make
+        it later than they do. They are not changed. In ENC 93 constructibles are unlocked by more than one
+        technology.
+      - **Staged like every other edit:** both cards get the amber dot, Save counts them, and the side strip of
+        either card lists the move with a **Take back** button. Dragging a moved icon on changes where it goes;
+        dragging it back to where it is saved takes the move back. Kept across a script reload. On every reload
+        and on Save each move is checked against the definition it comes from: if the effect at that place is no
+        longer the same (the file changed meanwhile), that move is dropped and the Console says which.
+      - **Save** writes both definitions; a technology that exists only in the reference folder is copied first,
+        as for any edit. Where in the list the effect lands makes no difference to the card: the game sorts the
+        icons. The game keeps this list through Odin (the definition's `serializationData`), not through Unity's
+        own fields; checked on a copy of the ENC data (every effect the same to the last field after reading the
+        file back, no other technology changed). Not seen in the game yet.
+    - The internal name of a technology sits behind era and tier on its card, without the `Technology_` prefix,
+      from zoom 0.6 up.
   - A card's artwork is drawn on top of every card, so nothing of any card crosses it (the user's choice; in the
     game a later card can cover an earlier card's artwork). A long title runs on under it, as in the game. A
     click where an artwork stands over another card selects the artwork's card; the selected card's edge is drawn
