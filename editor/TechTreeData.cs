@@ -149,6 +149,7 @@ public static class TechTreeData
         // what each technology unlocks: the project's UI mappers and constructibles by name, found in one more pass
         var unlockIndex = TechTreeUnlocks.BuildIndex(refRoot);
         Func<string, string> localize = text => !string.IsNullOrEmpty(text) && loc.TryGetValue(text, out var shown) ? shown : text;
+        UnlockIndex = unlockIndex; UnlockLocalize = localize;
 
         var nodes = new List<Node>();
         foreach (var name in names)
@@ -200,6 +201,13 @@ public static class TechTreeData
         }
         return nodes;
     }
+
+    /// <summary>
+    /// The project's UI mappers and constructibles as the last Build found them, and its translation: what the Tech
+    /// Tree window reads a card's unlocks again with when a staged move changes the card's effects.
+    /// </summary>
+    internal static TechTreeUnlocks.Index UnlockIndex;
+    internal static Func<string, string> UnlockLocalize;
 
     // ── The card's artwork ────────────────────────────────────────────────────
     public const string CardImageKey = "TechnologyScreenItemBackground";   // DataUtils.ImageSize.TechnologyScreenItemBackground
@@ -786,6 +794,47 @@ public static class TechTreeData
     /// <summary>The technology's era as its definition holds it; "" when it has none.</summary>
     internal static string ReadEra(UnityEngine.Object def) =>
         def == null ? "" : ResolveReferenceName(def.GetType().GetField("EraReference", ALL)?.GetValue(def));
+
+    /// <summary>
+    /// Replaces the technology's effects (TechnologyDefinition.SimulationEventEffects: what it unlocks, and its hidden
+    /// effects) with these, in this order. The game's definition keeps that list through Odin, not through Unity's own
+    /// fields: Odin writes the list as the object holds it when the asset is saved (its OnBeforeSerialize), so the
+    /// object's field is what is written here, as an array of the field's own element type.
+    /// </summary>
+    public static bool WriteEffects(UnityEngine.Object def, IList<object> effects)
+    {
+        var array = EffectsArray(def, effects, out var field);
+        if (array == null) return false;
+        field.SetValue(def, array);
+        return true;
+    }
+
+    /// <summary>Whether WriteEffects would take these effects for this definition (the field is there, each effect fits it).</summary>
+    public static bool CanWriteEffects(UnityEngine.Object def, IList<object> effects) => EffectsArray(def, effects, out _) != null;
+
+    static Array EffectsArray(UnityEngine.Object def, IList<object> effects, out FieldInfo field)
+    {
+        field = def == null ? null : FieldOf(def.GetType(), "SimulationEventEffects");
+        var element = field != null && field.FieldType.IsArray ? field.FieldType.GetElementType() : null;
+        if (element == null || effects == null) return null;
+        var array = Array.CreateInstance(element, effects.Count);
+        for (int i = 0; i < effects.Count; i++)
+        {
+            if (effects[i] != null && !element.IsInstanceOfType(effects[i])) return null;
+            array.SetValue(effects[i], i);
+        }
+        return array;
+    }
+
+    static FieldInfo FieldOf(Type type, string name)
+    {
+        for (var t = type; t != null; t = t.BaseType)
+        {
+            var f = t.GetField(name, ALL | BindingFlags.DeclaredOnly);
+            if (f != null) return f;
+        }
+        return null;
+    }
 
     public static bool WritePrereqs(UnityEngine.Object def, string[] names)
     {

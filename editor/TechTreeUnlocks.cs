@@ -66,6 +66,8 @@ public static class TechTreeUnlocks
         public string[] OnlyFor;          // non-null: only these cultures get it; a player of another culture has no icon here
         public List<Variant> Others = new List<Variant>();
         public string Dlc = "";           // the downloadable content the effect needs; "" for none
+        /// <summary>The effect this entry comes from: its index in the effects Read was given; -1 when unknown (no effect behind it).</summary>
+        public int EffectIndex = -1;
 
         // the icon, read from the mapper when first asked for (a SerializedObject per mapper is too dear for every build)
         internal UnityEngine.Object Mapper;
@@ -161,13 +163,24 @@ public static class TechTreeUnlocks
     /// then the entries only other cultures get (OnlyFor), sorted the same way. `localize` turns a mapper's title
     /// (a "%Key" or plain text) into what is shown.
     /// </summary>
-    internal static List<Unlock> Read(object technologyDefinition, Index index, Func<string, string> localize)
+    internal static List<Unlock> Read(object technologyDefinition, Index index, Func<string, string> localize) =>
+        technologyDefinition == null ? new List<Unlock>() : ReadEffects(EffectsOf(technologyDefinition), index, localize);
+
+    /// <summary>A technology definition's effects (TechnologyDefinition.SimulationEventEffects); null when it has none.</summary>
+    internal static IList EffectsOf(object technologyDefinition) => ValueOf(technologyDefinition, "SimulationEventEffects") as IList;
+
+    /// <summary>
+    /// Read over a list of effects (a definition's own, or the list a staged move of the Tech Tree window makes of it).
+    /// Each entry's EffectIndex is the index of its effect in `effects`.
+    /// </summary>
+    internal static List<Unlock> ReadEffects(IEnumerable effects, Index index, Func<string, string> localize)
     {
         var row = new List<Unlock>(); var cultural = new List<Unlock>();
-        if (technologyDefinition == null || index == null) return row;
-        if (!(ValueOf(technologyDefinition, "SimulationEventEffects") is IEnumerable effects)) return row;
+        if (effects == null || index == null) return row;
+        int effectIndex = -1;
         foreach (object effect in effects)
         {
+            effectIndex++;
             if (effect == null) continue;
             if (ValueOf(effect, "Hidden") is bool hidden && hidden) continue;
             string type = effect.GetType().Name;
@@ -231,11 +244,8 @@ public static class TechTreeUnlocks
                 // anything else is no entry of the icon row (the game logs "not handled" for it)
             }
             string dlc = DlcOf(effect);
-            if (dlc != "")
-            {
-                for (int i = rowBefore; i < row.Count; i++) row[i].Dlc = dlc;
-                for (int i = culturalBefore; i < cultural.Count; i++) cultural[i].Dlc = dlc;
-            }
+            for (int i = rowBefore; i < row.Count; i++) { row[i].Dlc = dlc; row[i].EffectIndex = effectIndex; }
+            for (int i = culturalBefore; i < cultural.Count; i++) { cultural[i].Dlc = dlc; cultural[i].EffectIndex = effectIndex; }
         }
         // The game's sort, with the game's algorithm: List.Sort on the entries in the effects' order. Not stable, and
         // which of two equal entries comes first depends on that algorithm (three entries: a fixed network).
@@ -386,6 +396,111 @@ public static class TechTreeUnlocks
         if (content == null) return "";
         try { return Convert.ToInt32(content) == 0 ? "" : content.ToString(); }
         catch (Exception) { return ""; }
+    }
+
+    /// <summary>
+    /// What one effect is, as text: its type and every field it holds, one level deep (a reference by its name, a list
+    /// of references by their names, anything else by its text). The Tech Tree window keeps it with a staged move and
+    /// compares it again before it moves anything: an effect at the same place that is no longer the same effect (the
+    /// definition changed on disk meanwhile) is not moved.
+    /// </summary>
+    internal static string EffectKey(object effect)
+    {
+        if (effect == null) return "(none)";
+        var sb = new System.Text.StringBuilder(effect.GetType().Name);
+        var fields = new List<FieldInfo>();
+        for (var t = effect.GetType(); t != null && t != typeof(object); t = t.BaseType)
+            fields.AddRange(t.GetFields(ALL | BindingFlags.DeclaredOnly));
+        fields.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
+        foreach (var f in fields)
+        {
+            if (!Kept(f)) continue;
+            sb.Append('|').Append(f.Name).Append('=').Append(KeyText(f.GetValue(effect), 0));
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>The names an effect refers to: every reference among its fields, and in its lists of references.</summary>
+    internal static List<string> NamesIn(object effect)
+    {
+        var names = new List<string>();
+        if (effect == null) return names;
+        for (var t = effect.GetType(); t != null && t != typeof(object); t = t.BaseType)
+            foreach (var f in t.GetFields(ALL | BindingFlags.DeclaredOnly))
+            {
+                if (!Kept(f)) continue;
+                object value = f.GetValue(effect);
+                if (value == null || value is string) continue;
+                string one = ValueOf(value, "serializableElementName") as string;
+                if (one != null) { if (one != "") names.Add(one); continue; }
+                if (value is IEnumerable list)
+                    foreach (object item in list)
+                    {
+                        string name = item == null ? null : ValueOf(item, "serializableElementName") as string;
+                        if (!string.IsNullOrEmpty(name)) names.Add(name);
+                    }
+            }
+        return names;
+    }
+
+    /// <summary>The effect is hidden: the game applies it, and shows it nowhere (no icon, no tooltip line).</summary>
+    internal static bool IsHidden(object effect) => ValueOf(effect, "Hidden") is bool hidden && hidden;
+
+    /// <summary>
+    /// A hidden effect that goes with a shown one of the same technology: the same kind of effect, naming one of the
+    /// same things. The game applies hidden effects as well (DepartmentOfScience.ApplyTechnologyEffects runs every one;
+    /// Hidden only keeps it off the card), so such a twin unlocks the thing on its own: it moves with the shown one.
+    /// In the ENC data of 2026-12-20 there is one: Chartered Companies' Bank.
+    /// </summary>
+    internal static bool IsHiddenTwin(object hidden, object shown)
+    {
+        if (hidden == null || shown == null || hidden == shown || !IsHidden(hidden) || IsHidden(shown) || hidden.GetType() != shown.GetType()) return false;
+        var names = new HashSet<string>(NamesIn(shown), StringComparer.Ordinal);
+        foreach (string name in NamesIn(hidden)) if (names.Contains(name)) return true;
+        return false;
+    }
+
+    /// <summary>The kinds of effect that UNLOCK a thing: another technology with one naming the same thing unlocks it too.</summary>
+    internal static bool Unlocks(object effect)
+    {
+        string type = effect?.GetType().Name ?? "";
+        return type == EffectPrefix + "UnlockConstructible" || type == EffectPrefix + "UnlockResource" || type == EffectPrefix + "UnlockSettlementStartingPackage";
+    }
+
+    // a field the asset keeps (Unity's rule, and Odin's attribute): an in-memory field of the game's is no part of the key
+    static bool Kept(FieldInfo f)
+    {
+        if (f.IsStatic || f.IsNotSerialized) return false;
+        if (f.IsPublic) return true;
+        foreach (object a in f.GetCustomAttributes(false))
+        {
+            string name = a.GetType().Name;
+            if (name == "SerializeField" || name == "OdinSerializeAttribute") return true;
+        }
+        return false;
+    }
+
+    // Nothing and empty are the same here: a serializer may give back "" for a null text and an empty list for none
+    // (Unity's does), and the effect is the same effect.
+    static string KeyText(object value, int depth)
+    {
+        if (value == null) return "";
+        if (value is string text) return text;
+        var type = value.GetType();
+        if (type.IsPrimitive || type.IsEnum) return Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture);
+        string reference = ValueOf(value, "serializableElementName") as string;
+        if (reference != null) return "@" + reference;
+        if (value is IEnumerable list)
+        {
+            var parts = new List<string>();
+            foreach (object item in list) parts.Add(depth < 2 ? KeyText(item, depth + 1) : "?");
+            return parts.Count == 0 ? "" : "[" + string.Join(",", parts) + "]";
+        }
+        if (depth >= 2) return type.Name;
+        var sb = new System.Text.StringBuilder(type.Name).Append('{');
+        foreach (var f in type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+            if (Kept(f)) sb.Append(f.Name).Append('=').Append(KeyText(f.GetValue(value), depth + 1)).Append(';');
+        return sb.Append('}').ToString();
     }
 
     // ── reflection by name, through the type's whole hierarchy ───────────────

@@ -2137,6 +2137,174 @@ public static class TechRequireAllWindowDrill
                           N("Technology_T").Unlocks.Count + " before " + loadedBefore + " after " + art.Contains(IconPath));
                     break;
                 }
+                case 20:
+                {
+                    // ---- moving what a technology unlocks to another one (the user, 2026-12-20): dragged as a person does,
+                    // staged, saved into real assets, read back from the files. The definitions keep their effects the
+                    // way the game's do (a list of an abstract type: Odin in the game, [SerializeReference] here).
+                    // Every expectation below is derived from the input and the rule (TechTreeWindow's header), not
+                    // from the window's output.
+                    const string U1 = "Technology_U1", U2 = "Technology_U2", U3 = "Technology_U3";
+                    TechTreeDrillTypes.SimulationEventEffect Unl(bool hidden, params string[] names) => new TechTreeDrillTypes.SimulationEventEffect_UnlockConstructible { ConstructibleReferences = Refs(names), Hidden = hidden };
+                    NewAsset<TechTreeDrillDefinition>(DbDefs + "/" + U1 + ".asset", d => d.SimulationEventEffects = new TechTreeDrillTypes.SimulationEventEffect[]
+                    {
+                        new TechTreeDrillTypes.SimulationEventEffect_ApplyCostModifier { CostModifierReference = Ref("Cost_Era"), Hidden = true },   // 0: hidden, no twin of anything
+                        Unl(false, "Bank"),                                                                                                         // 1: shown
+                        Unl(true, "Bank"),                                                                                                          // 2: its hidden twin
+                        new TechTreeDrillTypes.SimulationEventEffect_ApplyDescriptor { Descriptor = Ref("Bonus_D") },                                // 3
+                        new TechTreeDrillTypes.SimulationEventEffect_UnlockResource { ResourceReferences = Refs("Res_A", "Res_B") },                 // 4: two entries, one effect
+                    });
+                    NewAsset<TechTreeDrillMapper>(DbMaps + "/" + U1 + ".asset", m => { m.TechTreeX = 100; m.TechTreeY = 0; m.Title = "You One"; });
+                    NewAsset<TechTreeDrillDefinition>(DbDefs + "/" + U2 + ".asset", d => d.SimulationEventEffects = new TechTreeDrillTypes.SimulationEventEffect[]
+                    { new TechTreeDrillTypes.SimulationEventEffect_ApplyDescriptor { Descriptor = Ref("Bonus_E") } });
+                    NewAsset<TechTreeDrillMapper>(DbMaps + "/" + U2 + ".asset", m => { m.TechTreeX = 105; m.TechTreeY = 0; m.Title = "You Two"; });
+                    // U3 is in the reference folder only: a save copies its definition first
+                    NewAsset<TechTreeDrillDefinition>(RefDefs + "/" + U3 + ".asset", d => d.SimulationEventEffects = new TechTreeDrillTypes.SimulationEventEffect[] { Unl(true, "Bank"), Unl(false, "Walls") });
+                    NewAsset<TechTreeDrillMapper>(RefMaps + "/" + U3 + ".asset", m => { m.TechTreeX = 100; m.TechTreeY = 8; m.Title = "You Three"; });
+                    AssetDatabase.SaveAssets();
+                    var uIndex = new TechTreeUnlocks.Index();
+                    foreach (string c in new[] { "Bank", "Walls" }) uIndex.Constructibles[c] = Constructible<TechTreeDrillTypes.SettlementImprovementDefinition>(c, 1, TechTreeDrillTypes.FactionOperator.Any);
+                    foreach (string m in new[] { "Bank", "Walls", "Bonus_D", "Bonus_E", "Res_A", "Res_B" })
+                        uIndex.Mappers[m] = Mapper(m, m + "!", Image("Small", IconGuid()), Image("Picto", IconGuid()), Image("Default_Small", IconGuid()));
+                    uIndex.Resources.Add("Res_A"); uIndex.Resources.Add("Res_B");
+                    TechTreeData.UnlockIndex = uIndex; TechTreeData.UnlockLocalize = null;
+                    TechTreeData.Node UNode(string name, string label) { var n = AssetNode(name, label); n.Unlocks = TechTreeUnlocks.Read(n.ActiveDef, uIndex, null); return n; }
+                    TechTreeWindow.BuildTreeImpl = _ => { var t = plainTree(null); t.Add(UNode(U1, "You One")); t.Add(UNode(U2, "You Two")); t.Add(UNode(U3, "You Three")); return t; };
+                    var placeWas = viewer.position;
+                    viewer.position = new Rect(placeWas.x, placeWas.y, 1400, 1000);   // one toolbar row, both strips' rows in sight
+                    VSet("_modPath", ModPath); VSet("_editMode", true);
+                    VCall("Reload", true, false);
+                    VSet("_zoom", 1f); VSet("_pan", new Vector2(20f - 100 * 74f, 60f));
+                    VSet("_selected", N(U3));
+                    void Draw() { viewer.SendEvent(new Event { type = EventType.Layout }); viewer.SendEvent(new Event { type = EventType.Repaint }); }
+                    void Send(EventType t, Vector2 at, KeyCode key = KeyCode.None) { viewer.SendEvent(new Event { type = EventType.Layout }); viewer.SendEvent(new Event { type = t, button = 0, clickCount = 1, mousePosition = at, keyCode = key }); }
+                    Draw(); Draw();
+                    var moves = viewer.UnlockMoves;
+                    Vector2 origin = VGet<Vector2>("_artOrigin");
+                    Vector2 Icon(string tech, string element)
+                    {
+                        var d = viewer.UnlockDraws.FirstOrDefault(x => x.Node != null && x.Node.Name == tech && x.Unlock != null && x.Unlock.ElementName == element);
+                        return d.Node == null ? new Vector2(-999, -999) : d.Rect.center + origin;
+                    }
+                    Vector2 Card(string tech) { var r = (Rect)VCall("NodeRect", N(tech)); return new Vector2(r.x + 40f, r.y + 15f); }   // the title: no icon there
+                    void Drag(Vector2 a, Vector2 b, bool escape = false)
+                    {
+                        Send(EventType.MouseDown, a);
+                        Send(EventType.MouseDrag, (a + b) * 0.5f);
+                        Send(EventType.MouseDrag, b);
+                        Draw();
+                        if (escape) Send(EventType.KeyDown, b, KeyCode.Escape);
+                        Send(EventType.MouseUp, b);
+                        Draw(); Draw();   // the drop is staged at the next Layout
+                    }
+                    string Row(string tech) => string.Join(",", viewer.EffUnlocks(N(tech)).Select(u => u.ElementName + "#" + u.EffectIndex));
+                    string Moves() => string.Join(" | ", moves.Select(m => m.from + "#" + m.index + "->" + m.to + " [" + m.group + "] " + m.title));
+                    string Note() => VGet<string>("_unlockNote");
+                    var u1Def = Asset<TechTreeDrillDefinition>(DbDefs + "/" + U1 + ".asset");
+                    var keys1 = u1Def.SimulationEventEffects.Select(TechTreeUnlocks.EffectKey).ToList();
+                    var keys2 = Asset<TechTreeDrillDefinition>(DbDefs + "/" + U2 + ".asset").SimulationEventEffects.Select(TechTreeUnlocks.EffectKey).ToList();
+                    var keys3 = Asset<TechTreeDrillDefinition>(RefDefs + "/" + U3 + ".asset").SimulationEventEffects.Select(TechTreeUnlocks.EffectKey).ToList();
+
+                    // the game's order: bonus, resource, constructible; each entry knows its effect, hidden effects make none
+                    Check("unlock moves, read: each entry knows the effect it comes from; hidden effects make none; one resource effect makes two",
+                          Row(U1) == "Bonus_D#3,Res_A#4,Res_B#4,Bank#1" && Row(U3) == "Walls#1", Row(U1) + " / " + Row(U3));
+                    Check("the effect key: the same for an equal effect, another where one field differs (hidden, a reference)",
+                          TechTreeUnlocks.EffectKey(Unl(false, "Bank")) == keys1[1] && keys1[1] != keys1[2] && TechTreeUnlocks.EffectKey(Unl(false, "Walls")) != keys1[1] && keys1[3].Contains("@Bonus_D"), keys1[1]);
+                    // a click on an icon: the card is selected, nothing moves
+                    Vector2 bank = Icon(U1, "Bank");
+                    ClickViewer(bank);
+                    Check("a click on an icon selects its card and stages nothing (the card does not move either)",
+                          ReferenceEquals(VGet<TechTreeData.Node>("_selected"), N(U1)) && moves.Count == 0 && Staged == 0 && (int)VCall("EffX", N(U1)) == 100, "at " + bank + " " + Moves());
+                    // the drag: Bank and its hidden twin go to U2; U3's own hidden Bank also unlocks it, and the note says so
+                    Drag(bank, Card(U2));
+                    Check("dragged onto another card: the shown effect and its hidden twin are staged, as one move",
+                          moves.Count == 2 && moves.All(m => m.from == U1 && m.to == U2 && m.group == U1 + "#1") && moves.Select(m => m.index).OrderBy(i => i).SequenceEqual(new[] { 1, 2 }), Moves());
+                    Check("    the cards show it at once, from the effects as the move makes them; both cards are edited, nothing is written",
+                          Row(U1) == "Bonus_D#1,Res_A#2,Res_B#2" && Row(U2) == "Bonus_E#0,Bank#1" && (bool)VCall("IsEdited", N(U1)) && (bool)VCall("IsEdited", N(U2))
+                          && Asset<TechTreeDrillDefinition>(DbDefs + "/" + U1 + ".asset").SimulationEventEffects.Length == 5, Row(U1) + " / " + Row(U2));
+                    Draw();
+                    Check("    the canvas draws it there: U2's row has the Bank icon, U1's has none",
+                          Icon(U2, "Bank").x > 0 && Icon(U1, "Bank").x < 0, Icon(U2, "Bank") + " / " + Icon(U1, "Bank"));
+                    Check("    the note says the twin went with it, and who else unlocks Bank",
+                          Note() == TechTreeWindow.MoveNote("Bank!", 1, "You One", "You Two", false, 1, new[] { "You Three (hidden)" }) && Note().Contains("hidden twin") && Note().Contains("Also unlocked by You Three (hidden)"), Note());
+                    // what is NOT a move: its own card, the side strip, Escape, Edit OFF
+                    Vector2 bonus = Icon(U1, "Bonus_D");
+                    Drag(bonus, Card(U1));
+                    Drag(bonus, new Vector2(viewer.SideRect.center.x, viewer.SideRect.y + 40f));
+                    Drag(bonus, Card(U2), escape: true);
+                    VSet("_editMode", false);
+                    Drag(bonus, Card(U2));
+                    VSet("_editMode", true);
+                    Check("no move: dropped on its own card, outside the canvas, after Esc, or with Edit OFF (and no card moved)",
+                          moves.Count == 2 && Row(U2) == "Bonus_E#0,Bank#1" && Staged == 0 && (int)VCall("EffX", N(U1)) == 100 && (int)VCall("EffY", N(U1)) == 0, Moves());
+                    // one effect, two entries: they go together
+                    Drag(Icon(U1, "Res_A"), Card(U2));
+                    Check("one effect with two entries: dragging one moves both", moves.Count == 3 && Row(U2) == "Bonus_E#0,Res_A#3,Res_B#3,Bank#1" && Note().Contains("These 2 entries are one effect"), Row(U2) + " | " + Note());
+                    // moved on, then back home: the move is no longer staged; U3's own hidden Bank stays where it is
+                    Drag(Icon(U2, "Bank"), Card(U3));
+                    Check("a moved entry dragged on: the same move, now to the third card; that card's own hidden copy is no part of it",
+                          moves.Count == 3 && moves.Where(m => m.group == U1 + "#1").All(m => m.to == U3) && moves.Count(m => m.group == U1 + "#1") == 2 && Row(U3) == "Bank#2,Walls#1" && !Note().Contains("Also unlocked by"), Moves() + " | " + Row(U3));
+                    Drag(Icon(U3, "Bank"), Card(U1));
+                    Check("    and dragged back to where it is saved: no move staged for it, both cards as saved",
+                          moves.Count == 1 && moves[0].group == U1 + "#4" && Row(U1) == "Bonus_D#3,Bank#1" && Row(U3) == "Walls#1" && Note().StartsWith("Bank! is back on You One"), Moves() + " | " + Note());
+                    // the side strip: a row is dragged like an icon, Take back takes a move back
+                    VSet("_selected", N(U1)); Draw(); Draw();
+                    var row = viewer.SideUnlockRows.FirstOrDefault(r => r.Value != null && r.Value.ElementName == "Bonus_D");
+                    bool rowInSight = row.Value != null && viewer.SideRect.Contains(row.Key.center) && row.Key.center.y < viewer.position.height - 20f;
+                    Drag(row.Key.center, Card(U2));
+                    Check("side strip: a row of the Unlocks list, dragged onto a card, is a move",
+                          rowInSight && moves.Count == 2 && moves.Any(m => m.from == U1 && m.index == 3 && m.to == U2), "row " + row.Key + " in sight " + rowInSight + " | " + Moves());
+                    Draw(); Draw();
+                    var takeBack = viewer.TakeBackButtons.FirstOrDefault(b => b.Value == U1 + "#3");
+                    bool buttonInSight = takeBack.Value != null && viewer.SideRect.Contains(takeBack.Key.center) && takeBack.Key.center.y < viewer.position.height - 20f;
+                    ClickViewer(takeBack.Key.center); Draw();
+                    Check("side strip: its Take back button takes that move back, and only it",
+                          buttonInSight && moves.Count == 1 && moves[0].group == U1 + "#4" && Row(U1) == "Bonus_D#3,Bank#1", "button " + takeBack.Key + " in sight " + buttonInSight + " | " + Moves());
+                    // a script reload: Unity writes the window and reads it back
+                    string json = EditorJsonUtility.ToJson(viewer);
+                    ((System.Collections.IList)VGet<object>("_unlockMoves")).Clear();
+                    EditorJsonUtility.FromJsonOverwrite(json, viewer);
+                    VCall("Reload", true, false); Draw();
+                    Check("staged moves survive a script reload", moves.Count == 1 && moves[0].from == U1 && moves[0].index == 4 && moves[0].to == U2 && Row(U2) == "Bonus_E#0,Res_A#1,Res_B#1", Moves());
+                    // a definition that changed under a staged move: the move is dropped and said, the others stay
+                    Drag(Icon(U1, "Bonus_D"), Card(U2));
+                    int warned = warnings.Count(w => w.Contains("Bonus_D! from Technology_U1 to Technology_U2 was dropped"));
+                    var descriptor = (TechTreeDrillTypes.SimulationEventEffect_ApplyDescriptor)u1Def.SimulationEventEffects[3];
+                    descriptor.Descriptor = Ref("Bonus_Changed");
+                    VCall("Reload", true, false); Draw();
+                    Check("a definition changed under a staged move (another effect at its place): that move is dropped and said, the others stay",
+                          moves.Count == 1 && moves[0].index == 4 && warnings.Count(w => w.Contains("Bonus_D! from Technology_U1 to Technology_U2 was dropped")) == warned + 1, Moves());
+                    descriptor.Descriptor = Ref("Bonus_D");
+                    VCall("Reload", true, false); Draw();
+                    // the save: Bank (and its twin) to U2 again, Walls from the reference-only U3 to U1, with the resources' move
+                    Drag(Icon(U1, "Bank"), Card(U2));
+                    Drag(Icon(U3, "Walls"), Card(U1));
+                    Check("    three moves staged for the save (resources, Bank with its twin, Walls), and no card moved", moves.Count == 4 && Staged == 0, Moves());
+                    VCall("CommitChanges");
+                    Check("save: the Save line counts the moves as a person made them, and says the twin", LastSave.Contains(", 3 unlocks moved (with 1 hidden twin)") && moves.Count == 0, LastSave);
+                    string Path1(string p) => Path.Combine(Path.GetDirectoryName(Application.dataPath), p);
+                    foreach (string p in new[] { DbDefs + "/" + U1 + ".asset", DbDefs + "/" + U2 + ".asset", ModPath + "/" + U3 + ".asset", RefDefs + "/" + U3 + ".asset" })
+                        AssetDatabase.ImportAsset(p, ImportAssetOptions.ForceUpdate);   // the objects read again from the files
+                    VCall("Reload", true, false);
+                    List<string> Disk(string p) { var d = Asset<TechTreeDrillDefinition>(p); return d == null ? null : d.SimulationEventEffects.Select(TechTreeUnlocks.EffectKey).ToList(); }
+                    var d1 = Disk(DbDefs + "/" + U1 + ".asset"); var d2 = Disk(DbDefs + "/" + U2 + ".asset"); var d3 = Disk(ModPath + "/" + U3 + ".asset"); var r3 = Disk(RefDefs + "/" + U3 + ".asset");
+                    // each list: its own as saved without those moved away, then those moved to it in the order they were staged
+                    Check("save, read back from the files: U1 keeps its hidden cost and its bonus, and gets Walls",
+                          d1 != null && d1.SequenceEqual(new[] { keys1[0], keys1[3], keys3[1] }), d1 == null ? "none" : string.Join(" ; ", d1));
+                    Check("save, read back from the files: U2 keeps its bonus and gets the resources, then Bank and its hidden twin, each the same to the last field",
+                          d2 != null && d2.SequenceEqual(new[] { keys2[0], keys1[4], keys1[1], keys1[2] }), d2 == null ? "none" : string.Join(" ; ", d2));
+                    Check("save, read back from the files: the reference-only U3 was copied into the mod folder without Walls; the reference file is untouched",
+                          d3 != null && d3.SequenceEqual(new[] { keys3[0] }) && r3 != null && r3.SequenceEqual(keys3) && N(U3).DefModded, (d3 == null ? "no copy" : string.Join(" ; ", d3)) + " | ref " + (r3 == null ? "none" : r3.Count.ToString()));
+                    Check("save: the reload shows the saved rows, nothing staged",
+                          Row(U1) == "Bonus_D#1,Walls#2" && Row(U2) == "Bonus_E#0,Res_A#1,Res_B#1,Bank#2" && Row(U3) == "" && !(bool)VCall("IsEdited", N(U1)) && !(bool)VCall("IsEdited", N(U2)),
+                          Row(U1) + " / " + Row(U2) + " / " + Row(U3));
+                    Picture("unlocks-saved");
+                    TechTreeWindow.BuildTreeImpl = plainTree;
+                    TechTreeData.UnlockIndex = null;
+                    viewer.position = placeWas;
+                    VCall("Reload", true, false);
+                    break;
+                }
                 default:
                     // The new toggle must not push Apply off the right edge, including with the wider Save label
                     // for a staged technology absent from this tree. Inspect the bounds from the real OnGUI.
@@ -2195,6 +2363,9 @@ public class TechTreeDrillDefinition : ScriptableObject
     public Flags Visibility = Flags.Always;
     public Prerequisite TechnologyPrerequisite;
     public TechTreeDrillTypes.Reference EraReference;   // the game's shape: a struct that keeps one serialized string
+    // what it unlocks: a list of an abstract type, kept by reference (the game's is kept by Odin), so the effects come
+    // back from the file as their own types
+    [SerializeReference] public TechTreeDrillTypes.SimulationEventEffect[] SimulationEventEffects = new TechTreeDrillTypes.SimulationEventEffect[0];
 }
 
 // Stands in for the game's TechnologyUIMapper: the two fields a position is written to.
@@ -2254,13 +2425,13 @@ namespace TechTreeDrillTypes
     }
     public enum DrillDlc { None = 0, Dlc6 = 6 }
     [Serializable] public struct DlcPrerequisite { public DrillDlc DownloadableContent; }
-    public abstract class SimulationEventEffect { public string UIMapperOverride; public bool Hidden; public DlcPrerequisite DlcPrerequisite; }
-    public class SimulationEventEffect_UnlockConstructible : SimulationEventEffect { public Reference[] ConstructibleReferences; }
-    public class SimulationEventEffect_UnlockSettlementStartingPackage : SimulationEventEffect { public Reference StartingPackageReference; }
-    public class SimulationEventEffect_ApplyDescriptor : SimulationEventEffect { public Reference Descriptor; }
-    public class SimulationEventEffect_AddEmpireBattleAbility : SimulationEventEffect { public Reference BattleAbilityDefinition; }
-    public class SimulationEventEffect_UnlockResource : SimulationEventEffect { public Reference[] ResourceReferences; }
-    public class SimulationEventEffect_ApplyCostModifier : SimulationEventEffect { public Reference CostModifierReference; }
+    [Serializable] public abstract class SimulationEventEffect { public string UIMapperOverride; public bool Hidden; public DlcPrerequisite DlcPrerequisite; }
+    [Serializable] public class SimulationEventEffect_UnlockConstructible : SimulationEventEffect { public Reference[] ConstructibleReferences; }
+    [Serializable] public class SimulationEventEffect_UnlockSettlementStartingPackage : SimulationEventEffect { public Reference StartingPackageReference; }
+    [Serializable] public class SimulationEventEffect_ApplyDescriptor : SimulationEventEffect { public Reference Descriptor; }
+    [Serializable] public class SimulationEventEffect_AddEmpireBattleAbility : SimulationEventEffect { public Reference BattleAbilityDefinition; }
+    [Serializable] public class SimulationEventEffect_UnlockResource : SimulationEventEffect { public Reference[] ResourceReferences; }
+    [Serializable] public class SimulationEventEffect_ApplyCostModifier : SimulationEventEffect { public Reference CostModifierReference; }
     public enum DrillAction { CuttingForest, MoveCapital, ReinforceBattle }
     public class SimulationEventEffect_UnlockAction : SimulationEventEffect { public DrillAction ActionType; }
     public class SimulationEventEffect_ProhibitAction : SimulationEventEffect { public DrillAction ActionType; }
