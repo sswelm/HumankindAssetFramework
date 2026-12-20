@@ -2665,7 +2665,7 @@ public static class UniversalBaker
             // shaded image, a tinted or a nation flag cell (the flag is told from the body by its cell), and a material with
             // normal or roughness maps (BuildSurfaceAtlases blits them into its rect). The others share one cell per picture.
             var ownCell = canShareCells ? AtlasCellRules.OwnCells(matList.Count, flatSwatch, shaded, tintCells, nationCells,
-                matList.Select(mm => HasSurfaceMaps(cfg, mm)).ToArray()) : null;
+                i => HasSurfaceMaps(cfg, matList[i])) : null;
             string[] cellLabels = matList.Select(mm => mm != null ? mm.name : "?").ToArray();
             if (cfg.texturePages) pagePlan = PlanTexturePages(name, cfg, canShareCells, albs, albedoIds, ownCell, tileSpans, nationCells);
             if (pagePlan == null)
@@ -3575,8 +3575,7 @@ public static class UniversalBaker
         if (albedoIds == null) return atlas.PackTextures(albs, 2, maxDim);
 
         int n = albs.Length;
-        int[] owner = AtlasCellRules.CellOwners(ownCell, albedoIds, albs.Select(a => a.width).ToArray(), albs.Select(a => a.height).ToArray(),
-            spans.Select(s => s.RU).ToArray(), spans.Select(s => s.RV).ToArray());
+        int[] owner = AtlasCellRules.CellOwners(ownCell, albedoIds, i => (albs[i].width, albs[i].height, spans[i].RU, spans[i].RV));
         var groups = Enumerable.Range(0, n).GroupBy(i => owner[i]).ToArray();
         if (groups.Length == n) return atlas.PackTextures(albs, 2, maxDim);
 

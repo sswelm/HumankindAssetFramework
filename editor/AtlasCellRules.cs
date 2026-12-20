@@ -38,14 +38,15 @@ public static class AtlasCellRules
     /// Per material, does a later step of the static bake read it by its own atlas cell? A flat swatch (pinned to its
     /// centre), a shaded image, a tinted or a nation flag cell (the flag is told from the body by its cell), and a material
     /// with normal or roughness maps (their atlases are blitted into its rect). Such a material never shares a cell, even
-    /// with another of the same picture. Any list may be null (no material of that kind).
+    /// with another of the same picture. A null list means no material of that kind. Probe for surface maps only
+    /// when the material could otherwise share a cell.
     /// </summary>
-    internal static bool[] OwnCells(int count, bool[] flatSwatch, bool[] shaded, bool[] tintCells, bool[] nationCells, bool[] surfaceMaps)
+    internal static bool[] OwnCells(int count, bool[] flatSwatch, bool[] shaded, bool[] tintCells, bool[] nationCells, Func<int, bool> hasSurfaceMaps)
     {
-        bool At(bool[] list, int i) => list != null && i < list.Length && list[i];
         var own = new bool[count];
         for (int i = 0; i < count; i++)
-            own[i] = At(flatSwatch, i) || At(shaded, i) || At(tintCells, i) || At(nationCells, i) || At(surfaceMaps, i);
+            own[i] = (flatSwatch?[i] ?? false) || (shaded?[i] ?? false) || (tintCells?[i] ?? false) ||
+                (nationCells?[i] ?? false) || (hasSurfaceMaps?.Invoke(i) ?? false);
         return own;
     }
 
@@ -54,12 +55,16 @@ public static class AtlasCellRules
     /// picture (`contentIds`), at one size and with the same repeats, share the first one's cell, unless `ownCell` says a
     /// later step reads one of them by its own cell.
     /// </summary>
-    internal static int[] CellOwners(bool[] ownCell, IReadOnlyList<string> contentIds, int[] widths, int[] heights, int[] repeatsU, int[] repeatsV)
+    internal static int[] CellOwners(bool[] ownCell, IReadOnlyList<string> contentIds,
+        Func<int, (int width, int height, int repeatsU, int repeatsV)> cellShape)
     {
         int n = contentIds.Count;
         var keys = new string[n];
         for (int i = 0; i < n; i++)
-            keys[i] = CellShareKey(ownCell[i], contentIds[i], widths[i], heights[i], repeatsU[i], repeatsV[i]);
+        {
+            var (width, height, repeatsU, repeatsV) = cellShape(i);
+            keys[i] = CellShareKey(ownCell[i], contentIds[i], width, height, repeatsU, repeatsV);
+        }
         return SharedCells(keys);
     }
 }

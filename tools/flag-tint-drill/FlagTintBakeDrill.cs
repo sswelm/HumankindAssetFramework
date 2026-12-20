@@ -263,14 +263,16 @@ public static class FlagTintBakeDrill
     // `cloth`: "flat" = a flat-colour material (its atlas cell is one colour, read at its centre), "textured" = a material
     // with a picture, mapped exactly 0..1, "inset" = the same picture mapped 0.1..0.9, "unmapped" = flat with every
     // texture coordinate at one point (the picture is projected), "wrapped" = textured with a mapping that crosses a
-    // tile edge (0.5..1.5: the picture is projected).
+    // tile edge (0.5..1.5: the picture is projected). "shared" uses the same inset picture for the hull and cloth.
     static string NationSource(string cloth)
     {
         string path = Path.GetFullPath("flag-drill-nation-" + cloth + ".glb");
         var model = new HafModel { Scene = 0 };
         model.Materials.Add(new HafMaterial { Name = "Hull", BaseColorFactor = new[] { 0.3, 0.25, 0.2, 1.0 } });
         var clothMaterial = new HafMaterial { Name = "Cloth", BaseColorFactor = new[] { 0.9, 0.9, 0.9, 1.0 } };
-        if (cloth == "textured" || cloth == "inset" || cloth == "wrapped" || cloth.StartsWith("staff", StringComparison.Ordinal))
+        bool sharedPicture = cloth == "shared";
+        float[] insetUv = { 0.1f, 0.9f, 0.9f, 0.9f, 0.9f, 0.1f, 0.1f, 0.1f };
+        if (cloth == "textured" || cloth == "inset" || cloth == "wrapped" || sharedPicture || cloth.StartsWith("staff", StringComparison.Ordinal))
         {
             var picture = new Texture2D(32, 16, TextureFormat.RGBA32, false);
             var px = new Color32[32 * 16];
@@ -281,6 +283,11 @@ public static class FlagTintBakeDrill
             model.Textures.Add(new HafTexture { Source = 0 });
             clothMaterial.BaseColorFactor = new[] { 1.0, 1.0, 1.0, 1.0 };
             clothMaterial.BaseColorTexture = 0;
+            if (sharedPicture)
+            {
+                model.Materials[0].BaseColorFactor = clothMaterial.BaseColorFactor;
+                model.Materials[0].BaseColorTexture = 0;
+            }
         }
         model.Materials.Add(clothMaterial);
         ushort[] On(int joint, int vertices) { var j = new ushort[vertices * 4]; for (int i = 0; i < vertices; i++) j[i * 4] = (ushort)joint; return j; }
@@ -295,7 +302,8 @@ public static class FlagTintBakeDrill
                 {
                     Material = 0, VertexCount = 8, Indices = new[] { 0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7 },
                     Positions = new float[] { -2, 0, -1, 2, 0, -1, 2, 0, 1, -2, 0, 1,   -2, 0, 0, 2, 0, 0, 2, 1, 0, -2, 1, 0 },
-                    Uv0 = new float[] { 0, 0, 1, 0, 1, 1, 0, 1,   0, 0, 1, 0, 1, 1, 0, 1 },
+                    Uv0 = sharedPicture ? insetUv.Concat(insetUv).ToArray()
+                        : new float[] { 0, 0, 1, 0, 1, 1, 0, 1,   0, 0, 1, 0, 1, 1, 0, 1 },
                     Joints = On(0, 8), Weights = Full(8)
                 });
         // a flagstaff at the cloth's left side as the file maps it (x = 0) or at its right (x = 2): a pole of one face
@@ -316,7 +324,7 @@ public static class FlagTintBakeDrill
                     Positions = new float[] { 0, 2, 0, 2, 2, 0, 2, 3, 0, 0, 3, 0 },
                     // a glTF picture's top row is v = 0: the cloth's upper edge (y = 3) is the picture's top
                     Uv0 = cloth == "unmapped" ? new float[8]
-                        : cloth == "inset" ? new float[] { 0.1f, 0.9f, 0.9f, 0.9f, 0.9f, 0.1f, 0.1f, 0.1f }
+                        : cloth == "inset" || sharedPicture ? insetUv
                         : cloth == "staff-turned" ? new float[] { 0, 0, 1, 0, 1, 1, 0, 1 }   // upside down
                         : cloth == "wrapped" ? new float[] { 0.5f, 1, 1.5f, 1, 1.5f, 0, 0.5f, 0 }
                         : new float[] { 0, 1, 1, 1, 1, 0, 0, 0 },
@@ -361,6 +369,44 @@ public static class FlagTintBakeDrill
     {
         var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
         return prefab == null ? null : prefab.GetComponentsInChildren<SkinnedMeshRenderer>(true).Select(r => r.sharedMesh != null ? r.sharedMesh.name : "(none)").OrderBy(n => n, StringComparer.Ordinal).ToList();
+    }
+
+    static void StaticSharedFlagAlbedo()
+    {
+        const string name = "__flag_drill_shared_picture";
+        var cfg = new BakeConfig { resourceName = name, modelFile = NationSource("shared"), atlasMaxDim = 128 };
+        (Vector2 hull, Vector2 flag) CellCenters()
+        {
+            var mesh = Baked(name, "_ModelMesh");
+            var vertices = mesh.vertices;
+            var uv = mesh.uv;
+            // The fixture's hull sits below the middle of its height and the flag sits above it.
+            float split = mesh.bounds.center.z;
+            Vector2 Center(IEnumerable<int> indices)
+            {
+                var coords = indices.Select(i => uv[i]).ToArray();
+                return new Vector2((coords.Min(p => p.x) + coords.Max(p => p.x)) / 2f,
+                    (coords.Min(p => p.y) + coords.Max(p => p.y)) / 2f);
+            }
+            var all = Enumerable.Range(0, vertices.Length);
+            return (Center(all.Where(i => vertices[i].z < split)), Center(all.Where(i => vertices[i].z > split)));
+        }
+
+        var original = UniversalBaker.Build(cfg);
+        if (!original.ok) throw new InvalidOperationException(original.error);
+        var (originalHull, originalFlag) = CellCenters();
+        Check("static Factory: untinted hull and flag using the same picture share a cell",
+            (originalHull - originalFlag).sqrMagnitude < 1e-8f && string.IsNullOrEmpty(original.tintMaskGuid));
+
+        cfg.empireFlags = true;
+        var tinted = UniversalBaker.Build(cfg);
+        if (!tinted.ok) throw new InvalidOperationException(tinted.error);
+        var (hull, flag) = CellCenters();
+        var mask = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Resources/" + name + "_TintMask.asset");
+        float hullMask = mask == null ? -1f : mask.GetPixelBilinear(hull.x, hull.y).r;
+        float flagMask = mask == null ? -1f : mask.GetPixelBilinear(flag.x, flag.y).r;
+        Check($"static Factory: the shared picture gets a mask on the flag only (hull {hullMask:G3}, flag {flagMask:G3})",
+            (hull - flag).sqrMagnitude > 1e-8f && !string.IsNullOrEmpty(tinted.tintMaskGuid) && hullMask == 0f && flagMask == 1f);
     }
 
     static void NationFlagBakes()
@@ -981,6 +1027,8 @@ public static class FlagTintBakeDrill
         try { CheckAnimatedLargeAtlas(); }
         catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
         try { StaticExtractionSelection(); }
+        catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
+        try { StaticSharedFlagAlbedo(); }
         catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
         try { StaticCells(); PackRealExtraction(MarkRealFile()); }
         catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }

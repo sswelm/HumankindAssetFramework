@@ -28,9 +28,10 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     12 more of its own (a cell read on its side, a seam joined across a z offset, the U repeats or the last material
     left out, the save slot compared by reference - the game's is a struct, a fresh box each read - an empty campaign,
     a negative Sail dial, the Rudder on the fast path): 9 passed the first version of the tests and now fail them.
-  - **Not covered (named):** the one-line calls left in the Unity-only files - e.g. UniversalBaker passing `null` for
-    the tint cells to `OwnCells` stays green in the suite. What runs them is the Bake Tests' feature rows (Unity). The
-    Lab's refusal keeps its two-argument form: the Unity Generate drill calls it by reflection.
+  - **Unity checks:** the flag tint drill bakes a hull and flag using the same image, checks that their UVs sample
+    one cell with tint off, and samples the mask on both parts with tint on. The Vehicle Generate drill runs the
+    Blender route with an older script and each single-sided role separately. The refusal checks the arguments
+    that Generate built for Blender. The spec-gloss unit test also checks the exported roughness pixels.
 
 - **Tech screen: a card's image can be moved, per technology (2026-12-20, user, with a screenshot of the Tech Tree
   window: the boat of Clinker Boat Building lay over the Theology card beside it; "add an offset to the displayed

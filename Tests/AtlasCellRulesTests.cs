@@ -28,29 +28,35 @@ public class AtlasCellRulesTests
     public void A_material_a_later_step_reads_by_its_cell_never_shares_it()
     {
         var ids = new[] { "sail", "sail", "sail", "hull" };
-        int[] size = { 64, 64, 64, 64 }, one = { 1, 1, 1, 1 };
-        Assert.Equal(new[] { 0, 0, 0, 3 }, AtlasCellRules.CellOwners(new bool[4], ids, size, size, one, one));
+        var standard = (64, 64, 1, 1);
+        Assert.Equal(new[] { 0, 0, 0, 3 }, AtlasCellRules.CellOwners(new bool[4], ids, _ => standard));
         // the second sail picture is the flag: tinted in the owner's colour, so a cell of its own
         var own = AtlasCellRules.OwnCells(4, null, null, new[] { false, true, false, false }, null, null);
-        Assert.Equal(new[] { 0, 1, 0, 3 }, AtlasCellRules.CellOwners(own, ids, size, size, one, one));
+        Assert.Equal(new[] { 0, 1, 0, 3 }, AtlasCellRules.CellOwners(own, ids, _ => standard));
         // the same picture repeated three times down, or across: another cell
-        Assert.Equal(new[] { 0, 0, 2, 3 }, AtlasCellRules.CellOwners(new bool[4], ids, size, size, one, new[] { 1, 1, 3, 1 }));
-        Assert.Equal(new[] { 0, 0, 2, 3 }, AtlasCellRules.CellOwners(new bool[4], ids, size, size, new[] { 1, 1, 3, 1 }, one));
+        Assert.Equal(new[] { 0, 0, 2, 3 }, AtlasCellRules.CellOwners(new bool[4], ids, i => i == 2 ? (64, 64, 1, 3) : standard));
+        Assert.Equal(new[] { 0, 0, 2, 3 }, AtlasCellRules.CellOwners(new bool[4], ids, i => i == 2 ? (64, 64, 3, 1) : standard));
         // the same picture decoded at another height (or width): another cell
-        Assert.Equal(new[] { 0, 0, 2, 3 }, AtlasCellRules.CellOwners(new bool[4], ids, size, new[] { 64, 64, 32, 64 }, one, one));
-        Assert.Equal(new[] { 0, 0, 2, 3 }, AtlasCellRules.CellOwners(new bool[4], ids, new[] { 64, 64, 32, 64 }, size, one, one));
+        Assert.Equal(new[] { 0, 0, 2, 3 }, AtlasCellRules.CellOwners(new bool[4], ids, i => i == 2 ? (64, 32, 1, 1) : standard));
+        Assert.Equal(new[] { 0, 0, 2, 3 }, AtlasCellRules.CellOwners(new bool[4], ids, i => i == 2 ? (32, 64, 1, 1) : standard));
     }
 
     [Fact]
     public void Each_reason_for_a_cell_of_its_own_counts_on_its_own()
     {
-        for (int reason = 0; reason < 5; reason++)
+        var expected = new[] { true, false, true, false, true };
+        for (int reason = 0; reason < 4; reason++)
         {
-            var lists = new bool[5][];
-            lists[reason] = new[] { true, false, true, false, true };   // the first, a middle one and the last
-            var own = AtlasCellRules.OwnCells(5, lists[0], lists[1], lists[2], lists[3], lists[4]);
-            Assert.Equal(new[] { true, false, true, false, true }, own);
+            var lists = new bool[4][];
+            lists[reason] = expected;
+            var own = AtlasCellRules.OwnCells(5, lists[0], lists[1], lists[2], lists[3], i =>
+            {
+                Assert.False(expected[i]);  // already isolated, so the bake can skip probing the disk
+                return false;
+            });
+            Assert.Equal(expected, own);
         }
+        Assert.Equal(expected, AtlasCellRules.OwnCells(5, null, null, null, null, i => expected[i]));
         Assert.Equal(new bool[3], AtlasCellRules.OwnCells(3, null, null, null, null, null));
     }
 

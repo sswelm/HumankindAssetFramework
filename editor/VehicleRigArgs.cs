@@ -58,9 +58,11 @@ public sealed class VehicleRigArgs
     /// `roles`: the role (RoleOfNamesFile's number) of every part of the Generate.</summary>
     public static bool RoleSingleSidedAsked(VehicleRigArgs a, IEnumerable<int> roles, out bool weld)
     {
+        weld = false;
+        if (a.fast || (!a.sailSingleSided && !a.rudderSingleSided)) return false;
         var marked = new HashSet<int>(roles);
-        bool sail = !a.fast && a.sailSingleSided && marked.Contains(VehicleRigArgLine.RoleOfNamesFile["sails"]);
-        bool rudder = !a.fast && a.rudderSingleSided && marked.Contains(VehicleRigArgLine.RoleOfNamesFile["rudders"]);
+        bool sail = a.sailSingleSided && marked.Contains(VehicleRigArgLine.RoleOfNamesFile["sails"]);
+        bool rudder = a.rudderSingleSided && marked.Contains(VehicleRigArgLine.RoleOfNamesFile["rudders"]);
         weld = (sail && VehicleLabRules.ReduceDialActive(false, a.sailReducePct)) || (rudder && VehicleLabRules.ReduceDialActive(false, a.rudderReducePct));
         return sail || rudder;
     }

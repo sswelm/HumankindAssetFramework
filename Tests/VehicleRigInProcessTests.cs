@@ -376,12 +376,18 @@ public class VehicleRigInProcessTests : IDisposable
         m.Materials.Add(new HafMaterial { Name = "Paint", ExtensionsJson = "{\"KHR_materials_pbrSpecularGlossiness\":{\"glossinessFactor\":0.5,\"specularGlossinessTexture\":{\"index\":0}}}" });
         m.Meshes[0].Primitives[0].Material = 0;
         GlbWriter.Write(m, a[1]);
-        var parsed = BlenderVehicleRig.ParseArgs(a.ToList());
-        Assert.Null(BlenderVehicleRig.ExportMaterialFallback(BlenderVehicleRig.RunStage1(GlbReader.Read(a[1]), parsed), parsed));
         var result = BlenderVehicleRigInProcess.Run(a);
         Assert.True(result.Written, result.UseBlender); Assert.Null(result.UseBlender);
         var written = GlbReader.Read(a[2]);
-        Assert.True(written.Materials[0].MetallicRoughnessTexture >= 0, "the roughness composed from the glossiness");
+        var material = Assert.Single(written.Materials);
+        Assert.Equal(0.0, material.MetallicFactor);
+        Assert.Equal(1.0, material.RoughnessFactor);
+        Assert.InRange(material.MetallicRoughnessTexture, 0, written.Textures.Count - 1);
+        var texture = written.Textures[material.MetallicRoughnessTexture];
+        var pixels = PngCodec.Decode(written.Images[texture.Source].Bytes, out var info, out string why);
+        Assert.True(pixels != null, why);
+        Assert.Equal((2, 2), (info.Width, info.Height));
+        Assert.Equal(Enumerable.Repeat(new byte[] { 255, 128, 255, 255 }, 4).SelectMany(pixel => pixel), pixels);
     }
 
     [Fact]

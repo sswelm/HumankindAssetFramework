@@ -171,8 +171,7 @@ namespace HumankindAssetFramework
             if (string.IsNullOrEmpty(name)) return;
             string file = FileFor(name);
             if (!File.Exists(file)) { Plugin.Diag($"[Camera] no saved map view for '{name}' — the game opens on the capital"); return; }
-            // Sandbox sets LastAutoSave to the selected descriptor before deserializing a saved campaign.
-            var view = ViewForLoad(File.ReadAllText(file), storageContainerInfo, UniversalInject.GetMember(sandbox, "LastAutoSave"), out bool unreadable);
+            var view = ViewForLoad(File.ReadAllText(file), storageContainerInfo, sandbox, out bool unreadable);
             if (unreadable) { Plugin.Log.LogWarning($"[Camera] '{file}' is not readable as a map view — the game opens on the capital"); return; }
             if (view == null)
             {
@@ -186,12 +185,13 @@ namespace HumankindAssetFramework
         /// <summary>The map view a side-file gives the save being loaded, or null: the file is not a map view
         /// (`unreadable`), or it was written for another save - another storage slot, or the same name over another
         /// campaign or an older write of it (an autosave rotation, a new campaign saved under an old name).
-        /// `descriptor` is the save's descriptor (Sandbox.LastAutoSave), read by its GUID, DateTime and
-        /// StorageContainerInfo members.</summary>
-        internal static CameraView ViewForLoad(string fileText, object storageContainerInfo, object descriptor, out bool unreadable)
+        /// </summary>
+        internal static CameraView ViewForLoad(string fileText, object storageContainerInfo, object sandbox, out bool unreadable)
         {
             unreadable = !CameraView.TryParse(fileText, out var view);
             if (unreadable) return null;
+            // Sandbox sets LastAutoSave to the selected descriptor before deserializing a saved campaign.
+            var descriptor = UniversalInject.GetMember(sandbox, "LastAutoSave");
             if (!storageContainerInfo.Equals(UniversalInject.GetMember(descriptor, "StorageContainerInfo"))) return null;
             return view.Save == SaveIdentity(descriptor) ? view : null;
         }

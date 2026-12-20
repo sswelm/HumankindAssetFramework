@@ -305,7 +305,6 @@ public class VehicleRigArgsTests
         Assert.Contains("rudderSingleSided ? $\"• {nRudder} rudder part(s), not doubled (the Rudder row's 2-sided box is unticked: no back faces added).\"", window);
         // Batch Unity verifies when the warning capability is required.
         Assert.Contains("RoleSingleSidedScriptRefusal(script, source, roleWeld)", window);
-        Assert.Contains("bool roleSingle = VehicleRigArgs.RoleSingleSidedAsked(sentArgs, src.Select(p => (int)p.role), out bool roleWeld);", window);
     }
 
     [Fact]
