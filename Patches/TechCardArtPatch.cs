@@ -43,50 +43,11 @@ using System.IO;
 using System.Reflection;
 using BepInEx;
 using HarmonyLib;
-using Newtonsoft.Json.Linq;
 
 namespace HumankindAssetFramework
 {
     internal static class TechCardArt
     {
-        /// <summary>
-        /// The offsets in the file, by technology name: clamped to the rule's limit, without the ones that move
-        /// nothing. A missing or malformed list is NO offsets plus a <paramref name="problem"/> that says why, never
-        /// an exception. <paramref name="skipped"/> counts the entries that are not an offset (no name, no numbers).
-        /// </summary>
-        internal static Dictionary<string, TechCardArtRules.Offset> ParseOffsets(string json, out string problem, out int skipped)
-        {
-            var found = new Dictionary<string, TechCardArtRules.Offset>(StringComparer.Ordinal);
-            problem = ""; skipped = 0;
-            JObject root;
-            try { root = JObject.Parse(json ?? ""); }
-            catch (Exception ex) { problem = "not valid JSON: " + ex.Message; return found; }
-            if (!(root[TechCardArtRules.ArrayKey] is JArray list)) { problem = $"no \"{TechCardArtRules.ArrayKey}\" list in the file"; return found; }
-            foreach (var token in list)
-            {
-                var entry = token as JObject;
-                string name = entry != null && entry["technology"] != null && entry["technology"].Type == JTokenType.String ? ((string)entry["technology"] ?? "").Trim() : "";
-                if (name.Length == 0 || !Whole(entry["x"], out int x) || !Whole(entry["y"], out int y)) { skipped++; continue; }
-                var offset = TechCardArtRules.Clamp(new TechCardArtRules.Offset(x, y));
-                if (offset.IsZero) found.Remove(name); else found[name] = offset;   // a name twice: the later entry stands
-            }
-            return found;
-        }
-
-        // A number of the file as a whole number of units: an absent one is 0, a fraction loses what is behind the
-        // point (as the editor's reader takes it: the window and the game must show the same place for the same
-        // file), anything else (a text, a list) is not a number. The editor only ever writes whole numbers.
-        static bool Whole(JToken token, out int value)
-        {
-            value = 0;
-            if (token == null || token.Type == JTokenType.Null) return true;
-            if (token.Type != JTokenType.Integer && token.Type != JTokenType.Float) return false;
-            double number = (double)token;
-            if (double.IsNaN(number) || double.IsInfinity(number)) return false;
-            value = (int)Math.Max(-TechCardArtRules.Limit, Math.Min(TechCardArtRules.Limit, number));
-            return true;
-        }
-
         [MainThread("the tech screen's card bind")] [ProcessLived("set once the file was looked for: read once per launch")]
         static bool loaded;
         [MainThread("the tech screen's card bind")] [ProcessLived("technology -> its image's offset, from haf_tech_card_art.json: read once, replaced whole, never mutated")]
@@ -110,7 +71,7 @@ namespace HumankindAssetFramework
             {
                 var path = Path.Combine(Paths.ConfigPath, TechCardArtRules.FileName);
                 if (!File.Exists(path)) return;
-                var parsed = ParseOffsets(File.ReadAllText(path), out string problem, out int skipped);
+                var parsed = TechCardArtRules.ParseOffsets(File.ReadAllText(path), out string problem, out int skipped);
                 if (problem.Length > 0) { Plugin.Log.LogError($"[TechArt] {TechCardArtRules.FileName} is not used: {problem}"); return; }
                 offsets = parsed;
                 if (skipped > 0) Plugin.Log.LogWarning($"[TechArt] {skipped} entr{(skipped == 1 ? "y" : "ies")} of {TechCardArtRules.FileName} {(skipped == 1 ? "is" : "are")} not an offset (a technology name with whole numbers x and y) and {(skipped == 1 ? "is" : "are")} left out");
@@ -165,8 +126,26 @@ namespace HumankindAssetFramework
 
             public float OffsetOf(PropertyInfo anchor, object transform) => (float)AnchorOffset.GetValue(anchor.GetValue(transform, null));
 
-            /// <summary>Through the game's own setter, which lays the box out again. An equal value is not written.</summary>
-            public void SetOffset(PropertyInfo anchor, object transform, float value)
+            public void SetOffsets(object transform, float right, float bottom)
+            {
+                float previousRight = OffsetOf(Right, transform), previousBottom = OffsetOf(Bottom, transform);
+                try
+                {
+                    if (right != previousRight) SetOffset(Right, transform, right);
+                    if (bottom != previousBottom) SetOffset(Bottom, transform, bottom);
+                }
+                catch
+                {
+                    // A setter can fail during layout after updating its anchor. Restore both values that were in use
+                    // before this bind, including an earlier technology's offset if this card was reused.
+                    try { SetOffset(Right, transform, previousRight); }
+                    finally { SetOffset(Bottom, transform, previousBottom); }
+                    throw;
+                }
+            }
+
+            // Use the game's setter to lay out the box. An equal value needs no write.
+            void SetOffset(PropertyInfo anchor, object transform, float value)
             {
                 object boxed = anchor.GetValue(transform, null);   // a copy of the struct: changed here, handed back whole
                 if ((float)AnchorOffset.GetValue(boxed) == value) return;
@@ -177,7 +156,7 @@ namespace HumankindAssetFramework
 
         [MainThread("the tech screen's card bind")] [ProcessLived("the card's members, resolved once")]
         static Bind bind;
-        [MainThread("the tech screen's card bind")] [ProcessLived("set when the card's members did not resolve or its images have another shape: the images stay the game's, said once")]
+        [MainThread("the tech screen's card bind")] [ProcessLived("set when the card's members did not resolve")]
         static bool unusable;
 
         // The two anchor offsets of a box as the game had them, kept while the box is moved. Weak keys: nothing
@@ -244,9 +223,8 @@ namespace HumankindAssetFramework
             }
             if (boxes != 1)
             {
-                // Every card comes from the one prefab: what this card lacks, all of them lack.
-                unusable = true;
-                Plugin.Log.LogWarning($"[TechArt] the images of the tech screen's cards stay where the game has them: a card is expected to have ONE image that hangs on its right and bottom edges, and '{name}' has {boxes}");
+                Plugin.LogOnceWarning("techart:shape:" + boxes,
+                    $"[TechArt] a card is expected to have ONE image that hangs on its right and bottom edges, and '{name}' has {boxes}. The card was left alone (first occurrence).");
                 return;
             }
 
@@ -262,8 +240,8 @@ namespace HumankindAssetFramework
                 home.TipOnBox = b.RightTip != null && ReferenceEquals(b.RightTip.GetValue(item), box);
                 everMoved = true;
             }
-            b.SetOffset(b.Right, box, TechCardArtRules.RightAnchorOffset(home.Right, want.X));
-            b.SetOffset(b.Bottom, box, TechCardArtRules.BottomAnchorOffset(home.Bottom, want.Y));
+            b.SetOffsets(box, TechCardArtRules.RightAnchorOffset(home.Right, want.X),
+                              TechCardArtRules.BottomAnchorOffset(home.Bottom, want.Y));
             if (home.TipOnBox)
             {
                 // Beside the image while the image reaches past the card; beside the card once it does not. Put back
@@ -300,7 +278,7 @@ namespace HumankindAssetFramework
                 // and what the once-only key is made of.
                 var cause = ex is TargetInvocationException && ex.InnerException != null ? ex.InnerException : ex;
                 Plugin.LogOnceWarning("techart:apply:" + cause.GetType().Name + ":" + (cause.TargetSite != null ? cause.TargetSite.Name : ""),
-                                      "[TechArt] moving the image of a tech screen card failed — that card keeps what it had (first occurrence of this failure): " + cause);
+                                      "[TechArt] moving the image of a tech screen card failed (first occurrence of this failure): " + cause);
             }
         }
     }

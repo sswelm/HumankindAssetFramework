@@ -7,12 +7,13 @@
 // the list has its image where the game has it; an offset of 0, 0 is not kept.
 //
 // One file on the shared SingleSourceRegistry engine, like the Tech Requires All list: the git-tracked project file
-// is THE list, the deployed haf_tech_card_art.json is a build artifact regenerated on every Save.
-// Same JsonUtility caveat as the other registries: the editor WRITES with JsonUtility, the plugin parses with Newtonsoft.
+// is THE list, the deployed haf_tech_card_art.json is a build artifact. The editor writes with JsonUtility and both readers use
+// the same parser so the preview, recovery checks and game agree on which offsets the file contains.
 
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using UnityEngine;
 using Rules = HumankindAssetFramework.TechCardArtRules;
 
@@ -42,7 +43,19 @@ public static class TechCardArtRegistry
         () => Path.Combine(Application.dataPath, "Databases", "haf_tech_card_art.backup.json"),
         () => Path.Combine(ConfigDirImpl(), ArtifactName),
         f => f?.offsets?.Count ?? 0,
-        "HAF.TechCardArt.SingleSource", "Assets/Databases/haf_tech_card_art.backup.json", "card image offsets", Rules.ArrayKey);
+        "HAF.TechCardArt.SingleSource", "Assets/Databases/haf_tech_card_art.backup.json", "card image offsets", Rules.ArrayKey, Parse);
+
+    static TechCardArtFile Parse(string json, out string why)
+    {
+        var offsets = Rules.ParseOffsets(json, out why, out _);
+        if (why.Length != 0) return null;
+        return new TechCardArtFile
+        {
+            offsets = offsets.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                .Select(pair => new TechCardArtEntry { technology = pair.Key, x = pair.Value.X, y = pair.Value.Y })
+                .ToList()
+        };
+    }
 
     public static string RegistryPath => Store.ArtifactPath;        // what the running game reads (derived)
     public static string SourcePath => Store.SourcePath;            // what the editor reads and writes (git-tracked)
@@ -75,7 +88,7 @@ public static class TechCardArtRegistry
     internal static Dictionary<string, Rules.Offset> Load()
     {
         var found = new Dictionary<string, Rules.Offset>(StringComparer.Ordinal);
-        foreach (var e in Clean(Store.Load()?.offsets)) found[e.technology] = new Rules.Offset(e.x, e.y);
+        foreach (var e in Store.Load().offsets) found[e.technology] = new Rules.Offset(e.x, e.y);
         return found;
     }
 
@@ -84,8 +97,8 @@ public static class TechCardArtRegistry
     /// is at write time, so an entry changed elsewhere since (git, a hand edit) is kept.
     /// <paramref name="changed"/> = something was written.
     /// </summary>
-    internal static RegistryRules.SaveOutcome SetOffsets(IDictionary<string, Rules.Offset> offsets, out bool changed) =>
-        Store.Change(f => ApplyOffsets(f, offsets), "the card image offset of " + (offsets?.Count ?? 0) + " technolog" + ((offsets?.Count ?? 0) == 1 ? "y" : "ies"), out changed);
+    internal static RegistryRules.SaveOutcome SetOffsets(IDictionary<string, Rules.Offset> offsets, string loadedVersion, out bool changed) =>
+        Store.Change(f => ApplyOffsets(f, offsets), "the card image offset of " + (offsets?.Count ?? 0) + " technolog" + ((offsets?.Count ?? 0) == 1 ? "y" : "ies"), out changed, loadedVersion);
 
     internal static bool ApplyOffsets(TechCardArtFile file, IDictionary<string, Rules.Offset> offsets)
     {

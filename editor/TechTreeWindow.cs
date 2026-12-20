@@ -78,6 +78,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         public string Era;               // staged era name, TechnologyDefinition.EraReference (null = unchanged)
         public string Title, Description;   // staged mapper texts (null = unchanged)
         public string Image;             // staged image as a Unity GUID text (null = unchanged)
+        public Vector2Int? ArtBase;     // saved pair this offset edit began from
         public int? ArtX, ArtY;          // staged offset of the card's image, in the game's units: both set, or both null (= unchanged)
         public bool IsEmpty => X == null && Y == null && Prereqs == null && RequireAll == null && Visibility == null && Era == null
                                && Title == null && Description == null && Image == null && ArtX == null && ArtY == null;
@@ -92,6 +93,8 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         public string name;
         public bool hasX, hasY, hasPrereqs, hasRule, hasVisibility, hasEra, hasTitle, hasDescription, hasImage, hasArtX, hasArtY;
         public int x, y, visibility, artX, artY;
+        public bool hasArtBase;
+        public Vector2Int artBase;
         public string era, title, description, image;
         public bool requireAll;
         public List<string> prereqs;
@@ -134,6 +137,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
                 hasDescription = p.Description != null, description = p.Description ?? "",
                 hasImage = p.Image != null, image = p.Image ?? "",
                 hasArtX = p.ArtX.HasValue, artX = p.ArtX ?? 0, hasArtY = p.ArtY.HasValue, artY = p.ArtY ?? 0,
+                hasArtBase = p.ArtBase.HasValue, artBase = p.ArtBase.GetValueOrDefault(),
             });
         }
         if (_selected != null) _selectedName = _selected.Name;
@@ -156,6 +160,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
                 Description = r.hasDescription ? (r.description ?? "") : null,
                 Image = r.hasImage ? (r.image ?? "") : null,
                 ArtX = r.hasArtX ? r.artX : (int?)null, ArtY = r.hasArtY ? r.artY : (int?)null,
+                ArtBase = r.hasArtBase ? r.artBase : (Vector2Int?)null,
             };
             if (!p.IsEmpty) _pending[r.name] = p;
         }
@@ -179,6 +184,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
     // found. Not kept across a script reload (OnEnable reads again): a dictionary would come back empty.
     [NonSerialized] Dictionary<string, ArtRules.Offset> _artOffsets = new Dictionary<string, ArtRules.Offset>(StringComparer.Ordinal);
     [NonSerialized] RegistryLoadVerdict _artVerdict = new RegistryLoadVerdict();
+    [SerializeField] string _artConflictNote = "";
     bool ArtUnreadable => _artVerdict != null && _artVerdict.Failed;   // the list could not be read: no saved offset is shown, none can be set
     [NonSerialized] bool _artReadBefore;   // _artOffsets is what an earlier read of THIS window found (a later read can be compared with it)
 
@@ -392,8 +398,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
     internal static Func<List<TechTreeData.Era>> ErasImpl = () => TechTreeData.Eras();
 
     // `rules` = also read HAF's two lists again: the Tech Requires All list and the card image list. Not needed where
-    // neither can have changed (undo, Revert, a save that wrote to neither): in a project without a list each read of
-    // it waits a quarter of a second.
+    // neither can have changed (undo, Revert, a save that wrote to neither).
     void Reload(bool keepView = false, bool rules = true)
     {
         _nodes = BuildTreeImpl(_modPath);
@@ -450,8 +455,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
     }
 
     // Read HAF's card image list. A staged offset that the list now already holds is no longer a change. One that the
-    // list changed UNDER (git, a hand edit, another project's deploy adopted) is kept, and said: Save writes the
-    // staged pair over whatever the list holds by then (the review of PR #396 on the real data: it went unsaid).
+    // list changed underneath is kept and reported. The staged edit keeps its original base until Save checks it.
     void LoadArtOffsets()
     {
         var held = _artReadBefore && !ArtUnreadable ? _artOffsets : null;   // what this window believed the list held
@@ -472,7 +476,8 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         foreach (var kv in _pending.ToList())
         {
             _artOffsets.TryGetValue(kv.Key, out var saved);
-            if (kv.Value.ArtX == saved.X && kv.Value.ArtY == saved.Y) { kv.Value.ArtX = null; kv.Value.ArtY = null; }
+            if (kv.Value.ArtX == saved.X && kv.Value.ArtY == saved.Y)
+            { kv.Value.ArtX = null; kv.Value.ArtY = null; kv.Value.ArtBase = null; }
             else if (kv.Value.ArtX.HasValue && held != null)
             {
                 held.TryGetValue(kv.Key, out var was);
@@ -486,7 +491,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
 
     internal static string ArtChangedUnderNote(string technology, int wasX, int wasY, int nowX, int nowY, int stagedX, int stagedY) =>
         $"[TechTree] the card image list now holds {nowX}, {nowY} for '{technology}' (it held {wasX}, {wasY} when this window last read it). The offset staged here, {stagedX}, {stagedY}, " +
-        "is kept, and the next Save writes it over the list's. To take the list's instead, type its numbers into the Offset row.";
+        "is kept. To use the saved offset, enter those values in the Offset row.";
 
     // A list that could not be READ (another program had the file) is looked at again when the window gets the focus:
     // the banner's own words are that it comes back by itself. The other failed states wait for Reload: asking again
@@ -739,7 +744,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         { _panning = false; e.Use(); }
         else if (e.type == EventType.MouseDown && e.button == 0)
         {
-            var hit = NodeAt(e.mousePosition);
+            var hit = _editMode && e.shift ? ArtNodeAt(e.mousePosition) ?? NodeAt(e.mousePosition) : NodeAt(e.mousePosition);
             if (hit != null)
             {
                 _selected = hit;
@@ -797,9 +802,15 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         if (card == null) return null;   // a click on the canvas beside the cards selects nothing, artwork or not
         // Over a card, an artwork is on top of it (they are drawn after every card): the last one drawn there wins.
         // The rectangles are the last repaint's, in the canvas's own coordinates (review of 2026-11-22).
+        return ArtNodeAt(screen) ?? card;
+    }
+
+    TechTreeData.Node ArtNodeAt(Vector2 screen)
+    {
+        Vector2 local = screen - _artOrigin;
         for (int i = _artDraws.Count - 1; i >= 0; i--)
-            if (_artDraws[i].Node != null && _artDraws[i].Rect.Contains(screen - _artOrigin)) return _artDraws[i].Node;
-        return card;
+            if (_artDraws[i].Rect.Contains(local)) return _artDraws[i].Node;
+        return null;
     }
 
     // ── Canvas ────────────────────────────────────────────────────────────────
@@ -1665,7 +1676,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
     internal static readonly GUIContent ArtOffsetLabel = new GUIContent("Offset",
         "Moves the image on this technology's card: X to the right, Y down (negative = left, up), in the game's own units. A card is " + ArtRules.CardWidth + " x " + ArtRules.CardHeight +
         " of them and the image's box " + ArtRules.BoxSide + " x " + ArtRules.BoxSide + ", so the same numbers are the same part of a card at every zoom here and at every screen resolution in the game. " +
-        "Type a number, drag the X / Y label, or hold Shift and then drag the card on the canvas (Shift before the mouse button; not while zoomed out so far that a row of the tree is under two pixels). " +
+        "Type a number, drag the X / Y label, or hold Shift and then drag the card or its image on the canvas (Shift before the mouse button; not while zoomed out so far that a row of the tree is under two pixels). " +
         "Where a card's image lies over another card, a Shift + drag there moves that image. At most " + ArtRules.Limit + " either way.\n" +
         "Only the image that stands out of the card moves; the faint copy inside the card stays. The card's tooltip opens beside the image in the game, so it moves along; from X = " + (int)(ArtRules.CardWidth - ArtRules.BoxLeft - ArtRules.BoxSide - 1) + " to the left, where the image no longer reaches past the card, it opens beside the card. " +
         "Save writes it to HAF's card image list (" + TechCardArtRegistry.ArtifactName +
@@ -1711,7 +1722,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
 
     internal static int ArtListStateDraws;   // counted so that a drill, which draws the window itself, can see the state was drawn
     internal const string ArtListUnreadableLine =
-        "Card image offsets: the list cannot be used as it is. The saved offsets are NOT drawn (every image stands where the game has it) and none can be set until this is resolved. " +
+        "Card image offsets: the list cannot be used as it is. The preview shows only staged offsets, and editing offsets is disabled until the list is readable. " +
         "Reload, top left, reads the list again.";
 
     /// <summary>
@@ -1722,6 +1733,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
     /// </summary>
     void DrawArtListState()
     {
+        if (!string.IsNullOrEmpty(_artConflictNote)) EditorGUILayout.HelpBox(_artConflictNote, MessageType.Warning);
         if (_artVerdict == null || !(_artVerdict.Failed || _artVerdict.Stale || _artVerdict.DeployHandEdited)) return;
         if (Event.current.type == EventType.Repaint) ArtListStateDraws++;
         if (ArtUnreadable) EditorGUILayout.LabelField(ArtListUnreadableLine, EditorStyles.wordWrappedMiniLabel);
@@ -1759,6 +1771,8 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         bool same = x == saved.X && y == saved.Y;   // equal to the list's own = no change
         p.ArtX = same ? (int?)null : x;
         p.ArtY = same ? (int?)null : y;
+        p.ArtBase = same ? (Vector2Int?)null : p.ArtBase ?? new Vector2Int(saved.X, saved.Y);
+        if (!_pending.Values.Any(edit => edit.ArtX.HasValue || edit.ArtY.HasValue)) _artConflictNote = "";
         DropIfClean(n);
         Repaint();
     }
@@ -2164,6 +2178,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
     void CommitChanges()
     {
         if (_pending.Count == 0) return;
+        _artConflictNote = "";
         // With an offset to write, the list is read again FIRST, before anything of this Save touches the project:
         // a file another program held a moment ago is readable by now (the verdict of the last read stuck, and Save
         // said "cannot be used" about a list with nothing wrong in it), and a source that went missing is found
@@ -2267,10 +2282,30 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         string artNote = "";
         if (arts.Count > 0)
         {
-            var artOutcome = TechCardArtRegistry.SetOffsets(arts, out bool artChanged);
-            artNote = ListNote($"{arts.Count} image offset{(arts.Count == 1 ? "" : "s")}", arts.Count, TechCardArtRegistry.ArtifactName, artOutcome, artChanged, TechCardArtRegistry.DeployPending);
-            if (artOutcome == RegistryRules.SaveOutcome.Saved)
-                foreach (var k in arts.Keys) { _pending[k].ArtX = null; _pending[k].ArtY = null; }
+            var conflicts = new List<string>();
+            foreach (var k in arts.Keys)
+            {
+                var saved = SavedArt(_byName[k]);
+                var current = new Vector2Int(saved.X, saved.Y);
+                var edit = _pending[k];
+                if (!edit.ArtBase.HasValue || edit.ArtBase.Value == current) continue;
+                conflicts.Add($"{ShortName(k)} ({current.x}, {current.y})");
+                edit.ArtBase = current;
+            }
+
+            if (conflicts.Count > 0)
+            {
+                _artConflictNote = "The saved offsets changed for " + string.Join(", ", conflicts) +
+                    ". Your image offsets are still staged. Save again to apply them, or enter the saved values to keep them.";
+                artNote = " · " + _artConflictNote;
+            }
+            else
+            {
+                var artOutcome = TechCardArtRegistry.SetOffsets(arts, _artVerdict.LoadedVersion, out bool artChanged);
+                artNote = ListNote($"{arts.Count} image offset{(arts.Count == 1 ? "" : "s")}", arts.Count, TechCardArtRegistry.ArtifactName, artOutcome, artChanged, TechCardArtRegistry.DeployPending);
+                if (artOutcome == RegistryRules.SaveOutcome.Saved)
+                    foreach (var k in arts.Keys) { _pending[k].ArtX = null; _pending[k].ArtY = null; _pending[k].ArtBase = null; }
+            }
         }
         else if (artsHeld > 0)
             artNote = $" · {artsHeld} image offset{(artsHeld == 1 ? "" : "s")} NOT written: the card image list cannot be used as it is (the side strip says why); KEPT staged";
@@ -2309,7 +2344,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         if (_pending.Count == 0) return;
         int gone = _pending.Keys.Count(k => !_byName.ContainsKey(k));
         if (EditorUtility.DisplayDialog("Revert", $"Discard {_pending.Count} unsaved change(s)?" + (gone > 0 ? $"\n\n{gone} of them belong to technologies that are not in the tree right now." : ""), "Discard", "Cancel"))
-        { _pending.Clear(); ClearLastShift(); _shiftNote = ""; Reload(keepView: true, rules: false); }
+        { _pending.Clear(); ClearLastShift(); _shiftNote = ""; _artConflictNote = ""; Reload(keepView: true, rules: false); }
     }
 
     // ── helpers ───────────────────────────────────────────────────────────────

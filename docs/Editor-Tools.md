@@ -1023,11 +1023,10 @@ The window and the game read, limit and write the file with the same source code
   - **Moving a card's image (Offset).** The game puts the image at the same place on every card, so an image of
     another shape can lie over the card beside it. The **Offset** row under the Image row moves the selected
     technology's image: **X** to the right, **Y** down (negative = left, up). Type a number, drag the X / Y label,
-    or hold **Shift** and drag the card on the canvas; the **0** button puts the image back where the game has it.
-    - **Shift + drag.** Hold Shift before the mouse button goes down (pressed later, the drag moves the card).
-      Drag the card, not the part of the image that stands out beside it. Where a card's image lies over ANOTHER
-      card, a Shift + drag there moves that image. Like a card's own drag it does nothing while the view is
-      zoomed out so far that a row of the tree is under two pixels (the whole tree in view): zoom in first.
+    or hold **Shift** and drag the card or image on the canvas. The **0** button resets the offset.
+    - **Shift + drag.** Hold Shift before pressing the mouse button. You can grab the image anywhere it is visible,
+      including over another card or when its own card is outside the viewport. Dragging is disabled while zoomed
+      out so far that a row of the tree is under two pixels (the whole tree in view): zoom in first.
     - **The unit is the game's own**, the one its tech screen is laid out in: a card is 310 x 116 of them and the
       image's box 200 x 200. The game scales its whole UI to the screen and this window scales with its zoom, so
       the same two numbers are the same part of a card at every zoom here and at every screen resolution in the
@@ -1036,8 +1035,8 @@ The window and the game read, limit and write the file with the same source code
       (`Assets/Databases/haf_tech_card_art.backup.json`: commit it with the project) and deploys
       `haf_tech_card_art.json` for the game; relaunch the game to see it. A technology without an offset is not in
       the list. The two numbers are ONE value: staged and written as a pair. If the list changes outside the
-      editor (a pull, a hand edit) under an offset that is staged here, the staged pair is kept, the Console says
-      what the list held and holds, and Save writes the staged pair.
+      editor (for example, a pull or hand edit) under a staged offset, Save keeps the staged offsets and shows
+      the changed values. Save again to apply the staged offsets, or enter the saved values to keep them.
     - **In the game** HAF's plugin moves the image (`[Technologies] TechCardImageOffsets`, on by default). Without
       the plugin, or with the switch off, every image is where the game has it. A card shows its image twice: the
       one that stands out of the card is moved, the faint copy inside the card is not.

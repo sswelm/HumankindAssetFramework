@@ -44,7 +44,7 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     would open on the card itself; there the hook writes the card's own transform into that field (and the box back
     when the image goes back), so the tooltip opens at the card's right edge.
   - **Measured** (`tools/tech_card_art_game_drill.sh`, the hook on the installed game's own code on Unity's Mono,
-    121 checks in eight runs): the game's own layout step puts the box where the window's rule draws it, to the
+    122 checks in eight runs): the game's own layout step puts the box where the window's rule draws it, to the
     bit, for -40 / 12, 30 / 0 and the limit both ways; a box with a valid sorting range, as a card under the loaded
     tech screen has, is moved by the game's setter alone; 200 binds of one card through four technologies end where
     they began; binding 215 cards, 162 of them listed, took about 2 ms. Its first run found what no unit test
@@ -64,8 +64,8 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     until Reload, and Save said "cannot be used" about a list with nothing wrong in it (Save reads the list again
     first now, and the window looks again when it gets the focus); a list file deleted outside was rebuilt from the
     game's copy by a Save, because Save's own asset refresh dropped the `.meta` the engine judges by (the same read
-    comes before the refresh now); a list changed outside under a staged offset was overwritten unsaid (said in the
-    Console now).
+    comes before the refresh now). Save preserves externally changed offsets on the first attempt and shows those
+    values in the side strip. A second Save applies the staged offsets if the source is unchanged.
   - **The registry engine no longer waits for a file that never was.** Every load of a registry whose source is
     missing waited a quarter of a second, in case another program was saving it by rename. ENC has no card image
     list until the first offset is saved, so each reload of the Tech Tree window cost 637 ms where it had cost 351
@@ -88,7 +88,7 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     running at once put each other's drill window back as "the place before" (it happened: the user's place was
     replaced, and restored by hand). The bytes are written back as they were now, in
     `tools/vehiclelab_verify_place_unity_drill.sh` too, and both drills take one lock
-    (`tools/unity_window_lock.sh`). It also has an expected count of checks now (348), as the game drills have.
+    (`tools/unity_window_lock.sh`). It also has an expected count of checks now (351), as the game drills have.
 - **Static bake: a picture drawn as stripes, a window drawn as its frame (2026-12-19, user, on a Cog baked from a
   Vehicle Lab file: "something is going wrong in the texture of the motif on the back of the ship", then "the
   texture of the windows is not correct for most windows even with 0 tris reduction").** The atlas was right: the

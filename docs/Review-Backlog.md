@@ -2144,7 +2144,7 @@ its review left open, each as a belief to re-check before acting on it:
   already starts 36 units inside its band. An image moved up would go under it. Not seen, and the window does not
   draw the header.
 - **The Tech Tree window's drill is not in the push gate** (it needs a Unity editor with graphics). On a push the
-  editor side of this feature is held by the compile check alone; the 63 checks run when someone runs
+  editor side of this feature is held by the compile check alone; the 66 checks run when someone runs
   `tools/tech_requires_all_unity_drill.sh`.
 - **The list is read once per launch.** A file another program holds at the first card bind leaves every image at
   the game's place until the game is started again (one error says so).

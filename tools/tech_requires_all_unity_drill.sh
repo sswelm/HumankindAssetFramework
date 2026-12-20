@@ -9,7 +9,7 @@
 #                                                                    moved, the Offset row) and <prefix>-broken.png (the
 #                                                                    card image list's banner in the side strip)
 set -uo pipefail
-EXPECT=348   # the drill's checks: see the count at the end of this script
+EXPECT=351   # the drill's checks: see the count at the end of this script
 PICTURE=""
 [ "${1:-}" = "--picture" ] && { PICTURE="$(cygpath -m "$(cd "$(dirname "$2")" && pwd)/$(basename "$2")")" || exit 2; }
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

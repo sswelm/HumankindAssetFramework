@@ -6,7 +6,7 @@ using R = HumankindAssetFramework.TechCardArtRules;
 namespace HumankindAssetFramework.Tests
 {
     // Where the image of a tech screen card stands (editor/TechCardArtRules.cs) and how the plugin reads the list
-    // of offsets (TechCardArt.ParseOffsets). The expected numbers are worked out by hand from the game's card prefab
+    // of offsets (TechCardArtRules.ParseOffsets). The expected numbers are worked out by hand from the game's card prefab
     // (card 310 x 116; the image box 200 x 200, hung on the card's right edge with Offset -90 and on its bottom
     // edge with Offset -24) and from the game's own anchoring, written out below as the game has it
     // (UITransform.ComputeHorizontalAnchoring / ComputeVerticalAnchoring, the branch for one attached edge). The
@@ -152,7 +152,7 @@ namespace HumankindAssetFramework.Tests
         [Fact]
         public void ParseOffsets_reads_the_file_the_editor_writes()
         {
-            var offsets = TechCardArt.ParseOffsets(AsWritten, out string problem, out int skipped);
+            var offsets = TechCardArtRules.ParseOffsets(AsWritten, out string problem, out int skipped);
             Assert.Equal("", problem);
             Assert.Equal(0, skipped);
             Assert.Equal("Technology_Era3_01 0 -25 | Technology_Era3_ClinkerBoatBuilding -40 12", Show(offsets));
@@ -166,7 +166,7 @@ namespace HumankindAssetFramework.Tests
         [InlineData("{\"technologies\":[\"A\"]}")]
         public void ParseOffsets_a_broken_file_is_no_offsets_and_a_problem_never_an_empty_list(string json)
         {
-            var offsets = TechCardArt.ParseOffsets(json, out string problem, out _);
+            var offsets = TechCardArtRules.ParseOffsets(json, out string problem, out _);
             Assert.Empty(offsets);
             Assert.NotEqual("", problem);
         }
@@ -174,7 +174,7 @@ namespace HumankindAssetFramework.Tests
         [Fact]
         public void ParseOffsets_an_empty_list_is_valid()
         {
-            var offsets = TechCardArt.ParseOffsets("{\"offsets\":[]}", out string problem, out int skipped);
+            var offsets = TechCardArtRules.ParseOffsets("{\"offsets\":[]}", out string problem, out int skipped);
             Assert.Empty(offsets);
             Assert.Equal("", problem);
             Assert.Equal(0, skipped);
@@ -183,7 +183,7 @@ namespace HumankindAssetFramework.Tests
         [Fact]
         public void ParseOffsets_entries_that_are_not_an_offset_are_left_out_and_counted()
         {
-            var offsets = TechCardArt.ParseOffsets(
+            var offsets = TechCardArtRules.ParseOffsets(
                 "{\"offsets\":[1, null, \"A\", {\"x\":5,\"y\":5}, {\"technology\":\"  \",\"x\":5,\"y\":5}, {\"technology\":7,\"x\":5,\"y\":5}, " +
                 "{\"technology\":\"B\",\"x\":\"5\",\"y\":5}, {\"technology\":\"C\",\"x\":5,\"y\":[5]}, {\"technology\":\" D \",\"x\":5,\"y\":6}]}",
                 out string problem, out int skipped);
@@ -195,7 +195,7 @@ namespace HumankindAssetFramework.Tests
         [Fact]
         public void ParseOffsets_a_missing_number_is_zero_a_fraction_is_cut_off_and_a_far_one_is_limited()
         {
-            var offsets = TechCardArt.ParseOffsets(
+            var offsets = TechCardArtRules.ParseOffsets(
                 "{\"offsets\":[{\"technology\":\"A\",\"x\":7}, {\"technology\":\"B\",\"y\":-7,\"x\":null}, {\"technology\":\"C\",\"x\":2.5,\"y\":-2.5}, " +
                 "{\"technology\":\"D\",\"x\":4000,\"y\":-1e9}, {\"technology\":\"E\",\"x\":0.9,\"y\":3}, {\"technology\":\"F\",\"x\":10.7,\"y\":-10.7}]}", out string problem, out int skipped);
             Assert.Equal("", problem);
@@ -209,7 +209,7 @@ namespace HumankindAssetFramework.Tests
         public void ParseOffsets_a_number_far_beyond_a_whole_number_is_limited_before_it_is_made_one()
         {
             // 1e300 does not fit a whole number: cast first and limited after, it is whatever the cast leaves
-            var offsets = TechCardArt.ParseOffsets("{\"offsets\":[{\"technology\":\"A\",\"x\":1e300,\"y\":-1e300}]}", out string problem, out int skipped);
+            var offsets = TechCardArtRules.ParseOffsets("{\"offsets\":[{\"technology\":\"A\",\"x\":1e300,\"y\":-1e300}]}", out string problem, out int skipped);
             Assert.Equal("", problem);
             Assert.Equal(0, skipped);
             Assert.Equal("A 400 -400", Show(offsets));
@@ -218,7 +218,7 @@ namespace HumankindAssetFramework.Tests
         [Fact]
         public void ParseOffsets_not_a_number_and_infinity_are_not_offsets()
         {
-            var offsets = TechCardArt.ParseOffsets(
+            var offsets = TechCardArtRules.ParseOffsets(
                 "{\"offsets\":[{\"technology\":\"A\",\"x\":NaN,\"y\":1}, {\"technology\":\"B\",\"x\":1,\"y\":Infinity}, {\"technology\":\"C\",\"x\":-Infinity,\"y\":1}, {\"technology\":\"D\",\"x\":1,\"y\":1}]}",
                 out string problem, out int skipped);
             Assert.Equal("", problem);
@@ -229,7 +229,7 @@ namespace HumankindAssetFramework.Tests
         [Fact]
         public void ParseOffsets_names_that_differ_in_case_are_two_technologies()
         {
-            var offsets = TechCardArt.ParseOffsets("{\"offsets\":[{\"technology\":\"Technology_a\",\"x\":1,\"y\":1}, {\"technology\":\"Technology_A\",\"x\":2,\"y\":2}]}", out _, out _);
+            var offsets = TechCardArtRules.ParseOffsets("{\"offsets\":[{\"technology\":\"Technology_a\",\"x\":1,\"y\":1}, {\"technology\":\"Technology_A\",\"x\":2,\"y\":2}]}", out _, out _);
             Assert.Equal("Technology_A 2 2 | Technology_a 1 1", Show(offsets));
             Assert.False(offsets.ContainsKey("TECHNOLOGY_A"));
         }
@@ -262,7 +262,7 @@ namespace HumankindAssetFramework.Tests
         [Fact]
         public void ParseOffsets_an_offset_that_moves_nothing_is_not_kept_and_a_name_twice_takes_the_later_entry()
         {
-            var offsets = TechCardArt.ParseOffsets(
+            var offsets = TechCardArtRules.ParseOffsets(
                 "{\"offsets\":[{\"technology\":\"A\",\"x\":0,\"y\":0}, {\"technology\":\"B\",\"x\":1,\"y\":1}, {\"technology\":\"B\",\"x\":9,\"y\":8}, " +
                 "{\"technology\":\"C\",\"x\":1,\"y\":1}, {\"technology\":\"C\",\"x\":0,\"y\":0}]}", out string problem, out int skipped);
             Assert.Equal("", problem);

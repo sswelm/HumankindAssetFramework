@@ -125,7 +125,7 @@ script compares its exit code with a load-only control (139). On 2026-11-21, wit
 beside it, one run of three exited 127 after `DRILL PASS` and was reported as a failure; two reruns exited 139. A
 failure of that shape (every check passed, only the exit code differs) is the runtime's exit, not the hooks: rerun.
 `bash tools/tech_requires_all_unity_drill.sh` drives the real Tech Requires All window and the Tech Tree viewer in one
-temporary Unity project and reads every deployed list back with the plugin's parser: 348 checks, held by the
+temporary Unity project and reads every deployed list back with the plugin's parser: 351 checks, held by the
 script's expected count (14 before PR #301,
 which were the list window's own: add, save, reopen, remove). The viewer's part:
 - **The two windows on one list.** The OR / AND switch is staged and written on Save; an open list window without
@@ -255,7 +255,7 @@ box (five offsets, the limit both ways), the limit, how much of the box is on sc
 card (0 from -300 to 10 and for no other X, to the unit on both sides, never more than the box is wide), how far
 inside the screen a box is that goes whole (from 211), and from which X the card's tooltips open beside the card
 (-91). And the list as the plugin reads it
-(`TechCardArt.ParseOffsets`): the file as the editor writes it, a broken file as no offsets plus a problem and never
+(`TechCardArtRules.ParseOffsets`): the file as the editor writes it, a broken file as no offsets plus a problem and never
 as an empty list, entries that are not an offset left out and counted, a missing number as 0, a fraction cut off
 (as the editor's reader takes it), a far number limited (also one far beyond a whole number, limited before it is
 made one), not-a-number and infinity left out, 0 / 0 not kept, a name twice, names that differ in case. Two guards
@@ -271,7 +271,7 @@ the place is then computed by the game's own layout step (`UITransform.Recompute
 Most widgets have their sorting range set to Invalid, the state of a widget outside the UI hierarchy: the setter
 then stores the anchor and returns, and the drill calls the layout step. In the game a card under the loaded tech
 screen has a valid range (it is not tied to being visible); one block gives a box that, and there the game's setter
-alone moves it. Eight runs, 51, 10, 10, 10, 11, 10, 10 and 9 checks (the script counts its runs and sums what
+alone moves it. Eight runs, 52, 10, 10, 10, 11, 10, 10 and 9 checks (the script counts its runs and sums what
 they ran):
 - the control, unhooked: a card built with its box and backdrop at a place that is not theirs; the prefab's
   numbers through the game's layout put the box 200 right and 60 above, the backdrop centred; an anchor written by
@@ -308,14 +308,15 @@ they ran):
   stays the game's.
 What it cannot show: the image and the tooltip on the game's screen, and whether a style animation of the game
 writes the same anchors. The Tech Tree window's side of it runs in `tools/tech_requires_all_unity_drill.sh` (hidden
-Unity, NOT in the gate, so a push holds the editor side by the compile check alone): 63 checks. The Offset row
+Unity, NOT in the gate, so a push holds the editor side by the compile check alone): 66 checks. The Offset row
 driven as a person drives it (a digit typed into each field, the 0 button pressed at its drawn place, the row
 greyed out and the list's three ways out stacked inside the strip when the list is broken), the note under it,
-Shift + drag at two zooms, the image's pixels (also for a card out of view whose moved image is in view), Save with
+Shift + drag at two zooms and on a detached image, the image's pixels (also for a card out of view whose moved image is in view), Save with
 the deployed file read back by the plugin's parser, every exit of Save for an offset (saved, Y alone changed, the
 list unreadable, refused between Save's read and its write, the technology not in the tree, the list's file deleted
 while Unity still knows it), a list another program holds (read again on focus, and by Save), a list changed
-outside under a staged offset (said once), a hand-edited fraction read alike by the editor and the plugin, the
+outside under a staged offset (the first Save preserves it), a concurrent source write, shared parsing of
+fractions and oversized integers, the
 list's own rules called directly, and a reload without a list timed under 200 ms (measured 23).
 `bash tools/tech_link_game_drill.sh` runs the hook against the **installed game's own code** (the push gate's step
 *tech link game drill*, near the end of the lane, before the card image drill): `TechnologyScreen_Links.Link.RebuildCurve` on links and cards built

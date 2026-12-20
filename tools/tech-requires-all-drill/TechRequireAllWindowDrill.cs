@@ -198,7 +198,7 @@ public static class TechRequireAllWindowDrill
     static string ArtArtifact => Path.Combine(config, TechCardArtRegistry.ArtifactName);
     static string PluginReadsArt(string path)
     {
-        var art = Assembly.Load("HumankindAssetFramework").GetType("HumankindAssetFramework.TechCardArt", true);
+        var art = Assembly.Load("HumankindAssetFramework").GetType("HumankindAssetFramework.TechCardArtRules", true);
         var args = new object[] { File.ReadAllText(path), null, 0 };
         var found = (System.Collections.IDictionary)art.GetMethod("ParseOffsets", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, args);
         var rows = new List<string>();
@@ -1314,6 +1314,12 @@ public static class TechRequireAllWindowDrill
                     var movedIntoView = Around(new Vector2(60f, offCard.y + 40f), 3);
                     Check("offset: a card out of view whose MOVED image is in view has it drawn (the game's box alone would be out of view)",
                           Near(offCard.position, -450f, 120f) && movedIntoView.Count == 49 && movedIntoView.All(Red), "card " + offCard + " red " + movedIntoView.Count(Red) + "/49");
+                    Vector2 grabImage = new Vector2(60f, offCard.y + 40f);
+                    viewer.SendEvent(new Event { type = EventType.MouseDown, button = 0, mousePosition = grabImage, modifiers = EventModifiers.Shift });
+                    viewer.SendEvent(new Event { type = EventType.MouseDrag, button = 0, mousePosition = grabImage + new Vector2(20, 10), modifiers = EventModifiers.Shift });
+                    viewer.SendEvent(new Event { type = EventType.MouseUp, button = 0, mousePosition = grabImage + new Vector2(20, 10) });
+                    Check("offset: Shift + drag grabs the visible image even when its card is off the canvas",
+                          Art(T) == new Vector2Int(220, 10) && ((Rect)VCall("NodeRect", N(T))).position == offCard.position, "offset " + Art(T));
                     VCall("SetArtOffset", N(T), -40, 12);
                     VSet("_pan", new Vector2(60f, 120f) - new Vector2((int)VCall("EffX", N(T)) * 74f, (int)VCall("EffY", N(T)) * 22f));
                     viewer.SendEvent(new Event { type = EventType.Layout }); viewer.SendEvent(new Event { type = EventType.Repaint });
@@ -1445,7 +1451,7 @@ public static class TechRequireAllWindowDrill
                     int stagedBefore = artStagedBefore;
                     Picture("broken");   // nothing selected: the list's state at the top of the side strip, its buttons one under the other
                     Check("    with NOTHING selected the strip still draws the list's state (it said only 'Click a node to inspect', and every saved offset was drawn as none)",
-                          TechTreeWindow.ArtListStateDraws > artStateDraws && TechTreeWindow.ArtListUnreadableLine.Contains("NOT drawn") && TechTreeWindow.ArtListUnreadableLine.Contains("Reload, top left"),
+                          TechTreeWindow.ArtListStateDraws > artStateDraws && TechTreeWindow.ArtListUnreadableLine.Contains("only staged offsets") && TechTreeWindow.ArtListUnreadableLine.Contains("Reload, top left"),
                           (TechTreeWindow.ArtListStateDraws - artStateDraws) + " draws");
                     Check("    the windows drew that state without an error of their own", !errors.Any(e => !e.Contains("[TechArt]") && !e.Contains("[TechAll]")), string.Join(" | ", errors));
                     File.WriteAllText(TechCardArtRegistry.SourcePath, artGood);
@@ -1505,7 +1511,11 @@ public static class TechRequireAllWindowDrill
                     VCall("Reload", true, true);
                     Check("    not said again while nothing changes", said() == saidBefore + 1, said() + " lines");
                     VCall("CommitChanges");
-                    Check("    Save writes the staged pair over the list's", ArtDeployed == "Technology_T -80 12" && Staged == stagedBefore, ArtDeployed);
+                    Check("    first Save preserves the external value and the staged offset",
+                          File.ReadAllText(artSource) == oneEntry(T, 5, 6) && ArtDeployed == "Technology_T -70 12"
+                          && Art(T) == new Vector2Int(-80, 12) && LastSave.Contains("Save again"), LastSave);
+                    VCall("CommitChanges");
+                    Check("    second Save applies the staged pair", ArtDeployed == "Technology_T -80 12" && Staged == stagedBefore, ArtDeployed);
                     VCall("Reload", true, true);
                     Check("    a list that changes with nothing staged is not spoken about", said() == saidBefore + 1, said() + " lines");
 
@@ -1531,6 +1541,16 @@ public static class TechRequireAllWindowDrill
                     File.WriteAllText(artSource, emptyList);
                     VCall("CommitChanges");
                     Check("    mended: saved", ArtDeployed == "Technology_T -40 12" && Staged == stagedBefore, ArtDeployed + " staged " + Staged);
+                    VCall("SetArtOffset", N(T), -45, 12);
+                    string concurrent = oneEntry(T, 11, 12);
+                    SingleSourceRegistry<TechCardArtFile>.ApplyImpl = (string path, Func<string, string> change, int attempts, out string note) => { File.WriteAllText(path, concurrent); return realApply(path, change, attempts, out note); };
+                    try { VCall("CommitChanges"); }
+                    finally { SingleSourceRegistry<TechCardArtFile>.ApplyImpl = realApply; }
+                    Check("a valid external edit between the read and write survives Save",
+                          File.ReadAllText(artSource) == concurrent && ArtDeployed == "Technology_T -40 12"
+                          && Art(T) == new Vector2Int(-45, 12) && LastSave.Contains("1 image offset REFUSED"), LastSave);
+                    File.WriteAllText(artSource, oneEntry(T, -40, 12));
+                    VCall("Reload", true, true);
                     // a technology that is not in the tree at Save
                     VCall("SetArtOffset", N(T), -41, 12);
                     TechTreeWindow.BuildTreeImpl = _ => plainTree(null).Where(n => n.Name != T).ToList();
@@ -1564,11 +1584,11 @@ public static class TechRequireAllWindowDrill
                           TechTreeWindow.ListNote("1 image offset", 1, TechCardArtRegistry.ArtifactName, RegistryRules.SaveOutcome.Saved, true, true));
 
                     // a fraction typed into the file by hand: the same whole number for the editor and for the game
-                    File.WriteAllText(artSource, "{ \"offsets\": [ { \"technology\": \"Technology_A\", \"x\": 10.7, \"y\": -10.7 }, { \"technology\": \"Technology_B\", \"x\": 2.5, \"y\": -0.9 } ] }");
+                    File.WriteAllText(artSource, "{ \"offsets\": [ { \"technology\": \"Technology_A\", \"x\": 10.7, \"y\": -10.7 }, { \"technology\": \"Technology_B\", \"x\": 4294967296, \"y\": -4294967296 } ] }");
                     string editorReads = string.Join(" | ", TechCardArtRegistry.Load().OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + " " + kv.Value.X + " " + kv.Value.Y));
                     string pluginReads = PluginReadsArt(artSource);
-                    Check("a fraction in a hand-edited list is the same whole number for the editor and for the plugin (what is behind the point goes)",
-                          editorReads == pluginReads && editorReads == "Technology_A 10 -10 | Technology_B 2 0", "editor " + editorReads + " | plugin " + pluginReads);
+                    Check("hand-edited fractions and numbers outside Int32 are read the same in the editor and plugin",
+                          editorReads == pluginReads && editorReads == "Technology_A 10 -10 | Technology_B 400 -400", "editor " + editorReads + " | plugin " + pluginReads);
                     // leave an empty list, deployed, for the steps that follow
                     VCall("Reload", true, true);
                     VCall("SetArtOffset", N("Technology_A"), 1, 0);

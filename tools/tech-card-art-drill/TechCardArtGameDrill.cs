@@ -57,7 +57,7 @@ static class TechCardArtGameDrill
 
     static Type tItem, tInfo, tAbstractImage, tImage, tTransform, tBorder, tPivot, tRange;
     static MethodInfo bindMethod, layoutMethod;
-    static bool rightAnchorThrowsOnce;
+    static bool rightAnchorThrowsOnce, bottomAnchorThrowsOnce;
 
     // The stand-in for the body of the game's Bind: the card's new technology name, written inside the call.
     static string nextName;
@@ -81,6 +81,13 @@ static class TechCardArtGameDrill
         if (!rightAnchorThrowsOnce) return;
         rightAnchorThrowsOnce = false;
         throw new InvalidOperationException("planted: the anchor could not be written");
+    }
+
+    static void PlantedBottomSetter()
+    {
+        if (!bottomAnchorThrowsOnce) return;
+        bottomAnchorThrowsOnce = false;
+        throw new InvalidOperationException("planted: the bottom anchor could not be written");
     }
 
     static FieldInfo F(Type t, string name) => AccessTools.Field(t, name) ?? throw new InvalidOperationException(t.Name + "." + name + " not found");
@@ -300,6 +307,7 @@ static class TechCardArtGameDrill
         var h = new Harmony("drill");
         h.Patch(bindMethod, transpiler: new HarmonyMethod(me.GetMethod(nameof(ReplaceBindBody), ALL)));
         h.Patch(AccessTools.Property(tTransform, "RightAnchor").GetSetMethod(true), prefix: new HarmonyMethod(me.GetMethod(nameof(PlantedSetter), ALL)));
+        h.Patch(AccessTools.Property(tTransform, "BottomAnchor").GetSetMethod(true), postfix: new HarmonyMethod(me.GetMethod(nameof(PlantedBottomSetter), ALL)));
 
         Console.WriteLine("--- CONTROL: the game's own code, HAF's hook not applied ---");
         var control = NewCard("Technology_A");
@@ -394,8 +402,8 @@ static class TechCardArtGameDrill
             Check("    said once, as a warning that names the technology and the count",
                   log.Count == 1 && log[0].Contains("a card is expected to have ONE image that hangs on its right and bottom edges, and 'Technology_A' has " + (stage == "twoboxes" ? "2" : "0")), Log());
             var next = NewCard("Technology_A");
-            Check("    after that a card of the known shape keeps the game's place too, without another word (every card comes from the one prefab)",
-                  Bind(next) == Unmoved && log.Count == 1, Show(next) + " | " + Log());
+            Check("    a malformed card does not disable a later card of the known shape or prevent pooled restoration",
+                  Bind(next) == MovedA && Bind(next, "Technology_C") == Unmoved && TechCardArt.Remembered == 0, Show(next) + " | " + Log());
             return Verdict();
         }
         if (stage != "full") { Console.WriteLine("DRILL FAIL (unknown stage '" + stage + "')"); return 1; }
@@ -513,6 +521,14 @@ static class TechCardArtGameDrill
         string failedTip = Bind(failTip);
         Check("    the same failure on a card whose tooltips would go to the card (G = -300): the image is not moved and the tooltips stay at the box (the anchors are written first)",
               failedTip == Unmoved && Tip(failTip) == "box" && !rightAnchorThrowsOnce, failedTip + " tip " + Tip(failTip));
+
+        var failedRebind = NewCard("Technology_A");
+        Bind(failedRebind);
+        bottomAnchorThrowsOnce = true;
+        string afterSecondSetter = Bind(failedRebind, "Technology_G");
+        Check("a failure after the second setter changes its anchor rolls back both anchors of the reused card",
+              afterSecondSetter == MovedA && Tip(failedRebind) == "box" && !bottomAnchorThrowsOnce,
+              afterSecondSetter + " tip " + Tip(failedRebind));
 
         // ---- the switch: [Technologies] TechCardImageOffsets ----
         // BepInEx's ConfigFile opens its own core file when the class is first touched: point that at the scratch folder

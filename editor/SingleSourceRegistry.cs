@@ -58,6 +58,8 @@ public class SingleSourceRegistry<TFile> where TFile : class, new()
 {
     readonly string tag, prefKey, gitRel, noun, arrayKey;
     readonly Func<string> sourcePath, artifactPath;
+    public delegate TFile Parser(string json, out string why);
+    readonly Parser parse;
     readonly Func<TFile, int> count;          // entries in a parsed file — recovery/adoption candidates must hold >= 1
     bool corruptLogged, staleWarned, handEditWarned, pendingRetryWarned, postponedWarned;   // once per corruption / domain load / failing deploy / postponement
     string migrationPostponed;   // why the one-time migration could not finish (the loser couldn't be preserved): saves refuse meanwhile
@@ -123,10 +125,10 @@ public class SingleSourceRegistry<TFile> where TFile : class, new()
     // (lazy: ConfigDir is resolved at call time); prefKey = one-time migration marker; gitRel = repo-relative source
     // path (messages); noun = "district entries" for messages; arrayKey = the JSON key of the entry list.
     public SingleSourceRegistry(string tag, Func<string> sourcePath, Func<string> artifactPath, Func<TFile, int> count,
-                                string prefKey, string gitRel, string noun, string arrayKey)
+                                string prefKey, string gitRel, string noun, string arrayKey, Parser parse = null)
     {
         this.tag = tag; this.sourcePath = sourcePath; this.artifactPath = artifactPath; this.count = count;
-        this.prefKey = prefKey; this.gitRel = gitRel; this.noun = noun; this.arrayKey = arrayKey;
+        this.prefKey = prefKey; this.gitRel = gitRel; this.noun = noun; this.arrayKey = arrayKey; this.parse = parse;
     }
 
     // What the editor itself last wrote (or the person accepted) as the source, and a deploy that is still owed.
@@ -272,6 +274,7 @@ public class SingleSourceRegistry<TFile> where TFile : class, new()
     // The verdict on one text: null = broken (why says how), never "an empty registry" for a file that isn't one.
     TFile Parse(string json, out string why)
     {
+        if (parse != null) return parse(json, out why);
         why = null;
         TFile f;
         try { f = JsonUtility.FromJson<TFile>(json); }
@@ -291,10 +294,11 @@ public class SingleSourceRegistry<TFile> where TFile : class, new()
     /// Change the registry by an OPERATION on the file as it is at write time: <paramref name="apply"/> gets the parsed
     /// file and returns whether it changed anything. The write is checked (CheckedReplace.Apply): a broken or empty-
     /// but-deployed source refuses, another writer's version is re-read and the operation re-applied to it, and the
-    /// outcome says only what happened. <paramref name="changed"/> = the operation found something to change.
+    /// outcome says only what happened. Supply <paramref name="loadedVersion"/> to refuse a change if the source
+    /// has changed since that load. <paramref name="changed"/> = the operation found something to change.
     /// </summary>
-    public RegistryRules.SaveOutcome Change(Func<TFile, bool> apply, string what, out bool changed) =>
-        ChangeCore(f => apply(f) ? f : null, what, null, out changed);
+    public RegistryRules.SaveOutcome Change(Func<TFile, bool> apply, string what, out bool changed, string loadedVersion = null) =>
+        ChangeCore(f => apply(f) ? f : null, what, loadedVersion, out changed);
 
     /// <summary>
     /// Replace the whole list with <paramref name="file"/> — for a window that edits the WHOLE list — but only over the
@@ -336,7 +340,7 @@ public class SingleSourceRegistry<TFile> where TFile : class, new()
                 refusal = null; broken = false; didChange = false; written = null;
                 if (mustStillBe != null && VersionOf(text) != mustStillBe)
                 {
-                    refusal = "the registry changed since this window loaded it (another window, git, or a hand edit) — writing now would put the older list over the newer one. Reload, redo the change, and save again";
+                    refusal = "the registry changed since this window loaded it (another window, git, or a hand edit) — reload to review the newer version before saving again";
                     return null;
                 }
                 TFile file;

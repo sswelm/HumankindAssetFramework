@@ -5,7 +5,7 @@
 // ONE SOURCE, TWO ASSEMBLIES, like TechLinkRules.cs: Unity compiles this file into the authoring package (the Tech
 // Tree window draws a card's image with it), and the plugin's project links it (HumankindAssetFramework.csproj;
 // Patches/TechCardArtPatch.cs writes the answer into the game's own card). What the window draws is therefore what
-// the game draws with the plugin. Keep it to C# 9 and to System.
+// the game draws with the plugin. Both assemblies already use Newtonsoft.Json.
 //
 // What the game has (the card's prefab, TechnologyItem in AssetBundles/UI_Textures, read with UnityPy 2026-12-20):
 //   - the card is 310 x 116, in the units of the game's UI. The game lays its whole UI out in those units and scales
@@ -42,6 +42,8 @@
 // (TooltipBesideCard), so the tooltip opens at the card's right edge.
 
 using System;
+using System.Collections.Generic;
+using Newtonsoft.Json.Linq;
 
 namespace HumankindAssetFramework
 {
@@ -74,6 +76,43 @@ namespace HumankindAssetFramework
 
         internal static int Clamp(int value) => value < -Limit ? -Limit : value > Limit ? Limit : value;
         internal static Offset Clamp(Offset o) => new Offset(Clamp(o.X), Clamp(o.Y));
+
+        /// <summary>
+        /// The offsets in the file, by technology name: clamped to the rule's limit, without the ones that move
+        /// nothing. A missing or malformed list is NO offsets plus a <paramref name="problem"/> that says why, never
+        /// an exception. <paramref name="skipped"/> counts the entries that are not an offset (no name, no numbers).
+        /// </summary>
+        internal static Dictionary<string, Offset> ParseOffsets(string json, out string problem, out int skipped)
+        {
+            var found = new Dictionary<string, Offset>(StringComparer.Ordinal);
+            problem = ""; skipped = 0;
+            JObject root;
+            try { root = JObject.Parse(json ?? ""); }
+            catch (Exception ex) { problem = "not valid JSON: " + ex.Message; return found; }
+            if (!(root[ArrayKey] is JArray list)) { problem = $"no \"{ArrayKey}\" list in the file"; return found; }
+            foreach (var token in list)
+            {
+                var entry = token as JObject;
+                string name = entry != null && entry["technology"] != null && entry["technology"].Type == JTokenType.String ? ((string)entry["technology"] ?? "").Trim() : "";
+                if (name.Length == 0 || !Whole(entry["x"], out int x) || !Whole(entry["y"], out int y)) { skipped++; continue; }
+                var offset = new Offset(x, y);
+                if (offset.IsZero) found.Remove(name); else found[name] = offset;   // a name twice: the later entry stands
+            }
+            return found;
+        }
+
+        // A number of the file as a whole number of units: an absent one is 0, a fraction loses what is behind the
+        // point (both the window and the game read the same value), anything else (a text, a list) is not a number. The editor only ever writes whole numbers.
+        static bool Whole(JToken token, out int value)
+        {
+            value = 0;
+            if (token == null || token.Type == JTokenType.Null) return true;
+            if (token.Type != JTokenType.Integer && token.Type != JTokenType.Float) return false;
+            double number = (double)token;
+            if (double.IsNaN(number) || double.IsInfinity(number)) return false;
+            value = (int)Math.Max(-Limit, Math.Min(Limit, number));
+            return true;
+        }
 
         /// <summary>
         /// The image box of a card whose top left corner is at (<paramref name="cardLeft"/>,
