@@ -1868,33 +1868,25 @@ public static class UniversalBaker
     // crease along every tile edge of its picture (and the Double-sided back shell, moved along the normal, a gap).
     // The corners are joined for the calculation and get its one normal. PartCoincidentTwins updates the seam
     // map when it moves copies away from their original faces.
+    // The joining is StaticBakeSteps' (run by the unit suite); here only the engine's calculation around it.
     internal static void RecalculateNormalsAcrossSeams(Mesh mesh, IList<int> seamOf)
     {
-        var p = mesh.vertices;
-        int[] first = null;
-        for (int i = 0; seamOf != null && i < seamOf.Count && i < p.Length; i++)
-        {
-            int f = seamOf[i];
-            if (f == i || f < 0 || f >= p.Length || p[f].x != p[i].x || p[f].y != p[i].y || p[f].z != p[i].z) continue;
-            if (first == null) { first = new int[p.Length]; for (int k = 0; k < first.Length; k++) first[k] = k; }
-            first[i] = f;
-        }
+        int[] first = StaticBakeSteps.SeamFirsts(mesh.vertices, seamOf);
         if (first == null || mesh.subMeshCount != 1) { mesh.RecalculateNormals(); return; }
-        var tris = mesh.triangles; var joined = new int[tris.Length];
-        for (int i = 0; i < tris.Length; i++) joined[i] = first[tris[i]];
-        Vector3[] normals;
-        mesh.SetTriangles(joined, 0, calculateBounds: false);
-        try
+        var tris = mesh.triangles;
+        mesh.normals = StaticBakeSteps.NormalsAcrossSeams(tris, first, joined =>
         {
-            mesh.RecalculateNormals();
-            normals = mesh.normals;
-        }
-        finally
-        {
-            mesh.SetTriangles(tris, 0, calculateBounds: false);
-        }
-        for (int i = 0; i < first.Length; i++) if (first[i] != i) normals[i] = normals[first[i]];
-        mesh.normals = normals;
+            mesh.SetTriangles(joined, 0, calculateBounds: false);
+            try
+            {
+                mesh.RecalculateNormals();
+                return mesh.normals;
+            }
+            finally
+            {
+                mesh.SetTriangles(tris, 0, calculateBounds: false);
+            }
+        });
     }
 
     /// <summary>Move coincident reversed copies off their original faces. Copies sharing a logical vertex move
@@ -2672,8 +2664,8 @@ public static class UniversalBaker
             // A cell of its own for every material a later step reads by its cell: a flat swatch (pinned to its centre), a
             // shaded image, a tinted or a nation flag cell (the flag is told from the body by its cell), and a material with
             // normal or roughness maps (BuildSurfaceAtlases blits them into its rect). The others share one cell per picture.
-            var ownCell = canShareCells ? Enumerable.Range(0, matList.Count).Select(i =>
-                flatSwatch[i] || (shaded != null && shaded[i]) || tintCells[i] || nationCells[i] || HasSurfaceMaps(cfg, matList[i])).ToArray() : null;
+            var ownCell = canShareCells ? AtlasCellRules.OwnCells(matList.Count, flatSwatch, shaded, tintCells, nationCells,
+                matList.Select(mm => HasSurfaceMaps(cfg, mm)).ToArray()) : null;
             string[] cellLabels = matList.Select(mm => mm != null ? mm.name : "?").ToArray();
             if (cfg.texturePages) pagePlan = PlanTexturePages(name, cfg, canShareCells, albs, albedoIds, ownCell, tileSpans, nationCells);
             if (pagePlan == null)
@@ -3583,11 +3575,8 @@ public static class UniversalBaker
         if (albedoIds == null) return atlas.PackTextures(albs, 2, maxDim);
 
         int n = albs.Length;
-        var keys = new string[n];
-        for (int i = 0; i < n; i++)
-            keys[i] = AtlasCellRules.CellShareKey(ownCell[i], albedoIds[i], albs[i].width, albs[i].height, spans[i].RU, spans[i].RV);
-
-        int[] owner = AtlasCellRules.SharedCells(keys);
+        int[] owner = AtlasCellRules.CellOwners(ownCell, albedoIds, albs.Select(a => a.width).ToArray(), albs.Select(a => a.height).ToArray(),
+            spans.Select(s => s.RU).ToArray(), spans.Select(s => s.RV).ToArray());
         var groups = Enumerable.Range(0, n).GroupBy(i => owner[i]).ToArray();
         if (groups.Length == n) return atlas.PackTextures(albs, 2, maxDim);
 

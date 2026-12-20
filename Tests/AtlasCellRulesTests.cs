@@ -25,6 +25,32 @@ public class AtlasCellRulesTests
     }
 
     [Fact]
+    public void A_material_a_later_step_reads_by_its_cell_never_shares_it()
+    {
+        var ids = new[] { "sail", "sail", "sail", "hull" };
+        int[] size = { 64, 64, 64, 64 }, one = { 1, 1, 1, 1 };
+        Assert.Equal(new[] { 0, 0, 0, 3 }, AtlasCellRules.CellOwners(new bool[4], ids, size, size, one, one));
+        // the second sail picture is the flag: tinted in the owner's colour, so a cell of its own
+        var own = AtlasCellRules.OwnCells(4, null, null, new[] { false, true, false, false }, null, null);
+        Assert.Equal(new[] { 0, 1, 0, 3 }, AtlasCellRules.CellOwners(own, ids, size, size, one, one));
+        // the same picture repeated three times across: another cell
+        Assert.Equal(new[] { 0, 0, 2, 3 }, AtlasCellRules.CellOwners(new bool[4], ids, size, size, one, new[] { 1, 1, 3, 1 }));
+    }
+
+    [Fact]
+    public void Each_reason_for_a_cell_of_its_own_counts_on_its_own()
+    {
+        for (int reason = 0; reason < 5; reason++)
+        {
+            var lists = new bool[5][];
+            lists[reason] = new[] { false, true, false };
+            var own = AtlasCellRules.OwnCells(3, lists[0], lists[1], lists[2], lists[3], lists[4]);
+            Assert.Equal(new[] { false, true, false }, own);
+        }
+        Assert.Equal(new bool[3], AtlasCellRules.OwnCells(3, null, null, null, null, null));
+    }
+
+    [Fact]
     public void Albedo_identity_uses_all_decoded_input_bytes_and_the_decoder()
     {
         var bytes = new byte[3 * 1024 * 1024 + 17];

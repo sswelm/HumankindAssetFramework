@@ -10,6 +10,24 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Six seams of the newest features run in the unit suite (2026-12-20, review 8).** The review planted one-line
+  defects at the call sites of the features merged since 12-10: six of thirteen passed every automated gate, three of
+  them on the static bake the sailing ships take. They sat in Unity-only files, held by tests that searched the source
+  text for one line, so the line beside it could break: the flag tint written over the wrong atlas rows, the atlas
+  fold's seams left unjoined (a crease along every tile edge of a picture), a tinted flag sharing its cell, the map view
+  of another save under the same name, a single-sided Sail not refused by an older Blender script, and a spec-gloss
+  model silently handed back to Blender.
+  - **What moved:** the steps themselves, out of the files the suite cannot compile, so a test runs them as the bake,
+    the Lab and the plugin do. `editor/StaticBakeSteps.cs` (new; Unity's `Rect` and `Vector3`, no `Mesh`): the flag
+    cell raster and the join of the fold's seam normals, with the engine's normal calculation passed in.
+    `AtlasCellRules.OwnCells` / `CellOwners`: which material needs a cell of its own and which cell each uses.
+    `CameraPersist.ViewForLoad`: which save a map view side-file opens. `VehicleRigArgs.RoleSingleSidedAsked`: read
+    from the same arguments the run is sent. Behaviour unchanged; the editor compiles headlessly.
+  - **Proof:** 12 new tests (4,709 -> 4,721). Each of the six review plants, re-planted where its line now lives,
+    fails its test, and so does a seventh (a tint list dropped from the own-cell reasons).
+  - **Not covered (named):** the one-line calls left in the Unity-only files - e.g. UniversalBaker passing `null` for
+    the tint cells to `OwnCells` stays green in the suite. What runs them is the Bake Tests' feature rows (Unity).
+
 - **Tech screen: a card's image can be moved, per technology (2026-12-20, user, with a screenshot of the Tech Tree
   window: the boat of Clinker Boat Building lay over the Theology card beside it; "add an offset to the displayed
   image in both the viewer and the game tech tree, it should work consistently regardless of displayed

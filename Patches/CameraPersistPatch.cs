@@ -171,11 +171,10 @@ namespace HumankindAssetFramework
             if (string.IsNullOrEmpty(name)) return;
             string file = FileFor(name);
             if (!File.Exists(file)) { Plugin.Diag($"[Camera] no saved map view for '{name}' — the game opens on the capital"); return; }
-            if (!CameraView.TryParse(File.ReadAllText(file), out var view)) { Plugin.Log.LogWarning($"[Camera] '{file}' is not readable as a map view — the game opens on the capital"); return; }
             // Sandbox sets LastAutoSave to the selected descriptor before deserializing a saved campaign.
-            var descriptor = UniversalInject.GetMember(sandbox, "LastAutoSave");
-            if (!storageContainerInfo.Equals(UniversalInject.GetMember(descriptor, "StorageContainerInfo"))
-                || view.Save != SaveIdentity(descriptor))
+            var view = ViewForLoad(File.ReadAllText(file), storageContainerInfo, UniversalInject.GetMember(sandbox, "LastAutoSave"), out bool unreadable);
+            if (unreadable) { Plugin.Log.LogWarning($"[Camera] '{file}' is not readable as a map view — the game opens on the capital"); return; }
+            if (view == null)
             {
                 Plugin.Diag($"[Camera] the map view beside '{name}' belongs to a different save");
                 return;
@@ -184,8 +183,21 @@ namespace HumankindAssetFramework
             lock (viewLock) session.Pending = view;
         }
 
+        /// <summary>The map view a side-file gives the save being loaded, or null: the file is not a map view
+        /// (`unreadable`), or it was written for another save - another storage slot, or the same name over another
+        /// campaign or an older write of it (an autosave rotation, a new campaign saved under an old name).
+        /// `descriptor` is the save's descriptor (Sandbox.LastAutoSave), read by its GUID, DateTime and
+        /// StorageContainerInfo members.</summary>
+        internal static CameraView ViewForLoad(string fileText, object storageContainerInfo, object descriptor, out bool unreadable)
+        {
+            unreadable = !CameraView.TryParse(fileText, out var view);
+            if (unreadable) return null;
+            if (!storageContainerInfo.Equals(UniversalInject.GetMember(descriptor, "StorageContainerInfo"))) return null;
+            return view.Save == SaveIdentity(descriptor) ? view : null;
+        }
+
         // The descriptor preserves ticks in both save formats. The menu metadata drops fractional seconds.
-        static string SaveIdentity(object descriptor)
+        internal static string SaveIdentity(object descriptor)
         {
             if (!(UniversalInject.GetMember(descriptor, "GUID") is Guid campaign) || campaign == Guid.Empty
                 || !(UniversalInject.GetMember(descriptor, "DateTime") is DateTime written) || written == default)

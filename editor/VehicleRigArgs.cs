@@ -50,6 +50,20 @@ public sealed class VehicleRigArgs
     /// the source-skeleton fast path, which doubles nothing. The fields name the UNTICKED state so an absent recipe key
     /// is the doubling every earlier recipe got.</summary>
     public bool sailSingleSided, rudderSingleSided;
+
+    /// <summary>Does this Generate keep a Sail or Rudder part single-sided (a row's 2-sided box unticked, a part of that
+    /// role marked, not the fast path)? `weld`: and that role's reduce dial welds, which can take away a face lying on
+    /// another (the weld warning). The Vehicle Lab asks before a Blender run, whose script must know saildouble= /
+    /// rudderdouble= (VehicleLabRules.RoleSingleSidedScriptRefusal): an older one would double the parts all the same.
+    /// `roles`: the role (RoleOfNamesFile's number) of every part of the Generate.</summary>
+    public static bool RoleSingleSidedAsked(VehicleRigArgs a, IEnumerable<int> roles, out bool weld)
+    {
+        var marked = new HashSet<int>(roles);
+        bool sail = !a.fast && a.sailSingleSided && marked.Contains(VehicleRigArgLine.RoleOfNamesFile["sails"]);
+        bool rudder = !a.fast && a.rudderSingleSided && marked.Contains(VehicleRigArgLine.RoleOfNamesFile["rudders"]);
+        weld = (sail && VehicleLabRules.ReduceDialActive(false, a.sailReducePct)) || (rudder && VehicleLabRules.ReduceDialActive(false, a.rudderReducePct));
+        return sail || rudder;
+    }
     public bool waveEnabled; public float rockDegrees; public int rockFrames = 120, rockAxisChoice; public float rockHeading, rockPitchDeg = 2.4f;
     public int rockPitchCycles = 1, rockRollCycles = 1; public float rockPitchPhase = 90f;
     public float modelRotX, modelRotY, modelRotZ;
