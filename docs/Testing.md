@@ -125,7 +125,7 @@ script compares its exit code with a load-only control (139). On 2026-11-21, wit
 beside it, one run of three exited 127 after `DRILL PASS` and was reported as a failure; two reruns exited 139. A
 failure of that shape (every check passed, only the exit code differs) is the runtime's exit, not the hooks: rerun.
 `bash tools/tech_requires_all_unity_drill.sh` drives the real Tech Requires All window and the Tech Tree viewer in one
-temporary Unity project and reads every deployed list back with the plugin's parser: 377 checks, held by the
+temporary Unity project and reads every deployed list back with the plugin's parser: 385 checks, held by the
 script's expected count (14 before PR #301,
 which were the list window's own: add, save, reopen, remove). The viewer's part:
 - **The two windows on one list.** The OR / AND switch is staged and written on Save; an open list window without
@@ -136,7 +136,7 @@ which were the list window's own: add, save, reopen, remove). The viewer's part:
   fields, prerequisites and visibility into the definition, each written part leaves the staged set, the reload
   reads them back, a reference-only definition is copied once for two parts, a standalone mapper is not copied over
   its definition's file, and an Undo after a Save takes nothing of it back.
-- **Moving an unlock** (26 checks, 2026-12-20), on stand-in definitions that keep their effects as a list of an
+- **Moving an unlock** (34 checks), on stand-in definitions that keep their effects as a list of an
   abstract type (`[SerializeReference]`; Odin in the game), driven with mouse events: a click on an icon stages
   nothing; a drag onto another card stages the effect and its hidden twin as one move, the cards draw the rows as
   the move makes them, and the note names the other technology that unlocks it; no move on its own card, off the
@@ -146,7 +146,13 @@ which were the list window's own: add, save, reopen, remove). The viewer's part:
   Save into real assets, read back from the files after a forced re-import (each list in the rule's order, a
   reference-only definition copied first, the reference file untouched); a Save that cannot write one move out of a
   technology writes none out of it, and all stay staged across its reload; a drag after the definition changed in
-  memory is refused.
+  memory is refused. The drill also changes a DLC requirement without changing the icon, checks that effect
+  keys distinguish reference boundaries, and verifies that a hidden effect with extra unlocks stays on its
+  technology. Changing a hidden twin cancels the entire move on Reload and on Save. A reference copy outside
+  `Assets/Databases` is refused. When a Unity save callback skips the destination, the source is restored on
+  disk and a retry saves the staged move once.
+  A separate Odin run on a copy of the ENC collection checked Bank and its hidden twin after forced reimport,
+  both within the original collection and after copying the two reference definitions into an override collection.
 - **Staged edits:** kept across a reload that does not find the technology, and across a round trip of the window
   through Unity's own serializer with everything in memory wiped (all nine kinds of edit, the selection, the view).
 - **Title, description and image** (2026-11-22, 33 checks): staged with the other kinds (kept with the others by a

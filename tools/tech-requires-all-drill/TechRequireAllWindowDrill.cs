@@ -2145,7 +2145,13 @@ public static class TechRequireAllWindowDrill
                     // Every expectation below is derived from the input and the rule (TechTreeWindow's header), not
                     // from the window's output.
                     const string U1 = "Technology_U1", U2 = "Technology_U2", U3 = "Technology_U3";
-                    TechTreeDrillTypes.SimulationEventEffect Unl(bool hidden, params string[] names) => new TechTreeDrillTypes.SimulationEventEffect_UnlockConstructible { ConstructibleReferences = Refs(names), Hidden = hidden };
+                    TechTreeDrillTypes.SimulationEventEffect Unl(bool hidden, params string[] names) =>
+                        new TechTreeDrillTypes.SimulationEventEffect_UnlockConstructible
+                        {
+                            ConstructibleReferences = Refs(names),
+                            Hidden = hidden,
+                            GainValues = !hidden && names.Contains("Bank") ? new[] { 3 } : null,
+                        };
                     NewAsset<TechTreeDrillDefinition>(DbDefs + "/" + U1 + ".asset", d => d.SimulationEventEffects = new TechTreeDrillTypes.SimulationEventEffect[]
                     {
                         new TechTreeDrillTypes.SimulationEventEffect_ApplyCostModifier { CostModifierReference = Ref("Cost_Era"), Hidden = true },   // 0: hidden, no twin of anything
@@ -2200,6 +2206,10 @@ public static class TechRequireAllWindowDrill
                     string Row(string tech) => string.Join(",", viewer.EffUnlocks(N(tech)).Select(u => u.ElementName + "#" + u.EffectIndex));
                     string Moves() => string.Join(" | ", moves.Select(m => m.from + "#" + m.index + "->" + m.to + " [" + m.group + "] " + m.title));
                     string Note() => VGet<string>("_unlockNote");
+                    void ClearMoves()
+                    {
+                        foreach (var group in moves.Select(m => m.group).Distinct().ToList()) viewer.TakeBackMove(group);
+                    }
                     var u1Def = Asset<TechTreeDrillDefinition>(DbDefs + "/" + U1 + ".asset");
                     var keys1 = u1Def.SimulationEventEffects.Select(TechTreeUnlocks.EffectKey).ToList();
                     var keys2 = Asset<TechTreeDrillDefinition>(DbDefs + "/" + U2 + ".asset").SimulationEventEffects.Select(TechTreeUnlocks.EffectKey).ToList();
@@ -2209,7 +2219,7 @@ public static class TechRequireAllWindowDrill
                     Check("unlock moves, read: each entry knows the effect it comes from; hidden effects make none; one resource effect makes two",
                           Row(U1) == "Bonus_D#3,Res_A#4,Res_B#4,Bank#1" && Row(U3) == "Walls#1", Row(U1) + " / " + Row(U3));
                     Check("the effect key: the same for an equal effect, another where one field differs (hidden, a reference)",
-                          TechTreeUnlocks.EffectKey(Unl(false, "Bank")) == keys1[1] && keys1[1] != keys1[2] && TechTreeUnlocks.EffectKey(Unl(false, "Walls")) != keys1[1] && keys1[3].Contains("@Bonus_D"), keys1[1]);
+                          TechTreeUnlocks.EffectKey(Unl(false, "Bank")) == keys1[1] && keys1[1] != keys1[2] && TechTreeUnlocks.EffectKey(Unl(false, "Walls")) != keys1[1] && keys1[3].Contains("Bonus_D"), keys1[1]);
                     // a click on an icon: the card is selected, nothing moves
                     Vector2 bank = Icon(U1, "Bank");
                     ClickViewer(bank);
@@ -2337,6 +2347,79 @@ public static class TechRequireAllWindowDrill
                     Check("a definition changed in memory since the window read it: the drag is refused and said, nothing staged",
                           walls.x > 0 && moves.Count == 0 && Note().StartsWith("Walls! was not moved: You One's definition changed since the window read it"), "at " + walls + " " + Note() + " | " + Moves());
                     u1Now.SimulationEventEffects = saved1;
+                    VCall("Reload", true, false); Draw(); Draw();
+                    var wallsEffect = saved1.Single(e => e is TechTreeDrillTypes.SimulationEventEffect_UnlockConstructible);
+                    wallsEffect.DlcPrerequisite.DownloadableContent = TechTreeDrillTypes.DrillDlc.Dlc6;
+                    Drag(Icon(U1, "Walls"), Card(U2));
+                    Check("a change to the effect's DLC requirement invalidates its old icon",
+                          moves.Count == 0 && Note().Contains("definition changed"), Moves() + " | " + Note());
+                    wallsEffect.DlcPrerequisite.DownloadableContent = TechTreeDrillTypes.DrillDlc.None;
+                    ClearMoves();
+
+                    Check("the effect key distinguishes one reference containing delimiters from two references",
+                          TechTreeUnlocks.EffectKey(Unl(false, "A,@B")) != TechTreeUnlocks.EffectKey(Unl(false, "A", "B")));
+                    var u2Now = Asset<TechTreeDrillDefinition>(DbDefs + "/" + U2 + ".asset");
+                    var saved2 = u2Now.SimulationEventEffects;
+                    u2Now.SimulationEventEffects = saved2.Concat(new[] { Unl(true, "Bank", "Walls") }).ToArray();
+                    VCall("Reload", true, false); Draw(); Draw();
+                    Drag(Icon(U2, "Bank"), Card(U1));
+                    Check("a hidden effect that also unlocks a different item stays on its card",
+                          moves.Count == 2 && viewer.EffEffects(N(U2)).Any(e => e.Index == saved2.Length), Moves());
+                    ClearMoves();
+                    u2Now.SimulationEventEffects = saved2;
+
+                    VCall("Reload", true, false); Draw(); Draw();
+                    Drag(Icon(U2, "Bank"), Card(U1));
+                    var bankTwin = saved2.Single(e => e is TechTreeDrillTypes.SimulationEventEffect_UnlockConstructible && e.Hidden);
+                    bankTwin.DlcPrerequisite.DownloadableContent = TechTreeDrillTypes.DrillDlc.Dlc6;
+                    VCall("Reload", true, false);
+                    Check("reload drops the whole move when its hidden twin has changed", moves.Count == 0, Moves());
+                    ClearMoves();
+                    bankTwin.DlcPrerequisite.DownloadableContent = TechTreeDrillTypes.DrillDlc.None;
+                    VCall("Reload", true, false); Draw(); Draw();
+                    Drag(Icon(U2, "Bank"), Card(U1));
+                    bankTwin.DlcPrerequisite.DownloadableContent = TechTreeDrillTypes.DrillDlc.Dlc6;
+                    VCall("CommitChanges");
+                    Check("Save drops the whole move when its hidden twin has changed",
+                          moves.Count == 0 && u2Now.SimulationEventEffects.SequenceEqual(saved2) && u1Now.SimulationEventEffects.SequenceEqual(saved1), LastSave);
+                    bankTwin.DlcPrerequisite.DownloadableContent = TechTreeDrillTypes.DrillDlc.None;
+                    u1Now.SimulationEventEffects = saved1;
+                    u2Now.SimulationEventEffects = saved2;
+
+                    const string Outside = "Assets/NotShipped";
+                    VSet("_modPath", Outside);
+                    VCall("Reload", true, false); Draw(); Draw();
+                    Drag(Icon(U1, "Walls"), Card(U4));
+                    VCall("CommitChanges");
+                    Check("a reference target outside Databases keeps both sides of the transfer staged",
+                          moves.Count == 1 && u1Now.SimulationEventEffects.Contains(wallsEffect) &&
+                          AssetDatabase.LoadMainAssetAtPath(Outside + "/" + U4 + ".asset") == null, LastSave);
+                    VSet("_modPath", ModPath);
+                    ClearMoves();
+
+                    // A save callback can decline the target after both definitions passed preflight.
+                    string u1Path = DbDefs + "/" + U1 + ".asset", u2Path = DbDefs + "/" + U2 + ".asset";
+                    VCall("Reload", true, false); Draw(); Draw();
+                    Drag(Icon(U1, "Walls"), Card(U2));
+                    var sourceOnDisk = Disk(u1Path);
+                    var targetOnDisk = Disk(u2Path);
+                    int movedIndex = moves.Count == 1 ? moves[0].index : -1;
+                    TechTreeDrillSaveFilter.BlockedPath = u2Path;
+                    try { VCall("CommitChanges"); }
+                    finally { TechTreeDrillSaveFilter.BlockedPath = null; }
+                    AssetDatabase.ImportAsset(u1Path, ImportAssetOptions.ForceUpdate);
+                    AssetDatabase.ImportAsset(u2Path, ImportAssetOptions.ForceUpdate);
+                    VCall("Reload", true, false);
+                    Check("a skipped target save restores the source on disk and keeps the move staged",
+                          moves.Count == 1 && LastSave.Contains("KEPT staged") &&
+                          Disk(u1Path).SequenceEqual(sourceOnDisk) && Disk(u2Path).SequenceEqual(targetOnDisk), LastSave);
+                    VCall("CommitChanges");
+                    AssetDatabase.ImportAsset(u1Path, ImportAssetOptions.ForceUpdate);
+                    AssetDatabase.ImportAsset(u2Path, ImportAssetOptions.ForceUpdate);
+                    Check("after the save filter clears, the retained transfer saves once",
+                          movedIndex >= 0 && moves.Count == 0 &&
+                          Disk(u1Path).SequenceEqual(sourceOnDisk.Where((_, i) => i != movedIndex)) &&
+                          Disk(u2Path).SequenceEqual(targetOnDisk.Concat(new[] { sourceOnDisk[movedIndex] })), LastSave);
                     TechTreeWindow.BuildTreeImpl = plainTree;
                     TechTreeData.UnlockIndex = null;
                     viewer.position = placeWas;
@@ -2394,6 +2477,14 @@ public static class TechRequireAllWindowDrill
 
 // Stands in for the game's TechnologyDefinition where the drill writes a visibility: the same field name and the same
 // kind of field (a flags enum with the game's four values).
+public class TechTreeDrillSaveFilter : AssetModificationProcessor
+{
+    internal static string BlockedPath;
+
+    static string[] OnWillSaveAssets(string[] paths) =>
+        BlockedPath == null ? paths : paths.Where(path => path != BlockedPath).ToArray();
+}
+
 public class TechTreeDrillDefinition : ScriptableObject
 {
     [Flags] public enum Flags { Never = 0, TechnologyScreen = 1, ControlBannerTechnologyPopup = 2, Always = -1 }
@@ -2463,7 +2554,7 @@ namespace TechTreeDrillTypes
     }
     public enum DrillDlc { None = 0, Dlc6 = 6 }
     [Serializable] public struct DlcPrerequisite { public DrillDlc DownloadableContent; }
-    [Serializable] public abstract class SimulationEventEffect { public string UIMapperOverride; public bool Hidden; public DlcPrerequisite DlcPrerequisite; }
+    [Serializable] public abstract class SimulationEventEffect { public string UIMapperOverride; public bool Hidden; public DlcPrerequisite DlcPrerequisite; public int[] GainValues; }
     [Serializable] public class SimulationEventEffect_UnlockConstructible : SimulationEventEffect { public Reference[] ConstructibleReferences; }
     [Serializable] public class SimulationEventEffect_UnlockSettlementStartingPackage : SimulationEventEffect { public Reference StartingPackageReference; }
     [Serializable] public class SimulationEventEffect_ApplyDescriptor : SimulationEventEffect { public Reference Descriptor; }

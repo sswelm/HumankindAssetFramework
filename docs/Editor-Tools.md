@@ -1098,9 +1098,9 @@ The window and the game read, limit and write the file with the same source code
         leaves the one technology and is added to the other. The entries one effect makes go together: an unlock
         of several resources, or a common unit with the emblematic ones other cultures get instead.
       - **Hidden twins go along.** The game applies an effect marked hidden as well; hidden only keeps it off the
-        card. A hidden effect of the same kind on the same card that names the same thing would still unlock it
-        there, so it moves with the icon, and the note says so. In ENC on 2026-12-20 there is one: Chartered
-        Companies' Bank.
+        card. A hidden copy with the same unlocks, target and requirements moves with the icon. Effects with
+        additional unlocks or different requirements stay where they are. In ENC, Chartered Companies' Bank
+        has a hidden copy with a different AI priority.
       - **Other technologies that unlock the same thing** are named in the note after the drop (a hidden one
         says `(hidden)`). The game unlocks it with whichever of them is researched first, so a move does not make
         it later than they do. They are not changed. In ENC 93 constructibles are unlocked by more than one
@@ -1108,12 +1108,13 @@ The window and the game read, limit and write the file with the same source code
       - **Staged like every other edit:** both cards get the amber dot, Save counts them, and the side strip of
         either card lists the move with a **Take back** button. Dragging a moved icon on changes where it goes;
         dragging it back to where it is saved takes the move back. Kept across a script reload. On every reload
-        and on Save each move is checked against the definition it comes from: if the effect at that place is no
-        longer the same (the file changed meanwhile), that move is dropped and the Console says which.
+        and on Save each move is checked against the definition it comes from. A change to either the visible
+        effect or its hidden copy drops the whole move and identifies it in the Console.
       - **Save** writes both definitions; a technology that exists only in the reference folder is copied first,
         as for any edit. If one move out of a technology cannot be written, none out of it is: they stay staged
-        together, and the Save line says how many were skipped. A drag is refused if the technology's definition
-        changed since the window last read it (Reload first). Where in the list the effect lands makes no difference to the card: the game sorts the
+        together, and the Save line says how many were skipped. Both definitions need writable assets under
+        `Assets/Databases`. A drag is refused if the effect changed since the window last read it. Reload to
+        see its current state. Where in the list the effect lands makes no difference to the card: the game sorts the
         icons. The game keeps this list through Odin (the definition's `serializationData`), not through Unity's
         own fields; checked on a copy of the ENC data (every effect the same to the last field after reading the
         file back, no other technology changed). Not seen in the game yet.

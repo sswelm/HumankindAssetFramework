@@ -110,6 +110,18 @@ public static class TechTreeData
                (p == root || p.StartsWith(root + "/", StringComparison.Ordinal));
     }
 
+    internal static bool IsDatabasePath(string path) =>
+        !string.IsNullOrEmpty(path) && (path == DatabasesRoot || path.StartsWith(DatabasesRoot + "/", StringComparison.Ordinal))
+        && !path.Contains("\\") && !path.Split('/').Any(part => part == "." || part == "..");
+
+    internal static bool CanSaveEffects(UnityEngine.Object def)
+    {
+        string path = AssetDatabase.GetAssetPath(def);
+        if (!IsDatabasePath(path) || !AssetDatabase.IsOpenForEdit(path)) return false;
+        var file = new System.IO.FileInfo(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(Application.dataPath), path));
+        return file.Exists && !file.IsReadOnly;
+    }
+
     public static List<Node> Build() => Build(DefaultModPath);
 
     public static List<Node> Build(string modPath)
@@ -796,21 +808,43 @@ public static class TechTreeData
         def == null ? "" : ResolveReferenceName(def.GetType().GetField("EraReference", ALL)?.GetValue(def));
 
     /// <summary>
-    /// Replaces the technology's effects (TechnologyDefinition.SimulationEventEffects: what it unlocks, and its hidden
-    /// effects) with these, in this order. The game's definition keeps that list through Odin, not through Unity's own
-    /// fields: Odin writes the list as the object holds it when the asset is saved (its OnBeforeSerialize), so the
-    /// object's field is what is written here, as an array of the field's own element type.
+    /// Saves the effect arrays together. Odin writes the assigned arrays during OnBeforeSerialize.
+    /// Restore the previous arrays if Unity leaves any of the definitions unsaved.
     /// </summary>
-    public static bool WriteEffects(UnityEngine.Object def, IList<object> effects)
+    internal static bool SaveEffects(Dictionary<UnityEngine.Object, List<object>> effectsByDefinition)
     {
-        var array = EffectsArray(def, effects, out var field);
-        if (array == null) return false;
-        field.SetValue(def, array);
-        return true;
-    }
+        var writes = new List<(UnityEngine.Object Definition, FieldInfo Field, object Previous, Array Next)>();
+        foreach (var pair in effectsByDefinition)
+        {
+            var array = EffectsArray(pair.Key, pair.Value, out var field);
+            if (array == null || field.IsInitOnly)
+            {
+                Debug.LogWarning($"[TechTree] {pair.Key.name} cannot store the planned effects.");
+                return false;
+            }
+            writes.Add((pair.Key, field, field.GetValue(pair.Key), array));
+        }
+        try
+        {
+            foreach (var write in writes)
+            {
+                write.Field.SetValue(write.Definition, write.Next);
+                EditorUtility.SetDirty(write.Definition);
+            }
+            AssetDatabase.SaveAssets();
+            if (writes.All(write => write.Definition != null && !EditorUtility.IsDirty(write.Definition))) return true;
+        }
+        catch (Exception e) { Debug.LogWarning("[TechTree] Saving unlock effects failed: " + e.Message); }
 
-    /// <summary>Whether WriteEffects would take these effects for this definition (the field is there, each effect fits it).</summary>
-    public static bool CanWriteEffects(UnityEngine.Object def, IList<object> effects) => EffectsArray(def, effects, out _) != null;
+        foreach (var write in writes)
+        {
+            if (write.Definition == null) continue;
+            write.Field.SetValue(write.Definition, write.Previous);
+            EditorUtility.SetDirty(write.Definition);
+        }
+        Debug.LogWarning("[TechTree] Unity did not save every definition. The previous effect lists were restored in memory and will be saved with the other asset changes.");
+        return false;
+    }
 
     static Array EffectsArray(UnityEngine.Object def, IList<object> effects, out FieldInfo field)
     {

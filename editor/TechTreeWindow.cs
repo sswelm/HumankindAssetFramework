@@ -73,7 +73,7 @@ using ArtRules = HumankindAssetFramework.TechCardArtRules;
 ///    together. Staged as "effect i of A goes to B" with the effect's text (TechTreeUnlocks.EffectKey), kept across a
 ///    script reload and checked again on every reload and on Save; the side strip lists a card's staged moves with a
 ///    button that takes each back. Save writes both definitions (a reference-only one is copied first, as for any
-///    edit); the game keeps that list through Odin, see TechTreeData.WriteEffects.
+///    edit); the game keeps that list through Odin, see TechTreeData.SaveEffects.
 /// </summary>
 public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
 {
@@ -428,7 +428,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         Repaint();
     }
 
-    static string UnlockText(TechTreeData.Node n) => n.Unlocks == null ? "" : string.Join("|", n.Unlocks.Select(u => u.Effect + ":" + u.ElementName + "#" + u.EffectIndex));
+    static string UnlockText(TechTreeData.Node n) => n.Unlocks == null ? "" : string.Join("|", n.Unlocks.Select(u => u.EffectIndex + ":" + u.ReadEffectKey));
 
     internal static string UndoNote(int changed, string example) =>
         $"Undo / Redo changed {changed} technolog{(changed == 1 ? "y" : "ies")} in memory ({example}{(changed > 1 ? ", ..." : "")}): position, era, title, description, image, prerequisites, visibility or unlocks " +
@@ -2383,10 +2383,12 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         if (u.EffectIndex >= effects.Count) return false;
         at = effects[u.EffectIndex];
         if (at.Effect == null) return false;
-        // The entry was read at the last reload; the definition may have changed in memory since (an Inspector edit, a
-        // reimport). The effect now at that place must still make this entry, or another effect would be moved.
-        var made = TechTreeUnlocks.ReadEffects(new[] { at.Effect }, TechTreeData.UnlockIndex ?? new TechTreeUnlocks.Index(), null);
-        return made.Any(e => e.Effect == u.Effect && e.ElementName == u.ElementName);
+        // The draw cache can outlive an Inspector edit or a reimport. Compare the icon's original key with the
+        // current definition at its saved location, even when this icon came from another card.
+        var saved = SavedEffects(_byName[at.Origin]);
+        if (saved == null || at.Index >= saved.Count || TechTreeUnlocks.EffectKey(saved[at.Index]) != u.ReadEffectKey) return false;
+        at.Effect = saved[at.Index];
+        return true;
     }
 
     static string UnlockName(TechTreeUnlocks.Unlock u) => !string.IsNullOrEmpty(u.Title) ? u.Title : u.ElementName != "" ? u.ElementName : UnlockWord(u);
@@ -2401,17 +2403,30 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         if (from == null || to == null || u == null || from == to) return "";
         if (!_editMode) return "Edit is OFF: nothing was moved.";
         string what = UnlockName(u), fromLabel = EffLabel(from), toLabel = EffLabel(to);
-        if (!SourceOf(from, u, out var lead)) return $"{what} was not moved: {fromLabel}'s definition changed since the window read it (or the window does not know which effect it comes from). Reload, then drag it again.";
+        string changed = $"{what} was not moved: {fromLabel}'s definition changed since the window read it (or the window does not know which effect it comes from). Reload, then drag it again.";
+        if (!_byName.TryGetValue(from.Name, out var currentFrom) || currentFrom != from ||
+            !_byName.TryGetValue(to.Name, out var currentTo) || currentTo != to || !SourceOf(from, u, out var lead)) return changed;
         if (to.ActiveDef == null) return $"{what} was not moved: {toLabel} has no technology definition to add it to.";
         var together = EffUnlocks(from).Where(o => o.EffectIndex == u.EffectIndex).Select(UnlockName).ToList();
         string title = string.Join(", ", together);
         var members = new List<EffectAt> { lead };
-        // its twins saved where it is saved: on a card it was moved to, that card's own hidden copy stays (it was there
-        // before, and dragging the effect back must give the tree it had)
-        members.AddRange(EffEffects(from).Where(a => a.Origin == lead.Origin && TechTreeUnlocks.IsHiddenTwin(a.Effect, lead.Effect)));
-        // the group a staged move of this effect already has, or a new one
         int had = _unlockMoves.FindIndex(m => m.from == lead.Origin && m.index == lead.Index);
         string group = had >= 0 ? _unlockMoves[had].group : lead.Origin + "#" + lead.Index;
+        var saved = SavedEffects(_byName[lead.Origin]);
+        if (had >= 0)
+        {
+            foreach (var m in _unlockMoves.Where(m => m.group == group && m.index != lead.Index))
+            {
+                if (!MatchesMove(m, saved)) return changed;
+                members.Add(new EffectAt { Origin = m.from, Index = m.index, Effect = saved[m.index] });
+            }
+        }
+        else
+        {
+            for (int i = 0; i < saved.Count; i++)
+                if (TechTreeUnlocks.IsHiddenTwin(saved[i], lead.Effect) && !_unlockMoves.Any(m => m.from == lead.Origin && m.index == i))
+                    members.Add(new EffectAt { Origin = lead.Origin, Index = i, Effect = saved[i] });
+        }
         foreach (var a in members)
         {
             int i = _unlockMoves.FindIndex(m => m.from == a.Origin && m.index == a.Index);
@@ -2458,22 +2473,27 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         + (alsoBy != null && alsoBy.Count > 0 ? $" Also unlocked by {string.Join(", ", alsoBy)}: the game unlocks it with whichever is researched first." : "");
 
     internal static string StaleMoveNote(UnlockMove m) =>
-        $"[TechTree] the staged move of {m.title} from {m.from} to {m.to} was dropped: {m.from}'s definition no longer holds that effect where it did (it changed on disk or in memory since the move was staged). Drag it again if it should still move.";
+        $"[TechTree] the staged move of {m.title} from {m.from} to {m.to} was dropped: an effect in the move changed on disk or in memory since the move was staged. Reload and drag it again if it should still move.";
+
+    static bool MatchesMove(UnlockMove move, System.Collections.IList effects) =>
+        effects != null && move.index >= 0 && move.index < effects.Count && TechTreeUnlocks.EffectKey(effects[move.index]) == move.key;
+
+    int DropStaleUnlockGroups(IEnumerable<UnlockMove> moves, Func<string, System.Collections.IList> effects)
+    {
+        var stale = moves.GroupBy(m => m.group).Where(g => g.Any(m => !MatchesMove(m, effects(m.from))))
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        _unlockMoves.RemoveAll(m => stale.ContainsKey(m.group));
+        foreach (var m in stale.Values) Debug.LogWarning(StaleMoveNote(m));
+        if (stale.Count > 0) _unlockNote = "An effect changed. Affected unlock moves were dropped. See the Console for details.";
+        return stale.Count;
+    }
 
     /// <summary>On every reload: a staged move whose effect is no longer where it was staged is dropped and said.</summary>
     void CheckUnlockMoves()
     {
         ForgetEffUnlocks();
         if (_byName == null) return;
-        for (int i = _unlockMoves.Count - 1; i >= 0; i--)
-        {
-            var m = _unlockMoves[i];
-            if (!_byName.TryGetValue(m.from, out var origin) || !_byName.ContainsKey(m.to)) continue;   // kept until both are back
-            var saved = SavedEffects(origin);
-            if (saved != null && m.index >= 0 && m.index < saved.Count && TechTreeUnlocks.EffectKey(saved[m.index]) == m.key) continue;
-            _unlockMoves.RemoveAt(i);
-            Debug.LogWarning(StaleMoveNote(m));
-        }
+        DropStaleUnlockGroups(_unlockMoves.Where(MoveLive), name => SavedEffects(_byName[name]));
     }
 
     // A drop or a Take back changes the side strip's rows: done at the next Layout, so that one event never lays out
@@ -2508,7 +2528,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
             e.Use(); Repaint();
             return true;
         }
-        if (e.rawType == EventType.MouseUp)
+        if (e.rawType == EventType.MouseUp && e.button == 0)
         {
             if (_unlockMoved && canvas.Contains(e.mousePosition))
             {
@@ -2591,33 +2611,44 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
     int SaveUnlockMoves(out string note)
     {
         note = "";
+        int stale = DropStaleUnlockGroups(_unlockMoves.Where(MoveLive), name => SavedEffects(_byName[name]));
+        if (stale > 0) note += $" · {stale} unlock move{(stale == 1 ? "" : "s")} DROPPED: an effect changed (see the Console)";
         int waiting = _unlockMoves.Count(m => !MoveLive(m));
-        if (waiting > 0) note = $" · {waiting} unlock move{(waiting == 1 ? "" : "s")} with a technology that is not in the tree right now: KEPT staged";
+        if (waiting > 0) note += $" · {waiting} unlock move{(waiting == 1 ? "" : "s")} with a technology that is not in the tree right now: KEPT staged";
         var live = _unlockMoves.Where(MoveLive).ToList();
         if (live.Count == 0) return 0;
+        // Saving an outgoing effect shifts later source indexes, so hold all moves from an origin with a missing end.
+        var held = new HashSet<string>(_unlockMoves.Where(m => !MoveLive(m)).Select(m => m.from), StringComparer.Ordinal);
         var writable = new Dictionary<string, UnityEngine.Object>(StringComparer.Ordinal);
-        foreach (string name in live.SelectMany(m => new[] { m.from, m.to }).Distinct())
+        foreach (string name in live.Where(m => !held.Contains(m.from)).SelectMany(m => new[] { m.from, m.to }).Distinct())
         {
-            var def = TechTreeData.EnsureWritable(_byName[name], false, _modPath);
-            if (def != null) writable[name] = def;
+            var node = _byName[name];
+            // A copy outside Databases is ignored by Build and by the mod. Removing the source with such a target
+            // would make the unlock disappear from the mod even if both files were saved.
+            if (node.DefModded || TechTreeData.IsDatabasePath(_modPath))
+            {
+                var def = TechTreeData.EnsureWritable(node, false, _modPath);
+                if (def != null && TechTreeData.CanSaveEffects(def))
+                {
+                    writable[name] = def;
+                    continue;
+                }
+            }
+            Debug.LogWarning($"[TechTree] {name} needs a writable definition under {TechTreeData.DatabasesRoot} to save unlock moves.");
         }
         // the effects as those definitions hold them NOW (a copy just made has objects of its own)
         var lists = writable.ToDictionary(kv => kv.Key, kv => TechTreeUnlocks.EffectsOf(kv.Value), StringComparer.Ordinal);
-        var go = new List<UnlockMove>(); var stale = new List<UnlockMove>(); int kept = 0;
+        stale = DropStaleUnlockGroups(live.Where(m => writable.ContainsKey(m.from)), name => lists[name]);
+        if (stale > 0) note += $" · {stale} unlock move{(stale == 1 ? "" : "s")} DROPPED: an effect changed while preparing the definitions (see the Console)";
+        live = _unlockMoves.Where(MoveLive).ToList();
         foreach (var m in live)
-        {
-            if (!writable.ContainsKey(m.from) || !writable.ContainsKey(m.to)) { kept++; continue; }
-            var source = lists[m.from];
-            if (source == null || m.index < 0 || m.index >= source.Count || TechTreeUnlocks.EffectKey(source[m.index]) != m.key) { stale.Add(m); continue; }
-            go.Add(m);
-        }
-        // A move is named by its effect's place in the saved list of `from`: writing one move out of a technology shifts
-        // every later effect there, and a move of it that stays staged would name the wrong place afterwards (and be
-        // dropped as changed on the next reload). So the moves out of one technology are written all or none.
-        var held = new HashSet<string>(_unlockMoves.Where(m => !go.Contains(m) && !stale.Contains(m)).Select(m => m.from), StringComparer.Ordinal);
-        int heldBack = go.RemoveAll(m => held.Contains(m.from));
-        kept += heldBack;
-        var lists2 = new Dictionary<string, List<object>>(StringComparer.Ordinal);
+            if (!writable.ContainsKey(m.from) || !writable.ContainsKey(m.to)) held.Add(m.from);
+        var go = live.Where(m => !held.Contains(m.from)).ToList();
+        int kept = live.Count - go.Count;
+        if (kept > 0) note += $" · {kept} unlock move{(kept == 1 ? "" : "s")} skipped (a definition is missing or unwritable; see the Console); KEPT staged";
+        if (go.Count == 0) return 0;
+
+        var lists2 = new Dictionary<UnityEngine.Object, List<object>>();
         foreach (string name in go.SelectMany(m => new[] { m.from, m.to }).Distinct())
         {
             var now = new List<object>();
@@ -2626,24 +2657,19 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
                 for (int i = 0; i < own.Count; i++)
                     if (!go.Any(m => m.from == name && m.index == i)) now.Add(own[i]);
             foreach (var m in go) if (m.to == name) now.Add(lists[m.from][m.index]);
-            lists2[name] = now;
+            lists2[writable[name]] = now;
         }
-        if (!lists2.All(kv => TechTreeData.CanWriteEffects(writable[kv.Key], kv.Value)))
+        if (!TechTreeData.SaveEffects(lists2))
         {
-            Debug.LogError("[TechTree] the unlock moves were not written: a definition's effect list does not take the effects it would get (" +
-                           string.Join(", ", lists2.Where(kv => !TechTreeData.CanWriteEffects(writable[kv.Key], kv.Value)).Select(kv => kv.Key)) + ").");
             note += $" · {go.Count} unlock move{(go.Count == 1 ? "" : "s")} NOT written (see the Console); KEPT staged";
             return 0;
         }
-        foreach (var kv in lists2) { TechTreeData.WriteEffects(writable[kv.Key], kv.Value); EditorUtility.SetDirty(writable[kv.Key]); }
-        foreach (var m in go.Concat(stale)) _unlockMoves.RemoveAll(x => x.from == m.from && x.index == m.index);
-        foreach (var m in stale) Debug.LogWarning(StaleMoveNote(m));
+        var savedGroups = new HashSet<string>(go.Select(m => m.group), StringComparer.Ordinal);
+        _unlockMoves.RemoveAll(m => savedGroups.Contains(m.group));
         ForgetEffUnlocks();
         _unlockNote = "";
-        if (stale.Count > 0) note += $" · {stale.Count} unlock move{(stale.Count == 1 ? "" : "s")} DROPPED: the effect is no longer where it was staged (see the Console)";
-        if (kept > 0) note += $" · {kept} unlock move{(kept == 1 ? "" : "s")} skipped (no writable definition for it, or for another move out of the same technology; see the Console); KEPT staged";
         // counted as a person made them: a hidden twin that went along is said, not counted
-        int moves = go.Select(m => m.group).Distinct().Count(), twins = go.Count - moves;
+        int moves = savedGroups.Count, twins = go.Count - moves;
         if (twins > 0) note = $" (with {twins} hidden twin{(twins == 1 ? "" : "s")})" + note;
         return moves;
     }
@@ -2735,7 +2761,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         // (the era is written through the serialized form, which makes the definition's effect objects anew).
         int unlockMoves = SaveUnlockMoves(out string moveNote);
 
-        AssetDatabase.SaveAssets();
+        if (unlockMoves == 0) AssetDatabase.SaveAssets();   // the unlock write already saved dirty assets on success
         AssetDatabase.Refresh();
 
         // The rule switches go to the Tech Requires All list in one write: each as an operation on the list as it is

@@ -21,17 +21,19 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     the card and tooltip skip them). Chartered Companies holds Bank twice in ENC, once shown and once hidden:
     moving the icon alone would have left Bank unlocked there. A hidden twin saved with the dragged effect moves
     along; a hidden copy the target card already had stays put, so dragging back restores the tree.
-  - **The game keeps the list through Odin**, not Unity's serializer: `TechTreeData.WriteEffects` sets the
+  - **The game keeps the list through Odin**, not Unity's serializer: `TechTreeData.SaveEffects` sets the
     object's array (of the field's own element type) and Odin writes it when the asset is saved. Checked on a copy
     of the ENC data by a scratch harness that drags with mouse events: Bank and its twin moved from Chartered
     Companies to Supply Lines, read back from the file after a forced re-import, every effect the same to the last
     field, no other technology's block changed.
-  - The window drill drives it with mouse events (`tools/tech_requires_all_unity_drill.sh`, 351 -> 377 checks),
+  - The window drill drives it with mouse events (`tools/tech_requires_all_unity_drill.sh`, 385 checks),
     on stand-in definitions that keep their effects by `[SerializeReference]`; nine planted defects were each
     caught by the check written for them. A review found two bugs, fixed before the PR: a Save that wrote one move
     out of a technology and kept another shifted the kept one's place, so the reload dropped it (now the moves out
     of one technology are saved all or none); and a definition changed in memory since the last reload could make
-    a drag move another effect than the one shown (now refused).
+    a drag move another effect than the one shown (now refused). The PR review extended the check to changes
+    that leave the icon looking the same, kept hidden copies grouped through validation and Save, and verified
+    that the move remains staged when its destination cannot be saved.
 
 - **Tech screen: a card's image can be moved, per technology (2026-12-20, user, with a screenshot of the Tech Tree
   window: the boat of Clinker Boat Building lay over the Theology card beside it; "add an offset to the displayed
