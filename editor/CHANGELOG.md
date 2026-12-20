@@ -5,6 +5,30 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Tech Tree: move a card's image** (2026-12-20). The game puts a technology's image at the same place on every
+  card of its tech screen, so an image of another shape can lie over the card beside it. The side strip has a new
+  **Offset** row under the Image row: **X** to the right, **Y** down (negative = left, up), with a **0** button
+  back to the game's place. Or hold **Shift** and drag the card on the canvas: the image moves, the card stays
+  (Shift before the mouse button; not while the whole tree is in view, zoom in first).
+  The numbers are in the game's own units (a card is 310 x 116 of them, the image's box 200 x 200), so they are
+  the same part of a card at every zoom in the window and at every screen resolution in the game; at most 400
+  either way. Staged like a position. **Save** writes the offsets to `Assets/Databases/haf_tech_card_art.backup.json`
+  (commit it with the project) and deploys `haf_tech_card_art.json` for the game. **The game shows it only with
+  HAF's plugin of this version or later**, after a relaunch (`[Technologies] TechCardImageOffsets`, on by default);
+  without it every image is where the game has it. Only the image that stands out of the card moves, the faint
+  copy inside the card does not. For a card in the left half of the screen the game opens the card's tooltip
+  beside the image: it moves along, and once the image no longer reaches past the card (X = -91 and further left)
+  it opens beside the card. If the list of offsets cannot be read, the top of the side strip says so and offers the
+  ways out. For an X above 10 or
+  below -300 the strip says what the game cuts off at the screen's edge a moment early while scrolling (the game
+  hides a card 100 units outside the screen). Two things the window does not show: an image moved onto a
+  neighbouring card can lie under that card in the game, and a picture that is not square is stretched over the
+  whole box by the game.
+- **Opening or reloading a registry window in a project that has no such registry yet no longer waits a quarter of
+  a second** (2026-12-20). The wait is for a registry file another program is just saving; it now needs a sign that
+  there was a file (Unity's `.meta`, or the game's deployed copy). Measured on the ENC data: a Tech Tree reload
+  without a card image list took 637 ms, with one 351.
+
 - **Model Cutter and Model Fuser: a part with lines beside its triangles is no longer skipped** (2026-12-19). Some
   converters keep a model's loose edges as a lines primitive on the part they came from (a Sketchfab `.glb` of an
   `.obj` with `l` lines). Such a part read `skipped: Only TRIANGLES primitives can be split safely`: it was not drawn

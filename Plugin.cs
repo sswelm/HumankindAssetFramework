@@ -159,6 +159,7 @@ namespace HumankindAssetFramework
         internal static ConfigEntry<bool>   YieldIconsOn;         // YIELD ICONS: haf_yield_icons.json (the F8 window's Yield icons dialog) - restyle the map's tile yield icons
         internal static ConfigEntry<string> TechRequireAllTooltipMany; // TECHNOLOGIES: the same line for three or more prerequisites, {0} = all but the last, {1} = the last (display only)
         internal static ConfigEntry<bool>   TechLinkElbows;       // TECHNOLOGIES: a tech screen link between cards that are close together keeps its elbow (vanilla: a straight line from centre to centre); display only
+        internal static ConfigEntry<bool>   TechCardImageOffsets; // TECHNOLOGIES: haf_tech_card_art.json (the Tech Tree window's Offset row) - the image of a tech screen card is moved by its technology's offset; display only
 
         private bool show;
         private bool cameraSettingWriteFailed;
@@ -232,6 +233,7 @@ namespace HumankindAssetFramework
                 typeof(Hk_TechLinkRoute),        // TECHNOLOGIES: a tech screen link between cards that are close together keeps its elbow or runs upright (vanilla: one straight line from centre to centre); display only, main thread (2026-12-12)
                 typeof(Hk_TechLinkViewport),     // TECHNOLOGIES: keep a rerouted link visible when it crosses the viewport, including links to the left
                 typeof(Hk_TechLinkUnbind),       // TECHNOLOGIES: an unbound link's kept extent goes with its path (2026-12-12)
+                typeof(Hk_TechCardArt),          // TECHNOLOGIES: the image of a tech screen card stands where the Tech Tree window put it (haf_tech_card_art.json); display only, main thread (2026-12-20)
                 typeof(Hk_YieldClusterRecode),   // YIELD ICONS: small amounts as that many icons - a recoded copy of the packed tile yields goes to the GPU; the game's own array is never written (2026-12-10)
         };
 
@@ -516,6 +518,18 @@ namespace HumankindAssetFramework
                                   "of its prerequisite's MIDDLE), and a vertical line where the two cards sit above each other. Links the game " +
                                   "routes itself are not touched. Display only: nothing is saved, and multiplayer is not affected. false = the " +
                                   "game's own lines.");
+            // --- The tech screen's card IMAGES (Patches/TechCardArtPatch.cs). Display only, list-driven and inert without
+            //     haf_tech_card_art.json, so it defaults ON. ---
+            TechCardImageOffsets = Config.Bind("Technologies", "TechCardImageOffsets", true,
+                                  "A card of the tech screen shows its technology's image in a box that stands out of the card's right end, at " +
+                                  "the same place on every card. true = a technology named in " + TechCardArtRules.FileName + " (written by the " +
+                                  "editor's Tech Tree window, the Offset row) has that image moved by its offset: X to the right and Y down, in " +
+                                  "the units of the game's UI (a card is 310 x 116 of them), so it is the same part of a card at every screen " +
+                                  "resolution. The faint copy of the image inside the card is not moved. For a card in the left half of the screen " +
+                                  "the game opens the card's tooltip beside the image: it moves along (and opens beside the card once the image " +
+                                  "no longer reaches past it). Display " +
+                                  "only: nothing is saved, and multiplayer is not affected. Inert when the file is absent or empty. false = the " +
+                                  "file is not read and every image is where the game has it.");
 
             YieldIconsOn = Config.Bind("YieldIcons", "YieldIconStyle", true,
                 "Restyle the map's tile yield icons (food, industry, money, science, influence, faith, stability) from " + YieldIconRules.FileName + " in BepInEx/config: " +

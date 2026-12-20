@@ -47,6 +47,7 @@ pinpointed corruption and one-click recovery in each window). The runtime plugin
 | **Formations** (`haf_formations.json`) | `config/haf_formations.json` (artifact) | `Assets/Databases/haf_formations.backup.json` (THE source — historical name) | Formation Override |
 | **Sound overrides** (`haf_sounds.json`) | `config/haf_sounds.json` | project backup | Game Sound Lab |
 | **Technologies that require all prerequisites** (`haf_tech_requires_all.json`) | `config/haf_tech_requires_all.json` (artifact) | `Assets/Databases/haf_tech_requires_all.backup.json` (THE source) | Tech Requires All |
+| **Tech screen card image offsets** (`haf_tech_card_art.json`) | `config/haf_tech_card_art.json` (artifact) | `Assets/Databases/haf_tech_card_art.backup.json` (THE source) | Tech Tree (the Offset row) |
 | **Props** (`haf_props.json`) | `Assets/Databases/haf_props.json` | — | Prop Lab (editor-side recipe store; the runtime reads the baked GUIDs, not this file) |
 
 > **Files beside the registry.** Unit Retexture, Sound Studio and Nation Flags keep files in the pack's own folders
@@ -916,9 +917,11 @@ The window and the game read, limit and write the file with the same source code
 - **Database Browser** — `Tools ▸ HAF ▸ Database Browser`. Browse/search the game's definition assets (vanilla + mod) with
   an embedded inspector. Read-only viewer; persists UI prefs in EditorPrefs.
 - **Tech Tree** — `Tools ▸ HAF ▸ Tech Tree ▸ Open Viewer` (+ `Diagnose Mod Split`, `Dump Data`). View and edit the tech
-  tree: drag a card or type its position, add or remove prerequisites, switch its rule and whether it is in the game.
+  tree: drag a card or type its position, move its image, add or remove prerequisites, switch its rule and whether
+  it is in the game.
   Every edit is **staged** and written on **Save** (in place when the asset is under `Databases/`, else
-  copy-on-write into the mod path). New-tech creation is noted not-yet-implemented.
+  copy-on-write into the mod path; the rule switch and the image's offset go to HAF's own two lists). New-tech
+  creation is noted not-yet-implemented.
   - **Editing** is switched by the toolbar's first button (`● Edit: ON` / `Edit: OFF`); it is ON when the window opens
     and the choice is remembered. With it OFF the side strip's controls are greyed out and a line there says why.
   - **Staged is not saved.** `Save (N)` is amber while edits are staged; they reach the assets when it is pressed.
@@ -1017,6 +1020,48 @@ The window and the game read, limit and write the file with the same source code
     technologies on 2026-11-21, 124 showed a project image, 88 one of the game's and 4 none (they had no mapper). The side
     strip's `Image:` line names the file or the atlas, or says why there is no image; **Reload** tries a failed
     read again.
+  - **Moving a card's image (Offset).** The game puts the image at the same place on every card, so an image of
+    another shape can lie over the card beside it. The **Offset** row under the Image row moves the selected
+    technology's image: **X** to the right, **Y** down (negative = left, up). Type a number, drag the X / Y label,
+    or hold **Shift** and drag the card or image on the canvas. The **0** button resets the offset.
+    - **Shift + drag.** Hold Shift before pressing the mouse button. You can grab the image anywhere it is visible,
+      including over another card or when its own card is outside the viewport. Dragging is disabled while zoomed
+      out so far that a row of the tree is under two pixels (the whole tree in view): zoom in first.
+    - **The unit is the game's own**, the one its tech screen is laid out in: a card is 310 x 116 of them and the
+      image's box 200 x 200. The game scales its whole UI to the screen and this window scales with its zoom, so
+      the same two numbers are the same part of a card at every zoom here and at every screen resolution in the
+      game. At most 400 either way.
+    - **Staged, and written on Save.** Save writes the offset to HAF's card image list
+      (`Assets/Databases/haf_tech_card_art.backup.json`: commit it with the project) and deploys
+      `haf_tech_card_art.json` for the game; relaunch the game to see it. A technology without an offset is not in
+      the list. The two numbers are ONE value: staged and written as a pair. If the list changes outside the
+      editor (for example, a pull or hand edit) under a staged offset, Save keeps the staged offsets and shows
+      the changed values. Save again to apply the staged offsets, or enter the saved values to keep them.
+    - **In the game** HAF's plugin moves the image (`[Technologies] TechCardImageOffsets`, on by default). Without
+      the plugin, or with the switch off, every image is where the game has it. A card shows its image twice: the
+      one that stands out of the card is moved, the faint copy inside the card is not.
+    - **The card's tooltip moves along.** For a card in the left half of the screen the game opens the card's
+      tooltip, and the tooltip of each icon in its unlock row, at the right edge of the image's box, so they open
+      beside the image wherever it is moved to. From X = -91 to the left the image no longer reaches past the
+      card; the plugin then lets the tooltips open at the card's right edge, so they never open on the card.
+    - **One limit, said in the strip when it applies.** The game hides a whole card once it is 100 units outside
+      the screen. An image moved more than 10 to the right or more than 300 to the left still has a strip on
+      screen at that moment and loses it with the card, a moment before it has scrolled out; moved more than 210
+      to the right, the whole image is still on screen then and disappears at once. An X from -300 to 10 is free
+      of that. Y is not cut that way. Read from the tech screen's prefab and not seen in the game: its header is
+      drawn over the tree, so an image moved up on a card of the top rows would go under it.
+    - **What this window does not show.** It draws every image on top of every card. The game draws a card's image
+      with its card, so an image moved onto a neighbouring card can lie UNDER that card in the game where it lies
+      over it here (which of two cards is drawn later was not worked out). And the game stretches a picture over
+      the whole box, where this window keeps a picture's proportions inside it: the two differ for a picture that
+      is not square (5 of the 613 `.png` pictures in ENC's image folder on 2026-12-20).
+    - **A list that cannot be read** (a broken file, one another program holds, a missing one that Unity or git
+      still knows): the saved offsets are not drawn (every image stands where the game has it) and none can be
+      set. The top of the side strip says so, whatever is selected and also with Edit off, and offers the ways out
+      (restore the last deploy, the last commit, open the file). An offset staged before is kept and shown. Save
+      reads the list again first; if it still cannot be used, Save says that the offset was not written. A list
+      another program held is read again by itself when the window gets the focus; for the other states press
+      **Reload**.
   - **Reference folder and mod path** (the two fields at the right of the toolbar). A technology whose mapper or
     definition exists only in the reference folder is copied into a collection under the mod path when it is first
     saved; without a matching collection there the Save is refused with a Console line and the edit stays staged.
