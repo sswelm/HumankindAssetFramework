@@ -1642,7 +1642,8 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         "Moves the image on this technology's card: X to the right, Y down (negative = left, up), in the game's own units. A card is " + ArtRules.CardWidth + " x " + ArtRules.CardHeight +
         " of them and the image's box " + ArtRules.BoxSide + " x " + ArtRules.BoxSide + ", so the same numbers are the same part of a card at every zoom here and at every screen resolution in the game. " +
         "Type a number, drag the X / Y label, or hold Shift and drag the card on the canvas. At most " + ArtRules.Limit + " either way.\n" +
-        "Only the image that stands out of the card moves; the faint copy inside the card stays. Save writes it to HAF's card image list (" + TechCardArtRegistry.ArtifactName +
+        "Only the image that stands out of the card moves; the faint copy inside the card stays. The card's tooltip opens beside the image in the game, so it moves along; from X = " + (int)(ArtRules.CardWidth - ArtRules.BoxLeft - ArtRules.BoxSide - 1) + " to the left, where the image no longer reaches past the card, it opens beside the card. " +
+        "Save writes it to HAF's card image list (" + TechCardArtRegistry.ArtifactName +
         "), which HAF's plugin applies in the game: relaunch the game to see it. Without the plugin, or with [Technologies] TechCardImageOffsets = false, the game shows every image at its own place.");
 
     void DrawArtOffset(TechTreeData.Node n)
@@ -1685,8 +1686,11 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         if (unreadable) return "The card image list cannot be used as it is (see below): the saved offsets are not shown and none can be set. An offset staged before is kept.";
         float cut = ArtRules.CutAtScreenEdge(x);
         if (cut <= 0f) return "";
-        return $"In the game the image loses up to {cut:0} units at the screen's {(x > 0 ? "left" : "right")} edge a moment before it has scrolled out: " +
-               $"the game hides a whole card once it is {ArtRules.CullMargin:0} units outside the screen. An X from {ArtRules.UncutMinX} to {ArtRules.UncutMaxX} is free of that.";
+        string why = $"the game hides a whole card once it is {ArtRules.CullMargin:0} units outside the screen. An X from {ArtRules.UncutMinX} to {ArtRules.UncutMaxX} is free of that.";
+        float inside = ArtRules.InsideScreenWhenHidden(x);
+        if (inside > 0f)   // the whole box is still on screen when its card goes
+            return $"In the game the whole image disappears at once while it is still up to {inside:0} units inside the screen's {(x > 0 ? "left" : "right")} edge: " + why;
+        return $"In the game the image loses up to {cut:0} units at the screen's {(x > 0 ? "left" : "right")} edge a moment before it has scrolled out: " + why;
     }
 
     void SetArtOffset(TechTreeData.Node n, int x, int y)

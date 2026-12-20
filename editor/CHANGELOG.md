@@ -15,9 +15,12 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   (commit it with the project) and deploys `haf_tech_card_art.json` for the game. **The game shows it only with
   HAF's plugin of this version or later**, after a relaunch (`[Technologies] TechCardImageOffsets`, on by default);
   without it every image is where the game has it. Only the image that stands out of the card moves, the faint
-  copy inside the card does not. For an X above 10 or below -300 the strip says that the game cuts a strip of the
-  image off at the screen's edge a moment early while scrolling (the game hides a card 100 units outside the
-  screen).
+  copy inside the card does not. The card's tooltip, which the game opens beside the image, moves along; once the
+  image no longer reaches past the card (X = -91 and further left) it opens beside the card. For an X above 10 or
+  below -300 the strip says what the game cuts off at the screen's edge a moment early while scrolling (the game
+  hides a card 100 units outside the screen). Two things the window does not show: an image moved onto a
+  neighbouring card can lie under that card in the game, and a picture that is not square is stretched over the
+  whole box by the game.
 - **Model Cutter and Model Fuser: a part with lines beside its triangles is no longer skipped** (2026-12-19). Some
   converters keep a model's loose edges as a lines primitive on the part they came from (a Sketchfab `.glb` of an
   `.obj` with `l` lines). Such a part read `skipped: Only TRIANGLES primitives can be split safely`: it was not drawn

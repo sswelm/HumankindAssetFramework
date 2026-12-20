@@ -124,7 +124,7 @@ script compares its exit code with a load-only control (139). On 2026-11-21, wit
 beside it, one run of three exited 127 after `DRILL PASS` and was reported as a failure; two reruns exited 139. A
 failure of that shape (every check passed, only the exit code differs) is the runtime's exit, not the hooks: rerun.
 `bash tools/tech_requires_all_unity_drill.sh` drives the real Tech Requires All window and the Tech Tree viewer in one
-temporary Unity project and reads every deployed list back with the plugin's parser: 314 checks (14 before PR #301,
+temporary Unity project and reads every deployed list back with the plugin's parser: 315 checks (14 before PR #301,
 which were the list window's own: add, save, reopen, remove). The viewer's part:
 - **The two windows on one list.** The OR / AND switch is staged and written on Save; an open list window without
   unsaved changes follows, one with unsaved changes keeps them and has its save refused; the viewer picks up the list
@@ -245,12 +245,14 @@ level, upright or an elbow, from and to the edges the rule names, and never slan
 The expected points are worked out by hand from the game's code for its card (310 x 116) and curviness (40).
 Three cases hold `GameAlone`, what the game draws without the hook and the window's **Vanilla links** box shows:
 centre to centre wherever the game gives up, and the plugin's own route everywhere else.
-**The tech screen's card images** (`Tests/TechCardArtRulesTests.cs`, 36 cases): the rule
+**The tech screen's card images** (`Tests/TechCardArtRulesTests.cs`, 52 cases): the rule
 (`editor/TechCardArtRules.cs`) against the game's own anchoring written out in the test from the decompiled code
 (`left = cardWidth * Percent - boxWidth - Offset`): the prefab's anchors give the box the rule has, an offset moves
 it right and down and scales with the card, the anchors the hook writes make the game's formula give the window's
-box (five offsets, the limit both ways), the limit, and how much of the box is on screen when the game hides its
-card (0 from -300 to 10, to the unit on both sides). And the list as the plugin reads it
+box (five offsets, the limit both ways), the limit, how much of the box is on screen when the game hides its
+card (0 from -300 to 10 and for no other X, to the unit on both sides, never more than the box is wide), how far
+inside the screen a box is that goes whole (from 211), and from which X the card's tooltips open beside the card
+(-91). And the list as the plugin reads it
 (`TechCardArt.ParseOffsets`): the file as the editor writes it, a broken file as no offsets plus a problem and never
 as an empty list, entries that are not an offset left out and counted, a missing number as 0, a fraction rounded, a
 far number limited, 0 / 0 not kept, a name twice.
@@ -259,11 +261,14 @@ step *tech card image game drill*, last on the lane). **On Unity's 64-bit Mono o
 its reason; a SKIP without the game or without a Unity editor. A `TechnologyItem` with its two images is built
 without constructors and given the prefab's numbers; the hook is entered through the game's `TechnologyItem.Bind`
 (its body is skipped by a drill prefix: it writes live widgets), writes through the game's own anchor setters, and
-the place is then computed by the game's own layout step (`UITransform.RecomputeLocalPosAndSizeWithAnchoring`). A
-widget's sorting range is set to "not in the hierarchy", so the setter stores the anchor and returns, as it does
-for a card that is not shown; with a valid range it goes on into the engine. Six runs, 33, 9, 9, 9, 9 and 8 checks:
-- the control, unhooked: the prefab's numbers through the game's layout put the box 200 right and 60 above, the
-  backdrop centred; an anchor written by hand moves the box the way the rule says;
+the place is then computed by the game's own layout step (`UITransform.RecomputeLocalPosAndSizeWithAnchoring`).
+Most widgets have their sorting range set to Invalid, the state of a widget outside the UI hierarchy: the setter
+then stores the anchor and returns, and the drill calls the layout step. In the game a card under the loaded tech
+screen has a valid range (it is not tied to being visible); one block gives a box that, and there the game's setter
+alone moves it. Seven runs, 47, 10, 10, 11, 10, 10 and 9 checks:
+- the control, unhooked: a card built with its box and backdrop at a place that is not theirs; the prefab's
+  numbers through the game's layout put the box 200 right and 60 above, the backdrop centred; an anchor written by
+  hand moves the box the way the rule says;
 - with `Hk_TechCardArt` applied as `Plugin.cs` applies it and a list file as the editor writes it: three
   technologies read, an entry without a name left out and said; -40 / 12, 30 / 0 and a file's 4000 / -4000
   (limited to 400) each land where `TechCardArtRules.Box` draws them, the backdrop never moves, a technology
@@ -271,19 +276,27 @@ for a card that is not shown; with a valid range it goes on into the engine. Six
 - **pooled cards**: one card given B, then a technology without an offset (back to the bit, forgotten), then D and
   A; 200 more binds through the four end at A's place to the bit; a card whose own anchors are not the prefab's is
   moved from ITS place and put back to it;
+- **a box in the hierarchy** (a valid sorting range): the game's setter alone puts it at A's, B's and D's place and
+  back, with no layout call by the drill and nothing logged; the control beside it, a box with an Invalid range,
+  is not moved by the setter;
+- **the card's tooltips**: the field the game reads them from (`rightTooltipAnchor`) stays the box for -40, 30 and
+  -90, becomes the card's own transform at -91 and -300, and is the box again when the card gets -40 or no offset;
+  a card that opens its tooltips elsewhere has that left alone; the left-hand anchor is never touched;
 - an image without its transform is asked of Unity (a seam here) and moved; one with none at all leaves that card
   alone with one warning and does NOT switch the feature off; a failure planted in the game's setter leaves the
   card as it was, is logged once by its cause, and the next bind moves it;
-- `[Technologies] TechCardImageOffsets = false` puts a moved image back at its next bind and touches no other;
-- binding 215 cards, 162 of them listed, is timed and held under 50 ms (measured 1.8 ms);
-- the other five runs, each a process of its own: no list file (nothing logged), a list file cut off (named as not
-  used, with the reason), both with 2,000 binds that must read nothing and allocate nothing; a card with two images
-  hung on its right and bottom edges, a card with none, and a card class of another shape: one warning each, and
-  every image stays the game's.
-What it cannot show: the image on the game's screen, and whether a style animation of the game writes the same
-anchors. The Tech Tree window's side of it runs in `tools/tech_requires_all_unity_drill.sh` (hidden Unity, not in
-the gate): 29 checks on the Offset row, Shift + drag at two zooms, the image's pixels, Save with the deployed file
-read back by the plugin's parser, and a list that cannot be read.
+- `[Technologies] TechCardImageOffsets = false` puts a moved image, and a tooltip anchor, back at its next bind and
+  touches no other;
+- binding 215 cards, 162 of them listed, is timed and held under 50 ms (measured about 2 ms);
+- the other six runs, each a process of its own: no list file (nothing logged), a list file cut off (named as not
+  used, with the reason), and the switch off from the start with a list file in place (the file is not read, no
+  count line; switched on, the next bind reads it), each with 2,000 calls of the game's own `Bind`, hooked, that
+  must allocate nothing; a card with two images hung on its right and bottom edges, a card with none, and a card
+  class of another shape: one warning each, and every image stays the game's.
+What it cannot show: the image and the tooltip on the game's screen, and whether a style animation of the game
+writes the same anchors. The Tech Tree window's side of it runs in `tools/tech_requires_all_unity_drill.sh` (hidden
+Unity, not in the gate): 30 checks on the Offset row, the note under it, Shift + drag at two zooms, the image's
+pixels, Save with the deployed file read back by the plugin's parser, and a list that cannot be read.
 `bash tools/tech_link_game_drill.sh` runs the hook against the **installed game's own code** (the push gate's step
 *tech link game drill*, last on the lane): `TechnologyScreen_Links.Link.RebuildCurve` on links and cards built
 without their constructors. **On Unity's 64-bit Mono only**, entered through `tools/deploy-drill/MonoHost.cs`: the

@@ -525,8 +525,10 @@ namespace HumankindAssetFramework
                                   "the same place on every card. true = a technology named in " + TechCardArtRules.FileName + " (written by the " +
                                   "editor's Tech Tree window, the Offset row) has that image moved by its offset: X to the right and Y down, in " +
                                   "the units of the game's UI (a card is 310 x 116 of them), so it is the same part of a card at every screen " +
-                                  "resolution. The faint copy of the image inside the card is not moved. Display only: nothing is saved, and " +
-                                  "multiplayer is not affected. Inert when the file is absent or empty. false = every image where the game has it.");
+                                  "resolution. The faint copy of the image inside the card is not moved. The card's tooltip, which the game opens " +
+                                  "beside the image, moves along (and opens beside the card once the image no longer reaches past it). Display " +
+                                  "only: nothing is saved, and multiplayer is not affected. Inert when the file is absent or empty. false = the " +
+                                  "file is not read and every image is where the game has it.");
 
             YieldIconsOn = Config.Bind("YieldIcons", "YieldIconStyle", true,
                 "Restyle the map's tile yield icons (food, industry, money, science, influence, faith, stability) from " + YieldIconRules.FileName + " in BepInEx/config: " +

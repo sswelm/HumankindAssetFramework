@@ -1242,6 +1242,11 @@ public static class TechRequireAllWindowDrill
                           && cutLeft.StartsWith("In the game the image loses up to 50 units at the screen's left edge") && cutLeft.EndsWith("An X from -300 to 10 is free of that.")
                           && cutRight.StartsWith("In the game the image loses up to 50 units at the screen's right edge") && TechTreeWindow.ArtOffsetNote(11, false).Contains("up to 1 units")
                           && TechTreeWindow.ArtOffsetNote(60, true).StartsWith("The card image list cannot be used as it is"), cutLeft + " || " + cutRight);
+                    // 210 to the right the box's left edge is at the screen's edge when its card goes: from there the WHOLE image is on screen then
+                    string strip = TechTreeWindow.ArtOffsetNote(210, false), whole = TechTreeWindow.ArtOffsetNote(300, false), far = TechTreeWindow.ArtOffsetNote(400, false);
+                    Check("offset: the note never speaks of a strip wider than the box (200): at 210 the strip is the box, above it the whole image goes at once, so far inside the screen",
+                          strip.Contains("loses up to 200 units at the screen's left edge") && whole.StartsWith("In the game the whole image disappears at once while it is still up to 90 units inside the screen's left edge")
+                          && far.Contains("up to 190 units inside the screen's left edge") && TechTreeWindow.ArtOffsetNote(-400, false).Contains("loses up to 100 units at the screen's right edge"), strip + " || " + whole + " || " + far);
 
                     // drawn where the rule says: T's image is opaque red. The card at (60, 120) of the window, one unit a pixel.
                     VSet("_selected", null); VSet("_zoom", 1f); VSet("_editMode", true);

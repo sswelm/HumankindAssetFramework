@@ -2108,6 +2108,40 @@ stern panel and windows). Left as it was:
   and 208 s on the Khelandion with Body and Default checked, against Generate's five-minute stop); how the box column
   looks in the window; whether Unity shows a tooltip over the greyed boxes.
 
+## Tech screen — a card's image offset, left open (2026-12-20)
+
+`Patches/TechCardArtPatch.cs`, `editor/TechCardArtRules.cs`, the Tech Tree window's Offset row. What the first PR and
+its review left open, each as a belief to re-check before acting on it:
+
+- **Not seen in the game.** The hook was run against the game's own code on Unity's Mono
+  (`tools/tech_card_art_game_drill.sh`): the game's layout step puts the box where the window draws it. The image on
+  screen, and the tooltip beside it, were not looked at.
+- **What the setter does beyond the managed code is not looked at.** In the game a pooled card under the loaded
+  tech screen has a valid sorting range, so `UITransform.RightAnchor`'s setter lays the box out itself. One block of
+  the drill gives a box a valid range and calls no layout step: the setter alone moves it, and nothing throws. The
+  matrices that path writes for the renderer are not compared with anything.
+- **The card's tooltips follow the box** (`TechnologyItem.rightTooltipAnchor` IS the box, mode Right_Center; found by
+  the review in the prefab). Kept on purpose while the box reaches past the card; from X = -91 to the left the hook
+  writes the card's own transform into that field. Not determined: whether a large Y, which moves the tooltip up or
+  down with the image, ever puts it somewhere awkward before the tooltip view's own clamp, and whether the game
+  re-reads the field in every case it shows a tooltip (it does in `SetTooltipsOnLeft`, called when a card comes
+  into view).
+- **The game stretches a picture over the box; the window keeps its proportions** (`UIAbstractImage.ComputeLocalRect`:
+  with `stretch` set, the texture's size and the alignment are not used). Older than the offset, but it decides
+  what placing by eye shows for a picture that is not square. Not determined: whether the UI's default shader does
+  anything about a texture's proportions. Five of ENC's 613 pictures are not square.
+- **Which card is on top differs.** The window draws every image after every card (the user's choice, 2026-11-22);
+  the game draws a card's image inside its card's own sorting range, so a later card covers an earlier card's
+  image. With offsets an image can be moved onto a neighbour and be hidden there in the game. The order of the
+  game's technology list was not worked out.
+- **The game's culling is left alone** (`TechnologyScreen.FindVisibleIndices`, 100 units): for X above 10 or below
+  -300 a strip of the image, and above 210 the whole image, disappears with its card while still on screen. A
+  transpiler on the two constants would cure it; it was not written because nothing here can run that method.
+- **The style sheets were not read.** No transform of the card's prefab names a style, and a style on a material
+  modifier cannot write a transform; the sheets themselves are in another bundle.
+- **A project without the list file pays the registry engine's wait** (250 ms and one `git ls-files`) on each
+  reload of the Tech Tree window that reads the lists, until the first offset is saved.
+
 ## Tech Requires All — open after PR #298 (2026-11-20)
 
 Recorded at the review of the feature (`Patches/TechRequireAllPatch.cs`).

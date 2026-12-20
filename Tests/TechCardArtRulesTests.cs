@@ -96,13 +96,49 @@ namespace HumankindAssetFramework.Tests
         [InlineData(10, 0f)]      // 100 past the right edge: gone exactly when the card goes
         [InlineData(11, 1f)]
         [InlineData(60, 50f)]
-        [InlineData(400, 390f)]
+        [InlineData(209, 199f)]
+        [InlineData(210, 200f)]   // the whole box: its left edge is at the screen's edge when the card goes
+        [InlineData(211, 200f)]   // never more than the box is wide (the first form said 201, and 390 at the limit)
+        [InlineData(400, 200f)]
         [InlineData(-200, 0f)]    // flush with the card's left edge
         [InlineData(-300, 0f)]    // 100 past the left edge
         [InlineData(-301, 1f)]
         [InlineData(-400, 100f)]
         public void How_much_of_the_box_is_on_screen_when_the_game_hides_its_card(int x, float strip)
             => Assert.Equal(strip, R.CutAtScreenEdge(x));
+
+        [Fact]
+        public void The_range_that_loses_nothing_is_what_the_strip_says()
+        {
+            Assert.Equal(-300, R.UncutMinX);
+            Assert.Equal(10, R.UncutMaxX);
+            for (int x = -R.Limit; x <= R.Limit; x++)
+                Assert.Equal(x >= R.UncutMinX && x <= R.UncutMaxX, R.CutAtScreenEdge(x) == 0f);
+        }
+
+        // The card goes when its right edge is 100 left of the screen's left edge. The box then spans X - 210 to
+        // X - 10 from that edge: wholly on screen from X = 210, its left edge X - 210 inside.
+        [Theory]
+        [InlineData(0, 0f)]
+        [InlineData(210, 0f)]
+        [InlineData(211, 1f)]
+        [InlineData(300, 90f)]
+        [InlineData(400, 190f)]
+        [InlineData(-400, 0f)]    // to the left the limit stops at a strip of 100: never the whole box
+        public void How_far_inside_the_screen_a_box_still_is_that_goes_whole(int x, float inside)
+            => Assert.Equal(inside, R.InsideScreenWhenHidden(x));
+
+        // The game opens the card's tooltips at the box's right edge. The box's right edge is 400 + X from the
+        // card's left edge and the card is 310 wide.
+        [Theory]
+        [InlineData(0, false)]
+        [InlineData(400, false)]
+        [InlineData(-89, false)]
+        [InlineData(-90, false)]   // flush with the card's right edge: still the box
+        [InlineData(-91, true)]
+        [InlineData(-400, true)]
+        public void The_tooltip_opens_beside_the_card_once_the_box_no_longer_reaches_past_it(int x, bool besideCard)
+            => Assert.Equal(besideCard, R.TooltipBesideCard(x));
 
         // ---- the list as the plugin reads it ----
 

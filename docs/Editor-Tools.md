@@ -1033,10 +1033,21 @@ The window and the game read, limit and write the file with the same source code
     - **In the game** HAF's plugin moves the image (`[Technologies] TechCardImageOffsets`, on by default). Without
       the plugin, or with the switch off, every image is where the game has it. A card shows its image twice: the
       one that stands out of the card is moved, the faint copy inside the card is not.
+    - **The card's tooltip moves along.** For a card in the left half of the screen the game opens the card's
+      tooltip, and the tooltip of each icon in its unlock row, at the right edge of the image's box, so they open
+      beside the image wherever it is moved to. From X = -91 to the left the image no longer reaches past the
+      card; the plugin then lets the tooltips open at the card's right edge, so they never open on the card.
     - **One limit, said in the strip when it applies.** The game hides a whole card once it is 100 units outside
       the screen. An image moved more than 10 to the right or more than 300 to the left still has a strip on
-      screen at that moment and loses it with the card, a moment before it has scrolled out. An X from -300 to 10
-      is free of that; Y has no such limit.
+      screen at that moment and loses it with the card, a moment before it has scrolled out; moved more than 210
+      to the right, the whole image is still on screen then and disappears at once. An X from -300 to 10 is free
+      of that. Y is not cut that way, but the tech screen's header is drawn over the tree: an image moved up on a
+      card of the top rows goes under it.
+    - **What this window does not show.** It draws every image on top of every card. The game draws a card's image
+      with its card, so an image moved onto a neighbouring card can lie UNDER that card in the game where it lies
+      over it here (which of two cards is drawn later was not worked out). And the game stretches a picture over
+      the whole box, where this window keeps a picture's proportions inside it: the two differ for a picture that
+      is not square (5 of the 613 pictures in ENC's image folder on 2026-12-20).
     - **A list that cannot be read** (a broken file, a missing one that git still knows): the saved offsets are
       not shown and none can be set; the strip says so and offers the ways out (restore the last deploy, the last
       commit, open the file). An offset staged before is kept, shown, and Save says that it was not written.

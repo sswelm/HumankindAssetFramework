@@ -28,7 +28,18 @@
 // of the screen (xMin <= width + 100 and xMax >= -100) and hides the WHOLE card, image included, beyond that. The
 // box reaches 90 past the card's right edge, so at the game's own place nothing of it is on screen when its card
 // goes. Moved more than 10 to the right, or more than 300 to the left, a strip of the box is still on screen at that
-// moment and disappears with the card (CutAtScreenEdge says how wide). Nothing here changes the game's culling.
+// moment and disappears with the card (CutAtScreenEdge says how wide; never wider than the box). Moved more than 210
+// to the right the WHOLE box is still on screen then, some way in from the edge (InsideScreenWhenHidden). Nothing
+// here changes the game's culling.
+//
+// THE BOX IS ALSO WHERE THE CARD'S TOOLTIPS OPEN (found by the review of this file's first form, in the prefab:
+// TechnologyItem.rightTooltipAnchor is the box's own transform, mode Right_Center; leftTooltipAnchor is the card,
+// Left_Center). For a card in the left half of the screen the game opens the card's tooltip, and the tooltip of
+// each icon in its unlock row, at the box's right edge, level with the box's middle (TechnologyItem.SetTooltipsOnLeft,
+// UITooltip.ComputeAnchorPosition). So a moved box takes those tooltips with it. While the box still reaches past
+// the card's right edge that is what the game does itself: the tooltip opens beside the image. Moved further left
+// (X below -90) the tooltip would open ON the card; from there on the card itself is the anchor
+// (TooltipBesideCard), so the tooltip opens at the card's right edge.
 
 using System;
 
@@ -85,13 +96,29 @@ namespace HumankindAssetFramework
 
         /// <summary>
         /// How wide a strip of the image box is still on screen when the game hides its card at the screen's left or
-        /// right edge: 0 for an X from UncutMinX to UncutMaxX. The image itself may be narrower than its box.
+        /// right edge: 0 for an X from UncutMinX to UncutMaxX, and never more than the box is wide.
         /// </summary>
         internal static float CutAtScreenEdge(int x)
         {
             float pastRight = BoxLeft + x + BoxSide - CardWidth;   // the box beyond the card's right edge
             float pastLeft = -(BoxLeft + x);                       // the box beyond the card's left edge
-            return Math.Max(0f, Math.Max(pastRight, pastLeft) - CullMargin);
+            return Math.Min(BoxSide, Math.Max(0f, Math.Max(pastRight, pastLeft) - CullMargin));
         }
+
+        /// <summary>
+        /// How far inside the screen the nearer edge of the box still is when the game hides its card: above 0 only
+        /// where the WHOLE box is on screen at that moment (an X above 210; to the left the limit stops short of it).
+        /// </summary>
+        internal static float InsideScreenWhenHidden(int x)
+        {
+            float pastRight = BoxLeft + x + BoxSide - CardWidth, pastLeft = -(BoxLeft + x);
+            return Math.Max(0f, Math.Max(pastRight, pastLeft) - CullMargin - BoxSide);
+        }
+
+        /// <summary>
+        /// True where the moved box no longer reaches past the card's right edge (an X below -90): the card's
+        /// tooltips, which the game opens at the box's right edge, open at the card's right edge instead.
+        /// </summary>
+        internal static bool TooltipBesideCard(int x) => BoxLeft + x + BoxSide < CardWidth;
     }
 }

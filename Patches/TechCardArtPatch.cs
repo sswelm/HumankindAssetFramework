@@ -6,19 +6,30 @@
 // the units of the game's UI) in haf_tech_card_art.json in BepInEx/config; this file moves the box by it.
 // editor/TechCardArtRules.cs holds the geometry and what the game's prefab has, and is compiled into both.
 //
-// A postfix on TechnologyItem.Bind (the game binds every card once, as its presentation starts, and again whenever
-// a pooled card is given another technology). The box is not placed by a position: it hangs on the card's right and
-// bottom edges by two anchors, and the game computes the position from them whenever it lays the card out. So the
-// offset is written into those two anchors' Offset, through the game's own setters, which lay the box out again.
-// Of the card's two images only the one that stands out is moved: it is found by its SHAPE (anchored to the right
-// and the bottom edge and to nothing else), not by its index. The faint backdrop inside the card stays.
+// A postfix on TechnologyItem.Bind. The game binds every card once, as a game's presentation starts
+// (TechnologyScreen.DoBindAll, its only caller); the cards come out of a pool and go back into it when the
+// presentation shuts down, so at the next start a card can meet another technology. The box is not placed by a
+// position: it hangs on the card's right and bottom edges by two anchors, and the game computes the position from
+// them whenever it lays the card out. So the offset is written into those two anchors' Offset, through the game's
+// own setters, which lay the box out again. Of the card's two images only the one that stands out is moved: it is
+// found by its SHAPE (anchored to the right and the bottom edge and to nothing else), not by its index. The faint
+// backdrop inside the card stays.
 //
-// The cards are pooled, so a card that showed a moved image can be bound to a technology without an offset: the
-// anchors of every box moved here are remembered as the game had them, and put back then.
+// A card that showed a moved image can therefore be bound to a technology without an offset: the anchors of every
+// box moved here are remembered as the game had them, and put back then.
+//
+// THE CARD'S TOOLTIPS. The box is also the transform the game opens the card's tooltips at when the card is in the
+// left half of the screen (TechnologyItem.rightTooltipAnchor; editor/TechCardArtRules.cs has the detail), so they
+// move with the image, as the game has it: beside the image. Where the moved box no longer reaches past the card's
+// right edge (X below -90) the tooltip would open on the card itself; there the card's own transform is written
+// into rightTooltipAnchor instead, and the box is written back when the image is. The game reads that field each
+// time the card comes into view (TechnologyScreen.RefreshTechnologyItemsVisibility -> SetTooltipsOnLeft). A card
+// whose rightTooltipAnchor is not the box (another game version) has its tooltips left alone.
 //
 // Presentation only, MAIN thread, nothing saved, no baked asset: switch [Technologies] TechCardImageOffsets off,
 // empty the list or remove the plugin, and every image is where the game has it the next time its card is bound
-// (when a game is loaded). Without the file the hook returns at its second line.
+// (when a game is loaded). With the switch off the file is not read; without the file, or with an empty list, the
+// hook returns before it reads anything of the card.
 //
 // NOT covered: the game hides a whole card once it is 100 units outside the screen, so an image moved more than 10
 // to the right or 300 to the left loses a strip at the screen's edge a moment early (TechCardArtRules.CutAtScreenEdge;
@@ -110,6 +121,7 @@ namespace HumankindAssetFramework
         sealed class Bind
         {
             public readonly FieldInfo Images, Transform, Attach, AnchorOffset, PivotAttach;
+            public readonly FieldInfo Card, RightTip;   // the card's own transform, and where its tooltips open on the right; RightTip is null when the game has no such field
             public readonly PropertyInfo DefinitionName, Left, Right, Top, Bottom, PivotX, PivotY;
             public Bind(Type item)
             {
@@ -118,6 +130,10 @@ namespace HumankindAssetFramework
                 Type image = Images.FieldType.IsArray ? Images.FieldType.GetElementType() : throw new InvalidOperationException("TechnologyItem.artworkImages is no longer an array");
                 Transform = ArtField(image, "UITransform");
                 Type transform = Transform.FieldType;
+                // The tooltip's place is a courtesy on top of the move: without these two the image is still moved.
+                Card = AccessTools.Field(item, "UITransform");
+                RightTip = AccessTools.Field(item, "rightTooltipAnchor");
+                if (Card == null || RightTip == null || Card.FieldType != transform || RightTip.FieldType != transform) { Card = null; RightTip = null; }
                 Left = ArtProperty(transform, "LeftAnchor"); Right = ArtProperty(transform, "RightAnchor");
                 Top = ArtProperty(transform, "TopAnchor"); Bottom = ArtProperty(transform, "BottomAnchor");
                 PivotX = ArtProperty(transform, "PivotXAnchor"); PivotY = ArtProperty(transform, "PivotYAnchor");
@@ -161,9 +177,13 @@ namespace HumankindAssetFramework
         [MainThread("the tech screen's card bind")] [ProcessLived("set when the card's members did not resolve or its images have another shape: the images stay the game's, said once")]
         static bool unusable;
 
-        // The two anchor offsets of a box as the game had them, kept while the box is moved. Weak keys: the cards
-        // of one loaded game are destroyed with its presentation.
-        sealed class Home { public float Right, Bottom; }
+        // The two anchor offsets of a box as the game had them, kept while the box is moved. Weak keys: nothing
+        // here keeps a card alive that the game lets go of.
+        sealed class Home
+        {
+            public float Right, Bottom;
+            public bool TipOnBox;   // the card opened its right-hand tooltips at this box when it was first moved (the game's prefab)
+        }
         [MainThread("the tech screen's card bind")] [ProcessLived("image box -> its anchors' offsets before this hook moved it; an entry leaves when the box is put back, or with its card")]
         static readonly WeakKeyed<Home> moved = new WeakKeyed<Home>();
         [MainThread("the tech screen's card bind")] [ProcessLived("set by the first box moved: from then on every bind looks whether its box must go back")]
@@ -184,6 +204,7 @@ namespace HumankindAssetFramework
         internal static void Apply(object item)
         {
             if (unusable || item == null) return;
+            if (!On && !everMoved) return;                  // switched off and nothing to put back: the file is not even read
             EnsureLoaded();
             if (offsets.Count == 0 && !everMoved) return;   // nothing listed and nothing to put back: not one read of the card
             Bind b = bind;
@@ -235,10 +256,19 @@ namespace HumankindAssetFramework
                 // included (the drill measured 22 bytes a bind with no list at all).
                 home = moved.GetValue(box, _ => new Home());
                 home.Right = b.OffsetOf(b.Right, box); home.Bottom = b.OffsetOf(b.Bottom, box);
+                home.TipOnBox = b.RightTip != null && ReferenceEquals(b.RightTip.GetValue(item), box);
                 everMoved = true;
             }
             b.SetOffset(b.Right, box, TechCardArtRules.RightAnchorOffset(home.Right, want.X));
             b.SetOffset(b.Bottom, box, TechCardArtRules.BottomAnchorOffset(home.Bottom, want.Y));
+            if (home.TipOnBox)
+            {
+                // Beside the image while the image reaches past the card; beside the card once it does not. Put back
+                // to the box when the image is put back (want is 0, 0: the box reaches 90 past the card).
+                object card = TechCardArtRules.TooltipBesideCard(want.X) ? b.Card.GetValue(item) : null;
+                object tip = card ?? box;
+                if (!ReferenceEquals(b.RightTip.GetValue(item), tip)) b.RightTip.SetValue(item, tip);
+            }
             if (want.IsZero) moved.Remove(box);   // back where the game has it: nothing of ours to remember
             else if (Plugin.Once("techart:first"))
                 Plugin.Log.LogInfo($"[TechArt] the image of a tech screen card is moved by its offset from {TechCardArtRules.FileName} (first: {name}, {want.X} to the right and {want.Y} down)");

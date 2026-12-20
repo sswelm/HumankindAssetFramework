@@ -619,7 +619,7 @@ namespace HumankindAssetFramework
             new Dep(QueuedTechnologyConstraint, nameof(QueuedTechnologyConstraint), "ParentTechnologyIndex", "ChildTechnologyIndex"),
             new Dep(TechnologyDefinition, nameof(TechnologyDefinition), "TechnologyPrerequisite", "Name"),
             new Dep(TechnologyPrerequisite, nameof(TechnologyPrerequisite), "TechnologyNames"),
-            new Dep(TechnologyItem, nameof(TechnologyItem), "RefreshTooltips", "TechnologyDefinitionName", "Title", "title", "tooltipTarget", "GetLinkableRect", "Bind", "artworkImages"),   // the tech screen's mark (TechRequireAllHint); GetLinkableRect: a card's rectangle for its links (TechLinks); Bind, artworkImages: a card's images (TechCardArt)
+            new Dep(TechnologyItem, nameof(TechnologyItem), "RefreshTooltips", "TechnologyDefinitionName", "Title", "title", "tooltipTarget", "GetLinkableRect", "Bind", "artworkImages", "UITransform", "rightTooltipAnchor"),   // the tech screen's mark (TechRequireAllHint); GetLinkableRect: a card's rectangle for its links (TechLinks); Bind, artworkImages, UITransform, rightTooltipAnchor: a card's images and where its tooltips open (TechCardArt)
             new Dep(TechnologyInfo, nameof(TechnologyInfo), "PrerequisiteTechnologyNames"),
             // the tech screen's links (TechLinkPatch.cs): a link between close cards keeps its elbow - every member its Bind resolves (GetLinkableRect is on the TechnologyItem row above)
             new Dep(TechScreenLink, nameof(TechScreenLink), "RebuildCurve", "Unbind", "Start", "End", "PathBuilder", "curviness", "IsVisible"),

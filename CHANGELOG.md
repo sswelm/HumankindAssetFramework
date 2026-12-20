@@ -33,19 +33,30 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     (its three buttons side by side need 400 px, the strip has 270).
   - **In the game:** `Hk_TechCardArt`, a postfix on `TechnologyItem.Bind`, finds the one image that hangs on the
     card's right and bottom edges (by that shape, not by its index), and writes the offset into the two anchors
-    through the game's own setters. The backdrop stays. The cards are pooled: the anchors of a moved image are
-    remembered as the game had them and put back when the card is bound to a technology without an offset. Display
-    only, nothing saved. `[Technologies] TechCardImageOffsets = false` gives every image its own place back.
+    through the game's own setters. The backdrop stays. The cards come out of a pool and are bound once per loaded
+    game: the anchors of a moved image are remembered as the game had them and put back when the card is bound to
+    a technology without an offset. Display only, nothing saved. `[Technologies] TechCardImageOffsets = false`:
+    the file is not read and every image is where the game has it.
+  - **The card's tooltips** (found by the review, in the prefab): the box is also the transform the game opens
+    the card's tooltip, and the tooltip of each icon in its unlock row, at when the card is in the left half of the
+    screen (`TechnologyItem.rightTooltipAnchor`, mode Right_Center). So the tooltips follow the image, as the game
+    means it: beside the image. From X = -91 to the left the box no longer reaches past the card and the tooltip
+    would open on the card itself; there the hook writes the card's own transform into that field (and the box back
+    when the image goes back), so the tooltip opens at the card's right edge.
   - **Measured** (`tools/tech_card_art_game_drill.sh`, the hook on the installed game's own code on Unity's Mono,
-    77 checks in six runs): the game's own layout step puts the box where the window's rule draws it, to the bit,
-    for -40 / 12, 30 / 0 and the limit both ways; 200 binds of one card through four technologies end where they
-    began; binding 215 cards, 162 of them listed, took 1.8 ms. Its first run found what no unit test could: with
-    NO list the hook allocated 22 bytes on every card bind (a lambda's closure, made at the top of the method before
-    the early return); 0 now, and a check holds it there.
+    107 checks in seven runs): the game's own layout step puts the box where the window's rule draws it, to the
+    bit, for -40 / 12, 30 / 0 and the limit both ways; a box with a valid sorting range, as a card under the loaded
+    tech screen has, is moved by the game's setter alone; 200 binds of one card through four technologies end where
+    they began; binding 215 cards, 162 of them listed, took about 2 ms. Its first run found what no unit test
+    could: with NO list the hook allocated 22 bytes on every card bind (a lambda's closure, made at the top of the
+    method before the early return); 0 now, measured through the game's own `Bind`, and a check holds it there.
   - **Not covered:** the game hides a whole card once it is 100 units outside the screen. An image moved more
     than 10 to the right or 300 to the left still has a strip on screen then and loses it with the card, a moment
-    early while scrolling. The window says so for such an X; the game's culling is left alone. And the image on
-    the game's screen was not looked at by this change: the drill runs the game's layout code, not its renderer.
+    early while scrolling; moved more than 210 to the right the whole image is still on screen then. The window
+    says so for such an X; the game's culling is left alone. The image and the tooltip on the game's screen were
+    not looked at by this change: the drill runs the game's layout code, not its renderer. What else is open
+    (which of two cards is drawn on top, the tech screen's header over an image moved up, a picture that is not
+    square) is in `docs/Review-Backlog.md`.
   - **A drill that left traces:** `tools/tech_requires_all_unity_drill.sh` shows the two tech windows, and Unity
     keeps a floating window's place in preferences every project on the machine shares. Each run saved its own
     places over the user's Tech Tree window and left a temporary project in Unity Hub's list. It now puts both
