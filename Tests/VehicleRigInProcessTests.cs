@@ -373,7 +373,7 @@ public class VehicleRigInProcessTests : IDisposable
         // an opaque PNG, the shape #364 measured (glossiness from the factor; an alpha channel stays with Blender by name)
         m.Images.Add(new HafImage { Name = "SpecGloss", MimeType = "image/png", Bytes = PngCodec.Encode(2, 2, rgba, false) });
         m.Textures.Add(new HafTexture { Source = 0 });
-        m.Materials.Add(new HafMaterial { Name = "Paint", ExtensionsJson = "{\"KHR_materials_pbrSpecularGlossiness\":{\"glossinessFactor\":0.5,\"specularGlossinessTexture\":{\"index\":0}}}" });
+        m.Materials.Add(new HafMaterial { Name = "Paint", ExtensionsJson = "{\"KHR_materials_pbrSpecularGlossiness\":{\"glossinessFactor\":0.25,\"specularGlossinessTexture\":{\"index\":0}}}" });
         m.Meshes[0].Primitives[0].Material = 0;
         GlbWriter.Write(m, a[1]);
         var result = BlenderVehicleRigInProcess.Run(a);
@@ -387,7 +387,8 @@ public class VehicleRigInProcessTests : IDisposable
         var pixels = PngCodec.Decode(written.Images[texture.Source].Bytes, out var info, out string why);
         Assert.True(pixels != null, why);
         Assert.Equal((2, 2), (info.Width, info.Height));
-        Assert.Equal(Enumerable.Repeat(new byte[] { 255, 128, 255, 255 }, 4).SelectMany(pixel => pixel), pixels);
+        // The roughness is 0.75, which rounds to 191 in the texture's green channel.
+        Assert.Equal(Enumerable.Repeat(new byte[] { 255, 191, 255, 255 }, 4).SelectMany(pixel => pixel), pixels);
     }
 
     [Fact]
