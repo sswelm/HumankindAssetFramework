@@ -252,7 +252,8 @@ public class VehicleRigStage1Tests
     {
         // A two-triangle panel measured in Blender 5.1.2: separate's decode and re-encode moves beta one unit. The split no
         // longer goes through it (2026-12-21: the encoder reads an unset array on a zero-sum fan, so Blender's bytes changed
-        // from run to run); the encoder pair stays for the drills that hold it to Blender (ParallelNormalsTests).
+        // from run to run). Nothing in production calls the encoder pair since; this test and ParallelNormalsTests (serial
+        // against parallel) keep it as measured.
         var positions = new[] { 1.4683560132980347f, .8409349918365479f, .8594070076942444f,
             1.4669770002365112f, .8475130200386047f, .8834919929504395f,
             1.2615940570831299f, .8405349850654602f, .8318470120429993f,
@@ -268,19 +269,23 @@ public class VehicleRigStage1Tests
     [Fact]
     public void The_loose_split_keeps_every_corners_custom_normal_shorts()
     {
-        // Two loose copies of the measured panel above, the second one a COPIED part (the split's group 1): its corners
-        // must keep the imported shorts, as vehicle_rig.py's separate_loose keeps them in Blender. The re-encode this
-        // replaced gave the copy beta 28962/30193 instead of 28961/30192 (BMeshs_reencode_of_a_measured_panel_moves_beta_one_unit).
+        // Two loose copies of the measured panel, the second a COPIED part (the split's group 1), every corner with shorts
+        // of its own (the split no longer decodes them, so any values do): each corner of each part must carry exactly the
+        // shorts of the source corner it came from - found by its face's vertex positions, in corner order. The re-encode
+        // this replaced gave the copy beta 28962/30193 (BMeshs_reencode_of_a_measured_panel_moves_beta_one_unit); the
+        // review of PR #400 planted shorts from the next face, from a vertex's first corner and from the other part, and
+        // the first form of this test (one set of shorts on both parts, faces compared as a set) passed all three.
         var panel = new[] { 1.4683560132980347f, .8409349918365479f, .8594070076942444f,
             1.4669770002365112f, .8475130200386047f, .8834919929504395f,
             1.2615940570831299f, .8405349850654602f, .8318470120429993f,
             1.2584340572357178f, .8467140197753906f, .856561005115509f };
-        var shorts = new short[] { 213, -22835, 254, 28961, 207, -22677, 207, -22677, 245, 30192, 213, -22835 };
         var positions = panel.Concat(panel.Select((x, i) => i % 3 == 0 ? x + 5f : x)).ToArray();
+        var faces = new[] { 1, 0, 2, 2, 3, 1, 5, 4, 6, 6, 7, 5 };
+        var shorts = Enumerable.Range(0, 2 * faces.Length).Select(i => (short)(1000 + 37 * i)).ToArray();   // 12 corners, each its own pair
         var d = new BlenderRigAnim.MeshData
         {
-            Vertices = 8, Positions = positions, Faces = new[] { 1, 0, 2, 2, 3, 1, 5, 4, 6, 6, 7, 5 }, FaceMaterial = new int[4],
-            Edges = new[] { 0, 1, 1, 2, 2, 0, 2, 3, 3, 1, 4, 5, 5, 6, 6, 4, 6, 7, 7, 5 }, CustomNormal = shorts.Concat(shorts).ToArray(),
+            Vertices = 8, Positions = positions, Faces = faces, FaceMaterial = new int[4],
+            Edges = new[] { 0, 1, 1, 2, 2, 0, 2, 3, 3, 1, 4, 5, 5, 6, 6, 4, 6, 7, 7, 5 }, CustomNormal = (short[])shorts.Clone(),
         };
         d.Materials.Add("Paint");
         float[] Identity() => new float[] { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
@@ -291,9 +296,26 @@ public class VehicleRigStage1Tests
         BlenderVehicleRig.SplitLoose(s, o, names);
         var parts = s.Objects.Where(x => x.Type == "MESH").ToList();
         Assert.Equal(2, parts.Count);
-        // per face, its three corners' shorts - the copy's faces come in the walk's order, so faces are compared as a set
-        IEnumerable<string> PerFace(short[] cn) => Enumerable.Range(0, cn.Length / 6).Select(f => string.Join(",", cn.Skip(6 * f).Take(6))).OrderBy(x => x, StringComparer.Ordinal);
-        var want = PerFace(shorts).ToList();
-        foreach (var part in parts) Assert.Equal(want, PerFace(part.Mesh.CustomNormal).ToList());
+        // the source corner of a part's corner: the source face with the same three vertex positions in the same order
+        string Key(float[] p, int[] f, int face) => string.Join(";", Enumerable.Range(0, 3).Select(k => string.Join(",", p.Skip(3 * f[3 * face + k]).Take(3))));
+        var sourceFace = Enumerable.Range(0, faces.Length / 3).ToDictionary(f => Key(positions, faces, f), f => f);
+        int checkedCorners = 0;
+        foreach (var part in parts)
+        {
+            var m = part.Mesh;
+            Assert.NotNull(m.CustomNormal);
+            Assert.Equal(2 * m.Faces.Length, m.CustomNormal.Length);
+            for (int f = 0; f < m.Faces.Length / 3; f++)
+            {
+                Assert.True(sourceFace.TryGetValue(Key(m.Positions, m.Faces, f), out int src), part.Name + " face " + f + " matches no source face");
+                for (int k = 0; k < 3; k++)
+                {
+                    Assert.Equal(shorts[2 * (3 * src + k)], m.CustomNormal[2 * (3 * f + k)]);
+                    Assert.Equal(shorts[2 * (3 * src + k) + 1], m.CustomNormal[2 * (3 * f + k) + 1]);
+                    checkedCorners++;
+                }
+            }
+        }
+        Assert.Equal(12, checkedCorners);
     }
 }

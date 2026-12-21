@@ -76,6 +76,10 @@ def separate_loose(obj):
     keep = cn is not None and cn.domain == 'CORNER' and cn.data_type == 'INT16_2D'
     if keep:
         import numpy as _np
+        # a source's own attribute of this name would make new() write "_haf_clnor.001" and the restore read the source's
+        # (the review of PR #400): refused by name instead
+        if me.attributes.get("_haf_clnor") is not None:
+            raise RuntimeError("the mesh '%s' already has an attribute '_haf_clnor', the name separate_loose parks its custom normals under" % me.name)
         v = _np.empty(len(me.loops) * 2, dtype=_np.int32); cn.data.foreach_get("value", v)
         me.attributes.new("_haf_clnor", 'INT16_2D', 'CORNER').data.foreach_set("value", v)
         me.attributes.remove(me.attributes["custom_normal"])

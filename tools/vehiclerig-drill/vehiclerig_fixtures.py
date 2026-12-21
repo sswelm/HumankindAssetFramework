@@ -1128,6 +1128,23 @@ def main(out):
         "indices": r.b.accessor(idx, "H", "SCALAR", minmax=False), "material": ma}]})
     r.node("Panels", mesh=0)
     recipe(out, "fx_b_split_normals", r.write(models, "fx_b_split_normals"), [("Panels", 0, {})])
+    # ZERO-SUM FANS in copied parts (2026-12-21, the review of PR #400): a collinear triangle (a zero face normal) and a
+    # flat fold (two faces with opposite normals over one smooth edge). Blender's separate re-encoded such a fan's
+    # custom normal from an array it never set (HMS_Bellona.fbx: another GLB on every run); vehicle_rig.py's
+    # separate_loose keeps the imported shorts. Through the glTF import the old separate gives other shorts on both parts
+    # (measured), so a vehicle_rig.py back on the old separate fails this job against the C#, which copies them.
+    r = Rig(); ma = r.material("Paint")
+    pos = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.02), (1.0, 1.0, 0.0), (0.0, 1.0, 0.03)]; idx = [0, 1, 2, 0, 2, 3]
+    s = len(pos); pos += [(3.0, 0.0, 0.0), (3.5, 0.5, 0.0), (4.0, 1.0, 0.0)]; idx += [s, s + 1, s + 2]
+    s = len(pos); pos += [(6.0, 0.0, 0.0), (7.0, 0.0, 0.0), (6.0, 1.0, 0.0), (6.0, 1.0, 0.0)]; idx += [s, s + 1, s + 2, s, s + 3, s + 1]
+    normals = []
+    for i in range(len(pos)):
+        v = (0.1 * (i % 5) - 0.2, 0.3 - 0.07 * (i % 7), 1.0); ln = math.sqrt(sum(c * c for c in v)); normals.append(tuple(c / ln for c in v))
+    r.meshes.append({"name": "Panels", "primitives": [{"attributes": {
+        "POSITION": r.b.accessor(pos, "f", "VEC3"), "NORMAL": r.b.accessor(normals, "f", "VEC3", minmax=False)},
+        "indices": r.b.accessor(idx, "H", "SCALAR", minmax=False), "material": ma}]})
+    r.node("Panels", mesh=0)
+    recipe(out, "fx_b_split_zero_fans", r.write(models, "fx_b_split_zero_fans"), [("Panels", 0, {})])
     # stage 2: the weld tiers
     r = Rig(); ma = r.material("Paint", (0.3, 0.5, 0.7)); mb = r.material("Steel", (0.5, 0.5, 0.55))
     r.node("Hull", mesh=box_split(r, "Hull", (ma, mb))); r.node("Other", mesh=r.mesh("Other", at=(3.0, 0.0, 0.0), material=ma))

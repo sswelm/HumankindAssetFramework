@@ -366,7 +366,9 @@ public static partial class VehicleProbe
     }
 
     // BMesh's normalize_v3 multiplies by the reciprocal length; its decoded custom normals are normalized this way
-    // before loose separation re-encodes them, unlike mesh_normals' component-wise division.
+    // before a BMesh round trip re-encodes them, unlike mesh_normals' component-wise division. (The loose separation was
+    // such a round trip until 2026-12-21; vehicle_rig.py's separate_loose keeps the shorts now, and no production path
+    // calls DecodeBMeshCustomNormals/EncodeBMeshCustomNormals.)
     static void NormalizeBMesh(ref float x, ref float y, ref float z)
     {
         float len2 = Dot3(x, y, z, x, y, z);

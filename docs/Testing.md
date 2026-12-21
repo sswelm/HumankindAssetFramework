@@ -4713,9 +4713,13 @@ exactly zero (a zero-area face, two opposite faces) builds its space from that u
 5 different GLBs (through the glTF exporter's 4-decimal rounding and vertex dedup, whole rows reordered), and the C#
 differed stably in mat2. `vehicle_rig.py` now parks the shorts in a plain corner attribute across the separate
 (`separate_loose`, both the probe's and the rig's split), so no part is re-encoded, and `SplitLoose` copies the shorts
-(the re-encode above is gone). Measured: 3 of 3 Blender runs on Bellona byte-equal, and equal to the C#'s file; the
-parity mode 14 of 14. `The_loose_split_keeps_every_corners_custom_normal_shorts` holds it (the re-encode put back fails
-it). It changes the output of a split source with custom normals: the organ gun exports 13,228 vertices instead of
+(the re-encode above is gone). Measured: 3 of 3 Blender runs on Bellona byte-equal, and equal to the C#'s file. Held
+on both sides: the drill fixture `fx_b_split_zero_fans` (a collinear triangle and a flat fold, each a copied part with a
+zero-sum fan; through the glTF import the old separate gives other shorts on both parts, so a `vehicle_rig.py` back on
+it fails the job against the C# - `fx_b_split_normals` passes either way, as above), and
+`The_loose_split_keeps_every_corners_custom_normal_shorts` for the C# (every corner of both parts against the source
+corner it came from; the re-encode put back, shorts from the next face, from a vertex's first corner or from the other
+part each fail it). A source that already has an attribute named `_haf_clnor` is refused by name. It changes the output of a split source with custom normals: the organ gun exports 13,228 vertices instead of
 13,232 (same triangles); its Lab golden moves.
 The documented bad-dial/later-missing-file mismatch is fixed too: the first positional read failure wins in the
 script's interleaved order, held by a unit test and `fx_d_reduce_before_names`. Both dump parsers now validate the
