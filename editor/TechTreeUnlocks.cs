@@ -66,6 +66,9 @@ public static class TechTreeUnlocks
         public string[] OnlyFor;          // non-null: only these cultures get it; a player of another culture has no icon here
         public List<Variant> Others = new List<Variant>();
         public string Dlc = "";           // the downloadable content the effect needs; "" for none
+        /// <summary>The effect this entry comes from: its index in the effects Read was given; -1 when unknown (no effect behind it).</summary>
+        public int EffectIndex = -1;
+        internal string ReadEffectKey;
 
         // the icon, read from the mapper when first asked for (a SerializedObject per mapper is too dear for every build)
         internal UnityEngine.Object Mapper;
@@ -161,13 +164,24 @@ public static class TechTreeUnlocks
     /// then the entries only other cultures get (OnlyFor), sorted the same way. `localize` turns a mapper's title
     /// (a "%Key" or plain text) into what is shown.
     /// </summary>
-    internal static List<Unlock> Read(object technologyDefinition, Index index, Func<string, string> localize)
+    internal static List<Unlock> Read(object technologyDefinition, Index index, Func<string, string> localize) =>
+        technologyDefinition == null ? new List<Unlock>() : ReadEffects(EffectsOf(technologyDefinition), index, localize);
+
+    /// <summary>A technology definition's effects (TechnologyDefinition.SimulationEventEffects); null when it has none.</summary>
+    internal static IList EffectsOf(object technologyDefinition) => ValueOf(technologyDefinition, "SimulationEventEffects") as IList;
+
+    /// <summary>
+    /// Read over a list of effects (a definition's own, or the list a staged move of the Tech Tree window makes of it).
+    /// Each entry's EffectIndex is the index of its effect in `effects`.
+    /// </summary>
+    internal static List<Unlock> ReadEffects(IEnumerable effects, Index index, Func<string, string> localize)
     {
         var row = new List<Unlock>(); var cultural = new List<Unlock>();
-        if (technologyDefinition == null || index == null) return row;
-        if (!(ValueOf(technologyDefinition, "SimulationEventEffects") is IEnumerable effects)) return row;
+        if (effects == null || index == null) return row;
+        int effectIndex = -1;
         foreach (object effect in effects)
         {
+            effectIndex++;
             if (effect == null) continue;
             if (ValueOf(effect, "Hidden") is bool hidden && hidden) continue;
             string type = effect.GetType().Name;
@@ -230,11 +244,11 @@ public static class TechTreeUnlocks
                     break;
                 // anything else is no entry of the icon row (the game logs "not handled" for it)
             }
-            string dlc = DlcOf(effect);
-            if (dlc != "")
+            if (rowBefore != row.Count || culturalBefore != cultural.Count)
             {
-                for (int i = rowBefore; i < row.Count; i++) row[i].Dlc = dlc;
-                for (int i = culturalBefore; i < cultural.Count; i++) cultural[i].Dlc = dlc;
+                string dlc = DlcOf(effect), key = EffectKey(effect);
+                for (int i = rowBefore; i < row.Count; i++) SetEffect(row[i], effectIndex, dlc, key);
+                for (int i = culturalBefore; i < cultural.Count; i++) SetEffect(cultural[i], effectIndex, dlc, key);
             }
         }
         // The game's sort, with the game's algorithm: List.Sort on the entries in the effects' order. Not stable, and
@@ -386,6 +400,132 @@ public static class TechTreeUnlocks
         if (content == null) return "";
         try { return Convert.ToInt32(content) == 0 ? "" : content.ToString(); }
         catch (Exception) { return ""; }
+    }
+
+    static void SetEffect(Unlock unlock, int index, string dlc, string key)
+    {
+        unlock.EffectIndex = index;
+        unlock.Dlc = dlc;
+        unlock.ReadEffectKey = key;
+    }
+
+    /// <summary>A snapshot of an effect's serialized values, used to identify it again on drag, reload and save.</summary>
+    internal static string EffectKey(object effect) => EffectKey(effect, compareUnlock: false);
+
+    static string EffectKey(object effect, bool compareUnlock)
+    {
+        var key = new System.Text.StringBuilder();
+        AppendValue(key, effect, new List<object>(), compareUnlock);
+        return key.ToString();
+    }
+
+    /// <summary>The names an effect refers to: every reference among its fields, and in its lists of references.</summary>
+    internal static List<string> NamesIn(object effect)
+    {
+        var names = new List<string>();
+        if (effect == null) return names;
+        for (var t = effect.GetType(); t != null && t != typeof(object); t = t.BaseType)
+            foreach (var f in t.GetFields(ALL | BindingFlags.DeclaredOnly))
+            {
+                if (!Kept(f)) continue;
+                object value = f.GetValue(effect);
+                if (value == null || value is string) continue;
+                string one = ValueOf(value, "serializableElementName") as string;
+                if (one != null) { if (one != "") names.Add(one); continue; }
+                if (value is IEnumerable list)
+                    foreach (object item in list)
+                    {
+                        string name = item == null ? null : ValueOf(item, "serializableElementName") as string;
+                        if (!string.IsNullOrEmpty(name)) names.Add(name);
+                    }
+            }
+        return names;
+    }
+
+    /// <summary>The effect is hidden: the game applies it, and shows it nowhere (no icon, no tooltip line).</summary>
+    internal static bool IsHidden(object effect) => ValueOf(effect, "Hidden") is bool hidden && hidden;
+
+    /// <summary>
+    /// A hidden copy of the same gameplay effect. A shared reference alone can also belong to a separate effect
+    /// with additional unlocks or a different DLC requirement.
+    /// </summary>
+    internal static bool IsHiddenTwin(object hidden, object shown)
+    {
+        return hidden != null && shown != null && hidden.GetType() == shown.GetType() && IsHidden(hidden) && !IsHidden(shown)
+            && NamesIn(shown).Count > 0 && EffectKey(hidden, compareUnlock: true) == EffectKey(shown, compareUnlock: true);
+    }
+
+    /// <summary>The kinds of effect that UNLOCK a thing: another technology with one naming the same thing unlocks it too.</summary>
+    internal static bool Unlocks(object effect)
+    {
+        string type = effect?.GetType().Name ?? "";
+        return type == EffectPrefix + "UnlockConstructible" || type == EffectPrefix + "UnlockResource" || type == EffectPrefix + "UnlockSettlementStartingPackage";
+    }
+
+    // a field the asset keeps (Unity's rule, and Odin's attribute): an in-memory field of the game's is no part of the key
+    static bool Kept(FieldInfo f)
+    {
+        if (f.IsStatic || f.IsNotSerialized) return false;
+        if (f.IsPublic) return true;
+        foreach (object a in f.GetCustomAttributes(false))
+        {
+            string name = a.GetType().Name;
+            if (name == "SerializeField" || name == "SerializeReference" || name == "OdinSerializeAttribute") return true;
+        }
+        return false;
+    }
+
+    static void AppendToken(System.Text.StringBuilder key, string text)
+    {
+        key.Append(text.Length).Append(':').Append(text);
+    }
+
+    static void AppendValue(System.Text.StringBuilder key, object value, List<object> ancestors, bool compareUnlock = false)
+    {
+        // Unity may round-trip null text/arrays as empty.
+        if (value == null || value is string empty && empty.Length == 0 || value is ICollection collection && collection.Count == 0)
+        { key.Append('0'); return; }
+        if (value is string text) { key.Append('s'); AppendToken(key, text); return; }
+        var type = value.GetType();
+        key.Append('t');
+        AppendToken(key, type.FullName);
+        var culture = System.Globalization.CultureInfo.InvariantCulture;
+        if (value is float single) { AppendToken(key, single.ToString("R", culture)); return; }
+        if (value is double number) { AppendToken(key, number.ToString("R", culture)); return; }
+        if (type.IsPrimitive || type.IsEnum || value is decimal) { AppendToken(key, Convert.ToString(value, culture)); return; }
+        if (value is UnityEngine.Object asset) { AppendToken(key, GlobalObjectId.GetGlobalObjectIdSlow(asset).ToString()); return; }
+        string reference = ValueOf(value, "serializableElementName") as string;
+        if (reference != null) { key.Append('@'); AppendToken(key, reference); return; }
+        int ancestor = ancestors.FindIndex(a => ReferenceEquals(a, value));
+        if (ancestor >= 0) { key.Append('r'); AppendToken(key, ancestor.ToString(culture)); return; }
+
+        ancestors.Add(value);
+        if (value is IEnumerable list)
+        {
+            key.Append('[');
+            foreach (object item in list) AppendValue(key, item, ancestors);
+            key.Append(']');
+        }
+        else
+        {
+            key.Append('{');
+            for (var declaring = type; declaring != null && declaring != typeof(object); declaring = declaring.BaseType)
+            {
+                var fields = declaring.GetFields(ALL | BindingFlags.DeclaredOnly);
+                Array.Sort(fields, (a, b) => string.CompareOrdinal(a.Name, b.Name));
+                foreach (var f in fields)
+                {
+                    // AI gain estimates can differ between two effects that grant the same unlock.
+                    if (!Kept(f) || compareUnlock && (f.Name == "Hidden" || f.Name == "UIMapperOverride" ||
+                        f.Name == "SimulationEffectDescriptionOverride" || f.Name == "GainValues" && Unlocks(value)))
+                        continue;
+                    AppendToken(key, f.Name);
+                    AppendValue(key, f.GetValue(value), ancestors);
+                }
+            }
+            key.Append('}');
+        }
+        ancestors.RemoveAt(ancestors.Count - 1);
     }
 
     // ── reflection by name, through the type's whole hierarchy ───────────────

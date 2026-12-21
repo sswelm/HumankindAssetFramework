@@ -5,6 +5,13 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Tech Tree: drag what a technology unlocks onto another technology** (2026-12-20). With Edit ON, drag an icon of
+  a card's unlock row (or a row of the side strip's Unlocks list) onto another card: the unlock moves there. **Esc**
+  cancels. The effect behind the icon moves as a whole, so the entries one effect makes go together (several
+  resources, a unit with the emblematic ones). A hidden copy of it on the same card moves along, because the game
+  applies hidden effects too (ENC has one: Chartered Companies' Bank). The note after the drop names the other
+  technologies that unlock the same thing: the game unlocks it with whichever is researched first. Staged like
+  every other edit, with a **Take back** button per move in the side strip; **Save** writes both technologies.
 - **Tech Tree: move a card's image** (2026-12-20). The game puts a technology's image at the same place on every
   card of its tech screen, so an image of another shape can lie over the card beside it. The side strip has a new
   **Offset** row under the Image row: **X** to the right, **Y** down (negative = left, up), with a **0** button
