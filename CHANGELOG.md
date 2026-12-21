@@ -10,6 +10,32 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Tech screen: a card's image can be mirrored, per technology (2026-12-21, user, with a screenshot of the Tech Tree
+  window: "add the checkbox that will mirror reverse an image"; drilled, NOT yet seen in the game).** A **Mirror**
+  box under the Offset row shows the picture left for right, here and in the game.
+  - **How the game flips a picture** (decompiled `Amplitude.UI`, and a UnityPy census of the 6,642 images in
+    `AssetBundles/UI_Textures`): an image has its own texture scale (`UIAbstractImage.TextureScale`). The game's
+    prefabs mirror 9 images with (-1, 1), turn 4 by pi and zoom 8 with no translation at all, which only stands in
+    place if the scale is applied about the image's centre. So only the picture turns over: the box, its anchors,
+    its layout and the tooltips opened at it stay. The other way the game mirrors (a transform's `Scale` of -1, used
+    on its ornaments) was set aside: it flips the whole box about its pivot, which on the card's box is its top left
+    corner (UnityPy), and the box's `GlobalRect`, where the card's tooltips open, would then lie 200 to the right
+    of the picture.
+  - **One list entry:** the mirror is part of the technology's entry in `haf_tech_card_art.json`, beside x and y
+    (`"mirror": true`); a list written before has none and reads as not mirrored. An entry that only mirrors (0, 0)
+    is kept. Staged and saved with the offset as one value; the Offset row's 0 button leaves the mirror.
+  - **In the game:** `Hk_TechCardArt` turns the X of both of the card's images' texture scale over through the
+    game's own setter, the box and the faint backdrop (they show the same picture), after the anchors: a card the
+    hook leaves alone is left alone whole. The scale each image had is remembered and given back when a pooled card
+    gets a technology that is not mirrored, or with the switch off. A failure while mirroring gives back what it had
+    written. Without a `TextureScale` (another game version) the image is still moved and not mirrored, said once.
+  - **Measured:** the game drill (`tools/tech_card_art_game_drill.sh`) runs the mirror through the game's own
+    `UIImage` setter: 12 more checks (64 in the main run, 134 in all), among them a scale of 1.15 / 0.9 given back to
+    the bit, 201 pooled binds that end mirrored once, and a failure planted on the second image that leaves both
+    as they were. Two defects planted in the hook (no give-back, no roll-back) each failed a named check. The Tech
+    Tree window drill clicks the box as a person does and reads the drawn pixels of a two-colour picture (13 more
+    checks, 398).
+
 - **Six seams of the newest features run in the unit suite (2026-12-20, review 8).** The review planted one-line
   defects at the call sites of the features merged since 12-10: six of thirteen passed every automated gate, three of
   them on the static bake the sailing ships take. They sat in Unity-only files, held by tests that searched the source

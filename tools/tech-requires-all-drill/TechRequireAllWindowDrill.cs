@@ -67,14 +67,17 @@ public static class TechRequireAllWindowDrill
     // T's card artwork: a file of its own (the unlock row's check asks whether THE ROW loaded its image), opaque red,
     // so that a pixel says whether the artwork or something of the card is on top
     const string ArtPath = "Assets/Icons/drill_art.png", BluePath = "Assets/Icons/drill_blue.png";
-    static void MakeArt() { MakePicture(ArtPath, new Color32(255, 0, 0, 255)); MakePicture(BluePath, new Color32(0, 0, 255, 255)); }
-    static void MakePicture(string assetPath, Color32 colour)
+    static void MakeArt() { MakePicture(ArtPath, new Color32(255, 0, 0, 255)); MakePicture(BluePath, new Color32(0, 0, 255, 255)); MakePicture(HalfPath, new Color32(255, 0, 0, 255), new Color32(0, 0, 255, 255)); }
+    // red on its left half, blue on its right: the one picture that shows in pixels which way round it is drawn (the Mirror box)
+    const string HalfPath = "Assets/Icons/drill_half.png";
+    static string HalfGuid => AssetDatabase.AssetPathToGUID(HalfPath);
+    static void MakePicture(string assetPath, Color32 colour, Color32? rightHalf = null)
     {
         string file = Path.Combine(Path.GetDirectoryName(Application.dataPath), assetPath);
         if (File.Exists(file)) return;
         Folder("Assets/Icons");
         var pixels = new Texture2D(8, 8, TextureFormat.RGBA32, false);
-        pixels.SetPixels32(Enumerable.Repeat(colour, 64).ToArray());
+        pixels.SetPixels32(Enumerable.Range(0, 64).Select(i => rightHalf.HasValue && i % 8 >= 4 ? rightHalf.Value : colour).ToArray());
         File.WriteAllBytes(file, pixels.EncodeToPNG());
         UnityEngine.Object.DestroyImmediate(pixels);
         AssetDatabase.ImportAsset(assetPath);
@@ -104,6 +107,17 @@ public static class TechRequireAllWindowDrill
         return found;
     }
     static bool Red(Color32 c) => c.r > 180 && c.g < 70 && c.b < 70;
+    static string Seen(List<Color32> px) => px.Count == 0 ? "none" : px.All(Red) ? "red" : px.All(Blue) ? "blue" : "mixed " + px[0];
+    // T's image as the window draws it now: the colours at 15 % and at 85 % of its box, left to right (at 75 % the
+    // selected card's right edge, drawn again over every image in gold, runs through the box at the drill's offset)
+    static string ArtHalves()
+    {
+        TechTreeWindow.AfterCanvasDrawn = Capture;
+        viewer.SendEvent(new Event { type = EventType.Layout }); viewer.SendEvent(new Event { type = EventType.Repaint });
+        TechTreeWindow.AfterCanvasDrawn = null;
+        var box = TechTreeWindow.ArtRect((Rect)VCall("NodeRect", N("Technology_T")), Art("Technology_T"));
+        return Seen(Around(new Vector2(box.x + box.width * 0.15f, box.center.y), 2)) + " | " + Seen(Around(new Vector2(box.x + box.width * 0.85f, box.center.y), 2));
+    }
 
     // a Unity GUID text as the four ints a UI mapper stores (the reverse of TechTreeData.AmplitudeGuidToUnity)
     static TechTreeDrillTypes.DrillImage Image(string key, string unityGuid)
@@ -203,13 +217,25 @@ public static class TechRequireAllWindowDrill
         var found = (System.Collections.IDictionary)art.GetMethod("ParseOffsets", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, args);
         var rows = new List<string>();
         foreach (System.Collections.DictionaryEntry e in found)
-            rows.Add(e.Key + " " + e.Value.GetType().GetField("X").GetValue(e.Value) + " " + e.Value.GetType().GetField("Y").GetValue(e.Value));
+            rows.Add(e.Key + " " + e.Value.GetType().GetField("X").GetValue(e.Value) + " " + e.Value.GetType().GetField("Y").GetValue(e.Value)
+                     + ((bool)e.Value.GetType().GetField("Mirror").GetValue(e.Value) ? " mirrored" : ""));
         rows.Sort(StringComparer.Ordinal);
         return ((string)args[1] != "" ? "PROBLEM " + args[1] + " " : "") + ((int)args[2] != 0 ? "SKIPPED " + args[2] + " " : "") + string.Join(" | ", rows);
     }
     static string ArtDeployed => File.Exists(ArtArtifact) ? PluginReadsArt(ArtArtifact) : "no file";
     static string artGood; static int artStagedBefore, artStateDraws;   // carried from the step that breaks the list to the one that mends it
     static Vector2Int Art(string name) => (Vector2Int)VCall("EffArt", N(name));
+    static bool Mirror(string name) => (bool)VCall("EffMirror", N(name));
+    // How the last repaint drew a card's image: "mirrored" (the texture read right to left), "plain", or "absent" (not drawn)
+    static string ArtDrawn(string name)
+    {
+        foreach (var draw in (System.Collections.IEnumerable)typeof(TechTreeWindow).GetField("_artDraws", Private).GetValue(viewer))
+        {
+            var node = (TechTreeData.Node)draw.GetType().GetField("Node").GetValue(draw);
+            if (node != null && node.Name == name) return ((Rect)draw.GetType().GetField("Uv").GetValue(draw)).width < 0f ? "mirrored" : "plain";
+        }
+        return "absent";
+    }
     static bool ArtUnreadable => (bool)typeof(TechTreeWindow).GetProperty("ArtUnreadable", Private).GetValue(viewer, null);
     // The viewer as the editor drew it, to LOOK at (asked for with the script's --picture <prefix>): the rows check
     // state and pixels someone thought of, a picture shows a layout nobody did. It is the LAST drawn frame, so it is
@@ -1394,10 +1420,51 @@ public static class TechRequireAllWindowDrill
                     VCall("CommitChanges");
                     string source = File.Exists(TechCardArtRegistry.SourcePath) ? File.ReadAllText(TechCardArtRegistry.SourcePath).Replace("\r\n", "\n") : "no file";
                     Check("save: the offset is in the project's list, in the form the editor writes",
-                          source == "{\n    \"offsets\": [\n        {\n            \"technology\": \"Technology_T\",\n            \"x\": -40,\n            \"y\": 12\n        }\n    ]\n}", source);
+                          source == "{\n    \"offsets\": [\n        {\n            \"technology\": \"Technology_T\",\n            \"x\": -40,\n            \"y\": 12,\n            \"mirror\": false\n        }\n    ]\n}", source);
                     Check("save: the plugin reads the deployed file as T -40 12", ArtDeployed == "Technology_T -40 12", ArtDeployed);
                     Check("save: said in the Save line, with the file the game reads", LastSave.Contains(", 1 image offset -> " + TechCardArtRegistry.ArtifactName + "; relaunch the game to apply"), LastSave);
                     Check("save: nothing of it stays staged, and the reloaded window shows the saved offset", Staged == stagedBefore && Art(T) == new Vector2Int(-40, 12), "staged " + Staged + " offset " + Art(T));
+
+                    // ---- the Mirror box under the Offset row (2026-12-21), clicked as a person clicks it ----
+                    viewer.SendEvent(new Event { type = EventType.Layout }); viewer.SendEvent(new Event { type = EventType.Repaint });
+                    Check("mirror: the box is drawn for the selected card, inside the side strip, unticked for an image that is not mirrored",
+                          !Mirror(T) && viewer.ArtMirrorRect.width > 8f && viewer.ArtMirrorRect.xMin > viewer.position.width - 300f && viewer.ArtMirrorRect.xMax <= viewer.position.width,
+                          "mirror " + Mirror(T) + " box " + viewer.ArtMirrorRect + " window " + viewer.position.width);
+                    Check("mirror: the image is drawn the way the texture has it", ArtDrawn(T) == "plain", ArtDrawn(T));
+                    string deployedBefore = ArtDeployed;
+                    ClickViewer(viewer.ArtMirrorRect.center);
+                    Check("mirror: a click ticks it: staged with the offset as it was, nothing written", Mirror(T) && Art(T) == new Vector2Int(-40, 12) && Staged == stagedBefore + 1 && ArtDeployed == deployedBefore,
+                          "mirror " + Mirror(T) + " offset " + Art(T) + " staged " + Staged + " deployed " + ArtDeployed);
+                    Check("    and the image is drawn read right to left (the picture mirrored in its own place)", ArtDrawn(T) == "mirrored", ArtDrawn(T));
+                    string tArt = N(T).ArtGuid;
+                    VCall("SetImage", N(T), HalfGuid);
+                    string halvesMirrored = ArtHalves();
+                    Check("    in pixels: a picture red on the left and blue on the right is drawn blue on the left and red on the right, in the same box", halvesMirrored == "blue | red", halvesMirrored);
+                    ClickViewer(viewer.ArtMirrorRect.center);
+                    string halvesPlain = ArtHalves();
+                    Check("    unticked again: red on the left, blue on the right", halvesPlain == "red | blue", halvesPlain);
+                    VCall("SetImage", N(T), tArt);
+                    Check("mirror: a second click unticks it: as the list has it, nothing staged", !Mirror(T) && ArtDrawn(T) == "plain" && Staged == stagedBefore, "mirror " + Mirror(T) + " drawn " + ArtDrawn(T) + " staged " + Staged);
+                    ClickViewer(viewer.ArtMirrorRect.center);
+                    string mirrorFrozen = EditorJsonUtility.ToJson(viewer);
+                    ((System.Collections.IDictionary)typeof(TechTreeWindow).GetField("_pending", Private).GetValue(viewer)).Clear();
+                    EditorJsonUtility.FromJsonOverwrite(mirrorFrozen, viewer);
+                    Check("mirror: a staged mirror comes back after a script reload, with its offset", Mirror(T) && Art(T) == new Vector2Int(-40, 12) && Staged == stagedBefore + 1, "mirror " + Mirror(T) + " offset " + Art(T) + " staged " + Staged);
+                    VCall("CommitChanges");
+                    string mirroredSource = File.Exists(TechCardArtRegistry.SourcePath) ? File.ReadAllText(TechCardArtRegistry.SourcePath).Replace("\r\n", "\n") : "no file";
+                    Check("save: the mirror is in the project's list beside the offset, and the plugin reads T -40 12 mirrored; nothing stays staged",
+                          mirroredSource.Contains("\"y\": 12,\n            \"mirror\": true") && ArtDeployed == "Technology_T -40 12 mirrored" && Staged == stagedBefore && Mirror(T) && LastSave.Contains(", 1 image offset -> "),
+                          ArtDeployed + " staged " + Staged + " || " + LastSave);
+                    viewer.SendEvent(new Event { type = EventType.Layout }); viewer.SendEvent(new Event { type = EventType.Repaint });
+                    ClickViewer(viewer.ArtZeroRect.center);
+                    Check("mirror: the Offset row's 0 button puts the offset back and leaves the mirror", Art(T) == Vector2Int.zero && Mirror(T) && Staged == stagedBefore + 1, "offset " + Art(T) + " mirror " + Mirror(T));
+                    VCall("CommitChanges");
+                    Check("save: a mirror alone (0, 0) is kept in the list", ArtDeployed == "Technology_T 0 0 mirrored" && Staged == stagedBefore, ArtDeployed);
+                    VCall("SetArtOffset", N(T), 7, 7);
+                    Check("mirror: an offset typed or dragged keeps the mirror", Mirror(T) && Art(T) == new Vector2Int(7, 7), "mirror " + Mirror(T) + " offset " + Art(T));
+                    VCall("SetArt", N(T), -40, 12, false);
+                    VCall("CommitChanges");
+                    Check("save: the mirror taken off with the offset back to -40, 12: the plugin reads T -40 12, not mirrored", ArtDeployed == "Technology_T -40 12" && !Mirror(T) && Staged == stagedBefore, ArtDeployed);
                     // Y ALONE changed, and nothing else in this Save: the list's comparison must see it
                     VCall("SetArtOffset", N(T), -40, 20);
                     VCall("CommitChanges");

@@ -64,7 +64,9 @@ using ArtRules = HumankindAssetFramework.TechCardArtRules;
 ///    at every zoom here and at every screen resolution in the game. Typed in the side strip's Offset row or
 ///    dragged with Shift held, staged like a position, and saved into HAF's card image list
 ///    (TechCardArtRegistry), which the plugin applies to the game's card (Patches/TechCardArtPatch.cs). One rule
-///    for both: editor/TechCardArtRules.cs.
+///    for both: editor/TechCardArtRules.cs. The Mirror box under it (asked for by the user, 2026-12-21) shows the
+///    picture left for right, here (the texture read right to left, MirroredUv) and in the game (the images' texture
+///    scale turned over); it is part of the same list entry, staged and saved with the offset.
 ///  - What a technology unlocks can be MOVED to another technology (asked for by the user, 2026-12-20: "drag and drop
 ///    any visible item inside a tech from one tech to another"). With Edit ON an icon of a card's unlock row, or a row
 ///    of the side strip's Unlocks list, is dragged onto another card (Esc cancels). The move is the game's own unit:
@@ -87,10 +89,11 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         public string Era;               // staged era name, TechnologyDefinition.EraReference (null = unchanged)
         public string Title, Description;   // staged mapper texts (null = unchanged)
         public string Image;             // staged image as a Unity GUID text (null = unchanged)
-        public Vector2Int? ArtBase;     // saved pair this offset edit began from
-        public int? ArtX, ArtY;          // staged offset of the card's image, in the game's units: both set, or both null (= unchanged)
+        public ArtRules.Offset? ArtBase; // the saved entry (offset and mirror) this image edit began from
+        public int? ArtX, ArtY;          // staged offset of the card's image, in the game's units
+        public bool? ArtMirror;          // staged mirror of the card's image. ArtX, ArtY and ArtMirror are ONE entry: all three set, or all null (= unchanged)
         public bool IsEmpty => X == null && Y == null && Prereqs == null && RequireAll == null && Visibility == null && Era == null
-                               && Title == null && Description == null && Image == null && ArtX == null && ArtY == null;
+                               && Title == null && Description == null && Image == null && ArtX == null && ArtY == null && ArtMirror == null;
     }
     readonly Dictionary<string, Pending> _pending = new();
 
@@ -102,7 +105,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         public string name;
         public bool hasX, hasY, hasPrereqs, hasRule, hasVisibility, hasEra, hasTitle, hasDescription, hasImage, hasArtX, hasArtY;
         public int x, y, visibility, artX, artY;
-        public bool hasArtBase;
+        public bool hasArtBase, hasArtMirror, artMirror, artBaseMirror;
         public Vector2Int artBase;
         public string era, title, description, image;
         public bool requireAll;
@@ -170,7 +173,9 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
                 hasDescription = p.Description != null, description = p.Description ?? "",
                 hasImage = p.Image != null, image = p.Image ?? "",
                 hasArtX = p.ArtX.HasValue, artX = p.ArtX ?? 0, hasArtY = p.ArtY.HasValue, artY = p.ArtY ?? 0,
-                hasArtBase = p.ArtBase.HasValue, artBase = p.ArtBase.GetValueOrDefault(),
+                hasArtMirror = p.ArtMirror.HasValue, artMirror = p.ArtMirror ?? false,
+                hasArtBase = p.ArtBase.HasValue, artBase = new Vector2Int(p.ArtBase.GetValueOrDefault().X, p.ArtBase.GetValueOrDefault().Y),
+                artBaseMirror = p.ArtBase.GetValueOrDefault().Mirror,
             });
         }
         if (_selected != null) _selectedName = _selected.Name;
@@ -193,7 +198,9 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
                 Description = r.hasDescription ? (r.description ?? "") : null,
                 Image = r.hasImage ? (r.image ?? "") : null,
                 ArtX = r.hasArtX ? r.artX : (int?)null, ArtY = r.hasArtY ? r.artY : (int?)null,
-                ArtBase = r.hasArtBase ? r.artBase : (Vector2Int?)null,
+                // a record from before the mirror (no hasArtMirror) with a staged offset: the mirror the list had then
+                ArtMirror = r.hasArtMirror ? r.artMirror : r.hasArtX ? r.artBaseMirror : (bool?)null,
+                ArtBase = r.hasArtBase ? new ArtRules.Offset(r.artBase.x, r.artBase.y, r.artBaseMirror) : (ArtRules.Offset?)null,
             };
             if (!p.IsEmpty) _pending[r.name] = p;
         }
@@ -520,22 +527,25 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         foreach (var kv in _pending.ToList())
         {
             _artOffsets.TryGetValue(kv.Key, out var saved);
-            if (kv.Value.ArtX == saved.X && kv.Value.ArtY == saved.Y)
-            { kv.Value.ArtX = null; kv.Value.ArtY = null; kv.Value.ArtBase = null; }
+            if (kv.Value.ArtX == saved.X && kv.Value.ArtY == saved.Y && (kv.Value.ArtMirror ?? false) == saved.Mirror)
+            { kv.Value.ArtX = null; kv.Value.ArtY = null; kv.Value.ArtMirror = null; kv.Value.ArtBase = null; }
             else if (kv.Value.ArtX.HasValue && held != null)
             {
                 held.TryGetValue(kv.Key, out var was);
-                if (was.X != saved.X || was.Y != saved.Y)
-                    Debug.LogWarning(ArtChangedUnderNote(kv.Key, was.X, was.Y, saved.X, saved.Y, kv.Value.ArtX.Value, kv.Value.ArtY ?? 0));
+                if (!was.Same(saved))
+                    Debug.LogWarning(ArtChangedUnderNote(kv.Key, ArtText(was), ArtText(saved), ArtText(new ArtRules.Offset(kv.Value.ArtX.Value, kv.Value.ArtY ?? 0, kv.Value.ArtMirror ?? false))));
             }
             if (kv.Value.IsEmpty) _pending.Remove(kv.Key);
         }
         _artReadBefore = true;
     }
 
-    internal static string ArtChangedUnderNote(string technology, int wasX, int wasY, int nowX, int nowY, int stagedX, int stagedY) =>
-        $"[TechTree] the card image list now holds {nowX}, {nowY} for '{technology}' (it held {wasX}, {wasY} when this window last read it). The offset staged here, {stagedX}, {stagedY}, " +
-        "is kept. To use the saved offset, enter those values in the Offset row.";
+    internal static string ArtChangedUnderNote(string technology, string was, string now, string staged) =>
+        $"[TechTree] the card image list now holds {now} for '{technology}' (it held {was} when this window last read it). The entry staged here, {staged}, " +
+        "is kept. To use the saved one, enter those values in the Offset and Mirror rows.";
+
+    /// <summary>An entry of the card image list as the window's notes name it: "-40, 12", or "-40, 12 mirrored".</summary>
+    internal static string ArtText(ArtRules.Offset o) => $"{o.X}, {o.Y}" + (o.Mirror ? " mirrored" : "");
 
     // A list that could not be READ (another program had the file) is looked at again when the window gets the focus:
     // the banner's own words are that it comes back by itself. The other failed states wait for Reload: asking again
@@ -577,6 +587,8 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         _pending.TryGetValue(n.Name, out var p);
         return new Vector2Int(p?.ArtX ?? saved.X, p?.ArtY ?? saved.Y);
     }
+    /// <summary>Whether the card's image is shown mirrored (left for right), staged or saved.</summary>
+    internal bool EffMirror(TechTreeData.Node n) => _pending.TryGetValue(n.Name, out var p) && p.ArtMirror.HasValue ? p.ArtMirror.Value : SavedArt(n).Mirror;
     /// <summary>The game's index of that era (EraDefinition.EraIndex); -1 for a name the project has no era for.</summary>
     internal static int EraIndexOf(IList<TechTreeData.Era> eras, string name)
     {
@@ -988,7 +1000,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
 
             // the artwork, over the card's right end and standing out of it: remembered, drawn after the cards
             if (TryArt(n, out var art, out var artUv, out float artAspect))
-                _artDraws.Add(new ArtDraw { Rect = FitInside(artRect, artAspect), Texture = art, Uv = artUv, Fade = fade, Node = n });
+                _artDraws.Add(new ArtDraw { Rect = FitInside(artRect, artAspect), Texture = art, Uv = EffMirror(n) ? MirroredUv(artUv) : artUv, Fade = fade, Node = n });
 
             float pad = 10f * _zoom;
             float titleH = 0.29f * r.height;   // the game's title band: the divider sits at 29% of the card's height
@@ -1100,6 +1112,8 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
     internal readonly Dictionary<string, string> CardTitlesDrawn = new Dictionary<string, string>(StringComparer.Ordinal);
 
     struct ArtDraw { public Rect Rect; public Texture Texture; public Rect Uv; public float Fade; public TechTreeData.Node Node; }
+    /// <summary>The same part of the texture read right to left: the picture mirrored, in its own place (the game turns the texture scale over about the image's centre, editor/TechCardArtRules.cs).</summary>
+    internal static Rect MirroredUv(Rect uv) => new Rect(uv.xMax, uv.y, -uv.width, uv.height);
     readonly List<ArtDraw> _artDraws = new List<ArtDraw>();
     // the unlock rows' boxes as the last repaint drew them, in the canvas's coordinates (UnlockAt)
     internal struct UnlockDraw { public Rect Rect; public TechTreeData.Node Node; public TechTreeUnlocks.Unlock Unlock; }
@@ -1812,10 +1826,16 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         "Only the image that stands out of the card moves; the faint copy inside the card stays. The card's tooltip opens beside the image in the game, so it moves along; from X = " + (int)(ArtRules.CardWidth - ArtRules.BoxLeft - ArtRules.BoxSide - 1) + " to the left, where the image no longer reaches past the card, it opens beside the card. " +
         "Save writes it to HAF's card image list (" + TechCardArtRegistry.ArtifactName +
         "), which HAF's plugin applies in the game: relaunch the game to see it. Without the plugin, or with [Technologies] TechCardImageOffsets = false, the game shows every image at its own place.");
+    internal static readonly GUIContent ArtMirrorLabel = new GUIContent("Mirror",
+        "Shows this technology's image mirrored, left for right, here and in the game: a ship that sails to the left sails to the right. The image keeps its place and its Offset; only the picture turns over, " +
+        "on the image that stands out of the card and on the faint copy inside it. Save writes it to HAF's card image list (" + TechCardArtRegistry.ArtifactName +
+        ") with the offset, which HAF's plugin applies in the game: relaunch the game to see it. Without the plugin, or with [Technologies] TechCardImageOffsets = false, the game shows every image as it is.");
 
     // For the drill, which types into the row's real fields and presses its button (the review of PR #396: the
     // offsets were set by a call, so the row itself could be taken out and every check passed).
     internal const string ArtXControl = "TechTree.OffsetX", ArtYControl = "TechTree.OffsetY";
+    /// <summary>Where the last repaint drew the Mirror box, in the window's own coordinates.</summary>
+    internal Rect ArtMirrorRect;
     /// <summary>Where the last repaint drew the row's 0 button, in the window's own coordinates.</summary>
     internal Rect ArtZeroRect;
     /// <summary>Whether the last repaint drew the row's fields live (false: greyed out).</summary>
@@ -1846,6 +1866,19 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
             }
             EditorGUILayout.EndHorizontal();
             if (x != art.x || y != art.y) SetArtOffset(n, x, y);
+
+            bool mirror = EffMirror(n);
+            EditorGUILayout.BeginHorizontal();
+            GUILayout.Label(ArtMirrorLabel, GUILayout.Width(54));
+            bool turned = EditorGUILayout.Toggle(mirror, GUILayout.Width(16));
+            if (Event.current.type == EventType.Repaint)
+            {
+                Rect drawn = GUILayoutUtility.GetLastRect();
+                ArtMirrorRect = new Rect(GUIUtility.GUIToScreenPoint(drawn.position) - position.position, drawn.size);
+            }
+            GUILayout.Label("left for right, here and in the game", EditorStyles.miniLabel);
+            EditorGUILayout.EndHorizontal();
+            if (turned != mirror) { var now = EffArt(n); SetArt(n, now.x, now.y, turned); }
         }
         string note = ArtOffsetNote(EffArt(n).x, ArtUnreadable);
         if (note != "") EditorGUILayout.LabelField(note, EditorStyles.wordWrappedMiniLabel);
@@ -1890,19 +1923,23 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         return $"In the game the image loses up to {cut:0} units at the screen's {(x > 0 ? "left" : "right")} edge a moment before it has scrolled out: " + why;
     }
 
-    void SetArtOffset(TechTreeData.Node n, int x, int y)
+    /// <summary>The card's image moved to <paramref name="x"/>, <paramref name="y"/>; its mirror stays as it is.</summary>
+    void SetArtOffset(TechTreeData.Node n, int x, int y) => SetArt(n, x, y, EffMirror(n));
+
+    void SetArt(TechTreeData.Node n, int x, int y, bool mirror)
     {
         if (ArtUnreadable) return;   // what the list holds is unknown: nothing to compare a staged offset with
         // A limited field loses the focus, or it would go on showing the typed number.
         if (x != ArtRules.Clamp(x) || y != ArtRules.Clamp(y)) { x = ArtRules.Clamp(x); y = ArtRules.Clamp(y); _dropFocus = true; }
         var saved = SavedArt(n);
         var p = Stage(n);
-        // An offset is ONE value: staged as the pair, or not at all. Staged by halves, the half that was not typed
-        // would follow the list, and show as 0 whenever the list could not be read.
-        bool same = x == saved.X && y == saved.Y;   // equal to the list's own = no change
+        // An entry is ONE value: offset and mirror staged together, or not at all. Staged by parts, a part that was
+        // not touched would follow the list, and show as 0 (or unmirrored) whenever the list could not be read.
+        bool same = new ArtRules.Offset(x, y, mirror).Same(saved);   // equal to the list's own = no change
         p.ArtX = same ? (int?)null : x;
         p.ArtY = same ? (int?)null : y;
-        p.ArtBase = same ? (Vector2Int?)null : p.ArtBase ?? new Vector2Int(saved.X, saved.Y);
+        p.ArtMirror = same ? (bool?)null : mirror;
+        p.ArtBase = same ? (ArtRules.Offset?)null : p.ArtBase ?? saved;
         if (!_pending.Values.Any(edit => edit.ArtX.HasValue || edit.ArtY.HasValue)) _artConflictNote = "";
         DropIfClean(n);
         Repaint();
@@ -2697,7 +2734,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         // Read BEFORE anything is written: an offset is saved as the pair the window shows.
         var arts = ArtUnreadable ? new Dictionary<string, ArtRules.Offset>()
                  : _pending.Where(kv => (kv.Value.ArtX.HasValue || kv.Value.ArtY.HasValue) && _byName.ContainsKey(kv.Key))
-                           .ToDictionary(kv => kv.Key, kv => { var a = EffArt(_byName[kv.Key]); return new ArtRules.Offset(a.x, a.y); });
+                           .ToDictionary(kv => kv.Key, kv => { var a = EffArt(_byName[kv.Key]); return new ArtRules.Offset(a.x, a.y, EffMirror(_byName[kv.Key])); });
         int artsHeld = ArtUnreadable ? _pending.Count(kv => (kv.Value.ArtX.HasValue || kv.Value.ArtY.HasValue) && _byName.ContainsKey(kv.Key)) : 0;
         foreach (var kv in _pending)
         {
@@ -2789,11 +2826,10 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
             var conflicts = new List<string>();
             foreach (var k in arts.Keys)
             {
-                var saved = SavedArt(_byName[k]);
-                var current = new Vector2Int(saved.X, saved.Y);
+                var current = SavedArt(_byName[k]);
                 var edit = _pending[k];
-                if (!edit.ArtBase.HasValue || edit.ArtBase.Value == current) continue;
-                conflicts.Add($"{ShortName(k)} ({current.x}, {current.y})");
+                if (!edit.ArtBase.HasValue || edit.ArtBase.Value.Same(current)) continue;
+                conflicts.Add($"{ShortName(k)} ({ArtText(current)})");
                 edit.ArtBase = current;
             }
 
@@ -2808,7 +2844,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
                 var artOutcome = TechCardArtRegistry.SetOffsets(arts, _artVerdict.LoadedVersion, out bool artChanged);
                 artNote = ListNote($"{arts.Count} image offset{(arts.Count == 1 ? "" : "s")}", arts.Count, TechCardArtRegistry.ArtifactName, artOutcome, artChanged, TechCardArtRegistry.DeployPending);
                 if (artOutcome == RegistryRules.SaveOutcome.Saved)
-                    foreach (var k in arts.Keys) { _pending[k].ArtX = null; _pending[k].ArtY = null; _pending[k].ArtBase = null; }
+                    foreach (var k in arts.Keys) { _pending[k].ArtX = null; _pending[k].ArtY = null; _pending[k].ArtMirror = null; _pending[k].ArtBase = null; }
             }
         }
         else if (artsHeld > 0)

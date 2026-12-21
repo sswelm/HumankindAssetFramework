@@ -2116,6 +2116,11 @@ its review left open, each as a belief to re-check before acting on it:
 - **Not seen in the game.** The hook was run against the game's own code on Unity's Mono
   (`tools/tech_card_art_game_drill.sh`): the game's layout step puts the box where the window draws it. The image on
   screen, and the tooltip beside it, were not looked at.
+- **The mirror (2026-12-21) is not seen in the game either.** The drill runs the game's own `UIImage.TextureScale`
+  setter, which stores the scale and marks the image dirty; that the renderer then draws the picture turned over IN
+  ITS OWN PLACE is read from the game's prefabs (9 images mirrored by (-1, 1) with no translation), not seen. If a
+  mirrored image shows shifted or blank in the game, the shader does not scale about the centre: a translation of
+  1 in X beside the -1 would be the next thing to try.
 - **What the setter does beyond the managed code is not looked at.** In the game a pooled card under the loaded
   tech screen has a valid sorting range, so `UITransform.RightAnchor`'s setter lays the box out itself. One block of
   the drill gives a box a valid range and calls no layout step: the setter alone moves it, and nothing throws. The

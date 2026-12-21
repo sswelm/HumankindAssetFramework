@@ -6,7 +6,8 @@
 # as the plugin applies it: a listed technology's image is moved through the game's own anchor setters and the
 # game's own layout puts it where the Tech Tree window draws it (editor/TechCardArtRules.cs), a pooled card given
 # another technology goes to that one's place or back where the game has it, a failure leaves the card as it was,
-# and the switch turns it off. Seven more runs, each in a process of its own: no list file, a list file that is cut
+# and the switch turns it off. A mirrored entry turns both images' texture scale over through the game's own setter
+# (UIAbstractImage.TextureScale) and a pooled card gets the game's scale back. Seven more runs, each in a process of its own: no list file, a list file that is cut
 # off, a list file another program holds, the switch off from the start, a card with two such images, a card with
 # none, and a card class the hook does not know. In each of those every image must stay where the game has it, said once where something is wrong and not
 # at all where nothing is.
@@ -27,7 +28,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." && ROOT="$(pwd)" || exit 2
 # the drill's checks per run: a run that stops early, or a part that goes missing, is not a PASS
-EXPECT_FULL=52
+EXPECT_FULL=64
 EXPECT_NOFILE=10
 EXPECT_BROKEN=10
 EXPECT_LOCKED=10

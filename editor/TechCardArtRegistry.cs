@@ -3,8 +3,9 @@
 //
 // A card of the game's tech screen shows its technology's image at the same place on every card, and a
 // TechnologyUIMapper has no field to say otherwise. This list holds, per technology, how far that image is moved:
-// X to the right and Y down, in the units of the game's UI (editor/TechCardArtRules.cs). A technology that is not in
-// the list has its image where the game has it; an offset of 0, 0 is not kept.
+// X to the right and Y down, in the units of the game's UI (editor/TechCardArtRules.cs), and whether it is shown
+// mirrored (left for right). A technology that is not in the list has its image where the game has it, unmirrored;
+// an entry of 0, 0 that is not mirrored is not kept.
 //
 // One file on the shared SingleSourceRegistry engine, like the Tech Requires All list: the git-tracked project file
 // is THE list, the deployed haf_tech_card_art.json is a build artifact. The editor writes with JsonUtility and both readers use
@@ -22,6 +23,7 @@ class TechCardArtEntry
 {
     public string technology = "";   // TechnologyDefinition name — RUNTIME
     public int x, y;                 // to the right, down; the game's UI units — RUNTIME
+    public bool mirror;              // the picture shown left for right — RUNTIME (absent in a list written before 2026-12-21: false)
 }
 
 [Serializable]
@@ -52,7 +54,7 @@ public static class TechCardArtRegistry
         return new TechCardArtFile
         {
             offsets = offsets.OrderBy(pair => pair.Key, StringComparer.Ordinal)
-                .Select(pair => new TechCardArtEntry { technology = pair.Key, x = pair.Value.X, y = pair.Value.Y })
+                .Select(pair => new TechCardArtEntry { technology = pair.Key, x = pair.Value.X, y = pair.Value.Y, mirror = pair.Value.Mirror })
                 .ToList()
         };
     }
@@ -66,7 +68,7 @@ public static class TechCardArtRegistry
 
     /// <summary>
     /// The form the file is written in: names trimmed, no blank name, each name once (the later entry stands), every
-    /// offset within the limit, none that moves nothing, sorted by name.
+    /// offset within the limit, none that moves and mirrors nothing, sorted by name.
     /// </summary>
     internal static List<TechCardArtEntry> Clean(IEnumerable<TechCardArtEntry> entries)
     {
@@ -76,8 +78,8 @@ public static class TechCardArtRegistry
             string name = (e?.technology ?? "").Trim();
             if (name.Length == 0) continue;
             int x = Rules.Clamp(e.x), y = Rules.Clamp(e.y);
-            if (x == 0 && y == 0) byName.Remove(name);
-            else byName[name] = new TechCardArtEntry { technology = name, x = x, y = y };
+            if (x == 0 && y == 0 && !e.mirror) byName.Remove(name);
+            else byName[name] = new TechCardArtEntry { technology = name, x = x, y = y, mirror = e.mirror };
         }
         var list = new List<TechCardArtEntry>(byName.Values);
         list.Sort((a, b) => string.CompareOrdinal(a.technology, b.technology));
@@ -88,12 +90,12 @@ public static class TechCardArtRegistry
     internal static Dictionary<string, Rules.Offset> Load()
     {
         var found = new Dictionary<string, Rules.Offset>(StringComparer.Ordinal);
-        foreach (var e in Store.Load().offsets) found[e.technology] = new Rules.Offset(e.x, e.y);
+        foreach (var e in Store.Load().offsets) found[e.technology] = new Rules.Offset(e.x, e.y, e.mirror);
         return found;
     }
 
     /// <summary>
-    /// Set the offsets of single technologies; 0, 0 takes a technology out of the list. An OPERATION on the list as it
+    /// Set the offsets (and mirrors) of single technologies; 0, 0 unmirrored takes a technology out of the list. An OPERATION on the list as it
     /// is at write time, so an entry changed elsewhere since (git, a hand edit) is kept.
     /// <paramref name="changed"/> = something was written.
     /// </summary>
@@ -105,11 +107,11 @@ public static class TechCardArtRegistry
         var before = Clean(file.offsets);
         var entries = new List<TechCardArtEntry>(before);
         foreach (var kv in offsets ?? new Dictionary<string, Rules.Offset>())
-            entries.Add(new TechCardArtEntry { technology = kv.Key, x = kv.Value.X, y = kv.Value.Y });   // Clean: the later entry stands, 0, 0 removes
+            entries.Add(new TechCardArtEntry { technology = kv.Key, x = kv.Value.X, y = kv.Value.Y, mirror = kv.Value.Mirror });   // Clean: the later entry stands, 0, 0 unmirrored removes
         var after = Clean(entries);
         bool same = after.Count == before.Count;
         for (int i = 0; same && i < after.Count; i++)
-            same = after[i].technology == before[i].technology && after[i].x == before[i].x && after[i].y == before[i].y;
+            same = after[i].technology == before[i].technology && after[i].x == before[i].x && after[i].y == before[i].y && after[i].mirror == before[i].mirror;
         if (same) return false;   // both are cleaned and sorted: the same entries = the same list
         file.offsets = after;
         return true;
