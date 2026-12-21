@@ -10,9 +10,10 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
-- **Review 8's P2s (2026-12-21).** Every drill is run by a gate now: `tools/check.sh` has a Unity mode
+- **Review 8's P2s (2026-12-21).** Every drill is named by a gate mode now: `tools/check.sh` has a Unity mode
   (`HAF_GATE=unity`, and the Bake Tests row "Do the Unity drills still pass?") that runs the 21 drills no gate ran,
-  one after another; the push's `drill wiring` step and CI fail a `tools/*drill*.sh` that no mode names. Its first
+  one after another; the push's `drill wiring` step and CI fail a `tools/*drill*.sh` that no mode names. Named is not
+  run: the Unity mode runs when someone starts it (the row is in the Everything preset), and it has no stamp. Its first
   run failed 5 of them, all unseen rot: two reflection calls one argument short since 12-18, a 261-character path under
   the gate's temp folder, and the `.max` drills stopped by model files that hold no readable mesh. The parity
   stamp is written only by the parity run that passed (`--write` needs its pass record; four shortcuts are refused

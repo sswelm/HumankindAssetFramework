@@ -126,7 +126,7 @@ gate_unlock() {  # only the holder removes the lock: a waiter that gave up must 
 }
 parity_blender() {  # the Blender the parity drills found (blender_oracle.sh's rule), for the stamp; "none" on a replay
   [ "${HAF_ORACLE:-live}" != replay ] || { echo "none (replay)"; return 0; }
-  ( BLENDER="${BLENDER:-}"; . "$ROOT/tools/blender_oracle.sh" >/dev/null 2>&1 && oracle_find_blender; echo "${BLENDER:-unknown}" | tr ' ' '_' )
+  ( BLENDER="${BLENDER:-}"; . "$ROOT/tools/blender_oracle.sh" >/dev/null 2>&1 && oracle_find_blender; echo "${BLENDER:-unknown}" )
 }
 verdict() {  # the one summary line, and the status the hook returns
   local n=${#skipped[@]} list=""

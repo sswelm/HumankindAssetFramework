@@ -155,7 +155,9 @@ note() { :; }; run_lane_go() { :; }; run_bg_wait() { :; }; verdict() { :; }
 run() { echo "STEP $*"; case "$1" in "plugin unit tests"*) echo "CULTURE_VARS=[$(compgen -e | grep -ix HAF_TEST_CULTURE | tr '\\n' ' ')]";; esac; }
 run_bg() { run "$@"; }; run_lane() { echo "LANE $1"; run "$@"; }
 '''
-        for mode in ("push", "parity", "all"):
+        unity_labels = ("Animation Lab previews (Unity)", ".max reader on every .max", "Vehicle Generate in Unity",
+                        "Yield Icons window (Unity)", "parity row verdicts and cancellation")
+        for mode in ("push", "parity", "unity", "all"):
             self.env["HAF_GATE"] = mode
             self.env["HAF_ORACLE"] = "live"
             # as PowerShell hands it over (lower case) in one mode, as bash writes it in the others
@@ -165,14 +167,24 @@ run_bg() { run "$@"; }; run_lane() { echo "LANE $1"; run "$@"; }
             result = self.run_shell(self.helpers() + stubs + steps)
             self.assertEqual(result.returncode, 0, result.stderr)
             for label in ("plugin build", "plugin unit tests", "native kernels drill", "TechRequireAll game drill", "yield cluster game drill", "tech link game drill", "exit status"):
-                self.assertEqual("STEP " + label in result.stdout, mode != "parity", result.stdout)
+                self.assertEqual("STEP " + label in result.stdout, mode in ("push", "all"), result.stdout)
+            # the Unity mode (review 8): its own steps only, every one on the lane (one Unity editor at a time), and in no
+            # other mode - "all" is push and parity, not the hour of Unity drills
+            for label in unity_labels:
+                self.assertEqual("STEP " + label in result.stdout, mode == "unity", result.stdout)
+            if mode == "unity":
+                step_lines = [line for line in result.stdout.splitlines() if line.startswith("STEP ")]
+                self.assertEqual(len(step_lines), 21, result.stdout)
+                for line in step_lines:
+                    self.assertIn("LANE " + line[5:].split(" (")[0], result.stdout)
+                self.assertRegex(result.stdout, r"STEP parity row verdicts[^\n]*parity_row_unity_drill\.sh --self-test\n")
             for label in ("blender exit drill", "GLB reader drill", "GLB writer drill", "vehicle probe drill",
                           "mesh layout drill", "prep drill", "deploy drill", "Workshop compaction drill",
                           "rig_anim drill", "vehicle_rig drill", "blender oracle tests"):
-                self.assertEqual("STEP " + label in result.stdout, mode != "push", result.stdout)
+                self.assertEqual("STEP " + label in result.stdout, mode in ("parity", "all"), result.stdout)
             # The unit tests run under the suite's own culture, whatever the pushing shell exports and however it
             # spells the name: by the time the step is registered the variable is gone.
-            if mode != "parity":
+            if mode in ("push", "all"):
                 self.assertIn("CULTURE_VARS=[]", result.stdout)
                 tests = [line for line in result.stdout.splitlines() if line.startswith("STEP plugin unit tests")]
                 self.assertEqual(len(tests), 1, result.stdout)
@@ -181,7 +193,7 @@ run_bg() { run "$@"; }; run_lane() { echo "LANE $1"; run "$@"; }
             # The game drills build the plugin themselves, so they are queued LAST on the lane, one after the other:
             # started beside the drills, the first built the project at the same moment as the buffer hook drill (the
             # review of PR #312), and two of them at once would do the same to each other.
-            if mode != "parity":
+            if mode in ("push", "all"):
                 tail = [line for line in result.stdout.splitlines() if line.startswith("STEP ")][-4:]
                 self.assertTrue(tail[0].startswith("STEP TechRequireAll game drill"), tail[0])
                 self.assertRegex(tail[0], r"\) bash \S+/tools/tech_requires_all_game_drill\.sh$")   # the label, then exactly this command
@@ -429,6 +441,17 @@ verdict; exit $?
     def test_the_push_mode_never_writes_the_stamp_and_a_skip_does_not_either(self):
         self.stamp_writer('echo "must not be called"; exit 1\n')
         self.env["HAF_GATE"] = "push"
+        result = self.run_shell(self.helpers() + '''
+run_bg good bash -c 'echo good-output'
+run_bg_wait
+verdict; exit $?
+''')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("CHECK: PASS", result.stdout)
+        self.assertFalse((self.path / "tools/calls").exists())
+        # the Unity mode's PASS earns no parity stamp either (review of PR #399: the stamp condition `!= push`, put back,
+        # passed every test while it turned each real Unity-mode PASS into "the parity stamp could not be written")
+        self.env["HAF_GATE"] = "unity"
         result = self.run_shell(self.helpers() + '''
 run_bg good bash -c 'echo good-output'
 run_bg_wait

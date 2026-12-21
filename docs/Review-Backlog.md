@@ -915,8 +915,9 @@ Planted = a one-line defect put in on purpose, the suite and the gates run again
   the settle is a hook the test fills (no thread racing a sleep), git gets 15 s, the stall test captures names of its own.
 - ~~**`check-parity-stamp.sh --write` by hand turns a STALE stamp into a PASS with no drill run**, and claims
   `oracle live`.~~ **FIXED** with this section: the write needs the parity run's own pass record.
-- ~~**21 drills wired to no gate** (20 Unity drills and `max_drill.sh`).~~ **FIXED** with this section: the gate's Unity
-  mode (`HAF_GATE=unity`) runs them, a Bake Tests row runs that mode, and a push step fails a drill no gate names.
+- ~~**21 drills wired to no gate** (20 Unity drills and `max_drill.sh`).~~ **NAMED by a gate with this section** (#399):
+  the gate's Unity mode (`HAF_GATE=unity`) runs them, a Bake Tests row runs that mode (in the Everything preset), and a
+  push step fails a drill no mode names. Still open: see "The Unity mode runs only when started", below.
   Its first run failed 5 of 21, every one rot that nobody had seen: two drills (Animation Lab, rig import) called
   `BuildMultiAtlasAndRemap` by reflection with five arguments since #389 added `shaded` on 12-18; Vehicle Generate's
   C# output path reached 261 characters under the gate's temp folder (MAX_PATH); and both `.max` drills failed on the
@@ -940,6 +941,13 @@ Planted = a one-line defect put in on purpose, the suite and the gates run again
   after the header"): both `DDG125*.max` under `D:/3DModels` end mid-sector; the Python reader reads them (no mesh: it
   finds no part). Today the outcome is the same (nothing to convert) and the drill prints the C# reason; a short last
   sector holding a mesh would be refused for the container, not the mesh.
+- **The Unity mode runs only when started** (the review of PR #399): nothing schedules `HAF_GATE=unity`, and unlike the
+  parity mode it has no stamp, so a push never hears that a file the 21 drills test changed since they last passed - the
+  rot #399 found (two reflection calls one argument short for three days) can come back the same way until someone runs
+  the Bake Tests' Everything preset or the mode by hand. `vehiclerig_unity_generate_drill.sh`'s path fix has 11 characters
+  of room (`haf-vgen.`: 249 of 260 for today's longest recipe name), and nothing prints the length.
+- **A `HAF_ORACLE=replay` parity run writes a stamp the push takes as current**: the stamp's `oracle` field is recorded
+  (truthfully since #399) and read by nothing.
 - **The GLB writer drill threw once under the parity mode's load** (2026-12-21): `salegs_revenge_split_fused_Spin.glb`
   (22 MB, unchanged since 11-28) "Object reference not set to an instance of an object", 184 of 185 written, while the
   parity mode ran its drills at once; alone the same drill wrote all 185 back equal ten minutes later. The throw's

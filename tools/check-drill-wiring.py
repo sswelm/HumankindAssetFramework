@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
-"""check-drill-wiring.py - every drill is run by a gate (2026-12-21, review 8).
+"""check-drill-wiring.py - every drill is named by a gate mode (2026-12-21, review 8).
 
 Review 8 counted 45 drill scripts under tools/ and found 21 of them named by no step of tools/check.sh and by no CI job:
 twenty Unity drills and the .max reader drill, five of the eight drills that month's features added among them. A
 drill nobody runs holds nothing - planted defects that only those drills would have failed passed every gate. Since
 then tools/check.sh has a Unity mode (HAF_GATE=unity) that runs them, and this push step keeps it that way: a tracked
-tools/*drill*.sh (top level) must be named, as tools/<name>, on a line of tools/check.sh or of a workflow under
-.github/workflows/ that is not a comment. A name in a comment does not count: that is how a step is switched off.
+tools/*drill*.sh (top level) must be named, as tools/<name>, in the code of tools/check.sh or of a workflow under
+.github/workflows/. A name in a comment, whole-line or trailing, does not count: that is how a step is switched off.
+
+What it does not see, said: NAMED is not RUN. The Unity mode runs when someone starts it (the Bake Tests row - in the
+Everything preset - or `HAF_GATE=unity bash tools/check.sh`); nothing schedules it and, unlike the parity mode, it has
+no stamp that tells a push which of its drills' files changed since it last passed (the review of PR #399).
 
     python tools/check-drill-wiring.py               the push's step: 0 every drill wired, 1 a drill no gate runs
     python tools/check-drill-wiring.py --self-test   the rule on planted inputs: an unnamed drill, a drill named only
@@ -22,14 +26,33 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 DRILL = re.compile(r"^tools/[^/]*drill[^/]*\.sh$")
 
 
+def strip_comment(line, comment):
+    """The line without its comment: a `#` at the start or after whitespace, outside quotes, ends the code (shell and
+    YAML alike). A trailing comment is how a step's command is switched off too (the review of PR #399)."""
+    quote = None
+    escaped = False
+    for i, ch in enumerate(line):
+        if escaped:
+            escaped = False
+        elif ch == "\\" and quote != "'":
+            escaped = True
+        elif quote:
+            if ch == quote:
+                quote = None
+        elif ch in "'\"":
+            quote = ch
+        elif ch == comment and (i == 0 or line[i - 1] in " \t"):
+            return line[:i]
+    return line
+
+
 def uncommented(text, comment):
-    """The lines of a file that are not whole-line comments."""
+    """The code of a file's lines, comments cut off."""
     out = []
     for line in text.replace("\r", "").split("\n"):
-        stripped = line.lstrip()
-        if not stripped or stripped.startswith(comment):
-            continue
-        out.append(line)
+        code = strip_comment(line, comment)
+        if code.strip():
+            out.append(code)
     return out
 
 
@@ -60,17 +83,21 @@ def self_test():
         "push_step run_bg \"a\" bash \"$ROOT/tools/named_drill.sh\"\n"
         "# unity_step run_lane \"switched off\" bash \"$ROOT/tools/commented_drill.sh\"\n"
         "unity_step run_lane \"b\" bash \"$ROOT/tools/unity_named_drill.sh\" --self-test\n"
+        "unity_step run_lane \"c\" true  # bash \"$ROOT/tools/trailing_drill.sh\"\n"
+        "unity_step run_lane \"d #1\" bash \"$ROOT/tools/hash_label_drill.sh\"\n"
     )
     ci = "      - run: bash tools/ci_drill.sh\n      # - run: bash tools/ci_commented_drill.sh\n"
     drills = ["tools/named_drill.sh", "tools/commented_drill.sh", "tools/unity_named_drill.sh", "tools/ci_drill.sh",
-              "tools/ci_commented_drill.sh", "tools/forgotten_drill.sh", "tools/named_drill2.sh"]
+              "tools/ci_commented_drill.sh", "tools/forgotten_drill.sh", "tools/named_drill2.sh", "tools/trailing_drill.sh",
+              "tools/hash_label_drill.sh"]
     gate += "push_step run_lane \"c\" bash \"$ROOT/tools/named_drill2.sh.off\"\n"   # not tools/named_drill2.sh
     got = unwired(drills, gate, [ci])
-    want = ["tools/commented_drill.sh", "tools/ci_commented_drill.sh", "tools/forgotten_drill.sh", "tools/named_drill2.sh"]
+    want = ["tools/commented_drill.sh", "tools/ci_commented_drill.sh", "tools/forgotten_drill.sh", "tools/named_drill2.sh",
+            "tools/trailing_drill.sh"]
     if got != want:
         print("FAIL — self-test: wanted %s, got %s" % (want, got))
         return 1
-    print("PASS — drill wiring self-test: a step and a CI line wire a drill; a comment, a longer name and no mention do not")
+    print("PASS — drill wiring self-test: a step and a CI line wire a drill (a # inside quotes too); a whole-line or trailing comment, a longer name and no mention do not")
     return 0
 
 
@@ -98,7 +125,7 @@ def main():
         print("Add each as a step: push_step (fast, no Unity window), parity_step (Blender) or unity_step (Unity, run by "
               "HAF_GATE=unity and the Bake Tests row \"Do the Unity drills still pass?\"), or delete a drill that holds nothing.")
         return 1
-    print("PASS — every one of the %d drills under tools/ is run by a gate mode or by CI" % len(drills))
+    print("PASS — every one of the %d drills under tools/ is named by a gate mode or a CI job" % len(drills))
     return 0
 
 

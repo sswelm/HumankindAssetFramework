@@ -144,6 +144,21 @@ public class CheckedReplaceTests : IDisposable
     }
 
     [Fact]
+    public void The_public_apply_waits_its_settle_before_a_missing_file_counts_as_absent()
+    {
+        // the overload PropBaker and the registry call: its settle is a real wait of settleMs (the test above fills the
+        // internal one's settle itself; the review of PR #399 replaced this one's with nothing and 19 tests stayed green).
+        // A lower bound only: a sleep never ends early, however loaded the machine
+        string seen = "<not called>";
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var outcome = CheckedReplace.Apply(P, text => { seen = text; return null; }, 1, out _, settleMs: 300);
+        watch.Stop();
+        Assert.Null(seen);
+        Assert.Equal(CheckedReplace.Outcome.Unchanged, outcome);
+        Assert.True(watch.ElapsedMilliseconds >= 250, "the settle took " + watch.ElapsedMilliseconds + " ms, not the 300 asked");
+    }
+
+    [Fact]
     public void A_file_that_keeps_changing_is_left_to_the_other_writer_after_the_attempts()
     {
         File.WriteAllText(P, "a");
