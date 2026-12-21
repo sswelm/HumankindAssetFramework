@@ -110,6 +110,18 @@ public static class TechTreeData
                (p == root || p.StartsWith(root + "/", StringComparison.Ordinal));
     }
 
+    internal static bool IsDatabasePath(string path) =>
+        !string.IsNullOrEmpty(path) && (path == DatabasesRoot || path.StartsWith(DatabasesRoot + "/", StringComparison.Ordinal))
+        && !path.Contains("\\") && !path.Split('/').Any(part => part == "." || part == "..");
+
+    internal static bool CanSaveEffects(UnityEngine.Object def)
+    {
+        string path = AssetDatabase.GetAssetPath(def);
+        if (!IsDatabasePath(path) || !AssetDatabase.IsOpenForEdit(path)) return false;
+        var file = new System.IO.FileInfo(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(Application.dataPath), path));
+        return file.Exists && !file.IsReadOnly;
+    }
+
     public static List<Node> Build() => Build(DefaultModPath);
 
     public static List<Node> Build(string modPath)
@@ -149,6 +161,7 @@ public static class TechTreeData
         // what each technology unlocks: the project's UI mappers and constructibles by name, found in one more pass
         var unlockIndex = TechTreeUnlocks.BuildIndex(refRoot);
         Func<string, string> localize = text => !string.IsNullOrEmpty(text) && loc.TryGetValue(text, out var shown) ? shown : text;
+        UnlockIndex = unlockIndex; UnlockLocalize = localize;
 
         var nodes = new List<Node>();
         foreach (var name in names)
@@ -200,6 +213,13 @@ public static class TechTreeData
         }
         return nodes;
     }
+
+    /// <summary>
+    /// The project's UI mappers and constructibles as the last Build found them, and its translation: what the Tech
+    /// Tree window reads a card's unlocks again with when a staged move changes the card's effects.
+    /// </summary>
+    internal static TechTreeUnlocks.Index UnlockIndex;
+    internal static Func<string, string> UnlockLocalize;
 
     // ── The card's artwork ────────────────────────────────────────────────────
     public const string CardImageKey = "TechnologyScreenItemBackground";   // DataUtils.ImageSize.TechnologyScreenItemBackground
@@ -786,6 +806,69 @@ public static class TechTreeData
     /// <summary>The technology's era as its definition holds it; "" when it has none.</summary>
     internal static string ReadEra(UnityEngine.Object def) =>
         def == null ? "" : ResolveReferenceName(def.GetType().GetField("EraReference", ALL)?.GetValue(def));
+
+    /// <summary>
+    /// Saves the effect arrays together. Odin writes the assigned arrays during OnBeforeSerialize.
+    /// Restore the previous arrays if Unity leaves any of the definitions unsaved.
+    /// </summary>
+    internal static bool SaveEffects(Dictionary<UnityEngine.Object, List<object>> effectsByDefinition)
+    {
+        var writes = new List<(UnityEngine.Object Definition, FieldInfo Field, object Previous, Array Next)>();
+        foreach (var pair in effectsByDefinition)
+        {
+            var array = EffectsArray(pair.Key, pair.Value, out var field);
+            if (array == null || field.IsInitOnly)
+            {
+                Debug.LogWarning($"[TechTree] {pair.Key.name} cannot store the planned effects.");
+                return false;
+            }
+            writes.Add((pair.Key, field, field.GetValue(pair.Key), array));
+        }
+        try
+        {
+            foreach (var write in writes)
+            {
+                write.Field.SetValue(write.Definition, write.Next);
+                EditorUtility.SetDirty(write.Definition);
+            }
+            AssetDatabase.SaveAssets();
+            if (writes.All(write => write.Definition != null && !EditorUtility.IsDirty(write.Definition))) return true;
+        }
+        catch (Exception e) { Debug.LogWarning("[TechTree] Saving unlock effects failed: " + e.Message); }
+
+        foreach (var write in writes)
+        {
+            if (write.Definition == null) continue;
+            write.Field.SetValue(write.Definition, write.Previous);
+            EditorUtility.SetDirty(write.Definition);
+        }
+        Debug.LogWarning("[TechTree] Unity did not save every definition. The previous effect lists were restored in memory and will be saved with the other asset changes.");
+        return false;
+    }
+
+    static Array EffectsArray(UnityEngine.Object def, IList<object> effects, out FieldInfo field)
+    {
+        field = def == null ? null : FieldOf(def.GetType(), "SimulationEventEffects");
+        var element = field != null && field.FieldType.IsArray ? field.FieldType.GetElementType() : null;
+        if (element == null || effects == null) return null;
+        var array = Array.CreateInstance(element, effects.Count);
+        for (int i = 0; i < effects.Count; i++)
+        {
+            if (effects[i] != null && !element.IsInstanceOfType(effects[i])) return null;
+            array.SetValue(effects[i], i);
+        }
+        return array;
+    }
+
+    static FieldInfo FieldOf(Type type, string name)
+    {
+        for (var t = type; t != null; t = t.BaseType)
+        {
+            var f = t.GetField(name, ALL | BindingFlags.DeclaredOnly);
+            if (f != null) return f;
+        }
+        return null;
+    }
 
     public static bool WritePrereqs(UnityEngine.Object def, string[] names)
     {

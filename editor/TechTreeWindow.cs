@@ -65,6 +65,15 @@ using ArtRules = HumankindAssetFramework.TechCardArtRules;
 ///    dragged with Shift held, staged like a position, and saved into HAF's card image list
 ///    (TechCardArtRegistry), which the plugin applies to the game's card (Patches/TechCardArtPatch.cs). One rule
 ///    for both: editor/TechCardArtRules.cs.
+///  - What a technology unlocks can be MOVED to another technology (asked for by the user, 2026-12-20: "drag and drop
+///    any visible item inside a tech from one tech to another"). With Edit ON an icon of a card's unlock row, or a row
+///    of the side strip's Unlocks list, is dragged onto another card (Esc cancels). The move is the game's own unit:
+///    ONE effect of TechnologyDefinition.SimulationEventEffects, which leaves the one definition and is added to the
+///    other, so the entries one effect makes (several resources, the constructibles other cultures get instead) move
+///    together. Staged as "effect i of A goes to B" with the effect's text (TechTreeUnlocks.EffectKey), kept across a
+///    script reload and checked again on every reload and on Save; the side strip lists a card's staged moves with a
+///    button that takes each back. Save writes both definitions (a reference-only one is copied first, as for any
+///    edit); the game keeps that list through Odin, see TechTreeData.SaveEffects.
 /// </summary>
 public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
 {
@@ -118,6 +127,30 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
     [SerializeField] int _lastShiftBy;
     [SerializeField] string _lastShiftAnchor;
     void ClearLastShift() { _lastShift.Clear(); _lastShiftBy = 0; _lastShiftAnchor = null; }
+
+    // Staged moves of what a technology unlocks: the effect at `index` of `from`'s SAVED effects goes to `to`. An effect
+    // is named by where it is on disk, so a move of an effect that was moved before only changes `to` (and a move back
+    // to where it is saved is no move). `key` is the effect as text when it was staged (TechTreeUnlocks.EffectKey): a
+    // definition that changed meanwhile has another effect there, and that move is dropped, not applied to it.
+    // `title` is what the effect shows (for the side strip). `group` names the move a person made: the shown effect's
+    // place ("from#index"); its hidden twin, which moves with it (TechTreeUnlocks.IsHiddenTwin), has the same group.
+    // Kept across a script reload, with the other staged edits.
+    [Serializable] internal struct UnlockMove { public string from, to, key, title, group; public int index; }
+    [SerializeField] List<UnlockMove> _unlockMoves = new List<UnlockMove>();
+    internal IReadOnlyList<UnlockMove> UnlockMoves => _unlockMoves;
+    // one effect of a technology's list as staged moves make it: where it is saved, and the game's object
+    internal struct EffectAt { public string Origin; public int Index; public object Effect; }
+    // per technology a staged move touches: its effects and its unlocks as the moves make them (dropped on any change)
+    readonly Dictionary<string, List<EffectAt>> _effEffects = new Dictionary<string, List<EffectAt>>(StringComparer.Ordinal);
+    readonly Dictionary<string, List<TechTreeUnlocks.Unlock>> _effUnlocks = new Dictionary<string, List<TechTreeUnlocks.Unlock>>(StringComparer.Ordinal);
+    string _unlockNote = "";   // what the last drop did, in the side strip
+    // an unlock being dragged (not kept across a script reload: the button is up by then)
+    TechTreeData.Node _unlockFrom;
+    TechTreeUnlocks.Unlock _unlockDragged;
+    Vector2 _unlockDragStart;          // where it began, in SCREEN points (it can begin in the side strip's own coordinates)
+    bool _unlockMoved, _unlockMouseKnown;
+    Vector2 _unlockMouse;              // the mouse in the window's coordinates, from the first drag event on
+    TechTreeData.Node _unlockTarget;   // the card under the mouse while dragging
 
     void ISerializationCallbackReceiver.OnBeforeSerialize()
     {
@@ -273,6 +306,8 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         new GUIContent("Switched off", "Visibility = Never. The game does not create this technology for any empire: it is not on the tech screen and, by the game's own rules, cannot be researched, traded or granted. Scenarios use this to disable a technology. Save writes it to the technology's definition."),
     };
     static readonly Color HIDDEN_MARK = new Color(0.75f, 0.78f, 0.9f);   // the "OFF" / "HIDDEN" on a card
+    static readonly Color DROP = new Color(0.35f, 0.95f, 0.45f);        // the card a dragged unlock goes to
+    static readonly Color DROP_SAME = new Color(0.6f, 0.6f, 0.6f);      // ... the card it comes from: no move
     // The frames of the icons in a card's unlock row, one colour per kind (the game uses differently shaped frames;
     // the colours are this window's own).
     static readonly Color UNLOCK_UNIT = new Color(0.13f, 0.24f, 0.42f);
@@ -336,9 +371,10 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         if (session == "") { session = Guid.NewGuid().ToString("N"); SessionState.SetString(SessionKey, session); }
         if (!string.IsNullOrEmpty(_stagedSession) && _stagedSession != session)
         {
-            if (_pending.Count > 0)
-                Debug.LogWarning($"[TechTree] {_pending.Count} staged edit(s) from an earlier editor session were dropped (staged edits are kept across script reloads, not across a restart).");
+            if (_pending.Count > 0 || _unlockMoves.Count > 0)
+                Debug.LogWarning($"[TechTree] {_pending.Count + _unlockMoves.Count} staged edit(s) from an earlier editor session were dropped (staged edits are kept across script reloads, not across a restart).");
             _pending.Clear();
+            _unlockMoves.Clear();
             ClearLastShift();
             _shiftNote = "";
         }
@@ -363,6 +399,8 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         Undo.undoRedoPerformed -= OnUndoRedo;
     }
 
+    void OnLostFocus() { if (_unlockDragged != null) { EndUnlockDrag(); Repaint(); } }
+
     void OnUndoRedo()
     {
         // Undo is not this window's: a Save here is not registered with it (see CommitChanges) and staged edits never
@@ -378,7 +416,8 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
                 if (before.TryGetValue(n.Name, out var was)
                     && (was.BaseX != n.BaseX || was.BaseY != n.BaseY || was.BaseVisibility != n.BaseVisibility || (was.Era ?? "") != (n.Era ?? "")
                         || (was.TitleKey ?? "") != (n.TitleKey ?? "") || (was.BaseDescription ?? "") != (n.BaseDescription ?? "") || (was.ArtGuid ?? "") != (n.ArtGuid ?? "")
-                        || !(was.BasePrereqs ?? new string[0]).SequenceEqual(n.BasePrereqs ?? new string[0])))
+                        || !(was.BasePrereqs ?? new string[0]).SequenceEqual(n.BasePrereqs ?? new string[0])
+                        || UnlockText(was) != UnlockText(n)))
                 { changed++; if (example == null) example = n.Label ?? n.Name; }
         if (changed > 0)
         {
@@ -389,8 +428,10 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         Repaint();
     }
 
+    static string UnlockText(TechTreeData.Node n) => n.Unlocks == null ? "" : string.Join("|", n.Unlocks.Select(u => u.EffectIndex + ":" + u.ReadEffectKey));
+
     internal static string UndoNote(int changed, string example) =>
-        $"Undo / Redo changed {changed} technolog{(changed == 1 ? "y" : "ies")} in memory ({example}{(changed > 1 ? ", ..." : "")}): position, era, title, description, image, prerequisites or visibility " +
+        $"Undo / Redo changed {changed} technolog{(changed == 1 ? "y" : "ies")} in memory ({example}{(changed > 1 ? ", ..." : "")}): position, era, title, description, image, prerequisites, visibility or unlocks " +
         "are now different from the file on disk, and the next save of the project writes them as they are shown here. Redo (or Undo) once more takes this back.";
 
     // Seam for the drill (tools/tech_requires_all_unity_drill.sh): its temporary project holds no technology assets.
@@ -420,6 +461,9 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         _selected = keep != null && _byName.TryGetValue(keep, out var again) ? again : null;
         _selectedName = keep;   // also while the technology is missing: it is selected again when it is back
         if (rules) { LoadRules(); LoadArtOffsets(); }
+        CheckUnlockMoves();
+        _unlockDraws.Clear();                          // their cards are the tree from before: until the next repaint, no icon
+        if (_unlockDragged != null) EndUnlockDrag();   // the dragged entry belongs to the tree from before
         if (!keepView) _framed = false;   // re-frame only on first load / explicit Frame All
         Repaint();
     }
@@ -544,8 +588,8 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
     bool EffRequireAll(TechTreeData.Node n) =>
         _pending.TryGetValue(n.Name, out var p) && p.RequireAll.HasValue ? p.RequireAll.Value : _requireAll.Contains(n.Name);
 
-    bool IsEdited(TechTreeData.Node n) => _pending.ContainsKey(n.Name);
-    bool Dirty => _pending.Count > 0;
+    bool IsEdited(TechTreeData.Node n) => _pending.ContainsKey(n.Name) || MovesTouch(n.Name);
+    bool Dirty => _pending.Count > 0 || _unlockMoves.Count > 0;
 
     Pending Stage(TechTreeData.Node n)
     {
@@ -596,6 +640,10 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
     void OnGUI()
     {
         if (Event.current.type == EventType.MouseMove) Repaint();
+        if (_atNextLayout != null && Event.current.type == EventType.Layout) { var act = _atNextLayout; _atNextLayout = null; act(); }
+        _windowScreen = GUIUtility.GUIToScreenPoint(Vector2.zero);
+        // the unlock drag's control: asked for in every event, so the id is the drag's own and no other control gets it
+        _unlockControl = GUIUtility.GetControlID(UnlockDragHint, FocusType.Passive);
         if (_dropFocus && Event.current.type == EventType.Layout)
         { _dropFocus = false; GUIUtility.keyboardControl = 0; EditorGUIUtility.editingTextField = false; }
         // The Tech Requires All window (or this one) saved the list since this window read it: show the list as it is now.
@@ -612,7 +660,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         EditorGUILayout.BeginHorizontal(EditorStyles.toolbar);
         GUI.backgroundColor = _editMode ? EDIT_DOT : Color.white;
         bool edit = GUILayout.Toggle(_editMode, new GUIContent(_editMode ? "● Edit: ON" : "Edit: OFF",
-            "ON: drag a card or type its X / Y, hold Shift and drag to move its image, switch it off in the game, switch OR / AND, add or remove prerequisites. Nothing is written until Save. OFF: look only."),
+            "ON: drag a card or type its X / Y, hold Shift and drag to move its image, drag an unlock icon onto another card to move it there, switch it off in the game, switch OR / AND, add or remove prerequisites. Nothing is written until Save. OFF: look only."),
             EditorStyles.toolbarButton, GUILayout.Width(80));
         GUI.backgroundColor = Color.white;
         if (edit != _editMode) { _editMode = edit; EditorPrefs.SetBool(EditModeKey, edit); }
@@ -625,7 +673,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
 
         // Staged edits of a technology that is not in the tree right now cannot be saved: they are counted apart,
         // and Save is for the ones that can.
-        int live = _byName == null ? 0 : _pending.Keys.Count(k => _byName.ContainsKey(k)), missing = _pending.Count - live;
+        int live = _byName == null ? 0 : StagedNames().Count(k => _byName.ContainsKey(k)), missing = _byName == null ? 0 : StagedNames().Count(k => !_byName.ContainsKey(k));
         using (new EditorGUI.DisabledScope(live == 0))
         {
             GUI.backgroundColor = live > 0 ? EDIT_DOT : Color.white;
@@ -681,6 +729,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         HandleInput(canvas);
         DrawCanvas(canvas);
         DrawSide(side);
+        DrawUnlockGhost(canvas);
     }
 
     /// <summary>The actual link toggle and Apply bounds on repaint, for the window drill.</summary>
@@ -720,6 +769,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
     void HandleInput(Rect canvas)
     {
         var e = Event.current;
+        if (_unlockDragged != null && HandleUnlockDrag(e, canvas)) return;
         // End an active drag on ANY MouseUp, even outside the canvas — the early-return below used to skip the
         // MouseUp when the button was released over the side panel / outside the window, leaving a stale _dragNode:
         // the next drag then teleported that node by the old delta and silently staged a position edit (review
@@ -742,6 +792,16 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         { _pan += e.delta; e.Use(); Repaint(); }
         else if (e.type == EventType.MouseUp && _panning)
         { _panning = false; e.Use(); }
+        else if (e.type == EventType.MouseDown && e.button == 0 && _editMode && !e.shift && UnlockAt(e.mousePosition, out var from, out var unlock))
+        {
+            // an icon of a card's unlock row: the card is selected, and a drag moves the icon, not the card
+            _selected = from;
+            GUIUtility.keyboardControl = 0;
+            EditorGUIUtility.PingObject(from.Asset);
+            Selection.activeObject = from.Asset;
+            StartUnlockDrag(from, unlock);
+            e.Use(); Repaint();
+        }
         else if (e.type == EventType.MouseDown && e.button == 0)
         {
             var hit = _editMode && e.shift ? ArtNodeAt(e.mousePosition) ?? NodeAt(e.mousePosition) : NodeAt(e.mousePosition);
@@ -813,6 +873,33 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         return null;
     }
 
+    /// <summary>
+    /// An icon of a card's unlock row under the point, as the last repaint drew it: on the top card there, artwork or
+    /// not (an icon is a small target and its card's own; an artwork's transparent part often lies over it). Not the
+    /// "+N" box, and not an entry without an effect behind it.
+    /// </summary>
+    internal bool UnlockAt(Vector2 screen, out TechTreeData.Node card, out TechTreeUnlocks.Unlock unlock)
+    {
+        card = null; unlock = null;
+        for (int i = _nodes.Count - 1; i >= 0 && card == null; i--)
+            if (NodeRect(_nodes[i]).Contains(screen)) card = _nodes[i];
+        if (card == null) return false;
+        Vector2 local = screen - _artOrigin;
+        for (int i = _unlockDraws.Count - 1; i >= 0; i--)
+        {
+            var d = _unlockDraws[i];
+            if (d.Node != card || !d.Rect.Contains(local)) continue;
+            if (d.Unlock == null || d.Unlock.EffectIndex < 0) break;
+            unlock = d.Unlock;
+            return true;
+        }
+        card = null;
+        return false;
+    }
+
+    /// <summary>The card a dragged unlock would go to at this point: an artwork counts as its card's.</summary>
+    internal TechTreeData.Node DropTargetAt(Vector2 screen) => ArtNodeAt(screen) ?? NodeAt(screen);
+
     // ── Canvas ────────────────────────────────────────────────────────────────
     void DrawCanvas(Rect canvas)
     {
@@ -879,6 +966,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         // of its own card, over its title, the title's line and its unlock row; a card that comes later in the game's
         // list of technologies is drawn over an earlier card's artwork, which this window does not copy.
         _artDraws.Clear();
+        _unlockDraws.Clear();
         CardTitlesDrawn.Clear();
         foreach (var n in _nodes)
         {
@@ -949,18 +1037,25 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
             if (_zoom >= NAME_MIN_ZOOM && info.x + used < r.xMax - pad - 20f * _zoom)
                 GUI.Label(new Rect(info.x + used, info.y, r.xMax - pad - info.x - used, info.height), ShortName(n.Name), nameStyle);
 
-            // what the technology unlocks, where the game's card shows it: a row of icons along the bottom
-            if (n.Unlocks.Count > 0 && r.Overlaps(local))
+            // what the technology unlocks, where the game's card shows it: a row of icons along the bottom (as the
+            // staged moves make it)
+            var unlocks = EffUnlocks(n);
+            if (unlocks.Count > 0 && r.Overlaps(local))
             {
-                foreach (var box in PlanUnlockRow(r, n.Unlocks))
+                foreach (var box in PlanUnlockRow(r, unlocks))
                 {
-                    Color frame = box.Unlock == null ? UNLOCK_OTHER : UnlockFrame(box.Unlock.Kind); frame.a *= fade;
+                    _unlockDraws.Add(new UnlockDraw { Rect = box.Rect, Node = n, Unlock = box.Unlock });
+                    if (_editMode && box.Unlock != null && box.Unlock.EffectIndex >= 0) EditorGUIUtility.AddCursorRect(box.Rect, MouseCursor.Pan);
+                    // the entries of the effect being dragged: faint where they are now
+                    bool dragged = _unlockDragged != null && _unlockMoved && n == _unlockFrom && box.Unlock != null && box.Unlock.EffectIndex == _unlockDragged.EffectIndex;
+                    float boxFade = dragged ? 0.3f : 1f;
+                    Color frame = box.Unlock == null ? UNLOCK_OTHER : UnlockFrame(box.Unlock.Kind); frame.a *= fade * boxFade;
                     // an entry only another culture gets: an amber edge, and its picture faint
-                    Color boxEdge = box.Cultural ? new Color(AND_MARK.r, AND_MARK.g, AND_MARK.b, 0.9f * fade) : new Color(1f, 1f, 1f, 0.3f * fade);
+                    Color boxEdge = box.Cultural ? new Color(AND_MARK.r, AND_MARK.g, AND_MARK.b, 0.9f * fade * boxFade) : new Color(1f, 1f, 1f, 0.3f * fade * boxFade);
                     GUI.color = Color.white;
                     GUI.DrawTexture(box.Rect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0, frame, 0, 3f * _zoom);
                     GUI.DrawTexture(box.Rect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0, boxEdge, 1f, 3f * _zoom);
-                    GUI.color = new Color(1f, 1f, 1f, fade * (box.Cultural ? 0.55f : 1f));
+                    GUI.color = new Color(1f, 1f, 1f, fade * boxFade * (box.Cultural ? 0.55f : 1f));
                     float inset = 2f * _zoom;
                     var inner = new Rect(box.Rect.x + inset, box.Rect.y + inset, box.Rect.width - 2 * inset, box.Rect.height - 2 * inset);
                     if (box.Unlock == null) GUI.Label(box.Rect, "+" + box.More, unknownStyle);
@@ -985,6 +1080,13 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
             if (sel.Overlaps(local))
                 GUI.DrawTexture(sel, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0, GOLD, 2f, 5f * _zoom);
         }
+        // the card a dragged unlock would go to: a green edge (grey over the card it comes from: no move)
+        if (_unlockDragged != null && _unlockMoved && _unlockTarget != null && _byName.ContainsKey(_unlockTarget.Name))
+        {
+            Rect at = NodeRect(_unlockTarget);
+            if (at.Overlaps(local))
+                GUI.DrawTexture(at, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0, _unlockTarget == _unlockFrom ? DROP_SAME : DROP, 3f, 5f * _zoom);
+        }
 
         _pan = panSave;
         GUI.EndClip();
@@ -999,6 +1101,10 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
 
     struct ArtDraw { public Rect Rect; public Texture Texture; public Rect Uv; public float Fade; public TechTreeData.Node Node; }
     readonly List<ArtDraw> _artDraws = new List<ArtDraw>();
+    // the unlock rows' boxes as the last repaint drew them, in the canvas's coordinates (UnlockAt)
+    internal struct UnlockDraw { public Rect Rect; public TechTreeData.Node Node; public TechTreeUnlocks.Unlock Unlock; }
+    readonly List<UnlockDraw> _unlockDraws = new List<UnlockDraw>();
+    internal IReadOnlyList<UnlockDraw> UnlockDraws => _unlockDraws;
     Vector2 _artOrigin;   // where the canvas's clip started in the window when the artworks were drawn (NodeAt)
     /// <summary>The title as a card shows it: upper case, as in the game, from the STAGED title.</summary>
     internal string CardTitle(TechTreeData.Node n) => EffLabel(n).ToUpperInvariant();
@@ -1359,10 +1465,19 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
 
     // ── Side strip ────────────────────────────────────────────────────────────
     Vector2 _sideScroll;
+    Vector2 _windowScreen;   // the window's top left corner in screen points, for the rectangles below
+    /// <summary>A rectangle of the side strip (in its scroll view's coordinates) in the window's coordinates.</summary>
+    Rect InWindow(Rect r) => new Rect(GUIUtility.GUIToScreenPoint(r.position) - _windowScreen, r.size);
+    // where the last repaint drew the side strip's unlock rows and its Take back buttons, in the window's coordinates
+    // (for the drill, which presses them as a person does)
+    internal readonly List<KeyValuePair<Rect, TechTreeUnlocks.Unlock>> SideUnlockRows = new List<KeyValuePair<Rect, TechTreeUnlocks.Unlock>>();
+    internal readonly List<KeyValuePair<Rect, string>> TakeBackButtons = new List<KeyValuePair<Rect, string>>();
+    internal Rect SideRect { get; private set; }
     /// <summary>The width the side strip's rows get: the strip without its frame and the room of a vertical scroll bar.</summary>
     internal static float SideContentWidth(float stripWidth) => Mathf.Max(60f, stripWidth - 28f);
     void DrawSide(Rect side)
     {
+        if (Event.current.type == EventType.Repaint) { SideUnlockRows.Clear(); TakeBackButtons.Clear(); SideRect = side; }
         GUILayout.BeginArea(side, EditorStyles.helpBox);
         // The strip scrolls up and down only, and its content is laid out to the strip's own width. Before, one row
         // that asked for more (the Shift button's text) gave the strip a horizontal bar, and scrolled along it the
@@ -1509,20 +1624,36 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
                 if (GUILayout.Button("+ add prerequisite"))
                     AddPrereqPrompt(n, GUILayoutUtility.GetLastRect());
 
-            // what the technology unlocks, as its card's icon row shows it (read from the definition's effects; not edited here)
+            // what the technology unlocks, as its card's icon row shows it (read from the definition's effects, as the
+            // staged moves make them). A row is dragged onto another card like an icon of the card.
             EditorGUILayout.Space(6);
-            EditorGUILayout.LabelField(UnlockHeader(n.Unlocks), EditorStyles.boldLabel);
-            if (n.Unlocks.Count == 0)
+            var unlocks = EffUnlocks(n);
+            EditorGUILayout.LabelField(UnlockHeader(unlocks), EditorStyles.boldLabel);
+            if (_editMode && unlocks.Any(u => u.EffectIndex >= 0))
+                EditorGUILayout.LabelField("Drag an icon of the card, or a row below, onto another card to move it there. Esc cancels a drag.", EditorStyles.wordWrappedMiniLabel);
+            if (unlocks.Count == 0)
                 EditorGUILayout.LabelField("  (nothing that shows on its card)", EditorStyles.miniLabel);
             else
-                foreach (var u in n.Unlocks)
+                foreach (var u in unlocks)
                 {
                     // why an entry that should have an icon shows "?" here (the game's bundle not readable, an atlas not loaded)
                     string iconProblem = u.NotShown == null && u.MapperFound && u.ImageGuid != null && !TryIcon(u, out _, out _)
                         ? (TechTreeVanillaArt.Problem != "" ? TechTreeVanillaArt.Problem : "the image is neither a file of this project nor in the game's atlases (Reload tries again)") : "";
+                    Rect row = EditorGUILayout.BeginVertical();
                     foreach (string line in UnlockLines(u, iconProblem))
                         EditorGUILayout.LabelField(line, EditorStyles.wordWrappedMiniLabel);
+                    EditorGUILayout.EndVertical();
+                    if (Event.current.type == EventType.Repaint) SideUnlockRows.Add(new KeyValuePair<Rect, TechTreeUnlocks.Unlock>(InWindow(row), u));
+                    if (_editMode && u.EffectIndex >= 0)
+                    {
+                        EditorGUIUtility.AddCursorRect(row, MouseCursor.Pan);
+                        var e = Event.current;
+                        if (e.type == EventType.MouseDown && e.button == 0 && row.Contains(e.mousePosition))
+                        { GUIUtility.keyboardControl = 0; StartUnlockDrag(n, u); e.Use(); }
+                    }
                 }
+            if (_unlockNote != "") EditorGUILayout.HelpBox(_unlockNote, MessageType.Info);
+            DrawUnlockMoves(n);
 
             EditorGUILayout.Space(8);
             if (GUILayout.Button("Select asset"))
@@ -2174,10 +2305,379 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         return false;
     }
 
+    // ── Moving what a technology unlocks (staged; written by Save) ─────────────
+    bool MovesTouch(string name)
+    {
+        foreach (var m in _unlockMoves) if (m.from == name || m.to == name) return true;
+        return false;
+    }
+    /// <summary>Both its technologies are in the tree now: the move is drawn and can be saved (otherwise it waits, kept).</summary>
+    bool MoveLive(UnlockMove m) => _byName != null && _byName.ContainsKey(m.from) && _byName.ContainsKey(m.to);
+    bool LiveMovesTouch(string name)
+    {
+        foreach (var m in _unlockMoves) if ((m.from == name || m.to == name) && MoveLive(m)) return true;
+        return false;
+    }
+
+    /// <summary>The technologies with a staged edit: their own, or an unlock moved from or to them.</summary>
+    IEnumerable<string> StagedNames()
+    {
+        var names = new HashSet<string>(_pending.Keys, StringComparer.Ordinal);
+        foreach (var m in _unlockMoves) { names.Add(m.from); names.Add(m.to); }
+        return names;
+    }
+
+    static System.Collections.IList SavedEffects(TechTreeData.Node n) => n?.ActiveDef == null ? null : TechTreeUnlocks.EffectsOf(n.ActiveDef);
+
+    void ForgetEffUnlocks() { _effEffects.Clear(); _effUnlocks.Clear(); }
+
+    /// <summary>
+    /// A technology's effects as the staged moves make them: its own as saved, without those moved away, then those
+    /// moved to it in the order they were staged. Where an effect is in the game's list makes no difference to the
+    /// card: the game sorts the icons (TechTreeUnlocks.Read).
+    /// </summary>
+    internal List<EffectAt> EffEffects(TechTreeData.Node n)
+    {
+        if (_effEffects.TryGetValue(n.Name, out var cached)) return cached;
+        var list = new List<EffectAt>();
+        var saved = SavedEffects(n);
+        if (saved != null)
+            for (int i = 0; i < saved.Count; i++)
+            {
+                bool away = false;
+                foreach (var m in _unlockMoves) if (m.from == n.Name && m.index == i && MoveLive(m)) { away = true; break; }
+                if (!away) list.Add(new EffectAt { Origin = n.Name, Index = i, Effect = saved[i] });
+            }
+        foreach (var m in _unlockMoves)
+        {
+            if (m.to != n.Name || !MoveLive(m)) continue;
+            var from = SavedEffects(_byName[m.from]);
+            if (from != null && m.index < from.Count) list.Add(new EffectAt { Origin = m.from, Index = m.index, Effect = from[m.index] });
+        }
+        _effEffects[n.Name] = list;
+        return list;
+    }
+
+    /// <summary>What a technology unlocks, as the staged moves make it (its card's icon row and the side strip's list).</summary>
+    internal List<TechTreeUnlocks.Unlock> EffUnlocks(TechTreeData.Node n)
+    {
+        if (!LiveMovesTouch(n.Name)) return n.Unlocks;
+        if (_effUnlocks.TryGetValue(n.Name, out var cached)) return cached;
+        List<TechTreeUnlocks.Unlock> read;
+        try { read = TechTreeUnlocks.ReadEffects(EffEffects(n).Select(a => a.Effect).ToList(), TechTreeData.UnlockIndex ?? new TechTreeUnlocks.Index(), TechTreeData.UnlockLocalize); }
+        catch (Exception e)
+        {
+            read = new List<TechTreeUnlocks.Unlock>();
+            Debug.LogWarning($"[TechTree] what {n.Name} unlocks after the staged moves could not be read (its card shows no icons until Revert or Save): {e.Message}");
+        }
+        _effUnlocks[n.Name] = read;
+        return read;
+    }
+
+    /// <summary>The effect an entry of this technology's list comes from, as the staged moves make the list.</summary>
+    internal bool SourceOf(TechTreeData.Node n, TechTreeUnlocks.Unlock u, out EffectAt at)
+    {
+        at = default(EffectAt);
+        if (n == null || u == null || u.EffectIndex < 0) return false;
+        var effects = EffEffects(n);   // the saved list itself when no move touches it: the index of Read over that list
+        if (u.EffectIndex >= effects.Count) return false;
+        at = effects[u.EffectIndex];
+        if (at.Effect == null) return false;
+        // The draw cache can outlive an Inspector edit or a reimport. Compare the icon's original key with the
+        // current definition at its saved location, even when this icon came from another card.
+        var saved = SavedEffects(_byName[at.Origin]);
+        if (saved == null || at.Index >= saved.Count || TechTreeUnlocks.EffectKey(saved[at.Index]) != u.ReadEffectKey) return false;
+        at.Effect = saved[at.Index];
+        return true;
+    }
+
+    static string UnlockName(TechTreeUnlocks.Unlock u) => !string.IsNullOrEmpty(u.Title) ? u.Title : u.ElementName != "" ? u.ElementName : UnlockWord(u);
+
+    /// <summary>
+    /// Stages the move of the effect behind this entry of `from` to `to`, and says what it did. The effect's hidden
+    /// twins on `from` go with it (the game applies a hidden effect too). A move of an effect that a move brought to
+    /// `from` only changes where it goes; back to where it is saved, that move is no longer staged.
+    /// </summary>
+    internal string MoveUnlock(TechTreeData.Node from, TechTreeUnlocks.Unlock u, TechTreeData.Node to)
+    {
+        if (from == null || to == null || u == null || from == to) return "";
+        if (!_editMode) return "Edit is OFF: nothing was moved.";
+        string what = UnlockName(u), fromLabel = EffLabel(from), toLabel = EffLabel(to);
+        string changed = $"{what} was not moved: {fromLabel}'s definition changed since the window read it (or the window does not know which effect it comes from). Reload, then drag it again.";
+        if (!_byName.TryGetValue(from.Name, out var currentFrom) || currentFrom != from ||
+            !_byName.TryGetValue(to.Name, out var currentTo) || currentTo != to || !SourceOf(from, u, out var lead)) return changed;
+        if (to.ActiveDef == null) return $"{what} was not moved: {toLabel} has no technology definition to add it to.";
+        var together = EffUnlocks(from).Where(o => o.EffectIndex == u.EffectIndex).Select(UnlockName).ToList();
+        string title = string.Join(", ", together);
+        var members = new List<EffectAt> { lead };
+        int had = _unlockMoves.FindIndex(m => m.from == lead.Origin && m.index == lead.Index);
+        string group = had >= 0 ? _unlockMoves[had].group : lead.Origin + "#" + lead.Index;
+        var saved = SavedEffects(_byName[lead.Origin]);
+        if (had >= 0)
+        {
+            foreach (var m in _unlockMoves.Where(m => m.group == group && m.index != lead.Index))
+            {
+                if (!MatchesMove(m, saved)) return changed;
+                members.Add(new EffectAt { Origin = m.from, Index = m.index, Effect = saved[m.index] });
+            }
+        }
+        else
+        {
+            for (int i = 0; i < saved.Count; i++)
+                if (TechTreeUnlocks.IsHiddenTwin(saved[i], lead.Effect) && !_unlockMoves.Any(m => m.from == lead.Origin && m.index == i))
+                    members.Add(new EffectAt { Origin = lead.Origin, Index = i, Effect = saved[i] });
+        }
+        foreach (var a in members)
+        {
+            int i = _unlockMoves.FindIndex(m => m.from == a.Origin && m.index == a.Index);
+            if (a.Origin == to.Name) { if (i >= 0) _unlockMoves.RemoveAt(i); }
+            else if (i >= 0) { var m = _unlockMoves[i]; m.to = to.Name; m.group = group; _unlockMoves[i] = m; }
+            else _unlockMoves.Add(new UnlockMove { from = a.Origin, index = a.Index, to = to.Name, key = TechTreeUnlocks.EffectKey(a.Effect), group = group,
+                                                   title = a.Effect == lead.Effect ? title : title + " (its hidden twin)" });
+        }
+        ForgetEffUnlocks();
+        return MoveNote(title, together.Count, fromLabel, toLabel, lead.Origin == to.Name, members.Count - 1, AlsoUnlockedBy(lead.Effect, to));
+    }
+
+    /// <summary>
+    /// The other technologies whose effects (shown or hidden) unlock one of the things this effect unlocks, as the
+    /// staged moves make the tree: the game unlocks it with whichever of them is researched first.
+    /// </summary>
+    internal List<string> AlsoUnlockedBy(object effect, TechTreeData.Node at)
+    {
+        var found = new List<string>();
+        if (!TechTreeUnlocks.Unlocks(effect)) return found;
+        var names = new HashSet<string>(TechTreeUnlocks.NamesIn(effect), StringComparer.Ordinal);
+        if (names.Count == 0) return found;
+        foreach (var n in _nodes)
+        {
+            if (n == at) continue;
+            bool hidden = false, shown = false;
+            foreach (var a in EffEffects(n))
+            {
+                if (a.Effect == effect || a.Effect == null || a.Effect.GetType() != effect.GetType()) continue;
+                if (!TechTreeUnlocks.NamesIn(a.Effect).Any(names.Contains)) continue;
+                if (TechTreeUnlocks.IsHidden(a.Effect)) hidden = true; else shown = true;
+            }
+            if (hidden || shown) found.Add(EffLabel(n) + (shown ? "" : " (hidden)"));
+        }
+        found.Sort(StringComparer.Ordinal);
+        return found;
+    }
+
+    internal static string MoveNote(string title, int entries, string from, string to, bool back, int twins = 0, IList<string> alsoBy = null) =>
+        (back ? $"{title} is back on {to}, where it is saved: that move is no longer staged."
+              : $"Staged: {title} moves from {from} to {to}. Save writes both technologies." +
+                (entries > 1 ? $" These {entries} entries are one effect of the game: they move together." : "") +
+                (twins > 0 ? $" Its hidden twin{(twins == 1 ? "" : "s")} on {from} move{(twins == 1 ? "s" : "")} with it: the game applies hidden effects too, so it would still unlock there." : ""))
+        + (alsoBy != null && alsoBy.Count > 0 ? $" Also unlocked by {string.Join(", ", alsoBy)}: the game unlocks it with whichever is researched first." : "");
+
+    internal static string StaleMoveNote(UnlockMove m) =>
+        $"[TechTree] the staged move of {m.title} from {m.from} to {m.to} was dropped: an effect in the move changed on disk or in memory since the move was staged. Reload and drag it again if it should still move.";
+
+    static bool MatchesMove(UnlockMove move, System.Collections.IList effects) =>
+        effects != null && move.index >= 0 && move.index < effects.Count && TechTreeUnlocks.EffectKey(effects[move.index]) == move.key;
+
+    int DropStaleUnlockGroups(IEnumerable<UnlockMove> moves, Func<string, System.Collections.IList> effects)
+    {
+        var stale = moves.GroupBy(m => m.group).Where(g => g.Any(m => !MatchesMove(m, effects(m.from))))
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        _unlockMoves.RemoveAll(m => stale.ContainsKey(m.group));
+        foreach (var m in stale.Values) Debug.LogWarning(StaleMoveNote(m));
+        if (stale.Count > 0) _unlockNote = "An effect changed. Affected unlock moves were dropped. See the Console for details.";
+        return stale.Count;
+    }
+
+    /// <summary>On every reload: a staged move whose effect is no longer where it was staged is dropped and said.</summary>
+    void CheckUnlockMoves()
+    {
+        ForgetEffUnlocks();
+        if (_byName == null) return;
+        DropStaleUnlockGroups(_unlockMoves.Where(MoveLive), name => SavedEffects(_byName[name]));
+    }
+
+    // A drop or a Take back changes the side strip's rows: done at the next Layout, so that one event never lays out
+    // a different strip from the one it draws.
+    Action _atNextLayout;
+
+    void StartUnlockDrag(TechTreeData.Node from, TechTreeUnlocks.Unlock u)
+    {
+        _unlockFrom = from; _unlockDragged = u; _unlockMoved = false; _unlockMouseKnown = false; _unlockTarget = null;
+        _unlockDragStart = GUIUtility.GUIToScreenPoint(Event.current.mousePosition);
+        // the window gets the button's release also outside itself
+        GUIUtility.hotControl = _unlockControl;
+    }
+    int _unlockControl;
+    static readonly int UnlockDragHint = "TechTreeWindow.UnlockDrag".GetHashCode();
+
+    void EndUnlockDrag()
+    {
+        if (_unlockControl != 0 && GUIUtility.hotControl == _unlockControl) GUIUtility.hotControl = 0;
+        _unlockFrom = null; _unlockDragged = null; _unlockMoved = false; _unlockMouseKnown = false; _unlockTarget = null;
+    }
+
+    // true = the event was the drag's
+    bool HandleUnlockDrag(Event e, Rect canvas)
+    {
+        if (e.type == EventType.KeyDown && e.keyCode == KeyCode.Escape) { EndUnlockDrag(); e.Use(); Repaint(); return true; }
+        if (e.type == EventType.MouseDrag)
+        {
+            _unlockMouse = e.mousePosition; _unlockMouseKnown = true;
+            if (!_unlockMoved && (GUIUtility.GUIToScreenPoint(e.mousePosition) - _unlockDragStart).sqrMagnitude >= DRAG_START * DRAG_START) _unlockMoved = true;
+            _unlockTarget = _unlockMoved && canvas.Contains(e.mousePosition) ? DropTargetAt(e.mousePosition) : null;
+            e.Use(); Repaint();
+            return true;
+        }
+        if (e.rawType == EventType.MouseUp && e.button == 0)
+        {
+            if (_unlockMoved && canvas.Contains(e.mousePosition))
+            {
+                var from = _unlockFrom; var unlock = _unlockDragged; var to = DropTargetAt(e.mousePosition);
+                if (to != null && to != from)
+                    _atNextLayout = () =>
+                    {
+                        _unlockNote = MoveUnlock(from, unlock, to);
+                        // the pop-up is the short line; the side strip keeps the whole note
+                        if (_unlockNote != "") ShowNotification(new GUIContent(_unlockNote.StartsWith("Staged: ", StringComparison.Ordinal) ? UnlockName(unlock) + "  →  " + EffLabel(to) + " (staged)" : _unlockNote.Split(new[] { ". " }, 2, StringSplitOptions.None)[0]), 3);
+                    };
+            }
+            EndUnlockDrag(); e.Use(); Repaint();
+            return true;
+        }
+        // a button pressed again: the release of the drag was not seen (it ended outside the window)
+        if (e.type == EventType.MouseDown) { EndUnlockDrag(); Repaint(); }
+        return false;
+    }
+
+    /// <summary>What the dragged entry says beside the mouse.</summary>
+    internal static string DragLabel(string what, string target, bool ownCard) =>
+        target == null ? what + ": drop it on another card" : ownCard ? what + ": this is its own card" : what + "  →  " + target;
+
+    void DrawUnlockGhost(Rect canvas)
+    {
+        if (_unlockDragged == null || !_unlockMoved || !_unlockMouseKnown || Event.current.type != EventType.Repaint) return;
+        var box = new Rect(_unlockMouse.x + 12f, _unlockMouse.y + 12f, 34f, 34f);
+        GUI.DrawTexture(box, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0, UnlockFrame(_unlockDragged.Kind), 0, 4f);
+        GUI.DrawTexture(box, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0, _unlockTarget != null && _unlockTarget != _unlockFrom ? DROP : new Color(1f, 1f, 1f, 0.5f), 1.5f, 4f);
+        var inner = new Rect(box.x + 2f, box.y + 2f, box.width - 4f, box.height - 4f);
+        if (TryIcon(_unlockDragged, out var icon, out float aspect)) GUI.DrawTexture(FitInside(inner, aspect), icon, ScaleMode.StretchToFill, true);
+        string text = DragLabel(UnlockName(_unlockDragged), _unlockTarget != null ? EffLabel(_unlockTarget) : null, _unlockTarget == _unlockFrom);
+        var style = new GUIStyle(EditorStyles.helpBox) { fontSize = 11, wordWrap = false };
+        var content = new GUIContent(text);
+        var size = style.CalcSize(content);
+        GUI.Label(new Rect(box.xMax + 4f, box.y + (box.height - size.y) * 0.5f, size.x, size.y), content, style);
+    }
+
+    /// <summary>The selected technology's staged moves, one row per move a person made, each with a button that takes it back.</summary>
+    void DrawUnlockMoves(TechTreeData.Node n)
+    {
+        var mine = _unlockMoves.Where(m => m.from == n.Name || m.to == n.Name).GroupBy(m => m.group).ToList();
+        if (mine.Count == 0) return;
+        EditorGUILayout.LabelField("Staged moves (Save writes them):", EditorStyles.miniBoldLabel);
+        foreach (var g in mine)
+        {
+            var m = g.Any(x => !x.title.EndsWith(" (its hidden twin)", StringComparison.Ordinal)) ? g.First(x => !x.title.EndsWith(" (its hidden twin)", StringComparison.Ordinal)) : g.First();
+            int twins = g.Count() - 1;
+            string other = m.from == n.Name ? m.to : m.from;
+            string otherLabel = _byName.TryGetValue(other, out var o) ? EffLabel(o) : other + " (not in the tree now: kept, not written)";
+            EditorGUILayout.BeginHorizontal();
+            EditorGUILayout.LabelField((m.from == n.Name ? "→ to " : "← from ") + otherLabel + ": " + m.title + (twins > 0 ? $" (and its hidden twin{(twins == 1 ? "" : "s")})" : ""), EditorStyles.wordWrappedMiniLabel);
+            if (GUILayout.Button(new GUIContent("Take back", "Puts it back on " + (_byName.TryGetValue(m.from, out var f) ? EffLabel(f) : m.from) + ", where it is saved: the move is no longer staged."),
+                                 EditorStyles.miniButton, GUILayout.Width(70)))
+            {
+                string taken = g.Key;
+                _atNextLayout = () => { TakeBackMove(taken); };
+                Repaint();
+            }
+            if (Event.current.type == EventType.Repaint) TakeBackButtons.Add(new KeyValuePair<Rect, string>(InWindow(GUILayoutUtility.GetLastRect()), g.Key));
+            EditorGUILayout.EndHorizontal();
+        }
+    }
+
+    /// <summary>Takes back one move a person made: its effect and the hidden twins that moved with it.</summary>
+    internal void TakeBackMove(string group)
+    {
+        _unlockMoves.RemoveAll(x => x.group == group);
+        ForgetEffUnlocks(); _unlockNote = "";
+    }
+
+    /// <summary>
+    /// Writes the staged moves: every definition a move touches made writable first (a reference-only one is copied
+    /// into the mod folder, as for any edit), then each one's new list of effects, all made before any is written. A
+    /// move goes only with both its ends writable and its effect still where it was staged; the others stay staged
+    /// (an end without a writable definition) or are dropped and said (an effect no longer there). Returns the moves
+    /// written; `note` is the Save line's part about the rest.
+    /// </summary>
+    int SaveUnlockMoves(out string note)
+    {
+        note = "";
+        int stale = DropStaleUnlockGroups(_unlockMoves.Where(MoveLive), name => SavedEffects(_byName[name]));
+        if (stale > 0) note += $" · {stale} unlock move{(stale == 1 ? "" : "s")} DROPPED: an effect changed (see the Console)";
+        int waiting = _unlockMoves.Count(m => !MoveLive(m));
+        if (waiting > 0) note += $" · {waiting} unlock move{(waiting == 1 ? "" : "s")} with a technology that is not in the tree right now: KEPT staged";
+        var live = _unlockMoves.Where(MoveLive).ToList();
+        if (live.Count == 0) return 0;
+        // Saving an outgoing effect shifts later source indexes, so hold all moves from an origin with a missing end.
+        var held = new HashSet<string>(_unlockMoves.Where(m => !MoveLive(m)).Select(m => m.from), StringComparer.Ordinal);
+        var writable = new Dictionary<string, UnityEngine.Object>(StringComparer.Ordinal);
+        foreach (string name in live.Where(m => !held.Contains(m.from)).SelectMany(m => new[] { m.from, m.to }).Distinct())
+        {
+            var node = _byName[name];
+            // A copy outside Databases is ignored by Build and by the mod. Removing the source with such a target
+            // would make the unlock disappear from the mod even if both files were saved.
+            if (node.DefModded || TechTreeData.IsDatabasePath(_modPath))
+            {
+                var def = TechTreeData.EnsureWritable(node, false, _modPath);
+                if (def != null && TechTreeData.CanSaveEffects(def))
+                {
+                    writable[name] = def;
+                    continue;
+                }
+            }
+            Debug.LogWarning($"[TechTree] {name} needs a writable definition under {TechTreeData.DatabasesRoot} to save unlock moves.");
+        }
+        // the effects as those definitions hold them NOW (a copy just made has objects of its own)
+        var lists = writable.ToDictionary(kv => kv.Key, kv => TechTreeUnlocks.EffectsOf(kv.Value), StringComparer.Ordinal);
+        stale = DropStaleUnlockGroups(live.Where(m => writable.ContainsKey(m.from)), name => lists[name]);
+        if (stale > 0) note += $" · {stale} unlock move{(stale == 1 ? "" : "s")} DROPPED: an effect changed while preparing the definitions (see the Console)";
+        live = _unlockMoves.Where(MoveLive).ToList();
+        foreach (var m in live)
+            if (!writable.ContainsKey(m.from) || !writable.ContainsKey(m.to)) held.Add(m.from);
+        var go = live.Where(m => !held.Contains(m.from)).ToList();
+        int kept = live.Count - go.Count;
+        if (kept > 0) note += $" · {kept} unlock move{(kept == 1 ? "" : "s")} skipped (a definition is missing or unwritable; see the Console); KEPT staged";
+        if (go.Count == 0) return 0;
+
+        var lists2 = new Dictionary<UnityEngine.Object, List<object>>();
+        foreach (string name in go.SelectMany(m => new[] { m.from, m.to }).Distinct())
+        {
+            var now = new List<object>();
+            var own = lists[name];
+            if (own != null)
+                for (int i = 0; i < own.Count; i++)
+                    if (!go.Any(m => m.from == name && m.index == i)) now.Add(own[i]);
+            foreach (var m in go) if (m.to == name) now.Add(lists[m.from][m.index]);
+            lists2[writable[name]] = now;
+        }
+        if (!TechTreeData.SaveEffects(lists2))
+        {
+            note += $" · {go.Count} unlock move{(go.Count == 1 ? "" : "s")} NOT written (see the Console); KEPT staged";
+            return 0;
+        }
+        var savedGroups = new HashSet<string>(go.Select(m => m.group), StringComparer.Ordinal);
+        _unlockMoves.RemoveAll(m => savedGroups.Contains(m.group));
+        ForgetEffUnlocks();
+        _unlockNote = "";
+        // counted as a person made them: a hidden twin that went along is said, not counted
+        int moves = savedGroups.Count, twins = go.Count - moves;
+        if (twins > 0) note = $" (with {twins} hidden twin{(twins == 1 ? "" : "s")})" + note;
+        return moves;
+    }
+
     // ── Save / Revert ─────────────────────────────────────────────────────────
     void CommitChanges()
     {
-        if (_pending.Count == 0) return;
+        if (_pending.Count == 0 && _unlockMoves.Count == 0) return;
         _artConflictNote = "";
         // With an offset to write, the list is read again FIRST, before anything of this Save touches the project:
         // a file another program held a moment ago is readable by now (the verdict of the last read stuck, and Save
@@ -2187,7 +2687,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         if (_pending.Values.Any(p => p.ArtX.HasValue || p.ArtY.HasValue))
         {
             LoadArtOffsets();
-            if (_pending.Count == 0) { Repaint(); return; }   // the list held every staged offset already
+            if (_pending.Count == 0 && _unlockMoves.Count == 0) { Repaint(); return; }   // the list held every staged offset already
         }
         GUIUtility.keyboardControl = 0;
         _shiftNote = "";   // "Staged: Save writes it" is over
@@ -2257,7 +2757,11 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
                 }
             }
         }
-        AssetDatabase.SaveAssets();
+        // The moves of what a technology unlocks LAST: they take the effects as every write above left the definitions
+        // (the era is written through the serialized form, which makes the definition's effect objects anew).
+        int unlockMoves = SaveUnlockMoves(out string moveNote);
+
+        if (unlockMoves == 0) AssetDatabase.SaveAssets();   // the unlock write already saved dirty assets on success
         AssetDatabase.Refresh();
 
         // The rule switches go to the Tech Requires All list in one write: each as an operation on the list as it is
@@ -2311,7 +2815,8 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
             artNote = $" · {artsHeld} image offset{(artsHeld == 1 ? "" : "s")} NOT written: the card image list cannot be used as it is (the side strip says why); KEPT staged";
 
         Debug.Log($"[TechTree] Saved: {pos} position, {pre} prerequisite, {vis} visibility change(s)" + (eras > 0 ? $", {eras} era change{(eras == 1 ? "" : "s")}" : "")
-                + (texts > 0 ? $", {texts} title / description change{(texts == 1 ? "" : "s")}" : "") + (images > 0 ? $", {images} image change{(images == 1 ? "" : "s")}" : "") + ruleNote + artNote
+                + (texts > 0 ? $", {texts} title / description change{(texts == 1 ? "" : "s")}" : "") + (images > 0 ? $", {images} image change{(images == 1 ? "" : "s")}" : "")
+                + (unlockMoves > 0 ? $", {unlockMoves} unlock{(unlockMoves == 1 ? "" : "s")} moved" : "") + moveNote + ruleNote + artNote
                 + (skipped > 0 ? $" · {skipped} skipped (no writable target — see step 5; those edits are KEPT staged)" : "")
                 + (absent > 0 ? $" · {absent} technolog{(absent == 1 ? "y" : "ies")} with staged edits {(absent == 1 ? "is" : "are")} not in the tree right now: those edits are KEPT staged (Revert discards them)" : "") + ".");
         foreach (var k in _pending.Where(kv => kv.Value.IsEmpty).Select(kv => kv.Key).ToList()) _pending.Remove(k);
@@ -2341,10 +2846,11 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
 
     void RevertChanges()
     {
-        if (_pending.Count == 0) return;
-        int gone = _pending.Keys.Count(k => !_byName.ContainsKey(k));
-        if (EditorUtility.DisplayDialog("Revert", $"Discard {_pending.Count} unsaved change(s)?" + (gone > 0 ? $"\n\n{gone} of them belong to technologies that are not in the tree right now." : ""), "Discard", "Cancel"))
-        { _pending.Clear(); ClearLastShift(); _shiftNote = ""; _artConflictNote = ""; Reload(keepView: true, rules: false); }
+        if (!Dirty) return;
+        int gone = _pending.Keys.Count(k => !_byName.ContainsKey(k)) + _unlockMoves.Count(m => !MoveLive(m));
+        int count = _pending.Count + _unlockMoves.Count;
+        if (EditorUtility.DisplayDialog("Revert", $"Discard {count} unsaved change(s)?" + (gone > 0 ? $"\n\n{gone} of them belong to technologies that are not in the tree right now." : ""), "Discard", "Cancel"))
+        { _pending.Clear(); _unlockMoves.Clear(); _unlockNote = ""; ClearLastShift(); _shiftNote = ""; _artConflictNote = ""; Reload(keepView: true, rules: false); }
     }
 
     // ── helpers ───────────────────────────────────────────────────────────────
