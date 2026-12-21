@@ -425,24 +425,30 @@ public static class UnityVehicleGenerateTests
             else
             {
                 byte[] kept=File.ReadAllBytes(script);
+                bool GenerateWithBlender(string key, out string stdout, out string status) =>
+                    VehicleLabWindow.GenerateHeadless(Path.Combine(fixtures, "recipes", key + ".json"),
+                        "Logs/role_doubling/blender", "blender", out stdout, out status, out _, out _, out _);
                 try
                 {
-                    File.WriteAllText(script,"# a vehicle_rig.py from before the Sail and Rudder boxes\nwheel_group_part = any(a.strip() == \"wheelgroup=part\" for a in argv)\n");
-                    Method("LoadRecipeFromPath").Invoke(w,new object[]{on});
-                    string refusal=(string)Method("GenerateScriptRefusal").Invoke(w,new object[]{Field("parts").GetValue(w),false});
-                    Check("role doubling: an out-of-date project script is refused while a box is unticked",refusal!=null&&refusal.Contains("2-sided box is unticked")&&refusal.Contains("vehicle_rig.py"),refusal??"no refusal");
-                    Method("LoadRecipeFromPath").Invoke(w,new object[]{off});
-                    refusal=(string)Method("GenerateScriptRefusal").Invoke(w,new object[]{Field("parts").GetValue(w),false});
-                    Check("role doubling: the same script is not asked about with both boxes ticked",refusal==null,refusal??"no refusal");
-                    File.WriteAllText(script,"# knows the boxes but predates the weld warning\nsaildouble=off rudderdouble=off\n");
-                    Method("LoadRecipeFromPath").Invoke(w,new object[]{Path.Combine(fixtures,"recipes","fx_f_twin_single.json")});
-                    refusal=(string)Method("GenerateScriptRefusal").Invoke(w,new object[]{Field("parts").GetValue(w),false});
-                    Check("role doubling: an older script that knows the box is refused when the dial welds",refusal!=null&&refusal.Contains("cannot warn"),refusal??"no refusal");
+                    const string ran = "VEHICLE OLD SCRIPT RAN";
+                    File.WriteAllText(script, "print('" + ran + "')\n");
+                    foreach (string role in new[] { "sail", "rudder" })
+                    {
+                        bool written = GenerateWithBlender("fx_f_" + role + "_single", out string stdout, out string refusal);
+                        Check("role doubling: Generate refuses the old script with only the " + role + " box unticked",
+                            !written && string.IsNullOrEmpty(stdout) && refusal.Contains("2-sided box is unticked") &&
+                            refusal.Contains("vehicle_rig.py"), refusal);
+                    }
+                    GenerateWithBlender("fx_f_roles", out string acceptedStdout, out string acceptedStatus);
+                    Check("role doubling: Generate invokes the same script with both boxes ticked", acceptedStdout?.Contains(ran) == true, acceptedStatus);
+                    File.WriteAllText(script, "# saildouble=off rudderdouble=off\nprint('" + ran + "')\n");
+                    bool writtenTwin = GenerateWithBlender("fx_f_twin_single", out string twinStdout, out string weldRefusal);
+                    Check("role doubling: Generate refuses a script without the weld warning", !writtenTwin &&
+                        string.IsNullOrEmpty(twinStdout) && weldRefusal.Contains("cannot warn"), weldRefusal);
                 }
                 finally{File.WriteAllBytes(script,kept);}
-                Method("LoadRecipeFromPath").Invoke(w,new object[]{Path.Combine(fixtures,"recipes","fx_f_twin_single.json")});
-                string current=(string)Method("GenerateScriptRefusal").Invoke(w,new object[]{Field("parts").GetValue(w),false});
-                Check("role doubling: the package's own script is accepted with a box unticked",current==null,current??"no refusal");
+                bool current = GenerateWithBlender("fx_f_twin_single", out _, out string currentStatus);
+                Check("role doubling: Generate succeeds with the packaged script and a box unticked", current, currentStatus);
             }
             Method("LoadRecipeFromPath").Invoke(w,new object[]{saved});
             Method("NewModel").Invoke(w,null);Check("role doubling: New model returns to both boxes ticked",!Sail()&&!Rudder(),"no previous recipe's box leaks");

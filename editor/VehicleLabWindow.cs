@@ -458,7 +458,7 @@ public class VehicleLabWindow : EditorWindow
                                 : r == Role.Body ? bodyReducePct : r == Role.Oar ? oarReducePct : r == Role.Sail ? sailReducePct
                                 : r == Role.Rudder ? rudderReducePct : IsWheel(r) ? wheelReducePct : r == Role.Flip ? flipReducePct : r == Role.Preserve ? preserveReducePct : r == Role.Detail ? detailReducePct : r == Role.Default ? defaultReducePct : r == Role.Shroud ? shroudReducePct : r == Role.Turret ? turretReducePct : r == Role.Gun ? gunReducePct : r == Role.Window ? windowReducePct : r == Role.Railing ? railingReducePct : r == Role.Chain ? chainReducePct : r == Role.Deck ? deckReducePct : r == Role.Secondaries ? secondariesReducePct : 0f;
     /// <summary>Explain when the project's Blender script predates a requested geometry option.</summary>
-    string GenerateScriptRefusal(IEnumerable<Part> src, bool hasTwoSidedUnmarked)
+    string GenerateScriptRefusal(IEnumerable<Part> src, bool hasTwoSidedUnmarked, VehicleRigArgs rigArgs)
     {
         bool adds = !FastPath && src.Any(p => ReduceDialOf(p.role) < 0f && DialActive(p.role, ReduceDialOf(p.role)));
         bool secondaries = !FastPath && DialActive(Role.Secondaries, secondariesReducePct) && src.Any(p => p.role == Role.Secondaries);
@@ -468,10 +468,7 @@ public class VehicleLabWindow : EditorWindow
         bool treadPace = treadMode == 1 && treadFollowWheels && !tracksStatic && spinEnabled && src.Any(p => p.role == Role.Caterpillar);   // an older script ignores treadpace=wheels: the dial's pace with the dial greyed out
         bool wheelGroupOn = !FastPath && wheelGroup == 1 && src.Any(p => IsWheel(p.role));   // an older script ignores wheelgroup=part: grouped by distance again, DONE all the same
         bool banners = !FastPath && src.Any(p => p.role == Role.Banner);   // an older script ignores banners=: the parts would be no flags at all
-        bool sailSingle = !FastPath && sailSingleSided && src.Any(p => p.role == Role.Sail);
-        bool rudderSingle = !FastPath && rudderSingleSided && src.Any(p => p.role == Role.Rudder);
-        bool roleSingle = sailSingle || rudderSingle;
-        bool roleWeld = (sailSingle && DialActive(Role.Sail, sailReducePct)) || (rudderSingle && DialActive(Role.Rudder, rudderReducePct));
+        bool roleSingle = VehicleRigArgs.RoleSingleSidedAsked(rigArgs, src.Select(p => (int)p.role), out bool roleWeld);
         if (!adds && !hasTwoSidedUnmarked && !secondaries && !gunBox && !turretFloor && !secWheels && !treadPace && !wheelGroupOn && !banners && !roleSingle) return null;
         string script = HafPackageContext.ToolPath("vehicle_rig.py");
         try
@@ -3578,7 +3575,7 @@ public class VehicleLabWindow : EditorWindow
             {
                 lastGenerateFallback = result.UseBlender ?? "the C# run did not produce a file";
                 lastGenerateRoute = "csharp";
-                string staleFallback = GenerateScriptRefusal(src, unmarkedTwoSided.Length > 0);
+                string staleFallback = GenerateScriptRefusal(src, unmarkedTwoSided.Length > 0, rigArgs);
                 if (staleFallback != null) { status = "Generate stopped (the C# backend left this model to Blender: " + lastGenerateFallback + "). " + staleFallback; Debug.LogError("[VehicleLab] " + status); return; }
                 if (!RunBlender(lastRigArgLine, out stdout, lastGenerateFallback)) return;
             }
@@ -3587,7 +3584,7 @@ public class VehicleLabWindow : EditorWindow
         {
             lastGenerateRoute = "blender";
             // a dial below zero and a project script from before the ADD pass: the old script clamps the dial to 0 and says nothing
-            string staleScript = GenerateScriptRefusal(src, unmarkedTwoSided.Length > 0);
+            string staleScript = GenerateScriptRefusal(src, unmarkedTwoSided.Length > 0, rigArgs);
             if (staleScript != null) { status = "Generate stopped. " + staleScript; Debug.LogError("[VehicleLab] " + status); return; }
             if (!RunBlender(lastRigArgLine, out stdout)) return;
         }   // argv[41]: double-sided; argv[42..45]: oar parts, sweep, dip, frames; argv[46]: inside-out fix; argv[47]: blade roll; argv[48]: sail parts; argv[49..50]: rigging parts, reduce %; argv[51..52]: structure parts, reduce %; argv[53..54]: body parts, reduce %; argv[55]: flag parts; argv[61..62]: oar reduce %, sail reduce %; argv[63]: preserve parts; argv[64]: rudder reduce %; argv[65]: wheel reduce %; argv[66..67]: flip parts, reduce %; argv[68]: preserve reduce %; argv[69..70]: detail parts, reduce %; argv[71..75]: fold sail at idle, fold frames, curl total, curl reverse, sag

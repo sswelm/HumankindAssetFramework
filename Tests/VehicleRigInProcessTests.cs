@@ -363,6 +363,35 @@ public class VehicleRigInProcessTests : IDisposable
     }
 
     [Fact]
+    public void A_specular_glossiness_material_generates_in_csharp_with_its_roughness_composed()
+    {
+        // #364 moved spec-gloss from Blender to C#: the preflight and the export must both compose the roughness, or the
+        // model goes back to Blender with nothing to say so (review 8: a plant there passed every gate)
+        var a = Args(); var m = GlbReader.Read(a[1]);
+        var rgba = new byte[2 * 2 * 4];
+        for (int i = 0; i < rgba.Length; i += 4) { rgba[i] = 40; rgba[i + 1] = 40; rgba[i + 2] = 40; rgba[i + 3] = 255; }
+        // an opaque PNG, the shape #364 measured (glossiness from the factor; an alpha channel stays with Blender by name)
+        m.Images.Add(new HafImage { Name = "SpecGloss", MimeType = "image/png", Bytes = PngCodec.Encode(2, 2, rgba, false) });
+        m.Textures.Add(new HafTexture { Source = 0 });
+        m.Materials.Add(new HafMaterial { Name = "Paint", ExtensionsJson = "{\"KHR_materials_pbrSpecularGlossiness\":{\"glossinessFactor\":0.25,\"specularGlossinessTexture\":{\"index\":0}}}" });
+        m.Meshes[0].Primitives[0].Material = 0;
+        GlbWriter.Write(m, a[1]);
+        var result = BlenderVehicleRigInProcess.Run(a);
+        Assert.True(result.Written, result.UseBlender); Assert.Null(result.UseBlender);
+        var written = GlbReader.Read(a[2]);
+        var material = Assert.Single(written.Materials);
+        Assert.Equal(0.0, material.MetallicFactor);
+        Assert.Equal(1.0, material.RoughnessFactor);
+        Assert.InRange(material.MetallicRoughnessTexture, 0, written.Textures.Count - 1);
+        var texture = written.Textures[material.MetallicRoughnessTexture];
+        var pixels = PngCodec.Decode(written.Images[texture.Source].Bytes, out var info, out string why);
+        Assert.True(pixels != null, why);
+        Assert.Equal((2, 2), (info.Width, info.Height));
+        // The roughness is 0.75, which rounds to 191 in the texture's green channel.
+        Assert.Equal(Enumerable.Repeat(new byte[] { 255, 191, 255, 255 }, 4).SelectMany(pixel => pixel), pixels);
+    }
+
+    [Fact]
     public void Material_preflight_keeps_the_import_context_and_supported_output_unchanged()
     {
         var tokens = Args(); var m = GlbReader.Read(tokens[1]);

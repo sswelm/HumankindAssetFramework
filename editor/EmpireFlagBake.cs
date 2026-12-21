@@ -58,16 +58,8 @@ internal static class EmpireFlagBake
     /// The static bake: the flag is the atlas CELLS of the materials the extraction marked (EmpireFlagGlb), whole, since
     /// no other part can sample a marked material's cell. `cells` are the packer's rectangles, one per material.
     /// </summary>
-    internal static Texture2D ApplyCells(Rect[] cells, bool[] flagCell, Texture2D atlas, string name)
-    {
-        var numbers = new float[4 * cells.Length];
-        for (int i = 0; i < cells.Length; i++)
-        {
-            numbers[4 * i] = cells[i].x; numbers[4 * i + 1] = cells[i].y;
-            numbers[4 * i + 2] = cells[i].width; numbers[4 * i + 3] = cells[i].height;
-        }
-        return Bake((width, height) => EmpireFlagMask.CellCoverage(numbers, flagCell, width, height), CellGutter, atlas, name);
-    }
+    internal static Texture2D ApplyCells(Rect[] cells, bool[] flagCell, Texture2D atlas, string name) =>
+        Bake((width, height) => StaticBakeSteps.FlagCellCoverage(cells, flagCell, width, height), CellGutter, atlas, name);
 
     // `coverageAt` gives the Flag / Other raster at a size; the atlas is made pale and the mask built from it.
     static Texture2D Bake(Func<int, int, byte[]> coverageAt, int gutter, Texture2D atlas, string name, Func<int, int, byte[]> withFlags = null)
