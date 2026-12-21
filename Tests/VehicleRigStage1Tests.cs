@@ -248,9 +248,11 @@ public class VehicleRigStage1Tests
     }
 
     [Fact]
-    public void A_separated_part_reencodes_custom_normals_through_the_BMesh_vector_layer()
+    public void BMeshs_reencode_of_a_measured_panel_moves_beta_one_unit()
     {
-        // A two-triangle panel measured in Blender 5.1.2. Copying the imported shorts leaves beta one unit off.
+        // A two-triangle panel measured in Blender 5.1.2: separate's decode and re-encode moves beta one unit. The split no
+        // longer goes through it (2026-12-21: the encoder reads an unset array on a zero-sum fan, so Blender's bytes changed
+        // from run to run); the encoder pair stays for the drills that hold it to Blender (ParallelNormalsTests).
         var positions = new[] { 1.4683560132980347f, .8409349918365479f, .8594070076942444f,
             1.4669770002365112f, .8475130200386047f, .8834919929504395f,
             1.2615940570831299f, .8405349850654602f, .8318470120429993f,
@@ -261,5 +263,37 @@ public class VehicleRigStage1Tests
         var after = VehicleProbe.EncodeBMeshCustomNormals(positions, faces, sharp, vectors);
         Assert.Equal(new short[] { 213, -22835, 254, 28962, 207, -22677, 207, -22677, 245, 30193, 213, -22835 }, after);
         Assert.NotEqual(before, after);
+    }
+
+    [Fact]
+    public void The_loose_split_keeps_every_corners_custom_normal_shorts()
+    {
+        // Two loose copies of the measured panel above, the second one a COPIED part (the split's group 1): its corners
+        // must keep the imported shorts, as vehicle_rig.py's separate_loose keeps them in Blender. The re-encode this
+        // replaced gave the copy beta 28962/30193 instead of 28961/30192 (BMeshs_reencode_of_a_measured_panel_moves_beta_one_unit).
+        var panel = new[] { 1.4683560132980347f, .8409349918365479f, .8594070076942444f,
+            1.4669770002365112f, .8475130200386047f, .8834919929504395f,
+            1.2615940570831299f, .8405349850654602f, .8318470120429993f,
+            1.2584340572357178f, .8467140197753906f, .856561005115509f };
+        var shorts = new short[] { 213, -22835, 254, 28961, 207, -22677, 207, -22677, 245, 30192, 213, -22835 };
+        var positions = panel.Concat(panel.Select((x, i) => i % 3 == 0 ? x + 5f : x)).ToArray();
+        var d = new BlenderRigAnim.MeshData
+        {
+            Vertices = 8, Positions = positions, Faces = new[] { 1, 0, 2, 2, 3, 1, 5, 4, 6, 6, 7, 5 }, FaceMaterial = new int[4],
+            Edges = new[] { 0, 1, 1, 2, 2, 0, 2, 3, 3, 1, 4, 5, 5, 6, 6, 4, 6, 7, 7, 5 }, CustomNormal = shorts.Concat(shorts).ToArray(),
+        };
+        d.Materials.Add("Paint");
+        float[] Identity() => new float[] { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+        var o = new BlenderRigAnim.SceneObject { Name = "Panels", Type = "MESH", DataName = "Panels", Mesh = d,
+            Props = new[] { new float[3], new float[] { 1, 0, 0, 0 }, new float[] { 1, 1, 1 } }, Local = Identity(), World = Identity() };
+        var s = new BlenderRigAnim.Stage1(); s.Objects.Add(o);
+        var names = new BlenderNames.Result { ObjectPool = new BlenderNames.NamePool(), MeshPool = new BlenderNames.NamePool() };
+        BlenderVehicleRig.SplitLoose(s, o, names);
+        var parts = s.Objects.Where(x => x.Type == "MESH").ToList();
+        Assert.Equal(2, parts.Count);
+        // per face, its three corners' shorts - the copy's faces come in the walk's order, so faces are compared as a set
+        IEnumerable<string> PerFace(short[] cn) => Enumerable.Range(0, cn.Length / 6).Select(f => string.Join(",", cn.Skip(6 * f).Take(6))).OrderBy(x => x, StringComparer.Ordinal);
+        var want = PerFace(shorts).ToList();
+        foreach (var part in parts) Assert.Equal(want, PerFace(part.Mesh.CustomNormal).ToList());
     }
 }
