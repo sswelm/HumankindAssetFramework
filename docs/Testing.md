@@ -125,7 +125,7 @@ script compares its exit code with a load-only control (139). On 2026-11-21, wit
 beside it, one run of three exited 127 after `DRILL PASS` and was reported as a failure; two reruns exited 139. A
 failure of that shape (every check passed, only the exit code differs) is the runtime's exit, not the hooks: rerun.
 `bash tools/tech_requires_all_unity_drill.sh` drives the real Tech Requires All window and the Tech Tree viewer in one
-temporary Unity project and reads every deployed list back with the plugin's parser: 398 checks, held by the
+temporary Unity project and reads every deployed list back with the plugin's parser: 402 checks, held by the
 script's expected count (14 before PR #301,
 which were the list window's own: add, save, reopen, remove). The viewer's part:
 - **The two windows on one list.** The OR / AND switch is staged and written on Save; an open list window without
@@ -291,7 +291,7 @@ the place is then computed by the game's own layout step (`UITransform.Recompute
 Most widgets have their sorting range set to Invalid, the state of a widget outside the UI hierarchy: the setter
 then stores the anchor and returns, and the drill calls the layout step. In the game a card under the loaded tech
 screen has a valid range (it is not tied to being visible); one block gives a box that, and there the game's setter
-alone moves it. Eight runs, 64, 10, 10, 10, 11, 10, 10 and 9 checks (the script counts its runs and sums what
+alone moves it. Eight runs, 68, 10, 10, 10, 11, 10, 10 and 9 checks (the script counts its runs and sums what
 they ran):
 - the control, unhooked: a card built with its box and backdrop at a place that is not theirs; the prefab's
   numbers through the game's layout put the box 200 right and 60 above, the backdrop centred; an anchor written by
@@ -323,7 +323,11 @@ they ran):
   untouched and the tooltips at the box; a pooled card given a technology without one gets the game's (1, 1) back
   and is forgotten; 201 binds through three technologies end mirrored once; an image the game zooms (1.15, 0.9)
   goes to -1.15, 0.9 and back to the bit; a failure planted on the SECOND image's setter leaves both as they were,
-  is logged once by its cause, and the next bind mirrors; the switch off gives the game's scale back;
+  is logged once by its cause, and the next bind mirrors; a failure planted AFTER the setter wrote, on the backdrop,
+  while a mirrored card is given a technology that is not mirrored leaves both images mirrored and REMEMBERED, and
+  the next binds give the game's scale back and mirror again (the review of PR #401 found an image forgotten before
+  the roll-back put it back mirrored, wrong way round for good); a mirrored technology on a card whose anchor setter
+  fails, or on a card of another shape, is not mirrored either; the switch off gives the game's scale back;
 - binding 215 cards, 162 of them listed, is timed and held under 50 ms (measured about 2 ms);
 - the other seven runs, each a process of its own: no list file (nothing logged), a list file cut off (named as
   not used, with the reason), and the switch off from the start with a list file in place (the file is not read, no
@@ -334,7 +338,7 @@ they ran):
   stays the game's.
 What it cannot show: the image and the tooltip on the game's screen, and whether a style animation of the game
 writes the same anchors. The Tech Tree window's side of it runs in `tools/tech_requires_all_unity_drill.sh` (hidden
-Unity, NOT in the gate, so a push holds the editor side by the compile check alone): 79 checks. The Offset row
+Unity, NOT in the gate, so a push holds the editor side by the compile check alone): 83 checks. The Offset row
 driven as a person drives it (a digit typed into each field, the 0 button pressed at its drawn place, the row
 greyed out and the list's three ways out stacked inside the strip when the list is broken), the note under it,
 Shift + drag at two zooms and on a detached image, the image's pixels (also for a card out of view whose moved image is in view), Save with
@@ -347,7 +351,9 @@ list's own rules called directly, and a reload without a list timed under 200 ms
 (2026-12-21) clicked at its drawn place: ticked, the image drawn with its texture read right to left and, in pixels,
 a picture red on the left and blue on the right drawn blue on the left and red on the right in the same box;
 unticked, back and nothing staged; a staged mirror through a script reload; saved beside the offset and read back
-by the plugin's parser as mirrored; the 0 button leaves it; a mirror alone kept at 0, 0; an offset typed keeps it.
+by the plugin's parser as mirrored; the 0 button leaves it; a mirror alone kept at 0, 0; an offset typed keeps it;
+the mirror ALONE changed in the list outside under a staged offset: said, kept by the first Save, the staged entry
+applied by the second.
 `bash tools/tech_link_game_drill.sh` runs the hook against the **installed game's own code** (the push gate's step
 *tech link game drill*, near the end of the lane, before the card image drill): `TechnologyScreen_Links.Link.RebuildCurve` on links and cards built
 without their constructors. **On Unity's 64-bit Mono only**, entered through `tools/deploy-drill/MonoHost.cs`: the

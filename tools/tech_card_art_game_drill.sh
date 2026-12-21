@@ -28,7 +28,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." && ROOT="$(pwd)" || exit 2
 # the drill's checks per run: a run that stops early, or a part that goes missing, is not a PASS
-EXPECT_FULL=64
+EXPECT_FULL=68
 EXPECT_NOFILE=10
 EXPECT_BROKEN=10
 EXPECT_LOCKED=10

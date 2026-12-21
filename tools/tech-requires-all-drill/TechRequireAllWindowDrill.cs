@@ -1586,6 +1586,24 @@ public static class TechRequireAllWindowDrill
                     VCall("Reload", true, true);
                     Check("    a list that changes with nothing staged is not spoken about", said() == saidBefore + 1, said() + " lines");
 
+                    // the MIRROR alone changed outside under a staged offset (the review of PR #401: the comparisons
+                    // that see it were held only by the X and Y cases)
+                    VCall("SetArtOffset", N(T), -85, 12);
+                    string mirroredOutside = oneEntry(T, -80, 12).Replace("\"y\": 12", "\"y\": 12,\n            \"mirror\": true");
+                    File.WriteAllText(artSource, mirroredOutside);
+                    VCall("Reload", true, true);
+                    string mirrorSaid = warnings.LastOrDefault(w => w.Contains("the card image list now holds")) ?? "(nothing said)";
+                    Check("the MIRROR alone changed outside under a staged offset: said, with the list's entry as mirrored; the staged entry kept",
+                          said() == saidBefore + 2 && mirrorSaid.Contains("now holds -80, 12 mirrored for 'Technology_T' (it held -80, 12 when") && Art(T) == new Vector2Int(-85, 12) && !Mirror(T), mirrorSaid);
+                    VCall("CommitChanges");
+                    Check("    first Save preserves the list's mirror and keeps the staged entry, naming the entry as mirrored",
+                          File.ReadAllText(artSource) == mirroredOutside && ArtDeployed == "Technology_T -80 12" && LastSave.Contains("Save again") && LastSave.Contains("(-80, 12 mirrored)"), LastSave);
+                    VCall("CommitChanges");
+                    Check("    second Save applies the staged entry: -85, 12, not mirrored", ArtDeployed == "Technology_T -85 12" && Staged == stagedBefore, ArtDeployed);
+                    VCall("SetArtOffset", N(T), -80, 12);
+                    VCall("CommitChanges");
+                    Check("    back to -80, 12", ArtDeployed == "Technology_T -80 12" && Staged == stagedBefore, ArtDeployed);
+
                     // ---- what the review's planted defects passed through ----
                     const string emptyList = "{\n    \"offsets\": []\n}";
                     // a staged REMOVAL (0, 0) while the list cannot be read is not "nothing to change"

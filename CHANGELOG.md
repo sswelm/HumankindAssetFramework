@@ -30,11 +30,18 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     gets a technology that is not mirrored, or with the switch off. A failure while mirroring gives back what it had
     written. Without a `TextureScale` (another game version) the image is still moved and not mirrored, said once.
   - **Measured:** the game drill (`tools/tech_card_art_game_drill.sh`) runs the mirror through the game's own
-    `UIImage` setter: 12 more checks (64 in the main run, 134 in all), among them a scale of 1.15 / 0.9 given back to
+    `UIImage` setter: 16 more checks (68 in the main run, 138 in all), among them a scale of 1.15 / 0.9 given back to
     the bit, 201 pooled binds that end mirrored once, and a failure planted on the second image that leaves both
     as they were. Two defects planted in the hook (no give-back, no roll-back) each failed a named check. The Tech
-    Tree window drill clicks the box as a person does and reads the drawn pixels of a two-colour picture (13 more
-    checks, 398).
+    Tree window drill clicks the box as a person does and reads the drawn pixels of a two-colour picture (17 more
+    checks, 402).
+  - **Its review** (an agent given the code) found one bug: un-mirroring, an image was forgotten as soon as it was
+    written, so when a LATER image's setter failed the roll-back put the first one back mirrored while the hook no
+    longer knew it, and that pooled card showed it the wrong way round from then on. Now nothing is forgotten until
+    every image is written; a failure planted after the write on that path holds it (with the fix taken out, and
+    with the roll-back cut one image short, a named check fails). Also from it: a mirrored technology on a card the
+    hook leaves alone, and the mirror alone changed outside the window, are now drilled; the log lines name the
+    mirror. Not drilled: a game version without `TextureScale` (no such card class to build).
 
 - **Six seams of the newest features run in the unit suite (2026-12-20, review 8).** The review planted one-line
   defects at the call sites of the features merged since 12-10: six of thirteen passed every automated gate, three of

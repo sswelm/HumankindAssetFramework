@@ -86,7 +86,7 @@ namespace HumankindAssetFramework
                 var parsed = TechCardArtRules.ParseOffsets(File.ReadAllText(path), out string problem, out int skipped);
                 if (problem.Length > 0) { Plugin.Log.LogError($"[TechArt] {TechCardArtRules.FileName} is not used: {problem}"); return; }
                 offsets = parsed;
-                if (skipped > 0) Plugin.Log.LogWarning($"[TechArt] {skipped} entr{(skipped == 1 ? "y" : "ies")} of {TechCardArtRules.FileName} {(skipped == 1 ? "is" : "are")} not an offset (a technology name with whole numbers x and y) and {(skipped == 1 ? "is" : "are")} left out");
+                if (skipped > 0) Plugin.Log.LogWarning($"[TechArt] {skipped} entr{(skipped == 1 ? "y" : "ies")} of {TechCardArtRules.FileName} {(skipped == 1 ? "is" : "are")} not an offset (a technology name with whole numbers x and y, and a mirror of true or false where there is one) and {(skipped == 1 ? "is" : "are")} left out");
                 if (parsed.Count > 0)
                     Plugin.Log.LogInfo($"[TechArt] {parsed.Count} technolog{(parsed.Count == 1 ? "y has" : "ies have")} the image of {(parsed.Count == 1 ? "its" : "their")} tech screen card moved or mirrored ({TechCardArtRules.FileName})");
             }
@@ -317,17 +317,26 @@ namespace HumankindAssetFramework
                         before[i] = now;
                         b.TexScale.SetValue(image, want, null);
                     }
-                    if (!mirror) mirrored.Remove(image);   // the game's scale again: nothing of ours to remember
                 }
             }
             catch
             {
-                // Put back what this bind wrote, the failed image included: the card shows its picture as before.
+                // Put back what this bind wrote, the failed image included: the card shows its picture as before. No
+                // image has been forgotten yet (below), so each one put back is still remembered with the game's scale
+                // (the review of PR #401: forgotten in the loop, an image put back to mirrored was taken for the game's
+                // own scale from then on, and that pooled card showed it the wrong way round for good).
                 if (before != null)
                     for (int j = 0; j <= i && j < count; j++)
                         if (before[j] != null) { try { b.TexScale.SetValue(images.GetValue(j), before[j], null); } catch { } }
                 throw;
             }
+            // Every image shows the game's scale again: nothing of ours to remember. Only once ALL were written.
+            if (!mirror)
+                for (int j = 0; j < count; j++)
+                {
+                    object image = images.GetValue(j);
+                    if (image != null) mirrored.Remove(image);
+                }
         }
     }
 
@@ -353,7 +362,7 @@ namespace HumankindAssetFramework
                 // and what the once-only key is made of.
                 var cause = ex is TargetInvocationException && ex.InnerException != null ? ex.InnerException : ex;
                 Plugin.LogOnceWarning("techart:apply:" + cause.GetType().Name + ":" + (cause.TargetSite != null ? cause.TargetSite.Name : ""),
-                                      "[TechArt] moving the image of a tech screen card failed (first occurrence of this failure): " + cause);
+                                      "[TechArt] moving or mirroring the image of a tech screen card failed (first occurrence of this failure): " + cause);
             }
         }
     }
