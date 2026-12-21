@@ -120,9 +120,11 @@ public static class UnityAnimationLabTests
         renderer.sharedMaterials = materials;
         string path = dir + "/anim/" + res + "_anim.prefab";
         PrefabUtility.SaveAsPrefabAsset(go, path);
-        object[] args = { go, albedos, res, new BakeConfig { atlasMaxDim = 64, albedoBrightness = 1, albedoSaturation = 1, keepBlack = true }, null };
+        // shaded: null (no material is shaded); the out list is the last argument. The `shaded` parameter came in on
+        // 2026-12-18 (#389) and this call kept five arguments, unnoticed until the gate's Unity mode ran it (review 8)
+        object[] args = { go, albedos, res, new BakeConfig { atlasMaxDim = 64, albedoBrightness = 1, albedoSaturation = 1, keepBlack = true }, null, null };
         var atlas = (Texture2D)typeof(UniversalBaker).GetMethod("BuildMultiAtlasAndRemap", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, args);
-        var clone = ((List<Mesh>)args[4]).Single();
+        var clone = ((List<Mesh>)args[5]).Single();
         Check("Factory writer merges a copy and retains the source topology", source.subMeshCount == 2 && clone.subMeshCount == 1 && renderer.sharedMaterials.Length == 1);
         var uv = clone.uv;
         Color32 red = atlas.GetPixelBilinear(uv[0].x, uv[0].y), blue = atlas.GetPixelBilinear(uv[3].x, uv[3].y);

@@ -45,11 +45,19 @@ if [ "$#" -gt 0 ]; then files=("$@"); else
   done
 fi
 [ "${#files[@]}" -gt 0 ] || { echo "FAIL - no .max file to drill (give paths, or set HAF_MAX_ROOTS; the .max reader was NOT drilled)"; exit 2; }
-fail=0; n=0
+fail=0; n=0; compared=0; nomesh=0
 for f in "${files[@]}"; do
   n=$((n + 1)); tag="$BUILD/out/$n"
   "$BUILD/maxdrill.exe" stats "$(W "$f")" > "$tag.cs.txt" 2>"$tag.cs.err"; crc=$?
   python -I "$ROOT/tools/max-drill/max_world.py" "$f" > "$tag.py.txt" 2>"$tag.py.err"; prc=$?
+  # BOTH READERS FIND NO MESH (2026-12-21, review 8: the first run in the gate's Unity mode met six such files under
+  # D:/3DModels - Editable Poly, a parametric Plane, two files whose last sector is short): the C# reader refuses, said
+  # (exit 3), and the second reader reads no part. That is agreement, not a difference; the C# reason is printed.
+  if [ "$crc" -eq 3 ] && [ "$prc" -eq 0 ] && grep -qE '^TOTAL parts=0 tris=0 uvparts=0 hidden=0'$'\r''?$' "$tag.py.txt"; then
+    echo "$(basename "$f"): NO MESH in either reader - the C# reader refuses it: $(sed -n 's/^REFUSED //p' "$tag.cs.txt" | head -1)"
+    sed -n '2,3s/^/    /p' "$tag.cs.txt"; nomesh=$((nomesh + 1)); continue
+  fi
+  compared=$((compared + 1))
   if [ "$crc" -ne 0 ] || [ "$prc" -ne 0 ]; then echo "FAIL $(basename "$f"): reader exit C# $crc / Python $prc"; head -3 "$tag.cs.txt" "$tag.cs.err" 2>/dev/null; tail -2 "$tag.py.err" 2>/dev/null; fail=1; continue; fi
   res=$(python -I "$ROOT/tools/max-drill/compare_parts.py" "$tag.cs.txt" "$tag.py.txt"); vrc=$?
   echo "$(basename "$f"): $res"
@@ -58,4 +66,5 @@ for f in "${files[@]}"; do
   sed 's/^/    /' "$tag.convert.txt"
 done
 if [ "$fail" -ne 0 ]; then echo "FAIL - .max drill: differences above ($n file(s))"; exit 1; fi
-echo "PASS - .max drill: $n file(s) read by the C# reader equal to the second (Python) reader per part, converted and read back equal to the report"
+[ "$compared" -gt 0 ] || { echo "FAIL - .max drill: none of the $n file(s) holds a mesh either reader reads; nothing was compared"; exit 1; }
+echo "PASS - .max drill: $compared file(s) read by the C# reader equal to the second (Python) reader per part, converted and read back equal to the report; $nomesh file(s) with no mesh in either reader"

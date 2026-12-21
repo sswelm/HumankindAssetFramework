@@ -13,6 +13,13 @@
 # digest BEFORE its drills start and the write refuses a different one: a covered file edited during the run is not
 # what the drills tested, and gets no stamp.
 #
+# NOT BY HAND (2026-12-21, review 8). Until this date `--write` with no argument wrote a current stamp from any shell:
+# a STALE stamp became a PASS with no drill run, and the stamp said "oracle live" whatever ran. The write now needs the
+# parity run's PASS RECORD (HAF_PARITY_PASS: a file tools/check.sh's verdict writes after a full PASS): the digest taken
+# before the drills, equal to the one given and to the files as they are; the gate's pid, which must hold the gate lock
+# at the time of the write; and the oracle and the Blender the drills ran with, which the stamp records. This refuses
+# a shortcut, not a forgery: a person who fakes a lock and a record has written the stamp on purpose.
+#
 # THE COVERED SET is derived from the drills, not hand-listed, and followed transitively: every parity_step drill in
 # tools/check.sh is read for the paths it names under editor/ and tools/ ($E/..., $ROOT/editor/..., $WROOT/tools/...,
 # Tools~/...); every tools/<folder> a path names contributes all its tracked files (fixtures, dumps, jobs, the oracle's
@@ -34,10 +41,12 @@
 #
 #   bash tools/check-parity-stamp.sh                the push's step: 0 current, 3 stale or missing (SKIP), 1 broken, 2 error
 #   bash tools/check-parity-stamp.sh --digest       "<digest> <files>" of the covered files as they are now
-#   bash tools/check-parity-stamp.sh --write [<digest taken before the run>]   the parity mode's PASS (tools/check.sh)
+#   HAF_PARITY_PASS=<record> bash tools/check-parity-stamp.sh --write <digest taken before the run>
+#                                                   the parity mode's PASS (tools/check.sh's verdict only)
 #   bash tools/check-parity-stamp.sh --list         the covered files, one per line
 #   bash tools/check-parity-stamp.sh --self-test    in a shared clone: current, changed covered files refused, an uncovered
-#                                                   one ignored, no stamp refused, a change during the run refused
+#                                                   one ignored, no stamp refused, a change during the run refused, a
+#                                                   write without the run's pass record refused
 set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR
 ROOT="$(cd "$(dirname "$0")/.." && pwd)" || exit 2
@@ -115,6 +124,23 @@ build_list() {  # -> LIST (a temp file of covered paths); FAILs on a decayed par
   [ "$n" -ge 100 ] || { echo "FAIL — only $n covered files derived; the parity drills compile far more (the parser of this guard has decayed)"; exit 1; }
 }
 stamp_field() { awk -v k="$1" '$1 == k { sub(/\r$/, "", $2); print $2 }' "$STAMP"; }   # the stamp may check out with CRLF
+stamp_at() {  # the stamp's commit for a message: 12 characters, and "+dirty" kept (a stamp written from uncommitted edits says so)
+  local c; c="$(stamp_field commit)"
+  case "$c" in *+dirty) printf '%s+dirty' "${c:0:12}";; *) printf '%s' "${c:0:12}";; esac
+}
+record_field() { awk -v k="$1" '$1 == k { sub(/\r$/, ""); sub(/^[^ ]+ /, ""); print; exit }' "$HAF_PARITY_PASS"; }
+LOCK="${HAF_GATE_LOCK:-${TEMP:-${TMP:-/tmp}}/haf-gate.lock}"   # tools/check.sh's lock, by its rule
+not_by_hand() {  # <digest given>: the parity run's pass record, or a refusal that says why (before the covered set is built: cheap)
+  local why=""
+  if [ -z "${HAF_PARITY_PASS:-}" ] || [ ! -f "$HAF_PARITY_PASS" ]; then why="no pass record (HAF_PARITY_PASS names none)"
+  elif [ -z "$1" ]; then why="no digest taken before the drills was given"
+  elif [ "$(record_field pass)" != "$1" ]; then why="the pass record is for digest $(record_field pass | cut -c1-12), not ${1:0:12}"
+  elif ! grep -q "pid $(record_field gatepid)\$" "$LOCK/holder" 2>/dev/null; then why="the pass record's gate (pid $(record_field gatepid)) does not hold the gate lock ($LOCK)"
+  fi
+  [ -n "$why" ] || return 0
+  printf 'FAIL — the parity stamp is written by the parity run that passed, not by hand: %s. Run `bash tools/blender_parity.sh` (or the Bake Tests row "Do the C# ports still match Blender?").\n' "$why"
+  return 1
+}
 changed_since() {  # the covered files that differ from the stamp's commit; "?" when that commit is not in this clone
   local at; at="$(stamp_field commit | sed 's/+dirty$//')"
   if ! { [ -n "$at" ] && git cat-file -e "$at^{commit}" 2>/dev/null; }; then echo "?"; return 0; fi
@@ -126,10 +152,11 @@ case "$MODE" in
   --list) build_list; cat "$LIST"; rm -f "$LIST"; exit 0;;
   --digest) build_list; digest_of "$LIST"; rc=$?; rm -f "$LIST"; exit $rc;;
   --write)
+    before="${2:-}"
+    not_by_hand "${before%% *}" || exit 1
     build_list
     read -r dg n < <(digest_of "$LIST") || exit 2
-    before="${2:-}"
-    if [ -n "$before" ] && [ "${before%% *}" != "$dg" ]; then
+    if [ "${before%% *}" != "$dg" ]; then
       printf 'FAIL — a covered file changed DURING the parity run (digest %s before the drills, %s now): the drills tested the old text, so no stamp is written. Run the parity mode again on the files as they are:\n' "${before:0:12}" "${dg:0:12}"
       git diff --name-only -- $(cat "$LIST") | sed 's/^/  /'
       rm -f "$LIST"; exit 1
@@ -140,7 +167,8 @@ case "$MODE" in
       printf '# tools/parity-stamp.txt - written by tools/check.sh after a PASS of the parity mode (HAF_GATE=parity:\n'
       printf '# tools/blender_parity.sh or the Bake Tests row), not by hand. The digest is over the blob ids of every file\n'
       printf '# the parity drills compile, run or read (tools/check-parity-stamp.sh --list); the push compares it.\n'
-      printf 'digest %s\nfiles %s\ncommit %s\ndate %s\noracle %s\n' "$dg" "$n" "$commit" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${HAF_ORACLE:-live}"
+      printf 'digest %s\nfiles %s\ncommit %s\ndate %s\noracle %s\nblender %s\ngate %s\n' "$dg" "$n" "$commit" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+        "$(record_field oracle)" "$(record_field blender)" "$(record_field gate)"
     } > "$STAMP" || { echo "FAIL — cannot write $STAMP"; rm -f "$LIST"; exit 2; }
     printf 'parity stamp written: %s covered files, digest %s, at %s (commit the stamp with the change it covers)\n' "$n" "${dg:0:12}" "$commit"
     rm -f "$LIST"; exit 0;;
@@ -157,6 +185,13 @@ case "$MODE" in
     export GIT_DIR="$(git -C "$ROOT" rev-parse --absolute-git-dir)" GIT_WORK_TREE="$ROOT"
     cd "$TMPD/repo" || exit 2
     guard() { bash tools/check-parity-stamp.sh "$@"; }
+    # the parity run's pass record and a gate lock held by "its" pid, both the self-test's own (never the real lock:
+    # this self-test runs inside the push gate, which holds that one)
+    export HAF_GATE_LOCK="$TMPD/lock"; mkdir -p "$HAF_GATE_LOCK"; printf '00:00  self-test  pid 424242\n' > "$HAF_GATE_LOCK/holder"
+    passed_write() {  # <digest before>: the write as tools/check.sh's verdict makes it
+      printf 'pass %s\ngate parity\ngatepid 424242\noracle live\nblender self-test\n' "${1%% *}" > "$TMPD/record"
+      HAF_PARITY_PASS="$TMPD/record" guard --write "$1"
+    }
     in_clone() { env -u GIT_DIR -u GIT_WORK_TREE git -c core.safecrlf=false -c user.email=parity@self.test -c user.name=parity-self-test "$@"; }
     [ "$(in_clone rev-parse --show-toplevel)" != "$(git -C "$ROOT" rev-parse --show-toplevel)" ] || { echo "FAIL — self-test: the clone's git is the author's repository"; exit 1; }
     rc_of() { guard > "$TMPD/out" 2>&1; echo $?; }
@@ -167,7 +202,9 @@ case "$MODE" in
       fi
       printf 'PASS self-test %s (rc %s)\n' "$case" "$got"
     }
-    guard --write > "$TMPD/out" 2>&1 || { echo "FAIL — self-test cannot write the stamp:"; cat "$TMPD/out"; exit 1; }
+    passed_write "$(guard --digest)" > "$TMPD/out" 2>&1 || { echo "FAIL — self-test cannot write the stamp:"; cat "$TMPD/out"; exit 1; }
+    grep -qx 'oracle live' tools/parity-stamp.txt && grep -qx 'blender self-test' tools/parity-stamp.txt \
+      || { echo "FAIL — self-test: the stamp does not carry the pass record's oracle and Blender:"; cat tools/parity-stamp.txt; exit 1; }
     in_clone add -A tools && in_clone commit -q -m "stamp" || exit 2
     expect "a fresh stamp is current" 0 "$(rc_of)" "parity stamp current"
     for touched in editor/Tools~/rig_anim.py editor/BlenderVehicleRig.Stage5.cs tools/vehiclerig-drill/vehiclerig_fixtures.py tools/blender-oracle/oracle.py; do
@@ -181,22 +218,38 @@ case "$MODE" in
     # a covered file edited DURING a parity run: the digest taken before the drills differs from the one at the write
     before="$(guard --digest)" || exit 2
     printf '\n# self-test touch\n' >> editor/Tools~/vehicle_rig.py
-    guard --write "$before" > "$TMPD/out" 2>&1; rc=$?
+    passed_write "$before" > "$TMPD/out" 2>&1; rc=$?
     expect "a change during the run gets no stamp" 1 "$rc" "changed DURING the parity run"
     grep -qF "editor/Tools~/vehicle_rig.py" "$TMPD/out" || { echo "FAIL — self-test: the file changed during the run is not named"; cat "$TMPD/out"; exit 1; }
     in_clone checkout -q HEAD -- editor/Tools~/vehicle_rig.py
-    guard --write "$before" > "$TMPD/out" 2>&1; rc=$?
+    passed_write "$before" > "$TMPD/out" 2>&1; rc=$?
     expect "the same digest before and after writes" 0 "$rc" "parity stamp written"
+    # NOT BY HAND (review 8): every shortcut to a current stamp refused, the stamp left byte for byte as it was. The
+    # refusal comes before the covered set is built, so stand-in digests do: no guard run here derives the set
+    now="1111111111111111111111111111111111111111111111111111111111111111 150"
+    cp tools/parity-stamp.txt "$TMPD/stale-stamp"
+    guard --write > "$TMPD/out" 2>&1; rc=$?
+    expect "a write by hand, no record, is refused" 1 "$rc" "not by hand: no pass record"
+    guard --write "$now" > "$TMPD/out" 2>&1; rc=$?
+    expect "a write by hand with a digest, no record, is refused" 1 "$rc" "not by hand: no pass record"
+    printf 'pass %s\ngatepid 424242\n' "2222222222222222222222222222222222222222222222222222222222222222" > "$TMPD/record"
+    HAF_PARITY_PASS="$TMPD/record" guard --write "$now" > "$TMPD/out" 2>&1; rc=$?
+    expect "a record for another digest is refused" 1 "$rc" "the pass record is for digest"
+    printf 'pass %s\ngatepid 999999\n' "${now%% *}" > "$TMPD/record"
+    HAF_PARITY_PASS="$TMPD/record" guard --write "$now" > "$TMPD/out" 2>&1; rc=$?
+    expect "a record whose gate holds no lock is refused" 1 "$rc" "does not hold the gate lock"
+    cmp -s tools/parity-stamp.txt "$TMPD/stale-stamp" || { echo "FAIL — self-test: a refused write changed the stamp"; exit 1; }
+    printf 'PASS self-test the refused writes left the stamp as it was\n'
     rm -f tools/parity-stamp.txt
     expect "no stamp is a SKIP" 3 "$(rc_of)" "no parity stamp"
     unset GIT_DIR GIT_WORK_TREE
     if [ "$(author_state)" != "$found" ]; then
       printf 'FAIL — the self-test touched the author'"'"'s repository (HEAD, working tree or identity changed):\n--- found\n%s\n--- now\n%s\n' "$found" "$(author_state)"; exit 1
     fi
-    echo "PASS — parity stamp self-test: current, four changed covered files named, an uncovered file ignored, a change during the run refused, no stamp refused; the author's repository untouched"
+    echo "PASS — parity stamp self-test: current, four changed covered files named, an uncovered file ignored, a change during the run refused, four writes without the run's pass record refused, no stamp refused; the author's repository untouched"
     exit 0;;
   check) ;;
-  *) echo "FAIL — unknown mode '$MODE' (check | --digest | --write [digest] | --list | --self-test)"; exit 2;;
+  *) echo "FAIL — unknown mode '$MODE' (check | --digest | --write <digest> | --list | --self-test)"; exit 2;;
 esac
 
 # ---- the push's step ----------------------------------------------------------------------------------------------------
@@ -208,12 +261,12 @@ if [ ! -f "$STAMP" ]; then
 fi
 if [ "$(stamp_field digest)" = "$dg" ]; then
   printf 'PASS — parity stamp current: the %s files the parity drills compile, run or read are as the last parity PASS held them to Blender (%s, %s)\n' \
-    "$n" "$(stamp_field date)" "$(stamp_field commit | cut -c1-12)"
+    "$n" "$(stamp_field date)" "$(stamp_at)"
   rm -f "$LIST"; exit 0
 fi
 changed="$(changed_since)"
 printf 'SKIP — parity stamp STALE: a file the parity drills compile, run or read changed since the last parity PASS (%s, %s), so the claim that the C# ports still match Blender is untested for this push.\n' \
-  "$(stamp_field date)" "$(stamp_field commit | cut -c1-12)"
+  "$(stamp_field date)" "$(stamp_at)"
 if [ "$changed" = "?" ]; then printf '(the stamp'"'"'s commit is not in this clone, so the changed files cannot be listed; `bash tools/check-parity-stamp.sh --list` prints the covered set)\n'
 elif [ -n "$changed" ]; then printf 'Changed since that commit, among the covered files:\n'; printf '  %s\n' $changed
 else printf 'No covered file differs from that commit: the covered SET changed (%s files at the stamp, %s now: a drill names other files) or the stamp was written from uncommitted edits (%s).\n' "$(stamp_field files)" "$n" "$(stamp_field commit)"; fi

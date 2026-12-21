@@ -34,8 +34,8 @@ cleanup() {
 trap cleanup EXIT
 echo "EVIDENCE $TMPD (removed after a pass, kept after a failure)"
 
-files=()
-if [ "$#" -gt 0 ]; then files=("$@"); else
+files=(); named=0
+if [ "$#" -gt 0 ]; then files=("$@"); named=1; else
   IFS=';' read -r -a roots <<< "${HAF_MAX_ROOTS:-D:/3DModels;D:/3dmax}"
   for r in "${roots[@]}"; do
     [ -n "$r" ] || continue
@@ -55,6 +55,23 @@ HAF_UNITY_EDITOR="$UNITY" HAF_MAX_BUILD="$REF" bash "$ROOT/tools/max_drill.sh" "
 WROOT="$(cygpath -m "$ROOT")"; WTMP="$(cygpath -m "$TMPD")"; WUNITY="$(cygpath -m "$UNITY")"
 mkdir -p "$TMPD/work" "$TMPD/project/Assets/Editor" "$TMPD/project/Assets/Plugins" "$TMPD/project/Packages" "$TMPD/project/ProjectSettings"
 : > "$TMPD/list.txt"; n=0
+# THE DEFAULT POPULATION (2026-12-21, review 8): every .max under HAF_MAX_ROOTS, minus - named - a file in a folder over
+# 500 MB (the whole folder is copied) and a file the reader refuses (no mesh it reads: nothing to convert). Before this,
+# the first such file failed the whole drill, so it drilled nothing once the model folders grew. Files given by path
+# stay strict: each one is drilled or the drill fails.
+if [ "$named" -eq 0 ]; then
+  kept=()
+  for f in "${files[@]}"; do
+    mb=$(du -sm "$(dirname "$f")" 2>/dev/null | cut -f1)
+    if [ -z "$mb" ] || [ "$mb" -gt 500 ]; then echo "LEFT OUT $(basename "$f"): its folder holds ${mb:-?} MB (over 500, and the whole folder is copied)"; continue; fi
+    if ! "$REF/maxdrill.exe" stats "$(cygpath -w "$f")" > "$TMPD/stats.txt" 2>&1; then
+      echo "LEFT OUT $(basename "$f"): the reader refuses it - $(sed -n 's/^REFUSED //p' "$TMPD/stats.txt" | head -1)"; continue
+    fi
+    kept+=("$f")
+  done
+  [ "${#kept[@]}" -gt 0 ] || { echo "FAIL - none of the ${#files[@]} .max file(s) under HAF_MAX_ROOTS can go through the door (all left out above); the .max door was NOT drilled in Unity"; exit 1; }
+  files=("${kept[@]}")
+fi
 for f in "${files[@]}"; do
   n=$((n + 1)); mkdir -p "$TMPD/work/$n"
   # the file's whole folder is copied (its pictures lie beside it or one folder down): a .max in a library's root would

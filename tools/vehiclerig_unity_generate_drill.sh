@@ -12,13 +12,15 @@ UNITY="${UNITY:-/c/Program Files/Unity 2021.3.1f1/Editor/Data}"
 EDITOR="${UNITY_EDITOR:-$UNITY/../Unity.exe}"
 [ -f "$EDITOR" ] || { echo "SKIP — Unity editor not installed (UNITY_EDITOR=<exe>); native Vehicle Generate NOT tested"; exit 3; }
 TASK_TEMP_ROOT="$(cd "${TMPDIR:-/tmp}" && pwd -P)" || exit 2
-TMPD="$(mktemp -d "$TASK_TEMP_ROOT/haf-vehicle-generate.XXXXXXXXXX")" || exit 2
+# a short name (2026-12-21, review 8): under the gate's own temp folder the acceptance's C# output path for the longest
+# recipe name reached 261 characters with "haf-vehicle-generate." and Windows refused the write (MAX_PATH, 260)
+TMPD="$(mktemp -d "$TASK_TEMP_ROOT/haf-vgen.XXXXXXXXXX")" || exit 2
 cleanup() {
   local result=$?
   if [ "$result" -ne 0 ]; then echo "EVIDENCE retained $TMPD"; return 0; fi
   [ -d "$TMPD" ] || return 0
   local resolved="$(cd "$TMPD" && pwd -P)"
-  case "$resolved" in "$TASK_TEMP_ROOT"/haf-vehicle-generate.*) rm -rf -- "$resolved";; *) echo "FAIL — refusing cleanup outside the Vehicle Generate temp root: $resolved";; esac
+  case "$resolved" in "$TASK_TEMP_ROOT"/haf-vgen.*) rm -rf -- "$resolved";; *) echo "FAIL — refusing cleanup outside the Vehicle Generate temp root: $resolved";; esac
 }
 if [ "${HAF_KEEP_UNITY_GENERATE:-0}" != 1 ]; then trap cleanup EXIT; fi
 echo "EVIDENCE $TMPD"

@@ -112,21 +112,23 @@ exit "$fail"
         script = self.helpers()+'''
 push_step run_lane pushed bash -c 'echo pushed-output'
 parity_step run_bg parity bash -c 'echo parity-output'
+unity_step run_lane unitydrill bash -c 'echo unity-output'
 run_bg_wait
 exit "$fail"
 '''
-        for mode, expected, absent in (("push", "pushed", "parity"), ("parity", "parity", "pushed"), ("all", "pushed", None)):
+        # the Unity mode (review 8) runs its own steps only; the combined mode is push and parity, not the Unity drills
+        for mode, expected, absent in (("push", ["pushed"], ["parity", "unitydrill"]), ("parity", ["parity"], ["pushed", "unitydrill"]),
+                                       ("unity", ["unitydrill"], ["pushed", "parity"]), ("all", ["pushed", "parity"], ["unitydrill"])):
             with self.subTest(mode=mode):
                 self.env["HAF_GATE"] = mode
                 result = self.run_shell(script)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertIn("[PASS] " + expected, result.stdout)
-                if absent: self.assertNotIn(absent, result.stdout)
-                else: self.assertIn("[PASS] parity", result.stdout)
+                for e in expected: self.assertIn("[PASS] " + e, result.stdout)
+                for a in absent: self.assertNotIn(a, result.stdout)
         self.env["HAF_GATE"] = "nonsense"
         result = self.run_shell(script)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("HAF_GATE must be push, parity or all", result.stdout + result.stderr)
+        self.assertIn("HAF_GATE must be push, parity, unity or all", result.stdout + result.stderr)
         del self.env["HAF_GATE"]
 
     def test_pre_push_cannot_inherit_a_parity_only_gate(self):
@@ -382,7 +384,8 @@ verdict; exit $?
     # root did not have, and the combined mode failed its own tests).
     def stamp_writer(self, body):
         (self.path / "tools").mkdir(exist_ok=True)
-        write(self.path / "tools/check-parity-stamp.sh", 'printf "%s\\n" "$*" >> "$(dirname "$0")/calls"\n' + body)
+        write(self.path / "tools/check-parity-stamp.sh", 'printf "%s\\n" "$*" >> "$(dirname "$0")/calls"\n'
+              + '[ -z "${HAF_PARITY_PASS:-}" ] || cp "$HAF_PARITY_PASS" "$(dirname "$0")/record"\n' + body)
 
     def test_a_full_parity_pass_writes_the_stamp_before_its_check_line(self):
         self.stamp_writer('echo "parity stamp written: stub"; exit 0\n')
@@ -398,6 +401,13 @@ verdict; exit $?
 ''')
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual((self.path / "tools/calls").read_text().strip(), "--write abc123 150")
+                # the run's pass record (review 8: the write refuses without one): the digest before the drills, this
+                # gate's pid (the one that holds the lock), the mode and the oracle
+                record = (self.path / "tools/record").read_text()
+                self.assertIn("pass abc123\n", record)
+                self.assertIn(f"gate {mode}\n", record)
+                self.assertRegex(record, r"gatepid [0-9]+\n")
+                self.assertIn("oracle ", record)
                 self.assertLess(result.stdout.index("parity stamp written"), result.stdout.index("CHECK: PASS"))
                 self.assertEqual(result.stdout.count("CHECK: "), 1)
 

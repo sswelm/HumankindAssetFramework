@@ -15,7 +15,10 @@
 #   HAF_GATE=parity  ONLY the nine parity drills that hold the C# ports to Blender's own output, with Blender
 #                    (HAF_ORACLE=live unless set): tools/blender_parity.sh, and the Bake Tests row
 #                    "Do the C# ports still match Blender?" runs exactly that from Unity
-#   HAF_GATE=all     both (the gate as it was until 2026-10-30)
+#   HAF_GATE=unity   ONLY the Unity drills no other mode runs (2026-12-21, review 8: 21 drills were wired to no gate, 5 of
+#                    them new that month): each boots Unity on a throwaway project, one after another - about an hour.
+#                    The Bake Tests row "Do the Unity drills still pass?" runs exactly that from Unity
+#   HAF_GATE=all     push and parity (the gate as it was until 2026-10-30); not the Unity mode
 #
 # A step's exit status means: 0 PASS (its claim held), 3 SKIP (a prerequisite was absent, so its claim was NOT
 # tested; the step's own SKIP line says what did run), anything else FAIL. SKIP is not PASS (2026-10-11): until then a
@@ -35,10 +38,13 @@ PROGRESS="${HAF_PROGRESS:-$ROOT/../PROGRESS.md}"
 STEP_TIMEOUT="${HAF_STEP_TIMEOUT:-1800}"
 # The mode (see the header): push_step and parity_step prefix every step with the mode it belongs to.
 GATE="${HAF_GATE:-push}"
-case "$GATE" in push|parity|all) ;; *) echo "FAIL — HAF_GATE must be push, parity or all (got '$GATE')"; exit 2;; esac
-[ "$GATE" = push ] || export HAF_ORACLE="${HAF_ORACLE:-live}"   # the parity drills run Blender unless a record is asked for
-push_step() { [ "$GATE" = parity ] || "$@"; }     # push_step run_lane "<label>" <command...>
-parity_step() { [ "$GATE" = push ] || "$@"; }     # parity_step run_bg "<label>" <command...>
+case "$GATE" in push|parity|unity|all) ;; *) echo "FAIL — HAF_GATE must be push, parity, unity or all (got '$GATE')"; exit 2;; esac
+is_push() { [ "$GATE" = push ] || [ "$GATE" = all ]; }
+is_parity() { [ "$GATE" = parity ] || [ "$GATE" = all ]; }
+! is_parity || export HAF_ORACLE="${HAF_ORACLE:-live}"   # the parity drills run Blender unless a record is asked for
+push_step() { ! is_push || "$@"; }                # push_step run_lane "<label>" <command...>
+parity_step() { ! is_parity || "$@"; }            # parity_step run_bg "<label>" <command...>
+unity_step() { [ "$GATE" != unity ] || "$@"; }    # unity_step run_lane "<label>" <command...>
 note() { [ -f "$PROGRESS" ] && printf '%s  gate  %s\n' "$(date +%H:%M)" "$*" >> "$PROGRESS"; return 0; }
 word() { case "$1" in 0) echo PASS;; 3) echo SKIP;; *) echo FAIL;; esac; }
 record() {  # record <label> <rc> <seconds>: the verdict line, counted (the PROGRESS note is the caller's)
@@ -118,6 +124,10 @@ gate_unlock() {  # only the holder removes the lock: a waiter that gave up must 
   if grep -q "pid $$\$" "$LOCK/holder" 2>/dev/null; then rm -rf "$LOCK"; fi
   return 0
 }
+parity_blender() {  # the Blender the parity drills found (blender_oracle.sh's rule), for the stamp; "none" on a replay
+  [ "${HAF_ORACLE:-live}" != replay ] || { echo "none (replay)"; return 0; }
+  ( BLENDER="${BLENDER:-}"; . "$ROOT/tools/blender_oracle.sh" >/dev/null 2>&1 && oracle_find_blender; echo "${BLENDER:-unknown}" | tr ' ' '_' )
+}
 verdict() {  # the one summary line, and the status the hook returns
   local n=${#skipped[@]} list=""
   [ "$n" -eq 0 ] || list=$(printf '\n  [SKIP] %s' "${skipped[@]}")
@@ -129,8 +139,15 @@ verdict() {  # the one summary line, and the status the hook returns
   if [ "$n" -eq 0 ]; then
     # THE PARITY STAMP (2026-10-31): a parity-mode PASS with every drill run is what the push's stamp step remembers.
     # Written here, before the one CHECK line (the Bake Tests row reads that line last), and only on a full PASS.
-    if [ "$GATE" != push ] && ! bash "$ROOT/tools/check-parity-stamp.sh" --write "${PARITY_START_DIGEST:-}"; then
-      printf 'CHECK: FAIL — the parity drills passed but the parity stamp could not be written (see above).\n'; note "DONE FAIL (stamp)"; return 1
+    # The write needs this run's PASS RECORD (review 8: `check-parity-stamp.sh --write` by hand turned a STALE stamp
+    # into a PASS with no drill run, and wrote "oracle live"): the digest taken before the drills, this gate's pid -
+    # which must hold the gate lock - and the oracle and Blender the drills ran with.
+    if is_parity; then
+      local rec="$BG_LOGS/parity-pass"
+      printf 'pass %s\ngate %s\ngatepid %s\noracle %s\nblender %s\n' "${PARITY_START_DIGEST%% *}" "$GATE" "$$" "${HAF_ORACLE:-live}" "$(parity_blender)" > "$rec"
+      if ! HAF_PARITY_PASS="$rec" bash "$ROOT/tools/check-parity-stamp.sh" --write "${PARITY_START_DIGEST:-}"; then
+        printf 'CHECK: FAIL — the parity drills passed but the parity stamp could not be written (see above).\n'; note "DONE FAIL (stamp)"; return 1
+      fi
     fi
     printf 'CHECK: PASS — safe to push.\n'; note "DONE PASS"; return 0
   fi
@@ -284,7 +301,7 @@ push_step run_lane "FBX model coverage tests (lost inputs and skipped fixtures c
 # THE PARITY STAMP'S DIGEST IS TAKEN HERE, before any parity drill starts: the verdict's write refuses a different one,
 # so a covered file edited during the run - which the drills did not test - gets no stamp (the review of PR #228).
 PARITY_START_DIGEST=""
-if [ "$GATE" != push ]; then
+if is_parity; then
   PARITY_START_DIGEST="$(bash "$ROOT/tools/check-parity-stamp.sh" --digest)" || { printf 'FAIL — the parity stamp cannot be prepared:\n%s\n' "$PARITY_START_DIGEST"; fail=1; }
 fi
 parity_step run_lane "blender oracle tests (the recorded Blender oracle: keyed by its inputs, stale-aware, replayable)" python "$ROOT/Tests/test_blender_oracle.py"
@@ -379,7 +396,7 @@ push_step run_bg "FBX reader drill (the binary record tree in C# equal to an ind
 # record is that drill's SKIP, which fails the run and names what changed). Until 2026-10-28 they ran Blender on every push;
 # until this date they replayed a record that went stale with every script change and asked for Blender again to refresh.
 # The blender exit drill tests Blender's own exit behaviour and has no record: it runs when Blender does.
-[ "$GATE" = push ] || [ "$HAF_ORACLE" = replay ] || run_bg "blender exit drill (a crashed script fails the process)" bash "$ROOT/tools/blender_exit_drill.sh"
+! is_parity || [ "$HAF_ORACLE" = replay ] || run_bg "blender exit drill (a crashed script fails the process)" bash "$ROOT/tools/blender_exit_drill.sh"
 parity_step run_bg "GLB reader drill (every registry GLB read; a sample compared with Blender; SKIP without the project)" bash "$ROOT/tools/glb_reader_drill.sh"
 parity_step run_bg "GLB writer drill (every registry GLB written, read back equal; a sample as Blender imports it; SKIP without the project)" bash "$ROOT/tools/glb_writer_drill.sh"
 parity_step run_bg "vehicle probe drill (the Lab's probe in C#: every source probed, a sample's rows equal to Blender's own probe)" bash "$ROOT/tools/vehicle_probe_drill.sh"
@@ -412,6 +429,10 @@ push_step run_lane "worker thread (no main-thread Unity API inside a Task.Run bo
 #        authoring side by construction. Broke the install three times on 2026-08-24 (package.json + asmdef, then
 #        HafPackageContext.cs, then the Plugins FOLDER); an ignored asmdef means the package compiles to nothing.
 push_step run_lane "package meta (every editor/ path has one)" bash "$ROOT/tools/check-package-meta.sh"
+#    5d) EVERY DRILL IS RUN BY A GATE (2026-12-21, review 8: 21 of 45 drills were named by no step and no CI job). A
+#        tools/*drill*.sh must be a push, parity or unity step here, or a CI job. Python, source-only, self-tested.
+push_step run_lane "drill wiring (every tools/*drill*.sh is a step of a gate mode or a CI job)" python "$ROOT/tools/check-drill-wiring.py"
+push_step run_lane "drill wiring self-test (an unnamed drill and one named only in a comment are refused)" python "$ROOT/tools/check-drill-wiring.py" --self-test
 push_step run_lane "bake-test golden checksums (SKIP without the project)" bash "$ROOT/tools/check-goldens.sh"
 push_step run_lane "exit status (no gate script reads a status from the end of a pipeline)" bash "$ROOT/tools/check-exit-status.sh"
 # THE WORKSHOP ROW OUTSIDE UNITY (2026-12-07, critical review): the Split, Tear and Fuse on every Vehicle Lab recipe source,
@@ -474,6 +495,38 @@ push_step run_lane "tech link game drill (the tech screen's link hook against th
 # and for its reason, so it SKIPs when either the game or the Unity editor is missing. After the link drill on the
 # same lane: both build the plugin, and never at once.
 push_step run_lane "tech card image game drill (the tech screen's card image hook against the installed game's assemblies on Unity's Mono: the game's own layout puts a moved image where the Tech Tree window draws it, pooled cards, a failure leaves the card alone, the switch, no list costs nothing; SKIP without the game or the Unity editor)" bash "$ROOT/tools/tech_card_art_game_drill.sh"
+
+# ==== THE UNITY MODE (HAF_GATE=unity; 2026-12-21, review 8) ====
+# Twenty Unity drills and the .max reader drill ran only when someone typed their names: review 8 found 21 of 45 drills
+# wired to no gate, five of the eight that month's features added among them, and planted defects that only those
+# drills would have failed. They are too slow and too heavy for the push (each boots Unity on a throwaway project; the
+# window drills move real windows and restore the user's saved places; the .max drills read the model folders), so they
+# run here, ON THE LANE, ONE AFTER ANOTHER: never two Unity editors from this mode at once. tools/check-drill-wiring.py
+# (a push step) fails a tools/*drill*.sh that no gate step and no CI job names, so the next drill cannot be forgotten.
+# Left out, said: parity_row_unity_drill.sh runs here as --self-test only - its full form runs the parity gate, which
+# takes the lock this mode holds (the parity row itself is the Bake Tests' parity row).
+unity_step run_lane "Animation Lab previews (Unity)" bash "$ROOT/tools/animationlab_unity_drill.sh"
+unity_step run_lane "bake commit safety on real files (Unity)" bash "$ROOT/tools/bake_commit_unity_drill.sh"
+unity_step run_lane "Bake Tests runner kernel (Unity)" bash "$ROOT/tools/bake_tests_kernel_unity_drill.sh"
+unity_step run_lane "map view persistence against the game's assemblies (Unity's Mono; SKIP without the game)" bash "$ROOT/tools/camera_view_game_drill.sh"
+unity_step run_lane "definition lists and their caches (Unity)" bash "$ROOT/tools/definition_caches_unity_drill.sh"
+unity_step run_lane "empire flag tint bake step (Unity)" bash "$ROOT/tools/flag_tint_unity_drill.sh"
+unity_step run_lane ".max reader on every .max of HAF_MAX_ROOTS (SKIP without them)" bash "$ROOT/tools/max_drill.sh"
+unity_step run_lane ".max door in Unity (SKIP without the .max files)" bash "$ROOT/tools/max_unity_drill.sh"
+unity_step run_lane "Nation Flags window (Unity)" bash "$ROOT/tools/nation_flags_unity_drill.sh"
+unity_step run_lane "parity row verdicts and cancellation (Unity; --self-test, no Blender)" bash "$ROOT/tools/parity_row_unity_drill.sh" --self-test
+unity_step run_lane "rig_anim native import against Blender's (Unity; SKIP without Blender)" bash "$ROOT/tools/riganim_unity_import_drill.sh"
+unity_step run_lane "Tech Requires All window (Unity, a real window; the user's saved place restored)" bash "$ROOT/tools/tech_requires_all_unity_drill.sh"
+unity_step run_lane "Units window layout (Unity)" bash "$ROOT/tools/unit_table_unity_drill.sh"
+unity_step run_lane "vehicle source guard (Unity)" bash "$ROOT/tools/vehicle_source_guard_unity_drill.sh"
+unity_step run_lane "Vehicle Lab filters (Unity)" bash "$ROOT/tools/vehiclelab_filter_unity_drill.sh"
+unity_step run_lane "Vehicle Lab Save (Unity)" bash "$ROOT/tools/vehiclelab_save_unity_drill.sh"
+unity_step run_lane "Vehicle Lab stale probe Generate (Unity; SKIP without the model)" bash "$ROOT/tools/vehiclelab_stale_probe_unity_drill.sh"
+unity_step run_lane "Vehicle Lab Verify report place (Unity, a real window; SKIP on one screen)" bash "$ROOT/tools/vehiclelab_verify_place_unity_drill.sh"
+unity_step run_lane "Vehicle Generate in Unity (the Lab's Generate, C# and its seams)" bash "$ROOT/tools/vehiclerig_unity_generate_drill.sh"
+unity_step run_lane "Model Workshop group ticks (Unity)" bash "$ROOT/tools/workshop_ticks_unity_drill.sh"
+unity_step run_lane "Yield Icons window (Unity)" bash "$ROOT/tools/yield_icons_editor_unity_drill.sh"
+
 run_lane_go
 run_bg_wait
 

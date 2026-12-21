@@ -132,12 +132,12 @@ public class CheckedReplaceTests : IDisposable
     [Fact]
     public void A_missing_file_is_looked_at_twice_before_it_counts_as_absent()
     {
-        // the other editor's rename lands during the settle: the change sees the file, not "no file"
-        var back = new System.Threading.Thread(() => { System.Threading.Thread.Sleep(50); OtherWriterWrites("a,b"); });
-        back.Start();
+        // the other editor's rename lands during the settle: the change sees the file, not "no file". The write IS the
+        // settle here (CheckedReplace.Apply's settle step), so the test does not race a thread against a sleep
         string seen = "<not called>";
-        var outcome = CheckedReplace.Apply(P, text => { seen = text; return text + ",c"; }, 3, out _, settleMs: 500);
-        back.Join();
+        int settles = 0;
+        var outcome = CheckedReplace.Apply(P, text => { seen = text; return text + ",c"; }, 3, out _, 500, () => { settles++; OtherWriterWrites("a,b"); });
+        Assert.Equal(1, settles);
         Assert.Equal("a,b", seen);
         Assert.Equal(CheckedReplace.Outcome.Written, outcome);
         Assert.Equal("a,b,c", File.ReadAllText(P));
