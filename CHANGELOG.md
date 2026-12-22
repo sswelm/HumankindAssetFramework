@@ -18,6 +18,39 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   gun exports 4 vertices fewer, and Laurore's second model and the direct `.fbx` imports (BARBAROS, Bredley_Low,
   Ehrhardt) may move; re-bless their Lab goldens in the Bake Tests. Not seen in the game.
 
+- **Tech screen: a card's image can be mirrored, per technology (2026-12-21, user, with a screenshot of the Tech Tree
+  window: "add the checkbox that will mirror reverse an image"; drilled, NOT yet seen in the game).** A **Mirror**
+  box under the Offset row shows the picture left for right, here and in the game.
+  - **How the game flips a picture** (decompiled `Amplitude.UI`, and a UnityPy census of the 6,642 images in
+    `AssetBundles/UI_Textures`): an image has its own texture scale (`UIAbstractImage.TextureScale`). The game's
+    prefabs mirror 9 images with (-1, 1), turn 4 by pi and zoom 8 with no translation at all, which only stands in
+    place if the scale is applied about the image's centre. So only the picture turns over: the box, its anchors,
+    its layout and the tooltips opened at it stay. The other way the game mirrors (a transform's `Scale` of -1, used
+    on its ornaments) was set aside: it flips the whole box about its pivot, which on the card's box is its top left
+    corner (UnityPy), and the box's `GlobalRect`, where the card's tooltips open, would then lie 200 to the right
+    of the picture.
+  - **One list entry:** the mirror is part of the technology's entry in `haf_tech_card_art.json`, beside x and y
+    (`"mirror": true`); a list written before has none and reads as not mirrored. An entry that only mirrors (0, 0)
+    is kept. Staged and saved with the offset as one value; the Offset row's 0 button leaves the mirror.
+  - **In the game:** `Hk_TechCardArt` turns the X of both of the card's images' texture scale over through the
+    game's own setter, the box and the faint backdrop (they show the same picture), after the anchors: a card the
+    hook leaves alone is left alone whole. The scale each image had is remembered and given back when a pooled card
+    gets a technology that is not mirrored, or with the switch off. A failure while mirroring gives back what it had
+    written. Without a `TextureScale` (another game version) the image is still moved and not mirrored, said once.
+  - **Measured:** the game drill (`tools/tech_card_art_game_drill.sh`) runs the mirror through the game's own
+    `UIImage` setter: 16 more checks (68 in the main run, 138 in all), among them a scale of 1.15 / 0.9 given back to
+    the bit, 201 pooled binds that end mirrored once, and a failure planted on the second image that leaves both
+    as they were. Two defects planted in the hook (no give-back, no roll-back) each failed a named check. The Tech
+    Tree window drill clicks the box as a person does and reads the drawn pixels of a two-colour picture (17 more
+    checks, 402).
+  - **Its review** (an agent given the code) found one bug: un-mirroring, an image was forgotten as soon as it was
+    written, so when a LATER image's setter failed the roll-back put the first one back mirrored while the hook no
+    longer knew it, and that pooled card showed it the wrong way round from then on. Now nothing is forgotten until
+    every image is written; a failure planted after the write on that path holds it (with the fix taken out, and
+    with the roll-back cut one image short, a named check fails). Also from it: a mirrored technology on a card the
+    hook leaves alone, and the mirror alone changed outside the window, are now drilled; the log lines name the
+    mirror. Not drilled: a game version without `TextureScale` (no such card class to build).
+
 - **Review 8's P2s (2026-12-21).** Every drill is named by a gate mode now: `tools/check.sh` has a Unity mode
   (`HAF_GATE=unity`, and the Bake Tests row "Do the Unity drills still pass?") that runs the 21 drills no gate ran,
   one after another; the push's `drill wiring` step and CI fail a `tools/*drill*.sh` that no mode names. Named is not

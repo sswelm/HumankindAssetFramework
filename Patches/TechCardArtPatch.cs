@@ -18,6 +18,15 @@
 // A card that showed a moved image can therefore be bound to a technology without an offset: the anchors of every
 // box moved here are remembered as the game had them, and put back then.
 //
+// MIRROR (2026-12-21): an entry can also show the picture left for right. Both of the card's images (the box and
+// the faint backdrop, which show the same picture) get the X of their texture scale (UIAbstractImage.TextureScale,
+// the game's own setter) turned over; the game applies it about the image's centre, so only the picture flips and
+// the box, its layout and the tooltips stay (editor/TechCardArtRules.cs has the evidence). The scale each image had
+// is remembered the same way and put back when the card's next technology is not mirrored. The mirror is written
+// AFTER the anchors: a card this hook leaves alone (no box found, a failure in the anchor setters) is left alone
+// whole. A failure while mirroring puts back the scales already written. Without a TextureScale on the game's image
+// (another game version) the images are moved and not mirrored, said once.
+//
 // THE CARD'S TOOLTIPS. The box is also the transform the game opens the card's tooltips at when the card is in the
 // left half of the screen (TechnologyItem.rightTooltipAnchor; editor/TechCardArtRules.cs has the detail), so they
 // move with the image, as the game has it: beside the image. Where the moved box no longer reaches past the card's
@@ -55,6 +64,9 @@ namespace HumankindAssetFramework
 
         internal static bool On => Plugin.TechCardImageOffsets == null || Plugin.TechCardImageOffsets.Value;
         internal static int Listed { get { EnsureLoaded(); return offsets.Count; } }
+        /// <summary>True while that image shows its picture mirrored by this hook (the drill reads it).</summary>
+        internal static bool MirrorRemembers(object image) => image != null && mirrored.TryGetValue(image, out _);
+        internal static int MirrorRemembered => mirrored.Count;
 
         /// <summary>For the drill and the tests: the list as if the file held it.</summary>
         internal static void SetOffsets(Dictionary<string, TechCardArtRules.Offset> list)
@@ -74,9 +86,9 @@ namespace HumankindAssetFramework
                 var parsed = TechCardArtRules.ParseOffsets(File.ReadAllText(path), out string problem, out int skipped);
                 if (problem.Length > 0) { Plugin.Log.LogError($"[TechArt] {TechCardArtRules.FileName} is not used: {problem}"); return; }
                 offsets = parsed;
-                if (skipped > 0) Plugin.Log.LogWarning($"[TechArt] {skipped} entr{(skipped == 1 ? "y" : "ies")} of {TechCardArtRules.FileName} {(skipped == 1 ? "is" : "are")} not an offset (a technology name with whole numbers x and y) and {(skipped == 1 ? "is" : "are")} left out");
+                if (skipped > 0) Plugin.Log.LogWarning($"[TechArt] {skipped} entr{(skipped == 1 ? "y" : "ies")} of {TechCardArtRules.FileName} {(skipped == 1 ? "is" : "are")} not an offset (a technology name with whole numbers x and y, and a mirror of true or false where there is one) and {(skipped == 1 ? "is" : "are")} left out");
                 if (parsed.Count > 0)
-                    Plugin.Log.LogInfo($"[TechArt] {parsed.Count} technolog{(parsed.Count == 1 ? "y has" : "ies have")} the image of {(parsed.Count == 1 ? "its" : "their")} tech screen card moved ({TechCardArtRules.FileName})");
+                    Plugin.Log.LogInfo($"[TechArt] {parsed.Count} technolog{(parsed.Count == 1 ? "y has" : "ies have")} the image of {(parsed.Count == 1 ? "its" : "their")} tech screen card moved or mirrored ({TechCardArtRules.FileName})");
             }
             catch (Exception ex) { Plugin.Log.LogError($"[TechArt] {TechCardArtRules.FileName} could not be read (it is read once per launch: every image stays where the game has it until the game is started again): " + ex); }
         }
@@ -87,12 +99,16 @@ namespace HumankindAssetFramework
             public readonly FieldInfo Images, Transform, Attach, AnchorOffset, PivotAttach;
             public readonly FieldInfo Card, RightTip;   // the card's own transform, and where its tooltips open on the right; RightTip is null when the game has no such field
             public readonly PropertyInfo DefinitionName, Left, Right, Top, Bottom, PivotX, PivotY;
+            public readonly PropertyInfo TexScale;   // an image's texture scale (UIAbstractImage.TextureScale); null when the game has none: no mirror
             public Bind(Type item)
             {
                 DefinitionName = ArtProperty(item, "TechnologyDefinitionName");
                 Images = ArtField(item, "artworkImages");
                 Type image = Images.FieldType.IsArray ? Images.FieldType.GetElementType() : throw new InvalidOperationException("TechnologyItem.artworkImages is no longer an array");
                 Transform = ArtField(image, "UITransform");
+                // The mirror is a courtesy on top of the move too: without it the image is still moved.
+                TexScale = AccessTools.Property(image, "TextureScale");
+                if (TexScale == null || TexScale.PropertyType != typeof(UnityEngine.Vector2) || !TexScale.CanRead || !TexScale.CanWrite) TexScale = null;
                 Type transform = Transform.FieldType;
                 // The tooltip's place is a courtesy on top of the move: without these two the image is still moved.
                 Card = AccessTools.Field(item, "UITransform");
@@ -168,8 +184,18 @@ namespace HumankindAssetFramework
         }
         [MainThread("the tech screen's card bind")] [ProcessLived("image box -> its anchors' offsets before this hook moved it; an entry leaves when the box is put back, or with its card")]
         static readonly WeakKeyed<Home> moved = new WeakKeyed<Home>();
-        [MainThread("the tech screen's card bind")] [ProcessLived("set by the first box moved: from then on every bind looks whether its box must go back")]
-        static bool everMoved;
+        // The texture scale of an image as the game had it, kept while its picture is mirrored. Weak keys, as above.
+        sealed class ScaleHome { public UnityEngine.Vector2 Scale; }
+        struct ScaleWrite
+        {
+            public object Image;
+            public UnityEngine.Vector2 Before;
+            public bool AddedHome;
+        }
+        [MainThread("the tech screen's card bind")] [ProcessLived("card image -> its texture scale before this hook mirrored it; an entry leaves when the image is put back, or with its card")]
+        static readonly WeakKeyed<ScaleHome> mirrored = new WeakKeyed<ScaleHome>();
+        [MainThread("the tech screen's card bind")] [ProcessLived("set by the first box moved or image mirrored: from then on every bind looks whether its card must go back")]
+        static bool everChanged;
 
         // Unity's own lookup of an image's transform, for an image bound before the game loaded it. A seam: the
         // drill's widgets have no native half to ask.
@@ -186,9 +212,9 @@ namespace HumankindAssetFramework
         internal static void Apply(object item)
         {
             if (unusable || item == null) return;
-            if (!On && !everMoved) return;                  // switched off and nothing to put back: the file is not even read
+            if (!On && !everChanged) return;                  // switched off and nothing to put back: the file is not even read
             EnsureLoaded();
-            if (offsets.Count == 0 && !everMoved) return;   // nothing listed and nothing to put back: not one read of the card
+            if (offsets.Count == 0 && !everChanged) return;   // nothing listed and nothing to put back: not one read of the card
             Bind b = bind;
             if (b == null)
             {
@@ -203,8 +229,11 @@ namespace HumankindAssetFramework
             string name = b.DefinitionName.GetValue(item, null)?.ToString() ?? "";
             var want = On && offsets.TryGetValue(name, out var listed) ? listed : default(TechCardArtRules.Offset);
 
+            bool moves = want.X != 0 || want.Y != 0;
+
             object box = null; int boxes = 0, notReady = 0;
-            if (b.Images.GetValue(item) is Array images)
+            var images = b.Images.GetValue(item) as Array;
+            if (images != null)
                 foreach (object image in images)
                 {
                     if (image == null) continue;
@@ -229,30 +258,96 @@ namespace HumankindAssetFramework
             }
 
             bool known = moved.TryGetValue(box, out var home);
-            if (!known)
+            if (known || moves)   // not moved by this hook and not to be moved: the anchors are the game's, nothing to write
             {
-                if (want.IsZero) return;   // where the game has it, and wanted there
-                // The factory captures nothing, on purpose: a lambda that read `b` or `box` would have its closure
-                // allocated at the top of this method, on every bind, the ones that return at the second line
-                // included (the drill measured 22 bytes a bind with no list at all).
-                home = moved.GetValue(box, _ => new Home());
-                home.Right = b.OffsetOf(b.Right, box); home.Bottom = b.OffsetOf(b.Bottom, box);
-                home.TipOnBox = b.RightTip != null && ReferenceEquals(b.RightTip.GetValue(item), box);
-                everMoved = true;
+                if (!known)
+                {
+                    // The factory captures nothing, on purpose: a lambda that read `b` or `box` would have its closure
+                    // allocated at the top of this method, on every bind, the ones that return at the second line
+                    // included (the drill measured 22 bytes a bind with no list at all).
+                    home = moved.GetValue(box, _ => new Home());
+                    home.Right = b.OffsetOf(b.Right, box); home.Bottom = b.OffsetOf(b.Bottom, box);
+                    home.TipOnBox = b.RightTip != null && ReferenceEquals(b.RightTip.GetValue(item), box);
+                    everChanged = true;
+                }
+                b.SetOffsets(box, TechCardArtRules.RightAnchorOffset(home.Right, want.X),
+                                  TechCardArtRules.BottomAnchorOffset(home.Bottom, want.Y));
+                if (home.TipOnBox)
+                {
+                    // Beside the image while the image reaches past the card; beside the card once it does not. Put back
+                    // to the box when the image is put back (want is 0, 0: the box reaches 90 past the card).
+                    object card = TechCardArtRules.TooltipBesideCard(want.X) ? b.Card.GetValue(item) : null;
+                    object tip = card ?? box;
+                    if (!ReferenceEquals(b.RightTip.GetValue(item), tip)) b.RightTip.SetValue(item, tip);
+                }
+                if (!moves) moved.Remove(box);   // back where the game has it: nothing of ours to remember
+                else if (Plugin.Once("techart:first"))
+                    Plugin.Log.LogInfo($"[TechArt] the image of a tech screen card is moved by its offset from {TechCardArtRules.FileName} (first: {name}, {want.X} to the right and {want.Y} down)");
             }
-            b.SetOffsets(box, TechCardArtRules.RightAnchorOffset(home.Right, want.X),
-                              TechCardArtRules.BottomAnchorOffset(home.Bottom, want.Y));
-            if (home.TipOnBox)
+            Mirror(b, images, want.Mirror, name);
+        }
+
+        /// <summary>
+        /// Every image of the card shows its picture mirrored, or as the game had it. An image this hook never
+        /// mirrored and that is not to be mirrored is not read.
+        /// </summary>
+        static void Mirror(Bind b, Array images, bool mirror, string name)
+        {
+            if (b.TexScale == null)
             {
-                // Beside the image while the image reaches past the card; beside the card once it does not. Put back
-                // to the box when the image is put back (want is 0, 0: the box reaches 90 past the card).
-                object card = TechCardArtRules.TooltipBesideCard(want.X) ? b.Card.GetValue(item) : null;
-                object tip = card ?? box;
-                if (!ReferenceEquals(b.RightTip.GetValue(item), tip)) b.RightTip.SetValue(item, tip);
+                if (mirror) Plugin.LogOnceWarning("techart:nomirror", $"[TechArt] the images of the tech screen's cards have no texture scale in this game version: '{name}' and every other card listed as mirrored show their picture as the game has it (first occurrence)");
+                return;
             }
-            if (want.IsZero) moved.Remove(box);   // back where the game has it: nothing of ours to remember
-            else if (Plugin.Once("techart:first"))
-                Plugin.Log.LogInfo($"[TechArt] the image of a tech screen card is moved by its offset from {TechCardArtRules.FileName} (first: {name}, {want.X} to the right and {want.Y} down)");
+            int count = images.Length;
+            ScaleWrite[] writes = null;
+            int written = 0;
+            try
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    object image = images.GetValue(i);
+                    if (image == null) continue;
+                    bool known = mirrored.TryGetValue(image, out var home);
+                    if (!known && !mirror) continue;   // the game's own scale, and wanted so
+                    var now = (UnityEngine.Vector2)b.TexScale.GetValue(image, null);
+                    var original = known ? home.Scale : now;
+                    var want = new UnityEngine.Vector2(TechCardArtRules.TextureScaleX(original.x, mirror), original.y);
+                    if (now == want) continue;
+                    if (!known)
+                    {
+                        home = mirrored.GetValue(image, _ => new ScaleHome());   // captures nothing: see Apply
+                        home.Scale = original;
+                        everChanged = true;
+                    }
+                    if (writes == null) writes = new ScaleWrite[count];
+                    writes[written++] = new ScaleWrite { Image = image, Before = now, AddedHome = !known };
+                    b.TexScale.SetValue(image, want, null);
+                }
+            }
+            catch
+            {
+                // Undo this bind's writes, including a setter that threw after changing the value. Keep the saved
+                // scale for an image already mirrored before this bind, or if its undo could not be completed.
+                for (int j = written - 1; j >= 0; j--)
+                {
+                    var write = writes[j];
+                    try
+                    {
+                        if ((UnityEngine.Vector2)b.TexScale.GetValue(write.Image, null) != write.Before)
+                            b.TexScale.SetValue(write.Image, write.Before, null);
+                        if (write.AddedHome) mirrored.Remove(write.Image);
+                    }
+                    catch { }
+                }
+                throw;
+            }
+            // Every image shows the game's scale again: nothing of ours to remember. Only once ALL were written.
+            if (!mirror)
+                for (int j = 0; j < count; j++)
+                {
+                    object image = images.GetValue(j);
+                    if (image != null) mirrored.Remove(image);
+                }
         }
     }
 
@@ -278,7 +373,7 @@ namespace HumankindAssetFramework
                 // and what the once-only key is made of.
                 var cause = ex is TargetInvocationException && ex.InnerException != null ? ex.InnerException : ex;
                 Plugin.LogOnceWarning("techart:apply:" + cause.GetType().Name + ":" + (cause.TargetSite != null ? cause.TargetSite.Name : ""),
-                                      "[TechArt] moving the image of a tech screen card failed (first occurrence of this failure): " + cause);
+                                      "[TechArt] moving or mirroring the image of a tech screen card failed (first occurrence of this failure): " + cause);
             }
         }
     }

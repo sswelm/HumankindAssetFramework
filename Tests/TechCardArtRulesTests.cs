@@ -147,7 +147,7 @@ namespace HumankindAssetFramework.Tests
                                  "        {\n            \"technology\": \"Technology_Era3_01\",\n            \"x\": 0,\n            \"y\": -25\n        }\n    ]\n}";
 
         static string Show(System.Collections.Generic.Dictionary<string, R.Offset> offsets) =>
-            string.Join(" | ", offsets.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + " " + kv.Value.X + " " + kv.Value.Y));
+            string.Join(" | ", offsets.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + " " + kv.Value.X + " " + kv.Value.Y + (kv.Value.Mirror ? " mirrored" : "")));
 
         [Fact]
         public void ParseOffsets_reads_the_file_the_editor_writes()
@@ -269,5 +269,66 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(0, skipped);
             Assert.Equal("B 9 8", Show(offsets));
         }
+
+        // ---- the mirror (2026-12-21) ----
+
+        // The file as the editor writes it since the mirror: every entry has "mirror", true or false.
+        [Fact]
+        public void ParseOffsets_reads_the_mirror_the_editor_writes_and_a_list_from_before_it_is_unmirrored()
+        {
+            var offsets = TechCardArtRules.ParseOffsets(
+                AsWritten.Replace("\"y\": 12", "\"y\": 12,\n            \"mirror\": true").Replace("\"y\": -25", "\"y\": -25,\n            \"mirror\": false"), out string problem, out int skipped);
+            Assert.Equal("", problem);
+            Assert.Equal(0, skipped);
+            Assert.Equal("Technology_Era3_01 0 -25 | Technology_Era3_ClinkerBoatBuilding -40 12 mirrored", Show(offsets));
+            // AsWritten has no "mirror" at all (a list saved before there was one): read as unmirrored, nothing skipped
+            Assert.Equal("Technology_Era3_01 0 -25 | Technology_Era3_ClinkerBoatBuilding -40 12", Show(TechCardArtRules.ParseOffsets(AsWritten, out _, out skipped)));
+            Assert.Equal(0, skipped);
+        }
+
+        [Fact]
+        public void ParseOffsets_a_mirror_alone_is_kept_and_an_entry_that_neither_moves_nor_mirrors_is_not()
+        {
+            var offsets = TechCardArtRules.ParseOffsets(
+                ("{'offsets':[{'technology':'A','x':0,'y':0,'mirror':true}, {'technology':'B','x':0,'y':0,'mirror':false}, {'technology':'C','mirror':true}, " +
+                "{'technology':'D','x':3,'y':0,'mirror':true}, {'technology':'D','x':0,'y':0,'mirror':false}, {'technology':'E','x':1,'y':1,'mirror':null}]}").Replace('\'', '"'),
+                out string problem, out int skipped);
+            Assert.Equal("", problem);
+            Assert.Equal(0, skipped);
+            Assert.Equal("A 0 0 mirrored | C 0 0 mirrored | E 1 1", Show(offsets));   // D: the later entry stands, and moves and mirrors nothing
+        }
+
+        [Fact]
+        public void ParseOffsets_a_mirror_that_is_not_true_or_false_makes_the_entry_not_an_offset()
+        {
+            var offsets = TechCardArtRules.ParseOffsets(
+                "{'offsets':[{'technology':'A','x':1,'y':1,'mirror':'true'}, {'technology':'B','x':1,'y':1,'mirror':1}, {'technology':'C','x':1,'y':1,'mirror':[true]}, {'technology':'D','x':1,'y':1,'mirror':true}]}".Replace('\'', '"'),
+                out string problem, out int skipped);
+            Assert.Equal("", problem);
+            Assert.Equal(3, skipped);
+            Assert.Equal("D 1 1 mirrored", Show(offsets));
+        }
+
+        [Fact]
+        public void An_entry_is_plain_only_when_it_neither_moves_nor_mirrors_and_the_limit_keeps_the_mirror()
+        {
+            Assert.True(new R.Offset(0, 0).IsPlain);
+            Assert.False(new R.Offset(0, 0, true).IsPlain);
+            Assert.False(new R.Offset(1, 0).IsPlain);
+            Assert.False(new R.Offset(0, -1).IsPlain);
+            var limited = R.Clamp(new R.Offset(4000, -4000, true));
+            Assert.True(limited.Same(new R.Offset(400, -400, true)));
+            Assert.False(new R.Offset(1, 2, true).Same(new R.Offset(1, 2, false)));
+        }
+
+        // The game's own prefabs mirror an image with a texture scale of (-1, 1): the X turned over, the Y kept.
+        [Theory]
+        [InlineData(1f, false, 1f)]
+        [InlineData(1f, true, -1f)]
+        [InlineData(1.15f, true, -1.15f)]   // an image the game zooms keeps its zoom
+        [InlineData(-1f, true, 1f)]         // one the game already mirrors is shown the other way round
+        [InlineData(-1f, false, -1f)]
+        public void The_mirror_turns_the_texture_scale_over_from_what_the_game_gave_the_image(float home, bool mirror, float expected)
+            => Assert.Equal(expected, R.TextureScaleX(home, mirror));
     }
 }

@@ -1,4 +1,4 @@
-// TechCardArtRules.cs — where the image of a tech screen card stands, moved by a per-technology offset (2026-12-20).
+// TechCardArtRules.cs — where the image of a tech screen card stands, moved by a per-technology offset (2026-12-20) and mirrored (2026-12-21).
 //
 // No game type, no Unity type, no reflection: the tests drive the rule directly.
 //
@@ -23,6 +23,14 @@
 //
 // The offset is a pair of whole numbers in those units, X to the right and Y down, for the image that stands out
 // of the card. The backdrop stays where it is.
+//
+// MIRROR (2026-12-21): a technology's image can also be shown mirrored, left for right. The game's images flip by
+// their own texture scale: UIAbstractImage.TextureScale, applied about the image's centre (the game's own prefabs
+// mirror 9 images with (-1, 1) and turn 4 by pi with no translation, which only stands in place about the centre;
+// UnityPy census of AssetBundles/UI_Textures, 2026-12-21). Only the picture flips: the box, its anchors, its layout
+// and the tooltips opened at it stay as they are. BOTH of the card's images are mirrored, the box and the faint
+// backdrop: they show the same picture. (A UITransform's Scale would flip the whole box about its pivot, the box's
+// top left corner, and its GlobalRect, where the tooltips open, would then lie 200 to the right of the image.)
 //
 // WHAT THE GAME HIDES: TechnologyScreen.FindVisibleIndices shows a card while its own rectangle is within 100 units
 // of the screen (xMin <= width + 100 and xMax >= -100) and hides the WHOLE card, image included, beyond that. The
@@ -67,20 +75,28 @@ namespace HumankindAssetFramework
         /// </summary>
         internal const int Limit = 400;
 
+        /// <summary>What a technology's list entry does to its card's image: moves it, mirrors it, or both.</summary>
         internal struct Offset
         {
-            public int X, Y;   // X to the right, Y down, in the game's UI units
-            public Offset(int x, int y) { X = x; Y = y; }
-            public bool IsZero => X == 0 && Y == 0;
+            public int X, Y;      // X to the right, Y down, in the game's UI units
+            public bool Mirror;   // the picture shown left for right (see the header)
+            public Offset(int x, int y, bool mirror = false) { X = x; Y = y; Mirror = mirror; }
+            /// <summary>Moves nothing and mirrors nothing: the image as the game has it. Not kept in the list.</summary>
+            public bool IsPlain => X == 0 && Y == 0 && !Mirror;
+            public bool Same(Offset other) => X == other.X && Y == other.Y && Mirror == other.Mirror;
         }
 
         internal static int Clamp(int value) => value < -Limit ? -Limit : value > Limit ? Limit : value;
-        internal static Offset Clamp(Offset o) => new Offset(Clamp(o.X), Clamp(o.Y));
+        internal static Offset Clamp(Offset o) => new Offset(Clamp(o.X), Clamp(o.Y), o.Mirror);
+
+        /// <summary>The X of an image's texture scale for <paramref name="mirror"/>, from the X the game gave it (<paramref name="home"/>): the same, or turned over.</summary>
+        internal static float TextureScaleX(float home, bool mirror) => mirror ? -home : home;
 
         /// <summary>
-        /// The offsets in the file, by technology name: clamped to the rule's limit, without the ones that move
-        /// nothing. A missing or malformed list is NO offsets plus a <paramref name="problem"/> that says why, never
-        /// an exception. <paramref name="skipped"/> counts the entries that are not an offset (no name, no numbers).
+        /// The offsets in the file, by technology name: clamped to the rule's limit, without the ones that move and
+        /// mirror nothing. A missing or malformed list is NO offsets plus a <paramref name="problem"/> that says why,
+        /// never an exception. <paramref name="skipped"/> counts the entries that are not an offset (no name, no
+        /// numbers, a "mirror" that is not true or false).
         /// </summary>
         internal static Dictionary<string, Offset> ParseOffsets(string json, out string problem, out int skipped)
         {
@@ -94,9 +110,9 @@ namespace HumankindAssetFramework
             {
                 var entry = token as JObject;
                 string name = entry != null && entry["technology"] != null && entry["technology"].Type == JTokenType.String ? ((string)entry["technology"] ?? "").Trim() : "";
-                if (name.Length == 0 || !Whole(entry["x"], out int x) || !Whole(entry["y"], out int y)) { skipped++; continue; }
-                var offset = new Offset(x, y);
-                if (offset.IsZero) found.Remove(name); else found[name] = offset;   // a name twice: the later entry stands
+                if (name.Length == 0 || !Whole(entry["x"], out int x) || !Whole(entry["y"], out int y) || !Flag(entry["mirror"], out bool mirror)) { skipped++; continue; }
+                var offset = new Offset(x, y, mirror);
+                if (offset.IsPlain) found.Remove(name); else found[name] = offset;   // a name twice: the later entry stands
             }
             return found;
         }
@@ -111,6 +127,17 @@ namespace HumankindAssetFramework
             double number = (double)token;
             if (double.IsNaN(number) || double.IsInfinity(number)) return false;
             value = (int)Math.Max(-Limit, Math.Min(Limit, number));
+            return true;
+        }
+
+        // "mirror" of an entry: absent (a list written before there was a mirror) or null is false; anything but true
+        // or false makes the entry not an entry.
+        static bool Flag(JToken token, out bool value)
+        {
+            value = false;
+            if (token == null || token.Type == JTokenType.Null) return true;
+            if (token.Type != JTokenType.Boolean) return false;
+            value = (bool)token;
             return true;
         }
 
