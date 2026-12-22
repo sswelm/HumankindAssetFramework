@@ -132,15 +132,30 @@ public class CheckedReplaceTests : IDisposable
     [Fact]
     public void A_missing_file_is_looked_at_twice_before_it_counts_as_absent()
     {
-        // the other editor's rename lands during the settle: the change sees the file, not "no file"
-        var back = new System.Threading.Thread(() => { System.Threading.Thread.Sleep(50); OtherWriterWrites("a,b"); });
-        back.Start();
+        // the other editor's rename lands during the settle: the change sees the file, not "no file". The write IS the
+        // settle here (CheckedReplace.Apply's settle step), so the test does not race a thread against a sleep
         string seen = "<not called>";
-        var outcome = CheckedReplace.Apply(P, text => { seen = text; return text + ",c"; }, 3, out _, settleMs: 500);
-        back.Join();
+        int settles = 0;
+        var outcome = CheckedReplace.Apply(P, text => { seen = text; return text + ",c"; }, 3, out _, 500, () => { settles++; OtherWriterWrites("a,b"); });
+        Assert.Equal(1, settles);
         Assert.Equal("a,b", seen);
         Assert.Equal(CheckedReplace.Outcome.Written, outcome);
         Assert.Equal("a,b,c", File.ReadAllText(P));
+    }
+
+    [Fact]
+    public void The_public_apply_waits_its_settle_before_a_missing_file_counts_as_absent()
+    {
+        // the overload PropBaker and the registry call: its settle is a real wait of settleMs (the test above fills the
+        // internal one's settle itself; the review of PR #399 replaced this one's with nothing and 19 tests stayed green).
+        // A lower bound only: a sleep never ends early, however loaded the machine
+        string seen = "<not called>";
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var outcome = CheckedReplace.Apply(P, text => { seen = text; return null; }, 1, out _, settleMs: 300);
+        watch.Stop();
+        Assert.Null(seen);
+        Assert.Equal(CheckedReplace.Outcome.Unchanged, outcome);
+        Assert.True(watch.ElapsedMilliseconds >= 250, "the settle took " + watch.ElapsedMilliseconds + " ms, not the 300 asked");
     }
 
     [Fact]

@@ -162,7 +162,7 @@ history and shipped examples.
   and the audio/texture authoring aids). The Smoke Test runs deep per-entry checks *plus* a live **seam write-back
   self-test**, names uninjected entries with a diagnosis, flags untested coverage instead of staying silently green,
   and writes its verdict to `haf_smoke_report.txt`. HAF's own per-frame cost is measured, not estimated — see [Performance.md](docs/Performance.md). Every launch also writes a machine-readable `haf_bindings_report.txt` — a
-  diffable list of the reflection bindings — **130 game types, ~330 members**, the structs derived along the path the
+  diffable list of the reflection bindings — **174 game types on 2026-12-21** (its first line gives today's count), the structs derived along the path the
   code walks so there are no name-guess false positives — that names any game-update drift in one line,
   headless-checkable (`tools/check-bindings.sh`, no game launch). Two guards, not one: `bindcheck` proves the catalog
   **resolves** against the game's DLLs, and `tools/check-catalog.sh` (in the push gate) proves it **covers the code** —

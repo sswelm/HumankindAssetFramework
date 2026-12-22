@@ -98,14 +98,16 @@ namespace HumankindAssetFramework.Tests
         [Fact]
         public void EachDistrictEscalatesOnItsOwn()
         {
+            // names of this test's own: the capture filtered on "District" also caught other classes' district
+            // warnings when the suite ran under load (Expected 2, Actual 4; review 8)
             var w = Warnings(() =>
             {
-                Stall("DistrictA", DistrictInject.BindEscalateAfter);
-                Stall("DistrictB", DistrictInject.BindEscalateAfter);
-            }, "District");
+                Stall("EachOwnStall_A", DistrictInject.BindEscalateAfter);
+                Stall("EachOwnStall_B", DistrictInject.BindEscalateAfter);
+            }, "EachOwnStall_");
             Assert.Equal(2, w.Count);
-            Assert.Contains(w, m => m.Contains("DistrictA"));
-            Assert.Contains(w, m => m.Contains("DistrictB"));
+            Assert.Contains(w, m => m.Contains("EachOwnStall_A"));
+            Assert.Contains(w, m => m.Contains("EachOwnStall_B"));
         }
 
         // The legacy shared path passes null; it must still be named rather than logged as an empty string.

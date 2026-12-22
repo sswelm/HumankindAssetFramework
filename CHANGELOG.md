@@ -10,6 +10,18 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Review 8's P2s (2026-12-21).** Every drill is named by a gate mode now: `tools/check.sh` has a Unity mode
+  (`HAF_GATE=unity`, and the Bake Tests row "Do the Unity drills still pass?") that runs the 21 drills no gate ran,
+  one after another; the push's `drill wiring` step and CI fail a `tools/*drill*.sh` that no mode names. Named is not
+  run: the Unity mode runs when someone starts it (the row is in the Everything preset), and it has no stamp. Its first
+  run failed 5 of them, all unseen rot: two reflection calls one argument short since 12-18, a 261-character path under
+  the gate's temp folder, and the `.max` drills stopped by model files that hold no readable mesh. The parity
+  stamp is written only by the parity run that passed (`--write` needs its pass record; four shortcuts are refused
+  in the stamp's self-test) and records the Blender and the oracle it ran with. Two tests that failed under the gate's
+  load hold their claim without a race (`CheckedReplaceTests`' settle, `BindStallTests`' capture). The docs' stale
+  numbers and paths (Capabilities' game version and binding counts, Headless-CLI's paths, the acceptance page's
+  Bradley) are corrected, and `docs/Review-Backlog.md` carries reviews 7 and 8.
+
 - **Six seams of the newest features run in the unit suite (2026-12-20, review 8).** The review planted one-line
   defects at the call sites of the features merged since 12-10: six of thirteen passed every automated gate, three of
   them on the static bake the sailing ships take. They sat in Unity-only files, held by tests that searched the source
@@ -102,7 +114,9 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     than 10 to the right or 300 to the left still has a strip on screen then and loses it with the card, a moment
     early while scrolling; moved more than 210 to the right the whole image is still on screen then. The window
     says so for such an X; the game's culling is left alone. The image and the tooltip on the game's screen were
-    not looked at by this change: the drill runs the game's layout code, not its renderer. What else is open
+    not looked at by this change: the drill runs the game's layout code, not its renderer. (Since: the game's log of
+    2026-12-20 says "[TechArt] 28 technologies have the image of their tech screen card moved" - the hook ran; how the
+    images looked is not recorded.) What else is open
     (which of two cards is drawn on top, the tech screen's header over an image moved up, a picture that is not
     square) is in `docs/Review-Backlog.md`.
   - **The review on the real data** (a scratch project with copies of ENC's databases): an offset alone touches
@@ -239,7 +253,9 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   The Bake Tests row "Full-size pictures" passes in that project (26 of 27 rows; the one failure is the SDK
   stand-in's, as before this change). Unit tests 4,578, 27 of them new; eight planted defects each failed a named
   test. **Not done:** animated bakes (the box is greyed out there); tiled materials (they stay in the atlas, where
-  a texture of their own could repeat for real); more than 8 pictures; mipmaps. **Not measured:** anything in the
+  a texture of their own could repeat for real); more than 8 pictures; mipmaps. **Ran in the game since** (2026-12-20,
+  the BepInEx log: CarracksCannon's two 8192 pictures loaded and "drawn on its own layer"; looked at on screen: not
+  recorded). **Not measured at the time:** anything in the
   game - the layer code follows the hand prop's and the nation flag's, which were seen working, but this path was
   not; the bake's peak memory.
 

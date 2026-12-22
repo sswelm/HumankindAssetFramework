@@ -259,6 +259,18 @@ public class BakeTestRunnerWindow : EditorWindow
                        "project, a recipe set or Blender missing for a shard) fails the row as it fails the gate. The push gate no longer runs these.",
                 run = BlenderParityGateTest.RunSection },
 
+            // THE UNITY DRILLS (2026-12-21, review 8: 21 of 45 drills were run by no gate, five of that month's eight new ones
+            // among them): the gate's Unity mode (tools/check.sh HAF_GATE=unity) runs them one after another; this row is that run.
+            new TestRow { name = "Do the Unity drills still pass? (twenty Unity drills and the .max reader, outside this editor)", on = false,
+                cost = "the gate's Unity mode in Git's bash: every drill boots its own Unity on a throwaway project, one after another - about an hour; it holds the gate lock, so a push waits for it",
+                what = "Runs tools/check.sh with HAF_GATE=unity from the package's repository checkout: the Vehicle Lab's Save, filters, stale " +
+                       "probe and Verify-report place, Vehicle Generate in Unity, the Model Workshop's group ticks, the empire flag tint step, the " +
+                       "Nation Flags, Tech Requires All, Units and Yield Icons windows, the Animation Lab previews, the definition caches, the bake " +
+                       "commit and source guards, the Bake Tests kernel, the parity row's verdicts, the rig_anim native import, the map view " +
+                       "against the game's assemblies and the .max reader and door. Two of them open real windows for a moment and put those " +
+                       "windows' saved places back. Every gate step is a line here; a SKIP (no game, no .max files, one screen) fails the row.",
+                run = UnityDrillGateTest.RunSection },
+
             new TestRow { name = "Vehicle Generate backend acceptance (every recipe)", kernels = true, needsBlender = true, thorough = true,
                 cost = "Generate twice per saved recipe — slow",
                 what = "Forces Blender and C# through the same Generate entry point. Compares the written GLB bytes, read-back rig, diagnostics, gun span sidecars and existing Lab goldens. Named fallbacks are reported separately and never count as C# acceptance. C# is the Vehicle Lab's default since 2026-10-27.",

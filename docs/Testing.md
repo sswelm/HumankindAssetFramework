@@ -711,13 +711,24 @@ tools/check-parity-stamp.sh --self-test` (the push and CI), proves in a shared c
 guard refuses a changed Blender script, C# port, fixture and `oracle.py`, ignores an uncovered file, refuses a change
 made during the run and a missing stamp, and leaves the author's repository as it found it.
 
+**Not by hand (2026-12-21, review 8).** Until this date `bash tools/check-parity-stamp.sh --write` from any shell wrote
+a current stamp: a STALE stamp became a PASS with no drill run, and the stamp said `oracle live` whatever ran. The write
+now needs the parity run's pass record (`HAF_PARITY_PASS`), which only `tools/check.sh`'s verdict writes after a full
+parity PASS with Blender running: the digest taken before the drills (equal to the one given and to the files now), and the gate's pid, which
+must hold the gate lock at the write. The stamp records the oracle, the Blender and the mode from that record, and the
+push's message keeps a `+dirty` commit (a stamp written from uncommitted edits) instead of cutting it off. The
+self-test adds refused writes (by hand with and without a digest, a record for another digest, a record whose
+gate holds no lock, and a replay record), each before the covered set is built, and checks the stamp is left byte for byte. This refuses a
+shortcut, not a forgery.
+
 The recorded oracle remains an OPTION of the parity mode, nothing more: `tools/blender_oracle.sh` wraps every Blender
 invocation of the drills in `HAF_ORACLE=live` (the default in the parity mode: Blender runs, nothing stored), `record`
 (`tools/refresh_blender_oracle.sh`: Blender runs and each invocation's raw output, exit code and written folders are
 stored under `HAF_BLENDER_ORACLE`, default `<modding project>/Tools/blender_oracle`, keyed by the inputs' bytes, the
 scripts and their import closure, `tools/blender-oracle/oracle.py`) and `replay` (no Blender; a missing or stale record
 is that drill's SKIP, which fails the run and names what changed). A record made on one machine replays on another
-without Blender - an offline rerun - but no push reads one, and nothing asks for a refresh. `Tests/test_blender_oracle.py`
+without Blender. Replay leaves the push stamp alone, and the push accepts stamps from `live` and `record` runs.
+`Tests/test_blender_oracle.py`
 (46 cases, the parity mode and CI) holds the record's key, relocation, integrity and the wrapper's modes.
 
 **One gate at a time, and no step runs forever (2026-10-12).** Two gates on one machine — two sessions pushing, or a
@@ -777,6 +788,7 @@ below). `Tests/test_parallel_gate.py` also exercises the edited gate.
 | **Runtime + shared contract** | `dotnet build` · `dotnet test` · the gate's own tests · GPU buffer hook drill · TechRequireAll game drill (the hooks against the installed game's assemblies; SKIP without the game) · yield cluster game drill (the same, for small yield amounts as icons, on .NET Framework and on Unity's Mono; SKIP without the game or the Unity editor) · tech link game drill (the tech screen's link hook, on Unity's Mono; SKIP without the game or the Unity editor) · docs guard · yield shader stamp and its drill · binding-catalog surface · hot path · parse shape · member shape · worker thread · reader-gate drill · schema parity · parity stamp and its drill | all source-only checks (the stamp's drill; the stamp itself is the push's) | the build and tests first (seconds); the guards on a lane beside the drills |
 | **Editor package** | Roslyn editor compile-check · registry engine drill · backup dedup drill · FBX reader drill (the binary record tree against an independent reader) · native kernels drill · hand-list gate · package meta · golden checksums | hand-list; compile check and drills stay local | the drills AT ONCE, the lane beside them: a few minutes |
 | **Blender parity** (`HAF_GATE=parity`: `tools/blender_parity.sh`, the Bake Tests row *Do the C# ports still match Blender?*) | GLB reader drill · GLB writer drill · Workshop compaction drill · vehicle probe drill · mesh layout, prep and deploy drills · rig_anim and vehicle_rig drills · blender exit drill · the oracle tests | never (Blender) | about twenty minutes, NOT in the push |
+| **Unity drills** (`HAF_GATE=unity`, 2026-12-21: `HAF_GATE=unity bash tools/check.sh`, the Bake Tests row *Do the Unity drills still pass?*) | the 17 `tools/*_unity_drill.sh` (the parity row's as `--self-test`), `riganim_unity_import_drill.sh`, `vehiclerig_unity_generate_drill.sh`, `camera_view_game_drill.sh` and `max_drill.sh`: 21 steps, one after another, each on a throwaway Unity project | never; the push's `drill wiring` step (and CI) fails a `tools/*drill*.sh` that no mode and no CI job names - named, not run: nothing starts this mode but a person (the row is in the Bake Tests' Everything preset), and it has no stamp | about 37 minutes, NOT in the push |
 
 The FBX reader drill compares every selected good file and requires both readers to refuse 21 malformed fixtures on
 Unity's Mono. It checks the generator, reader and timing exit statuses. Source discovery includes `srcFile` and
@@ -1423,7 +1435,8 @@ and `sharp_edge` wherever the smoothing layer or `normals_split_custom_set` wrot
 polygons. The export takes the materials of Blender's glTF export of the same import (`FbxModel`) with their image names as
 written (a composite's `X.png-Y.png`). Measured: Bredley_Low equal to Blender's direct import at all five stages, GLB byte-identical
 but for the two metallic-roughness images the FBX reader composes (another PNG encoder; equal by every pixel, as the drill and now
-the Unity acceptance judge them). A mirrored object's flip at `transform_apply` walks polygons (each face keeps its first corner, the rest
+the Unity acceptance judge them). The Bake Tests' backend acceptance confirmed it on 2026-12-21 (`a97bb216`: "Bredley_Low:
+backend outputs match", the first Blender golden captured). A mirrored object's flip at `transform_apply` walks polygons (each face keeps its first corner, the rest
 reversed). Left by name: an armature, an object on a bone, a parent inverse, a hidden node, a single mesh of polygons that the
 loose-part split would cut, meshes with conflicting UV layer names or order (the C# join tracks UVs by ordinal, while Blender
 joins them by name), a mesh whose edges `mesh_calc_edges` makes (no Edges list, or one lacking a face edge), brightness, a
@@ -4028,7 +4041,9 @@ with link bones the ground wheels roll at the belt's advance instead of the driv
 rigid fixtures' pitched belts without treadmode: the cell clamp, 55 link bones and 2 shuttle runs per track, 119 bones, 684
 fcurves, 3,348 keys) is equal at all five stages, the GLB byte for byte, and the drill fails if it is left. The BRADLEY
 (`Bredley_Low`, the one saved recipe with live tracks: 28 link bones and 2 shuttles per track, 79 bones, 396 fcurves, 5,496
-keys) is equal at all five stages. Its file first differed in two images: the metallic-roughness textures the FBX reader
+keys) is equal at all five stages - measured, at the time, against Blender's glTF ROUND TRIP of the `.fbx`, which the
+Bake Tests showed to be the wrong oracle on 2026-12-09 (the direct-import paragraph, "The vehicle_rig drill's `.fbx`
+oracle is the direct import", is the current claim). Its file first differed in two images: the metallic-roughness textures the FBX reader
 composes from two files' pixels, where Blender's side of this drill carries the PNG its own image writer made (sRGB, gAMA, cHRM,
 eXIf, oFFs chunks, another deflate stream). Measured before deciding anything: 0 of 50,331,648 pixel bytes differ in each. So the
 vehicle_rig drill now does what the FBX model drill does for a composed image: only a PNG identified as composed by the FBX reader

@@ -71,11 +71,12 @@ public static class UnityRigImportTests
         var firstVertex = Enumerable.Range(0, 2).Select(i => before.GetTriangles(i)[0]).ToArray();
         Texture2D Swatch(Color c) { var t = new Texture2D(4, 4); t.SetPixels(Enumerable.Repeat(c, 16).ToArray()); t.Apply(); return t; }
         var ordered = new List<KeyValuePair<string, Texture2D>> { new KeyValuePair<string, Texture2D>("mat0_Red", Swatch(Color.red)), new KeyValuePair<string, Texture2D>("mat1_Blue", Swatch(Color.blue)) };
-        object[] args = { inst, ordered, "RigImport_materials", new BakeConfig { albedoBrightness = 1f, albedoSaturation = 1f, atlasMaxDim = 64 }, null };
+        // shaded: null, then the out list (the `shaded` parameter came in on 2026-12-18, #389; found by the Unity mode, review 8)
+        object[] args = { inst, ordered, "RigImport_materials", new BakeConfig { albedoBrightness = 1f, albedoSaturation = 1f, atlasMaxDim = 64 }, null, null };
         var atlas = (Texture2D)Baker("BuildMultiAtlasAndRemap").Invoke(null, args);
         var mesh = inst.GetComponentInChildren<SkinnedMeshRenderer>().sharedMesh;
         for (int i = 0; i < 2; i++) { var uv = mesh.uv[firstVertex[i]]; var color = atlas.GetPixelBilinear(uv.x, uv.y); Check("atlas submesh " + i, i == 0 ? color.b > color.r : color.r > color.b, color.ToString()); }
-        UnityEngine.Object.DestroyImmediate(inst); foreach (var meshCopy in (List<Mesh>)args[4]) if (meshCopy != null && !AssetDatabase.Contains(meshCopy)) UnityEngine.Object.DestroyImmediate(meshCopy);
+        UnityEngine.Object.DestroyImmediate(inst); foreach (var meshCopy in (List<Mesh>)args[5]) if (meshCopy != null && !AssetDatabase.Contains(meshCopy)) UnityEngine.Object.DestroyImmediate(meshCopy);
         UnityEngine.Object.DestroyImmediate(atlas);
     }
     // step (h): the acceptance row's comparison on two imports of one fixture (equal), a scaled rig and a clip of another length (not)
