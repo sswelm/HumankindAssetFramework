@@ -946,8 +946,8 @@ Planted = a one-line defect put in on purpose, the suite and the gates run again
   rot #399 found (two reflection calls one argument short for three days) can come back the same way until someone runs
   the Bake Tests' Everything preset or the mode by hand. `vehiclerig_unity_generate_drill.sh`'s path fix has 11 characters
   of room (`haf-vgen.`: 249 of 260 for today's longest recipe name), and nothing prints the length.
-- **A `HAF_ORACLE=replay` parity run writes a stamp the push takes as current**: the stamp's `oracle` field is recorded
-  (truthfully since #399) and read by nothing.
+- ~~**A `HAF_ORACLE=replay` parity run writes a stamp the push takes as current.**~~ **FIXED** in #399. Offline
+  runs leave the stamp alone, and the push requires a stamp from `live` or `record`.
 - **The GLB writer drill threw once under the parity mode's load** (2026-12-21): `salegs_revenge_split_fused_Spin.glb`
   (22 MB, unchanged since 11-28) "Object reference not set to an instance of an object", 184 of 185 written, while the
   parity mode ran its drills at once; alone the same drill wrote all 185 back equal ten minutes later. The throw's

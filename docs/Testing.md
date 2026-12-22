@@ -714,11 +714,11 @@ made during the run and a missing stamp, and leaves the author's repository as i
 **Not by hand (2026-12-21, review 8).** Until this date `bash tools/check-parity-stamp.sh --write` from any shell wrote
 a current stamp: a STALE stamp became a PASS with no drill run, and the stamp said `oracle live` whatever ran. The write
 now needs the parity run's pass record (`HAF_PARITY_PASS`), which only `tools/check.sh`'s verdict writes after a full
-parity PASS: the digest taken before the drills (equal to the one given and to the files now), and the gate's pid, which
+parity PASS with Blender running: the digest taken before the drills (equal to the one given and to the files now), and the gate's pid, which
 must hold the gate lock at the write. The stamp records the oracle, the Blender and the mode from that record, and the
 push's message keeps a `+dirty` commit (a stamp written from uncommitted edits) instead of cutting it off. The
-self-test adds four refused writes (by hand with and without a digest, a record for another digest, a record whose
-gate holds no lock), each before the covered set is built, and checks the stamp is left byte for byte. This refuses a
+self-test adds refused writes (by hand with and without a digest, a record for another digest, a record whose
+gate holds no lock, and a replay record), each before the covered set is built, and checks the stamp is left byte for byte. This refuses a
 shortcut, not a forgery.
 
 The recorded oracle remains an OPTION of the parity mode, nothing more: `tools/blender_oracle.sh` wraps every Blender
@@ -727,7 +727,8 @@ invocation of the drills in `HAF_ORACLE=live` (the default in the parity mode: B
 stored under `HAF_BLENDER_ORACLE`, default `<modding project>/Tools/blender_oracle`, keyed by the inputs' bytes, the
 scripts and their import closure, `tools/blender-oracle/oracle.py`) and `replay` (no Blender; a missing or stale record
 is that drill's SKIP, which fails the run and names what changed). A record made on one machine replays on another
-without Blender - an offline rerun - but no push reads one, and nothing asks for a refresh. `Tests/test_blender_oracle.py`
+without Blender. Replay leaves the push stamp alone, and the push accepts stamps from `live` and `record` runs.
+`Tests/test_blender_oracle.py`
 (46 cases, the parity mode and CI) holds the record's key, relocation, integrity and the wrapper's modes.
 
 **One gate at a time, and no step runs forever (2026-10-12).** Two gates on one machine — two sessions pushing, or a

@@ -26,6 +26,7 @@ class ParallelGateTests(unittest.TestCase):
         self.env = dict(os.environ, HAF_PROGRESS=(self.path / "progress.md").as_posix())
         self.env.pop("HAF_ALLOW_SKIP", None)   # the machine's own setting must not decide a test
         self.env.pop("HAF_GATE", None)         # nor the mode of a shell this runs in: each test says its own, or gets the gate's default
+        self.env.pop("HAF_ORACLE", None)       # a replay selected by the caller must not affect stamp tests
         write(self.path / "progress.md", "")
 
     def script(self, text):
@@ -437,6 +438,19 @@ verdict; exit $?
         self.assertIn("CHECK: FAIL", result.stdout)
         self.assertIn("parity stamp could not be written", result.stdout)
         self.assertIn("DONE FAIL (stamp)", (self.path / "progress.md").read_text())
+
+    def test_a_replay_pass_leaves_the_parity_stamp_alone(self):
+        self.stamp_writer('echo "must not be called"; exit 1\n')
+        self.env.update(HAF_GATE="parity", HAF_ORACLE="replay")
+        result = self.run_shell(self.helpers() + '''
+run_bg good bash -c 'echo good-output'
+run_bg_wait
+verdict; exit $?
+''')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("CHECK: PASS", result.stdout)
+        self.assertIn("parity replay passed against recorded output", result.stdout)
+        self.assertFalse((self.path / "tools/calls").exists())
 
     def test_the_push_mode_never_writes_the_stamp_and_a_skip_does_not_either(self):
         self.stamp_writer('echo "must not be called"; exit 1\n')

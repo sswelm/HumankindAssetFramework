@@ -41,6 +41,7 @@ GATE="${HAF_GATE:-push}"
 case "$GATE" in push|parity|unity|all) ;; *) echo "FAIL — HAF_GATE must be push, parity, unity or all (got '$GATE')"; exit 2;; esac
 is_push() { [ "$GATE" = push ] || [ "$GATE" = all ]; }
 is_parity() { [ "$GATE" = parity ] || [ "$GATE" = all ]; }
+can_stamp_parity() { is_parity && [ "$HAF_ORACLE" != replay ]; }
 ! is_parity || export HAF_ORACLE="${HAF_ORACLE:-live}"   # the parity drills run Blender unless a record is asked for
 push_step() { ! is_push || "$@"; }                # push_step run_lane "<label>" <command...>
 parity_step() { ! is_parity || "$@"; }            # parity_step run_bg "<label>" <command...>
@@ -124,8 +125,7 @@ gate_unlock() {  # only the holder removes the lock: a waiter that gave up must 
   if grep -q "pid $$\$" "$LOCK/holder" 2>/dev/null; then rm -rf "$LOCK"; fi
   return 0
 }
-parity_blender() {  # the Blender the parity drills found (blender_oracle.sh's rule), for the stamp; "none" on a replay
-  [ "${HAF_ORACLE:-live}" != replay ] || { echo "none (replay)"; return 0; }
+parity_blender() {  # the Blender the parity drills found (blender_oracle.sh's rule), for the stamp
   ( BLENDER="${BLENDER:-}"; . "$ROOT/tools/blender_oracle.sh" >/dev/null 2>&1 && oracle_find_blender; echo "${BLENDER:-unknown}" )
 }
 verdict() {  # the one summary line, and the status the hook returns
@@ -142,12 +142,15 @@ verdict() {  # the one summary line, and the status the hook returns
     # The write needs this run's PASS RECORD (review 8: `check-parity-stamp.sh --write` by hand turned a STALE stamp
     # into a PASS with no drill run, and wrote "oracle live"): the digest taken before the drills, this gate's pid -
     # which must hold the gate lock - and the oracle and Blender the drills ran with.
-    if is_parity; then
+    if can_stamp_parity; then
       local rec="$BG_LOGS/parity-pass"
-      printf 'pass %s\ngate %s\ngatepid %s\noracle %s\nblender %s\n' "${PARITY_START_DIGEST%% *}" "$GATE" "$$" "${HAF_ORACLE:-live}" "$(parity_blender)" > "$rec"
-      if ! HAF_PARITY_PASS="$rec" bash "$ROOT/tools/check-parity-stamp.sh" --write "${PARITY_START_DIGEST:-}"; then
+      if ! printf 'pass %s\ngate %s\ngatepid %s\noracle %s\nblender %s\n' "${PARITY_START_DIGEST%% *}" "$GATE" "$$" "$HAF_ORACLE" "$(parity_blender)" > "$rec" ||
+         ! HAF_PARITY_PASS="$rec" bash "$ROOT/tools/check-parity-stamp.sh" --write "${PARITY_START_DIGEST:-}"; then
         printf 'CHECK: FAIL — the parity drills passed but the parity stamp could not be written (see above).\n'; note "DONE FAIL (stamp)"; return 1
       fi
+    elif is_parity; then
+      printf 'CHECK: PASS — parity replay passed against recorded output. Run with HAF_ORACLE=live to refresh the push stamp.\n'
+      note "DONE PASS (replay)"; return 0
     fi
     printf 'CHECK: PASS — safe to push.\n'; note "DONE PASS"; return 0
   fi
@@ -301,7 +304,7 @@ push_step run_lane "FBX model coverage tests (lost inputs and skipped fixtures c
 # THE PARITY STAMP'S DIGEST IS TAKEN HERE, before any parity drill starts: the verdict's write refuses a different one,
 # so a covered file edited during the run - which the drills did not test - gets no stamp (the review of PR #228).
 PARITY_START_DIGEST=""
-if is_parity; then
+if can_stamp_parity; then
   PARITY_START_DIGEST="$(bash "$ROOT/tools/check-parity-stamp.sh" --digest)" || { printf 'FAIL — the parity stamp cannot be prepared:\n%s\n' "$PARITY_START_DIGEST"; fail=1; }
 fi
 parity_step run_lane "blender oracle tests (the recorded Blender oracle: keyed by its inputs, stale-aware, replayable)" python "$ROOT/Tests/test_blender_oracle.py"
@@ -429,7 +432,7 @@ push_step run_lane "worker thread (no main-thread Unity API inside a Task.Run bo
 #        authoring side by construction. Broke the install three times on 2026-08-24 (package.json + asmdef, then
 #        HafPackageContext.cs, then the Plugins FOLDER); an ignored asmdef means the package compiles to nothing.
 push_step run_lane "package meta (every editor/ path has one)" bash "$ROOT/tools/check-package-meta.sh"
-#    5d) EVERY DRILL IS RUN BY A GATE (2026-12-21, review 8: 21 of 45 drills were named by no step and no CI job). A
+#    5d) EVERY DRILL IS WIRED TO A GATE (2026-12-21, review 8: 21 of 45 drills were named by no step and no CI job). A
 #        tools/*drill*.sh must be a push, parity or unity step here, or a CI job. Python, source-only, self-tested.
 push_step run_lane "drill wiring (every tools/*drill*.sh is a step of a gate mode or a CI job)" python "$ROOT/tools/check-drill-wiring.py"
 push_step run_lane "drill wiring self-test (an unnamed drill and one named only in a comment are refused)" python "$ROOT/tools/check-drill-wiring.py" --self-test

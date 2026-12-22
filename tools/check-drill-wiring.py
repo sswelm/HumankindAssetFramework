@@ -5,8 +5,7 @@ Review 8 counted 45 drill scripts under tools/ and found 21 of them named by no 
 twenty Unity drills and the .max reader drill, five of the eight drills that month's features added among them. A
 drill nobody runs holds nothing - planted defects that only those drills would have failed passed every gate. Since
 then tools/check.sh has a Unity mode (HAF_GATE=unity) that runs them, and this push step keeps it that way: a tracked
-tools/*drill*.sh (top level) must be named, as tools/<name>, in the code of tools/check.sh or of a workflow under
-.github/workflows/. A name in a comment, whole-line or trailing, does not count: that is how a step is switched off.
+tools/*drill*.sh (top level) must be invoked by a step in tools/check.sh or a run command in .github/workflows/.
 
 What it does not see, said: NAMED is not RUN. The Unity mode runs when someone starts it (the Bake Tests row - in the
 Everything preset - or `HAF_GATE=unity bash tools/check.sh`); nothing schedules it and, unlike the parity mode, it has
@@ -19,11 +18,14 @@ no stamp that tells a push which of its drills' files changed since it last pass
 """
 import pathlib
 import re
+import shlex
 import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DRILL = re.compile(r"^tools/[^/]*drill[^/]*\.sh$")
+GATE_STEP = re.compile(r"^\s*(?:(?:push|parity|unity)_step|! is_parity \|\| \[ \"\$HAF_ORACLE\" = replay \] \|\|)\s+run_(?:bg|lane)\s+")
+WORKFLOW_RUN = re.compile(r"^\s*(?:-\s+)?run:\s*(.*)$")
 
 
 def strip_comment(line, comment):
@@ -46,28 +48,56 @@ def strip_comment(line, comment):
     return line
 
 
-def uncommented(text, comment):
-    """The code of a file's lines, comments cut off."""
-    out = []
-    for line in text.replace("\r", "").split("\n"):
-        code = strip_comment(line, comment)
-        if code.strip():
-            out.append(code)
-    return out
+def command_drill(command, *, gate=False):
+    """Read the script in a direct invocation, optionally prefixed by env and shell assignments."""
+    try:
+        words = shlex.split(strip_comment(command, "#"))
+    except ValueError:
+        return None   # a line of prose or an incomplete command cannot establish an invocation
+    if gate:
+        words = words[1:]   # skip the gate step's label
+    if words and words[0] == "env":
+        words = words[1:]
+    while words and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", words[0]):
+        words = words[1:]
+    if words and words[0] in ("bash", "sh"):
+        words = words[1:]
+    if not words:
+        return None
+    path = words[0].removeprefix("$ROOT/" if gate else "./")
+    return path if DRILL.fullmatch(path) else None
+
+
+def workflow_commands(text):
+    block_indent = None
+    for line in text.splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip())
+        if block_indent is not None and indent > block_indent:
+            yield line
+            continue
+        block_indent = None
+        run = WORKFLOW_RUN.match(line)
+        if run:
+            command = strip_comment(run[1], "#").strip()
+            if command in ("|", "|-", "|+"):
+                # The key begins after the list marker when the step starts with `- run:`.
+                block_indent = line.index("run:")
+            else:
+                yield command
 
 
 def unwired(drills, gate_text, workflow_texts):
     """The drills (repo paths, tools/<name>.sh) that no step of the gate and no CI line names."""
-    lines = uncommented(gate_text, "#")
+    wired = set()
+    for line in gate_text.splitlines():
+        step = GATE_STEP.match(line)
+        if step:
+            wired.add(command_drill(line[step.end():], gate=True))
     for text in workflow_texts:
-        lines += uncommented(text, "#")
-    joined = "\n".join(lines)
-    missing = []
-    for d in drills:
-        # tools/<name>.sh, as $ROOT/tools/<name>.sh in the gate or tools/<name>.sh / ./tools/<name>.sh in a workflow
-        if not re.search(r"(?<![A-Za-z0-9_.-])" + re.escape(d) + r"(?![A-Za-z0-9_.-])", joined):
-            missing.append(d)
-    return missing
+        wired.update(command_drill(command) for command in workflow_commands(text))
+    return [drill for drill in drills if drill not in wired]
 
 
 def tracked_drills():
@@ -85,19 +115,32 @@ def self_test():
         "unity_step run_lane \"b\" bash \"$ROOT/tools/unity_named_drill.sh\" --self-test\n"
         "unity_step run_lane \"c\" true  # bash \"$ROOT/tools/trailing_drill.sh\"\n"
         "unity_step run_lane \"d #1\" bash \"$ROOT/tools/hash_label_drill.sh\"\n"
+        "unity_step run_lane \"tools/label_drill.sh\" true\n"
+        "push_step run_lane \"e\" echo bash \"$ROOT/tools/echo_drill.sh\"\n"
+        "tools_dir=tools/variable_drill.sh\n"
     )
-    ci = "      - run: bash tools/ci_drill.sh\n      # - run: bash tools/ci_commented_drill.sh\n"
+    ci = (
+        "      - run: bash tools/ci_drill.sh\n"
+        "      # - run: bash tools/ci_commented_drill.sh\n"
+        "      - name: bash tools/ci_label_drill.sh\n"
+        "        run: |\n"
+        "          TEST=1 bash ./tools/ci_block_drill.sh\n"
+        "          echo bash tools/ci_echo_drill.sh\n"
+        "      - name: another step\n"
+    )
     drills = ["tools/named_drill.sh", "tools/commented_drill.sh", "tools/unity_named_drill.sh", "tools/ci_drill.sh",
               "tools/ci_commented_drill.sh", "tools/forgotten_drill.sh", "tools/named_drill2.sh", "tools/trailing_drill.sh",
-              "tools/hash_label_drill.sh"]
+              "tools/hash_label_drill.sh", "tools/label_drill.sh", "tools/echo_drill.sh", "tools/variable_drill.sh",
+              "tools/ci_label_drill.sh", "tools/ci_block_drill.sh", "tools/ci_echo_drill.sh"]
     gate += "push_step run_lane \"c\" bash \"$ROOT/tools/named_drill2.sh.off\"\n"   # not tools/named_drill2.sh
     got = unwired(drills, gate, [ci])
     want = ["tools/commented_drill.sh", "tools/ci_commented_drill.sh", "tools/forgotten_drill.sh", "tools/named_drill2.sh",
-            "tools/trailing_drill.sh"]
+            "tools/trailing_drill.sh", "tools/label_drill.sh", "tools/echo_drill.sh", "tools/variable_drill.sh",
+            "tools/ci_label_drill.sh", "tools/ci_echo_drill.sh"]
     if got != want:
         print("FAIL — self-test: wanted %s, got %s" % (want, got))
         return 1
-    print("PASS — drill wiring self-test: a step and a CI line wire a drill (a # inside quotes too); a whole-line or trailing comment, a longer name and no mention do not")
+    print("PASS — drill wiring self-test: gate and CI invocations count; labels, comments, echo, assignments and longer names do not")
     return 0
 
 

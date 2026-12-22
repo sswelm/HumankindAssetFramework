@@ -44,13 +44,13 @@ if [ "$#" -gt 0 ]; then files=("$@"); named=1; else
     [ "$found" -gt 0 ] || echo "NOTE - no .max under '$r' (a folder of HAF_MAX_ROOTS that gave nothing)"
   done
 fi
-[ "${#files[@]}" -gt 0 ] || { echo "FAIL - no .max file to drill (give paths, or set HAF_MAX_ROOTS; the .max door was NOT drilled in Unity)"; exit 2; }
+[ "${#files[@]}" -gt 0 ] || { echo "SKIP - no .max file to drill (give paths, or set HAF_MAX_ROOTS; the .max door was NOT drilled in Unity)"; exit 3; }
 
 # the reference: the stand-alone drill's executable (another image decoder). Built under C:/tmp/haf-build, not in the
 # temporary directory: on the author's machine an executable compiled anywhere else can be taken away by the antivirus.
 REF="${HAF_MAX_UNITY_REF:-C:/tmp/haf-build/maxunity-ref}"
-HAF_UNITY_EDITOR="$UNITY" HAF_MAX_BUILD="$REF" bash "$ROOT/tools/max_drill.sh" "${files[@]}" > "$TMPD/ref.log" 2>&1
-[ -s "$REF/maxdrill.exe" ] || { tail -5 "$TMPD/ref.log"; echo 'FAIL - the reference executable did not build'; exit 1; }
+HAF_UNITY_EDITOR="$UNITY" HAF_MAX_BUILD="$REF" bash "$ROOT/tools/max_drill.sh" --build-only > "$TMPD/ref.log" 2>&1 \
+  || { tail -5 "$TMPD/ref.log"; echo 'FAIL - the reference executable did not build'; exit 1; }
 
 WROOT="$(cygpath -m "$ROOT")"; WTMP="$(cygpath -m "$TMPD")"; WUNITY="$(cygpath -m "$UNITY")"
 mkdir -p "$TMPD/work" "$TMPD/project/Assets/Editor" "$TMPD/project/Assets/Plugins" "$TMPD/project/Packages" "$TMPD/project/ProjectSettings"
@@ -59,31 +59,31 @@ mkdir -p "$TMPD/work" "$TMPD/project/Assets/Editor" "$TMPD/project/Assets/Plugin
 # 500 MB (the whole folder is copied) and a file the reader refuses (no mesh it reads: nothing to convert). Before this,
 # the first such file failed the whole drill, so it drilled nothing once the model folders grew. Files given by path
 # stay strict: each one is drilled or the drill fails.
-if [ "$named" -eq 0 ]; then
-  kept=()
-  for f in "${files[@]}"; do
-    mb=$(du -sm "$(dirname "$f")" 2>/dev/null | cut -f1)
-    if [ -z "$mb" ] || [ "$mb" -gt 500 ]; then echo "LEFT OUT $(basename "$f"): its folder holds ${mb:-?} MB (over 500, and the whole folder is copied)"; continue; fi
-    if ! "$REF/maxdrill.exe" stats "$(cygpath -w "$f")" > "$TMPD/stats.txt" 2>&1; then
-      echo "LEFT OUT $(basename "$f"): the reader refuses it - $(sed -n 's/^REFUSED //p' "$TMPD/stats.txt" | head -1)"; continue
-    fi
-    kept+=("$f")
-  done
-  [ "${#kept[@]}" -gt 0 ] || { echo "FAIL - none of the ${#files[@]} .max file(s) under HAF_MAX_ROOTS can go through the door (all left out above); the .max door was NOT drilled in Unity"; exit 1; }
-  files=("${kept[@]}")
-fi
 for f in "${files[@]}"; do
-  n=$((n + 1)); mkdir -p "$TMPD/work/$n"
   # the file's whole folder is copied (its pictures lie beside it or one folder down): a .max in a library's root would
   # copy the library, so a folder past 500 MB is refused instead
-  mb=$(du -sm "$(dirname "$f")" 2>/dev/null | cut -f1)
-  [ -n "$mb" ] && [ "$mb" -le 500 ] || { echo "FAIL - the folder of $(basename "$f") holds ${mb:-?} MB; give a .max that sits in its own folder (the .max door was NOT drilled in Unity)"; exit 2; }
+  mb=$(du -sm "$(dirname "$f")" | cut -f1) || { echo "FAIL - could not measure the folder of $f"; exit 2; }
+  if [ "$mb" -gt 500 ]; then
+    if [ "$named" -eq 0 ]; then echo "LEFT OUT $f: its folder holds $mb MB (over 500, and the whole folder is copied)"; continue; fi
+    echo "FAIL - the folder of $f holds $mb MB; give a .max that sits in its own folder"; exit 2
+  fi
+  if [ "$named" -eq 0 ]; then
+    "$REF/maxdrill.exe" stats "$(cygpath -w "$f")" > "$TMPD/stats.txt" 2>&1; rc=$?
+    if [ "$rc" -ne 0 ]; then
+      if [ "$rc" -eq 3 ] && grep -qE '^REFUSED InvalidDataException: (the \.max file holds no mesh this reader can read|compound file: sector [0-9]+ is outside the file)' "$TMPD/stats.txt"; then
+        echo "LEFT OUT $f: $(head -1 "$TMPD/stats.txt")"; continue
+      fi
+      head -5 "$TMPD/stats.txt"; echo "FAIL - could not read $f (exit $rc)"; exit 1
+    fi
+  fi
+  n=$((n + 1)); mkdir -p "$TMPD/work/$n"
   cp -r "$(dirname "$f")/." "$TMPD/work/$n/" || { echo "FAIL - could not copy $(dirname "$f")"; exit 2; }
   copy="$TMPD/work/$n/$(basename "$f")"
   "$REF/maxdrill.exe" convert "$(cygpath -w "$copy")" "$(cygpath -w "$TMPD/work/$n.reference.glb")" > "$TMPD/work/$n.reference.txt" 2>&1 \
     || { head -5 "$TMPD/work/$n.reference.txt"; echo "FAIL - the reference conversion of $(basename "$f")"; exit 1; }
   printf '%s|%s\n' "$(cygpath -m "$copy")" "$WTMP/work/$n.reference.glb" >> "$TMPD/list.txt"
 done
+[ "$n" -gt 0 ] || { echo "FAIL - all ${#files[@]} .max files were left out; the .max door was NOT drilled in Unity"; exit 1; }
 
 printf '%s\n' '{"dependencies":{}}' > "$TMPD/project/Packages/manifest.json"
 printf '%s\n' 'm_EditorVersion: 2021.3.1f1' > "$TMPD/project/ProjectSettings/ProjectVersion.txt"

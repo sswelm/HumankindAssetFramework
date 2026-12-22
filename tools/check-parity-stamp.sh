@@ -131,16 +131,18 @@ stamp_at() {  # the stamp's commit for a message: 12 characters, and "+dirty" ke
 record_field() { awk -v k="$1" '$1 == k { sub(/\r$/, ""); sub(/^[^ ]+ /, ""); print; exit }' "$HAF_PARITY_PASS"; }
 LOCK="${HAF_GATE_LOCK:-${TEMP:-${TMP:-/tmp}}/haf-gate.lock}"   # tools/check.sh's lock, by its rule
 not_by_hand() {  # <digest given>: the parity run's pass record, or a refusal that says why (before the covered set is built: cheap)
-  local why=""
+  local why="" pid
   if [ -z "${HAF_PARITY_PASS:-}" ] || [ ! -f "$HAF_PARITY_PASS" ]; then why="no pass record (HAF_PARITY_PASS names none)"
   elif [ -z "$1" ]; then why="no digest taken before the drills was given"
   elif [ "$(record_field pass)" != "$1" ]; then why="the pass record is for digest $(record_field pass | cut -c1-12), not ${1:0:12}"
-  elif ! grep -q "pid $(record_field gatepid)\$" "$LOCK/holder" 2>/dev/null; then why="the pass record's gate (pid $(record_field gatepid)) does not hold the gate lock ($LOCK)"
+  elif pid="$(record_field gatepid)"; ! [[ "$pid" =~ ^[0-9]+$ ]] || ! grep -q "pid $pid\$" "$LOCK/holder" 2>/dev/null; then why="the pass record's gate (pid $pid) does not hold the gate lock ($LOCK)"
+  elif ! runs_blender "$(record_field oracle)"; then why="the pass record must be from a run with HAF_ORACLE=live or record"
   fi
   [ -n "$why" ] || return 0
   printf 'FAIL — the parity stamp is written by the parity run that passed, not by hand: %s. Run `bash tools/blender_parity.sh` (or the Bake Tests row "Do the C# ports still match Blender?").\n' "$why"
   return 1
 }
+runs_blender() { [ "$1" = live ] || [ "$1" = record ]; }
 changed_since() {  # the covered files that differ from the stamp's commit; "?" when that commit is not in this clone
   local at; at="$(stamp_field commit | sed 's/+dirty$//')"
   if ! { [ -n "$at" ] && git cat-file -e "$at^{commit}" 2>/dev/null; }; then echo "?"; return 0; fi
@@ -238,21 +240,33 @@ case "$MODE" in
     printf 'pass %s\ngatepid 999999\n' "${now%% *}" > "$TMPD/record"
     HAF_PARITY_PASS="$TMPD/record" guard --write "$now" > "$TMPD/out" 2>&1; rc=$?
     expect "a record whose gate holds no lock is refused" 1 "$rc" "does not hold the gate lock"
+    printf 'pass %s\ngatepid 424242\noracle replay\n' "${now%% *}" > "$TMPD/record"
+    HAF_PARITY_PASS="$TMPD/record" guard --write "$now" > "$TMPD/out" 2>&1; rc=$?
+    expect "a replay cannot write a stamp" 1 "$rc" "HAF_ORACLE=live or record"
     cmp -s tools/parity-stamp.txt "$TMPD/stale-stamp" || { echo "FAIL — self-test: a refused write changed the stamp"; exit 1; }
     printf 'PASS self-test the refused writes left the stamp as it was\n'
+    sed 's/^oracle live$/oracle replay/' "$TMPD/stale-stamp" > tools/parity-stamp.txt
+    expect "a replay stamp is a SKIP even when its digest matches" 3 "$(rc_of)" "Blender did not run"
     rm -f tools/parity-stamp.txt
     expect "no stamp is a SKIP" 3 "$(rc_of)" "no parity stamp"
     unset GIT_DIR GIT_WORK_TREE
     if [ "$(author_state)" != "$found" ]; then
       printf 'FAIL — the self-test touched the author'"'"'s repository (HEAD, working tree or identity changed):\n--- found\n%s\n--- now\n%s\n' "$found" "$(author_state)"; exit 1
     fi
-    echo "PASS — parity stamp self-test: current, four changed covered files named, an uncovered file ignored, a change during the run refused, four writes without the run's pass record refused, no stamp refused; the author's repository untouched"
+    echo "PASS — parity stamp self-test: current, changed and uncovered files, invalid pass records, replay and missing stamps; the author's repository untouched"
     exit 0;;
   check) ;;
   *) echo "FAIL — unknown mode '$MODE' (check | --digest | --write <digest> | --list | --self-test)"; exit 2;;
 esac
 
 # ---- the push's step ----------------------------------------------------------------------------------------------------
+if [ -f "$STAMP" ]; then
+  oracle="$(stamp_field oracle)"
+  if ! runs_blender "$oracle"; then
+    printf 'SKIP — parity stamp does not attest a live comparison: Blender did not run (oracle %s).\n' "$oracle"
+    remedy; exit 3
+  fi
+fi
 build_list
 read -r dg n < <(digest_of "$LIST") || exit 2
 if [ ! -f "$STAMP" ]; then

@@ -9,6 +9,7 @@
 # (Tests/MaxReaderTests.cs holds those on built files). The door inside Unity: tools/max_unity_drill.sh.
 #   usage: tools/max_drill.sh [file.max ...]      (no arguments: every .max under the folders of $HAF_MAX_ROOTS,
 #                                                  separated by ';' - default "D:/3DModels;D:/3dmax")
+#          tools/max_drill.sh --build-only       (compile the Unity drill's reference executable)
 #   also read: HAF_MAX_BUILD (where the executable and out/N.* go; default C:/tmp/haf-build/maxdrill - out/N.* are numbered
 #   in the order of the files and are overwritten by the next run), HAF_UNITY_EDITOR (Unity's Editor/Data folder).
 # NOT in the push gate (2026-11-21): the population is four files of one 3ds Max generation on the author's disk.
@@ -33,6 +34,7 @@ OUT=$(dotnet "$(W "$CSC")" -nologo -noconfig -nostdlib -optimize+ -platform:x64 
   "$(W "$E/HafModel.cs")" "$(W "$E/GlbReader.cs")" "$(W "$E/GlbWriter.cs")" "$(W "$E/PngCodec.cs")" \
   "$(W "$E/HafNativeKernels.cs")" "$(W "$E/HafNativeKernels.Png.cs")" 2>&1); rc=$?
 if [ "$rc" -ne 0 ] || [ ! -s "$BUILD/maxdrill.exe" ]; then echo "$OUT" | grep -E "error" | head -20; echo "FAIL - the .max drill did not compile (csc rc=$rc)"; exit 1; fi
+[ "${1:-}" != --build-only ] || exit 0
 
 files=()
 if [ "$#" -gt 0 ]; then files=("$@"); else
@@ -44,7 +46,7 @@ if [ "$#" -gt 0 ]; then files=("$@"); else
     [ "$found" -gt 0 ] || echo "NOTE - no .max under '$r' (a folder of HAF_MAX_ROOTS that gave nothing)"
   done
 fi
-[ "${#files[@]}" -gt 0 ] || { echo "FAIL - no .max file to drill (give paths, or set HAF_MAX_ROOTS; the .max reader was NOT drilled)"; exit 2; }
+[ "${#files[@]}" -gt 0 ] || { echo "SKIP - no .max file to drill (give paths, or set HAF_MAX_ROOTS; the .max reader was NOT drilled)"; exit 3; }
 fail=0; n=0; compared=0; nomesh=0
 for f in "${files[@]}"; do
   n=$((n + 1)); tag="$BUILD/out/$n"
@@ -53,7 +55,9 @@ for f in "${files[@]}"; do
   # BOTH READERS FIND NO MESH (2026-12-21, review 8: the first run in the gate's Unity mode met six such files under
   # D:/3DModels - Editable Poly, a parametric Plane, two files whose last sector is short): the C# reader refuses, said
   # (exit 3), and the second reader reads no part. That is agreement, not a difference; the C# reason is printed.
-  if [ "$crc" -eq 3 ] && [ "$prc" -eq 0 ] && grep -qE '^TOTAL parts=0 tris=0 uvparts=0 hidden=0'$'\r''?$' "$tag.py.txt"; then
+  if [ "$crc" -eq 3 ] && [ "$prc" -eq 0 ] \
+      && grep -qE '^REFUSED InvalidDataException: (the \.max file holds no mesh this reader can read|compound file: sector [0-9]+ is outside the file)' "$tag.cs.txt" \
+      && grep -qE '^TOTAL parts=0 tris=0 uvparts=0 hidden=0'$'\r''?$' "$tag.py.txt"; then
     echo "$(basename "$f"): NO MESH in either reader - the C# reader refuses it: $(sed -n 's/^REFUSED //p' "$tag.cs.txt" | head -1)"
     sed -n '2,3s/^/    /p' "$tag.cs.txt"; nomesh=$((nomesh + 1)); continue
   fi
