@@ -76,18 +76,19 @@ def separate_loose(obj):
     keep = cn is not None and cn.domain == 'CORNER' and cn.data_type == 'INT16_2D'
     if keep:
         import numpy as _np
-        # a source's own attribute of this name would make new() write "_haf_clnor.001" and the restore read the source's
-        # (the review of PR #400): refused by name instead
-        if me.attributes.get("_haf_clnor") is not None:
-            raise RuntimeError("the mesh '%s' already has an attribute '_haf_clnor', the name separate_loose parks its custom normals under" % me.name)
+        others = set(mesh_objects()) - {obj}
         v = _np.empty(len(me.loops) * 2, dtype=_np.int32); cn.data.foreach_get("value", v)
-        me.attributes.new("_haf_clnor", 'INT16_2D', 'CORNER').data.foreach_set("value", v)
+        parked = me.attributes.new("_haf_clnor", 'INT16_2D', 'CORNER')
+        parked_name = parked.name  # Blender supplies a unique name if the source already has this attribute.
+        parked.data.foreach_set("value", v)
         me.attributes.remove(me.attributes["custom_normal"])
     bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT')
     bpy.ops.mesh.separate(type='LOOSE'); bpy.ops.object.mode_set(mode='OBJECT')
     if keep:
         for o in mesh_objects():
-            t = o.data.attributes.get("_haf_clnor")
+            if o in others:
+                continue
+            t = o.data.attributes.get(parked_name)
             if t is None:
                 continue
             v = _np.empty(len(o.data.loops) * 2, dtype=_np.int32); t.data.foreach_get("value", v)
