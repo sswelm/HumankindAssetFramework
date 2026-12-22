@@ -106,10 +106,10 @@ the editor's own deploy exactly; verified by diffing). Useful as a fallback and 
 
 ## Implementation
 
-`ENCReload/Assets/Scripts/Editor/HafCli.cs` — `namespace HAF { static class Cli }`, verbs `RebuildModel` / `CleanExport` /
+`editor/HafCli.cs` (this repository's editor package; the modding project loads it from there) — `namespace HAF { static class Cli }`, verbs `RebuildModel` / `CleanExport` /
 `BuildMod`. Batch-mode arg parse via `Environment.GetCommandLineArgs`; JSON result via `Debug.Log("[HAF-CLI] …")`; exit via
 `EditorApplication.Exit(code)`. SDK types (`ModuleEditor`) resolved by name via reflection so the editor compile-check
-stays independent of the Mercury DLL. Compile-checked (`bash Tools/editor_compile_check.sh`).
+stays independent of the Mercury DLL. Compile-checked by this repository's `bash tools/editor_compile_check.sh` (a push gate step).
 
 ## Verification record (2026-08-02)
 

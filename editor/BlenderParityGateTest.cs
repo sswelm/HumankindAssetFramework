@@ -123,7 +123,10 @@ public static class BlenderParityGateTest
         return !timedOut;
     }
 
-    internal static void ReadResult(BakeTestSection s, string o, string e, bool finished, bool drained, int rc, double seconds)
+    // `what` names the steps in the messages and `timeoutMs` is the caller's limit: the Unity drill row (UnityDrillGateTest)
+    // reads its gate the same way
+    internal static void ReadResult(BakeTestSection s, string o, string e, bool finished, bool drained, int rc, double seconds,
+        string what = "parity", int timeoutMs = TimeoutMs)
     {
         var body = new System.Text.StringBuilder();
         var lines = (o ?? "").Replace("\r", "").Split('\n');
@@ -136,10 +139,10 @@ public static class BlenderParityGateTest
         string verdict = lines.LastOrDefault(l => l.StartsWith("CHECK: ")) ?? "";
         body.AppendLine(verdict.Length > 0 ? verdict : "(the gate printed no CHECK verdict)");
         body.AppendLine(string.Format("exit {0} after {1:0} s", rc, seconds));
-        if (!finished) { s.fail++; body.AppendLine("FAIL — the gate did not finish within " + (TimeoutMs / 60000) + " minutes and was killed"); }
+        if (!finished) { s.fail++; body.AppendLine("FAIL — the gate did not finish within " + (timeoutMs / 60000) + " minutes and was killed"); }
         else if (rc != 0 && s.fail == 0) { s.fail++; body.AppendLine("FAIL — the gate exited " + rc); }
         else if (rc == 0 && s.pass == 0) { s.fail++; body.AppendLine("FAIL — the gate exited 0 but no step passed: nothing was tested"); }
-        if (s.skip > 0 && s.fail == 0) { s.fail++; body.AppendLine("FAIL — parity steps were skipped; the row requires every claim to be tested"); }
+        if (s.skip > 0 && s.fail == 0) { s.fail++; body.AppendLine("FAIL — " + what + " steps were skipped; the row requires every claim to be tested"); }
         if (!drained || lines.Count(l => l.StartsWith("CHECK: ")) != 1 || verdict != "CHECK: PASS — safe to push."
             || lines.LastOrDefault(l => l.Length > 0) != verdict)
         {

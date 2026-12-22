@@ -882,6 +882,116 @@ added to the member-shape gate's readers: harmless, the gate passes. Not measure
 runs in the clip picker's preview for every skinned mesh. Verified: the Documents junction is intact (0xa0000003 -> 
 C:\GameData\Humankind), no temporary Community version folder was left, no slice entry is in the registry.
 
+## From the 2026-12-10 and 2026-12-20 critical reviews (reviews 7 and 8)
+
+Both reviews ran five area reviewers on a detached tree (7: `a4db39a4`, 8: `a97bb216`) and re-checked each headline by
+execution; the full reports live in the sessions that made them, so the findings that are still open are listed here.
+Planted = a one-line defect put in on purpose, the suite and the gates run against it.
+
+**Closed (struck, with the evidence):**
+
+- ~~**A non-24 fps `.fbx` animates 25 % slow on the C# route** (review 7, P1: `BlenderChannelExport.cs` kept 24).~~
+  **FIXED #358**: review 8 measured 183_P (30 fps) ending at 0.5 s on both routes; the drill's 24 / 30 / 29.97 fps
+  fixtures are byte-equal to live Blender. The rig and deploy routes stay at 24 by design (a skinned `.fbx` goes to
+  Blender by name).
+- ~~**The seams of #349 / #354 / #355 / #356 were held by nothing** (review 7, P1).~~ **FIXED #359**: re-planted in
+  review 8, 4 of 5 fail the suite. Still open: the #349 call site, below.
+- ~~**6 of 13 seams of #357-#396 passed every gate** (review 8, P1: the flag tint rows, the fold's seam normals, the
+  cell share, the camera's save check, the Lab's single-sided Sail, spec-gloss composing).~~ **FIXED #397**: moved into
+  compiled files with 12 tests; 19 of 19 plants fail them; its review added a Unity regression for the tint wiring.
+- ~~**The Bake Tests had not run on merged code since 12-08** (review 8, P1).~~ **Ran 2026-12-21 on `a97bb216`**:
+  728 passed, 4 failed - HeavyMonitor and SteamShipOfTheLine over 8 draw fragments in both catalog modes, the
+  registry's Reduce dials raised after their last bakes (rebaked the same morning at 214,000 and 207,000). Open: the 31
+  goldens that run CAPTURED are verified only by the next run.
+- ~~**The fallback parse zeroes `position` and never reads `bakedUtc`** (review 6).~~ **FIXED**: review 8 found the
+  fallback reading the hand-read keys (`UniversalInjectPatch.cs` ~:1418-1437); a plant there fails 7 tests.
+- ~~**The Workshop's per-group ticks were `[SerializeField]` only** (review 6).~~ **FIXED #349**: written to the
+  groupings sidecar and read back as authority (review 8).
+- ~~**Docs: Capabilities' verified game version `1.30` (5 reviews), three counts of one binding catalog (47 / 130 /
+  174), Headless-CLI's two wrong paths, the acceptance page vouching for the Bradley on the round-trip oracle,
+  Capabilities' "a static `.fbx` takes the `.glb` path" in the Vehicle Lab.~~ **FIXED** with this section.
+- ~~**Two flaky tests under load**: `CheckedReplaceTests` (a 5 s git timeout; a thread racing a 500 ms settle) and
+  `BindStallTests.EachDistrictEscalatesOnItsOwn` (a capture filtered on "District").~~ **FIXED** with this section:
+  the settle is a hook the test fills (no thread racing a sleep), git gets 15 s, the stall test captures names of its own.
+- ~~**`check-parity-stamp.sh --write` by hand turns a STALE stamp into a PASS with no drill run**, and claims
+  `oracle live`.~~ **FIXED** with this section: the write needs the parity run's own pass record.
+- ~~**21 drills wired to no gate** (20 Unity drills and `max_drill.sh`).~~ **NAMED by a gate with this section** (#399):
+  the gate's Unity mode (`HAF_GATE=unity`) runs them, a Bake Tests row runs that mode (in the Everything preset), and a
+  push step fails a drill no mode names. Still open: see "The Unity mode runs only when started", below.
+  Its first run failed 5 of 21, every one rot that nobody had seen: two drills (Animation Lab, rig import) called
+  `BuildMultiAtlasAndRemap` by reflection with five arguments since #389 added `shaded` on 12-18; Vehicle Generate's
+  C# output path reached 261 characters under the gate's temp folder (MAX_PATH); and both `.max` drills failed on the
+  first file under `D:/3DModels` that holds no mesh either reader reads (six such files since 11-28, two of them in
+  folders over the door's 500 MB copy limit). All five fixed in the drills.
+
+**Open:**
+
+- **Blender is not repeatable on `HMS_Bellona.fbx` through the direct import** (review 8): 5 runs, 5 different GLBs,
+  and the C# differs stably in mat2's normals (2 rows, 747 ulp). **Cause found 2026-12-21**: `vehicle_rig.py`'s
+  `separate(type='LOOSE')` (~:1468, the probe's ~:612) re-encodes the custom normals through BMesh, which reads an
+  UNINITIALIZED array where a fan's normals sum to zero (zero-area faces; Blender's `bmesh_mesh_normals.cc`); the C#
+  split models that re-encode and cannot model the leftover memory. Stashing `custom_normal` in a plain corner attribute
+  across the separate (and deleting the C#'s decode/re-encode) gave 3 of 3 byte-equal Blender runs, equal to the C#.
+  Open until it lands: it changes every single-mesh source with custom normals and more than one loose part, so the
+  vehicle_rig drill's dumps and the Lab goldens are re-baked with it.
+- **CarracksCannon's atlas in the game was baked on pre-review code** (12-19, a local merge of Full-size pictures
+  before its review fixes `80aa6890`/`6704c0b1`). Re-bake it. Practice: a bake made on a local merge is re-baked once
+  the PR merges.
+- **The C# `.max` reader refuses a compound file whose last sector is short** (`MaxDocument.cs` ~:86, "whole sectors
+  after the header"): both `DDG125*.max` under `D:/3DModels` end mid-sector; the Python reader reads them (no mesh: it
+  finds no part). Today the outcome is the same (nothing to convert) and the drill prints the C# reason; a short last
+  sector holding a mesh would be refused for the container, not the mesh.
+- **The Unity mode runs only when started** (the review of PR #399): nothing schedules `HAF_GATE=unity`, and unlike the
+  parity mode it has no stamp, so a push never hears that a file the 21 drills test changed since they last passed - the
+  rot #399 found (two reflection calls one argument short for three days) can come back the same way until someone runs
+  the Bake Tests' Everything preset or the mode by hand. `vehiclerig_unity_generate_drill.sh`'s path fix has 11 characters
+  of room (`haf-vgen.`: 249 of 260 for today's longest recipe name), and nothing prints the length.
+- ~~**A `HAF_ORACLE=replay` parity run writes a stamp the push takes as current.**~~ **FIXED** in #399. Offline
+  runs leave the stamp alone, and the push requires a stamp from `live` or `record`.
+- **The GLB writer drill threw once under the parity mode's load** (2026-12-21): `salegs_revenge_split_fused_Spin.glb`
+  (22 MB, unchanged since 11-28) "Object reference not set to an instance of an object", 184 of 185 written, while the
+  parity mode ran its drills at once; alone the same drill wrote all 185 back equal ten minutes later. The throw's
+  stack is not in the drill's output (it prints the message only), so the cause is not known.
+- **The #349 call site** (`ModelWorkshopWindow.cs` ~:1699, the ticks passed to the sidecar writer) stays green in the
+  suite; its Unity drill (`workshop_ticks_unity_drill.sh`) runs in the Unity mode now, not in the push.
+- **The camera view's save side and session reset** (`CameraPersistPatch`: the capture generation / `CanPublish`, the
+  `sessions.Remove` in `OnLoad`): planted in review 8, green in the suite; #397 held the load side only.
+- **#350: Split and Cut drop `hafMirroredWindingCorrected`** (`GlbDisconnectedParts.cs` ~:936 and ~:1637): planted
+  `false` at both, green in the suite AND the Workshop golden drill - none of the 66 recipe sources carries the flag.
+  A later fuse can turn such a part twice (plausible, not run).
+- **#353 guards D (`Tread.cs` ~:406) and E (`Stage4.cs` ~:433)** green in the suite and in the live vehicle_rig drill
+  on the default population (D is also listed above as the carriers' roller rule).
+- **The Blender oracle is not pinned**: `blender_oracle.sh` takes the newest `Blender*` folder, and the stamp records
+  no Blender version (it records it now - but nothing refuses another one).
+- **No FULL vehicle_rig run since #354/#355**: the default skips the 11 recipes over 40 MB; only the Bake Tests'
+  backend acceptance covers them.
+- **The Banner fixtures have no "compared, not left" assertion** (`vehiclerig_drill.sh` ~:233-305 names the wheel-group,
+  Sail/Rudder and fps fixtures; a later C# leave of the Banner role would pass green).
+- **A 71 MB `.fbx` (Thronycroft) spends 321-370 s in C# before it goes to Blender**: the UV-name refusal
+  (`BlenderVehicleRig.FbxDirect.cs` ~:24-34) runs after the whole `FbxModel.Build`.
+- **A false "keeps the baked flag" warning** (`UniversalInject.NationFlags.cs` ~:649-651): the independents' one colour
+  set carries `Civilization_*` ids (the game fills `EmpireInfo` with `FactionDefinition.Name`), so BritishEmpire,
+  Germany, CaribbeanPirates, Brazil and Mexico are named in the game's log although they get their own flag rows.
+- **The nation flag's session reset is not held**: planted, `ResetNationFlags` keeping `nationFlagReady` and
+  `ForgetNationVariants` keeping `nationVariantBase` pass the suite (the re-arm test's assert holds only because the
+  owner table is null).
+- **The tech screen hooks' logic is held only by the game drills** (planted: `TechLinks.KeepVisible` comparing one side,
+  `TechCardArt.SetOffsets` without its restore - green in the suite; the drills were not run).
+- **A dial of `1e39` reaches the game as Infinity** on the JSON path (`scale` multiplies the pawn's scale; no clamp).
+- **The atlas fold's added vertices are not logged** (`UniversalBaker.cs` ~:2779-2798): a jump in a static ship's
+  `verts=` line cannot be told apart from a source change.
+- **PLAUSIBLE, not measured**: the atlas packer's 2 px padding against DXT1's 4 x 4 blocks (a block can mix two cells'
+  colours at a cell edge); a tiled material whose run starts mid-tile is drawn shifted by that fraction
+  (`PreTileAlbedos` starts each repeat at the picture's origin).
+- **Process**: `dc70adbb` (fix/compile-gate-cannot-lie, 09-02) never landed - `editor_compile_check.sh` ~:60 still prints
+  no reason for a localized failure; 199 merged remote branches, `delete_branch_on_merge` off, no required checks on
+  master; #369 merged 29 s before its CI finished. (The two pure-Python tests that ran in the hook only,
+  `test_parity_preflight.py` and `test_recipe_migrate.py`, run in CI since this section.)
+- **Maintainability**: the static bake's `BuildInner` grew from 635 to 904 lines in ten days; the atomic replace
+  (`File.Replace` or `File.Move`) is written by hand in 13 places while `SingleSourceRegistry.WriteAtomic` exists;
+  `PlanFuseCore` 2,187 lines; about 119 new tests pin a source LINE (`Assert.Contains`) - the line beside a pinned one
+  passes, so a pin is a last guard, never the main one.
+
 ## From the 2026-09-14 critical review (confirmed in source, unfixed)
 
 Six read-only passes over the 400 commits since 08-22; every item below was re-read in source on 09-14 (line numbers
