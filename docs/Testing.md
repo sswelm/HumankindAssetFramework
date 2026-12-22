@@ -4719,7 +4719,9 @@ zero-sum fan; through the glTF import the old separate gives other shorts on bot
 it fails the job against the C# - `fx_b_split_normals` passes either way, as above), and
 `The_loose_split_keeps_every_corners_custom_normal_shorts` for the C# (every corner of both parts against the source
 corner it came from; the re-encode put back, shorts from the next face, from a vertex's first corner or from the other
-part each fail it). A source that already has an attribute named `_haf_clnor` is refused by name. It changes the output of a split source with custom normals: the organ gun exports 13,228 vertices instead of
+part each fail it). Blender supplies a unique temporary attribute name, and only the source and its new parts
+are restored. A source or another mesh can have its own `_haf_clnor` attribute. The split changes the output of a
+source with custom normals: the organ gun exports 13,228 vertices instead of
 13,232 (same triangles); its Lab golden moves.
 The documented bad-dial/later-missing-file mismatch is fixed too: the first positional read failure wins in the
 script's interleaved order, held by a unit test and `fx_d_reduce_before_names`. Both dump parsers now validate the
