@@ -1037,6 +1037,11 @@ The window and the game read, limit and write the file with the same source code
       the list. The two numbers are ONE value: staged and written as a pair. If the list changes outside the
       editor (for example, a pull or hand edit) under a staged offset, Save keeps the staged offsets and shows
       the changed values. Save again to apply the staged offsets, or enter the saved values to keep them.
+    - **Mirror.** The box under the Offset row shows the selected technology's picture mirrored, left for right: a
+      ship that sails to the left sails to the right. The image keeps its place and its offset; only the picture
+      turns over, here and in the game (on the image that stands out of the card and on the faint copy inside it).
+      It is part of the same list entry as the offset (`"mirror": true`), staged and saved with it; the 0 button
+      resets the offset and leaves the mirror. A technology that is only mirrored stays in the list at 0, 0.
     - **In the game** HAF's plugin moves the image (`[Technologies] TechCardImageOffsets`, on by default). Without
       the plugin, or with the switch off, every image is where the game has it. A card shows its image twice: the
       one that stands out of the card is moved, the faint copy inside the card is not.

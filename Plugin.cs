@@ -527,7 +527,8 @@ namespace HumankindAssetFramework
                                   "the units of the game's UI (a card is 310 x 116 of them), so it is the same part of a card at every screen " +
                                   "resolution. The faint copy of the image inside the card is not moved. For a card in the left half of the screen " +
                                   "the game opens the card's tooltip beside the image: it moves along (and opens beside the card once the image " +
-                                  "no longer reaches past it). Display " +
+                                  "no longer reaches past it). An entry can also show the picture mirrored, left for right (the Mirror box): " +
+                                  "both of the card's images then turn over in their own place. Display " +
                                   "only: nothing is saved, and multiplayer is not affected. Inert when the file is absent or empty. false = the " +
                                   "file is not read and every image is where the game has it.");
 

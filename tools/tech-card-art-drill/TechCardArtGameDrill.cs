@@ -58,6 +58,20 @@ static class TechCardArtGameDrill
     static Type tItem, tInfo, tAbstractImage, tImage, tTransform, tBorder, tPivot, tRange;
     static MethodInfo bindMethod, layoutMethod;
     static bool rightAnchorThrowsOnce, bottomAnchorThrowsOnce;
+    static object scaleSetterThrowsOn;   // the image whose texture scale setter fails, once, before it writes (planted)
+    static object scaleSetterThrowsAfterOn;   // the same AFTER the setter has written (planted as a postfix)
+    static void PlantedScaleSetterAfter(object __instance)
+    {
+        if (scaleSetterThrowsAfterOn == null || !ReferenceEquals(__instance, scaleSetterThrowsAfterOn)) return;
+        scaleSetterThrowsAfterOn = null;
+        throw new InvalidOperationException("planted: the texture scale failed after it was written");
+    }
+    static void PlantedScaleSetter(object __instance)
+    {
+        if (scaleSetterThrowsOn == null || !ReferenceEquals(__instance, scaleSetterThrowsOn)) return;
+        scaleSetterThrowsOn = null;
+        throw new InvalidOperationException("planted: the texture scale could not be written");
+    }
 
     // The stand-in for the body of the game's Bind: the card's new technology name, written inside the call.
     static string nextName;
@@ -122,8 +136,17 @@ static class TechCardArtGameDrill
     {
         object image = Uninitialized(tImage);
         F(tImage, "UITransform").SetValue(image, transform);
+        F(tImage, "textureScale").SetValue(image, UnityEngine.Vector2.one);   // the prefab's two images: (1, 1), as every image's default
         return image;
     }
+    // An image's texture scale through the game's own getter (UIAbstractImage.TextureScale), as "x,y".
+    static string Scale(object image)
+    {
+        var v = (UnityEngine.Vector2)AccessTools.Property(tAbstractImage, "TextureScale").GetValue(image, null);
+        return Num(v.x) + "," + Num(v.y);
+    }
+    static string Scales(Card c) => "front " + Scale(c.Front) + " back " + Scale(c.Back);
+    const string Plain = "front 1,1 back 1,1", Mirrored = "front -1,1 back -1,1";
 
     sealed class Card { public object Item, Root, Box, Backdrop, Front, Back; public string Technology; }
 
@@ -308,6 +331,8 @@ static class TechCardArtGameDrill
         h.Patch(bindMethod, transpiler: new HarmonyMethod(me.GetMethod(nameof(ReplaceBindBody), ALL)));
         h.Patch(AccessTools.Property(tTransform, "RightAnchor").GetSetMethod(true), prefix: new HarmonyMethod(me.GetMethod(nameof(PlantedSetter), ALL)));
         h.Patch(AccessTools.Property(tTransform, "BottomAnchor").GetSetMethod(true), postfix: new HarmonyMethod(me.GetMethod(nameof(PlantedBottomSetter), ALL)));
+        h.Patch(AccessTools.Property(tAbstractImage, "TextureScale").GetSetMethod(true), prefix: new HarmonyMethod(me.GetMethod(nameof(PlantedScaleSetter), ALL)),
+                postfix: new HarmonyMethod(me.GetMethod(nameof(PlantedScaleSetterAfter), ALL)));
 
         Console.WriteLine("--- CONTROL: the game's own code, HAF's hook not applied ---");
         var control = NewCard("Technology_A");
@@ -326,7 +351,7 @@ static class TechCardArtGameDrill
         Console.WriteLine("--- the hook, applied as the plugin applies it ---");
         if (stage == "full" || stage == "off" || stage == "locked")
             File.WriteAllText(listFile, "{\n    \"offsets\": [\n        {\n            \"technology\": \"Technology_A\",\n            \"x\": -40,\n            \"y\": 12\n        },\n" +
-                "        {\n            \"technology\": \"Technology_B\",\n            \"x\": 30,\n            \"y\": 0\n        },\n" +
+                "        {\n            \"technology\": \"Technology_B\",\n            \"x\": 30,\n            \"y\": 0,\n            \"mirror\": true\n        },\n" +
                 "        {\n            \"technology\": \"Technology_D\",\n            \"x\": 4000,\n            \"y\": -4000\n        },\n        {\n            \"x\": 5,\n            \"y\": 5\n        }\n    ]\n}");
         else if (stage == "broken") File.WriteAllText(listFile, "{ \"offsets\": [ { \"technology\": \"Technology_A\", \"x\": -40");
         else if (stage != "nofile")
@@ -421,6 +446,8 @@ static class TechCardArtGameDrill
 
         var b = NewCard("Technology_B");
         Check("B = 30, 0: 30 to the right, the bottom anchor not touched", Bind(b) == MovedB && MovedB.StartsWith("box " + Window(30, 0) + " "), Show(b));
+        Check("    B is mirrored in the file: both images' texture scale turned over by the game's setter, A's (not mirrored) left as the game has it",
+              Scales(b) == Mirrored && Scales(a) == Plain && TechCardArt.MirrorRemembers(b.Front) && TechCardArt.MirrorRemembers(b.Back) && !TechCardArt.MirrorRemembers(a.Front), Scales(b) + " | A " + Scales(a));
         var d = NewCard("Technology_D");
         Check("D = 4000, -4000 in the file: limited to 400 each way", Bind(d) == MovedD && MovedD.StartsWith("box " + Window(400, -400) + " "), Show(d));
         var c = NewCard("Technology_C");
@@ -509,7 +536,7 @@ static class TechCardArtGameDrill
         Check("a failure in the game's anchor setter (planted, once): the game's Bind does not see it, the card keeps what it had",
               failed == Unmoved && !rightAnchorThrowsOnce, failed);
         Check("    and the failure is in the log, as a warning, by its cause",
-              log.Count == before3 + 1 && log[before3].StartsWith("Warning: [TechArt] moving the image of a tech screen card failed") && log[before3].Contains("planted: the anchor could not be written"), Log());
+              log.Count == before3 + 1 && log[before3].StartsWith("Warning: [TechArt] moving or mirroring the image of a tech screen card failed") && log[before3].Contains("planted: the anchor could not be written"), Log());
         Check("    the cause itself is what is named, not the reflection call's wrapper around it",
               log[before3].Contains("(first occurrence of this failure): System.InvalidOperationException: planted") && !log[before3].Split('\n')[0].Contains("TargetInvocationException"), log[before3].Split('\n')[0]);
         Check("    the next bind of that card moves it", Bind(failing) == MovedA && log.Count == before3 + 1, Show(failing));
@@ -546,6 +573,83 @@ static class TechCardArtGameDrill
         Check("    a card that was never moved is not touched with the switch off", Bind(NewCard("Technology_A")) == Unmoved);
         Plugin.TechCardImageOffsets.Value = true;
         Check("TechCardImageOffsets = true again, bound: moved", Bind(b) == MovedB, Show(b));
+
+        // ---- the mirror: the picture left for right, by the images' own texture scale (the game's setter) ----
+        TechCardArt.SetOffsets(new Dictionary<string, R.Offset>(StringComparer.Ordinal) {
+            { "Technology_A", new R.Offset(-40, 12) }, { "Technology_B", new R.Offset(30, 0, true) }, { "Technology_M", new R.Offset(0, 0, true) } });
+        {
+            var m = NewCard("Technology_M");
+            int beforeMirror = log.Count;
+            Check("M = 0, 0 mirrored: the box stays where the game has it and its anchors are not even remembered; both images mirrored; nothing said",
+                  Bind(m) == Unmoved && !TechCardArt.Remembers(m.Box) && Scales(m) == Mirrored && log.Count == beforeMirror, Show(m) + " | " + Scales(m) + " | " + Log());
+            Check("    the tooltips stay at the box", Tip(m) == "box", Tip(m));
+            Check("    the pooled card given to C (no entry): both images back to the game's (1, 1), and forgotten",
+                  Bind(m, "Technology_C") == Unmoved && Scales(m) == Plain && !TechCardArt.MirrorRemembers(m.Front) && !TechCardArt.MirrorRemembers(m.Back), Scales(m));
+            Check("    to B (moved AND mirrored), then to A (moved, not mirrored): B's place mirrored, then A's place as the game shows the picture",
+                  Bind(m, "Technology_B") == MovedB && Scales(m) == Mirrored && Bind(m, "Technology_A") == MovedA && Scales(m) == Plain, Show(m) + " | " + Scales(m));
+            for (int i = 0; i < 201; i++) Bind(m, i % 3 == 0 ? "Technology_M" : i % 3 == 1 ? "Technology_C" : "Technology_B");   // i = 200 is B
+            Check("    201 more binds through M, C, B: ends on B, mirrored once (a scale turned over twice would show the picture as the game has it)",
+                  Scales(m) == Mirrored && Show(m) == MovedB, Scales(m));
+
+            // an image the game itself zooms (its prefab scale is not 1, 1): the X turned over from THAT, the Y kept, and back to the bit
+            var zoomed = NewCard("Technology_M");
+            F(tImage, "textureScale").SetValue(zoomed.Front, new UnityEngine.Vector2(1.15f, 0.9f));
+            Bind(zoomed);
+            string zoomedOn = Scale(zoomed.Front);
+            Bind(zoomed, "Technology_C");
+            Check("an image whose own texture scale is 1.15, 0.9: mirrored to -1.15, 0.9, and given back exactly 1.15, 0.9",
+                  zoomedOn == Num(-1.15f) + "," + Num(0.9f) && Scale(zoomed.Front) == Num(1.15f) + "," + Num(0.9f), zoomedOn + " -> " + Scale(zoomed.Front));
+
+            // a failure inside the game's texture scale setter, on the SECOND image: the first one is put back too
+            var failingScale = NewCard("Technology_M");
+            scaleSetterThrowsOn = failingScale.Back;
+            int beforeFail = log.Count;
+            string failedShow = Bind(failingScale);
+            Check("a failure in the game's texture scale setter on the backdrop (planted, once): the game's Bind does not see it, BOTH images keep the game's scale",
+                  scaleSetterThrowsOn == null && failedShow == Unmoved && Scales(failingScale) == Plain
+                  && !TechCardArt.MirrorRemembers(failingScale.Front) && !TechCardArt.MirrorRemembers(failingScale.Back), failedShow + " | " + Scales(failingScale));
+            Check("    said once, as a warning that names the cause",
+                  log.Count == beforeFail + 1 && log[beforeFail].StartsWith("Warning: [TechArt] moving or mirroring the image of a tech screen card failed") && log[beforeFail].Contains("planted: the texture scale could not be written"), Log());
+            F(tImage, "textureScale").SetValue(failingScale.Front, new UnityEngine.Vector2(1.25f, 0.75f));
+            Check("    the next bind of that card mirrors the game's current scale", Bind(failingScale) == Unmoved
+                  && Scale(failingScale.Front) == Num(-1.25f) + "," + Num(0.75f) && Scale(failingScale.Back) == "-1,1"
+                  && log.Count == beforeFail + 1, Scales(failingScale) + " | " + Log());
+
+            // a failure AFTER the setter wrote, on the backdrop, while a mirrored card is given a technology that is
+            // not mirrored (the review of PR #401: the front was forgotten before the backdrop failed, put back to
+            // mirrored by the roll-back, and from then on taken for the game's own scale: the wrong way round for good)
+            var unmirror = NewCard("Technology_B");
+            Bind(unmirror);
+            scaleSetterThrowsAfterOn = unmirror.Back;
+            int beforeUnmirror = log.Count;
+            Bind(unmirror, "Technology_C");
+            Check("a failure in the texture scale setter AFTER it wrote, on the backdrop, while un-mirroring (planted, once): both images still mirrored as before, both still remembered",
+                  scaleSetterThrowsAfterOn == null && Scales(unmirror) == Mirrored && TechCardArt.MirrorRemembers(unmirror.Front) && TechCardArt.MirrorRemembers(unmirror.Back) && log.Count == beforeUnmirror + 1,
+                  Scales(unmirror) + " | " + Log());
+            Check("    the next bind to C: the game's (1, 1) on both, forgotten; then B: mirrored; then C: the game's again (nothing kept the wrong way round)",
+                  Bind(unmirror, "Technology_C") == Unmoved && Scales(unmirror) == Plain && !TechCardArt.MirrorRemembers(unmirror.Front)
+                  && Bind(unmirror, "Technology_B") == MovedB && Scales(unmirror) == Mirrored && Bind(unmirror, "Technology_C") == Unmoved && Scales(unmirror) == Plain, Scales(unmirror));
+
+            // a card this hook leaves alone is left alone WHOLE: a mirrored technology on a card whose anchor setter
+            // fails, and on a card of another shape
+            var anchorFails = NewCard("Technology_B");
+            rightAnchorThrowsOnce = true;
+            string anchorFailed = Bind(anchorFails);
+            Check("a mirrored technology (B) whose anchor setter fails (planted, once): the box keeps the game's place AND both images the game's scale",
+                  !rightAnchorThrowsOnce && anchorFailed == Unmoved && Scales(anchorFails) == Plain && !TechCardArt.MirrorRemembers(anchorFails.Front), anchorFailed + " | " + Scales(anchorFails));
+            var twoBoxes = NewCard("Technology_M", extraBox: true);
+            Check("a mirrored technology (M) on a card with TWO images hung on its right and bottom edges: nothing mirrored either",
+                  Bind(twoBoxes) == Unmoved && Scales(twoBoxes) == Plain && !TechCardArt.MirrorRemembers(twoBoxes.Front), Scales(twoBoxes));
+
+            // the switch off: a mirrored card bound again shows the picture as the game has it
+            Plugin.TechCardImageOffsets.Value = false;
+            Check("TechCardImageOffsets = false, a mirrored card bound again: both images back to the game's scale, and forgotten",
+                  Bind(failingScale) == Unmoved && Scale(failingScale.Front) == Num(1.25f) + "," + Num(0.75f)
+                  && Scale(failingScale.Back) == "1,1" && !TechCardArt.MirrorRemembers(failingScale.Front), Scales(failingScale));
+            Plugin.TechCardImageOffsets.Value = true;
+            Check("    on again: mirrored", Bind(failingScale) == Unmoved && Scale(failingScale.Front) == Num(-1.25f) + "," + Num(0.75f)
+                  && Scale(failingScale.Back) == "-1,1", Scales(failingScale));
+        }
 
         // ---- what binding a whole tech screen costs (215 cards: about the size of the ENC tree, 216 to 229 technologies in 2026) ----
         {
