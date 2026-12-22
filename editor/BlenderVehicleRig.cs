@@ -738,7 +738,7 @@ public static partial class BlenderVehicleRig
     /// <summary>separate(type='LOOSE') on the one mesh object: BM_mesh_calc_edge_groups_as_arrays over the mesh's own edges (the
     /// importer's order), the first group staying with the object in its imported vertex order, every other group a NEW object
     /// (a copy asking the pools for its names) with the walk's vertex order - the probe's BlenderIslands rule on this mesh.</summary>
-    static void SplitLoose(BlenderRigAnim.Stage1 s, BlenderRigAnim.SceneObject o, BlenderNames.Result names)
+    internal static void SplitLoose(BlenderRigAnim.Stage1 s, BlenderRigAnim.SceneObject o, BlenderNames.Result names)
     {
         var d = o.Mesh; int n = d.Vertices;
         var disk = new List<int>[n]; var edges = new List<(int a, int b)>();
@@ -791,7 +791,11 @@ public static partial class BlenderVehicleRig
         if (d.EdgeSharp != null && !d.EdgeSharp.Any(x => x)) d.EdgeSharp = null;
         if (groups.Count <= 1) return;
         groups[0].Sort();
-        var customVectors = d.CustomNormal == null ? null : VehicleProbe.DecodeBMeshCustomNormals(d.Positions, d.Faces, d.FaceSharp ?? new bool[d.Faces.Length / 3], d.CustomNormal, sharpEdges: VehicleProbe.SharpEdgeSet(d.Edges, d.EdgeSharp));
+        // CUSTOM NORMALS: every part keeps its corners' shorts as they were (SubMesh copies them per corner). Until
+        // 2026-12-21 this decoded them and encoded each copied part's again, as Blender's separate did - and Blender's
+        // encoder reads an array it never set where a corner fan's normals sum to zero, so Blender gave other bytes on
+        // every run (HMS_Bellona.fbx, review 8) and this port could not follow. vehicle_rig.py now parks the shorts in a
+        // plain attribute across the separate (separate_loose), so neither side re-encodes.
         int at = s.Objects.IndexOf(o);
         var made = new List<BlenderRigAnim.SceneObject>();
         for (int g = 0; g < groups.Count; g++)
@@ -799,13 +803,6 @@ public static partial class BlenderVehicleRig
             // the staying group keeps the mesh's own face and edge order; a copied group gets the walk's discovery order
             var sub = SubMesh(d, groups[g], g == 0 ? null : groupFaces[g], g == 0 ? null : groupEdges[g].Select(e => (edges[e].a, edges[e].b)).ToList());
             if (g == 0) { o.Mesh = sub; continue; }
-            if (customVectors != null)
-            {
-                var vectors = new float[3 * sub.Faces.Length]; int atCorner = 0;
-                foreach (int f in groupFaces[g]) for (int k = 0; k < 3; k++)
-                { Array.Copy(customVectors, 3 * (3 * f + k), vectors, 3 * atCorner, 3); atCorner++; }
-                sub.CustomNormal = VehicleProbe.EncodeBMeshCustomNormals(sub.Positions, sub.Faces, sub.FaceSharp ?? new bool[sub.Faces.Length / 3], vectors, sharpEdges: VehicleProbe.SharpEdgeSet(sub.Edges, sub.EdgeSharp));
-            }
             var copy = new BlenderRigAnim.SceneObject
             {
                 Name = names.ObjectPool.Unique(o.Name), Type = "MESH", DataName = names.MeshPool.Unique(o.DataName), Mesh = sub, Source = o.Source, Collection = o.Collection,

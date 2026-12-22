@@ -4741,6 +4741,22 @@ first component keeps its original data. A measured two-triangle regression (a u
 it - the pre-review build fails the organ gun's custom-normal hash after the split and the fixed one does not (verified by
 running both builds on its dump); `fx_b_split_normals` exercises the path but its small panels re-encode to the same shorts, so
 it passes either way.
+**Superseded 2026-12-21 (review 8, HMS_Bellona.fbx):** Blender's re-encode is not repeatable. Its encoder
+(`bm_mesh_loops_custom_normals_set`) allocates its corner-normal array uninitialized, and a fan whose normals sum to
+exactly zero (a zero-area face, two opposite faces) builds its space from that unset slot: 5 Blender runs on Bellona gave
+5 different GLBs (through the glTF exporter's 4-decimal rounding and vertex dedup, whole rows reordered), and the C#
+differed stably in mat2. `vehicle_rig.py` now parks the shorts in a plain corner attribute across the separate
+(`separate_loose`, both the probe's and the rig's split), so no part is re-encoded, and `SplitLoose` copies the shorts
+(the re-encode above is gone). Measured: 3 of 3 Blender runs on Bellona byte-equal, and equal to the C#'s file. Held
+on both sides: the drill fixture `fx_b_split_zero_fans` (a collinear triangle and a flat fold, each a copied part with a
+zero-sum fan; through the glTF import the old separate gives other shorts on both parts, so a `vehicle_rig.py` back on
+it fails the job against the C# - `fx_b_split_normals` passes either way, as above), and
+`The_loose_split_keeps_every_corners_custom_normal_shorts` for the C# (every corner of both parts against the source
+corner it came from; the re-encode put back, shorts from the next face, from a vertex's first corner or from the other
+part each fail it). Blender supplies a unique temporary attribute name, and only the source and its new parts
+are restored. A source or another mesh can have its own `_haf_clnor` attribute. The split changes the output of a
+source with custom normals: the organ gun exports 13,228 vertices instead of
+13,232 (same triangles); its Lab golden moves.
 The documented bad-dial/later-missing-file mismatch is fixed too: the first positional read failure wins in the
 script's interleaved order, held by a unit test and `fx_d_reduce_before_names`. Both dump parsers now validate the
 three added MESH hashes (edges required, sharp edges/custom normals optional); sealed unit counterexamples and four

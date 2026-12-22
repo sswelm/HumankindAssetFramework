@@ -10,6 +10,14 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Vehicle Lab: a single-mesh source gives the same file on every Generate (2026-12-21, review 8).** Blender's
+  Separate by loose parts re-encoded the custom normals and read memory it never set where a corner fan's normals sum to
+  zero (zero-area faces): HMS_Bellona.fbx gave 5 different GLBs in 5 runs, and the C# could not match any. The split
+  now keeps every corner's imported normal (`separate_loose` in `vehicle_rig.py`; `SplitLoose` in C#): 3 of 3 runs
+  byte-equal and equal to the C#. Recipes whose source (or second model) is one mesh object change slightly: the organ
+  gun exports 4 vertices fewer, and Laurore's second model and the direct `.fbx` imports (BARBAROS, Bredley_Low,
+  Ehrhardt) may move; re-bless their Lab goldens in the Bake Tests. Not seen in the game.
+
 - **Tech screen: a card's image can be mirrored, per technology (2026-12-21, user, with a screenshot of the Tech Tree
   window: "add the checkbox that will mirror reverse an image"; drilled, NOT yet seen in the game).** A **Mirror**
   box under the Offset row shows the picture left for right, here and in the game.

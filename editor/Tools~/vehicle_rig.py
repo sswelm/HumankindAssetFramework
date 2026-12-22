@@ -60,6 +60,41 @@ def imp(path):
 def mesh_objects():
     return [o for o in bpy.context.scene.objects if o.type == 'MESH' and len(o.data.vertices) > 0]
 
+def separate_loose(obj):
+    """Separate the active, selected `obj` into its loose parts, its custom normals kept as they are (2026-12-21).
+
+    bpy.ops.mesh.separate decodes a mesh's custom-normal shorts and encodes each new part's again through BMesh, and
+    that encoder reads an array it never set where a corner fan's normals sum to zero (a zero-area face, two opposite
+    faces: Blender's bmesh_mesh_normals.cc, `cur_lnors` and the fan's fallback to `r_lnos[lfan_pivot_index]`). So a
+    source with such faces gave other normals - and through the glTF exporter's rounding and vertex dedup other rows,
+    UVs and indices - on every run (HMS_Bellona.fbx: 5 runs, 5 different GLBs, review 8). Off the round trip, every
+    corner keeps the shorts it was imported with: the shorts are parked in a plain corner attribute, which separate
+    copies per corner, and put back on every part. Free (FLOAT3) custom normals are left on the old path.
+    """
+    me = obj.data
+    cn = me.attributes.get("custom_normal")
+    keep = cn is not None and cn.domain == 'CORNER' and cn.data_type == 'INT16_2D'
+    if keep:
+        import numpy as _np
+        others = set(mesh_objects()) - {obj}
+        v = _np.empty(len(me.loops) * 2, dtype=_np.int32); cn.data.foreach_get("value", v)
+        parked = me.attributes.new("_haf_clnor", 'INT16_2D', 'CORNER')
+        parked_name = parked.name  # Blender supplies a unique name if the source already has this attribute.
+        parked.data.foreach_set("value", v)
+        me.attributes.remove(me.attributes["custom_normal"])
+    bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT')
+    bpy.ops.mesh.separate(type='LOOSE'); bpy.ops.object.mode_set(mode='OBJECT')
+    if keep:
+        for o in mesh_objects():
+            if o in others:
+                continue
+            t = o.data.attributes.get(parked_name)
+            if t is None:
+                continue
+            v = _np.empty(len(o.data.loops) * 2, dtype=_np.int32); t.data.foreach_get("value", v)
+            o.data.attributes.remove(t)
+            o.data.attributes.new("custom_normal", 'INT16_2D', 'CORNER').data.foreach_set("value", v)
+
 def world_bbox(o):
     pts = [o.matrix_world @ Vector(c) for c in o.bound_box]
     mn = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
@@ -609,8 +644,7 @@ if mode == "probe":
             bpy.ops.object.select_all(action='DESELECT')
             bpy.context.view_layer.objects.active = _sown[0]
             _sown[0].select_set(True)
-            bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT')
-            bpy.ops.mesh.separate(type='LOOSE'); bpy.ops.object.mode_set(mode='OBJECT')
+            separate_loose(_sown[0])
             objs = mesh_objects()
             print("VEHICLE note: single %smesh split into %d loose parts (names are synthetic)"
                   % ("second-model " if _spfx else "", len([o for o in objs if o.name.startswith("B_") == (_spfx == "B_")])))
@@ -1465,8 +1499,7 @@ for _spfx9 in ("", "B_"):
         bpy.ops.object.select_all(action='DESELECT')
         bpy.context.view_layer.objects.active = _sown9[0]
         _sown9[0].select_set(True)
-        bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT')
-        bpy.ops.mesh.separate(type='LOOSE'); bpy.ops.object.mode_set(mode='OBJECT')
+        separate_loose(_sown9[0])
         objs = mesh_objects()
 
 apply_part_placements(objs, "rig")   # same point as the probe: after the split, before straightening
