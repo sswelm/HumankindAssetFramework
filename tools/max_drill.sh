@@ -9,6 +9,7 @@
 # (Tests/MaxReaderTests.cs holds those on built files). The door inside Unity: tools/max_unity_drill.sh.
 #   usage: tools/max_drill.sh [file.max ...]      (no arguments: every .max under the folders of $HAF_MAX_ROOTS,
 #                                                  separated by ';' - default "D:/3DModels;D:/3dmax")
+#          tools/max_drill.sh --build-only       (compile the Unity drill's reference executable)
 #   also read: HAF_MAX_BUILD (where the executable and out/N.* go; default C:/tmp/haf-build/maxdrill - out/N.* are numbered
 #   in the order of the files and are overwritten by the next run), HAF_UNITY_EDITOR (Unity's Editor/Data folder).
 # NOT in the push gate (2026-11-21): the population is four files of one 3ds Max generation on the author's disk.
@@ -33,6 +34,7 @@ OUT=$(dotnet "$(W "$CSC")" -nologo -noconfig -nostdlib -optimize+ -platform:x64 
   "$(W "$E/HafModel.cs")" "$(W "$E/GlbReader.cs")" "$(W "$E/GlbWriter.cs")" "$(W "$E/PngCodec.cs")" \
   "$(W "$E/HafNativeKernels.cs")" "$(W "$E/HafNativeKernels.Png.cs")" 2>&1); rc=$?
 if [ "$rc" -ne 0 ] || [ ! -s "$BUILD/maxdrill.exe" ]; then echo "$OUT" | grep -E "error" | head -20; echo "FAIL - the .max drill did not compile (csc rc=$rc)"; exit 1; fi
+[ "${1:-}" != --build-only ] || exit 0
 
 files=()
 if [ "$#" -gt 0 ]; then files=("$@"); else
@@ -44,12 +46,22 @@ if [ "$#" -gt 0 ]; then files=("$@"); else
     [ "$found" -gt 0 ] || echo "NOTE - no .max under '$r' (a folder of HAF_MAX_ROOTS that gave nothing)"
   done
 fi
-[ "${#files[@]}" -gt 0 ] || { echo "FAIL - no .max file to drill (give paths, or set HAF_MAX_ROOTS; the .max reader was NOT drilled)"; exit 2; }
-fail=0; n=0
+[ "${#files[@]}" -gt 0 ] || { echo "SKIP - no .max file to drill (give paths, or set HAF_MAX_ROOTS; the .max reader was NOT drilled)"; exit 3; }
+fail=0; n=0; compared=0; nomesh=0
 for f in "${files[@]}"; do
   n=$((n + 1)); tag="$BUILD/out/$n"
   "$BUILD/maxdrill.exe" stats "$(W "$f")" > "$tag.cs.txt" 2>"$tag.cs.err"; crc=$?
   python -I "$ROOT/tools/max-drill/max_world.py" "$f" > "$tag.py.txt" 2>"$tag.py.err"; prc=$?
+  # BOTH READERS FIND NO MESH (2026-12-21, review 8: the first run in the gate's Unity mode met six such files under
+  # D:/3DModels - Editable Poly, a parametric Plane, two files whose last sector is short): the C# reader refuses, said
+  # (exit 3), and the second reader reads no part. That is agreement, not a difference; the C# reason is printed.
+  if [ "$crc" -eq 3 ] && [ "$prc" -eq 0 ] \
+      && grep -qE '^REFUSED InvalidDataException: (the \.max file holds no mesh this reader can read|compound file: sector [0-9]+ is outside the file)' "$tag.cs.txt" \
+      && grep -qE '^TOTAL parts=0 tris=0 uvparts=0 hidden=0'$'\r''?$' "$tag.py.txt"; then
+    echo "$(basename "$f"): NO MESH in either reader - the C# reader refuses it: $(sed -n 's/^REFUSED //p' "$tag.cs.txt" | head -1)"
+    sed -n '2,3s/^/    /p' "$tag.cs.txt"; nomesh=$((nomesh + 1)); continue
+  fi
+  compared=$((compared + 1))
   if [ "$crc" -ne 0 ] || [ "$prc" -ne 0 ]; then echo "FAIL $(basename "$f"): reader exit C# $crc / Python $prc"; head -3 "$tag.cs.txt" "$tag.cs.err" 2>/dev/null; tail -2 "$tag.py.err" 2>/dev/null; fail=1; continue; fi
   res=$(python -I "$ROOT/tools/max-drill/compare_parts.py" "$tag.cs.txt" "$tag.py.txt"); vrc=$?
   echo "$(basename "$f"): $res"
@@ -58,4 +70,5 @@ for f in "${files[@]}"; do
   sed 's/^/    /' "$tag.convert.txt"
 done
 if [ "$fail" -ne 0 ]; then echo "FAIL - .max drill: differences above ($n file(s))"; exit 1; fi
-echo "PASS - .max drill: $n file(s) read by the C# reader equal to the second (Python) reader per part, converted and read back equal to the report"
+[ "$compared" -gt 0 ] || { echo "FAIL - .max drill: none of the $n file(s) holds a mesh either reader reads; nothing was compared"; exit 1; }
+echo "PASS - .max drill: $compared file(s) read by the C# reader equal to the second (Python) reader per part, converted and read back equal to the report; $nomesh file(s) with no mesh in either reader"

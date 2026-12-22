@@ -5,7 +5,11 @@ The factory default changed to C# on 2026-10-27; valid saved preferences and rec
 The dated results and per-model visual/in-game checklist below retain their recorded acceptance status.
 Moving treads (d6): the conveyor runs in C# since 2026-11-16 - carrier bones without a link pitch, link bones with one (the
 Bradley's rig equal to Blender's in the drill; not yet looked at in the game), and Rigid links (equal on the five fixtures; not
-yet looked at in the game).
+yet looked at in the game). The Bradley (`Bredley_Low`, a static `.fbx`) was first held to Blender's glTF ROUND TRIP of the
+file, the wrong oracle: the Bake Tests' backend acceptance failed it until 2026-12-09 (53,007 triangles in C# against
+35,039 in Blender's direct import, see Testing.md, "The vehicle_rig drill's `.fbx` oracle is the direct import"). Since
+#355 both sides import the file directly; the acceptance matched in the Bake Tests run of 2026-12-21 (on `a97bb216`),
+the first Blender golden captured there (verified by the next run).
 
 ## Native JPEG-alpha support (October 19, 2026)
 

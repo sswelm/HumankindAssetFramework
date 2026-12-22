@@ -81,6 +81,14 @@ jobs:
         run: python Tests/test_advisor_corpus.py
       - name: blender oracle tests
         run: python Tests/test_blender_oracle.py
+      # In the hook only until 2026-12-21 (review 8): both need nothing but the repository.
+      - name: Parity preflight tests
+        run: python Tests/test_parity_preflight.py
+      - name: Recipe migration tests
+        run: python Tests/test_recipe_migrate.py
+      # Every tools/*drill*.sh is named by a gate step or a CI job (review 8: 21 of 45 were run by nothing).
+      - name: Drill wiring (every drill is run by a gate)
+        run: python tools/check-drill-wiring.py && python tools/check-drill-wiring.py --self-test
       # Needs neither the game nor Unity — pure Markdown/link checking, so it belongs on the runner too.
       # It was in the pre-push gate only, which a --no-verify (or a web edit) walks straight past.
       - name: Docs guard (links + notes convention)

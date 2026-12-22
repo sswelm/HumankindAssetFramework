@@ -198,8 +198,12 @@ or cannot write its output stops with an error instead.
     itself - carrier bones, link bones, Rigid links, with Double-sided, Fix inside-out or Two-sided parts beside it -
     runs in C# since 2026-11-16; **Static tracks (no movement)** always did); and a mesh placed on a joint node.
 - **FBX is read natively** (2026-11-02). A static `.fbx` goes through the same in-process path as a `.glb`: the
-  Factory's static bake, its prep, the Vehicle Lab, the clip-range picker and the Model Reader, unless the console
-  names a limit of the reader (a camera, shape keys, ...). A skinned or animated `.fbx` keeps Blender's FBX route in the
+  Factory's static bake, its prep, the clip-range picker and the Model Reader, unless the console names a limit of
+  the reader (a camera, shape keys, ...). The Vehicle Lab's Generate is the exception: since 2026-12-09 (#355) it builds
+  the scene Blender's DIRECT FBX import makes (control points welded, polygons kept), not the `.glb` path, and leaves
+  to Blender by name what that import is not modelled for - a JPEG inside a composed texture, `KHR_texture_transform`,
+  a single mesh of polygons the loose-part split would cut, meshes whose UV layers differ in name or order, a mesh
+  with no usable Edges list. On the owner's 19 `.fbx` files (2026-12-20) 6 reach C#, 13 go to Blender by name. A skinned or animated `.fbx` keeps Blender's FBX route in the
   Vehicle Lab, the rig route and the deploy conversion, because Blender's direct FBX import poses it differently from a
   converted file.
 - **Animated bakes can run in C#** through the GLB rig route: choose it per model in the Animation Lab (**Rig route (this recipe)**),
@@ -303,10 +307,12 @@ the mechanics are detailed in [Animated-Runtime §3b](Animated-Runtime.md#3b-run
   [Editor Tools → Tech Requires All](Editor-Tools.md#utilities-diagnostics--safety).
 - **Game updates fail loud, not silent.** HAF binds to the game's types by name via reflection (the cost of no source
   access), so a game update *could* rename one. Rather than misbehave silently, a startup **compatibility report**
-  (`GameBinding`) resolves a catalog of **47 core game types + their hot-path members** (including the army-walk
-  root that respawn / facing / class-scan / census all hang off) and logs exactly what's missing —
-  `[GameBinding] … type(s) + member(s) NOT FOUND (game update?)`, naming each one — stamped with the running game
-  version against the last **verified** build (currently `1.30`). With per-hook fail-soft degradation on top, a
+  (`GameBinding`) resolves a catalog of **game types + their hot-path members** (including the army-walk
+  root that respawn / facing / class-scan / census all hang off; 174 types on 2026-12-21 - the catalog grows with the
+  features, and the first line of `BepInEx/config/haf_bindings_report.txt` gives the count of the build you run) and
+  logs exactly what's missing — `[GameBinding] … type(s) + member(s) NOT FOUND (game update?)`, naming each one —
+  stamped with the running game version against the last **verified** build (`GameBinding.VerifiedGameVersion`,
+  currently `1.31`). With per-hook fail-soft degradation on top, a
   game-update break is *localized and named*: the log tells you which binding drifted, instead of a silent malfunction.
   (Rationale and full arc in [Framework-Review](Framework-Review.md) — the "reflection fragility" entries.)
 

@@ -35,13 +35,18 @@ public static class CheckedReplace
     /// (after a conflict the file holds the other writer's version); the outcome of the last write is returned
     /// otherwise (Unresolved stops at once).
     /// </summary>
-    public static Outcome Apply(string path, Func<string, string> change, int attempts, out string note, int settleMs = 250)
+    public static Outcome Apply(string path, Func<string, string> change, int attempts, out string note, int settleMs = 250) =>
+        Apply(path, change, attempts, out note, settleMs, () => System.Threading.Thread.Sleep(settleMs));
+
+    // `settle`: what happens between the two looks at a missing file - the wait, or in a test the other editor's write
+    // landing in it (a thread racing a 500 ms sleep failed under the push gate's load, review 8)
+    internal static Outcome Apply(string path, Func<string, string> change, int attempts, out string note, int settleMs, Action settle)
     {
         var notes = new List<string>();
         var outcome = Outcome.Conflict;
         for (int attempt = 0; attempt < Math.Max(1, attempts); attempt++)
         {
-            if (!File.Exists(path) && settleMs > 0) System.Threading.Thread.Sleep(settleMs);
+            if (!File.Exists(path) && settleMs > 0) settle();
             string current = File.Exists(path) ? File.ReadAllText(path) : null;
             string next = change(current);
             if (next == null) { outcome = Outcome.Unchanged; break; }
@@ -141,7 +146,9 @@ public static class CheckedReplace
             {
                 p.StandardOutput.ReadToEndAsync();   // drain, so a full pipe can't hang it
                 var err = p.StandardError.ReadToEndAsync();
-                if (!p.WaitForExit(5000)) { try { p.Kill(); } catch { } return null; }
+                // 15 s, as the restore's git call gets: a git start took over 5 s under the push gate's load (review 8),
+                // and a null here reads as "git did not say", which turns a tracked file into an unknown one
+                if (!p.WaitForExit(15000)) { try { p.Kill(); } catch { } return null; }
                 if (p.ExitCode == 0) return true;
                 if (p.ExitCode == 1) return false;   // --error-unmatch: git answered, not in the index
                 string said = err.Wait(1000) ? err.Result : "";
