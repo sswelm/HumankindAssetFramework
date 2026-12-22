@@ -186,6 +186,12 @@ namespace HumankindAssetFramework
         static readonly WeakKeyed<Home> moved = new WeakKeyed<Home>();
         // The texture scale of an image as the game had it, kept while its picture is mirrored. Weak keys, as above.
         sealed class ScaleHome { public UnityEngine.Vector2 Scale; }
+        struct ScaleWrite
+        {
+            public object Image;
+            public UnityEngine.Vector2 Before;
+            public bool AddedHome;
+        }
         [MainThread("the tech screen's card bind")] [ProcessLived("card image -> its texture scale before this hook mirrored it; an entry leaves when the image is put back, or with its card")]
         static readonly WeakKeyed<ScaleHome> mirrored = new WeakKeyed<ScaleHome>();
         [MainThread("the tech screen's card bind")] [ProcessLived("set by the first box moved or image mirrored: from then on every bind looks whether its card must go back")]
@@ -293,41 +299,46 @@ namespace HumankindAssetFramework
                 return;
             }
             int count = images.Length;
-            object[] before = null;   // the scales as this bind found them, only once one is to be written
-            int i = 0;
+            ScaleWrite[] writes = null;
+            int written = 0;
             try
             {
-                for (; i < count; i++)
+                for (int i = 0; i < count; i++)
                 {
                     object image = images.GetValue(i);
                     if (image == null) continue;
                     bool known = mirrored.TryGetValue(image, out var home);
                     if (!known && !mirror) continue;   // the game's own scale, and wanted so
                     var now = (UnityEngine.Vector2)b.TexScale.GetValue(image, null);
+                    var original = known ? home.Scale : now;
+                    var want = new UnityEngine.Vector2(TechCardArtRules.TextureScaleX(original.x, mirror), original.y);
+                    if (now == want) continue;
                     if (!known)
                     {
                         home = mirrored.GetValue(image, _ => new ScaleHome());   // captures nothing: see Apply
-                        home.Scale = now;
+                        home.Scale = original;
                         everChanged = true;
                     }
-                    var want = new UnityEngine.Vector2(TechCardArtRules.TextureScaleX(home.Scale.x, mirror), home.Scale.y);
-                    if (now != want)
-                    {
-                        if (before == null) before = new object[count];
-                        before[i] = now;
-                        b.TexScale.SetValue(image, want, null);
-                    }
+                    if (writes == null) writes = new ScaleWrite[count];
+                    writes[written++] = new ScaleWrite { Image = image, Before = now, AddedHome = !known };
+                    b.TexScale.SetValue(image, want, null);
                 }
             }
             catch
             {
-                // Put back what this bind wrote, the failed image included: the card shows its picture as before. No
-                // image has been forgotten yet (below), so each one put back is still remembered with the game's scale
-                // (the review of PR #401: forgotten in the loop, an image put back to mirrored was taken for the game's
-                // own scale from then on, and that pooled card showed it the wrong way round for good).
-                if (before != null)
-                    for (int j = 0; j <= i && j < count; j++)
-                        if (before[j] != null) { try { b.TexScale.SetValue(images.GetValue(j), before[j], null); } catch { } }
+                // Undo this bind's writes, including a setter that threw after changing the value. Keep the saved
+                // scale for an image already mirrored before this bind, or if its undo could not be completed.
+                for (int j = written - 1; j >= 0; j--)
+                {
+                    var write = writes[j];
+                    try
+                    {
+                        if ((UnityEngine.Vector2)b.TexScale.GetValue(write.Image, null) != write.Before)
+                            b.TexScale.SetValue(write.Image, write.Before, null);
+                        if (write.AddedHome) mirrored.Remove(write.Image);
+                    }
+                    catch { }
+                }
                 throw;
             }
             // Every image shows the game's scale again: nothing of ours to remember. Only once ALL were written.

@@ -606,10 +606,14 @@ static class TechCardArtGameDrill
             int beforeFail = log.Count;
             string failedShow = Bind(failingScale);
             Check("a failure in the game's texture scale setter on the backdrop (planted, once): the game's Bind does not see it, BOTH images keep the game's scale",
-                  scaleSetterThrowsOn == null && failedShow == Unmoved && Scales(failingScale) == Plain, failedShow + " | " + Scales(failingScale));
+                  scaleSetterThrowsOn == null && failedShow == Unmoved && Scales(failingScale) == Plain
+                  && !TechCardArt.MirrorRemembers(failingScale.Front) && !TechCardArt.MirrorRemembers(failingScale.Back), failedShow + " | " + Scales(failingScale));
             Check("    said once, as a warning that names the cause",
                   log.Count == beforeFail + 1 && log[beforeFail].StartsWith("Warning: [TechArt] moving or mirroring the image of a tech screen card failed") && log[beforeFail].Contains("planted: the texture scale could not be written"), Log());
-            Check("    the next bind of that card mirrors it", Bind(failingScale) == Unmoved && Scales(failingScale) == Mirrored && log.Count == beforeFail + 1, Scales(failingScale) + " | " + Log());
+            F(tImage, "textureScale").SetValue(failingScale.Front, new UnityEngine.Vector2(1.25f, 0.75f));
+            Check("    the next bind of that card mirrors the game's current scale", Bind(failingScale) == Unmoved
+                  && Scale(failingScale.Front) == Num(-1.25f) + "," + Num(0.75f) && Scale(failingScale.Back) == "-1,1"
+                  && log.Count == beforeFail + 1, Scales(failingScale) + " | " + Log());
 
             // a failure AFTER the setter wrote, on the backdrop, while a mirrored card is given a technology that is
             // not mirrored (the review of PR #401: the front was forgotten before the backdrop failed, put back to
@@ -640,9 +644,11 @@ static class TechCardArtGameDrill
             // the switch off: a mirrored card bound again shows the picture as the game has it
             Plugin.TechCardImageOffsets.Value = false;
             Check("TechCardImageOffsets = false, a mirrored card bound again: both images back to the game's scale, and forgotten",
-                  Bind(failingScale) == Unmoved && Scales(failingScale) == Plain && !TechCardArt.MirrorRemembers(failingScale.Front), Scales(failingScale));
+                  Bind(failingScale) == Unmoved && Scale(failingScale.Front) == Num(1.25f) + "," + Num(0.75f)
+                  && Scale(failingScale.Back) == "1,1" && !TechCardArt.MirrorRemembers(failingScale.Front), Scales(failingScale));
             Plugin.TechCardImageOffsets.Value = true;
-            Check("    on again: mirrored", Bind(failingScale) == Unmoved && Scales(failingScale) == Mirrored, Scales(failingScale));
+            Check("    on again: mirrored", Bind(failingScale) == Unmoved && Scale(failingScale.Front) == Num(-1.25f) + "," + Num(0.75f)
+                  && Scale(failingScale.Back) == "-1,1", Scales(failingScale));
         }
 
         // ---- what binding a whole tech screen costs (215 cards: about the size of the ENC tree, 216 to 229 technologies in 2026) ----
