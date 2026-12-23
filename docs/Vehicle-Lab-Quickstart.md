@@ -585,8 +585,10 @@ adds one bone per oar (~60 on a full galley), well within the skeleton budget. T
 frames** while watching the preview loop — the believable-from-a-distance amplitudes are a judgement made on the
 moving turntable, not a still frame. The two banks are told apart by which way the hull runs: **Hull length axis** in
 the Oars section (the same setting as Wave rock's). On **Auto** the rig measures the hull *without* its oars and takes
-the longer horizontal extent, so a galley whose file runs along Y rows exactly like one along X — no Orientation turn
-needed (the log then says `VEHICLE ROWING hull: runs along Y`). If Generate reports a `modelled oar rake` near 90 and
+the longer horizontal extent, so a galley whose file runs along Y rows exactly like one along X — the rowing needs no
+Orientation turn (the log then says `VEHICLE ROWING hull: runs along Y`). That holds for the oars and the wave rock
+only: the sail strike (Furl), a flag held below the keel and **Fix inside-out faces** still read the hull along X, so a
+ship that uses those is better turned with Orientation ▸ Yaw Z first. If Generate reports a `modelled oar rake` near 90 and
 the oars swing about points along the hull, Auto took the wrong axis (a hull wider than it is long): pick X or Y by
 hand. If the ship **rows backwards** (blades push water toward the bow while in the
 water), make **Sweep negative** — the same sign convention as Spin degrees for wheels that roll the wrong way. If the blades knife through the water edge-on instead of scooping, the source

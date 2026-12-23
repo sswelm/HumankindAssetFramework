@@ -19,7 +19,8 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     (`_hull_length_axis` in `vehicle_rig.py`, `HullLengthAxis` in C#): the **Hull length axis** dial when it names X or
     Y, else the longer horizontal extent - for the oars measured on the parts that are NOT oars, because run-out oars
     make a short boat wider than it is long (the drill's own `fx_r_oars_roll`: a hull 4.00 long, 6.51 across with its oars). A hull along
-    Y is the hull along X turned a quarter turn, its +1 bank on the -X side, so the same dials give the same stroke.
+    Y is the hull along X turned a quarter turn, its +1 bank on the -X side, so the same dials give the same stroke -
+    down to the two fallbacks (a vertical oar's dip axis, a lone oarlock ring's axis), which turn with the hull too.
     The dial is in the **Oars** section too (Wave rock's copy is greyed while the wave is off).
   - **Measured on the Galliot's own file** (a copy; the Lab's recipe with group O marked Oar): 22 oars, one per bone
     (1,986 to 2,024 vertices, 4.14 long, 0.08 thick), rake 0, oarlocks 2.09 to 2.31 from the centre line. The rig is
@@ -29,8 +30,17 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   - **Unchanged:** a hull along X (the Khelandion, the Triconter, every earlier oar fixture) takes the same lines as
     before, bit for bit; a model that is nothing but oars has no hull to measure and is read along X as before. The
     wave rock's own Auto still measures every part, oars included.
-  - **To do after updating:** press Generate again on the Galliot. With Sweep +24 and Dip +18 its blades are in the
-    water while they travel toward the bowsprit, so it rows stern first: make Sweep negative. Not seen in the game.
+  - **Not covered - still read the hull along X:** the sail strike's flip axis (Furl), the flag held below the keel
+    and Fix inside-out faces (`vehicle_rig.py`: `_flipax`, `_gflip`, the inside-out radial). A ship along Y that uses
+    those is still better turned with Orientation first.
+  - **In the Lab (user, 2026-12-23):** "it works"; with Sweep +24 and Dip +18 the Galliot rows stern first (its
+    blades are in the water while they travel toward the bowsprit, at +Y) - make Sweep negative. Not seen in the game.
+  - **Two parity drills repaired on the way, both red on master with no code change** (new files of 12-20 to 12-22):
+    the GLB writer drill named the largest registry file to Blender although a file over 200 MB is never written there
+    (the Cog's 268 MB `_Spin.glb`: "Please select a file") - the sample is now taken from the written ones, and says how
+    many fell out; the FBX model drill counted a text-form FBX on the model drive (`Nina_mesh.fbx`) as a failed
+    comparison - the reader refuses it by name and so does Blender's importer ("ASCII FBX files are not supported"),
+    which is now a named SKIP, with a fixture (`text_form_fallback.fbx`); a text-form file Blender DID import is a DIFF.
 
 - **Vehicle Lab: a single-mesh source gives the same file on every Generate (2026-12-21, review 8).** Blender's
   Separate by loose parts re-encoded the custom normals and read memory it never set where a corner fan's normals sum to

@@ -2802,7 +2802,9 @@ if oar_names:
             for _a in range(3):
                 for _b in range(3):
                     _cov[_a][_b] += _d[_a] * _d[_b]
-        _v = Vector((1.0, 0.3, 0.1))
+        # the start vector turns with the hull: an island with no scatter (a lone ring) KEEPS it as its "axis", and a
+        # hull along Y is the hull along X turned a quarter turn - (1, 0.3, 0.1) turned is (-0.3, 1, 0.1)
+        _v = Vector((1.0, 0.3, 0.1)) if _ob == 1 else Vector((-0.3, 1.0, 0.1))
         for _ in range(40):
             _nv = Vector((sum(_cov[0][_k] * _v[_k] for _k in range(3)),
                           sum(_cov[1][_k] * _v[_k] for _k in range(3)),
@@ -2943,7 +2945,9 @@ if oar_names:
             if _d[_ob] * (_sgn * _obs) < 0:
                 _d = -_d                                                  # point the axis OUTBOARD on this side
             _h = Vector((_d.x, _d.y, 0.0))
-            _h = _h.normalized() if _h.length > 1e-6 else Vector((1.0, 0.0, 0.0))
+            # an exactly vertical oar has no horizontal direction: it dips about the beam, so "outboard" is read along
+            # the hull's length - X, or Y for a hull along Y
+            _h = _h.normalized() if _h.length > 1e-6 else (Vector((1.0, 0.0, 0.0)) if _ob == 1 else Vector((0.0, 1.0, 0.0)))
             _dax = Vector((-_h.y, _h.x, 0.0)).normalized()               # dip axis: horizontal, perp to the OUTBOARD oar direction — mirrors per bank by construction
             # PIVOT: ANALYTIC, on the oar's own fitted axis at the dialed beam-distance — NOT snapped to a vertex.
             # The snap version jumped across gaps in the geometry (many oars have no verts near an inboard target),

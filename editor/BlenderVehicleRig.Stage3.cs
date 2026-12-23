@@ -676,7 +676,7 @@ public static partial class BlenderVehicleRig
                 if (il == null) { s.Fallback = "stage 3: an oar part without its edge list is not modelled yet"; return; }
                 isl[o.Name] = il; objByName[o.Name] = o;   // a name listed twice: computed again, the last one kept (the dict)
             }
-            // the recovery tolerances: fractions of the oar points' diagonal; the beam centre their y midpoint
+            // the recovery tolerances: fractions of the oar points' diagonal; the beam centre their midpoint on the beam axis
             var oarPoints = new List<float[]>();
             foreach (var o in oarObjs) foreach (var il in isl[o.Name]) oarPoints.AddRange(il.Wc);
             double eps = 1e-6, minSpan = 1e-6, mid = 0.0;
@@ -711,7 +711,7 @@ public static partial class BlenderVehicleRig
                     foreach (var il in isl[o.Name])
                     {
                         if (OnPlusBank(il.Ctr) != (side > 0)) continue;
-                        var pv = OarPc1(il.Wc); var mm = SumOver(il.Wc, il.Wc.Count);
+                        var pv = OarPc1(il.Wc, ob); var mm = SumOver(il.Wc, il.Wc.Count);
                         double span = PyMaxOf(il.Wc.Select(p => Dot(Sub(p, mm), pv))) - PyMinOf(il.Wc.Select(p => Dot(Sub(p, mm), pv)));
                         if (span < minSpan) continue;
                         if (refv == null) refv = pv;
@@ -776,7 +776,7 @@ public static partial class BlenderVehicleRig
                     // BLADE ROLL (argv[47]): the whole oar about its own outboard axis, the angle signed per bank; the rest geometry rewritten
                     if (Math.Abs(a.OarRoll) > 0.01)
                     {
-                        var rax = OarPc1(allwc);
+                        var rax = OarPc1(allwc, ob);
                         double rsgn = side > 0 ? 1.0 : -1.0;
                         if ((double)rax[ob] * (rsgn * obs) < 0) rax = Neg(rax);
                         var rc = SumOver(allwc, allwc.Count);
@@ -805,11 +805,11 @@ public static partial class BlenderVehicleRig
                     }
                     var ys = allwc.Select(p => Math.Abs(p[ob] - mid)).ToList();
                     double yg = PyMinOf(ys) + (a.OarPivot / 100.0) * (PyMaxOf(ys) - PyMinOf(ys));
-                    var dd = OarPc1(allwc);
+                    var dd = OarPc1(allwc, ob);
                     double sgn = side > 0 ? 1.0 : -1.0;
                     if ((double)dd[ob] * (sgn * obs) < 0) dd = Neg(dd);   // outboard on this bank
                     var horizontal = new[] { dd[0], dd[1], 0f };
-                    horizontal = VecLength(horizontal) > 1e-6 ? Normalized(horizontal) : new[] { 1f, 0f, 0f };
+                    horizontal = VecLength(horizontal) > 1e-6 ? Normalized(horizontal) : ob == 1 ? new[] { 1f, 0f, 0f } : new[] { 0f, 1f, 0f };   // a vertical oar: along the hull
                     var dipAxis = Normalized(new[] { -horizontal[1], horizontal[0], 0f });
                     var mctr = SumOver(allwc, allwc.Count);
                     double yt = mid + (sgn * obs) * yg;
@@ -1144,7 +1144,7 @@ public static partial class BlenderVehicleRig
     /// <summary>_oar_pc1: the points' float32 mean, the 3x3 scatter of (p - mean) summed in Python floats, then 40 rounds of the power
     /// iteration from (1, 0.3, 0.1): each row's sum over k of cov * v (sum(): PySum, compensated) into a float32 Vector, a stop at a zero
     /// length, normalize(). Points of no scatter stop at once and return (1, 0.3, 0.1) unnormalized.</summary>
-    static float[] OarPc1(List<float[]> pts)
+    static float[] OarPc1(List<float[]> pts, int ob)
     {
         var m = SumOver(pts, pts.Count);
         var cov = new double[3, 3];
@@ -1153,7 +1153,7 @@ public static partial class BlenderVehicleRig
             var dv = Sub(p, m);
             for (int x = 0; x < 3; x++) for (int y = 0; y < 3; y++) cov[x, y] += (double)dv[x] * (double)dv[y];
         }
-        var v = new[] { 1f, 0.3f, 0.1f };
+        var v = ob == 1 ? new[] { 1f, 0.3f, 0.1f } : new[] { -0.3f, 1f, 0.1f };   // the start vector turns with the hull (a lone ring keeps it)
         for (int r = 0; r < 40; r++)
         {
             var nv = new float[3];

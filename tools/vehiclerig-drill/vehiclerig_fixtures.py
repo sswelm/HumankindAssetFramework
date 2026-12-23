@@ -224,7 +224,8 @@ Stage 3 (step (d), part d5: the oars):
   fx_r_oars_forced_y the turned banks beside a hull whose box is longer along X: the 'Hull length axis' dial (Y) decides; one oar
                      exactly across the hull (no component along it): its pivot on its axis, not snapped
   fx_r_oars_forced_x the banks of fx_r_oars beside a hull whose box is longer along Y: the dial (X) decides
-  fx_r_oars_alone    the turned banks and no other part: no hull to measure, X as before
+  fx_r_oars_alone    the banks of fx_r_oars and no other part: no hull to measure, X as before (the banks' own box is longer along Y)
+  fx_r_oars_centre, fx_r_oars_yhull_centre  a ring exactly on the beam centre between two mirrored banks: the +1 bank's, on both hulls
   fx_r_oars_args     argument variant: the roll "nan" (no roll), the pivot "nan" (max(0, nan) = 0) and the length "inf" (300)
   fx_r_oars_split    the shafts (poles + rings) and the blades in two parts: every cluster spans both (each part's own inverse
                      and skin under the roll and the length); a one-vertex island far out (no scatter: PC1 stops at (1, 0.3, 0.1));
@@ -1750,10 +1751,18 @@ def main(out):
     # fx_r_oars_forced_x: the banks as fx_r_oars has them beside a hull whose box is longer along Y - the dial (X) names it
     recipe(out, "fx_r_oars_forced_x", oars_y_model("fx_r_oars_forced_x", hull_y, False), [("Hull", 0, {}), ("OarsA", 13, {}), ("OarsB", 13, {})],
            oarBladeRollDeg=0.0, oarPivotPct=30.0, oarLengthPct=100.0, rockAxisChoice=1)
-    # fx_r_oars_alone: the turned banks and nothing else - no part to measure a hull on, so X as before (the banks' own box is
-    # longer along X here: oars are not asked which way the hull runs)
-    recipe(out, "fx_r_oars_alone", oars_y_model("fx_r_oars_alone", None, True), [("OarsA", 13, {}), ("OarsB", 13, {})],
+    # fx_r_oars_alone: the banks of fx_r_oars and nothing else - no part to measure a hull on, so X as before. The banks' own box
+    # is longer along Y (5.76 along X, 6.48 along Y): a rule that measured the oars would call this hull Y
+    recipe(out, "fx_r_oars_alone", oars_y_model("fx_r_oars_alone", None, False), [("OarsA", 13, {}), ("OarsB", 13, {})],
            oarBladeRollDeg=0.0, oarPivotPct=30.0, oarLengthPct=100.0)
+    # fx_r_oars_centre / fx_r_oars_yhull_centre: an island EXACTLY on the beam centre (a ring on the centre line between two
+    # mirrored banks, whose extents' midpoint is exactly zero): it belongs to the +1 bank on both hulls - y >= centre on the hull
+    # along X, x <= centre on the hull along Y (the turned model's centre is the negation)
+    for key, hull, turn in (("fx_r_oars_centre", hull_x, False), ("fx_r_oars_yhull_centre", hull_y, True)):
+        r = Rig(); ma = r.material("Wood", (0.5, 0.35, 0.2)); hull(r, ma)
+        r.node("Bank", mesh=oar_bank(r, "Bank", ma, [(0.0, 1, 0.25, 0.3, False), (1.0, 1, 0.25, 0.3, False), (0.0, -1, 0.25, 0.3, False), (1.0, -1, 0.25, 0.3, False)], turn=turn))
+        r.node("Mid", mesh=oar_rings(r, "Mid", ma, [(0.5, 0)], turn=turn))
+        recipe(out, key, r.write(models, key), [("Hull", 0, {}), ("Bank", 13, {}), ("Mid", 13, {})], oarBladeRollDeg=0.0, oarPivotPct=30.0, oarLengthPct=100.0)
     # fx_r_oars_args: the oar dials as the Lab never writes them (post-edited by --exits)
     recipe(out, "fx_r_oars_args", oars_model("fx_r_oars_args"), [("Hull", 0, {}), ("OarsA", 13, {}), ("OarsB", 13, {})], sub="recipes_exit")
     # fx_r_oars_split: shafts and blades in two parts (clusters across parts), roll 15, length 130; a one-vertex island; ring stubs
