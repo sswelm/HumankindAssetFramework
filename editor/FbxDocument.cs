@@ -77,12 +77,16 @@ public sealed class FbxDocument
         return doc;
     }
 
+    /// <summary>The refusal of the text form, as Read throws it: a caller that must tell "a file nobody here reads" from a defect
+    /// compares the message with this (the FBX model drill: a text-form file on the model drive is not a failed comparison).</summary>
+    public const string AsciiRefusal = "an ASCII FBX (the text form): not read - only the binary form is";
+
     public static FbxDocument Read(byte[] bytes)
     {
         if (bytes == null) throw new ArgumentNullException(nameof(bytes));
         if (!IsBinaryFbx(bytes))
         {
-            if (bytes.Length > 0 && bytes[0] == (byte)';') throw new InvalidDataException("an ASCII FBX (the text form): not read - only the binary form is");
+            if (bytes.Length > 0 && bytes[0] == (byte)';') throw new InvalidDataException(AsciiRefusal);
             if (bytes.Length >= 27 && bytes[22] == 1 && Encoding.ASCII.GetString(bytes, 0, 22) == "Kaydara FBX Binary  \0\x1a")
                 throw new InvalidDataException("a big-endian binary FBX: not read - only little-endian records are supported");
             throw new InvalidDataException("not a binary FBX: the file does not start with the Kaydara magic");

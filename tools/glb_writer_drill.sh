@@ -173,10 +173,16 @@ python "$ROOT/tools/glb-reader-drill/compare.py" "$TMPD/orig.txt" "$TMPD/back.tx
 
 # ---- 2. Blender reads the written sample as it read the originals
 . "$ROOT/tools/blender_oracle.sh"; oracle_init glb_writer "GLB writer drill"   # replay (the gate: no Blender), record (the refresh) or live
+# the registry files the sample is taken from are the WRITTEN ones (2026-12-23: the Cog's 268 MB _Spin.glb entered the registry;
+# over 200 MB it is not written here, yet as the largest registry file it was named to Blender - "Please select a file", and the
+# parity run was red with no code change). The count that fell out is said.
+REGISTRY_SAMPLED=(); n_unwritten=0
+for f in "${REGISTRY_ONLY[@]}"; do if [ -s "$WRITTEN/$(basename "${f%.*}").glb" ]; then REGISTRY_SAMPLED+=("$f"); else n_unwritten=$((n_unwritten + 1)); fi; done
+[ "$n_unwritten" -eq 0 ] || echo "NOTE — the Blender sample's registry files are the largest and smallest WRITTEN ones: $n_unwritten registry file(s) not written here (over 200 MB, or left by name) cannot be among them"
 if [ "${FULL:-0}" = "1" ]; then SAMPLE=("${WFILES[@]}")
 else
   # the written fixtures and Khronos samples (every one), the largest and smallest two written registry files
-  mapfile -t SAMPLE < <( { for f in "${FIXTURES[@]}" "${SAMPLES_OK[@]}"; do [ -n "$f" ] && echo "$WRITTEN/$(basename "${f%.*}").glb"; done; [ "${#REGISTRY_ONLY[@]}" -eq 0 ] || { ls -S "${REGISTRY_ONLY[@]}" | head -2; ls -S "${REGISTRY_ONLY[@]}" | tail -2; } | while IFS= read -r f; do echo "$WRITTEN/$(basename "${f%.*}").glb"; done; } | sort -u )
+  mapfile -t SAMPLE < <( { for f in "${FIXTURES[@]}" "${SAMPLES_OK[@]}"; do [ -n "$f" ] && echo "$WRITTEN/$(basename "${f%.*}").glb"; done; [ "${#REGISTRY_SAMPLED[@]}" -eq 0 ] || { ls -S "${REGISTRY_SAMPLED[@]}" | head -2; ls -S "${REGISTRY_SAMPLED[@]}" | tail -2; } | while IFS= read -r f; do echo "$WRITTEN/$(basename "${f%.*}").glb"; done; } | sort -u )
 fi
 oracle_blender counts "$TMPD/blender_raw.txt" --key "$ROOT/tools/glb-reader-drill/blender_counts.py" "${SAMPLE[@]}" -- --background --python-exit-code 1 --python "$(cygpath -m "$ROOT/tools/glb-reader-drill/blender_counts.py")" -- "${SAMPLE[@]}"; brc=$?
 oracle_check

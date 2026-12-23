@@ -104,6 +104,14 @@ static class FbxModelDrill
                 if (d == null) { Console.WriteLine("PASS " + fbx + " : " + mine.Nodes.Count + " nodes, " + mine.Meshes.Count + " meshes, " + mine.Materials.Count + " materials, " + mine.Textures.Count + " textures, " + mine.Images.Count + " images" + (mine.Skins.Count > 0 ? ", " + mine.Skins.Count + " skins (" + mine.Skins.Sum(k => k.Joints.Length) + " joints)" : "") + (mine.Animations.Count > 0 ? ", " + mine.Animations.Count + " animations (" + mine.Animations.Sum(k => k.Channels.Count) + " channels)" : "") + (composed.Count > 0 ? " (" + composed.Count + " composed or re-encoded: pixels compared)" : "") + (scene.Notes.Count > 0 ? " (notes: " + string.Join("; ", scene.Notes.Distinct().Take(6)) + ")" : "")); compared++; }
                 else { Console.WriteLine("DIFF " + fbx + " : " + d); failed++; }
             }
+            catch (InvalidDataException e) when (e.Message == FbxDocument.AsciiRefusal)
+            {
+                // THE TEXT FORM (2026-12-23: Nina_mesh.fbx, 117 MB of text on the model drive, turned the drill red with no code
+                // change). The reader refuses it by name and Blender's Python importer refuses it too ("ASCII FBX files are not
+                // supported"): nothing to compare, and nothing wrong - a named SKIP. Had Blender imported it, that is a difference.
+                if (glb == "-") { Console.WriteLine("SKIP " + fbx + " : " + e.Message + " (Blender's importer did not read it either)"); skipped++; }
+                else { Console.WriteLine("DIFF " + fbx + " : Blender imported a text-form FBX the reader refuses"); failed++; }
+            }
             catch (Exception e) { Console.WriteLine("ERROR " + fbx + " : " + e.GetType().Name + ": " + e.Message); failed++; }
         }
         Console.WriteLine("RESULT compared=" + compared + " skipped=" + skipped + " failed=" + failed);
