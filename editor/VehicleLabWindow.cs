@@ -1770,6 +1770,14 @@ public class VehicleLabWindow : EditorWindow
                         "modelled FEATHERED — flat face parallel to the stroke, knifing through the water edge-on " +
                         "instead of scooping. 90 squares such a blade to the water; 0 = leave the source untouched. " +
                         "The cylindrical pole shows no change — only the blade face turns."), oarBladeRollDeg, -180f, 180f);
+                    // THE HULL'S AXIS, reachable here too (2026-12-23, the Galliot: its hull runs along Y and the oars flew). The
+                    // same field as Wave rock's dial - that one is greyed while the wave is off, and a galley need not rock.
+                    rockAxisChoice = EditorGUILayout.Popup(new GUIContent("Hull length axis",
+                        "Which axis the hull RUNS ALONG — the oars stick out along the other horizontal axis, one bank on " +
+                        "each side of the hull. Auto measures the hull WITHOUT its oars and takes the longer horizontal " +
+                        "extent, so a galley rows the same whether its file runs along X or along Y. Override when Auto " +
+                        "picks the wrong one: Generate's log then reports a 'modelled oar rake' near 90 and the oars swing " +
+                        "about points along the hull. The same setting as Wave rock ▸ Hull length axis."), rockAxisChoice, RockAxisOptions);
                 }
                 EditorGUILayout.HelpBox("Mark the oar meshes (O) — poles and blades, each a single merged mesh spanning " +
                     "both banks. The rig recovers every oar to its own bone and bakes the stroke into Spin, so the oars " +
@@ -1817,7 +1825,8 @@ public class VehicleLabWindow : EditorWindow
                     EditorGUILayout.LabelField("  Axis", EditorStyles.miniBoldLabel);
                     rockAxisChoice = EditorGUILayout.Popup(new GUIContent("   Hull length axis",
                         "Which axis the hull RUNS ALONG — it rolls about this one and pitches about the other horizontal " +
-                        "axis. Auto picks the longer horizontal extent. Override if roll and pitch appear swapped."), rockAxisChoice, RockAxisOptions);
+                        "axis. Auto picks the longer horizontal extent. Override if roll and pitch appear swapped. The oars use the " +
+                        "same setting (Oars ▸ Hull length axis): their banks sit on either side of this axis."), rockAxisChoice, RockAxisOptions);
                     rockHeading = EditorGUILayout.Slider(new GUIContent("   Axis heading (deg)",
                         "Swings both axes around the vertical together. For a hull that isn't axis-aligned, or to take " +
                         "the swell on the quarter."), rockHeading, -90f, 90f);

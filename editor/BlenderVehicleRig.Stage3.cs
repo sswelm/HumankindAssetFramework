@@ -651,8 +651,9 @@ public static partial class BlenderVehicleRig
             }
         }
 
-        // ---- the OAR bones (d5, vehicle_rig.py 2033-2230): the marked oar parts' connected islands, per bank (the island centre's y
-        // against the oar points' beam centre) projected on the plane across the bank's common pole direction and clustered single-
+        // ---- the OAR bones (d5, vehicle_rig.py 2033-2230): the marked oar parts' connected islands, per bank (the island centre's beam
+        // coordinate - y for a hull along X, x for a hull along Y - against the oar points' beam centre) projected on the plane across
+        // the bank's common pole direction and clustered single-
         // linkage within the merge eps; one Oar_%03d bone per cluster at its oarlock, every vertex of the cluster skinned to it
         var oarParts = new HashSet<string>(StringComparer.Ordinal);                                                      // oar_by_name
         var oarSkin = new Dictionary<string, (List<int> order, Dictionary<int, string> bone)>(StringComparer.Ordinal);   // oar_skin
@@ -679,15 +680,27 @@ public static partial class BlenderVehicleRig
             var oarPoints = new List<float[]>();
             foreach (var o in oarObjs) foreach (var il in isl[o.Name]) oarPoints.AddRange(il.Wc);
             double eps = 1e-6, minSpan = 1e-6, mid = 0.0;
+            // the BEAM axis follows the hull (_hull_length_axis, the rock's rule): ob = 1 (Y) for a hull along X, 0 (X) for a hull along
+            // Y, whose +1 bank is the -X side (obs -1: that hull is the other turned +90 degrees about Z)
+            int ob = 1; double obs = 1.0;
             if (oarPoints.Count > 0)
             {
+                // measured without the oar parts: run-out oars make a short boat wider than it is long
+                int hullI = HullLengthAxis(a.RockAxisArg, objs.Where(ro => !oarParts.Contains(ro.Name)).Select(ro => { WorldBbox(ro, out var rc, out var rs); return (rc, rs); }), out string hullWhy);
+                ob = 1 - hullI; obs = ob == 1 ? 1.0 : -1.0;
+                if (ob == 0)
+                {
+                    s.Logs3.Add("VEHICLE ROWING hull: runs along Y - " + hullWhy + " - so the banks are split along X");
+                    Note(s, "the oars of a hull along Y (the banks split along X)");
+                }
                 var omn = new double[3]; var omx = new double[3];
                 for (int k = 0; k < 3; k++) { omn[k] = PyMinOf(oarPoints.Select(p => (double)p[k])); omx[k] = PyMaxOf(oarPoints.Select(p => (double)p[k])); }
                 double diag = PyMax(Math.Sqrt(PySum(Enumerable.Range(0, 3).Select(k => BlenderTrig.Pow(omx[k] - omn[k], 2.0)))), 1e-6);
-                eps = 0.00786 * diag; minSpan = 0.01387 * diag; mid = 0.5 * (omn[1] + omx[1]);
+                eps = 0.00786 * diag; minSpan = 0.01387 * diag; mid = 0.5 * (omn[ob] + omx[ob]);
                 s.Logs3.Add("VEHICLE ROWING recovery scale: diagonal " + BlenderRigAnim.PyFixed(diag, 4) + ", merge eps " + BlenderRigAnim.PyFixed(eps, 5)
-                            + ", min span " + BlenderRigAnim.PyFixed(minSpan, 5) + ", beam centre Y " + BlenderRigAnim.PyFixed(mid, 4));
+                            + ", min span " + BlenderRigAnim.PyFixed(minSpan, 5) + ", beam centre " + "XY"[ob] + " " + BlenderRigAnim.PyFixed(mid, 4));
             }
+            bool OnPlusBank(float[] c) => obs > 0 ? c[ob] >= mid : c[ob] <= mid;   // _oar_on_plus_bank
             var oarPivots = new List<float[]>();
             int oid = 0;
             foreach (int side in new[] { 1, -1 })
@@ -697,7 +710,7 @@ public static partial class BlenderVehicleRig
                 foreach (var o in oarObjs)
                     foreach (var il in isl[o.Name])
                     {
-                        if ((il.Ctr[1] >= mid) != (side > 0)) continue;
+                        if (OnPlusBank(il.Ctr) != (side > 0)) continue;
                         var pv = OarPc1(il.Wc); var mm = SumOver(il.Wc, il.Wc.Count);
                         double span = PyMaxOf(il.Wc.Select(p => Dot(Sub(p, mm), pv))) - PyMinOf(il.Wc.Select(p => Dot(Sub(p, mm), pv)));
                         if (span < minSpan) continue;
@@ -708,7 +721,7 @@ public static partial class BlenderVehicleRig
                 if (VecLength(dp) < 1e-6) continue;
                 dp = Normalized(dp);
                 double adx = Math.Abs((double)dp[0]), ady = Math.Abs((double)dp[1]);
-                double rakeDeg = adx + ady > 1e-6 ? BlenderTrig.Atan2(adx, ady) * (180.0 / Math.PI) : 0.0;   // math.degrees(math.atan2(...))
+                double rakeDeg = adx + ady > 1e-6 ? BlenderTrig.Atan2(Math.Abs((double)dp[1 - ob]), Math.Abs((double)dp[ob])) * (180.0 / Math.PI) : 0.0;   // math.degrees(math.atan2(...))
                 s.Logs3.Add("VEHICLE ROWING side " + (side > 0 ? "+1" : "-1") + ": modelled oar rake " + BlenderRigAnim.PyFixed(rakeDeg, 0)
                             + " deg off the perpendicular — Rake ~" + BlenderRigAnim.PyFixed(rakeDeg, 0) + " (sign per bow) centres the stroke on the beam line");
                 var tmpv = Math.Abs((double)dp[2]) < 0.9 ? new[] { 0f, 0f, 1f } : new[] { 1f, 0f, 0f };
@@ -716,7 +729,7 @@ public static partial class BlenderVehicleRig
                 var items = new List<(string obj, int[] idx, List<float[]> wc, double u, double v)>();
                 foreach (var o in oarObjs)
                     foreach (var il in isl[o.Name])
-                        if ((il.Ctr[1] >= mid) == (side > 0)) items.Add((o.Name, il.Idx, il.Wc, Dot(il.Ctr, e1), Dot(il.Ctr, e2)));
+                        if (OnPlusBank(il.Ctr) == (side > 0)) items.Add((o.Name, il.Idx, il.Wc, Dot(il.Ctr, e1), Dot(il.Ctr, e2)));
                 int nIt = items.Count;
                 if (nIt == 0) continue;
                 // single linkage over a grid of eps cells: (int(u / eps), int(v / eps)), the 3x3 neighbourhood, j > i within eps (math.hypot)
@@ -765,7 +778,7 @@ public static partial class BlenderVehicleRig
                     {
                         var rax = OarPc1(allwc);
                         double rsgn = side > 0 ? 1.0 : -1.0;
-                        if ((double)rax[1] * rsgn < 0) rax = Neg(rax);
+                        if ((double)rax[ob] * (rsgn * obs) < 0) rax = Neg(rax);
                         var rc = SumOver(allwc, allwc.Count);
                         double rollRad = a.OarRoll * (Math.PI / 180.0) * rsgn;
                         if (float.IsInfinity((float)rollRad))
@@ -790,23 +803,23 @@ public static partial class BlenderVehicleRig
                         foreach (int i in mem) allwc.AddRange(items[i].wc);
                         Note(s, "an oar blade roll (the rest geometry rotated)");
                     }
-                    var ys = allwc.Select(p => Math.Abs(p[1] - mid)).ToList();
+                    var ys = allwc.Select(p => Math.Abs(p[ob] - mid)).ToList();
                     double yg = PyMinOf(ys) + (a.OarPivot / 100.0) * (PyMaxOf(ys) - PyMinOf(ys));
                     var dd = OarPc1(allwc);
                     double sgn = side > 0 ? 1.0 : -1.0;
-                    if ((double)dd[1] * sgn < 0) dd = Neg(dd);   // outboard on this bank
+                    if ((double)dd[ob] * (sgn * obs) < 0) dd = Neg(dd);   // outboard on this bank
                     var horizontal = new[] { dd[0], dd[1], 0f };
                     horizontal = VecLength(horizontal) > 1e-6 ? Normalized(horizontal) : new[] { 1f, 0f, 0f };
                     var dipAxis = Normalized(new[] { -horizontal[1], horizontal[0], 0f });
                     var mctr = SumOver(allwc, allwc.Count);
-                    double yt = mid + sgn * yg;
+                    double yt = mid + (sgn * obs) * yg;
                     float[] piv;
-                    if (Math.Abs((double)dd[1]) > 1e-5) piv = Add(mctr, Scale(dd, (float)((yt - mctr[1]) / dd[1])));
+                    if (Math.Abs((double)dd[ob]) > 1e-5) piv = Add(mctr, Scale(dd, (float)((yt - mctr[ob]) / dd[ob])));
                     else
                     {
                         // an oar parallel to the hull: the vertex nearest the target beam distance (min: the first of a tie)
                         piv = null; double bestK = 0.0;
-                        foreach (var p in allwc) { double k = Math.Abs(Math.Abs(p[1] - mid) - yg); if (piv == null || k < bestK) { piv = p; bestK = k; } }
+                        foreach (var p in allwc) { double k = Math.Abs(Math.Abs(p[ob] - mid) - yg); if (piv == null || k < bestK) { piv = p; bestK = k; } }
                         piv = (float[])piv.Clone();
                         Note(s, "an oar parallel to the hull (the pivot snapped to a vertex)");
                     }
@@ -834,7 +847,7 @@ public static partial class BlenderVehicleRig
             }
             if (oarPivots.Count > 0)
             {
-                var pvy = oarPivots.Select(p => Math.Abs(p[1] - mid)).ToList();
+                var pvy = oarPivots.Select(p => Math.Abs(p[ob] - mid)).ToList();
                 double sumy = PySum(pvy);
                 s.Logs3.Add("VEHICLE ROWING pivots: chosen beam-distance mean " + BlenderRigAnim.PyFixed(sumy / pvy.Count, 3) + ", range [" + BlenderRigAnim.PyFixed(PyMinOf(pvy), 3)
                             + " .. " + BlenderRigAnim.PyFixed(PyMaxOf(pvy), 3) + "] (dial " + BlenderRigAnim.PyFixed(a.OarPivot, 0) + "%)");

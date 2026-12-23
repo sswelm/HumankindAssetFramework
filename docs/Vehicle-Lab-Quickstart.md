@@ -583,7 +583,12 @@ cleanly), gives it a bone at its oarlock, and bakes a unison rowing stroke into 
 the oarlock plus a phase-locked **Dip** (blades drop into the water on the aft drive, lift clear on the recovery). It
 adds one bone per oar (~60 on a full galley), well within the skeleton budget. Tune **Sweep**, **Dip**, and **Stroke
 frames** while watching the preview loop — the believable-from-a-distance amplitudes are a judgement made on the
-moving turntable, not a still frame. If the ship **rows backwards** (blades push water toward the bow while in the
+moving turntable, not a still frame. The two banks are told apart by which way the hull runs: **Hull length axis** in
+the Oars section (the same setting as Wave rock's). On **Auto** the rig measures the hull *without* its oars and takes
+the longer horizontal extent, so a galley whose file runs along Y rows exactly like one along X — no Orientation turn
+needed (the log then says `VEHICLE ROWING hull: runs along Y`). If Generate reports a `modelled oar rake` near 90 and
+the oars swing about points along the hull, Auto took the wrong axis (a hull wider than it is long): pick X or Y by
+hand. If the ship **rows backwards** (blades push water toward the bow while in the
 water), make **Sweep negative** — the same sign convention as Spin degrees for wheels that roll the wrong way. If the blades knife through the water edge-on instead of scooping, the source
 models them *feathered* — set **Blade roll (deg)** (typically 90) to spin each oar about its own long axis in the
 rest geometry; the cylindrical pole shows no change, only the blade face squares to the water. The oars row

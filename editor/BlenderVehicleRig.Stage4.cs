@@ -229,27 +229,13 @@ public static partial class BlenderVehicleRig
         // ---- the WAVE ROCK on the body bone
         if (a.RockOn)
         {
-            int rollI; string why;
-            if (a.RockAxisArg == "X" || a.RockAxisArg == "Y") { rollI = a.RockAxisArg == "X" ? 0 : 1; why = "forced " + a.RockAxisArg; Note(s, "the rock's axis forced"); }
-            else
+            if (a.RockAxisArg == "X" || a.RockAxisArg == "Y") Note(s, "the rock's axis forced");
+            int rollI = HullLengthAxis(a.RockAxisArg, st.Objs.Select(ro =>
             {
-                var rmn = new[] { 1e18f, 1e18f, 1e18f }; var rmx = new[] { -1e18f, -1e18f, -1e18f };
-                foreach (var ro in st.Objs)
-                {
-                    LocalBox(ro.Mesh, out var lmn, out var lmx);
-                    VehicleProbe.WorldBox(VehicleProbe.ToRowMajor(ro.World), lmn, lmx, out var rc, out var rs);
-                    for (int k = 0; k < 3; k++)
-                    {
-                        double lo = rc[k] - rs[k] / 2.0, hi = rc[k] + rs[k] / 2.0;
-                        if (lo < rmn[k]) rmn[k] = (float)lo;   // min(_rmn[k], ...) into the float32 Vector
-                        if (hi > rmx[k]) rmx[k] = (float)hi;
-                    }
-                }
-                var span = Sub(rmx, rmn);
-                rollI = span[0] >= span[1] ? 0 : 1;
-                double hiS = span[1] > span[0] ? span[1] : span[0], loS = span[1] < span[0] ? span[1] : span[0];
-                why = "auto (" + "XYZ"[rollI] + " longer: " + BlenderRigAnim.PyFixed(hiS, 2) + " vs " + BlenderRigAnim.PyFixed(loS, 2) + ")";
-            }
+                LocalBox(ro.Mesh, out var lmn, out var lmx);
+                VehicleProbe.WorldBox(VehicleProbe.ToRowMajor(ro.World), lmn, lmx, out var rc, out var rs);
+                return (rc, rs);
+            }), out string why);
             var rollAx = new float[3]; rollAx[rollI] = 1f;
             if (Math.Abs(a.RockHeading) > 1e-6) Note(s, "the rock turned by a heading");
             if (Math.Abs(a.RockHeading) > 1e-6) rollAx = RotateQt(rollAx, BlenderDeploy.QuaternionAxisAngle(new[] { 0f, 0f, 1f }, a.RockHeading * (Math.PI / 180.0)));
@@ -970,6 +956,28 @@ public static partial class BlenderVehicleRig
             r.Add(new[] { MulPointRow(it, 0, x, y, z), MulPointRow(it, 1, x, y, z), MulPointRow(it, 2, x, y, z) });
         }
         return r;
+    }
+
+    /// <summary>_hull_length_axis: the hull's LENGTH axis (0 = X, 1 = Y) and why - the Lab's 'Hull length axis' dial when it forces
+    /// one, else the longer horizontal extent of the meshes' world boxes (centre, size), gathered into float32 vectors as the script
+    /// does; X on a tie and with no box. One rule for the wave rock's roll axis (stage 4, every mesh) and the oars' banks (stage 3,
+    /// the meshes that are not oars).</summary>
+    internal static int HullLengthAxis(string forced, IEnumerable<(float[] c, float[] size)> boxes, out string why)
+    {
+        if (forced == "X" || forced == "Y") { why = "forced " + forced; return forced == "X" ? 0 : 1; }
+        var rmn = new[] { 1e18f, 1e18f, 1e18f }; var rmx = new[] { -1e18f, -1e18f, -1e18f };
+        foreach (var (rc, rs) in boxes)
+            for (int k = 0; k < 3; k++)
+            {
+                double lo = rc[k] - rs[k] / 2.0, hi = rc[k] + rs[k] / 2.0;
+                if (lo < rmn[k]) rmn[k] = (float)lo;   // min(_rmn[k], ...) into the float32 Vector
+                if (hi > rmx[k]) rmx[k] = (float)hi;
+            }
+        var span = Sub(rmx, rmn);
+        int i = span[0] >= span[1] ? 0 : 1;
+        double hiS = span[1] > span[0] ? span[1] : span[0], loS = span[1] < span[0] ? span[1] : span[0];
+        why = "auto (" + "XYZ"[i] + " longer: " + BlenderRigAnim.PyFixed(hiS, 2) + " vs " + BlenderRigAnim.PyFixed(loS, 2) + ")";
+        return i;
     }
 
     /// <summary>Python's round() of a float to an int: half to even.</summary>

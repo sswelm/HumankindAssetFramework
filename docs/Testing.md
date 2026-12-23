@@ -4398,6 +4398,34 @@ zeros, subnormals, a huge pair, infinity beside NaN) and `sum()` (20 random list
 Blender's Python computes them. 117 of 122 jobs equal through stage 3 (FULL, 456,386 rows; 1,945 tests; left by name: the infinite roll, the two FBX sources,
 the two non-UTF-8 names files). Next: (d) part d6, the tread rig.
 
+**The oars follow the hull's length axis (2026-12-23, the Galliot: "the oars start to fly in the air").** The oar block read Y as
+the beam, in the script and in its port alike, so the two agreed bit for bit on a wrong rig: no parity drill can see a defect both
+sides share, and every oar fixture and both oar recipes had their hull along X. The beam is now the horizontal axis across
+`_hull_length_axis` (the rock's rule, one function for both; C# `HullLengthAxis`): the dial when it names X or Y, else the longer
+horizontal extent, for the oars over the parts that are not oars. Held three ways.
+*Against the old code as oracle:* on a copy of the Galliot's file (the saved recipe with group O marked Oar) the new rig equals the
+old code's rig of the same model turned to X first (Yaw -90), turned back - 22 oars each side of the comparison, every oarlock
+within 0.000002, every oar's axis within 0.000001 at each of the 25 keys (`glb_oars.py`, read from the two exported GLBs); the old
+code on the model as imported gives 44 bones of 44 to 3,765 vertices with oarlocks up to 389 from the ship, the new one 22 bones of
+1,986 to 2,024 vertices, each 4.14 long and 0.08 thick. *Against Blender:* the Galliot's own job through `vehicle_rig.py` and through
+the C# with the drill's dump script and comparator (the gate's sample leaves the recipe out, its source being over 40 MB): 5 stages
+equal, 469 rows, the exported GLB byte for byte. *By fixtures*, each the twin of an earlier one turned a quarter turn
+(`quarter_turn`: a swap and a negation, so every coordinate keeps its bits and the turned rig must print the twin's numbers):
+`fx_r_oars_yhull` (the rakes 3 and 17, the pivots 0.869 to 2.863, 15 bones, as `fx_r_oars`), `fx_r_oars_yhull_roll` (the pivots
+2.015 to 2.025 of `fx_r_oars_roll`; the roll's outboard axis and bank sign, the length), `fx_r_oars_yhull_odd` (vertical oars: the
+snap by the X distance), `fx_r_oars_forced_y` and `fx_r_oars_forced_x` (the dial against the hull's box, each way; in the first, one
+oar exactly across the hull), `fx_r_oars_alone` (no part beside the oars: X, as before). `fx_f_signed_zero` (a yawed hull with
+oars, kept for an export sample) now forces X so that its sample stays the one recorded: the same log and the same bytes as before
+the change. Twenty-two plants in the C# (every changed line reverted or broken, one per copy; a plant counts only when a fixture's
+log or GLB differs from the unplanted run, itself equal twice): 21 caught on the fixtures written for them, the 22nd (the pivot
+divided by the wrong axis's component) by a decline no fixture expects once the across-the-hull oar exists - which was added
+because the first run left one plant uncaught: the "parallel to the hull" test on the wrong axis, invisible until an oar has no
+component along the hull at all. The first rule tried (the longer extent of the WHOLE model, the rock's own input) was wrong and the
+existing fixtures said so before Blender ran: `fx_r_oars_roll` is 4.00 long and 6.51 across with its oars. Not covered: the rock's Auto still measures
+every part, oars included; a hull at an angle between the axes (Orientation is for that). `Tests/VehicleRigHullAxisTests.cs` pins
+the rule (the dial without measuring, the longer extent and its line, boxes together, the tie and no box);
+`Tests/test_vehicle_rig_math.py` the beam centre's axis.
+
 **Step (e), stage 4 of item (5), part e1: the Spin action, the wheels, the rock (2026-10-17).** Against vehicle_rig.py 2905-2978,
 3179-3357, 3459-3477 and 3705-3710 (the drill's stage 4 ends before the inside-out fix). `bpy.data.actions.new("Spin")` takes a
 name the existing actions leave free (an imported clip named Spin makes ours Spin.001 - and the purge later removes it, unlinking

@@ -216,6 +216,15 @@ Stage 3 (step (d), part d5: the oars):
                      ring-sized islands on the other (no pole direction: the bank skipped, its vertices in no group); pivot 120 and
                      length 10 clamp to 95 and 25
   fx_r_oars_ghost    an oar list naming only a part the scene has not: no recovery line, 0 oars from 0 parts
+  fx_r_oars_yhull    fx_r_oars turned a quarter turn (quarter_turn: the same bits): the hull along Y, so the banks split along X -
+                     the same rake, pivot distances and count as fx_r_oars; a missing oar name
+  fx_r_oars_yhull_roll  fx_r_oars_roll turned (listed twice too): the roll's outboard axis and bank sign, the pivot and the length
+                     on the X beam; the stroke keyed with a sweep, dip, lift and rake
+  fx_r_oars_yhull_odd   fx_r_oars_odd turned: vertical oars (the pivot snapped to a vertex by its X distance), the other bank rings
+  fx_r_oars_forced_y the turned banks beside a hull whose box is longer along X: the 'Hull length axis' dial (Y) decides; one oar
+                     exactly across the hull (no component along it): its pivot on its axis, not snapped
+  fx_r_oars_forced_x the banks of fx_r_oars beside a hull whose box is longer along Y: the dial (X) decides
+  fx_r_oars_alone    the turned banks and no other part: no hull to measure, X as before
   fx_r_oars_args     argument variant: the roll "nan" (no roll), the pivot "nan" (max(0, nan) = 0) and the length "inf" (300)
   fx_r_oars_split    the shafts (poles + rings) and the blades in two parts: every cluster spans both (each part's own inverse
                      and skin under the roll and the length); a one-vertex island far out (no scatter: PC1 stops at (1, 0.3, 0.1));
@@ -619,9 +628,15 @@ def _cross(a, b):
     return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
 
 
-def oar_bank(r, name, material, oars, parts=("pole", "blade", "ring")):
+def quarter_turn(pos):
+    """The positions turned +90 degrees about Blender's Z (glTF y): Blender (x, y) -> (-y, x), glTF (x, y, z) -> (z, y, -x). A
+    swap and a negation: every coordinate keeps its bits, so a turned fixture is its twin exactly, with the hull along Y."""
+    return [(z, y, -x) for x, y, z in pos]
+
+
+def oar_bank(r, name, material, oars, parts=("pole", "blade", "ring"), turn=False):
     """One mesh of oars, each three islands: a pole, a blade at its outboard end and a small ring at the oarlock (glTF y up; a
-    bank's side is -z for Blender +y). oars = [(x, side, rake, lift, vertical)]."""
+    bank's side is -z for Blender +y). oars = [(x, side, rake, lift, vertical)]. turn: quarter_turn - the bank of a hull along Y."""
     pos = []; idx = []
     for x, side, rake, lift, vertical in oars:
         lock = (x, 1.25, -side * 0.875)   # dyadic sizes below: an axis-aligned pole's float32 mean is exact, its PC1 exactly the axis
@@ -631,15 +646,15 @@ def oar_bank(r, name, material, oars, parts=("pole", "blade", "ring")):
         if "pole" in parts: _slab(pos, idx, tuple(lock[i] + d[i] * 0.75 for i in range(3)), mul(d, 1.5), mul(a, 0.03125), mul(b, 0.03125))
         if "blade" in parts: _slab(pos, idx, tuple(lock[i] + d[i] * 2.25 for i in range(3)), mul(d, 0.25), mul(a, 0.125), mul(b, 0.0078125))
         if "ring" in parts: _slab(pos, idx, lock, (0.015625, 0.0, 0.0), (0.0, 0.015625, 0.0), (0.0, 0.0, 0.015625))
-    return raw_mesh(r, name, material, pos, idx)
+    return raw_mesh(r, name, material, quarter_turn(pos) if turn else pos, idx)
 
 
-def oar_rings(r, name, material, rings):
+def oar_rings(r, name, material, rings, turn=False):
     """Only ring-sized islands (below the oar min span): [(x, side)]."""
     pos = []; idx = []
     for x, side in rings:
         _slab(pos, idx, (x, 1.25, -side * 0.875), (0.015625, 0.0, 0.0), (0.0, 0.015625, 0.0), (0.0, 0.0, 0.015625))
-    return raw_mesh(r, name, material, pos, idx)
+    return raw_mesh(r, name, material, quarter_turn(pos) if turn else pos, idx)
 
 
 def boxes_in_one(r, name, material, count):
@@ -1699,6 +1714,46 @@ def main(out):
     r = Rig(); ma = r.material("Wood", (0.5, 0.35, 0.2))
     r.node("Hull", mesh=r.mesh("Hull", at=(-0.5, 0.0, -0.8), size=1.6, material=ma))
     recipe(out, "fx_r_oars_ghost", r.write(models, "fx_r_oars_ghost"), [("Hull", 0, {}), ("GhostOar", 13, {})])
+    # ---- the oars of a hull along Y (2026-12-23, the Galliot): the beam axis follows the hull's length axis - the 'Hull length
+    # axis' dial, else the longer horizontal extent of the parts that are not oars. Each fx_r_oars_y* is its twin above turned a
+    # quarter turn (quarter_turn: the same bits, so the turned rig must be the twin's rig turned - the same rake, the same pivot
+    # distances, the same count); the hull's box is the twin's turned too: 1.6 along X, 4.0 along Y.
+    def hull_y(r, ma): r.node("Hull", mesh=r.mesh("Hull", at=(-0.8, 0.0, -1.1), size=1.6, material=ma), scale=[1.0, 1.0, 2.5])
+    def hull_x(r, ma): r.node("Hull", mesh=r.mesh("Hull", at=(-0.5, 0.0, -0.8), size=1.6, material=ma), scale=[2.5, 1.0, 1.0])
+    def oars_y_model(key, hull, turn, across=()):
+        r = Rig(); ma = r.material("Wood", (0.5, 0.35, 0.2))
+        if hull is not None: hull(r, ma)
+        r.node("OarsA", mesh=oar_bank(r, "OarsA", ma, [(k * 1.0, 1, 0.3, 0.25, False) for k in range(3)] + [(5.0, 1, -0.9, 0.25, False)], turn=turn))
+        r.node("OarsB", mesh=oar_bank(r, "OarsB", ma, [(k * 1.0 + 0.1, -1, 0.3, 0.25, False) for k in range(3)] + list(across), turn=turn))
+        return r.write(models, key)
+    # fx_r_oars_yhull: fx_r_oars turned (auto: the hull's box is longer along Y)
+    recipe(out, "fx_r_oars_yhull", oars_y_model("fx_r_oars_yhull", hull_y, True), [("Hull", 0, {}), ("OarsA", 13, {}), ("OarsB", 13, {}), ("GhostOar", 13, {})],
+           oarBladeRollDeg=0.0, oarPivotPct=30.0, oarLengthPct=100.0)
+    # fx_r_oars_yhull_roll: fx_r_oars_roll turned, listed twice as it is (the roll's outboard axis and its angle's bank sign, the
+    # pivot, the length), without the twin's 1e-7 node offset; the stroke keyed with every dial
+    r = Rig(); ma = r.material("Wood", (0.5, 0.35, 0.2)); hull_y(r, ma)
+    r.node("Bank", mesh=oar_bank(r, "Bank", ma, [(0.0, 1, 0.2, 0.3, False), (1.1, 1, 0.25, 0.3, False), (0.05, -1, 0.2, 0.3, False), (1.15, -1, 0.25, 0.3, False)], turn=True))
+    recipe(out, "fx_r_oars_yhull_roll", r.write(models, "fx_r_oars_yhull_roll"), [("Hull", 0, {}), ("Bank", 13, {}), ("Bank", 13, {})],
+           oarBladeRollDeg=25.0, oarPivotPct=60.0, oarLengthPct=150.0, oarFrames=24, oarSweepDeg=48, oarDipDeg=12, oarLiftDeg=15, oarRakeDeg=-20)
+    # fx_r_oars_yhull_odd: fx_r_oars_odd turned (vertical oars: no beam component, the pivot snapped to a vertex by its X distance)
+    r = Rig(); ma = r.material("Wood", (0.5, 0.35, 0.2)); hull_y(r, ma)
+    r.node("Poles", mesh=oar_bank(r, "Poles", ma, [(0.0, 1, 0.0, 0.0, True), (1.2, 1, 0.0, 0.0, True)], turn=True))
+    r.node("Rings", mesh=oar_rings(r, "Rings", ma, [(0.0, -1), (1.2, -1)], turn=True))
+    recipe(out, "fx_r_oars_yhull_odd", r.write(models, "fx_r_oars_yhull_odd"), [("Hull", 0, {}), ("Poles", 13, {}), ("Rings", 13, {})],
+           oarBladeRollDeg=10.0, oarPivotPct=120.0, oarLengthPct=10.0)
+    # fx_r_oars_forced_y: the turned banks beside a hull whose box is longer along X - the dial (Y) names the hull's run. One more
+    # oar lies EXACTLY across the hull (rake 0 at a dyadic place: its PC1 has no component along the hull at all, and its beam
+    # component is far from zero): its pivot is still on its own axis - the "parallel to the hull" test reads the beam component,
+    # X here (a plant that read Y's snapped this pivot to a vertex and was caught by nothing before this oar)
+    recipe(out, "fx_r_oars_forced_y", oars_y_model("fx_r_oars_forced_y", hull_x, True, across=[(3.5, -1, 0.0, 0.25, False)]), [("Hull", 0, {}), ("OarsA", 13, {}), ("OarsB", 13, {})],
+           oarBladeRollDeg=0.0, oarPivotPct=30.0, oarLengthPct=100.0, rockAxisChoice=2)
+    # fx_r_oars_forced_x: the banks as fx_r_oars has them beside a hull whose box is longer along Y - the dial (X) names it
+    recipe(out, "fx_r_oars_forced_x", oars_y_model("fx_r_oars_forced_x", hull_y, False), [("Hull", 0, {}), ("OarsA", 13, {}), ("OarsB", 13, {})],
+           oarBladeRollDeg=0.0, oarPivotPct=30.0, oarLengthPct=100.0, rockAxisChoice=1)
+    # fx_r_oars_alone: the turned banks and nothing else - no part to measure a hull on, so X as before (the banks' own box is
+    # longer along X here: oars are not asked which way the hull runs)
+    recipe(out, "fx_r_oars_alone", oars_y_model("fx_r_oars_alone", None, True), [("OarsA", 13, {}), ("OarsB", 13, {})],
+           oarBladeRollDeg=0.0, oarPivotPct=30.0, oarLengthPct=100.0)
     # fx_r_oars_args: the oar dials as the Lab never writes them (post-edited by --exits)
     recipe(out, "fx_r_oars_args", oars_model("fx_r_oars_args"), [("Hull", 0, {}), ("OarsA", 13, {}), ("OarsB", 13, {})], sub="recipes_exit")
     # fx_r_oars_split: shafts and blades in two parts (clusters across parts), roll 15, length 130; a one-vertex island; ring stubs
@@ -2000,13 +2055,15 @@ def main(out):
     r.node("Hull",mesh=r.mesh("Hull",material=ma,uv=False))
     r.node("Panel",mesh=r.mesh("Panel",material=ma),translation=[3,0,0])
     recipe(out,"fx_f_uv_inactive",r.write(models,"fx_f_uv_inactive"),[("Hull",0,{}),("Panel",0,{})],doubleSided=True)
-    # From independent probe 042: export samples nonzero Oar_001.x before ending at -0.
+    # From independent probe 042: export samples nonzero Oar_001.x before ending at -0. The yaw lays this hull along Y; the dial
+    # (rockAxisChoice 1: X) keeps its oars read along X, as they were when the probe found the sample (2026-12-23: on Auto the oars
+    # now follow the hull, another rig - the hull along Y has its own fixtures, fx_r_oars_y*)
     r = Rig(); ma = r.material("Paint",(.5,.4,.3))
     for name, at, scale in (("Hull",[-2,0,-1],[4.131197958073587,2.846877953526476,2.897513393422865]),("Canvas",[0,3,0],[1.260743856890973,3,.05]),("Rudder",[3,1,0],[.1,1,1])):
         r.node(name,mesh=r.mesh(name,material=ma,colors=True),translation=at,scale=scale)
     r.node("Oars",mesh=oar_bank(r,"Oars",ma,[(0,1,.2,.1,False),(0,-1,.2,.1,False)]))
     r.node("Wheel",mesh=r.mesh("Wheel",material=ma,colors=True),translation=[2,.5,1],scale=[.2,1,1])
-    recipe(out,"fx_f_signed_zero",r.write(models,"fx_f_signed_zero"),[("Hull",0,{}),("Canvas",14,{}),("Rudder",18,{}),("Oars",13,{}),("Wheel",1,{})],frames=15,wheelReducePct=60,modelRot={"x":0,"y":0,"z":90},sailFoldFrames=1,sailFoldAngleDeg=180)
+    recipe(out,"fx_f_signed_zero",r.write(models,"fx_f_signed_zero"),[("Hull",0,{}),("Canvas",14,{}),("Rudder",18,{}),("Oars",13,{}),("Wheel",1,{})],frames=15,wheelReducePct=60,modelRot={"x":0,"y":0,"z":90},sailFoldFrames=1,sailFoldAngleDeg=180,rockAxisChoice=1)
 
 
 

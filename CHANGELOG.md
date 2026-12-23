@@ -10,6 +10,28 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Vehicle Lab: a galley whose file runs along Y rows like the others (2026-12-23, user, with two screenshots of the
+  Galliot: "after generating the oars for the Galliot, they start to fly in the air").** The oar recovery read Y as
+  the beam, which is true only for a hull along X. The Galliot (`cgtrader_optimized_galliot`, 24 long in Y, 4.7 wide in
+  X) got its "banks" cut as bow half and stern half, a `modelled oar rake` of 90 on both, 44 bones each holding pieces
+  of several oars from both sides (44 to 3,765 vertices a bone) and oarlocks up to 389 units from the ship.
+  - **Now:** the beam is the horizontal axis across the hull's length axis, and the length axis is the wave rock's rule
+    (`_hull_length_axis` in `vehicle_rig.py`, `HullLengthAxis` in C#): the **Hull length axis** dial when it names X or
+    Y, else the longer horizontal extent - for the oars measured on the parts that are NOT oars, because run-out oars
+    make a short boat wider than it is long (the drill's own `fx_r_oars_roll`: a hull 4.00 long, 6.51 across with its oars). A hull along
+    Y is the hull along X turned a quarter turn, its +1 bank on the -X side, so the same dials give the same stroke.
+    The dial is in the **Oars** section too (Wave rock's copy is greyed while the wave is off).
+  - **Measured on the Galliot's own file** (a copy; the Lab's recipe with group O marked Oar): 22 oars, one per bone
+    (1,986 to 2,024 vertices, 4.14 long, 0.08 thick), rake 0, oarlocks 2.09 to 2.31 from the centre line. The rig is
+    the old code's rig of the same model turned to X first (Orientation, Yaw -90), turned back: every oarlock within
+    0.000002, every oar's axis at each of the 25 keys within 0.000001. Rendered in Blender at four frames: 11 oars a
+    side on the hull, both banks swinging together.
+  - **Unchanged:** a hull along X (the Khelandion, the Triconter, every earlier oar fixture) takes the same lines as
+    before, bit for bit; a model that is nothing but oars has no hull to measure and is read along X as before. The
+    wave rock's own Auto still measures every part, oars included.
+  - **To do after updating:** press Generate again on the Galliot. With Sweep +24 and Dip +18 its blades are in the
+    water while they travel toward the bowsprit, so it rows stern first: make Sweep negative. Not seen in the game.
+
 - **Vehicle Lab: a single-mesh source gives the same file on every Generate (2026-12-21, review 8).** Blender's
   Separate by loose parts re-encoded the custom normals and read memory it never set where a corner fan's normals sum to
   zero (zero-area faces): HMS_Bellona.fbx gave 5 different GLBs in 5 runs, and the C# could not match any. The split
