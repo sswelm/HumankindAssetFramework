@@ -109,6 +109,9 @@ static class FbxModelDrill
                 // THE TEXT FORM (2026-12-23: Nina_mesh.fbx, 117 MB of text on the model drive, turned the drill red with no code
                 // change). The reader refuses it by name and Blender's Python importer refuses it too ("ASCII FBX files are not
                 // supported"): nothing to compare, and nothing wrong - a named SKIP. Had Blender imported it, that is a difference.
+                // The reader tells the text form as Blender does (FbxDocument.IsTextForm: the start reads as UTF-8 text), so a byte
+                // order mark or a missing comment header is the same SKIP. The DIFF below has no fixture: no file is known that
+                // Blender's importer reads and this test calls text.
                 if (glb == "-") { Console.WriteLine("SKIP " + fbx + " : " + e.Message + " (Blender's importer did not read it either)"); skipped++; }
                 else { Console.WriteLine("DIFF " + fbx + " : Blender imported a text-form FBX the reader refuses"); failed++; }
             }

@@ -89,7 +89,8 @@ fi
 mapfile -t UNIQUE < <(printf '%s\n' "${FILES[@]}" | awk '!seen[tolower($0)]++')
 # a source over 200 MB is read by the other drills but not ROUND-TRIPPED here: two whole models and the file's bytes at once
 # ran Unity's 32-bit Mono out of large-object space (the 398 MB Workshop fuse, three quarters of it meshes no node uses);
-# on the 64-bit host the bound is time, and it stays (no source is over 200 MB today). Named, not hidden.
+# on the 64-bit host the bound is time, and it stays (2026-12-23: one source is over it, the Cog's 268 MB _Spin.glb - not
+# written, not read back and not shown to Blender here; the count is in the verdict line). Named, not hidden.
 KEPT=(); N_TOO_BIG=0
 for f in "${UNIQUE[@]}"; do if [ "$(stat -c %s "$f" 2>/dev/null || echo 0)" -gt 200000000 ]; then N_TOO_BIG=$((N_TOO_BIG + 1)); echo "NOTE — not written in this drill (over 200 MB): $f"; else KEPT+=("$f"); fi; done
 UNIQUE=("${KEPT[@]}")
@@ -175,10 +176,13 @@ python "$ROOT/tools/glb-reader-drill/compare.py" "$TMPD/orig.txt" "$TMPD/back.tx
 . "$ROOT/tools/blender_oracle.sh"; oracle_init glb_writer "GLB writer drill"   # replay (the gate: no Blender), record (the refresh) or live
 # the registry files the sample is taken from are the WRITTEN ones (2026-12-23: the Cog's 268 MB _Spin.glb entered the registry;
 # over 200 MB it is not written here, yet as the largest registry file it was named to Blender - "Please select a file", and the
-# parity run was red with no code change). The count that fell out is said.
+# parity run was red with no code change). The count that fell out is said, in a NOTE and in the verdict line; a registry
+# with files of which NONE was written is a FAIL - the registry's share of the sample would be empty under a PASS that
+# names the registry.
 REGISTRY_SAMPLED=(); n_unwritten=0
 for f in "${REGISTRY_ONLY[@]}"; do if [ -s "$WRITTEN/$(basename "${f%.*}").glb" ]; then REGISTRY_SAMPLED+=("$f"); else n_unwritten=$((n_unwritten + 1)); fi; done
-[ "$n_unwritten" -eq 0 ] || echo "NOTE — the Blender sample's registry files are the largest and smallest WRITTEN ones: $n_unwritten registry file(s) not written here (over 200 MB, or left by name) cannot be among them"
+[ "$n_unwritten" -eq 0 ] || echo "NOTE — the Blender sample's registry files are the largest and smallest WRITTEN ones: $n_unwritten registry file(s) not written here (over 200 MB) cannot be among them"
+[ "${#REGISTRY_ONLY[@]}" -eq 0 ] || [ "${#REGISTRY_SAMPLED[@]}" -gt 0 ] || { echo "FAIL — GLB writer drill: none of the ${#REGISTRY_ONLY[@]} registry file(s) was written, so Blender would be shown no registry file at all"; exit 1; }
 if [ "${FULL:-0}" = "1" ]; then SAMPLE=("${WFILES[@]}")
 else
   # the written fixtures and Khronos samples (every one), the largest and smallest two written registry files
@@ -191,6 +195,6 @@ BOUT=$(LC_ALL=C sed 's/\xEF\xBB\xBF//g' "$TMPD/blender_raw.txt")
 printf '%s\n' "$BOUT" > "$TMPD/blender.txt"
 python "$ROOT/tools/glb-reader-drill/compare.py" "$TMPD/orig.txt" "$TMPD/blender.txt" --basename | grep -E "^FAIL|^PASS |^COMPARED"
 python "$ROOT/tools/glb-reader-drill/compare.py" "$TMPD/orig.txt" "$TMPD/blender.txt" --basename > /dev/null || { echo "FAIL — GLB writer drill: Blender reads a written file differently from its original"; exit 1; }
-RESULT="PASS — GLB writer drill: $n_wrote files written and read back equal to their originals field by field ($REGISTRY_NOTE, ${#FIXTURES[@]} fixtures, $SAMPLES_NOTE); Blender reads ${#SAMPLE[@]} written file(s) as it read the originals$( [ "$N_LEFT" -eq 0 ] || echo "; $N_LEFT file(s) LEFT to Blender by name (a required extension), not written" )$CHANGED_NOTE"
+RESULT="PASS — GLB writer drill: $n_wrote files written and read back equal to their originals field by field ($REGISTRY_NOTE, ${#FIXTURES[@]} fixtures, $SAMPLES_NOTE); Blender reads ${#SAMPLE[@]} written file(s) as it read the originals$( [ "$N_TOO_BIG" -eq 0 ] || echo "; $N_TOO_BIG file(s) over 200 MB NOT written, read back or shown to Blender" )$( [ "$N_LEFT" -eq 0 ] || echo "; $N_LEFT file(s) LEFT to Blender by name (a required extension), not written" )$CHANGED_NOTE"
 [ "$N_REGISTRY" -gt 0 ] || { echo "SKIP — ${RESULT#PASS — } | the registry population was NOT drilled: no existing registry model files at $PROJECT (set HAF_UNITY_PROJECT)"; exit 3; }
 echo "$RESULT"

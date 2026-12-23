@@ -1772,12 +1772,18 @@ public class VehicleLabWindow : EditorWindow
                         "The cylindrical pole shows no change — only the blade face turns."), oarBladeRollDeg, -180f, 180f);
                     // THE HULL'S AXIS, reachable here too (2026-12-23, the Galliot: its hull runs along Y and the oars flew). The
                     // same field as Wave rock's dial - that one is greyed while the wave is off, and a galley need not rock.
+                    // ONE FIELD, so X or Y left over from the wave rock (kept while the wave is off) now decides the banks too: a
+                    // forced value that is not the hull's real axis cuts the banks bow from stern. The dial showing here is what
+                    // makes that visible (2026-12-23: none of the 69 saved recipes forces it). Auto is two rules: the oars
+                    // measure the parts that are not oars, the rock every part.
                     rockAxisChoice = EditorGUILayout.Popup(new GUIContent("Hull length axis",
                         "Which axis the hull RUNS ALONG — the oars stick out along the other horizontal axis, one bank on " +
                         "each side of the hull. Auto measures the hull WITHOUT its oars and takes the longer horizontal " +
                         "extent, so a galley rows the same whether its file runs along X or along Y. Override when Auto " +
                         "picks the wrong one: Generate's log then reports a 'modelled oar rake' near 90 and the oars swing " +
-                        "about points along the hull. The same setting as Wave rock ▸ Hull length axis."), rockAxisChoice, RockAxisOptions);
+                        "about points along the hull. This is the SAME dial as Wave rock ▸ Hull length axis: X or Y chosen in " +
+                        "either place holds for both, also while the wave is off. Only Auto differs — the wave rock's Auto " +
+                        "measures the whole model, its oars included."), rockAxisChoice, RockAxisOptions);
                 }
                 EditorGUILayout.HelpBox("Mark the oar meshes (O) — poles and blades, each a single merged mesh spanning " +
                     "both banks. The rig recovers every oar to its own bone and bakes the stroke into Spin, so the oars " +
@@ -1825,8 +1831,10 @@ public class VehicleLabWindow : EditorWindow
                     EditorGUILayout.LabelField("  Axis", EditorStyles.miniBoldLabel);
                     rockAxisChoice = EditorGUILayout.Popup(new GUIContent("   Hull length axis",
                         "Which axis the hull RUNS ALONG — it rolls about this one and pitches about the other horizontal " +
-                        "axis. Auto picks the longer horizontal extent. Override if roll and pitch appear swapped. The oars use the " +
-                        "same setting (Oars ▸ Hull length axis): their banks sit on either side of this axis."), rockAxisChoice, RockAxisOptions);
+                        "axis. Auto picks the longer horizontal extent of the whole model, oars included. Override if roll and " +
+                        "pitch appear swapped. The oars read this SAME dial (Oars ▸ Hull length axis): X or Y here also puts " +
+                        "their banks on either side of that axis — on a galley, name the axis the hull really runs along. " +
+                        "On Auto the oars measure the hull without its oars."), rockAxisChoice, RockAxisOptions);
                     rockHeading = EditorGUILayout.Slider(new GUIContent("   Axis heading (deg)",
                         "Swings both axes around the vertical together. For a hull that isn't axis-aligned, or to take " +
                         "the swell on the quarter."), rockHeading, -90f, 90f);

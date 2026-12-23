@@ -584,10 +584,12 @@ the oarlock plus a phase-locked **Dip** (blades drop into the water on the aft d
 adds one bone per oar (~60 on a full galley), well within the skeleton budget. Tune **Sweep**, **Dip**, and **Stroke
 frames** while watching the preview loop — the believable-from-a-distance amplitudes are a judgement made on the
 moving turntable, not a still frame. The two banks are told apart by which way the hull runs: **Hull length axis** in
-the Oars section (the same setting as Wave rock's). On **Auto** the rig measures the hull *without* its oars and takes
-the longer horizontal extent, so a galley whose file runs along Y rows exactly like one along X — the rowing needs no
-Orientation turn (the log then says `VEHICLE ROWING hull: runs along Y`). That holds for the oars and the wave rock
-only: the sail strike (Furl), a flag held below the keel and **Fix inside-out faces** still read the hull along X, so a
+the Oars section. It is the same dial as Wave rock's: X or Y chosen in either place holds for both, also while the wave
+is off — so if you once forced it for the rock, check that it names the axis the hull really runs along. On **Auto** the
+oars measure the hull *without* its oars and take the longer horizontal extent, so a galley whose file runs along Y rows
+exactly like one along X — the rowing needs no Orientation turn (the log then says `VEHICLE ROWING hull: runs along Y`).
+The wave rock's Auto measures the whole model, oars included; the two can differ only on a boat that is wider than it is
+long once its oars are out. Following the hull's axis holds for the oars and the wave rock only: the sail strike (Furl), a flag held below the keel and **Fix inside-out faces** still read the hull along X, so a
 ship that uses those is better turned with Orientation ▸ Yaw Z first. If Generate reports a `modelled oar rake` near 90 and
 the oars swing about points along the hull, Auto took the wrong axis (a hull wider than it is long): pick X or Y by
 hand. If the ship **rows backwards** (blades push water toward the bow while in the

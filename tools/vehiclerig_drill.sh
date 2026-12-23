@@ -314,6 +314,30 @@ grep -qE "^MODEL [0-9]+ a weld tier at a negative dial: the ADD pass" "$TMPD/s1.
 for what in "the ADD pass adding vertices (a weld tier at a negative dial)" "the ADD pass with a dial too small for the smallest step" "the ADD pass with nothing to round"; do
   grep -F "$what" "$TMPD/cs.txt" | grep -qE "^COVER[[:space:]]+[1-9]" || { grep -F "$what" "$TMPD/cs.txt" | head -2; echo "FAIL — vehicle_rig drill: no fixture's Blender run shows '$what'"; exit 1; }
 done
+# THE OARS FOLLOW THE HULL'S LENGTH AXIS (2026-12-23, the Galliot: "the oars start to fly in the air"). The oar block read Y as
+# the beam in the script and in its port alike, so the stage comparison passed a wrong rig: a defect both sides share is equal
+# rows. Three readings hold the rule now. (1) Every oar fixture comes out equal through the export - a leave by name here would
+# be the rule unheld. (2) Both sides took the Y branch on the five fixtures written for it (the C#'s MODEL note, Blender's COVER
+# row), and the one fixture where the oars and the wave rock read the Auto dial apart printed both lines. (3) THE RULE ITSELF,
+# which equal rows cannot hold: a hull along Y is its twin along X turned a quarter turn, measured on the exported files
+# (oar_twins.py: every Oar_ joint's place, its axis at rest and at every key; the same pair unturned must be far off). The X side
+# of three pairs differs only in WHY the hull is read along X: measured, forced by the dial, and no hull at all.
+for key in fx_r_oars fx_r_oars_roll fx_r_oars_odd fx_r_oars_split fx_r_oars_yhull fx_r_oars_yhull_roll fx_r_oars_yhull_odd fx_r_oars_forced_y fx_r_oars_forced_x fx_r_oars_alone fx_r_oars_centre fx_r_oars_yhull_centre fx_r_oars_roll_keyed fx_r_oars_roll_wave; do
+  grep -qE "^EXPORT $key: equal - .* byte-identical GLB" "$TMPD/s1.txt" || { grep -E "^(FAIL|STAGE[0-9]) $key" "$TMPD/s1.txt" | head -3 | cut -c1-300; echo "FAIL — vehicle_rig drill: the oar fixture $key is not equal to Blender through the export"; exit 1; }
+done
+n_ynote=$(grep -E "^MODEL [0-9]+ the oars of a hull along Y \(the banks split along X\)$" "$TMPD/s1.txt" | awk '{print $2}')
+[ "${n_ynote:-0}" -ge 5 ] || { echo "FAIL — vehicle_rig drill: the C# took the hull-along-Y oar branch on ${n_ynote:-0} job(s), not on the five fixtures written for it"; exit 1; }
+n_ycover=$(grep -F "the oars of a hull along Y (the banks split along X)" "$TMPD/cs.txt" | awk '$1 == "COVER" {print $2}')
+[ "${n_ycover:-0}" -ge 5 ] || { echo "FAIL — vehicle_rig drill: Blender's side printed the hull-along-Y line on ${n_ycover:-0} job(s), not on the five fixtures written for it"; exit 1; }
+grep -F "the oars along X beside a wave rock that measures Y longer" "$TMPD/cs.txt" | grep -qE "^COVER[[:space:]]+[1-9]" || { echo "FAIL — vehicle_rig drill: no fixture's Blender run shows the oars read along X beside a rock that measured Y longer (fx_r_oars_roll_wave)"; exit 1; }
+python "$ROOT/tools/vehiclerig-drill/oar_twins.py" "$WTMP" fx_r_oars:fx_r_oars_yhull fx_r_oars_forced_x:fx_r_oars_yhull fx_r_oars_alone:fx_r_oars_yhull \
+  fx_r_oars_odd:fx_r_oars_yhull_odd fx_r_oars_centre:fx_r_oars_yhull_centre fx_r_oars_roll_keyed:fx_r_oars_yhull_roll > "$TMPD/twins_raw.txt"; twrc=$?
+tr -d '\r' < "$TMPD/twins_raw.txt" > "$TMPD/twins.txt"; grep -E "^(FAIL|PASS) " "$TMPD/twins.txt"
+[ "$twrc" -eq 0 ] && [ "$(grep -c '^TWIN ' "$TMPD/twins.txt")" -eq 6 ] && grep -q "^PASS — 6 oar twin pair" "$TMPD/twins.txt" || { cat "$TMPD/twins.txt" | cut -c1-300; echo "FAIL — vehicle_rig drill: the oars of a hull along Y are not their twins along X turned (oar_twins.py rc=$twrc)"; exit 1; }
+# the check must be able to fail: fx_r_oars_roll is NOT fx_r_oars_yhull_roll's twin (another stroke), and a rig is not its own turn
+python "$ROOT/tools/vehiclerig-drill/oar_twins.py" "$WTMP" fx_r_oars_roll:fx_r_oars_yhull_roll > "$TMPD/twins_no1.txt"; no1=$?
+python "$ROOT/tools/vehiclerig-drill/oar_twins.py" "$WTMP" fx_r_oars:fx_r_oars_alone > "$TMPD/twins_no2.txt"; no2=$?
+[ "$no1" -eq 1 ] && grep -q "is not its twin turned" "$TMPD/twins_no1.txt" && [ "$no2" -eq 1 ] && grep -q "^FAIL " "$TMPD/twins_no2.txt" || { cat "$TMPD/twins_no1.txt" "$TMPD/twins_no2.txt" | cut -c1-300; echo "FAIL — vehicle_rig drill: oar_twins.py passed a pair that is not a twin pair (rc $no1, $no2)"; exit 1; }
 # THE FAST PATH IS COMPARED, NOT LEFT (2026-11-16): the source-skeleton fast path is modelled (BlenderVehicleRig.Fast.cs), so its
 # four export fixtures must come out equal - every VEHICLE line and the file's bytes - and its three refusals the script's exit.
 for key in fx_fast_wall_126 fx_fast_wall_127 fx_fast_two_x fx_fast_missing_placement; do

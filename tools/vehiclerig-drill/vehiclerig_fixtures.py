@@ -220,6 +220,9 @@ Stage 3 (step (d), part d5: the oars):
                      the same rake, pivot distances and count as fx_r_oars; a missing oar name
   fx_r_oars_yhull_roll  fx_r_oars_roll turned (listed twice too): the roll's outboard axis and bank sign, the pivot and the length
                      on the X beam; the stroke keyed with a sweep, dip, lift and rake
+  fx_r_oars_roll_keyed  fx_r_oars_yhull_roll's twin along X: the same banks unturned, the same dials, no node offset (oar_twins.py)
+  fx_r_oars_roll_wave   that model with the wave on, the dial on Auto: the oars read the hull along X (4.00 long without its
+                     oars), the rock measures every part and says Y longer - one dial, two rules, both lines required
   fx_r_oars_yhull_odd   fx_r_oars_odd turned: vertical oars (the pivot snapped to a vertex by its X distance), the other bank rings
   fx_r_oars_forced_y the turned banks beside a hull whose box is longer along X: the 'Hull length axis' dial (Y) decides; one oar
                      exactly across the hull (no component along it): its pivot on its axis, not snapped
@@ -1718,7 +1721,9 @@ def main(out):
     # ---- the oars of a hull along Y (2026-12-23, the Galliot): the beam axis follows the hull's length axis - the 'Hull length
     # axis' dial, else the longer horizontal extent of the parts that are not oars. Each fx_r_oars_y* is its twin above turned a
     # quarter turn (quarter_turn: the same bits, so the turned rig must be the twin's rig turned - the same rake, the same pivot
-    # distances, the same count); the hull's box is the twin's turned too: 1.6 along X, 4.0 along Y.
+    # distances, the same count); the hull's box is the twin's turned too: 1.6 along X, 4.0 along Y. The drill MEASURES that claim
+    # on the exported files (oar_twins.py: every Oar_ bone's place, its axis at rest and at every key, against the twin's turned).
+    # fx_r_oars also marks OarsB a wheel and the turned fixtures do not: the oar bones are what is compared.
     def hull_y(r, ma): r.node("Hull", mesh=r.mesh("Hull", at=(-0.8, 0.0, -1.1), size=1.6, material=ma), scale=[1.0, 1.0, 2.5])
     def hull_x(r, ma): r.node("Hull", mesh=r.mesh("Hull", at=(-0.5, 0.0, -0.8), size=1.6, material=ma), scale=[2.5, 1.0, 1.0])
     def oars_y_model(key, hull, turn, across=()):
@@ -1736,6 +1741,19 @@ def main(out):
     r.node("Bank", mesh=oar_bank(r, "Bank", ma, [(0.0, 1, 0.2, 0.3, False), (1.1, 1, 0.25, 0.3, False), (0.05, -1, 0.2, 0.3, False), (1.15, -1, 0.25, 0.3, False)], turn=True))
     recipe(out, "fx_r_oars_yhull_roll", r.write(models, "fx_r_oars_yhull_roll"), [("Hull", 0, {}), ("Bank", 13, {}), ("Bank", 13, {})],
            oarBladeRollDeg=25.0, oarPivotPct=60.0, oarLengthPct=150.0, oarFrames=24, oarSweepDeg=48, oarDipDeg=12, oarLiftDeg=15, oarRakeDeg=-20)
+    # fx_r_oars_roll_keyed: fx_r_oars_yhull_roll's twin along X - the same banks unturned, the same dials. fx_r_oars_roll is NOT
+    # that twin (its node is 1e-7 off and its stroke is the default one), so the pair oar_twins.py holds is this one
+    r = Rig(); ma = r.material("Wood", (0.5, 0.35, 0.2)); hull_x(r, ma)
+    r.node("Bank", mesh=oar_bank(r, "Bank", ma, [(0.0, 1, 0.2, 0.3, False), (1.1, 1, 0.25, 0.3, False), (0.05, -1, 0.2, 0.3, False), (1.15, -1, 0.25, 0.3, False)]))
+    recipe(out, "fx_r_oars_roll_keyed", r.write(models, "fx_r_oars_roll_keyed"), [("Hull", 0, {}), ("Bank", 13, {}), ("Bank", 13, {})],
+           oarBladeRollDeg=25.0, oarPivotPct=60.0, oarLengthPct=150.0, oarFrames=24, oarSweepDeg=48, oarDipDeg=12, oarLiftDeg=15, oarRakeDeg=-20)
+    # fx_r_oars_roll_wave: the same model with the wave on and the dial on Auto - ONE dial read by two rules. The oars measure the
+    # hull without its oars (4.00 along X: banks split along Y, no "hull: runs along Y" line); the rock measures every part, and
+    # with the oars the model is 6.51 across (its line says "auto (Y longer"). The drill requires both lines of this job
+    r = Rig(); ma = r.material("Wood", (0.5, 0.35, 0.2)); hull_x(r, ma)
+    r.node("Bank", mesh=oar_bank(r, "Bank", ma, [(0.0, 1, 0.2, 0.3, False), (1.1, 1, 0.25, 0.3, False), (0.05, -1, 0.2, 0.3, False), (1.15, -1, 0.25, 0.3, False)]))
+    recipe(out, "fx_r_oars_roll_wave", r.write(models, "fx_r_oars_roll_wave"), [("Hull", 0, {}), ("Bank", 13, {})],
+           oarBladeRollDeg=25.0, oarPivotPct=60.0, oarLengthPct=150.0, frames=15, oarFrames=24, waveEnabled=True, rockDegrees=3, rockFrames=60)
     # fx_r_oars_yhull_odd: fx_r_oars_odd turned (vertical oars: no beam component, the pivot snapped to a vertex by its X distance)
     r = Rig(); ma = r.material("Wood", (0.5, 0.35, 0.2)); hull_y(r, ma)
     r.node("Poles", mesh=oar_bank(r, "Poles", ma, [(0.0, 1, 0.0, 0.0, True), (1.2, 1, 0.0, 0.0, True)], turn=True))

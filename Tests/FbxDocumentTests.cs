@@ -117,6 +117,53 @@ public class FbxDocumentTests
         Assert.Empty(empty.Nodes);
     }
 
+    // ---- the text form: told as Blender's importer tells it (the start reads as UTF-8 text), not by a leading ';' ----
+    [Fact]
+    public void The_text_form_is_refused_by_its_own_name_whatever_its_first_byte()
+    {
+        string body = "FBXHeaderExtension:  {\n\tFBXHeaderVersion: 1003\n\tFBXVersion: 7400\n}\n";
+        var shapes = new[]
+        {
+            Encoding.ASCII.GetBytes("; FBX 7.4.0 project file\n" + body),                                        // the comment header
+            new byte[] { 0xEF, 0xBB, 0xBF }.Concat(Encoding.ASCII.GetBytes("; FBX 7.4.0 project file\n" + body)).ToArray(),   // a byte order mark
+            Encoding.ASCII.GetBytes("\r\n\r\n; FBX 7.4.0 project file\r\n" + body),                              // blank first lines
+            Encoding.ASCII.GetBytes(body),                                                                      // no comment header
+            Encoding.UTF8.GetBytes("; Cr\u00e9ateur: \u6a21\u578b \U0001F6F6\n" + body),                            // two-, three- and four-byte characters
+        };
+        foreach (var bytes in shapes)
+        {
+            Assert.True(FbxDocument.IsTextForm(bytes));
+            Assert.Equal(FbxDocument.AsciiRefusal, Assert.Throws<InvalidDataException>(() => FbxDocument.Read(bytes)).Message);
+        }
+    }
+
+    [Fact]
+    public void What_is_not_text_is_not_called_the_text_form()
+    {
+        Assert.False(FbxDocument.IsTextForm(null));
+        Assert.False(FbxDocument.IsTextForm(new byte[0]));
+        Assert.False(FbxDocument.IsTextForm(new byte[40]));                                   // zero bytes: UTF-8 to Python, no text here
+        Assert.False(FbxDocument.IsTextForm(File_(7400)));                                    // the binary form
+        Assert.False(FbxDocument.IsTextForm(Encoding.ASCII.GetBytes("; FBX\n\x01")));         // a control character
+        foreach (var bad in new[] { new byte[] { 0x80 }, new byte[] { 0xC0, 0xAF }, new byte[] { 0xE0, 0x80, 0xAF }, new byte[] { 0xED, 0xA0, 0x80 },
+                                    new byte[] { 0xF4, 0x90, 0x80, 0x80 }, new byte[] { 0xF5, 0x80, 0x80, 0x80 }, new byte[] { 0xFF }, new byte[] { 0xC3, 0x28 } })
+        {
+            var bytes = Encoding.ASCII.GetBytes("; FBX\n").Concat(bad).Concat(Encoding.ASCII.GetBytes("\n")).ToArray();   // a lone continuation, overlong forms, a surrogate, past U+10FFFF, a broken pair
+            Assert.False(FbxDocument.IsTextForm(bytes));
+            Assert.Contains("Kaydara magic", Assert.Throws<InvalidDataException>(() => FbxDocument.Read(bytes)).Message);
+        }
+        var cut = Encoding.ASCII.GetBytes("; FBX\n").Concat(new byte[] { 0xE6, 0xA8 }).ToArray();    // the FILE ends inside a character
+        Assert.False(FbxDocument.IsTextForm(cut));
+        // only the first 8,192 bytes are read: a character the window cuts is text so far, and what follows is not looked at
+        var window = Enumerable.Repeat((byte)'a', 8191).Concat(new byte[] { 0xE6, 0xA8, 0xA1, 0xFF, 0x00 }).ToArray();
+        Assert.True(FbxDocument.IsTextForm(window));
+        var inside = Enumerable.Repeat((byte)'a', 8190).Concat(new byte[] { 0xFF, 0x41 }).ToArray();   // ... and a bad byte INSIDE it is seen
+        Assert.False(FbxDocument.IsTextForm(inside));
+        // a big-endian binary file keeps its own name
+        var big = File_(7400); big[22] = 1;
+        Assert.Contains("big-endian", Assert.Throws<InvalidDataException>(() => FbxDocument.Read(big)).Message);
+    }
+
     // ---- the refusals, by name -----------------------------------------------------------------------------------
     [Fact]
     public void What_is_not_understood_is_refused_by_name()
@@ -124,6 +171,7 @@ public class FbxDocumentTests
         var ascii = Encoding.ASCII.GetBytes("; FBX 7.4.0 project file\nFBXHeaderExtension: {\n}\n");
         Assert.Contains("ASCII FBX", Assert.Throws<InvalidDataException>(() => FbxDocument.Read(ascii)).Message);
         Assert.Contains("Kaydara magic", Assert.Throws<InvalidDataException>(() => FbxDocument.Read(new byte[40])).Message);
+        Assert.Contains("Kaydara magic", Assert.Throws<InvalidDataException>(() => FbxDocument.Read(new byte[0])).Message);
         var unknownType = File_(7400, N("X", new byte[] { (byte)'Q', 1, 2, 3, 4 }, 1));
         Assert.Contains("property type 'Q'", Assert.Throws<InvalidDataException>(() => FbxDocument.Read(unknownType)).Message);
         var badEncoding = File_(7400, N("X", new byte[] { (byte)'i' }.Concat(BitConverter.GetBytes(1u)).Concat(BitConverter.GetBytes(7u)).Concat(BitConverter.GetBytes(4u)).Concat(new byte[4]).ToArray(), 1));

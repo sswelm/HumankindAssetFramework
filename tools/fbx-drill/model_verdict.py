@@ -8,13 +8,13 @@ def verdict(transcript, returncode, files, source_count):
     if not files or not 0 <= source_count <= len(files):
         return 1, 'invalid or empty expected population'
     lines = transcript.splitlines()
-    rows = [re.fullmatch(r'(PASS|SKIP|DIFF|ERROR) (.*?) : .+', line) for line in lines[:-1]]
+    rows = [re.fullmatch(r'(PASS|SKIP|DIFF|ERROR) (.*?) : (.+)', line) for line in lines[:-1]]
     summary = re.fullmatch(r'RESULT compared=(\d+) skipped=(\d+) failed=(\d+)', lines[-1]) if lines else None
     if summary is None or len(rows) != len(files) or any(row is None for row in rows):
         return 1, 'missing, extra or malformed comparison rows/RESULT'
     counts = [0, 0, 0]
     for i, (row, expected) in enumerate(zip(rows, files)):
-        kind, path = row.groups()
+        kind, path, reason = row.groups()
         if path != expected:
             return 1, 'comparison path/order differs from expected input: ' + expected
         counts[0 if kind == 'PASS' else 1 if kind == 'SKIP' else 2] += 1
@@ -23,6 +23,9 @@ def verdict(transcript, returncode, files, source_count):
             wanted = 'SKIP' if expected.endswith('_fallback.fbx') else 'PASS'
             if kind != wanted:
                 return 1, ('required fixture did not compare: ' if wanted == 'PASS' else 'fallback fixture was not a named fallback: ') + expected
+            # a text-form fixture is left for ONE reason: any other SKIP (a reader that began to parse it) is not this fallback
+            if expected.rsplit('/', 1)[-1].startswith('text_form') and 'ASCII FBX' not in reason:
+                return 1, 'text-form fixture was not refused as the text form: ' + expected
     if counts != [int(n) for n in summary.groups()]:
         return 1, 'RESULT counts disagree with comparison rows'
     expected_rc = 1 if counts[2] else 3 if not counts[0] else 0

@@ -1142,8 +1142,10 @@ public static partial class BlenderVehicleRig
     }
 
     /// <summary>_oar_pc1: the points' float32 mean, the 3x3 scatter of (p - mean) summed in Python floats, then 40 rounds of the power
-    /// iteration from (1, 0.3, 0.1): each row's sum over k of cov * v (sum(): PySum, compensated) into a float32 Vector, a stop at a zero
-    /// length, normalize(). Points of no scatter stop at once and return (1, 0.3, 0.1) unnormalized.</summary>
+    /// iteration from the start vector ((1, 0.3, 0.1) on a hull along X; on one along Y the same vector turned with the hull,
+    /// (-0.3, 1, 0.1)): each row's sum over k of cov * v (sum(): PySum, compensated) into a float32 Vector, a stop at a zero
+    /// length, normalize(). Points of no scatter stop at once and return the start vector unnormalized; points
+    /// whose scatter is the same along every axis (a lone oarlock ring) keep its direction.</summary>
     static float[] OarPc1(List<float[]> pts, int ob)
     {
         var m = SumOver(pts, pts.Count);

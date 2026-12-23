@@ -30,6 +30,16 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   - **Unchanged:** a hull along X (the Khelandion, the Triconter, every earlier oar fixture) takes the same lines as
     before, bit for bit; a model that is nothing but oars has no hull to measure and is read along X as before. The
     wave rock's own Auto still measures every part, oars included.
+  - **One condition on "unchanged": the dial is ONE field.** X or Y chosen for the wave rock is kept while the wave is
+    off, and it now decides the oars' banks as well - a forced value that is not the hull's real axis cuts the banks
+    bow from stern (the Galliot's defect, the other way round). None of the 69 saved recipes forces it (measured
+    2026-12-23), and the dial now shows in the Oars section. On Auto the two readers differ, and the texts say so: the
+    oars measure the hull without its oars, the rock every part (`fx_r_oars_roll_wave` holds both lines of one job).
+  - **The rule is in the gate, not only the port's agreement with the script.** Equal rows cannot see a defect both
+    sides share - that is how this one lived. `tools/vehiclerig-drill/oar_twins.py` reads the exported files: each
+    Oar_ joint of a hull along Y must be its twin's along X turned a quarter turn - six pairs, 56 joints, 1,400 keyed
+    axes, worst distance 0.00000086 - and the same pair unturned must be far off. Three defects planted in the port
+    (the start vector not turned, the bank sign, the vertical oar's fallback) each fail it.
   - **Not covered - still read the hull along X:** the sail strike's flip axis (Furl), the flag held below the keel
     and Fix inside-out faces (`vehicle_rig.py`: `_flipax`, `_gflip`, the inside-out radial). A ship along Y that uses
     those is still better turned with Orientation first.
@@ -41,6 +51,11 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     many fell out; the FBX model drill counted a text-form FBX on the model drive (`Nina_mesh.fbx`) as a failed
     comparison - the reader refuses it by name and so does Blender's importer ("ASCII FBX files are not supported"),
     which is now a named SKIP, with a fixture (`text_form_fallback.fbx`); a text-form file Blender DID import is a DIFF.
+    After the review of the PR: the reader tells the text form as Blender's importer does (the file's start reads as
+    UTF-8 text - `FbxDocument.IsTextForm`), where a leading `;` was the whole test, so a byte order mark, a blank first
+    line or a missing comment header is the same named refusal (`text_form_bom_fallback.fbx`); the drill's verdict
+    counts these apart ("read by NEITHER side") instead of under "left to Blender"; and the GLB writer drill carries
+    the number of files over 200 MB in its verdict line and FAILS when no registry file at all was written.
 
 - **Vehicle Lab: a single-mesh source gives the same file on every Generate (2026-12-21, review 8).** Blender's
   Separate by loose parts re-encoded the custom normals and read memory it never set where a corner fan's normals sum to
