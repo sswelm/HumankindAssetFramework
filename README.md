@@ -142,7 +142,7 @@ history and shipped examples.
 - **Full-size pictures** (static bakes) — a model's large pictures as textures of their own instead of shrunk into
   the atlas, each drawn on its own layer in the game.
 - **Pack mesh for the game** (opt-in, per model) — copied vertices merged and triangles ordered so the game pairs more
-  of them into quads: a few percent fewer indices in the game's shared unit buffer, the same triangles drawn.
+  of them into quads: about 2 % fewer indices in the game's shared unit buffer, with triangles only moved.
 - **Disable in game** — a per-model switch that keeps a model out of the game (and out of the buffer) without a re-bake.
 - **Runtime retexture / recolour without a bake** — a hot-loaded PNG or a live desaturate + RGB adjust, per unit, free on
   the vertex budget. Works on baked custom models too.

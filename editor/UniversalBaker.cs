@@ -79,6 +79,7 @@ public struct BakeResult
 {
     public bool ok; public string error; public string skeletonGuid, atlasGuid, clipGuid; public Vector3 bbox;
     public string[] pageAtlasGuids;         // "Full-size pictures": the textures of slots 1.. ({name}_Atlas_P{slot}.asset), in slot order; null/empty = the model has one atlas
+    public int packedPieces;                // "Pack mesh for the game": the pieces the pack examined, each then checked against the SDK's count (0: the box was off, or nothing was packed)
     public string tintMaskGuid;             // the flag mask (<name>_TintMask.asset), or null/empty: no flag or banner is tinted
     public string rigRoute, rigRouteNote;   // ANIMATED only (step (h)): "blender", "csharp", or "csharp-fallback" with the port's reason in the note
     public bool commitFailed;   // the bake itself succeeded, but the caller's commit (the registry write) did not — the outputs were rolled back...
@@ -1146,7 +1147,7 @@ public static class UniversalBaker
         }
 
         if (cfg.packMesh && packedQuads == null)
-            Debug.Log($"[Factory] {name}: 'Pack mesh for the game' did nothing - on an animated bake it packs the fragments of a Multi-fragment split, and this bake is one mesh, the importer's own.");
+            Debug.LogWarning($"[Factory] {name}: 'Pack mesh for the game' did NOTHING on this animated bake. It packs the fragments of a Multi-fragment split, and this bake made none: the split is off, was skipped (see above), or the model fits one fragment - that mesh is the importer's own and is left alone.");
 
         // Double-sided for ANIMATED models is applied AT THE SOURCE — the Vehicle Lab's "Double-sided" option makes
         // vehicle_rig.py export a genuinely two-sided Spin GLB (reversed, inset faces). So there is NO runtime mesh
@@ -1181,7 +1182,8 @@ public static class UniversalBaker
         AssetDatabase.SaveAssets(); AssetDatabase.Refresh();
         TestPoll();
 
-        int animChunksOver = ReportBakedQuads(skelType, skel, name, packedQuads);
+        int animChunksOver = ReportBakedQuads(skelType, skel, name);
+        if (packedQuads != null) { string packProblem = CheckPackedQuads(skel, name, packedQuads); if (packProblem != null) return Fail(packProblem); }
         // THE SPLIT MADE A PROMISE (the static path's review-P1 rule, now here too): every chunk was measured to
         // fit. If the SDK paired fewer triangles than the estimate and one still measures over, shipping it would
         // silently clip in-game — fail instead and say what to do. An unsplit bake keeps the classic warn-only
@@ -1355,7 +1357,7 @@ public static class UniversalBaker
         Lap("6) preview + prop-fit prefabs");
         Debug.Log($"[Factory] {name} ANIMATED DONE. skeleton={skelGuid} clip={clipGuid} atlas={atlasGuid}" +
                   (cfg.animStateDriven ? $" [state-driven: move={clipMoveGuid}{(wantAfter ? " after=" + clipAfterGuid : "")}{(wantAttack ? " attack=" + clipAttackGuid : "")}{(wantCombat ? " combat=" + clipCombatGuid : "")}{(wantPreMove ? " premove=" + clipPreMoveGuid : "")}{(wantIdle ? " idle=" + clipIdleGuid : "")}{(wantIdleAlt ? " idlealt=" + clipIdleAltGuid : "")}{(wantIdleAlt2 ? " idlealt2=" + clipIdleAlt2Guid : "")}]" : ""));
-        return new BakeResult { ok = true, skeletonGuid = skelGuid, atlasGuid = atlasGuid, clipGuid = clipGuid, bbox = Vector3.zero,
+        return new BakeResult { ok = true, skeletonGuid = skelGuid, atlasGuid = atlasGuid, clipGuid = clipGuid, bbox = Vector3.zero, packedPieces = packedQuads?.Count ?? 0,
                                 tintMaskGuid = tintMaskGuid,
                                 rigRoute = glbRoute ? "csharp" : rigFallbackWhy != null ? "csharp-fallback" : "blender", rigRouteNote = rigFallbackWhy ?? "",
                                 clipMoveGuid = clipMoveGuid, clipAfterGuid = clipAfterGuid, clipAttackGuid = clipAttackGuid, clipCombatGuid = clipCombatGuid, clipPreMoveGuid = clipPreMoveGuid, clipIdleGuid = clipIdleGuid, clipIdleAltGuid = clipIdleAltGuid, clipIdleAlt2Guid = clipIdleAlt2Guid };
@@ -3151,7 +3153,8 @@ public static class UniversalBaker
         AssetDatabase.SaveAssets(); AssetDatabase.Refresh();
         TestPoll();
         Lap("skeleton (SDK SetPrefab/Reimport)");
-        int chunksOverCeiling = ReportBakedQuads(skelType, skel, name, packedQuads);
+        int chunksOverCeiling = ReportBakedQuads(skelType, skel, name);
+        if (packedQuads != null) { string packProblem = CheckPackedQuads(skel, name, packedQuads); if (packProblem != null) return Fail(packProblem); }
         // MULTI-MESH VERIFICATION (review P1): the split PROMISED every chunk fits; if the SDK paired fewer
         // triangles than estimated and a chunk still measures over, shipping it would silently clip in-game —
         // fail instead (E5 restores the previous bake) and say what to do. Single-mesh bakes keep the classic
@@ -3174,7 +3177,7 @@ public static class UniversalBaker
         Debug.Log($"[Factory] {name} DONE. skeleton={skelGuid} atlas={atlasGuid}" + (tintMask != null ? $" flagMask={tintMaskGuid}" : "") +
                   (pageGuids != null ? $" pictures={string.Join(" ", pageGuids)}" : ""));
         extraction = (selectionPath, useMarked);
-        return new BakeResult { ok = true, skeletonGuid = skelGuid, atlasGuid = atlasGuid, pageAtlasGuids = pageGuids, tintMaskGuid = tintMaskGuid, bbox = dims };
+        return new BakeResult { ok = true, packedPieces = packedQuads?.Count ?? 0, skeletonGuid = skelGuid, atlasGuid = atlasGuid, pageAtlasGuids = pageGuids, tintMaskGuid = tintMaskGuid, bbox = dims };
     }
 
     // QUAD REPORT (2026-09-06, "how to see the quads after bake?"): the engine draws AT MOST 16,320 quads per baked
@@ -3301,17 +3304,44 @@ public static class UniversalBaker
         return counts;
     }
 
+    // THE PACK'S PROMISE, CHECKED (review of PR #403). PackForGame decided what to keep with a PORT of the SDK's pairing
+    // pass: "no more quads, the same triangles drawn" holds only if the SDK then does what the port said. So after the
+    // skeleton bake every piece the pack examined - changed or left as it was - must be in the skeleton with exactly the
+    // predicted quad count. Anything else fails the bake (the previous outputs are restored): a count that differs
+    // means the port does not model the SDK for this mesh, and then nothing says the triangles are drawn as modelled.
+    // Returns null when every piece agrees, else the refusal.
+    static string CheckPackedQuads(UnityEngine.Object skel, string name, Dictionary<string, int> predicted)
+    {
+        var counts = BakedQuadCounts(skel);
+        var wrong = new List<string>();
+        foreach (var kv in predicted)
+        {
+            if (!counts.TryGetValue(kv.Key, out int sdk)) wrong.Add($"'{kv.Key}' is not in the baked skeleton (its count could not be read)");
+            else if (sdk != kv.Value) wrong.Add($"'{kv.Key}': the SDK counts {sdk:N0} quads, {kv.Value:N0} were predicted");
+        }
+        if (wrong.Count == 0)
+        {
+            Debug.Log($"[Factory] {name} PACKED: the SDK counts every one of the {predicted.Count} packed piece(s) as predicted.");
+            return null;
+        }
+        return $"{name}: 'Pack mesh for the game' could not be verified - {string.Join("; ", wrong)}. The prediction is what says a packed piece draws the same triangles, " +
+               "so the bake is refused and the previous bake restored. Untick 'Pack mesh for the game' and re-bake, and please report this with the model.";
+    }
+
     // PACK MESH FOR THE GAME (2026-12-24; the Factory's checkbox, cfg.packMesh). The game's shared unit index buffer
     // stops at 16,777,216 indices and stores four per QUAD; QuadPairing.Pack merges the vertices that are exact copies
     // and orders the triangles so the SDK's pass pairs more of them - the same triangles, fewer quads. This is the
     // Unity half: the attributes of a piece flattened to floats for the pure kernel, and the piece rebuilt from its
     // answer. The pieces are the first `count` of `chunks`; a piece whose vertices changed is REPLACED in the list
     // (a new Mesh of the same name, built as SplitForQuadCeiling builds one), so call it before anything holds them.
-    // Returns, per piece that changed, the quads the SDK is expected to count (ReportBakedQuads checks it).
-    static Dictionary<string, int> PackForGame(List<Mesh> chunks, int count, string name)
+    // Returns, per piece it examined, the quads the SDK is expected to count (CheckPackedQuads holds the bake to it).
+    // A piece is left alone when it is an imported asset (not this bake's to rebuild), has more than one sub-mesh, or
+    // would still be over the draw ceiling: there the SDK clips the tail of the stored order, and a new order would
+    // clip scattered unpaired triangles instead of "the parts baked last" that the warning names.
+    internal static Dictionary<string, int> PackForGame(List<Mesh> chunks, int count, string name)
     {
         var predicted = new Dictionary<string, int>();
-        long quads0 = 0, quads1 = 0, verts0 = 0, verts1 = 0;
+        long quads0 = 0, quads1 = 0, verts0 = 0, verts1 = 0, indices0 = 0, indices1 = 0;
         var lines = new List<string>();
         var sw = System.Diagnostics.Stopwatch.StartNew();
         for (int ci = 0; ci < count && ci < chunks.Count; ci++)
@@ -3319,6 +3349,7 @@ public static class UniversalBaker
             var m = chunks[ci];
             if (m == null) continue;
             string tag = m.name.StartsWith(name) ? m.name.Substring(name.Length) : m.name;
+            if (AssetDatabase.Contains(m)) { lines.Add($"{tag}: left alone (an asset, not a mesh of this bake)"); continue; }
             if (m.subMeshCount != 1) { lines.Add($"{tag}: left alone ({m.subMeshCount} sub-meshes)"); continue; }
             int[] tris = m.triangles;
             var v = m.vertices; var n = m.normals; var u = m.uv; var t4 = m.tangents; var bw = m.boneWeights; var bp = m.bindposes;
@@ -3326,7 +3357,11 @@ public static class UniversalBaker
                  hasT = t4 != null && t4.Length == v.Length, hasB = bw != null && bw.Length == v.Length;
             // the copies are merged only when EVERY attribute the mesh carries is compared: a mesh with a channel this
             // function does not copy (colours, a second UV set, blend shapes) keeps its vertices and only its order changes
-            bool plain = m.blendShapeCount == 0 && !m.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.Color);
+            // (also a UV of more than two components, or more than four bone influences: `uv` and `boneWeights` read less)
+            bool plain = m.blendShapeCount == 0 && !m.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.Color)
+                && m.GetVertexAttributeDimension(UnityEngine.Rendering.VertexAttribute.TexCoord0) <= 2
+                && m.GetVertexAttributeDimension(UnityEngine.Rendering.VertexAttribute.BlendWeight) <= 4
+                && m.GetVertexAttributeDimension(UnityEngine.Rendering.VertexAttribute.BlendIndices) <= 4;
             for (var a = UnityEngine.Rendering.VertexAttribute.TexCoord1; plain && a <= UnityEngine.Rendering.VertexAttribute.TexCoord7; a++)
                 if (m.HasVertexAttribute(a)) plain = false;
             float[] records = null; int stride = 3 + (hasN ? 3 : 0) + (hasU ? 2 : 0) + (hasT ? 4 : 0) + (hasB ? 8 : 0);
@@ -3347,15 +3382,21 @@ public static class UniversalBaker
                 }
             }
             var p = QuadPairing.Pack(v.Length, tris, records, stride);
-            quads0 += p.QuadsBefore; quads1 += p.QuadsAfter; verts0 += p.VerticesBefore; verts1 += p.VerticesAfter;
-            string line = p.Changed
+            bool stillOver = p.Changed && p.QuadsAfter > EngineQuadCeiling;
+            bool changed = p.Changed && !stillOver;
+            quads0 += p.QuadsBefore; quads1 += changed ? p.QuadsAfter : p.QuadsBefore;
+            verts0 += p.VerticesBefore; verts1 += changed ? p.VerticesAfter : p.VerticesBefore;
+            indices0 += IndexCost(p.QuadsBefore); indices1 += IndexCost(changed ? p.QuadsAfter : p.QuadsBefore);
+            string line = changed
                 ? $"{tag}: {p.QuadsBefore:N0} -> {p.QuadsAfter:N0} quads" + (p.Kept != null ? $", {p.VerticesBefore:N0} -> {p.VerticesAfter:N0} verts" : "")
                 : $"{tag}: left as it was ({p.QuadsBefore:N0} quads)";
+            if (stillOver) line += $" (packed it would still be over the {EngineQuadCeiling:N0}-quad draw ceiling, at {p.QuadsAfter:N0}, and a new order would change which part is clipped)";
             if (!plain) line += " (vertices not merged: the mesh carries a channel this step does not copy)";
             if (p.Note != null) line += " (" + p.Note + ")";
-            if (!p.Maximum) line += " (the search stopped at its time budget)";
+            if (!p.Maximum) line += " (the search stopped at its work budget)";
             lines.Add(line);
-            if (!p.Changed) continue;
+            predicted[m.name] = changed ? p.QuadsAfter : p.QuadsBefore;   // every examined piece is held to the SDK's count, changed or not
+            if (!changed) continue;
             if (p.Kept == null) m.SetTriangles(p.Triangles, 0, calculateBounds: false);
             else
             {
@@ -3383,13 +3424,15 @@ public static class UniversalBaker
                 chunks[ci] = m2;
                 UnityEngine.Object.DestroyImmediate(m);
             }
-            predicted[chunks[ci].name] = p.QuadsAfter;
         }
         double saved = quads0 > 0 ? 100.0 * (quads0 - quads1) / quads0 : 0.0;
         Debug.Log($"[Factory] {name}: packed for the game in {sw.Elapsed.TotalSeconds:0.0} s - {quads0:N0} -> {quads1:N0} quads ({saved:0.0} % fewer, " +
-                  $"{4 * (quads0 - quads1):N0} indices of the game's shared 16,777,216), {verts0:N0} -> {verts1:N0} vertices. {string.Join("; ", lines)}.");
+                  $"{indices0 - indices1:N0} indices of the game's shared 16,777,216), {verts0:N0} -> {verts1:N0} vertices. {string.Join("; ", lines)}.");
         return predicted;
     }
+    // what a mesh of `quads` quads takes of the game's index buffer: four indices a quad, and the game pads every mesh
+    // to a whole number of 64 quads (FxMeshContent.FillIndexBufferContentFromQuad) - so a piece's saving shows in steps of 256
+    static long IndexCost(int quads) => (quads + 63L) / 64 * 64 * 4;
     // GetField does NOT see a base class's private fields — skinnedMeshInfos lives on Skeleton's BASE type
     // (MeshCollection), so the flat lookup returned null and the first version of this report silently did
     // nothing through an entire evening of over-ceiling bakes. Walk the hierarchy, and fail LOUDLY.
@@ -3409,7 +3452,7 @@ public static class UniversalBaker
     // deleted before the fallible split/skeleton steps and never come back (PR #71 review P2).
     internal static string SplitPrefabPath(string name) => "Assets/Resources/" + name + "_Split.prefab";
 
-    static int ReportBakedQuads(Type skelType, UnityEngine.Object skel, string name, Dictionary<string, int> packedQuads = null)
+    static int ReportBakedQuads(Type skelType, UnityEngine.Object skel, string name)
     {
         try
         {
@@ -3432,12 +3475,6 @@ public static class UniversalBaker
                 int vc = (int)(FindFieldDeep(fmcT, "vertexCount")?.GetValue(fmc) ?? 0);
                 if (qc == 0) { Debug.LogWarning($"[Factory] {name}: quad report read 0 quads on '{mn}' (field missing or empty mesh) — NOT verified."); continue; }
                 meshCount++; totalQuads += qc;
-                // "Pack mesh for the game" predicted this count with a port of the SDK's pairing pass: say whether the SDK agrees
-                if (packedQuads != null && packedQuads.TryGetValue(mn, out int predicted))
-                {
-                    if (predicted == qc) Debug.Log($"[Factory] {name} PACKED '{mn}': the SDK counts {qc:N0} quads, as predicted.");
-                    else Debug.LogWarning($"[Factory] {name} PACKED '{mn}': the SDK counts {qc:N0} quads where {predicted:N0} were predicted. The mesh is what the SDK made of it; the saving reported above is off by the difference. Please report this with the model.");
-                }
                 if (qc > EngineQuadCeiling)
                 {
                     Debug.LogWarning($"[Factory] {name} BAKED MESH '{mn}': {qc:N0} quads / {vc:N0} verts — OVER the engine's {EngineQuadCeiling:N0}-quad draw ceiling by {qc - EngineQuadCeiling:N0}: that geometry will SILENTLY NOT RENDER in-game (the last-baked parts vanish first). Lower 'Reduce to ~tris' until this says 'fits'.");

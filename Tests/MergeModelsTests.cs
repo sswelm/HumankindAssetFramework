@@ -22,6 +22,21 @@ namespace HumankindAssetFramework.Tests
             Assert.Empty(r.Built); Assert.Empty(r.Notes);
         }
 
+        // 2026-12-24 (review of PR #403): Model Factory's "Disable in game" makes the switch a way to keep models out of
+        // the mesh buffer, and a disabled entry never reaches the F8 table - so the merge names every one of them.
+        [Fact]
+        public void Every_disabled_entry_is_named_whether_or_not_another_pack_owns_its_pawn()
+        {
+            var r = UniversalInject.MergeModels(new List<UniversalInject.Pack>
+            {
+                P("a", M("TankA", "Pawn_Tank"), M("Jeep", "Pawn_Jeep", disabled: true)),
+                P("b", M("TankB", "Pawn_Tank", disabled: true), M("Boat", "Pawn_Boat")),
+            });
+            Assert.Equal(new[] { "Jeep", "TankB" }, r.Disabled);
+            Assert.Equal(new[] { "TankA", "Boat" }, r.Built.Select(e => e.resourceName));
+            Assert.Empty(UniversalInject.MergeModels(new List<UniversalInject.Pack> { P("a", M("TankA", "Pawn_Tank")) }).Disabled);
+        }
+
         [Fact]
         public void Disabled_declared_override_leaves_the_owner_in_place_and_is_noted()
         {

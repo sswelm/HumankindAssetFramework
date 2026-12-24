@@ -272,11 +272,80 @@ public static class BakeFeatureTest
                     psum += x.triangles.Length / 3; pverts += x.vertexCount;
                     if (packedQuads.TryGetValue(x.name, out int sdk) && sdk == QuadPairing.GameQuads(x.vertexCount, x.triangles)) ported++;
                 }
-                Check(res, ref pass, ref fail, "packed bake keeps every triangle and the SDK counts no more quads",
-                    rp.ok && pchunks.Count == fchunks.Count && psum == 19838 && plainQuads.Count == fchunks.Count && packedQuads.Count == pchunks.Count && after > 0 && after <= before && pverts <= fverts,
-                    $"pieces={pchunks.Count}/{fchunks.Count}, tris={psum:N0}/19,838, SDK quads {before:N0} -> {after:N0}, verts {fverts:N0} -> {pverts:N0}" + (rp.ok ? "" : " (" + rp.error + ")"));
+                // rp.packedPieces: the pack examined every piece, and the bake held each to the SDK's count (it fails otherwise) -
+                // without it this row passed with the pack step removed (review of PR #403)
+                Check(res, ref pass, ref fail, "packed bake keeps every triangle, the SDK counts no more quads, and every piece was examined",
+                    rp.ok && rp.packedPieces == pchunks.Count && pchunks.Count == fchunks.Count && psum == 19838 && plainQuads.Count == fchunks.Count && packedQuads.Count == pchunks.Count && after > 0 && after <= before && pverts <= fverts,
+                    $"pieces={pchunks.Count}/{fchunks.Count} (examined {rp.packedPieces}), tris={psum:N0}/19,838, SDK quads {before:N0} -> {after:N0}, verts {fverts:N0} -> {pverts:N0}" + (rp.ok ? "" : " (" + rp.error + ")"));
                 Check(res, ref pass, ref fail, "the SDK's quad count of every packed piece is the port's (QuadPairing.GameQuads)",
                     pchunks.Count > 0 && ported == pchunks.Count, $"{ported} of {pchunks.Count} piece(s) agree");
+            }
+
+            // ---- PACK MESH FOR THE GAME, the Unity half on meshes whose gain is CERTAIN (review of PR #403: the grid
+            //      above gains only if Unity's recalculated normals and tangents happen to be bit-equal). Three meshes
+            //      built here, every attribute set by hand:
+            //        A - four flat cells, every triangle on three vertices of its own: all copies -> 24 vertices become
+            //            10 and 8 lone triangles become 4 quads (the REBUILD branch: a new Mesh replaces the old one);
+            //        B - a welded strip stored B, C, A, D: 3 quads become 2 (the ORDER branch: the same Mesh object);
+            //        C - mesh A with vertex colours: a channel the rebuild does not copy, so nothing is merged. ----
+            {
+                Mesh Cells(string n, bool colours)
+                {
+                    var pv = new List<Vector3>(); var pt = new List<int>();
+                    for (int x = 0; x < 4; x++)
+                        foreach (var corner in new[] { new Vector3(x, 0, 0), new Vector3(x + 1, 0, 0), new Vector3(x, 1, 0), new Vector3(x, 1, 0), new Vector3(x + 1, 0, 0), new Vector3(x + 1, 1, 0) })
+                        { pt.Add(pv.Count); pv.Add(corner); }
+                    var mesh = new Mesh { name = n };
+                    mesh.SetVertices(pv);
+                    mesh.SetNormals(pv.Select(_ => Vector3.forward).ToList());
+                    mesh.SetTangents(pv.Select(_ => new Vector4(1, 0, 0, 1)).ToList());
+                    mesh.SetUVs(0, pv.Select(p => new Vector2(p.x * 0.25f, p.y)).ToList());
+                    mesh.boneWeights = pv.Select(_ => new BoneWeight { weight0 = 1f }).ToArray();
+                    mesh.bindposes = new[] { Matrix4x4.identity };
+                    if (colours) mesh.SetColors(pv.Select(_ => Color.white).ToList());
+                    mesh.SetTriangles(pt, 0);
+                    return mesh;
+                }
+                string Corners(Mesh mesh)   // the triangles by the positions of their corners, whatever their order
+                {
+                    var vs = mesh.vertices; var ts = mesh.triangles; var rows = new List<string>();
+                    for (int i = 0; i + 2 < ts.Length; i += 3)
+                    {
+                        var c = new[] { vs[ts[i]].ToString("F3"), vs[ts[i + 1]].ToString("F3"), vs[ts[i + 2]].ToString("F3") };
+                        int low = Array.IndexOf(c, c.OrderBy(q => q, StringComparer.Ordinal).First());
+                        rows.Add(c[low] + c[(low + 1) % 3] + c[(low + 2) % 3]);
+                    }
+                    rows.Sort(StringComparer.Ordinal);
+                    return string.Join("|", rows);
+                }
+                string pn = Prefix + "packmesh";
+                var a = Cells(pn + "_ModelMesh", false);
+                var b = new Mesh { name = pn + "_ModelMesh_B" };
+                b.SetVertices(new List<Vector3> { new Vector3(0, 0, 0), new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(1, 1, 0), new Vector3(0, 2, 0), new Vector3(1, 2, 0) });
+                b.SetTriangles(new[] { 2, 1, 3,  2, 3, 4,  0, 1, 2,  4, 3, 5 }, 0);
+                var cMesh = Cells(pn + "_ModelMesh_C", true);
+                string aCorners = Corners(a), bCorners = Corners(b);
+                var list = new List<Mesh> { a, b, cMesh };
+                var predicted = UniversalBaker.PackForGame(list, list.Count, pn);
+                var a2 = list[0];
+                bool rebuilt = !ReferenceEquals(a2, a) && a == null && a2.name == pn + "_ModelMesh" && a2.vertexCount == 10 && a2.triangles.Length == 24
+                    && QuadPairing.GameQuads(a2.vertexCount, a2.triangles) == 4 && Corners(a2) == aCorners
+                    && a2.bindposes.Length == 1 && a2.boneWeights.Length == 10 && a2.boneWeights.All(w => w.weight0 == 1f)
+                    && a2.normals.Length == 10 && a2.tangents.Length == 10 && a2.uv.Length == 10;
+                Check(res, ref pass, ref fail, "pack rebuilds a mesh of copied vertices: 24 -> 10 vertices, 8 -> 4 quads, every attribute and triangle kept",
+                    rebuilt, $"new object={!ReferenceEquals(a2, a)}, old destroyed={a == null}, name='{a2.name}', verts={a2.vertexCount}, quads={QuadPairing.GameQuads(a2.vertexCount, a2.triangles)}, " +
+                             $"triangles kept={Corners(a2) == aCorners}, bindposes={a2.bindposes.Length}, boneWeights={a2.boneWeights.Length}");
+                bool ordered = ReferenceEquals(list[1], b) && b != null && b.vertexCount == 6 && QuadPairing.GameQuads(6, b.triangles) == 2 && Corners(b) == bCorners;
+                Check(res, ref pass, ref fail, "pack re-orders a welded mesh in place: 3 -> 2 quads, the same Mesh, the same triangles",
+                    ordered, $"same object={ReferenceEquals(list[1], b)}, verts={(b != null ? b.vertexCount : -1)}, quads={(b != null ? QuadPairing.GameQuads(6, b.triangles) : -1)}");
+                bool kept = ReferenceEquals(list[2], cMesh) && cMesh != null && cMesh.vertexCount == 24 && QuadPairing.GameQuads(24, cMesh.triangles) == 8 && cMesh.colors.Length == 24;
+                Check(res, ref pass, ref fail, "pack merges nothing on a mesh with a channel it does not copy (vertex colours)",
+                    kept, $"same object={ReferenceEquals(list[2], cMesh)}, verts={(cMesh != null ? cMesh.vertexCount : -1)}");
+                bool said = predicted.Count == 3 && predicted.TryGetValue(pn + "_ModelMesh", out int qa) && qa == 4
+                    && predicted.TryGetValue(pn + "_ModelMesh_B", out int qb) && qb == 2 && predicted.TryGetValue(pn + "_ModelMesh_C", out int qc) && qc == 8;
+                Check(res, ref pass, ref fail, "pack predicts the SDK's count for every piece it examined, changed or not",
+                    said, string.Join(", ", predicted.Select(kv => kv.Key.Substring(pn.Length) + "=" + kv.Value)));
+                foreach (var made in list) if (made != null) UnityEngine.Object.DestroyImmediate(made);
             }
 
             // ---- materialMode Multi on a 2-material model: packs an atlas, bake succeeds (packing detail covered by real models) ----

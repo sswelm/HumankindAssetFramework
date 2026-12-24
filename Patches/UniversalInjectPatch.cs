@@ -325,6 +325,15 @@ namespace HumankindAssetFramework
                 var merged = MergeModels(packs);
                 var built = merged.Built; var conflicts = merged.Conflicts; var applied = merged.Applied;
                 resolution.AddRange(merged.Notes);
+                // SWITCHED OFF, AND SAID SO (2026-12-24, review of PR #403): a disabled entry never reaches `entries`, so
+                // the F8 Units table and the smoke test cannot show it. With "Disable in game" in Model Factory the
+                // switch is a way to keep models out of the mesh buffer, and the user must be able to see which are off.
+                if (merged.Disabled.Count > 0)
+                {
+                    string off = $"DISABLED in the registry, not loaded ({merged.Disabled.Count}): {string.Join(", ", merged.Disabled)}";
+                    resolution.Add(off);
+                    Plugin.Log.LogInfo("[Uni] " + off + " - the original unit shows (or the model of another pack that owns the pawn). Untick 'Disable in game' in Model Factory to bring one back.");
+                }
 
                 Plugin.Log.LogInfo($"[Uni] loaded {packs.Count} pack(s), {built.Count} model(s), {conflicts.Count} conflict(s), {applied.Count} override(s) [" + string.Join(", ", packs.Select(p => p.modId + "×" + p.models.Count)) + "]");
                 // PACK TUNING TABLES (unitScales / eraGrid / formationThresholds) — parsed from the RESOLVED packs in load
@@ -1733,6 +1742,7 @@ namespace HumankindAssetFramework
             public readonly List<string> Conflicts = new List<string>();   // undeclared clashes (first-loaded kept)
             public readonly List<string> Applied = new List<string>();     // declared overrides applied
             public readonly List<string> Notes = new List<string>();       // e.g. a disabled override that left the owner in place
+            public readonly List<string> Disabled = new List<string>();    // every entry the registry switches off, by resourceName: not loaded, and said so (log + haf_load_report.txt)
         }
 
         // MERGE with explicit conflict detection. A model's identity is its pawnDescription (the physical pawn slot
@@ -1760,6 +1770,7 @@ namespace HumankindAssetFramework
                         string where = hasOwner ? $" — '{held}' keeps the pawn" : " (original unit renders)";
                         Plugin.Diag($"[Uni] '{e.resourceName}' -> '{e.pawnDescription}': DISABLED in registry — skipping{where}.");
                         if (hasOwner) r.Notes.Add($"DISABLED: pawn={e.pawnDescription} '{pk.modId}' is disabled; '{held}' keeps the pawn");
+                        r.Disabled.Add(e.resourceName);
                         continue;
                     }
                     if (hasOwner)

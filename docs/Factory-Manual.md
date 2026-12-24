@@ -399,11 +399,13 @@ their settings and work together**:
 - **Pack mesh for the game** (off by default) — the game keeps every unit model in one shared buffer of 16,777,216
   indices that no setting can enlarge, and stores a mesh as quads: two triangles that share an edge make one, a
   triangle without a partner costs a whole quad. Ticked, the bake merges the vertices that are exact copies of
-  another and stores the triangles in the order that lets the game pair as many as it can. The same triangles are
-  drawn; nothing is simplified. Expect 2 to 4 % fewer indices on a ship, and fewer vertices where the model carried
-  copies. It adds a few seconds per mesh piece. The bake log says what each piece gained (`packed for the game`) and
-  whether the SDK counted what was predicted. Body pieces only; on an animated model only when it is split into
-  fragments. Re-bake to apply, untick and re-bake to go back. Details: [Vertex-Budget](Vertex-Budget.md).
+  another and stores the triangles in the order that lets the game pair as many as it can. Triangles are only moved;
+  nothing is simplified. Expect 2 to 4 % fewer indices on a ship, and fewer vertices where the model carried copies,
+  in well under a second per mesh piece. The bake log says what each piece gained (`packed for the game`); a piece is
+  left as it was when nothing is gained or a triangle would be drawn wrongly that is drawn right now, and the bake is refused if the
+  SDK counts a piece differently from the prediction. Body pieces only; on an animated model only the fragments of a
+  Multi-fragment split (otherwise the Console warns that the box did nothing). Re-bake to apply, untick and re-bake
+  to go back. Details and measurements: [Vertex-Budget](Vertex-Budget.md).
 - **Reduce to ~tris (0 = off)** — quadric-decimate a heavy model to about this many triangles to fit the
   engine's shared mesh buffer. The value is a **triangle ceiling, not a vertex count or quota**: a model already under it
   passes through untouched, and the imported vertex count may be higher because UV/material seams split vertices. The
@@ -421,10 +423,11 @@ their settings and work together**:
   **Pick** reads the object names straight from the model file (GLB/glTF; for FBX/OBJ/.blend, type them by hand — open in
   Blender to see names). Case-insensitive substring match; needs Blender (it runs a delete-and-export step). Proven on the
   RAH-66 Comanche (`Cylinder06,Cylinder07` removed its main-rotor blades).
-- **Disable in game** — ticked, the game ignores this model completely: the original unit shows, and the model's
-  meshes are not loaded, so they take no room in the game's shared unit buffer (F8, *GPU mesh buffer*). The baked
-  files stay in the mod. No re-bake: **Save settings**, then restart the game; untick and save to bring it back. The
-  same switch as the Animation Lab's *Disable override*.
+- **Disable in game** — ticked, the game ignores this model completely: the original unit shows (or the model of
+  another pack that owns the pawn), and the model's meshes are not loaded, so they take no room in the game's shared
+  unit buffer (F8, *GPU mesh buffer*). The baked files stay in the mod. No re-bake: **Save settings**, then restart
+  the game; untick and save to bring it back. The same switch as the Animation Lab's *Disable override*. The game's
+  log and `haf_load_report.txt` name the models that are off; the F8 Units table does not list them.
 - **Hide donor meshes** *(Pick)* — comma-separated name substrings of the **donor unit's extra parts** to hide (e.g. a
   leftover rotor). **Pick** reads the donor fragment names the plugin logged to `BepInEx\LogOutput.log` — so **launch the
   game once** with the model injected, then Pick. Runtime-only (takes effect on reload, no re-bake). *Can't* hide a
@@ -1243,6 +1246,9 @@ only the fields that window owns (Factory: model/transform/size/…; Lab: clip/b
 whichever window held a stale copy silently clobbered the other's values at bake time — it cost three bakes on the
 Combine soldier (a Factory bake dropped the Lab's Fix-100× → 100× giant; the Lab's stale copy then dropped rotation
 AND size). You can now edit in one window and bake from the other safely.
+One field is shown by both windows: `disabled` (the Factory's *Disable in game*, the Lab's *Disable override*). Each
+window writes it only when its own box was toggled since the form was loaded or saved (2026-12-24), so a save or bake
+from the other window keeps the registry's value.
 
 **How the game turns pawns (found via the fixed-compass soldier).** The engine orients a pawn's visual through the
 procedural **BoneRotation layer** (`PawnEntry.BoneRotation0-3`), not only `ObjectSpace.Rotation`. The plugin used to

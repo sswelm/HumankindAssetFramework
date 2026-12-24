@@ -22,23 +22,43 @@
 // as two consecutive triangles, then the triangles without a partner, then the degenerate ones. Triangles are only
 // moved, never changed: same corners, same winding, same count.
 //
-// THE GUARD. GameQuadList is the SDK's pass, ported line by line (on 14 baked meshes it gives the quadCount the SDK
-// stored, to the quad). Pack runs it on the mesh as it is and on the result, and keeps the result only when it makes
-// no more quads and draws the model's triangles at least as faithfully (the SDK redraws a partner with the winding of
-// the first triangle, so a pair that faces opposite ways shows one of them flipped; a degenerate triangle can swallow
-// a real one; two triangles that became the same after a merge draw as a front and a back). Anything else returns the
-// mesh untouched, with the reason.
+// THE GUARD. GameQuadList is the SDK's pass, ported line by line (on the 267 baked mesh assets of one project it gives
+// the quadCount the SDK stored, to the quad; three of them are Tests/sdk_quad_counts.txt). Pack runs it on the mesh as
+// it is and on every candidate, and keeps a candidate only when it makes no more quads and draws NO triangle wrongly
+// that the stored mesh draws as modelled - the set of wrongly drawn triangles, not their number: an order that mends
+// one triangle and breaks another is refused (review of PR #403). What "wrongly" covers: the SDK redraws a partner
+// with the winding of the first triangle, so a pair that faces opposite ways shows one of them flipped; a degenerate
+// triangle can swallow a real one; two triangles that became the same after a merge draw as a front and a back; a
+// quad whose fourth vertex is vertex 65,535 loses its second triangle. Anything else returns the mesh untouched, with
+// the reason. The baker then holds the SDK to the prediction (UniversalBaker.CheckPackedQuads).
 using System;
 using System.Collections.Generic;
 
 public static class QuadPairing
 {
     /// <summary>The SDK's "no fourth vertex" mark (FxComponentMeshContentManager.CutStripIndex). It is a plain vertex
-    /// index too: a quad whose fourth vertex IS vertex 65,535 loses its second triangle. The port keeps that.</summary>
+    /// index too: a quad whose fourth vertex IS vertex 65,535 loses its second triangle, and a lone triangle whose
+    /// third corner is vertex 65,535 makes no quad at all. The port keeps both. Only a mesh of more than 65,535
+    /// vertices can meet it, which a piece within the 16,320-quad draw ceiling cannot be.</summary>
     public const int CutStripIndex = 65535;
 
     // a triangle packs into one long, 21 bits a vertex
     const int MaxVertices = 1 << 21;
+
+    // THE SAME TRAP AS QuadEstimate's (2026-09-13), walked into again and found by the review of PR #403: .NET's and
+    // Mono's hash of a long is `low ^ high`, and a key packed from two or three NEARBY vertex indices collapses to a
+    // handful of values - every lookup walks a chain. A piece of 28,800 triangles took 2.4 s to find its edge
+    // neighbours and 34 ms with the bits mixed first (same result). Every dictionary of this file keyed by packed
+    // indices uses this comparer.
+    sealed class MixedLong : IEqualityComparer<long>
+    {
+        public bool Equals(long x, long y) => x == y;
+        public int GetHashCode(long k)
+        {
+            unchecked { ulong z = (ulong)k; z ^= z >> 33; z *= 0xFF51AFD7ED558CCDUL; z ^= z >> 33; return (int)z ^ (int)(z >> 32); }
+        }
+    }
+    static readonly MixedLong Mixed = new MixedLong();
 
     public sealed class Result
     {
@@ -137,9 +157,12 @@ public static class QuadPairing
     /// <summary>How many triangles of the mesh the quads do NOT draw as modelled. A quad is a strip of four vertices:
     /// (q0,q1,q2) and (q2,q1,q3), the second one absent when q3 is the cut mark. Degenerate triangles draw nothing on
     /// either side and are not counted.</summary>
-    public static int NotDrawn(int[] tris, int[] quads)
+    public static int NotDrawn(int[] tris, int[] quads) => Total(Missing(tris, quads));
+
+    // WHICH triangles of the mesh the quads do not draw as modelled: triangle (Key) -> how many copies of it are missing
+    static Dictionary<long, int> Missing(int[] tris, int[] quads)
     {
-        var drawn = new Dictionary<long, int>(quads.Length / 2);
+        var drawn = new Dictionary<long, int>(quads.Length / 2, Mixed);
         void Add(int a, int b, int c)
         {
             if (a == b || b == c || a == c) return;
@@ -152,61 +175,127 @@ public static class QuadPairing
             // FillIndexBufferContentFromQuad: a fourth vertex equal to the cut mark becomes the third (no second triangle)
             if (quads[q + 3] != CutStripIndex) Add(quads[q + 2], quads[q + 1], quads[q + 3]);
         }
-        int missing = 0;
+        var missing = new Dictionary<long, int>(Mixed);
         for (int t = 0; t + 2 < tris.Length; t += 3)
         {
             int a = tris[t], b = tris[t + 1], c = tris[t + 2];
             if (a == b || b == c || a == c) continue;
             long k = Key(a, b, c);
-            if (drawn.TryGetValue(k, out int have) && have > 0) drawn[k] = have - 1; else missing++;
+            if (drawn.TryGetValue(k, out int have) && have > 0) drawn[k] = have - 1;
+            else { missing.TryGetValue(k, out int gone); missing[k] = gone + 1; }
         }
         return missing;
     }
 
+    static int Total(Dictionary<long, int> counts) { int n = 0; foreach (var kv in counts) n += kv.Value; return n; }
+
+    // how many triangles are missing `after` that were not already missing `before` (as a multiset: a second missing
+    // copy of a triangle that had one missing copy counts)
+    static int NewlyWrong(Dictionary<long, int> after, Dictionary<long, int> before)
+    {
+        int n = 0;
+        foreach (var kv in after) { before.TryGetValue(kv.Key, out int had); if (kv.Value > had) n += kv.Value - had; }
+        return n;
+    }
+
     /// <summary>The same triangles in the order that makes the SDK pair as many of them as possible. See the file
-    /// header. `workBudget` bounds the search (edge visits); past it the pairs found so far are used.</summary>
+    /// header. `workBudget` bounds the search (edge visits, checked between searches); past it the pairs found so far
+    /// are used.</summary>
     public static Result Reorder(int vertexCount, int[] tris, long workBudget = DefaultWorkBudget)
     {
         if (tris == null) throw new ArgumentNullException(nameof(tris));
         if (tris.Length % 3 != 0) throw new ArgumentException("the index list is not whole triangles", nameof(tris));
         int n = tris.Length / 3;
         var r = new Result { Triangles = tris, TriangleCount = n, Maximum = true };
-        if (n < 2) { r.Why = "fewer than two triangles"; r.QuadsBefore = r.QuadsAfter = n == 0 ? 0 : GameQuads(vertexCount, tris); return r; }
+        // past the limit a triangle no longer packs into one number: nothing is judged, so nothing is changed or counted
         if (vertexCount > MaxVertices) { r.Why = $"more than {MaxVertices:n0} vertices"; r.QuadsBefore = r.QuadsAfter = GameQuads(vertexCount, tris); return r; }
 
         var before = GameQuadList(vertexCount, tris);
+        var missingBefore = Missing(tris, before);
         r.QuadsBefore = r.QuadsAfter = before.Length / 4;
-        r.NotDrawnBefore = r.NotDrawnAfter = NotDrawn(tris, before);
+        r.NotDrawnBefore = r.NotDrawnAfter = Total(missingBefore);
+        if (n < 2) { r.Why = "fewer than two triangles"; return r; }
 
-        var mate = Pairs(tris, n, workBudget, out bool maximum);
-        r.Maximum = maximum;
-
-        // pairs first, each as two consecutive triangles; then the ones without a partner; then the degenerate ones.
-        // (A real triangle left without a partner that shares two vertices with a degenerate one is lost in the SDK's
-        // pass whichever of the two comes first - the pass pairs them and then refuses the quad. No order saves it;
-        // NotDrawn counts it, before and after.)
-        var order = new int[n];
-        int at = 0;
-        for (int t = 0; t < n; t++) if (mate[t] > t) { order[at++] = t; order[at++] = mate[t]; r.Pairs++; }
-        for (int t = 0; t < n; t++) if (mate[t] < 0 && !Degenerate(tris, t)) order[at++] = t;
-        for (int t = 0; t < n; t++) if (mate[t] < 0 && Degenerate(tris, t)) order[at++] = t;
-        var moved = new int[tris.Length];
-        for (int i = 0; i < n; i++)
+        var orders = Orders(vertexCount, tris, workBudget, out int pairs, out bool maximum);
+        r.Pairs = pairs; r.Maximum = maximum;
+        foreach (var moved in orders)
         {
-            int s = order[i] * 3;
-            moved[i * 3] = tris[s]; moved[i * 3 + 1] = tris[s + 1]; moved[i * 3 + 2] = tris[s + 2];
+            var after = GameQuadList(vertexCount, moved);
+            var missingAfter = Missing(moved, after);
+            int quads = after.Length / 4, wrong = Total(missingAfter);
+            string why = WhyNot(r.QuadsBefore, quads, r.NotDrawnBefore, wrong, NewlyWrong(missingAfter, missingBefore));
+            if (why != null) { if (!r.Applied) r.Why = why; continue; }
+            if (r.Applied && (quads > r.QuadsAfter || (quads == r.QuadsAfter && wrong >= r.NotDrawnAfter))) continue;
+            r.Triangles = moved; r.Applied = true; r.QuadsAfter = quads; r.NotDrawnAfter = wrong; r.Why = null;
         }
-
-        var after = GameQuadList(vertexCount, moved);
-        int quadsAfter = after.Length / 4, notDrawnAfter = NotDrawn(moved, after);
-        r.Why = WhyNot(r.QuadsBefore, quadsAfter, r.NotDrawnBefore, notDrawnAfter);
-        if (r.Why != null) return r;
-        r.Triangles = moved; r.Applied = true; r.QuadsAfter = quadsAfter; r.NotDrawnAfter = notDrawnAfter;
         return r;
     }
 
-    /// <summary>The work one search may spend (edge visits). About 1.5 s on a piece of 28,000 triangles; the pairs found
-    /// by then are used.</summary>
+    /// <summary>THE GUARD of Reorder: null when a new order may replace the stored one, else the reason it may not.
+    /// It must draw no triangle wrongly that the stored order draws as modelled (`newlyWrong`: by the set, not by the
+    /// count), and it must gain: fewer quads, or as many with fewer triangles drawn wrongly.</summary>
+    internal static string WhyNot(int quadsBefore, int quadsAfter, int wrongBefore, int wrongAfter, int newlyWrong)
+    {
+        if (newlyWrong > 0) return $"the new order would draw {newlyWrong} triangle(s) wrongly that the stored order draws as modelled";
+        if (quadsAfter > quadsBefore || (quadsAfter == quadsBefore && wrongAfter >= wrongBefore)) return "the stored order already pairs as well";
+        return null;
+    }
+
+    /// <summary>THE GUARD of the merge in Pack: a merged candidate is kept when it draws no triangle wrongly that the
+    /// stored mesh draws as modelled and makes no more quads (as many is a gain already: it has fewer vertices).</summary>
+    internal static bool MergeAllowed(int quadsBefore, int quads, int newlyWrong) => newlyWrong == 0 && quads <= quadsBefore;
+
+    // The candidate orders, best guess first: the pairs of a maximum matching, each as two consecutive triangles; then
+    // the triangles without a partner; then the degenerate ones. With degenerate triangles there is a second
+    // candidate, degenerate ones BEFORE the unpaired: a real triangle left without a partner beside a degenerate one is
+    // paired with it by the SDK, and whether it survives depends on the degenerate one's shape and on which of the two
+    // comes first (review of PR #403: (2,1,1) beside (0,1,2) draws in both orders, (2,2,1) only when the real one is
+    // first, (0,0,1) in neither). Reorder tries both and the guard chooses.
+    static List<int[]> Orders(int vertexCount, int[] tris, long workBudget, out int pairs, out bool maximum)
+    {
+        int n = tris.Length / 3;
+        var mate = Pairs(tris, n, workBudget, out maximum);
+        var front = new List<int>(n); var single = new List<int>(); var degenerate = new List<int>();
+        pairs = 0;
+        for (int t = 0; t < n; t++)
+        {
+            if (mate[t] > t)
+            {
+                int a = t, b = mate[t];
+                // vertex 65,535 in the fourth slot of the quad loses the second triangle; the other triangle first may avoid it
+                if (vertexCount > CutStripIndex && FourthSlot(tris, a, b) == CutStripIndex && FourthSlot(tris, b, a) != CutStripIndex) { a = b; b = t; }
+                front.Add(a); front.Add(b); pairs++;
+            }
+            else if (mate[t] < 0) (Degenerate(tris, t) ? degenerate : single).Add(t);
+        }
+        var result = new List<int[]> { Build(tris, front, single, degenerate) };
+        if (degenerate.Count > 0 && single.Count > 0) result.Add(Build(tris, front, degenerate, single));
+        return result;
+    }
+
+    static int[] Build(int[] tris, List<int> first, List<int> second, List<int> third)
+    {
+        var moved = new int[tris.Length];
+        int at = 0;
+        foreach (var part in new[] { first, second, third })
+            foreach (int t in part) { moved[at++] = tris[t * 3]; moved[at++] = tris[t * 3 + 1]; moved[at++] = tris[t * 3 + 2]; }
+        return moved;
+    }
+
+    // the vertex the SDK puts in the FOURTH slot of the quad it makes of `first` and its partner `second`, stored in
+    // that order: the SDK takes the first of the three edges of `first` that reaches the partner
+    static int FourthSlot(int[] tris, int first, int second)
+    {
+        int f0 = tris[first * 3], f1 = tris[first * 3 + 1], f2 = tris[first * 3 + 2];
+        int p0 = tris[second * 3], p1 = tris[second * 3 + 1], p2 = tris[second * 3 + 2];
+        bool In(int v) => v == p0 || v == p1 || v == p2;
+        if (In(f0) && In(f1)) return f2;                                                        // [fourth, f1, f0, f2]
+        if (In(f1) && In(f2)) return (p0 != f1 && p0 != f2) ? p0 : ((p1 == f1 || p1 == f2) ? p2 : p1);   // [f0, f1, f2, fourth]
+        return f1;                                                                              // [fourth, f0, f2, f1]
+    }
+
+    /// <summary>The work the matching may spend (edge visits; checked between searches, one search is not interrupted).
+    /// Past it the pairs found by then are used. On the 260 body pieces of one project one piece reached it.</summary>
     public const long DefaultWorkBudget = 30_000_000L;
 
     public sealed class Packed
@@ -228,42 +317,76 @@ public static class QuadPairing
         if (tris.Length % 3 != 0) throw new ArgumentException("the index list is not whole triangles", nameof(tris));
         if (records != null && (stride <= 0 || records.Length != (long)vertexCount * stride))
             throw new ArgumentException("the vertex records do not hold `stride` floats for every vertex", nameof(records));
-        var before = GameQuadList(vertexCount, tris);
         var p = new Packed { Triangles = tris, VerticesBefore = vertexCount, VerticesAfter = vertexCount };
+        if (vertexCount > MaxVertices)
+        {
+            p.QuadsBefore = p.QuadsAfter = GameQuads(vertexCount, tris);
+            p.Note = $"more than {MaxVertices:n0} vertices: left as it is";
+            return p;
+        }
+        var before = GameQuadList(vertexCount, tris);
+        var missingBefore = Missing(tris, before);
         p.QuadsBefore = p.QuadsAfter = before.Length / 4;
-        p.NotDrawnBefore = p.NotDrawnAfter = NotDrawn(tris, before);
+        p.NotDrawnBefore = p.NotDrawnAfter = Total(missingBefore);
         if (tris.Length < 6) return p;
 
-        if (records != null && vertexCount <= MaxVertices)
+        if (records != null)
         {
             var map = WeldRecords(records, stride, out var kept, tris);
             if (kept.Length < vertexCount)
             {
                 var merged = new int[tris.Length];
                 for (int i = 0; i < tris.Length; i++) merged[i] = map[tris[i]];
-                var w = Reorder(kept.Length, merged, workBudget);
-                // fewer vertices at the same number of quads is a gain too
-                if (w.QuadsAfter <= p.QuadsBefore && w.NotDrawnAfter <= p.NotDrawnBefore)
+                // what the stored mesh already draws wrongly, named by the merged vertices
+                var allowed = new Dictionary<long, int>(Mixed);
+                foreach (var kv in missingBefore)
                 {
-                    p.Triangles = w.Triangles; p.Kept = kept; p.Changed = true; p.Maximum = w.Maximum;
-                    p.QuadsAfter = w.QuadsAfter; p.VerticesAfter = kept.Length; p.NotDrawnAfter = w.NotDrawnAfter;
+                    int a = map[(int)(kv.Key >> 42)], b = map[(int)((kv.Key >> 21) & (MaxVertices - 1))], c = map[(int)(kv.Key & (MaxVertices - 1))];
+                    if (a == b || b == c || a == c) continue;
+                    long k = Key(a, b, c);
+                    allowed.TryGetValue(k, out int had); allowed[k] = had + kv.Value;
+                }
+                // the merged mesh in its stored order, and in the pairing orders
+                var candidates = new List<int[]> { merged };
+                candidates.AddRange(Orders(kept.Length, merged, workBudget, out _, out bool maximum));
+                int[] best = null; int bestQuads = 0, bestWrong = 0, refusedQuads = -1, refusedNew = 0;
+                foreach (var candidate in candidates)
+                {
+                    var quadList = GameQuadList(kept.Length, candidate);
+                    var missing = Missing(candidate, quadList);
+                    int quads = quadList.Length / 4, wrong = Total(missing), newly = NewlyWrong(missing, allowed);
+                    if (!MergeAllowed(p.QuadsBefore, quads, newly))
+                    { if (refusedQuads < 0 || quads < refusedQuads) { refusedQuads = quads; refusedNew = newly; } continue; }
+                    if (best == null || quads < bestQuads || (quads == bestQuads && wrong < bestWrong)) { best = candidate; bestQuads = quads; bestWrong = wrong; }
+                }
+                if (best != null)
+                {
+                    p.Triangles = best; p.Kept = kept; p.Changed = true; p.Maximum = maximum;
+                    p.QuadsAfter = bestQuads; p.VerticesAfter = kept.Length; p.NotDrawnAfter = bestWrong;
                     return p;
                 }
-                p.Note = $"{vertexCount - kept.Length:n0} copied vertices were left alone: merged, the game would make {w.QuadsAfter:n0} quad(s) and draw " +
-                         $"{w.NotDrawnAfter:n0} triangle(s) wrongly, against {p.QuadsBefore:n0} and {p.NotDrawnBefore:n0} now";
+                p.Note = $"{vertexCount - kept.Length:n0} copied vertices were left alone: merged, the game would make {refusedQuads:n0} quad(s) against {p.QuadsBefore:n0} now " +
+                         $"and draw {refusedNew:n0} triangle(s) wrongly that it draws as modelled now";
             }
         }
-        var a = Reorder(vertexCount, tris, workBudget);
-        p.Maximum = a.Maximum;
-        if (a.Applied) { p.Triangles = a.Triangles; p.Changed = true; p.QuadsAfter = a.QuadsAfter; p.NotDrawnAfter = a.NotDrawnAfter; }
+        var order = Reorder(vertexCount, tris, workBudget);
+        p.Maximum = order.Maximum;
+        if (order.Applied) { p.Triangles = order.Triangles; p.Changed = true; p.QuadsAfter = order.QuadsAfter; p.NotDrawnAfter = order.NotDrawnAfter; }
         return p;
     }
 
     /// <summary>Which vertices are copies of an earlier one, every float of the record equal BIT FOR BIT (so +0 and -0
-    /// stay apart and a NaN equals itself: nothing that could draw differently is merged). See WeldMap.</summary>
-    /// With `tris`, two corners of one triangle are never merged into each other (the later vertex keeps a place of its
-    /// own): a triangle of no area whose corners are copies would become a degenerate one, and the SDK's pass loses a
-    /// real triangle to a degenerate neighbour.
+    /// stay apart and a NaN equals itself: nothing that could draw differently is merged). See WeldMap.
+    /// With `tris`, a merge that the SDK's pass would turn into a wrongly drawn triangle is not made - the vertices at
+    /// that spot keep a place of their own and the rest of the mesh merges (review of PR #403: one face stored twice
+    /// made a whole piece refuse its merge). Two spots:
+    ///   - two corners of ONE triangle are copies (a sliver of no area): merged it is a degenerate triangle, and the
+    ///     SDK loses a real triangle to a degenerate neighbour;
+    ///   - two triangles come to run the same edge in the SAME direction (they face opposite ways across it, or are
+    ///     the same face stored twice): the SDK pairs them and draws one from the other side.
+    /// A face and its own BACK on copied vertices do merge: they run every edge in opposite directions, and the SDK's
+    /// quad of the two draws both as modelled.
+    /// A vertex kept apart is apart everywhere, which is more than the least possible; it is the same for the same input.</summary>
     public static int[] WeldRecords(float[] records, int stride, out int[] kept, int[] tris = null)
     {
         int count = records.Length / stride;
@@ -272,16 +395,71 @@ public static class QuadPairing
         Func<int, long> hash = v => { ulong h = 14695981039346656037UL; for (int i = v * stride, e = i + stride; i < e; i++) { h ^= (uint)bits[i]; h *= 1099511628211UL; } return (long)h; };
         Func<int, int, bool> same = (x, y) => { for (int i = 0; i < stride; i++) if (bits[x * stride + i] != bits[y * stride + i]) return false; return true; };
         var map = WeldMap(count, hash, same, out kept);
-        if (tris == null) return map;
-        bool[] apart = null;
-        for (int t = 0; t + 2 < tris.Length; t += 3)
-            for (int k = 0; k < 3; k++)
+        if (tris == null || kept.Length == count) return map;
+        var apart = new bool[count];
+        // Keeping vertices apart only removes sharing, so it cannot make a new spot; the loop is for the spots that
+        // show only once an earlier one is undone, and ends when a pass marks nothing.
+        for (int pass = 0; pass < 16; pass++)
+        {
+            bool marked = false;
+            var keptNow = kept; var mapNow = map;
+            // the copies among a triangle's corners get a place of their own; true when one was newly marked
+            bool Free(int t, int k0, int k1)
             {
-                int a = tris[t + k], b = tris[t + (k + 1) % 3];
-                if (a != b && map[a] == map[b]) (apart ?? (apart = new bool[count]))[Math.Max(a, b)] = true;
+                bool any = false;
+                for (int k = k0; k <= k1; k++)
+                {
+                    int v = tris[t * 3 + k % 3];
+                    if (keptNow[mapNow[v]] != v && !apart[v]) { apart[v] = true; any = true; }
+                }
+                return any;
             }
-        if (apart == null) return map;
-        return WeldMap(count, hash, (x, y) => !apart[x] && !apart[y] && same(x, y), out kept);
+            var edges = new Dictionary<long, int>(Mixed);                                 // a directed edge -> the first triangle that runs it
+            for (int t = 0; t + 2 < tris.Length; t += 3)
+            {
+                int ti = t / 3;
+                int a = tris[t], b = tris[t + 1], c = tris[t + 2];
+                int ma = map[a], mb = map[b], mc = map[c];
+                // a sliver: the later of two corners that are copies of each other stays apart
+                if (a != b && ma == mb && !apart[Math.Max(a, b)]) { apart[Math.Max(a, b)] = true; marked = true; }
+                if (b != c && mb == mc && !apart[Math.Max(b, c)]) { apart[Math.Max(b, c)] = true; marked = true; }
+                if (a != c && ma == mc && !apart[Math.Max(a, c)]) { apart[Math.Max(a, c)] = true; marked = true; }
+                if (ma == mb || mb == mc || ma == mc) continue;
+                for (int k = 0; k < 3; k++)
+                {
+                    int x = map[tris[t + k]], y = map[tris[t + (k + 1) % 3]];
+                    long edge = ((long)x << 32) | (uint)y;
+                    if (edges.TryGetValue(edge, out int firstEdge))
+                    {
+                        // already the same two vertices in the same direction in the mesh as it is: not the merge's doing
+                        if (!RunsEdge(tris, firstEdge, tris[t + k], tris[t + (k + 1) % 3]) && (Free(ti, k, k + 1) || FreeEdge(tris, firstEdge, x, y, map, kept, apart))) marked = true;
+                    }
+                    else edges[edge] = ti;
+                }
+            }
+            if (!marked) break;
+            map = WeldMap(count, hash, (x, y) => !apart[x] && !apart[y] && same(x, y), out kept);
+        }
+        return map;
+    }
+
+    // does triangle t run the edge a -> b, by the mesh's own indices?
+    static bool RunsEdge(int[] tris, int t, int a, int b)
+    {
+        for (int k = 0; k < 3; k++) if (tris[t * 3 + k] == a && tris[t * 3 + (k + 1) % 3] == b) return true;
+        return false;
+    }
+
+    // the copies among the two corners of triangle t that lie on the merged edge x -> y get a place of their own
+    static bool FreeEdge(int[] tris, int t, int x, int y, int[] map, int[] kept, bool[] apart)
+    {
+        bool any = false;
+        for (int k = 0; k < 3; k++)
+        {
+            int v = tris[t * 3 + k];
+            if ((map[v] == x || map[v] == y) && kept[map[v]] != v && !apart[v]) { apart[v] = true; any = true; }
+        }
+        return any;
     }
 
     /// <summary>Which vertices are copies of an earlier one. `hash(v)` and `same(a, b)` are the caller's: the baker
@@ -308,15 +486,6 @@ public static class QuadPairing
     }
     static int HeadOrNone(Dictionary<long, int> firstOf, long h) => firstOf.TryGetValue(h, out int head) ? head : -1;
 
-    /// <summary>THE GUARD of Reorder: null when the new order may replace the stored one, else the reason it may not.
-    /// Fewer quads, and no more triangles drawn wrongly than the stored order already has.</summary>
-    internal static string WhyNot(int quadsBefore, int quadsAfter, int notDrawnBefore, int notDrawnAfter)
-    {
-        if (quadsAfter >= quadsBefore) return "the stored order already pairs as well";
-        if (notDrawnAfter > notDrawnBefore) return $"the new order would draw {notDrawnAfter} triangle(s) wrongly against {notDrawnBefore} now";
-        return null;
-    }
-
     static bool Degenerate(int[] tris, int t)
     {
         int a = tris[t * 3], b = tris[t * 3 + 1], c = tris[t * 3 + 2];
@@ -324,11 +493,13 @@ public static class QuadPairing
     }
 
     // mate[t] = the triangle t is paired with, or -1. Two triangles may pair when one has an edge x->y and the other
-    // y->x (they face the same way across it) and their third vertices differ (not a triangle and its own back).
+    // y->x: they face the same way across it. That includes a triangle and its own back on the same three vertices -
+    // the SDK's quad of the two, (c,b,a,c), draws both as modelled. A second copy of a triangle in the SAME direction
+    // is never a partner: the SDK draws it from behind.
     static int[] Pairs(int[] tris, int n, long workBudget, out bool maximum)
     {
         // every directed edge -> the triangles that have it
-        var head = new Dictionary<long, int>(n * 3);
+        var head = new Dictionary<long, int>(n * 3, Mixed);
         var next = new int[n * 3];
         for (int t = 0; t < n; t++)
         {
@@ -349,12 +520,12 @@ public static class QuadPairing
             int first = adj.Count;
             for (int e = 0; e < 3; e++)
             {
-                int x = tris[t * 3 + e], y = tris[t * 3 + (e + 1) % 3], third = tris[t * 3 + (e + 2) % 3];
+                int x = tris[t * 3 + e], y = tris[t * 3 + (e + 1) % 3];
                 if (!head.TryGetValue(((long)y << 32) | (uint)x, out int slot)) continue;
                 for (; slot >= 0; slot = next[slot])
                 {
                     int w = slot / 3;
-                    if (w == t || tris[w * 3 + (slot % 3 + 2) % 3] == third) continue;
+                    if (w == t) continue;
                     bool seen = false;
                     for (int i = first; i < adj.Count; i++) if (adj[i] == w) { seen = true; break; }
                     if (!seen) adj.Add(w);
@@ -397,6 +568,14 @@ public static class QuadPairing
             if (best >= 0) { mate[v] = best; mate[best] = v; }
         }
 
+        // THE SEARCH NEVER LOOPS (2026-12-24): its walks follow `parent` and `mate` pointers, and a wrong pointer would
+        // walk in a circle for ever - inside a bake. Every walk is therefore counted, and one that takes more steps than
+        // there are vertices ends the search for good: the greedy pairs, which are sound by construction, are returned
+        // with `maximum` false. (The first version of this search did hang on real meshes; a planted "blossoms are not
+        // folded" hung the test host instead of failing a test.)
+        var greedy = (int[])mate.Clone();
+        bool broken = false;
+
         // Edmonds' search in its classic form: `tree` holds what the search from one root has reached (an OUTER vertex is
         // `used`, an INNER one has a `parent`), `baseOf` names the blossom a vertex was folded into. Everything a search
         // sets it sets on tree vertices only, so the reset walks the tree, not the graph.
@@ -431,13 +610,18 @@ public static class QuadPairing
                         // `to` is an outer vertex too: an odd cycle. Fold it onto the lowest base both sides share.
                         int a = v, b = to, lca;
                         stamp++;
-                        for (; ; ) { a = baseOf[a]; mark[a] = stamp; work++; if (mate[a] < 0) break; a = parent[mate[a]]; }
-                        for (; ; ) { b = baseOf[b]; work++; if (mark[b] == stamp) { lca = b; break; } b = parent[mate[b]]; }
+                        int steps = 0; lca = -1;
+                        for (; ; ) { a = baseOf[a]; mark[a] = stamp; work++; if (mate[a] < 0) break; a = parent[mate[a]]; if (a < 0 || ++steps > n) { broken = true; break; } }
+                        if (broken) goto done;
+                        for (steps = 0; ; ) { b = baseOf[b]; work++; if (mark[b] == stamp) { lca = b; break; } if (mate[b] < 0 || parent[mate[b]] < 0 || ++steps > n) { broken = true; break; } b = parent[mate[b]]; }
+                        if (broken) goto done;
                         for (int side = 0; side < 2; side++)
                         {
                             int x = side == 0 ? v : to, child = side == 0 ? to : v;
+                            steps = 0;
                             while (baseOf[x] != lca)
                             {
+                                if (mate[x] < 0 || parent[mate[x]] < 0 || ++steps > n) { broken = true; goto done; }
                                 int bx = baseOf[x], bm = baseOf[mate[x]];
                                 if (!inBlossom[bx]) { inBlossom[bx] = true; flagged.Add(bx); }
                                 if (!inBlossom[bm]) { inBlossom[bm] = true; flagged.Add(bm); }
@@ -465,10 +649,16 @@ public static class QuadPairing
                 }
             }
             if (end >= 0)
-                for (int v = end; v != -1; ) { int pv = parent[v], ppv = mate[pv]; mate[v] = pv; mate[pv] = v; v = ppv; }
+            {
+                int steps = 0;
+                for (int v = end; v != -1; ) { int pv = parent[v]; if (pv < 0 || ++steps > n) { broken = true; goto done; } int ppv = mate[pv]; mate[v] = pv; mate[pv] = v; v = ppv; }
+            }
             // a search that found no path: nothing it reached can be on a path of a later search
             foreach (int t in tree) { used[t] = false; parent[t] = -1; baseOf[t] = t; if (end < 0) dead[t] = true; }
         }
+
+        done:
+        if (broken) { mate = greedy; maximum = false; }
 
         // the matching is checked, not trusted: every pair mutual and joined by an edge. A broken one is dropped whole.
         for (int v = 0; v < n; v++)

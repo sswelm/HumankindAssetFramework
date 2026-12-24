@@ -91,12 +91,71 @@ namespace HumankindAssetFramework.Tests
         }
 
         [Fact]
-        public void A_triangle_and_its_own_back_are_not_a_pair()
+        public void A_triangle_and_its_own_back_are_a_pair_the_SDK_draws_as_modelled_but_a_second_copy_is_not()
         {
-            int[] t = { 0, 1, 2,  2, 1, 0 };                             // the same three corners, turned over
-            var r = QuadPairing.Reorder(3, t);
-            Assert.Equal(0, r.Pairs);
-            Assert.False(r.Applied);
+            int[] back = { 0, 1, 2,  2, 1, 0 };                          // the same three corners, turned over
+            var quads = QuadPairing.GameQuadList(3, back);
+            Assert.Equal(new[] { 2, 1, 0, 2 }, quads);                   // (2,1,0) and (0,1,2): both sides
+            Assert.Equal(0, QuadPairing.NotDrawn(back, quads));
+            Assert.Equal(1, QuadPairing.Reorder(3, back).Pairs);
+            int[] copy = { 0, 1, 2,  0, 1, 2 };                          // the same face twice: the SDK draws the second from behind
+            Assert.Equal(1, QuadPairing.NotDrawn(copy, QuadPairing.GameQuadList(3, copy)));
+            Assert.Equal(0, QuadPairing.Reorder(3, copy).Pairs);
+        }
+
+        // THE GUARD IS ABOUT WHICH TRIANGLES, NOT HOW MANY (review of PR #403: with counts, an order that mended one
+        // triangle and broke another passed - 5,420 of 39,341 accepted results in the reviewer's fuzz).
+        [Fact]
+        public void An_order_that_would_break_a_triangle_the_stored_order_draws_is_refused_even_at_the_same_count()
+        {
+            foreach (var mesh in new[]
+            {
+                new { Verts = 7, Tris = new[] { 2, 5, 6,  5, 6, 2,  1, 2, 6,  3, 2, 5 } },   // a face stored twice beside two others
+                new { Verts = 5, Tris = new[] { 1, 4, 0,  4, 0, 3,  4, 1, 3,  2, 4, 0 } },   // neighbours that face opposite ways
+            })
+            {
+                var wrongBefore = Wrong(mesh.Tris, QuadPairing.GameQuadList(mesh.Verts, mesh.Tris));
+                var r = QuadPairing.Reorder(mesh.Verts, mesh.Tris);
+                var wrongAfter = Wrong(r.Triangles, QuadPairing.GameQuadList(mesh.Verts, r.Triangles));
+                Assert.True(r.QuadsAfter <= r.QuadsBefore);
+                foreach (string t in wrongAfter.Distinct())
+                    Assert.True(wrongAfter.Count(x => x == t) <= wrongBefore.Count(x => x == t), $"triangle {t} is drawn wrongly by the new order and was not before");
+            }
+        }
+
+        [Fact]
+        public void As_many_quads_with_a_triangle_mended_is_a_gain()
+        {
+            // stored: the two copies pair (one drawn from behind), (2,1,3) alone. New: (0,1,2) with (2,1,3), the copy alone.
+            int[] t = { 0, 1, 2,  0, 1, 2,  2, 1, 3 };
+            var r = QuadPairing.Reorder(4, t);
+            Assert.Equal(2, r.QuadsBefore); Assert.Equal(1, r.NotDrawnBefore);
+            Assert.True(r.Applied);
+            Assert.Equal(2, r.QuadsAfter); Assert.Equal(0, r.NotDrawnAfter);
+        }
+
+        [Fact]
+        public void With_degenerate_triangles_both_ends_are_tried_and_the_one_that_keeps_the_real_triangle_wins()
+        {
+            // (3,1,1) is degenerate and (3,2,1) real: the real one first is lost, the degenerate one first is not
+            int[] t = { 3, 1, 1,  3, 2, 1,  12, 11, 13,  12, 13, 14,  10, 11, 12,  14, 13, 15 };
+            var r = QuadPairing.Reorder(16, t);
+            Assert.Equal(4, r.QuadsBefore); Assert.Equal(0, r.NotDrawnBefore);
+            Assert.True(r.Applied);
+            Assert.Equal(3, r.QuadsAfter); Assert.Equal(0, r.NotDrawnAfter);
+        }
+
+        [Fact]
+        public void A_pair_is_stored_the_way_round_that_keeps_vertex_65535_out_of_the_fourth_slot()
+        {
+            int[] t = { 0, 1, 65535,  1, 0, 3 };
+            Assert.Equal(1, QuadPairing.NotDrawn(t, QuadPairing.GameQuadList(65536, t)));   // stored: (0,1,65535) is cut off
+            var r = QuadPairing.Reorder(65536, t);
+            Assert.True(r.Applied);
+            Assert.Equal(1, r.QuadsAfter); Assert.Equal(0, r.NotDrawnAfter);
+            Assert.Equal(new[] { 1, 0, 3,  0, 1, 65535 }, r.Triangles);
+            // a lone triangle whose third corner is vertex 65,535 makes no quad at all
+            Assert.Empty(QuadPairing.GameQuadList(65536, new[] { 0, 1, 65535 }));
         }
 
         [Fact]
@@ -183,14 +242,20 @@ namespace HumankindAssetFramework.Tests
         }
 
         [Fact]
-        public void A_new_order_replaces_the_stored_one_only_for_fewer_quads_and_no_more_triangles_drawn_wrongly()
+        public void A_new_order_replaces_the_stored_one_only_for_a_gain_and_never_for_a_newly_wrong_triangle()
         {
-            Assert.Null(QuadPairing.WhyNot(100, 99, 0, 0));
-            Assert.Null(QuadPairing.WhyNot(100, 90, 3, 3));
-            Assert.Null(QuadPairing.WhyNot(100, 90, 3, 1));
-            Assert.Contains("already pairs as well", QuadPairing.WhyNot(100, 100, 0, 0));   // nothing gained: the bake stays byte for byte what it was
-            Assert.Contains("already pairs as well", QuadPairing.WhyNot(100, 101, 0, 0));
-            Assert.Contains("4 triangle(s) wrongly against 3", QuadPairing.WhyNot(100, 90, 3, 4));   // fewer quads never buy a triangle drawn wrongly
+            Assert.Null(QuadPairing.WhyNot(100, 99, 0, 0, 0));
+            Assert.Null(QuadPairing.WhyNot(100, 90, 3, 3, 0));
+            Assert.Null(QuadPairing.WhyNot(100, 100, 3, 2, 0));                                   // as many quads, a triangle mended
+            Assert.Contains("already pairs as well", QuadPairing.WhyNot(100, 100, 0, 0, 0));      // nothing gained: the bake stays byte for byte what it was
+            Assert.Contains("already pairs as well", QuadPairing.WhyNot(100, 101, 3, 0, 0));      // more quads are never a gain
+            Assert.Contains("1 triangle(s) wrongly that the stored order draws", QuadPairing.WhyNot(100, 90, 3, 3, 1));   // the same COUNT, another triangle
+            Assert.Contains("2 triangle(s) wrongly", QuadPairing.WhyNot(100, 90, 3, 1, 2));
+            // the merge: no more quads (as many is a gain, the vertices are fewer) and nothing newly wrong
+            Assert.True(QuadPairing.MergeAllowed(100, 100, 0));
+            Assert.True(QuadPairing.MergeAllowed(100, 60, 0));
+            Assert.False(QuadPairing.MergeAllowed(100, 101, 0));
+            Assert.False(QuadPairing.MergeAllowed(100, 60, 1));
         }
 
         [Fact]
@@ -347,19 +412,57 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(Corners(tris, rec, 2, null), Corners(p.Triangles, rec, 2, p.Kept));
         }
 
+        // ONE BAD SPOT DOES NOT COST THE WHOLE PIECE ITS MERGE (review of PR #403: a single face stored twice made the
+        // guard refuse the merge of 339 of 2,000 fuzzed pieces). The vertices at the spot keep a place of their own.
         [Fact]
-        public void A_merge_that_would_draw_a_face_twice_over_is_refused_and_says_so()
+        public void A_face_stored_twice_on_copied_vertices_keeps_its_vertices_and_the_rest_merges()
         {
-            // the same face stored twice on copied vertices: merged, the SDK pairs the two and draws one of them from behind
-            int[] tris = { 0, 1, 2,  3, 4, 5 };
+            // a flat square as two triangles (0,1,2) and (3,4,5) on copied corners, and (6,7,8): the first one again
+            int[] tris = { 0, 1, 2,  6, 7, 8,  3, 4, 5 };
+            float[] rec = { 0, 0,   1, 0,   0, 1,     0, 1,   1, 0,   1, 1,     0, 0,   1, 0,   0, 1 };
+            var p = QuadPairing.Pack(9, tris, rec, 2);
+            Assert.True(p.Changed);
+            Assert.Null(p.Note);
+            Assert.Equal(3, p.QuadsBefore); Assert.Equal(2, p.QuadsAfter);   // the square is one quad, the second copy alone
+            Assert.Equal(7, p.VerticesAfter);                               // 6, 7 and 8 are not merged into 0, 1 and 2
+            Assert.Equal(0, p.NotDrawnAfter);
+            Assert.Equal(Corners(tris, rec, 2, null), Corners(p.Triangles, rec, 2, p.Kept));
+            // whichever of the two copies comes first in the mesh
+            int[] other = { 6, 7, 8,  0, 1, 2,  3, 4, 5 };
+            var q = QuadPairing.Pack(9, other, rec, 2);
+            Assert.True(q.Changed); Assert.Equal(2, q.QuadsAfter); Assert.Equal(0, q.NotDrawnAfter);
+            Assert.Equal(Corners(other, rec, 2, null), Corners(q.Triangles, rec, 2, q.Kept));
+        }
+
+        [Fact]
+        public void A_face_and_its_own_back_on_copied_vertices_merge_into_one_quad()
+        {
+            // (0,1,2) and its back (5,4,3) on copies of the same three vertices: the SDK's quad of the two draws both sides
+            int[] tris = { 0, 1, 2,  5, 4, 3 };
             float[] rec = { 0, 0,   1, 0,   0, 1,     0, 0,   1, 0,   0, 1 };
             var p = QuadPairing.Pack(6, tris, rec, 2);
-            Assert.False(p.Changed);
-            Assert.Same(tris, p.Triangles);
-            Assert.Null(p.Kept);
-            Assert.Equal(6, p.VerticesAfter);
-            Assert.NotNull(p.Note);
-            Assert.Contains("left alone", p.Note);
+            Assert.True(p.Changed);
+            Assert.Equal(2, p.QuadsBefore); Assert.Equal(1, p.QuadsAfter);
+            Assert.Equal(3, p.VerticesAfter);
+            Assert.Equal(0, p.NotDrawnAfter);
+            Assert.Equal(Corners(tris, rec, 2, null), Corners(p.Triangles, rec, 2, p.Kept));
+        }
+
+        [Fact]
+        public void Two_triangles_that_would_run_one_edge_the_same_way_are_not_merged_onto_it()
+        {
+            // (0,1,2) and (3,4,5) with 3 a copy of 1 and 4 a copy of 2: merged, both run the edge 1 -> 2, and the SDK
+            // would pair them and flip one. A second square beside them merges as it should.
+            int[] tris = { 0, 1, 2,  3, 4, 5,  6, 7, 8,  9, 10, 11 };
+            float[] rec = { 0, 0,   1, 0,   0, 1,     1, 0,   0, 1,   1, 1,     5, 0,   6, 0,   5, 1,     5, 1,   6, 0,   6, 1 };
+            var blind = QuadPairing.WeldRecords(rec, 2, out _);
+            int[] merged = tris.Select(v => blind[v]).ToArray();
+            Assert.Equal(1, QuadPairing.NotDrawn(merged, QuadPairing.GameQuadList(12, merged)));   // merged blindly: one triangle flipped
+            var p = QuadPairing.Pack(12, tris, rec, 2);
+            Assert.True(p.Changed);
+            Assert.Equal(0, p.NotDrawnAfter);
+            Assert.Equal(4, p.QuadsBefore); Assert.Equal(3, p.QuadsAfter);   // the second square pairs; the two that face apart stay two
+            Assert.Equal(Corners(tris, rec, 2, null), Corners(p.Triangles, rec, 2, p.Kept));
         }
 
         [Fact]
@@ -387,10 +490,23 @@ namespace HumankindAssetFramework.Tests
             int assetAnim = baker.IndexOf("foreach (var ch in chunks) AssetDatabase.CreateAsset(ch, \"Assets/Resources/\" + ch.name + \".asset\");", StringComparison.Ordinal);
             Assert.True(packAnim > 0 && packAnim < assetAnim);
             Assert.Contains("if (cfg.packMesh && packedQuads == null)", baker);
-            // both reports are handed the prediction
-            Assert.Contains("int animChunksOver = ReportBakedQuads(skelType, skel, name, packedQuads);", baker);
-            Assert.Contains("int chunksOverCeiling = ReportBakedQuads(skelType, skel, name, packedQuads);", baker);
-            Assert.Contains("if (predicted == qc) Debug.Log(", baker);
+            // on both paths the bake is REFUSED unless the SDK counts every examined piece as predicted (review of PR #403:
+            // a warning was all a mismatch got, and only changed pieces were checked)
+            Assert.Equal(2, Count(baker, "if (packedQuads != null) { string packProblem = CheckPackedQuads(skel, name, packedQuads); if (packProblem != null) return Fail(packProblem); }"));
+            Assert.Contains("predicted[m.name] = changed ? p.QuadsAfter : p.QuadsBefore;", baker);
+            Assert.Contains("if (!counts.TryGetValue(kv.Key, out int sdk)) wrong.Add(", baker);
+            Assert.Contains("else if (sdk != kv.Value) wrong.Add(", baker);
+            Assert.Equal(2, Count(baker, "packedPieces = packedQuads?.Count ?? 0"));
+            // a piece that is an asset, or would still be over the draw ceiling, is left as it is
+            Assert.Contains("if (AssetDatabase.Contains(m)) {", baker);
+            Assert.Contains("bool stillOver = p.Changed && p.QuadsAfter > EngineQuadCeiling;", baker);
+            // every dictionary keyed by packed vertex indices mixes its bits first (a long hashes as low ^ high, and
+            // nearby indices collapse: 2.4 s against 34 ms on 28,800 triangles, review of PR #403)
+            string kernel = Source("editor", "QuadPairing.cs");
+            Assert.Contains("var head = new Dictionary<long, int>(n * 3, Mixed);", kernel);
+            Assert.Contains("var drawn = new Dictionary<long, int>(quads.Length / 2, Mixed);", kernel);
+            Assert.DoesNotContain("new Dictionary<long, int>()", kernel);
+            Assert.DoesNotContain("new Dictionary<long, int>(n * 3)", kernel);
             // a mesh with a channel the rebuild does not copy keeps its vertices
             Assert.Contains("float[] records = null;", baker);
             Assert.Contains("var p = QuadPairing.Pack(v.Length, tris, records, stride);", baker);
@@ -407,16 +523,44 @@ namespace HumankindAssetFramework.Tests
         {
             string window = Source("editor", "ModelFactoryWindow.cs");
             Assert.Contains("cur.disabled = EditorGUILayout.Toggle(new GUIContent(\"Disable in game\",", window);
-            Assert.Contains("cur.disabled = form.disabled;", window);     // "Save settings" rebases on the registry and re-applies the Factory's own fields
+            // "Save settings" and a bake rebase on the registry; the switch is shared with the Animation Lab, so each
+            // window writes it only when ITS box was toggled - a stale form of one cannot flip the other's change back
+            Assert.Contains("if (cur.disabled != wasDisabled) disabledEdited = true;", window);
+            Assert.Contains("if (disabledEdited) cur.disabled = form.disabled;", window);
+            Assert.DoesNotContain("\n        cur.disabled = form.disabled;", window.Replace("\r\n", "\n"));
+            string lab = Source("editor", "AnimationLabWindow.cs");
+            Assert.Contains("if (cur.disabled != wasDisabled) { formDiffersFromRegistry = true; disabledEdited = true; }", lab);
+            Assert.Contains("if (disabledEdited) cur.disabled = mine.disabled;", lab);
+            Assert.DoesNotContain("; cur.disabled = mine.disabled;", lab);
+            Assert.Equal(4, Count(window, "disabledEdited = false;"));   // on load and after each of the three saves
+            Assert.Equal(3, Count(lab, "disabledEdited = false;"));
             Assert.Contains("clone.bakeLocked = false; clone.disabled = false;", window);   // a clone starts enabled
             // the plugin drops a disabled entry before it loads anything of it
             string plugin = Source("Patches", "UniversalInjectPatch.cs");
             int skip = plugin.IndexOf("if (e.disabled)", StringComparison.Ordinal);
             int built = plugin.IndexOf("r.Built.Add(e);", StringComparison.Ordinal);
             Assert.True(skip > 0 && skip < built);
+            // and says which models are off: they never reach the F8 table
+            Assert.Contains("r.Disabled.Add(e.resourceName);", plugin);
+            Assert.Contains("if (merged.Disabled.Count > 0)", plugin);
         }
 
         // ---- helpers --------------------------------------------------------------------------------------------
+
+        // the triangles of the mesh that the quads do not draw as modelled (one entry per missing copy)
+        static List<string> Wrong(int[] tris, int[] quads)
+        {
+            var drawn = new List<int>();
+            for (int q = 0; q + 3 < quads.Length; q += 4)
+            {
+                drawn.AddRange(new[] { quads[q], quads[q + 1], quads[q + 2] });
+                if (quads[q + 3] != QuadPairing.CutStripIndex) drawn.AddRange(new[] { quads[q + 2], quads[q + 1], quads[q + 3] });
+            }
+            var have = Sorted(drawn.ToArray());
+            var wrong = new List<string>();
+            foreach (string t in Sorted(tris)) if (!have.Remove(t)) wrong.Add(t);
+            return wrong;
+        }
 
         // the triangles as a sorted list of "a,b,c" with the lowest corner first: order-free, winding kept
         static List<string> Sorted(int[] tris)
@@ -526,6 +670,13 @@ namespace HumankindAssetFramework.Tests
                 while (v != -1) { int pv = p[v], ppv = match[pv]; match[v] = pv; match[pv] = v; v = ppv; }
             }
             return match.Count(x => x >= 0) / 2;
+        }
+
+        static int Count(string text, string part)
+        {
+            int n = 0;
+            for (int at = text.IndexOf(part, StringComparison.Ordinal); at >= 0; at = text.IndexOf(part, at + part.Length, StringComparison.Ordinal)) n++;
+            return n;
         }
 
         static string Source(params string[] parts)

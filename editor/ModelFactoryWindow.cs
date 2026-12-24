@@ -175,6 +175,7 @@ public class ModelFactoryWindow : EditorWindow
         w.RefreshList();
     }
 
+    [SerializeField] bool disabledEdited;            // "Disable in game" was toggled HERE since the form was loaded or saved: only then does a save write it (the Animation Lab shows the same field, and a stale form of either window must not flip the other's change back)
     [SerializeField] bool formDiffersFromRegistry;   // ENTRY-STATE COHERENCE (2026-08-18, backlog fix #1): the Lab's
                                                      // domain-reload reconciliation, ported — the Factory was the one
                                                      // window WITHOUT it ("external registry edits are detected by the
@@ -1504,22 +1505,25 @@ public class ModelFactoryWindow : EditorWindow
             "'GPU mesh buffer', L2 idx). It stores a mesh as quads: two triangles that share an edge make one, a triangle " +
             "without a partner costs a whole quad. Ticked, the bake (1) merges vertices that are exact copies of another, " +
             "in every attribute, and (2) stores the triangles in the order that lets the game pair as many as possible. " +
-            "The same triangles are drawn; nothing is simplified. Measured on two ships: 2 to 4 % fewer indices, and up to " +
-            "20 % fewer vertices where the model carried many copies. It adds a few seconds per mesh piece to the bake. " +
-            "A piece is left as it was whenever the result would not be smaller or would not draw the same triangles; the " +
-            "bake log says what each piece gained. Body pieces only (not the flag piece), and on an animated model only " +
-            "when it is split into fragments. Re-bake to apply; untick and re-bake to go back."), cur.packMesh);
+            "Triangles are only moved, nothing is simplified. Measured on the 259 body pieces of one project's 54 models: " +
+            "2.4 % fewer indices in all (1 to 6.5 % per model), and up to 27 % fewer vertices where a model carried many " +
+            "copies. Well under a second per mesh piece. A piece is left as it was whenever the result would not be smaller " +
+            "or would draw a triangle wrongly that is drawn right now, and the bake is REFUSED if the SDK then counts a piece differently " +
+            "from the prediction. The bake log says what each piece gained. Body pieces only (not the flag piece); on an " +
+            "animated model only the fragments of a Multi-fragment split. Re-bake to apply; untick and re-bake to go back."), cur.packMesh);
 
         EditorGUILayout.Space();
         EditorGUILayout.LabelField("Runtime — applied on load, no re-bake", EditorStyles.miniBoldLabel);
         // DISABLE IN GAME (2026-12-24, user request): the registry's `disabled` switch, until now only in the Animation
         // Lab. The plugin drops a disabled entry before it loads anything of it (MergeModels), so the model's meshes
         // never enter the game's shared unit buffer either.
+        bool wasDisabled = cur.disabled;
         cur.disabled = EditorGUILayout.Toggle(new GUIContent("Disable in game",
             "Ticked, the game ignores this model completely: the original unit shows, and the model's meshes are not loaded, " +
             "so they take no room in the game's shared unit buffer (F8, 'GPU mesh buffer'). The baked files stay in the mod. " +
             "No re-bake: Save settings, then restart the game. Untick and save to bring the model back. The same switch as " +
             "the Animation Lab's 'Disable override'."), cur.disabled);
+        if (cur.disabled != wasDisabled) disabledEdited = true;
         if (cur.disabled)
             EditorGUILayout.HelpBox("DISABLED in game: this model is not loaded and the original unit shows. Untick, Save settings and restart the game to bring it back.", MessageType.Warning);
         // Hide donor meshes — runtime field. The donor's fragment names only exist at runtime, so Pick reads them back
@@ -1771,6 +1775,7 @@ public class ModelFactoryWindow : EditorWindow
     void OnSelectResource()
     {
         formDiffersFromRegistry = false;   // loading fresh = in sync by definition
+        disabledEdited = false;
         browseUnitFixGuess = -1;           // the guess belonged to the previous form's browsed file
         if (selected <= 0) { cur = FreshEntry(); loadedName = ""; status = ""; LoadPreview(null); return; }
         var e = ModelRegistry.Load().FirstOrDefault(x => x.resourceName == existing[selected]);
@@ -2424,7 +2429,7 @@ public class ModelFactoryWindow : EditorWindow
         // The registry copy (already in cur via the FromJsonOverwrite above) is always at-least-as-fresh; a Factory
         // bake overwrites cur's GUIDs from the fresh assets right after this rebase anyway.
         cur.respawnAfterLoad = form.respawnAfterLoad; cur.freezeDonorAnim = form.freezeDonorAnim; cur.silenceDonorVfx = form.silenceDonorVfx;
-        cur.disabled = form.disabled;
+        if (disabledEdited) cur.disabled = form.disabled;   // else the registry's value stands: the field is shared with the Animation Lab (review of PR #403)
         cur.useDonorClip = form.useDonorClip;
         cur.turnRate = form.turnRate; cur.turnBank = form.turnBank;
         cur.hugDrop = form.hugDrop; cur.hugLookahead = form.hugLookahead;
@@ -2498,7 +2503,7 @@ public class ModelFactoryWindow : EditorWindow
         cur.fireOnAttack = false; cur.deployOnStop = false;
         cur.deployPoseTime = 0f; cur.deploySpeed = 1f; cur.recoilSpeed = 1f;   // 1 = the schema default and the validator's floor — clearing to 0 scarred every made-static entry with two per-bake warnings (same family as attackRepeats, 2026-09-13 SteamTransports report)
         bool saved = ModelRegistry.Upsert(cur);
-        if (saved) { formDiffersFromRegistry = false; loadedName = cur.resourceName; browseUnitFixGuess = -1; }   // form is now the saved truth; a just-persisted Browse unit-fix guess DISARMS here — waiting for the next rebase to notice left a window where it could overwrite a newer Lab-saved value (external review of PR #22)
+        if (saved) { formDiffersFromRegistry = false; disabledEdited = false; loadedName = cur.resourceName; browseUnitFixGuess = -1; }   // form is now the saved truth; a just-persisted Browse unit-fix guess DISARMS here — waiting for the next rebase to notice left a window where it could overwrite a newer Lab-saved value (external review of PR #22)
         RefreshList();
         status = saved
             ? $"'{cur.resourceName}' animation configuration DELETED from the registry — the next Bake is static. (Relaunch also stops the animated override.)"
@@ -2533,7 +2538,7 @@ public class ModelFactoryWindow : EditorWindow
             modelFileChanged = !string.Equals(regE.modelFile ?? "", cur.modelFile, StringComparison.OrdinalIgnoreCase);
         }
         bool saved = ModelRegistry.Upsert(cur);
-        if (saved) { formDiffersFromRegistry = false; loadedName = cur.resourceName; browseUnitFixGuess = -1; }   // form is now the saved truth; a just-persisted Browse unit-fix guess DISARMS here — waiting for the next rebase to notice left a window where it could overwrite a newer Lab-saved value (external review of PR #22)
+        if (saved) { formDiffersFromRegistry = false; disabledEdited = false; loadedName = cur.resourceName; browseUnitFixGuess = -1; }   // form is now the saved truth; a just-persisted Browse unit-fix guess DISARMS here — waiting for the next rebase to notice left a window where it could overwrite a newer Lab-saved value (external review of PR #22)
         string renameNote = saved ? FinishRename() : "";
         RefreshList();
         selected = System.Array.IndexOf(existing, cur.resourceName); if (selected < 0) selected = 0;
@@ -2651,7 +2656,7 @@ public class ModelFactoryWindow : EditorWindow
             else status = "Bake FAILED (settings kept): " + r.error;
             return;
         }
-        formDiffersFromRegistry = false; loadedName = cur.resourceName; browseUnitFixGuess = -1;   // form is now the saved truth; a just-persisted Browse unit-fix guess DISARMS here — waiting for the next rebase to notice left a window where it could overwrite a newer Lab-saved value (external review of PR #22)
+        formDiffersFromRegistry = false; disabledEdited = false; loadedName = cur.resourceName; browseUnitFixGuess = -1;   // form is now the saved truth; a just-persisted Browse unit-fix guess DISARMS here — waiting for the next rebase to notice left a window where it could overwrite a newer Lab-saved value (external review of PR #22)
         bakedNotShipped = ShipStatus.IsBakedNotShipped(loadedName);   // a fresh bake is always newer than the build — show the ship notice immediately
         string renameNote = FinishRename();
         RefreshList();
