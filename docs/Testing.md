@@ -7323,3 +7323,79 @@ significantly better"); the Factory baked InfantryTanks and AntiTankIFV from the
 (`Editor-prev.log`, `Editor.log` of 2026-12-08). Not seen: the game. At -360 in 15 frames the T-28's belt moves 0.35 per
 frame, half a merged link, which a display can show as a shimmer. The Jagdpanzer's new file was compared by its bones
 and one render with its skirts on; its top run is not visible in that render.
+
+### The Caterpillar reduce dial
+
+A reduce dial for the tread parts (`caterpillarreduce=<percent>`, recipe key `caterpillarReducePct`; 2026-12-24, user:
+"could you make the catapilar a reducable group"), in `editor/Tools~/vehicle_rig.py` and its C# port together
+(`BlenderVehicleRig.Stage2.cs`: the `CATERPILLAR` tier and `ReduceLink`; `BlenderVehicleRig.Tread.cs`:
+`TreadInstanceLinks`). The band cannot join the reduce tiers as it is: the link pitch and the belt's path are measured
+from its vertex pattern, and a weld of the finished track would join neighbouring links. So the dial has three cases.
+Static tracks are a weld tier, after `WHEEL`. Rigid links cut their one template link - laid flat, triangulated,
+welded within each material, the edges over 40 degrees sharp, collapsed to `max(8, int(welded * (1 - dial / 100)))`
+vertices - and every link of the loop is a copy of the cut link. The conveyor, and a track under Rigid links without
+a measurable link pitch, are left as they are, and the log says so.
+
+**Two things the work found.** The script evaluates the link's DECIMATE modifier in a scene of its own
+(`scene.view_layers[0].update()` and that view layer's depsgraph). `evaluated_depsgraph_get()` on the working scene
+would evaluate every object there in the middle of the skinning; measured in Blender 5.1 with a probe, a working-scene
+object's stale `dimensions` stay stale across the link's evaluation. And the collapse can place a merged vertex a
+little past the end of the link's cell: on a ribbed strip, without the clamp, a copy spanned 1.99903 .. 3.00057 of a
+cell of 2 .. 3 at a dial of 95 and reached 3.00017 at 50. Every copy is therefore held to its cell's two ends, in both
+implementations. The second was found by a planted defect that no test caught, not by reading the code.
+
+**Fixtures** (`tools/vehiclerig-drill/vehiclerig_fixtures.py`; each must come out equal to Blender through the
+export, the C# must have taken the branch itself and Blender's side must show the script's line - `vehiclerig_drill.sh`
+fails otherwise):
+
+| fixture | what it holds | the link, welded -> cut |
+|---|---|---|
+| `fx_links_cat` | a molded belt (cleats, a ridge), dial 60 | 64 -> 24 |
+| `fx_links_cat_seams` | that belt as a file with seams and its own normals: the weld merges 96 raw vertices to 64 | 64 -> 24 |
+| `fx_links_cat_cells` | 30 links of two cells: each cell's link is cut on its own | 72 -> 28 and 72 -> 27 |
+| `fx_links_cat_flat` | the plain belt of `fx_links`, links merged by the bone wall, dial 50 | 24 -> 12 |
+| `fx_links_cat_ribbon` | a ribbon of one sheet, dial 90: a link of 8 vertices, not above the floor, so no collapse | 8 -> 8 |
+| `fx_links_cat_nopitch` | Rigid links asked of a belt without a link pitch: the line "not applied", the GLB of the run without the dial | |
+| `fx_r_tracks_hybrid_cat` | the conveyor: the line "not applied", the GLB of `fx_r_tracks_hybrid` | |
+| `fx_c_caterpillar_static` | static tracks: the `CATERPILLAR` tier at 60 beside a Turret box at 50 (81 -> 34 vertices) | |
+| `fx_x_caterpillarreduce` | a `nan` percent: the script's exit in stage 1 | |
+
+The vehicle_rig drill, with Blender live and the recipes under 3 MB (2026-12-24): 10 saved recipes and 270 fixture
+jobs, 221 exports, all 221 byte-identical between Blender and the C# Generate, the eight fixtures among them.
+
+**Unit tests.** `VehicleRigTreadTests`: on a flat strip the cut link's copies are all one link, span their cells from
+end to end and keep the whole surface (1.0 per cell, as the uncut link), no face joins two links, and a dial of 0.5
+changes nothing; on a ribbed strip no copy reaches past its cell and a dial of 95 stops at 8 vertices; through the
+stages the conveyor's tread is the tread without the dial, rigid links keep their whole job (loop, cells, pace, rest
+places), static tracks are cut in stage 2 and a live tread never is, and a belt without a pitch gets its line.
+`VehicleRigStage1Tests` / `VehicleRigStage2Tests`: the malformed tag, the clamp to 0 .. 95, the conveyor's line.
+`VehicleRigArgsTests`: the tag only above 0 and never on the fast path, the recipe key, the window's save, load and
+reset. `VehicleLabRulesTests`: an older project script is refused by name. `test_vehicle_rig_math.py`: the tier's
+place, the names taken before `track_names` is emptied, the link's evaluation in its own scene. 4,780 C# tests and 70
+Python tests pass.
+
+**Planted.** Sixteen defects, each in its own copy of the tree: the weld before the triangulation, the dial on at any
+value, the target computed from the cut instead of the rest, no floor of 8, the tag on the fast path and below zero,
+no conveyor line, the conveyor line under Rigid links too, the tier on a live tread, no tier for static tracks, the
+copies left in the link's own frame, the copies' faces not moved past the earlier ones, a negative dial kept, no line
+for a belt without a pitch, no clamp at the cell's ends, an older script not refused. Fourteen failed a named test at
+once; "no floor of 8" and "no clamp" passed every test, which is how the ribbed strip came to be written. With it,
+all sixteen fail.
+
+**On a model.** A Mark I tank (`GB86_Mark_I_Male_split_fused.glb`, its recipe of 2026-12-07, 42 links a side), with a
+one-off harness outside the repository (the Lab's C# Generate and Blender on the same job, as in the section above):
+
+| dial | a link, welded -> cut | triangles, both tracks | triangles, the model |
+|---|---|---|---|
+| 0 | | 6,048 | 9,668 |
+| 30 | 48 -> 30 | 4,032 | 7,652 |
+| 50 | 48 -> 24 | 3,024 | 6,644 |
+| 70 | 48 -> 16 | 1,680 | 5,300 |
+
+Blender and the C# Generate wrote the same bytes at 0 and at 50. Rendered at frame 100 from the side and from above,
+the track at 50 reads as the track at 0; at 70 the band is still closed and the plates' texture has started to smear.
+
+**Not seen, not covered.** The row in the Lab's window (the editor compiles headlessly; the window was not opened),
+the Lab's preview and the game. The advisor (`tools/advisor`) does not know the dial. No drill fixture is known to
+carry a vertex past its cell's end, so the clamp is held by the C# unit test and by the script's source guard, not by
+a comparison with Blender.

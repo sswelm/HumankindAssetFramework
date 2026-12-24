@@ -50,7 +50,7 @@ public static partial class BlenderVehicleRig
         public readonly List<string> Logs = new List<string>();   // the VEHICLE lines the rig path prints at argument time (a bad orientation, static tracks), after the merge
         public string Problem;                      // the script's own exit on its arguments before the import (bright=, flagfold=: a VEHICLE ERROR), or null
         public string PreDie;                       // an exception before the import (int(float(inf)) of a flagfold frame count), or null
-        public string TagError;                     // the first malformed reduce tag's VEHICLE ERROR after the merge (defaultreduce, shroudreduce, gunreduce, turretreduce, windowreduce, railingreduce, chainreduce, deckreduce, secondariesreduce), or null
+        public string TagError;                     // the first malformed reduce tag's VEHICLE ERROR after the merge (defaultreduce, shroudreduce, gunreduce, turretreduce, windowreduce, railingreduce, chainreduce, deckreduce, secondariesreduce, caterpillarreduce), or null
         public string NamesDie;                     // a positional names file the script cannot open: the FileNotFoundError it dies of after the merge, or null
         public string Unsupported;                  // an argument the C# does not read as Python does (a names file that is not UTF-8): left to Blender by name
         public string FoldDie;                      // a sail-fold or oar dial (argv 72, 73, 75, 56-59, read unconditionally) Python cannot parse: the exception, or null
@@ -189,9 +189,9 @@ public static partial class BlenderVehicleRig
         a.RudderDouble = !argv.Any(x => VehicleProbe.Input.PyStrip(x) == "rudderdouble=off");
         a.DoubleSided = VehicleProbe.Input.PyStrip(At(41)) == "1";
         a.FixInsideOut = VehicleProbe.Input.PyStrip(At(46)) == "1";
-        // the reduce tags in the script's order - defaultreduce, shroudreduce, gunreduce, turretreduce, windowreduce, railingreduce, chainreduce, deckreduce, secondariesreduce -, the names before the LAST
+        // the reduce tags in the script's order - defaultreduce, shroudreduce, gunreduce, turretreduce, windowreduce, railingreduce, chainreduce, deckreduce, secondariesreduce, caterpillarreduce -, the names before the LAST
         // '|', the percent after it; the first malformed one is the script's VEHICLE ERROR after the merge (its exit)
-        foreach (var tag in new[] { "defaultreduce", "shroudreduce", "gunreduce", "turretreduce", "windowreduce", "railingreduce", "chainreduce", "deckreduce", "secondariesreduce" })
+        foreach (var tag in new[] { "defaultreduce", "shroudreduce", "gunreduce", "turretreduce", "windowreduce", "railingreduce", "chainreduce", "deckreduce", "secondariesreduce", "caterpillarreduce" })
         {
             string role = tag == "shroudreduce" ? "shroud" : tag == "windowreduce" ? "window" : tag == "railingreduce" ? "railing" : tag == "chainreduce" ? "chain" : tag == "deckreduce" ? "deck" : tag == "secondariesreduce" ? "secondaries" : tag == "defaultreduce" ? "default" : null;
             if (role != null) a.Names[role] = new List<string>();
@@ -203,10 +203,11 @@ public static partial class BlenderVehicleRig
             string namesText = bar >= 0 ? spec.Substring(0, bar) : null, err = null;
             try
             {
-                if (tag == "gunreduce" || tag == "turretreduce")   // percent-only: the parts travel positionally (argv[11], argv[5])
+                if (tag == "gunreduce" || tag == "turretreduce" || tag == "caterpillarreduce")   // percent-only: the parts travel positionally (argv[11], argv[5], argv[10])
                 {
                     double pct = VehicleProbe.Input.PyFloat(spec);
                     if (double.IsNaN(pct) || double.IsInfinity(pct)) err = "not a finite percent: " + PyStrRepr(arg);
+                    else if (tag == "caterpillarreduce") a.Reduce["tracks"] = PyMax(0.0, PyDial(pct));   // reduce only: `max(0.0, _tagged_reduce_pct(...))`
                     else a.Reduce[tag == "gunreduce" ? "guns" : "turrets"] = PyDial(pct);
                 }
                 else if (tag == "windowreduce" || tag == "railingreduce" || tag == "chainreduce" || tag == "deckreduce" || tag == "secondariesreduce")   // all five parse through the script's _tagged_names_pct
@@ -232,7 +233,7 @@ public static partial class BlenderVehicleRig
             }
             // float() errors quote the offending percent with Python's repr(), including its quote choice and Unicode
             // escapes. The shared probe parser's legacy error formatter is not the script's exact representation.
-            catch (FormatException) { err = "could not convert string to float: " + PyStrRepr(tag == "gunreduce" || tag == "turretreduce" ? spec : spec.Substring(bar + 1)); }
+            catch (FormatException) { err = "could not convert string to float: " + PyStrRepr(tag == "gunreduce" || tag == "turretreduce" || tag == "caterpillarreduce" ? spec : spec.Substring(bar + 1)); }
             catch (Exception e) when (NamesFileException(e))
             {
                 string death = NamesFileError(e, namesText, out string unsupported);
@@ -240,7 +241,7 @@ public static partial class BlenderVehicleRig
                 else err = death.Substring(death.IndexOf(": ", StringComparison.Ordinal) + 2);   // str(exception), without its type
             }
             if (err != null && a.TagError == null)
-                a.TagError = tag == "gunreduce" || tag == "turretreduce" || tag == "windowreduce" || tag == "railingreduce" || tag == "chainreduce" || tag == "deckreduce" || tag == "secondariesreduce" ? "VEHICLE ERROR: malformed " + tag + " argument: " + err
+                a.TagError = tag == "gunreduce" || tag == "turretreduce" || tag == "caterpillarreduce" || tag == "windowreduce" || tag == "railingreduce" || tag == "chainreduce" || tag == "deckreduce" || tag == "secondariesreduce" ? "VEHICLE ERROR: malformed " + tag + " argument: " + err
                            : "VEHICLE ERROR: malformed " + tag + " argument: " + arg + " (" + err + ")";
         }
         // twosided=@<names file> (2026-11-14; modelled 2026-11-16): `namelist(arg[9:]) if arg[9:].strip() else []`, after every
@@ -407,6 +408,9 @@ public static partial class BlenderVehicleRig
             else a.Logs.Add("VEHICLE WARN: bad orientation arg '" + At(23) + "' — ignoring");
         }
         if (a.TracksStatic && a.Names["tracks"].Count > 0) a.Logs.Add("VEHICLE tracks STATIC (isolation): " + a.Names["tracks"].Count + " tread part(s) rigged rigid to Root, no link bones");
+        // the Caterpillar dial on a conveyor tread (2026-12-24): said, not applied - the band is re-cut to short edges so it can bend
+        else if (CaterpillarReduce(a) > 0.5 && a.Names["tracks"].Count > 0 && !a.TreadLinks)
+            a.Logs.Add("VEHICLE CATERPILLAR: the reduce dial (" + Py(CaterpillarReduce(a), 0) + "%) is not applied to a conveyor tread - its band is re-cut to short edges so it can bend. Pick Rigid links or Static tracks to cut the tread.");
         return a;
     }
 
@@ -424,6 +428,8 @@ public static partial class BlenderVehicleRig
     static double PyClamp95(double v) { double m = v > 0.0 ? v : 0.0; return m < 95.0 ? m : 95.0; }
     /// <summary>vehicle_rig.py's _reduce_dial(pct) at its default floor: nan is 0, else min(95.0, max(-100.0, pct)) - a weld tier's dial,
     /// where a negative percent ADDS vertices (2026-12-02).</summary>
+    /// <summary>The Caterpillar dial as the script holds it (caterpillar_reduce): 0 without the tag, never below 0.</summary>
+    internal static double CaterpillarReduce(Args a) => a.Reduce.TryGetValue("tracks", out double p) ? p : 0.0;
     internal static double PyDial(double v) { if (double.IsNaN(v)) return 0.0; double m = v > -100.0 ? v : -100.0; return m < 95.0 ? m : 95.0; }
 
     /// <summary>int(str): whitespace around, a sign, digits with single underscores between them - nothing else.</summary>
@@ -602,6 +608,7 @@ public static partial class BlenderVehicleRig
         if (a.FoldDie != null) { s.Dies = a.FoldDie; return s; }
         if (a.DialsDie != null) { s.Dies = a.DialsDie; return s; }
         s.Logs.AddRange(a.Logs);
+        if (a.Logs.Any(l => l.StartsWith("VEHICLE CATERPILLAR: the reduce dial", StringComparison.Ordinal))) Note(s, "the caterpillar dial not applied to a conveyor tread");
         // ---- the source-skeleton fast path ends here: it spins the artist's own bones, exports and exits (BlenderVehicleRig.Fast.cs)
         if (a.Mode == "rigfast") return RunFast(s, a, a.PreserveJpegAlpha);
         // ---- the flatten: every mesh a root keeping its world transform, skinning and modifiers cleared; the helpers dropped

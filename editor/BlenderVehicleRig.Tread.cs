@@ -298,6 +298,7 @@ public static partial class BlenderVehicleRig
             if (why != null) return why;
             if (t.Death != null) return null;   // the script died here: its lines are logged, nothing after them counts
             if (instanced != null) { d = instanced; nv = d.Vertices; Note(s, "rigid links: the band rebuilt from copies of one link"); }
+            if (instanced != null && CaterpillarReduce(a) > 0.5) Note(s, "the caterpillar dial: a rigid link's template link reduced");
             // the carrier groups stay empty in link mode and are dropped; each vertex goes whole to its cell's bone - the run's
             // shuttle or the cell's own link -, the groups made in the order their first vertex comes
             var job = t.Job; var runOf = new Dictionary<int, int>();
@@ -332,6 +333,12 @@ public static partial class BlenderVehicleRig
             }
         }
         log.Add("VEHICLE tread '" + o.Name + "' skinned (carrier blend fallback): " + string.Join(", ", stats.Select(kv => kv.Key + "=" + kv.Value)));
+        if (a.TreadLinks && CaterpillarReduce(a) > 0.5)
+        {
+            // rigid links were asked, but this band has no link pitch to cut a link by: said, so the dial is never silently without effect
+            log.Add("VEHICLE CATERPILLAR '" + o.Name + "': the reduce dial (" + Py(CaterpillarReduce(a), 0) + "%) is not applied - this tread has no measurable link pitch, so it is not rebuilt from one link and keeps its band on the carriers");
+            Note(s, "the caterpillar dial not applied to a tread without a link pitch");
+        }
         Note(s, "a tread skinned on its carrier bones (no link pitch)");
         o.Mesh = d; t.Skinned = true;
         return null;
@@ -543,7 +550,7 @@ public static partial class BlenderVehicleRig
         for (int v = 0; v < nv; v++) cellOf[v] = Math.Min(NC - 1, (int)(PyMod(sOf[v] + bestOff, L) / cellL));
         if (a.TreadLinks)
         {
-            instanced = TreadInstanceLinks(o, d0, d, log, pts, S, L, NC, nl, kph, cellL, bestOff, out cellOf, checkpoint);
+            instanced = TreadInstanceLinks(o, d0, d, log, pts, S, L, NC, nl, kph, cellL, bestOff, out cellOf, checkpoint, CaterpillarReduce(a));
             if (instanced == null)
             {
                 string err = "tread '" + o.Name + "' has an empty rigid-link template. Check the band geometry, lower Tread detail, or use Conveyor.";
@@ -717,13 +724,49 @@ public static partial class BlenderVehicleRig
         return vmap;
     }
 
+    /// <summary>Meshes of triangles appended one after another, each with its own positions (bmesh.from_mesh on a bmesh that
+    /// already holds the earlier ones): vertices, edges and faces follow in order, every index moved past what came before. The
+    /// layers are the first mesh's by position - the copies are all cut from one band, so they hold the same ones.</summary>
+    static BlenderRigAnim.MeshData AppendedLinks(List<(BlenderRigAnim.MeshData mesh, float[] positions)> copies, BlenderRigAnim.MeshData names)
+    {
+        var first = copies[0].mesh;
+        int nv = 0, ne = 0, nc = 0, nf = 0; bool anySharp = false, normals = true;
+        foreach (var (m, _) in copies) { nv += m.Vertices; ne += m.Edges.Length / 2; nc += m.Faces.Length; nf += m.Faces.Length / 3; anySharp |= m.EdgeSharp != null; normals &= m.CustomNormal != null; }
+        var r = new BlenderRigAnim.MeshData
+        {
+            Vertices = nv, Positions = new float[3 * nv], Faces = new int[nc], FaceMaterial = new int[nf], FaceSharp = new bool[nf], Edges = new int[2 * ne],
+            EdgeSharp = anySharp ? new bool[ne] : null, CustomNormal = normals ? new short[2 * nc] : null,
+            Materials = new List<string>(names.Materials), Groups = new List<string>(), ActiveColor = names.ActiveColor,
+        };
+        foreach (var _ in first.UvAll) r.UvAll.Add(new float[2 * nc]);
+        foreach (var c in first.Colors) r.Colors.Add((c.name, c.point, new byte[4 * (c.point ? nv : nc)]));
+        int v0 = 0, e0 = 0, c0 = 0, f0 = 0;
+        foreach (var (m, pos) in copies)
+        {
+            if (m.PolyStart != null) throw new NotSupportedException("a reduced link that is not a mesh of triangles");
+            int mc = m.Faces.Length, mf = mc / 3, me = m.Edges.Length / 2;
+            Array.Copy(pos, 0, r.Positions, 3 * v0, 3 * m.Vertices);
+            for (int i = 0; i < mc; i++) r.Faces[c0 + i] = m.Faces[i] + v0;
+            for (int i = 0; i < 2 * me; i++) r.Edges[2 * e0 + i] = m.Edges[i] + v0;
+            Array.Copy(m.FaceMaterial, 0, r.FaceMaterial, f0, mf);
+            if (m.FaceSharp != null) Array.Copy(m.FaceSharp, 0, r.FaceSharp, f0, mf);
+            if (m.EdgeSharp != null) Array.Copy(m.EdgeSharp, 0, r.EdgeSharp, e0, me);
+            if (r.CustomNormal != null) Array.Copy(m.CustomNormal, 0, r.CustomNormal, 2 * c0, 2 * mc);
+            for (int i = 0; i < r.UvAll.Count; i++) Array.Copy(m.UvAll[i], 0, r.UvAll[i], 2 * c0, 2 * mc);
+            for (int i = 0; i < r.Colors.Count; i++) Array.Copy(m.Colors[i].bytes, 0, r.Colors[i].bytes, 4 * (r.Colors[i].point ? v0 : c0), 4 * (r.Colors[i].point ? m.Vertices : mc));
+            v0 += m.Vertices; e0 += me; c0 += mc; f0 += mf;
+        }
+        r.Uv = r.UvAll.Count > 0 ? r.UvAll[0] : null;
+        return r;
+    }
+
     /// <summary>RIGID LINKS' instancing (vehicle_rig.py 2801-2905): every link of the band becomes a copy of ONE source link. Each
     /// cell gets a frame on the path (its chord's middle, direction and normal); the faces go to cells by their median centre; the
     /// link with the most faces whose chord is a cell long (the lowest of those) is the source; its vertices, measured in their own
     /// cell's frame, are laid into every cell's frame on a duplicate of the faces; the original vertices are deleted. The result
     /// has no custom normals (the source's describe the bent band).</summary>
     internal static BlenderRigAnim.MeshData TreadInstanceLinks(BlenderRigAnim.SceneObject o, BlenderRigAnim.MeshData d0, BlenderRigAnim.MeshData d, List<string> log, float[][] pts, double[] S, double L,
-                                                      int NC, int nl, int kph, double cellL, double bestOff, out int[] cellOf, Action checkpoint)
+                                                      int NC, int nl, int kph, double cellL, double bestOff, out int[] cellOf, Action checkpoint, double catPct = 0.0)
     {
         const int M = 512;
         var layers = new BlenderWeld.Layers(); var bm = FromMeshData(d, layers, faceNormals: false, vertexNormals: false);   // the subdivided band: measures
@@ -780,6 +823,10 @@ public static partial class BlenderVehicleRig
         int nf0 = bo.TotFace, nv0 = bo.TotVert;
         cellOf = null;
         var vcell = new Dictionary<int, int>();
+        // THE CATERPILLAR DIAL (vehicle_rig.py, 2026-12-24): the template link is cut (ReduceLink) and its copies are gathered in a
+        // mesh of their own, one append per link (the script's _bn); the band stays as it is for the next cell's cut
+        bool catOn = catPct > 0.5;
+        var linkCopies = new List<(BlenderRigAnim.MeshData mesh, float[] positions)>(); var linkCells = new List<int>();
         for (int q = 0; q < kph; q++)
         {
             // A CLEAN CELL (vehicle_rig.py, 2026-12-06): the template takes its cell's faces and its two neighbours', keeps those reaching
@@ -942,6 +989,29 @@ public static partial class BlenderVehicleRig
                     lv.Add((v, Math.Max(-hl, Math.Min(hl, dd)), hh - slope * dd));
                 }
             }
+            if (catOn)
+            {
+                checkpoint?.Invoke();
+                var red = ReduceLink(bo, layersO, d0, keep, lv, catPct, out int rraw, out int rmid, out int rtarget);
+                log.Add("VEHICLE CATERPILLAR '" + o.Name + "' link cell " + sci + ": " + rmid + " -> " + red.Vertices + " verts (welded from " + rraw + " raw; dial " + Py(catPct, 0)
+                        + "% = target " + rtarget + ")");
+                for (int j = 0; j < nl; j++)
+                {
+                    int ci = j * kph + q;
+                    checkpoint?.Invoke();
+                    var pos = (float[])red.Positions.Clone();
+                    for (int v = 0; v < red.Vertices; v++)
+                    {
+                        // the collapse may not carry a vertex past the cell's ends: every copy spans its cell exactly
+                        double ds = Math.Max(-hl, Math.Min(hl, (double)pos[3 * v])), hv = pos[3 * v + 2];
+                        var p = Add(Add(fMid[ci], Scale(fDc[ci], (float)ds)), Scale(fNc[ci], (float)hv));
+                        pos[3 * v] = p[0]; pos[3 * v + 2] = p[2];
+                        linkCells.Add(ci);
+                    }
+                    linkCopies.Add((red, pos));
+                }
+                continue;
+            }
             // Emit this cell before another plane can split its source faces. The remaining cuts
             // skip vertices belonging to completed copies.
             for (int j = 0; j < nl; j++)
@@ -958,16 +1028,29 @@ public static partial class BlenderVehicleRig
                 }
             }
         }
-        if (vcell.Count == 0) return null;
-        for (int v = 0; v < bo.VertCount; v++)
+        if (catOn ? linkCells.Count == 0 : vcell.Count == 0) return null;
+        BlenderRigAnim.MeshData r; int nf1, nv1;
+        if (catOn)
         {
-            if ((v & 255) == 0) checkpoint?.Invoke();
-            if (bo.VAlive[v] && !vcell.ContainsKey(v)) bo.VertKill(v);
+            // `_bn.from_mesh(link)` once per copy, then `_bn.to_mesh(o.data)`: the copies one after another, through a bmesh
+            var joined = AppendedLinks(linkCopies, d0);
+            var layersN = new BlenderWeld.Layers(); var bn = FromMeshData(joined, layersN, faceNormals: false, vertexNormals: false, checkpoint);
+            cellOf = linkCells.ToArray();
+            nf1 = bn.TotFace; nv1 = bn.TotVert;
+            r = ToMeshDataPolygons(bn, layersN, joined);
         }
-        var cells = new List<int>(); for (int v = 0; v < bo.VertCount; v++) if (bo.VAlive[v]) cells.Add(vcell[v]);
-        cellOf = cells.ToArray();
-        int nf1 = bo.TotFace, nv1 = bo.TotVert;
-        var r = ToMeshDataPolygons(bo, layersO, d0);
+        else
+        {
+            for (int v = 0; v < bo.VertCount; v++)
+            {
+                if ((v & 255) == 0) checkpoint?.Invoke();
+                if (bo.VAlive[v] && !vcell.ContainsKey(v)) bo.VertKill(v);
+            }
+            var cells = new List<int>(); for (int v = 0; v < bo.VertCount; v++) if (bo.VAlive[v]) cells.Add(vcell[v]);
+            cellOf = cells.ToArray();
+            nf1 = bo.TotFace; nv1 = bo.TotVert;
+            r = ToMeshDataPolygons(bo, layersO, d0);
+        }
         r.CustomNormal = null;   // the custom_normal attribute is removed
         log.Add("VEHICLE tread '" + o.Name + "' RIGID LINKS instanced: " + nl + " link(s) x " + kph + " cell(s), each a copy of link " + tj + "; the band as modelled "
                 + nv0 + " -> " + nv1 + " verts, " + nf0 + " -> " + nf1 + " faces");

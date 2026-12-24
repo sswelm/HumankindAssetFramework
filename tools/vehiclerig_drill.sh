@@ -275,6 +275,22 @@ grep -qE "^MODEL [0-9]+ every wheel part its own wheel \(wheelgroup=part\)" "$TM
 grep -qE "^MODEL [0-9]+ a wheel's diameter across the forced axle, smaller than its largest extent \(wheelgroup=part\)" "$TMPD/s1.txt" \
   || { echo "FAIL — vehicle_rig drill: the C# never read a wheel's diameter across a forced axle on the fixtures"; exit 1; }
 grep -F "every wheel part its own wheel (wheelgroup=part)" "$TMPD/cs.txt" | grep -qE "^COVER[[:space:]]+[1-9]" || { echo "FAIL — vehicle_rig drill: no fixture's Blender run shows the wheel grouping line (wheelgroup=part)"; exit 1; }
+# THE CATERPILLAR DIAL IS COMPARED, NOT LEFT (2026-12-24, caterpillarreduce=<percent>): on rigid links the template link is cut before
+# it is copied - a molded link, the same belt as a file with seams and its own normals (the weld merges), two cells per link, the
+# plain belt's merged links and a ribbon at the target's floor (no collapse) -, static tracks are a weld tier, and the conveyor
+# and a belt without a link pitch (the carrier fallback) say the dial is not applied. Each must come out equal through the export; the C# must have taken each branch itself (its MODEL
+# note) and Blender's side must have printed the script's line (its COVER row). Equal LOG rows already mean the C# printed that
+# line as Blender did.
+for key in fx_links_cat fx_links_cat_seams fx_links_cat_cells fx_links_cat_flat fx_links_cat_ribbon fx_r_tracks_hybrid_cat fx_links_cat_nopitch fx_c_caterpillar_static; do
+  grep -qE "^EXPORT $key: equal - .* byte-identical GLB" "$TMPD/s1.txt" || { grep -E "^(FAIL|STAGE[0-9]) $key" "$TMPD/s1.txt" | head -3 | cut -c1-300; echo "FAIL — vehicle_rig drill: the caterpillar dial fixture $key is not equal to Blender through the export"; exit 1; }
+done
+grep -qE "^STAGE1 EXIT:1:fx_x_caterpillarreduce: equal" "$TMPD/s1.txt" || { grep -E "fx_x_caterpillarreduce" "$TMPD/s1.txt" | head -3 | cut -c1-300; echo "FAIL — vehicle_rig drill: the malformed caterpillarreduce tag (fx_x_caterpillarreduce) is not held as the script's exit"; exit 1; }
+for note in "the caterpillar dial: a rigid link's template link reduced" "the caterpillar dial not applied to a conveyor tread" "the caterpillar dial not applied to a tread without a link pitch" "the CATERPILLAR tier"; do
+  grep -qE "^MODEL [0-9]+ $note" "$TMPD/s1.txt" || { echo "FAIL — vehicle_rig drill: the C# never took this branch on the fixtures: $note"; exit 1; }
+done
+for cover in "the caterpillar dial: a rigid link's template link reduced" "the caterpillar dial: static tracks cut as a tier" "the caterpillar dial not applied to a conveyor tread" "the caterpillar dial not applied to a tread without a link pitch"; do
+  grep -F "$cover" "$TMPD/cs.txt" | grep -qE "^COVER[[:space:]]+[1-9]" || { echo "FAIL — vehicle_rig drill: no fixture's Blender run shows this line: $cover"; exit 1; }
+done
 # THE UNTICKED SAIL AND RUDDER BOXES ARE COMPARED, NOT LEFT (2026-12-18, saildouble=off / rudderdouble=off): the canvas left as
 # authored, the rudder left, both left, both left under the Double-sided switch, a model with nothing left to double, the curled
 # sail (the fold on a canvas that is not doubled) and the part listed as sail AND rudder under each tag must each come out equal

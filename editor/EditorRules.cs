@@ -1006,6 +1006,14 @@ public static class VehicleLabRules
             ? "Parts are marked Secondaries and their reduce dial is set, but the Blender script at " + scriptPath + " is older than that group and would leave them uncut. Copy the package's Tools~/vehicle_rig.py over it, or pick the C# Generate backend."
             : null;
 
+    /// <summary>The Blender backend with the Caterpillar reduce dial set (2026-12-24) needs a vehicle_rig.py that reads the
+    /// caterpillarreduce= tag. A project keeps its own copy of the script (Tools/, found before the package's): one from before
+    /// the dial ignores the tag, leaves the tracks uncut and still prints DONE. Null when the script has the dial.</summary>
+    public static string CaterpillarScriptRefusal(string scriptPath, string scriptText, bool fastPath = false)
+        => !fastPath && scriptText != null && !scriptText.Contains("\"caterpillarreduce\"")
+            ? "The Caterpillar reduce dial is set, but the Blender script at " + scriptPath + " is older than that dial and would leave the tracks uncut. Copy the package's Tools~/vehicle_rig.py over it, or pick the C# Generate backend."
+            : null;
+
     /// <summary>The Blender backend with parts marked Secondary wheel needs a vehicle_rig.py that reads the secwheels= tag
     /// (2026-12-06). An older project copy ignores it: the wheels would stand still, and a tail or front wheel beside a tread
     /// would still become its idler or sprocket. Null when the script is fine or cannot be read.</summary>

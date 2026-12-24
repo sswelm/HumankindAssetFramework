@@ -102,6 +102,9 @@ public class VehicleRigStage1Tests
     [InlineData("secondariesreduce=nopipe", "VEHICLE ERROR: malformed secondariesreduce argument: no '|' between the names and the percent: 'secondariesreduce=nopipe'")]
     [InlineData("secondariesreduce=|inf", "VEHICLE ERROR: malformed secondariesreduce argument: not a finite percent: 'secondariesreduce=|inf'")]
     [InlineData("secondariesreduce=|abc", "VEHICLE ERROR: malformed secondariesreduce argument: could not convert string to float: 'abc'")]
+    [InlineData("caterpillarreduce=abc", "VEHICLE ERROR: malformed caterpillarreduce argument: could not convert string to float: 'abc'")]
+    [InlineData("caterpillarreduce=nan", "VEHICLE ERROR: malformed caterpillarreduce argument: not a finite percent: 'caterpillarreduce=nan'")]
+    [InlineData("caterpillarreduce=-inf", "VEHICLE ERROR: malformed caterpillarreduce argument: not a finite percent: 'caterpillarreduce=-inf'")]
     public void A_malformed_reduce_tag_is_the_scripts_error_line_after_the_merge(string token, string line)
     {
         var argv = Argv(); argv.Add(token);
