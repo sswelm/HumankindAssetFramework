@@ -12,8 +12,8 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   - **Rigid links.** Every link of the loop is a copy of one template link. The dial cuts that one link before it is
     copied: laid flat, triangulated, seams welded within each material, edges folded more than 40 degrees kept hard,
     then collapsed to the dial. Every link stays the same link, and the link count, the belt's path and its speed do
-    not change - only the shape of a link. A link keeps at least 8 vertices, and no vertex is carried past the ends of
-    its cell, so the band stays closed.
+    not change - only the shape of a link. The dial's target for a link never goes below 8 vertices, and no vertex is
+    carried past the ends of its cell, so the band stays closed.
   - **Static tracks** (the box, or Spin switched off). The tracks are hull geometry: cut like Wheel or Body parts.
   - **Conveyor.** Not applied, and the row is greyed: the conveyor re-cuts its band to short edges so it can bend,
     which would undo the dial. The Generate log says so if a recipe carries the dial anyway.
@@ -28,7 +28,7 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   game.
   Recipe key `caterpillarReducePct` (absent = 0); argument `caterpillarreduce=<percent>`, sent only above 0, so every
   other recipe keeps its argument line. Both Generate backends: the C# one writes the same file as Blender, byte for
-  byte, on the eight fixtures and on that model at 0 and 50. A project's own older copy of `vehicle_rig.py` is refused
+  byte, on the nine fixtures and on that model at 0 and 50. A project's own older copy of `vehicle_rig.py` is refused
   by name on the Blender backend when the dial is set: it would leave the tracks uncut. The dial has no 2-sided box,
   and the advisor (`tools/advisor`) does not know it.
 - **Model Factory: Pack mesh for the game** (2026-12-24). A new box under *Full-size pictures*, off by default.

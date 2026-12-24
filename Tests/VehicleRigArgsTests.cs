@@ -483,6 +483,10 @@ public class VehicleRigArgsTests
         Assert.Equal(count + 1, VehicleRigArgLine.RigArgv(a).Count);   // the one token more
         a.caterpillarReducePct = 12.34f;
         Assert.Contains(VehicleRigArgLine.RigArgv(a), x => x.value == "caterpillarreduce=12.3");   // one decimal, as every dial
+        a.caterpillarReducePct = 0.54f;   // sent it would read 0.5, which both backends skip: not sent (the review, 2026-12-24)
+        Assert.DoesNotContain(VehicleRigArgLine.RigArgv(a), x => x.value.StartsWith("caterpillarreduce="));
+        a.caterpillarReducePct = 0.56f;
+        Assert.Contains(VehicleRigArgLine.RigArgv(a), x => x.value == "caterpillarreduce=0.6");
         a.caterpillarReducePct = -20f;   // reduce only: left of 0 nothing is asked
         Assert.DoesNotContain(VehicleRigArgLine.RigArgv(a), x => x.value.StartsWith("caterpillarreduce="));
         a.caterpillarReducePct = 45f; a.fast = true;   // the source-skeleton fast path rebuilds no tread
@@ -711,6 +715,10 @@ public class VehicleRigArgsTests
         Assert.Contains("using (new EditorGUI.DisabledScope(nCat == 0 || !CaterpillarDialApplies))", window);
         Assert.Contains("|| TierActive(Role.Caterpillar, CaterpillarTierPct);", window);
         Assert.Contains("VehicleLabRules.CaterpillarScriptRefusal(script, source)", window);
+        // the refusal and Verify's sentence judge the dial as it is SENT, like every tier (ReduceDialActive), not the raw field
+        Assert.Contains("bool CaterpillarDialActive => VehicleLabRules.ReduceDialActive(true, caterpillarReducePct);", window);
+        Assert.Contains("bool caterpillar = CaterpillarDialApplies && CaterpillarDialActive && src.Any(p => p.role == Role.Caterpillar);", window);
+        Assert.DoesNotContain("caterpillarReducePct > 0.5f", window);
         // the Secondary wheel role: its names file written and handed over, its tag asked for, a spinner the Lab counts as a wheel
         Assert.Contains("File.WriteAllLines(secWheelsFile, src.Where(p => p.role == Role.SecondaryWheel).Select(p => p.name).ToArray());", window);
         Assert.Contains("{ \"secwheels\", secWheelsFile },", window);

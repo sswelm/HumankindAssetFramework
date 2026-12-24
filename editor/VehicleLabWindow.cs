@@ -467,6 +467,8 @@ public class VehicleLabWindow : EditorWindow
     // The conveyor: not applied.
     bool TreadsStatic => tracksStatic || !spinEnabled;
     bool CaterpillarDialApplies => !FastPath && (TreadsStatic || treadMode == 1);
+    // as the argument line sends it (one decimal) and both backends read it: 0.54 is sent as 0.5 and cuts nothing
+    bool CaterpillarDialActive => VehicleLabRules.ReduceDialActive(true, caterpillarReducePct);
     float CaterpillarTierPct => !FastPath && TreadsStatic ? caterpillarReducePct : 0f;
     /// <summary>Explain when the project's Blender script predates a requested geometry option.</summary>
     string GenerateScriptRefusal(IEnumerable<Part> src, bool hasTwoSidedUnmarked, VehicleRigArgs rigArgs)
@@ -475,7 +477,7 @@ public class VehicleLabWindow : EditorWindow
         bool secondaries = !FastPath && DialActive(Role.Secondaries, secondariesReducePct) && src.Any(p => p.role == Role.Secondaries);
         bool gunBox = !FastPath && gunTwoSided && recoilDist > 0f && src.Any(p => p.role == Role.Gun);   // the breech clearance must find the two-sided tube
         bool turretFloor = !FastPath && turretTwoSided && src.Any(p => p.role == Role.Turret);   // the floor comes with the Turret group's 2-sided box
-        bool caterpillar = CaterpillarDialApplies && caterpillarReducePct > 0.5f && src.Any(p => p.role == Role.Caterpillar);   // an older script ignores caterpillarreduce=: the tracks uncut, DONE all the same
+        bool caterpillar = CaterpillarDialApplies && CaterpillarDialActive && src.Any(p => p.role == Role.Caterpillar);   // an older script ignores caterpillarreduce=: the tracks uncut, DONE all the same
         bool secWheels = src.Any(p => p.role == Role.SecondaryWheel);   // an older script ignores secwheels=: the wheels would neither spin nor leave the tread
         bool treadPace = treadMode == 1 && treadFollowWheels && !tracksStatic && spinEnabled && src.Any(p => p.role == Role.Caterpillar);   // an older script ignores treadpace=wheels: the dial's pace with the dial greyed out
         bool wheelGroupOn = !FastPath && wheelGroup == 1 && src.Any(p => IsWheel(p.role));   // an older script ignores wheelgroup=part: grouped by distance again, DONE all the same
@@ -1495,7 +1497,7 @@ public class VehicleLabWindow : EditorWindow
                             "Cuts the Caterpillar-marked tracks at the source. What it cuts depends on how the track runs (Spin section):\n\n" +
                             "RIGID LINKS - every link of the loop is a copy of ONE template link, so the dial cuts that link (laid flat: " +
                             "seams welded, then collapse) before it is copied. Every link stays identical, and the link count, the belt's " +
-                            "path and its speed do not change - only the link's own shape. A link keeps at least 8 vertices.\n\n" +
+                            "path and its speed do not change - only the link's own shape. The dial's target for a link never goes below 8 vertices.\n\n" +
                             "STATIC TRACKS (the box, or Spin switched off) - the tracks are hull geometry: cut like Wheel or Body parts.\n\n" +
                             "CONVEYOR - not applied, and this row is greyed: the conveyor re-cuts its band to short edges so it can bend, " +
                             "which would undo the dial. Pick Rigid links (Tread type) or Static tracks.\n\n" +
@@ -2642,7 +2644,7 @@ public class VehicleLabWindow : EditorWindow
                             line += " — Generate with the current settings to measure the tread step.";
                         }
                         // the Caterpillar dial on a moving tread: inside the tread step on rigid links (the count above has it), not applied on the conveyor
-                        if (caterpillarReducePct > 0.5f)
+                        if (CaterpillarDialActive)
                             line += treadMode == 1 ? $" Caterpillar reduce {caterpillarReducePct:0}% cuts the template link inside that step."
                                                    : $" Caterpillar reduce {caterpillarReducePct:0}% is NOT applied: the conveyor re-cuts its band (pick Rigid links or Static tracks).";
                     }

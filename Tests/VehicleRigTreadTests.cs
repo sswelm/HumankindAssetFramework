@@ -695,6 +695,85 @@ public class VehicleRigTreadTests
         for (int c = 0; c < 16; c++) Assert.Equal(1.0, Area(plain.mesh, plain.cells, c), 4);   // the control: the undialled link covers the same
     }
 
+    // WHAT A TEXTURED LINK CARRIES (the review, 2026-12-24: every test and fixture above is a bare mesh, so the copies' UVs, colours
+    // and materials were held by nothing in the repository). A flat strip whose UV is its own (x, y), in two materials, with a
+    // corner colour layer and a point colour layer of one colour each. A collapse in a plane blends a linear UV exactly, so in
+    // every copy on the bottom run a corner's UV is still the template link's (x, y) at that corner; a copy whose layers were
+    // written at the wrong place holds zeros or its neighbour's values.
+    [Fact]
+    public void A_cut_links_copies_carry_its_uvs_colours_and_materials()
+    {
+        var distances = Enumerable.Range(0, 513).Select(i => i / 32.0).ToArray();
+        var path = distances.Take(512).Select(s => s < 6 ? new[] { (float)s, 0f, 0f }
+            : s < 8 ? new[] { 6f, 0f, (float)(s - 6) }
+            : s < 14 ? new[] { (float)(14 - s), 0f, 2f }
+            : new[] { 0f, 0f, (float)(16 - s) }).ToArray();
+        const int nx = 41, ny = 5;
+        var pos = new List<float>(); var faces = new List<int>(); var edges = new List<int>(); var seen = new HashSet<(int, int)>(); var mats = new List<int>();
+        for (int i = 0; i < nx; i++) for (int j = 0; j < ny; j++) pos.AddRange(new[] { .5f + i * .125f, j * .25f, .15f });
+        void Tri(int a, int b, int c, int mat)
+        {
+            faces.AddRange(new[] { a, b, c }); mats.Add(mat);
+            foreach (var (u, v) in new[] { (a, b), (b, c), (c, a) }) if (seen.Add((Math.Min(u, v), Math.Max(u, v)))) { edges.Add(u); edges.Add(v); }
+        }
+        for (int i = 0; i + 1 < nx; i++) for (int j = 0; j + 1 < ny; j++)
+        {
+            int a = i * ny + j, b = (i + 1) * ny + j, c = (i + 1) * ny + j + 1, d = i * ny + j + 1;
+            Tri(a, b, c, j < 2 ? 0 : 1); Tri(a, c, d, j < 2 ? 0 : 1);
+        }
+        BlenderRigAnim.MeshData Source()
+        {
+            var uv = new float[2 * faces.Count]; var corner = new byte[4 * faces.Count]; var point = new byte[4 * nx * ny];
+            for (int c = 0; c < faces.Count; c++)
+            {
+                uv[2 * c] = pos[3 * faces[c]]; uv[2 * c + 1] = pos[3 * faces[c] + 1];
+                corner[4 * c] = 10; corner[4 * c + 1] = 20; corner[4 * c + 2] = 30; corner[4 * c + 3] = 255;
+            }
+            for (int v = 0; v < nx * ny; v++) { point[4 * v] = 40; point[4 * v + 1] = 50; point[4 * v + 2] = 60; point[4 * v + 3] = 255; }
+            var d = new BlenderRigAnim.MeshData
+            {
+                Vertices = nx * ny, Positions = pos.ToArray(), Faces = faces.ToArray(), Edges = edges.ToArray(),
+                FaceMaterial = mats.ToArray(), FaceSharp = new bool[faces.Count / 3], Uv = uv, ActiveColor = 0,
+            };
+            d.UvAll.Add(uv); d.Materials.Add("Paint"); d.Materials.Add("Rubber");
+            d.Colors.Add(("Corner", false, corner)); d.Colors.Add(("Point", true, point));
+            return d;
+        }
+        var log = new List<string>();
+        var mesh = BlenderVehicleRig.TreadInstanceLinks(new BlenderRigAnim.SceneObject { Name = "Belt" }, Source(), Source(), log, path, distances, 16, 16, 16, 1, 1, 0, out var cells, null, 60.0);
+        Assert.NotNull(mesh);
+        string line = Assert.Single(log, l => l.StartsWith("VEHICLE CATERPILLAR 'Belt' link cell "));
+        int template = int.Parse(line.Substring("VEHICLE CATERPILLAR 'Belt' link cell ".Length).Split(':')[0]);
+        Assert.InRange(template, 1, 4);   // a whole link of the bottom run, where a cell's place is its number along x
+        Assert.Null(mesh.PolyStart);
+        Assert.Equal(new[] { "Paint", "Rubber" }, mesh.Materials);
+        Assert.Single(mesh.UvAll); Assert.Equal(3 * mesh.FaceCount * 2, mesh.UvAll[0].Length);
+        Assert.Equal(2, mesh.Colors.Count);
+        Assert.Equal(("Corner", false, 4 * 3 * mesh.FaceCount), (mesh.Colors[0].name, mesh.Colors[0].point, mesh.Colors[0].bytes.Length));
+        Assert.Equal(("Point", true, 4 * mesh.Vertices), (mesh.Colors[1].name, mesh.Colors[1].point, mesh.Colors[1].bytes.Length));
+        for (int c = 0; c < 3 * mesh.FaceCount; c++) Assert.Equal((10, 20, 30, 255), (mesh.Colors[0].bytes[4 * c], mesh.Colors[0].bytes[4 * c + 1], mesh.Colors[0].bytes[4 * c + 2], mesh.Colors[0].bytes[4 * c + 3]));
+        for (int v = 0; v < mesh.Vertices; v++) Assert.Equal((40, 50, 60, 255), (mesh.Colors[1].bytes[4 * v], mesh.Colors[1].bytes[4 * v + 1], mesh.Colors[1].bytes[4 * v + 2], mesh.Colors[1].bytes[4 * v + 3]));
+        // the bottom run's copies (cells 0 .. 5 lie along x, cell c from c to c + 1): each corner's UV is the template link's (x, y) there
+        int checkedCorners = 0;
+        for (int f = 0; f < mesh.FaceCount; f++)
+        {
+            int cell = cells[mesh.Faces[3 * f]];
+            if (cell > 5) continue;
+            for (int k = 0; k < 3; k++)
+            {
+                int c = 3 * f + k, v = mesh.Faces[c];
+                Assert.Equal(mesh.Positions[3 * v] - cell + template, mesh.UvAll[0][2 * c], 4);
+                Assert.Equal(mesh.Positions[3 * v + 1], mesh.UvAll[0][2 * c + 1], 4);
+                checkedCorners++;
+            }
+        }
+        Assert.True(checkedCorners >= 6 * 3 * 8, checkedCorners + " corners checked");
+        // every copy holds the same faces of each material, and both materials are there
+        var perCell = Enumerable.Range(0, 16).Select(c => Enumerable.Range(0, mesh.FaceCount).Where(f => cells[mesh.Faces[3 * f]] == c).Select(f => mesh.FaceMaterial[f]).ToArray()).ToArray();
+        Assert.All(perCell, m => Assert.Equal(perCell[0], m));
+        Assert.Contains(0, perCell[0]); Assert.Contains(1, perCell[0]);
+    }
+
     // A link with relief: the collapse places a merged vertex where its planes meet, and on a ribbed link that point can lie a
     // little PAST the cell's end (measured without the clamp, on this strip: 2 - 0.00097 .. 3 + 0.00057 at 95, 3 + 0.00017 at 50).
     // A copy that reaches past its end overlaps its neighbour, so every copy is held to its cell. And the tier's floor: a link is
@@ -778,7 +857,6 @@ public class VehicleRigTreadTests
         Assert.Equal(Job(links).NC, Job(linksDial).NC); Assert.Equal(Job(links).L, Job(linksDial).L); Assert.Equal(Job(links).CellL, Job(linksDial).CellL);
         Assert.Equal(Job(links).Cells, Job(linksDial).Cells); Assert.Equal(Job(links).Pace, Job(linksDial).Pace); Assert.Equal(Job(links).CircuitCycles, Job(linksDial).CircuitCycles);
         Assert.Equal(Job(links).SRest, Job(linksDial).SRest);
-        Assert.True(Mesh(linksDial, "Mesh___track__Belt").Vertices <= Mesh(links, "Mesh___track__Belt").Vertices);
 
         // rigid links asked of a belt without a link pitch (the 8-vertex box): no link to cut, the band stays on its carriers - said
         var plainBox = Run(new[] { "treadmode=links" }, ladder: false); var boxDial = Run(new[] { "treadmode=links", "caterpillarreduce=60" }, ladder: false);

@@ -181,10 +181,12 @@ Stage 3 (step (d), part d3: the turret, the gun assembly, the trails):
   fx_links_roller / fx_r_tracks_hybrid_roller  a return roller per side whose top lies under the line between its neighbours' band
                      tops, on rigid links (at the wheels' pace) and on the conveyor: left out of the belt path (it made a loop of links round itself)
   fx_links_pace_rock rigid links at the wheels' pace under a wave rock twice as long as the belt's circuit: the loop run twice over the clip
-  fx_links_cat / fx_links_cat_seams / fx_links_cat_cells / fx_links_cat_flat / fx_links_cat_ribbon  THE CATERPILLAR DIAL ON RIGID
-                     LINKS (2026-12-24): the template link is triangulated, welded and collapsed laid flat, then copied round the loop. A
-                     molded belt at 60 (a link of 64 vertices), the same belt as a file with seams and its own normals (the weld merges
-                     the seams), a belt of 30 links of two cells (each cell's link cut on its own), the plain belt of fx_links at 50
+  fx_links_cat / fx_links_cat_seams / fx_links_cat_textured / fx_links_cat_cells / fx_links_cat_flat / fx_links_cat_ribbon  THE
+                     CATERPILLAR DIAL ON RIGID LINKS (2026-12-24): the template link is triangulated, welded and collapsed laid flat, then
+                     copied round the loop. A molded belt at 60 (a link of 64 vertices), the same belt as a file with seams and its own
+                     normals (the weld merges the seams), the same belt with UVs, vertex colours and two materials (the weld within each
+                     material, the collapse's blend of both layers, every copy's corners), a belt of 30 links of two cells (each cell's
+                     link cut on its own), the plain belt of fx_links at 50
                      (merged links, one cell), and a ribbon at 90 (a link of at most eight vertices, not above the target's floor: no collapse)
   fx_r_tracks_hybrid_cat  the dial on the conveyor: the log says it is not applied, the GLB is fx_r_tracks_hybrid's
   fx_links_cat_nopitch  the dial under Rigid links on the 8-vertex belt of fx_r_tracks_fallback: no link pitch, so no link to cut -
@@ -735,7 +737,7 @@ def rigid_tread_fixtures(out, models):
                         ("fx_links_pace", 0), ("fx_links_roller", 0), ("fx_r_tracks_hybrid_roller", 0),
                         ("fx_links_pace_rock", 0), ("fx_links_road_short", 0), ("fx_links_pace_asymmetric", 0),
                         ("fx_links_wheel_group", 0), ("fx_links_cat", 0), ("fx_links_cat_flat", 0), ("fx_links_cat_ribbon", 0),
-                        ("fx_links_cat_seams", 0), ("fx_links_cat_cells", 0), ("fx_r_tracks_hybrid_cat", 0)):
+                        ("fx_links_cat_seams", 0), ("fx_links_cat_cells", 0), ("fx_links_cat_textured", 0), ("fx_r_tracks_hybrid_cat", 0)):
         centre = key.endswith("_centre")   # wheelcentre=area on live tracks: each wheel gets an off-centre shard in its cluster
         asymmetric = key == "fx_links_pace_asymmetric"
         r = Rig(); ma = r.material("Steel")
@@ -791,7 +793,7 @@ def rigid_tread_fixtures(out, models):
         # face: a link with something for the collapse to choose from (the bone wall merges its links to 60 of 64 vertices).
         # fx_links_cat_cells has that ring at 30 even stations: 30 links, which the wall leaves two cells each. fx_links_cat_ribbon
         # is a ribbon of one sheet at 80 stations: a link of at most eight vertices, not above the dial's floor of 8.
-        molded = key in ("fx_links_cat", "fx_links_cat_seams")
+        molded = key in ("fx_links_cat", "fx_links_cat_seams", "fx_links_cat_textured")
         ridged = molded or key == "fx_links_cat_cells"
         radius = .55; length = 6 + 2 * math.pi * radius; stations = 240 if molded else 30 if key == "fx_links_cat_cells" else 80 if key == "fx_links_cat_ribbon" else 120
         ring = ((-.025, -.1), (.025, -.1), (.04, -.033), (.04, .033), (.025, .1), (-.025, .1), (-.025, .033), (-.025, -.033)) if ridged \
@@ -825,6 +827,24 @@ def rigid_tread_fixtures(out, models):
                     a, b = j * nr + q, j * nr + (q + 1) % nr
                     c, d = ((j + 1) % stations) * nr + (q + 1) % nr, ((j + 1) % stations) * nr + q
                     idx += [a, b, c, a, c, d]
+            if key == "fx_links_cat_textured":
+                # the molded belt as a textured model carries it (review, 2026-12-24: no dialled link held UVs, colours or a second
+                # material against Blender): TEXCOORD_0 and COLOR_0 on every vertex, and two primitives of two materials - the
+                # outer face with its ridge in one, the rest in the other. The template link's weld runs within each material,
+                # its collapse blends the UVs and colours, and every copy must carry them at its own corners.
+                mb = r.material("Rubber", (0.15, 0.15, 0.15))
+                attrs = {"POSITION": r.b.accessor(pos, "f", "VEC3"),
+                         "TEXCOORD_0": r.b.accessor([(j / 8.0, q / float(nr)) for j in range(stations) for q in range(nr)], "f", "VEC2", minmax=False),
+                         "COLOR_0": r.b.accessor([(0.2 + 0.1 * q, 0.5, 1.0 - 0.1 * q, 1.0) for j in range(stations) for q in range(nr)], "f", "VEC4", minmax=False)}
+                outer = []; rest = []
+                for j in range(stations):
+                    for q in range(nr):
+                        (outer if q in (1, 2, 3) else rest).extend(idx[(j * nr + q) * 6:(j * nr + q) * 6 + 6])
+                r.meshes.append({"name": name, "primitives": [
+                    {"attributes": dict(attrs), "indices": r.b.accessor(rest, "H", "SCALAR", minmax=False), "material": ma},
+                    {"attributes": dict(attrs), "indices": r.b.accessor(outer, "H", "SCALAR", minmax=False), "material": mb}]})
+                r.node(name, mesh=len(r.meshes) - 1); parts.append((name, 6, {}))
+                continue
             if key == "fx_links_cat_seams":
                 # the belt as a file with SEAMS and its own normals: every segment between two stations owns its vertices (the two
                 # rings again), with a NORMAL accessor (Blender keeps the vertices apart, the normals as custom normals and writes
@@ -878,7 +898,7 @@ def rigid_tread_fixtures(out, models):
             # rigid links at the wheels' pace (treadpace=wheels): a job of the stage comparison only
             recipe(out, key, r.write(models, key), parts, treadMode=1, frames=4, treadFollowWheels=True)
             continue
-        if key in ("fx_links_cat", "fx_links_cat_seams", "fx_links_cat_cells"):
+        if key in ("fx_links_cat", "fx_links_cat_seams", "fx_links_cat_cells", "fx_links_cat_textured"):
             # the Caterpillar dial at 60 on the ridged belts (_cells: two cells per link, each cell's template link cut on its own)
             recipe(out, key, r.write(models, key), parts, treadMode=1, frames=4, treadFollowWheels=True, caterpillarReducePct=60.0)
             continue

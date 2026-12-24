@@ -19,7 +19,7 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   laid flat, triangulated, welded within each material, collapsed - before it is copied, so the link count, the path
   and the speed are untouched. **The conveyor**, and a track without a measurable link pitch, are left alone and the
   log says so. Script and C# port together (`vehicle_rig.py` `_reduce_link`, `BlenderVehicleRig.ReduceLink`),
-  byte-identical on eight fixtures and on the Mark I at 0 and 50. Two findings: the link's DECIMATE modifier is
+  byte-identical on nine fixtures and on the Mark I at 0 and 50. Two findings: the link's DECIMATE modifier is
   evaluated in a scene of its own, because the working scene's depsgraph would evaluate every object mid-skinning; and
   the collapse can put a vertex up to a thousandth of a cell past the cell's end, so every copy is clamped to its two
   ends - found by a planted defect that no test caught. Details: [docs/Testing.md](docs/Testing.md), *The Caterpillar

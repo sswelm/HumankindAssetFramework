@@ -382,7 +382,7 @@ static class VehicleRigDrill
         ("the flatten", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE flatten:"))),
         ("the orientation straightened", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE orientation: straightened"))),
         ("parts ignored (deleted)", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE ignored:"))),
-        ("a reduction tier run", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE ") && l.Contains(" -> ") && l.Contains(" verts (welded from") && !l.Contains("; vertices added)") && !l.Contains("; none added: "))),
+        ("a reduction tier run", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE ") && l.Contains(" -> ") && l.Contains(" verts (welded from") && !l.Contains("; vertices added)") && !l.Contains("; none added: ") && !l.Contains("' link cell "))),   // not a rigid link's line (the Caterpillar dial): that is no tier
         ("the ADD pass adding vertices (a weld tier at a negative dial)", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE ") && l.Contains(" verts (welded from") && l.EndsWith("; vertices added)"))),
         ("the ADD pass with a dial too small for the smallest step", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE ") && l.Contains("; none added: the smallest step is "))),
         ("the ADD pass with nothing to round", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE ") && l.EndsWith("; none added: nothing to round)"))),

@@ -98,7 +98,7 @@ public sealed class VehicleRigArgs
     public bool bannersMarked;
     public float oarSweepDeg = 24f, oarDipDeg = 18f; public int oarFrames = 24; public float oarBladeRollDeg, oarLiftDeg, oarRakeDeg, oarPivotPct = 30f, oarLengthPct = 100f;
     public float riggingReducePct = 75f, structureReducePct = 50f, bodyReducePct, oarReducePct, sailReducePct, rudderReducePct, wheelReducePct, flipReducePct, preserveReducePct, detailReducePct, shroudReducePct, gunReducePct, turretReducePct, windowReducePct, railingReducePct, chainReducePct, deckReducePct, secondariesReducePct, defaultReducePct;
-    /// <summary>The Caterpillar parts' reduce dial (2026-12-24), 0..95: sent as <c>caterpillarreduce=&lt;percent&gt;</c> only above 0, so
+    /// <summary>The Caterpillar parts' reduce dial (2026-12-24), 0..95: sent as <c>caterpillarreduce=&lt;percent&gt;</c> only when it acts (above 0.5), so
     /// every recipe without it keeps its argument line. The script cuts static tracks as a weld tier and, on rigid links, the
     /// one template link every link is a copy of; on the conveyor it says the dial is not applied.</summary>
     public float caterpillarReducePct;
@@ -164,7 +164,10 @@ public static class VehicleRigArgLine
         if (a.chainMarked) Q("chainreduce=" + Names(a, "chain") + "|" + F1(a.chainReducePct));   // only when a part is marked, like twosided= (2026-11-25): every other recipe keeps its line
         if (a.deckMarked) Q("deckreduce=" + Names(a, "deck") + "|" + F1(a.deckReducePct));   // the same: only when a part is marked Deck (2026-11-27)
         if (a.secondariesMarked) Q("secondariesreduce=" + Names(a, "secondaries") + "|" + F1(a.secondariesReducePct));   // the same: only when a part is marked Secondaries (2026-12-03)
-        if (a.caterpillarReducePct > 0f && !a.fast) Q("caterpillarreduce=" + F1(a.caterpillarReducePct));   // percent alone, like gunreduce= (the names travel at argv[10]); absent at 0, as every recipe before 2026-12-24; never on the fast path, which rebuilds no tread
+        // percent alone, like gunreduce= (the names travel at argv[10]). Sent only when the dial ACTS - above 0.5 as it is sent, one
+        // decimal (VehicleLabRules.ReduceDialActive: reduce only, like a rope tier) -, so every recipe before 2026-12-24 keeps its line;
+        // never on the fast path, which rebuilds no tread
+        if (VehicleLabRules.ReduceDialActive(true, a.caterpillarReducePct) && !a.fast) Q("caterpillarreduce=" + F1(a.caterpillarReducePct));
         if (a.twoSidedFile != null) Q("twosided=@" + a.twoSidedFile);   // only when a part is two-sided, by its role or by its group's box: every other recipe keeps its line (2026-11-14; the groups 2026-12-03)
         if (a.twoSidedFile != null && a.twoSidedUnmarkedFile != null) Q("twosidedunmarked=@" + a.twoSidedUnmarkedFile);
         if (a.secWheelsMarked) Q("secwheels=" + Names(a, "secwheels"));   // only when a part is marked Secondary wheel (2026-12-06): every other recipe keeps its line
