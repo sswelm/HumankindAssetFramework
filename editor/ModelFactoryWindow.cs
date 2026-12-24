@@ -1508,8 +1508,8 @@ public class ModelFactoryWindow : EditorWindow
             "Triangles are only moved, nothing is simplified. Measured on the 259 body pieces of one project's 54 models: " +
             "2.4 % fewer indices in all (1 to 6.5 % per model), and up to 27 % fewer vertices where a model carried many " +
             "copies. Well under a second per mesh piece. A piece is left as it was whenever the result would not be smaller " +
-            "or would draw a triangle wrongly that is drawn right now, and the bake is REFUSED if the SDK then counts a piece differently " +
-            "from the prediction. The bake log says what each piece gained. Body pieces only (not the flag piece); on an " +
+            "or would lose a correctly drawn triangle or add an unexpected face. The bake is refused if the SDK's quad indices " +
+            "differ from the prediction. The bake log says what each piece gained. Body pieces only (not the flag piece); on an " +
             "animated model only the fragments of a Multi-fragment split. Re-bake to apply; untick and re-bake to go back."), cur.packMesh);
 
         EditorGUILayout.Space();
@@ -1519,13 +1519,13 @@ public class ModelFactoryWindow : EditorWindow
         // never enter the game's shared unit buffer either.
         bool wasDisabled = cur.disabled;
         cur.disabled = EditorGUILayout.Toggle(new GUIContent("Disable in game",
-            "Ticked, the game ignores this model completely: the original unit shows, and the model's meshes are not loaded, " +
+            "Ticked, the game skips this model and shows the original unit or another pack's override. Its meshes are not loaded, " +
             "so they take no room in the game's shared unit buffer (F8, 'GPU mesh buffer'). The baked files stay in the mod. " +
             "No re-bake: Save settings, then restart the game. Untick and save to bring the model back. The same switch as " +
             "the Animation Lab's 'Disable override'."), cur.disabled);
         if (cur.disabled != wasDisabled) disabledEdited = true;
         if (cur.disabled)
-            EditorGUILayout.HelpBox("DISABLED in game: this model is not loaded and the original unit shows. Untick, Save settings and restart the game to bring it back.", MessageType.Warning);
+            EditorGUILayout.HelpBox("Disabled in game. Untick, Save settings and restart the game to restore this override.", MessageType.Warning);
         // Hide donor meshes — runtime field. The donor's fragment names only exist at runtime, so Pick reads them back
         // from the BepInEx log (the plugin dumps "[Uni] <name> donor fragment[i] mesh='...'" once per launch).
         using (new EditorGUILayout.HorizontalScope())

@@ -262,7 +262,8 @@ public static class BakeFeatureTest
                     var mc = AssetDatabase.LoadAssetAtPath<Mesh>("Assets/Resources/" + cp.resourceName + "_ModelMesh_" + ch + ".asset");
                     if (mc != null) pchunks.Add(mc);
                 }
-                var packedQuads = UniversalBaker.BakedQuadCounts(AssetDatabase.LoadAssetAtPath<UnityEngine.Object>("Assets/Resources/" + cp.resourceName + "_Skeleton.asset"));
+                var packedSkeleton = AssetDatabase.LoadAssetAtPath<UnityEngine.Object>("Assets/Resources/" + cp.resourceName + "_Skeleton.asset");
+                var packedQuads = UniversalBaker.BakedQuadCounts(packedSkeleton);
                 int psum = 0, pverts = 0, fverts = 0, ported = 0; long before = 0, after = 0;
                 foreach (var x in fchunks) fverts += x.vertexCount;
                 foreach (var q in plainQuads.Values) before += q;
@@ -279,6 +280,17 @@ public static class BakeFeatureTest
                     $"pieces={pchunks.Count}/{fchunks.Count} (examined {rp.packedPieces}), tris={psum:N0}/19,838, SDK quads {before:N0} -> {after:N0}, verts {fverts:N0} -> {pverts:N0}" + (rp.ok ? "" : " (" + rp.error + ")"));
                 Check(res, ref pass, ref fail, "the SDK's quad count of every packed piece is the port's (QuadPairing.GameQuads)",
                     pchunks.Count > 0 && ported == pchunks.Count, $"{ported} of {pchunks.Count} piece(s) agree");
+                var indices = mp != null ? QuadPairing.GameQuadList(mp.vertexCount, mp.triangles) : Array.Empty<int>();
+                string mismatch = null;
+                if (indices.Length >= 4)
+                {
+                    int first = indices[0];
+                    indices[0] = indices[1];
+                    indices[1] = first;
+                    mismatch = UniversalBaker.CheckPackedQuads(packedSkeleton, cp.resourceName, new Dictionary<string, int[]> { { mp.name, indices } });
+                }
+                Check(res, ref pass, ref fail, "quad verification rejects different indices with the same count",
+                    rp.ok && mismatch != null && mismatch.Contains("quad indices could not be verified"), mismatch ?? "the mismatch was not detected");
             }
 
             // ---- PACK MESH FOR THE GAME, the Unity half on meshes whose gain is CERTAIN (review of PR #403: the grid
@@ -341,10 +353,10 @@ public static class BakeFeatureTest
                 bool kept = ReferenceEquals(list[2], cMesh) && cMesh != null && cMesh.vertexCount == 24 && QuadPairing.GameQuads(24, cMesh.triangles) == 8 && cMesh.colors.Length == 24;
                 Check(res, ref pass, ref fail, "pack merges nothing on a mesh with a channel it does not copy (vertex colours)",
                     kept, $"same object={ReferenceEquals(list[2], cMesh)}, verts={(cMesh != null ? cMesh.vertexCount : -1)}");
-                bool said = predicted.Count == 3 && predicted.TryGetValue(pn + "_ModelMesh", out int qa) && qa == 4
-                    && predicted.TryGetValue(pn + "_ModelMesh_B", out int qb) && qb == 2 && predicted.TryGetValue(pn + "_ModelMesh_C", out int qc) && qc == 8;
+                bool said = predicted.Count == 3 && predicted.TryGetValue(pn + "_ModelMesh", out var qa) && qa.Length == 4 * 4
+                    && predicted.TryGetValue(pn + "_ModelMesh_B", out var qb) && qb.Length == 2 * 4 && predicted.TryGetValue(pn + "_ModelMesh_C", out var qc) && qc.Length == 8 * 4;
                 Check(res, ref pass, ref fail, "pack predicts the SDK's count for every piece it examined, changed or not",
-                    said, string.Join(", ", predicted.Select(kv => kv.Key.Substring(pn.Length) + "=" + kv.Value)));
+                    said, string.Join(", ", predicted.Select(kv => kv.Key.Substring(pn.Length) + "=" + kv.Value.Length / 4)));
                 foreach (var made in list) if (made != null) UnityEngine.Object.DestroyImmediate(made);
             }
 

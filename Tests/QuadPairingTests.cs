@@ -340,7 +340,52 @@ namespace HumankindAssetFramework.Tests
             for (int v = 0; v < n; v++) if (cut[v] >= 0) Assert.Equal(v, cut[cut[v]]);
         }
 
+        [Fact]
+        public void A_crowded_edge_keeps_the_stored_order_when_building_the_pair_graph_exceeds_its_budget()
+        {
+            const int faces = 1600;
+            var tris = new int[faces * 3];
+            for (int face = 0; face < faces; face++)
+            {
+                tris[face * 3] = face % 2;
+                tris[face * 3 + 1] = 1 - face % 2;
+                tris[face * 3 + 2] = face + 2;
+            }
+
+            var order = QuadPairing.Reorder(faces + 2, tris);
+
+            Assert.False(order.Maximum);
+            Assert.Same(tris, order.Triangles);
+            Assert.Equal(faces / 2, order.QuadsAfter);
+            Assert.Equal(0, order.NotDrawnAfter);
+        }
+
+        [Fact]
+        public void An_order_that_repairs_one_face_cannot_add_a_flipped_face_for_an_already_missing_one()
+        {
+            int[] tris = { 5, 5, 1,  3, 0, 2,  1, 1, 2,  2, 1, 1,  2, 4, 0,  2, 2, 1,  3, 0, 4,  2, 3, 4 };
+
+            var order = QuadPairing.Reorder(6, tris);
+
+            Assert.Same(tris, order.Triangles);
+            Assert.Equal(2, order.QuadsAfter);
+        }
+
         // ---- the copies -----------------------------------------------------------------------------------------
+
+        [Fact]
+        public void Packing_prefers_two_quads_on_the_original_vertices_to_three_on_merged_vertices()
+        {
+            int[] tris = { 5, 2, 2,  3, 5, 2,  4, 2, 3,  4, 0, 0,  2, 5, 2,  4, 5, 1,  3, 5, 4 };
+            float[] records = { 3, 3, 0, 1, 2, 1 };
+
+            var packed = QuadPairing.Pack(records.Length, tris, records, 1);
+
+            Assert.True(packed.Changed);
+            Assert.Null(packed.Kept);
+            Assert.Equal(3, packed.QuadsBefore);
+            Assert.Equal(2, packed.QuadsAfter);
+        }
 
         [Fact]
         public void Copies_are_merged_bit_for_bit_and_the_first_of_each_keeps_its_place()
@@ -476,7 +521,7 @@ namespace HumankindAssetFramework.Tests
         // ---- the wiring -----------------------------------------------------------------------------------------
 
         [Fact]
-        public void Both_bake_paths_pack_only_with_the_box_and_the_SDK_count_is_checked_against_the_prediction()
+        public void Both_bake_paths_pack_only_with_the_box_and_verify_the_SDK_quad_indices()
         {
             string baker = Source("editor", "UniversalBaker.cs");
             Assert.Contains("public bool    packMesh;", baker);
@@ -493,9 +538,9 @@ namespace HumankindAssetFramework.Tests
             // on both paths the bake is REFUSED unless the SDK counts every examined piece as predicted (review of PR #403:
             // a warning was all a mismatch got, and only changed pieces were checked)
             Assert.Equal(2, Count(baker, "if (packedQuads != null) { string packProblem = CheckPackedQuads(skel, name, packedQuads); if (packProblem != null) return Fail(packProblem); }"));
-            Assert.Contains("predicted[m.name] = changed ? p.QuadsAfter : p.QuadsBefore;", baker);
-            Assert.Contains("if (!counts.TryGetValue(kv.Key, out int sdk)) wrong.Add(", baker);
-            Assert.Contains("else if (sdk != kv.Value) wrong.Add(", baker);
+            Assert.Contains("predicted.Add(m.name, changed ? QuadPairing.GameQuadList(p.VerticesAfter, p.Triangles) : QuadPairing.GameQuadList(v.Length, tris));", baker);
+            Assert.Contains("else if (sdk != expected)", baker);
+            Assert.Contains("!kv.Value.SequenceEqual(indices)", baker);
             Assert.Equal(2, Count(baker, "packedPieces = packedQuads?.Count ?? 0"));
             // a piece that is an asset, or would still be over the draw ceiling, is left as it is
             Assert.Contains("if (AssetDatabase.Contains(m)) {", baker);

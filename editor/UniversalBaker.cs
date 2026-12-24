@@ -79,7 +79,7 @@ public struct BakeResult
 {
     public bool ok; public string error; public string skeletonGuid, atlasGuid, clipGuid; public Vector3 bbox;
     public string[] pageAtlasGuids;         // "Full-size pictures": the textures of slots 1.. ({name}_Atlas_P{slot}.asset), in slot order; null/empty = the model has one atlas
-    public int packedPieces;                // "Pack mesh for the game": the pieces the pack examined, each then checked against the SDK's count (0: the box was off, or nothing was packed)
+    public int packedPieces;                // "Pack mesh for the game": the pieces whose quad indices were checked against the SDK (0: the box was off, or nothing was packed)
     public string tintMaskGuid;             // the flag mask (<name>_TintMask.asset), or null/empty: no flag or banner is tinted
     public string rigRoute, rigRouteNote;   // ANIMATED only (step (h)): "blender", "csharp", or "csharp-fallback" with the port's reason in the note
     public bool commitFailed;   // the bake itself succeeded, but the caller's commit (the registry write) did not — the outputs were rolled back...
@@ -1088,7 +1088,7 @@ public static class UniversalBaker
         AssetDatabase.DeleteAsset("Assets/Resources/" + name + "_ModelMesh.asset");
         string splitPrefabPath = SplitPrefabPath(name);
         AssetDatabase.DeleteAsset(splitPrefabPath);
-        Dictionary<string, int> packedQuads = null;   // "Pack mesh for the game": per piece, the quads the SDK is expected to count
+        Dictionary<string, int[]> packedQuads = null;   // "Pack mesh for the game": the SDK's expected quad indices by piece
         if (cfg.multiMesh)
         {
             var smrs = fbxGo.GetComponentsInChildren<SkinnedMeshRenderer>();
@@ -3050,7 +3050,7 @@ public static class UniversalBaker
         // PACK MESH FOR THE GAME (QuadPairing.cs): the body pieces, after the last step that cuts them and before they
         // become assets. The flag piece is added after it and is not packed: its twin for the nation's picture is cut
         // from the same faces, and the two stay as the cut made them.
-        Dictionary<string, int> packedQuads = null;
+        Dictionary<string, int[]> packedQuads = null;
         if (cfg.packMesh) { packedQuads = PackForGame(chunks, bodyChunks, name); Lap("pack mesh for the game"); }
         if (flagPieces != null) chunks.Add(flagPieces.Chunk);   // a draw piece like the overflow chunks: asset, renderer in the prefab, fragment in the game
         // Re-bake = clean slate: delete prior outputs so nothing is overwritten IN PLACE. In-place overwrite leaves Unity
@@ -3292,36 +3292,55 @@ public static class UniversalBaker
     internal static Dictionary<string, int> BakedQuadCounts(UnityEngine.Object skel)
     {
         var counts = new Dictionary<string, int>();
-        if (skel == null || !(FindFieldDeep(skel.GetType(), "skinnedMeshInfos")?.GetValue(skel) is System.Collections.IEnumerable smis)) return counts;
+        foreach (var mesh in BakedMeshContents(skel))
+            if (mesh.Value != null && FindFieldDeep(mesh.Value.GetType(), "quadCount")?.GetValue(mesh.Value) is int count)
+                counts.Add(mesh.Key, count);
+        return counts;
+    }
+
+    static Dictionary<string, object> BakedMeshContents(UnityEngine.Object skel)
+    {
+        var meshes = new Dictionary<string, object>();
+        if (skel == null || !(FindFieldDeep(skel.GetType(), "skinnedMeshInfos")?.GetValue(skel) is System.Collections.IEnumerable smis)) return meshes;
         foreach (var smi in smis)
         {
+            if (smi == null) continue;
             var smiT = smi.GetType();
             string mn = FindFieldDeep(smiT, "MeshName")?.GetValue(smi) as string;
             var fmc = FindFieldDeep(smiT, "FxMeshContent")?.GetValue(smi);
             if (mn == null || fmc == null) continue;
-            counts[mn] = (int)(FindFieldDeep(fmc.GetType(), "quadCount")?.GetValue(fmc) ?? 0);
+            // Ambiguous names cannot verify the intended piece.
+            if (meshes.ContainsKey(mn)) meshes[mn] = null;
+            else meshes.Add(mn, fmc);
         }
-        return counts;
+        return meshes;
     }
 
-    // THE PACK'S PROMISE, CHECKED (review of PR #403). PackForGame decided what to keep with a PORT of the SDK's pairing
-    // pass: "no more quads, the same triangles drawn" holds only if the SDK then does what the port said. So after the
-    // skeleton bake every piece the pack examined - changed or left as it was - must be in the skeleton with exactly the
-    // predicted quad count. Anything else fails the bake (the previous outputs are restored): a count that differs
-    // means the port does not model the SDK for this mesh, and then nothing says the triangles are drawn as modelled.
-    // Returns null when every piece agrees, else the refusal.
-    static string CheckPackedQuads(UnityEngine.Object skel, string name, Dictionary<string, int> predicted)
+    // The topology guard relies on the SDK emitting the predicted indices. Equal counts can hide different pairs
+    // and winding, so compare every quad index, including the cut marks for solo triangles.
+    internal static string CheckPackedQuads(UnityEngine.Object skel, string name, Dictionary<string, int[]> predicted)
     {
-        var counts = BakedQuadCounts(skel);
+        var meshes = BakedMeshContents(skel);
         var wrong = new List<string>();
         foreach (var kv in predicted)
         {
-            if (!counts.TryGetValue(kv.Key, out int sdk)) wrong.Add($"'{kv.Key}' is not in the baked skeleton (its count could not be read)");
-            else if (sdk != kv.Value) wrong.Add($"'{kv.Key}': the SDK counts {sdk:N0} quads, {kv.Value:N0} were predicted");
+            if (!meshes.TryGetValue(kv.Key, out var mesh) || mesh == null)
+            {
+                wrong.Add($"'{kv.Key}' could not be identified in the baked skeleton");
+                continue;
+            }
+            var type = mesh.GetType();
+            int expected = kv.Value.Length / 4;
+            if (!(FindFieldDeep(type, "quadCount")?.GetValue(mesh) is int sdk))
+                wrong.Add($"'{kv.Key}': the SDK's quad count could not be read");
+            else if (sdk != expected)
+                wrong.Add($"'{kv.Key}': the SDK counts {sdk:N0} quads, {expected:N0} were predicted");
+            else if (!(FindFieldDeep(type, "Quads")?.GetValue(mesh) is int[] indices) || !kv.Value.SequenceEqual(indices))
+                wrong.Add($"'{kv.Key}': the SDK's quad indices could not be verified against the prediction");
         }
         if (wrong.Count == 0)
         {
-            Debug.Log($"[Factory] {name} PACKED: the SDK counts every one of the {predicted.Count} packed piece(s) as predicted.");
+            Debug.Log($"[Factory] {name} PACKED: the SDK's quad indices match the prediction on all {predicted.Count} examined piece(s).");
             return null;
         }
         return $"{name}: 'Pack mesh for the game' could not be verified - {string.Join("; ", wrong)}. The prediction is what says a packed piece draws the same triangles, " +
@@ -3334,13 +3353,13 @@ public static class UniversalBaker
     // Unity half: the attributes of a piece flattened to floats for the pure kernel, and the piece rebuilt from its
     // answer. The pieces are the first `count` of `chunks`; a piece whose vertices changed is REPLACED in the list
     // (a new Mesh of the same name, built as SplitForQuadCeiling builds one), so call it before anything holds them.
-    // Returns, per piece it examined, the quads the SDK is expected to count (CheckPackedQuads holds the bake to it).
+    // Returns the quad indices the SDK is expected to write for each examined piece.
     // A piece is left alone when it is an imported asset (not this bake's to rebuild), has more than one sub-mesh, or
     // would still be over the draw ceiling: there the SDK clips the tail of the stored order, and a new order would
     // clip scattered unpaired triangles instead of "the parts baked last" that the warning names.
-    internal static Dictionary<string, int> PackForGame(List<Mesh> chunks, int count, string name)
+    internal static Dictionary<string, int[]> PackForGame(List<Mesh> chunks, int count, string name)
     {
-        var predicted = new Dictionary<string, int>();
+        var predicted = new Dictionary<string, int[]>();
         long quads0 = 0, quads1 = 0, verts0 = 0, verts1 = 0, indices0 = 0, indices1 = 0;
         var lines = new List<string>();
         var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -3393,9 +3412,9 @@ public static class UniversalBaker
             if (stillOver) line += $" (packed it would still be over the {EngineQuadCeiling:N0}-quad draw ceiling, at {p.QuadsAfter:N0}, and a new order would change which part is clipped)";
             if (!plain) line += " (vertices not merged: the mesh carries a channel this step does not copy)";
             if (p.Note != null) line += " (" + p.Note + ")";
-            if (!p.Maximum) line += " (the search stopped at its work budget)";
+            if (!p.Maximum) line += " (pairing stopped at its work budget)";
             lines.Add(line);
-            predicted[m.name] = changed ? p.QuadsAfter : p.QuadsBefore;   // every examined piece is held to the SDK's count, changed or not
+            predicted.Add(m.name, changed ? QuadPairing.GameQuadList(p.VerticesAfter, p.Triangles) : QuadPairing.GameQuadList(v.Length, tris));
             if (!changed) continue;
             if (p.Kept == null) m.SetTriangles(p.Triangles, 0, calculateBounds: false);
             else

@@ -402,8 +402,8 @@ their settings and work together**:
   another and stores the triangles in the order that lets the game pair as many as it can. Triangles are only moved;
   nothing is simplified. Expect 2 to 4 % fewer indices on a ship, and fewer vertices where the model carried copies,
   in well under a second per mesh piece. The bake log says what each piece gained (`packed for the game`); a piece is
-  left as it was when nothing is gained or a triangle would be drawn wrongly that is drawn right now, and the bake is refused if the
-  SDK counts a piece differently from the prediction. Body pieces only; on an animated model only the fragments of a
+  left as it was when there is no gain, a correctly drawn triangle would be lost, or an unexpected face would be added.
+  The bake is refused if the SDK's quad indices differ from the prediction. Body pieces only. On an animated model, only the fragments of a
   Multi-fragment split (otherwise the Console warns that the box did nothing). Re-bake to apply, untick and re-bake
   to go back. Details and measurements: [Vertex-Budget](Vertex-Budget.md).
 - **Reduce to ~tris (0 = off)** — quadric-decimate a heavy model to about this many triangles to fit the

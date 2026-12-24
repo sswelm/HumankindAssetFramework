@@ -147,13 +147,11 @@ costs between T/2 and T quads, and two things push it up that the bake can undo 
 
 Model Factory's **Pack mesh for the game** (off by default, per model) merges the vertices that are bit-for-bit copies
 and stores the triangles so that the SDK pairs the largest set that can be paired. Triangles are only moved: the same
-corners, the same winding, the same count. A piece is left as it was whenever the result would not be smaller, or
-would draw a triangle wrongly that the stored mesh draws as modelled - the bake predicts the SDK's result with a
-port of its pass, and compares which triangles are drawn, not how many.
+corners, the same winding, the same count. The bake compares reordering alone with reordering after merging copies
+and prefers the result that uses fewer quads. It rejects changes that lose a correctly drawn triangle or introduce
+an unexpected face. Pairing has a work limit for meshes with crowded edges.
 The log says, per piece, what was gained (`packed for the game`), and after the skeleton bake every examined piece
-is held to the predicted count (`PACKED: the SDK counts every one of the N packed piece(s) as predicted`). A count
-that differs **refuses the bake** and restores the previous one: the prediction is what says a packed piece draws
-the same triangles.
+is checked against the SDK's full quad index array. A mismatch **refuses the bake** and restores the previous one.
 
 Measured 2026-12-24 with a one-off harness outside the repository, on the baked mesh assets of one project:
 
@@ -188,11 +186,10 @@ Console warns that the box did nothing). A piece that would still be over the 16
 is: the game clips the tail of the stored order, and a new order would clip scattered unpaired triangles instead of
 the parts baked last.
 
-Status: the kernel is unit-tested and the editor assembly compiles; a bake in Unity with the box, and the look of a
-packed model in the game, were not done on the day this was written. Six Bake Tests rows run the Unity half: four
+Seven Bake Tests rows run the Unity half: four
 on three meshes built by hand whose gain is certain (copies merged through the rebuild, a welded mesh re-ordered in
-place, nothing merged beside vertex colours, a prediction for every piece), and two on a bake of a faceted grid
-whose pieces the real SDK must count as the port predicts.
+place, nothing merged beside vertex colours, a prediction for every piece), and three on a bake of a faceted grid.
+The grid checks include rejecting a quad stream with the right count and different indices.
 
 **Or take a model out of the game.** The Factory's **Disable in game** (Runtime section; the Animation Lab's
 *Disable override*) makes the plugin skip a model before it loads anything of it: the original unit shows (or the
