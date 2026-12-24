@@ -110,6 +110,7 @@ public class AnimationLabWindow : EditorWindow
         w.RefreshList();
     }
 
+    [SerializeField] bool disabledEdited;            // "Disable override" was toggled HERE since the form was loaded or saved: only then does a save or bake write it
     [SerializeField] bool formDiffersFromRegistry;   // set on domain reload when the surviving form ≠ the saved entry
 
     void OnEnable()
@@ -973,6 +974,7 @@ public class AnimationLabWindow : EditorWindow
     void OnSelectResource(bool rebuildPreview = true)
     {
         formDiffersFromRegistry = false;   // loading fresh = in sync by definition
+        disabledEdited = false;
         if (selected <= 0) { cur = ModelFactoryWindow.FreshEntry(animated: true); status = ""; if (rebuildPreview) { DestroyFitPreview(); previewPath = ""; } return; }
         var e = ModelRegistry.Load().FirstOrDefault(x => x.resourceName == existing[selected]);
         if (e == null) return;
@@ -1075,7 +1077,7 @@ public class AnimationLabWindow : EditorWindow
             "DEBUG: when ticked, this model override is skipped entirely and the game's ORIGINAL vanilla unit renders — " +
             "to compare against your custom model or watch the donor's own animation. RUNTIME-ONLY: Save (no bake) + relaunch."),
             cur.disabled);
-        if (cur.disabled != wasDisabled) formDiffersFromRegistry = true;
+        if (cur.disabled != wasDisabled) { formDiffersFromRegistry = true; disabledEdited = true; }
         if (cur.disabled) EditorGUILayout.HelpBox("Override DISABLED — this entry is ignored at load; the original unit shows in-game. Untick + Save (no bake) + relaunch to restore your model.", MessageType.Warning);
 
         // --- Deploy conversion (raw rigid-parts source → bone-per-part rig, part of the recipe) ---
@@ -1766,7 +1768,7 @@ public class AnimationLabWindow : EditorWindow
         cur.deployStrip = mine.deployStrip; cur.deployStripExtra = mine.deployStripExtra; cur.deployReadyFrame = mine.deployReadyFrame; cur.deployLegScale = mine.deployLegScale; cur.deployBarrelScale = mine.deployBarrelScale;
         cur.deployWheelBones = mine.deployWheelBones; cur.deployWheelAxis = mine.deployWheelAxis; cur.deployWheelFrames = mine.deployWheelFrames; cur.deployWheelDegrees = mine.deployWheelDegrees;
         cur.deployRecoil = mine.deployRecoil; cur.deployRecoilStep = mine.deployRecoilStep; cur.deployRecoilMag = mine.deployRecoilMag; cur.deployArcR = mine.deployArcR; cur.deployRecoilReturn = mine.deployRecoilReturn; cur.deploySlamDeg = mine.deploySlamDeg; cur.deploySlamSettle = mine.deploySlamSettle;
-        cur.animStateDriven = mine.animStateDriven; cur.animClipMove = mine.animClipMove; cur.animClipAfter = mine.animClipAfter; cur.animClipAttack = mine.animClipAttack; cur.animClipCombat = mine.animClipCombat; cur.animClipPreMove = mine.animClipPreMove; cur.animClipIdle = mine.animClipIdle; cur.animClipIdleAlt = mine.animClipIdleAlt; cur.animClipIdleAlt2 = mine.animClipIdleAlt2; cur.idleAltInterval = mine.idleAltInterval; cur.animPhaseSpread = mine.animPhaseSpread; cur.attackRepeats = mine.attackRepeats; cur.clearAimLayer = mine.clearAimLayer; cur.turretBone = mine.turretBone; cur.turretAxis = mine.turretAxis; cur.gunElevMax = mine.gunElevMax; cur.gunElevAxis = mine.gunElevAxis; cur.gunElevRise = mine.gunElevRise; cur.gunElevHold = mine.gunElevHold; cur.gunElevFall = mine.gunElevFall; cur.muzzleBone = mine.muzzleBone; cur.muzzleOffset = mine.muzzleOffset; cur.socketBones = mine.socketBones; cur.disabled = mine.disabled; cur.bakeLocked = mine.bakeLocked;
+        cur.animStateDriven = mine.animStateDriven; cur.animClipMove = mine.animClipMove; cur.animClipAfter = mine.animClipAfter; cur.animClipAttack = mine.animClipAttack; cur.animClipCombat = mine.animClipCombat; cur.animClipPreMove = mine.animClipPreMove; cur.animClipIdle = mine.animClipIdle; cur.animClipIdleAlt = mine.animClipIdleAlt; cur.animClipIdleAlt2 = mine.animClipIdleAlt2; cur.idleAltInterval = mine.idleAltInterval; cur.animPhaseSpread = mine.animPhaseSpread; cur.attackRepeats = mine.attackRepeats; cur.clearAimLayer = mine.clearAimLayer; cur.turretBone = mine.turretBone; cur.turretAxis = mine.turretAxis; cur.gunElevMax = mine.gunElevMax; cur.gunElevAxis = mine.gunElevAxis; cur.gunElevRise = mine.gunElevRise; cur.gunElevHold = mine.gunElevHold; cur.gunElevFall = mine.gunElevFall; cur.muzzleBone = mine.muzzleBone; cur.muzzleOffset = mine.muzzleOffset; cur.socketBones = mine.socketBones; if (disabledEdited) cur.disabled = mine.disabled;   /* else the registry's value stands: Model Factory shows the same switch ("Disable in game"), and a stale form here must not flip its change back (review of PR #403) */ cur.bakeLocked = mine.bakeLocked;
         cur.handPropName = mine.handPropName; cur.handPropGuid = mine.handPropGuid; cur.handPropMat = mine.handPropMat; cur.handPropBone = mine.handPropBone;
         cur.handPropAngles = mine.handPropAngles;   // Lab-owned again since the LIVE fit knob edits it ('Save rotation to game')
         cur.fireOnAttack = mine.fireOnAttack; cur.deployOnStop = mine.deployOnStop;
@@ -1782,7 +1784,7 @@ public class AnimationLabWindow : EditorWindow
         cur.resourceName = (cur.resourceName ?? "").Trim();
         cur.pawnDescription = (cur.pawnDescription ?? "").Trim();
         bool saved = ModelRegistry.Upsert(cur);
-        if (saved) formDiffersFromRegistry = false;   // form is now the saved truth
+        if (saved) { formDiffersFromRegistry = false; disabledEdited = false; }   // form is now the saved truth
         RefreshList();
         status = saved
             ? $"Saved '{cur.resourceName}' (registry only, assets untouched). Relaunch the game — no re-bake, no mod rebuild."
@@ -1833,7 +1835,7 @@ public class AnimationLabWindow : EditorWindow
             if (r.commitFailed) { ModelFactoryWindow.ReloadPreviews(); BuildFitPreview(); }   // show the model now on disk (restored, or kept when unsettled)
             return;
         }
-        formDiffersFromRegistry = false;   // form is now the saved truth
+        formDiffersFromRegistry = false; disabledEdited = false;   // form is now the saved truth
         RefreshList();
         ModelFactoryWindow.ReloadPreviews();   // give the Factory tab its preview back (fresh from this bake)
         BuildFitPreview();                     // and OUR preview: combined (hand prop) or plain model — fresh from this bake, never stale

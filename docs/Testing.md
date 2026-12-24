@@ -5563,7 +5563,10 @@ first, and **`editor/EditorRules.cs`** (2026-09-08) collects the extracted windo
 extraction-freshness predicate whose wrongness was review finding 2 (it silently failed for a month; nothing
 crashed or logged), the Workshop's natural name ordering, and (2026-09-14) the Vehicle Lab's probe-row parser and
 flat-share alias merge (`VehicleLabRules`); **`editor/QuadEstimate.cs`** (2026-09-14) holds the multi-mesh split's
-quad estimator and BSP partition. On the plugin side the same move produced `Patches/DescriptorRepoint.cs` (the
+quad estimator and BSP partition; **`editor/QuadPairing.cs`** (2026-12-24) holds "Pack mesh for the game": the port
+of the SDK's quad pass (held to three real index lists and the SDK's own counts in `Tests/sdk_quad_counts.txt`), the
+pairing order, the copy merge and its guard (which triangles are drawn, not how many), and a blossom matching checked
+against a plain reference on 300 graphs. On the plugin side the same move produced `Patches/DescriptorRepoint.cs` (the
 hand-prop / multi-mesh descriptor repoint — the "spike plague" arithmetic, previously inline at two sites and
 reachable only with the game up) and `Patches/DistrictRules.cs` (the density auto-boost). The bar for what moves
 there: logic whose wrongness is **invisible at use time**. Keep those files free of Unity types and file I/O — the

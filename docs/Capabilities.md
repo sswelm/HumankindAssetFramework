@@ -174,6 +174,10 @@ can do; it is not an ordered tutorial. Start with [Getting started](Getting-Star
   source alpha. A static bake can keep its large pictures out of the atlas (**Full-size pictures**): each becomes a
   texture of its own, at its own size up to the Atlas size, drawn on its own layer in the game - a ship with three
   8192 px sheets shows each at 4096 px at Atlas size 4096, where one atlas holds them at 1728 px.
+- **Room in the game's unit buffer.** The game's shared index buffer for unit models stops at 16,777,216. Per model,
+  **Pack mesh for the game** stores the same triangles in fewer quads (copied vertices merged, triangles ordered for
+  the SDK's pairing; 2.4 % fewer quads over the 54 packable models of one project), and **Disable in game** keeps a model out of the
+  game without a re-bake. See [Vertex-Budget](Vertex-Budget.md).
 
 ## What runs without Blender (updated 2026-11-08)
 

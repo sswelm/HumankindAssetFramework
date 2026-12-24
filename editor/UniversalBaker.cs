@@ -41,6 +41,7 @@ public struct BakeConfig
     public bool    empireFlags;      // the Factory's "Tint Flag in owner's colour". When enabled, the Vehicle Lab's Flag part is made pale in the atlas and named in <name>_TintMask.asset; the game then multiplies it by the owner's first colour. Animated: the faces on the rig's Flag bone (EmpireFlagBake.Apply). Static: the part is marked in the .glb before extraction and its atlas cells are the flag (EmpireFlagGlb, EmpireFlagBake.ApplyCells). The parts on the Banner bone are tinted with this false too (2026-12-15)
     public bool    nationFlags;      // the Factory's "Nation flag on the Flag part" (static bakes). The Vehicle Lab's Flag part is cut out of the body as a draw piece of its own (<name>_ModelMesh_Flag) and shipped a second time mapped for a flag picture (<name>_NationFlagMesh); the plugin draws that copy with the picture of the nation that owns the unit (the Nation Flags window, <pack>/flags). Off = the bake is what it was.
     public bool    texturePages;     // the Factory's "Full-size pictures" (STATIC bakes): a large picture gets a texture of its own, at its own size up to the Atlas size, instead of a cell in the atlas; the faces that use it become draw pieces of their own (TexturePageRules.cs). Off = one atlas, as ever
+    public bool    packMesh;         // the Factory's "Pack mesh for the game": exact-copy vertices merged and triangles ordered for the SDK's quad pairing on every body piece the bake builds (QuadPairing.cs; PackForGame below). Off = the pieces as they are
     public bool    nationFlagMirror; // the Factory's "Mirror the nation flag": the picture turned left to right after the bake has put its left edge at the side it takes for the flagstaff's
     public MaterialMode materialMode; // Animated bakes only. Auto and Multi pack an atlas when multiple albedos are available. Single uses one texture.
     public int     atlasMaxDim;      // maximum albedo atlas width or height in pixels (0 = default 512)
@@ -78,6 +79,7 @@ public struct BakeResult
 {
     public bool ok; public string error; public string skeletonGuid, atlasGuid, clipGuid; public Vector3 bbox;
     public string[] pageAtlasGuids;         // "Full-size pictures": the textures of slots 1.. ({name}_Atlas_P{slot}.asset), in slot order; null/empty = the model has one atlas
+    public int packedPieces;                // "Pack mesh for the game": the pieces whose quad indices were checked against the SDK (0: the box was off, or nothing was packed)
     public string tintMaskGuid;             // the flag mask (<name>_TintMask.asset), or null/empty: no flag or banner is tinted
     public string rigRoute, rigRouteNote;   // ANIMATED only (step (h)): "blender", "csharp", or "csharp-fallback" with the port's reason in the note
     public bool commitFailed;   // the bake itself succeeded, but the caller's commit (the registry write) did not — the outputs were rolled back...
@@ -1086,6 +1088,7 @@ public static class UniversalBaker
         AssetDatabase.DeleteAsset("Assets/Resources/" + name + "_ModelMesh.asset");
         string splitPrefabPath = SplitPrefabPath(name);
         AssetDatabase.DeleteAsset(splitPrefabPath);
+        Dictionary<string, int[]> packedQuads = null;   // "Pack mesh for the game": the SDK's expected quad indices by piece
         if (cfg.multiMesh)
         {
             var smrs = fbxGo.GetComponentsInChildren<SkinnedMeshRenderer>();
@@ -1098,6 +1101,9 @@ public static class UniversalBaker
                     return Fail(OverFragmentsMessage(name, smrs[0].sharedMesh.triangles));
                 if (chunks.Count > 1)
                 {
+                    // PACK MESH FOR THE GAME: the chunks are meshes of this bake's own making, so they can be rebuilt
+                    // here, before they become assets (the unsplit rig mesh is the importer's and is left alone).
+                    if (cfg.packMesh) packedQuads = PackForGame(chunks, chunks.Count, name);
                     // The chunks must be ASSETS: the prefab below references them, and a mesh that lives only in
                     // memory is gone by the time the skeleton bake reads the prefab back.
                     foreach (var ch in chunks) AssetDatabase.CreateAsset(ch, "Assets/Resources/" + ch.name + ".asset");
@@ -1140,6 +1146,9 @@ public static class UniversalBaker
             }
         }
 
+        if (cfg.packMesh && packedQuads == null)
+            Debug.LogWarning($"[Factory] {name}: 'Pack mesh for the game' did NOTHING on this animated bake. It packs the fragments of a Multi-fragment split, and this bake made none: the split is off, was skipped (see above), or the model fits one fragment - that mesh is the importer's own and is left alone.");
+
         // Double-sided for ANIMATED models is applied AT THE SOURCE — the Vehicle Lab's "Double-sided" option makes
         // vehicle_rig.py export a genuinely two-sided Spin GLB (reversed, inset faces). So there is NO runtime mesh
         // doubling here: the rigged FBX arrives already double-sided, and the rig, the atlas-remapped _PreviewMesh
@@ -1174,6 +1183,7 @@ public static class UniversalBaker
         TestPoll();
 
         int animChunksOver = ReportBakedQuads(skelType, skel, name);
+        if (packedQuads != null) { string packProblem = CheckPackedQuads(skel, name, packedQuads); if (packProblem != null) return Fail(packProblem); }
         // THE SPLIT MADE A PROMISE (the static path's review-P1 rule, now here too): every chunk was measured to
         // fit. If the SDK paired fewer triangles than the estimate and one still measures over, shipping it would
         // silently clip in-game — fail instead and say what to do. An unsplit bake keeps the classic warn-only
@@ -1347,7 +1357,7 @@ public static class UniversalBaker
         Lap("6) preview + prop-fit prefabs");
         Debug.Log($"[Factory] {name} ANIMATED DONE. skeleton={skelGuid} clip={clipGuid} atlas={atlasGuid}" +
                   (cfg.animStateDriven ? $" [state-driven: move={clipMoveGuid}{(wantAfter ? " after=" + clipAfterGuid : "")}{(wantAttack ? " attack=" + clipAttackGuid : "")}{(wantCombat ? " combat=" + clipCombatGuid : "")}{(wantPreMove ? " premove=" + clipPreMoveGuid : "")}{(wantIdle ? " idle=" + clipIdleGuid : "")}{(wantIdleAlt ? " idlealt=" + clipIdleAltGuid : "")}{(wantIdleAlt2 ? " idlealt2=" + clipIdleAlt2Guid : "")}]" : ""));
-        return new BakeResult { ok = true, skeletonGuid = skelGuid, atlasGuid = atlasGuid, clipGuid = clipGuid, bbox = Vector3.zero,
+        return new BakeResult { ok = true, skeletonGuid = skelGuid, atlasGuid = atlasGuid, clipGuid = clipGuid, bbox = Vector3.zero, packedPieces = packedQuads?.Count ?? 0,
                                 tintMaskGuid = tintMaskGuid,
                                 rigRoute = glbRoute ? "csharp" : rigFallbackWhy != null ? "csharp-fallback" : "blender", rigRouteNote = rigFallbackWhy ?? "",
                                 clipMoveGuid = clipMoveGuid, clipAfterGuid = clipAfterGuid, clipAttackGuid = clipAttackGuid, clipCombatGuid = clipCombatGuid, clipPreMoveGuid = clipPreMoveGuid, clipIdleGuid = clipIdleGuid, clipIdleAltGuid = clipIdleAltGuid, clipIdleAlt2Guid = clipIdleAlt2Guid };
@@ -3037,6 +3047,11 @@ public static class UniversalBaker
         if (chunks == null)
             return Fail(OverFragmentsMessage(name, mesh.triangles));
         int bodyChunks = chunks.Count;
+        // PACK MESH FOR THE GAME (QuadPairing.cs): the body pieces, after the last step that cuts them and before they
+        // become assets. The flag piece is added after it and is not packed: its twin for the nation's picture is cut
+        // from the same faces, and the two stay as the cut made them.
+        Dictionary<string, int[]> packedQuads = null;
+        if (cfg.packMesh) { packedQuads = PackForGame(chunks, bodyChunks, name); Lap("pack mesh for the game"); }
         if (flagPieces != null) chunks.Add(flagPieces.Chunk);   // a draw piece like the overflow chunks: asset, renderer in the prefab, fragment in the game
         // Re-bake = clean slate: delete prior outputs so nothing is overwritten IN PLACE. In-place overwrite leaves Unity
         // serving a stale cached mesh/prefab to the skeleton bake below -> the shipped skeleton lags a bake behind and the
@@ -3139,6 +3154,7 @@ public static class UniversalBaker
         TestPoll();
         Lap("skeleton (SDK SetPrefab/Reimport)");
         int chunksOverCeiling = ReportBakedQuads(skelType, skel, name);
+        if (packedQuads != null) { string packProblem = CheckPackedQuads(skel, name, packedQuads); if (packProblem != null) return Fail(packProblem); }
         // MULTI-MESH VERIFICATION (review P1): the split PROMISED every chunk fits; if the SDK paired fewer
         // triangles than estimated and a chunk still measures over, shipping it would silently clip in-game —
         // fail instead (E5 restores the previous bake) and say what to do. Single-mesh bakes keep the classic
@@ -3161,7 +3177,7 @@ public static class UniversalBaker
         Debug.Log($"[Factory] {name} DONE. skeleton={skelGuid} atlas={atlasGuid}" + (tintMask != null ? $" flagMask={tintMaskGuid}" : "") +
                   (pageGuids != null ? $" pictures={string.Join(" ", pageGuids)}" : ""));
         extraction = (selectionPath, useMarked);
-        return new BakeResult { ok = true, skeletonGuid = skelGuid, atlasGuid = atlasGuid, pageAtlasGuids = pageGuids, tintMaskGuid = tintMaskGuid, bbox = dims };
+        return new BakeResult { ok = true, packedPieces = packedQuads?.Count ?? 0, skeletonGuid = skelGuid, atlasGuid = atlasGuid, pageAtlasGuids = pageGuids, tintMaskGuid = tintMaskGuid, bbox = dims };
     }
 
     // QUAD REPORT (2026-09-06, "how to see the quads after bake?"): the engine draws AT MOST 16,320 quads per baked
@@ -3272,6 +3288,170 @@ public static class UniversalBaker
                   $"{result.Count} meshes ({string.Join(", ", sizes)}); the plugin draws each overflow chunk as its own fragment.");
         return result;
     }
+    // The SDK's own quad count of every mesh of a baked skeleton, by mesh name (the Bake Tests' pack row reads it).
+    internal static Dictionary<string, int> BakedQuadCounts(UnityEngine.Object skel)
+    {
+        var counts = new Dictionary<string, int>();
+        foreach (var mesh in BakedMeshContents(skel))
+            if (mesh.Value != null && FindFieldDeep(mesh.Value.GetType(), "quadCount")?.GetValue(mesh.Value) is int count)
+                counts.Add(mesh.Key, count);
+        return counts;
+    }
+
+    static Dictionary<string, object> BakedMeshContents(UnityEngine.Object skel)
+    {
+        var meshes = new Dictionary<string, object>();
+        if (skel == null || !(FindFieldDeep(skel.GetType(), "skinnedMeshInfos")?.GetValue(skel) is System.Collections.IEnumerable smis)) return meshes;
+        foreach (var smi in smis)
+        {
+            if (smi == null) continue;
+            var smiT = smi.GetType();
+            string mn = FindFieldDeep(smiT, "MeshName")?.GetValue(smi) as string;
+            var fmc = FindFieldDeep(smiT, "FxMeshContent")?.GetValue(smi);
+            if (mn == null || fmc == null) continue;
+            // Ambiguous names cannot verify the intended piece.
+            if (meshes.ContainsKey(mn)) meshes[mn] = null;
+            else meshes.Add(mn, fmc);
+        }
+        return meshes;
+    }
+
+    // The topology guard relies on the SDK emitting the predicted indices. Equal counts can hide different pairs
+    // and winding, so compare every quad index, including the cut marks for solo triangles.
+    internal static string CheckPackedQuads(UnityEngine.Object skel, string name, Dictionary<string, int[]> predicted)
+    {
+        var meshes = BakedMeshContents(skel);
+        var wrong = new List<string>();
+        foreach (var kv in predicted)
+        {
+            if (!meshes.TryGetValue(kv.Key, out var mesh) || mesh == null)
+            {
+                wrong.Add($"'{kv.Key}' could not be identified in the baked skeleton");
+                continue;
+            }
+            var type = mesh.GetType();
+            int expected = kv.Value.Length / 4;
+            if (!(FindFieldDeep(type, "quadCount")?.GetValue(mesh) is int sdk))
+                wrong.Add($"'{kv.Key}': the SDK's quad count could not be read");
+            else if (sdk != expected)
+                wrong.Add($"'{kv.Key}': the SDK counts {sdk:N0} quads, {expected:N0} were predicted");
+            else if (!(FindFieldDeep(type, "Quads")?.GetValue(mesh) is int[] indices) || !kv.Value.SequenceEqual(indices))
+                wrong.Add($"'{kv.Key}': the SDK's quad indices could not be verified against the prediction");
+        }
+        if (wrong.Count == 0)
+        {
+            Debug.Log($"[Factory] {name} PACKED: the SDK's quad indices match the prediction on all {predicted.Count} examined piece(s).");
+            return null;
+        }
+        return $"{name}: 'Pack mesh for the game' could not be verified - {string.Join("; ", wrong)}. The prediction is what says a packed piece draws the same triangles, " +
+               "so the bake is refused and the previous bake restored. Untick 'Pack mesh for the game' and re-bake, and please report this with the model.";
+    }
+
+    // PACK MESH FOR THE GAME (2026-12-24; the Factory's checkbox, cfg.packMesh). The game's shared unit index buffer
+    // stops at 16,777,216 indices and stores four per QUAD; QuadPairing.Pack merges the vertices that are exact copies
+    // and orders the triangles so the SDK's pass pairs more of them - the same triangles, fewer quads. This is the
+    // Unity half: the attributes of a piece flattened to floats for the pure kernel, and the piece rebuilt from its
+    // answer. The pieces are the first `count` of `chunks`; a piece whose vertices changed is REPLACED in the list
+    // (a new Mesh of the same name, built as SplitForQuadCeiling builds one), so call it before anything holds them.
+    // Returns the quad indices the SDK is expected to write for each examined piece.
+    // A piece is left alone when it is an imported asset (not this bake's to rebuild), has more than one sub-mesh, or
+    // would still be over the draw ceiling: there the SDK clips the tail of the stored order, and a new order would
+    // clip scattered unpaired triangles instead of "the parts baked last" that the warning names.
+    internal static Dictionary<string, int[]> PackForGame(List<Mesh> chunks, int count, string name)
+    {
+        var predicted = new Dictionary<string, int[]>();
+        long quads0 = 0, quads1 = 0, verts0 = 0, verts1 = 0, indices0 = 0, indices1 = 0;
+        var lines = new List<string>();
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        for (int ci = 0; ci < count && ci < chunks.Count; ci++)
+        {
+            var m = chunks[ci];
+            if (m == null) continue;
+            string tag = m.name.StartsWith(name) ? m.name.Substring(name.Length) : m.name;
+            if (AssetDatabase.Contains(m)) { lines.Add($"{tag}: left alone (an asset, not a mesh of this bake)"); continue; }
+            if (m.subMeshCount != 1) { lines.Add($"{tag}: left alone ({m.subMeshCount} sub-meshes)"); continue; }
+            int[] tris = m.triangles;
+            var v = m.vertices; var n = m.normals; var u = m.uv; var t4 = m.tangents; var bw = m.boneWeights; var bp = m.bindposes;
+            bool hasN = n != null && n.Length == v.Length, hasU = u != null && u.Length == v.Length,
+                 hasT = t4 != null && t4.Length == v.Length, hasB = bw != null && bw.Length == v.Length;
+            // the copies are merged only when EVERY attribute the mesh carries is compared: a mesh with a channel this
+            // function does not copy (colours, a second UV set, blend shapes) keeps its vertices and only its order changes
+            // (also a UV of more than two components, or more than four bone influences: `uv` and `boneWeights` read less)
+            bool plain = m.blendShapeCount == 0 && !m.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.Color)
+                && m.GetVertexAttributeDimension(UnityEngine.Rendering.VertexAttribute.TexCoord0) <= 2
+                && m.GetVertexAttributeDimension(UnityEngine.Rendering.VertexAttribute.BlendWeight) <= 4
+                && m.GetVertexAttributeDimension(UnityEngine.Rendering.VertexAttribute.BlendIndices) <= 4;
+            for (var a = UnityEngine.Rendering.VertexAttribute.TexCoord1; plain && a <= UnityEngine.Rendering.VertexAttribute.TexCoord7; a++)
+                if (m.HasVertexAttribute(a)) plain = false;
+            float[] records = null; int stride = 3 + (hasN ? 3 : 0) + (hasU ? 2 : 0) + (hasT ? 4 : 0) + (hasB ? 8 : 0);
+            if (plain)
+            {
+                records = new float[v.Length * stride];
+                for (int i = 0, o = 0; i < v.Length; i++)
+                {
+                    records[o++] = v[i].x; records[o++] = v[i].y; records[o++] = v[i].z;
+                    if (hasN) { records[o++] = n[i].x; records[o++] = n[i].y; records[o++] = n[i].z; }
+                    if (hasU) { records[o++] = u[i].x; records[o++] = u[i].y; }
+                    if (hasT) { records[o++] = t4[i].x; records[o++] = t4[i].y; records[o++] = t4[i].z; records[o++] = t4[i].w; }
+                    if (hasB)
+                    {
+                        records[o++] = bw[i].weight0; records[o++] = bw[i].weight1; records[o++] = bw[i].weight2; records[o++] = bw[i].weight3;
+                        records[o++] = bw[i].boneIndex0; records[o++] = bw[i].boneIndex1; records[o++] = bw[i].boneIndex2; records[o++] = bw[i].boneIndex3;
+                    }
+                }
+            }
+            var p = QuadPairing.Pack(v.Length, tris, records, stride);
+            bool stillOver = p.Changed && p.QuadsAfter > EngineQuadCeiling;
+            bool changed = p.Changed && !stillOver;
+            quads0 += p.QuadsBefore; quads1 += changed ? p.QuadsAfter : p.QuadsBefore;
+            verts0 += p.VerticesBefore; verts1 += changed ? p.VerticesAfter : p.VerticesBefore;
+            indices0 += IndexCost(p.QuadsBefore); indices1 += IndexCost(changed ? p.QuadsAfter : p.QuadsBefore);
+            string line = changed
+                ? $"{tag}: {p.QuadsBefore:N0} -> {p.QuadsAfter:N0} quads" + (p.Kept != null ? $", {p.VerticesBefore:N0} -> {p.VerticesAfter:N0} verts" : "")
+                : $"{tag}: left as it was ({p.QuadsBefore:N0} quads)";
+            if (stillOver) line += $" (packed it would still be over the {EngineQuadCeiling:N0}-quad draw ceiling, at {p.QuadsAfter:N0}, and a new order would change which part is clipped)";
+            if (!plain) line += " (vertices not merged: the mesh carries a channel this step does not copy)";
+            if (p.Note != null) line += " (" + p.Note + ")";
+            if (!p.Maximum) line += " (pairing stopped at its work budget)";
+            lines.Add(line);
+            predicted.Add(m.name, changed ? QuadPairing.GameQuadList(p.VerticesAfter, p.Triangles) : QuadPairing.GameQuadList(v.Length, tris));
+            if (!changed) continue;
+            if (p.Kept == null) m.SetTriangles(p.Triangles, 0, calculateBounds: false);
+            else
+            {
+                int k = p.Kept.Length;
+                var cv = new Vector3[k]; var cn = hasN ? new Vector3[k] : null; var cu = hasU ? new Vector2[k] : null;
+                var ct4 = hasT ? new Vector4[k] : null; var cbw = hasB ? new BoneWeight[k] : null;
+                for (int i = 0; i < k; i++)
+                {
+                    int o = p.Kept[i];
+                    cv[i] = v[o];
+                    if (hasN) cn[i] = n[o];
+                    if (hasU) cu[i] = u[o];
+                    if (hasT) ct4[i] = t4[o];
+                    if (hasB) cbw[i] = bw[o];
+                }
+                var m2 = new Mesh { name = m.name, indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+                m2.SetVertices(cv);
+                if (hasN) m2.SetNormals(cn);
+                if (hasU) m2.SetUVs(0, cu);
+                if (hasT) m2.SetTangents(ct4);
+                if (hasB) m2.boneWeights = cbw;
+                if (bp != null && bp.Length > 0) m2.bindposes = bp;
+                m2.SetTriangles(p.Triangles, 0);
+                m2.RecalculateBounds();
+                chunks[ci] = m2;
+                UnityEngine.Object.DestroyImmediate(m);
+            }
+        }
+        double saved = quads0 > 0 ? 100.0 * (quads0 - quads1) / quads0 : 0.0;
+        Debug.Log($"[Factory] {name}: packed for the game in {sw.Elapsed.TotalSeconds:0.0} s - {quads0:N0} -> {quads1:N0} quads ({saved:0.0} % fewer, " +
+                  $"{indices0 - indices1:N0} indices of the game's shared 16,777,216), {verts0:N0} -> {verts1:N0} vertices. {string.Join("; ", lines)}.");
+        return predicted;
+    }
+    // what a mesh of `quads` quads takes of the game's index buffer: four indices a quad, and the game pads every mesh
+    // to a whole number of 64 quads (FxMeshContent.FillIndexBufferContentFromQuad) - so a piece's saving shows in steps of 256
+    static long IndexCost(int quads) => (quads + 63L) / 64 * 64 * 4;
     // GetField does NOT see a base class's private fields — skinnedMeshInfos lives on Skeleton's BASE type
     // (MeshCollection), so the flat lookup returned null and the first version of this report silently did
     // nothing through an entire evening of over-ceiling bakes. Walk the hierarchy, and fail LOUDLY.

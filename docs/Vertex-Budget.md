@@ -133,6 +133,72 @@ Status: the ratio and the fills are read from F8 and the `[Buffers]` log lines o
 yet**; on the first start the log should read `baseIndexBufferSize: 6500000 -> 16777216` with no clamp note.
 The ratio is this roster's, not a constant: read your own from F8 before sizing.
 
+## Fewer indices for the same model - "Pack mesh for the game" (2026-12-24)
+
+Once the index buffer is at 16,777,216 the only thing left to change is what a model costs. The game does not store
+triangles: it stores **quads**, four indices each, and the SDK makes them when the skeleton is baked
+(`BuildStripificationQuad`). It walks the triangles in their stored order and gives each one the lowest later triangle
+that shares two of its vertex **indices**; a triangle that finds none is a quad by itself. So a mesh of T triangles
+costs between T/2 and T quads, and two things push it up that the bake can undo without changing the model:
+
+- **the order** - the first-come pass takes a partner another triangle needed more;
+- **copied vertices** - two vertices equal in every attribute but stored twice share no index, so the triangles on
+  either side of them cannot pair.
+
+Model Factory's **Pack mesh for the game** (off by default, per model) merges the vertices that are bit-for-bit copies
+and stores the triangles so that the SDK pairs the largest set that can be paired. Triangles are only moved: the same
+corners, the same winding, the same count. The bake compares reordering alone with reordering after merging copies
+and prefers the result that uses fewer quads. It rejects changes that lose a correctly drawn triangle or introduce
+an unexpected face. Pairing has a work limit for meshes with crowded edges.
+The log says, per piece, what was gained (`packed for the game`), and after the skeleton bake every examined piece
+is checked against the SDK's full quad index array. A mismatch **refuses the bake** and restores the previous one.
+
+Measured 2026-12-24 with a one-off harness outside the repository, on the baked mesh assets of one project:
+
+- **The port.** For all 267 mesh assets (60 models, props and flag pieces included) the port of the SDK's pass gave
+  the `quadCount` the SDK had stored in the baked skeleton. Three of those index lists are kept beside the SDK's
+  counts in `Tests/sdk_quad_counts.txt`, and the unit tests hold the port to them.
+- **The gain**, with `QuadPairing.Pack` itself on what the box packs: the 259 body pieces of 54 of the registry's 75
+  models (6,348,285 triangles). The other 21 models are animated and one mesh each, which the box does not pack.
+  The figures move a little as models are re-baked (one was, between two runs of that day).
+
+| | now | packed | change |
+|---|---|---|---|
+| quads | 3,564,895 | 3,477,484 | 2.45 % fewer |
+| indices (four a quad, every mesh padded to 64 quads) | 14,291,456 | 13,942,784 | 348,672 fewer: 2.08 % of the ceiling |
+| vertices | 7,197,740 | 7,059,215 | 1.92 % fewer |
+| per model, quads | | | 0.9 % (UnmannedAerialVehicle) to 6.5 % (HandCrankedSubmarines); 2 to 4 % for 26 of the 54 |
+| per model, vertices | | | none to 27 % (HandCrankedSubmarines), 21 % (MotorTorpedoBoats) |
+| time | | | 3.9 s for the 259 pieces on .NET 8, 82 ms for the slowest; not timed on Unity's Mono |
+
+257 of the 259 pieces changed and none refused its merge. Where merging two copies would make the SDK draw a triangle
+wrongly - a sliver whose corners are copies, two triangles that would come to run one edge in the same direction -
+those vertices keep a place of their own and the rest of the piece merges.
+
+**What it does not do.** Most of the cost over the half is triangles whose shared corners differ in their **normal**
+(a hard edge): one SailFrigate piece has 43,228 vertices for 27,457 triangles and 19,493 distinct positions. Sharing
+vertices by position and UV alone would give 8.4 % fewer quads on that project - and would smooth every hard edge, so
+the box does not do it. The Factory's *Normals: Recalculate* with a smoothing angle is the existing way to trade
+shading for shared vertices; lowering *Reduce to ~tris* remains the large lever (a model's indices are about twice
+its triangles). The box packs the body pieces a bake builds: not the flag piece of *Nation flag on the Flag part*, and
+on an animated model only the fragments of a *Multi-fragment split* (an unsplit rig mesh is the importer's own; the
+Console warns that the box did nothing). A piece that would still be over the 16,320-quad draw ceiling is left as it
+is: the game clips the tail of the stored order, and a new order would clip scattered unpaired triangles instead of
+the parts baked last.
+
+Seven Bake Tests rows run the Unity half: four
+on three meshes built by hand whose gain is certain (copies merged through the rebuild, a welded mesh re-ordered in
+place, nothing merged beside vertex colours, a prediction for every piece), and three on a bake of a faceted grid.
+The grid checks include rejecting a quad stream with the right count and different indices.
+
+**Or take a model out of the game.** The Factory's **Disable in game** (Runtime section; the Animation Lab's
+*Disable override*) makes the plugin skip a model before it loads anything of it: the original unit shows (or the
+model of another pack that owns the pawn) and the model's meshes are not registered in this buffer. No re-bake -
+Save settings and restart the game. That it frees the room is read from the plugin's code (the skeleton is loaded
+for the merged list only); the F8 fill before and after disabling a model is the measurement, and was not taken yet.
+A prop collection named in the plugin's `PropCollectionGuids` loads whatever the registry says. The game's log
+(`[Uni] DISABLED in the registry, not loaded`) and `haf_load_report.txt` list the models that are off.
+
 ## What actually counts
 
 **buffer used = Σ (vertices of each *distinct loaded model type*)** — independent of instance count.

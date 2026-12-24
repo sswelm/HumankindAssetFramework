@@ -10,6 +10,68 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Model Factory: "Pack mesh for the game" and "Disable in game" (2026-12-24, user, at an F8 smoke test that read
+  FAIL: "L2 'MeshWithSkeletonParticleIndexBuffer' verts 95% / idx 96%", with 75 models: "I thought we could increase
+  the maximum some more").** The index half of the pawn buffer was already at its ceiling of 16,777,216 (the mesh
+  handle is `StartIndex | count << 24`, `GetEncodedMeshAndVisualParticleCount`), so no setting is left. What the bake
+  can still decide is how many QUADS a mesh costs: the SDK pairs triangles into quads in their stored order
+  (`BuildStripificationQuad`: each triangle takes the lowest later one that shares two vertex indices) and a triangle
+  left alone costs a whole quad. `editor/QuadPairing.cs` (no Unity) holds a line-by-line port of that pass, the order
+  that makes it pair the largest possible set (a maximum matching on "share an edge and face the same way", each pair
+  stored as two consecutive triangles), and a merge of vertices that are bit-for-bit copies of an earlier one.
+  **Measured** with a one-off harness outside the repository, on the project's baked mesh assets: the port gives the
+  `quadCount` the SDK stored for 267 of 267 (every mesh asset of 60 models, props and flag pieces included). On what
+  the box packs - the 259 body pieces of 54 of the registry's 75 models; the other 21 are animated models of one
+  mesh, which is the importer's - `QuadPairing.Pack` itself gives quads 3,564,895 -> 3,477,484 (2.45 % fewer; 348,672
+  indices with the game's padding of every mesh to 64 quads, 2.08 % of the ceiling) and vertices 7,197,740 ->
+  7,059,215, in 3.9 s (82 ms for the slowest piece). The figures move a little as models are re-baked: one was,
+  between two runs. The first estimate, "3 to 13 %", was wrong: it compared a logged
+  quad count with the wrong mesh piece. Most of what lies over the half is triangles whose shared corners differ in
+  their NORMAL (43,228 vertices for 27,457 triangles on one SailFrigate piece, 19,493 distinct positions); sharing
+  vertices by position and UV alone would give 8.4 % fewer quads, and would change the shading, so it is not done.
+  **The guard**: a piece is kept as it was unless the port counts no more quads for the result and the result draws
+  the mesh's triangles at least as faithfully (the SDK flips a partner that faces the other way, and loses a real
+  triangle to a degenerate neighbour whichever comes first). A merge never makes a degenerate triangle of a sliver
+  whose corners are copies. Two things went wrong on the way and are tests now: a compact form of the blossom search
+  crashed or hung on the denser graphs of merged meshes (found by the roster run, not by the ten-vertex tests; the
+  classic form replaced it, checked against a plain reference on 300 graphs), and "degenerate triangles last" does
+  not protect a real one. `Tests/sdk_quad_counts.txt` keeps three real index lists beside the SDK's counts. The bake
+  reports each piece's gain, and after the skeleton bake `CheckPackedQuads` holds every examined piece to the
+  predicted count. **Not done yet: a bake in Unity and a look in the game** - the editor assembly compiles and the
+  kernel is tested, the Unity half has not run. The second box, **Disable in game**, shows the registry's `disabled`
+  switch in the Factory (it was in the Animation Lab only): the plugin drops a disabled entry before it loads
+  anything of it (`MergeModels`; the skeleton, atlas and clips are loaded for the merged list only), so the model
+  costs no buffer room - read from the plugin's code, not yet seen as a drop of the F8 fill.
+  **The review of PR #403** (two reviewers, the day it was opened) changed this: (1) the Bake Tests row passed with
+  the pack step removed, and its grid gains only if Unity's recalculated normals happen to be bit-equal - there are
+  now three meshes built by hand whose gain is certain (24 vertices -> 10 and 8 quads -> 4 through the rebuild, 3
+  quads -> 2 through the order alone, nothing merged beside vertex colours), and the bake row requires
+  `BakeResult.packedPieces`; (2) a count that differed from the prediction was a Console warning, for changed pieces
+  only - now every examined piece is checked and a difference or a piece that cannot be read REFUSES the bake,
+  because the prediction is all that says the triangles are drawn as modelled; (3) `disabled` had become a field two
+  windows write, so a stale Animation Lab could re-enable what the Factory disabled and the reverse: each window now
+  writes it only when its own box was toggled (`disabledEdited`); (4) a piece that would still be over the draw
+  ceiling is left alone - a new order would clip scattered unpaired triangles instead of the parts baked last, which
+  is what the warning names; (5) the pack skips a mesh that is an asset, and does not merge beside a UV of more than
+  two components or more than four bone influences; (6) the plugin names the disabled models in its log and in
+  `haf_load_report.txt`, since they never reach the F8 Units table; (7) the measured figures were taken over every
+  mesh asset, flag pieces and props included - re-measured on what the box packs (above).
+  The second reviewer ran the kernel against a transliteration of the SDK's pass (no difference on 400,303 inputs)
+  and fuzzed it, and found: (8) THE GUARD COMPARED COUNTS - an order that mended one triangle and broke another
+  passed (5,420 of 39,341 accepted results in the fuzz); it is now the set of wrongly drawn triangles, and nothing may
+  be in it that was not before (`NewlyWrong`); (9) the edge lookup was keyed by two vertex indices packed in a long,
+  which .NET and Mono hash as `low ^ high` - the trap `QuadEstimate.cs` has documented since 2026-09-13 and I walked
+  into again: 2.4 s against 34 ms on 28,800 triangles, and the project's 259 pieces went from 270 s to 3.9 s; (10)
+  one face stored twice, or one pair facing apart, made a whole piece refuse its merge (14 of 260 pieces) - the
+  vertices at such a spot now keep a place of their own (`WeldRecords`) and the rest merges, 0 of 259 refuse; (11) as
+  many quads with a triangle mended is now a gain; (12) a pair is stored the way round that keeps vertex 65,535 out
+  of the quad's fourth slot; (13) with degenerate triangles two orders are tried, since which one survives depends on
+  the degenerate one's shape; (14) a triangle and its own back are a pair (the SDK's quad draws both). Fifteen
+  defects planted in the final kernel: 14 fail a named test, 1 is equivalent (the fallback of the step limit, which
+  nothing reaches without a defect). The matching's walks are counted and a walk
+  longer than the vertex count ends the search with the greedy pairs: a planted "blossoms are not folded" hung the
+  test host before, and fails three tests now. (The crash that started the day was not HAF's: Windows had 117 GiB committed of a 128 GiB limit before
+  the game started, and a 267 MB allocation failed during the load.)
 - **Vehicle Lab: a galley whose file runs along Y rows like the others (2026-12-23, user, with two screenshots of the
   Galliot: "after generating the oars for the Galliot, they start to fly in the air").** The oar recovery read Y as
   the beam, which is true only for a hull along X. The Galliot (`cgtrader_optimized_galliot`, 24 long in Y, 4.7 wide in
