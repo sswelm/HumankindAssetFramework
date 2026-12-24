@@ -20,7 +20,7 @@ using System.Text;
 //
 // THE CONTRACT, as GlbReader's: what is read is read exactly, what is not understood is REFUSED BY NAME - an unknown
 // property type, an array whose decoded size is not count x element size, a record that reaches past the file, an
-// ASCII FBX (the text form; none of the user's files are one). Nothing is dropped in silence.
+// ASCII FBX (the text form; 2026-12-22: one is on the model drive, Nina_mesh.fbx). Nothing is dropped in silence.
 //
 // Verified by tools/fbx_drill.sh: this reader's dump of every record, property and array (values as bits, arrays as
 // hashes) equal to an independent Python reader's over every FBX the project holds, the recipes' sources, and
@@ -77,14 +77,53 @@ public sealed class FbxDocument
         return doc;
     }
 
+    /// <summary>The refusal of the text form, as Read throws it: a caller that must tell "a file nobody here reads" from a defect
+    /// compares the message with this (the FBX model drill: a text-form file on the model drive is not a failed comparison).</summary>
+    public const string AsciiRefusal = "an ASCII FBX (the text form): not read - only the binary form is";
+
+    /// <summary>The text form, told as Blender's importer tells it (import_fbx.py: the file's start reads as UTF-8 text, 8,192
+    /// bytes being what Python's text reader takes at once): no Kaydara magic, and the first 8,192 bytes are well-formed UTF-8.
+    /// A leading ';' was the test until 2026-12-23 - a byte order mark, a blank first line or a file without its comment header
+    /// then fell to "not a binary FBX", which the model drill counts as a failed comparison. ONE DIFFERENCE, on purpose: a control
+    /// character other than tab, line feed, form feed and carriage return is not text here (a file of zero bytes decodes as UTF-8
+    /// and Blender calls it ASCII; it is no FBX of either form and keeps the "not a binary FBX" refusal).</summary>
+    public static bool IsTextForm(byte[] bytes)
+    {
+        if (bytes == null || bytes.Length == 0 || IsBinaryFbx(bytes)) return false;
+        int n = Math.Min(bytes.Length, 8192), i = 0;
+        while (i < n)
+        {
+            byte b = bytes[i];
+            if (b < 0x80) { if (b < 0x20 && b != 9 && b != 10 && b != 12 && b != 13) return false; i++; continue; }
+            int need; byte lo = 0x80, hi = 0xBF;   // the second byte's range: narrower after E0, ED, F0 and F4 (no overlong form, no surrogate, nothing past U+10FFFF)
+            if (b >= 0xC2 && b <= 0xDF) need = 1;
+            else if (b == 0xE0) { need = 2; lo = 0xA0; }
+            else if (b == 0xED) { need = 2; hi = 0x9F; }
+            else if (b >= 0xE1 && b <= 0xEF) need = 2;
+            else if (b == 0xF0) { need = 3; lo = 0x90; }
+            else if (b == 0xF4) { need = 3; hi = 0x8F; }
+            else if (b >= 0xF1 && b <= 0xF3) need = 3;
+            else return false;
+            for (int k = 1; k <= need; k++)
+            {
+                if (i + k >= bytes.Length) return false;   // the FILE ends inside a character
+                if (i + k >= n) return true;               // the 8,192 bytes end inside one: what was read is text
+                byte c = bytes[i + k];
+                if (c < (k == 1 ? lo : (byte)0x80) || c > (k == 1 ? hi : (byte)0xBF)) return false;
+            }
+            i += need + 1;
+        }
+        return true;
+    }
+
     public static FbxDocument Read(byte[] bytes)
     {
         if (bytes == null) throw new ArgumentNullException(nameof(bytes));
         if (!IsBinaryFbx(bytes))
         {
-            if (bytes.Length > 0 && bytes[0] == (byte)';') throw new InvalidDataException("an ASCII FBX (the text form): not read - only the binary form is");
             if (bytes.Length >= 27 && bytes[22] == 1 && Encoding.ASCII.GetString(bytes, 0, 22) == "Kaydara FBX Binary  \0\x1a")
                 throw new InvalidDataException("a big-endian binary FBX: not read - only little-endian records are supported");
+            if (IsTextForm(bytes)) throw new InvalidDataException(AsciiRefusal);
             throw new InvalidDataException("not a binary FBX: the file does not start with the Kaydara magic");
         }
         var doc = new FbxDocument { Version = (int)BitConverter.ToUInt32(bytes, 23) };

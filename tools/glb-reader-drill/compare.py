@@ -8,17 +8,25 @@
 #                   what a Blender 5.1 slotted action spans), to the frame (Blender snaps to frames at 24 fps)
 #   pose            both sides evaluate animation 0 at time 0 (blender_counts.py / HafTransforms.PoseAt); the skinned
 #                   vertices go through the weighted joint blend on both sides
+from collections import Counter
+import os
 import sys
 sys.stdout.reconfigure(encoding="utf-8")   # a sample is named with emoji
 
-def parse(path, tag, by_basename):
+def full_path(path):
+    return os.path.abspath(path).replace("\\", "/").lower()
+
+def parse(path, tag, by_basename, expected=None):
     rows = {}
+    seen = Counter()
     for line in open(path, encoding="utf-8", errors="replace"):
         line = line.rstrip("\r\n")
         if not line.startswith(tag + "\t"):
             continue
         t = line.split("\t")
         key = t[1].replace("\\", "/").lower()
+        if expected is not None:
+            seen[full_path(t[1])] += 1
         if by_basename:
             key = key.rsplit("/", 1)[-1].rsplit(".", 1)[0]   # without the extension: a .gltf source comes back as a written .glb
         d = {"name": t[1]}
@@ -26,6 +34,15 @@ def parse(path, tag, by_basename):
             k, _, v = f.partition("=")
             d[k] = v
         rows[key] = d
+    if expected is not None:
+        missing = expected - seen
+        extra = seen - expected
+        for path, count in sorted(missing.items()):
+            print("FAIL %s: missing %d %s row(s)" % (path, count, tag))
+        for path, count in sorted(extra.items()):
+            print("FAIL %s: unexpected %d %s row(s)" % (path, count, tag))
+        if missing or extra:
+            sys.exit(1)
     return rows
 
 def floats(v):
@@ -34,12 +51,16 @@ def floats(v):
 # usage: compare.py <left: FILE lines> <right> [--right-tag FILE|BLENDER] [--basename]
 #   --right-tag FILE  compares the reader's view of two files (the writer drill: the original and the written copy)
 #   --basename        keys both sides by file name alone, extension dropped (the written copy lives in another folder, as .glb)
-right_tag = "BLENDER"; by_basename = False
+#   --expect-right    requires one right-side row per full path listed after this option (which must come last)
+right_tag = "BLENDER"; by_basename = False; expected = None
 for i, a in enumerate(sys.argv[3:]):
+    if a == "--expect-right":
+        expected = Counter(full_path(path) for path in sys.argv[4 + i:])
+        break
     if a == "--right-tag": right_tag = sys.argv[3 + i + 1]
     if a == "--basename": by_basename = True
 csharp = parse(sys.argv[1], "FILE", by_basename)
-blender = parse(sys.argv[2], right_tag, by_basename)
+blender = parse(sys.argv[2], right_tag, by_basename, expected)
 fails = 0
 compared = 0
 for name, b in blender.items():

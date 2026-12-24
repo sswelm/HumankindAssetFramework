@@ -56,7 +56,8 @@ if [ -n "$PACK" ]; then
   python "$ROOT/tools/glb-reader-drill/registry_files.py" "$PACK" > "$TMPD/registry_files.txt" || { echo "FAIL — cannot read the registry at $PACK"; exit 1; }
   mapfile -t FILES < <(tr -d '\r' < "$TMPD/registry_files.txt")
 fi
-N_REGISTRY=${#FILES[@]}
+mapfile -t REGISTRY_FILES < <(printf '%s\n' "${FILES[@]}" | awk 'NF && !seen[tolower($0)]++')
+N_REGISTRY=${#REGISTRY_FILES[@]}
 [ -n "$PACK" ] && [ "${#FILES[@]}" -eq 0 ] && REGISTRY_NOTE="NO registry (it names no .glb that exists on disk)"
 # plus the SOURCES of the Lab's saved recipes: the registry holds the Lab's outputs, these are its inputs - the unreduced
 # originals every later step reads (review of PR #112: they found shared vertex accessors and a required material
@@ -64,9 +65,6 @@ N_REGISTRY=${#FILES[@]}
 RECIPE_SOURCES=()
 [ -z "$PACK" ] || mapfile -t RECIPE_SOURCES < <(python "$ROOT/tools/vehicle-probe-drill/recipe_check.py" --list "$PROJECT" | tr -d '\r')
 if [ "${#RECIPE_SOURCES[@]}" -gt 0 ]; then FILES+=("${RECIPE_SOURCES[@]}"); mapfile -t FILES < <(printf '%s\n' "${FILES[@]}" | awk '!seen[tolower($0)]++'); REGISTRY_NOTE="$REGISTRY_NOTE and ${#RECIPE_SOURCES[@]} recipe sources"; fi
-# the registry's own files: the gate's Blender sample takes its largest and smallest from these (a 398 MB recipe source in every push is 20 s)
-REGISTRY_ONLY=()
-for f in "${FILES[@]}"; do keep=1; for r in "${RECIPE_SOURCES[@]}"; do [ "${f,,}" = "${r,,}" ] && { keep=0; break; }; done; [ "$keep" = 1 ] && REGISTRY_ONLY+=("$f"); done
 # plus the shapes the registry does not have: the fixture library (fixtures.py, one small file per shape) and the
 # Khronos sample assets when they are fetched (fetch_samples.py; other exporters' output). A sample line may carry an
 # expectation - a stage that must refuse the file by name - checked below instead of round-tripped.
@@ -89,7 +87,8 @@ fi
 mapfile -t UNIQUE < <(printf '%s\n' "${FILES[@]}" | awk '!seen[tolower($0)]++')
 # a source over 200 MB is read by the other drills but not ROUND-TRIPPED here: two whole models and the file's bytes at once
 # ran Unity's 32-bit Mono out of large-object space (the 398 MB Workshop fuse, three quarters of it meshes no node uses);
-# on the 64-bit host the bound is time, and it stays (no source is over 200 MB today). Named, not hidden.
+# on the 64-bit host the bound is time, and it stays (2026-12-23: one source is over it, the Cog's 268 MB _Spin.glb - not
+# written, not read back and not shown to Blender here; the count is in the verdict line). Named, not hidden.
 KEPT=(); N_TOO_BIG=0
 for f in "${UNIQUE[@]}"; do if [ "$(stat -c %s "$f" 2>/dev/null || echo 0)" -gt 200000000 ]; then N_TOO_BIG=$((N_TOO_BIG + 1)); echo "NOTE — not written in this drill (over 200 MB): $f"; else KEPT+=("$f"); fi; done
 UNIQUE=("${KEPT[@]}")
@@ -113,9 +112,19 @@ if [ "$N_LEFT" -gt 0 ]; then
   done
   KEPT=(); for f in "${UNIQUE[@]}"; do keep=1; for l in "${LEFT_FILES[@]}"; do [ "$f" != "$l" ] || keep=0; done; [ "$keep" = 0 ] || KEPT+=("$f"); done
   UNIQUE=("${KEPT[@]}")
-  KEPT=(); for f in "${REGISTRY_ONLY[@]}"; do keep=1; for l in "${LEFT_FILES[@]}"; do [ "$f" != "$l" ] || keep=0; done; [ "$keep" = 0 ] || KEPT+=("$f"); done
-  REGISTRY_ONLY=("${KEPT[@]}")
 fi
+
+# Select registry candidates by their original paths after both exclusions. An excluded source
+# can share a basename with a written fixture or recipe source.
+declare -A ELIGIBLE=()
+for f in "${UNIQUE[@]}"; do ELIGIBLE["${f,,}"]=1; done
+REGISTRY_SAMPLED=()
+for f in "${REGISTRY_FILES[@]}"; do
+  if [ "${ELIGIBLE["${f,,}"]:-0}" -eq 1 ]; then REGISTRY_SAMPLED+=("$f"); fi
+done
+n_unwritten=$((N_REGISTRY - ${#REGISTRY_SAMPLED[@]}))
+[ "$n_unwritten" -eq 0 ] || echo "NOTE — $n_unwritten registry file(s) excluded by the size limit or required extensions"
+[ "$N_REGISTRY" -eq 0 ] || [ "${#REGISTRY_SAMPLED[@]}" -gt 0 ] || { echo "FAIL — GLB writer drill: none of the $N_REGISTRY registry file(s) was eligible to write"; exit 1; }
 
 # ---- 00. every extensions/extras object in the SOURCES sits where the model carries it (the reader does not model the
 # rest, so the writer would drop it without a word and the reader-vs-reader compare below could not tell)
@@ -149,7 +158,7 @@ while :; do
 done
 echo "$WOUT" | grep -E "^FAIL|^DIFF"
 n_wrote=$(echo "$WOUT" | grep -c "^WROTE")
-[ "$rc" -eq 0 ] || { echo "FAIL — GLB writer drill: a file could not be written, or read back differently from its source ($n_wrote of ${#UNIQUE[@]} written)"; exit 1; }
+[ "$rc" -eq 0 ] && [ "$n_wrote" -eq "${#UNIQUE[@]}" ] || { echo "FAIL — GLB writer drill: a file could not be written, or read back differently from its source ($n_wrote of ${#UNIQUE[@]} written)"; exit 1; }
 echo "C# writer: $n_wrote files written to disk and read back equal to their source field by field - $REGISTRY_NOTE, ${#FIXTURES[@]} fixtures, $SAMPLES_NOTE ($(echo "$WOUT" | grep '^TOTAL'))"
 # the samples a stage must REFUSE, by name: the source guard (a path the model does not carry) or the writer (what it cannot write as it is)
 for l in "${SAMPLES_EXPECT[@]}"; do
@@ -176,15 +185,15 @@ python "$ROOT/tools/glb-reader-drill/compare.py" "$TMPD/orig.txt" "$TMPD/back.tx
 if [ "${FULL:-0}" = "1" ]; then SAMPLE=("${WFILES[@]}")
 else
   # the written fixtures and Khronos samples (every one), the largest and smallest two written registry files
-  mapfile -t SAMPLE < <( { for f in "${FIXTURES[@]}" "${SAMPLES_OK[@]}"; do [ -n "$f" ] && echo "$WRITTEN/$(basename "${f%.*}").glb"; done; [ "${#REGISTRY_ONLY[@]}" -eq 0 ] || { ls -S "${REGISTRY_ONLY[@]}" | head -2; ls -S "${REGISTRY_ONLY[@]}" | tail -2; } | while IFS= read -r f; do echo "$WRITTEN/$(basename "${f%.*}").glb"; done; } | sort -u )
+  mapfile -t SAMPLE < <( { for f in "${FIXTURES[@]}" "${SAMPLES_OK[@]}"; do [ -n "$f" ] && echo "$WRITTEN/$(basename "${f%.*}").glb"; done; [ "${#REGISTRY_SAMPLED[@]}" -eq 0 ] || { ls -S "${REGISTRY_SAMPLED[@]}" | head -2; ls -S "${REGISTRY_SAMPLED[@]}" | tail -2; } | while IFS= read -r f; do echo "$WRITTEN/$(basename "${f%.*}").glb"; done; } | sort -u )
 fi
 oracle_blender counts "$TMPD/blender_raw.txt" --key "$ROOT/tools/glb-reader-drill/blender_counts.py" "${SAMPLE[@]}" -- --background --python-exit-code 1 --python "$(cygpath -m "$ROOT/tools/glb-reader-drill/blender_counts.py")" -- "${SAMPLE[@]}"; brc=$?
 oracle_check
 BOUT=$(LC_ALL=C sed 's/\xEF\xBB\xBF//g' "$TMPD/blender_raw.txt")
 [ "$brc" -eq 0 ] || { echo "$BOUT" | tail -5; echo "FAIL — Blender could not import a written file (exit $brc)"; exit 1; }
 printf '%s\n' "$BOUT" > "$TMPD/blender.txt"
-python "$ROOT/tools/glb-reader-drill/compare.py" "$TMPD/orig.txt" "$TMPD/blender.txt" --basename | grep -E "^FAIL|^PASS |^COMPARED"
-python "$ROOT/tools/glb-reader-drill/compare.py" "$TMPD/orig.txt" "$TMPD/blender.txt" --basename > /dev/null || { echo "FAIL — GLB writer drill: Blender reads a written file differently from its original"; exit 1; }
-RESULT="PASS — GLB writer drill: $n_wrote files written and read back equal to their originals field by field ($REGISTRY_NOTE, ${#FIXTURES[@]} fixtures, $SAMPLES_NOTE); Blender reads ${#SAMPLE[@]} written file(s) as it read the originals$( [ "$N_LEFT" -eq 0 ] || echo "; $N_LEFT file(s) LEFT to Blender by name (a required extension), not written" )$CHANGED_NOTE"
+python "$ROOT/tools/glb-reader-drill/compare.py" "$TMPD/orig.txt" "$TMPD/blender.txt" --basename --expect-right "${SAMPLE[@]}" ||
+  { echo "FAIL — GLB writer drill: Blender's comparison was incomplete or differed from the originals"; exit 1; }
+RESULT="PASS — GLB writer drill: $n_wrote files written and read back equal to their originals field by field ($REGISTRY_NOTE, ${#FIXTURES[@]} fixtures, $SAMPLES_NOTE); Blender reads ${#SAMPLE[@]} written file(s) as it read the originals$( [ "$N_TOO_BIG" -eq 0 ] || echo "; $N_TOO_BIG file(s) over 200 MB NOT written, read back or shown to Blender" )$( [ "$N_LEFT" -eq 0 ] || echo "; $N_LEFT file(s) LEFT to Blender by name (a required extension), not written" )$CHANGED_NOTE"
 [ "$N_REGISTRY" -gt 0 ] || { echo "SKIP — ${RESULT#PASS — } | the registry population was NOT drilled: no existing registry model files at $PROJECT (set HAF_UNITY_PROJECT)"; exit 3; }
 echo "$RESULT"

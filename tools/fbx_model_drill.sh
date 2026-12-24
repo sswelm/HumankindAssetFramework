@@ -81,7 +81,10 @@ for f in "${FILES[@]}"; do
   if grep -qxF "CUT	$f" "$TMPD/cut.txt"; then echo "NOTE — not sent to Blender (a stopped texture search): $f"; PAIRS+=("$f" "cut"); continue; fi
   out="$TMPD/oracle/$(basename "${f%.*}")_$n_blender.glb"
   "$BLENDER" -b --python-exit-code 1 --python "$ROOT/tools/fbx-drill/fbx_to_glb.py" -- "$f" "$out" > "$TMPD/blender_$n_blender.log" 2>&1; rc=$?
-  if [ "$rc" -ne 0 ] || [ ! -s "$out" ]; then
+  if [ "$rc" -eq 1 ] && [ ! -e "$out" ] &&
+     grep -q '^RuntimeError: Error: ASCII FBX files are not supported ' "$TMPD/blender_$n_blender.log"; then
+    out="ascii"
+  elif [ "$rc" -ne 0 ] || [ ! -s "$out" ]; then
     # Blender's importer asserts on some property shapes: the reader must decline such a file (a SKIP row), else it is a DIFF
     echo "NOTE — Blender import/export failed for $f (exit $rc): $(grep -E 'Error|error' "$TMPD/blender_$n_blender.log" | tail -1 | cut -c1-200)"; out="-"
   fi
@@ -96,6 +99,7 @@ python "$ROOT/tools/fbx-drill/model_verdict.py" "$TMPD/result.txt" "$rc" "${#SOU
 [ "$verdict" -eq 0 ] || { tail -5 "$TMPD/result.txt"; exit "$verdict"; }
 [ -n "$evidence_oracle" ] && [ "$evidence_oracle" != - ] || { echo "FAIL — image evidence regression fixture missing"; exit 1; }
 python "$ROOT/tools/fbx-drill/test_model_evidence.py" "$WTMP/fbxmodel.exe" "$WTMP/fixtures/unused_equal_image.fbx" "$(cygpath -m "$evidence_oracle")" || exit 1
-n_pass=$(grep -c '^PASS ' "$TMPD/result.txt"); n_notdrilled=$(grep -c '^SKIP .* : NOT DRILLED against Blender' "$TMPD/result.txt"); n_skip=$(( $(grep -c '^SKIP ' "$TMPD/result.txt") - n_notdrilled ))
+n_pass=$(grep -c '^PASS ' "$TMPD/result.txt"); n_notdrilled=$(grep -c '^SKIP .* : NOT DRILLED against Blender' "$TMPD/result.txt"); n_text=$(grep -c '^SKIP .* : an ASCII FBX' "$TMPD/result.txt"); n_skip=$(( $(grep -c '^SKIP ' "$TMPD/result.txt") - n_notdrilled - n_text ))
+TEXT_FORM=""; [ "$n_text" -eq 0 ] || TEXT_FORM="; $n_text in the text form, read by NEITHER side (the reader refuses it by name, Blender's importer too)"
 NOT_DRILLED=""; [ "$n_notdrilled" -eq 0 ] || NOT_DRILLED="; $n_notdrilled read by the reader and NOT held to Blender (a stopped texture search: Blender's importer would walk the drive)"
-echo "PASS — FBX model drill: $n_pass FBX files read by editor/FbxImport.cs + FbxModel.cs equal to Blender 5.1's import + glTF export on every node (name, parent, order, transform bits), mesh (every primitive's positions, normals, UVs, indices, material name), material (every field, the extensions), texture, sampler and image (bytes, or the pixels of a composition), skin (joints, inverse bind matrices), joints and weights, colour sets, animation (every channel's node, path, interpolation, times and values); $n_skip left to Blender by name (cameras, shape keys; a stack without its class, a curve without keys; a texture transform, an image the exporter encodes again, a composition over pixels this code cannot decode)$NOT_DRILLED (Blender $((t1 - t0)) s for ${#FILES[@]} files, C# $((t2 - t1)) s)"
+echo "PASS — FBX model drill: $n_pass FBX files read by editor/FbxImport.cs + FbxModel.cs equal to Blender 5.1's import + glTF export on every node (name, parent, order, transform bits), mesh (every primitive's positions, normals, UVs, indices, material name), material (every field, the extensions), texture, sampler and image (bytes, or the pixels of a composition), skin (joints, inverse bind matrices), joints and weights, colour sets, animation (every channel's node, path, interpolation, times and values); $n_skip left to Blender by name (cameras, shape keys; a stack without its class, a curve without keys; a texture transform, an image the exporter encodes again, a composition over pixels this code cannot decode)$TEXT_FORM$NOT_DRILLED (Blender $((t1 - t0)) s for ${#FILES[@]} files, C# $((t2 - t1)) s)"

@@ -13,7 +13,7 @@ using System.Text;
 // an image the exporter composes anew), extensionsUsed, (6c) every node's skin, every skin (name, joints, inverse bind
 // matrices as bits), every primitive's joints and weights as bits and its colour sets as the reader decodes them. Exit 1
 // on any difference; a named fallback is a SKIP row. An
-// oracle given as "-" means Blender's import failed: a SKIP when the reader declined the file too, else a DIFF.
+// oracle given as "-" means Blender failed. "ascii" records Blender's specific refusal of the text form.
 static class FbxModelDrill
 {
     static int Main(string[] args)
@@ -91,6 +91,7 @@ static class FbxModelDrill
             try
             {
                 var scene = FbxImport.Read(fbx);
+                if (glb == "ascii") { Console.WriteLine("DIFF " + fbx + " : Blender refused the ASCII FBX that the reader accepted"); failed++; continue; }
                 if (glb == "cut")
                 {
                     if (scene.SearchCut.Count == 0) { Console.WriteLine("DIFF " + fbx + " : listed as a stopped texture search, and this read stopped none"); failed++; continue; }
@@ -103,6 +104,12 @@ static class FbxModelDrill
                 string d = Compare(mine, theirs, composed, reEncoded, ReadImageEvidence(glb, theirs));
                 if (d == null) { Console.WriteLine("PASS " + fbx + " : " + mine.Nodes.Count + " nodes, " + mine.Meshes.Count + " meshes, " + mine.Materials.Count + " materials, " + mine.Textures.Count + " textures, " + mine.Images.Count + " images" + (mine.Skins.Count > 0 ? ", " + mine.Skins.Count + " skins (" + mine.Skins.Sum(k => k.Joints.Length) + " joints)" : "") + (mine.Animations.Count > 0 ? ", " + mine.Animations.Count + " animations (" + mine.Animations.Sum(k => k.Channels.Count) + " channels)" : "") + (composed.Count > 0 ? " (" + composed.Count + " composed or re-encoded: pixels compared)" : "") + (scene.Notes.Count > 0 ? " (notes: " + string.Join("; ", scene.Notes.Distinct().Take(6)) + ")" : "")); compared++; }
                 else { Console.WriteLine("DIFF " + fbx + " : " + d); failed++; }
+            }
+            catch (InvalidDataException e) when (e.Message == FbxDocument.AsciiRefusal)
+            {
+                if (glb == "ascii") { Console.WriteLine("SKIP " + fbx + " : " + e.Message + " (Blender also refused the ASCII FBX)"); skipped++; }
+                else if (glb == "-") { Console.WriteLine("ERROR " + fbx + " : Blender failed without reporting an ASCII FBX refusal"); failed++; }
+                else { Console.WriteLine("DIFF " + fbx + " : Blender did not refuse the text-form FBX the reader refuses"); failed++; }
             }
             catch (Exception e) { Console.WriteLine("ERROR " + fbx + " : " + e.GetType().Name + ": " + e.Message); failed++; }
         }

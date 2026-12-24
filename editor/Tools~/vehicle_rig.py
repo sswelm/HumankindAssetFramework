@@ -18,8 +18,9 @@ def _fitted_cycle_count(clip_frames, requested_period):
     """Nearest positive whole-cycle count that keeps both ends of a shared action on the same pose."""
     return max(1, int(round(clip_frames / float(max(1, requested_period)))))
 
-def _oar_recovery_metrics(min_xyz, max_xyz):
-    """Scale-relative recovery tolerances plus the model-relative beam centre.
+def _oar_recovery_metrics(min_xyz, max_xyz, beam_axis=1):
+    """Scale-relative recovery tolerances plus the model-relative beam centre (on beam_axis: 1 = Y for a hull
+    along X, 0 = X for a hull along Y).
 
     The fractions are CALIBRATED to the drill-validated Khalandion absolutes (oar-bank diagonal 10.8132:
     merge eps 0.085, min island span 0.15 recover exactly 64 oars — one bone per physical oar). A smaller
@@ -27,7 +28,7 @@ def _oar_recovery_metrics(min_xyz, max_xyz):
     pivoting about different oarlocks. Change these only against a recovered-count drill on a real bank.
     """
     diagonal = max(math.sqrt(sum((max_xyz[i] - min_xyz[i]) ** 2 for i in range(3))), 1e-6)
-    return diagonal, 0.00786 * diagonal, 0.01387 * diagonal, 0.5 * (min_xyz[1] + max_xyz[1])
+    return diagonal, 0.00786 * diagonal, 0.01387 * diagonal, 0.5 * (min_xyz[beam_axis] + max_xyz[beam_axis])
 
 def _lap(label):
     global _T0
@@ -100,6 +101,24 @@ def world_bbox(o):
     mn = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
     mx = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
     return (mn + mx) / 2.0, mx - mn
+
+def _hull_length_axis(forced, meshes):
+    """The hull's LENGTH axis (0 = X, 1 = Y) and why. ONE rule for everything that needs to know which way the
+    hull runs - the wave rock's roll axis and the oars' banks (2026-12-23: the oars assumed X, so a galley
+    modelled along Y got its oarlocks scattered along the hull and the oars flew): the Lab's 'Hull length
+    axis' dial when it forces one, else the longer horizontal extent of the meshes' world boxes (X on a tie, and
+    with no mesh at all). The rock passes every mesh; the oars pass the meshes that are not oars."""
+    if forced in ("X", "Y"):
+        return (0 if forced == "X" else 1), "forced " + forced
+    _rmn = Vector((1e18, 1e18, 1e18)); _rmx = Vector((-1e18, -1e18, -1e18))
+    for _ro in meshes:
+        _rc, _rs = world_bbox(_ro)
+        for _k in range(3):
+            _rmn[_k] = min(_rmn[_k], _rc[_k] - _rs[_k] / 2.0)
+            _rmx[_k] = max(_rmx[_k], _rc[_k] + _rs[_k] / 2.0)
+    _span = _rmx - _rmn
+    _i = 0 if _span.x >= _span.y else 1
+    return _i, "auto (%s longer: %.2f vs %.2f)" % ("XYZ"[_i], max(_span.x, _span.y), min(_span.x, _span.y))
 
 # ---- PER-PART PLACEMENT (2026-09-20, user: "address the floating objects") ----
 # The pipeline was measured clean end to end (Cutter 962/962 parts in place, Fuser 20/20 groups, probe 20/20),
@@ -2746,7 +2765,15 @@ if flag_names:
 # point — then single-linkage clustering. Naive distance clustering fails: poles converge at the oarlocks and fan to
 # the blades, so within-oar spans dwarf the inter-oar gap. Each oar gets a bone at its oarlock (~30% out from the
 # handle) parented to the body; every vertex of that oar skins 100% to it (rigid). Both banks handled; side = sign of
-# the beam coordinate (Y, the rig's convention after orientation). Proven headless on the Khalandion (64 oars).
+# the beam coordinate. Proven headless on the Khalandion (64 oars).
+# THE BEAM AXIS FOLLOWS THE HULL (2026-12-23, the Galliot: "the oars start to fly in the air"). This block read Y as
+# the beam - true only for a hull along X. The Galliot runs along Y: both banks' poles then lay ALONG the assumed
+# hull ("modelled oar rake 90"), the "banks" were its bow and stern halves, and every oarlock was snapped to a
+# vertex somewhere along the hull (beam distance 0.06 .. 5.36). The hull's length axis is now _hull_length_axis -
+# the wave rock's rule, here over the parts that are not oars (no such part: X, as before) - and the beam is the
+# other horizontal axis: _obi (_ob is the tread code's, further down), with the +1 bank on its _obs side. A hull
+# along Y is the hull along X turned +90 degrees about Z (x, y) -> (-y, x): its +1 bank is the -X side, so the
+# same dials row it the same way. For a hull along X every expression below is the one it was (_obi 1, _obs +1).
 oar_by_name = set()
 oar_skin = {}       # oar-part object name -> {vertex_index: bone name}
 oar_bake = []       # (bone name, pivot world, side(+1/-1), dip-axis world) for the Rowing keyframes
@@ -2775,7 +2802,10 @@ if oar_names:
             for _a in range(3):
                 for _b in range(3):
                     _cov[_a][_b] += _d[_a] * _d[_b]
-        _v = Vector((1.0, 0.3, 0.1))
+        # the start vector turns with the hull: an island whose scatter is the same along every axis (a lone ring: a small
+        # cube) keeps the start's DIRECTION as its "axis", points of no scatter at all return the start as it is, and a
+        # hull along Y is the hull along X turned a quarter turn - (1, 0.3, 0.1) turned is (-0.3, 1, 0.1)
+        _v = Vector((1.0, 0.3, 0.1)) if _obi == 1 else Vector((-0.3, 1.0, 0.1))
         for _ in range(40):
             _nv = Vector((sum(_cov[0][_k] * _v[_k] for _k in range(3)),
                           sum(_cov[1][_k] * _v[_k] for _k in range(3)),
@@ -2799,18 +2829,28 @@ if oar_names:
     if _oar_points:
         _omn = Vector((min(_p.x for _p in _oar_points), min(_p.y for _p in _oar_points), min(_p.z for _p in _oar_points)))
         _omx = Vector((max(_p.x for _p in _oar_points), max(_p.y for _p in _oar_points), max(_p.z for _p in _oar_points)))
-        _oscale, _OAR_EPS, _OAR_MIN_SPAN, _oar_beam_mid = _oar_recovery_metrics(tuple(_omn), tuple(_omx))
-        print("VEHICLE ROWING recovery scale: diagonal %.4f, merge eps %.5f, min span %.5f, beam centre Y %.4f"
-              % (_oscale, _OAR_EPS, _OAR_MIN_SPAN, _oar_beam_mid))
+        # measured WITHOUT the oar parts: run-out oars make a short boat wider than it is long (a rowing boat; the
+        # drill's fx_r_oars_roll: a hull 4.00 long, 6.51 across with its oars), and the box would then name the beam as the length
+        _hull_i, _hull_why = _hull_length_axis(rock_axis_arg, [_ho for _ho in objs if _ho.name not in oar_by_name])
+        _obi = 1 - _hull_i; _obs = 1.0 if _obi == 1 else -1.0
+        if _obi == 0:
+            print("VEHICLE ROWING hull: runs along Y - %s - so the banks are split along X" % _hull_why)
+        _oscale, _OAR_EPS, _OAR_MIN_SPAN, _oar_beam_mid = _oar_recovery_metrics(tuple(_omn), tuple(_omx), _obi)
+        print("VEHICLE ROWING recovery scale: diagonal %.4f, merge eps %.5f, min span %.5f, beam centre %s %.4f"
+              % (_oscale, _OAR_EPS, _OAR_MIN_SPAN, "XY"[_obi], _oar_beam_mid))
     else:
-        _OAR_EPS = 1e-6; _OAR_MIN_SPAN = 1e-6; _oar_beam_mid = 0.0
+        _OAR_EPS = 1e-6; _OAR_MIN_SPAN = 1e-6; _oar_beam_mid = 0.0; _obi = 1; _obs = 1.0
+    def _oar_on_plus_bank(_c):
+        # the +1 bank: at or beyond the beam centre on the bank's side of it
+        return (_c[_obi] >= _oar_beam_mid) if _obs > 0 else (_c[_obi] <= _oar_beam_mid)
+    _hull_dir = Vector((1, 0, 0)) if _obi == 1 else Vector((0, 1, 0))
     _oid = 0
     for _side in (1, -1):
-        # common pole direction from each island's own PC1 (within-oar — not the row spread, which points along X)
+        # common pole direction from each island's own PC1 (within-oar — not the row spread, which points along the hull)
         _dp = Vector((0, 0, 0)); _ref = None
         for _oo in _oar_objs:
             for _idx, _wc, _ctr in _isl[_oo.name]:
-                if (_ctr.y >= _oar_beam_mid) != (_side > 0):
+                if _oar_on_plus_bank(_ctr) != (_side > 0):
                     continue
                 _pv = _oar_pc1(_wc); _m = sum(_wc, Vector((0, 0, 0))) / len(_wc)
                 _span = max((_p - _m).dot(_pv) for _p in _wc) - min((_p - _m).dot(_pv) for _p in _wc)
@@ -2827,15 +2867,15 @@ if oar_names:
         # CALIBRATION PRINT (2026-09-05): the sweep/rake are centred on THIS modelled rake — surface the number so
         # the Rake dial isn't guesswork ("the oars still don't move 24 degrees forward": the arc was symmetric
         # about a rake the user couldn't see). Rake ~= this value centres the stroke on the perpendicular.
-        _rakedeg = math.degrees(math.atan2(abs(_dp.x), abs(_dp.y))) if (abs(_dp.x) + abs(_dp.y)) > 1e-6 else 0.0
+        _rakedeg = math.degrees(math.atan2(abs(_dp[1 - _obi]), abs(_dp[_obi]))) if (abs(_dp.x) + abs(_dp.y)) > 1e-6 else 0.0
         print("VEHICLE ROWING side %+d: modelled oar rake %.0f deg off the perpendicular — Rake ~%.0f (sign per bow) centres the stroke on the beam line"
               % (_side, _rakedeg, _rakedeg))
-        _tmp = Vector((0, 0, 1)) if abs(_dp.z) < 0.9 else Vector((1, 0, 0))
+        _tmp = Vector((0, 0, 1)) if abs(_dp.z) < 0.9 else _hull_dir
         _e1 = _dp.cross(_tmp).normalized(); _e2 = _dp.cross(_e1).normalized()
         _items = []   # (objname, idx, wc, (u, v)) for every island on this side
         for _oo in _oar_objs:
             for _idx, _wc, _ctr in _isl[_oo.name]:
-                if (_ctr.y >= _oar_beam_mid) != (_side > 0):
+                if _oar_on_plus_bank(_ctr) != (_side > 0):
                     continue
                 _items.append((_oo.name, _idx, _wc, (_ctr.dot(_e1), _ctr.dot(_e2))))
         _n = len(_items)
@@ -2882,7 +2922,7 @@ if oar_names:
                 # R(mirrored axis, -t), so port must roll the OPPOSITE angle about its outboard axis for the
                 # two banks' blades to be true mirror images (equal tilt from vertical, measured).
                 _rsgn = 1.0 if _side > 0 else -1.0
-                if _rax.y * _rsgn < 0:
+                if _rax[_obi] * (_rsgn * _obs) < 0:
                     _rax = -_rax
                 _rc = sum(_allwc, Vector((0, 0, 0))) / len(_allwc)
                 _RQ = Quaternion(_rax, math.radians(oar_blade_roll) * _rsgn)
@@ -2895,7 +2935,7 @@ if oar_names:
                 _allwc = []
                 for _i in _mem:
                     _allwc += _items[_i][2]
-            _ys = [abs(_p.y - _oar_beam_mid) for _p in _allwc]; _yg = min(_ys) + (oar_pivot / 100.0) * (max(_ys) - min(_ys))
+            _ys = [abs(_p[_obi] - _oar_beam_mid) for _p in _allwc]; _yg = min(_ys) + (oar_pivot / 100.0) * (max(_ys) - min(_ys))
             _d = _oar_pc1(_allwc)
             # OUTBOARD FIRST (Triconter drill 2026-09-08): PC1's sign is ARBITRARY, and the dip axis below is
             # derived from the direction's horizontal — computing it before this flip left _dax following the
@@ -2904,21 +2944,23 @@ if oar_names:
             # seabed, while sweep (side-signed independently) stayed correct. The Khalandion happened to
             # converge outboard on both banks, which is why "dip mirrors per bank" held there.
             _sgn = 1.0 if _side > 0 else -1.0
-            if _d.y * _sgn < 0:
+            if _d[_obi] * (_sgn * _obs) < 0:
                 _d = -_d                                                  # point the axis OUTBOARD on this side
             _h = Vector((_d.x, _d.y, 0.0))
-            _h = _h.normalized() if _h.length > 1e-6 else Vector((1.0, 0.0, 0.0))
+            # an exactly vertical oar has no horizontal direction: it dips about the beam, so "outboard" is read along
+            # the hull's length - X, or Y for a hull along Y
+            _h = _h.normalized() if _h.length > 1e-6 else _hull_dir
             _dax = Vector((-_h.y, _h.x, 0.0)).normalized()               # dip axis: horizontal, perp to the OUTBOARD oar direction — mirrors per bank by construction
             # PIVOT: ANALYTIC, on the oar's own fitted axis at the dialed beam-distance — NOT snapped to a vertex.
             # The snap version jumped across gaps in the geometry (many oars have no verts near an inboard target),
             # parking the fulcrum at the pole's end no matter the dial ("Pivot % has no effect"). The axis crossing
             # exists whether or not a vertex does; a fulcrum slightly off the mesh is a perfectly good oarlock.
             _mctr = sum(_allwc, Vector((0, 0, 0))) / len(_allwc)
-            _yt = _oar_beam_mid + _sgn * _yg                              # target absolute beam coordinate
-            if abs(_d.y) > 1e-5:
-                _piv = _mctr + _d * ((_yt - _mctr.y) / _d.y)
+            _yt = _oar_beam_mid + (_sgn * _obs) * _yg                     # target absolute beam coordinate
+            if abs(_d[_obi]) > 1e-5:
+                _piv = _mctr + _d * ((_yt - _mctr[_obi]) / _d[_obi])
             else:                                                         # degenerate (oar parallel to hull): old snap
-                _piv = min(_allwc, key=lambda _p: abs(abs(_p.y - _oar_beam_mid) - _yg))
+                _piv = min(_allwc, key=lambda _p: abs(abs(_p[_obi] - _oar_beam_mid) - _yg))
             # LENGTH (argv[59]): stretch the oar along its axis about the oarlock — the pivot stays planted, the
             # blade reaches further. Applied to the REST geometry so skinning, previews and the bake all see it.
             if abs(oar_length - 100.0) > 0.1:
@@ -2935,7 +2977,7 @@ if oar_names:
     if oar_bake:
         # PIVOT DIAGNOSTIC (2026-09-05, "Pivot % has no effect"): the dial targets a beam-distance along each
         # oar's [min..max] span — surface where the pivots actually landed so a snap-to-the-end bug is visible.
-        _pvy = [abs(_p2.y - _oar_beam_mid) for _b2, _p2, _s2, _d2 in oar_bake]
+        _pvy = [abs(_p2[_obi] - _oar_beam_mid) for _b2, _p2, _s2, _d2 in oar_bake]
         print("VEHICLE ROWING pivots: chosen beam-distance mean %.3f, range [%.3f .. %.3f] (dial %.0f%%)"
               % (sum(_pvy) / len(_pvy), min(_pvy), max(_pvy), oar_pivot))
     print("VEHICLE ROWING: recovered %d oar(s) from %d part(s) into individual bones" % (len(oar_bake), len(_oar_objs)))
@@ -3986,19 +4028,7 @@ bpy.context.scene.frame_end = _clip_frames
 # Sampled densely (24 steps) because the pipeline keys LINEAR — a sparse sine would read as a triangle wave.
 if rock_on:
     # roll about the hull's LENGTH axis; pitch (bow up/down) about the other horizontal axis
-    if rock_axis_arg in ("X", "Y"):
-        _roll_i = 0 if rock_axis_arg == "X" else 1
-        _axis_why = "forced " + rock_axis_arg
-    else:
-        _rmn = Vector((1e18, 1e18, 1e18)); _rmx = Vector((-1e18, -1e18, -1e18))
-        for _ro in objs:
-            _rc, _rs = world_bbox(_ro)
-            for _k in range(3):
-                _rmn[_k] = min(_rmn[_k], _rc[_k] - _rs[_k] / 2.0)
-                _rmx[_k] = max(_rmx[_k], _rc[_k] + _rs[_k] / 2.0)
-        _span = _rmx - _rmn
-        _roll_i = 0 if _span.x >= _span.y else 1
-        _axis_why = "auto (%s longer: %.2f vs %.2f)" % ("XYZ"[_roll_i], max(_span.x, _span.y), min(_span.x, _span.y))
+    _roll_i, _axis_why = _hull_length_axis(rock_axis_arg, objs)
     # Build the two swing axes as VECTORS (not euler components) so the heading offset can point them anywhere in
     # the horizontal plane: roll about the hull's length, pitch about the perpendicular. Composed as quaternions and
     # written back as euler, keeping the keying identical to the rest of the rig.

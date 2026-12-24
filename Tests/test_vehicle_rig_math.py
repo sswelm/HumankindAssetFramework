@@ -90,6 +90,16 @@ class VehicleRigMathTests(unittest.TestCase):
         self.assertAlmostEqual(base[1], moved[1])
         self.assertAlmostEqual(base[2], moved[2])
 
+    def test_beam_centre_is_measured_on_the_beam_axis(self):
+        """A hull along Y has its banks on either side of an X centre (2026-12-23, the Galliot: the centre was
+        always Y's, so its 'banks' were the bow and stern halves). The tolerances do not depend on the axis."""
+        metrics = NAMESPACE["_oar_recovery_metrics"]
+        lo, hi = (92.0, 47.0, 9.0), (108.0, 53.0, 11.0)
+        self.assertAlmostEqual(50.0, metrics(lo, hi)[3])       # the default: Y, a hull along X
+        self.assertAlmostEqual(50.0, metrics(lo, hi, 1)[3])
+        self.assertAlmostEqual(100.0, metrics(lo, hi, 0)[3])   # a hull along Y: X's midpoint
+        self.assertEqual(metrics(lo, hi)[:3], metrics(lo, hi, 0)[:3])
+
 
     # ---- second-model scale, per axis (2026-09-21) ----
     def test_merge2_scale_reads_three_axes(self):

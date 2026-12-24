@@ -259,3 +259,17 @@ if __name__ == '__main__':
         path = out / (name + '.fbx')
         write_fbx(path, version, nodes)
         print(path.as_posix())
+    # The TEXT form (2026-12-23, Nina_mesh.fbx on the model drive): the reader refuses it by name and so does Blender's Python
+    # importer, so its row is a named SKIP - not the ERROR that failed the drill. A header and one object are enough: both
+    # sides stop at the first byte.
+    path = out / 'text_form_fallback.fbx'
+    path.write_bytes(b'; FBX 7.4.0 project file\n; ----------------------------------------------------\n\nFBXHeaderExtension:  {\n\tFBXHeaderVersion: 1003\n\tFBXVersion: 7400\n}\n'
+                     b'Objects:  {\n\tModel: 1, "Model::Node", "Null" {\n\t}\n}\n')
+    print(path.as_posix())
+    # ... and the text form WITHOUT a leading ';' (a byte order mark, a blank line, no comment header): Blender's importer calls
+    # a file ASCII when its start reads as UTF-8 text, whatever the first byte; the reader's test was the ';' alone, and such a
+    # file would have been the same ERROR row (review of #402)
+    path = out / 'text_form_bom_fallback.fbx'
+    path.write_bytes(b'\xef\xbb\xbf\r\nFBXHeaderExtension:  {\r\n\tFBXHeaderVersion: 1003\r\n\tFBXVersion: 7400\r\n\tCreator: "mod\xc3\xa8le"\r\n}\r\n'
+                     b'Objects:  {\r\n\tModel: 1, "Model::Node", "Null" {\r\n\t}\r\n}\r\n')
+    print(path.as_posix())

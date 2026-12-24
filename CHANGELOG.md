@@ -10,6 +10,53 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Vehicle Lab: a galley whose file runs along Y rows like the others (2026-12-23, user, with two screenshots of the
+  Galliot: "after generating the oars for the Galliot, they start to fly in the air").** The oar recovery read Y as
+  the beam, which is true only for a hull along X. The Galliot (`cgtrader_optimized_galliot`, 24 long in Y, 4.7 wide in
+  X) got its "banks" cut as bow half and stern half, a `modelled oar rake` of 90 on both, 44 bones each holding pieces
+  of several oars from both sides (44 to 3,765 vertices a bone) and oarlocks up to 389 units from the ship.
+  - **Now:** the beam is the horizontal axis across the hull's length axis, and the length axis is the wave rock's rule
+    (`_hull_length_axis` in `vehicle_rig.py`, `HullLengthAxis` in C#): the **Hull length axis** dial when it names X or
+    Y, else the longer horizontal extent - for the oars measured on the parts that are NOT oars, because run-out oars
+    make a short boat wider than it is long (the drill's own `fx_r_oars_roll`: a hull 4.00 long, 6.51 across with its oars). A hull along
+    Y is the hull along X turned a quarter turn, its +1 bank on the -X side, so the same dials give the same stroke -
+    down to the two fallbacks (a vertical oar's dip axis, a lone oarlock ring's axis), which turn with the hull too.
+    The dial is in the **Oars** section too (Wave rock's copy is greyed while the wave is off).
+  - **Measured on the Galliot's own file** (a copy; the Lab's recipe with group O marked Oar): 22 oars, one per bone
+    (1,986 to 2,024 vertices, 4.14 long, 0.08 thick), rake 0, oarlocks 2.09 to 2.31 from the centre line. The rig is
+    the old code's rig of the same model turned to X first (Orientation, Yaw -90), turned back: every oarlock within
+    0.000002, every oar's axis at each of the 25 keys within 0.000001. Rendered in Blender at four frames: 11 oars a
+    side on the hull, both banks swinging together.
+  - **Unchanged:** a hull along X (the Khelandion, the Triconter, every earlier oar fixture) takes the same lines as
+    before, bit for bit; a model that is nothing but oars has no hull to measure and is read along X as before. The
+    wave rock's own Auto still measures every part, oars included.
+  - **One condition on "unchanged": the dial is ONE field.** X or Y chosen for the wave rock is kept while the wave is
+    off, and it now decides the oars' banks as well - a forced value that is not the hull's real axis cuts the banks
+    bow from stern (the Galliot's defect, the other way round). None of the 69 saved recipes forces it (measured
+    2026-12-23), and the dial now shows in the Oars section. On Auto the two readers differ, and the texts say so: the
+    oars measure the hull without its oars, the rock every part (`fx_r_oars_roll_wave` holds both lines of one job).
+  - **The rule is in the gate, not only the port's agreement with the script.** Equal rows cannot see a defect both
+    sides share - that is how this one lived. `tools/vehiclerig-drill/oar_twins.py` reads the exported files: each
+    Oar_ joint of a hull along Y must be its twin's along X turned a quarter turn - six pairs, 56 joints, 1,400 keyed
+    axes, worst distance 0.00000086 - and the same pair unturned must be far off. Three defects planted in the port
+    (the start vector not turned, the bank sign, the vertical oar's fallback) each fail it.
+  - **Not covered - still read the hull along X:** the sail strike's flip axis (Furl), the flag held below the keel
+    and Fix inside-out faces (`vehicle_rig.py`: `_flipax`, `_gflip`, the inside-out radial). A ship along Y that uses
+    those is still better turned with Orientation first.
+  - **In the Lab (user, 2026-12-23):** "it works"; with Sweep +24 and Dip +18 the Galliot rows stern first (its
+    blades are in the water while they travel toward the bowsprit, at +Y) - make Sweep negative. Not seen in the game.
+  - **Two parity drills repaired on the way, both red on master with no code change** (new files of 12-20 to 12-22):
+    the GLB writer drill named the largest registry file to Blender although a file over 200 MB is never written there
+    (the Cog's 268 MB `_Spin.glb`: "Please select a file") - the sample is now taken from the written ones, and says how
+    many fell out; the FBX model drill counted a text-form FBX on the model drive (`Nina_mesh.fbx`) as a failed
+    comparison - the reader refuses it by name and so does Blender's importer ("ASCII FBX files are not supported"),
+    which is now a named SKIP, with a fixture (`text_form_fallback.fbx`); a text-form file Blender DID import is a DIFF.
+    After the review of the PR: the reader tells the text form as Blender's importer does (the file's start reads as
+    UTF-8 text - `FbxDocument.IsTextForm`), where a leading `;` was the whole test, so a byte order mark, a blank first
+    line or a missing comment header is the same named refusal (`text_form_bom_fallback.fbx`); the drill's verdict
+    counts these apart ("read by NEITHER side") instead of under "left to Blender"; and the GLB writer drill carries
+    the number of files over 200 MB in its verdict line and FAILS when no registry file at all was written.
+
 - **Vehicle Lab: a single-mesh source gives the same file on every Generate (2026-12-21, review 8).** Blender's
   Separate by loose parts re-encoded the custom normals and read memory it never set where a corner fan's normals sum to
   zero (zero-area faces): HMS_Bellona.fbx gave 5 different GLBs in 5 runs, and the C# could not match any. The split

@@ -4398,6 +4398,91 @@ zeros, subnormals, a huge pair, infinity beside NaN) and `sum()` (20 random list
 Blender's Python computes them. 117 of 122 jobs equal through stage 3 (FULL, 456,386 rows; 1,945 tests; left by name: the infinite roll, the two FBX sources,
 the two non-UTF-8 names files). Next: (d) part d6, the tread rig.
 
+**The oars follow the hull's length axis (2026-12-23, the Galliot: "the oars start to fly in the air").** The oar block read Y as
+the beam, in the script and in its port alike, so the two agreed bit for bit on a wrong rig: no parity drill can see a defect both
+sides share, and every oar fixture and both oar recipes had their hull along X. The beam is now the horizontal axis across
+`_hull_length_axis` (the rock's rule, one function for both; C# `HullLengthAxis`): the dial when it names X or Y, else the longer
+horizontal extent, for the oars over the parts that are not oars. Held three ways.
+*Against the old code as oracle:* on a copy of the Galliot's file (the saved recipe with group O marked Oar) the new rig equals the
+old code's rig of the same model turned to X first (Yaw -90), turned back - 22 oars each side of the comparison, every oarlock
+within 0.000002, every oar's axis within 0.000001 at each of the 25 keys (read from the two exported GLBs by a one-off script
+outside the repo - the model is the user's, so this measurement is not in the gate; `oar_twins.py` below is its kept form); the old
+code on the model as imported gives 44 bones of 44 to 3,765 vertices with oarlocks up to 389 from the ship, the new one 22 bones of
+1,986 to 2,024 vertices, each 4.14 long and 0.08 thick. *Against Blender:* the Galliot's own job through `vehicle_rig.py` and through
+the C# with the drill's dump script and comparator (the gate's sample leaves the recipe out, its source being over 40 MB): 5 stages
+equal, 469 rows, the exported GLB byte for byte (also a one-off: the Galliot is not in the gate). *By fixtures*, each the twin of
+an earlier one turned a quarter turn (`quarter_turn`: a swap and a negation, so every coordinate keeps its bits). The claim "the
+turned rig is the twin's rig turned" is measured in the drill, on Blender's exported GLBs, by `tools/vehiclerig-drill/oar_twins.py`
+(every Oar_ joint's place, its axis at rest and at each of the 25 keys; a bijection by nearest place; equal key times; tolerance
+0.00001; and the same pair UNTURNED must be over 0.1 apart, so a pair the turn does not move cannot pass). Six pairs, 56 joints,
+1,400 keyed axes, worst distance 0.00000086: `fx_r_oars_yhull` against `fx_r_oars` (15 bones, four of them lone oarlock rings; the
+X fixture also marks one bank a wheel, the oar bones are what is compared), against `fx_r_oars_forced_x` (the same banks beside a
+hull longer along Y: the dial names X) and against `fx_r_oars_alone` (the same banks and no hull: X as before, though the banks'
+own box is 5.76 along X and 6.48 along Y); `fx_r_oars_yhull_odd` against `fx_r_oars_odd` (exactly vertical oars: the pivot snapped
+by the X distance); `fx_r_oars_yhull_centre` against `fx_r_oars_centre` (a ring exactly on the beam centre between mirrored banks:
+the +1 bank's on both hulls); `fx_r_oars_yhull_roll` against `fx_r_oars_roll_keyed` (roll 25, pivot 60, length 150; sweep 48, dip
+12, lift 15, rake -20 - `fx_r_oars_roll` itself is no twin: its node is 1e-7 off and its stroke the default one, and the drill
+requires that pair to FAIL the check, with a rig against an unturned copy of itself as the second pair that must fail). Without a
+twin: `fx_r_oars_forced_y` (the dial against the hull's box; one oar exactly across the hull) and `fx_r_oars_roll_wave` (the wave
+on, the dial on Auto: the oars read the hull along X, 4.00 long without its oars, while the rock measures every part and says
+`auto (Y longer: 7.74 vs 4.00)` - one dial, two rules; the drill requires both lines of that job). The drill also requires each of
+the fourteen oar fixtures equal through the export, and the Y branch taken on the five written for it on both sides (the C#'s
+MODEL note and Blender's COVER row, each at least 5; 5 and 5 in the live run). `fx_f_signed_zero` (a
+yawed hull with oars, kept for an export sample) now forces X so that its sample stays the one recorded: the same log and the same
+bytes as before the change.
+*The review of the first commit* (an independent read of the diff, nothing run) found the main path clean and two leftovers of the
+old assumption, both in fallbacks: an exactly vertical oar's dip axis fell back to "along X", and a lone ring (a small cube, its
+scatter the same along every axis) keeps the direction of PC1's start vector (1, 0.3, 0.1) as its axis - neither turned with the hull, so the first twin claim was false for six
+bones the printed numbers could not show. Both turn now (the start vector for a hull along Y is (-0.3, 1, 0.1)), and that is what
+the GLB comparison above holds. It also named two fixture gaps, both closed: the bank test's `<=` exactly on the centre (the centre
+pair), and `fx_r_oars_alone`, whose banks were longer along X so that measuring the oars gave the same answer as having no hull.
+*Twenty-six plants* in the C# (every changed line reverted or broken, one per copy, from a harness outside the repo; a plant counts
+only when a fixture's log or GLB differs from the unplanted run, itself equal twice): 25 caught on the fixtures written for them, the 26th (the pivot divided by the
+wrong axis's component) by a decline no fixture expects (`stage 4: the stance axis of a bone with no inverse`, on the across-the-hull
+oar). That oar exists because the first run left a plant uncaught: the "parallel to the hull" test on the wrong axis, invisible
+until an oar has no component along the hull at all. The first rule tried (the longer extent of the WHOLE model, the rock's own
+input) was wrong and the existing fixtures said so before Blender ran: `fx_r_oars_roll` is 4.00 long and 6.51 across with its oars.
+Not covered: the rock's Auto still measures every part, oars included; a hull at an angle between the axes (Orientation is for
+that); and the other readers of "the hull runs along X" - the sail strike's flip axis, the flag held below the keel, the inside-out
+fix's radial - which this change leaves alone. `Tests/VehicleRigHullAxisTests.cs` pins the rule (the dial without measuring, the
+longer extent and its line, boxes together, the tie and no box); `Tests/test_vehicle_rig_math.py` the beam centre's axis.
+*The review of the PR* (a second independent read, nothing run: the two later commits and the docs) found no difference between
+the script and the port and every fixture on the branch its comment names. What it found was around the code. (1) The dial is one
+field: X or Y left from the wave rock, kept while the wave is off, now decides the banks too. Measured: none of the 69 saved
+recipes forces it; the changelog, the two tooltips and the guide say it. (2) One dial, two Auto rules, and three texts called them
+one setting - corrected, and `fx_r_oars_roll_wave` holds the case. (3) The twin evidence cited a script that was in no repo and
+compared one pair on an uncommitted variant: `oar_twins.py` and `fx_r_oars_roll_keyed` are the answer, and three defects planted
+in copies of the port each fail the check on the pair written for them - the start vector not turned (`fx_r_oars`: place 0.023,
+axis 1.42), the bank sign (axis 0.41), the vertical oar's fallback (`fx_r_oars_odd`: axis 0.44) - with the unplanted copy passing.
+(4) The script's beam index was a module global named `_ob`, which the tread code overwrites further down: no effect, since
+nothing read it afterwards; it is `_obi` now. (5) Two comments named the wrong case for the start vector. Not done: the rock's
+Auto was left measuring every part (a change to the rock's own rule; the two differ only where the oars make a model wider than
+it is long), and no
+fixture has points of no scatter at all on a hull along Y (the same line as the ring's, so a plant there is still caught).
+**Two drills red on master with no code change, found by this change's parity run (2026-12-23).** The GLB writer drill sends
+Blender the two largest and two smallest registry files as written, and writes no file over 200 MB: the Cog's 268 MB `_Spin.glb`
+(written 12-22) was the largest, never written, and Blender was handed a path that did not exist ("Please select a
+file"). The sample is now taken from the registry files that were written, and a NOTE says how many fell out. The FBX model drill
+counted `D:/3DModels/Nina/Nina_mesh.fbx` (117 MB of the TEXT form, on the drive since 12-22) as a failed comparison: the reader
+throws its named refusal and the row was an ERROR. Blender's Python importer refuses the same file ("ASCII FBX files are not
+supported", measured on the fixture), so the row is a named SKIP now (`FbxDocument.AsciiRefusal`), a text-form file Blender DID
+import is a DIFF, and `text_form_fallback.fbx` holds the shape in the fixture list.
+*After the review of the PR:* the reader's test for the text form was a leading `;`, narrower than Blender's (its importer calls a
+file ASCII when the start reads as UTF-8 text), so a byte order mark, a blank first line or a missing comment header would have
+been the same red row. `FbxDocument.IsTextForm` reads the first 8,192 bytes as Blender does, with one difference on purpose: a
+control character other than tab, line feed, form feed and carriage return is not text (a file of zero bytes is ASCII to Blender
+and no FBX of either form; it keeps "not a binary FBX", and on the model drive it would still be an ERROR row).
+`text_form_bom_fallback.fbx` is the second fixture (a mark, a blank line, no header, a two-byte character); `model_verdict.py`
+requires a `text_form` fixture to be left for that reason and no other; the verdict line counts these rows apart (3 in the live
+run: Nina and the two fixtures, "read by NEITHER side") where they were counted under "left to Blender by name". Four plants in
+`IsTextForm` (the old test, control characters as text, a character cut by the 8,192-byte window, surrogates allowed) each fail
+`Tests/FbxDocumentTests.cs`, and one in the verdict fails `Tests/test_fbx_model_verdict.py` (6 tests, 5 before). The DIFF branch
+has no fixture: no file is known that Blender's importer reads and this test calls text. The GLB writer drill now carries the
+files over 200 MB in its verdict line (4 in the live run: the Cog's and the Galliot's fused files and their `_Spin.glb`) and
+fails when the registry has files and none were eligible. It uses full source paths to select the eligible registry
+files and requires one Blender result per sampled path. The FBX model drill requires Blender's explicit ASCII
+refusal before reporting a text-form skip. The oar twin check requires a complete rotation channel for every oar.
+
 **Step (e), stage 4 of item (5), part e1: the Spin action, the wheels, the rock (2026-10-17).** Against vehicle_rig.py 2905-2978,
 3179-3357, 3459-3477 and 3705-3710 (the drill's stage 4 ends before the inside-out fix). `bpy.data.actions.new("Spin")` takes a
 name the existing actions leave free (an imported clip named Spin makes ours Spin.001 - and the purge later removes it, unlinking

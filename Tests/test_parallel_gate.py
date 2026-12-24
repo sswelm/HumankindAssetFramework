@@ -505,12 +505,18 @@ verdict; exit $?
             "workshop_compact_drill.sh": "WORKSHOP",
             "deploy_drill.sh": "n_rec",
         }
+        registry_populations = {
+            "glb_reader_drill.sh": "FILES",
+            "glb_writer_drill.sh": "REGISTRY_FILES",
+        }
         for name, count in guards.items():
             source = (ROOT / "tools" / name).read_text(encoding="utf-8")
             guard = next(line for line in source.splitlines()
                          if line.startswith("[") and "${RESULT#PASS" in line)
-            if count == "N_REGISTRY":
-                self.assertLess(source.index("N_REGISTRY=${#FILES[@]}"), source.index("FILES+=(\"${FIXTURES[@]}\")"))
+            if name in registry_populations:
+                population = registry_populations[name]
+                self.assertLess(source.index(f"N_REGISTRY=${{#{population}[@]}}"),
+                                source.index('FILES+=("${FIXTURES[@]}")'))
             for present in (False, True):
                 with self.subTest(drill=name, present=present):
                     value = "one.glb" if present else ""
