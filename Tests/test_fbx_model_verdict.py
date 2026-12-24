@@ -27,10 +27,12 @@ class ModelVerdictTests(unittest.TestCase):
     def test_a_text_form_fixture_is_left_only_as_the_text_form(self):
         rows = 'SKIP fixtures/text_form_fallback.fbx : %s' + chr(10) + 'PASS fixture.fbx : exact' + chr(10) + 'RESULT compared=1 skipped=1 failed=0' + chr(10)
         files = ['fixtures/text_form_fallback.fbx', 'fixture.fbx']
-        self.assertEqual(0, verdict(rows % "an ASCII FBX (the text form): not read - only the binary form is (Blender's importer did not read it either)", 0, files, 0)[0])
-        code, message = verdict(rows % 'a camera', 0, files, 0)
-        self.assertEqual(1, code)
-        self.assertIn('not refused as the text form', message)
+        refusal = 'an ASCII FBX (the text form): not read - only the binary form is'
+        self.assertEqual(0, verdict(rows % (refusal + ' (Blender also refused the ASCII FBX)'), 0, files, 0)[0])
+        for reason in ('a camera', refusal, refusal + " (Blender's importer did not read it either)"):
+            code, message = verdict(rows % reason, 0, files, 0)
+            self.assertEqual(1, code)
+            self.assertIn('not refused as the text form', message)
 
     def test_incomplete_extra_reordered_or_fabricated_coverage(self):
         text = 'PASS source : exact\nRESULT compared=1 skipped=0 failed=0\n'

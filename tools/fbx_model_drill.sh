@@ -81,7 +81,10 @@ for f in "${FILES[@]}"; do
   if grep -qxF "CUT	$f" "$TMPD/cut.txt"; then echo "NOTE — not sent to Blender (a stopped texture search): $f"; PAIRS+=("$f" "cut"); continue; fi
   out="$TMPD/oracle/$(basename "${f%.*}")_$n_blender.glb"
   "$BLENDER" -b --python-exit-code 1 --python "$ROOT/tools/fbx-drill/fbx_to_glb.py" -- "$f" "$out" > "$TMPD/blender_$n_blender.log" 2>&1; rc=$?
-  if [ "$rc" -ne 0 ] || [ ! -s "$out" ]; then
+  if [ "$rc" -eq 1 ] && [ ! -e "$out" ] &&
+     grep -q '^RuntimeError: Error: ASCII FBX files are not supported ' "$TMPD/blender_$n_blender.log"; then
+    out="ascii"
+  elif [ "$rc" -ne 0 ] || [ ! -s "$out" ]; then
     # Blender's importer asserts on some property shapes: the reader must decline such a file (a SKIP row), else it is a DIFF
     echo "NOTE — Blender import/export failed for $f (exit $rc): $(grep -E 'Error|error' "$TMPD/blender_$n_blender.log" | tail -1 | cut -c1-200)"; out="-"
   fi

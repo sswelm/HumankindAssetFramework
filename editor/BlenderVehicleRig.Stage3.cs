@@ -701,6 +701,7 @@ public static partial class BlenderVehicleRig
                             + ", min span " + BlenderRigAnim.PyFixed(minSpan, 5) + ", beam centre " + "XY"[ob] + " " + BlenderRigAnim.PyFixed(mid, 4));
             }
             bool OnPlusBank(float[] c) => obs > 0 ? c[ob] >= mid : c[ob] <= mid;   // _oar_on_plus_bank
+            var hullDirection = ob == 1 ? new[] { 1f, 0f, 0f } : new[] { 0f, 1f, 0f };
             var oarPivots = new List<float[]>();
             int oid = 0;
             foreach (int side in new[] { 1, -1 })
@@ -724,7 +725,7 @@ public static partial class BlenderVehicleRig
                 double rakeDeg = adx + ady > 1e-6 ? BlenderTrig.Atan2(Math.Abs((double)dp[1 - ob]), Math.Abs((double)dp[ob])) * (180.0 / Math.PI) : 0.0;   // math.degrees(math.atan2(...))
                 s.Logs3.Add("VEHICLE ROWING side " + (side > 0 ? "+1" : "-1") + ": modelled oar rake " + BlenderRigAnim.PyFixed(rakeDeg, 0)
                             + " deg off the perpendicular — Rake ~" + BlenderRigAnim.PyFixed(rakeDeg, 0) + " (sign per bow) centres the stroke on the beam line");
-                var tmpv = Math.Abs((double)dp[2]) < 0.9 ? new[] { 0f, 0f, 1f } : new[] { 1f, 0f, 0f };
+                var tmpv = Math.Abs((double)dp[2]) < 0.9 ? new[] { 0f, 0f, 1f } : hullDirection;
                 var e1 = Normalized(Cross(dp, tmpv)); var e2 = Normalized(Cross(dp, e1));
                 var items = new List<(string obj, int[] idx, List<float[]> wc, double u, double v)>();
                 foreach (var o in oarObjs)
@@ -809,7 +810,7 @@ public static partial class BlenderVehicleRig
                     double sgn = side > 0 ? 1.0 : -1.0;
                     if ((double)dd[ob] * (sgn * obs) < 0) dd = Neg(dd);   // outboard on this bank
                     var horizontal = new[] { dd[0], dd[1], 0f };
-                    horizontal = VecLength(horizontal) > 1e-6 ? Normalized(horizontal) : ob == 1 ? new[] { 1f, 0f, 0f } : new[] { 0f, 1f, 0f };   // a vertical oar: along the hull
+                    horizontal = VecLength(horizontal) > 1e-6 ? Normalized(horizontal) : hullDirection;
                     var dipAxis = Normalized(new[] { -horizontal[1], horizontal[0], 0f });
                     var mctr = SumOver(allwc, allwc.Count);
                     double yt = mid + (sgn * obs) * yg;

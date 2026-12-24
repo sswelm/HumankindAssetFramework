@@ -56,7 +56,8 @@ if [ -n "$PACK" ]; then
   python "$ROOT/tools/glb-reader-drill/registry_files.py" "$PACK" > "$TMPD/registry_files.txt" || { echo "FAIL — cannot read the registry at $PACK"; exit 1; }
   mapfile -t FILES < <(tr -d '\r' < "$TMPD/registry_files.txt")
 fi
-N_REGISTRY=${#FILES[@]}
+mapfile -t REGISTRY_FILES < <(printf '%s\n' "${FILES[@]}" | awk 'NF && !seen[tolower($0)]++')
+N_REGISTRY=${#REGISTRY_FILES[@]}
 [ -n "$PACK" ] && [ "${#FILES[@]}" -eq 0 ] && REGISTRY_NOTE="NO registry (it names no .glb that exists on disk)"
 # plus the SOURCES of the Lab's saved recipes: the registry holds the Lab's outputs, these are its inputs - the unreduced
 # originals every later step reads (review of PR #112: they found shared vertex accessors and a required material
@@ -64,9 +65,6 @@ N_REGISTRY=${#FILES[@]}
 RECIPE_SOURCES=()
 [ -z "$PACK" ] || mapfile -t RECIPE_SOURCES < <(python "$ROOT/tools/vehicle-probe-drill/recipe_check.py" --list "$PROJECT" | tr -d '\r')
 if [ "${#RECIPE_SOURCES[@]}" -gt 0 ]; then FILES+=("${RECIPE_SOURCES[@]}"); mapfile -t FILES < <(printf '%s\n' "${FILES[@]}" | awk '!seen[tolower($0)]++'); REGISTRY_NOTE="$REGISTRY_NOTE and ${#RECIPE_SOURCES[@]} recipe sources"; fi
-# the registry's own files: the gate's Blender sample takes its largest and smallest from these (a 398 MB recipe source in every push is 20 s)
-REGISTRY_ONLY=()
-for f in "${FILES[@]}"; do keep=1; for r in "${RECIPE_SOURCES[@]}"; do [ "${f,,}" = "${r,,}" ] && { keep=0; break; }; done; [ "$keep" = 1 ] && REGISTRY_ONLY+=("$f"); done
 # plus the shapes the registry does not have: the fixture library (fixtures.py, one small file per shape) and the
 # Khronos sample assets when they are fetched (fetch_samples.py; other exporters' output). A sample line may carry an
 # expectation - a stage that must refuse the file by name - checked below instead of round-tripped.
@@ -114,9 +112,19 @@ if [ "$N_LEFT" -gt 0 ]; then
   done
   KEPT=(); for f in "${UNIQUE[@]}"; do keep=1; for l in "${LEFT_FILES[@]}"; do [ "$f" != "$l" ] || keep=0; done; [ "$keep" = 0 ] || KEPT+=("$f"); done
   UNIQUE=("${KEPT[@]}")
-  KEPT=(); for f in "${REGISTRY_ONLY[@]}"; do keep=1; for l in "${LEFT_FILES[@]}"; do [ "$f" != "$l" ] || keep=0; done; [ "$keep" = 0 ] || KEPT+=("$f"); done
-  REGISTRY_ONLY=("${KEPT[@]}")
 fi
+
+# Select registry candidates by their original paths after both exclusions. An excluded source
+# can share a basename with a written fixture or recipe source.
+declare -A ELIGIBLE=()
+for f in "${UNIQUE[@]}"; do ELIGIBLE["${f,,}"]=1; done
+REGISTRY_SAMPLED=()
+for f in "${REGISTRY_FILES[@]}"; do
+  if [ "${ELIGIBLE["${f,,}"]:-0}" -eq 1 ]; then REGISTRY_SAMPLED+=("$f"); fi
+done
+n_unwritten=$((N_REGISTRY - ${#REGISTRY_SAMPLED[@]}))
+[ "$n_unwritten" -eq 0 ] || echo "NOTE — $n_unwritten registry file(s) excluded by the size limit or required extensions"
+[ "$N_REGISTRY" -eq 0 ] || [ "${#REGISTRY_SAMPLED[@]}" -gt 0 ] || { echo "FAIL — GLB writer drill: none of the $N_REGISTRY registry file(s) was eligible to write"; exit 1; }
 
 # ---- 00. every extensions/extras object in the SOURCES sits where the model carries it (the reader does not model the
 # rest, so the writer would drop it without a word and the reader-vs-reader compare below could not tell)
@@ -150,7 +158,7 @@ while :; do
 done
 echo "$WOUT" | grep -E "^FAIL|^DIFF"
 n_wrote=$(echo "$WOUT" | grep -c "^WROTE")
-[ "$rc" -eq 0 ] || { echo "FAIL — GLB writer drill: a file could not be written, or read back differently from its source ($n_wrote of ${#UNIQUE[@]} written)"; exit 1; }
+[ "$rc" -eq 0 ] && [ "$n_wrote" -eq "${#UNIQUE[@]}" ] || { echo "FAIL — GLB writer drill: a file could not be written, or read back differently from its source ($n_wrote of ${#UNIQUE[@]} written)"; exit 1; }
 echo "C# writer: $n_wrote files written to disk and read back equal to their source field by field - $REGISTRY_NOTE, ${#FIXTURES[@]} fixtures, $SAMPLES_NOTE ($(echo "$WOUT" | grep '^TOTAL'))"
 # the samples a stage must REFUSE, by name: the source guard (a path the model does not carry) or the writer (what it cannot write as it is)
 for l in "${SAMPLES_EXPECT[@]}"; do
@@ -174,15 +182,6 @@ python "$ROOT/tools/glb-reader-drill/compare.py" "$TMPD/orig.txt" "$TMPD/back.tx
 
 # ---- 2. Blender reads the written sample as it read the originals
 . "$ROOT/tools/blender_oracle.sh"; oracle_init glb_writer "GLB writer drill"   # replay (the gate: no Blender), record (the refresh) or live
-# the registry files the sample is taken from are the WRITTEN ones (2026-12-23: the Cog's 268 MB _Spin.glb entered the registry;
-# over 200 MB it is not written here, yet as the largest registry file it was named to Blender - "Please select a file", and the
-# parity run was red with no code change). The count that fell out is said, in a NOTE and in the verdict line; a registry
-# with files of which NONE was written is a FAIL - the registry's share of the sample would be empty under a PASS that
-# names the registry.
-REGISTRY_SAMPLED=(); n_unwritten=0
-for f in "${REGISTRY_ONLY[@]}"; do if [ -s "$WRITTEN/$(basename "${f%.*}").glb" ]; then REGISTRY_SAMPLED+=("$f"); else n_unwritten=$((n_unwritten + 1)); fi; done
-[ "$n_unwritten" -eq 0 ] || echo "NOTE — the Blender sample's registry files are the largest and smallest WRITTEN ones: $n_unwritten registry file(s) not written here (over 200 MB) cannot be among them"
-[ "${#REGISTRY_ONLY[@]}" -eq 0 ] || [ "${#REGISTRY_SAMPLED[@]}" -gt 0 ] || { echo "FAIL — GLB writer drill: none of the ${#REGISTRY_ONLY[@]} registry file(s) was written, so Blender would be shown no registry file at all"; exit 1; }
 if [ "${FULL:-0}" = "1" ]; then SAMPLE=("${WFILES[@]}")
 else
   # the written fixtures and Khronos samples (every one), the largest and smallest two written registry files
@@ -193,8 +192,8 @@ oracle_check
 BOUT=$(LC_ALL=C sed 's/\xEF\xBB\xBF//g' "$TMPD/blender_raw.txt")
 [ "$brc" -eq 0 ] || { echo "$BOUT" | tail -5; echo "FAIL — Blender could not import a written file (exit $brc)"; exit 1; }
 printf '%s\n' "$BOUT" > "$TMPD/blender.txt"
-python "$ROOT/tools/glb-reader-drill/compare.py" "$TMPD/orig.txt" "$TMPD/blender.txt" --basename | grep -E "^FAIL|^PASS |^COMPARED"
-python "$ROOT/tools/glb-reader-drill/compare.py" "$TMPD/orig.txt" "$TMPD/blender.txt" --basename > /dev/null || { echo "FAIL — GLB writer drill: Blender reads a written file differently from its original"; exit 1; }
+python "$ROOT/tools/glb-reader-drill/compare.py" "$TMPD/orig.txt" "$TMPD/blender.txt" --basename --expect-right "${SAMPLE[@]}" ||
+  { echo "FAIL — GLB writer drill: Blender's comparison was incomplete or differed from the originals"; exit 1; }
 RESULT="PASS — GLB writer drill: $n_wrote files written and read back equal to their originals field by field ($REGISTRY_NOTE, ${#FIXTURES[@]} fixtures, $SAMPLES_NOTE); Blender reads ${#SAMPLE[@]} written file(s) as it read the originals$( [ "$N_TOO_BIG" -eq 0 ] || echo "; $N_TOO_BIG file(s) over 200 MB NOT written, read back or shown to Blender" )$( [ "$N_LEFT" -eq 0 ] || echo "; $N_LEFT file(s) LEFT to Blender by name (a required extension), not written" )$CHANGED_NOTE"
 [ "$N_REGISTRY" -gt 0 ] || { echo "SKIP — ${RESULT#PASS — } | the registry population was NOT drilled: no existing registry model files at $PROJECT (set HAF_UNITY_PROJECT)"; exit 3; }
 echo "$RESULT"

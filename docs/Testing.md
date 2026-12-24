@@ -4479,7 +4479,9 @@ run: Nina and the two fixtures, "read by NEITHER side") where they were counted 
 `Tests/FbxDocumentTests.cs`, and one in the verdict fails `Tests/test_fbx_model_verdict.py` (6 tests, 5 before). The DIFF branch
 has no fixture: no file is known that Blender's importer reads and this test calls text. The GLB writer drill now carries the
 files over 200 MB in its verdict line (4 in the live run: the Cog's and the Galliot's fused files and their `_Spin.glb`) and
-fails when the registry has files and none was written; that failure has not been seen to fire (the cap is not a setting).
+fails when the registry has files and none were eligible. It uses full source paths to select the eligible registry
+files and requires one Blender result per sampled path. The FBX model drill requires Blender's explicit ASCII
+refusal before reporting a text-form skip. The oar twin check requires a complete rotation channel for every oar.
 
 **Step (e), stage 4 of item (5), part e1: the Spin action, the wheels, the rock (2026-10-17).** Against vehicle_rig.py 2905-2978,
 3179-3357, 3459-3477 and 3705-3710 (the drill's stage 4 ends before the inside-out fix). `bpy.data.actions.new("Spin")` takes a

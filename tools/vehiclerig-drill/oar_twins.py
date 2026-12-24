@@ -10,7 +10,8 @@ rotation key of the stroke.
 
 A pair passes when the two rigs have the same number of Oar_ joints (at least one), each of the X rig's joints turned lies on
 exactly one of the Y rig's (a bijection by nearest place), the key times are equal, and the worst distance of a place and of an
-axis is within TOLERANCE. THE CONTROL: the same pair compared WITHOUT the turn must be far off (over CONTROL_MIN), else the turn
+axis is within TOLERANCE. Every oar must have a rotation channel with finite keys. THE CONTROL: the same pair compared
+WITHOUT the turn must be far off (over CONTROL_MIN), else the turn
 is not what is being measured (two rigs symmetric under it would pass a check that reads nothing).
 
 Exit 0 with one row per pair and a PASS line; exit 1 with a FAIL line on the first pair that fails, a missing file included.
@@ -117,7 +118,11 @@ def oars(path):
         local = tuple(node.get('rotation', (0, 0, 0, 1)))
         above = qmul(q, (-local[0], -local[1], -local[2], local[3]))   # the parents' rotation: the rest without the joint's own
         times, values = keys.get(name, ([], []))
+        if not times or len(times) != len(values):
+            raise ValueError('missing or incomplete rotation keys on %s: %s' % (name, path))
         axes = [to_blender(qrot(q, (0.0, 1.0, 0.0)))] + [to_blender(qrot(qmul(above, tuple(v)), (0.0, 1.0, 0.0))) for v in values]
+        if not all(map(math.isfinite, (*t, *times))) or any(not all(map(math.isfinite, a)) for a in axes):
+            raise ValueError('non-finite place or rotation keys on %s: %s' % (name, path))
         out[name] = (to_blender(t), axes, times)
     return out
 
@@ -168,9 +173,6 @@ def main(argv):
             print('FAIL — oar twins %s: %d Oar_ joints along X, %d along Y' % (pair, len(x_rig), len(y_rig)))
             return 1
         n_keys = sum(len(v[2]) for v in x_rig.values())
-        if n_keys == 0:
-            print('FAIL — oar twins %s: no Oar_ joint is keyed, so the stroke is not compared' % pair)
-            return 1
         place, axis, why = compare(x_rig, y_rig, True)
         if why is not None:
             print('FAIL — oar twins %s: %s' % (pair, why))

@@ -13,7 +13,7 @@ using System.Text;
 // an image the exporter composes anew), extensionsUsed, (6c) every node's skin, every skin (name, joints, inverse bind
 // matrices as bits), every primitive's joints and weights as bits and its colour sets as the reader decodes them. Exit 1
 // on any difference; a named fallback is a SKIP row. An
-// oracle given as "-" means Blender's import failed: a SKIP when the reader declined the file too, else a DIFF.
+// oracle given as "-" means Blender failed. "ascii" records Blender's specific refusal of the text form.
 static class FbxModelDrill
 {
     static int Main(string[] args)
@@ -91,6 +91,7 @@ static class FbxModelDrill
             try
             {
                 var scene = FbxImport.Read(fbx);
+                if (glb == "ascii") { Console.WriteLine("DIFF " + fbx + " : Blender refused the ASCII FBX that the reader accepted"); failed++; continue; }
                 if (glb == "cut")
                 {
                     if (scene.SearchCut.Count == 0) { Console.WriteLine("DIFF " + fbx + " : listed as a stopped texture search, and this read stopped none"); failed++; continue; }
@@ -106,14 +107,9 @@ static class FbxModelDrill
             }
             catch (InvalidDataException e) when (e.Message == FbxDocument.AsciiRefusal)
             {
-                // THE TEXT FORM (2026-12-23: Nina_mesh.fbx, 117 MB of text on the model drive, turned the drill red with no code
-                // change). The reader refuses it by name and Blender's Python importer refuses it too ("ASCII FBX files are not
-                // supported"): nothing to compare, and nothing wrong - a named SKIP. Had Blender imported it, that is a difference.
-                // The reader tells the text form as Blender does (FbxDocument.IsTextForm: the start reads as UTF-8 text), so a byte
-                // order mark or a missing comment header is the same SKIP. The DIFF below has no fixture: no file is known that
-                // Blender's importer reads and this test calls text.
-                if (glb == "-") { Console.WriteLine("SKIP " + fbx + " : " + e.Message + " (Blender's importer did not read it either)"); skipped++; }
-                else { Console.WriteLine("DIFF " + fbx + " : Blender imported a text-form FBX the reader refuses"); failed++; }
+                if (glb == "ascii") { Console.WriteLine("SKIP " + fbx + " : " + e.Message + " (Blender also refused the ASCII FBX)"); skipped++; }
+                else if (glb == "-") { Console.WriteLine("ERROR " + fbx + " : Blender failed without reporting an ASCII FBX refusal"); failed++; }
+                else { Console.WriteLine("DIFF " + fbx + " : Blender did not refuse the text-form FBX the reader refuses"); failed++; }
             }
             catch (Exception e) { Console.WriteLine("ERROR " + fbx + " : " + e.GetType().Name + ": " + e.Message); failed++; }
         }

@@ -2843,6 +2843,7 @@ if oar_names:
     def _oar_on_plus_bank(_c):
         # the +1 bank: at or beyond the beam centre on the bank's side of it
         return (_c[_obi] >= _oar_beam_mid) if _obs > 0 else (_c[_obi] <= _oar_beam_mid)
+    _hull_dir = Vector((1, 0, 0)) if _obi == 1 else Vector((0, 1, 0))
     _oid = 0
     for _side in (1, -1):
         # common pole direction from each island's own PC1 (within-oar — not the row spread, which points along the hull)
@@ -2869,7 +2870,7 @@ if oar_names:
         _rakedeg = math.degrees(math.atan2(abs(_dp[1 - _obi]), abs(_dp[_obi]))) if (abs(_dp.x) + abs(_dp.y)) > 1e-6 else 0.0
         print("VEHICLE ROWING side %+d: modelled oar rake %.0f deg off the perpendicular — Rake ~%.0f (sign per bow) centres the stroke on the beam line"
               % (_side, _rakedeg, _rakedeg))
-        _tmp = Vector((0, 0, 1)) if abs(_dp.z) < 0.9 else Vector((1, 0, 0))
+        _tmp = Vector((0, 0, 1)) if abs(_dp.z) < 0.9 else _hull_dir
         _e1 = _dp.cross(_tmp).normalized(); _e2 = _dp.cross(_e1).normalized()
         _items = []   # (objname, idx, wc, (u, v)) for every island on this side
         for _oo in _oar_objs:
@@ -2948,7 +2949,7 @@ if oar_names:
             _h = Vector((_d.x, _d.y, 0.0))
             # an exactly vertical oar has no horizontal direction: it dips about the beam, so "outboard" is read along
             # the hull's length - X, or Y for a hull along Y
-            _h = _h.normalized() if _h.length > 1e-6 else (Vector((1.0, 0.0, 0.0)) if _obi == 1 else Vector((0.0, 1.0, 0.0)))
+            _h = _h.normalized() if _h.length > 1e-6 else _hull_dir
             _dax = Vector((-_h.y, _h.x, 0.0)).normalized()               # dip axis: horizontal, perp to the OUTBOARD oar direction — mirrors per bank by construction
             # PIVOT: ANALYTIC, on the oar's own fitted axis at the dialed beam-distance — NOT snapped to a vertex.
             # The snap version jumped across gaps in the geometry (many oars have no verts near an inboard target),

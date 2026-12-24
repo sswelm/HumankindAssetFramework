@@ -4,6 +4,10 @@ import re
 import sys
 
 
+TEXT_FORM_REFUSAL = ('an ASCII FBX (the text form): not read - only the binary form is'
+                     ' (Blender also refused the ASCII FBX)')
+
+
 def verdict(transcript, returncode, files, source_count):
     if not files or not 0 <= source_count <= len(files):
         return 1, 'invalid or empty expected population'
@@ -24,7 +28,7 @@ def verdict(transcript, returncode, files, source_count):
             if kind != wanted:
                 return 1, ('required fixture did not compare: ' if wanted == 'PASS' else 'fallback fixture was not a named fallback: ') + expected
             # a text-form fixture is left for ONE reason: any other SKIP (a reader that began to parse it) is not this fallback
-            if expected.rsplit('/', 1)[-1].startswith('text_form') and 'ASCII FBX' not in reason:
+            if expected.rsplit('/', 1)[-1].startswith('text_form') and reason != TEXT_FORM_REFUSAL:
                 return 1, 'text-form fixture was not refused as the text form: ' + expected
     if counts != [int(n) for n in summary.groups()]:
         return 1, 'RESULT counts disagree with comparison rows'
