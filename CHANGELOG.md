@@ -10,6 +10,35 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Model Factory: "Pack mesh for the game" and "Disable in game" (2026-12-24, user, at an F8 smoke test that read
+  FAIL: "L2 'MeshWithSkeletonParticleIndexBuffer' verts 95% / idx 96%", with 75 models: "I thought we could increase
+  the maximum some more").** The index half of the pawn buffer was already at its ceiling of 16,777,216 (the mesh
+  handle is `StartIndex | count << 24`, `GetEncodedMeshAndVisualParticleCount`), so no setting is left. What the bake
+  can still decide is how many QUADS a mesh costs: the SDK pairs triangles into quads in their stored order
+  (`BuildStripificationQuad`: each triangle takes the lowest later one that shares two vertex indices) and a triangle
+  left alone costs a whole quad. `editor/QuadPairing.cs` (no Unity) holds a line-by-line port of that pass, the order
+  that makes it pair the largest possible set (a maximum matching on "share an edge and face the same way", each pair
+  stored as two consecutive triangles), and a merge of vertices that are bit-for-bit copies of an earlier one.
+  **Measured** with a one-off harness on the 267 baked mesh assets of the project's 60 models: the port gives the
+  `quadCount` the SDK stored for 267 of 267; quads 3,632,699 -> about 3,542,000 (2.5 % fewer, 362,304 indices, 2.2 %
+  of the ceiling); vertices 7,371,283 -> 7,224,602. The first estimate, "3 to 13 %", was wrong: it compared a logged
+  quad count with the wrong mesh piece. Most of what lies over the half is triangles whose shared corners differ in
+  their NORMAL (43,228 vertices for 27,457 triangles on one SailFrigate piece, 19,493 distinct positions); sharing
+  vertices by position and UV alone would give 8.4 % fewer quads, and would change the shading, so it is not done.
+  **The guard**: a piece is kept as it was unless the port counts no more quads for the result and the result draws
+  the mesh's triangles at least as faithfully (the SDK flips a partner that faces the other way, and loses a real
+  triangle to a degenerate neighbour whichever comes first). A merge never makes a degenerate triangle of a sliver
+  whose corners are copies. Two things went wrong on the way and are tests now: a compact form of the blossom search
+  crashed or hung on the denser graphs of merged meshes (found by the roster run, not by the ten-vertex tests; the
+  classic form replaced it, checked against a plain reference on 300 graphs), and "degenerate triangles last" does
+  not protect a real one. `Tests/sdk_quad_counts.txt` keeps three real index lists beside the SDK's counts. The bake
+  reports each piece's gain and, after the skeleton bake, whether the SDK counted what was predicted; the Bake Tests
+  have a row that bakes a faceted grid with the box and compares the SDK's counts with the port's. **Not done yet:
+  a bake in Unity and a look in the game** - the editor assembly compiles and the kernel is tested, the Unity half
+  has not run. The second box, **Disable in game**, shows the registry's `disabled` switch in the Factory (it was in
+  the Animation Lab only): the plugin drops a disabled entry before it loads anything of it, so the model costs no
+  buffer room. (The crash that started the day was not HAF's: Windows had 117 GiB committed of a 128 GiB limit before
+  the game started, and a 267 MB allocation failed during the load.)
 - **Vehicle Lab: a galley whose file runs along Y rows like the others (2026-12-23, user, with two screenshots of the
   Galliot: "after generating the oars for the Galliot, they start to fly in the air").** The oar recovery read Y as
   the beam, which is true only for a hull along X. The Galliot (`cgtrader_optimized_galliot`, 24 long in Y, 4.7 wide in

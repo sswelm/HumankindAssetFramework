@@ -133,6 +133,53 @@ Status: the ratio and the fills are read from F8 and the `[Buffers]` log lines o
 yet**; on the first start the log should read `baseIndexBufferSize: 6500000 -> 16777216` with no clamp note.
 The ratio is this roster's, not a constant: read your own from F8 before sizing.
 
+## Fewer indices for the same model - "Pack mesh for the game" (2026-12-24)
+
+Once the index buffer is at 16,777,216 the only thing left to change is what a model costs. The game does not store
+triangles: it stores **quads**, four indices each, and the SDK makes them when the skeleton is baked
+(`BuildStripificationQuad`). It walks the triangles in their stored order and gives each one the lowest later triangle
+that shares two of its vertex **indices**; a triangle that finds none is a quad by itself. So a mesh of T triangles
+costs between T/2 and T quads, and two things push it up that the bake can undo without changing the model:
+
+- **the order** - the first-come pass takes a partner another triangle needed more;
+- **copied vertices** - two vertices equal in every attribute but stored twice share no index, so the triangles on
+  either side of them cannot pair.
+
+Model Factory's **Pack mesh for the game** (off by default, per model) merges the vertices that are bit-for-bit copies
+and stores the triangles so that the SDK pairs the largest set that can be paired. The same triangles are drawn, with
+the same corners and winding. A piece is left as it was whenever the result would not be smaller, or would not draw
+the same triangles - the bake predicts the SDK's result with a port of its pass and says in the log, per piece, what
+was gained and whether the SDK then counted what was predicted (`PACKED ... as predicted`).
+
+Measured 2026-12-24 on the baked mesh assets of one project (60 models, 267 mesh pieces, 6,477,125 triangles), with a
+one-off harness outside the repository:
+
+| | now | packed | change |
+|---|---|---|---|
+| quads (x 4 = indices) | 3,632,699 | about 3,542,000 | 2.5 % fewer: 362,304 indices, 2.2 % of the ceiling |
+| vertices | 7,371,283 | 7,224,602 | 2.0 % fewer |
+| per model, quads | | | none (a prop of 20,000 triangles) to 6.7 % (HandCrankedSubmarines); 2 to 4 % on most ships |
+| per model, vertices | | | none to 27 % (HandCrankedSubmarines), 21 % (MotorTorpedoBoats) |
+
+The port of the SDK's pass gave the `quadCount` the SDK had stored for 267 of the 267 pieces. Three of those index
+lists are kept beside the SDK's counts in `Tests/sdk_quad_counts.txt`, and the unit tests hold the port to them.
+
+**What it does not do.** Most of the cost over the half is triangles whose shared corners differ in their **normal**
+(a hard edge): one SailFrigate piece has 43,228 vertices for 27,457 triangles and 19,493 distinct positions. Sharing
+vertices by position and UV alone would give 8.4 % fewer quads on that project - and would smooth every hard edge, so
+the box does not do it. The Factory's *Normals: Recalculate* with a smoothing angle is the existing way to trade
+shading for shared vertices; lowering *Reduce to ~tris* remains the large lever (a model's indices are about twice
+its triangles). The box packs the body pieces a bake builds: not the flag piece of *Nation flag on the Flag part*, and
+on an animated model only the fragments of a *Multi-fragment split* (an unsplit rig mesh is the importer's own).
+
+Status: the kernel is unit-tested and the editor assembly compiles; a bake in Unity with the box, and the look of a
+packed model in the game, were not done on the day this was written. The Bake Tests' row *packed bake keeps every
+triangle and the SDK counts no more quads* runs the Unity half against the real SDK.
+
+**Or take a model out of the game.** The Factory's **Disable in game** (Runtime section; the Animation Lab's
+*Disable override*) makes the plugin skip a model before it loads anything of it: the original unit shows and the
+model's meshes never enter this buffer. No re-bake - Save settings and restart the game.
+
 ## What actually counts
 
 **buffer used = Σ (vertices of each *distinct loaded model type*)** — independent of instance count.

@@ -247,6 +247,36 @@ public static class BakeFeatureTest
                 Check(res, ref pass, ref fail, "Faceted over-ceiling bake splits by real quad cost (quads == tris)",
                     rf.ok && fchunks.Count >= 2 && fworst <= 255 * 64 && fsum == 19838,
                     $"chunks={fchunks.Count}, worst={fworst:N0} tris (cap {255 * 64:N0} as quads), sum={fsum:N0}/19,838");
+
+                // ---- PACK MESH FOR THE GAME (2026-12-24, QuadPairing.cs): the same faceted grid with the box ticked.
+                //      The pieces are rebuilt by the bake (copies merged, triangles re-ordered) before the SDK reads them:
+                //      no triangle may be lost, the SDK must not count more quads than without the box, and its count
+                //      of every piece must be the one the port of its pass gives for the mesh that was saved. ----
+                var plainQuads = UniversalBaker.BakedQuadCounts(AssetDatabase.LoadAssetAtPath<UnityEngine.Object>("Assets/Resources/" + c.resourceName + "_Skeleton.asset"));
+                var cp = Cfg("packfacet", grid2); cp.multiMesh = true; cp.normals = NormalsMode.Faceted; cp.packMesh = true;
+                var mp = Bake(cp, used, out var rp);
+                var pchunks = new List<Mesh>();
+                if (mp != null) pchunks.Add(mp);
+                for (char ch = 'B'; ch <= 'H'; ch++)
+                {
+                    var mc = AssetDatabase.LoadAssetAtPath<Mesh>("Assets/Resources/" + cp.resourceName + "_ModelMesh_" + ch + ".asset");
+                    if (mc != null) pchunks.Add(mc);
+                }
+                var packedQuads = UniversalBaker.BakedQuadCounts(AssetDatabase.LoadAssetAtPath<UnityEngine.Object>("Assets/Resources/" + cp.resourceName + "_Skeleton.asset"));
+                int psum = 0, pverts = 0, fverts = 0, ported = 0; long before = 0, after = 0;
+                foreach (var x in fchunks) fverts += x.vertexCount;
+                foreach (var q in plainQuads.Values) before += q;
+                foreach (var q in packedQuads.Values) after += q;
+                foreach (var x in pchunks)
+                {
+                    psum += x.triangles.Length / 3; pverts += x.vertexCount;
+                    if (packedQuads.TryGetValue(x.name, out int sdk) && sdk == QuadPairing.GameQuads(x.vertexCount, x.triangles)) ported++;
+                }
+                Check(res, ref pass, ref fail, "packed bake keeps every triangle and the SDK counts no more quads",
+                    rp.ok && pchunks.Count == fchunks.Count && psum == 19838 && plainQuads.Count == fchunks.Count && packedQuads.Count == pchunks.Count && after > 0 && after <= before && pverts <= fverts,
+                    $"pieces={pchunks.Count}/{fchunks.Count}, tris={psum:N0}/19,838, SDK quads {before:N0} -> {after:N0}, verts {fverts:N0} -> {pverts:N0}" + (rp.ok ? "" : " (" + rp.error + ")"));
+                Check(res, ref pass, ref fail, "the SDK's quad count of every packed piece is the port's (QuadPairing.GameQuads)",
+                    pchunks.Count > 0 && ported == pchunks.Count, $"{ported} of {pchunks.Count} piece(s) agree");
             }
 
             // ---- materialMode Multi on a 2-material model: packs an atlas, bake succeeds (packing detail covered by real models) ----

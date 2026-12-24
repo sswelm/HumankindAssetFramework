@@ -5,6 +5,22 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Model Factory: Pack mesh for the game** (2026-12-24). A new box under *Full-size pictures*, off by default.
+  The game keeps every unit model in one shared buffer of 16,777,216 indices that no setting can enlarge (F8 in the
+  game, *GPU mesh buffer*, `L2 ... idx`). It stores a mesh as quads: two triangles that share an edge make one, a
+  triangle without a partner costs a whole quad. Ticked, the bake merges the vertices that are exact copies of
+  another, in every attribute, and stores the triangles in the order that lets the game pair as many as it can. The
+  same triangles are drawn and nothing is simplified. Measured on the baked meshes of a project with 60 models: 2.5 %
+  fewer quads in all (none to 6.7 % per model, 2 to 4 % on most ships) and 2.0 % fewer vertices (up to 27 % on a model that carried many
+  copies). A piece is left as it was whenever the result would not be smaller or would not draw the same triangles,
+  and the bake log says what each piece gained and whether the SDK counted what was predicted. It adds a few seconds
+  per mesh piece. Body pieces only (not the flag piece); on an animated model only when the model is split into
+  fragments. Re-bake to apply; untick and re-bake to go back. What it does not touch: triangles whose shared corners
+  differ in their normal (hard edges) still cannot pair. [Vertex-Budget](../docs/Vertex-Budget.md) has the numbers.
+- **Model Factory: Disable in game** (2026-12-24). The first box of the *Runtime* section. Ticked, the game ignores
+  the model completely: the original unit shows and the model's meshes are not loaded, so they take no room in the
+  game's shared unit buffer. No re-bake: **Save settings** and restart the game; untick and save to bring the model
+  back. It is the switch the Animation Lab has had as *Disable override*; the two boxes set the same field.
 - **Tech Tree: drag what a technology unlocks onto another technology** (2026-12-20). With Edit ON, drag an icon of
   a card's unlock row (or a row of the side strip's Unlocks list) onto another card: the unlock moves there. **Esc**
   cancels. The effect behind the icon moves as a whole, so the entries one effect makes go together (several

@@ -3,3 +3,5 @@
 # A compiled asset bundle (HAF's yield icon shader): never a text file.
 *.bundle binary
 tools/git-hooks/* text eol=lf
+# A fixture with a checksum of its own bytes in its header: the same bytes in every checkout.
+Tests/sdk_quad_counts.txt text eol=lf

@@ -1498,9 +1498,30 @@ public class ModelFactoryWindow : EditorWindow
                 "in the atlas. It costs texture memory (a full 8192 px picture is 32 MiB, three of them 96 MiB) and a few more draw pieces; " +
                 "a model gets at most 8 such textures. The game needs the plugin of this version to show them. Re-bake to apply; the bake " +
                 "log says what it did."), cur.texturePages);
+        // PACK MESH FOR THE GAME (QuadPairing.cs): opt-in, so a model can be baked with and without it and compared.
+        cur.packMesh = EditorGUILayout.Toggle(new GUIContent("Pack mesh for the game",
+            "The game keeps every unit model in one shared buffer of 16,777,216 indices, which no setting can enlarge (F8, " +
+            "'GPU mesh buffer', L2 idx). It stores a mesh as quads: two triangles that share an edge make one, a triangle " +
+            "without a partner costs a whole quad. Ticked, the bake (1) merges vertices that are exact copies of another, " +
+            "in every attribute, and (2) stores the triangles in the order that lets the game pair as many as possible. " +
+            "The same triangles are drawn; nothing is simplified. Measured on two ships: 2 to 4 % fewer indices, and up to " +
+            "20 % fewer vertices where the model carried many copies. It adds a few seconds per mesh piece to the bake. " +
+            "A piece is left as it was whenever the result would not be smaller or would not draw the same triangles; the " +
+            "bake log says what each piece gained. Body pieces only (not the flag piece), and on an animated model only " +
+            "when it is split into fragments. Re-bake to apply; untick and re-bake to go back."), cur.packMesh);
 
         EditorGUILayout.Space();
         EditorGUILayout.LabelField("Runtime — applied on load, no re-bake", EditorStyles.miniBoldLabel);
+        // DISABLE IN GAME (2026-12-24, user request): the registry's `disabled` switch, until now only in the Animation
+        // Lab. The plugin drops a disabled entry before it loads anything of it (MergeModels), so the model's meshes
+        // never enter the game's shared unit buffer either.
+        cur.disabled = EditorGUILayout.Toggle(new GUIContent("Disable in game",
+            "Ticked, the game ignores this model completely: the original unit shows, and the model's meshes are not loaded, " +
+            "so they take no room in the game's shared unit buffer (F8, 'GPU mesh buffer'). The baked files stay in the mod. " +
+            "No re-bake: Save settings, then restart the game. Untick and save to bring the model back. The same switch as " +
+            "the Animation Lab's 'Disable override'."), cur.disabled);
+        if (cur.disabled)
+            EditorGUILayout.HelpBox("DISABLED in game: this model is not loaded and the original unit shows. Untick, Save settings and restart the game to bring it back.", MessageType.Warning);
         // Hide donor meshes — runtime field. The donor's fragment names only exist at runtime, so Pick reads them back
         // from the BepInEx log (the plugin dumps "[Uni] <name> donor fragment[i] mesh='...'" once per launch).
         using (new EditorGUILayout.HorizontalScope())
@@ -2295,7 +2316,7 @@ public class ModelFactoryWindow : EditorWindow
         rotationEuler = cur.rotation, positionOffset = cur.position, size = cur.size,
         normals = (NormalsMode)cur.normalsMode, smoothingAngle = cur.smoothingAngle, convertGrid = cur.convertGrid,
         reuseExtracted = cur.reuseExtracted, doubleSided = cur.doubleSided, windingFix = cur.windingFix, multiMesh = cur.multiMesh, heightUV = cur.heightUV, targetTris = cur.targetTris,
-        albedoBrightness = cur.albedoBrightness, albedoSaturation = cur.albedoSaturation, keepBlack = cur.keepBlack, opaqueAlbedo = cur.opaqueAlbedo, empireFlags = cur.empireFlags, nationFlags = cur.nationFlags, nationFlagMirror = cur.nationFlagMirror, texturePages = cur.texturePages, bakeSurfaceDetail = cur.bakeSurfaceDetail, occlusionStrength = cur.occlusionStrength, reliefStrength = cur.reliefStrength, sheenStrength = cur.sheenStrength, materialMode = cur.materialMode,
+        albedoBrightness = cur.albedoBrightness, albedoSaturation = cur.albedoSaturation, keepBlack = cur.keepBlack, opaqueAlbedo = cur.opaqueAlbedo, empireFlags = cur.empireFlags, nationFlags = cur.nationFlags, nationFlagMirror = cur.nationFlagMirror, texturePages = cur.texturePages, packMesh = cur.packMesh, bakeSurfaceDetail = cur.bakeSurfaceDetail, occlusionStrength = cur.occlusionStrength, reliefStrength = cur.reliefStrength, sheenStrength = cur.sheenStrength, materialMode = cur.materialMode,
         atlasMaxDim = cur.atlasMaxDim <= 0 ? 512 : cur.atlasMaxDim,
         stripParts = cur.stripParts,
         animated = cur.animated, animClip = (cur.animClip ?? "").Trim(), animateBones = (cur.animateBones ?? "").Trim(), staticParts = (cur.staticParts ?? "").Trim(), localNodeAnim = cur.localNodeAnim, animUnitFix = cur.animUnitFix, convertRig = cur.convertRig, autoGroundWheels = cur.autoGroundWheels, keepTranslations = cur.keepTranslations, socketBones = (cur.socketBones ?? "").Trim(),
@@ -2393,7 +2414,7 @@ public class ModelFactoryWindow : EditorWindow
         cur.rotation = form.rotation; cur.position = form.position; cur.size = form.size; cur.waterOffset = form.waterOffset;
         cur.normalsMode = form.normalsMode; cur.smoothingAngle = form.smoothingAngle; cur.convertGrid = form.convertGrid;
         cur.reuseExtracted = form.reuseExtracted; cur.doubleSided = form.doubleSided; cur.windingFix = form.windingFix; cur.multiMesh = form.multiMesh; cur.heightUV = form.heightUV;
-        cur.albedoBrightness = form.albedoBrightness; cur.albedoSaturation = form.albedoSaturation; cur.keepBlack = form.keepBlack; cur.opaqueAlbedo = form.opaqueAlbedo; cur.empireFlags = form.empireFlags; cur.nationFlags = form.nationFlags; cur.nationFlagMirror = form.nationFlagMirror; cur.texturePages = form.texturePages; cur.bakeSurfaceDetail = form.bakeSurfaceDetail; cur.occlusionStrength = form.occlusionStrength; cur.reliefStrength = form.reliefStrength; cur.sheenStrength = form.sheenStrength;
+        cur.albedoBrightness = form.albedoBrightness; cur.albedoSaturation = form.albedoSaturation; cur.keepBlack = form.keepBlack; cur.opaqueAlbedo = form.opaqueAlbedo; cur.empireFlags = form.empireFlags; cur.nationFlags = form.nationFlags; cur.nationFlagMirror = form.nationFlagMirror; cur.texturePages = form.texturePages; cur.packMesh = form.packMesh; cur.bakeSurfaceDetail = form.bakeSurfaceDetail; cur.occlusionStrength = form.occlusionStrength; cur.reliefStrength = form.reliefStrength; cur.sheenStrength = form.sheenStrength;
         cur.materialMode = form.materialMode; cur.atlasMaxDim = form.atlasMaxDim; cur.targetTris = form.targetTris;
         cur.stripParts = form.stripParts; cur.hideMeshes = form.hideMeshes;
         // BAKED GUIDs (skel/atlas/clip) are deliberately NOT overlaid from the form (review finding 5, 2026-09-07):
@@ -2403,6 +2424,7 @@ public class ModelFactoryWindow : EditorWindow
         // The registry copy (already in cur via the FromJsonOverwrite above) is always at-least-as-fresh; a Factory
         // bake overwrites cur's GUIDs from the fresh assets right after this rebase anyway.
         cur.respawnAfterLoad = form.respawnAfterLoad; cur.freezeDonorAnim = form.freezeDonorAnim; cur.silenceDonorVfx = form.silenceDonorVfx;
+        cur.disabled = form.disabled;
         cur.useDonorClip = form.useDonorClip;
         cur.turnRate = form.turnRate; cur.turnBank = form.turnBank;
         cur.hugDrop = form.hugDrop; cur.hugLookahead = form.hugLookahead;
