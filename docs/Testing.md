@@ -7352,26 +7352,37 @@ fails otherwise):
 |---|---|---|
 | `fx_links_cat` | a molded belt (cleats, a ridge), dial 60 | 64 -> 24 |
 | `fx_links_cat_seams` | that belt as a file with seams and its own normals: the weld merges 96 raw vertices to 64 | 64 -> 24 |
+| `fx_links_cat_textured` | that belt with UVs, vertex colours and two materials (two primitives): the weld within each material, the collapse's blend of both layers, every copy's corners | 86 -> 40 |
 | `fx_links_cat_cells` | 30 links of two cells: each cell's link is cut on its own | 72 -> 28 and 72 -> 27 |
 | `fx_links_cat_flat` | the plain belt of `fx_links`, links merged by the bone wall, dial 50 | 24 -> 12 |
 | `fx_links_cat_ribbon` | a ribbon of one sheet, dial 90: a link of 8 vertices, not above the floor, so no collapse | 8 -> 8 |
-| `fx_links_cat_nopitch` | Rigid links asked of a belt without a link pitch: the line "not applied", the GLB of the run without the dial | |
-| `fx_r_tracks_hybrid_cat` | the conveyor: the line "not applied", the GLB of `fx_r_tracks_hybrid` | |
+| `fx_links_cat_nopitch` | Rigid links asked of a belt without a link pitch: the line "not applied" | |
+| `fx_r_tracks_hybrid_cat` | the conveyor: the line "not applied" | |
 | `fx_c_caterpillar_static` | static tracks: the `CATERPILLAR` tier at 60 beside a Turret box at 50 (81 -> 34 vertices) | |
 | `fx_x_caterpillarreduce` | a `nan` percent: the script's exit in stage 1 | |
 
-The vehicle_rig drill, with Blender live and the recipes under 3 MB (2026-12-24): 10 saved recipes and 270 fixture
-jobs, 221 exports, all 221 byte-identical between Blender and the C# Generate, the eight fixtures among them.
+The drill holds each of these two to Blender's run of the same job. That the tread is then the tread without the dial
+is held on the C# side alone (`VehicleRigTreadTests`, positions and faces). In the one-off harness below, Blender's GLB
+of `fx_r_tracks_hybrid_cat` was `fx_r_tracks_hybrid`'s byte for byte, and `fx_links_cat_nopitch`'s was
+`fx_r_tracks_fallback`'s.
+
+The parity run (`tools/blender_parity.sh`, Blender 5.1 live, 2026-12-24, on the commit with the review's fixes): all
+nine drills pass; in the vehicle_rig drill 57 of the 71 saved recipes and 271 fixture jobs, 266 exports, all 266
+byte-identical between Blender and the C# Generate, the nine fixtures above among them (six of them cut a link, on
+both sides).
 
 **Unit tests.** `VehicleRigTreadTests`: on a flat strip the cut link's copies are all one link, span their cells from
 end to end and keep the whole surface (1.0 per cell, as the uncut link), no face joins two links, and a dial of 0.5
-changes nothing; on a ribbed strip no copy reaches past its cell and a dial of 95 stops at 8 vertices; through the
+changes nothing; on a strip with UVs, two colour layers and two materials every copy's corners carry the template
+link's UV, both layers and the same faces per material; on a ribbed strip no copy reaches past its cell and a dial of
+95 stops at a target of 8 vertices (the floor is on the target: the modifier's ratio is applied to faces, as in every
+tier); through the
 stages the conveyor's tread is the tread without the dial, rigid links keep their whole job (loop, cells, pace, rest
 places), static tracks are cut in stage 2 and a live tread never is, and a belt without a pitch gets its line.
 `VehicleRigStage1Tests` / `VehicleRigStage2Tests`: the malformed tag, the clamp to 0 .. 95, the conveyor's line.
-`VehicleRigArgsTests`: the tag only above 0 and never on the fast path, the recipe key, the window's save, load and
-reset. `VehicleLabRulesTests`: an older project script is refused by name. `test_vehicle_rig_math.py`: the tier's
-place, the names taken before `track_names` is emptied, the link's evaluation in its own scene. 4,780 C# tests and 70
+`VehicleRigArgsTests`: the tag only when the dial acts as it is sent (0.54 is sent as 0.5 and is not sent at all) and
+never on the fast path, the recipe key, the window's save, load and reset. `VehicleLabRulesTests`: an older project script is refused by name. `test_vehicle_rig_math.py`: the tier's
+place, the names taken before `track_names` is emptied, the link's evaluation in its own scene. 4,781 C# tests and 70
 Python tests pass.
 
 **Planted.** Sixteen defects, each in its own copy of the tree: the weld before the triangulation, the dial on at any
@@ -7381,6 +7392,16 @@ copies left in the link's own frame, the copies' faces not moved past the earlie
 for a belt without a pitch, no clamp at the cell's ends, an older script not refused. Fourteen failed a named test at
 once; "no floor of 8" and "no clamp" passed every test, which is how the ribbed strip came to be written. With it,
 all sixteen fail.
+
+**The review (2026-12-24).** A second reader, read-only, on the first commit. No place where the script and the port
+differ. What it found: no dialled link in the repository carried UVs, colours or a second material, so the copies'
+per-corner layers were held only by the one-off run below (hence `fx_links_cat_textured` and the strip with layers);
+the Lab's old-script refusal and Verify's sentence tested the raw dial where every tier judges the value as it is sent
+(at 0.54 Verify said the link is cut and nothing was); the drill's census row "a reduction tier run" matched a link's
+line; one assertion could not fail; and "a link keeps at least 8 vertices" said more than the code. Seven more defects
+planted against the fixes (the UVs at half the offset, the corner colours, the point colours and the materials all on
+the first copy, the tag sent for a dial that does nothing, the tag on the fast path, the refusal reading the raw
+dial): all seven fail a named test.
 
 **On a model.** A Mark I tank (`GB86_Mark_I_Male_split_fused.glb`, its recipe of 2026-12-07, 42 links a side), with a
 one-off harness outside the repository (the Lab's C# Generate and Blender on the same job, as in the section above):
