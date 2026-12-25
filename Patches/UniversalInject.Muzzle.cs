@@ -12,13 +12,49 @@ namespace HumankindAssetFramework
 {
     internal static partial class UniversalInject
     {
+        // WHAT ONE BoneRotation SLOT IS, read off the game's own code (PresentationPawn's init, decompiled 2026-12-25):
+        //   - one slot per RotationTransformInfo, FIRST, AxisIndex 1, Angle = that transform's local yaw: the HEADING
+        //     (the unit's turret or gun mount, turned by the game's aim);
+        //   - then one slot per WheelInfo, AxisIndex 0, Angle = the wheel's roll, growing with the distance driven;
+        //   - the rest: AxisIndex 0, SkeletonBoneIndex 65535, Angle 0.
+        // The bone index is `addon.Skeleton.GetBoneIndex(<the donor's bone name>)`, asked ONCE when the pawn is made.
+        // Asked of OUR skeleton it finds no such name and returns -1 (the 0xFFFFFFFF "no bone" that Turretize was
+        // written for). But the game also makes pawns on the DONOR's skeleton (ForceOurSkeleton exists for those):
+        // then the answer is a real DONOR index, which on our skeleton names an arbitrary bone. So a slot's AXIS says
+        // what it is, and its bone index says nothing — except where it is our turret bone.
+        //
+        // The half-track (2026-12-25) is the second kind: `BR0 bone=1 axis=1` is its gun's heading, `BR1-3 bone=36,
+        // 40, 35 axis=0` its wheels. The old rule zeroed every slot with a real index, heading included, so its
+        // turret could not be made to track. (The same donor indices were the T-62 hunt of 2026-07-26: a tread link
+        // pushed off the wheels, the idle micro-twitch, the phantom "bone ceiling" — rig size shifts which bone is
+        // the victim.)
+        internal enum AimSlot { Leave, Zero, Turret }
+        internal static bool AimSlotInvalid(long boneIdx) => boneIdx < 0 || boneIdx >= 100000;
+        // elevSlot: slot 3 of a model with a gun elevation — ApplyGunElevation's own write, on the turret bone.
+        // rotorSlot: a slot the rotor-trim dial writes (our index, our axis) — never the game's heading.
+        internal static AimSlot TurretSlotRule(long boneIdx, long axis, int turretIdx, int turretAxis, bool elevSlot, bool rotorSlot)
+        {
+            bool invalid = AimSlotInvalid(boneIdx);
+            if (!invalid && boneIdx == turretIdx)
+            {
+                // Already on our turret bone. Ours to keep: the gun elevation, and a heading that already turns
+                // about the dialled axis. A heading still on the game's axis gets the dial. A wheel's roll that
+                // lands here by the accident of two skeletons' numbering is zeroed ("rig size shifts which bone
+                // is the victim" — the turret was one of the bones it could be).
+                if (elevSlot || (turretAxis >= 0 && axis == turretAxis)) return AimSlot.Leave;
+                return axis == 1 ? (turretAxis >= 0 ? AimSlot.Turret : AimSlot.Leave) : AimSlot.Zero;
+            }
+            if (axis == 1 && (invalid || !rotorSlot)) return AimSlot.Turret;   // the heading, however its index arrived
+            return AimSlot.Zero;                                               // wheel roll and other donor junk
+        }
+
         // TURRETIZE: aim a vehicle turret at the target by hijacking the game's OWN aim layer. The engine streams a
-        // HEADING angle (AxisIndex 1 = up) into a BoneRotation slot whose SkeletonBoneIndex is the INVALID sentinel on
-        // our injected models (so it hits nothing). We repoint that slot at OUR turret bone — the engine's aim yaw then
-        // rotates the turret, no per-frame trig. Wheel-spin junk (axis 0) is still zeroed (our wheels are baked). The
-        // turret bone index is resolved once from the skeleton's BoneInfos (same substring match as the hand prop).
-        static bool turretLogged;
-        static void TurretizeAimLayer(object entry, ModelEntry e)
+        // HEADING angle (AxisIndex 1 = up) into a BoneRotation slot whose SkeletonBoneIndex is not a bone of ours
+        // (the INVALID sentinel, or a DONOR index — see TurretSlotRule). We repoint that slot at OUR turret bone —
+        // the engine's aim yaw then rotates the turret, no per-frame trig. Wheel-spin junk (axis 0) is zeroed (our
+        // wheels are baked). The turret bone index is resolved once from the skeleton's BoneInfos (same substring
+        // match as the hand prop).
+        internal static void TurretizeAimLayer(object entry, ModelEntry e)
         {
             if (e.turretBoneIdx == -2)   // resolve once
             {
@@ -32,6 +68,7 @@ namespace HumankindAssetFramework
                 Plugin.Diag($"[Turret] '{e.resourceName}' turret bone '{e.turretBone}' -> skeleton index {e.turretBoneIdx}");
             }
             if (e.turretBoneIdx < 0) { SanitizeAimLayer(entry); return; }   // no such bone — fall back to the safe path
+            int rotorOwned = e.rotorTrimIdx != null ? e.rotorTrimIdx.Length : 0;   // the rotor-trim dial's own slots (0..n-1), not the game's
             for (int i = 0; i < 4; i++)
             {
                 var br = GetMember(entry, BoneRotationNames[i]);
@@ -41,42 +78,30 @@ namespace HumankindAssetFramework
                 // which is a VALID index, so the slot fell through to the donor-junk branch below and had its
                 // angle zeroed. Exactly the bone-stomping this loop exists to prevent.
                 if (!TryMemberLong(br, "AxisIndex", out long axis) || !TryMemberLong(br, "SkeletonBoneIndex", out long boneIdx)) continue;
-                bool invalid = boneIdx < 0 || boneIdx >= 100000;           // the 0xFFFFFFFF sentinel (aim meant for us)
-                if (!invalid)
+                switch (TurretSlotRule(boneIdx, axis, e.turretBoneIdx, e.turretAxis, i == 3 && e.gunElevMax != 0f, i < rotorOwned))
                 {
-                    // DONOR-INDEXED JUNK (user diagnosis 2026-07-26: "the engine applies extra modifiers"): a
-                    // VALID index here was computed for the DONOR skeleton (wheel-spin/aim channels on donor
-                    // wheel bones 0..33) — on OUR replaced skeleton that index lands on an arbitrary bone
-                    // (a tread link! a shuttle!) and the streamed angle continuously rotates it: the band
-                    // pushed off the wheels, the idle micro-twitch, and the phantom "bone ceiling" (rig size
-                    // shifts which bone is the victim). Unless it happens to BE our turret, zero it.
-                    if (boneIdx != e.turretBoneIdx)
-                    {
-                        if (!TryMemberFloat(br, "Angle", out float aj)) continue;
-                        if (aj != 0f) { SetMember(br, "Angle", 0f); SetMember(entry, BoneRotationNames[i], br); }
-                    }
-                    continue;
+                    case AimSlot.Leave: continue;
+                    case AimSlot.Zero:
+                        if (!TryMemberFloat(br, "Angle", out float a)) continue;
+                        if (a != 0f) { SetMember(br, "Angle", 0f); SetMember(entry, BoneRotationNames[i], br); }
+                        continue;
                 }
-                if (axis == 1)                                             // HEADING channel -> aim our turret
+                // AimSlot.Turret: the HEADING channel -> aim our turret
+                SetMember(br, "SkeletonBoneIndex", (uint)e.turretBoneIdx);
+                if (e.turretAxis >= 0)                                  // override the rotation axis (yaw for a turret, pitch for an artillery barrel)
                 {
-                    SetMember(br, "SkeletonBoneIndex", (uint)e.turretBoneIdx);
-                    if (e.turretAxis >= 0)                                  // override the rotation axis (yaw for a turret, pitch for an artillery barrel)
-                    {
-                        object curAx = GetMember(br, "AxisIndex"); Type axT = curAx?.GetType();
-                        object newAx = (axT != null && axT.IsEnum) ? Enum.ToObject(axT, e.turretAxis)
-                                     : (axT != null) ? Convert.ChangeType((long)e.turretAxis, axT)
-                                     : (object)(uint)e.turretAxis;
-                        SetMember(br, "AxisIndex", newAx);
-                    }
-                    SetMember(entry, BoneRotationNames[i], br);
-                    if (!turretLogged) { turretLogged = true; float ang = MemberFloat(br, "Angle", 0f);
-                        Plugin.Diag($"[Turret] '{e.resourceName}' slot {i} heading angle {ang:0.#}° -> bone {e.turretBoneIdx}, axis {(e.turretAxis >= 0 ? e.turretAxis.ToString() : "keep")}"); }
+                    object curAx = GetMember(br, "AxisIndex"); Type axT = curAx?.GetType();
+                    object newAx = (axT != null && axT.IsEnum) ? Enum.ToObject(axT, e.turretAxis)
+                                 : (axT != null) ? Convert.ChangeType((long)e.turretAxis, axT)
+                                 : (object)(uint)e.turretAxis;
+                    SetMember(br, "AxisIndex", newAx);
                 }
-                else                                                       // wheel-spin (axis 0) etc. -> zero
-                {
-                    if (!TryMemberFloat(br, "Angle", out float a)) continue;
-                    if (a != 0f) { SetMember(br, "Angle", 0f); SetMember(entry, BoneRotationNames[i], br); }
-                }
+                SetMember(entry, BoneRotationNames[i], br);
+                // Once per MODEL (it was once per process, so only the first turreted unit on the map ever said
+                // where its heading went), and it names how the slot arrived: that is the fact that decides
+                // whether a turret that does not turn is this code or the axis dial.
+                if (Plugin.Once("turret-slot-" + e.resourceName))
+                    Plugin.Diag($"[Turret] '{e.resourceName}' slot {i} heading angle {MemberFloat(br, "Angle", 0f):0.#}° ({(AimSlotInvalid(boneIdx) ? "no bone" : "donor bone " + boneIdx)}) -> bone {e.turretBoneIdx}, axis {(e.turretAxis >= 0 ? e.turretAxis.ToString() : "keep")}");
             }
         }
 
@@ -308,20 +333,32 @@ namespace HumankindAssetFramework
             }
         }
 
+        // Which slot ClearAimLayer does NOT clear: slot 3, on a model with a gun elevation, while the elevation's own
+        // bone is in it (or the slot cannot be read: leave it alone). See the note at the call.
+        internal static bool AimClearKeeps(int slot, bool elevConfigured, bool boneReadable, long boneIdx, int elevBoneIdx)
+            => slot == 3 && elevConfigured && (!boneReadable || boneIdx == elevBoneIdx);
+
         static float lastAimLog;
         // Zero the donor's streamed aim angles. It clears ALL FOUR BoneRotation slots — which is right for the junk
         // it exists to kill (runaway angles at the invalid bone sentinel) and WRONG for a slot we deliberately wrote
         // ourselves. ApplyGunElevation owns slot 3, and it runs EARLIER in the same frame, so clearing slot 3
         // unconditionally zeroed the gun elevation before it could ever render: measured 2026-08-22 as a live
-        // 12.8deg write on the correct bone with no visible movement at all. Skip the slot the elevation owns.
+        // 12.8deg write on the correct bone with no visible movement at all. Skip the slot the elevation owns
+        // (AimClearKeeps: while the elevation's bone is in it).
         static void ClearAimLayer(object entry, ModelEntry e = null)
         {
             int keepSlot = e != null && e.gunElevMax != 0f ? 3 : -1;
             for (int i = 0; i < 4; i++)
             {
-                if (i == keepSlot) continue;
                 var br = GetMember(entry, BoneRotationNames[i]);
                 if (br == null) continue;
+                // Slot 3 is the elevation's only while the elevation's BONE is in it. The elevation writes during a
+                // bombard and at no other time, and the rest of the time the slot holds whatever the game put there:
+                // on the half-track (2026-12-25) a donor wheel's roll on `bone=35`, a link of the right track, which
+                // "skip slot 3" would have kept spinning the moment that model was given a gun elevation.
+                // Unreadable = leave the slot alone, as before.
+                bool kbRead = TryMemberLong(br, "SkeletonBoneIndex", out long kb);
+                if (AimClearKeeps(i, keepSlot == 3, kbRead, kb, e != null ? e.gunElevBoneIdx : -1)) continue;
                 // DIAGNOSTIC (bombard face-plant, 2026-07-19): log what the game streamed into the aim layer BEFORE
                 // we flatten it — angle + which of OUR bones the donor-meant index lands on. Throttled to 1/s.
                 try

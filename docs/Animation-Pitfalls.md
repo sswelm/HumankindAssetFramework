@@ -275,9 +275,24 @@ re-derive the sign rather than hand-fixing a dozen entries.
 ## Turretize — aim a turret (or artillery barrel) at the target
 
 The game already computes the aim and streams it as a HEADING angle into a `PawnEntry.BoneRotation0-3` slot
-(`{SkeletonBoneIndex, AxisIndex, Angle}`) — but on an injected model that slot's `SkeletonBoneIndex` is the invalid
-`0xFFFFFFFF` sentinel, so it drives nothing. **Turretize retargets that slot to your turret bone**, so the engine's
+(`{SkeletonBoneIndex, AxisIndex, Angle}`) — but on an injected model that slot's `SkeletonBoneIndex` is not a bone of
+ours, so it drives nothing, or the wrong thing. **Turretize retargets that slot to your turret bone**, so the engine's
 own aim math rotates it — no per-frame trig.
+
+- **How the slot arrives (2026-12-25, read off the game's pawn init).** The game fills the four slots once, when it
+  makes the pawn: first a slot per rotation transform of the unit (`AxisIndex 1`, the heading), then a slot per wheel
+  (`AxisIndex 0`, the roll, growing with the distance driven), and it asks the pawn's skeleton for each bone **by the
+  donor's bone name**. Asked of our skeleton there is no such name: `4294967295`, no bone. But some pawns are made on
+  the donor's skeleton and moved to ours each frame (the `[PawnLive]` line shows `skel=` as the game left it), and
+  theirs is a real **donor** index, which on our rig names an arbitrary bone. The half-track's read
+  `BR0 bone=1 axis=1 | BR1 bone=36 axis=0 | BR2 bone=40 axis=0 | BR3 bone=35 axis=0`: its gun heading on our
+  `Wheel_00`, its wheels on three links of the right track (seen in game as links missing from that track). So the
+  **axis** says what a slot is, and Turretize goes by it: an axis-1 slot is moved to the turret bone however its index
+  arrived, everything else is zeroed. Until this date a heading on a donor index was zeroed with the rest, and such a
+  unit's turret could not be made to track. Not yet seen turning in game on the half-track; the rule is pinned by
+  `TurretAimLayerTests`, on the logged slots.
+- **Clear aim layer must be OFF for a turret.** It is checked first and zeroes all four slots, the heading included.
+  A model with a Turret bone does not need it: Turretize zeroes the donor's wheel slots itself.
 
 - **Setup (runtime, no re-bake):** Animation Lab → **Turret bone** = a bone-name substring (e.g. `Turret`; the
   plugin substring-matches it against the renamed `b###_<orig>` bones) → **Turret aim axis** → **Save (no bake)** +
