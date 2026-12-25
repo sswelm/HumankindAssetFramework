@@ -1077,6 +1077,20 @@ public static class VehicleLabRules
             + " is out of date and " + reason + ". Copy the package's Tools~/vehicle_rig.py over it, or pick the C# Generate backend.";
     }
 
+    /// <summary>"Links per track" as the window, a recipe and the Generate arguments hold it: 0 (the measured link), else 4
+    /// to 126 - a loop needs at least four links (the script makes four of a smaller count), and 126 bones are the whole
+    /// rig's wall, so no track can hold more (the script still merges what the other bones leave no room for).</summary>
+    public static int TreadLinkCount(int count) => count <= 0 ? 0 : Math.Max(4, Math.Min(126, count));
+
+    /// <summary>The Blender backend with "Links per track" set needs a vehicle_rig.py that knows the tagged argument
+    /// treadlinks= (2026-12-25). An older project copy ignores it: the track is cut by the measured link, or - a band
+    /// without one - stays on the carriers, and the Lab shows a count that did nothing. Null when the script is fine or
+    /// cannot be read.</summary>
+    public static string TreadLinksScriptRefusal(string scriptPath, string scriptText)
+        => scriptText != null && !scriptText.Contains("treadlinks=")
+            ? "'Links per track' is set, but the Blender script at " + scriptPath + " is older than that setting: the track would be cut by its measured link, or not at all. Copy the package's Tools~/vehicle_rig.py over it, or pick the C# Generate backend."
+            : null;
+
     /// <summary>The Blender backend with "Tracks keep pace with the wheels" needs a vehicle_rig.py that knows the tagged
     /// argument treadpace=wheels (2026-12-07). An older project copy ignores it: the track runs at the speed dial's pace
     /// while the Lab shows the dial greyed out. Null when the script is fine or cannot be read.</summary>

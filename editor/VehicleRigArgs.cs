@@ -5,7 +5,7 @@
 // vehicle_rig.py on exactly the arguments a Generate runs it on. The Lab's gate rows hold the two fillings to the same
 // line on every saved recipe (VehicleLabWindow.GenerateHeadless), the unit tests hold the template to the script's
 // argv table (argv[1..75] positional, then the tagged merge2= bright= flagfold= defaultreduce= shroudreduce= gunreduce=
-// windowreduce= railingreduce= chainreduce= deckreduce= secondariesreduce= caterpillarreduce= twosided= secwheels= banners= treadmode= wheelcentre= wheelgroup= saildouble= rudderdouble= parttx= arguments, each quoted as one token).
+// windowreduce= railingreduce= chainreduce= deckreduce= secondariesreduce= caterpillarreduce= twosided= secwheels= banners= treadmode= treadlinks= treadpace= wheelcentre= wheelgroup= saildouble= rudderdouble= parttx= arguments, each quoted as one token).
 // twosided= names its OWN file (VehicleRigArgs.twoSidedFile): the Two-sided role's parts and those of every group whose box is checked.
 using System;
 using System.Collections.Generic;
@@ -30,6 +30,12 @@ public sealed class VehicleRigArgs
     /// tagged argument <c>treadpace=wheels</c>, only beside <c>treadmode=links</c>; absent (every recipe before
     /// 2026-12-07) the dial sets the pace.</summary>
     public bool treadFollowWheels;
+    /// <summary>Rigid links only: each track is cut into this many links, whatever the band measures (0 = the measured
+    /// link, every recipe before 2026-12-25). For a band whose links are only painted on - nothing to measure, so Rigid
+    /// links left it on the carriers -, a model that is not in metres (the pitch search reads 0.04 to 0.5 units), or a
+    /// measured count that is off by one. Reaches the script as the tagged argument <c>treadlinks=n</c>, only beside
+    /// <c>treadmode=links</c>; 0, or 4 to 126 (<see cref="VehicleLabRules.TreadLinkCount"/>), and the bone wall still caps it.</summary>
+    public int treadLinkCount;
     /// <summary>Where a wheel bone sits across its axle: 0 = the anchor part's box centre (every recipe before 2026-11-23),
     /// 1 = the cluster's surface centroid - a screw or propeller with an odd number of blades, whose box is not centred on
     /// its shaft. Reaches the script as the tagged argument <c>wheelcentre=area</c>; absent at 0 and on the source-skeleton
@@ -174,6 +180,7 @@ public static class VehicleRigArgLine
         if (a.secWheelsMarked) Q("secwheels=" + Names(a, "secwheels"));   // only when a part is marked Secondary wheel (2026-12-06): every other recipe keeps its line
         if (a.bannersMarked) Q("banners=" + Names(a, "banners"));   // only when a part is marked Banner (2026-12-15): every other recipe keeps its line
         if (a.treadMode == 1 && !a.tracksStatic && a.spinEnabled) Q("treadmode=links");   // absent = the conveyor, as every recipe before 2026-11-10
+        if (a.treadMode == 1 && a.treadLinkCount > 0 && !a.tracksStatic && a.spinEnabled) Q("treadlinks=" + VehicleLabRules.TreadLinkCount(a.treadLinkCount).ToString(Inv));   // absent = the measured link, as every recipe before 2026-12-25; rigid links only
         if (a.treadMode == 1 && a.treadFollowWheels && !a.tracksStatic && a.spinEnabled) Q("treadpace=wheels");   // absent = the speed dial, as every recipe before 2026-12-07; rigid links only
         if (a.wheelCentre == 1 && !a.fast) Q("wheelcentre=area");   // absent = the box centre, as every recipe before 2026-11-23; never on the fast path, which places no wheel bone
         if (a.wheelGroup == 1 && !a.fast) Q("wheelgroup=part");   // absent = grouped by distance, as every recipe before 2026-12-14; never on the fast path, which groups no wheel part
@@ -306,6 +313,7 @@ public static class VehicleRigArgLine
         float tcl = Flt(o, "treadCellsPerLink", 4f); a.treadCellsPerLink = tcl > 0f ? tcl : 4f;
         a.treadMode = Int(o, "treadMode", 0) == 1 ? 1 : 0;
         a.treadFollowWheels = Bool(o, "treadFollowWheels", false);
+        a.treadLinkCount = VehicleLabRules.TreadLinkCount(Int(o, "treadLinkCount", 0));
         a.wheelCentre = Int(o, "wheelCentre", 0) == 1 ? 1 : 0;
         a.wheelGroup = Int(o, "wheelGroup", 0) == 1 ? 1 : 0;
         a.sailSingleSided = Bool(o, "sailSingleSided", false); a.rudderSingleSided = Bool(o, "rudderSingleSided", false);

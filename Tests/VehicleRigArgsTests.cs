@@ -165,6 +165,72 @@ public class VehicleRigArgsTests
         a.tracksStatic = false; a.spinEnabled = false; Assert.False(Tag(a));
     }
 
+    /// <summary>Links per track (2026-12-25, a half-track whose tracks are smooth bands with painted links: nothing to measure, so
+    /// Rigid links left the band on the carriers): a count beside treadmode=links and nowhere else - the conveyor's cells come
+    /// from the measured pitch, and tracks that do not run have no links at all. 0 is the measured link: no argument, so every
+    /// recipe from before the setting builds the line it built.</summary>
+    [Fact]
+    public void The_link_count_is_a_tag_only_beside_rigid_links_that_run()
+    {
+        string Tag(VehicleRigArgs x) => VehicleRigArgLine.RigArgv(x).Select(v => v.value).SingleOrDefault(v => v.StartsWith("treadlinks=", StringComparison.Ordinal));
+        var a = Sample(); a.tracksStatic = false; a.spinEnabled = true; a.treadMode = 1; a.treadFollowWheels = true;
+        Assert.Equal(0, a.treadLinkCount); Assert.Null(Tag(a));          // a recipe that does not name it keeps the measured link
+        var without = VehicleRigArgLine.RigArgv(a).Select(v => v.value).ToList();
+        a.treadLinkCount = 49; Assert.Equal("treadlinks=49", Tag(a));
+        // the tag is the only difference; it follows treadmode=links, before the pace
+        var with = VehicleRigArgLine.RigArgv(a).Select(v => v.value).ToList();
+        Assert.Equal(with.IndexOf("treadmode=links") + 1, with.IndexOf("treadlinks=49"));
+        Assert.Equal(with.IndexOf("treadlinks=49") + 1, with.IndexOf("treadpace=wheels"));
+        Assert.Equal(without, with.Where(v => v != "treadlinks=49").ToList());
+        // 4 to 126, as the Lab holds it: a loop needs four links, and 126 bones are the whole rig's wall
+        a.treadLinkCount = 5000; Assert.Equal("treadlinks=126", Tag(a));
+        a.treadLinkCount = 2; Assert.Equal("treadlinks=4", Tag(a));
+        a.treadLinkCount = -3; Assert.Null(Tag(a));
+        a.treadLinkCount = 49;
+        a.treadMode = 0; Assert.Null(Tag(a));                             // the conveyor
+        a.treadMode = 1; a.tracksStatic = true; Assert.Null(Tag(a));      // static tracks
+        a.tracksStatic = false; a.spinEnabled = false; Assert.Null(Tag(a));
+        // and the C# backend reads back what the line says
+        a.spinEnabled = true;
+        Assert.Equal(49, BlenderVehicleRig.TreadLinkCountOf(VehicleRigArgLine.RigArgv(a).Select(v => v.value)));
+    }
+
+    [Theory]
+    [InlineData("", 0)]
+    [InlineData(",\"treadLinkCount\":49", 49)]
+    [InlineData(",\"treadLinkCount\":0", 0)]
+    [InlineData(",\"treadLinkCount\":-5", 0)]
+    [InlineData(",\"treadLinkCount\":4000", 126)]
+    [InlineData(",\"treadLinkCount\":3", 4)]
+    [InlineData(",\"treadLinkCount\":null", 0)]
+    public void A_recipe_names_the_link_count_or_keeps_the_measured_link(string field, int expected)
+    {
+        var r = VehicleRigArgLine.RigArgsFromRecipe("{\"srcFile\":\"D:/m/a.glb\",\"outGlb\":\"D:/m/a_Spin.glb\",\"frames\":15,\"axisChoice\":0,\"minVerts\":1,\"degrees\":60.0,\"treadMode\":1" + field + ",\"parts\":[{\"name\":\"P\",\"verts\":8,\"role\":1}]}");
+        Assert.Equal(expected, r.args.treadLinkCount);
+    }
+
+    /// <summary>The window holds the count in its fields, its recipe and the arguments of a Generate, and offers it only under
+    /// Rigid links.</summary>
+    [Fact]
+    public void The_Lab_window_carries_the_link_count_through_its_recipe_and_its_arguments()
+    {
+        var dir = new System.IO.DirectoryInfo(System.AppContext.BaseDirectory);
+        while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "editor", "VehicleLabWindow.cs"))) dir = dir.Parent;
+        Assert.NotNull(dir);
+        string window = System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", "VehicleLabWindow.cs"));
+        Assert.Contains("[SerializeField] int treadLinkCount = 0;", window);
+        Assert.Contains("public int treadLinkCount = 0;", window);                                             // the recipe's field
+        Assert.Contains("treadFollowWheels = true; treadLinkCount = 0; wheelCentre = 0;", window);            // a new model starts measured
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(window, "treadLinkCount = VehicleLabRules\\.TreadLinkCount\\(treadLinkCount\\), wheelCentre = wheelCentre").Count);   // saved, and sent
+        Assert.Contains("treadLinkCount = VehicleLabRules.TreadLinkCount(r.treadLinkCount);", window);         // loaded
+        Assert.Contains("new GUIContent(\"Links per track (0 = measured)\"", window);
+        Assert.Contains("treadLinks ? VehicleLabRules.TreadLinksScriptRefusal(script, source) : null", window);
+        Assert.Contains("&& !treadPace && !treadLinks &&", window);
+        // the two lines of a Generate that concern the count reach the status under the button, not only the Console
+        Assert.Contains("l.Contains(\"RIGID LINKS count:\") || l.Contains(\"no measurable link pitch, so Rigid links did not rebuild it\")", window);
+        Assert.Contains("VehicleLabRules.TreadLinkCount(EditorGUILayout.DelayedIntField(new GUIContent(\"Links per track (0 = measured)\"", window);
+    }
+
     [Theory]
     [InlineData("", false)]
     [InlineData(",\"treadFollowWheels\":false", false)]

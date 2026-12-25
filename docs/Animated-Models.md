@@ -258,6 +258,30 @@ a longer clip, a polygon round each wheel (one flat facet per link), and the han
 sat. A new model starts on Rigid links with the wheels' pace. Saved recipes retain their tread type, with Conveyor
 as the default for recipes without a tread type.
 
+**Links per track** (2026-12-25; the Lab's field under *Tread type*, recipe `treadLinkCount`, argument
+`treadlinks=<n>`, Rigid links only). At 0 the loop is cut by the link the Lab measures on the ground run, as above.
+Any other number cuts each track into that many links, whatever it measures. Three cases call for it:
+
+- **A smooth band with the links only painted on.** There is nothing to measure. Without a count, Rigid links leave
+  such a band on the carrier bones, where it sags under the road wheels in the middle of the loop; the Generate log
+  says `no measurable link pitch`, names this setting and says how many links the bone wall leaves a track.
+- **A model that is not in metres.** The measurement reads link lengths of 0.04 to 0.5 units. A count has no unit.
+- **A measured count that is off, or links you want shorter.** More links wrap the wheels more smoothly and cost a
+  bone each; a link about half as long as the smallest wrap wheel's radius is a good start.
+
+A counted track is built by three rules of its own. Its centre line is the middle of the band's thickness (the point
+half way between the lowest and the highest vertex near each path sample, a few stray vertices clipped first), where a
+measured track uses the vertices' mean: on a band with few vertices the mean follows whichever layer a sample happens
+to hold. Its template link comes from the middle of the ground run: the ground run is the longest stretch of
+neighbouring links in the lowest tenth of the loop's height, read off the path alone, and the template is the link
+nearest its middle that the band covers along its whole length (so not a link beside a gap in the band). And the
+template is levelled by its own vertices. *Tread detail* splits each link into cells, and the Caterpillar reduce dial
+cuts the template link. If the template cannot supply geometry for every cell, Generate reports the error and
+suggests lowering *Tread detail*. The requested count is 4 to 126. Under the Generate button, `RIGID LINKS count:`
+reports the request and measured pitch, and shows any reduction required by the bone limit.
+A half-track whose two smooth bands per side were fused to one part in the Model Fuser runs on 49
+links per side at 119 bones, at its own scale of 138 units, its top and bottom runs straight.
+
 C# Generate supports both tread types. The status shows the backend and any fallback reason for the shapes listed
 in [Capabilities.md](Capabilities.md). The parity drill checks rigid motion, loop closure and the 126-bone limit, including
 auxiliary animated roles and carrier fallback. Allocation counts every existing role bone; fewer than four available
