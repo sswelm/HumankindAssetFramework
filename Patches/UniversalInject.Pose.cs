@@ -794,8 +794,9 @@ namespace HumankindAssetFramework
         // Range band the elevation ramps across, in TILES: a 1-tile shot commands none of it, an 8-tile shot all of it.
         const float ElevMinTiles = 1f, ElevMaxTiles = 8f;
 
-        static void ApplyGunElevation(ModelEntry e, object entry)
+        internal static void ApplyGunElevation(ModelEntry e, object entry)
         {
+            elevWroteSlot3 = false;   // per pawn: the aim-layer functions that run after this keep slot 3 only when THIS call wrote it
             if (e.gunElevMax == 0f) return;
             // WHY THE ELEVATION DID NOTHING, per exit (2026-08-22). The bone resolve sits BELOW the aim gate, so an
             // absent "[Elev] bone not found" warning does NOT mean the bone resolved — it usually means we returned
@@ -842,7 +843,15 @@ namespace HumankindAssetFramework
             // not move, the write is reaching the entry and losing to the clip's own channel for that bone.
             if (UnityEngine.Mathf.Abs(angle) >= 0.5f * UnityEngine.Mathf.Abs(e.gunElevMax))
                 Plugin.DiagOnce("elev-peak-" + e.resourceName, $"[Elev] '{e.resourceName}': reached {angle:F1}deg (>= half of gunElevMax {e.gunElevMax:F0}) — envelope={f:F2}, dist={tiles:F1} tiles");
+            WriteGunElevation(entry, e, angle);
+        }
+
+        // The write and its flag are one step: the aim-layer functions that run next keep slot 3 only while the flag
+        // is up, so a write without it is an elevation that is zeroed before it renders (the 2026-08-22 fault again).
+        internal static void WriteGunElevation(object entry, ModelEntry e, float angle)
+        {
             SetBoneRotation(entry, 3, (uint)e.gunElevBoneIdx, (uint)e.gunElevAxis, angle);
+            elevWroteSlot3 = true;
         }
 
         static void ApplyRotorTrim(object entry, ModelEntry e)
@@ -1027,7 +1036,7 @@ namespace HumankindAssetFramework
             // soldier's ripped-off head). SanitizeAimLayer wraps such angles into 0..360 — same orientation, sane
             // magnitude — instead of zeroing (which would kill facing).
             long tAim = FrameCost.Begin();
-            if (((e.fireOnAttack || e.deployOnStop) && !e.animStateDriven) || e.clearAimLayer) ClearAimLayer(entry, e);   // legacy artillery rule, OR the explicit per-model knob (a STATE-DRIVEN howitzer still needs the donor's aim/wheel junk cleared; characters keep the layer for facing)
+            if (((e.fireOnAttack || e.deployOnStop) && !e.animStateDriven) || e.clearAimLayer) ClearAimLayer(entry);   // legacy artillery rule, OR the explicit per-model knob (a STATE-DRIVEN howitzer still needs the donor's aim/wheel junk cleared; characters keep the layer for facing)
             else if (!string.IsNullOrEmpty(e.turretBone)) TurretizeAimLayer(entry, e);   // retarget the game's aim/heading angle onto OUR turret bone (a vehicle turret tracks the target)
             else SanitizeAimLayer(entry);
             FrameCost.End(FrameCost.PoseAim, tAim);

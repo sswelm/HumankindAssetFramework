@@ -166,7 +166,7 @@ means all three guards passed. They never trip a valid bake — a converged fold
 | Whole gun pitches/dives when firing (close zoom) | Law 5: the arc kick IS a pitch; it reads as a dive only nose-to-the-glass | judge at map zoom; tune via recoil range/Return slow |
 | Attack plays stale/old animation after a recipe edit (historical) | Blender exits 0 even when the conversion script CRASHES — the baker reused the old converted GLB and recorded the bad args as success | fixed: success = the script's own final marker; reversed recoil ranges rejected with a clear error. Since 2026-09-30 the same hole is closed for **every** headless run: `BakerRules.BlenderScript` passes `--python-exit-code 1`, so a crashed script fails the process (the rig bake once shipped last run's role clips beside a fresh primary this way), and `rig_anim` clears the previous run's role clips before it starts |
 | Aim-layer suspicion during fire | the donor streams runaway angles (5000°+) — but at the INVALID bone index sentinel (0xFFFFFFFF): applied to nothing | exonerated; a throttled `[Aim]` log in ClearAimLayer shows what streams |
-| A `BoneRotation` feature does nothing, and its own log says it applied | **`ClearAimLayer` zeroes ALL FOUR slots**, and it runs LATER in the same frame than the feature writing one. Gun elevation owns slot 3 and was erased every frame — measured as a live 12.8° write on the right bone with no movement at all | `ClearAimLayer` skips the slot the elevation owns; any future slot-writing feature must be excluded the same way. **`clearAimLayer` is ticked on most artillery**, so this bites exactly the models that want a gun |
+| A `BoneRotation` feature does nothing, and its own log says it applied | **`ClearAimLayer` zeroes ALL FOUR slots**, and it runs LATER in the same frame than the feature writing one. Gun elevation owns slot 3 and was erased every frame — measured as a live 12.8° write on the right bone with no movement at all | `ClearAimLayer` skips the slot the elevation owns, on the frames the elevation wrote it (`elevWroteSlot3`; until 2026-12-25 it skipped slot 3 of any model with an elevation on every frame, which also kept whatever the game had put there); any future slot-writing feature must be excluded the same way. **`clearAimLayer` is ticked on most artillery**, so this bites exactly the models that want a gun |
 | Model collapses flat onto the root, limbs flung (mech) | rig has NO skin weights — parts rigidly bone-parented; the join drops the binding, all verts fall to bone #0 (Unity warns) | fixed: conversion path converts bone-parenting to full-weight vertex groups (`rig_anim.py`) |
 | Skeleton ~100× off the mesh, rigid parts become a "wing" | wrapper empty with non-identity scale (mech: 0.010) survives export; Amplitude reads bind poses without it | fixed: conversion path flattens wrapper empties before `transform_apply` |
 | Huge stretch spikes in-game, Blender preview fine (detailed rig) | over the **128-bone-INDEX** GPU wall — NOT 256 (mech: 222 bones; verts on bone **index >127** collapse — see *The 128-bone-index GPU wall* below) | keep bone indices ≤127: zero-weight leaf bones removed, and the deploy path pair-merges instanced link chains to ≤126 |
@@ -279,20 +279,29 @@ The game already computes the aim and streams it as a HEADING angle into a `Pawn
 ours, so it drives nothing, or the wrong thing. **Turretize retargets that slot to your turret bone**, so the engine's
 own aim math rotates it — no per-frame trig.
 
-- **How the slot arrives (2026-12-25, read off the game's pawn init).** The game fills the four slots once, when it
-  makes the pawn: first a slot per rotation transform of the unit (`AxisIndex 1`, the heading), then a slot per wheel
-  (`AxisIndex 0`, the roll, growing with the distance driven), and it asks the pawn's skeleton for each bone **by the
-  donor's bone name**. Asked of our skeleton there is no such name: `4294967295`, no bone. But some pawns are made on
-  the donor's skeleton and moved to ours each frame (the `[PawnLive]` line shows `skel=` as the game left it), and
-  theirs is a real **donor** index, which on our rig names an arbitrary bone. The half-track's read
-  `BR0 bone=1 axis=1 | BR1 bone=36 axis=0 | BR2 bone=40 axis=0 | BR3 bone=35 axis=0`: its gun heading on our
-  `Wheel_00`, its wheels on three links of the right track (seen in game as links missing from that track). So the
-  **axis** says what a slot is, and Turretize goes by it: an axis-1 slot is moved to the turret bone however its index
-  arrived, everything else is zeroed. Until this date a heading on a donor index was zeroed with the rest, and such a
-  unit's turret could not be made to track. Not yet seen turning in game on the half-track; the rule is pinned by
-  `TurretAimLayerTests`, on the logged slots.
-- **Clear aim layer must be OFF for a turret.** It is checked first and zeroes all four slots, the heading included.
-  A model with a Turret bone does not need it: Turretize zeroes the donor's wheel slots itself.
+- **How the slot arrives (2026-12-25, read off the game's `PresentationSubPawn.InitAmpliAnimation`).** The game
+  fills the four slots once, when it makes the pawn: first a slot per rotation transform of the unit (`AxisIndex 1`,
+  the heading: that transform's local yaw, 0 to 360, relative to the body), then a slot per wheel (`AxisIndex 0`, the
+  roll, growing with the distance driven), and it asks the pawn's skeleton for each bone **by the donor's bone
+  name**. Asked of our skeleton there is no such name: `4294967295`, no bone. But some pawns are made on the donor's
+  skeleton and moved to ours each frame (the `[PawnLive]` line shows `skel=` as the game left it), and theirs is a
+  real **donor** index, which on our rig names an arbitrary bone. The half-track's read
+  `BR0 bone=1 axis=1 | BR1 bone=36 axis=0 | BR2 bone=40 axis=0 | BR3 bone=35 axis=0`. On its baked skeleton
+  (`AntiTankHalftrack_Skeleton`: 0 `VehicleRig`, 1 `b000_Root`, 2 to 49 the right track's links, 98 `b097_Turret`)
+  that is the gun heading on the Root bone and the wheels on links L34, L38 and L33 of the right track (seen in game
+  as links missing from that track). Read the numbers against the **baked skeleton's** bone list, not the GLB's joint
+  order: they differ. So the **axis** says what a slot is, and Turretize goes by it alone: the first axis-1 slot is
+  moved to the turret bone however its index arrived, and every other slot is zeroed, a second heading included
+  (the engine applies every slot that names a bone, so two on one bone would add). The one slot it leaves is slot 3
+  on a frame the gun elevation wrote it. Until this date a heading on a donor index was zeroed with the rest, and
+  such a unit's turret could not be made to track. Not yet seen turning in game on the half-track; the rule is
+  pinned by `TurretAimLayerTests`, on the logged slots.
+- **The clear must be OFF for a turret.** It is checked first and zeroes the slots, the heading included: that is
+  *Clear aim layer*, and also *Fire on attack* or *Deploy when stopped* on a model that is not state-driven. A model
+  with a Turret bone does not need it: Turretize zeroes the donor's wheel slots itself.
+- **A Turret bone name that matches no bone** writes a `[Turret] ... no bone of the model's skeleton has '<name>' in
+  its name` warning to the log (not verbose-only), the turret does not track, and all four slots are zeroed. Until
+  2026-12-25 it fell back to the no-turret path, which leaves every real bone index alone.
 
 - **Setup (runtime, no re-bake):** Animation Lab → **Turret bone** = a bone-name substring (e.g. `Turret`; the
   plugin substring-matches it against the renamed `b###_<orig>` bones) → **Turret aim axis** → **Save (no bake)** +

@@ -1199,7 +1199,8 @@ one clip per role folder, and the game loads the resulting ClipCollections by GU
   implicitly); characters must leave it OFF — the layer carries their facing. A model with a **Turret bone** leaves
   it OFF too: the clear runs first and takes the game's heading with it, and the turret retarget stops the donor's
   wheel angles itself. A tracked or wheeled model with neither set can show parts turning that should not (the
-  half-track, 2026-12-25: links missing from one track) — the donor's wheel angles landing on its bones.
+  half-track, 2026-12-25: links missing from one track) — the donor's wheel angles, and its gun heading, landing on
+  whatever bones of the model their numbers name.
 - **Clip name** *(Pick)* — which clip to bake when the model has several (a Sketchfab model often ships `hover`,
   `exploded_view`, …). **Pick** lists the clips read from the model (glb/gltf). Empty = the model's first/assigned clip.
   With State-driven ON this field is the **Idle clip**.

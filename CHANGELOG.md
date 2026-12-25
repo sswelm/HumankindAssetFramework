@@ -13,21 +13,28 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 - **A turret on a pawn the game made on the donor's skeleton (2026-12-25, the half-track: "let now make the turret
   function").** Its right track was missing links in game and whole in the preview. The `[PawnLive]` line named the
   cause: `BR1 bone=36 axis=0 ang=6882 | BR2 bone=40 | BR3 bone=35`, the donor's wheel angles on bone numbers that are
-  three link bones of that track on this rig. *Clear aim layer* stopped it (seen in game), at the price of a turret
-  that can never track. Naming a Turret bone instead would not have helped: the game's pawn init (decompiled) asks the
-  pawn's skeleton for each slot's bone by the DONOR's bone name, once; on our skeleton that finds nothing
-  (`4294967295`, the shape the turret retarget was written for, and what InfantryTanks shows), but this pawn was made
-  on the donor's skeleton and carries donor indices, heading included (`BR0 bone=1 axis=1`), and the retarget zeroed
-  every slot with a real index. The rule is now read off the axis, which is what the game's own code makes of a slot
-  (1 = a rotation transform's heading, 0 = a wheel): `TurretSlotRule`, one function. An axis-1 slot goes to the turret
-  bone however its index arrived; everything else is zeroed, including a donor wheel whose number happens to equal
-  the turret's (the old rule left that one alone). Two neighbours of the same fault: *Clear aim layer* kept slot 3
-  untouched on any model with a gun elevation, whatever was in it, so a donor wheel in slot 3 (the half-track has one,
-  on link 14) would have survived the clear the day the model got an elevation; it is now kept only while the
-  elevation's own bone is in it (`AimClearKeeps`). And the `[Turret] ... heading angle` line was once per process, so
-  only the first turreted unit on the map ever reported; it is once per model and says `no bone` or `donor bone N`.
-  28 tests on the logged slots (`TurretAimLayerTests`). **Not run in game.** Left as it was: a model with neither a
-  Turret bone nor Clear aim layer still receives the donor's wheel angles on whatever bones those numbers name.
+  links L34, L38 and L33 of that track on this rig's baked skeleton. *Clear aim layer* stopped it (seen in game), at
+  the price of a turret that can never track. Naming a Turret bone instead would not have helped: the game
+  (`PresentationSubPawn.InitAmpliAnimation`, decompiled) asks the pawn's skeleton for each slot's bone by the DONOR's
+  bone name, once; on our skeleton that finds nothing (`4294967295`, the shape the turret retarget was written for,
+  and what InfantryTanks shows), but this pawn was made on the donor's skeleton and carries donor indices, heading
+  included (`BR0 bone=1 axis=1`, our Root bone), and the retarget zeroed every slot with a real index. The rule is now
+  read off the axis alone, which is what the game's own code makes of a slot (1 = a rotation transform's heading, 0 =
+  a wheel): `TurretSlotRule`, one function. The first axis-1 slot goes to the turret bone however its index arrived;
+  every other slot is zeroed, a second heading and a donor wheel whose number equals the turret's included (the old
+  rule left that wheel alone, and moved every no-bone heading onto the one bone). The gun elevation's slot 3 is no
+  longer recognised by what is in it but by the elevation having written it this frame (`elevWroteSlot3`, raised with
+  the write in `WriteGunElevation`): *Clear aim layer* kept slot 3 untouched on any model with an elevation, on every
+  frame, so a donor wheel in slot 3 (the half-track has one, on link L33) would have survived the clear the day the
+  model got an elevation. A Turret bone name that matches nothing now warns in the log and zeroes the slots; it fell
+  back to the path that leaves real indices alone, with one verbose-only line. The `[Turret] ... heading angle` line
+  was once per process, so only the first turreted unit on the map ever reported; it is once per model and says
+  `no bone` or `donor bone N`. An independent review changed the first version: it kept the elevation by bone
+  number (two howitzers have 9-bone rigs with the gun on bone 2, where a donor index can collide), stacked two
+  headings, had the fallback above, and named the bones in its notes off the GLB's joint order, which is not the
+  baked skeleton's. 26 tests on the
+  logged slots (`TurretAimLayerTests`); 24 planted faults each fail one. **Not run in game.** Left as it was: a model
+  with neither a Turret bone nor a clear still receives the donor's angles on whatever bones those numbers name.
 
 - **Vehicle Lab: Links per track (2026-12-25, a half-track with painted links: "I want them to move correctly ... like
   the other tracked units").** Rigid links cut the loop by the link they measure on the ground run, and a smooth band
