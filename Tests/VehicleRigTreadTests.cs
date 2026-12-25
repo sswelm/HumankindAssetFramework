@@ -1042,7 +1042,6 @@ public class VehicleRigTreadTests
         Assert.All(Enumerable.Range(0, 6), c => Assert.Equal(new[] { 0f, 0f, 1f }, normals.Skip(3 * c).Take(3)));
     }
 
-    /// <summary>Replaces the belt: a ladder of 41 rungs along x (pitch 0.1) at the bottom, and a top rail far above so the rungs are "the bottom run".</summary>
     // LINKS PER TRACK (2026-12-25, a half-track whose tracks are smooth bands with the links only painted on: "I want them to move
     // correctly ... like the other tracked units"). treadlinks=<n> cuts each track into n rigid links whatever the band measures.
     // Before it, such a band had no link to measure and Rigid links left it on the carriers, sagging under the road wheels.
@@ -1146,7 +1145,8 @@ public class VehicleRigTreadTests
     /// <summary>The template of a counted tread (the half-track: the cell with the most faces was where the rear ramp meets the
     /// idler, and its fitted slope, read off the subdivided band's few vertices, ran from -0.57 to +0.49 over twenty variants of
     /// one flat ground run - every link came out tilted by it). A 6 by 2 rectangular path in 16 cells: the ground run is cells 0
-    /// to 5, the right side cells 6 and 7.</summary>
+    /// to 5 (the lowest tenth of the loop's height), the right side cells 6 and 7. The run's middle is link (6 - 1) / 2 = 2 and
+    /// its middle third links 1 to 3.</summary>
     [Fact]
     public void A_counted_treads_template_comes_from_the_ground_run_and_is_levelled_by_its_own_vertices()
     {
@@ -1181,12 +1181,12 @@ public class VehicleRigTreadTests
                 if (hole != null && hole(x0 + .125f)) continue;   // a stretch the artist left out (hidden under a skirt)
                 Quad((x, y) => V(x, y, .15f + rise * (x - 2.5f)), x0, x0 + .25f, denseGround(x0 + .125f) ? 4 : 1);
             }
-            // a face of the band as modelled 0.51 above the strip, at the low end of cell 2: inside the run's height limit while
-            // the band counts as level, outside it once the limit leans with a fitted slope
-            if (stray) Tri(V(2.05f, .5f, .66f), V(2.2f, .5f, .66f), V(2.2f, .6f, .66f));
             for (int i = 0; i < 6; i++) { float z0 = .25f + .25f * i; Quad((z, y) => V(6.15f, y, z), z0, z0 + .25f, denseSide ? 4 : 1); }
             // a sliver in the MEASURING mesh only, rising along cell 2: what the fit over the subdivided band's vertices reads
             if (sliver) Tri(V(2.1f, .5f, .15f), V(2.9f, .5f, .45f), V(2.9f, .6f, .45f));
+            // a face of the band as modelled 0.51 above the strip, at the low end of cell 2: inside the run's height limit while
+            // the band counts as level, outside it once the limit leans with a fitted slope
+            if (stray) Tri(V(2.05f, .5f, .66f), V(2.2f, .5f, .66f), V(2.2f, .6f, .66f));
             return new BlenderRigAnim.MeshData
             {
                 Vertices = pos.Count / 3, Positions = pos.ToArray(), Faces = faces.ToArray(), Edges = edges.ToArray(),
@@ -1207,20 +1207,19 @@ public class VehicleRigTreadTests
 
         // 1. the side is the densest: the measured tread takes it (the most faces), the counted one the middle of the ground run
         Assert.Equal(6, Template(Run(none, true, false)));
-        Assert.Equal(2, Template(Run(none, true, true)));     // cells 0..5: the middle is (6 - 1) / 2 = 2
-        // 2. a link of the ground run with the most faces is taken when it is not one of the run's two ends
-        Assert.Equal(4, Template(Run(x => x > 4f && x < 5f, false, true)));
+        Assert.Equal(2, Template(Run(none, true, true)));
+        // 2. within the run's middle third, the link the most faces reach, nearest the middle and the earlier one at the same distance
         Assert.Equal(1, Template(Run(x => x > 1f && x < 2f, false, true)));
-        //    two as full: the one nearer the middle, and at the same distance the earlier one
-        Assert.Equal(3, Template(Run(x => (x > 3f && x < 4f) || (x > 0f && x < 1f), false, true)));
+        Assert.Equal(3, Template(Run(x => x > 3f && x < 4f, false, true)));
         Assert.Equal(1, Template(Run(x => (x > 1f && x < 2f) || (x > 3f && x < 4f), false, true)));
-        //    the run's end link holds the most faces: left out, the middle link is the template (the measured tread takes the end)
+        //    outside the middle third a link's faces do not count, however many: the low tenth takes in the links next to the
+        //    wraps, and a wrap is meshed finer than a straight (the measured tread takes such a link)
+        Assert.Equal(2, Template(Run(x => x > 4f, false, true)));
         Assert.Equal(0, Template(Run(x => x < 1f, false, false)));
-        Assert.Equal(2, Template(Run(x => x < 1f, false, true)));
-        Assert.Equal(2, Template(Run(x => x > 5f, false, true)));
-        //    a link without faces is no part of the run: with cell 3 left out the ground run is cells 0..2, and its middle is 1
-        Assert.Equal(1, Template(Run(none, false, true, hole: x => x > 3f && x < 4f)));
-        Assert.Equal(3, Template(Run(none, false, true, hole: x => x > 1f && x < 2f)));   // cells 2..5 are the longer stretch: (4 - 1) / 2 = 1 on from 2
+        //    the run is read off the path, so a stretch without faces does not break it: with the middle link left out, the
+        //    link of the third that the most faces reach is link 1 (link 3 has lost the two faces that reached it from link 2)
+        Assert.Equal(1, Template(Run(none, false, true, hole: x => x > 2f && x < 3f)));
+        Assert.Equal(2, Template(Run(none, false, true, hole: x => x > 4f && x < 5f)));
 
         // 3. the slope: the measuring mesh holds a sliver that rises along the template cell. The measured tread fits it and tilts
         //    every copy; the counted one fits the template's own vertices - a flat strip - and every copy stays at the band's height
@@ -1251,11 +1250,97 @@ public class VehicleRigTreadTests
         Assert.All(risenGround, v => Assert.Equal(.15f, risen.mesh.Positions[3 * v + 2], 4));
     }
 
-    /// <summary>The path of a counted tread is smoothed twice. Two smooth layers at different heights, their stations a half step
-    /// apart: the centre line (the vertices' mean per path sample) zigzags between them, and one window leaves a ripple that the
-    /// links' frames and the template's measure ride on.</summary>
+    /// <summary>The rules of the counted template that the rectangle above cannot tell apart, each on a path and a band of its own
+    /// (the review, 2026-12-25: five planted defects passed every test).</summary>
     [Fact]
-    public void A_counted_treads_path_is_smoothed_twice()
+    public void The_counted_template_counts_each_vertex_once_sums_a_links_cells_and_takes_the_first_of_two_equal_runs()
+    {
+        // a path through corner points, 512 samples; a strip of shared vertices along given stations (x, height), one unit wide
+        (float[][] pts, double[] S) Path(params (float x, float z)[] corners)
+        {
+            var seg = new List<double> { 0.0 };
+            for (int i = 0; i < corners.Length; i++) { var a = corners[i]; var b = corners[(i + 1) % corners.Length]; seg.Add(seg[i] + Math.Sqrt((b.x - a.x) * (b.x - a.x) + (b.z - a.z) * (b.z - a.z))); }
+            double total = seg[corners.Length]; var pts = new float[512][]; var S = new double[513];
+            for (int m = 0; m <= 512; m++) S[m] = m * total / 512;
+            for (int m = 0; m < 512; m++)
+            {
+                int k = 0; while (k + 1 < corners.Length && seg[k + 1] <= S[m]) k++;
+                var a = corners[k]; var b = corners[(k + 1) % corners.Length]; double t = (S[m] - seg[k]) / (seg[k + 1] - seg[k]);
+                pts[m] = new[] { (float)(a.x + (b.x - a.x) * t), 0f, (float)(a.z + (b.z - a.z) * t) };
+            }
+            return (pts, S);
+        }
+        BlenderRigAnim.MeshData Strip(params (float x, float z)[][] runs)
+        {
+            var pos = new List<float>(); var faces = new List<int>(); var edges = new List<int>(); var seen = new HashSet<(int, int)>();
+            void Tri(int a, int b, int c)
+            {
+                faces.AddRange(new[] { a, b, c });
+                foreach (var (u, v) in new[] { (a, b), (b, c), (c, a) }) if (seen.Add((Math.Min(u, v), Math.Max(u, v)))) { edges.Add(u); edges.Add(v); }
+            }
+            foreach (var run in runs)
+            {
+                int v0 = pos.Count / 3;
+                foreach (var (x, z) in run) { pos.AddRange(new[] { x, 0f, z }); pos.AddRange(new[] { x, 1f, z }); }
+                for (int i = 0; i + 1 < run.Length; i++) { int a = v0 + 2 * i, b = a + 2, c = a + 3, d = a + 1; Tri(a, b, c); Tri(a, c, d); }
+            }
+            return new BlenderRigAnim.MeshData
+            {
+                Vertices = pos.Count / 3, Positions = pos.ToArray(), Faces = faces.ToArray(), Edges = edges.ToArray(),
+                FaceMaterial = new int[faces.Count / 3], FaceSharp = new bool[faces.Count / 3],
+            };
+        }
+        (float x, float z)[] Flat(float from, float to, float step = .25f) => Enumerable.Range(0, (int)Math.Round((to - from) / step) + 1).Select(i => (from + i * step, .15f)).ToArray();
+        (int template, string slope, List<string> log) Run(BlenderRigAnim.MeshData band, (float[][] pts, double[] S) p, int nc, int nl, int kph, double off)
+        {
+            var log = new List<string>();
+            var m = BlenderVehicleRig.TreadInstanceLinks(new BlenderRigAnim.SceneObject { Name = "Belt" }, band, band, log, p.pts, p.S, p.S[512], nc, nl, kph, p.S[512] / nc, off, out _, null, 0.0, true);
+            Assert.True(m != null, "no template: " + string.Join(" | ", log));
+            return (int.Parse(System.Text.RegularExpressions.Regex.Match(log.Single(l => l.Contains("RIGID LINKS instanced")), @"each a copy of link (\d+);").Groups[1].Value),
+                    System.Text.RegularExpressions.Regex.Match(log.First(l => l.Contains("rigid template cell")), @"slope (-?[0-9.]+) levelled").Groups[1].Value, log);
+        }
+        var rectangle = Path((0, 0), (6, 0), (6, 2), (0, 2));
+
+        // EACH VERTEX ONCE. Shared vertices: stations at x = 1, 2, 2.75, 3 and 4, level at 0.15 up to 2.75 and at 0.35 from 3.
+        // Cell 2 (x 2 .. 3) is the one the most faces reach. Its link holds three stations of two vertices: (-0.5, 0.15),
+        // (0.25, 0.15), (0.5, 0.35) from the cell's middle. The least-squares slope over those is 0.0833 / 0.5417 = 0.1538; counted
+        // per face corner the middle station weighs double and the slope is 0.1333.
+        var kinked = Run(Strip(new[] { (1f, .15f), (2f, .15f), (2.75f, .15f), (3f, .35f), (4f, .35f) }), rectangle, 16, 16, 1, 0);
+        Assert.Equal(2, kinked.template);
+        Assert.Equal("0.1538", kinked.slope);
+
+        // A LINK'S HEIGHT IS ITS CELLS' SUMMED. Two cells per link, the cut phase a whole cell: link 3 is cells 6 and 7, the last of
+        // the ground run and the first up the side. Summed (0 + 0.5) it is above the low tenth (0.4 of a range of 4), so the run
+        // is links 1 and 2 and its middle is link 1; by its first cell alone link 3 would join and the middle would be link 2.
+        Assert.Equal(1, Run(Strip(Flat(.25f, 5.75f)), rectangle, 16, 8, 2, 1.0).template);
+
+        // THE FIRST OF TWO EQUAL RUNS. A path with a step in its ground line: cells 0..2 and 7..9 lie at the bottom, three each,
+        // a plateau one unit up between them. Both stretches carry the same strip; the template is the first one's middle, link 1.
+        var stepped = Path((0, 0), (3, 0), (3, 1), (5, 1), (5, 0), (8, 0), (8, 3), (0, 3));
+        Assert.Equal(1, Run(Strip(Flat(.25f, 2.75f), Flat(5.25f, 7.75f)), stepped, 24, 24, 1, 0).template);
+
+        // EVERY LINK LOW. A path that runs out and back along one line has no height at all: the run is the whole loop, from link
+        // 0, and its middle is link (16 - 1) / 2 = 7 (the cut phase of half a cell keeps that cell clear of the turn at x = 8).
+        var flatLoop = Path((0, 0), (8, 0));
+        Assert.Equal(7, Run(Strip(Flat(.25f, 7.75f)), flatLoop, 16, 16, 1, 0.5).template);
+
+        // A LINK SHORTER THAN THE BAND'S FACES (the review's case: from 32 links up on a smooth band the template came off a
+        // wheel). ONE quad along the whole ground run, x 0.5 .. 5.5, on cells an eighth long: its two triangles have their
+        // centres in two cells (x 2.17 and 3.83), and both reach every cell from 4 to 44. The low tenth is cells 126..49 (two
+        // cells up each side as well), 52 links; the middle link is 23, every link of the middle third is reached by the two, and
+        // link 23 is cut from them though neither has its centre within six cells of it.
+        var fine = Run(Strip(new[] { (.5f, .15f), (5.5f, .15f) }), rectangle, 128, 128, 1, 0);
+        Assert.Equal(23, fine.template);
+        Assert.Contains(fine.log, l => l.StartsWith("VEHICLE tread 'Belt' rigid template cell 23: 2 face(s) cut from the band at the cell's ends ("));
+        Assert.Equal("0.0000", fine.slope.TrimStart('-'));
+    }
+
+    /// <summary>The centre line of a counted tread is the middle of the band's thickness, not the vertices' mean. Two smooth layers
+    /// at different heights, their stations a half step apart: per path sample the mean follows whichever layer's vertices the
+    /// sample holds and zigzags between the two; the middle between the lowest and the highest vertex near the sample does not.
+    /// The links ride chords of this path.</summary>
+    [Fact]
+    public void A_counted_treads_centre_line_is_the_middle_of_the_bands_thickness()
     {
         HafModel TwoLayers()
         {
@@ -1286,12 +1371,43 @@ public class VehicleRigTreadTests
         var measured = Stages(TwoLayers(), OneCell("treadmode=links"), 3);
         string line = Assert.Single(measured.Logs3.Where(l => l.StartsWith("VEHICLE tread 'Belt' RIGID LINKS: ", StringComparison.Ordinal)));
         int n = int.Parse(System.Text.RegularExpressions.Regex.Match(line, @"RIGID LINKS: (\d+) link bones").Groups[1].Value);
-        var counted = Stages(TwoLayers(), OneCell("treadmode=links", "treadlinks=" + n), 3);   // the same link length, so the same window
-        double one = Ripple(measured), two = Ripple(counted);
-        Assert.True(one > 1e-3, "the fixture's centre line does not ripple under one window: " + one);
-        Assert.True(two < 0.5 * one, "one pass " + one + ", a counted tread " + two);
+        var counted = Stages(TwoLayers(), OneCell("treadmode=links", "treadlinks=" + n), 3);   // the same link length, so the same smoothing window
+        double mean = Ripple(measured), middle = Ripple(counted);
+        Assert.True(mean > 1e-3, "the fixture's centre line does not ripple as a mean: " + mean);
+        Assert.True(middle < 0.1 * mean, "the vertices' mean " + mean + ", the middle of the thickness " + middle);
     }
 
+    /// <summary>A count below four makes four links (a loop needs that many), and the link the window and the speed dial read is
+    /// the loop over the links made - not over the count asked. The Lab never sends 1 to 3; a hand-typed argument can.</summary>
+    [Fact]
+    public void A_count_below_four_makes_four_links_of_a_quarter_loop_each()
+    {
+        var s = Stages(Tracked(), OneCell("treadmode=links", "treadlinks=2"), 3);
+        Assert.Contains(s.Logs3, l => l.StartsWith("VEHICLE tread 'Belt' RIGID LINKS instanced: 4 link(s) x 1 cell(s), each a copy of link ", StringComparison.Ordinal));
+        Assert.Equal(4, s.Armature.BoneNodes.Count(b => s.Names.BoneOfJoint[b].StartsWith("Track_00_R_L", StringComparison.Ordinal)));
+        var job = Assert.Single(((BlenderVehicleRig.RigState)s.VehicleState).Tracks).Job;
+        Assert.InRange(job.Pace, 0.9 * 3 * (job.L / 4) / 4.0, 1.1 * 3 * (job.L / 4) / 4.0);   // the dial's 3 quarter links of a quarter loop
+        // and above the bone wall the link is the loop over the links the wall leaves
+        var over = Stages(Tracked(), OneCell("treadmode=links", "treadlinks=500"), 3);
+        var overJob = Assert.Single(((BlenderVehicleRig.RigState)over.VehicleState).Tracks).Job;
+        Assert.InRange(overJob.Pace, 0.9 * 3 * (overJob.L / 121) / 4.0, 1.1 * 3 * (overJob.L / 121) / 4.0);
+    }
+
+    /// <summary>The hint names a setting only where setting it can work: with fewer than four bones a track to spare, a count would
+    /// end in the "at least 4 bones" error.</summary>
+    [Fact]
+    public void The_hint_is_not_given_where_the_bone_wall_leaves_a_track_no_four_links()
+    {
+        var m = Tracked();   // the 8-vertex belt: no link pitch
+        var extra = new List<string>();
+        for (int i = 0; i < 118; i++) { string n = "X" + i; Box(m, n, 10f + 3f * i, 0, 1.2f, .5f, .5f, .25f); extra.Add(n); }
+        var a = Args(new[] { "treadmode=links" }); Mark(a, "wheels", new[] { "W0", "W1", "W2", "W3" }.Concat(extra).ToArray()); Mark(a, "tracks", "Belt");
+        var s = Stages(m, a, 3);
+        Assert.Contains(s.Logs3, l => l.Contains("skinned (carrier blend fallback)"));
+        Assert.DoesNotContain(s.Logs3, l => l.Contains("Links per track"));
+    }
+
+    /// <summary>Replaces the belt: a ladder of 41 rungs along x (pitch 0.1) at the bottom, and a top rail far above so the rungs are "the bottom run".</summary>
     static void Ladder(HafModel m, string name = "Belt", float side = 1f)
     {
         var pts = new List<float>(); var idx = new List<int>();

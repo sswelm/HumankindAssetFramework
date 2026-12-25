@@ -3531,7 +3531,9 @@ for o in objs:
                 # said, with what the band measures: a count over a molded link is a choice, and the log should show it
                 print("VEHICLE tread '%s' RIGID LINKS count: %d link(s) asked by 'Links per track'; the measured link %s"
                       % (o.name, tread_link_count, ("is %.3f" % _fund_p) if _fund_p > 0.03 else "was not found"))
-                _fund_p = _L / tread_link_count   # the link the count asks for, on the belt round the wheels
+                # the link the count makes, on the belt round the wheels: a loop has at least 4 links and at most what the bone
+                # wall leaves (the window below and the speed dial's pace read this length)
+                _fund_p = _L / max(4, min(tread_link_count, _rigid_budget))
             # QUARTER-LINK cells: wraps around wheels render as polygons with one facet per cell — full-link
             # cells made the sprocket wrap read chunky, half-link was better, quarter-link (user request) makes
             # the wrap facets ~15 deg. Straight runs are unaffected (rigid transport shows no cell boundaries
@@ -3570,6 +3572,45 @@ for o in objs:
                     _ctr_pts.append(Vector((_cbx[_i] / _cbc[_i], 0.0, _cbz[_i] / _cbc[_i])))
                 else:
                     _ctr_pts.append(None)
+            if _counted:
+                # A COUNTED TREAD'S CENTRE LINE IS THE MIDDLE OF THE BAND'S THICKNESS (2026-12-25), not the vertices' mean. The
+                # mean follows whichever vertices a sample happens to hold: on a band with few of them - the half-track's two
+                # smooth layers, an inner band and an outer pad - one stretch of samples holds inner vertices and the next
+                # outer ones, and the centre line wanders by centimetres over a few links (the links' chords over its flat
+                # ground run tilted by up to 0.11; no window removes that without flattening a belly that IS curved - a
+                # window of an eighth of the loop levelled the half-track and cut the Mark I's links in half). The middle of
+                # the thickness does not depend on how many vertices a layer has: per sample the lowest and the highest
+                # vertex above the belt, taken over the samples within the band's longest edge each side (so every edge of
+                # the band has a vertex in the window), and the point half way between them. On the half-track the ground
+                # run's chords are level to 0.001 and the template's fitted slope is -0.003 on both tracks, at 138 units
+                # and re-exported in metres alike. A sample with no vertex in its window is filled from its neighbours below.
+                def _nrm_at(_m):
+                    _tp = _pts[(_m + 1) % _M] - _pts[(_m - 1) % _M]
+                    _tp = _tp.normalized() if _tp.length > 1e-9 else Vector((1, 0, 0))
+                    return Vector((-_tp.z, 0.0, _tp.x))
+                _nrm = [_nrm_at(_m) for _m in range(_M)]
+                _hlo = [None] * _M; _hhi = [None] * _M
+                for _vi, _v in enumerate(o.data.vertices):
+                    _bi = min(_M - 1, int(_s_of[_vi] / _L * _M))
+                    _h = Vector((_v.co[0] - _pts[_bi].x, 0.0, _v.co[2] - _pts[_bi].z)).dot(_nrm[_bi])
+                    if _hlo[_bi] is None or _h < _hlo[_bi]:
+                        _hlo[_bi] = _h
+                    if _hhi[_bi] is None or _h > _hhi[_bi]:
+                        _hhi[_bi] = _h
+                _wn = max((o.data.vertices[_e.vertices[0]].co - o.data.vertices[_e.vertices[1]].co).length for _e in o.data.edges)
+                _kw = int(_wn / (_L / _M)) + 1
+                _ctr_pts = []
+                for _m in range(_M):
+                    _lo = _hi = None
+                    for _k in range(-_kw, _kw + 1):
+                        _b = (_m + _k) % _M
+                        if _hlo[_b] is None:
+                            continue
+                        if _lo is None or _hlo[_b] < _lo:
+                            _lo = _hlo[_b]
+                        if _hi is None or _hhi[_b] > _hi:
+                            _hi = _hhi[_b]
+                    _ctr_pts.append(None if _lo is None else _pts[_m] + _nrm[_m] * (0.5 * (_lo + _hi)))
             for _i in range(_M):   # fill gaps from circular neighbors
                 if _ctr_pts[_i] is None:
                     _j = 1
@@ -3588,14 +3629,6 @@ for o in objs:
             _hw2 = max(4, int(round(_fund_p / (_L / _M))))   # one link of samples each side
             _dsm = [sum((_delta[(_m + _k) % _M] for _k in range(-_hw2, _hw2 + 1)), Vector((0, 0, 0))) / (2 * _hw2 + 1.0)
                     for _m in range(_M)]
-            if _counted:
-                # A SECOND PASS for a counted tread (2026-12-25): one window leaves a ripple where the band has few vertices -
-                # the half-track's two smooth layers put inner and outer vertices into different samples, and the centre line
-                # zigzagged between them by centimetres. The links ride chords of this path and the template is measured
-                # against it: the same model, exported twice, gave template slopes of 0.01 and 0.13. Smoothed twice (a
-                # triangle two links wide each side) the slopes stayed under 0.04 on every variant tried.
-                _dsm = [sum((_dsm[(_m + _k) % _M] for _k in range(-_hw2, _hw2 + 1)), Vector((0, 0, 0))) / (2 * _hw2 + 1.0)
-                        for _m in range(_M)]
             _pts = [_pts[_m] + _dsm[_m] for _m in range(_M)]
             _S = [0.0] * (_M + 1)
             for _i in range(_M):
@@ -3700,14 +3733,29 @@ for o in objs:
                     # A COUNTED TREAD'S TEMPLATE (2026-12-25): "the most faces" finds the complete link of a molded band. A
                     # band cut by a count need not have links at all, and on the half-track's smooth band the densest cell
                     # was the one where the rear ramp meets the idler (its template came out 9 degrees tilted). There the
-                    # template comes from the GROUND RUN: the longest stretch of neighbouring links that have faces and lie
-                    # in the lowest tenth of the loop's height (the first such stretch when two are as long). On it, a
-                    # link with the most faces (within a tenth) nearest the run's middle, the run's two end links left
-                    # out (they hold the ramps' faces too); the middle link when none has. So a molded band cut by its
-                    # own count keeps the link the measured tread takes (the Jagdpanzer at 25 links: link 22 either way).
+                    # template comes from the middle of the GROUND RUN.
+                    #   The run is read off the PATH: the longest stretch of neighbouring links in the lowest tenth of the
+                    # loop's height (the first such stretch when two are as long). Not off the faces: on a band with few
+                    # of them a link shorter than a face holds no face CENTRE, and a run of links "with faces" broke into
+                    # fragments that ended on a wheel (review, 2026-12-25: from 32 links up on a smooth test band).
+                    #   What a link holds is counted by REACH: a face belongs to every cell from the first to the last its
+                    # vertices lie in. The template is a link of the run's middle third (the low tenth takes in the first
+                    # links of each wrap, and a wrap is meshed finer than a straight) that some face reaches: the one
+                    # reached by the most (within a tenth of the most in that third) nearest the middle. When no link of
+                    # the third is reached, the reached link of the run nearest its middle.
+                    _reach = {}
+                    for _f in _bm.faces:
+                        _cs = sorted({_cell_of[_v.index] for _v in _f.verts})
+                        if _cs[-1] - _cs[0] > _NC // 2:   # across the loop's seam: up to the last cell, and on from the first
+                            _span = list(range(min(_c for _c in _cs if _c > _NC // 2), _NC)) + list(range(0, max(_c for _c in _cs if _c <= _NC // 2) + 1))
+                        else:
+                            _span = range(_cs[0], _cs[-1] + 1)
+                        for _c in _span:
+                            _reach.setdefault(_c, []).append(_f)
+                    _cover = [sum(len(_reach.get(_j * _kph + _q, ())) for _q in range(_kph)) for _j in range(_nl)]
                     _zs = [sum(_frame_of[_j * _kph + _q][1].z for _q in range(_kph)) for _j in range(_nl)]
                     _zlo, _zhi = min(_zs), max(_zs)
-                    _low = [_nfl[_j] > 0 and _zs[_j] <= _zlo + 0.1 * (_zhi - _zlo) for _j in range(_nl)]
+                    _low = [_zs[_j] <= _zlo + 0.1 * (_zhi - _zlo) for _j in range(_nl)]
                     _run_n, _run_0 = (_nl, 0) if all(_low) else (0, 0)
                     for _j in range(_nl):
                         if _run_n == _nl or not _low[_j] or _low[(_j - 1) % _nl]:
@@ -3717,10 +3765,15 @@ for o in objs:
                             _n += 1
                         if _n > _run_n:
                             _run_n, _run_0 = _n, _j
-                    if _run_n > 0:
-                        _im = (_run_n - 1) // 2
-                        _full = [_i for _i in range(1, _run_n - 1) if _nfl[(_run_0 + _i) % _nl] >= 0.9 * max(_nfl)]
-                        _tj = (_run_0 + (min(_full, key=lambda _i: (abs(_i - _im), _i)) if _full else _im)) % _nl
+                    _im = (_run_n - 1) // 2; _third = _run_n // 6
+                    _zone = [_i for _i in range(_im - _third, _im + _third + 1) if _cover[(_run_0 + _i) % _nl] > 0]
+                    if _zone:
+                        _most = max(_cover[(_run_0 + _i) % _nl] for _i in _zone)
+                        _zone = [_i for _i in _zone if _cover[(_run_0 + _i) % _nl] >= 0.9 * _most]
+                    else:
+                        _zone = [_i for _i in range(_run_n) if _cover[(_run_0 + _i) % _nl] > 0]
+                    if _zone:   # else no face reaches the ground run at all: the measured rule's link stands
+                        _tj = (_run_0 + min(_zone, key=lambda _i: (abs(_i - _im), _i))) % _nl
                 _nf0, _nv0 = len(_bo.faces), len(_bo.verts)
                 _vcell = {}
                 # THE CATERPILLAR DIAL (2026-12-24): the template link is cut (_reduce_link) and its copies are gathered in a
@@ -3738,6 +3791,10 @@ for o in objs:
                     # So the template takes its cell's faces AND its neighbours', keeps every face reaching inside the cell,
                     # and below pulls each vertex back to the cell's two ends: every copy spans the cell exactly.
                     _src = [_f for _cq in ((_tc - 1) % _NC, _tc, (_tc + 1) % _NC) for _f in _faces_of.get(_cq, [])]
+                    if _counted:
+                        # a counted link can be shorter than the band's faces: none need have its centre in this cell or the
+                        # next ones. The faces that reach the cell, as counted above
+                        _src = list(_reach.get(_tc, []))
                     if not _src:
                         continue
                     _sc0, _, _, _, _ = _frame_of[_tc]
@@ -4021,8 +4078,9 @@ for o in objs:
                     _stats[_gn] = _stats.get(_gn, 0) + 1
             _byg = {k: [0] * v for k, v in _stats.items()}   # counts only, for the report line
             print("VEHICLE tread '%s' skinned (carrier blend fallback): %s" % (o.name, ", ".join("%s=%d" % (g, len(ix)) for g, ix in sorted(_byg.items()))))
-            if tread_links:
+            if tread_links and _rigid_budget >= 4:
                 # rigid links were asked and this band has no link to measure: said, with the setting that cuts it all the same
+                # (not where the bone wall leaves a track fewer than the 4 links a loop needs: a count would end in that error)
                 print("VEHICLE tread '%s': no measurable link pitch, so Rigid links did not rebuild it - the band rides the carriers. Set 'Links per track' to cut it into that many links (the bone wall leaves %d per track)."
                       % (o.name, _rigid_budget))
             if tread_links and caterpillar_reduce > 0.5:

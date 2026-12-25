@@ -335,9 +335,10 @@ public static partial class BlenderVehicleRig
             }
         }
         log.Add("VEHICLE tread '" + o.Name + "' skinned (carrier blend fallback): " + string.Join(", ", stats.Select(kv => kv.Key + "=" + kv.Value)));
-        if (a.TreadLinks)
+        if (a.TreadLinks && rigidBudget >= 4)
         {
             // rigid links were asked and this band has no link to measure: said, with the setting that cuts it all the same
+            // (not where the bone wall leaves a track fewer than the 4 links a loop needs: a count would end in that error)
             log.Add("VEHICLE tread '" + o.Name + "': no measurable link pitch, so Rigid links did not rebuild it - the band rides the carriers. Set 'Links per track' to cut it into that many links (the bone wall leaves "
                     + rigidBudget + " per track).");
             Note(s, "rigid links asked of a tread without a link pitch: the Links per track hint");
@@ -488,7 +489,9 @@ public static partial class BlenderVehicleRig
             // said, with what the band measures: a count over a molded link is a choice, and the log should show it
             log.Add("VEHICLE tread '" + o.Name + "' RIGID LINKS count: " + a.TreadLinkCount + " link(s) asked by 'Links per track'; the measured link "
                     + (fund > 0.03 ? "is " + Py(fund, 3) : "was not found"));
-            fund = L / a.TreadLinkCount;   // the link the count asks for, on the belt round the wheels
+            // the link the count makes, on the belt round the wheels: a loop has at least 4 links and at most what the bone wall
+            // leaves (the window below and the speed dial's pace read this length)
+            fund = L / Math.Max(4, Math.Min(a.TreadLinkCount, rigidBudget));
         }
         var sOf = Project(pts, S);
         // the centre line: the vertices' mean per sample, a gap filled between its neighbours; the offset smoothed over one link each side
@@ -502,6 +505,55 @@ public static partial class BlenderVehicleRig
         }
         var ctr = new float[M][];
         for (int i = 0; i < M; i++) if (cbc[i] != 0) ctr[i] = new[] { (float)(cbx[i] / cbc[i]), 0f, (float)(cbz[i] / cbc[i]) };
+        if (counted)
+        {
+            // A COUNTED TREAD'S CENTRE LINE IS THE MIDDLE OF THE BAND'S THICKNESS (vehicle_rig.py, 2026-12-25), not the vertices' mean:
+            // the mean follows whichever vertices a sample happens to hold, and on a band with few of them it wanders by centimetres
+            // over a few links. Per sample the lowest and the highest vertex above the belt, taken over the samples within the band's
+            // longest edge each side, and the point half way between them; a sample with no vertex in its window is filled below.
+            var nrm = new float[M][];
+            for (int m = 0; m < M; m++)
+            {
+                var tp = Sub(pts[(m + 1) % M], pts[((m - 1) % M + M) % M]);
+                tp = VecLength(tp) > 1e-9 ? Normalized(tp) : new[] { 1f, 0f, 0f };
+                nrm[m] = new[] { -tp[2], 0f, tp[0] };
+            }
+            var hlo = new double[M]; var hhi = new double[M]; var held = new bool[M];
+            for (int v = 0; v < nv; v++)
+            {
+                if ((v & 255) == 0) checkpoint?.Invoke();
+                int bi = Math.Min(M - 1, (int)(sOf[v] / L * M));
+                double vx = d.Positions[3 * v], vz = d.Positions[3 * v + 2];
+                double h = Dot(new[] { (float)(vx - pts[bi][0]), 0f, (float)(vz - pts[bi][2]) }, nrm[bi]);
+                if (!held[bi] || h < hlo[bi]) hlo[bi] = h;
+                if (!held[bi] || h > hhi[bi]) hhi[bi] = h;
+                held[bi] = true;
+            }
+            double wn = 0.0; bool anyEdge = false;
+            for (int e = 0; e < d.Edges.Length / 2; e++)
+            {
+                int ea = d.Edges[2 * e], eb = d.Edges[2 * e + 1];
+                double len = VecLength(Sub(new[] { d.Positions[3 * ea], d.Positions[3 * ea + 1], d.Positions[3 * ea + 2] }, new[] { d.Positions[3 * eb], d.Positions[3 * eb + 1], d.Positions[3 * eb + 2] }));
+                if (!anyEdge || len > wn) { wn = len; anyEdge = true; }
+            }
+            if (!anyEdge) return "the tread's link-cell rig on a counted band without an edge (d6) is not modelled yet";   // max() of nothing raises in the script
+            double kwD = wn / (L / M);
+            if (double.IsNaN(kwD) || kwD > 1e7) return "the tread's link-cell rig on a counted band without a finite edge (d6) is not modelled yet";
+            int kw = (int)kwD + 1;
+            for (int m = 0; m < M; m++)
+            {
+                bool any = false; double lo = 0.0, hi = 0.0;
+                for (int k = -kw; k <= kw; k++)
+                {
+                    int b = ((m + k) % M + M) % M;
+                    if (!held[b]) continue;
+                    if (!any || hlo[b] < lo) lo = hlo[b];
+                    if (!any || hhi[b] > hi) hi = hhi[b];
+                    any = true;
+                }
+                ctr[m] = any ? Add(pts[m], Scale(nrm[m], (float)(0.5 * (lo + hi)))) : null;
+            }
+        }
         for (int i = 0; i < M; i++)
         {
             if (ctr[i] != null) continue;
@@ -524,8 +576,6 @@ public static partial class BlenderVehicleRig
             return r;
         }
         var dsm = Smoothed(delta);
-        // a second pass for a counted tread (vehicle_rig.py, 2026-12-25): one window leaves a ripple where the band has few vertices
-        if (counted) dsm = Smoothed(dsm);
         var moved = new float[M][];
         for (int m = 0; m < M; m++) moved[m] = Add(pts[m], dsm[m]);
         pts = moved; S = RunningLength(pts); L = S[M];
@@ -846,19 +896,47 @@ public static partial class BlenderVehicleRig
             double z = PySum(Enumerable.Range(0, kph).Select(q => (double)fMid[j * kph + q][2]));
             if (first || z < tz) { tz = z; tj = j; first = false; }
         }
+        var facesReach = new Dictionary<int, List<int>>();
+        void Reach(int cell, int face) { if (!facesReach.TryGetValue(cell, out var rl0)) facesReach[cell] = rl0 = new List<int>(); rl0.Add(face); }
         if (counted)
         {
             // A COUNTED TREAD'S TEMPLATE (vehicle_rig.py, 2026-12-25): a band cut by a count need not have links at all, so "the most
             // faces" finds no complete link (on a half-track's smooth band it found the cell where the rear ramp meets the idler). The
-            // template comes from the GROUND RUN: the longest stretch of neighbouring links that have faces and lie in the lowest tenth
-            // of the loop's height, the first such stretch when two are as long. On it, a link with the most faces (within a tenth)
-            // nearest the run's middle, the run's two end links left out (they hold the ramps' faces too); the middle link when none
-            // has. So a molded band cut by its own count keeps the link the measured tread takes.
+            // template comes from the middle of the GROUND RUN. The run is read off the PATH: the longest stretch of neighbouring
+            // links in the lowest tenth of the loop's height, the first such stretch when two are as long - not off the faces (a link
+            // shorter than a face holds no face centre, and a run of links "with faces" broke into fragments that ended on a wheel).
+            // What a link holds is counted by REACH: a face belongs to every cell from the first to the last its vertices lie in. The
+            // template is a link of the run's middle third that some face reaches: the one reached by the most (within a tenth of the
+            // most in that third) nearest the middle; when no link of the third is reached, the reached link of the run nearest it.
+            var vCell = new int[bm.VertCount];
+            for (int v = 0; v < bm.VertCount; v++)
+            {
+                if ((v & 255) == 0) checkpoint?.Invoke();
+                if (bm.VAlive[v]) vCell[v] = Math.Min(NC - 1, (int)(PyMod(SAt(bm.VCo[3 * v], bm.VCo[3 * v + 2]) + bestOff, L) / cellL));
+            }
+            for (int f = 0; f < bm.FaceCount; f++)
+            {
+                if (!bm.FAlive[f]) continue;
+                loops.Clear(); bm.LoopsOfFace(f, loops);
+                int c0 = int.MaxValue, c1 = int.MinValue;
+                foreach (int l in loops) { int c = vCell[bm.LV[l]]; if (c < c0) c0 = c; if (c > c1) c1 = c; }
+                if (c1 - c0 > NC / 2)
+                {
+                    // across the loop's seam: up to the last cell, and on from the first
+                    int from = int.MaxValue, to = int.MinValue;
+                    foreach (int l in loops) { int c = vCell[bm.LV[l]]; if (c > NC / 2) { if (c < from) from = c; } else if (c > to) to = c; }
+                    for (int c = from; c < NC; c++) Reach(c, f);
+                    for (int c = 0; c <= to; c++) Reach(c, f);
+                }
+                else for (int c = c0; c <= c1; c++) Reach(c, f);
+            }
+            var cover = new int[nl];
+            for (int j = 0; j < nl; j++) for (int q = 0; q < kph; q++) cover[j] += facesReach.TryGetValue(j * kph + q, out var rl) ? rl.Count : 0;
             var zs = new double[nl];
             for (int j = 0; j < nl; j++) zs[j] = PySum(Enumerable.Range(0, kph).Select(q => (double)fMid[j * kph + q][2]));
             double zlo = zs.Min(), zhi = zs.Max();
             var low = new bool[nl];
-            for (int j = 0; j < nl; j++) low[j] = nfl[j] > 0 && zs[j] <= zlo + 0.1 * (zhi - zlo);
+            for (int j = 0; j < nl; j++) low[j] = zs[j] <= zlo + 0.1 * (zhi - zlo);
             int runN = low.All(x => x) ? nl : 0, run0 = 0;
             for (int j = 0; j < nl; j++)
             {
@@ -867,12 +945,19 @@ public static partial class BlenderVehicleRig
                 while (low[(j + n) % nl]) n++;
                 if (n > runN) { runN = n; run0 = j; }
             }
-            if (runN > 0)
+            int im = (runN - 1) / 2, third = runN / 6;
+            var zone = Enumerable.Range(im - third, 2 * third + 1).Where(i => cover[(run0 + i) % nl] > 0).ToList();
+            if (zone.Count > 0)
             {
-                int im = (runN - 1) / 2, it = -1;
-                for (int i = 1; i < runN - 1; i++)   // min by (the distance to the middle, the place in the run)
-                    if (nfl[(run0 + i) % nl] >= 0.9 * maxN && (it < 0 || Math.Abs(i - im) < Math.Abs(it - im))) it = i;
-                tj = (run0 + (it < 0 ? im : it)) % nl;
+                int most = zone.Max(i => cover[(run0 + i) % nl]);
+                zone = zone.Where(i => cover[(run0 + i) % nl] >= 0.9 * most).ToList();
+            }
+            else zone = Enumerable.Range(0, runN).Where(i => cover[(run0 + i) % nl] > 0).ToList();
+            if (zone.Count > 0)   // else no face reaches the ground run at all: the measured rule's link stands
+            {
+                int it = zone[0];
+                foreach (int i in zone) if (Math.Abs(i - im) < Math.Abs(it - im)) it = i;   // min by (the distance to the middle, the place in the run)
+                tj = (run0 + it) % nl;
             }
         }
         int nf0 = bo.TotFace, nv0 = bo.TotVert;
@@ -889,6 +974,9 @@ public static partial class BlenderVehicleRig
             int sci = tj * kph + q; double sc0 = fSc0[sci];
             var src = new List<int>();
             foreach (int cq in new[] { ((sci - 1) % NC + NC) % NC, sci, (sci + 1) % NC }) if (facesOf.TryGetValue(cq, out var cl)) src.AddRange(cl);
+            // a counted link can be shorter than the band's faces: none need have its centre in this cell or the next ones. The faces
+            // that reach the cell, as counted above
+            if (counted) src = facesReach.TryGetValue(sci, out var rs) ? new List<int>(rs) : new List<int>();
             if (src.Count == 0) continue;
             // Restrict projection to the nearby path so a vertex cannot jump to the opposite run.
             var near0 = new List<int>();

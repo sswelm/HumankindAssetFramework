@@ -757,12 +757,15 @@ namespace HumankindAssetFramework.Tests
         [Theory]
         [InlineData(0, 0)]
         [InlineData(49, 49)]
-        [InlineData(999, 999)]
-        [InlineData(1000, 999)]
+        [InlineData(126, 126)]
+        [InlineData(127, 126)]
+        [InlineData(4, 4)]
+        [InlineData(3, 4)]              // a loop needs four links: the script makes four of a smaller count, so the Lab shows four
+        [InlineData(1, 4)]
         [InlineData(-1, 0)]
         [InlineData(int.MinValue, 0)]
-        [InlineData(int.MaxValue, 999)]
-        public void The_link_count_stays_within_the_three_digits_the_script_reads(int asked, int held)
+        [InlineData(int.MaxValue, 126)]
+        public void The_link_count_is_none_or_four_to_the_bone_wall(int asked, int held)
             => Assert.Equal(held, VehicleLabRules.TreadLinkCount(asked));
 
         // 2026-12-18: an older project script ignores saildouble=off / rudderdouble=off - the parts would be doubled again, DONE all the same

@@ -518,8 +518,10 @@ class CaterpillarDialGuard(unittest.TestCase):
 class TreadLinkCountGuard(unittest.TestCase):
     # 2026-12-25 (a half-track whose tracks are smooth bands with painted links: "I want them to move correctly ... like the other
     # tracked units"): treadlinks=<n> cuts each track into n rigid links whatever the band measures. It is read only beside
-    # treadmode=links; it keeps the band as modelled, enters the link block without a measured pitch, takes the template from the
-    # ground run, levels it by its own vertices and smooths the path twice. Without it nothing changes: every rule is gated.
+    # treadmode=links; it keeps the band as modelled, enters the link block without a measured pitch, takes the centre line from
+    # the middle of the band's thickness and the template from the middle of the ground run, and levels the template by its own
+    # vertices. Without it nothing changes: every rule is gated on the count. These are guards on the script's text; what the
+    # rules DO is held by the C# port's unit tests and by the drill, which compares the two.
 
     def test_the_count_is_one_to_three_digits_after_the_tag(self):
         count = NAMESPACE["_tread_link_count"]
@@ -539,38 +541,67 @@ class TreadLinkCountGuard(unittest.TestCase):
         self.assertIn("if _fund_p > 0.03 or _counted:", SOURCE)
         block = SOURCE[SOURCE.index("_counted = tread_link_count > 0"):SOURCE.index("# HYBRID LINK/SHUTTLE SPLIT")]
         first = block.index("_L = _S[_M]")                                 # the belt's own length, before the centre-line refit
-        self.assertLess(first, block.index("_fund_p = _L / tread_link_count"))
-        self.assertLess(block.index("_fund_p = _L / tread_link_count"), block.index("_s_of = _project(_pts, _S)"))
+        # the link is the loop over the links that will be made: at least 4, at most what the bone wall leaves
+        made = block.index("_fund_p = _L / max(4, min(tread_link_count, _rigid_budget))")
+        self.assertLess(first, made); self.assertLess(made, block.index("_s_of = _project(_pts, _S)"))
         said = block.index("RIGID LINKS count: %d link(s) asked by 'Links per track'; the measured link %s")
-        self.assertLess(first, said); self.assertLess(said, block.index("_fund_p = _L / tread_link_count"))   # printed with the MEASURED link, before the count replaces it
+        self.assertLess(first, said); self.assertLess(said, made)          # printed with the MEASURED link, before the count replaces it
+        self.assertIn('("is %.3f" % _fund_p) if _fund_p > 0.03 else "was not found"', block)
         self.assertIn("_nl = max(4, tread_link_count if _counted else int(round(_L / _fund_p)))", block)
         self.assertLess(block.index("_nl = max(4, tread_link_count if _counted"), block.index("if _nl > _link_budget:"))   # the bone wall still caps it
 
-    def test_every_rule_of_a_counted_tread_is_gated_on_the_count(self):
+    def test_a_counted_treads_centre_line_is_the_middle_of_the_thickness(self):
         block = SOURCE[SOURCE.index("_counted = tread_link_count > 0"):SOURCE.index("# HYBRID LINK/SHUTTLE SPLIT")]
-        # the second smoothing pass over the first one's result
-        one = block.index("_dsm = [sum((_delta[(_m + _k) % _M]")
-        two = block.index("_dsm = [sum((_dsm[(_m + _k) % _M]")
-        self.assertLess(one, two)
-        self.assertIn("if _counted:", block[one:two])
-        self.assertLess(two, block.index("_pts = [_pts[_m] + _dsm[_m] for _m in range(_M)]"))
-        # the template: the measured rule first, the ground run's link over it
-        rule = block.index("_tj = min(_cand, key=lambda _j:")
-        ground = block.index("_low = [_nfl[_j] > 0 and _zs[_j] <= _zlo + 0.1 * (_zhi - _zlo) for _j in range(_nl)]")
-        self.assertLess(rule, ground)
-        self.assertIn("if _counted:", block[rule:ground])
-        self.assertIn("_full = [_i for _i in range(1, _run_n - 1) if _nfl[(_run_0 + _i) % _nl] >= 0.9 * max(_nfl)]", block)
-        self.assertIn("_tj = (_run_0 + (min(_full, key=lambda _i: (abs(_i - _im), _i)) if _full else _im)) % _nl", block)
-        # the slope: not from the subdivided band's vertices (level until then), from the template's own, before the line that prints it
-        self.assertIn("if _ins and not _counted:", block)
+        mean = block.index("_ctr_pts.append(Vector((_cbx[_i] / _cbc[_i], 0.0, _cbz[_i] / _cbc[_i])))")
+        mid = block.index("_ctr_pts.append(None if _lo is None else _pts[_m] + _nrm[_m] * (0.5 * (_lo + _hi)))")
+        fill = block.index("for _i in range(_M):   # fill gaps from circular neighbors")
+        self.assertLess(mean, mid); self.assertLess(mid, fill)             # over the mean, before the gaps are filled
+        self.assertIn("if _counted:", block[mean:mid])
+        self.assertIn("_bi = min(_M - 1, int(_s_of[_vi] / _L * _M))", block[mean:mid])   # the sample the mean puts the vertex in
+        self.assertIn("_h = Vector((_v.co[0] - _pts[_bi].x, 0.0, _v.co[2] - _pts[_bi].z)).dot(_nrm[_bi])", block)
+        # the window: the band's longest edge each side, in samples
+        self.assertIn("_wn = max((o.data.vertices[_e.vertices[0]].co - o.data.vertices[_e.vertices[1]].co).length for _e in o.data.edges)", block)
+        self.assertIn("_kw = int(_wn / (_L / _M)) + 1", block)
+        self.assertIn("for _k in range(-_kw, _kw + 1):", block)
+        # and the offset is smoothed once, by the window every tread has
+        self.assertEqual(1, block.count("_dsm = [sum(("))
+
+    def test_a_counted_treads_template_is_read_off_the_path_and_counted_by_reach(self):
+        block = SOURCE[SOURCE.index("_counted = tread_link_count > 0"):SOURCE.index("# HYBRID LINK/SHUTTLE SPLIT")]
+        rule = block.index("_tj = min(_cand, key=lambda _j:")              # the measured rule first, the ground run's link over it
+        low = block.index("_low = [_zs[_j] <= _zlo + 0.1 * (_zhi - _zlo) for _j in range(_nl)]")   # by the path alone: no face in it
+        self.assertLess(rule, low); self.assertIn("if _counted:", block[rule:low])
+        self.assertIn("_zs = [sum(_frame_of[_j * _kph + _q][1].z for _q in range(_kph)) for _j in range(_nl)]", block)   # every cell of a link
+        self.assertIn("_run_n, _run_0 = (_nl, 0) if all(_low) else (0, 0)", block)
+        self.assertIn("if _n > _run_n:", block)                            # the first of two equal runs
+        # reach: every cell from the first to the last a face's vertices lie in, the loop's seam included
+        self.assertIn("_cs = sorted({_cell_of[_v.index] for _v in _f.verts})", block)
+        self.assertIn("if _cs[-1] - _cs[0] > _NC // 2:", block)
+        self.assertIn("_cover = [sum(len(_reach.get(_j * _kph + _q, ())) for _q in range(_kph)) for _j in range(_nl)]", block)
+        # the middle third, the most reached within a tenth, nearest the middle and the earlier at the same distance
+        self.assertIn("_im = (_run_n - 1) // 2; _third = _run_n // 6", block)
+        self.assertIn("_zone = [_i for _i in range(_im - _third, _im + _third + 1) if _cover[(_run_0 + _i) % _nl] > 0]", block)
+        self.assertIn("_zone = [_i for _i in _zone if _cover[(_run_0 + _i) % _nl] >= 0.9 * _most]", block)
+        self.assertIn("_zone = [_i for _i in range(_run_n) if _cover[(_run_0 + _i) % _nl] > 0]", block)
+        self.assertIn("_tj = (_run_0 + min(_zone, key=lambda _i: (abs(_i - _im), _i))) % _nl", block)
+        # the template's source faces are the ones that reach its cell
+        src = block.index("_src = [_f for _cq in ((_tc - 1) % _NC, _tc, (_tc + 1) % _NC) for _f in _faces_of.get(_cq, [])]")
+        self.assertIn("_src = list(_reach.get(_tc, []))", block[src:src + 600])
+
+    def test_a_counted_template_is_level_until_the_cut_and_then_levelled_by_its_own_vertices(self):
+        block = SOURCE[SOURCE.index("_counted = tread_link_count > 0"):SOURCE.index("# HYBRID LINK/SHUTTLE SPLIT")]
+        self.assertIn("if _ins and not _counted:", block)                  # no fit over the subdivided band's vertices
         fit = block.index("if _counted and _keep:")
         self.assertLess(block.index("_keep = [_f for _f in _bo.faces if all("), fit)
-        self.assertLess(fit, block.index('print("VEHICLE tread \'%s\' rigid template cell %d:'))
-        self.assertIn("_tvs[_v] = _lb[_v]", block[fit:])
+        self.assertLess(fit, block.index('print("VEHICLE tread \'%s\' rigid template cell %d:'))   # before the line that prints the slope
+        own = block[fit:block.index('print("VEHICLE tread \'%s\' rigid template cell %d:')]
+        self.assertIn("if _v not in _tvs:", own)                           # each vertex once, in the faces' order
+        self.assertIn("_tvs[_v] = _lb[_v]", own)
+        self.assertIn("_slope = sum((_d - _mds) * (_h - _mhv) for _d, _h in _fit) / _sxx if _sxx > 1e-12 else 0.0", own)
 
     def test_rigid_links_without_a_pitch_or_a_count_say_what_to_set(self):
         tail = SOURCE[SOURCE.index("skinned (carrier blend fallback)"):SOURCE.index('md = o.modifiers.new("Armature", \'ARMATURE\'); md.object = arm', SOURCE.index("skinned (carrier blend fallback)"))]
-        self.assertIn("if tread_links:", tail)
+        self.assertIn("if tread_links and _rigid_budget >= 4:", tail)      # not where a count would end in the "at least 4 bones" error
         self.assertIn("no measurable link pitch, so Rigid links did not rebuild it - the band rides the carriers. Set 'Links per track' to cut it into that many links (the bone wall leaves %d per track).", tail)
         self.assertIn("% (o.name, _rigid_budget))", tail)
 

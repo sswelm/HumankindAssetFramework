@@ -269,14 +269,18 @@ Any other number cuts each track into that many links, whatever it measures. Thr
 - **A measured count that is off, or links you want shorter.** More links wrap the wheels more smoothly and cost a
   bone each; a link about half as long as the smallest wrap wheel's radius is a good start.
 
-A counted track takes its template link from the ground run: the longest stretch of neighbouring links in the lowest
-tenth of the loop's height, and on it the link with the most faces nearest the middle (the stretch's two end links
-left out), else the middle link. It levels that link by the link's own vertices and smooths the path's centre line
-twice. A measured track keeps the rules described above, so no model without a count changes. The bone wall still
-caps the count (above it the links are merged, with a warning), *Tread detail* still splits each link into cells, and
-the Caterpillar reduce dial still cuts the template link. The log line `RIGID LINKS count:` says what was asked and
-what the band measures. A half-track whose two smooth bands per side were fused to one part in the Model Fuser runs
-on 49 links per side at 119 bones, at its own scale of 138 units.
+A counted track is built by three rules of its own. Its centre line is the middle of the band's thickness (the point
+half way between the lowest and the highest vertex near each path sample), where a measured track uses the vertices'
+mean: on a band with few vertices the mean follows whichever layer a sample happens to hold. Its template link comes
+from the middle of the ground run: the ground run is the longest stretch of neighbouring links in the lowest tenth of
+the loop's height, read off the path alone, and the template is the link in that stretch's middle third that the most
+faces reach, nearest the middle. And the template is levelled by its own vertices. A measured track keeps the rules
+described above, so no model without a count changes. The bone wall still caps the count (above it the links are
+merged, with a warning), *Tread detail* still splits each link into cells, and the Caterpillar reduce dial still cuts
+the template link. The count is 4 to 126; the log line `RIGID LINKS count:` says what was asked and what the band
+measures, and it is shown under the Generate button. A half-track whose two smooth bands per side were fused to one
+part in the Model Fuser runs on 49 links per side at 119 bones, at its own scale of 138 units, its ground run level to
+a thousandth.
 
 C# Generate supports both tread types. The status shows the backend and any fallback reason for the shapes listed
 in [Capabilities.md](Capabilities.md). The parity drill checks rigid motion, loop closure and the 126-bone limit, including

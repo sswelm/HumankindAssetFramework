@@ -5,7 +5,7 @@
 // vehicle_rig.py on exactly the arguments a Generate runs it on. The Lab's gate rows hold the two fillings to the same
 // line on every saved recipe (VehicleLabWindow.GenerateHeadless), the unit tests hold the template to the script's
 // argv table (argv[1..75] positional, then the tagged merge2= bright= flagfold= defaultreduce= shroudreduce= gunreduce=
-// windowreduce= railingreduce= chainreduce= deckreduce= secondariesreduce= caterpillarreduce= twosided= secwheels= banners= treadmode= wheelcentre= wheelgroup= saildouble= rudderdouble= parttx= arguments, each quoted as one token).
+// windowreduce= railingreduce= chainreduce= deckreduce= secondariesreduce= caterpillarreduce= twosided= secwheels= banners= treadmode= treadlinks= treadpace= wheelcentre= wheelgroup= saildouble= rudderdouble= parttx= arguments, each quoted as one token).
 // twosided= names its OWN file (VehicleRigArgs.twoSidedFile): the Two-sided role's parts and those of every group whose box is checked.
 using System;
 using System.Collections.Generic;
@@ -34,7 +34,7 @@ public sealed class VehicleRigArgs
     /// link, every recipe before 2026-12-25). For a band whose links are only painted on - nothing to measure, so Rigid
     /// links left it on the carriers -, a model that is not in metres (the pitch search reads 0.04 to 0.5 units), or a
     /// measured count that is off by one. Reaches the script as the tagged argument <c>treadlinks=n</c>, only beside
-    /// <c>treadmode=links</c>; the bone wall still caps it.</summary>
+    /// <c>treadmode=links</c>; 0, or 4 to 126 (<see cref="VehicleLabRules.TreadLinkCount"/>), and the bone wall still caps it.</summary>
     public int treadLinkCount;
     /// <summary>Where a wheel bone sits across its axle: 0 = the anchor part's box centre (every recipe before 2026-11-23),
     /// 1 = the cluster's surface centroid - a screw or propeller with an odd number of blades, whose box is not centred on

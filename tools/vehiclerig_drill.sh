@@ -299,11 +299,12 @@ for cover in "the caterpillar dial: a rigid link's template link reduced" "the c
 done
 # LINKS PER TRACK IS COMPARED, NOT LEFT (2026-12-25, treadlinks=<n>): a count cuts each track into that many rigid links whatever
 # the band measures - over a measured link, above the bone wall (merged), at two cells per link, under the Caterpillar dial, on a
-# belt of two smooth layers (nothing to measure, a centre line that zigzags: the template from the ground run, levelled by its own
-# vertices, the path smoothed twice) and on the 8-vertex belt. Each must come out equal through the export; the conveyor never
-# sends the tag (VehicleRigArgsTests holds that), so its job is the uncounted conveyor's; the C# must have taken each branch itself (its MODEL note) and Blender's side
-# must have printed the script's line (its COVER row).
-for key in fx_links_count fx_links_count_wall fx_links_count_cells fx_links_count_cat fx_links_count_layers fx_links_count_nopitch fx_r_tracks_hybrid_count; do
+# belt of two smooth layers (nothing to measure, a vertex mean that zigzags: the centre line from the middle of the band's
+# thickness, the template from the middle of the ground run, levelled by its own vertices), on the same belt at more links than
+# it has faces to centre in them, and on the 8-vertex belt. Each must come out equal through the export; the C# must have taken
+# each branch itself (its MODEL note) and Blender's side must have printed the script's line (its COVER row). The conveyor never
+# sends the tag: VehicleRigArgsTests holds that, and no fixture could fail on it.
+for key in fx_links_count fx_links_count_wall fx_links_count_cells fx_links_count_cat fx_links_count_layers fx_links_count_sparse fx_links_count_nopitch; do
   grep -qE "^EXPORT $key: equal - .* byte-identical GLB" "$TMPD/s1.txt" || { grep -E "^(FAIL|STAGE[0-9]) $key" "$TMPD/s1.txt" | head -3 | cut -c1-300; echo "FAIL — vehicle_rig drill: the Links per track fixture $key is not equal to Blender through the export"; exit 1; }
 done
 for note in "rigid links cut by a link count, over a measured link" "rigid links cut by a link count on a band without a link pitch" "rigid links asked of a tread without a link pitch: the Links per track hint"; do

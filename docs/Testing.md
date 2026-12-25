@@ -7438,49 +7438,63 @@ for a cut that gave level links showed three separate causes:
 - **The pitch search assumes metres.** It reads periods of 0.04 to 0.5 units. At 138 units the model had none to find.
 - **The template is the cell with the most faces.** On a smooth band that is a cell where a ramp meets a wheel, not a
   link of the ground run.
-- **The slope taken out of the template is fitted over the subdivided band's vertices**, each placed by the path's
-  direction between two neighbouring samples, and the path is the belt round the wheels plus the smoothed offset of
-  the vertices' mean per sample. Two layers with few vertices put inner and outer vertices into different samples.
-  Twenty prepared variants of one flat ground run (five cut spacings, four cut positions) gave fitted slopes from
-  -0.57 to +0.49; the best pair was -0.049 and -0.033.
+- **The path follows the vertices' mean.** The path is the belt round the wheels plus the smoothed offset of the
+  vertices' mean per sample, and the slope taken out of the template is fitted over the subdivided band's vertices
+  against that path. Two layers with few vertices put inner and outer vertices into different samples. Twenty
+  prepared variants of one flat ground run (five cut spacings, four cut positions) gave fitted slopes from -0.57 to
+  +0.49; the best pair was -0.049 and -0.033.
 
 **What a count does.** The loop is that many links long, measured pitch or none (the bone wall still merges above its
-budget, with the existing warning). The band as modelled is kept for the template. The link length that sets the
-smoothing window and the speed dial's pace is the belt's length over the count. And three rules replace the measured
-tread's, for a counted tread only:
+budget, with the existing warning; a count below 4 makes 4). The band as modelled is kept for the template. The link
+length that sets the smoothing window and the speed dial's pace is the belt's length over the links that will be made.
+And three rules replace the measured tread's, for a counted tread only:
 
 | rule | measured tread | counted tread |
 |---|---|---|
-| template link | the most faces (within a tenth), straight, lowest | on the ground run (the longest stretch of neighbouring links with faces in the lowest tenth of the loop's height): the link with the most faces (within a tenth) nearest the middle, the stretch's two end links left out; else the middle link |
+| centre line | the vertices' mean per path sample | the middle of the band's thickness: per sample the point half way between the lowest and the highest vertex above the belt, over the samples within the band's longest edge each side |
+| template link | the most faces by their centres (within a tenth), straight, lowest | the ground run is the longest stretch of neighbouring links in the lowest tenth of the loop's height, read off the path; the template is the link of its middle third that the most faces reach (within a tenth), nearest the middle |
 | template slope | fitted over the subdivided band's vertices in the cell | level until the cut, then fitted over the template's own vertices |
-| centre-line offset | one window, a link each side | that window twice |
 
-A tread under Rigid links with neither a pitch nor a count keeps the carriers as before, and now says so: `no
-measurable link pitch ... Set 'Links per track' ... (the bone wall leaves N per track)`. A counted tread prints
-`RIGID LINKS count: n link(s) asked by 'Links per track'; the measured link is 0.498` (or `was not found`).
+A face *reaches* every cell from the first to the last its vertices lie in, so a link shorter than the band's faces
+still counts, and is still cut from, the faces that span it. A tread under Rigid links with neither a pitch nor a count
+keeps the carriers as before, and now says so: `no measurable link pitch ... Set 'Links per track' ... (the bone wall
+leaves N per track)`, unless the wall leaves fewer than the four a loop needs. A counted tread prints `RIGID LINKS
+count: n link(s) asked by 'Links per track'; the measured link is 0.498` (or `was not found`). Both lines are shown
+under the Lab's Generate button.
 
-**On the models** (a one-off harness outside the repository: the Lab's C# Generate and Blender on the same job; the
-half-track is the user's fused file as it is, not the prepared copy):
+**On the models** (a one-off harness outside the repository, `C:/tmp/haf-build/linkcount`: the Lab's C# Generate and
+Blender on the same job; the half-track is the user's fused file as it is, not the prepared copy):
 
 | model | count | links per track, link length | template cell, faces | fitted slope (two tracks) |
 |---|---|---|---|---|
-| half-track, 138 units | 49 | 49, 4.000 and 3.992 | 36 and 39, 26 | 0.0302, 0.0072 |
-| the same, re-exported at 0.05 | 49 | 49, 0.200 and 0.199 | 36 and 39, 26 | 0.0029, -0.0041 |
-| Mark I (measured: 42 links, cell 22, 60 faces, slope 0.0963) | 42 | 42, 0.413 | 30, 24 | 0.0072 |
-| Mark I | 30 | 30 | 22, 24 | 0.0173 |
-| Jagdpanzer (measured: 25 links, cell 22, 40 faces) | 25 | 25 | 22, 40 | -0.0051, -0.0053 |
-| Jagdpanzer | 45 | 45, 0.273 | 35, 32 | 0.0061, 0.0042 |
+| half-track, 138 units | 49 | 49, 3.941 and 3.938 | 38, 26 | -0.0033, -0.0032 |
+| the same, re-exported at 0.05 | 49 | 49, 0.197 | 38, 26 | -0.0034, -0.0033 |
+| Mark I (measured: 42 links, cell 22, 60 faces, slope 0.0963) | 42 | 42, 0.413 | 30, 24 | 0.0047 |
+| Mark I, Caterpillar dial 50 | 30 | 30, 0.578 | 22, 24 | 0.0136 |
+| Mark I | 60 | 48 (the wall), 0.362 | 34, 24 | -0.0095 |
+| Jagdpanzer (measured: 25 links, cell 22, 40 faces) | 25 | 25, 0.483 | 20 and 19, 20 and 32 | 0.0002, -0.0002 |
+| Jagdpanzer | 45 | 45, 0.268 | 35, 16 | -0.0134 |
 
-Blender and the C# Generate wrote the same bytes on every row, on the Mark I at 30 under the Caterpillar dial at 50,
-on the Mark I with `treadlinks=0` and with a malformed `treadlinks=4x` (both the uncounted file), and on the half-track
-without a count (the hint line). The half-track at 49 has 119 bones and 23,371 triangles. Rendered at frames 7 and 31
-from both sides, each track reads as one band of flat links round the wheels.
+Blender and the C# Generate wrote the same bytes on every row, on the Mark I with `treadlinks=0` and with a malformed
+`treadlinks=4x` (both the uncounted file), and on the half-track without a count (the hint line). The half-track at 49
+has 119 bones and 23,371 triangles. Over its flat ground run the chords the links ride tilt by 0.001 to 0.002; rendered
+at frame 7 from both sides, the top and bottom runs are straight bands of flat links and the wraps follow the wheels.
+On the Jagdpanzer the two tracks take different links at a count of 25 (20 and 32 faces): a count on a molded band
+cuts wherever its cells fall.
 
-Two things the work found on the way. The first version of the template rule gave slopes of 0.0065 and -0.0145 on the
-half-track and 0.0883 and -0.1350 on the same model re-exported through Blender: the path itself rippled, and the
-second smoothing pass is what brought both under 0.04. And the level height limit is not a simplification: with the
-subdivided fit left in, the half-track's one side took 52 faces a link where the other took 26. That was found by a
-planted defect no test caught, removed on purpose to see whether the rule was dead.
+**The first version, and what an independent review found.** The first commit kept the vertices' mean and smoothed the
+offset twice, and read the ground run off the links "with faces" by their centres. On the half-track at 49 it gave
+slopes of 0.030 and 0.007. A review by a second reader (a subagent with the diff and no conclusions) found, by running
+the C# on a smooth test band, that a link shorter than a face holds no face centre: from 32 links up the run broke
+into fragments of one to four links and the template came off a wheel wrap. Fixing that showed the rest. With the run
+read off the path, the chords over the half-track's flat ground run still tilted by up to 0.11 - the path wandered,
+not the template. A wider window (an eighth of the loop each side, twice) levelled the half-track to 0.006 and cut the
+Mark I's counted links in half, because that tank's belly is curved and the offset is what follows it. The middle of
+the thickness does both: the half-track's run is level to 0.001 and the Mark I keeps its 24 faces a link. The review's
+other findings, all taken: a count of 1 to 3 made four links of a link length for one to three; the hint was given
+where a count could only end in the "at least 4 bones" error; the two log lines did not reach the Lab's status; the
+slider, the rule and the script had three upper bounds (now 0 or 4 to 126 in the Lab); a fixture that could not fail
+on its own claim (the count on the conveyor, where the tag is never sent) is gone.
 
 **Fixtures** (`tools/vehiclerig-drill/vehiclerig_fixtures.py`; each must be equal to Blender through the export, the
 C# must have taken the branch itself and Blender's log must show the line):
@@ -7491,19 +7505,28 @@ C# must have taken the branch itself and Blender's log must show the line):
 | `fx_links_count_wall` | a count of 200: merged to what the bone wall leaves, with the warning |
 | `fx_links_count_cells` | 12 links at Tread detail 2: two cells, two templates, per link |
 | `fx_links_count_cat` | 40 links under the Caterpillar dial at 50 |
-| `fx_links_count_layers` | two smooth layers, stations only at the bends and a half step apart: no link to measure, a centre line that zigzags; cut into 24 |
+| `fx_links_count_layers` | two smooth layers, stations only at the bends and a half step apart: no link to measure, a vertex mean that zigzags; cut into 24 |
+| `fx_links_count_sparse` | the same band cut into 52: links shorter than its faces |
 | `fx_links_count_nopitch` | the 8-vertex belt cut into 12 |
-| `fx_r_tracks_hybrid_count` | the count on the conveyor: the tag is not sent (held by `VehicleRigArgsTests`) |
 
-**Review by planted defects.** 36 in the C# (`C:/tmp/haf-build/linkcount/pplant.py`, each in its own copy of the tree)
-and 14 in a copy of the script against the Python guard tests. 34 of the 36 failed a named test at once. The two that
-did not: a ground-run cell without faces joined the run (no test had a gap in the ground run), and the subdivided fit
-left in for a counted tread (above). Both are held now; all 50 fail a named test. One assertion of mine was wrong
-before it ran: with the ground run's cell 1 left out, the middle of cells 2 to 5 is cell 3, not 4.
+**Review by planted defects** (one-off scripts outside the repository, `C:/tmp/haf-build/linkcount/pplant.py` and
+`pyplant.py`). On the final rules: 49 in the C#, each in its own copy of the tree, and 27 in a copy of the script
+against the Python guards, counting only tests that pass on the unplanted copy. All 76 fail a named test. It took
+three rounds to get there. Of the first 36, two were not caught: a ground-run cell without faces joined the run, and
+the subdivided fit was left in for a counted tread. The second looked like dead code; removing it on purpose changed
+the half-track (one side took 52 faces a link, the other 26), so the level height limit stays and is tested. The
+reviewer's own plants then found five more rules that no test held: the floor of four links, the first of two equal
+runs, each vertex once in the fit, a loop whose every link is low, and a link's height summed over its cells. Each has
+a case now, on a path and a band of its own. Two expected values of mine were wrong before they ran (the middle of a
+four-link run, and which cell the most faces reach) and were re-derived from the rule.
 
 **Not seen, not covered.** The field in the Lab's window (the editor compiles headlessly; the window was not opened),
 and the half-track's own file with a count in Unity, in the Lab's preview or in the game: what ran in the Lab is the
 prepared copy, on the measured rules. The measured tread still assumes metres: without a count, a molded track in
-other units measures nothing or the wrong link. The count is one number for every track of a vehicle. No fixture
-holds a counted tread whose ground run has a gap, or whose densest link is an end link of the run: both are held by
-the C# unit test, not by a comparison with Blender.
+other units measures nothing or the wrong link. The count is one number for every track of a vehicle. A face counts as
+reaching a cell that it only touches at the cell's first vertex, so cells that start on a station count the faces on
+both sides. A ground run whose whole middle third holds no face falls back to the nearest reached link, which can be
+one such touch: the template is then empty and Generate stops with the existing "empty rigid-link template" error.
+That the conveyor and static tracks ignore the argument is held on the script's side by a guard on its text only. The
+Python tests of these rules are guards on the script's text: what the rules do is held by the C# unit tests and by the
+drill's comparison, where a fixture reaches the branch.
