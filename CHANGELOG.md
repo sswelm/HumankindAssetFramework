@@ -23,18 +23,19 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   a wheel): `TurretSlotRule`, one function. The first axis-1 slot goes to the turret bone however its index arrived;
   every other slot is zeroed, a second heading and a donor wheel whose number equals the turret's included (the old
   rule left that wheel alone, and moved every no-bone heading onto the one bone). The gun elevation's slot 3 is no
-  longer recognised by what is in it but by the elevation having written it this frame (`elevWroteSlot3`, raised with
-  the write in `WriteGunElevation`): *Clear aim layer* kept slot 3 untouched on any model with an elevation, on every
+  longer recognised by its contents. The aim layer preserves it after a successful elevation write for that pawn
+  on that frame. *Clear aim layer* used to keep slot 3 untouched on any model with an elevation, on every
   frame, so a donor wheel in slot 3 (the half-track has one, on link L33) would have survived the clear the day the
   model got an elevation. A Turret bone name that matches nothing now warns in the log and zeroes the slots; it fell
   back to the path that leaves real indices alone, with one verbose-only line. The `[Turret] ... heading angle` line
-  was once per process, so only the first turreted unit on the map ever reported; it is once per model and says
-  `no bone` or `donor bone N`. An independent review changed the first version: it kept the elevation by bone
+  was once per process, so only the first turreted unit on the map ever reported. With verbose logging enabled,
+  it runs once per model and reports the source bone index or the game's no-bone sentinel. An independent review
+  changed the first version: it kept the elevation by bone
   number (two howitzers have 9-bone rigs with the gun on bone 2, where a donor index can collide), stacked two
   headings, had the fallback above, and named the bones in its notes off the GLB's joint order, which is not the
-  baked skeleton's. 26 tests on the
-  logged slots (`TurretAimLayerTests`); 24 planted faults each fail one. **Not run in game.** Left as it was: a model
-  with neither a Turret bone nor a clear still receives the donor's angles on whatever bones those numbers name.
+  baked skeleton's. `TurretAimLayerTests` covers the logged slots and failed elevation writes.
+  **Not run in game.** A model with neither a Turret bone nor a clear still receives the donor's angles on whatever
+  bones those numbers name.
 
 - **Vehicle Lab: Links per track (2026-12-25, a half-track with painted links: "I want them to move correctly ... like
   the other tracked units").** Rigid links cut the loop by the link they measure on the ground run, and a smooth band

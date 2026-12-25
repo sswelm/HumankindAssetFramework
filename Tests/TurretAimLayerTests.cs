@@ -27,9 +27,8 @@ namespace HumankindAssetFramework.Tests
     // right track's links L00..L47, 50..97 the left track's, 98 b097_Turret, 99 b098_Gun, 100.. the wheels) bone 1 is
     // the Root and bones 35, 36 and 40 are links L33, L34 and L38 of the right track.
     //
-    // The structs carry the member names the plugin reflects on, with the game's own types (uint, uint, float), and
-    // the entry is a boxed STRUCT as the game's PawnEntry is. Every test sets elevWroteSlot3 itself: it is the one
-    // piece of state the functions read that is not an argument, and no other test class touches it.
+    // The structs carry the member names the plugin reflects on, with the game's own types (uint, uint, float).
+    // The entry is boxed like the game's PawnEntry.
     public class TurretAimLayerTests
     {
         struct Rot { public uint SkeletonBoneIndex; public uint AxisIndex; public float Angle; }
@@ -55,16 +54,14 @@ namespace HumankindAssetFramework.Tests
         static Entry Turretize(Entry entry, ModelEntry e, bool elevationWrote = false)
         {
             object boxed = entry;
-            UniversalInject.elevWroteSlot3 = elevationWrote;
-            try { UniversalInject.TurretizeAimLayer(boxed, e); } finally { UniversalInject.elevWroteSlot3 = false; }
+            UniversalInject.ApplyAimLayer(boxed, e, elevationWrote);
             return (Entry)boxed;
         }
 
         static Entry Clear(Entry entry, bool elevationWrote)
         {
             object boxed = entry;
-            UniversalInject.elevWroteSlot3 = elevationWrote;
-            try { UniversalInject.ClearAimLayer(boxed); } finally { UniversalInject.elevWroteSlot3 = false; }
+            UniversalInject.ApplyAimLayer(boxed, new ModelEntry { clearAimLayer = true }, elevationWrote);
             return (Entry)boxed;
         }
 
@@ -284,49 +281,62 @@ namespace HumankindAssetFramework.Tests
         public void The_rule_for_one_slot(long axis, bool elevSlot, bool headingTaken, bool turretFound, int expected)
             => Assert.Equal((UniversalInject.AimSlot)expected, UniversalInject.TurretSlotRule(axis, elevSlot, headingTaken, turretFound));
 
-        // ---- the flag is per pawn: every call of the elevation starts by taking it down ----
         [Fact]
-        public void The_elevation_takes_its_flag_down_before_anything_else()
+        public void A_pawn_with_no_elevation_reports_no_write()
         {
-            // A pawn of a model without an elevation follows one whose elevation wrote: the flag must not carry over,
-            // or that pawn's slot 3 (a donor wheel, on the half-track) would be left alone for a frame.
-            UniversalInject.elevWroteSlot3 = true;
-            try
-            {
-                UniversalInject.ApplyGunElevation(new ModelEntry { resourceName = "NoElevationRow", gunElevMax = 0f }, (object)HalfTrackSlots(0f));
-                Assert.False(UniversalInject.elevWroteSlot3);
-            }
-            finally { UniversalInject.elevWroteSlot3 = false; }
+            Assert.False(UniversalInject.ApplyGunElevation(new ModelEntry { gunElevMax = 0f }, HalfTrackSlots(0f)));
         }
 
-        [Fact]
-        public void The_elevations_write_raises_the_flag_and_survives_both_aim_layer_functions()
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void A_successful_elevation_survives_the_aim_layer_for_its_pawn(bool clearAimLayer)
         {
-            // The real write, then the real consumers, as one frame runs them for one pawn.
             var e = Turreted("ElevationWriteRow", HalfTrackTurret);
-            e.gunElevMax = 20f; e.gunElevBoneIdx = 98; e.gunElevAxis = 0;
-            try
-            {
-                object turretized = HalfTrackSlots(37.5f);
-                UniversalInject.elevWroteSlot3 = false;
-                UniversalInject.WriteGunElevation(turretized, e, -12.8f);
-                Assert.True(UniversalInject.elevWroteSlot3);
-                UniversalInject.TurretizeAimLayer(turretized, e);
-                var t = (Entry)turretized;
-                Assert.Equal(98u, t.BoneRotation3.SkeletonBoneIndex);   // was the donor wheel on bone 35
-                Assert.Equal(-12.8f, t.BoneRotation3.Angle);
-                Assert.Equal(98u, t.BoneRotation0.SkeletonBoneIndex);
-                Assert.Equal(37.5f, t.BoneRotation0.Angle);
+            e.clearAimLayer = clearAimLayer;
+            e.gunElevBoneIdx = 98;
+            e.gunElevAxis = 0;
+            object withElevation = HalfTrackSlots(37.5f);
+            object withoutElevation = HalfTrackSlots(37.5f);
 
-                object cleared = HalfTrackSlots(37.5f);
-                UniversalInject.elevWroteSlot3 = false;
-                UniversalInject.WriteGunElevation(cleared, e, -12.8f);
-                UniversalInject.ClearAimLayer(cleared);
-                var c = (Entry)cleared;
-                Assert.Equal(-12.8f, c.BoneRotation3.Angle);
-                Assert.Equal(0f, c.BoneRotation0.Angle);
-            }
-            finally { UniversalInject.elevWroteSlot3 = false; }
+            bool wroteElevation = UniversalInject.WriteGunElevation(withElevation, e, -12.8f);
+            Assert.True(wroteElevation);
+            UniversalInject.ApplyAimLayer(withoutElevation, e, wroteElevation: false);
+            UniversalInject.ApplyAimLayer(withElevation, e, wroteElevation);
+
+            var got = (Entry)withElevation;
+            Assert.Equal(98u, got.BoneRotation3.SkeletonBoneIndex);
+            Assert.Equal(-12.8f, got.BoneRotation3.Angle);
+            Assert.Equal(clearAimLayer ? 1u : 98u, got.BoneRotation0.SkeletonBoneIndex);
+            Assert.Equal(clearAimLayer ? 0f : 37.5f, got.BoneRotation0.Angle);
+            Assert.Equal(0f, ((Entry)withoutElevation).BoneRotation3.Angle);
+        }
+
+        struct RotationWithReadOnlyBone
+        {
+            public uint SkeletonBoneIndex => 35;
+            public uint AxisIndex => 0;
+            public float Angle;
+        }
+
+        struct EntryWithReadOnlyBone { public RotationWithReadOnlyBone BoneRotation3; }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void A_failed_elevation_write_leaves_the_donor_wheel_available_to_clear(bool clearAimLayer)
+        {
+            var e = Turreted("FailedElevationRow", HalfTrackTurret);
+            e.clearAimLayer = clearAimLayer;
+            e.gunElevBoneIdx = 98;
+            object entry = new EntryWithReadOnlyBone { BoneRotation3 = new RotationWithReadOnlyBone { Angle = 7464.2f } };
+
+            bool wroteElevation = UniversalInject.WriteGunElevation(entry, e, -12.8f);
+            Assert.False(wroteElevation);
+            Assert.Equal(7464.2f, ((EntryWithReadOnlyBone)entry).BoneRotation3.Angle);
+            UniversalInject.ApplyAimLayer(entry, e, wroteElevation);
+
+            Assert.Equal(0f, ((EntryWithReadOnlyBone)entry).BoneRotation3.Angle);
         }
 
         // ---- Clear aim layer ----

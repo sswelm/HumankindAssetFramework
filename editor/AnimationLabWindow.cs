@@ -1251,17 +1251,17 @@ public class AnimationLabWindow : EditorWindow
                 EditorGUILayout.HelpBox("State-driven is mutually exclusive with Fire-on-attack / Deploy-when-stopped — " +
                     "those flags are ignored while State-driven is ON.", MessageType.Warning);
             cur.clearAimLayer = EditorGUILayout.Toggle(new GUIContent("Clear aim layer (artillery)",
-                "Clear the game's procedural bone-rotation layer for this model. ARTILLERY needs it ON (the donor " +
-                "streams aim/wheel junk that twists the rig — the legacy Fire/Deploy behaviors cleared it " +
-                "implicitly); CHARACTERS need it OFF (the layer carries their facing). RUNTIME-ONLY — Save (no " +
-                "bake) + relaunch."), cur.clearAimLayer);
+                "Clear the game's procedural bone-rotation layer for this model. Use it for artillery with baked " +
+                "aiming if the donor's aim and wheel rotation twist the rig. Leave it off for characters and models " +
+                "with a Turret bone so they can use the donor's heading. RUNTIME-ONLY — Save (no bake) + relaunch."), cur.clearAimLayer);
             // Turret bone — free text + a Pick that lists the model's actual bones (you can't guess the internal name).
             using (new EditorGUILayout.HorizontalScope())
             {
                 cur.turretBone = EditorGUILayout.TextField(new GUIContent("Turret bone (aims at target)",
                     "TURRETIZE: bone-name SUBSTRING of a VEHICLE turret to aim at the target — use Pick, or type e.g. " +
                     "'Turret'. The plugin retargets the game's own aim/heading angle onto this bone, so the turret tracks " +
-                    "the enemy (no per-frame math). Empty = no turret aim. RUNTIME-ONLY — Save (no bake) + relaunch."),
+                    "the enemy. Clear aim layer takes precedence, as do the legacy Fire/Deploy behaviors on " +
+                    "models with State-driven off. Empty = no turret aim. RUNTIME-ONLY — Save (no bake) + relaunch."),
                     cur.turretBone ?? "");
                 using (new EditorGUI.DisabledScope(animBonePrefixes.Count == 0))
                     if (GUILayout.Button(new GUIContent("Pick", animBonePrefixes.Count == 0 ? "No bones readable from this model (glb/gltf only) — type the name" : null), GUILayout.Width(70)))

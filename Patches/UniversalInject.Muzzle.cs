@@ -34,8 +34,7 @@ namespace HumankindAssetFramework
         // own struct by value; the hook edits the copy), so no slot ever arrives carrying an earlier frame's edit:
         // what is in a slot is the game's, or what this frame's ApplyGunElevation wrote.
         internal enum AimSlot { Leave, Zero, Turret }
-        internal static bool AimSlotInvalid(long boneIdx) => boneIdx < 0 || boneIdx >= 100000;
-        // elevSlot: ApplyGunElevation wrote THIS slot of THIS pawn this frame (slot 3 while elevWroteSlot3).
+        // elevSlot: ApplyGunElevation wrote slot 3 of this pawn on this frame.
         // headingTaken: an earlier slot of this pawn already went to the turret. A unit with two rotation transforms
         //   would otherwise turn the one turret bone by both angles, one after the other.
         // turretFound: the Turret bone's name resolved. Without it there is nowhere to send a heading, and the
@@ -46,9 +45,16 @@ namespace HumankindAssetFramework
             return axis == 1 && !headingTaken && turretFound ? AimSlot.Turret : AimSlot.Zero;
         }
 
-        // Set by ApplyGunElevation for the pawn in hand: true only when it wrote slot 3 of that pawn's entry. It runs
-        // before the aim-layer functions for every pawn that reaches them, so the flag is never a previous pawn's.
-        internal static bool elevWroteSlot3;
+        internal static void ApplyAimLayer(object entry, ModelEntry e, bool wroteElevation)
+        {
+            // Explicit clear and legacy artillery behaviors take precedence over turret retargeting.
+            if (e.clearAimLayer || (!e.animStateDriven && (e.fireOnAttack || e.deployOnStop)))
+                ClearAimLayer(entry, wroteElevation);
+            else if (!string.IsNullOrEmpty(e.turretBone))
+                TurretizeAimLayer(entry, e, wroteElevation);
+            else
+                SanitizeAimLayer(entry);
+        }
 
         // TURRETIZE: aim a vehicle turret at the target by hijacking the game's OWN aim layer. The engine streams a
         // HEADING angle (AxisIndex 1 = up) into a BoneRotation slot whose SkeletonBoneIndex is not a bone of ours
@@ -56,7 +62,7 @@ namespace HumankindAssetFramework
         // the engine's aim yaw then rotates the turret, no per-frame trig. Wheel-spin junk (axis 0) is zeroed (our
         // wheels are baked). The turret bone index is resolved once from the skeleton's BoneInfos (same substring
         // match as the hand prop).
-        internal static void TurretizeAimLayer(object entry, ModelEntry e)
+        static void TurretizeAimLayer(object entry, ModelEntry e, bool wroteElevation)
         {
             if (e.turretBoneIdx == -2)   // resolve once
             {
@@ -83,7 +89,7 @@ namespace HumankindAssetFramework
                 // Convert.ToInt64(null) is 0, not a throw, so an unreadable member read as 0 and the slot was
                 // treated as something it was not.
                 if (!TryMemberLong(br, "AxisIndex", out long axis)) continue;
-                switch (TurretSlotRule(axis, i == 3 && elevWroteSlot3, headingTaken, turretFound))
+                switch (TurretSlotRule(axis, i == 3 && wroteElevation, headingTaken, turretFound))
                 {
                     case AimSlot.Leave: continue;
                     case AimSlot.Zero:
@@ -92,8 +98,8 @@ namespace HumankindAssetFramework
                         continue;
                 }
                 // AimSlot.Turret: the HEADING channel -> aim our turret
-                headingTaken = true;
-                long from = MemberLong(br, "SkeletonBoneIndex", -1L);   // for the log line only
+                bool logHeading = !e.turretSlotLogged && Plugin.VerboseLog?.Value == true && Plugin.Log != null;
+                long from = logHeading ? MemberLong(br, "SkeletonBoneIndex", long.MinValue) : 0;
                 SetMember(br, "SkeletonBoneIndex", (uint)e.turretBoneIdx);
                 if (e.turretAxis >= 0)                                  // override the rotation axis (yaw for a turret, pitch for an artillery barrel)
                 {
@@ -104,13 +110,14 @@ namespace HumankindAssetFramework
                     SetMember(br, "AxisIndex", newAx);
                 }
                 SetMember(entry, BoneRotationNames[i], br);
-                // Once per MODEL (it was once per process, so only the first turreted unit on the map ever said
-                // where its heading went), and it names how the slot arrived: that is the fact that decides
-                // whether a turret that does not turn is this code or the axis dial.
-                if (!e.turretSlotLogged)
+                headingTaken = true;
+                if (logHeading)
                 {
                     e.turretSlotLogged = true;
-                    Plugin.Diag($"[Turret] '{e.resourceName}' slot {i} heading angle {MemberFloat(br, "Angle", 0f):0.#}° ({(AimSlotInvalid(from) ? "no bone" : "donor bone " + from)}) -> bone {e.turretBoneIdx}, axis {(e.turretAxis >= 0 ? e.turretAxis.ToString() : "keep")}");
+                    string source = from == long.MinValue ? "unreadable bone index"
+                        : from < 0 || from == ushort.MaxValue || from == uint.MaxValue ? "no bone"
+                        : $"donor bone {from}";
+                    Plugin.Diag(Plugin.Inv($"[Turret] '{e.resourceName}' slot {i} heading angle {MemberFloat(br, "Angle", 0f):0.#}° ({source}) -> bone {e.turretBoneIdx}, axis {(e.turretAxis >= 0 ? e.turretAxis.ToString() : "keep")}"));
                 }
             }
         }
@@ -374,16 +381,16 @@ namespace HumankindAssetFramework
         // ourselves. ApplyGunElevation owns slot 3, and it runs EARLIER in the same frame, so clearing slot 3
         // unconditionally zeroed the gun elevation before it could ever render: measured 2026-08-22 as a live
         // 12.8deg write on the correct bone with no visible movement at all. Skip the slot the elevation owns —
-        // on the frames it WROTE it (elevWroteSlot3), and on no other. "Slot 3 of any model with an elevation" (the
+        // on the frames it WROTE it, and on no other. "Slot 3 of any model with an elevation" (the
         // rule until 2026-12-25) also kept whatever the game had put there on every frame without a bombard: on the
         // half-track a donor wheel's roll on `bone=35`, a link of the right track, which would have come back
         // spinning the day that model was given a gun elevation.
-        internal static void ClearAimLayer(object entry)
+        static void ClearAimLayer(object entry, bool wroteElevation)
         {
             bool verbose = Plugin.VerboseLog != null && Plugin.VerboseLog.Value;   // the dump below is verbose-only: do not read the slot for it otherwise
             for (int i = 0; i < 4; i++)
             {
-                if (i == 3 && elevWroteSlot3) continue;
+                if (i == 3 && wroteElevation) continue;
                 var br = GetMember(entry, BoneRotationNames[i]);
                 if (br == null) continue;
                 if (verbose) DumpStreamedAim(br, i);

@@ -95,10 +95,24 @@ namespace HumankindAssetFramework
         internal static bool TryMemberULong(object o, string name, out ulong value)
             => TryConvert(o, name, Convert.ToUInt64, out value);
 
-        internal static void SetMember(object o, string name, object val)
+        internal static bool SetMember(object o, string name, object val)
         {
             var m = CachedMember(o.GetType(), name);
-            try { if (m is PropertyInfo p) { if (p.CanWrite) p.SetValue(o, val); } else if (m is FieldInfo f) f.SetValue(o, val); } catch { }
+            try
+            {
+                if (m is PropertyInfo p && p.CanWrite)
+                {
+                    p.SetValue(o, val);
+                    return true;
+                }
+                if (m is FieldInfo f)
+                {
+                    f.SetValue(o, val);
+                    return true;
+                }
+            }
+            catch { }
+            return false;
         }
 
         internal static object MakeGuid(int a, int b, int c, int d)
