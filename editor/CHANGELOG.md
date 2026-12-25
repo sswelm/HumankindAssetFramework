@@ -5,6 +5,32 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Vehicle Lab: a Caterpillar reduce dial** (2026-12-24, user: "could you make the catapilar a reducable group").
+  A new row in *Vertices control*, after *Wheel reduce (%)*: **Caterpillar reduce (%)**, 0 to 95, 0 = untouched. The
+  tracks are often the densest part of a tank, and until now no dial reached them. What the dial cuts depends on how
+  the track runs:
+  - **Rigid links.** Every link of the loop is a copy of one template link. The dial cuts that one link before it is
+    copied: laid flat, triangulated, seams welded within each material, edges folded more than 40 degrees kept hard,
+    then collapsed to the dial. Every link stays the same link, and the link count, the belt's path and its speed do
+    not change - only the shape of a link. The dial's target for a link never goes below 8 vertices, and no vertex is
+    carried past the ends of its cell, so the band stays closed.
+  - **Static tracks** (the box, or Spin switched off). The tracks are hull geometry: cut like Wheel or Body parts.
+  - **Conveyor.** Not applied, and the row is greyed: the conveyor re-cuts its band to short edges so it can bend,
+    which would undo the dial. The Generate log says so if a recipe carries the dial anyway.
+  - A track under Rigid links without a measurable link pitch is not rebuilt from a link (it keeps its band on the
+    carrier bones): the Generate log says the dial is not applied to it.
+  The band itself is never cut before the tread is built: its vertex pattern is what the link pitch and the belt's path
+  are measured from. The Generate log prints each link's before and after (`VEHICLE CATERPILLAR '<part>' link cell
+  ...`); Verify counts the whole tread after a Generate. Measured on one model (a Mark I tank with 42 links a side, its
+  recipe of 2026-12-07, outside Unity): the two tracks are 6,048 of the model's 9,668 triangles; at 30 they are 4,032,
+  at 50 3,024, at 70 1,680. In renders from the side and from above the track at 50 reads as the track at 0; at 70 the
+  band is still closed but the plates' texture starts to smear. Not seen: the dial in the Lab's own preview, and the
+  game.
+  Recipe key `caterpillarReducePct` (absent = 0); argument `caterpillarreduce=<percent>`, sent only above 0, so every
+  other recipe keeps its argument line. Both Generate backends: the C# one writes the same file as Blender, byte for
+  byte, on the nine fixtures and on that model at 0 and 50. A project's own older copy of `vehicle_rig.py` is refused
+  by name on the Blender backend when the dial is set: it would leave the tracks uncut. The dial has no 2-sided box,
+  and the advisor (`tools/advisor`) does not know it.
 - **Model Factory: Pack mesh for the game** (2026-12-24). A new box under *Full-size pictures*, off by default.
   The game keeps every unit model in one shared buffer of 16,777,216 indices that no setting can enlarge (F8 in the
   game, *GPU mesh buffer*, `L2 ... idx`). It stores a mesh as quads: two triangles that share an edge make one, a

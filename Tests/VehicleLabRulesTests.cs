@@ -653,12 +653,12 @@ namespace HumankindAssetFramework.Tests
                 "VEHICLE tread 'Ghost' RIGID LINKS instanced: 4 link(s) x 1 cell(s), each a copy of link 0; the band as modelled 9 -> 99 verts, 9 -> 99 faces");
             var t = VehicleLabRules.TreadVertsOfLog(log);
             Assert.NotNull(t);
-            Assert.Equal((640L, 6948L, 3), t.Value);
+            Assert.Equal((640L, 6948L, 3, 2), t.Value);
             Assert.Null(VehicleLabRules.TreadVertsOfLog("VEHICLE RIG DONE: 2 wheel part(s)"));   // static tracks: no tread step
             Assert.Null(VehicleLabRules.TreadVertsOfLog(null));
             var older = VehicleLabRules.TreadVertsOfLog(log +
                 "\nVEHICLE tread 'Belt' RIGID LINKS instanced: 8 link(s) x 1 cell(s), each a copy of link 0 (10 of the band's 120 faces); 900 -> 504 verts, 120 -> 90 faces");
-            Assert.Equal((640L, 6552L, 3), older.Value);
+            Assert.Equal((640L, 6552L, 3, 3), older.Value);
         }
 
         [Theory]
@@ -692,6 +692,22 @@ namespace HumankindAssetFramework.Tests
             Assert.NotNull(dir);
             string script = System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", "Tools~", "vehicle_rig.py"));
             Assert.Null(VehicleLabRules.AddPassScriptRefusal("editor/Tools~/vehicle_rig.py", script));
+        }
+
+        [Fact]
+        public void A_blender_script_from_before_the_Caterpillar_dial_is_refused_by_name()
+        {
+            const string oldScript = "    _scnames, secondaries_reduce = _tagged_names_pct(argv, \"secondariesreduce\")\n";
+            string refusal = VehicleLabRules.CaterpillarScriptRefusal("C:/p/Tools/vehicle_rig.py", oldScript);
+            Assert.Contains("C:/p/Tools/vehicle_rig.py", refusal); Assert.Contains("Caterpillar reduce", refusal); Assert.Contains("C# Generate backend", refusal);
+            Assert.Null(VehicleLabRules.CaterpillarScriptRefusal("C:/p/Tools/vehicle_rig.py", oldScript, fastPath: true));   // the fast path rebuilds no tread
+            Assert.Null(VehicleLabRules.CaterpillarScriptRefusal("C:/p/Tools/vehicle_rig.py", null));                          // unreadable or missing: the run's own error
+            Assert.Null(VehicleLabRules.CaterpillarScriptRefusal("C:/p/Tools/vehicle_rig.py", oldScript + "    caterpillar_reduce = max(0.0, _tagged_reduce_pct(argv, \"caterpillarreduce\"))\n"));
+            // the package's own script must pass its own check
+            var dir = new System.IO.DirectoryInfo(System.AppContext.BaseDirectory);
+            while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "editor", "Tools~", "vehicle_rig.py"))) dir = dir.Parent;
+            Assert.NotNull(dir);
+            Assert.Null(VehicleLabRules.CaterpillarScriptRefusal("editor/Tools~/vehicle_rig.py", System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", "Tools~", "vehicle_rig.py"))));
         }
 
         [Fact]

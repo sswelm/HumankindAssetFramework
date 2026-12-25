@@ -36,6 +36,32 @@ public class VehicleRigStage2Tests
         Assert.StartsWith("ValueError", BlenderVehicleRig.ParseArgs(Argv(new Dictionary<int, string> { [52] = "half" })).NamesDie);
     }
 
+    // caterpillarreduce= (2026-12-24): percent-only like gunreduce (the tread parts travel at argv[10]), reduce only - the script
+    // reads max(0.0, _reduce_dial(pct)) - and absent = 0. The dial is a TIER for static tracks alone; on rigid links it cuts the
+    // template link in stage 3; on the conveyor the script says it is not applied.
+    [Fact]
+    public void The_caterpillar_dial_is_read_like_the_gun_dial_and_never_below_zero()
+    {
+        Assert.Equal(44.5, BlenderVehicleRig.CaterpillarReduce(BlenderVehicleRig.ParseArgs(With("caterpillarreduce=44.5"))));
+        Assert.Equal(95.0, BlenderVehicleRig.CaterpillarReduce(BlenderVehicleRig.ParseArgs(With("caterpillarreduce=150"))));
+        Assert.Equal(0.0, BlenderVehicleRig.CaterpillarReduce(BlenderVehicleRig.ParseArgs(With("caterpillarreduce=-30"))));   // no ADD pass on a link
+        Assert.Equal(0.0, BlenderVehicleRig.CaterpillarReduce(BlenderVehicleRig.ParseArgs(Argv())));
+        Assert.Null(BlenderVehicleRig.ParseArgs(With("caterpillarreduce=44.5")).TagError);
+        const string note = "VEHICLE CATERPILLAR: the reduce dial (40%) is not applied to a conveyor tread - its band is re-cut to short edges so it can bend. Pick Rigid links or Static tracks to cut the tread.";
+        List<string> Logs(Dictionary<int, string> positional, params string[] tags)
+        {
+            var argv = Argv(positional); argv.AddRange(tags);
+            return BlenderVehicleRig.ParseArgs(argv).Logs;
+        }
+        var belt = new Dictionary<int, string> { [10] = "Belt" };
+        Assert.Contains(note, Logs(belt, "caterpillarreduce=40"));                                   // the conveyor: said, not applied
+        Assert.DoesNotContain(Logs(belt, "caterpillarreduce=40", "treadmode=links"), l => l.StartsWith("VEHICLE CATERPILLAR"));   // rigid links: applied in stage 3
+        Assert.DoesNotContain(Logs(belt, "caterpillarreduce=0.5"), l => l.StartsWith("VEHICLE CATERPILLAR"));                       // off, as every dial at 0.5
+        Assert.DoesNotContain(Logs(null, "caterpillarreduce=40"), l => l.StartsWith("VEHICLE CATERPILLAR"));                        // no tread part: nothing to say
+        var still = Logs(new Dictionary<int, string> { [10] = "Belt", [16] = "1" }, "caterpillarreduce=40");                        // static tracks: the tier, no note
+        Assert.Contains(still, l => l.StartsWith("VEHICLE tracks STATIC")); Assert.DoesNotContain(still, l => l.StartsWith("VEHICLE CATERPILLAR"));
+    }
+
     static List<string> With(string token) { var argv = Argv(); argv.Add(token); return argv; }
 
     /// <summary>A unit box as a glTF carries it: four vertices per face, 24 in all, twelve triangles; vertex v of face f at 4f + v.</summary>

@@ -382,7 +382,7 @@ static class VehicleRigDrill
         ("the flatten", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE flatten:"))),
         ("the orientation straightened", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE orientation: straightened"))),
         ("parts ignored (deleted)", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE ignored:"))),
-        ("a reduction tier run", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE ") && l.Contains(" -> ") && l.Contains(" verts (welded from") && !l.Contains("; vertices added)") && !l.Contains("; none added: "))),
+        ("a reduction tier run", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE ") && l.Contains(" -> ") && l.Contains(" verts (welded from") && !l.Contains("; vertices added)") && !l.Contains("; none added: ") && !l.Contains("' link cell "))),   // not a rigid link's line (the Caterpillar dial): that is no tier
         ("the ADD pass adding vertices (a weld tier at a negative dial)", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE ") && l.Contains(" verts (welded from") && l.EndsWith("; vertices added)"))),
         ("the ADD pass with a dial too small for the smallest step", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE ") && l.Contains("; none added: the smallest step is "))),
         ("the ADD pass with nothing to round", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE ") && l.EndsWith("; none added: nothing to round)"))),
@@ -405,6 +405,11 @@ static class VehicleRigDrill
         ("the tread (tracks)", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE tread"))),
         ("the tread conveyor", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE tread conveyor"))),
         ("tracks STATIC (isolation)", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE tracks STATIC"))),
+        // the Caterpillar dial's three cases (2026-12-24): the template link of rigid links, the static tracks' tier, the conveyor's refusal
+        ("the caterpillar dial: a rigid link's template link reduced", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE CATERPILLAR '") && l.Contains("' link cell "))),
+        ("the caterpillar dial: static tracks cut as a tier", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE CATERPILLAR: ") && l.Contains(" part(s) reduced, "))),
+        ("the caterpillar dial not applied to a conveyor tread", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE CATERPILLAR: the reduce dial"))),
+        ("the caterpillar dial not applied to a tread without a link pitch", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE CATERPILLAR '") && l.Contains("no measurable link pitch"))),
         ("the idler", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE idler"))),
         ("the rotor hub", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE rotor hub:"))),
         ("the gun pivot", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE gun pivot"))),

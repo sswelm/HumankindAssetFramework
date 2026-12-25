@@ -194,6 +194,10 @@ public class VehicleLabWindow : EditorWindow
     [SerializeField] float railingReducePct = 0f;  // Railing role (2026-11-12): deck railings' own soup-pass dial, 0 = untouched
     [SerializeField] float deckReducePct = 0f;     // Deck role (2026-11-27, user: "could you add one additional Reduce group called Deck"): decks' own weld-tier dial, 0 = untouched
     [SerializeField] float secondariesReducePct = 0f;   // Secondaries role (2026-12-03, user: "create an extra reduce group called secondaries"): the secondary armament's own weld-tier dial, 0 = untouched; enum 28, appended last
+    // Caterpillar role (2026-12-24, user: "could you make the catapilar a reducable group"): the tread parts' own dial, 0..95, 0 =
+    // untouched. Static tracks: a weld tier. Rigid links: the ONE template link is cut before it is copied round the loop. The
+    // conveyor: not applied (its band is re-cut to short edges so it can bend) - the row is greyed and says so.
+    [SerializeField] float caterpillarReducePct = 0f;
     [SerializeField] float chainReducePct = 0f;    // Chain role (2026-11-25, user: "an additional Reduce group called Chains"): anchor chains' own soup-pass dial, 0 = untouched
     [SerializeField] float defaultReducePct = 0f;  // Default role (2026-09-19): the catch-all — every part still unmarked, cut like Body
     // TWO-SIDED AS A PROPERTY OF A GROUP (2026-12-03, user: "right now 2 sided is a separate group but I would like it to become
@@ -279,7 +283,7 @@ public class VehicleLabWindow : EditorWindow
     [SerializeField] int treadMode = 1;         // 0 = hybrid conveyor (the tread since 2026-07), 1 = rigid links (instanced, full circuit - 2026-11-10). A NEW model starts on rigid links since 2026-12-08 (user: the conveyor "was always a compromise ... up close you would notice the jerking"); a recipe without the key is the conveyor it was made with
     // Counts from the last successful Generate with these source files and rig inputs.
     [SerializeField] string treadMeasureKey = "", treadMeasureAt = "";
-    [SerializeField] int treadMeasureCount;
+    [SerializeField] int treadMeasureCount, treadMeasureRigidCount;
     [SerializeField] long treadMeasureIn, treadMeasureOut;
     static readonly string[] TreadModeNames = { "Conveyor (cells + shuttles, short loop)", "Rigid links (instanced, full circuit)" };
     [SerializeField] bool treadFollowWheels = false;  // rigid links: the belt at the drive wheel's rim speed (2026-12-07). On for a new model (NewModel, and OnEnable on a window that holds nothing); a rigid-links recipe saved before it loads as off (its dial's pace). The initializer is OFF because a window that was open across the update has no stored value for a new field and would take the initializer: a loaded Jagdpanzer would have shown the box ticked (review, 2026-12-08)
@@ -456,7 +460,17 @@ public class VehicleLabWindow : EditorWindow
     static bool DialActive(Role r, float pct) => VehicleLabRules.ReduceDialActive(IsRopeTier(r), pct);
     float ReduceDialOf(Role r) => r == Role.Rigging ? riggingReducePct : r == Role.Structure ? structureReducePct
                                 : r == Role.Body ? bodyReducePct : r == Role.Oar ? oarReducePct : r == Role.Sail ? sailReducePct
-                                : r == Role.Rudder ? rudderReducePct : IsWheel(r) ? wheelReducePct : r == Role.Flip ? flipReducePct : r == Role.Preserve ? preserveReducePct : r == Role.Detail ? detailReducePct : r == Role.Default ? defaultReducePct : r == Role.Shroud ? shroudReducePct : r == Role.Turret ? turretReducePct : r == Role.Gun ? gunReducePct : r == Role.Window ? windowReducePct : r == Role.Railing ? railingReducePct : r == Role.Chain ? chainReducePct : r == Role.Deck ? deckReducePct : r == Role.Secondaries ? secondariesReducePct : 0f;
+                                : r == Role.Rudder ? rudderReducePct : IsWheel(r) ? wheelReducePct : r == Role.Flip ? flipReducePct : r == Role.Preserve ? preserveReducePct : r == Role.Detail ? detailReducePct : r == Role.Default ? defaultReducePct : r == Role.Shroud ? shroudReducePct : r == Role.Turret ? turretReducePct : r == Role.Gun ? gunReducePct : r == Role.Window ? windowReducePct : r == Role.Railing ? railingReducePct : r == Role.Chain ? chainReducePct : r == Role.Deck ? deckReducePct : r == Role.Secondaries ? secondariesReducePct : r == Role.Caterpillar ? CaterpillarTierPct : 0f;
+    // THE CATERPILLAR DIAL'S THREE CASES (2026-12-24). Static tracks (the box, or Spin switched off - the rig is told "static"
+    // either way): the parts are hull geometry and the dial is a weld tier like any other, projected like one. Rigid links: the
+    // dial cuts the template link inside the tread step, whose vertex count only a Generate measures - so no tier projection.
+    // The conveyor: not applied.
+    bool TreadsStatic => tracksStatic || !spinEnabled;
+    bool CaterpillarDialApplies => !FastPath && (TreadsStatic || treadMode == 1);
+    // as the argument line sends it (one decimal) and both backends read it: 0.54 is sent as 0.5 and cuts nothing
+    float CaterpillarPct => VehicleLabRules.CaterpillarReducePercent(caterpillarReducePct);
+    bool CaterpillarDialActive => VehicleLabRules.ReduceDialActive(true, CaterpillarPct);
+    float CaterpillarTierPct => !FastPath && TreadsStatic ? CaterpillarPct : 0f;
     /// <summary>Explain when the project's Blender script predates a requested geometry option.</summary>
     string GenerateScriptRefusal(IEnumerable<Part> src, bool hasTwoSidedUnmarked, VehicleRigArgs rigArgs)
     {
@@ -464,12 +478,13 @@ public class VehicleLabWindow : EditorWindow
         bool secondaries = !FastPath && DialActive(Role.Secondaries, secondariesReducePct) && src.Any(p => p.role == Role.Secondaries);
         bool gunBox = !FastPath && gunTwoSided && recoilDist > 0f && src.Any(p => p.role == Role.Gun);   // the breech clearance must find the two-sided tube
         bool turretFloor = !FastPath && turretTwoSided && src.Any(p => p.role == Role.Turret);   // the floor comes with the Turret group's 2-sided box
+        bool caterpillar = CaterpillarDialApplies && CaterpillarDialActive && src.Any(p => p.role == Role.Caterpillar);   // an older script ignores caterpillarreduce=: the tracks uncut, DONE all the same
         bool secWheels = src.Any(p => p.role == Role.SecondaryWheel);   // an older script ignores secwheels=: the wheels would neither spin nor leave the tread
         bool treadPace = treadMode == 1 && treadFollowWheels && !tracksStatic && spinEnabled && src.Any(p => p.role == Role.Caterpillar);   // an older script ignores treadpace=wheels: the dial's pace with the dial greyed out
         bool wheelGroupOn = !FastPath && wheelGroup == 1 && src.Any(p => IsWheel(p.role));   // an older script ignores wheelgroup=part: grouped by distance again, DONE all the same
         bool banners = !FastPath && src.Any(p => p.role == Role.Banner);   // an older script ignores banners=: the parts would be no flags at all
         bool roleSingle = VehicleRigArgs.RoleSingleSidedAsked(rigArgs, src.Select(p => (int)p.role), out bool roleWeld);
-        if (!adds && !hasTwoSidedUnmarked && !secondaries && !gunBox && !turretFloor && !secWheels && !treadPace && !wheelGroupOn && !banners && !roleSingle) return null;
+        if (!adds && !hasTwoSidedUnmarked && !secondaries && !caterpillar && !gunBox && !turretFloor && !secWheels && !treadPace && !wheelGroupOn && !banners && !roleSingle) return null;
         string script = HafPackageContext.ToolPath("vehicle_rig.py");
         try
         {
@@ -480,6 +495,8 @@ public class VehicleLabWindow : EditorWindow
                     "Update it from the package's Tools~/vehicle_rig.py, or pick the C# Generate backend.";
             string oldForSecondaries = secondaries ? VehicleLabRules.SecondariesScriptRefusal(script, source) : null;   // a script from before the Secondaries group ignores its tag
             if (oldForSecondaries != null) return oldForSecondaries;
+            string oldForCaterpillar = caterpillar ? VehicleLabRules.CaterpillarScriptRefusal(script, source) : null;
+            if (oldForCaterpillar != null) return oldForCaterpillar;
             string oldForSecWheels = secWheels ? VehicleLabRules.SecWheelsScriptRefusal(script, source) : null;
             if (oldForSecWheels != null) return oldForSecWheels;
             string oldForBanners = banners ? VehicleLabRules.BannersScriptRefusal(script, source) : null;
@@ -632,6 +649,7 @@ public class VehicleLabWindow : EditorWindow
         public float railingReducePct = 0f;    // Railing-role decimation percentage (absent-key 0 == the do-nothing default)
         public float deckReducePct = 0f;       // Deck-role decimation percentage (absent-key 0 == the do-nothing default)
         public float secondariesReducePct = 0f;   // Secondaries-role decimation percentage (absent-key 0 == the do-nothing default)
+        public float caterpillarReducePct = 0f;   // Caterpillar-role reduce percentage (absent-key 0 == the do-nothing default, every recipe before 2026-12-24)
         public float chainReducePct = 0f;      // Chain-role decimation percentage (absent-key 0 == the do-nothing default)
         public float defaultReducePct = 0f;    // Default-role decimation percentage (absent-key 0 == the do-nothing default)
         public bool defaultTwoSided, shroudTwoSided, railingTwoSided, chainTwoSided, turretTwoSided, windowTwoSided, structureTwoSided, bodyTwoSided, deckTwoSided, detailTwoSided, gunTwoSided, secondariesTwoSided;   // a group's Two-sided box (absent-key false == every recipe before 2026-12-03); the keys are VehicleRigArgLine.TwoSidedGroups'
@@ -1258,6 +1276,7 @@ public class VehicleLabWindow : EditorWindow
                 int nCha = ActiveParts.Count(p => p.role == Role.Chain);
                 int nDck = ActiveParts.Count(p => p.role == Role.Deck);
                 int nSec = ActiveParts.Count(p => p.role == Role.Secondaries);
+                int nCat = ActiveParts.Count(p => p.role == Role.Caterpillar);
                 int nDef = ActiveParts.Count(p => p.role == Role.Default);
                 string facingSummary = (doubleSided ? "double-sided" : null);   // "2-sided" is a group's box now (the tiers below)
                 if (fixInsideOut) facingSummary = facingSummary == null ? "winding fix" : facingSummary + " · winding fix";
@@ -1265,7 +1284,7 @@ public class VehicleLabWindow : EditorWindow
                 string reduceSummary = null;
                 var twoSidedGroupsNow = TwoSidedGroupRoles(); bool boxesCount = !FastPath;   // on the fast path the boxes are inert, like the dials
                 void Tier(int n, string label, float pct, Role? group = null) { if (n > 0) reduceSummary = (reduceSummary == null ? "" : reduceSummary + " · ") + $"{n} {label} @ {pct:0}%" + (boxesCount && group.HasValue && twoSidedGroupsNow.Contains((int)group.Value) ? " 2-sided" : ""); }
-                Tier(nDef, "default", defaultReducePct, Role.Default); Tier(nRig, "rigging", riggingReducePct); Tier(nShr, "shroud", shroudReducePct, Role.Shroud); Tier(nRai, "railing", railingReducePct, Role.Railing); Tier(nCha, "chain", chainReducePct, Role.Chain); Tier(nStr, "structure", structureReducePct, Role.Structure); Tier(nBod, "body", bodyReducePct, Role.Body); Tier(nDck, "deck", deckReducePct, Role.Deck); Tier(nOar, "oar", oarReducePct); Tier(nSail, sailSingleSided && boxesCount ? "sail (not doubled)" : "sail", sailReducePct); Tier(nRud, rudderSingleSided && boxesCount ? "rudder (not doubled)" : "rudder", rudderReducePct); Tier(nWhl, "wheel", wheelReducePct); Tier(nFlp, "flip", flipReducePct); Tier(nPre, "preserve", preserveReducePct); Tier(nDet, "detail", detailReducePct, Role.Detail); Tier(nTur, "turret", turretReducePct, Role.Turret); Tier(nGun, "gun", gunReducePct, Role.Gun); Tier(nSec, "secondaries", secondariesReducePct, Role.Secondaries); Tier(nWin, "window", windowReducePct, Role.Window);
+                Tier(nDef, "default", defaultReducePct, Role.Default); Tier(nRig, "rigging", riggingReducePct); Tier(nShr, "shroud", shroudReducePct, Role.Shroud); Tier(nRai, "railing", railingReducePct, Role.Railing); Tier(nCha, "chain", chainReducePct, Role.Chain); Tier(nStr, "structure", structureReducePct, Role.Structure); Tier(nBod, "body", bodyReducePct, Role.Body); Tier(nDck, "deck", deckReducePct, Role.Deck); Tier(nOar, "oar", oarReducePct); Tier(nSail, sailSingleSided && boxesCount ? "sail (not doubled)" : "sail", sailReducePct); Tier(nRud, rudderSingleSided && boxesCount ? "rudder (not doubled)" : "rudder", rudderReducePct); Tier(nWhl, "wheel", wheelReducePct); if (CaterpillarDialApplies) Tier(nCat, "caterpillar", caterpillarReducePct); Tier(nFlp, "flip", flipReducePct); Tier(nPre, "preserve", preserveReducePct); Tier(nDet, "detail", detailReducePct, Role.Detail); Tier(nTur, "turret", turretReducePct, Role.Turret); Tier(nGun, "gun", gunReducePct, Role.Gun); Tier(nSec, "secondaries", secondariesReducePct, Role.Secondaries); Tier(nWin, "window", windowReducePct, Role.Window);
                 if (Section(ref foldReduce, "Vertices control — facing & density at the source",
                         facingSummary == null && reduceSummary == null ? "geometry exported as authored"
                             : facingSummary == null ? reduceSummary
@@ -1470,6 +1489,23 @@ public class VehicleLabWindow : EditorWindow
                             "asks — the log prints the real total. 0 = untouched."),
                             wheelReducePct, ReduceDialMin, 95f);
                         NoTwoSidedBox(false, "Wheel has no 2-sided box: the spoke snap looks a wheel up as one mesh by its bone, and a 2-sided part ships as a mesh of its own. See-through spokes: the Double-sided switch above.");
+                    }
+                    using (new EditorGUILayout.HorizontalScope())
+                    using (new EditorGUI.DisabledScope(nCat == 0 || !CaterpillarDialApplies))
+                    {
+                        // drawn on the weld tiers' track, so its 0 sits where every dial's does; left of 0 the value stays 0
+                        caterpillarReducePct = Mathf.Max(0f, EditorGUILayout.Slider(new GUIContent("Caterpillar reduce (%)",
+                            "Cuts the Caterpillar-marked tracks at the source. What it cuts depends on how the track runs (Spin section):\n\n" +
+                            "RIGID LINKS - every link of the loop is a copy of ONE template link, so the dial cuts that link (laid flat: " +
+                            "seams welded, then collapse) before it is copied. Every link stays identical, and the link count, the belt's " +
+                            "path and its speed do not change - only the link's own shape. The dial's target for a link never goes below 8 vertices.\n\n" +
+                            "STATIC TRACKS (the box, or Spin switched off) - the tracks are hull geometry: cut like Wheel or Body parts.\n\n" +
+                            "CONVEYOR - not applied, and this row is greyed: the conveyor re-cuts its band to short edges so it can bend, " +
+                            "which would undo the dial. Pick Rigid links (Tread type) or Static tracks.\n\n" +
+                            "Tracks are often the densest part of a tank: the Generate log prints each link's real before/after, and " +
+                            "Verify counts the whole tread after a Generate. This dial only reduces: left of 0 it stays at 0. 0 = untouched."),
+                            CaterpillarPct, ReduceDialMin, 95f));
+                        NoTwoSidedBox(false, "Caterpillar has no 2-sided box: the tread rig rebuilds the track and skins it link by link, and a 2-sided part ships as a mesh of its own. See-through tracks: the Double-sided switch above.");
                     }
                     using (new EditorGUILayout.HorizontalScope())
                     using (new EditorGUI.DisabledScope(nFlp == 0))
@@ -1851,7 +1887,7 @@ public class VehicleLabWindow : EditorWindow
             // the section silently did nothing on this path since it existed).
             if (FastPath && (doubleSided || fixInsideOut || riggingReducePct != 0f || structureReducePct != 0f || bodyReducePct != 0f
                              || oarReducePct != 0f || sailReducePct != 0f || rudderReducePct != 0f || wheelReducePct != 0f
-                             || flipReducePct != 0f || preserveReducePct != 0f || detailReducePct != 0f || defaultReducePct != 0f || shroudReducePct != 0f || turretReducePct != 0f || gunReducePct != 0f || windowReducePct != 0f || railingReducePct != 0f || chainReducePct != 0f || deckReducePct != 0f || secondariesReducePct != 0f || TwoSidedGroupRoles().Count > 0))
+                             || flipReducePct != 0f || preserveReducePct != 0f || detailReducePct != 0f || defaultReducePct != 0f || shroudReducePct != 0f || turretReducePct != 0f || gunReducePct != 0f || windowReducePct != 0f || railingReducePct != 0f || chainReducePct != 0f || deckReducePct != 0f || secondariesReducePct != 0f || caterpillarReducePct != 0f || TwoSidedGroupRoles().Count > 0))
                 EditorGUILayout.HelpBox("Vertices control (Double-sided, Fix inside-out, every reduce dial and every group's 2-sided box) does not run " +
                     "on the source-skeleton fast path — rigfast exports the source geometry as-is. Disable Use source " +
                     "skeleton for facing fixes or reduction.", MessageType.Info);
@@ -2347,7 +2383,8 @@ public class VehicleLabWindow : EditorWindow
             || TierActive(Role.Sail, sailReducePct) || TierActive(Role.Rudder, rudderReducePct)
             || TierActive(Role.Wheel, wheelReducePct) || TierActive(Role.SecondaryWheel, wheelReducePct) || TierActive(Role.Flip, flipReducePct)
             || TierActive(Role.Preserve, preserveReducePct) || TierActive(Role.Detail, detailReducePct)
-            || TierActive(Role.Default, defaultReducePct) || TierActive(Role.Shroud, shroudReducePct) || TierActive(Role.Turret, turretReducePct) || TierActive(Role.Gun, gunReducePct) || TierActive(Role.Window, windowReducePct) || TierActive(Role.Railing, railingReducePct) || TierActive(Role.Chain, chainReducePct) || TierActive(Role.Deck, deckReducePct) || TierActive(Role.Secondaries, secondariesReducePct);
+            || TierActive(Role.Default, defaultReducePct) || TierActive(Role.Shroud, shroudReducePct) || TierActive(Role.Turret, turretReducePct) || TierActive(Role.Gun, gunReducePct) || TierActive(Role.Window, windowReducePct) || TierActive(Role.Railing, railingReducePct) || TierActive(Role.Chain, chainReducePct) || TierActive(Role.Deck, deckReducePct) || TierActive(Role.Secondaries, secondariesReducePct)
+            || TierActive(Role.Caterpillar, CaterpillarTierPct);   // static tracks only: there the dial is a tier, and a Generate on its own account
         bool twoSidedMarked = list.Any(x => x.role == Role.TwoSided);   // the ROLE: refused on the fast path. A checked group's box is inert there, like the dials
         bool geometryWork = VehicleLabRules.HasGeometryWork(FastPath, doubleSided || fixInsideOut,
             list.Any(x => x.role == Role.Flip), TwoSidedParts(list).Any(), reduceWork);
@@ -2607,6 +2644,20 @@ public class VehicleLabWindow : EditorWindow
                             treadUnknown = true;
                             line += " — Generate with the current settings to measure the tread step.";
                         }
+                        if (CaterpillarDialActive)
+                        {
+                            line += $" Caterpillar reduce {CaterpillarPct:0}%";
+                            if (treadMode != 1)
+                                line += " is inactive on the conveyor. Pick Rigid links or Static tracks to reduce the tread.";
+                            else if (!treadMeasured)
+                                line += " applies to treads with a measurable link pitch.";
+                            else if (treadMeasureRigidCount == 0)
+                                line += " was skipped because no tread had a measurable link pitch.";
+                            else if (treadMeasureRigidCount < treadMeasureCount)
+                                line += $" ran on {treadMeasureRigidCount} of {treadMeasureCount} treads. The others had no measurable link pitch.";
+                            else
+                                line += " ran on each tread’s template link.";
+                        }
                     }
                     var role = grp.Key;
                     if (VehicleRigArgLine.IsTwoSided((int)role, false, twoSidedGroups))
@@ -2763,7 +2814,7 @@ public class VehicleLabWindow : EditorWindow
         // stroke into the next model) — reset to the live defaults, same values as a fresh window.
         doubleSided = false; fixInsideOut = false; sailSingleSided = false; rudderSingleSided = false;
         oarSweepDeg = 24f; oarDipDeg = 18f; oarFrames = 24; oarBladeRollDeg = 0f; oarLiftDeg = 0f; oarRakeDeg = 0f; oarPivotPct = 30f; oarLengthPct = 100f;
-        riggingReducePct = 75f; structureReducePct = 50f; bodyReducePct = 0f; oarReducePct = 0f; sailReducePct = 0f; rudderReducePct = 0f; wheelReducePct = 0f; flipReducePct = 0f; preserveReducePct = 0f; defaultReducePct = 0f; detailReducePct = 0f; shroudReducePct = 0f; turretReducePct = 0f; gunReducePct = 0f; windowReducePct = 0f; railingReducePct = 0f; chainReducePct = 0f; deckReducePct = 0f; secondariesReducePct = 0f; defaultTwoSided = shroudTwoSided = railingTwoSided = chainTwoSided = turretTwoSided = windowTwoSided = structureTwoSided = bodyTwoSided = deckTwoSided = detailTwoSided = gunTwoSided = secondariesTwoSided = false; sailFoldIdle = false; sailFoldFrames = 12; sailFoldAngleDeg = 270f; sailFoldReverse = false; sailFoldSag = 0f; flagFoldOn = false; flagFoldDeg = 0f; flagFoldFrames = 12; srcFile2 = ""; model2Off = Vector3.zero; model2Rot = Vector3.zero; model2Scale = Vector3.one; model1Bright = 1f; model2Bright = 1f;
+        riggingReducePct = 75f; structureReducePct = 50f; bodyReducePct = 0f; oarReducePct = 0f; sailReducePct = 0f; rudderReducePct = 0f; wheelReducePct = 0f; flipReducePct = 0f; preserveReducePct = 0f; defaultReducePct = 0f; detailReducePct = 0f; shroudReducePct = 0f; turretReducePct = 0f; gunReducePct = 0f; windowReducePct = 0f; railingReducePct = 0f; chainReducePct = 0f; deckReducePct = 0f; secondariesReducePct = 0f; caterpillarReducePct = 0f; defaultTwoSided = shroudTwoSided = railingTwoSided = chainTwoSided = turretTwoSided = windowTwoSided = structureTwoSided = bodyTwoSided = deckTwoSided = detailTwoSided = gunTwoSided = secondariesTwoSided = false; sailFoldIdle = false; sailFoldFrames = 12; sailFoldAngleDeg = 270f; sailFoldReverse = false; sailFoldSag = 0f; flagFoldOn = false; flagFoldDeg = 0f; flagFoldFrames = 12; srcFile2 = ""; model2Off = Vector3.zero; model2Rot = Vector3.zero; model2Scale = Vector3.one; model1Bright = 1f; model2Bright = 1f;
         // …and the pre-0.5.4 generation dials the reset had ALWAYS skipped (review round 2): a tuned trail
         // spread, gun trunnion, recoil or tail-rotor trim silently carried into the next model too.
         spinEnabled = true; trailSpreadDeg = 35f; trailFrames = 12; gunPivot = 0.5f; gunDeployElev = 0f;
@@ -2892,7 +2943,7 @@ public class VehicleLabWindow : EditorWindow
         srcFile = srcFile, outGlb = outGlb, frames = frames, axisChoice = axisChoice, minVerts = minVerts, degrees = degrees,
         parts = parts, boneParts = boneParts, useSourceRig = useSourceRig, treadAdvCells = treadAdvCells, treadCellsPerLink = treadCellsPerLink,
         // orientation + tread isolation + wave rock — the rest of what the bake command consumes
-        tracksStatic = tracksStatic, treadMode = treadMode, treadFollowWheels = treadFollowWheels, wheelCentre = wheelCentre, wheelGroup = wheelGroup, spinEnabled = spinEnabled, doubleSided = doubleSided, fixInsideOut = fixInsideOut, sailSingleSided = sailSingleSided, rudderSingleSided = rudderSingleSided, oarSweepDeg = oarSweepDeg, oarDipDeg = oarDipDeg, oarFrames = oarFrames, oarBladeRollDeg = oarBladeRollDeg, oarLiftDeg = oarLiftDeg, oarRakeDeg = oarRakeDeg, oarPivotPct = oarPivotPct, oarLengthPct = oarLengthPct, riggingReducePct = riggingReducePct, structureReducePct = structureReducePct, bodyReducePct = bodyReducePct, oarReducePct = oarReducePct, sailReducePct = sailReducePct, rudderReducePct = rudderReducePct, wheelReducePct = wheelReducePct, flipReducePct = flipReducePct, preserveReducePct = preserveReducePct, detailReducePct = detailReducePct, defaultReducePct = defaultReducePct, shroudReducePct = shroudReducePct, turretReducePct = turretReducePct, gunReducePct = gunReducePct, windowReducePct = windowReducePct, railingReducePct = railingReducePct, chainReducePct = chainReducePct, deckReducePct = deckReducePct, secondariesReducePct = secondariesReducePct, defaultTwoSided = defaultTwoSided, shroudTwoSided = shroudTwoSided, railingTwoSided = railingTwoSided, chainTwoSided = chainTwoSided, turretTwoSided = turretTwoSided, windowTwoSided = windowTwoSided, structureTwoSided = structureTwoSided, bodyTwoSided = bodyTwoSided, deckTwoSided = deckTwoSided, detailTwoSided = detailTwoSided, gunTwoSided = gunTwoSided, secondariesTwoSided = secondariesTwoSided, sailFoldIdle = sailFoldIdle, sailFoldFrames = sailFoldFrames, sailFoldAngleDeg = sailFoldAngleDeg, sailFoldReverse = sailFoldReverse, sailFoldSag = sailFoldSag, flagFoldOn = flagFoldOn, flagFoldDeg = flagFoldDeg, flagFoldFrames = flagFoldFrames, srcFile2 = srcFile2, model2Off = model2Off, model2Rot = model2Rot, model2Scale = 1f, model2ScaleXYZ = model2Scale, model1Bright = model1Bright, model2Bright = model2Bright, tailAxisChoice = tailAxisChoice, tailYawAdj = tailYawAdj, tailPitchAdj = tailPitchAdj, modelRot = modelRot, waveEnabled = waveEnabled,
+        tracksStatic = tracksStatic, treadMode = treadMode, treadFollowWheels = treadFollowWheels, wheelCentre = wheelCentre, wheelGroup = wheelGroup, spinEnabled = spinEnabled, doubleSided = doubleSided, fixInsideOut = fixInsideOut, sailSingleSided = sailSingleSided, rudderSingleSided = rudderSingleSided, oarSweepDeg = oarSweepDeg, oarDipDeg = oarDipDeg, oarFrames = oarFrames, oarBladeRollDeg = oarBladeRollDeg, oarLiftDeg = oarLiftDeg, oarRakeDeg = oarRakeDeg, oarPivotPct = oarPivotPct, oarLengthPct = oarLengthPct, riggingReducePct = riggingReducePct, structureReducePct = structureReducePct, bodyReducePct = bodyReducePct, oarReducePct = oarReducePct, sailReducePct = sailReducePct, rudderReducePct = rudderReducePct, wheelReducePct = wheelReducePct, flipReducePct = flipReducePct, preserveReducePct = preserveReducePct, detailReducePct = detailReducePct, defaultReducePct = defaultReducePct, shroudReducePct = shroudReducePct, turretReducePct = turretReducePct, gunReducePct = gunReducePct, windowReducePct = windowReducePct, railingReducePct = railingReducePct, chainReducePct = chainReducePct, deckReducePct = deckReducePct, secondariesReducePct = secondariesReducePct, caterpillarReducePct = caterpillarReducePct, defaultTwoSided = defaultTwoSided, shroudTwoSided = shroudTwoSided, railingTwoSided = railingTwoSided, chainTwoSided = chainTwoSided, turretTwoSided = turretTwoSided, windowTwoSided = windowTwoSided, structureTwoSided = structureTwoSided, bodyTwoSided = bodyTwoSided, deckTwoSided = deckTwoSided, detailTwoSided = detailTwoSided, gunTwoSided = gunTwoSided, secondariesTwoSided = secondariesTwoSided, sailFoldIdle = sailFoldIdle, sailFoldFrames = sailFoldFrames, sailFoldAngleDeg = sailFoldAngleDeg, sailFoldReverse = sailFoldReverse, sailFoldSag = sailFoldSag, flagFoldOn = flagFoldOn, flagFoldDeg = flagFoldDeg, flagFoldFrames = flagFoldFrames, srcFile2 = srcFile2, model2Off = model2Off, model2Rot = model2Rot, model2Scale = 1f, model2ScaleXYZ = model2Scale, model1Bright = model1Bright, model2Bright = model2Bright, tailAxisChoice = tailAxisChoice, tailYawAdj = tailYawAdj, tailPitchAdj = tailPitchAdj, modelRot = modelRot, waveEnabled = waveEnabled,
         trailSpreadDeg = trailSpreadDeg, trailFrames = trailFrames, gunPivot = gunPivot, gunDeployElev = gunDeployElev, recoilDist = recoilDist, recoilFrames = recoilFrames, recoilLead = recoilLead,
         rockDegrees = rockDegrees, rockFrames = rockFrames, rockAxisChoice = rockAxisChoice, rockHeading = rockHeading,
         rockPitchDeg = rockPitchDeg, rockRollCycles = rockRollCycles, rockPitchCycles = rockPitchCycles, rockPitchPhase = rockPitchPhase,
@@ -3125,7 +3176,7 @@ public class VehicleLabWindow : EditorWindow
             oarLengthPct = r.oarLengthPct;         // DTO initializer 100 — an absent key cannot crush the oars
             riggingReducePct = r.riggingReducePct; structureReducePct = r.structureReducePct;
             bodyReducePct = r.bodyReducePct;   // DTO initializer 0 = do-nothing
-            oarReducePct = r.oarReducePct; sailReducePct = r.sailReducePct; rudderReducePct = r.rudderReducePct; wheelReducePct = r.wheelReducePct; flipReducePct = r.flipReducePct; defaultReducePct = r.defaultReducePct; shroudReducePct = r.shroudReducePct; turretReducePct = r.turretReducePct; gunReducePct = r.gunReducePct; windowReducePct = r.windowReducePct; railingReducePct = r.railingReducePct; chainReducePct = r.chainReducePct; deckReducePct = r.deckReducePct; secondariesReducePct = r.secondariesReducePct; preserveReducePct = r.preserveReducePct; detailReducePct = r.detailReducePct;   // same: absent-key 0 == untouched (Preserve: byte-identical)
+            oarReducePct = r.oarReducePct; sailReducePct = r.sailReducePct; rudderReducePct = r.rudderReducePct; wheelReducePct = r.wheelReducePct; flipReducePct = r.flipReducePct; defaultReducePct = r.defaultReducePct; shroudReducePct = r.shroudReducePct; turretReducePct = r.turretReducePct; gunReducePct = r.gunReducePct; windowReducePct = r.windowReducePct; railingReducePct = r.railingReducePct; chainReducePct = r.chainReducePct; deckReducePct = r.deckReducePct; secondariesReducePct = r.secondariesReducePct; caterpillarReducePct = r.caterpillarReducePct; preserveReducePct = r.preserveReducePct; detailReducePct = r.detailReducePct;   // same: absent-key 0 == untouched (Preserve: byte-identical)
             defaultTwoSided = r.defaultTwoSided; shroudTwoSided = r.shroudTwoSided; railingTwoSided = r.railingTwoSided; chainTwoSided = r.chainTwoSided; turretTwoSided = r.turretTwoSided;
             windowTwoSided = r.windowTwoSided; structureTwoSided = r.structureTwoSided; bodyTwoSided = r.bodyTwoSided; deckTwoSided = r.deckTwoSided; detailTwoSided = r.detailTwoSided; gunTwoSided = r.gunTwoSided; secondariesTwoSided = r.secondariesTwoSided;   // absent-key false == no group is two-sided
             sailFoldIdle = r.sailFoldIdle;   // absent-key false == the legacy strike below the keel
@@ -3618,6 +3669,7 @@ public class VehicleLabWindow : EditorWindow
             var tread = VehicleLabRules.TreadVertsOfLog(stdout);
             treadMeasureKey = measurementKey; treadMeasureAt = DateTime.Now.ToString("HH:mm");
             treadMeasureIn = tread?.inVerts ?? 0; treadMeasureOut = tread?.outVerts ?? 0; treadMeasureCount = tread?.treads ?? 0;
+            treadMeasureRigidCount = tread?.rigidTreads ?? 0;
         }
         // THE GUN SPAN SIDECAR (2026-09-26, review of PR #92): the rigger's own breech/muzzle measurement, kept beside
         // the output so the Animation Lab's pivot preview reads it instead of re-deriving a span that disagrees.
@@ -3728,7 +3780,7 @@ public class VehicleLabWindow : EditorWindow
         twoSidedFile = twoSidedFile, chainMarked = ActiveParts.Any(p => p.role == Role.Chain), deckMarked = ActiveParts.Any(p => p.role == Role.Deck), secondariesMarked = ActiveParts.Any(p => p.role == Role.Secondaries),
         secWheelsMarked = ActiveParts.Any(p => p.role == Role.SecondaryWheel),
         bannersMarked = ActiveParts.Any(p => p.role == Role.Banner),
-        windowReducePct = windowReducePct, railingReducePct = railingReducePct, chainReducePct = chainReducePct, deckReducePct = deckReducePct, secondariesReducePct = secondariesReducePct, defaultReducePct = defaultReducePct, sailFoldIdle = sailFoldIdle, sailFoldFrames = sailFoldFrames, sailFoldAngleDeg = sailFoldAngleDeg, sailFoldReverse = sailFoldReverse, sailFoldSag = sailFoldSag,
+        windowReducePct = windowReducePct, railingReducePct = railingReducePct, chainReducePct = chainReducePct, deckReducePct = deckReducePct, secondariesReducePct = secondariesReducePct, caterpillarReducePct = caterpillarReducePct, defaultReducePct = defaultReducePct, sailFoldIdle = sailFoldIdle, sailFoldFrames = sailFoldFrames, sailFoldAngleDeg = sailFoldAngleDeg, sailFoldReverse = sailFoldReverse, sailFoldSag = sailFoldSag,
         flagFoldOn = flagFoldOn, flagFoldDeg = flagFoldDeg, flagFoldFrames = flagFoldFrames, srcFile2 = srcFile2, model2OffX = model2Off.x, model2OffY = model2Off.y, model2OffZ = model2Off.z,
         model2RotX = model2Rot.x, model2RotY = model2Rot.y, model2RotZ = model2Rot.z, model2ScaleX = model2Scale.x, model2ScaleY = model2Scale.y, model2ScaleZ = model2Scale.z,
         model1Bright = model1Bright, model2Bright = model2Bright, namesFiles = namesFiles, partTxFile = partTxFile,

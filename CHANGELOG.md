@@ -10,6 +10,20 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Vehicle Lab: a Caterpillar reduce dial (2026-12-24, user: "could you make the catapilar a reducable group").** The
+  tread parts had no reduce dial, and on a tank they can be most of the model (a Mark I: 6,048 of 9,668 triangles).
+  They could not simply join the reduce tiers: the tread rig measures the link pitch and the belt's path from the
+  band's vertex pattern, and a weld of the finished track would join neighbouring links, each of which rides its own
+  bone. So `caterpillarreduce=<percent>` (recipe `caterpillarReducePct`, 0 to 95) does three things. **Static tracks**
+  are a weld tier (`CATERPILLAR`, after `WHEEL`). **Rigid links** cut the one template link every link is a copy of -
+  laid flat, triangulated, welded within each material, collapsed - before it is copied, so the link count, the path
+  and the speed are untouched. **The conveyor**, and a track without a measurable link pitch, are left alone and the
+  log says so. Script and C# port together (`vehicle_rig.py` `_reduce_link`, `BlenderVehicleRig.ReduceLink`),
+  byte-identical on nine fixtures and on the Mark I at 0 and 50. Two findings: the link's DECIMATE modifier is
+  evaluated in a scene of its own, because the working scene's depsgraph would evaluate every object mid-skinning; and
+  the collapse can put a vertex up to a thousandth of a cell past the cell's end, so every copy is clamped to its two
+  ends - found by a planted defect that no test caught. Details: [docs/Testing.md](docs/Testing.md), *The Caterpillar
+  reduce dial*. Not seen: the row in the Lab's window, the game.
 - **Model Factory: "Pack mesh for the game" and "Disable in game" (2026-12-24, user, at an F8 smoke test that read
   FAIL: "L2 'MeshWithSkeletonParticleIndexBuffer' verts 95% / idx 96%", with 75 models: "I thought we could increase
   the maximum some more").** The index half of the pawn buffer was already at its ceiling of 16,777,216 (the mesh

@@ -1135,6 +1135,20 @@ try:
     secondaries_names = namelist(_scnames) if _scnames.strip() else []
 except Exception as _e:
     print("VEHICLE ERROR: malformed secondariesreduce argument: %s" % _e); sys.exit(1)
+# CATERPILLAR (2026-12-24, user: "could you make the catapilar a reducable group"): the tread parts' own dial. The names
+# travel positionally at argv[10], so the tag carries the percent alone, like gunreduce=; it is absent while the dial is 0.
+# What it cuts depends on what the tread becomes:
+#   Static tracks  - the parts are rigid hull geometry: a WELD tier like WHEEL, in the tier loop (CATERPILLAR);
+#   Rigid links    - every link of the loop is a copy of ONE template link, so the dial cuts that template, laid flat,
+#                    before it is copied (_reduce_link below). The band itself is never cut: its vertex pattern is what
+#                    the link pitch and the belt path are measured from, so the dial changes the link and never the motion;
+#   the conveyor   - not applied: its band is re-cut to short edges so it can bend, which would undo the dial. Said in the log.
+# Reduce only: left of 0 the dial stays at 0 (no ADD pass - a link is a plate, and its ends must stay on the cell's ends).
+#   caterpillarreduce=<percent>
+try:
+    caterpillar_reduce = max(0.0, _tagged_reduce_pct(argv, "caterpillarreduce"))
+except Exception as _e:
+    print("VEHICLE ERROR: malformed caterpillarreduce argument: %s" % _e); sys.exit(1)
 # TWO-SIDED (tagged, 2026-11-14, user: "the double walling should be applied discriminately"): parts that mix closed
 # solids with single sheets in ONE welded mesh (a conning tower: thick walls, periscope tubes, and a wall that is one
 # sheet). Sail/Flag/Rudder double EVERY face and inset the copy by a fraction of the whole model, which fattens or
@@ -1365,10 +1379,15 @@ if len(argv) > 23 and argv[23].strip():
     except ValueError:
         print("VEHICLE WARN: bad orientation arg '%s' — ignoring" % argv[23])
 had_static_tracks = False   # remembers this IS a tracked vehicle even though the tread pipeline is skipped
+caterpillar_static_names = []   # the static tread parts, for their reduce tier (CATERPILLAR): track_names is emptied here
 if tracks_static and track_names:
     print("VEHICLE tracks STATIC (isolation): %d tread part(s) rigged rigid to Root, no link bones" % len(track_names))
+    caterpillar_static_names = list(track_names)
     track_names = []
     had_static_tracks = True
+elif caterpillar_reduce > 0.5 and track_names and not tread_links:
+    print("VEHICLE CATERPILLAR: the reduce dial (%.0f%%) is not applied to a conveyor tread - its band is re-cut to short edges so it can bend. Pick Rigid links or Static tracks to cut the tread."
+          % caterpillar_reduce)
 
 # ---- rigfast mode: the SKM fast path ----
 # The source already carries an artist skeleton with full weights (see rig_report) — REUSE it: author the Spin
@@ -1476,7 +1495,7 @@ if mode == "rigfast":
 # (PR #33 review finding 5: probe lists a real part named Icosphere.003, the user marks it, and Generate
 # must not then delete it and hard-exit find()). ignore_names is deliberately absent: Ignore means delete.
 _role_marked = set()
-for _rl in (wheel_names, turret_names, track_names, gun_names, rotor_names, tailrotor_names, trail_names,
+for _rl in (wheel_names, turret_names, track_names, caterpillar_static_names, gun_names, rotor_names, tailrotor_names, trail_names,
             muzzle_names, cradle_names, oar_names, sail_names, rigging_names, structure_names, body_names,
             flag_names, rudder_names, preserve_names, flip_names, detail_names, shroud_names, window_names, railing_names,
             chain_names, deck_names, secondaries_names):
@@ -2022,7 +2041,7 @@ _lap("prep")
 _by_name = {}
 for _o in objs:
     _by_name.setdefault(_o.name, _o)   # first wins, matching find_opt's linear-scan order
-for _rlabel, _rnames, _rpct in (("DEFAULT", default_names, default_reduce), ("RIGGING", rigging_names, rigging_reduce), ("SHROUD", shroud_names, shroud_reduce), ("RAILING", railing_names, railing_reduce), ("CHAIN", chain_names, chain_reduce), ("STRUCTURE", structure_names, structure_reduce), ("BODY", body_names, body_reduce), ("DECK", deck_names, deck_reduce), ("OAR", oar_names, oar_reduce), ("SAIL", sail_names, sail_reduce), ("RUDDER", rudder_names, rudder_reduce), ("WHEEL", wheel_names, wheel_reduce), ("TURRET", turret_names, turret_reduce), ("GUN", gun_names, gun_reduce), ("SECONDARIES", secondaries_names, secondaries_reduce), ("WINDOW", window_names, window_reduce), ("FLIP", flip_names, flip_reduce), ("PRESERVE", preserve_names, preserve_reduce), ("DETAIL", detail_names, detail_reduce)):
+for _rlabel, _rnames, _rpct in (("DEFAULT", default_names, default_reduce), ("RIGGING", rigging_names, rigging_reduce), ("SHROUD", shroud_names, shroud_reduce), ("RAILING", railing_names, railing_reduce), ("CHAIN", chain_names, chain_reduce), ("STRUCTURE", structure_names, structure_reduce), ("BODY", body_names, body_reduce), ("DECK", deck_names, deck_reduce), ("OAR", oar_names, oar_reduce), ("SAIL", sail_names, sail_reduce), ("RUDDER", rudder_names, rudder_reduce), ("WHEEL", wheel_names, wheel_reduce), ("CATERPILLAR", caterpillar_static_names, caterpillar_reduce), ("TURRET", turret_names, turret_reduce), ("GUN", gun_names, gun_reduce), ("SECONDARIES", secondaries_names, secondaries_reduce), ("WINDOW", window_names, window_reduce), ("FLIP", flip_names, flip_reduce), ("PRESERVE", preserve_names, preserve_reduce), ("DETAIL", detail_names, detail_reduce)):
     _weld = _rlabel not in ("RIGGING", "SHROUD", "RAILING", "CHAIN")   # all four are rope/post/link soup: no weld, dissolve + collapse on the raw mesh
     _add = _weld and _rpct < -0.5   # a negative dial on a weld tier: the ADD pass above (the rope tiers' dials stop at 0)
     if not _rnames or (_rpct <= 0.5 and not _add):
@@ -2996,6 +3015,73 @@ _band0 = {}        # part -> the band before the subdivision (bmesh), rigid link
 _link_jobs = {}    # part -> path-instanced rigid-link job (cells, ring path, rest transforms)
 
 
+def _reduce_link(bo, keep, lv, owner, pct):
+    """THE CATERPILLAR DIAL ON RIGID LINKS (2026-12-24): the template link - the faces `keep` of the band `bo`, each vertex
+    at its path coordinates `lv` (along the path from the cell's centre in x, the band's own y, above the path in z: the link
+    laid flat) - cut as a weld tier cuts a part: triangulated, coincident vertices welded within each material, the edges
+    folded over 40 degrees marked sharp, every face smooth, then the DECIMATE modifier at the dial's ratio. Returns the new
+    mesh (the caller removes it) and (raw, welded, target, final) vertex counts.
+    The modifier is evaluated in a scene of its own: evaluated_depsgraph_get() on the working scene would evaluate every
+    object there, in the middle of the skinning - here nothing but the link is touched (measured: a main-scene object's
+    stale bound_box stays stale across this evaluation)."""
+    bo.verts.index_update(); bo.faces.index_update()
+    tb = bo.copy()                          # the same vertices, edges and faces in the same order
+    tb.verts.index_update(); tb.faces.index_update()
+    tb.verts.ensure_lookup_table()
+    kf = set(f.index for f in keep)
+    for v, (ds, hv) in lv.items():
+        tv = tb.verts[v.index]
+        tv.co.x = ds; tv.co.z = hv
+    # the link alone: its faces, their edges and their vertices, in the band's order
+    bmesh.ops.delete(tb, geom=[f for f in tb.faces if f.index not in kf], context='FACES_ONLY')
+    bmesh.ops.delete(tb, geom=[v for v in tb.verts if not v.link_faces], context='VERTS')
+    bmesh.ops.delete(tb, geom=[e for e in tb.edges if not e.link_faces], context='EDGES')
+    me = bpy.data.meshes.new("HAFTreadLink")
+    for m in owner.data.materials:
+        me.materials.append(m)
+    tb.to_mesh(me); tb.free()
+    vraw = len(me.vertices)
+    dim = max((max(v.co[k] for v in me.vertices) - min(v.co[k] for v in me.vertices)) for k in range(3)) or 1.0
+    rb = bmesh.new(); rb.from_mesh(me)
+    # TRIANGLES FIRST: the cut at the cell's ends leaves quads and five-sided faces, and the weld below is the weld tiers' -
+    # theirs always meets triangles (the importer makes nothing else), where the triangulation after it has nothing to do
+    bmesh.ops.triangulate(rb, faces=list(rb.faces))
+    bym = {}
+    for v in rb.verts:                      # weld WITHIN each material only, as the weld tiers do
+        ls = v.link_loops
+        if not ls:
+            continue
+        m0 = ls[0].face.material_index
+        if all(l.face.material_index == m0 for l in ls[1:]):
+            bym.setdefault(m0, []).append(v)
+    for vs in bym.values():
+        bmesh.ops.remove_doubles(rb, verts=vs, dist=dim * 1e-5)
+    for e in rb.edges:
+        if len(e.link_faces) == 2:
+            fa = e.calc_face_angle(None)
+            if fa is not None and fa > math.radians(40.0):
+                e.smooth = False
+    rb.to_mesh(me); rb.free()
+    for p in me.polygons:
+        p.use_smooth = True
+    vmid = len(me.vertices)
+    target = max(8, int(vmid * (1.0 - pct / 100.0)))
+    if vmid > target:
+        ob = bpy.data.objects.new("HAFTreadLink", me)
+        sc = bpy.data.scenes.new("HAFTreadLink")
+        sc.collection.objects.link(ob)
+        dm = ob.modifiers.new("HAFReduce", 'DECIMATE')
+        dm.ratio = max(0.02, float(target) / float(vmid))
+        sc.view_layers[0].update()          # this scene's own depsgraph: the link and nothing else
+        dg = sc.view_layers[0].depsgraph
+        out = bpy.data.meshes.new_from_object(ob.evaluated_get(dg), preserve_all_data_layers=True, depsgraph=dg)
+        bpy.data.objects.remove(ob, do_unlink=True)
+        bpy.data.scenes.remove(sc)
+        bpy.data.meshes.remove(me)
+        me = out
+    return me, vraw, vmid, target, len(me.vertices)
+
+
 def _tread_circuit_cycles(length, pace, wheel_pace):
     pace = max(1e-6, pace)
     cycles = length / pace
@@ -3084,7 +3170,7 @@ for o in objs:
         _wrap_rs = [(_c["m"] * 0.5) for _c in (_fcl, _rcl) if _c is not None and _c.get("m", 0.0) > 1e-6]
         _thr = max(0.06, 0.35 * min(_wrap_rs)) if _wrap_rs else 0.15
         _nv0 = len(o.data.vertices)
-        if tread_links:
+        if tread_links and _fund > 0.03:
             # the band as modelled: rigid links cut their template from it (below); the subdivided band only measures
             _band0[o.name] = bmesh.new(); _band0[o.name].from_mesh(o.data)
         _bm = bmesh.new(); _bm.from_mesh(o.data)
@@ -3583,6 +3669,11 @@ for o in objs:
                 _tj = min(_cand, key=lambda _j: (sum(_frame_of[_j * _kph + _q][1].z for _q in range(_kph)), _j))
                 _nf0, _nv0 = len(_bo.faces), len(_bo.verts)
                 _vcell = {}
+                # THE CATERPILLAR DIAL (2026-12-24): the template link is cut (_reduce_link) and its copies are gathered in a
+                # mesh of their own, one append per link; the band stays as it is for the next cell's cut
+                _cat_on = caterpillar_reduce > 0.5
+                _bn = _bml.new() if _cat_on else None
+                _bn_cells = []
 
                 for _q in range(_kph):
                     _tc = _tj * _kph + _q
@@ -3714,6 +3805,25 @@ for o in objs:
                         for _v in _f.verts:
                             _d, _h = _lb[_v]
                             _lv[_v] = (max(-_hl, min(_hl, _d)), _h - _slope * _d)
+                    if _cat_on:
+                        _rme, _rraw, _rmid, _rtarget, _rv1 = _reduce_link(_bo, _keep, _lv, o, caterpillar_reduce)
+                        print("VEHICLE CATERPILLAR '%s' link cell %d: %d -> %d verts (welded from %d raw; dial %.0f%% = target %d)"
+                              % (o.name, _tc, _rmid, _rv1, _rraw, caterpillar_reduce, _rtarget))
+                        for _j in range(_nl):
+                            _ci = _j * _kph + _q
+                            _n0 = len(_bn.verts)
+                            _bn.from_mesh(_rme)                 # appends: the copy's vertices are the last ones
+                            _bn.verts.ensure_lookup_table()
+                            _, _mid, _dc, _nc, _ = _frame_of[_ci]
+                            for _vi in range(_n0, len(_bn.verts)):
+                                _nv = _bn.verts[_vi]
+                                # the collapse may not carry a vertex past the cell's ends: every copy spans its cell exactly
+                                _ds, _hv = max(-_hl, min(_hl, _nv.co.x)), _nv.co.z
+                                _new = _mid + _dc * _ds + _nc * _hv
+                                _nv.co.x, _nv.co.z = _new.x, _new.z
+                                _bn_cells.append(_ci)
+                        bpy.data.meshes.remove(_rme)
+                        continue
                     # Copy before later cell cuts can change these face loops.
                     for _j in range(_nl):
                         _ci = _j * _kph + _q
@@ -3725,16 +3835,22 @@ for o in objs:
                             _new = _mid + _dc * _ds + _nc * _hv
                             _nv.co.x, _nv.co.z = _new.x, _new.z
                             _vcell[_nv] = _ci
-                if not _vcell:
+                if not (_bn_cells if _cat_on else _vcell):
                     _error = "tread '%s' has an empty rigid-link template. Check the band geometry, lower Tread detail, or use Conveyor." % o.name
                     print("VEHICLE ERROR: " + _error)
                     raise RuntimeError(_error)
-                _bml.ops.delete(_bo, geom=[_v for _v in _bo.verts if _v not in _vcell], context='VERTS')
-                _bo.verts.ensure_lookup_table(); _bo.verts.index_update()
-                _cell_of = [_vcell[_v] for _v in _bo.verts]
-                _bo.normal_update()
-                _nf1, _nv1 = len(_bo.faces), len(_bo.verts)
-                _bo.to_mesh(o.data); _bo.free(); _bm.free()
+                if _cat_on:
+                    _cell_of = _bn_cells
+                    _bn.normal_update()
+                    _nf1, _nv1 = len(_bn.faces), len(_bn.verts)
+                    _bn.to_mesh(o.data); _bn.free(); _bo.free(); _bm.free()
+                else:
+                    _bml.ops.delete(_bo, geom=[_v for _v in _bo.verts if _v not in _vcell], context='VERTS')
+                    _bo.verts.ensure_lookup_table(); _bo.verts.index_update()
+                    _cell_of = [_vcell[_v] for _v in _bo.verts]
+                    _bo.normal_update()
+                    _nf1, _nv1 = len(_bo.faces), len(_bo.verts)
+                    _bo.to_mesh(o.data); _bo.free(); _bm.free()
                 _cn = o.data.attributes.get("custom_normal")   # the source's custom normals describe the bent band
                 if _cn is not None:
                     o.data.attributes.remove(_cn)
@@ -3832,6 +3948,11 @@ for o in objs:
                     _stats[_gn] = _stats.get(_gn, 0) + 1
             _byg = {k: [0] * v for k, v in _stats.items()}   # counts only, for the report line
             print("VEHICLE tread '%s' skinned (carrier blend fallback): %s" % (o.name, ", ".join("%s=%d" % (g, len(ix)) for g, ix in sorted(_byg.items()))))
+            if tread_links and caterpillar_reduce > 0.5:
+                # rigid links were asked, but this band has no link pitch to cut a link by: it keeps its own mesh on the carriers,
+                # and with it every vertex - said, so the dial is never silently without effect
+                print("VEHICLE CATERPILLAR '%s': the reduce dial (%.0f%%) is not applied - this tread has no measurable link pitch, so it is not rebuilt from one link and keeps its band on the carriers"
+                      % (o.name, caterpillar_reduce))
         md = o.modifiers.new("Armature", 'ARMATURE'); md.object = arm
         o.parent = arm
         continue

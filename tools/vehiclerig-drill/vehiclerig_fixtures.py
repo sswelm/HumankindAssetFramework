@@ -33,6 +33,8 @@ Stage 2 (step (c), the weld tiers):
                      only a marked part sends): a WELD tier, so the seam welds before the collapse, right after BODY
   fx_c_secondaries   the same seam grid in the SECONDARIES tier at 60 beside a GUN box at 50 (role 28, names in the
                      secondariesreduce= tag, which only a marked part sends): a WELD tier, right after GUN, on the body bone
+  fx_c_caterpillar_static  the same seam grid marked Caterpillar under tracksStatic, the Caterpillar dial at 60 (caterpillarreduce=<percent>,
+                     sent above 0; the names at argv[10]) beside a TURRET box at 50: static tracks are a WELD tier, right after WHEEL
   fx_c_soup_L        a flat L-shaped strip in the SHROUD tier at 50: the dissolve leaves a CONCAVE n-gon, so the ear clipping's
                      kd-tree of concave corners decides the ears; a lone flat quad beside it takes the quad rule
   fx_c_soup_attributes custom normals, vertex colours and two UV layers through the soup operators
@@ -179,6 +181,16 @@ Stage 3 (step (d), part d3: the turret, the gun assembly, the trails):
   fx_links_roller / fx_r_tracks_hybrid_roller  a return roller per side whose top lies under the line between its neighbours' band
                      tops, on rigid links (at the wheels' pace) and on the conveyor: left out of the belt path (it made a loop of links round itself)
   fx_links_pace_rock rigid links at the wheels' pace under a wave rock twice as long as the belt's circuit: the loop run twice over the clip
+  fx_links_cat / fx_links_cat_seams / fx_links_cat_textured / fx_links_cat_cells / fx_links_cat_flat / fx_links_cat_ribbon  THE
+                     CATERPILLAR DIAL ON RIGID LINKS (2026-12-24): the template link is triangulated, welded and collapsed laid flat, then
+                     copied round the loop. A molded belt at 60 (a link of 64 vertices), the same belt as a file with seams and its own
+                     normals (the weld merges the seams), the same belt with UVs, vertex colours and two materials (the weld within each
+                     material, the collapse's blend of both layers, every copy's corners), a belt of 30 links of two cells (each cell's
+                     link cut on its own), the plain belt of fx_links at 50
+                     (merged links, one cell), and a ribbon at 90 (a link of at most eight vertices, not above the target's floor: no collapse)
+  fx_r_tracks_hybrid_cat  the dial on the conveyor: the log says it is not applied, the GLB is fx_r_tracks_hybrid's
+  fx_links_cat_nopitch  the dial under Rigid links on the 8-vertex belt of fx_r_tracks_fallback: no link pitch, so no link to cut -
+                     the carrier fallback, and the log says the dial is not applied
   fx_links_pace_asymmetric two different carrier diameters: each road wheel follows its own belt's keyed advance
   fx_links_road_short  a small wheel under the track's centre that does not reach the band: left out of the belt path like the roller
   fx_r_tracks_hybrid the rigid-links fixtures' pitched belts (120 stations: a link pitch IS found) on the conveyor, no treadmode: the
@@ -278,7 +290,7 @@ Argument variants (recipes_exit, post-edited by --exits): fx_r_numeric_pct (the 
   fx_x_turret_quote / fx_x_turret_space hold Python's quote choice and non-ASCII whitespace escapes in malformed-tag errors.
 Exits and deaths (recipes_exit, keys renamed by --exits): fx_x_allignored (every part Ignored: the _guard crash), fx_x_bright (bright=1.5|x),
   fx_x_flagfold (flagfold=a|b), fx_x_defaultreduce (no '|'), fx_x_shroudreduce (a percent float() refuses), fx_x_gunreduce (likewise), fx_x_turretreduce (an infinite percent),
-  fx_x_windowreduce (no '|'), fx_x_railingreduce (a nan percent), fx_x_chainreduce (an infinite percent), fx_x_deckreduce (no '|'), fx_x_secondariesreduce (a percent float() refuses), fx_x_merge_missing (a second model path that is not there); fx_d_frames (argv[7] "15.0": int() dies),
+  fx_x_windowreduce (no '|'), fx_x_railingreduce (a nan percent), fx_x_chainreduce (an infinite percent), fx_x_deckreduce (no '|'), fx_x_secondariesreduce (a percent float() refuses), fx_x_caterpillarreduce (a nan percent), fx_x_merge_missing (a second model path that is not there); fx_d_frames (argv[7] "15.0": int() dies),
   fx_d_merge_offset (merge2 offset "a,0,0": float() dies), fx_d_names (a wheels file that is not there: namelist() dies)
 """
 import json, math, os, sys
@@ -583,9 +595,11 @@ def quad_shell(r, name, material, quads):
     return len(r.meshes) - 1
 
 
-def raw_mesh(r, name, material, pos, idx):
-    """A mesh of the given glTF positions and triangle indices (one primitive)."""
+def raw_mesh(r, name, material, pos, idx, normals=None):
+    """A mesh of the given glTF positions and triangle indices (one primitive); `normals` adds the file's own, one per vertex."""
     prim = {"attributes": {"POSITION": r.b.accessor(pos, "f", "VEC3")}, "indices": r.b.accessor(idx, "H", "SCALAR", minmax=False), "material": material}
+    if normals is not None:
+        prim["attributes"]["NORMAL"] = r.b.accessor(normals, "f", "VEC3", minmax=False)
     r.meshes.append({"name": name, "primitives": [prim]})
     return len(r.meshes) - 1
 
@@ -722,7 +736,8 @@ def rigid_tread_fixtures(out, models):
                         ("fx_r_tracks_hybrid_centre", 0), ("fx_links_centre", 0), ("fx_links_tail", 0),
                         ("fx_links_pace", 0), ("fx_links_roller", 0), ("fx_r_tracks_hybrid_roller", 0),
                         ("fx_links_pace_rock", 0), ("fx_links_road_short", 0), ("fx_links_pace_asymmetric", 0),
-                        ("fx_links_wheel_group", 0)):
+                        ("fx_links_wheel_group", 0), ("fx_links_cat", 0), ("fx_links_cat_flat", 0), ("fx_links_cat_ribbon", 0),
+                        ("fx_links_cat_seams", 0), ("fx_links_cat_cells", 0), ("fx_links_cat_textured", 0), ("fx_r_tracks_hybrid_cat", 0)):
         centre = key.endswith("_centre")   # wheelcentre=area on live tracks: each wheel gets an off-centre shard in its cluster
         asymmetric = key == "fx_links_pace_asymmetric"
         r = Rig(); ma = r.material("Steel")
@@ -773,7 +788,17 @@ def rigid_tread_fixtures(out, models):
                 rpos = [(.15 * math.cos(2 * math.pi * j / 32), .5 + .15 * math.sin(2 * math.pi * j / 32), side + w)
                         for w in (-.1, .1) for j in range(32)]
                 r.node("Short%d" % i, mesh=raw_mesh(r, "Short%d" % i, ma, rpos, idx)); parts.append(("Short%d" % i, 1, {}))
-        radius = .55; length = 6 + 2 * math.pi * radius; stations = 120
+        # THE CATERPILLAR DIAL (2026-12-24): fx_links_cat / fx_links_cat_seams carry a MOLDED belt - 240 stations in groups of
+        # eight at uneven steps, three of each eight raised into a cleat, and a ring of eight vertices with a ridge along the outer
+        # face: a link with something for the collapse to choose from (the bone wall merges its links to 60 of 64 vertices).
+        # fx_links_cat_cells has that ring at 30 even stations: 30 links, which the wall leaves two cells each. fx_links_cat_ribbon
+        # is a ribbon of one sheet at 80 stations: a link of at most eight vertices, not above the dial's floor of 8.
+        molded = key in ("fx_links_cat", "fx_links_cat_seams", "fx_links_cat_textured")
+        ridged = molded or key == "fx_links_cat_cells"
+        radius = .55; length = 6 + 2 * math.pi * radius; stations = 240 if molded else 30 if key == "fx_links_cat_cells" else 80 if key == "fx_links_cat_ribbon" else 120
+        ring = ((-.025, -.1), (.025, -.1), (.04, -.033), (.04, .033), (.025, .1), (-.025, .1), (-.025, .033), (-.025, -.033)) if ridged \
+            else ((0.0, -.1), (0.0, .1)) if key == "fx_links_cat_ribbon" else ((-.025, -.1), (.025, -.1), (.025, .1), (-.025, .1))
+        nr = len(ring)
         for side, name in ((-1.1, "BeltL"), (1.1, "BeltR")):
             if key == "fx_links_fallback" and name == "BeltR":
                 # No measurable pitch: nine legacy carriers survive beside the other track's six links.
@@ -783,6 +808,9 @@ def rigid_tread_fixtures(out, models):
             pos = []; idx = []
             for j in range(stations):
                 s = j * length / stations
+                if molded:
+                    s = (j - j % 8 + (0, .5, 1.5, 2, 3.5, 5, 5.5, 7)[j % 8]) * length / stations
+                cleat = .03 if molded and j % 8 in (2, 3, 4) else 0.0
                 if s < 3:
                     x, y, nx, ny = -1.5 + s, .6 - radius, 0, -1
                 elif s < 3 + math.pi * radius:
@@ -793,12 +821,44 @@ def rigid_tread_fixtures(out, models):
                 else:
                     a = math.pi / 2 + (s - 6 - math.pi * radius) / radius
                     nx, ny = math.cos(a), math.sin(a); x, y = -1.5 + radius * nx, .6 + radius * ny
-                pos += [(x + h * nx, y + h * ny, side + w) for h, w in ((-.025, -.1), (.025, -.1), (.025, .1), (-.025, .1))]
+                pos += [(x + (h + (cleat if h > 0 else 0.0)) * nx, y + (h + (cleat if h > 0 else 0.0)) * ny, side + w) for h, w in ring]
             for j in range(stations):
-                for q in range(4):
-                    a, b = j * 4 + q, j * 4 + (q + 1) % 4
-                    c, d = ((j + 1) % stations) * 4 + (q + 1) % 4, ((j + 1) % stations) * 4 + q
+                for q in range(nr if nr > 2 else 1):   # a ribbon is one sheet: its second side would be the first one reversed
+                    a, b = j * nr + q, j * nr + (q + 1) % nr
+                    c, d = ((j + 1) % stations) * nr + (q + 1) % nr, ((j + 1) % stations) * nr + q
                     idx += [a, b, c, a, c, d]
+            if key == "fx_links_cat_textured":
+                # the molded belt as a textured model carries it (review, 2026-12-24: no dialled link held UVs, colours or a second
+                # material against Blender): TEXCOORD_0 and COLOR_0 on every vertex, and two primitives of two materials - the
+                # outer face with its ridge in one, the rest in the other. The template link's weld runs within each material,
+                # its collapse blends the UVs and colours, and every copy must carry them at its own corners.
+                mb = r.material("Rubber", (0.15, 0.15, 0.15))
+                attrs = {"POSITION": r.b.accessor(pos, "f", "VEC3"),
+                         "TEXCOORD_0": r.b.accessor([(j / 8.0, q / float(nr)) for j in range(stations) for q in range(nr)], "f", "VEC2", minmax=False),
+                         "COLOR_0": r.b.accessor([(0.2 + 0.1 * q, 0.5, 1.0 - 0.1 * q, 1.0) for j in range(stations) for q in range(nr)], "f", "VEC4", minmax=False)}
+                outer = []; rest = []
+                for j in range(stations):
+                    for q in range(nr):
+                        (outer if q in (1, 2, 3) else rest).extend(idx[(j * nr + q) * 6:(j * nr + q) * 6 + 6])
+                r.meshes.append({"name": name, "primitives": [
+                    {"attributes": dict(attrs), "indices": r.b.accessor(rest, "H", "SCALAR", minmax=False), "material": ma},
+                    {"attributes": dict(attrs), "indices": r.b.accessor(outer, "H", "SCALAR", minmax=False), "material": mb}]})
+                r.node(name, mesh=len(r.meshes) - 1); parts.append((name, 6, {}))
+                continue
+            if key == "fx_links_cat_seams":
+                # the belt as a file with SEAMS and its own normals: every segment between two stations owns its vertices (the two
+                # rings again), with a NORMAL accessor (Blender keeps the vertices apart, the normals as custom normals and writes
+                # sharp_edge beside them) - the template link's weld merges the seams before the collapse
+                spos = []; snrm = []; idx = []
+                for j in range(stations):
+                    k = (j + 1) % stations
+                    spos += pos[j * nr:(j + 1) * nr] + pos[k * nr:(k + 1) * nr]
+                    snrm += [(0.0, 0.0, 1.0 if w > 0 else -1.0) for h, w in ring] * 2
+                    for q in range(nr):
+                        a, b = j * 2 * nr + q, j * 2 * nr + (q + 1) % nr
+                        idx += [a, b, b + nr, a, b + nr, a + nr]
+                r.node(name, mesh=raw_mesh(r, name, ma, spos, idx, normals=snrm)); parts.append((name, 6, {}))
+                continue
             r.node(name, mesh=raw_mesh(r, name, ma, pos, idx)); parts.append((name, 6, {}))
         for i in range(trails):
             name = "Trail%03d" % i
@@ -837,6 +897,22 @@ def rigid_tread_fixtures(out, models):
         if key in ("fx_links_pace", "fx_links_pace_asymmetric"):
             # rigid links at the wheels' pace (treadpace=wheels): a job of the stage comparison only
             recipe(out, key, r.write(models, key), parts, treadMode=1, frames=4, treadFollowWheels=True)
+            continue
+        if key in ("fx_links_cat", "fx_links_cat_seams", "fx_links_cat_cells", "fx_links_cat_textured"):
+            # the Caterpillar dial at 60 on the ridged belts (_cells: two cells per link, each cell's template link cut on its own)
+            recipe(out, key, r.write(models, key), parts, treadMode=1, frames=4, treadFollowWheels=True, caterpillarReducePct=60.0)
+            continue
+        if key == "fx_links_cat_flat":
+            # the dial at 50 on the plain belt of fx_links: 120 molded links merged to what the bone wall leaves, one cell each
+            recipe(out, key, r.write(models, key), parts, treadMode=1, frames=4, treadFollowWheels=True, caterpillarReducePct=50.0)
+            continue
+        if key == "fx_links_cat_ribbon":
+            # the dial at 90 on a link of at most eight vertices: not above the target's floor of 8 - triangulated and welded, no collapse
+            recipe(out, key, r.write(models, key), parts, treadMode=1, frames=4, treadFollowWheels=True, caterpillarReducePct=90.0)
+            continue
+        if key == "fx_r_tracks_hybrid_cat":
+            # the dial on the CONVEYOR: said in the log, not applied - the GLB is fx_r_tracks_hybrid's
+            recipe(out, key, r.write(models, key), parts, frames=4, caterpillarReducePct=40.0)
             continue
         if key == "fx_links_tail":
             # rigid links with a wheel behind each track: a job of the stage comparison only
@@ -928,9 +1004,13 @@ def two_sided_fixtures(out, models):
         prim["attributes"]["WEIGHTS_0"] = r.b.accessor([(1, 0, 0, 0)] * 12, "f", "VEC4", minmax=False)
         r.node(name, arm, mesh=mesh, skin=skin, translation=[x, 0.0, 0.0])
     r.node("Icosphere.Sheet", mesh=flat_grid(r, "Sheet", mat, 5, 5), translation=[9.0, 0.0, 0.0])
-    recipe(out, "fx_two_sided_artifact", r.write(models, "fx_two_sided_artifact"),
+    artifact = r.write(models, "fx_two_sided_artifact")
+    recipe(out, "fx_two_sided_artifact", artifact,
            [("Body", 0, {}), ("Icosphere.Helper", 4, {}), ("Icosphere.Marked", 25, {}), ("Icosphere.Sheet", 4, {})],
            sub="recipes_twosided", frames=4, defaultTwoSided=True)
+    # A static Caterpillar stays marked during flattening and reaches the reduction tier.
+    recipe(out, "fx_c_caterpillar_artifact", artifact, [("Body", 0, {}), ("Icosphere.Marked", 6, {})],
+           frames=4, spinEnabled=False, caterpillarReducePct=60.0)
     # THE GUN GROUP'S BOX (2026-12-03, user: "the gun should definitely be able to be 2 sided, but only on the inside of the
     # barrel which is visible from outside"): a hollow tube of ONE wall, wound outward, 6 long and 0.1 in radius - eight
     # panels a ring, eight rings from the muzzle (depths 0, .1, .2, .4, 1, 2, 3.5, 5, 6), closed at the breech by a fan and
@@ -1109,7 +1189,7 @@ def main(out):
     # the exits and deaths: plain recipes the --exits mode edits into the malformed shapes
     recipe(out, "fx_x_allignored", src, [("A", 3, {}), ("B", 3, {})], sub="recipes_exit")
     recipe(out, "fx_x_bright", src, [("A", 0, {}), ("B", 0, {})], sub="recipes_exit", model1Bright=1.5)
-    for k in ("fx_x_flagfold", "fx_x_defaultreduce", "fx_x_shroudreduce", "fx_x_gunreduce", "fx_x_turretreduce", "fx_x_turret_quote", "fx_x_turret_space", "fx_x_windowreduce", "fx_x_railingreduce", "fx_x_chainreduce", "fx_x_deckreduce", "fx_x_secondariesreduce", "fx_d_frames", "fx_d_names", "fx_d_infinite_count", "fx_d_nan_count", "fx_d_flagfold_infinite", "fx_d_reduce_before_names"):
+    for k in ("fx_x_flagfold", "fx_x_defaultreduce", "fx_x_shroudreduce", "fx_x_gunreduce", "fx_x_turretreduce", "fx_x_turret_quote", "fx_x_turret_space", "fx_x_windowreduce", "fx_x_railingreduce", "fx_x_chainreduce", "fx_x_deckreduce", "fx_x_secondariesreduce", "fx_x_caterpillarreduce", "fx_d_frames", "fx_d_names", "fx_d_infinite_count", "fx_d_nan_count", "fx_d_flagfold_infinite", "fx_d_reduce_before_names"):
         recipe(out, k, src, [("A", 0, {}), ("B", 0, {})], sub="recipes_exit")
     for k in ("fx_x_merge_missing", "fx_d_merge_offset"):
         recipe(out, k, src, [("A", 0, {}), ("B", 0, {})], sub="recipes_exit", srcFile2=second)
@@ -1190,6 +1270,12 @@ def main(out):
     r.node("Casemate", mesh=grid_seam(r, "Casemate", ma)); r.node("Tube", mesh=box_split(r, "Tube", (ma, mb)), translation=[3.0, 0.0, 0.0])
     r.node("Hull", mesh=r.mesh("Hull", material=ma), translation=[-4.0, 0.0, 0.0])
     recipe(out, "fx_c_secondaries", r.write(models, "fx_c_secondaries"), [("Casemate", 28, {}), ("Tube", 7, {}), ("Hull", 0, {})], secondariesReducePct=60.0, gunReducePct=50.0)
+    # the CATERPILLAR tier (2026-12-24): STATIC tracks are hull geometry, so the Caterpillar dial (caterpillarreduce=<percent>, the
+    # names at argv[10]) cuts them as a WELD tier, right after WHEEL - the Turret box behind it at 50 holds the order of the lines
+    r = Rig(); ma = r.material("Paint", (0.3, 0.5, 0.7)); mb = r.material("Steel", (0.5, 0.5, 0.55))
+    r.node("Band", mesh=grid_seam(r, "Band", ma)); r.node("Tower", mesh=box_split(r, "Tower", (ma, mb)), translation=[3.0, 0.0, 0.0])
+    r.node("Hull", mesh=r.mesh("Hull", material=ma), translation=[-4.0, 0.0, 0.0])
+    recipe(out, "fx_c_caterpillar_static", r.write(models, "fx_c_caterpillar_static"), [("Band", 6, {}), ("Tower", 2, {}), ("Hull", 0, {})], tracksStatic=True, caterpillarReducePct=60.0, turretReducePct=50.0)
     # the ADD pass (2026-12-02): a weld tier at a negative dial adds vertices and rounds the part
     r = Rig(); ma = r.material("Paint", (0.3, 0.5, 0.7)); mb = r.material("Steel", (0.5, 0.5, 0.55))
     r.node("Hull", mesh=r.mesh("Hull", at=(-1.0, -1.5, -1.0), size=2.0, material=ma)); r.node("Cupola", mesh=dome(r, "Cupola", (ma, mb)), translation=[0.0, 0.5, 0.0])
@@ -1595,6 +1681,9 @@ def main(out):
         fields.update(more)
         recipe(out, key, r.write(models, key), parts, **fields)
     tracked("fx_r_tracks_fallback"); tracked("fx_r_tracks_recoil", gun=True)
+    # the Caterpillar dial under Rigid links on a belt WITHOUT a link pitch (2026-12-24): the tread is not rebuilt from one link, it
+    # keeps its band on the carriers - the script says the dial is not applied, and the GLB is the one without the dial
+    tracked("fx_links_cat_nopitch", treadMode=1, caterpillarReducePct=50.0)
     # the finishing passes on a tread mesh of POLYGONS (2026-11-16): the whole-model doubling, the inside-out fix, a Two-sided part beside it
     tracked("fx_r_tracks_double", doubleSided=True); tracked("fx_r_tracks_insideout", fixInsideOut=True); tracked("fx_r_tracks_twosided", sheet=True)
     tracked("fx_r_tracks_inverted", inverted=True, fixInsideOut=True)
@@ -2158,6 +2247,7 @@ EXITS = {
     "fx_x_chainreduce": ("EXIT", lambda a: set_tag(a, "chainreduce", "|inf")),
     "fx_x_deckreduce": ("EXIT", lambda a: set_tag(a, "deckreduce", "nopipe")),
     "fx_x_secondariesreduce": ("EXIT", lambda a: set_tag(a, "secondariesreduce", "|abc")),
+    "fx_x_caterpillarreduce": ("EXIT", lambda a: set_tag(a, "caterpillarreduce", "nan")),
     "fx_x_merge_missing": ("EXIT", lambda a: set_tag(a, "merge2", "|".join([a[[t.startswith("merge2=") for t in a].index(True)][7:].split("|")[0] + ".missing.glb"] + a[[t.startswith("merge2=") for t in a].index(True)][7:].split("|")[1:]))),
     "fx_d_frames": ("DIES", lambda a: a.__setitem__(7, "15.0")),
     "fx_d_reduce_before_names": ("DIES", lambda a: (a.__setitem__(52, "half"), a.__setitem__(69, a[69] + ".missing.txt"))),

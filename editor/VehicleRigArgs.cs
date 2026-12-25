@@ -5,7 +5,7 @@
 // vehicle_rig.py on exactly the arguments a Generate runs it on. The Lab's gate rows hold the two fillings to the same
 // line on every saved recipe (VehicleLabWindow.GenerateHeadless), the unit tests hold the template to the script's
 // argv table (argv[1..75] positional, then the tagged merge2= bright= flagfold= defaultreduce= shroudreduce= gunreduce=
-// windowreduce= railingreduce= chainreduce= deckreduce= secondariesreduce= twosided= secwheels= banners= treadmode= wheelcentre= wheelgroup= saildouble= rudderdouble= parttx= arguments, each quoted as one token).
+// windowreduce= railingreduce= chainreduce= deckreduce= secondariesreduce= caterpillarreduce= twosided= secwheels= banners= treadmode= wheelcentre= wheelgroup= saildouble= rudderdouble= parttx= arguments, each quoted as one token).
 // twosided= names its OWN file (VehicleRigArgs.twoSidedFile): the Two-sided role's parts and those of every group whose box is checked.
 using System;
 using System.Collections.Generic;
@@ -98,6 +98,10 @@ public sealed class VehicleRigArgs
     public bool bannersMarked;
     public float oarSweepDeg = 24f, oarDipDeg = 18f; public int oarFrames = 24; public float oarBladeRollDeg, oarLiftDeg, oarRakeDeg, oarPivotPct = 30f, oarLengthPct = 100f;
     public float riggingReducePct = 75f, structureReducePct = 50f, bodyReducePct, oarReducePct, sailReducePct, rudderReducePct, wheelReducePct, flipReducePct, preserveReducePct, detailReducePct, shroudReducePct, gunReducePct, turretReducePct, windowReducePct, railingReducePct, chainReducePct, deckReducePct, secondariesReducePct, defaultReducePct;
+    /// <summary>The Caterpillar parts' reduce dial (2026-12-24), 0..95: sent as <c>caterpillarreduce=&lt;percent&gt;</c> only when it acts (above 0.5), so
+    /// every recipe without it keeps its argument line. The script cuts static tracks as a weld tier and, on rigid links, the
+    /// one template link every link is a copy of; on the conveyor it says the dial is not applied.</summary>
+    public float caterpillarReducePct;
     public bool sailFoldIdle; public int sailFoldFrames = 12; public float sailFoldAngleDeg = 270f; public bool sailFoldReverse; public float sailFoldSag;
     public bool flagFoldOn; public float flagFoldDeg; public int flagFoldFrames = 12;
     public string srcFile2 = ""; public float model2OffX, model2OffY, model2OffZ, model2RotX, model2RotY, model2RotZ, model2ScaleX = 1f, model2ScaleY = 1f, model2ScaleZ = 1f;
@@ -160,6 +164,11 @@ public static class VehicleRigArgLine
         if (a.chainMarked) Q("chainreduce=" + Names(a, "chain") + "|" + F1(a.chainReducePct));   // only when a part is marked, like twosided= (2026-11-25): every other recipe keeps its line
         if (a.deckMarked) Q("deckreduce=" + Names(a, "deck") + "|" + F1(a.deckReducePct));   // the same: only when a part is marked Deck (2026-11-27)
         if (a.secondariesMarked) Q("secondariesreduce=" + Names(a, "secondaries") + "|" + F1(a.secondariesReducePct));   // the same: only when a part is marked Secondaries (2026-12-03)
+        // percent alone, like gunreduce= (the names travel at argv[10]). Sent only when the dial ACTS - above 0.5 as it is sent, one
+        // decimal (VehicleLabRules.ReduceDialActive: reduce only, like a rope tier) -, so every recipe before 2026-12-24 keeps its line;
+        // never on the fast path, which rebuilds no tread
+        float caterpillarPct = VehicleLabRules.CaterpillarReducePercent(a.caterpillarReducePct);
+        if (!a.fast && VehicleLabRules.ReduceDialActive(true, caterpillarPct)) Q("caterpillarreduce=" + F1(caterpillarPct));
         if (a.twoSidedFile != null) Q("twosided=@" + a.twoSidedFile);   // only when a part is two-sided, by its role or by its group's box: every other recipe keeps its line (2026-11-14; the groups 2026-12-03)
         if (a.twoSidedFile != null && a.twoSidedUnmarkedFile != null) Q("twosidedunmarked=@" + a.twoSidedUnmarkedFile);
         if (a.secWheelsMarked) Q("secwheels=" + Names(a, "secwheels"));   // only when a part is marked Secondary wheel (2026-12-06): every other recipe keeps its line
@@ -308,7 +317,7 @@ public static class VehicleRigArgLine
         a.riggingReducePct = Flt(o, "riggingReducePct", 75f); a.structureReducePct = Flt(o, "structureReducePct", 50f); a.bodyReducePct = Flt(o, "bodyReducePct", 0f);
         a.oarReducePct = Flt(o, "oarReducePct", 0f); a.sailReducePct = Flt(o, "sailReducePct", 0f); a.rudderReducePct = Flt(o, "rudderReducePct", 0f); a.wheelReducePct = Flt(o, "wheelReducePct", 0f);
         a.flipReducePct = Flt(o, "flipReducePct", 0f); a.defaultReducePct = Flt(o, "defaultReducePct", 0f); a.shroudReducePct = Flt(o, "shroudReducePct", 0f); a.gunReducePct = Flt(o, "gunReducePct", 0f); a.turretReducePct = Flt(o, "turretReducePct", 0f);
-        a.windowReducePct = Flt(o, "windowReducePct", 0f); a.railingReducePct = Flt(o, "railingReducePct", 0f); a.chainReducePct = Flt(o, "chainReducePct", 0f); a.deckReducePct = Flt(o, "deckReducePct", 0f); a.secondariesReducePct = Flt(o, "secondariesReducePct", 0f); a.preserveReducePct = Flt(o, "preserveReducePct", 0f); a.detailReducePct = Flt(o, "detailReducePct", 0f);
+        a.windowReducePct = Flt(o, "windowReducePct", 0f); a.railingReducePct = Flt(o, "railingReducePct", 0f); a.chainReducePct = Flt(o, "chainReducePct", 0f); a.deckReducePct = Flt(o, "deckReducePct", 0f); a.secondariesReducePct = Flt(o, "secondariesReducePct", 0f); a.caterpillarReducePct = Flt(o, "caterpillarReducePct", 0f); a.preserveReducePct = Flt(o, "preserveReducePct", 0f); a.detailReducePct = Flt(o, "detailReducePct", 0f);
         a.sailFoldIdle = Bool(o, "sailFoldIdle", false);
         int sff = Int(o, "sailFoldFrames", 12); a.sailFoldFrames = sff <= 0 ? 12 : sff;
         float sfa = Flt(o, "sailFoldAngleDeg", 270f); a.sailFoldAngleDeg = sfa <= 0f ? 270f : sfa;

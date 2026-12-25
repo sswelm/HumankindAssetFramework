@@ -475,6 +475,46 @@ class SecondariesTierGuard(unittest.TestCase):
         self.assertNotIn("_barrel_mesh]", SOURCE)   # the single-name lookup is gone
 
 
+class CaterpillarDialGuard(unittest.TestCase):
+    # 2026-12-24 (user: "could you make the catapilar a reducable group"): caterpillarreduce=<percent> is parsed right after
+    # secondariesreduce, never below 0; STATIC tracks are a WELD tier right after WHEEL, under the names taken before track_names
+    # is emptied; rigid links cut their template link (_reduce_link) in a scene of its own; the conveyor says the dial is not applied.
+
+    def test_the_dial_is_parsed_after_secondaries_and_reduces_only(self):
+        sec = SOURCE.index('_tagged_names_pct(argv, "secondariesreduce")')
+        cat = SOURCE.index('caterpillar_reduce = max(0.0, _tagged_reduce_pct(argv, "caterpillarreduce"))')
+        two = SOURCE.index('a.startswith("twosided=")')
+        self.assertLess(sec, cat); self.assertLess(cat, two)
+        pct = NAMESPACE["_tagged_reduce_pct"]
+        self.assertEqual(45.0, pct(["rig", "gunreduce=10", "caterpillarreduce=45"], "caterpillarreduce"))
+        self.assertEqual(0.0, pct(["rig", "gunreduce=10"], "caterpillarreduce"))
+        self.assertEqual(95.0, pct(["rig", "caterpillarreduce=150"], "caterpillarreduce"))
+        self.assertEqual(0.0, max(0.0, pct(["rig", "caterpillarreduce=-30"], "caterpillarreduce")))   # the script's own max(): no ADD pass
+        self.assertRaises(ValueError, pct, ["rig", "caterpillarreduce=nan"], "caterpillarreduce")
+
+    def test_static_tracks_are_a_weld_tier_after_wheel_under_the_names_taken_before_they_are_emptied(self):
+        block = SOURCE[SOURCE.index("caterpillar_static_names = []"):SOURCE.index("# ---- rigfast mode")]
+        self.assertLess(block.index("caterpillar_static_names = list(track_names)"), block.index("track_names = []"))
+        self.assertIn("elif caterpillar_reduce > 0.5 and track_names and not tread_links:", block)   # the conveyor: said, not applied
+        self.assertIn("VEHICLE CATERPILLAR: the reduce dial (%.0f%%) is not applied to a conveyor tread", block)
+        self.assertIn('("WHEEL", wheel_names, wheel_reduce), ("CATERPILLAR", caterpillar_static_names, caterpillar_reduce), ("TURRET"', SOURCE)
+        self.assertIn('_weld = _rlabel not in ("RIGGING", "SHROUD", "RAILING", "CHAIN")', SOURCE)   # CATERPILLAR is not among them: it welds
+
+    def test_the_template_link_is_cut_in_a_scene_of_its_own_and_its_copies_stay_inside_their_cells(self):
+        fn = SOURCE[SOURCE.index("def _reduce_link(bo, keep, lv, owner, pct):"):SOURCE.index("def _tread_circuit_cycles(")]
+        body = fn[fn.index('"""', fn.index('"""') + 3) + 3:]            # past the docstring, which names the call it avoids
+        self.assertNotIn("evaluated_depsgraph_get", body)                 # that call evaluates every object of the working scene
+        self.assertIn("sc.view_layers[0].update()", body); self.assertIn("dg = sc.view_layers[0].depsgraph", body)
+        self.assertIn("bpy.data.scenes.remove(sc)", body); self.assertIn("bpy.data.objects.remove(ob, do_unlink=True)", body)
+        self.assertLess(body.index("bmesh.ops.triangulate(rb"), body.index("bmesh.ops.remove_doubles(rb"))   # triangles before the weld
+        self.assertIn("target = max(8, int(vmid * (1.0 - pct / 100.0)))", body)
+        self.assertIn("dm.ratio = max(0.02, float(target) / float(vmid))", body)
+        links = SOURCE[SOURCE.index("_cat_on = caterpillar_reduce > 0.5"):SOURCE.index("# HYBRID LINK/SHUTTLE SPLIT")]
+        self.assertIn("_reduce_link(_bo, _keep, _lv, o, caterpillar_reduce)", links)
+        self.assertIn("_ds, _hv = max(-_hl, min(_hl, _nv.co.x)), _nv.co.z", links)   # a copy never reaches past its cell's ends
+        self.assertIn("bpy.data.meshes.remove(_rme)", links)
+
+
 class TurretFloorGuard(unittest.TestCase):
     # 2026-12-03 (user: "regarding turret, I think they should always be closed if it's detected they are open on the underside
     # so you won't see the deck"): the floor's ear clipping on whole-number outlines - every product and sum exact, one answer.
@@ -521,7 +561,7 @@ class TurretTierGuard(unittest.TestCase):
         self.assertLess(gun, tur); self.assertLess(tur, win)
         loop = SOURCE[SOURCE.index("for _rlabel, _rnames, _rpct in ("):]
         loop = loop[:loop.index(chr(10))]
-        self.assertIn('("WHEEL", wheel_names, wheel_reduce), ("TURRET", turret_names, turret_reduce), ("GUN", gun_names, gun_reduce)', loop)
+        self.assertIn('("WHEEL", wheel_names, wheel_reduce), ("CATERPILLAR", caterpillar_static_names, caterpillar_reduce), ("TURRET", turret_names, turret_reduce), ("GUN", gun_names, gun_reduce)', loop)   # CATERPILLAR (static tracks, 2026-12-24) sits between WHEEL and TURRET
         self.assertLess(SOURCE.index("for _rlabel, _rnames, _rpct in ("), SOURCE.index("tc, ts = _combined_bbox(turret_names)"))
         self.assertEqual(35.5, NAMESPACE["_tagged_reduce_pct"](["rig", "turretreduce=35.5", "gunreduce=10"], "turretreduce"))
 

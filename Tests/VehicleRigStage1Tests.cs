@@ -27,7 +27,7 @@ public class VehicleRigStage1Tests
             Assert.Equal(new[] { "Tread_L", "Tread_R" }, a.Names["tracks"]);
             Assert.True(a.TracksStatic);
             Assert.Equal(new[] { "VEHICLE tracks STATIC (isolation): 2 tread part(s) rigged rigid to Root, no link bones" }, a.Logs);
-            Assert.DoesNotContain("Tread_L", a.Marked);   // static: track_names is emptied before _role_marked is built
+            Assert.Contains("Tread_L", a.Marked);
             var b = BlenderVehicleRig.ParseArgs(Argv(new Dictionary<int, string> { [10] = "@" + f, [16] = "0" }));
             Assert.Empty(b.Logs);
         }
@@ -47,19 +47,6 @@ public class VehicleRigStage1Tests
         Assert.Equal(new[] { 30.0, 10.0, -20.0 }, BlenderVehicleRig.ParseArgs(Argv(new Dictionary<int, string> { [23] = "30,10,-20,5" })).ModelRot);
         Assert.Equal(new[] { 0.0, 0.0, 0.0 }, BlenderVehicleRig.ParseArgs(Argv(new Dictionary<int, string> { [23] = "  " })).ModelRot);
         Assert.Equal(new[] { "VEHICLE WARN: bad orientation arg '30,10,-20,q' — ignoring" }, BlenderVehicleRig.ParseArgs(Argv(new Dictionary<int, string> { [23] = "30,10,-20,q" })).Logs);
-    }
-
-    [Fact]
-    public void Static_tracks_leave_the_marked_set_as_the_script_empties_track_names_first()
-    {
-        string f = Path.GetTempFileName();
-        try
-        {
-            File.WriteAllLines(f, new[] { "Tread_L" });
-            Assert.DoesNotContain("Tread_L", BlenderVehicleRig.ParseArgs(Argv(new Dictionary<int, string> { [10] = "@" + f, [16] = "1" })).Marked);
-            Assert.Contains("Tread_L", BlenderVehicleRig.ParseArgs(Argv(new Dictionary<int, string> { [10] = "@" + f, [16] = "0" })).Marked);
-        }
-        finally { File.Delete(f); }
     }
 
     [Fact]
@@ -102,6 +89,9 @@ public class VehicleRigStage1Tests
     [InlineData("secondariesreduce=nopipe", "VEHICLE ERROR: malformed secondariesreduce argument: no '|' between the names and the percent: 'secondariesreduce=nopipe'")]
     [InlineData("secondariesreduce=|inf", "VEHICLE ERROR: malformed secondariesreduce argument: not a finite percent: 'secondariesreduce=|inf'")]
     [InlineData("secondariesreduce=|abc", "VEHICLE ERROR: malformed secondariesreduce argument: could not convert string to float: 'abc'")]
+    [InlineData("caterpillarreduce=abc", "VEHICLE ERROR: malformed caterpillarreduce argument: could not convert string to float: 'abc'")]
+    [InlineData("caterpillarreduce=nan", "VEHICLE ERROR: malformed caterpillarreduce argument: not a finite percent: 'caterpillarreduce=nan'")]
+    [InlineData("caterpillarreduce=-inf", "VEHICLE ERROR: malformed caterpillarreduce argument: not a finite percent: 'caterpillarreduce=-inf'")]
     public void A_malformed_reduce_tag_is_the_scripts_error_line_after_the_merge(string token, string line)
     {
         var argv = Argv(); argv.Add(token);

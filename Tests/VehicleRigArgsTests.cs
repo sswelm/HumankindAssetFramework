@@ -466,6 +466,46 @@ public class VehicleRigArgsTests
         Assert.Contains(VehicleRigArgLine.RigArgv(a), x => x.value == "secondariesreduce=@C:/p/ship_secondaries.txt|-30");
     }
 
+    // 2026-12-24, the Caterpillar dial (user: "could you make the catapilar a reducable group"): its tag carries the percent alone -
+    // the tread parts travel at argv[10] -, right after secondariesreduce=, and only above 0: every older recipe keeps its line.
+    [Fact]
+    public void The_caterpillarreduce_tag_is_sent_only_above_zero_and_never_on_the_fast_path()
+    {
+        var a = Sample();
+        Assert.DoesNotContain(VehicleRigArgLine.RigArgv(a), x => x.value.StartsWith("caterpillarreduce="));
+        int count = VehicleRigArgLine.RigArgv(a).Count;
+        a.caterpillarReducePct = 45f; a.secondariesMarked = true; a.twoSidedFile = "C:/p/ship_twosidedparts.txt";
+        var t = VehicleRigArgLine.RigArgv(a).ToList();
+        Assert.Equal(("secondariesreduce=@C:/p/ship_secondaries.txt|0", true), t[79]);
+        Assert.Equal(("caterpillarreduce=45", true), t[80]);
+        Assert.Equal(("twosided=@C:/p/ship_twosidedparts.txt", true), t[81]);
+        a.secondariesMarked = false; a.twoSidedFile = null;
+        Assert.Equal(count + 1, VehicleRigArgLine.RigArgv(a).Count);   // the one token more
+        a.caterpillarReducePct = 12.34f;
+        Assert.Contains(VehicleRigArgLine.RigArgv(a), x => x.value == "caterpillarreduce=12.3");   // one decimal, as every dial
+        a.caterpillarReducePct = 0.54f;   // sent it would read 0.5, which both backends skip: not sent (the review, 2026-12-24)
+        Assert.DoesNotContain(VehicleRigArgLine.RigArgv(a), x => x.value.StartsWith("caterpillarreduce="));
+        a.caterpillarReducePct = 0.56f;
+        Assert.Contains(VehicleRigArgLine.RigArgv(a), x => x.value == "caterpillarreduce=0.6");
+        a.caterpillarReducePct = -20f;   // reduce only: left of 0 nothing is asked
+        Assert.DoesNotContain(VehicleRigArgLine.RigArgv(a), x => x.value.StartsWith("caterpillarreduce="));
+        a.caterpillarReducePct = 120f;
+        Assert.Contains(VehicleRigArgLine.RigArgv(a), x => x.value == "caterpillarreduce=95");
+        a.caterpillarReducePct = float.PositiveInfinity;
+        Assert.DoesNotContain(VehicleRigArgLine.RigArgv(a), x => x.value.StartsWith("caterpillarreduce="));
+        a.caterpillarReducePct = 45f; a.fast = true;   // the source-skeleton fast path rebuilds no tread
+        Assert.DoesNotContain(VehicleRigArgLine.RigArgv(a), x => x.value.StartsWith("caterpillarreduce="));
+    }
+
+    [Fact]
+    public void A_recipe_reads_the_caterpillar_dial_and_one_without_the_key_reads_zero()
+    {
+        var r = VehicleRigArgLine.RigArgsFromRecipe("{\"srcFile\":\"D:/m/a.glb\",\"outGlb\":\"D:/m/a_Spin.glb\",\"frames\":15,\"treadMode\":1,\"caterpillarReducePct\":35.5,\"parts\":[{\"name\":\"Hull\",\"role\":0},{\"name\":\"Belt\",\"role\":6}]}");
+        Assert.Equal(35.5f, r.args.caterpillarReducePct);
+        Assert.Equal(new[] { "Belt" }, VehicleRigArgLine.NamesOf(r, "tracks"));
+        Assert.Equal(0f, VehicleRigArgLine.RigArgsFromRecipe("{\"srcFile\":\"D:/m/a.glb\",\"outGlb\":\"D:/m/a_Spin.glb\",\"frames\":15,\"parts\":[]}").args.caterpillarReducePct);
+    }
+
     [Theory]
     [InlineData(28, true)][InlineData(7, false)][InlineData(27, false)]
     public void A_recipe_with_a_Secondaries_part_asks_for_the_tag_and_reads_its_dial(int role, bool expected)
@@ -668,7 +708,21 @@ public class VehicleRigArgsTests
         Assert.Contains("File.WriteAllLines(secondariesFile, src.Where(p => p.role == Role.Secondaries).Select(p => p.name).ToArray());", window);
         Assert.Contains("{ \"secondaries\", secondariesFile },", window);
         Assert.Contains("secondariesMarked = ActiveParts.Any(p => p.role == Role.Secondaries),", window);
-        Assert.Contains("r == Role.Secondaries ? secondariesReducePct : 0f;", window);   // ReduceDialOf: the part list's column and the ADD refusal read it
+        Assert.Contains("r == Role.Secondaries ? secondariesReducePct : r == Role.Caterpillar ? CaterpillarTierPct : 0f;", window);   // ReduceDialOf: the part list's column and the ADD refusal read it
+        // the Caterpillar dial (2026-12-24): saved and loaded under the reader's key, reset by a new model, handed to the rig, and a
+        // tier (ReduceDialOf, the Generate gate) for static tracks alone - on rigid links the tread step's own count has it
+        Assert.Contains("caterpillarReducePct = caterpillarReducePct, defaultTwoSided", window); Assert.Contains("caterpillarReducePct = r.caterpillarReducePct;", window);
+        Assert.Contains("secondariesReducePct = 0f; caterpillarReducePct = 0f;", window);
+        Assert.Contains("caterpillarReducePct = caterpillarReducePct, defaultReducePct = defaultReducePct,", window);
+        Assert.Contains("float CaterpillarTierPct => !FastPath && TreadsStatic ? CaterpillarPct : 0f;", window);
+        Assert.Contains("bool CaterpillarDialApplies => !FastPath && (TreadsStatic || treadMode == 1);", window);
+        Assert.Contains("using (new EditorGUI.DisabledScope(nCat == 0 || !CaterpillarDialApplies))", window);
+        Assert.Contains("|| TierActive(Role.Caterpillar, CaterpillarTierPct);", window);
+        Assert.Contains("VehicleLabRules.CaterpillarScriptRefusal(script, source)", window);
+        // the refusal and Verify's sentence judge the dial as it is SENT, like every tier (ReduceDialActive), not the raw field
+        Assert.Contains("bool CaterpillarDialActive => VehicleLabRules.ReduceDialActive(true, CaterpillarPct);", window);
+        Assert.Contains("bool caterpillar = CaterpillarDialApplies && CaterpillarDialActive && src.Any(p => p.role == Role.Caterpillar);", window);
+        Assert.DoesNotContain("caterpillarReducePct > 0.5f", window);
         // the Secondary wheel role: its names file written and handed over, its tag asked for, a spinner the Lab counts as a wheel
         Assert.Contains("File.WriteAllLines(secWheelsFile, src.Where(p => p.role == Role.SecondaryWheel).Select(p => p.name).ToArray());", window);
         Assert.Contains("{ \"secwheels\", secWheelsFile },", window);

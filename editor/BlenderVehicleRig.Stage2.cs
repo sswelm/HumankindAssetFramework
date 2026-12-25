@@ -1,6 +1,6 @@
 // BlenderVehicleRig.Stage2.cs - vehicle_rig.py's stage 2, the SOURCE-SIDE reduction tiers (lines 1338-1514), in C# (step (c) of
 // the vehicle_rig port, 2026-10-15; docs/Review-Backlog.md item (5)). Per tier - DEFAULT, RIGGING, SHROUD, RAILING, CHAIN, STRUCTURE, BODY, DECK, OAR,
-// SAIL, RUDDER, WHEEL, TURRET, GUN, SECONDARIES, WINDOW, FLIP, PRESERVE, DETAIL, skipped without names or at a dial of 0.5 % or less - and per named
+// SAIL, RUDDER, WHEEL, CATERPILLAR (static tracks only), TURRET, GUN, SECONDARIES, WINDOW, FLIP, PRESERVE, DETAIL, skipped without names or at a dial of 0.5 % or less - and per named
 // part (the first object of that name; a name the scene has not is a WARN): the mesh into a bmesh; the WELD tiers (all but
 // RIGGING, SHROUD, RAILING and CHAIN) weld coincident vertices within each material (the vertices whose corners all share one material,
 // grouped in the order the materials are first met, remove_doubles per group at 1e-5 of the part's largest extent) and
@@ -24,7 +24,7 @@ public static partial class BlenderVehicleRig
     static readonly (string label, string role)[] Tiers =
     {
         ("DEFAULT", "default"), ("RIGGING", "rigging"), ("SHROUD", "shroud"), ("RAILING", "railing"), ("CHAIN", "chain"), ("STRUCTURE", "structure"), ("BODY", "bodies"), ("DECK", "deck"), ("OAR", "oars"), ("SAIL", "sails"),
-        ("RUDDER", "rudders"), ("WHEEL", "wheels"), ("TURRET", "turrets"), ("GUN", "guns"), ("SECONDARIES", "secondaries"), ("WINDOW", "window"), ("FLIP", "flip"), ("PRESERVE", "preserve"), ("DETAIL", "detail"),
+        ("RUDDER", "rudders"), ("WHEEL", "wheels"), ("CATERPILLAR", "tracks"), ("TURRET", "turrets"), ("GUN", "guns"), ("SECONDARIES", "secondaries"), ("WINDOW", "window"), ("FLIP", "flip"), ("PRESERVE", "preserve"), ("DETAIL", "detail"),
     };
 
     /// <summary>Stage 2 on the scene stage 1 left: the reduction tiers. Lines go to s.Logs2; a branch not modelled sets s.Fallback.</summary>
@@ -42,6 +42,9 @@ public static partial class BlenderVehicleRig
         foreach (var (label, role) in Tiers)
         {
             var rnames = a.Names.TryGetValue(role, out var nl) ? nl : new List<string>();
+            // CATERPILLAR (2026-12-24) is a tier for STATIC tracks only (the script's caterpillar_static_names): a live tread is rebuilt in
+            // stage 3, where rigid links cut their template link (ReduceLink) and the conveyor leaves the dial unapplied
+            if (label == "CATERPILLAR" && !a.TracksStatic) rnames = new List<string>();
             double pct = a.Reduce.TryGetValue(role, out double p) ? p : 0.0;
             bool weld = label != "RIGGING" && label != "SHROUD" && label != "RAILING" && label != "CHAIN";
             bool add = weld && pct < -0.5;   // a negative dial on a weld tier: the ADD pass (the rope tiers' dials stop at 0)
@@ -85,28 +88,7 @@ public static partial class BlenderVehicleRig
                 for (int k = 0; k < 3; k++) { float ext = (float)(mx[k] - mn[k]); if (ext > dim) dim = ext; }   // o.dimensions at an identity transform, max()
                 double dimD = dim == 0f ? 1.0 : dim;
                 float dist = (float)(dimD * 1e-5);
-                var groups = new List<(int mat, List<int> verts)>();
-                // native/hafbmesh.cpp walks every vertex's corners for the material they share (HafNativeKernels.BMesh.cs)
-                int[] vertMaterial = null; bool[] vertUniform = null;
-                if (HafNativeKernels.Available) HafNativeKernels.VertMaterial(bm, out vertMaterial, out vertUniform);
-                var loops = new List<int>();
-                for (int v = 0; v < bm.VertCount; v++)
-                {
-                    int m0;
-                    if (vertUniform != null) { if (!vertUniform[v]) continue; m0 = vertMaterial[v]; }
-                    else
-                    {
-                        if (!bm.VAlive[v]) continue;
-                        loops.Clear(); bm.LoopsOfVert(v, loops);
-                        if (loops.Count == 0) continue;
-                        m0 = bm.FMat[bm.LF[loops[0]]]; bool same = true;
-                        for (int i = 1; i < loops.Count && same; i++) same = bm.FMat[bm.LF[loops[i]]] == m0;
-                        if (!same) continue;
-                    }
-                    int g = groups.FindIndex(x => x.mat == m0);
-                    if (g < 0) { groups.Add((m0, new List<int>())); g = groups.Count - 1; }
-                    groups[g].verts.Add(v);
-                }
+                var groups = MaterialGroups(bm);
                 if (timing) Console.Error.WriteLine($"TIME   grouping {sw.ElapsedMilliseconds} ms ({groups.Count} groups)");
                 int welded = 0, sharp = 0;
                 if (weld)
@@ -206,6 +188,85 @@ public static partial class BlenderVehicleRig
             }
             Note(s, "the " + label + " tier");
         }
+    }
+
+    /// <summary>The weld tiers' groups: the vertices whose corners all share one material index, per material in the order the
+    /// materials are first met (the script's _bym) - a weld runs within each group, never across a material border.</summary>
+    static List<(int mat, List<int> verts)> MaterialGroups(BMesh bm)
+    {
+        var groups = new List<(int mat, List<int> verts)>();
+        // native/hafbmesh.cpp walks every vertex's corners for the material they share (HafNativeKernels.BMesh.cs)
+        int[] vertMaterial = null; bool[] vertUniform = null;
+        if (HafNativeKernels.Available) HafNativeKernels.VertMaterial(bm, out vertMaterial, out vertUniform);
+        var loops = new List<int>();
+        for (int v = 0; v < bm.VertCount; v++)
+        {
+            int m0;
+            if (vertUniform != null) { if (!vertUniform[v]) continue; m0 = vertMaterial[v]; }
+            else
+            {
+                if (!bm.VAlive[v]) continue;
+                loops.Clear(); bm.LoopsOfVert(v, loops);
+                if (loops.Count == 0) continue;
+                m0 = bm.FMat[bm.LF[loops[0]]]; bool same = true;
+                for (int i = 1; i < loops.Count && same; i++) same = bm.FMat[bm.LF[loops[i]]] == m0;
+                if (!same) continue;
+            }
+            int g = groups.FindIndex(x => x.mat == m0);
+            if (g < 0) { groups.Add((m0, new List<int>())); g = groups.Count - 1; }
+            groups[g].verts.Add(v);
+        }
+        return groups;
+    }
+
+    /// <summary>THE CATERPILLAR DIAL ON RIGID LINKS (2026-12-24; vehicle_rig.py's _reduce_link, where the reasons are written out).
+    /// The template link - the faces <paramref name="keep"/> of the band <paramref name="bo"/>, each vertex at its path coordinates
+    /// <paramref name="lv"/> (along the path in x, the band's own y, above the path in z: the link laid flat) - cut as a weld tier
+    /// cuts a part. The script copies the band (bm.copy()), moves the link's vertices, deletes every other face, then the vertices
+    /// and the edges without a face, and writes what is left to a mesh: the link's own vertices, edges and faces in the band's
+    /// order (ToMeshDataOf with the three masks). Then the tier's steps on that mesh, the triangulation first: the weld within each
+    /// material at 1e-5 of its largest extent, the edges over 40 degrees sharp, every face smooth, and - above the dial's target - the
+    /// DECIMATE modifier at max(0.02, target / welded).</summary>
+    internal static BlenderRigAnim.MeshData ReduceLink(BMesh bo, BlenderWeld.Layers layersO, BlenderRigAnim.MeshData d0, List<int> keep,
+                                                       List<(int v, double ds, double hv)> lv, double pct, out int vraw, out int vmid, out int target)
+    {
+        var fKeep = new bool[bo.FaceCount]; var eKeep = new bool[bo.EdgeCount]; var vKeep = new bool[bo.VertCount];
+        var loops = new List<int>();
+        foreach (int f in keep)
+        {
+            fKeep[f] = true;
+            loops.Clear(); bo.LoopsOfFace(f, loops);
+            foreach (int l in loops) { vKeep[bo.LV[l]] = true; eKeep[bo.LE[l]] = true; }
+        }
+        var tmpl = ToMeshDataOf(bo, layersO, d0, true, vKeep, eKeep, fKeep);
+        var newIndex = new int[bo.VertCount]; int count = 0;
+        for (int v = 0; v < bo.VertCount; v++) newIndex[v] = bo.VAlive[v] && vKeep[v] ? count++ : -1;
+        foreach (var (v, ds, hv) in lv) { tmpl.Positions[3 * newIndex[v]] = (float)ds; tmpl.Positions[3 * newIndex[v] + 2] = (float)hv; }   // `tv.co.x = ds; tv.co.z = hv`
+        vraw = tmpl.Vertices;
+        // dim: the largest of the three extents, each a Python float difference of two float32 coordinates; `or 1.0`
+        double dim = 0.0;
+        for (int k = 0; k < 3; k++)
+        {
+            double lo = tmpl.Positions[k], hi = lo;
+            for (int v = 1; v < tmpl.Vertices; v++) { double c = tmpl.Positions[3 * v + k]; if (c > hi) hi = c; if (c < lo) lo = c; }
+            double ext = hi - lo;
+            if (k == 0 || ext > dim) dim = ext;
+        }
+        if (dim == 0.0) dim = 1.0;
+        var layers = new BlenderWeld.Layers();
+        var bm = FromMeshData(tmpl, layers, faceNormals: true, vertexNormals: false);
+        float dist = (float)(dim * 1e-5);
+        // triangles first (the cut leaves quads and five-sided faces; BlenderWeld is the weld of a mesh of triangles), the operator's
+        // NORMALS_CALC finish recomputing the face normals; then the tier's weld and its sharp edges
+        if (BlenderPolyfill.TriangulateAll(bm, layers) > 0) BlenderDissolve.FaceNormalsUpdateAll(bm);
+        foreach (var g in MaterialGroups(bm)) BlenderWeld.RemoveDoubles(bm, layers, g.verts, dist);
+        BlenderWeld.MarkSharpOverAngle(bm, 40.0);
+        var d2 = ToMeshData(bm, layers, tmpl);
+        for (int f = 0; f < d2.FaceSharp.Length; f++) d2.FaceSharp[f] = false;   // p.use_smooth = True
+        vmid = d2.Vertices;
+        target = Math.Max(8, (int)(vmid * (1.0 - pct / 100.0)));
+        if (vmid > target) d2 = Decimated(d2, (float)Math.Max(0.02, (double)target / (double)vmid), null);
+        return d2;
     }
 
     // ---------------------------------------------------------------- the ADD pass: a weld tier at a negative dial
@@ -842,27 +903,32 @@ public static partial class BlenderVehicleRig
     /// <summary>... keeping faces of any size: the mesh carries PolyStart when a face is not a triangle (a subdivided tread).</summary>
     static BlenderRigAnim.MeshData ToMeshDataPolygons(BMesh bm, BlenderWeld.Layers layers, BlenderRigAnim.MeshData old) => ToMeshDataOf(bm, layers, old, true);
 
-    static BlenderRigAnim.MeshData ToMeshDataOf(BMesh bm, BlenderWeld.Layers layers, BlenderRigAnim.MeshData old, bool polygons)
+    // vKeep / eKeep / fKeep: when given, only the marked elements are written - the mesh of a bmesh from which every other
+    // element was deleted (the rigid links' template link, ReduceLink); the order of what is left is the bmesh's
+    static BlenderRigAnim.MeshData ToMeshDataOf(BMesh bm, BlenderWeld.Layers layers, BlenderRigAnim.MeshData old, bool polygons, bool[] vKeep = null, bool[] eKeep = null, bool[] fKeep = null)
     {
+        bool VIn(int v) => bm.VAlive[v] && (vKeep == null || vKeep[v]);
+        bool EIn(int e) => bm.EAlive[e] && (eKeep == null || eKeep[e]);
+        bool FIn(int f) => bm.FAlive[f] && (fKeep == null || fKeep[f]);
         var newIndex = new int[bm.VertCount]; int count = 0;
-        for (int v = 0; v < bm.VertCount; v++) newIndex[v] = bm.VAlive[v] ? count++ : -1;
+        for (int v = 0; v < bm.VertCount; v++) newIndex[v] = VIn(v) ? count++ : -1;
         var r = new BlenderRigAnim.MeshData { Vertices = count, Positions = new float[3 * count], Materials = new List<string>(old.Materials), Groups = new List<string>(), ActiveColor = old.ActiveColor };
         for (int v = 0; v < bm.VertCount; v++)
         {
-            if (!bm.VAlive[v]) continue;
+            if (!VIn(v)) continue;
             int i = newIndex[v];
             r.Positions[3 * i] = bm.VCo[3 * v]; r.Positions[3 * i + 1] = bm.VCo[3 * v + 1]; r.Positions[3 * i + 2] = bm.VCo[3 * v + 2];
         }
         var edges = new List<int>(); var edgeSharp = new List<bool>(); bool anySharp = false;
         for (int e = 0; e < bm.EdgeCount; e++)
         {
-            if (!bm.EAlive[e]) continue;
+            if (!EIn(e)) continue;
             edges.Add(newIndex[bm.EV1[e]]); edges.Add(newIndex[bm.EV2[e]]);
             bool sharp = (bm.EFlag[e] & BMesh.FlagSmooth) == 0; edgeSharp.Add(sharp); anySharp |= sharp;
         }
         r.Edges = edges.ToArray(); r.EdgeSharp = anySharp ? edgeSharp.ToArray() : null;   // BM_mesh_bm_to_me: the attribute only when an edge is marked
-        int nf = bm.TotFace, nc = 0; bool anyPoly = false;
-        for (int f = 0; f < bm.FaceCount; f++) if (bm.FAlive[f]) { nc += bm.FLen[f]; anyPoly |= bm.FLen[f] != 3; }
+        int nf = 0, nc = 0; bool anyPoly = false;
+        for (int f = 0; f < bm.FaceCount; f++) if (FIn(f)) { nf++; nc += bm.FLen[f]; anyPoly |= bm.FLen[f] != 3; }
         r.Faces = new int[nc]; r.FaceMaterial = new int[nf]; r.FaceSharp = new bool[nf];
         if (anyPoly && polygons) r.PolyStart = new int[nf + 1];
         var uvOut = new List<float[]>(); foreach (var _ in layers.Uv) uvOut.Add(new float[2 * nc]);
@@ -871,7 +937,7 @@ public static partial class BlenderVehicleRig
         int fo = 0, co = 0;
         for (int f = 0; f < bm.FaceCount; f++)
         {
-            if (!bm.FAlive[f]) continue;
+            if (!FIn(f)) continue;
             if (bm.FLen[f] != 3 && !polygons) throw new NotSupportedException("a face of " + bm.FLen[f] + " corners: the stage rows hold triangles only");
             int l = bm.FLFirst[f];
             if (r.PolyStart != null) r.PolyStart[fo] = co;
@@ -896,7 +962,7 @@ public static partial class BlenderVehicleRig
             if (c.point)
             {
                 var src = layers.PointColor[pi++]; var outb = new byte[4 * count];
-                for (int v = 0; v < bm.VertCount; v++) if (bm.VAlive[v]) Array.Copy(src, 4 * v, outb, 4 * newIndex[v], 4);
+                for (int v = 0; v < bm.VertCount; v++) if (VIn(v)) Array.Copy(src, 4 * v, outb, 4 * newIndex[v], 4);
                 r.Colors.Add((c.name, true, outb));
             }
             else r.Colors.Add((c.name, false, ccOut[ci++]));
