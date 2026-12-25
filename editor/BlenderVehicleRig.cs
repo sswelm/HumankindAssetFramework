@@ -38,6 +38,7 @@ public static partial class BlenderVehicleRig
         public bool TracksStatic;                   // argv[16] "1": the tread loops rigid, no link bones (the line at argument time)
         public bool TreadLinks;                     // a `treadmode=links` argument on live tracks: one bone per molded link
         public bool TreadFollowWheels;              // a `treadpace=wheels` argument on rigid links: the belt at the drive wheel's rim speed
+        public int TreadLinkCount;                  // a `treadlinks=<n>` argument on rigid links: each track cut into n links, whatever the band measures (0 = the measured link)
         public bool WheelCentreArea;                // a `wheelcentre=area` argument: a wheel bone at its cluster's surface centroid across the axle
         public bool WheelGroupPart;                 // a `wheelgroup=part` argument: every part marked Wheel its own wheel, no grouping by distance
         public bool SailDouble = true;              // false under a `saildouble=off` argument: the Sail canvas ships as authored, no doubling at export
@@ -183,6 +184,7 @@ public static partial class BlenderVehicleRig
         a.TracksStatic = argv.Count > 16 && At(16).Trim() == "1";
         a.TreadLinks = !a.TracksStatic && argv.Any(x => VehicleProbe.Input.PyStrip(x) == "treadmode=links");
         a.TreadFollowWheels = a.TreadLinks && argv.Any(x => VehicleProbe.Input.PyStrip(x) == "treadpace=wheels");
+        a.TreadLinkCount = a.TreadLinks ? TreadLinkCountOf(argv) : 0;
         a.WheelCentreArea = argv.Any(x => VehicleProbe.Input.PyStrip(x) == "wheelcentre=area");
         a.WheelGroupPart = argv.Any(x => VehicleProbe.Input.PyStrip(x) == "wheelgroup=part");
         a.SailDouble = !argv.Any(x => VehicleProbe.Input.PyStrip(x) == "saildouble=off");
@@ -426,6 +428,19 @@ public static partial class BlenderVehicleRig
     /// <summary>str.upper() for the axle override; only "X", "Y" and "Z" are told apart, and only x, y and z upper-case to those.</summary>
     static string PyUpper(string s) => s.ToUpperInvariant();
     static double PyClamp95(double v) { double m = v > 0.0 ? v : 0.0; return m < 95.0 ? m : 95.0; }
+    /// <summary>vehicle_rig.py's _tread_link_count(argv): the first argument that is, after strip(), "treadlinks=" and one to three
+    /// ASCII digits - its number; 0 when there is none. Anything else is not this argument (as treadmode= is matched whole).</summary>
+    internal static int TreadLinkCountOf(IEnumerable<string> argv)
+    {
+        foreach (string x in argv)
+        {
+            string t = VehicleProbe.Input.PyStrip(x);
+            if (!t.StartsWith("treadlinks=", StringComparison.Ordinal)) continue;
+            string digits = t.Substring(11);
+            if (digits.Length >= 1 && digits.Length <= 3 && digits.All(c => c >= '0' && c <= '9')) return int.Parse(digits, System.Globalization.CultureInfo.InvariantCulture);
+        }
+        return 0;
+    }
     /// <summary>The Caterpillar dial as the script holds it (caterpillar_reduce): 0 without the tag, never below 0.</summary>
     internal static double CaterpillarReduce(Args a) => a.Reduce.TryGetValue("tracks", out double p) ? p : 0.0;
     /// <summary>vehicle_rig.py's _reduce_dial(pct) at its default floor: nan is 0, else min(95.0, max(-100.0, pct)) - a weld tier's dial,

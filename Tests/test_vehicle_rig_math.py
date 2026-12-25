@@ -11,7 +11,7 @@ import unittest
 SCRIPT = Path(__file__).parents[1] / "editor" / "Tools~" / "vehicle_rig.py"
 SOURCE = SCRIPT.read_text(encoding="utf-8")
 TREE = ast.parse(SOURCE, filename=str(SCRIPT))
-PURE_NAMES = {"_role_doubled", "_coincident_faces", "_add_dial_for", "_fitted_cycle_count", "_oar_recovery_metrics", "_merge2_scale", "_tagged_reduce_pct", "_tagged_names_pct", "_rigid_link_budget", "_two_sided_origin", "_area_centroid", "_reduce_dial", "_add_angle", "_add_plan", "_turret_floor_edges_meet", "_turret_floor_ears"}
+PURE_NAMES = {"_role_doubled", "_coincident_faces", "_add_dial_for", "_fitted_cycle_count", "_oar_recovery_metrics", "_merge2_scale", "_tagged_reduce_pct", "_tagged_names_pct", "_rigid_link_budget", "_tread_link_count", "_two_sided_origin", "_area_centroid", "_reduce_dial", "_add_angle", "_add_plan", "_turret_floor_edges_meet", "_turret_floor_ears"}
 PURE_DEFS = [node for node in TREE.body if isinstance(node, ast.FunctionDef) and node.name in PURE_NAMES]
 if {node.name for node in PURE_DEFS} != PURE_NAMES:
     raise RuntimeError("Vehicle Lab pure helper contract changed; update this test deliberately")
@@ -513,6 +513,66 @@ class CaterpillarDialGuard(unittest.TestCase):
         self.assertIn("_reduce_link(_bo, _keep, _lv, o, caterpillar_reduce)", links)
         self.assertIn("_ds, _hv = max(-_hl, min(_hl, _nv.co.x)), _nv.co.z", links)   # a copy never reaches past its cell's ends
         self.assertIn("bpy.data.meshes.remove(_rme)", links)
+
+
+class TreadLinkCountGuard(unittest.TestCase):
+    # 2026-12-25 (a half-track whose tracks are smooth bands with painted links: "I want them to move correctly ... like the other
+    # tracked units"): treadlinks=<n> cuts each track into n rigid links whatever the band measures. It is read only beside
+    # treadmode=links; it keeps the band as modelled, enters the link block without a measured pitch, takes the template from the
+    # ground run, levels it by its own vertices and smooths the path twice. Without it nothing changes: every rule is gated.
+
+    def test_the_count_is_one_to_three_digits_after_the_tag(self):
+        count = NAMESPACE["_tread_link_count"]
+        self.assertEqual(49, count(["rig", "treadmode=links", "treadlinks=49"]))
+        self.assertEqual(7, count(["  treadlinks=7\t"]))                 # strip(), as every tag
+        self.assertEqual(999, count(["treadlinks=999"]))
+        self.assertEqual(0, count(["rig", "treadmode=links"]))
+        for bad in ("treadlinks=1000", "treadlinks=", "treadlinks=4x", "treadlinks=-4", "treadlinks=+4", "treadlinks=\uff14\uff19", "xtreadlinks=49"):
+            with self.subTest(bad=bad):
+                self.assertEqual(0, count([bad]))                        # anything else is not this argument
+        self.assertEqual(12, count(["treadlinks=x", "treadlinks=12", "treadlinks=30"]))   # the first well-formed one
+        self.assertIn("tread_link_count = _tread_link_count(argv) if tread_links else 0", SOURCE)   # rigid links that run, nothing else
+
+    def test_a_count_keeps_the_band_and_enters_the_link_block_without_a_measured_pitch(self):
+        self.assertIn("if tread_links and (_fund > 0.03 or tread_link_count > 0):", SOURCE)         # _band0: the template is cut from it
+        self.assertIn("_counted = tread_link_count > 0", SOURCE)
+        self.assertIn("if _fund_p > 0.03 or _counted:", SOURCE)
+        block = SOURCE[SOURCE.index("_counted = tread_link_count > 0"):SOURCE.index("# HYBRID LINK/SHUTTLE SPLIT")]
+        first = block.index("_L = _S[_M]")                                 # the belt's own length, before the centre-line refit
+        self.assertLess(first, block.index("_fund_p = _L / tread_link_count"))
+        self.assertLess(block.index("_fund_p = _L / tread_link_count"), block.index("_s_of = _project(_pts, _S)"))
+        said = block.index("RIGID LINKS count: %d link(s) asked by 'Links per track'; the measured link %s")
+        self.assertLess(first, said); self.assertLess(said, block.index("_fund_p = _L / tread_link_count"))   # printed with the MEASURED link, before the count replaces it
+        self.assertIn("_nl = max(4, tread_link_count if _counted else int(round(_L / _fund_p)))", block)
+        self.assertLess(block.index("_nl = max(4, tread_link_count if _counted"), block.index("if _nl > _link_budget:"))   # the bone wall still caps it
+
+    def test_every_rule_of_a_counted_tread_is_gated_on_the_count(self):
+        block = SOURCE[SOURCE.index("_counted = tread_link_count > 0"):SOURCE.index("# HYBRID LINK/SHUTTLE SPLIT")]
+        # the second smoothing pass over the first one's result
+        one = block.index("_dsm = [sum((_delta[(_m + _k) % _M]")
+        two = block.index("_dsm = [sum((_dsm[(_m + _k) % _M]")
+        self.assertLess(one, two)
+        self.assertIn("if _counted:", block[one:two])
+        self.assertLess(two, block.index("_pts = [_pts[_m] + _dsm[_m] for _m in range(_M)]"))
+        # the template: the measured rule first, the ground run's link over it
+        rule = block.index("_tj = min(_cand, key=lambda _j:")
+        ground = block.index("_low = [_nfl[_j] > 0 and _zs[_j] <= _zlo + 0.1 * (_zhi - _zlo) for _j in range(_nl)]")
+        self.assertLess(rule, ground)
+        self.assertIn("if _counted:", block[rule:ground])
+        self.assertIn("_full = [_i for _i in range(1, _run_n - 1) if _nfl[(_run_0 + _i) % _nl] >= 0.9 * max(_nfl)]", block)
+        self.assertIn("_tj = (_run_0 + (min(_full, key=lambda _i: (abs(_i - _im), _i)) if _full else _im)) % _nl", block)
+        # the slope: not from the subdivided band's vertices (level until then), from the template's own, before the line that prints it
+        self.assertIn("if _ins and not _counted:", block)
+        fit = block.index("if _counted and _keep:")
+        self.assertLess(block.index("_keep = [_f for _f in _bo.faces if all("), fit)
+        self.assertLess(fit, block.index('print("VEHICLE tread \'%s\' rigid template cell %d:'))
+        self.assertIn("_tvs[_v] = _lb[_v]", block[fit:])
+
+    def test_rigid_links_without_a_pitch_or_a_count_say_what_to_set(self):
+        tail = SOURCE[SOURCE.index("skinned (carrier blend fallback)"):SOURCE.index('md = o.modifiers.new("Armature", \'ARMATURE\'); md.object = arm', SOURCE.index("skinned (carrier blend fallback)"))]
+        self.assertIn("if tread_links:", tail)
+        self.assertIn("no measurable link pitch, so Rigid links did not rebuild it - the band rides the carriers. Set 'Links per track' to cut it into that many links (the bone wall leaves %d per track).", tail)
+        self.assertIn("% (o.name, _rigid_budget))", tail)
 
 
 class TurretFloorGuard(unittest.TestCase):

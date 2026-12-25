@@ -740,6 +740,31 @@ namespace HumankindAssetFramework.Tests
             Assert.Null(VehicleLabRules.TreadPaceScriptRefusal("editor/Tools~/vehicle_rig.py", System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", "Tools~", "vehicle_rig.py"))));
         }
 
+        // 2026-12-25: an older project script ignores treadlinks= - the measured link, or the carriers, under a count that did nothing
+        [Fact]
+        public void A_blender_script_from_before_Links_per_track_is_refused_by_name()
+        {
+            const string oldScript = "tread_follow_wheels = tread_links and any(a.strip() == \"treadpace=wheels\" for a in argv)\n";
+            string refusal = VehicleLabRules.TreadLinksScriptRefusal("C:/p/Tools/vehicle_rig.py", oldScript);
+            Assert.Contains("C:/p/Tools/vehicle_rig.py", refusal); Assert.Contains("Links per track", refusal); Assert.Contains("C# Generate backend", refusal);
+            Assert.Null(VehicleLabRules.TreadLinksScriptRefusal("C:/p/Tools/vehicle_rig.py", null));   // unreadable or missing: the run's own error
+            var dir = new System.IO.DirectoryInfo(System.AppContext.BaseDirectory);
+            while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "editor", "Tools~", "vehicle_rig.py"))) dir = dir.Parent;
+            Assert.NotNull(dir);
+            Assert.Null(VehicleLabRules.TreadLinksScriptRefusal("editor/Tools~/vehicle_rig.py", System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", "Tools~", "vehicle_rig.py"))));
+        }
+
+        [Theory]
+        [InlineData(0, 0)]
+        [InlineData(49, 49)]
+        [InlineData(999, 999)]
+        [InlineData(1000, 999)]
+        [InlineData(-1, 0)]
+        [InlineData(int.MinValue, 0)]
+        [InlineData(int.MaxValue, 999)]
+        public void The_link_count_stays_within_the_three_digits_the_script_reads(int asked, int held)
+            => Assert.Equal(held, VehicleLabRules.TreadLinkCount(asked));
+
         // 2026-12-18: an older project script ignores saildouble=off / rudderdouble=off - the parts would be doubled again, DONE all the same
         [Fact]
         public void A_blender_script_from_before_the_Sail_and_Rudder_boxes_is_refused_by_name()

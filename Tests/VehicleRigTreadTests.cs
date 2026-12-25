@@ -25,6 +25,11 @@ public class VehicleRigTreadTests
     {
         var a = Args(tags, wheelNames: "W0;W1;W2;W3"); Mark(a, "tracks", "Belt"); return a;
     }
+    /// <summary>TrackedArgs at Tread detail 1: one cell, so one bone, per link.</summary>
+    static BlenderVehicleRig.Args OneCell(params string[] tags)
+    {
+        var a = Args(tags, wheelNames: "W0;W1;W2;W3", detail: "1"); Mark(a, "tracks", "Belt"); return a;
+    }
 
     [Fact]
     public void An_oversized_secondary_wheel_spins_without_changing_the_tread_advance_or_weights()
@@ -1038,6 +1043,255 @@ public class VehicleRigTreadTests
     }
 
     /// <summary>Replaces the belt: a ladder of 41 rungs along x (pitch 0.1) at the bottom, and a top rail far above so the rungs are "the bottom run".</summary>
+    // LINKS PER TRACK (2026-12-25, a half-track whose tracks are smooth bands with the links only painted on: "I want them to move
+    // correctly ... like the other tracked units"). treadlinks=<n> cuts each track into n rigid links whatever the band measures.
+    // Before it, such a band had no link to measure and Rigid links left it on the carriers, sagging under the road wheels.
+    [Theory]
+    [InlineData("treadlinks=49", 49)]
+    [InlineData("  treadlinks=7\t", 7)]          // strip(), as every tag
+    [InlineData("treadlinks=999", 999)]
+    [InlineData("treadlinks=0", 0)]              // 0 is the measured link
+    [InlineData("treadlinks=1000", 0)]           // one to three digits; anything else is not this argument
+    [InlineData("treadlinks=", 0)]
+    [InlineData("treadlinks=4x", 0)]
+    [InlineData("treadlinks=-4", 0)]
+    [InlineData("treadlinks=+4", 0)]
+    [InlineData("treadlinks=４９", 0)]           // full-width digits are not the script's "0123456789"
+    [InlineData("xtreadlinks=49", 0)]
+    public void The_link_count_is_one_to_three_digits_after_the_tag(string tag, int count)
+    {
+        Assert.Equal(count, BlenderVehicleRig.TreadLinkCountOf(new[] { "rig", tag }));
+        Assert.Equal(count, TrackedArgs("treadmode=links", tag).TreadLinkCount);
+    }
+
+    [Fact]
+    public void The_link_count_only_counts_on_rigid_links_that_run_and_the_first_well_formed_one_is_taken()
+    {
+        Assert.Equal(0, TrackedArgs("treadlinks=12").TreadLinkCount);                      // the conveyor: its cells come from the measured pitch
+        var stat = Args(new[] { "treadmode=links", "treadlinks=12" }, tracksStatic: true); Mark(stat, "tracks", "Belt");
+        Assert.Equal(0, stat.TreadLinkCount);                                               // static tracks are no rigid links
+        Assert.Equal(12, BlenderVehicleRig.TreadLinkCountOf(new[] { "treadlinks=x", "treadlinks=12", "treadlinks=30" }));
+    }
+
+    [Fact]
+    public void A_link_count_cuts_a_band_without_a_pitch_into_that_many_links_and_without_one_the_log_says_what_to_set()
+    {
+        // the 8-vertex belt has no link pitch: Rigid links leave it on the nine carriers - and now say which setting cuts it
+        var plain = Stages(Tracked(), TrackedArgs("treadmode=links"), 4);
+        Assert.Contains(plain.Logs3, l => l == "VEHICLE tread 'Belt': no measurable link pitch, so Rigid links did not rebuild it - the band rides the carriers. "
+            + "Set 'Links per track' to cut it into that many links (the bone wall leaves 121 per track).");   // 126 - (Root + 4 wheels) on one track
+        Assert.Contains("rigid links asked of a tread without a link pitch: the Links per track hint", plain.Notes);
+        // the conveyor on the same belt was never asked for links: no hint
+        var conveyor = Stages(Tracked(), TrackedArgs(), 4);
+        Assert.DoesNotContain(conveyor.Logs3, l => l.Contains("Links per track"));
+
+        var a = OneCell("treadmode=links", "treadlinks=12"); var s = Stages(Tracked(), a, 4);
+        Assert.Null(s.Fallback);
+        var bones = s.Armature.BoneNodes.Select(b => s.Names.BoneOfJoint[b]).ToList();
+        var links = bones.Where(n => n.StartsWith("Track_00_R_L", StringComparison.Ordinal)).ToList();
+        Assert.Equal(12, links.Count);
+        Assert.Equal(new[] { "Root", "Wheel_00", "Wheel_01", "Wheel_02", "Wheel_03" }.Concat(links), bones);   // no carriers, no shuttles
+        Assert.Contains(s.Logs3, l => l.StartsWith("VEHICLE tread 'Belt' RIGID LINKS instanced: 12 link(s) x 1 cell(s), each a copy of link ", StringComparison.Ordinal));
+        Assert.Contains(s.Logs3, l => l.StartsWith("VEHICLE tread 'Belt' RIGID LINKS: 12 link bones, one per link, no shuttles (link ", StringComparison.Ordinal));
+        Assert.Contains(s.Logs3, l => l == "VEHICLE tread 'Belt' RIGID LINKS count: 12 link(s) asked by 'Links per track'; the measured link was not found");
+        Assert.DoesNotContain(s.Logs3, l => l.Contains("no measurable link pitch") || l.Contains("carrier blend fallback"));
+        Assert.Contains("rigid links cut by a link count on a band without a link pitch", s.Notes);
+        var mesh = Mesh(s, "Mesh___track__Belt");
+        Assert.All(Enumerable.Range(0, mesh.Vertices), v => Assert.Equal(new[] { 1f }, mesh.DefWeight[v]));
+        Assert.Equal(12, mesh.Groups.Count);
+        var perLink = Enumerable.Range(0, 12).Select(g => Enumerable.Range(0, mesh.Vertices).Count(v => mesh.DefNr[v][0] == g)).ToArray();
+        Assert.All(perLink, n => Assert.Equal(perLink[0], n));   // every link a copy of ONE link
+        Assert.True(perLink[0] > 0);
+        // the whole loop in whole spin cycles, as every rigid-links tread
+        Assert.True(s.FrameEnd >= 15 && s.FrameEnd % 15 == 0);
+        var x = BlenderVehicleRig.RunStage5(s, a);
+        Assert.Null(s.Fallback); Assert.NotNull(x); Assert.Null(x.Fallback);
+        // Tread detail still splits each link into cells, a bone each, as far as the bone wall lets it (the default dial is 4)
+        var split = Stages(Tracked(), TrackedArgs("treadmode=links", "treadlinks=12"), 3);
+        Assert.Contains(split.Logs3, l => l.StartsWith("VEHICLE tread 'Belt' RIGID LINKS instanced: 12 link(s) x 4 cell(s), each a copy of link ", StringComparison.Ordinal));
+        Assert.Equal(48, split.Armature.BoneNodes.Count(b => split.Names.BoneOfJoint[b].StartsWith("Track_00_R_L", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void A_link_count_overrides_a_measured_link_and_the_bone_wall_still_caps_it()
+    {
+        // the ladder belt measures a link of 0.1; a count of 20 makes 20 links of it all the same
+        var m = Tracked(); Ladder(m);
+        var measured = Stages(m, OneCell("treadmode=links"), 3);
+        int measuredLinks = measured.Armature.BoneNodes.Count(b => measured.Names.BoneOfJoint[b].StartsWith("Track_00_R_L", StringComparison.Ordinal));
+        Assert.NotEqual(20, measuredLinks);
+        var m2 = Tracked(); Ladder(m2);
+        var counted = Stages(m2, OneCell("treadmode=links", "treadlinks=20"), 3);
+        Assert.Equal(20, counted.Armature.BoneNodes.Count(b => counted.Names.BoneOfJoint[b].StartsWith("Track_00_R_L", StringComparison.Ordinal)));
+        Assert.Contains("rigid links cut by a link count, over a measured link", counted.Notes);
+        Assert.Contains(counted.Logs3, l => l == "VEHICLE tread 'Belt' RIGID LINKS count: 20 link(s) asked by 'Links per track'; the measured link is 0.100");
+        Assert.DoesNotContain(measured.Logs3, l => l.Contains("RIGID LINKS count:"));
+        // the speed dial counts quarter links of the link the count asks for (the loop over 20), not of the measured 0.1
+        var mJob = Assert.Single(((BlenderVehicleRig.RigState)measured.VehicleState).Tracks).Job; var cJob = Assert.Single(((BlenderVehicleRig.RigState)counted.VehicleState).Tracks).Job;
+        Assert.Equal(3 * 0.1 / 4.0, mJob.Pace, 6);
+        Assert.InRange(cJob.Pace, 0.98 * 3 * (cJob.L / 20) / 4.0, 1.02 * 3 * (cJob.L / 20) / 4.0);
+        Assert.True(cJob.Pace > 2 * mJob.Pace);
+        // 500 links do not fit 126 bones: merged to what the wall leaves, and said
+        var m3 = Tracked(); Ladder(m3);
+        var over = Stages(m3, OneCell("treadmode=links", "treadlinks=500"), 3);
+        Assert.Contains(over.Logs3, l => l == "VEHICLE *** WARNING: tread 'Belt' has 500 links, the bone wall leaves 121 per track - links are merged (121 bones), the molded pattern will not repeat exactly");
+        Assert.Equal(121, over.Armature.BoneNodes.Count(b => over.Names.BoneOfJoint[b].StartsWith("Track_00_R_L", StringComparison.Ordinal)));
+        Assert.Equal(126, over.Armature.BoneNodes.Count);
+        // treadlinks=0 is the measured tread, to the vertex
+        var m4 = Tracked(); Ladder(m4);
+        var zero = Stages(m4, OneCell("treadmode=links", "treadlinks=0"), 3);
+        Assert.Equal(Mesh(measured, "Mesh___track__Belt").Positions, Mesh(zero, "Mesh___track__Belt").Positions);
+    }
+
+    /// <summary>The template of a counted tread (the half-track: the cell with the most faces was where the rear ramp meets the
+    /// idler, and its fitted slope, read off the subdivided band's few vertices, ran from -0.57 to +0.49 over twenty variants of
+    /// one flat ground run - every link came out tilted by it). A 6 by 2 rectangular path in 16 cells: the ground run is cells 0
+    /// to 5, the right side cells 6 and 7.</summary>
+    [Fact]
+    public void A_counted_treads_template_comes_from_the_ground_run_and_is_levelled_by_its_own_vertices()
+    {
+        var distances = Enumerable.Range(0, 513).Select(i => i / 32.0).ToArray();
+        var path = distances.Take(512).Select(s => s < 6 ? new[] { (float)s, 0f, 0f }
+            : s < 8 ? new[] { 6f, 0f, (float)(s - 6) }
+            : s < 14 ? new[] { (float)(14 - s), 0f, 2f }
+            : new[] { 0f, 0f, (float)(16 - s) }).ToArray();
+        // a flat strip along the ground run (x 0.25 .. 5.75, 0.15 above the path) in quarter steps, and a strip up the right side
+        // (0.15 outside the path, z 0.25 .. 1.75); `dense` says where the mesh is finer: a cell there has four times the faces
+        BlenderRigAnim.MeshData Band(Func<float, bool> denseGround, bool denseSide, bool sliver, float rise = 0f, Func<float, bool> hole = null, bool stray = false)
+        {
+            var pos = new List<float>(); var faces = new List<int>(); var edges = new List<int>(); var seen = new HashSet<(int, int)>();
+            int V(float x, float y, float z) { pos.AddRange(new[] { x, y, z }); return pos.Count / 3 - 1; }
+            void Tri(int a, int b, int c)
+            {
+                faces.AddRange(new[] { a, b, c });
+                foreach (var (u, v) in new[] { (a, b), (b, c), (c, a) }) if (seen.Add((Math.Min(u, v), Math.Max(u, v)))) { edges.Add(u); edges.Add(v); }
+            }
+            void Quad(Func<float, float, int> at, float s0, float s1, int rows)
+            {
+                for (int j = 0; j < rows; j++)
+                {
+                    float y0 = j / (float)rows, y1 = (j + 1) / (float)rows;
+                    int a = at(s0, y0), b = at(s1, y0), c = at(s1, y1), d = at(s0, y1);
+                    Tri(a, b, c); Tri(a, c, d);
+                }
+            }
+            for (int i = 0; i < 22; i++)
+            {
+                float x0 = .25f + .25f * i;
+                if (hole != null && hole(x0 + .125f)) continue;   // a stretch the artist left out (hidden under a skirt)
+                Quad((x, y) => V(x, y, .15f + rise * (x - 2.5f)), x0, x0 + .25f, denseGround(x0 + .125f) ? 4 : 1);
+            }
+            // a face of the band as modelled 0.51 above the strip, at the low end of cell 2: inside the run's height limit while
+            // the band counts as level, outside it once the limit leans with a fitted slope
+            if (stray) Tri(V(2.05f, .5f, .66f), V(2.2f, .5f, .66f), V(2.2f, .6f, .66f));
+            for (int i = 0; i < 6; i++) { float z0 = .25f + .25f * i; Quad((z, y) => V(6.15f, y, z), z0, z0 + .25f, denseSide ? 4 : 1); }
+            // a sliver in the MEASURING mesh only, rising along cell 2: what the fit over the subdivided band's vertices reads
+            if (sliver) Tri(V(2.1f, .5f, .15f), V(2.9f, .5f, .45f), V(2.9f, .6f, .45f));
+            return new BlenderRigAnim.MeshData
+            {
+                Vertices = pos.Count / 3, Positions = pos.ToArray(), Faces = faces.ToArray(), Edges = edges.ToArray(),
+                FaceMaterial = new int[faces.Count / 3], FaceSharp = new bool[faces.Count / 3],
+            };
+        }
+        (BlenderRigAnim.MeshData mesh, int[] cells, List<string> log) Run(Func<float, bool> denseGround, bool denseSide, bool counted, bool sliver = false, float rise = 0f, Func<float, bool> hole = null, bool stray = false)
+        {
+            var log = new List<string>();
+            var m = BlenderVehicleRig.TreadInstanceLinks(new BlenderRigAnim.SceneObject { Name = "Belt" }, Band(denseGround, denseSide, false, rise, hole, stray), Band(denseGround, denseSide, sliver, rise, hole),
+                log, path, distances, 16, 16, 16, 1, 1, 0, out var cells, null, 0.0, counted);
+            Assert.True(m != null, "no template: " + string.Join(" | ", log));
+            return (m, cells, log);
+        }
+        int Template((BlenderRigAnim.MeshData mesh, int[] cells, List<string> log) r)
+            => int.Parse(System.Text.RegularExpressions.Regex.Match(Assert.Single(r.log, l => l.Contains("RIGID LINKS instanced")), @"each a copy of link (\d+);").Groups[1].Value);
+        Func<float, bool> none = x => false;
+
+        // 1. the side is the densest: the measured tread takes it (the most faces), the counted one the middle of the ground run
+        Assert.Equal(6, Template(Run(none, true, false)));
+        Assert.Equal(2, Template(Run(none, true, true)));     // cells 0..5: the middle is (6 - 1) / 2 = 2
+        // 2. a link of the ground run with the most faces is taken when it is not one of the run's two ends
+        Assert.Equal(4, Template(Run(x => x > 4f && x < 5f, false, true)));
+        Assert.Equal(1, Template(Run(x => x > 1f && x < 2f, false, true)));
+        //    two as full: the one nearer the middle, and at the same distance the earlier one
+        Assert.Equal(3, Template(Run(x => (x > 3f && x < 4f) || (x > 0f && x < 1f), false, true)));
+        Assert.Equal(1, Template(Run(x => (x > 1f && x < 2f) || (x > 3f && x < 4f), false, true)));
+        //    the run's end link holds the most faces: left out, the middle link is the template (the measured tread takes the end)
+        Assert.Equal(0, Template(Run(x => x < 1f, false, false)));
+        Assert.Equal(2, Template(Run(x => x < 1f, false, true)));
+        Assert.Equal(2, Template(Run(x => x > 5f, false, true)));
+        //    a link without faces is no part of the run: with cell 3 left out the ground run is cells 0..2, and its middle is 1
+        Assert.Equal(1, Template(Run(none, false, true, hole: x => x > 3f && x < 4f)));
+        Assert.Equal(3, Template(Run(none, false, true, hole: x => x > 1f && x < 2f)));   // cells 2..5 are the longer stretch: (4 - 1) / 2 = 1 on from 2
+
+        // 3. the slope: the measuring mesh holds a sliver that rises along the template cell. The measured tread fits it and tilts
+        //    every copy; the counted one fits the template's own vertices - a flat strip - and every copy stays at the band's height
+        var tilted = Run(none, false, false, sliver: true); var level = Run(none, false, true, sliver: true);
+        Assert.Equal(Template(tilted), Template(level));
+        Assert.DoesNotContain(tilted.log, l => l.Contains("slope 0.0000 levelled") || l.Contains("slope -0.0000 levelled"));
+        Assert.Contains(level.log, l => l.Contains("slope 0.0000 levelled") || l.Contains("slope -0.0000 levelled"));
+        var ground = Enumerable.Range(0, level.cells.Length).Where(v => level.cells[v] >= 1 && level.cells[v] <= 4).ToArray();
+        Assert.All(ground, v => Assert.Equal(.15f, level.mesh.Positions[3 * v + 2], 5));
+        var tiltedGround = Enumerable.Range(0, tilted.cells.Length).Where(v => tilted.cells[v] >= 1 && tilted.cells[v] <= 4).ToArray();
+        Assert.Contains(tiltedGround, v => Math.Abs(tilted.mesh.Positions[3 * v + 2] - .15f) > 1e-3);   // the control: the old fit does tilt here
+
+        //    until its own fit the counted template takes the band as level: the height limit that says which faces are this
+        //    run's does not lean with the sliver's slope. The band as modelled holds one face 0.51 above the strip at the low end
+        //    of the cell; level, the limit (the sliver's 0.45 and a quarter cell) holds it, leaning by the fitted 0.115 it does not
+        int FacesCut((BlenderRigAnim.MeshData mesh, int[] cells, List<string> log) r)
+            => int.Parse(System.Text.RegularExpressions.Regex.Match(Assert.Single(r.log, l => l.Contains("rigid template cell")), @": (\d+) face\(s\) cut").Groups[1].Value);
+        Assert.Equal(8, FacesCut(level));
+        Assert.Equal(9, FacesCut(Run(none, false, true, sliver: true, stray: true)));
+        Assert.Equal(8, FacesCut(Run(none, false, false, sliver: true, stray: true)));   // the control: the measured tread's limit leans
+
+        // 4. and the fit is a fit: a band that RISES against the path (0.2 per unit) is levelled by its own slope - every copy on
+        //    the ground run lies flat at the height the template link has at its middle (cell 2: x 2 .. 3, so 0.15 at 2.5)
+        var risen = Run(none, false, true, rise: .2f);
+        Assert.Equal(2, Template(risen));
+        Assert.Contains(risen.log, l => l.Contains("slope 0.2000 levelled"));
+        var risenGround = Enumerable.Range(0, risen.cells.Length).Where(v => risen.cells[v] >= 1 && risen.cells[v] <= 4).ToArray();
+        Assert.All(risenGround, v => Assert.Equal(.15f, risen.mesh.Positions[3 * v + 2], 4));
+    }
+
+    /// <summary>The path of a counted tread is smoothed twice. Two smooth layers at different heights, their stations a half step
+    /// apart: the centre line (the vertices' mean per path sample) zigzags between them, and one window leaves a ripple that the
+    /// links' frames and the template's measure ride on.</summary>
+    [Fact]
+    public void A_counted_treads_path_is_smoothed_twice()
+    {
+        HafModel TwoLayers()
+        {
+            var m = Tracked();
+            var pts = new List<float>(); var idx = new List<int>();
+            foreach (var (height, shift) in new[] { (-.35f, 0f), (-.25f, .05f) })
+            {
+                int v0 = pts.Count / 3;
+                for (int i = 0; i <= 38; i++) foreach (float w in new[] { 1.15f, 1.35f }) pts.AddRange(new[] { -1.95f + shift + .1f * i, height, w });
+                for (int i = 0; i < 38; i++) { int q = v0 + 2 * i; idx.AddRange(new[] { q, q + 2, q + 1, q + 1, q + 2, q + 3 }); }
+            }
+            int top = pts.Count / 3; pts.AddRange(new[] { -2f, .45f, 1.15f, 2f, .45f, 1.15f, 0f, .45f, 1.35f }); idx.AddRange(new[] { top, top + 1, top + 2 });
+            var belt = m.Meshes.Single(me => me.Name == "Belt").Primitives[0]; belt.Positions = pts.ToArray(); belt.Indices = idx.ToArray();
+            return m;
+        }
+        double Ripple(BlenderRigAnim.Stage1 s)
+        {
+            var job = Assert.Single(((BlenderVehicleRig.RigState)s.VehicleState).Tracks).Job; Assert.NotNull(job);
+            double low = job.Pts.Min(p => p[2]), high = job.Pts.Max(p => p[2]), total = 0;
+            for (int m = 0; m < 512; m++)
+            {
+                var p = job.Pts[m]; var before = job.Pts[(m + 511) % 512]; var after = job.Pts[(m + 1) % 512];
+                if (Math.Abs(p[0]) > 1.0 || p[2] > low + 0.25 * (high - low)) continue;   // the middle of the ground run
+                total += Math.Abs((double)after[2] - 2.0 * p[2] + before[2]);
+            }
+            return total;
+        }
+        var measured = Stages(TwoLayers(), OneCell("treadmode=links"), 3);
+        string line = Assert.Single(measured.Logs3.Where(l => l.StartsWith("VEHICLE tread 'Belt' RIGID LINKS: ", StringComparison.Ordinal)));
+        int n = int.Parse(System.Text.RegularExpressions.Regex.Match(line, @"RIGID LINKS: (\d+) link bones").Groups[1].Value);
+        var counted = Stages(TwoLayers(), OneCell("treadmode=links", "treadlinks=" + n), 3);   // the same link length, so the same window
+        double one = Ripple(measured), two = Ripple(counted);
+        Assert.True(one > 1e-3, "the fixture's centre line does not ripple under one window: " + one);
+        Assert.True(two < 0.5 * one, "one pass " + one + ", a counted tread " + two);
+    }
+
     static void Ladder(HafModel m, string name = "Belt", float side = 1f)
     {
         var pts = new List<float>(); var idx = new List<int>();
@@ -1056,11 +1310,12 @@ public class VehicleRigTreadTests
     }
     static BlenderRigAnim.MeshData Mesh(BlenderRigAnim.Stage1 s, string name) => Assert.Single(s.Objects.Where(o => o.Name == name)).Mesh;
     static HafModel Model() { var m = new HafModel { Scene = 0 }; m.Scenes.Add(new HafScene()); return m; }
-    static BlenderVehicleRig.Args Args(string[] tags = null, bool tracksStatic = false, string wheelNames = "")
+    static BlenderVehicleRig.Args Args(string[] tags = null, bool tracksStatic = false, string wheelNames = "", string detail = "")
     {
         var argv = Enumerable.Repeat("", 76).ToList(); argv[0] = "rig"; argv[1] = "scene.glb"; argv[2] = "out.glb"; argv[7] = "15"; argv[8] = "-360"; argv[17] = "0"; argv[21] = "0";
         argv[4] = wheelNames;
         if (tracksStatic) argv[16] = "1";
+        if (detail != "") argv[15] = detail;   // Tread detail: cells per link
         if (tags != null) argv.AddRange(tags);
         return BlenderVehicleRig.ParseArgs(argv);
     }

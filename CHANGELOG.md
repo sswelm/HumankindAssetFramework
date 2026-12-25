@@ -10,6 +10,20 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Vehicle Lab: Links per track (2026-12-25, a half-track with painted links: "I want them to move correctly ... like
+  the other tracked units").** Rigid links cut the loop by the link they measure on the ground run, and a smooth band
+  has none: `link pitch: 0.000`, the carrier fallback, a band that sags under the road wheels mid-loop. Three things
+  stood in the way, found by preparing a copy of the model by hand first (cuts across the flat run, a twenty-run search
+  over their spacing and position). The pitch search reads 0.04 to 0.5 units, so it assumes metres, and the model was
+  138 units long. The template link is the cell with the most faces, which on a smooth band is where a ramp meets a
+  wheel. And the template's slope is fitted over the subdivided band's vertices, each placed by the path's direction
+  between two neighbouring samples, while the path itself is pulled onto the vertices' mean per sample: on two smooth
+  layers with few vertices both are noise (slopes from -0.57 to +0.49 on a flat ground run). `treadlinks=<n>` (recipe
+  `treadLinkCount`, the Lab's *Links per track*) cuts each track into n links whatever it measures, and for such a
+  tread only: the template comes from the ground run, its slope is fitted on its own vertices, and the centre-line
+  offset is smoothed twice. Without the argument every rule is the one it was. Script and C# port together
+  (`vehicle_rig.py`, `BlenderVehicleRig.Tread.cs`). Details and what was not seen: [docs/Testing.md](docs/Testing.md),
+  *Links per track*.
 - **Vehicle Lab: a Caterpillar reduce dial (2026-12-24, user: "could you make the catapilar a reducable group").** The
   tread parts had no reduce dial, and on a tank they can be most of the model (a Mark I: 6,048 of 9,668 triangles).
   They could not simply join the reduce tiers: the tread rig measures the link pitch and the belt's path from the

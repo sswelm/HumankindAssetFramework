@@ -5,6 +5,22 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Vehicle Lab: Links per track** (2026-12-25, a half-track whose tracks are smooth bands with the links only painted
+  on: "I want them to move correctly ... like the other tracked units"). A new field in *Spin — wheels & tracks*,
+  under *Tread type*: **Links per track (0 = measured)**, for Rigid links. At 0 nothing changes: the track is cut by
+  the link the Lab measures. Any other number cuts each track into that many links, whatever it measures. Set it when
+  - the track is a smooth band with painted links. There is nothing to measure, so Rigid links left the band on the
+    carrier bones and it sagged under the road wheels mid-loop. The Generate log now says so (`no measurable link
+    pitch`), names the setting and says how many links the bone wall leaves a track;
+  - the model is not in metres (the measurement reads link lengths of 0.04 to 0.5 units);
+  - the measured count is off, or you want shorter links: more links wrap the wheels more smoothly, a bone each.
+  A counted track takes its template link from the middle of the ground run, levels it by its own vertices and smooths
+  its path twice; a measured track keeps its rules, so no existing recipe changes. The bone wall still caps the count,
+  *Tread detail* still splits a link into cells and the Caterpillar reduce dial still cuts the template link. Saved in
+  the recipe (`treadLinkCount`). The Blender backend needs the package's `Tools~/vehicle_rig.py`: with a count set, an
+  older project copy is refused by name instead of ignoring it. Measured on the half-track that asked for it (two
+  smooth bands per side, fused to one part per side, 138 units long): 49 links per side, 119 bones, the template's
+  fitted slope 0.030 and 0.007 where a prepared copy of the model needed a twenty-run search to get under 0.05.
 - **Vehicle Lab: a Caterpillar reduce dial** (2026-12-24, user: "could you make the catapilar a reducable group").
   A new row in *Vertices control*, after *Wheel reduce (%)*: **Caterpillar reduce (%)**, 0 to 95, 0 = untouched. The
   tracks are often the densest part of a tank, and until now no dial reached them. What the dial cuts depends on how

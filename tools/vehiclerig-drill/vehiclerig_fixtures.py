@@ -188,6 +188,13 @@ Stage 3 (step (d), part d3: the turret, the gun assembly, the trails):
                      material, the collapse's blend of both layers, every copy's corners), a belt of 30 links of two cells (each cell's
                      link cut on its own), the plain belt of fx_links at 50
                      (merged links, one cell), and a ribbon at 90 (a link of at most eight vertices, not above the target's floor: no collapse)
+  fx_links_count / fx_links_count_wall / fx_links_count_cells / fx_links_count_cat / fx_links_count_layers / fx_links_count_nopitch
+                     LINKS PER TRACK (the recipe's treadLinkCount, 2026-12-25 - treadlinks=<n>): the plain belt of fx_links (120 molded
+                     links) cut into 40 by the count; the count above the bone wall (200: merged, with the warning); 12 links at Tread
+                     detail 2 (two cells per link); 40 links under the Caterpillar dial; a belt of TWO SMOOTH LAYERS with stations
+                     only at the bends and a half step apart (the half-track's shape: nothing to measure, a centre line that zigzags)
+                     cut into 24; the 8-vertex belt of fx_r_tracks_fallback cut into 12
+  fx_r_tracks_hybrid_count  the count on the conveyor: not sent, the GLB is fx_r_tracks_hybrid's
   fx_r_tracks_hybrid_cat  the dial on the conveyor: the log says it is not applied, the GLB is fx_r_tracks_hybrid's
   fx_links_cat_nopitch  the dial under Rigid links on the 8-vertex belt of fx_r_tracks_fallback: no link pitch, so no link to cut -
                      the carrier fallback, and the log says the dial is not applied
@@ -737,7 +744,9 @@ def rigid_tread_fixtures(out, models):
                         ("fx_links_pace", 0), ("fx_links_roller", 0), ("fx_r_tracks_hybrid_roller", 0),
                         ("fx_links_pace_rock", 0), ("fx_links_road_short", 0), ("fx_links_pace_asymmetric", 0),
                         ("fx_links_wheel_group", 0), ("fx_links_cat", 0), ("fx_links_cat_flat", 0), ("fx_links_cat_ribbon", 0),
-                        ("fx_links_cat_seams", 0), ("fx_links_cat_cells", 0), ("fx_links_cat_textured", 0), ("fx_r_tracks_hybrid_cat", 0)):
+                        ("fx_links_cat_seams", 0), ("fx_links_cat_cells", 0), ("fx_links_cat_textured", 0), ("fx_r_tracks_hybrid_cat", 0),
+                        ("fx_links_count", 0), ("fx_links_count_wall", 0), ("fx_links_count_cells", 0), ("fx_links_count_cat", 0),
+                        ("fx_links_count_layers", 0), ("fx_r_tracks_hybrid_count", 0)):
         centre = key.endswith("_centre")   # wheelcentre=area on live tracks: each wheel gets an off-centre shard in its cluster
         asymmetric = key == "fx_links_pace_asymmetric"
         r = Rig(); ma = r.material("Steel")
@@ -804,6 +813,38 @@ def rigid_tread_fixtures(out, models):
                 # No measurable pitch: nine legacy carriers survive beside the other track's six links.
                 r.node(name, mesh=r.mesh(name, material=ma), translation=[-1.5, .02, side], scale=[3, .05, .2])
                 parts.append((name, 6, {}))
+                continue
+            if key == "fx_links_count_layers":
+                # LINKS PER TRACK on a band without links (2026-12-25, a half-track): TWO SMOOTH LAYERS, an inner band and an outer
+                # pad, each a closed box section with stations only where the path bends (the two ends of each straight, seven
+                # along each wrap), the outer layer's a half step further along. The bottom run holds no vertex between its ends,
+                # so there is no link to measure; the two layers' vertices fall into different path samples, so the centre line
+                # zigzags between them.
+                arc = [math.pi * radius * k / 8.0 for k in range(1, 8)]
+                slist = [0.0, 3.0] + [3 + a for a in arc] + [3 + math.pi * radius, 6 + math.pi * radius] + [6 + math.pi * radius + a for a in arc]
+                def place(s):
+                    s = s % length
+                    if s < 3:
+                        return -1.5 + s, .6 - radius, 0.0, -1.0
+                    if s < 3 + math.pi * radius:
+                        a = -math.pi / 2 + (s - 3) / radius
+                        return 1.5 + radius * math.cos(a), .6 + radius * math.sin(a), math.cos(a), math.sin(a)
+                    if s < 6 + math.pi * radius:
+                        return 1.5 - (s - 3 - math.pi * radius), .6 + radius, 0.0, 1.0
+                    a = math.pi / 2 + (s - 6 - math.pi * radius) / radius
+                    return -1.5 + radius * math.cos(a), .6 + radius * math.sin(a), math.cos(a), math.sin(a)
+                pos = []; idx = []
+                for lring, shift in ((((-.03, -.1), (.0, -.1), (.0, .1), (-.03, .1)), 0.0), (((.01, -.06), (.05, -.06), (.05, .06), (.01, .06)), .11)):
+                    v0 = len(pos); ns = len(slist)
+                    for s in slist:
+                        x, y, nx, ny = place(s + shift)
+                        pos += [(x + h * nx, y + h * ny, side + w) for h, w in lring]
+                    for j in range(ns):
+                        for q in range(4):
+                            a, b = v0 + j * 4 + q, v0 + j * 4 + (q + 1) % 4
+                            c, d = v0 + ((j + 1) % ns) * 4 + (q + 1) % 4, v0 + ((j + 1) % ns) * 4 + q
+                            idx += [a, b, c, a, c, d]
+                r.node(name, mesh=raw_mesh(r, name, ma, pos, idx)); parts.append((name, 6, {}))
                 continue
             pos = []; idx = []
             for j in range(stations):
@@ -909,6 +950,30 @@ def rigid_tread_fixtures(out, models):
         if key == "fx_links_cat_ribbon":
             # the dial at 90 on a link of at most eight vertices: not above the target's floor of 8 - triangulated and welded, no collapse
             recipe(out, key, r.write(models, key), parts, treadMode=1, frames=4, treadFollowWheels=True, caterpillarReducePct=90.0)
+            continue
+        if key == "fx_links_count":
+            # Links per track over a measured link: the plain belt's 120 molded links cut into 40
+            recipe(out, key, r.write(models, key), parts, treadMode=1, frames=4, treadFollowWheels=True, treadCellsPerLink=1.0, treadLinkCount=40)
+            continue
+        if key == "fx_links_count_wall":
+            # a count the bone wall cannot hold: merged to what it leaves, with the warning
+            recipe(out, key, r.write(models, key), parts, treadMode=1, frames=4, treadFollowWheels=True, treadCellsPerLink=1.0, treadLinkCount=200)
+            continue
+        if key == "fx_links_count_cells":
+            # 12 links at Tread detail 2: two cells, so two bones and two templates, per link
+            recipe(out, key, r.write(models, key), parts, treadMode=1, frames=4, treadFollowWheels=True, treadCellsPerLink=2.0, treadLinkCount=12)
+            continue
+        if key == "fx_links_count_cat":
+            # the counted link under the Caterpillar dial: the ground run's template is cut before it is copied
+            recipe(out, key, r.write(models, key), parts, treadMode=1, frames=4, treadFollowWheels=True, treadCellsPerLink=1.0, treadLinkCount=40, caterpillarReducePct=50.0)
+            continue
+        if key == "fx_links_count_layers":
+            # the two smooth layers cut into 24 links: no measured link, the template from the middle of the ground run
+            recipe(out, key, r.write(models, key), parts, treadMode=1, frames=4, treadFollowWheels=True, treadCellsPerLink=1.0, treadLinkCount=24)
+            continue
+        if key == "fx_r_tracks_hybrid_count":
+            # the count on the CONVEYOR: its cells come from the measured pitch - the tag is not sent, the GLB is fx_r_tracks_hybrid's
+            recipe(out, key, r.write(models, key), parts, frames=4, treadLinkCount=40)
             continue
         if key == "fx_r_tracks_hybrid_cat":
             # the dial on the CONVEYOR: said in the log, not applied - the GLB is fx_r_tracks_hybrid's
@@ -1684,6 +1749,9 @@ def main(out):
     # the Caterpillar dial under Rigid links on a belt WITHOUT a link pitch (2026-12-24): the tread is not rebuilt from one link, it
     # keeps its band on the carriers - the script says the dial is not applied, and the GLB is the one without the dial
     tracked("fx_links_cat_nopitch", treadMode=1, caterpillarReducePct=50.0)
+    # Links per track on that belt (2026-12-25): no link pitch, and the count cuts it into 12 links all the same - where
+    # fx_r_tracks_fallback's Rigid-links twin above keeps the carriers and says which setting would cut it
+    tracked("fx_links_count_nopitch", treadMode=1, treadCellsPerLink=1.0, treadLinkCount=12)
     # the finishing passes on a tread mesh of POLYGONS (2026-11-16): the whole-model doubling, the inside-out fix, a Two-sided part beside it
     tracked("fx_r_tracks_double", doubleSided=True); tracked("fx_r_tracks_insideout", fixInsideOut=True); tracked("fx_r_tracks_twosided", sheet=True)
     tracked("fx_r_tracks_inverted", inverted=True, fixInsideOut=True)
