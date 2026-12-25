@@ -45,8 +45,28 @@ namespace HumankindAssetFramework
             return axis == 1 && !headingTaken && turretFound ? AimSlot.Turret : AimSlot.Zero;
         }
 
+        // WHICH of the three a model gets, and why there are three (the record the per-call comment used to hold):
+        // the layer is CLEARED for the artillery behaviors (it twists the howitzer's barrel as the game aims) and on
+        // the explicit per-model knob; a model with a Turret bone has the game's heading moved onto that bone; every
+        // other animated model keeps the layer, because clearing it was SEEN to freeze a soldier to one compass
+        // direction (in-game, 2026-07; the game's code read on 2026-12-25 puts facing in ObjectSpace, so what that
+        // observation was is open — but it is an observation, and SanitizeAimLayer is what answered it: it only
+        // zeroes roll angles that arrive with no bone).
+        // wroteElevation: ApplyGunElevation's result for THIS pawn on THIS frame. Any future feature that writes a
+        // slot before the aim layer runs must be carried here the same way, or the clear erases it.
+        // How a heading slot arrived, for the `[Turret]` line: 4294967295 (and -1, the same read signed) is
+        // GetBoneIndex finding no such name on OUR skeleton; anything else on an axis-1 slot is a DONOR index.
+        // 65535 is the game's filler for an unused slot, which never has axis 1; it reads "no bone" if it ever does.
+        internal static string AimSlotSource(long from)
+            => from == long.MinValue ? "unreadable bone index"
+             : from < 0 || from == ushort.MaxValue || from == uint.MaxValue ? "no bone"
+             : Plugin.Inv($"donor bone {from}");
+
         internal static void ApplyAimLayer(object entry, ModelEntry e, bool wroteElevation)
         {
+            // In game, one bombard proves the hand-off end to end: `[Elev] ... APPLYING` and then this line. APPLYING
+            // without it means the write was made and the aim layer was not told (the 2026-08-22 fault again).
+            if (wroteElevation) Plugin.DiagOnce("elev-kept-" + e.resourceName, $"[Elev] '{e.resourceName}': slot 3 kept through the aim layer");
             // Explicit clear and legacy artillery behaviors take precedence over turret retargeting.
             if (e.clearAimLayer || (!e.animStateDriven && (e.fireOnAttack || e.deployOnStop)))
                 ClearAimLayer(entry, wroteElevation);
@@ -100,7 +120,17 @@ namespace HumankindAssetFramework
                 // AimSlot.Turret: the HEADING channel -> aim our turret
                 bool logHeading = !e.turretSlotLogged && Plugin.VerboseLog?.Value == true && Plugin.Log != null;
                 long from = logHeading ? MemberLong(br, "SkeletonBoneIndex", long.MinValue) : 0;
-                SetMember(br, "SkeletonBoneIndex", (uint)e.turretBoneIdx);
+                if (!SetMember(br, "SkeletonBoneIndex", (uint)e.turretBoneIdx))
+                {
+                    // The bone could not be written (the game's struct changed shape): the heading is still on
+                    // the DONOR's bone number, so it must not stay live and must not get the axis dial. Zero it,
+                    // and say so whatever the verbose setting — the turret will not track.
+                    if (TryMemberFloat(br, "Angle", out float ha) && ha != 0f) { SetMember(br, "Angle", 0f); SetMember(entry, BoneRotationNames[i], br); }
+                    if (Plugin.Once("turret-write-" + e.resourceName))
+                        Plugin.Log?.LogWarning($"[Turret] '{e.resourceName}': could not write the turret bone into BoneRotation slot {i} — the heading is zeroed and the turret will not track");
+                    // (headingTaken stays as it was: a later axis-1 slot meets the same refusal and is zeroed here too)
+                    continue;
+                }
                 if (e.turretAxis >= 0)                                  // override the rotation axis (yaw for a turret, pitch for an artillery barrel)
                 {
                     object curAx = GetMember(br, "AxisIndex"); Type axT = curAx?.GetType();
@@ -114,10 +144,7 @@ namespace HumankindAssetFramework
                 if (logHeading)
                 {
                     e.turretSlotLogged = true;
-                    string source = from == long.MinValue ? "unreadable bone index"
-                        : from < 0 || from == ushort.MaxValue || from == uint.MaxValue ? "no bone"
-                        : $"donor bone {from}";
-                    Plugin.Diag(Plugin.Inv($"[Turret] '{e.resourceName}' slot {i} heading angle {MemberFloat(br, "Angle", 0f):0.#}° ({source}) -> bone {e.turretBoneIdx}, axis {(e.turretAxis >= 0 ? e.turretAxis.ToString() : "keep")}"));
+                    Plugin.Diag(Plugin.Inv($"[Turret] '{e.resourceName}' slot {i} heading angle {MemberFloat(br, "Angle", 0f):0.#}° ({AimSlotSource(from)}) -> bone {e.turretBoneIdx}, axis {(e.turretAxis >= 0 ? e.turretAxis.ToString() : "keep")}"));
                 }
             }
         }
@@ -499,13 +526,23 @@ namespace HumankindAssetFramework
         // A land unit eased purely by `land=180` therefore armed its recoil UNHELD: the muzzle flash waited for the
         // turn and the kickback fired instantly, at the moment the order was given (user, 2026-08-22).
         internal static float EffectiveTurnRate(ModelEntry e)
-        {
-            float catRate = CategoryRateForDesc(e.descId, EntryBaseCat(e));
-            return e.turnRate > 0f ? e.turnRate
-                 : e.profCat == CatPlane ? 0f
-                 : catRate > 0f ? catRate
-                 : turnRate;
-        }
+            => EntryTurnRate(e.turnRate, LinkTurnRateForDesc(e.descId), e.profCat == CatPlane,
+                             CategoryRateForDesc(e.descId, EntryBaseCat(e)), turnRate);
+        // The rate one of OUR models turns at (docs/Turn-Ease.md): per-model > the Formation Lab link on its unit >
+        // category default > global rate; a plane eases only from its own per-model rate (the unit side,
+        // TurnRateForUnitDef, has always excluded a plane model from the link too). The LINK is here since
+        // 2026-12-25: until then only the vanilla branch of the pawn hook read it, so it reached a model's pawn
+        // only when the game had made that pawn on the donor's skeleton (eased there as a vanilla unit, see
+        // EasesAsVanilla) and never a pawn on our own — while TurnRateForUnitDef, which times the strike, fell
+        // through to the link for either. One formula for both sides now.
+        internal static float EntryTurnRate(float perModel, float link, bool plane, float category, float global)
+            => perModel > 0f ? perModel
+             : plane ? 0f
+             : link > 0f ? link
+             : category > 0f ? category
+             : global;
+        internal static float LinkTurnRateForDesc(int descId)
+            => descId >= 0 && vanillaTurnByDesc.TryGetValue(descId, out float r) ? r : 0f;
         internal static float turnPivot = 90f;                // pivot-in-place threshold, deg (dial `pivot=`; 0 = off)
         const float PivotFailsafeSec = 4f;                    // a move start is never held longer than this
 
@@ -668,13 +705,11 @@ namespace HumankindAssetFramework
         internal static float TurnRateForUnitDef(string unitDef)
         {
             var e = FindEntryForUnitDefinition(unitDef);
-            if (e != null)   // our entry: per-model > category default > global rate (docs/Turn-Ease.md precedence)
+            if (e != null)   // our entry: the pawn side's own formula (per-model > link > category > global), so the two cannot differ
             {
-                if (e.turnRate > 0f) return e.turnRate;
+                float er = EffectiveTurnRate(e);
+                if (er > 0f) return er;
                 if (e.profCat == CatPlane) return 0f;              // planes stay excluded even from fallbacks
-                float cr = CategoryRateForDesc(e.descId, EntryBaseCat(e));
-                if (cr > 0f) return cr;
-                if (turnRate > 0f) return turnRate;
                 // FALL THROUGH (regression fix): an entry with no per-model rate and an unset/stale
                 // profCat/descId used to DEAD-END here at 0 while the pose side happily eased the rendered
                 // pawn via its own desc-keyed category — the howitzer turned but the strike chain never armed.
@@ -790,6 +825,14 @@ namespace HumankindAssetFramework
             // declaration is a characteristic (the Jagdpanzer lesson: a stray turretBone made a casemate gun
             // traverse while the scan rightly saw no engine azimuth and called it turretless)
             float rate = EffectiveTurnRate(e);
+            // Said once per model per rate: the vanilla branch has always logged its rate (`easing vanilla desc N`),
+            // an entry never did, and on 2026-12-25 that line was the only way to see that a pawn of ours was being
+            // eased at two rates.
+            if (rate > 0f && rate != e.turnEaseLoggedRate)
+            {
+                e.turnEaseLoggedRate = rate;
+                Plugin.Log?.LogInfo(Plugin.Inv($"[TurnEase] easing '{e.resourceName}' (desc {e.descId}) at {rate} deg/s (per-model {e.turnRate}, link {LinkTurnRateForDesc(e.descId)}, category {CategoryRateForDesc(e.descId, EntryBaseCat(e))}{(EntryBaseCat(e) != e.profCat ? " as turreted: a Turret bone is named" : "")}, global {turnRate})"));
+            }
             // bank: per-model wins; then the CATEGORY bank (hoverbank/shipbank — a chopper banks, a ship
             // heels, a truck does neither); the legacy file `bank` covers models eased per-model/global-rate.
             float catBank = CategoryBank(EffectiveCat(e.descId, EntryBaseCat(e)));

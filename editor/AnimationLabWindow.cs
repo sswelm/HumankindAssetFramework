@@ -1252,8 +1252,10 @@ public class AnimationLabWindow : EditorWindow
                     "those flags are ignored while State-driven is ON.", MessageType.Warning);
             cur.clearAimLayer = EditorGUILayout.Toggle(new GUIContent("Clear aim layer (artillery)",
                 "Clear the game's procedural bone-rotation layer for this model. Use it for artillery with baked " +
-                "aiming if the donor's aim and wheel rotation twist the rig. Leave it off for characters and models " +
-                "with a Turret bone so they can use the donor's heading. RUNTIME-ONLY — Save (no bake) + relaunch."), cur.clearAimLayer);
+                "aiming if the donor's aim and wheel rotation twist the rig, and for a tracked or wheeled model " +
+                "without a Turret bone whose parts turn in game but not in the preview. Leave it off for a model " +
+                "with a Turret bone (the turret takes the donor's heading, and the clear would remove it) and for " +
+                "characters (clearing it was once seen to freeze a soldier's facing). RUNTIME-ONLY — Save (no bake) + relaunch."), cur.clearAimLayer);
             // Turret bone — free text + a Pick that lists the model's actual bones (you can't guess the internal name).
             using (new EditorGUILayout.HorizontalScope())
             {

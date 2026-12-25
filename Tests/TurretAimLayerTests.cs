@@ -29,6 +29,12 @@ namespace HumankindAssetFramework.Tests
     //
     // The structs carry the member names the plugin reflects on, with the game's own types (uint, uint, float).
     // The entry is boxed like the game's PawnEntry.
+    //
+    // One piece of shared state is read here: WriteGunElevation goes through SetBoneRotation, which takes the compiled
+    // fast path when PawnFast.BRReady is set. Nothing in the unit suite sets it for a type with BoneRotation fields
+    // (NationFlagRuntimeTests reaches PawnFast.EnsureInit, with a fake entry that has none), so these tests run the
+    // reflection path. A fake elsewhere that HAS such fields would compile setters for its own type and send these
+    // writes through them: give it a test collection shared with this class if one is ever added.
     public class TurretAimLayerTests
     {
         struct Rot { public uint SkeletonBoneIndex; public uint AxisIndex; public float Angle; }
@@ -266,6 +272,108 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(0f, got.BoneRotation1.Angle);
             Assert.Equal(0f, got.BoneRotation3.Angle);
         }
+
+        // ---- which of the three a model gets (ApplyAimLayer): clear, else turret, else the light sanitize ----
+        [Theory]
+        // clear, fire, deploy, stateDriven, turret named, expected: 0 = cleared, 1 = turretized, 2 = sanitized
+        [InlineData(true,  false, false, false, true,  0)]   // the explicit clear wins over a Turret bone
+        [InlineData(true,  false, false, true,  true,  0)]   // ... on a state-driven model too
+        [InlineData(false, true,  false, false, true,  0)]   // legacy Fire on attack, not state-driven: cleared
+        [InlineData(false, false, true,  false, true,  0)]   // legacy Deploy when stopped, not state-driven: cleared
+        [InlineData(false, true,  true,  true,  true,  1)]   // the legacy flags are ignored while State-driven is on
+        [InlineData(false, false, false, false, true,  1)]   // a Turret bone and nothing else: the half-track
+        [InlineData(false, false, false, true,  true,  1)]
+        [InlineData(false, false, false, false, false, 2)]   // neither: a character, or the half-track before any setting
+        [InlineData(false, true,  false, true,  false, 2)]   // state-driven with a stale legacy flag and no turret
+        [InlineData(false, true,  false, false, false, 0)]
+        public void The_clear_comes_first_then_the_turret_then_the_sanitize(bool clear, bool fire, bool deploy, bool stateDriven, bool turret, int expected)
+        {
+            var e = new ModelEntry
+            {
+                resourceName = "DispatchRow", clearAimLayer = clear, fireOnAttack = fire, deployOnStop = deploy, animStateDriven = stateDriven,
+                turretBone = turret ? "Turret" : "", turretBoneIdx = turret ? HalfTrackTurret : -2,
+            };
+
+            var got = Turretize(HalfTrackSlots(37.5f), e);
+
+            // The three leave different marks on the half-track's slots: the clear zeroes the heading where it is,
+            // the turret moves it to bone 98, the sanitize leaves all four real bone numbers alone.
+            int which = got.BoneRotation0.SkeletonBoneIndex == 98u ? 1
+                      : got.BoneRotation0.Angle == 0f ? 0
+                      : 2;
+            Assert.Equal(expected, which);
+            Assert.Equal(expected == 2 ? 6882.1f : 0f, got.BoneRotation1.Angle);   // the donor wheel on link L34
+        }
+
+        [Fact]
+        public void The_sanitize_leaves_real_bone_numbers_alone_and_zeroes_only_a_roll_with_no_bone()
+        {
+            // What a model with neither setting gets, pinned so the half-track's first report stays explicable: the
+            // donor's wheels on bones 36, 40 and 35 went straight through. (Not a rule this PR changes.)
+            var plain = new ModelEntry { resourceName = "SanitizeRow" };
+            var real = Turretize(HalfTrackSlots(37.5f), plain);
+            Assert.Equal(37.5f, real.BoneRotation0.Angle);
+            Assert.Equal(6882.1f, real.BoneRotation1.Angle);
+            Assert.Equal(7464.2f, real.BoneRotation3.Angle);
+
+            var noBone = Turretize(new Entry
+            {
+                BoneRotation0 = R(NoBone, 1, 20f), BoneRotation1 = R(NoBone, 0, 911f),
+                BoneRotation2 = R(Unused, 0, 0f), BoneRotation3 = R(Unused, 0, 0f),
+            }, plain);
+            Assert.Equal(20f, noBone.BoneRotation0.Angle);    // a heading with no bone turns nothing: left
+            Assert.Equal(0f, noBone.BoneRotation1.Angle);     // a roll with no bone: zeroed
+        }
+
+        // ---- a game update that changes the slot's shape: the bone cannot be written ----
+        struct RotWithSignedBone { public int SkeletonBoneIndex; public uint AxisIndex; public float Angle; }
+        struct EntryWithSignedBone { public RotWithSignedBone BoneRotation0, BoneRotation1, BoneRotation2, BoneRotation3; }
+
+        [Fact]
+        public void A_heading_whose_bone_cannot_be_rewritten_is_zeroed_not_left_on_the_donor_bone()
+        {
+            // The plugin writes a boxed uint, which a field of another type refuses. The heading must then not stay
+            // live on the donor's bone number (the Root, on the half-track) and must not get the axis dial there.
+            if (Plugin.Log == null) Plugin.Log = new ManualLogSource("test");
+            var e = Turreted("BoneWriteFailsRow", HalfTrackTurret, turretAxis: 0);
+            var warnings = new List<string>();
+            EventHandler<LogEventArgs> h = (s, a) =>
+            {
+                if ((a.Level & LogLevel.Warning) == 0) return;
+                var msg = a.Data?.ToString() ?? "";
+                if (msg.Contains("BoneWriteFailsRow")) warnings.Add(msg);
+            };
+            object boxed = new EntryWithSignedBone
+            {
+                BoneRotation0 = new RotWithSignedBone { SkeletonBoneIndex = 1, AxisIndex = 1, Angle = 37.5f },
+                BoneRotation1 = new RotWithSignedBone { SkeletonBoneIndex = 7, AxisIndex = 1, Angle = 45f },
+                BoneRotation2 = new RotWithSignedBone { SkeletonBoneIndex = 36, AxisIndex = 0, Angle = 6882.1f },
+                BoneRotation3 = new RotWithSignedBone { SkeletonBoneIndex = 65535, AxisIndex = 0, Angle = 0f },
+            };
+            Plugin.Log.LogEvent += h;
+            try { UniversalInject.ApplyAimLayer(boxed, e, false); UniversalInject.ApplyAimLayer(boxed, e, false); }
+            finally { Plugin.Log.LogEvent -= h; }
+
+            var got = (EntryWithSignedBone)boxed;
+            Assert.Equal(0f, got.BoneRotation0.Angle);
+            Assert.Equal(1, got.BoneRotation0.SkeletonBoneIndex);
+            Assert.Equal(1u, got.BoneRotation0.AxisIndex);        // no dial on a bone that is not the turret
+            Assert.Equal(0f, got.BoneRotation1.Angle);            // still a second heading: zeroed
+            Assert.Equal(0f, got.BoneRotation2.Angle);
+            Assert.Single(warnings);                              // said aloud, once per model
+        }
+
+        // ---- the `[Turret]` line's word for how the heading arrived (the line itself is verbose-only) ----
+        [Theory]
+        [InlineData(4294967295L, "no bone")]             // GetBoneIndex found no such name on our skeleton
+        [InlineData(-1L, "no bone")]                     // the same, read signed
+        [InlineData(65535L, "no bone")]                  // the game's unused-slot filler
+        [InlineData(1L, "donor bone 1")]                 // the half-track
+        [InlineData(0L, "donor bone 0")]                 // bone 0 is a bone
+        [InlineData(65534L, "donor bone 65534")]
+        [InlineData(long.MinValue, "unreadable bone index")]
+        public void The_log_names_how_the_heading_arrived(long from, string expected)
+            => Assert.Equal(expected, UniversalInject.AimSlotSource(from));
 
         // ---- the rule alone, every branch ----
         [Theory]

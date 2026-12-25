@@ -33,7 +33,9 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   changed the first version: it kept the elevation by bone
   number (two howitzers have 9-bone rigs with the gun on bone 2, where a donor index can collide), stacked two
   headings, had the fallback above, and named the bones in its notes off the GLB's joint order, which is not the
-  baked skeleton's. `TurretAimLayerTests` covers the logged slots and failed elevation writes.
+  baked skeleton's. `TurretAimLayerTests` covers the logged slots, and an elevation write the entry refuses (a fake
+  whose bone index is read-only: the game's struct has fields and the game runs the compiled fast path, where the
+  write cannot fail, so that test guards a future change of the game's type, not today's).
   A model with neither a Turret bone nor a clear still receives the donor's angles on whatever
   bones those numbers name.
   **Seen in game the same day, with the Turret bone named: the tracks whole, the heading line in the log
@@ -44,10 +46,28 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   on the donor's skeleton was eased twice a frame into one turn state: at the vanilla category's rate (land, 180),
   then by its entry (turret category once a Turret bone is named, 90), whose step is zero because the first has just
   stamped the clock and whose rate is what stays in the state for the move-start hold. A 180 degree turn took 1.0 s
-  and the move was held 2.1. Equal rates had hidden it; so would it have stayed for a per-model turn rate on such a
-  pawn, which never took effect. The vanilla ease now asks by descriptor too (`EasesAsVanilla`, `EntryForDescriptor`;
-  7 tests, 6 plants). The hook's use of them is verified by reading, not by a test: the ease needs the engine. The
-  Resize Lab's vanilla scale a few lines above keeps its by-skeleton test; nothing was seen wrong there.
+  and the move was held 2.1. Equal rates had hidden it; a per-model turn rate on such a pawn was masked the same way
+  whenever its descriptor's vanilla rate was above 0. The vanilla ease now asks by descriptor too (`EasesAsVanilla`,
+  `EntryForDescriptor`; 7 tests, 6 plants). The hook's use of them is verified by reading, not by a test: the ease
+  needs the engine. Seen in game: the pause gone, no `easing vanilla desc 25` line in that session's log. The fix
+  does not shorten the wait: the hold was already computed at 90 deg/s, the hull now takes as long as the hold.
+  **A second review (two readers, one per later commit) found no fault in the fixes and four loose ends, closed
+  here.** (1) A Formation Lab turn-rate link had only ever reached a model's pawn through that same double ease, so
+  removing it took the link from such pawns, against the documented "per-model > link > category": the link is in
+  the entry's formula now (`EntryTurnRate`, one function for the pawn side and for `TurnRateForUnitDef`, which
+  times the strike and already fell through to the link); no deployed link has a rate today. (2) The turret
+  retarget did not check its own write of the bone: refused (a game update changing the field), the heading stayed
+  live on the donor's bone number and took the axis dial there; it is zeroed with a warning. (3) The dispatch
+  between clear, turret and sanitize, and the `[Turret]` line's word for how a heading arrived, had no test; both
+  have one (`ApplyAimLayer`'s ten-row table, `AimSlotSource`). (4) The hand-off of the elevation's write to the aim
+  layer runs through two lines of the per-pawn hook that no unit test reaches, and no session had a bombard:
+  `[Elev] ... slot 3 kept through the aim layer` now follows `[Elev] ... APPLYING` in the verbose log, so one
+  bombard with a howitzer proves it, and an entry's ease rate is logged once per model
+  (`[TurnEase] easing '<model>' ... at R deg/s (per-model, link, category, global)`), the line whose absence cost an
+  hour here. Not changed, and not seen in game: with the vanilla step gone, `TurnMisalignAt` reports a real
+  misalignment for such a pawn while its hull eases (it read about 0 before), so a battle with `hold=1` can now hold
+  the half-track's shot until the hull is laid, as it already does for a model on its own skeleton. The Resize
+  Lab's vanilla scale a few lines above keeps its by-skeleton test; see the backlog.
 
 - **Vehicle Lab: Links per track (2026-12-25, a half-track with painted links: "I want them to move correctly ... like
   the other tracked units").** Rigid links cut the loop by the link they measure on the ground run, and a smooth band

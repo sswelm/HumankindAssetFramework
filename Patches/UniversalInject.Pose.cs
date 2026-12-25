@@ -847,7 +847,11 @@ namespace HumankindAssetFramework
             if (UnityEngine.Mathf.Abs(angle) < 0.05f)
             { Plugin.DiagOnce("elev-tiny-" + e.resourceName, $"[Elev] '{e.resourceName}': angle {angle:F3}deg too small to apply (dist={tiles:F1} tiles of the {ElevMinTiles:F0}..{ElevMaxTiles:F0} band, envelope={f:F2})"); return false; }
             if (!WriteGunElevation(entry, e, angle))
-            { Plugin.DiagOnce("elev-write-failed-" + e.resourceName, $"[Elev] '{e.resourceName}': could not write BoneRotation slot 3"); return false; }
+            {
+                // a warning, like the "gun bone not found" one above: an elevation that cannot be written is off for good
+                if (Plugin.Once("elev-write-failed-" + e.resourceName)) Plugin.Log?.LogWarning($"[Elev] '{e.resourceName}': could not write BoneRotation slot 3 — gun elevation off");
+                return false;
+            }
             Plugin.DiagOnce("elev-applied-" + e.resourceName, $"[Elev] '{e.resourceName}': APPLYING {angle:F1}deg to bone[{e.gunElevBoneIdx}] axis {e.gunElevAxis} (BoneRotation slot 3)");
             // THE PEAK is what matters, not the first frame. The envelope ramps from 0 across the turn hold, so the
             // first APPLYING line always reports a near-zero angle and says nothing about whether the elevation ever

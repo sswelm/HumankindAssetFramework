@@ -19,8 +19,9 @@ namespace HumankindAssetFramework.Tests
     // the move was held 180 / 90 + 0.1 = 2.1 s. With equal rates nobody could see it.
     //
     // The hook itself needs the engine (the ease reads UnityEngine.Time), so what is pinned here is the question it
-    // now asks before easing a pawn as vanilla. That the hook ASKS it is verified by reading, and in game by the
-    // `[Pivot]` line agreeing with the turn's length and no `easing vanilla desc 25` line.
+    // now asks before easing a pawn as vanilla. That the hook ASKS it is verified by reading, and in game: the user
+    // reported the pause gone, and that session's log has no `easing vanilla desc 25` line (the log cannot show a
+    // turn's length, and the `[Pivot]` line names no unit).
     public class PawnEntryMatchTests
     {
         static ModelEntry Entry(string name, int skeletonId, int descId, bool repointed = true)

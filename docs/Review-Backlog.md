@@ -882,6 +882,29 @@ added to the member-shape gate's readers: harmless, the gate passes. Not measure
 runs in the clip picker's preview for every skinned mesh. Verified: the Documents junction is intact (0xa0000003 -> 
 C:\GameData\Humankind), no temporary Community version folder was left, no slice entry is in the registry.
 
+## From the 2026-12-25 second review of PR #406 (turret heading, turn ease)
+
+- **(2026-12-25, second review of PR #406; BY READING ONLY, nothing reproduced.)** *Two units, one turn state.*
+  `ApplyTurnEaseCore` adopts the nearest live `TurnState` within 4 world units and makes a new one only when none is
+  in range (`Patches/UniversalInject.Muzzle.cs`, the `best = 16f` loop). Tile centres in a row are about 3.46 units
+  apart, so two eased units on adjacent tiles, or two pawns of one unit with different descriptors, can share a
+  state: the first-processed pawn's step, the last-processed pawn's `rate` and `pivotDeg`, and `lastMovedT`
+  restamped by whichever of them moves, which would defeat the move-start hold's "from a real stop" test. PR #406
+  removed one instance of the class (one pawn eased twice a frame), not the class. Before acting: put two eased
+  units on adjacent tiles and read the `[Pivot]` lines.
+- **(2026-12-25, same review; BY READING ONLY.)** *Resize Lab on a model's donor-skeleton pawn.* The vanilla scale
+  branch of the pawn hook still asks "ours?" by skeleton alone (`unitScaleByDesc ... && hooked == null`), so a pawn of
+  a model that the game made on the donor's skeleton takes `ApplyVanillaScale` and then the entry's `ApplyScale`,
+  while a pawn of the same model on our skeleton takes only the second. `docs/Unit-Size.md` says custom models are
+  not touched by that axis. No unit hits it today: the registry's only `unitScales` rule names a unit no model
+  replaces, and every model's `scale` is 1. The turn ease had the same by-skeleton test until PR #406
+  (`EasesAsVanilla`).
+- **(2026-12-25, same review.)** *The per-pawn hook has no test.* `OnPawnAdded` needs the engine (the ease reads
+  `UnityEngine.Time`, the rotation writes are engine calls), so two lines PR #406 depends on are verified by reading
+  and in game only: the vanilla-ease gate (`EasesAsVanilla(hooked, byDesc)`) and the hand-off of
+  `ApplyGunElevation`'s result to `ApplyAnimatedPose`. Planting either fails no test. A game-DLL drill on Unity's
+  Mono with the clock and rotation calls stubbed (the `tools/tech_link_game_drill.sh` pattern) would cover both.
+
 ## From the 2026-12-10 and 2026-12-20 critical reviews (reviews 7 and 8)
 
 Both reviews ran five area reviewers on a detached tree (7: `a4db39a4`, 8: `a97bb216`) and re-checked each headline by
