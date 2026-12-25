@@ -171,12 +171,21 @@ namespace HumankindAssetFramework
             SetMember(entry, PoseNames[slot], pose);
         }
         // An aim-layer slot (BoneRotation0..3): bone index + axis + angle, written straight into the entry.
-        static void SetBoneRotation(object entry, int slot, uint boneIndex, uint axis, float angle)
+        static bool SetBoneRotation(object entry, int slot, uint boneIndex, uint axis, float angle)
         {
-            if (PawnFast.BRReady) { PawnFast.BRBone[slot](entry, boneIndex); PawnFast.BRAxis[slot](entry, axis); PawnFast.BRAngle[slot](entry, angle); return; }
-            var br = GetMember(entry, BoneRotationNames[slot]); if (br == null) return;
-            SetMember(br, "SkeletonBoneIndex", boneIndex); SetMember(br, "AxisIndex", axis); SetMember(br, "Angle", angle);
-            SetMember(entry, BoneRotationNames[slot], br);
+            if (PawnFast.BRReady)
+            {
+                PawnFast.BRBone[slot](entry, boneIndex);
+                PawnFast.BRAxis[slot](entry, axis);
+                PawnFast.BRAngle[slot](entry, angle);
+                return true;
+            }
+            var br = GetMember(entry, BoneRotationNames[slot]);
+            return br != null
+                && SetMember(br, "SkeletonBoneIndex", boneIndex)
+                && SetMember(br, "AxisIndex", axis)
+                && SetMember(br, "Angle", angle)
+                && SetMember(entry, BoneRotationNames[slot], br);
         }
         static int ReadSkelId(object entry) => PawnFast.Ready ? PawnFast.SkelId(entry) : Convert.ToInt32(GetMember(entry, "SkeletonId"));
         static int ReadDescId(object entry) => PawnFast.Ready ? PawnFast.DescId(entry) : Convert.ToInt32(GetMember(entry, "PawnDescriptorId"));

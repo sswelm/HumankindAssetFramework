@@ -10,6 +10,65 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **A turret on a pawn the game made on the donor's skeleton (2026-12-25, the half-track: "let now make the turret
+  function").** Its right track was missing links in game and whole in the preview. The `[PawnLive]` line named the
+  cause: `BR1 bone=36 axis=0 ang=6882 | BR2 bone=40 | BR3 bone=35`, the donor's wheel angles on bone numbers that are
+  links L34, L38 and L33 of that track on this rig's baked skeleton. *Clear aim layer* stopped it (seen in game), at
+  the price of a turret that can never track. Naming a Turret bone instead would not have helped: the game
+  (`PresentationSubPawn.InitAmpliAnimation`, decompiled) asks the pawn's skeleton for each slot's bone by the DONOR's
+  bone name, once; on our skeleton that finds nothing (`4294967295`, the shape the turret retarget was written for,
+  and what InfantryTanks shows), but this pawn was made on the donor's skeleton and carries donor indices, heading
+  included (`BR0 bone=1 axis=1`, our Root bone), and the retarget zeroed every slot with a real index. The rule is now
+  read off the axis alone, which is what the game's own code makes of a slot (1 = a rotation transform's heading, 0 =
+  a wheel): `TurretSlotRule`, one function. The first axis-1 slot goes to the turret bone however its index arrived;
+  every other slot is zeroed, a second heading and a donor wheel whose number equals the turret's included (the old
+  rule left that wheel alone, and moved every no-bone heading onto the one bone). The gun elevation's slot 3 is no
+  longer recognised by its contents. The aim layer preserves it after a successful elevation write for that pawn
+  on that frame. *Clear aim layer* used to keep slot 3 untouched on any model with an elevation, on every
+  frame, so a donor wheel in slot 3 (the half-track has one, on link L33) would have survived the clear the day the
+  model got an elevation. A Turret bone name that matches nothing now warns in the log and zeroes the slots; it fell
+  back to the path that leaves real indices alone, with one verbose-only line. The `[Turret] ... heading angle` line
+  was once per process, so only the first turreted unit on the map ever reported. With verbose logging enabled,
+  it runs once per model and reports the source bone index or the game's no-bone sentinel. An independent review
+  changed the first version: it kept the elevation by bone
+  number (two howitzers have 9-bone rigs with the gun on bone 2, where a donor index can collide), stacked two
+  headings, had the fallback above, and named the bones in its notes off the GLB's joint order, which is not the
+  baked skeleton's. `TurretAimLayerTests` covers the logged slots, and an elevation write the entry refuses (a fake
+  whose bone index is read-only: the game's struct has fields and the game runs the compiled fast path, where the
+  write cannot fail, so that test guards a future change of the game's type, not today's).
+  A model with neither a Turret bone nor a clear still receives the donor's angles on whatever
+  bones those numbers name.
+  **Seen in game the same day, with the Turret bone named: the tracks whole, the heading line in the log
+  (`slot 0 heading angle 0° (donor bone 1) -> bone 98`), and something new: "after turning to head in the driving
+  direction, it is first stuck for 1 second".** The log had it: `[TurnEase] easing vanilla desc 25 at 180 deg/s`
+  beside `[Pivot] holding army move 2,10 s: turn 180 deg to the next tile at 90 deg/s`. The pawn hook asked "is this
+  pawn one of ours?" by skeleton before easing vanilla units and by skeleton or descriptor after, so a pawn of ours
+  on the donor's skeleton was eased twice a frame into one turn state: at the vanilla category's rate (land, 180),
+  then by its entry (turret category once a Turret bone is named, 90), whose step is zero because the first has just
+  stamped the clock and whose rate is what stays in the state for the move-start hold. A 180 degree turn took 1.0 s
+  and the move was held 2.1. Equal rates had hidden it; a per-model turn rate on such a pawn was masked the same way
+  whenever its descriptor's vanilla rate was above 0. The vanilla ease now asks by descriptor too (`EasesAsVanilla`,
+  `EntryForDescriptor`; 7 tests, 6 plants). The hook's use of them is verified by reading, not by a test: the ease
+  needs the engine. Seen in game: the pause gone, no `easing vanilla desc 25` line in that session's log. The fix
+  does not shorten the wait: the hold was already computed at 90 deg/s, the hull now takes as long as the hold.
+  **A second review (two readers, one per later commit) found no fault in the fixes and four loose ends, closed
+  here.** (1) A Formation Lab turn-rate link had only ever reached a model's pawn through that same double ease, so
+  removing it took the link from such pawns, against the documented "per-model > link > category": the link is in
+  the entry's formula now (`EntryTurnRate`, one function for the pawn side and for `TurnRateForUnitDef`, which
+  times the strike and already fell through to the link); no deployed link has a rate today. (2) The turret
+  retarget did not check its own write of the bone: refused (a game update changing the field), the heading stayed
+  live on the donor's bone number and took the axis dial there; it is zeroed with a warning. (3) The dispatch
+  between clear, turret and sanitize, and the `[Turret]` line's word for how a heading arrived, had no test; both
+  have one (`ApplyAimLayer`'s ten-row table, `AimSlotSource`). (4) The hand-off of the elevation's write to the aim
+  layer runs through two lines of the per-pawn hook that no unit test reaches, and no session had a bombard:
+  `[Elev] ... slot 3 kept through the aim layer` now follows `[Elev] ... APPLYING` in the verbose log, so one
+  bombard with a howitzer proves it, and an entry's ease rate is logged once per model
+  (`[TurnEase] easing '<model>' ... at R deg/s (per-model, link, category, global)`), the line whose absence cost an
+  hour here. Not changed, and not seen in game: with the vanilla step gone, `TurnMisalignAt` reports a real
+  misalignment for such a pawn while its hull eases (it read about 0 before), so a battle with `hold=1` can now hold
+  the half-track's shot until the hull is laid, as it already does for a model on its own skeleton. The Resize
+  Lab's vanilla scale a few lines above keeps its by-skeleton test; see the backlog.
+
 - **Vehicle Lab: Links per track (2026-12-25, a half-track with painted links: "I want them to move correctly ... like
   the other tracked units").** Rigid links cut the loop by the link they measure on the ground run, and a smooth band
   has none: `link pitch: 0.000`, the carrier fallback, a band that sags under the road wheels mid-loop. Three things

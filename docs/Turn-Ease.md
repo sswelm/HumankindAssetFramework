@@ -53,7 +53,12 @@ choreographed (our turretless land/ship models): the eased hull turns to the act
 honored), `hold=1` makes the shot wait for the lay, and the whole muzzle chain fires from the laid barrel.
 
 **Guns, turrets & elevation** (verified): the Animation Lab models a weapon as two concepts — a **Turret
-bone** *yaws* at targets (and classifies the vehicle as turreted), while a fixed **Gun bone** aims with the
+bone** *yaws* at targets (and classifies a land-profile vehicle as turreted: from then on its **hull** turns at
+the dial's `turret` rate instead of its `land` rate, on the map too. Whether that is slower depends on the dial:
+the Formation Override panel starts both at 180, a `haf_turnease.txt` with `land=180 turret=90` halves it. The
+model's own *Turn ease — rate* overrides either. The log says which applied:
+`[TurnEase] easing '<model>' (desc N) at R deg/s (per-model …, link …, category … as turreted: a Turret bone is named, global …)`),
+while a fixed **Gun bone** aims with the
 hull and only *elevates*: **Gun elevation — max** raises the barrel **proportional to target distance** (full
 at ~3 tiles), rising while the hull turns, held through the shot, lowered a few seconds after. The **Muzzle
 offset** dial is **gun-local** (it rotates with the aim and elevation) and moves flash, tracer *and* smoke —

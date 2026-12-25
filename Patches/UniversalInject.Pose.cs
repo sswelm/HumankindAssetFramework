@@ -178,6 +178,24 @@ namespace HumankindAssetFramework
             foreach (var e in entries) if (Rescuable(e) && e.skeletonId == skeletonId) return e;
             return null;
         }
+        // The entry of a pawn the game made on ANOTHER skeleton (the donor's): by the descriptor the entry learned or
+        // was seeded with. A plain loop, NOT FirstOrDefault: a lambda here captured the pawn into a fresh closure
+        // allocation for EVERY pawn the game adds — including every vanilla pawn (perf pass 2026-07-19).
+        internal static ModelEntry EntryForDescriptor(List<ModelEntry> list, int descId)
+        {
+            if (list == null || descId < 0) return null;
+            for (int i = 0; i < list.Count; i++)
+            { var x = list[i]; if (Rescuable(x) && x.descId >= 0 && x.descId == descId) return x; }
+            return null;
+        }
+        // Is this pawn a VANILLA unit's, for the turn ease? Only when it is neither ours by skeleton nor ours by
+        // descriptor. Until 2026-12-25 the test was the skeleton alone, so a pawn of ours that the game made on the
+        // donor's skeleton was eased TWICE a frame into one turn state: first here at the vanilla category's rate,
+        // then by its entry (whose step is then zero, the clock having just been stamped) — which left the entry's
+        // rate in the state for the move-start hold to read. Equal rates hid it. The half-track with a Turret bone
+        // (turret category, 90 deg/s, on a descriptor the scan calls "no turret", 180) turned in 1.0 s and was held
+        // 2.1: `[Pivot] holding army move 2,10 s: turn 180 deg to the next tile at 90 deg/s`, "stuck for 1 second".
+        internal static bool EasesAsVanilla(ModelEntry bySkeleton, ModelEntry byDescriptor) => bySkeleton == null && byDescriptor == null;
 
         // Precomputed member names (perf pass 2026-07-19): "Pose" + i / "BoneRotation" + i built fresh STRINGS per
         // pawn per FRAME on the game's hottest loop — thousands of small allocations a second at scale, pure GC churn.
@@ -211,6 +229,7 @@ namespace HumankindAssetFramework
                 if (!TryReadLastPawn(pawnManager, out var ctx)) return;
                 if (!knownManagers.Contains(pawnManager)) knownManagers.Add(pawnManager);   // every manager, incl. ones only adding vanilla pawns — the sweep needs them all
                 var hooked = HookedEntryFor(ctx.skelId);   // resolved ONCE per pawn-add (was three lookups on the vanilla path — perf 2026-08-21)
+                var byDesc = hooked == null ? EntryForDescriptor(entries, ctx.descId) : null;   // ours on the donor's skeleton (the loop ran further down anyway)
 
                 // RESIZE LAB: a vanilla pawn (no model entry) whose descriptor has a resolved scale rule gets its
                 // ObjectSpace.Scale multiplied ONCE at spawn — the same mechanism the per-entry `scale` field uses.
@@ -220,9 +239,10 @@ namespace HumankindAssetFramework
                 // TURN EASE for VANILLA units (docs/Turn-Ease.md): a Formation Lab LINK rate wins; else the
                 // TYPE-CATEGORY default (human/land/turret/air/ship — the dial's global defaults). Bank: air
                 // category only. Land descriptors learn their turret refinement by position-joining the slow
-                // army scan. Same write-back rule as the vanilla scale above: this pawn matches no entry, so
+                // army scan. Same write-back rule as the vanilla scale above: this pawn matches no entry (by
+                // skeleton OR descriptor — EasesAsVanilla; a pawn of ours on the donor's skeleton is its entry's), so
                 // nothing downstream persists the mutation for us.
-                if ((vanillaTurnByDesc.Count > 0 || AnyCatRate) && hooked == null)
+                if ((vanillaTurnByDesc.Count > 0 || AnyCatRate) && EasesAsVanilla(hooked, byDesc))
                 {
                     float vTurn = 0f; int vCat = -1;
                     if (!vanillaTurnByDesc.TryGetValue(ctx.descId, out vTurn) && AnyCatRate)
@@ -267,17 +287,8 @@ namespace HumankindAssetFramework
                     Plugin.Log.LogInfo($"[Census] desc {ctx.descId} ('{an ?? "?"}') skel {ctx.skelId} entry={(hooked?.resourceName ?? "-")} vanillaTurn={(vanillaTurnByDesc.TryGetValue(ctx.descId, out var cvr) ? cvr.ToString("0") : "-")}");
                 }
 
-                var e = hooked; if (e != null) errSite = "pose:" + e.resourceName;
-                if (e != null) e.descId = ctx.descId;                  // learn our unit's descriptor from the correct pawn
-                else if (ctx.descId >= 0)
-                {
-                    // plain loop, NOT FirstOrDefault: the lambda captured ctx into a fresh closure allocation for
-                    // EVERY pawn the game adds — including every vanilla pawn (perf pass 2026-07-19)
-                    var list = entries;
-                    if (list != null)
-                        for (int i = 0; i < list.Count; i++)
-                        { var x = list[i]; if (Rescuable(x) && x.descId >= 0 && x.descId == ctx.descId) { e = x; break; } }
-                }
+                var e = hooked ?? byDesc; if (e != null) errSite = "pose:" + e.resourceName;
+                if (hooked != null) hooked.descId = ctx.descId;        // learn our unit's descriptor from the correct pawn
                 if (e == null)
                 {
                     // Unmatched pawns are overwhelmingly vanilla, so this must stay silent on the hot path — EXCEPT
@@ -385,12 +396,12 @@ namespace HumankindAssetFramework
                     // Runs before the pose handlers; they mutate the same boxed entry and write it back.
                     long tA = FrameCost.Begin();
                     ApplyTurnEase(e, ctx.entry);
-                    ApplyGunElevation(e, ctx.entry);   // distance-proportional barrel raise during a bombard (BR slot — independent of the pose)
+                    bool wroteElevation = ApplyGunElevation(e, ctx.entry);   // distance-proportional barrel raise during a bombard
                     ApplyCombatZ(e, ctx.entry);        // combat height offset — for EVERY non-donor entry (a STATIC submarine dives too); mutates the same boxed entry the branches below write back
                     FrameCost.End(FrameCost.PoseAdjust, tA);
                     long tP = FrameCost.Begin();
                     if (e.freezeDonorAnim && e.animId < 0) ApplyFreeze(ctx, e);
-                    else if (e.animId >= 0) ApplyAnimatedPose(ctx, e);
+                    else if (e.animId >= 0) ApplyAnimatedPose(ctx, e, wroteElevation);
                     else ctx.pawnEntries.SetValue(ctx.entry, ctx.idx);
                     FrameCost.End(FrameCost.PoseAnim, tP);
                 }
@@ -794,16 +805,16 @@ namespace HumankindAssetFramework
         // Range band the elevation ramps across, in TILES: a 1-tile shot commands none of it, an 8-tile shot all of it.
         const float ElevMinTiles = 1f, ElevMaxTiles = 8f;
 
-        static void ApplyGunElevation(ModelEntry e, object entry)
+        internal static bool ApplyGunElevation(ModelEntry e, object entry)
         {
-            if (e.gunElevMax == 0f) return;
+            if (e.gunElevMax == 0f) return false;
             // WHY THE ELEVATION DID NOTHING, per exit (2026-08-22). The bone resolve sits BELOW the aim gate, so an
             // absent "[Elev] bone not found" warning does NOT mean the bone resolved — it usually means we returned
             // before ever looking. Each early exit now says so once, so "no effect" names its own cause.
             if (!TryGetTranslation(entry, out var pos))
-            { Plugin.DiagOnce("elev-nopos-" + e.resourceName, $"[Elev] '{e.resourceName}': no pawn translation — elevation cannot run"); return; }
+            { Plugin.DiagOnce("elev-nopos-" + e.resourceName, $"[Elev] '{e.resourceName}': no pawn translation — elevation cannot run"); return false; }
             if (!TryAimElevAt(pos, out float dist, out float f, e.gunElevRise, e.gunElevHold, e.gunElevFall))
-            { Plugin.DiagOnce("elev-noaim-" + e.resourceName, $"[Elev] '{e.resourceName}': no aim override near the pawn (or its target distance is 0) — elevation only runs during a bombard"); return; }
+            { Plugin.DiagOnce("elev-noaim-" + e.resourceName, $"[Elev] '{e.resourceName}': no aim override near the pawn (or its target distance is 0) — elevation only runs during a bombard"); return false; }
             Plugin.DiagOnce("elev-live-" + e.resourceName, $"[Elev] '{e.resourceName}': aim found, dist={dist:F1} envelope={f:F2}");
             if (e.gunElevBoneIdx == -2)
             {
@@ -818,7 +829,7 @@ namespace HumankindAssetFramework
                     }
                 if (e.gunElevBoneIdx < 0) Plugin.Log.LogWarning($"[Elev] '{e.resourceName}': gun bone '{bn}' not found — gun elevation off");
             }
-            if (e.gunElevBoneIdx < 0) return;
+            if (e.gunElevBoneIdx < 0) return false;
             // RANGE BAND (user spec 2026-08-22): elevation ramps across 1..8 TILES — a point-blank shot sits at the
             // gun's resting elevation and only an 8-tile shot commands the full angle. It used to saturate at 3
             // tiles, so nearly every bombard fired at maximum elevation and the "further = higher" reading was lost.
@@ -834,7 +845,13 @@ namespace HumankindAssetFramework
             // A rig whose gun bone genuinely pitches the other way can still dial a NEGATIVE max.
             float angle = -e.gunElevMax * UnityEngine.Mathf.Clamp01((tiles - ElevMinTiles) / span) * f;
             if (UnityEngine.Mathf.Abs(angle) < 0.05f)
-            { Plugin.DiagOnce("elev-tiny-" + e.resourceName, $"[Elev] '{e.resourceName}': angle {angle:F3}deg too small to apply (dist={tiles:F1} tiles of the {ElevMinTiles:F0}..{ElevMaxTiles:F0} band, envelope={f:F2})"); return; }
+            { Plugin.DiagOnce("elev-tiny-" + e.resourceName, $"[Elev] '{e.resourceName}': angle {angle:F3}deg too small to apply (dist={tiles:F1} tiles of the {ElevMinTiles:F0}..{ElevMaxTiles:F0} band, envelope={f:F2})"); return false; }
+            if (!WriteGunElevation(entry, e, angle))
+            {
+                // a warning, like the "gun bone not found" one above: an elevation that cannot be written is off for good
+                if (Plugin.Once("elev-write-failed-" + e.resourceName)) Plugin.Log?.LogWarning($"[Elev] '{e.resourceName}': could not write BoneRotation slot 3 — gun elevation off");
+                return false;
+            }
             Plugin.DiagOnce("elev-applied-" + e.resourceName, $"[Elev] '{e.resourceName}': APPLYING {angle:F1}deg to bone[{e.gunElevBoneIdx}] axis {e.gunElevAxis} (BoneRotation slot 3)");
             // THE PEAK is what matters, not the first frame. The envelope ramps from 0 across the turn hold, so the
             // first APPLYING line always reports a near-zero angle and says nothing about whether the elevation ever
@@ -842,8 +859,12 @@ namespace HumankindAssetFramework
             // not move, the write is reaching the entry and losing to the clip's own channel for that bone.
             if (UnityEngine.Mathf.Abs(angle) >= 0.5f * UnityEngine.Mathf.Abs(e.gunElevMax))
                 Plugin.DiagOnce("elev-peak-" + e.resourceName, $"[Elev] '{e.resourceName}': reached {angle:F1}deg (>= half of gunElevMax {e.gunElevMax:F0}) — envelope={f:F2}, dist={tiles:F1} tiles");
-            SetBoneRotation(entry, 3, (uint)e.gunElevBoneIdx, (uint)e.gunElevAxis, angle);
+            return true;
         }
+
+        // The caller preserves slot 3 for this pawn only after the new rotation reached the entry.
+        internal static bool WriteGunElevation(object entry, ModelEntry e, float angle)
+            => SetBoneRotation(entry, 3, (uint)e.gunElevBoneIdx, (uint)e.gunElevAxis, angle);
 
         static void ApplyRotorTrim(object entry, ModelEntry e)
         {
@@ -938,7 +959,7 @@ namespace HumankindAssetFramework
             catch (Exception ex) { Plugin.Log.LogWarning("[PawnLive] " + ex.Message); }
         }
 
-        static void ApplyAnimatedPose(PawnCtx ctx, ModelEntry e)
+        static void ApplyAnimatedPose(PawnCtx ctx, ModelEntry e, bool wroteElevation)
         {
             var entry = ctx.entry;
             DumpAnimEntries(e);                                        // one-shot [AnimDiag] per entry (no-op after first)
@@ -1020,16 +1041,8 @@ namespace HumankindAssetFramework
                 SetPoseWeight(entry, 0, 1f);
             }
             for (int i = 1; i < 9; i++) SetPoseWeight(entry, i, 0f);   // zero the secondary slots (never all-zero => NaN => invisible)
-            // The AIM layer is cleared only for the ARTILLERY behaviors (it twists the howitzer's barrel as the game
-            // aims). For other animated models the game's bone-rotation layer stays — it carries the pawn's FACING
-            // (clearing it froze the soldier to one compass direction) — but on some donors it arrives with an
-            // INVALID bone index (0xFFFFFFFF) and RUNAWAY angles (1558°…): those magnitudes deform the rig (the
-            // soldier's ripped-off head). SanitizeAimLayer wraps such angles into 0..360 — same orientation, sane
-            // magnitude — instead of zeroing (which would kill facing).
             long tAim = FrameCost.Begin();
-            if (((e.fireOnAttack || e.deployOnStop) && !e.animStateDriven) || e.clearAimLayer) ClearAimLayer(entry, e);   // legacy artillery rule, OR the explicit per-model knob (a STATE-DRIVEN howitzer still needs the donor's aim/wheel junk cleared; characters keep the layer for facing)
-            else if (!string.IsNullOrEmpty(e.turretBone)) TurretizeAimLayer(entry, e);   // retarget the game's aim/heading angle onto OUR turret bone (a vehicle turret tracks the target)
-            else SanitizeAimLayer(entry);
+            ApplyAimLayer(entry, e, wroteElevation);
             FrameCost.End(FrameCost.PoseAim, tAim);
             ApplyPositionOffset(e, entry);
             ApplyMoveTilt(e, entry);       // nose-down while moving (helicopter attitude), eased; no-op at moveTilt 0
