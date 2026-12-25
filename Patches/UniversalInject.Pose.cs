@@ -178,6 +178,24 @@ namespace HumankindAssetFramework
             foreach (var e in entries) if (Rescuable(e) && e.skeletonId == skeletonId) return e;
             return null;
         }
+        // The entry of a pawn the game made on ANOTHER skeleton (the donor's): by the descriptor the entry learned or
+        // was seeded with. A plain loop, NOT FirstOrDefault: a lambda here captured the pawn into a fresh closure
+        // allocation for EVERY pawn the game adds — including every vanilla pawn (perf pass 2026-07-19).
+        internal static ModelEntry EntryForDescriptor(List<ModelEntry> list, int descId)
+        {
+            if (list == null || descId < 0) return null;
+            for (int i = 0; i < list.Count; i++)
+            { var x = list[i]; if (Rescuable(x) && x.descId >= 0 && x.descId == descId) return x; }
+            return null;
+        }
+        // Is this pawn a VANILLA unit's, for the turn ease? Only when it is neither ours by skeleton nor ours by
+        // descriptor. Until 2026-12-25 the test was the skeleton alone, so a pawn of ours that the game made on the
+        // donor's skeleton was eased TWICE a frame into one turn state: first here at the vanilla category's rate,
+        // then by its entry (whose step is then zero, the clock having just been stamped) — which left the entry's
+        // rate in the state for the move-start hold to read. Equal rates hid it. The half-track with a Turret bone
+        // (turret category, 90 deg/s, on a descriptor the scan calls "no turret", 180) turned in 1.0 s and was held
+        // 2.1: `[Pivot] holding army move 2,10 s: turn 180 deg to the next tile at 90 deg/s`, "stuck for 1 second".
+        internal static bool EasesAsVanilla(ModelEntry bySkeleton, ModelEntry byDescriptor) => bySkeleton == null && byDescriptor == null;
 
         // Precomputed member names (perf pass 2026-07-19): "Pose" + i / "BoneRotation" + i built fresh STRINGS per
         // pawn per FRAME on the game's hottest loop — thousands of small allocations a second at scale, pure GC churn.
@@ -211,6 +229,7 @@ namespace HumankindAssetFramework
                 if (!TryReadLastPawn(pawnManager, out var ctx)) return;
                 if (!knownManagers.Contains(pawnManager)) knownManagers.Add(pawnManager);   // every manager, incl. ones only adding vanilla pawns — the sweep needs them all
                 var hooked = HookedEntryFor(ctx.skelId);   // resolved ONCE per pawn-add (was three lookups on the vanilla path — perf 2026-08-21)
+                var byDesc = hooked == null ? EntryForDescriptor(entries, ctx.descId) : null;   // ours on the donor's skeleton (the loop ran further down anyway)
 
                 // RESIZE LAB: a vanilla pawn (no model entry) whose descriptor has a resolved scale rule gets its
                 // ObjectSpace.Scale multiplied ONCE at spawn — the same mechanism the per-entry `scale` field uses.
@@ -220,9 +239,10 @@ namespace HumankindAssetFramework
                 // TURN EASE for VANILLA units (docs/Turn-Ease.md): a Formation Lab LINK rate wins; else the
                 // TYPE-CATEGORY default (human/land/turret/air/ship — the dial's global defaults). Bank: air
                 // category only. Land descriptors learn their turret refinement by position-joining the slow
-                // army scan. Same write-back rule as the vanilla scale above: this pawn matches no entry, so
+                // army scan. Same write-back rule as the vanilla scale above: this pawn matches no entry (by
+                // skeleton OR descriptor — EasesAsVanilla; a pawn of ours on the donor's skeleton is its entry's), so
                 // nothing downstream persists the mutation for us.
-                if ((vanillaTurnByDesc.Count > 0 || AnyCatRate) && hooked == null)
+                if ((vanillaTurnByDesc.Count > 0 || AnyCatRate) && EasesAsVanilla(hooked, byDesc))
                 {
                     float vTurn = 0f; int vCat = -1;
                     if (!vanillaTurnByDesc.TryGetValue(ctx.descId, out vTurn) && AnyCatRate)
@@ -267,17 +287,8 @@ namespace HumankindAssetFramework
                     Plugin.Log.LogInfo($"[Census] desc {ctx.descId} ('{an ?? "?"}') skel {ctx.skelId} entry={(hooked?.resourceName ?? "-")} vanillaTurn={(vanillaTurnByDesc.TryGetValue(ctx.descId, out var cvr) ? cvr.ToString("0") : "-")}");
                 }
 
-                var e = hooked; if (e != null) errSite = "pose:" + e.resourceName;
-                if (e != null) e.descId = ctx.descId;                  // learn our unit's descriptor from the correct pawn
-                else if (ctx.descId >= 0)
-                {
-                    // plain loop, NOT FirstOrDefault: the lambda captured ctx into a fresh closure allocation for
-                    // EVERY pawn the game adds — including every vanilla pawn (perf pass 2026-07-19)
-                    var list = entries;
-                    if (list != null)
-                        for (int i = 0; i < list.Count; i++)
-                        { var x = list[i]; if (Rescuable(x) && x.descId >= 0 && x.descId == ctx.descId) { e = x; break; } }
-                }
+                var e = hooked ?? byDesc; if (e != null) errSite = "pose:" + e.resourceName;
+                if (hooked != null) hooked.descId = ctx.descId;        // learn our unit's descriptor from the correct pawn
                 if (e == null)
                 {
                     // Unmatched pawns are overwhelmingly vanilla, so this must stay silent on the hot path — EXCEPT

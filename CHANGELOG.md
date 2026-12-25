@@ -34,8 +34,20 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   number (two howitzers have 9-bone rigs with the gun on bone 2, where a donor index can collide), stacked two
   headings, had the fallback above, and named the bones in its notes off the GLB's joint order, which is not the
   baked skeleton's. `TurretAimLayerTests` covers the logged slots and failed elevation writes.
-  **Not run in game.** A model with neither a Turret bone nor a clear still receives the donor's angles on whatever
+  A model with neither a Turret bone nor a clear still receives the donor's angles on whatever
   bones those numbers name.
+  **Seen in game the same day, with the Turret bone named: the tracks whole, the heading line in the log
+  (`slot 0 heading angle 0° (donor bone 1) -> bone 98`), and something new: "after turning to head in the driving
+  direction, it is first stuck for 1 second".** The log had it: `[TurnEase] easing vanilla desc 25 at 180 deg/s`
+  beside `[Pivot] holding army move 2,10 s: turn 180 deg to the next tile at 90 deg/s`. The pawn hook asked "is this
+  pawn one of ours?" by skeleton before easing vanilla units and by skeleton or descriptor after, so a pawn of ours
+  on the donor's skeleton was eased twice a frame into one turn state: at the vanilla category's rate (land, 180),
+  then by its entry (turret category once a Turret bone is named, 90), whose step is zero because the first has just
+  stamped the clock and whose rate is what stays in the state for the move-start hold. A 180 degree turn took 1.0 s
+  and the move was held 2.1. Equal rates had hidden it; so would it have stayed for a per-model turn rate on such a
+  pawn, which never took effect. The vanilla ease now asks by descriptor too (`EasesAsVanilla`, `EntryForDescriptor`;
+  7 tests, 6 plants). The hook's use of them is verified by reading, not by a test: the ease needs the engine. The
+  Resize Lab's vanilla scale a few lines above keeps its by-skeleton test; nothing was seen wrong there.
 
 - **Vehicle Lab: Links per track (2026-12-25, a half-track with painted links: "I want them to move correctly ... like
   the other tracked units").** Rigid links cut the loop by the link they measure on the ground run, and a smooth band
