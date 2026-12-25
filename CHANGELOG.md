@@ -20,12 +20,14 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   between two neighbouring samples, while the path itself is pulled onto the vertices' mean per sample: on two smooth
   layers with few vertices both are noise (slopes from -0.57 to +0.49 on a flat ground run). `treadlinks=<n>` (recipe
   `treadLinkCount`, the Lab's *Links per track*) cuts each track into n links whatever it measures, and for such a
-  tread only: the centre line is the middle of the band's thickness instead of the vertices' mean, the template comes
-  from the middle of the ground run (read off the path, counted by the faces that reach a link) and its slope is
-  fitted on its own vertices. Without the argument every rule is the one it was. Script and C# port together
-  (`vehicle_rig.py`, `BlenderVehicleRig.Tread.cs`). An independent review of the first version found that its ground
-  run broke on links without a face centre (from 32 links up on a sparse band); the rules above are the second
-  version. Details and what was not seen: [docs/Testing.md](docs/Testing.md), *Links per track*.
+  tread only: the centre line is the middle of the band's thickness instead of the vertices' mean (heights clipped to
+  their 5th and 95th percentile first), the template is the link nearest the middle of the ground run that the band
+  covers whole (the run read off the path, coverage read at the path's samples), and its slope is fitted on its own
+  vertices. Without the argument every rule is the one it was. Script and C# port together (`vehicle_rig.py`,
+  `BlenderVehicleRig.Tread.cs`). Two independent reviews changed the design twice: the first found that a ground run
+  read off face centres broke on links shorter than a face (from 32 links up on a sparse band), the second that the
+  lowest and highest vertex had no tolerance for a stray one and that a gap in the band gave a partial template.
+  Details and what was not seen: [docs/Testing.md](docs/Testing.md), *Links per track*.
 - **Vehicle Lab: a Caterpillar reduce dial (2026-12-24, user: "could you make the catapilar a reducable group").** The
   tread parts had no reduce dial, and on a tank they can be most of the model (a Mark I: 6,048 of 9,668 triangles).
   They could not simply join the reduce tiers: the tread rig measures the link pitch and the belt's path from the

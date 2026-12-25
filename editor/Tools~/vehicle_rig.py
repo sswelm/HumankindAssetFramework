@@ -3581,24 +3581,37 @@ for o in objs:
                 # window of an eighth of the loop levelled the half-track and cut the Mark I's links in half). The middle of
                 # the thickness does not depend on how many vertices a layer has: per sample the lowest and the highest
                 # vertex above the belt, taken over the samples within the band's longest edge each side (so every edge of
-                # the band has a vertex in the window), and the point half way between them. On the half-track the ground
-                # run's chords are level to 0.001 and the template's fitted slope is -0.003 on both tracks, at 138 units
-                # and re-exported in metres alike. A sample with no vertex in its window is filled from its neighbours below.
+                # the band has a vertex in the window), and the point half way between them. On the half-track the
+                # template's fitted slope is -0.002 and -0.003, at 138 units and re-exported in metres alike, and the top
+                # and bottom runs render as straight bands. A sample with no vertex in its window is filled from its neighbours below.
                 def _nrm_at(_m):
                     _tp = _pts[(_m + 1) % _M] - _pts[(_m - 1) % _M]
                     _tp = _tp.normalized() if _tp.length > 1e-9 else Vector((1, 0, 0))
                     return Vector((-_tp.z, 0.0, _tp.x))
                 _nrm = [_nrm_at(_m) for _m in range(_M)]
-                _hlo = [None] * _M; _hhi = [None] * _M
+                # STRAYS ARE CLIPPED FIRST (the second review, 2026-12-25): a lowest and a highest vertex have no tolerance - one
+                # small triangle 0.2 inside the loop over the ground run moved the line by half its distance and the template
+                # was "levelled" by a slope of 0.12 it did not have. A height below the band's fifth percentile or above its
+                # ninety-fifth, taken over all the tread's vertices, counts as that percentile: a few vertices off the band
+                # move nothing, and the two surfaces of a band each hold far more than a twentieth of its vertices. (Geometry
+                # that is no track but holds many vertices - a mudguard fused into the part - still moves it, as it moves
+                # the mean: that is the marking's to fix.)
+                _hof = []
                 for _vi, _v in enumerate(o.data.vertices):
                     _bi = min(_M - 1, int(_s_of[_vi] / _L * _M))
-                    _h = Vector((_v.co[0] - _pts[_bi].x, 0.0, _v.co[2] - _pts[_bi].z)).dot(_nrm[_bi])
+                    _hof.append(Vector((_v.co[0] - _pts[_bi].x, 0.0, _v.co[2] - _pts[_bi].z)).dot(_nrm[_bi]))
+                _srt = sorted(_hof); _clip = int(0.05 * (len(_srt) - 1))
+                _qlo = _srt[_clip] + 0.0; _qhi = _srt[len(_srt) - 1 - _clip] + 0.0   # + 0.0: a zero is +0 whichever of equal zeros the sort put there
+                _hlo = [None] * _M; _hhi = [None] * _M
+                for _vi in range(len(_hof)):
+                    _bi = min(_M - 1, int(_s_of[_vi] / _L * _M))
+                    _h = min(max(_hof[_vi], _qlo), _qhi)
                     if _hlo[_bi] is None or _h < _hlo[_bi]:
                         _hlo[_bi] = _h
                     if _hhi[_bi] is None or _h > _hhi[_bi]:
                         _hhi[_bi] = _h
                 _wn = max((o.data.vertices[_e.vertices[0]].co - o.data.vertices[_e.vertices[1]].co).length for _e in o.data.edges)
-                _kw = int(_wn / (_L / _M)) + 1
+                _kw = min(_M, int(_wn / (_L / _M)) + 1)
                 _ctr_pts = []
                 for _m in range(_M):
                     _lo = _hi = None
@@ -3738,21 +3751,38 @@ for o in objs:
                     # loop's height (the first such stretch when two are as long). Not off the faces: on a band with few
                     # of them a link shorter than a face holds no face CENTRE, and a run of links "with faces" broke into
                     # fragments that ended on a wheel (review, 2026-12-25: from 32 links up on a smooth test band).
-                    #   What a link holds is counted by REACH: a face belongs to every cell from the first to the last its
-                    # vertices lie in. The template is a link of the run's middle third (the low tenth takes in the first
-                    # links of each wrap, and a wrap is meshed finer than a straight) that some face reaches: the one
-                    # reached by the most (within a tenth of the most in that third) nearest the middle. When no link of
-                    # the third is reached, the reached link of the run nearest its middle.
+                    #   What a link holds is read off what the band COVERS along the path. Every face covers the path's
+                    # samples from the first to the last its vertices project to (across the loop's seam when they lie
+                    # more than half the loop apart), and it REACHES every cell those samples lie in. A link is WHOLE when
+                    # the band covers every sample of its cells - so a link beside a gap in the band, covered in part, is
+                    # not (second review: such a link was taken as template, a quarter of a link, where whole ones lay on
+                    # the same run). The template is the whole link of the run nearest its middle (the low tenth takes in
+                    # the first links of each wrap: the middle is the place furthest from both); when the run holds no
+                    # whole link, its nearest link that is covered at all.
+                    _scell = [min(_NC - 1, int(((_S[_m] + _best_off) % _L) / _cellL)) for _m in range(_M)]
+                    _cov = [False] * _M
                     _reach = {}
                     for _f in _bm.faces:
-                        _cs = sorted({_cell_of[_v.index] for _v in _f.verts})
-                        if _cs[-1] - _cs[0] > _NC // 2:   # across the loop's seam: up to the last cell, and on from the first
-                            _span = list(range(min(_c for _c in _cs if _c > _NC // 2), _NC)) + list(range(0, max(_c for _c in _cs if _c <= _NC // 2) + 1))
+                        _ss = sorted(_s_of[_v.index] for _v in _f.verts)
+                        if _ss[-1] - _ss[0] > 0.5 * _L:   # across the loop's seam: up to the last sample, and on from the first
+                            _m0 = _bs.bisect_left(_S, min(_sv for _sv in _ss if _sv > 0.5 * _L))
+                            _m1 = _bs.bisect_right(_S, max(_sv for _sv in _ss if _sv <= 0.5 * _L))
+                            _span = list(range(_m0, _M)) + list(range(0, min(_m1, _M)))
                         else:
-                            _span = range(_cs[0], _cs[-1] + 1)
-                        for _c in _span:
-                            _reach.setdefault(_c, []).append(_f)
-                    _cover = [sum(len(_reach.get(_j * _kph + _q, ())) for _q in range(_kph)) for _j in range(_nl)]
+                            _span = range(_bs.bisect_left(_S, _ss[0]), min(_bs.bisect_right(_S, _ss[-1]), _M))
+                        _last = -1
+                        for _m in _span:
+                            _cov[_m] = True
+                            if _scell[_m] != _last:
+                                _last = _scell[_m]
+                                _reach.setdefault(_last, []).append(_f)
+                    _n_in = [0] * _NC; _n_cov = [0] * _NC
+                    for _m in range(_M):
+                        _n_in[_scell[_m]] += 1
+                        if _cov[_m]:
+                            _n_cov[_scell[_m]] += 1
+                    _whole = [all(_n_in[_j * _kph + _q] > 0 and _n_cov[_j * _kph + _q] == _n_in[_j * _kph + _q] for _q in range(_kph)) for _j in range(_nl)]
+                    _covered = [any(_n_cov[_j * _kph + _q] > 0 for _q in range(_kph)) for _j in range(_nl)]
                     _zs = [sum(_frame_of[_j * _kph + _q][1].z for _q in range(_kph)) for _j in range(_nl)]
                     _zlo, _zhi = min(_zs), max(_zs)
                     _low = [_zs[_j] <= _zlo + 0.1 * (_zhi - _zlo) for _j in range(_nl)]
@@ -3765,14 +3795,11 @@ for o in objs:
                             _n += 1
                         if _n > _run_n:
                             _run_n, _run_0 = _n, _j
-                    _im = (_run_n - 1) // 2; _third = _run_n // 6
-                    _zone = [_i for _i in range(_im - _third, _im + _third + 1) if _cover[(_run_0 + _i) % _nl] > 0]
-                    if _zone:
-                        _most = max(_cover[(_run_0 + _i) % _nl] for _i in _zone)
-                        _zone = [_i for _i in _zone if _cover[(_run_0 + _i) % _nl] >= 0.9 * _most]
-                    else:
-                        _zone = [_i for _i in range(_run_n) if _cover[(_run_0 + _i) % _nl] > 0]
-                    if _zone:   # else no face reaches the ground run at all: the measured rule's link stands
+                    _im = (_run_n - 1) // 2
+                    _zone = [_i for _i in range(_run_n) if _whole[(_run_0 + _i) % _nl]]
+                    if not _zone:
+                        _zone = [_i for _i in range(_run_n) if _covered[(_run_0 + _i) % _nl]]
+                    if _zone:   # else the band covers nothing of the ground run: the measured rule's link stands
                         _tj = (_run_0 + min(_zone, key=lambda _i: (abs(_i - _im), _i))) % _nl
                 _nf0, _nv0 = len(_bo.faces), len(_bo.verts)
                 _vcell = {}

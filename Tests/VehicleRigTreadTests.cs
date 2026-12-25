@@ -1145,8 +1145,8 @@ public class VehicleRigTreadTests
     /// <summary>The template of a counted tread (the half-track: the cell with the most faces was where the rear ramp meets the
     /// idler, and its fitted slope, read off the subdivided band's few vertices, ran from -0.57 to +0.49 over twenty variants of
     /// one flat ground run - every link came out tilted by it). A 6 by 2 rectangular path in 16 cells: the ground run is cells 0
-    /// to 5 (the lowest tenth of the loop's height), the right side cells 6 and 7. The run's middle is link (6 - 1) / 2 = 2 and
-    /// its middle third links 1 to 3.</summary>
+    /// to 5 (the lowest tenth of the loop's height), the right side cells 6 and 7. The run's middle is link (6 - 1) / 2 = 2.
+    /// The path has 32 samples a cell; a face covers the samples its vertices span.</summary>
     [Fact]
     public void A_counted_treads_template_comes_from_the_ground_run_and_is_levelled_by_its_own_vertices()
     {
@@ -1208,18 +1208,26 @@ public class VehicleRigTreadTests
         // 1. the side is the densest: the measured tread takes it (the most faces), the counted one the middle of the ground run
         Assert.Equal(6, Template(Run(none, true, false)));
         Assert.Equal(2, Template(Run(none, true, true)));
-        // 2. within the run's middle third, the link the most faces reach, nearest the middle and the earlier one at the same distance
-        Assert.Equal(1, Template(Run(x => x > 1f && x < 2f, false, true)));
-        Assert.Equal(3, Template(Run(x => x > 3f && x < 4f, false, true)));
-        Assert.Equal(1, Template(Run(x => (x > 1f && x < 2f) || (x > 3f && x < 4f), false, true)));
-        //    outside the middle third a link's faces do not count, however many: the low tenth takes in the links next to the
-        //    wraps, and a wrap is meshed finer than a straight (the measured tread takes such a link)
+        // 2. a link is WHOLE when the band covers its whole length; the strip runs from 0.25 to 5.75, so links 1 to 4 are and the
+        //    run's two end links are not. How many faces a link holds is no preference: the middle link, wherever the mesh is finer
+        //    (the measured tread takes the finest link, here the run's end)
+        Assert.Equal(2, Template(Run(x => x > 1f && x < 2f, false, true)));
         Assert.Equal(2, Template(Run(x => x > 4f, false, true)));
         Assert.Equal(0, Template(Run(x => x < 1f, false, false)));
-        //    the run is read off the path, so a stretch without faces does not break it: with the middle link left out, the
-        //    link of the third that the most faces reach is link 1 (link 3 has lost the two faces that reached it from link 2)
+        //    the run is read off the path, so a gap in the band does not break it - and a link beside the gap, covered in part, is
+        //    not whole. The middle link left out: links 1 and 3 are whole and as near, the earlier one is taken
         Assert.Equal(1, Template(Run(none, false, true, hole: x => x > 2f && x < 3f)));
         Assert.Equal(2, Template(Run(none, false, true, hole: x => x > 4f && x < 5f)));
+        //    a gap over most of the run's middle (the second review, 2026-12-25: the template was a quarter of a link, half a link,
+        //    or none at all - "empty rigid-link template" - while link 4 lay whole on the same run): link 1 is covered at its
+        //    first sample only or not at all, link 3 from its middle on or not at all, and the one whole link is taken
+        int Faces((BlenderRigAnim.MeshData mesh, int[] cells, List<string> log) r)
+            => int.Parse(System.Text.RegularExpressions.Regex.Match(Assert.Single(r.log, l => l.Contains("rigid template cell")), @": (\d+) face\(s\) cut").Groups[1].Value);
+        foreach (var gap in new (float from, float to)[] { (1f, 3.5f), (1.2f, 4f), (.8f, 3.9f), (1f, 4f) })
+        {
+            var gapped = Run(none, false, true, hole: x => x > gap.from && x < gap.to);
+            Assert.True(Template(gapped) == 4 && Faces(gapped) == 8, "a gap from " + gap.from + " to " + gap.to + ": link " + Template(gapped) + ", " + Faces(gapped) + " faces");
+        }
 
         // 3. the slope: the measuring mesh holds a sliver that rises along the template cell. The measured tread fits it and tilts
         //    every copy; the counted one fits the template's own vertices - a flat strip - and every copy stays at the band's height
@@ -1235,11 +1243,9 @@ public class VehicleRigTreadTests
         //    until its own fit the counted template takes the band as level: the height limit that says which faces are this
         //    run's does not lean with the sliver's slope. The band as modelled holds one face 0.51 above the strip at the low end
         //    of the cell; level, the limit (the sliver's 0.45 and a quarter cell) holds it, leaning by the fitted 0.115 it does not
-        int FacesCut((BlenderRigAnim.MeshData mesh, int[] cells, List<string> log) r)
-            => int.Parse(System.Text.RegularExpressions.Regex.Match(Assert.Single(r.log, l => l.Contains("rigid template cell")), @": (\d+) face\(s\) cut").Groups[1].Value);
-        Assert.Equal(8, FacesCut(level));
-        Assert.Equal(9, FacesCut(Run(none, false, true, sliver: true, stray: true)));
-        Assert.Equal(8, FacesCut(Run(none, false, false, sliver: true, stray: true)));   // the control: the measured tread's limit leans
+        Assert.Equal(8, Faces(level));
+        Assert.Equal(9, Faces(Run(none, false, true, sliver: true, stray: true)));
+        Assert.Equal(8, Faces(Run(none, false, false, sliver: true, stray: true)));   // the control: the measured tread's limit leans
 
         // 4. and the fit is a fit: a band that RISES against the path (0.2 per unit) is levelled by its own slope - every copy on
         //    the ground run lies flat at the height the template link has at its middle (cell 2: x 2 .. 3, so 0.15 at 2.5)
@@ -1324,16 +1330,113 @@ public class VehicleRigTreadTests
         var flatLoop = Path((0, 0), (8, 0));
         Assert.Equal(7, Run(Strip(Flat(.25f, 7.75f)), flatLoop, 16, 16, 1, 0.5).template);
 
-        // A LINK SHORTER THAN THE BAND'S FACES (the review's case: from 32 links up on a smooth band the template came off a
+        // A LINK SHORTER THAN THE BAND'S FACES (the first review's case: from 32 links up on a smooth band the template came off a
         // wheel). ONE quad along the whole ground run, x 0.5 .. 5.5, on cells an eighth long: its two triangles have their
-        // centres in two cells (x 2.17 and 3.83), and both reach every cell from 4 to 44. The low tenth is cells 126..49 (two
-        // cells up each side as well), 52 links; the middle link is 23, every link of the middle third is reached by the two, and
-        // link 23 is cut from them though neither has its centre within six cells of it.
+        // centres in two cells (x 2.17 and 3.83), and they cover every sample from 0.5 to 5.5: cells 4 to 43 are whole. The low
+        // tenth is cells 126..49 (two cells up each side as well), 52 links; the middle link is 23, and it is cut from the two
+        // triangles though neither has its centre within six cells of it.
         var fine = Run(Strip(new[] { (.5f, .15f), (5.5f, .15f) }), rectangle, 128, 128, 1, 0);
         Assert.Equal(23, fine.template);
         Assert.Contains(fine.log, l => l.StartsWith("VEHICLE tread 'Belt' rigid template cell 23: 2 face(s) cut from the band at the cell's ends ("));
         Assert.Equal("0.0000", fine.slope.TrimStart('-'));
+
+        // ACROSS THE LOOP'S SEAM. The same rectangle walked from the middle of its ground line: the path's start, sample 0, lies
+        // at x = 3, the ground run is cells 13..15 and 0..2, and the long quad's vertices project to s = 13.5 and s = 2.5 - more
+        // than half the loop apart, so it covers the samples from 13.5 up to the last and on from the first to 2.5. Cells 14, 15,
+        // 0 and 1 are whole; the run starts at 13, its middle is link 15. Read the other way round the quad would cover the
+        // rest of the loop and the template would be link 13, covered in part.
+        var seamed = Path((3, 0), (6, 0), (6, 2), (0, 2), (0, 0));
+        Assert.Equal(15, Run(Strip(new[] { (.5f, .15f), (5.5f, .15f) }), seamed, 16, 16, 1, 0).template);
+
+        // THE LOWEST TENTH, no more. A path whose right side is a ramp (from (6, 0) up to (10, 2)), in 22 cells: the ground run is
+        // cells 0..5 and its middle link 2. The ramp's first two cells lie 0.29 and 0.74 up, and the left side's last 0.51: all
+        // above the tenth (0.2 of a height of 2). A wider band of heights would take them in - nine links from 21 on, the
+        // middle link 3.
+        Assert.Equal(2, Run(Strip(Flat(.25f, 5.75f)), Path((0, 0), (6, 0), (10, 2), (0, 2)), 22, 22, 1, 0).template);
+
+        // A FACE COVERS THE SAMPLES ITS VERTICES PROJECT TO, both ends included. A strip from x = 1 to the last sample of cell 2
+        // (x = 3 - 1/32): links 1 and 2 are whole and the middle one, 2, is taken; were the strip's last sample not counted,
+        // link 2 would be covered in part.
+        Assert.Equal(2, Run(Strip(new[] { (1f, .15f), (2f, .15f), (2.96875f, .15f) }), rectangle, 16, 16, 1, 0).template);
+
+        // A LINK OF TWO CELLS IS WHOLE WHEN BOTH ARE. Eight links of two cells; the ground run is links 0, 1 and 2. A strip from
+        // x = 0 to 3.5 and one from 4 to 6: link 1's first cell is covered and its second in part, so links 0 and 2 are whole,
+        // as near the middle link, and the earlier is taken; by its first cell alone link 1 would count.
+        Assert.Equal(0, Run(Strip(Flat(0f, 3.5f), Flat(4f, 6f)), rectangle, 16, 8, 2, 0).template);
+
+        // NO WHOLE LINK ON THE RUN: the covered link nearest the middle. Cells half a unit long (32 of them; the ground run is
+        // links 0..11, its middle link 5); two scraps of band, one in link 0 and one in link 8. Link 8 is three from the middle,
+        // link 0 five.
+        Assert.Equal(8, Run(Strip(Flat(.1f, .35f), Flat(4.1f, 4.35f)), rectangle, 32, 32, 1, 0).template);
+
+        // NOTHING OF THE BAND ON THE RUN: the measured rule's link stands. A strip along the top line only (x 1 .. 5, 0.15 above
+        // it): by face centres the cells 9..12 hold eight faces each, all as high, and the first is taken.
+        Assert.Equal(9, Run(Strip(Enumerable.Range(0, 17).Select(i => (1f + .25f * i, 2.15f)).ToArray()), rectangle, 16, 16, 1, 0).template);
     }
+
+    /// <summary>Where the centre line of a counted tread lies (the second review, 2026-12-25: the test below measures only how
+    /// much it ripples, and the lowest vertex or a height measured straight up passed it). A smooth box-section band, 0.06
+    /// thick, round the two wheels of Tracked() at a radius of 0.45: the path runs through the middle of its thickness on the
+    /// ground and round the wraps alike - and a stray triangle in the track part does not move it.</summary>
+    [Fact]
+    public void A_counted_treads_path_runs_through_the_middle_of_the_band_and_a_stray_vertex_does_not_move_it()
+    {
+        HafModel Loop(bool stray)
+        {
+            var m = Tracked();
+            double r = 0.45, half = 1.6, len = 2 * (2 * half) + 2 * Math.PI * r;
+            var sl = new List<double> { 0.0, 2 * half };
+            for (int k = 1; k < 8; k++) sl.Add(2 * half + Math.PI * r * k / 8);
+            sl.Add(2 * half + Math.PI * r); sl.Add(4 * half + Math.PI * r);
+            for (int k = 1; k < 8; k++) sl.Add(4 * half + Math.PI * r + Math.PI * r * k / 8);
+            (double x, double y, double nx, double ny) Place(double q)
+            {
+                if (q < 2 * half) return (-half + q, -r, 0, -1);
+                if (q < 2 * half + Math.PI * r) { double an = -Math.PI / 2 + (q - 2 * half) / r; return (half + r * Math.Cos(an), r * Math.Sin(an), Math.Cos(an), Math.Sin(an)); }
+                if (q < 4 * half + Math.PI * r) return (half - (q - 2 * half - Math.PI * r), r, 0, 1);
+                { double an = Math.PI / 2 + (q - 4 * half - Math.PI * r) / r; return (-half + r * Math.Cos(an), r * Math.Sin(an), Math.Cos(an), Math.Sin(an)); }
+            }
+            var pts = new List<float>(); var idx = new List<int>(); int ns = sl.Count;
+            var ring = new[] { (-.03, 1.15), (.03, 1.15), (.03, 1.35), (-.03, 1.35) };
+            foreach (double q in sl) { var (x, y, nx, ny) = Place(q); foreach (var (h, w) in ring) pts.AddRange(new[] { (float)(x + h * nx), (float)(y + h * ny), (float)w }); }
+            for (int j = 0; j < ns; j++) for (int q = 0; q < 4; q++)
+            {
+                int a = j * 4 + q, b = j * 4 + (q + 1) % 4, c = ((j + 1) % ns) * 4 + (q + 1) % 4, d = ((j + 1) % ns) * 4 + q;
+                idx.AddRange(new[] { a, b, c, a, c, d });
+            }
+            if (stray)   // one small triangle 0.2 inside the loop, over the middle of the ground run
+            {
+                int v0 = pts.Count / 3; pts.AddRange(new[] { -.05f, -.25f, 1.2f, .05f, -.25f, 1.2f, 0f, -.25f, 1.3f }); idx.AddRange(new[] { v0, v0 + 1, v0 + 2 });
+            }
+            var belt = m.Meshes.Single(me => me.Name == "Belt").Primitives[0]; belt.Positions = pts.ToArray(); belt.Indices = idx.ToArray();
+            return m;
+        }
+        (BlenderVehicleRig.TreadJob job, double slope) Counted(bool stray)
+        {
+            var s = Stages(Loop(stray), OneCell("treadmode=links", "treadlinks=40"), 3);
+            string line = Assert.Single(s.Logs3.Where(l => l.Contains("rigid template cell")));
+            return (Assert.Single(((BlenderVehicleRig.RigState)s.VehicleState).Tracks).Job,
+                    double.Parse(System.Text.RegularExpressions.Regex.Match(line, @"slope (-?[0-9.]+) levelled").Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture));
+        }
+        void OnTheMiddleLine(BlenderVehicleRig.TreadJob job, string what)
+        {
+            foreach (var p in job.Pts)
+            {
+                // the band's middle line: 0.45 below or above the wheels' height between them, 0.45 from a wheel's centre round it
+                double off = Math.Abs(p[0]) <= 1.6 ? Math.Abs(Math.Abs(p[2]) - 0.45) : Math.Abs(Math.Sqrt((Math.Abs(p[0]) - 1.6) * (Math.Abs(p[0]) - 1.6) + (double)p[2] * p[2]) - 0.45);
+                Assert.True(off < 0.01, what + ": the path lies " + off + " off the band's middle line at x " + p[0] + ", z " + p[2]);
+            }
+        }
+        var clean = Counted(false);
+        OnTheMiddleLine(clean.job, "the band alone");
+        Assert.InRange(clean.slope, -0.005, 0.005);
+        // the stray: three vertices of some four hundred, past the fifth percentile of the heights - clipped to it
+        var strayed = Counted(true);
+        OnTheMiddleLine(strayed.job, "a stray triangle inside the loop");
+        Assert.InRange(strayed.slope, -0.005, 0.005);
+    }
+
+    /// <summary>The centre line of a counted tread    }
 
     /// <summary>The centre line of a counted tread is the middle of the band's thickness, not the vertices' mean. Two smooth layers
     /// at different heights, their stations a half step apart: per path sample the mean follows whichever layer's vertices the

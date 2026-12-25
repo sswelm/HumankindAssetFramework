@@ -354,6 +354,7 @@ public static partial class BlenderVehicleRig
         return null;
     }
     static double PyMod(double a, double b) { double r = a % b; if (r != 0.0) { if ((b < 0) != (r < 0)) r += b; } else r = 0.0; return r; }   // Python's float %: the divisor's sign
+    static int BisectLeft(double[] a, double x) { int lo = 0, hi = a.Length; while (lo < hi) { int mid = (lo + hi) / 2; if (a[mid] < x) lo = mid + 1; else hi = mid; } return lo; }
     static int BisectRight(double[] a, double x) { int lo = 0, hi = a.Length; while (lo < hi) { int mid = (lo + hi) / 2; if (x < a[mid]) hi = mid; else lo = mid + 1; } return lo; }
     /// <summary>Vector.lerp(other, fac): interp_vn_vn(other, self, 1.0f - fac) - t = 1.0f - fac, s = 1.0f - t, each component s * other + t * self.</summary>
     static float[] VecLerp(float[] self, float[] other, double fac)
@@ -518,13 +519,26 @@ public static partial class BlenderVehicleRig
                 tp = VecLength(tp) > 1e-9 ? Normalized(tp) : new[] { 1f, 0f, 0f };
                 nrm[m] = new[] { -tp[2], 0f, tp[0] };
             }
-            var hlo = new double[M]; var hhi = new double[M]; var held = new bool[M];
+            // STRAYS ARE CLIPPED FIRST (vehicle_rig.py, the second review 2026-12-25): a height below the fifth percentile or above the
+            // ninety-fifth of all the tread's vertices counts as that percentile, so a few vertices off the band move nothing
+            var hof = new double[nv]; var binOf = new int[nv];
             for (int v = 0; v < nv; v++)
             {
                 if ((v & 255) == 0) checkpoint?.Invoke();
                 int bi = Math.Min(M - 1, (int)(sOf[v] / L * M));
                 double vx = d.Positions[3 * v], vz = d.Positions[3 * v + 2];
-                double h = Dot(new[] { (float)(vx - pts[bi][0]), 0f, (float)(vz - pts[bi][2]) }, nrm[bi]);
+                hof[v] = Dot(new[] { (float)(vx - pts[bi][0]), 0f, (float)(vz - pts[bi][2]) }, nrm[bi]);
+                binOf[v] = bi;
+            }
+            if (nv == 0) return "the tread's link-cell rig on a counted band without a vertex (d6) is not modelled yet";
+            var srt = (double[])hof.Clone(); Array.Sort(srt);
+            int clip = (int)(0.05 * (nv - 1));
+            double qlo = srt[clip] + 0.0, qhi = srt[nv - 1 - clip] + 0.0;   // + 0.0: a zero is +0 whichever of equal zeros the sort put there
+            var hlo = new double[M]; var hhi = new double[M]; var held = new bool[M];
+            for (int v = 0; v < nv; v++)
+            {
+                int bi = binOf[v];
+                double h = hof[v] < qlo ? qlo : hof[v]; h = h > qhi ? qhi : h;   // min(max(h, qlo), qhi)
                 if (!held[bi] || h < hlo[bi]) hlo[bi] = h;
                 if (!held[bi] || h > hhi[bi]) hhi[bi] = h;
                 held[bi] = true;
@@ -539,7 +553,7 @@ public static partial class BlenderVehicleRig
             if (!anyEdge) return "the tread's link-cell rig on a counted band without an edge (d6) is not modelled yet";   // max() of nothing raises in the script
             double kwD = wn / (L / M);
             if (double.IsNaN(kwD) || kwD > 1e7) return "the tread's link-cell rig on a counted band without a finite edge (d6) is not modelled yet";
-            int kw = (int)kwD + 1;
+            int kw = Math.Min(M, (int)kwD + 1);
             for (int m = 0; m < M; m++)
             {
                 bool any = false; double lo = 0.0, hi = 0.0;
@@ -905,33 +919,58 @@ public static partial class BlenderVehicleRig
             // template comes from the middle of the GROUND RUN. The run is read off the PATH: the longest stretch of neighbouring
             // links in the lowest tenth of the loop's height, the first such stretch when two are as long - not off the faces (a link
             // shorter than a face holds no face centre, and a run of links "with faces" broke into fragments that ended on a wheel).
-            // What a link holds is counted by REACH: a face belongs to every cell from the first to the last its vertices lie in. The
-            // template is a link of the run's middle third that some face reaches: the one reached by the most (within a tenth of the
-            // most in that third) nearest the middle; when no link of the third is reached, the reached link of the run nearest it.
-            var vCell = new int[bm.VertCount];
+            // What a link holds is read off what the band COVERS along the path: every face covers the path's samples from the first
+            // to the last its vertices project to (across the loop's seam when they lie more than half the loop apart) and REACHES
+            // every cell those samples lie in. A link is WHOLE when the band covers every sample of its cells, so a link beside a gap
+            // in the band is not. The template is the whole link of the run nearest its middle; when the run holds no whole link, its
+            // nearest link that is covered at all.
+            var scell = new int[M];
+            for (int m = 0; m < M; m++) scell[m] = Math.Min(NC - 1, (int)(PyMod(S[m] + bestOff, L) / cellL));
+            var sOfV = new double[bm.VertCount];
             for (int v = 0; v < bm.VertCount; v++)
             {
                 if ((v & 255) == 0) checkpoint?.Invoke();
-                if (bm.VAlive[v]) vCell[v] = Math.Min(NC - 1, (int)(PyMod(SAt(bm.VCo[3 * v], bm.VCo[3 * v + 2]) + bestOff, L) / cellL));
+                if (bm.VAlive[v]) sOfV[v] = SAt(bm.VCo[3 * v], bm.VCo[3 * v + 2]);
             }
+            var cov = new bool[M];
             for (int f = 0; f < bm.FaceCount; f++)
             {
                 if (!bm.FAlive[f]) continue;
                 loops.Clear(); bm.LoopsOfFace(f, loops);
-                int c0 = int.MaxValue, c1 = int.MinValue;
-                foreach (int l in loops) { int c = vCell[bm.LV[l]]; if (c < c0) c0 = c; if (c > c1) c1 = c; }
-                if (c1 - c0 > NC / 2)
+                double s0 = double.MaxValue, s1 = double.MinValue;
+                foreach (int l in loops) { double sv = sOfV[bm.LV[l]]; if (sv < s0) s0 = sv; if (sv > s1) s1 = sv; }
+                int last = -1;
+                void Cover(int from, int to)   // the samples from..to-1
                 {
-                    // across the loop's seam: up to the last cell, and on from the first
-                    int from = int.MaxValue, to = int.MinValue;
-                    foreach (int l in loops) { int c = vCell[bm.LV[l]]; if (c > NC / 2) { if (c < from) from = c; } else if (c > to) to = c; }
-                    for (int c = from; c < NC; c++) Reach(c, f);
-                    for (int c = 0; c <= to; c++) Reach(c, f);
+                    for (int m = from; m < to; m++)
+                    {
+                        cov[m] = true;
+                        if (scell[m] != last) { last = scell[m]; Reach(last, f); }
+                    }
                 }
-                else for (int c = c0; c <= c1; c++) Reach(c, f);
+                if (s1 - s0 > 0.5 * L)
+                {
+                    // across the loop's seam: up to the last sample, and on from the first
+                    double above = double.MaxValue, below = double.MinValue;
+                    foreach (int l in loops) { double sv = sOfV[bm.LV[l]]; if (sv > 0.5 * L) { if (sv < above) above = sv; } else if (sv > below) below = sv; }
+                    Cover(BisectLeft(S, above), M);
+                    Cover(0, Math.Min(BisectRight(S, below), M));
+                }
+                else Cover(BisectLeft(S, s0), Math.Min(BisectRight(S, s1), M));
             }
-            var cover = new int[nl];
-            for (int j = 0; j < nl; j++) for (int q = 0; q < kph; q++) cover[j] += facesReach.TryGetValue(j * kph + q, out var rl) ? rl.Count : 0;
+            var nIn = new int[NC]; var nCov = new int[NC];
+            for (int m = 0; m < M; m++) { nIn[scell[m]]++; if (cov[m]) nCov[scell[m]]++; }
+            var whole = new bool[nl]; var covered = new bool[nl];
+            for (int j = 0; j < nl; j++)
+            {
+                whole[j] = true;
+                for (int q = 0; q < kph; q++)
+                {
+                    int c = j * kph + q;
+                    if (!(nIn[c] > 0 && nCov[c] == nIn[c])) whole[j] = false;
+                    if (nCov[c] > 0) covered[j] = true;
+                }
+            }
             var zs = new double[nl];
             for (int j = 0; j < nl; j++) zs[j] = PySum(Enumerable.Range(0, kph).Select(q => (double)fMid[j * kph + q][2]));
             double zlo = zs.Min(), zhi = zs.Max();
@@ -945,15 +984,10 @@ public static partial class BlenderVehicleRig
                 while (low[(j + n) % nl]) n++;
                 if (n > runN) { runN = n; run0 = j; }
             }
-            int im = (runN - 1) / 2, third = runN / 6;
-            var zone = Enumerable.Range(im - third, 2 * third + 1).Where(i => cover[(run0 + i) % nl] > 0).ToList();
-            if (zone.Count > 0)
-            {
-                int most = zone.Max(i => cover[(run0 + i) % nl]);
-                zone = zone.Where(i => cover[(run0 + i) % nl] >= 0.9 * most).ToList();
-            }
-            else zone = Enumerable.Range(0, runN).Where(i => cover[(run0 + i) % nl] > 0).ToList();
-            if (zone.Count > 0)   // else no face reaches the ground run at all: the measured rule's link stands
+            int im = (runN - 1) / 2;
+            var zone = Enumerable.Range(0, runN).Where(i => whole[(run0 + i) % nl]).ToList();
+            if (zone.Count == 0) zone = Enumerable.Range(0, runN).Where(i => covered[(run0 + i) % nl]).ToList();
+            if (zone.Count > 0)   // else the band covers nothing of the ground run: the measured rule's link stands
             {
                 int it = zone[0];
                 foreach (int i in zone) if (Math.Abs(i - im) < Math.Abs(it - im)) it = i;   // min by (the distance to the middle, the place in the run)
