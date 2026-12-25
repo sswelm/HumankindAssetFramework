@@ -7444,15 +7444,16 @@ for a cut that gave level links showed three separate causes:
   prepared variants of one flat ground run (five cut spacings, four cut positions) gave fitted slopes from -0.57 to
   +0.49; the best pair was -0.049 and -0.033.
 
-**What a count does.** The loop is that many links long, measured pitch or none (the bone wall still merges above its
-budget, with the existing warning; a count below 4 makes 4). The band as modelled is kept for the template. The link
-length that sets the smoothing window and the speed dial's pace is the belt's length over the links that will be made.
+**What a count does.** The loop is that many links long, measured pitch or none. The Generate log reports when the
+bone limit reduces the requested count. A count below 4 makes 4. The band as modelled is kept for the template.
+The smoothing window uses the initial belt length divided by the effective count. The speed dial uses the fitted
+belt length divided by that same count.
 And three rules replace the measured tread's, for a counted tread only:
 
 | rule | measured tread | counted tread |
 |---|---|---|
 | centre line | the vertices' mean per path sample | the middle of the band's thickness: each vertex's height above the belt, clipped to the 5th and 95th percentile of all the tread's heights; per sample the point half way between the lowest and the highest, over the samples within the band's longest edge each side |
-| template link | the most faces by their centres (within a tenth), straight, lowest | the ground run is the longest stretch of neighbouring links in the lowest tenth of the loop's height, read off the path; the template is its *whole* link nearest the middle, else its covered link nearest the middle |
+| template link | the most faces by their centres (within a tenth), straight, lowest | the ground run is the longest stretch of neighbouring links in the lowest tenth of the loop's height, read off the path. The template is its whole link nearest the middle, with a fallback to the nearest link with some coverage in every cell |
 | template slope | fitted over the subdivided band's vertices in the cell | level until the cut, then fitted over the template's own vertices |
 
 What a link holds is read off what the band *covers* along the path: a face covers the path's samples from the first
@@ -7460,6 +7461,8 @@ to the last its vertices project to (across the loop's seam when they lie more t
 reaches every cell those samples lie in. A link is whole when the band covers every sample of its cells. So a link
 shorter than the band's faces counts, and is cut from, the faces that span it, and a link beside a gap in the band is
 not taken for a complete one. The "longest edge" is that of the subdivided band in space, across its width included.
+If the ground run has no usable link, Generate looks elsewhere on the loop. A counted template must produce
+geometry in every cell, so a failed cut reports an error before it can repeat the gap around the track.
 A tread under Rigid links with neither a pitch nor a count keeps the carriers as before, and now says so: `no
 measurable link pitch ... Set 'Links per track' ... (the bone wall leaves N per track)`, unless the wall leaves fewer
 than the four a loop needs. A counted tread prints `RIGID LINKS count: n link(s) asked by 'Links per track'; the

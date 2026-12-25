@@ -1128,12 +1128,12 @@ public class VehicleRigTreadTests
         // the speed dial counts quarter links of the link the count asks for (the loop over 20), not of the measured 0.1
         var mJob = Assert.Single(((BlenderVehicleRig.RigState)measured.VehicleState).Tracks).Job; var cJob = Assert.Single(((BlenderVehicleRig.RigState)counted.VehicleState).Tracks).Job;
         Assert.Equal(3 * 0.1 / 4.0, mJob.Pace, 6);
-        Assert.InRange(cJob.Pace, 0.98 * 3 * (cJob.L / 20) / 4.0, 1.02 * 3 * (cJob.L / 20) / 4.0);
+        Assert.Equal(3 * (cJob.L / 20) / 4.0, cJob.Pace, 12);
         Assert.True(cJob.Pace > 2 * mJob.Pace);
         // 500 links do not fit 126 bones: merged to what the wall leaves, and said
         var m3 = Tracked(); Ladder(m3);
         var over = Stages(m3, OneCell("treadmode=links", "treadlinks=500"), 3);
-        Assert.Contains(over.Logs3, l => l == "VEHICLE *** WARNING: tread 'Belt' has 500 links, the bone wall leaves 121 per track - links are merged (121 bones), the molded pattern will not repeat exactly");
+        Assert.Contains(over.Logs3, l => l == "VEHICLE *** WARNING: tread 'Belt' RIGID LINKS count: the bone limit reduces 500 requested links to 121 per track.");
         Assert.Equal(121, over.Armature.BoneNodes.Count(b => over.Names.BoneOfJoint[b].StartsWith("Track_00_R_L", StringComparison.Ordinal)));
         Assert.Equal(126, over.Armature.BoneNodes.Count);
         // treadlinks=0 is the measured tread, to the vertex
@@ -1369,6 +1369,13 @@ public class VehicleRigTreadTests
         // link 0 five.
         Assert.Equal(8, Run(Strip(Flat(.1f, .35f), Flat(4.1f, 4.35f)), rectangle, 32, 32, 1, 0).template);
 
+        // The middle ground link has only its first cell. An earlier link has material in both cells.
+        Assert.Equal(0, Run(Strip(Flat(.25f, 1.75f), Flat(2.25f, 2.75f)), rectangle, 16, 8, 2, 0).template);
+        var singleCell = Strip(Flat(2.25f, 2.75f));
+        Assert.Null(BlenderVehicleRig.TreadInstanceLinks(new BlenderRigAnim.SceneObject { Name = "Belt" },
+            singleCell, singleCell, new List<string>(), rectangle.pts, rectangle.S, 16, 16, 8, 2, 1, 0,
+            out _, null, counted: true));
+
         // NOTHING OF THE BAND ON THE RUN: the measured rule's link stands. A strip along the top line only (x 1 .. 5, 0.15 above
         // it): by face centres the cells 9..12 hold eight faces each, all as high, and the first is taken.
         Assert.Equal(9, Run(Strip(Enumerable.Range(0, 17).Select(i => (1f + .25f * i, 2.15f)).ToArray()), rectangle, 16, 16, 1, 0).template);
@@ -1489,11 +1496,11 @@ public class VehicleRigTreadTests
         Assert.Contains(s.Logs3, l => l.StartsWith("VEHICLE tread 'Belt' RIGID LINKS instanced: 4 link(s) x 1 cell(s), each a copy of link ", StringComparison.Ordinal));
         Assert.Equal(4, s.Armature.BoneNodes.Count(b => s.Names.BoneOfJoint[b].StartsWith("Track_00_R_L", StringComparison.Ordinal)));
         var job = Assert.Single(((BlenderVehicleRig.RigState)s.VehicleState).Tracks).Job;
-        Assert.InRange(job.Pace, 0.9 * 3 * (job.L / 4) / 4.0, 1.1 * 3 * (job.L / 4) / 4.0);   // the dial's 3 quarter links of a quarter loop
+        Assert.Equal(3 * (job.L / 4) / 4.0, job.Pace, 12);
         // and above the bone wall the link is the loop over the links the wall leaves
         var over = Stages(Tracked(), OneCell("treadmode=links", "treadlinks=500"), 3);
         var overJob = Assert.Single(((BlenderVehicleRig.RigState)over.VehicleState).Tracks).Job;
-        Assert.InRange(overJob.Pace, 0.9 * 3 * (overJob.L / 121) / 4.0, 1.1 * 3 * (overJob.L / 121) / 4.0);
+        Assert.Equal(3 * (overJob.L / 121) / 4.0, overJob.Pace, 12);
     }
 
     /// <summary>The hint names a setting only where setting it can work: with fewer than four bones a track to spare, a count would

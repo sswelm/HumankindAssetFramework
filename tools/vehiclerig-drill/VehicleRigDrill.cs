@@ -412,7 +412,7 @@ static class VehicleRigDrill
         ("the caterpillar dial not applied to a tread without a link pitch", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE CATERPILLAR '") && l.Contains("no measurable link pitch"))),
         ("links per track: a tread cut by a count over a measured link", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE tread '") && l.Contains("' RIGID LINKS count: ") && l.Contains("; the measured link is "))),
         ("links per track: a tread without a link pitch cut by a count", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE tread '") && l.Contains("' RIGID LINKS count: ") && l.EndsWith("; the measured link was not found"))),
-        ("links per track: the count above the bone wall, merged", d => d.AllLogs.Any(l => l.Contains("' RIGID LINKS count: ")) && d.AllLogs.Any(l => l.StartsWith("VEHICLE *** WARNING: tread '") && l.Contains(" links, the bone wall leaves "))),
+        ("links per track: the count above the bone wall, reduced", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE *** WARNING: tread '") && l.Contains("' RIGID LINKS count: the bone limit reduces "))),
         ("links per track: rigid links without a pitch or a count say what to set", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE tread '") && l.Contains("': no measurable link pitch, so Rigid links did not rebuild it"))),
         ("the idler", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE idler"))),
         ("the rotor hub", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE rotor hub:"))),

@@ -310,7 +310,7 @@ done
 for note in "rigid links cut by a link count, over a measured link" "rigid links cut by a link count on a band without a link pitch" "rigid links asked of a tread without a link pitch: the Links per track hint"; do
   grep -qE "^MODEL [0-9]+ $note" "$TMPD/s1.txt" || { echo "FAIL — vehicle_rig drill: the C# never took this branch on the fixtures: $note"; exit 1; }
 done
-for cover in "links per track: a tread cut by a count over a measured link" "links per track: a tread without a link pitch cut by a count" "links per track: the count above the bone wall, merged" "links per track: rigid links without a pitch or a count say what to set"; do
+for cover in "links per track: a tread cut by a count over a measured link" "links per track: a tread without a link pitch cut by a count" "links per track: the count above the bone wall, reduced" "links per track: rigid links without a pitch or a count say what to set"; do
   grep -F "$cover" "$TMPD/cs.txt" | grep -qE "^COVER[[:space:]]+[1-9]" || { echo "FAIL — vehicle_rig drill: no fixture's Blender run shows this line: $cover"; exit 1; }
 done
 # THE UNTICKED SAIL AND RUDDER BOXES ARE COMPARED, NOT LEFT (2026-12-18, saildouble=off / rudderdouble=off): the canvas left as

@@ -275,11 +275,11 @@ measured track uses the vertices' mean: on a band with few vertices the mean fol
 to hold. Its template link comes from the middle of the ground run: the ground run is the longest stretch of
 neighbouring links in the lowest tenth of the loop's height, read off the path alone, and the template is the link
 nearest its middle that the band covers along its whole length (so not a link beside a gap in the band). And the
-template is levelled by its own vertices. A measured track keeps the rules described above, so no model without a
-count changes. The bone wall still caps the count (above it the links are merged, with a warning), *Tread detail*
-still splits each link into cells, and the Caterpillar reduce dial still cuts the template link. The count is 4 to
-126; the log line `RIGID LINKS count:` says what was asked and what the band measures, and it is shown under the
-Generate button. A half-track whose two smooth bands per side were fused to one part in the Model Fuser runs on 49
+template is levelled by its own vertices. *Tread detail* splits each link into cells, and the Caterpillar reduce dial
+cuts the template link. If the template cannot supply geometry for every cell, Generate reports the error and
+suggests lowering *Tread detail*. The requested count is 4 to 126. Under the Generate button, `RIGID LINKS count:`
+reports the request and measured pitch, and shows any reduction required by the bone limit.
+A half-track whose two smooth bands per side were fused to one part in the Model Fuser runs on 49
 links per side at 119 bones, at its own scale of 138 units, its top and bottom runs straight.
 
 C# Generate supports both tread types. The status shows the backend and any fallback reason for the shapes listed

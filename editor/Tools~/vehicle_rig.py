@@ -3532,7 +3532,7 @@ for o in objs:
                 print("VEHICLE tread '%s' RIGID LINKS count: %d link(s) asked by 'Links per track'; the measured link %s"
                       % (o.name, tread_link_count, ("is %.3f" % _fund_p) if _fund_p > 0.03 else "was not found"))
                 # the link the count makes, on the belt round the wheels: a loop has at least 4 links and at most what the bone
-                # wall leaves (the window below and the speed dial's pace read this length)
+                # wall leaves (the smoothing window below reads this length)
                 _fund_p = _L / max(4, min(tread_link_count, _rigid_budget))
             # QUARTER-LINK cells: wraps around wheels render as polygons with one facet per cell — full-link
             # cells made the sprocket wrap read chunky, half-link was better, quarter-link (user request) makes
@@ -3668,9 +3668,15 @@ for o in objs:
                     raise RuntimeError(_error)
                 _nl = max(4, tread_link_count if _counted else int(round(_L / _fund_p)))
                 if _nl > _link_budget:
-                    print("VEHICLE *** WARNING: tread '%s' has %d links, the bone wall leaves %d per track - links are merged (%d bones), the molded pattern will not repeat exactly"
-                          % (o.name, _nl, _link_budget, _link_budget))
+                    if _counted:
+                        print("VEHICLE *** WARNING: tread '%s' RIGID LINKS count: the bone limit reduces %d requested links to %d per track."
+                              % (o.name, _nl, _link_budget))
+                    else:
+                        print("VEHICLE *** WARNING: tread '%s' has %d links, the bone wall leaves %d per track - links are merged (%d bones), the molded pattern will not repeat exactly"
+                              % (o.name, _nl, _link_budget, _link_budget))
                     _nl = _link_budget
+                if _counted:
+                    _fund_p = _L / _nl
                 _kph = max(1, min(int(round(_CPL)), _link_budget // _nl))
                 _NC = _nl * _kph
             if _NC > _link_budget:
@@ -3758,7 +3764,7 @@ for o in objs:
                     # not (second review: such a link was taken as template, a quarter of a link, where whole ones lay on
                     # the same run). The template is the whole link of the run nearest its middle (the low tenth takes in
                     # the first links of each wrap: the middle is the place furthest from both); when the run holds no
-                    # whole link, its nearest link that is covered at all.
+                    # whole link, its nearest link with some coverage in every cell.
                     _scell = [min(_NC - 1, int(((_S[_m] + _best_off) % _L) / _cellL)) for _m in range(_M)]
                     _cov = [False] * _M
                     _reach = {}
@@ -3782,7 +3788,7 @@ for o in objs:
                         if _cov[_m]:
                             _n_cov[_scell[_m]] += 1
                     _whole = [all(_n_in[_j * _kph + _q] > 0 and _n_cov[_j * _kph + _q] == _n_in[_j * _kph + _q] for _q in range(_kph)) for _j in range(_nl)]
-                    _covered = [any(_n_cov[_j * _kph + _q] > 0 for _q in range(_kph)) for _j in range(_nl)]
+                    _covered = [all(_n_cov[_j * _kph + _q] > 0 for _q in range(_kph)) for _j in range(_nl)]
                     _zs = [sum(_frame_of[_j * _kph + _q][1].z for _q in range(_kph)) for _j in range(_nl)]
                     _zlo, _zhi = min(_zs), max(_zs)
                     _low = [_zs[_j] <= _zlo + 0.1 * (_zhi - _zlo) for _j in range(_nl)]
@@ -3799,8 +3805,12 @@ for o in objs:
                     _zone = [_i for _i in range(_run_n) if _whole[(_run_0 + _i) % _nl]]
                     if not _zone:
                         _zone = [_i for _i in range(_run_n) if _covered[(_run_0 + _i) % _nl]]
-                    if _zone:   # else the band covers nothing of the ground run: the measured rule's link stands
+                    if _zone:
                         _tj = (_run_0 + min(_zone, key=lambda _i: (abs(_i - _im), _i))) % _nl
+                    elif not _covered[_tj]:
+                        # The measured fallback can also have an empty cell. Look for a usable link elsewhere on the loop.
+                        _tj = min((_j for _j in range(_nl) if _covered[_j]),
+                                  key=lambda _j: (not _whole[_j], _zs[_j], _j), default=-1)
                 _nf0, _nv0 = len(_bo.faces), len(_bo.verts)
                 _vcell = {}
                 # THE CATERPILLAR DIAL (2026-12-24): the template link is cut (_reduce_link) and its copies are gathered in a
@@ -3809,7 +3819,7 @@ for o in objs:
                 _bn = _bml.new() if _cat_on else None
                 _bn_cells = []
 
-                for _q in range(_kph):
+                for _q in range(_kph if _tj >= 0 else 0):
                     _tc = _tj * _kph + _q
                     # A CLEAN CELL (2026-12-06, the Mk I heavy tank: a flat band with painted plates came out as tiles with
                     # gaps between them, ragged ends and a 4-degree tilt). The faces whose CENTRE lies in the cell do not fill
@@ -3992,8 +4002,10 @@ for o in objs:
                             _new = _mid + _dc * _ds + _nc * _hv
                             _nv.co.x, _nv.co.z = _new.x, _new.z
                             _vcell[_nv] = _ci
-                if not (_bn_cells if _cat_on else _vcell):
-                    _error = "tread '%s' has an empty rigid-link template. Check the band geometry, lower Tread detail, or use Conveyor." % o.name
+                _instanced_cells = _bn_cells if _cat_on else _vcell.values()
+                if not _instanced_cells or (_counted and len(set(_instanced_cells)) != _NC):
+                    _problem = "an incomplete" if _counted else "an empty"
+                    _error = "tread '%s' has %s rigid-link template. Check the band geometry, lower Tread detail, or use Conveyor." % (o.name, _problem)
                     print("VEHICLE ERROR: " + _error)
                     raise RuntimeError(_error)
                 if _cat_on:
@@ -4066,7 +4078,9 @@ for o in objs:
             _wheel_pace = math.pi * _pace_d * (abs(degrees) / 360.0) if tread_follow_wheels else 0.0
             if _wheel_pace > 0.0:
                 _tread_pace = max(_wheel_pace, _fund_p / 4.0)
-            _circuit_cycles = _tread_circuit_cycles(_L, _tread_pace, _wheel_pace > 0.0)
+            # In dial mode a counted loop is exactly _nl links, so half-cycle rounding is independent of the model's units.
+            _circuit_cycles = (round(4.0 * _nl / tread_adv_cells) if _counted and _wheel_pace <= 0.0
+                               else _tread_circuit_cycles(_L, _tread_pace, _wheel_pace > 0.0))
             _link_jobs[_tn] = {
                 "prefix": _botb[:-3], "NC": _NC, "cellL": _cellL, "L": _L, "S": _S, "pts": _pts,
                 # ONLY cells that actually own vertices get bones (the side-skirt-hidden tread stretch has NO

@@ -228,7 +228,7 @@ public class VehicleRigArgsTests
         Assert.Contains("&& !treadPace && !treadLinks &&", window);
         // the two lines of a Generate that concern the count reach the status under the button, not only the Console
         Assert.Contains("l.Contains(\"RIGID LINKS count:\") || l.Contains(\"no measurable link pitch, so Rigid links did not rebuild it\")", window);
-        Assert.Contains("treadLinkCount, 0, 126));", window);
+        Assert.Contains("VehicleLabRules.TreadLinkCount(EditorGUILayout.DelayedIntField(new GUIContent(\"Links per track (0 = measured)\"", window);
     }
 
     [Theory]

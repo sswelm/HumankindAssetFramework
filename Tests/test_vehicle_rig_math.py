@@ -589,9 +589,9 @@ class TreadLinkCountGuard(unittest.TestCase):
         self.assertIn("_m1 = _bs.bisect_right(_S, max(_sv for _sv in _ss if _sv <= 0.5 * _L))", block)
         self.assertIn("_span = list(range(_m0, _M)) + list(range(0, min(_m1, _M)))", block)
         self.assertIn("_span = range(_bs.bisect_left(_S, _ss[0]), min(_bs.bisect_right(_S, _ss[-1]), _M))", block)
-        # whole: every sample of every cell of the link; covered: any
+        # Whole: every sample of every cell. Covered: at least one sample in every cell.
         self.assertIn("_whole = [all(_n_in[_j * _kph + _q] > 0 and _n_cov[_j * _kph + _q] == _n_in[_j * _kph + _q] for _q in range(_kph)) for _j in range(_nl)]", block)
-        self.assertIn("_covered = [any(_n_cov[_j * _kph + _q] > 0 for _q in range(_kph)) for _j in range(_nl)]", block)
+        self.assertIn("_covered = [all(_n_cov[_j * _kph + _q] > 0 for _q in range(_kph)) for _j in range(_nl)]", block)
         # the run's whole link, else its covered link - nearest the middle, the earlier at the same distance
         run = block.index("_zone = [_i for _i in range(_run_n) if _whole[(_run_0 + _i) % _nl]]")
         any_ = block.index("_zone = [_i for _i in range(_run_n) if _covered[(_run_0 + _i) % _nl]]")
@@ -599,7 +599,9 @@ class TreadLinkCountGuard(unittest.TestCase):
         self.assertLess(run, any_); self.assertLess(any_, take)
         self.assertIn("if not _zone:", block[run:any_])
         self.assertIn("_im = (_run_n - 1) // 2\r\n" if "\r\n" in SOURCE else "_im = (_run_n - 1) // 2\n", block)
-        self.assertIn("if _zone:   # else the band covers nothing of the ground run: the measured rule's link stands", block[any_:take])
+        self.assertIn("if _zone:", block[any_:take])
+        self.assertIn("elif not _covered[_tj]:", block[take:])
+        self.assertIn("_counted and len(set(_instanced_cells)) != _NC", block)
         # the template's source faces are the ones that reach its cell
         src = block.index("_src = [_f for _cq in ((_tc - 1) % _NC, _tc, (_tc + 1) % _NC) for _f in _faces_of.get(_cq, [])]")
         self.assertIn("_src = list(_reach.get(_tc, []))", block[src:src + 600])
