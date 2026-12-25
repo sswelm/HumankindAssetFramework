@@ -7541,6 +7541,12 @@ and two that were caught only by accident (where the centre line lies, as oppose
 the fallbacks). Each has a case now, on a path and a band of its own. Three expected values of mine were wrong before
 they ran and were re-derived from the rule.
 
+**The parity run** (`tools/blender_parity.sh`, Blender 5.1 live, on 96b86565, the third commit): PASS, all drills. The
+vehicle rig drill ran 54 of 68 saved recipes and 279 fixture jobs through `vehicle_rig.py` and the C# port: 271 of 271
+exports byte-identical, 272 jobs through all five stages. The seven fixtures above are among them; the saved recipes
+carry no count, so they hold that a tread without one is unchanged. The second commit had passed the same run with
+the same numbers.
+
 **Not seen, not covered.** The field in the Lab's window (the editor compiles headlessly; the window was not opened),
 and the half-track's own file with a count in Unity, in the Lab's preview or in the game: what ran in the Lab is the
 prepared copy, on the measured rules. The measured tread still assumes metres: without a count, a molded track in
