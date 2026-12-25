@@ -800,7 +800,8 @@ The window and the game read, limit and write the file with the same source code
   memory bandwidth — lower it when the editor must stay responsive during a fuse or memory is short; the output never
   depends on it),
   press **Fuse … into one shell each**: every group becomes ONE mesh in the output GLB, their seam vertices
-  welded (a UV seam or a hard edge keeps its own vertex; connectivity is by position regardless), the winding
+  welded (a UV seam or a hard edge keeps its own vertex, and so does a corner whose normal had to be turned over;
+  connectivity is by position regardless), the winding
   made **consistent by majority**
   (and a LEVEL sheet above the hull's floor — a deck — is taken to face up rather than judged against the hull's
   belly line, which a sailing rig pushes above the decks; 0.5.7)
@@ -843,7 +844,10 @@ The window and the game read, limit and write the file with the same source code
   a lateen sail, a bright triangle at each end of the foot on the shadow side. A corner whose vertex normal points
   more than 120 degrees away from its own face now carries that normal turned over, on an output vertex of its own
   (or on a vertex already written in that place with that normal and the same texture coordinates). No winding
-  changes and no face moves. Short of 120 degrees the corner is left alone: that is a smooth normal on a sharp crease.
+  changes and no face moves; the corner no longer shares its vertex with its neighbours, so a tool that splits a
+  mesh by shared vertices sees a few more loose faces. Short of 120 degrees the corner is left alone: that is a
+  smooth normal on a sharp crease. A needle - a face a million times longer than it is high - has no side and is
+  not asked.
   The report's `normals:` line counts the corners and says how many stand at a vertex the winding passes turned some
   faces of and not others, and how many were wound that way in the source. **Hidden twins are left out** (0.5.7, at weld 0 only; with a non-zero weld the report says the pass was not run): where a face lies
   exactly on a face wound the other way — a ceiling under the deck laid on it, the inner copy of a doubled mast — and no

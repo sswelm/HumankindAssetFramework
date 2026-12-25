@@ -4362,33 +4362,53 @@ public static partial class GlbDisconnectedParts
         // on a sharp crease looks like from both of its faces, and turning one side over would cut the crease in two
         // (of the corners with a normal behind their face in those 25 models, 40,836 are beyond 120 degrees - 29,159
         // of them within 26 degrees of dead opposite - and 25,568 short of it). Over the 56 models every face stays
-        // where it was, wound as it was; 48 change, by 50,501 corners in all, and the corners of faces with any area
+        // where it was, wound as it was; 48 change, by 45,456 corners in all, and the corners of faces with any area
         // to speak of that stand beyond 120 degrees go from 30,997 to 2, both within rounding of the line.
         // Not only where the passes turned part of a vertex's faces: the rule above already reads the final winding and
         // nothing else (a mirrored instance ships normals against its winding), and a face drawn with a normal that
         // looks behind it is lit from behind whoever wound it. The report says how many corners are of which kind.
+        // A NEEDLE HAS NO SIDE (review of the first cut, before its push). Three vertices in a line under a node that
+        // scales come through the matrix a rounding apart, and the cross product of the two edges is then some 1e-20
+        // long and looks anywhere: too short to sign its vertex above, long enough to stand "more than 120 degrees"
+        // from it. On one model 32 corners of 11 such faces were turned over and 17 vertices were left in the file that
+        // no face named. Two tests, each with its own reason. A face too small to sign its vertex above (the same
+        // 1e-18) does not overrule it: with that, a vertex whose every corner is turned over cannot exist - the faces
+        // that would do it are the faces whose sum gave the vertex its sign - and no vertex is written unnamed. And a
+        // face a million times longer than it is high has no side: its normal is the rounding of its vertices, in
+        // doubles here and more so in the floats that are written. (Tried first, on the reviewer's word and mine: the
+        // height against the fuse's own rounding, a millionth of the GROUP. On a finely modelled ship of 527,704
+        // faces in groups 2 to 16 long that put well-shaped faces under the line, and 2,470 corners of real faces
+        // stayed lit from behind where the unguarded rule had left none. A needle is a shape, not a size.)
         bool[] otherSide = null;   // per face corner: the corner carries its vertex's normal turned over
+        byte[] turnedInPart = null;   // per vertex, once: 1 = the passes turned some of its written faces and not others, 2 = all or none
         int cornersOtherSide = 0, facesOtherSide = 0, cornersOfPartTurned = 0;
         for (int f = 0; f < faceCount; f++)
         {
             if (drop[f]) continue;
-            Vec3 faceNormal = FaceNormal(f); double faceLength = FLen(faceNormal);   // a face without area has no side: nothing is below zero times nothing
+            Vec3 faceNormal = FaceNormal(f); double faceLength = FLen(faceNormal);
+            double longestEdge = Math.Max(FLen(FSub(P(f, 1), P(f, 0))), Math.Max(FLen(FSub(P(f, 2), P(f, 1))), FLen(FSub(P(f, 0), P(f, 2)))));
+            if (!(faceLength > 1e-18) || !(faceLength > 1e-6 * longestEdge * longestEdge)) continue;
             bool any = false;
             for (int c = 0; c < 3; c++)
             {
-                Vec3 n = finalNormal[tris[f * 3 + c]]; double length = FLen(n);
+                int v = tris[f * 3 + c]; Vec3 n = finalNormal[v]; double length = FLen(n);
                 if (!(length > 1e-18) || !(FDot(n, faceNormal) < -0.5 * length * faceLength)) continue;
-                if (otherSide == null) otherSide = new bool[3 * faceCount];
+                if (otherSide == null) { otherSide = new bool[3 * faceCount]; turnedInPart = new byte[pos.Count]; }
                 otherSide[f * 3 + c] = true; cornersOtherSide++; any = true;
-                // did the passes turn some of this vertex's written faces and not others?
-                bool turned = false, kept = false;
-                foreach (int g in incident[tris[f * 3 + c]]) { if (flip[g]) turned = true; else kept = true; }
-                if (turned && kept) cornersOfPartTurned++;
+                // did the passes turn some of this vertex's written faces and not others? Asked once per vertex: at the
+                // hub of a fan every corner would walk every face again (120,000 faces: 23 s where master took 18 ms)
+                if (turnedInPart[v] == 0)
+                {
+                    bool turned = false, kept = false;
+                    foreach (int g in incident[v]) { if (flip[g]) turned = true; else kept = true; }
+                    turnedInPart[v] = (byte)(turned && kept ? 1 : 2);
+                }
+                if (turnedInPart[v] == 1) cornersOfPartTurned++;
             }
             if (any) facesOtherSide++;
         }
         if (cornersOtherSide > 0) plan.CornerNormalsLine = string.Format(System.Globalization.CultureInfo.InvariantCulture,
-            "normals: {0} corner(s) of {1} face(s) carry their vertex's normal turned over - the vertex is shared with faces wound the other way, and one normal would light these from behind ({2} at a vertex the winding passes turned some faces of and not others, {3} wound that way in the source)",
+            "normals: {0} corner(s) of {1} face(s) carry their vertex's normal turned over - it stood more than 120 degrees from the face, which would be lit from behind ({2} at a vertex the winding passes turned some faces of and not others, {3} that stood so in the source)",
             cornersOtherSide, facesOtherSide, cornersOfPartTurned, cornersOtherSide - cornersOfPartTurned);
 
         Mark("normals");

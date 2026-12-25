@@ -7569,15 +7569,15 @@ whose sails showed a bright triangle at each end of the foot after fusing: "afte
 get reverse lighting on the sail").
 
 **What was wrong, found on the model.** Each sail is one 428-face island: two skins a hair apart (0.19 units at the
-middle of a sail 200 tall), joined round the rim, authored facing each other, under a material flagged double-sided.
-At the tack and the clew the two skins' last triangles lie in one place, wound opposite ways. The fuse turned the 428
-faces outward (`reversed whole`, by the twin evidence: 426 twins in front, 2 behind) and the two tip triangles of each
-corner kept their authored winding, as a pair wound both ways does. Each tip shares two of its three vertices with the
-next face of its own skin, and a vertex has one normal, signed by the sum of its faces: the tip, the larger of the two,
-won, and the face beside it was written with the far side's normal at two corners of three. Before the fuse no face of
-the three sails had a normal against its winding; after it 12 had (15 in the group). Drawn with back faces culled, as
-the editor's previews draw (Unity's Standard shader), 1,293 of one sail's 179,634 pixels were lit from the wrong side,
-from either side, in a triangle at each end of the foot - the picture the user sent.
+middle of a sail some 200 tall), joined round the rim, authored facing each other, under a material flagged
+double-sided. At the tack and the clew the two skins' last triangles lie in one place, wound opposite ways. The fuse
+turned the 428 faces outward (`reversed whole`, by the twin evidence: 426 twins in front, 2 behind) and the two tip
+triangles of each corner kept their authored winding, as a pair wound both ways does. Each tip shares two of its three
+vertices with the next face of its own skin, and a vertex has one normal, signed by the sum of its faces: the tip, the
+larger of the two, won, and the face beside it was written with the far side's normal at two corners of three. Before
+the fuse no face of the three sails had a normal against its winding; after it 12 had (15 in the group). Drawn with
+back faces culled, as the editor's previews draw (Unity's Standard shader), 1,293 of one sail's 179,634 pixels were lit
+from the wrong side, from either side, in a triangle at each end of the foot - the picture the user sent.
 
 **The first cut, withdrawn.** Turning the doubled pair together with its skins (both copies, so the pair stays wound
 both ways) cleared the sail. Fused over every fused model on the same disk (56 files with a `.glb.fuse.txt`), it
@@ -7585,57 +7585,114 @@ turned doubled faces on 25 of them, 9,229 on one, changed what the hidden-twin p
 moved by -127 to +10) and raised the count of wrong normals on 2. An independent review with fixtures showed why that
 matters: on a house stored inside out with a deck of another material laid on its top, the fuse then left the DECK
 out and showed the house's own top - the same number of faces, the other material. A doubled region is not the
-plain faces' to turn. The rule and its nine tests were removed before any push.
+plain faces' to turn. The rule and its nine tests were removed before any push; neither they nor the review's
+fixtures for them are in the repository, and these figures are that evening's runs.
 
 **The rule.** After the per-vertex sign, a corner whose vertex normal points more than 120 degrees away from its own
 face's final winding carries the normal turned over. The vertex written for it is a new one, or one already written
-in that place with that normal, the same texture coordinates and the same extra attributes (the emission's ordinary
-test; on the xebec's sails 29 corners needed 2 new vertices, the other skin's vertices served the rest). Turned-over
-vertices are written after all others, so a part with none is the file it was, byte for byte. The 120 degrees are a
-line between two populations, measured on master's fuse of the 25 models above: of the corners with a normal behind
-their face, 29,159 stand within 26 degrees of dead opposite and 11,677 more beyond 120, against 25,568 short of it,
-which is where a smooth normal on a sharp crease lies. The rule does not ask whether the fuse caused the corner: the
-per-vertex sign never did, and the `normals:` line reports both kinds.
+in that place with that normal, the same texture coordinates, the same extra attributes and the same layer lift (the
+emission's ordinary test; on the xebec's sails 29 corners needed 2 new vertices, the other skin's vertices served the
+rest). Turned-over vertices are written after all others, so a part with none is the file it was, byte for byte. Two
+kinds of face ask for nothing: one a million times longer than it is high (a needle has no side: its normal is the
+rounding of its vertices), and one too small to sign its vertex in the step before (an area vector under 1e-18, the
+same number). The rule does not ask whether the fuse caused the corner: the per-vertex sign never did, and the
+`normals:` line reports both kinds.
 
-**Unit tests.** `Tests/GlbFuseTests.CornerNormals.cs`, 15 cases; the fuse classes run 359 where they ran 344. The
+**Why 120 degrees.** It is a choice, not a gap in the data. On master's fuse of the 25 models above, the corners with a
+normal behind their face are a crowd near dead opposite (29,159 within 26 degrees of it) and a thinner spread all the
+way down to a right angle (11,677 more beyond 120 degrees, 25,568 short of it); a second count, on real faces of seven
+models, found 552 corners between 110 and 120 degrees and 984 between 120 and 130. The line cuts through that spread.
+Beyond it the normal is nearer the face's back than its side, and turning it over brings it within 60 degrees of the
+face; short of it lies what a smooth normal on a sharp crease looks like from one of its two faces, and those are left
+as they were: after the change the xebec still has 470 corners between 90 and 120 degrees behind their
+face.
+
+**Review before the push.** A second independent review (58 fixtures of its own, the corpus fused again, plants)
+confirmed the measurements below and found four things, all taken in:
+
+- *A needle was given a side.* Three vertices in a line under a node that scales come through the matrix a rounding
+  apart; the cross product of the two edges is then some 1e-20 long and looks anywhere - too short to sign its vertex,
+  long enough to stand "more than 120 degrees" from it. On one model 32 corners of 11 such faces were turned over and
+  17 vertices were left in the file that no face named. The first cut had no guard on the face's size: a guard on its
+  area alone had been removed as doing nothing, tested with a needle whose area is exactly zero. The review proposed
+  the face's height against the fuse's rounding, a millionth of the group's length, and that went in first. The run
+  over the 56 models refused it: on a finely modelled ship (527,704 faces in groups 2 to 16 long) it put well-shaped
+  small faces under the line, and 2,470 corners of real faces stayed lit from behind where the unguarded rule had left
+  none; over all 56, 2,506 against 2. A needle is a shape, not a size. The guard is now the two tests above: with the
+  1e-18, a vertex whose every corner is turned over cannot exist (the faces that would do it are the faces whose sum
+  signed the vertex), so no vertex is written unnamed; the shape test keeps the rounding's normals out. Fixtures: the
+  review's line of three under three small scales, the same line made large, a speck 1e-10 long with normals behind
+  it, and a triangle 100 long that is a needle at a height of 0.00002 and a face at 0.01 in a group 50,000 long.
+- *The count of corners "turned in part" walked a vertex's faces once per corner*: at the hub of a fan of 120,000
+  faces 23 seconds where master's whole normal step took 18 ms. It is now asked once per vertex.
+- *The report line said the vertex "is shared with faces wound the other way"*, which is false on a fold whose faces
+  are wound alike. It now says what was measured: the normal stood more than 120 degrees from the face.
+- *Three planted defects passed the first tests*: a turned-over vertex shared across a layer lift, shared whatever
+  its extra attributes, and written without them. The review's fixtures for them are kept (below).
+
+Two findings stand as limits. *Only what is drawn stays the same*: every face keeps its place and its winding, but a
+corner on a vertex of its own no longer shares that index with its neighbours, so faces that share no index edge with
+any other rise from 189,280 to 195,488 over the 56 models. A split by index (the Lab's loose split of a model that
+is one mesh object, the game's quad pairing) sees those faces alone; no model on that disk is one mesh object after
+the fuse, and the pairing was not measured through a bake. *A turned-over corner can meet the other copy's vertex*:
+two copies of a triangle wound opposite ways, on vertices of their own, with normals 119 and 121 degrees from their
+faces, end on one index triple where master kept them apart (the review's fixture; over the 56 models pairs of
+opposite faces on one triple fell from 1,228 to 1,076 and rose on none, counted by the review before the needle
+guards).
+
+**Unit tests.** `Tests/GlbFuseTests.CornerNormals.cs`, 30 cases; the fuse classes run 374 where they ran 344. The
 pinched sail with a tip smaller than the skin's faces (the tip's corners are turned over: 4 corners of 2 faces) and
 larger (the skin's: 6 of 4, the xebec's case), both with the windings asserted unchanged and ten vertices in, ten out;
 the same sail with the two skins on different texture coordinates (14 vertices, each tip on its own skin's
 coordinates); the sail authored the right way round (no line, nothing added); a fold of two faces at 100, 119, 121 and
-170 degrees, the last three wound both ways (turned over only past 120, and counted as the source's when the passes turn the sheet
-whole); an upright plate doubled on one set of vertices (6 corners of 2 faces, 8 vertices, no two faces on one index
-triple); the same twice in one place (the second set shares the first's turned-over vertices); a level one, whose
-underside the hidden-twin pass leaves out (a face left out asks for nothing); and one with a needle face.
+170 degrees, the last three wound both ways (turned over only past 120, and counted as the source's when the passes
+turn the sheet whole); an upright plate doubled on one set of vertices (6 corners of 2 faces, 8 vertices, no two faces
+on one index triple); the same twice in one place (the second set shares the first's turned-over vertices); a level
+one, whose underside the hidden-twin pass leaves out (a face left out asks for nothing); one with a needle face of no
+area; the line of three under a scaling node, small and large; the speck; the needle told by its shape; the sail as
+two parts with one material, with colours on one part only
+and with two materials (a corner keeps its own part's colour, coordinates and primitive); the plate on a strip with
+the Z-fighting box off and on (a turned-over corner does not follow a lifted vertex); and the plate and the sail in
+one group (six corners the source's, four the passes').
 `The_gather_writes_the_file_that_the_gather_of_whole_accessors_wrote` still holds over its 600 files; its count of
 files that end with fewer vertices than they named moved from 321 to 300.
 
-**Plants.** 17 defects planted one at a time in a copy of the source, the suite green without them: the rule off, the
+**Plants.** 25 defects planted one at a time in a copy of the source, the suite green without them: the rule off, the
 line at 0 and at 162 degrees, a face left out still asking, the corner marked and the old vertex written, the new
 vertex with the old normal, three ways of mistaking a turned-over vertex for a plain one, never sharing and always
 sharing a vertex, the two counts of the line swapped, a vertex turned whole counted as turned in part, faces counted
-per corner, the line not made, the line not carried into the report, only the first vertex served. 17 caught. One
-was missed on the first run (a vertex all of whose faces were turned, counted as turned in part) and the fold wound
-the other way was added for it. A guard against faces without area was found to do nothing (nothing is below zero
-times nothing) and removed; the needle fixture stays.
+per corner, the line not made, the line not carried into the report, only the first vertex served, the shape test
+off, the 1e-18 off, the needle told by the group's size, a slim face taken for a needle, sharing across a layer lift,
+sharing whatever the extras, the extras not written, one vertex's answer serving all. 25 caught on the final source -
+four of them only after a fixture was added for them (the fold wound the other way; the plate and the sail in one
+group; the needle by its shape, twice).
 
 **On the user's models.** Each of the 56 fused with master's build and with the change, from a snapshot of the inputs,
-and compared face by face (one-off scripts, not in the repository): every face in the same place, in the same order,
-with the same winding on all 56, texture coordinates within the emission's 1e-4; every changed corner normal is the
-old one turned over (within the emission's 0.999, taken twice where both the old and the new corner share a
-vertex: four corners on one ship stand 3.8 degrees off). 8 models are byte-identical, 48 change: 50,501 corners turned
-over, 29,598 at a vertex the winding passes turned some faces of and not others, 20,903 wound that way in the
-source. Corners more than 120 degrees behind their face, on faces that are no needles (height at least a hundredth
-of the longest edge): 30,997 before, 2 after - one at 120.00 degrees, one on a face 0.0001 long. Vertices over the 48:
-16,681,428 to 16,710,374. On the xebec:
-111 corners, 59 new vertices on 158,651, the sail group 15 faces with a wrong normal to none, and 0 wrong pixels in
-the culled drawing from both sides.
+and compared face by face (one-off scripts, not in the repository; the second review repeated it with its own): every
+face in the same place, in the same order, with the same winding on all 56, texture coordinates within the emission's
+1e-4; every changed corner normal is the old one turned over (within the emission's 0.999, taken twice where both the
+old and the new corner share a vertex: at most 3.8 degrees off); no vertex is written that no face names (0 before, 0 after).
+8 models are byte-identical, 48 change: 45,456 corners turned over, 29,585 at a vertex the winding
+passes turned some faces of and not others, 15,871 that stood so in the source. Corners more than 120 degrees behind
+their face, on faces that are no needles (height at least a hundredth of the longest edge): 30,997 before, 2 - one at 120.00 degrees, one on a face 0.0001 long -
+after. Vertices over those 48: 16,681,428 to 16,706,402. On the xebec: 111 corners, 59 new vertices on
+158,651, the sail group 15 faces with a wrong normal to none, and 0 wrong pixels in the culled drawing from both sides.
+
+**The Workshop goldens move.** A golden of the Bake Tests' Workshop row records the fused vertex count
+(`FUSE ... verts=<named>-><written>`). `tools/workshop_golden_drill.sh --gate` over the 65 recipe sources: with
+master's editor 61 equal their golden and 4 have none; with the change 9 equal theirs and 52 differ, each
+in that one number and nothing else, by 1 to 3,459 vertices more. A golden is blessed by the Unity row only,
+so those 52 are captured again there.
 
 **What this does not show.** The game and the editor's own preview were not looked at: the pixel counts are a
-software drawing of the written file. Needle faces are counted apart because their normal in the written floats is
-rounding (4,203 corners of needles read as beyond 120 degrees after the change; on one ship all 905 such corners were
-looked at: each on a face whose height is under a hundredth of its longest edge). A vertex without an authored normal whose faces cancel still gets the placeholder (0, 1, 0)
-and is not helped. The layer lift (the Z-fighting box) with a turned-over corner has no fixture. The xebec's sails
-have a third spot each where the two skins pass through each other (two faces a side, 0.003 apart): it is in the
-download, no normal is wrong there, and a renderer that draws both sides shows it. The lighter rectangle in the
-middle of the sail in the user's third picture is not explained by any of this: no face, normal or texture of the
-fused file accounts for it.
+software drawing of the written file. No Vehicle Lab Generate and no bake was run on a fused output of the change; in
+particular a pair doubled on one set of vertices now leaves the fuse on two, and whether the Lab's import then keeps
+both faces was not run (the Vehicle Lab guide's table of sail back sides describes the case as it was). Needle faces
+are counted apart because their normal in the written floats is rounding (8,760 corners of needles read as
+beyond 120 degrees after the change). A vertex without an authored normal whose faces cancel gets the placeholder
+(0, 1, 0): its faces are helped only where that happens to stand more than 120 degrees from them. The corpus ran at
+weld 0 with *Check mirrored parts* on and the Z-fighting box off; a weld, a mirrored node and the box have fixtures
+only (the review's, of which the box's is kept). The xebec's sails have a third spot each where the two skins pass
+through each other (two faces a side, 0.003 apart): it is in the download, no normal is wrong there, and a renderer
+that draws both sides shows it. The lighter rectangle in the middle of the sail in the user's third picture is not
+explained by any of this: no face, normal or texture of the fused file accounts for it.

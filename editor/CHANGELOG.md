@@ -16,12 +16,14 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   faces, whether the fuse's own turning caused it or the download came that way (a plate doubled on one set of
   vertices), and leaves a smooth normal on a sharp crease alone. The fuse report has a new `normals:` line with the
   count. Measured on the 56 fused models of one disk, each fused before and after: every face in the same place with
-  the same winding and texture coordinates on all 56; 48 models change, 50,501 corners in all (29,598 at a vertex the
-  fuse had turned part of, 20,903 as downloaded), and the corners of real faces more than 120 degrees behind their
-  face go from 30,997 to 2; the vertex count rises by 0.17 % (16,681,428 to 16,710,374 over those 48). Fuse
+  the same winding and texture coordinates on all 56; 48 models change, 45,456 corners in all (29,585 at a vertex the
+  fuse had turned part of, 15,871 as downloaded), and the corners of real faces more than 120 degrees behind their
+  face go from 30,997 to 2; the vertex count rises by 0.15 % (16,681,428 to 16,706,402 over those 48), and no vertex
+  is left that no face uses. A face a million times longer than it is high is not asked: it has no side. Fuse
   again to get it; a Vehicle Lab model made from the old fused file keeps the old normals until it is generated
-  again. The Bake Tests' Workshop goldens record the fused vertex count, so the rows of the models that change need
-  re-blessing once. Not seen in the game.
+  again. A corner on a vertex of its own no longer shares it with its neighbours: faces stay where they are, but a
+  split of the mesh by shared vertices sees a few more loose ones. The Bake Tests' Workshop goldens record the fused
+  vertex count, so the rows of the models that change need re-blessing once. Not seen in the game.
 - **Vehicle Lab: Links per track** (2026-12-25, a half-track whose tracks are smooth bands with the links only painted
   on: "I want them to move correctly ... like the other tracked units"). A new field in *Spin — wheels & tracks*,
   under *Tread type*: **Links per track (0 = measured)**, for Rigid links. At 0 nothing changes: the track is cut by

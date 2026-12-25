@@ -25,11 +25,16 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   house's top, the face count unchanged. The fix that went in leaves every winding alone: a corner whose vertex
   normal points more than 120 degrees away from its own face carries the normal turned over, on a vertex of its own
   or one already written there with that normal. Over the 56 models every face is where it was, wound as it was; 48
-  change, by 50,501 corners (29,598 at a vertex the fuse had turned part of, 20,903 wound that way in the download),
+  change, by 45,456 corners (29,585 at a vertex the fuse had turned part of, 15,871 that stood so in the download),
   and the corners of real faces beyond 120 degrees go from 30,997 to 2. Short of 120 degrees a corner is left alone,
-  a smooth normal on a sharp crease being the same picture. `Tests/GlbFuseTests.CornerNormals.cs`, 15 cases, 17 plants
-  caught. The lesson is in the order of the work: the first rule was written from one ship and tested on fixtures
-  made for it, and it took the run over every other ship to show what else it reached. Not seen in the game, and one
+  a smooth normal on a sharp crease being the same picture. A second review, before the push, found that the rule
+  gave a side to faces that have none - three vertices in a line come through a scaling node a rounding apart - and
+  left 17 vertices on one model that no face named; the guard it proposed (the face's height against the fuse's
+  rounding) was then refused by the same 56 models, where it left 2,470 corners of small, well-shaped faces lit from
+  behind on one finely modelled ship. A needle is now told by its shape. `Tests/GlbFuseTests.CornerNormals.cs`, 30
+  cases, 25 plants caught. The lesson is in the order of the work, twice: the first rule was written from one ship
+  and tested on fixtures made for it, and it took the run over every other ship to show what else it reached; and the
+  reviewer's guard was right on the two ships it was tried on. Not seen in the game, and one
   thing in the third picture is still unexplained: a lighter rectangle in the middle of the sail that no face, normal
   or texture of the fused file accounts for. Details: [Testing](docs/Testing.md), *A corner's normal follows its own
   face*.
