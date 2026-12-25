@@ -282,9 +282,14 @@ grep -F "every wheel part its own wheel (wheelgroup=part)" "$TMPD/cs.txt" | grep
 # and a belt without a link pitch (the carrier fallback) say the dial is not applied. Each must come out equal through the export; the C# must have taken each branch itself (its MODEL
 # note) and Blender's side must have printed the script's line (its COVER row). Equal LOG rows already mean the C# printed that
 # line as Blender did.
-for key in fx_links_cat fx_links_cat_seams fx_links_cat_textured fx_links_cat_cells fx_links_cat_flat fx_links_cat_ribbon fx_r_tracks_hybrid_cat fx_links_cat_nopitch fx_c_caterpillar_static; do
+for key in fx_links_cat fx_links_cat_seams fx_links_cat_textured fx_links_cat_cells fx_links_cat_flat fx_links_cat_ribbon fx_r_tracks_hybrid_cat fx_links_cat_nopitch fx_c_caterpillar_static fx_c_caterpillar_artifact; do
   grep -qE "^EXPORT $key: equal - .* byte-identical GLB" "$TMPD/s1.txt" || { grep -E "^(FAIL|STAGE[0-9]) $key" "$TMPD/s1.txt" | head -3 | cut -c1-300; echo "FAIL — vehicle_rig drill: the caterpillar dial fixture $key is not equal to Blender through the export"; exit 1; }
 done
+awk -F '\t' '
+  $1 == "JOB" { selected = ($2 == "fx_c_caterpillar_artifact") }
+  selected && $1 == "LOG" && $2 == 2 && $3 ~ /^VEHICLE CATERPILLAR .Icosphere.Marked.: [0-9]+ -> [0-9]+ verts/ { reduced = 1 }
+  END { if (!reduced) exit 1 }
+' "$TMPD/dump_all.txt" || { echo "FAIL — vehicle_rig drill: the marked static Caterpillar never reached the reduction tier"; exit 1; }
 grep -qE "^STAGE1 EXIT:1:fx_x_caterpillarreduce: equal" "$TMPD/s1.txt" || { grep -E "fx_x_caterpillarreduce" "$TMPD/s1.txt" | head -3 | cut -c1-300; echo "FAIL — vehicle_rig drill: the malformed caterpillarreduce tag (fx_x_caterpillarreduce) is not held as the script's exit"; exit 1; }
 for note in "the caterpillar dial: a rigid link's template link reduced" "the caterpillar dial not applied to a conveyor tread" "the caterpillar dial not applied to a tread without a link pitch" "the CATERPILLAR tier"; do
   grep -qE "^MODEL [0-9]+ $note" "$TMPD/s1.txt" || { echo "FAIL — vehicle_rig drill: the C# never took this branch on the fixtures: $note"; exit 1; }

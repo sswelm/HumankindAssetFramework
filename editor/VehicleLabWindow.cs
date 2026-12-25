@@ -283,7 +283,7 @@ public class VehicleLabWindow : EditorWindow
     [SerializeField] int treadMode = 1;         // 0 = hybrid conveyor (the tread since 2026-07), 1 = rigid links (instanced, full circuit - 2026-11-10). A NEW model starts on rigid links since 2026-12-08 (user: the conveyor "was always a compromise ... up close you would notice the jerking"); a recipe without the key is the conveyor it was made with
     // Counts from the last successful Generate with these source files and rig inputs.
     [SerializeField] string treadMeasureKey = "", treadMeasureAt = "";
-    [SerializeField] int treadMeasureCount;
+    [SerializeField] int treadMeasureCount, treadMeasureRigidCount;
     [SerializeField] long treadMeasureIn, treadMeasureOut;
     static readonly string[] TreadModeNames = { "Conveyor (cells + shuttles, short loop)", "Rigid links (instanced, full circuit)" };
     [SerializeField] bool treadFollowWheels = false;  // rigid links: the belt at the drive wheel's rim speed (2026-12-07). On for a new model (NewModel, and OnEnable on a window that holds nothing); a rigid-links recipe saved before it loads as off (its dial's pace). The initializer is OFF because a window that was open across the update has no stored value for a new field and would take the initializer: a loaded Jagdpanzer would have shown the box ticked (review, 2026-12-08)
@@ -468,8 +468,9 @@ public class VehicleLabWindow : EditorWindow
     bool TreadsStatic => tracksStatic || !spinEnabled;
     bool CaterpillarDialApplies => !FastPath && (TreadsStatic || treadMode == 1);
     // as the argument line sends it (one decimal) and both backends read it: 0.54 is sent as 0.5 and cuts nothing
-    bool CaterpillarDialActive => VehicleLabRules.ReduceDialActive(true, caterpillarReducePct);
-    float CaterpillarTierPct => !FastPath && TreadsStatic ? caterpillarReducePct : 0f;
+    float CaterpillarPct => VehicleLabRules.CaterpillarReducePercent(caterpillarReducePct);
+    bool CaterpillarDialActive => VehicleLabRules.ReduceDialActive(true, CaterpillarPct);
+    float CaterpillarTierPct => !FastPath && TreadsStatic ? CaterpillarPct : 0f;
     /// <summary>Explain when the project's Blender script predates a requested geometry option.</summary>
     string GenerateScriptRefusal(IEnumerable<Part> src, bool hasTwoSidedUnmarked, VehicleRigArgs rigArgs)
     {
@@ -1503,7 +1504,7 @@ public class VehicleLabWindow : EditorWindow
                             "which would undo the dial. Pick Rigid links (Tread type) or Static tracks.\n\n" +
                             "Tracks are often the densest part of a tank: the Generate log prints each link's real before/after, and " +
                             "Verify counts the whole tread after a Generate. This dial only reduces: left of 0 it stays at 0. 0 = untouched."),
-                            Mathf.Max(0f, caterpillarReducePct), ReduceDialMin, 95f));
+                            CaterpillarPct, ReduceDialMin, 95f));
                         NoTwoSidedBox(false, "Caterpillar has no 2-sided box: the tread rig rebuilds the track and skins it link by link, and a 2-sided part ships as a mesh of its own. See-through tracks: the Double-sided switch above.");
                     }
                     using (new EditorGUILayout.HorizontalScope())
@@ -2643,10 +2644,20 @@ public class VehicleLabWindow : EditorWindow
                             treadUnknown = true;
                             line += " — Generate with the current settings to measure the tread step.";
                         }
-                        // the Caterpillar dial on a moving tread: inside the tread step on rigid links (the count above has it), not applied on the conveyor
                         if (CaterpillarDialActive)
-                            line += treadMode == 1 ? $" Caterpillar reduce {caterpillarReducePct:0}% cuts the template link inside that step."
-                                                   : $" Caterpillar reduce {caterpillarReducePct:0}% is NOT applied: the conveyor re-cuts its band (pick Rigid links or Static tracks).";
+                        {
+                            line += $" Caterpillar reduce {CaterpillarPct:0}%";
+                            if (treadMode != 1)
+                                line += " is inactive on the conveyor. Pick Rigid links or Static tracks to reduce the tread.";
+                            else if (!treadMeasured)
+                                line += " applies to treads with a measurable link pitch.";
+                            else if (treadMeasureRigidCount == 0)
+                                line += " was skipped because no tread had a measurable link pitch.";
+                            else if (treadMeasureRigidCount < treadMeasureCount)
+                                line += $" ran on {treadMeasureRigidCount} of {treadMeasureCount} treads. The others had no measurable link pitch.";
+                            else
+                                line += " ran on each tread’s template link.";
+                        }
                     }
                     var role = grp.Key;
                     if (VehicleRigArgLine.IsTwoSided((int)role, false, twoSidedGroups))
@@ -3658,6 +3669,7 @@ public class VehicleLabWindow : EditorWindow
             var tread = VehicleLabRules.TreadVertsOfLog(stdout);
             treadMeasureKey = measurementKey; treadMeasureAt = DateTime.Now.ToString("HH:mm");
             treadMeasureIn = tread?.inVerts ?? 0; treadMeasureOut = tread?.outVerts ?? 0; treadMeasureCount = tread?.treads ?? 0;
+            treadMeasureRigidCount = tread?.rigidTreads ?? 0;
         }
         // THE GUN SPAN SIDECAR (2026-09-26, review of PR #92): the rigger's own breech/muzzle measurement, kept beside
         // the output so the Animation Lab's pivot preview reads it instead of re-deriving a span that disagrees.

@@ -167,7 +167,8 @@ public static class VehicleRigArgLine
         // percent alone, like gunreduce= (the names travel at argv[10]). Sent only when the dial ACTS - above 0.5 as it is sent, one
         // decimal (VehicleLabRules.ReduceDialActive: reduce only, like a rope tier) -, so every recipe before 2026-12-24 keeps its line;
         // never on the fast path, which rebuilds no tread
-        if (VehicleLabRules.ReduceDialActive(true, a.caterpillarReducePct) && !a.fast) Q("caterpillarreduce=" + F1(a.caterpillarReducePct));
+        float caterpillarPct = VehicleLabRules.CaterpillarReducePercent(a.caterpillarReducePct);
+        if (!a.fast && VehicleLabRules.ReduceDialActive(true, caterpillarPct)) Q("caterpillarreduce=" + F1(caterpillarPct));
         if (a.twoSidedFile != null) Q("twosided=@" + a.twoSidedFile);   // only when a part is two-sided, by its role or by its group's box: every other recipe keeps its line (2026-11-14; the groups 2026-12-03)
         if (a.twoSidedFile != null && a.twoSidedUnmarkedFile != null) Q("twosidedunmarked=@" + a.twoSidedUnmarkedFile);
         if (a.secWheelsMarked) Q("secwheels=" + Names(a, "secwheels"));   // only when a part is marked Secondary wheel (2026-12-06): every other recipe keeps its line

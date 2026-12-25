@@ -940,6 +940,10 @@ public static class VehicleLabRules
         return sent > 0.5 || (sent < -0.5 && !ropeTier);
     }
 
+    /// <summary>The Caterpillar dial's range in recipes and Generate arguments.</summary>
+    internal static float CaterpillarReducePercent(float pct)
+        => float.IsNaN(pct) || float.IsInfinity(pct) ? 0f : Math.Max(0f, Math.Min(95f, pct));
+
     // Keep the parsed value a double, as in Generate: converting back to float can change the integer vertex target.
     static double SentReduceDial(float pct)
     {
@@ -967,10 +971,12 @@ public static class VehicleLabRules
         new System.Text.RegularExpressions.Regex(@"VEHICLE tread '(.+?)' RIGID LINKS instanced: .*?; (?:the band as modelled )?\d+ -> (\d+) verts");
 
     /// <summary>A Generate log's treads: the band's vertices into the tread step, the tread's out of it (a rigid-links tread's
-    /// instanced band, else its subdivided one), summed over the treads; null when the log has no tread (static tracks, none).</summary>
-    public static (long inVerts, long outVerts, int treads)? TreadVertsOfLog(string log)
+    /// instanced band, else its subdivided one), summed over the treads, and the number rebuilt as rigid links.
+    /// Null when the log has no tread step.</summary>
+    public static (long inVerts, long outVerts, int treads, int rigidTreads)? TreadVertsOfLog(string log)
     {
         var inOf = new Dictionary<string, long>(); var outOf = new Dictionary<string, long>();
+        var rigidTreads = new HashSet<string>(StringComparer.Ordinal);
         foreach (string line in (log ?? "").Split('\n'))
         {
             var m = TreadSubdividedLine.Match(line);
@@ -982,10 +988,14 @@ public static class VehicleLabRules
             }
             m = TreadInstancedLine.Match(line);
             if (m.Success && inOf.ContainsKey(m.Groups[1].Value) && int.TryParse(m.Groups[2].Value, out int instanced))
-                outOf[m.Groups[1].Value] = instanced;
+            {
+                string name = m.Groups[1].Value;
+                outOf[name] = instanced;
+                rigidTreads.Add(name);
+            }
         }
         if (inOf.Count == 0) return null;
-        return (inOf.Values.Sum(), inOf.Keys.Sum(k => outOf[k]), inOf.Count);
+        return (inOf.Values.Sum(), inOf.Keys.Sum(k => outOf[k]), inOf.Count, rigidTreads.Count);
     }
 
     /// <summary>The Blender backend with a dial below zero needs a vehicle_rig.py that has the ADD pass. A project keeps its own

@@ -295,7 +295,7 @@ public static partial class BlenderVehicleRig
         }
         foreach (var kv in a.Names)
         {
-            if (kv.Key == "ignore" || kv.Key == "default" || (kv.Key == "tracks" && a.TracksStatic)) continue;
+            if (kv.Key == "ignore" || kv.Key == "default") continue;
             a.Marked.UnionWith(kv.Key == "twosided" ? kv.Value.Where(n => !unmarkedTwoSided.Contains(n)) : kv.Value);
         }
         string m2 = argv.FirstOrDefault(x => x.StartsWith("merge2=", StringComparison.Ordinal));
@@ -426,10 +426,10 @@ public static partial class BlenderVehicleRig
     /// <summary>str.upper() for the axle override; only "X", "Y" and "Z" are told apart, and only x, y and z upper-case to those.</summary>
     static string PyUpper(string s) => s.ToUpperInvariant();
     static double PyClamp95(double v) { double m = v > 0.0 ? v : 0.0; return m < 95.0 ? m : 95.0; }
-    /// <summary>vehicle_rig.py's _reduce_dial(pct) at its default floor: nan is 0, else min(95.0, max(-100.0, pct)) - a weld tier's dial,
-    /// where a negative percent ADDS vertices (2026-12-02).</summary>
     /// <summary>The Caterpillar dial as the script holds it (caterpillar_reduce): 0 without the tag, never below 0.</summary>
     internal static double CaterpillarReduce(Args a) => a.Reduce.TryGetValue("tracks", out double p) ? p : 0.0;
+    /// <summary>vehicle_rig.py's _reduce_dial(pct) at its default floor: nan is 0, else min(95.0, max(-100.0, pct)) - a weld tier's dial,
+    /// where a negative percent ADDS vertices (2026-12-02).</summary>
     internal static double PyDial(double v) { if (double.IsNaN(v)) return 0.0; double m = v > -100.0 ? v : -100.0; return m < 95.0 ? m : 95.0; }
 
     /// <summary>int(str): whitespace around, a sign, digits with single underscores between them - nothing else.</summary>

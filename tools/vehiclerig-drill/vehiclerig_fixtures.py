@@ -1004,9 +1004,13 @@ def two_sided_fixtures(out, models):
         prim["attributes"]["WEIGHTS_0"] = r.b.accessor([(1, 0, 0, 0)] * 12, "f", "VEC4", minmax=False)
         r.node(name, arm, mesh=mesh, skin=skin, translation=[x, 0.0, 0.0])
     r.node("Icosphere.Sheet", mesh=flat_grid(r, "Sheet", mat, 5, 5), translation=[9.0, 0.0, 0.0])
-    recipe(out, "fx_two_sided_artifact", r.write(models, "fx_two_sided_artifact"),
+    artifact = r.write(models, "fx_two_sided_artifact")
+    recipe(out, "fx_two_sided_artifact", artifact,
            [("Body", 0, {}), ("Icosphere.Helper", 4, {}), ("Icosphere.Marked", 25, {}), ("Icosphere.Sheet", 4, {})],
            sub="recipes_twosided", frames=4, defaultTwoSided=True)
+    # A static Caterpillar stays marked during flattening and reaches the reduction tier.
+    recipe(out, "fx_c_caterpillar_artifact", artifact, [("Body", 0, {}), ("Icosphere.Marked", 6, {})],
+           frames=4, spinEnabled=False, caterpillarReducePct=60.0)
     # THE GUN GROUP'S BOX (2026-12-03, user: "the gun should definitely be able to be 2 sided, but only on the inside of the
     # barrel which is visible from outside"): a hollow tube of ONE wall, wound outward, 6 long and 0.1 in radius - eight
     # panels a ring, eight rings from the muzzle (depths 0, .1, .2, .4, 1, 2, 3.5, 5, 6), closed at the breech by a fan and

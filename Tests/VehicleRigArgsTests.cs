@@ -489,6 +489,10 @@ public class VehicleRigArgsTests
         Assert.Contains(VehicleRigArgLine.RigArgv(a), x => x.value == "caterpillarreduce=0.6");
         a.caterpillarReducePct = -20f;   // reduce only: left of 0 nothing is asked
         Assert.DoesNotContain(VehicleRigArgLine.RigArgv(a), x => x.value.StartsWith("caterpillarreduce="));
+        a.caterpillarReducePct = 120f;
+        Assert.Contains(VehicleRigArgLine.RigArgv(a), x => x.value == "caterpillarreduce=95");
+        a.caterpillarReducePct = float.PositiveInfinity;
+        Assert.DoesNotContain(VehicleRigArgLine.RigArgv(a), x => x.value.StartsWith("caterpillarreduce="));
         a.caterpillarReducePct = 45f; a.fast = true;   // the source-skeleton fast path rebuilds no tread
         Assert.DoesNotContain(VehicleRigArgLine.RigArgv(a), x => x.value.StartsWith("caterpillarreduce="));
     }
@@ -710,13 +714,13 @@ public class VehicleRigArgsTests
         Assert.Contains("caterpillarReducePct = caterpillarReducePct, defaultTwoSided", window); Assert.Contains("caterpillarReducePct = r.caterpillarReducePct;", window);
         Assert.Contains("secondariesReducePct = 0f; caterpillarReducePct = 0f;", window);
         Assert.Contains("caterpillarReducePct = caterpillarReducePct, defaultReducePct = defaultReducePct,", window);
-        Assert.Contains("float CaterpillarTierPct => !FastPath && TreadsStatic ? caterpillarReducePct : 0f;", window);
+        Assert.Contains("float CaterpillarTierPct => !FastPath && TreadsStatic ? CaterpillarPct : 0f;", window);
         Assert.Contains("bool CaterpillarDialApplies => !FastPath && (TreadsStatic || treadMode == 1);", window);
         Assert.Contains("using (new EditorGUI.DisabledScope(nCat == 0 || !CaterpillarDialApplies))", window);
         Assert.Contains("|| TierActive(Role.Caterpillar, CaterpillarTierPct);", window);
         Assert.Contains("VehicleLabRules.CaterpillarScriptRefusal(script, source)", window);
         // the refusal and Verify's sentence judge the dial as it is SENT, like every tier (ReduceDialActive), not the raw field
-        Assert.Contains("bool CaterpillarDialActive => VehicleLabRules.ReduceDialActive(true, caterpillarReducePct);", window);
+        Assert.Contains("bool CaterpillarDialActive => VehicleLabRules.ReduceDialActive(true, CaterpillarPct);", window);
         Assert.Contains("bool caterpillar = CaterpillarDialApplies && CaterpillarDialActive && src.Any(p => p.role == Role.Caterpillar);", window);
         Assert.DoesNotContain("caterpillarReducePct > 0.5f", window);
         // the Secondary wheel role: its names file written and handed over, its tag asked for, a spinner the Lab counts as a wheel

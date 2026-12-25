@@ -1495,7 +1495,7 @@ if mode == "rigfast":
 # (PR #33 review finding 5: probe lists a real part named Icosphere.003, the user marks it, and Generate
 # must not then delete it and hard-exit find()). ignore_names is deliberately absent: Ignore means delete.
 _role_marked = set()
-for _rl in (wheel_names, turret_names, track_names, gun_names, rotor_names, tailrotor_names, trail_names,
+for _rl in (wheel_names, turret_names, track_names, caterpillar_static_names, gun_names, rotor_names, tailrotor_names, trail_names,
             muzzle_names, cradle_names, oar_names, sail_names, rigging_names, structure_names, body_names,
             flag_names, rudder_names, preserve_names, flip_names, detail_names, shroud_names, window_names, railing_names,
             chain_names, deck_names, secondaries_names):
@@ -3170,7 +3170,7 @@ for o in objs:
         _wrap_rs = [(_c["m"] * 0.5) for _c in (_fcl, _rcl) if _c is not None and _c.get("m", 0.0) > 1e-6]
         _thr = max(0.06, 0.35 * min(_wrap_rs)) if _wrap_rs else 0.15
         _nv0 = len(o.data.vertices)
-        if tread_links:
+        if tread_links and _fund > 0.03:
             # the band as modelled: rigid links cut their template from it (below); the subdivided band only measures
             _band0[o.name] = bmesh.new(); _band0[o.name].from_mesh(o.data)
         _bm = bmesh.new(); _bm.from_mesh(o.data)

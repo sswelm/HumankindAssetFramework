@@ -653,12 +653,12 @@ namespace HumankindAssetFramework.Tests
                 "VEHICLE tread 'Ghost' RIGID LINKS instanced: 4 link(s) x 1 cell(s), each a copy of link 0; the band as modelled 9 -> 99 verts, 9 -> 99 faces");
             var t = VehicleLabRules.TreadVertsOfLog(log);
             Assert.NotNull(t);
-            Assert.Equal((640L, 6948L, 3), t.Value);
+            Assert.Equal((640L, 6948L, 3, 2), t.Value);
             Assert.Null(VehicleLabRules.TreadVertsOfLog("VEHICLE RIG DONE: 2 wheel part(s)"));   // static tracks: no tread step
             Assert.Null(VehicleLabRules.TreadVertsOfLog(null));
             var older = VehicleLabRules.TreadVertsOfLog(log +
                 "\nVEHICLE tread 'Belt' RIGID LINKS instanced: 8 link(s) x 1 cell(s), each a copy of link 0 (10 of the band's 120 faces); 900 -> 504 verts, 120 -> 90 faces");
-            Assert.Equal((640L, 6552L, 3), older.Value);
+            Assert.Equal((640L, 6552L, 3, 3), older.Value);
         }
 
         [Theory]
