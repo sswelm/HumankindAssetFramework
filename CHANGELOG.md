@@ -10,6 +10,29 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **A corner lit from behind after the fuse (2026-12-25, a xebec: "after fusion some of the vertices seem to get
+  reverse lighting on the sail").** Three pictures: the sail smooth before the fuse, and after it a bright triangle at
+  each end of the foot. Measured on the files: each sail is one 428-face island, two skins a hair apart that close on
+  each other at tack and clew, authored facing each other under a double-sided material; the fuse turns them outward,
+  and the two tip triangles of each corner, which lie in one place wound both ways, keep their winding as every
+  doubled pair does. No face ends up facing the wrong way. What was wrong was one number: a vertex keeps its authored
+  normal with ONE sign, by the sum of its faces, each tip shares two vertices with the next face of its skin, and the
+  larger of the two outvoted the other. 12 faces over the three sails were written with the far side's normal at two
+  corners of three; drawn culled, 1,293 of a sail's 179,634 pixels were lit from behind. The first fix turned the
+  doubled pair with its skins. It cleared the sail and was withdrawn the same evening, before any push: fused over the
+  56 fused models on the same disk it turned doubled faces on 25, changed what the hidden-twin pass leaves out on 9,
+  and a reviewer's fixture showed the price - a house with a deck of another material on its top came out showing the
+  house's top, the face count unchanged. The fix that went in leaves every winding alone: a corner whose vertex
+  normal points more than 120 degrees away from its own face carries the normal turned over, on a vertex of its own
+  or one already written there with that normal. Over the 56 models every face is where it was, wound as it was; 48
+  change, by 50,501 corners (29,598 at a vertex the fuse had turned part of, 20,903 wound that way in the download),
+  and the corners of real faces beyond 120 degrees go from 30,997 to 2. Short of 120 degrees a corner is left alone,
+  a smooth normal on a sharp crease being the same picture. `Tests/GlbFuseTests.CornerNormals.cs`, 15 cases, 17 plants
+  caught. The lesson is in the order of the work: the first rule was written from one ship and tested on fixtures
+  made for it, and it took the run over every other ship to show what else it reached. Not seen in the game, and one
+  thing in the third picture is still unexplained: a lighter rectangle in the middle of the sail that no face, normal
+  or texture of the fused file accounts for. Details: [Testing](docs/Testing.md), *A corner's normal follows its own
+  face*.
 - **A turret on a pawn the game made on the donor's skeleton (2026-12-25, the half-track: "let now make the turret
   function").** Its right track was missing links in game and whole in the preview. The `[PawnLive]` line named the
   cause: `BR1 bone=36 axis=0 ang=6882 | BR2 bone=40 | BR3 bone=35`, the donor's wheel angles on bone numbers that are

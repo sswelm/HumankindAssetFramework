@@ -835,7 +835,17 @@ The window and the game read, limit and write the file with the same source code
   back. The rule does not reach a sheet under cover, a deck that carries its rim in its sheet, or one thick enough
   for the volume to judge. A part *double-sided by duplication* (every
   face twice, wound both ways) is kept as two copies through the weld, so each is judged and emitted whole — welded
-  together they made four-face edges everywhere and an importer then dropped one copy at random. **Hidden twins are left out** (0.5.7, at weld 0 only; with a non-zero weld the report says the pass was not run): where a face lies
+  together they made four-face edges everywhere and an importer then dropped one copy at random. **A corner's normal
+  follows its own face** (0.5.7): a vertex keeps its authored normal with one sign, by the sum of its faces, and a
+  vertex can be shared by faces that end up facing opposite ways - the tip of a sail built as two skins that close on
+  each other at its corners, where the doubled tip keeps its winding and the skin beside it is turned outward; a plate
+  doubled on one set of vertices. The smaller side was written with the far side's normal and was lit from behind: on
+  a lateen sail, a bright triangle at each end of the foot on the shadow side. A corner whose vertex normal points
+  more than 120 degrees away from its own face now carries that normal turned over, on an output vertex of its own
+  (or on a vertex already written in that place with that normal and the same texture coordinates). No winding
+  changes and no face moves. Short of 120 degrees the corner is left alone: that is a smooth normal on a sharp crease.
+  The report's `normals:` line counts the corners and says how many stand at a vertex the winding passes turned some
+  faces of and not others, and how many were wound that way in the source. **Hidden twins are left out** (0.5.7, at weld 0 only; with a non-zero weld the report says the pass was not run): where a face lies
   exactly on a face wound the other way — a ceiling under the deck laid on it, the inner copy of a doubled mast — and no
   camera above the horizon can see its front while the other side is seen, the fused shell carries the visible face only.
   The game drew the hidden one through the visible one (the RSS Centurion's upper deck, in grey patches). A pair that

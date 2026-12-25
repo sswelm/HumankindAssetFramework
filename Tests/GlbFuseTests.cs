@@ -3743,7 +3743,9 @@ public partial class GlbFuseTests
             if (group.Length > 1) severalParts++;
         }
         // ...and the files are of the kind that can tell (counted when the generator was written; it is seeded)
-        Assert.Equal((554, 321, 476, 0), (kept, welded, severalParts, refused));   // vertices kept beside the named; a weld that merged; a group of several parts; refusals
+        // (2026-12-25: 300 files end with fewer vertices than they named, where 321 did - in 21 the corners that now carry their
+        // vertex's normal turned over, on output vertices of their own, make up for what the weld merged)
+        Assert.Equal((554, 300, 476, 0), (kept, welded, severalParts, refused));   // vertices kept beside the named; fewer vertices written than named; a group of several parts; refusals
     }
 
     // ---- the gather's and the weld's flat tables (GlbDisconnectedParts.Weld.cs, 2026-10-27) ----
