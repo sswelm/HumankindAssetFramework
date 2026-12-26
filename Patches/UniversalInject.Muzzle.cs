@@ -62,18 +62,119 @@ namespace HumankindAssetFramework
              : from < 0 || from == ushort.MaxValue || from == uint.MaxValue ? "no bone"
              : Plugin.Inv($"donor bone {from}");
 
+        // The three, as one answer, because two places ask: the dispatch below, and the once-per-model warning about
+        // donor bone numbers (DonorAimVerdict), which must describe the step the model really gets.
+        // Explicit clear and legacy artillery behaviors take precedence over turret retargeting.
+        internal enum AimStep { Clear, Turret, Sanitize }
+        internal static AimStep AimStepFor(ModelEntry e)
+            => e.clearAimLayer || (!e.animStateDriven && (e.fireOnAttack || e.deployOnStop)) ? AimStep.Clear
+             : !string.IsNullOrEmpty(e.turretBone) ? AimStep.Turret
+             : AimStep.Sanitize;
+
+        // THE HAND-OFF OF SLOT 3, WITHOUT A HAND (2026-12-26). Until this date the hook carried a bool from
+        // ApplyGunElevation through ApplyAnimatedPose into the aim layer, two call sites that no test could run
+        // (both methods name the engine's clock): either could pass `false` and the whole suite stayed green, with
+        // the elevation erased in game. Now the write itself records WHICH boxed pawn entry it wrote (WriteGunElevation,
+        // UniversalInject.Pose.cs) and the aim layer of that same box asks. A box lives for one pawn add
+        // (TryReadLastPawn boxes a fresh copy each time), so "this box" is "this pawn on this frame" exactly; the
+        // record is taken, not read, so it cannot outlive the step it was written for.
+        internal static void ApplyAimLayer(object entry, ModelEntry e) => ApplyAimLayer(entry, e, TakeElevationWrite(entry));
+
         internal static void ApplyAimLayer(object entry, ModelEntry e, bool wroteElevation)
         {
             // In game, one bombard proves the hand-off end to end: `[Elev] ... APPLYING` and then this line. APPLYING
             // without it means the write was made and the aim layer was not told (the 2026-08-22 fault again).
             if (wroteElevation) Plugin.DiagOnce("elev-kept-" + e.resourceName, $"[Elev] '{e.resourceName}': slot 3 kept through the aim layer");
-            // Explicit clear and legacy artillery behaviors take precedence over turret retargeting.
-            if (e.clearAimLayer || (!e.animStateDriven && (e.fireOnAttack || e.deployOnStop)))
-                ClearAimLayer(entry, wroteElevation);
-            else if (!string.IsNullOrEmpty(e.turretBone))
-                TurretizeAimLayer(entry, e, wroteElevation);
-            else
-                SanitizeAimLayer(entry);
+            switch (AimStepFor(e))
+            {
+                case AimStep.Clear: ClearAimLayer(entry, wroteElevation); break;
+                case AimStep.Turret: TurretizeAimLayer(entry, e, wroteElevation); break;
+                default: SanitizeAimLayer(entry); break;
+            }
+        }
+
+        // ---- DONOR BONE NUMBERS ON A RIG OF OURS: SAID ONCE PER MODEL (2026-12-26) ----
+        // A pawn the game made on the DONOR's skeleton keeps the donor's bone numbers in its slots for life (see the
+        // top of this file), and the engine applies a slot to the bone of OUR skeleton whose LocalIndex equals that
+        // number (AnimationManager.ApplyBoneRotation: an exact match, nothing else). Clear and Turretize deal with
+        // every slot. The sanitize leaves a real number alone, and a static or frozen model never reaches the aim
+        // layer step at all, so on those the donor's wheel rolls turn whatever bones carry the numbers — the
+        // half-track's "links missing from one track" — and until this date nothing said so outside the verbose,
+        // animated-only `[PawnLive]` line. A model that plays the DONOR's clip is left out: there the donor moving our
+        // bones by number is the feature the modder chose.
+        internal enum DonorAim { Settled, Watch, Warn }
+        // boneCount: how many bones OUR skeleton has (-1 = could not be read: any number the game treats as a bone counts).
+        internal static bool NamesABoneOfOurs(long bone, int boneCount)
+            => bone >= 0 && bone < ushort.MaxValue && (boneCount < 0 || bone < boneCount);
+        // Settled: nothing to say for this model, ever (its step deals with every slot, or no slot names a bone of ours).
+        // Watch: a slot names a bone of ours and reads 0 for now (a heading before the unit aims, a wheel before it drives).
+        // Warn: a slot is turning a bone of ours right now.
+        internal static DonorAim DonorAimVerdict(PoseKind pose, AimStep step, long[] bones, float[] angles, int boneCount)
+        {
+            if (pose == PoseKind.DonorClip) return DonorAim.Settled;
+            if (pose == PoseKind.Animated && step != AimStep.Sanitize) return DonorAim.Settled;
+            bool named = false;
+            for (int i = 0; i < 4; i++)
+            {
+                if (!NamesABoneOfOurs(bones[i], boneCount)) continue;
+                if (angles[i] != 0f) return DonorAim.Warn;
+                named = true;
+            }
+            return named ? DonorAim.Watch : DonorAim.Settled;
+        }
+
+        // The slots as the game left them, for the look below: main thread only (the pose hook), so one pair of
+        // arrays serves every pawn and the look allocates nothing of its own.
+        [ProcessLived("scratch of the donor-aim look, overwritten on every look")] static readonly long[] donorAimBones = new long[4];
+        [ProcessLived("scratch of the donor-aim look, overwritten on every look")] static readonly float[] donorAimAngles = new float[4];
+        const float DonorAimLookEvery = 1f;   // seconds between looks at a model that is being watched
+
+        /// <summary>The warning a model is owed, or null. Call it for every pawn of ours BEFORE anything of ours
+        /// writes a slot. After the model's line (or once it is known to need none) the cost is the first test; while
+        /// a model is watched it reads the four slots once a second, not once a pawn.</summary>
+        /// <param name="donorMade">the game made this pawn on the donor's skeleton (PawnOwner.DonorMade)</param>
+        /// <param name="now">the hook's clock for this pawn (it has just read it)</param>
+        internal static string DonorAimWarning(object entry, ModelEntry e, bool donorMade, float now)
+        {
+            if (!donorMade || e.donorAimSettled || now < e.donorAimLookAt) return null;
+            e.donorAimLookAt = now + DonorAimLookEvery;
+            try
+            {
+                for (int i = 0; i < 4; i++)
+                {
+                    donorAimBones[i] = long.MinValue; donorAimAngles[i] = 0f;   // unreadable = names nothing
+                    var br = GetMember(entry, BoneRotationNames[i]);
+                    if (br == null || !TryMemberLong(br, "SkeletonBoneIndex", out long bone) || !TryMemberFloat(br, "Angle", out float angle)) continue;
+                    donorAimBones[i] = bone; donorAimAngles[i] = angle;
+                }
+                var ourBones = e.skeleton == null ? null : GetMember(e.skeleton, "BoneInfos") as Array;
+                var pose = PoseKindFor(e.useDonorClip, e.freezeDonorAnim, e.animId);
+                var verdict = DonorAimVerdict(pose, AimStepFor(e), donorAimBones, donorAimAngles, ourBones?.Length ?? -1);
+                if (verdict == DonorAim.Watch) return null;
+                e.donorAimSettled = true;
+                return verdict == DonorAim.Warn ? DonorAimText(e.resourceName, pose, donorAimBones, donorAimAngles, ourBones) : null;
+            }
+            // A diagnostic must never cost the pawn its pose: the hook's own catch would end this pawn's frame.
+            catch (Exception ex) { e.donorAimSettled = true; return "[Aim] '" + e.resourceName + "': the donor-bone check failed and is off for this model: " + ex.Message; }
+        }
+
+        // The line. Built once per model, so it can afford to name the bones.
+        internal static string DonorAimText(string model, PoseKind pose, long[] bones, float[] angles, Array ourBones)
+        {
+            var slots = new System.Text.StringBuilder();
+            for (int i = 0; i < 4; i++)
+            {
+                if (!NamesABoneOfOurs(bones[i], ourBones?.Length ?? -1) || angles[i] == 0f) continue;
+                if (slots.Length > 0) slots.Append(", ");
+                slots.Append(Plugin.Inv($"slot {i} bone {bones[i]}"));
+                string name = ourBones == null ? null : GetMember(ourBones.GetValue((int)bones[i]), "Name")?.ToString();
+                if (!string.IsNullOrEmpty(name)) slots.Append(" '").Append(name).Append('\'');
+                slots.Append(Plugin.Inv($" at {angles[i]:0.#}°"));
+            }
+            string remedy = pose == PoseKind.Animated
+                ? "Animation Lab: tick 'Clear aim layer' (stops every slot), or name the model's 'Turret bone' if it has a turret (the heading then turns the turret and the other slots are stopped)."
+                : "This model is static (it plays no clip of its own) and the plugin runs no aim-layer step for a static model: 'Clear aim layer' and 'Turret bone' do nothing for it, and no setting stops these angles today.";
+            return $"[Aim] '{model}': the game made this model's pawn on the donor's skeleton, so the donor's bone numbers are turning bones of the model's own rig as the unit drives or aims ({slots}) — parts that spin, lean or go missing. {remedy}";
         }
 
         // TURRETIZE: aim a vehicle turret at the target by hijacking the game's OWN aim layer. The engine streams a
@@ -543,6 +644,25 @@ namespace HumankindAssetFramework
              : global;
         internal static float LinkTurnRateForDesc(int descId)
             => descId >= 0 && vanillaTurnByDesc.TryGetValue(descId, out float r) ? r : 0f;
+        // THE UNIT SIDE's first question (TurnRateForUnitDef, which times the strike): does the unit's own model
+        // settle the rate? Yes with its rate when the pawn side's formula gives one (per-model > link > category >
+        // global — EffectiveTurnRate, so the two sides cannot differ); yes with 0 for a plane (planes stay excluded
+        // even from the name-based fallbacks); no for no model, and no for a model whose formula gives nothing.
+        // That last "no" is the regression fix of 2026-08: an entry with no per-model rate and an unset or stale
+        // profCat/descId used to DEAD-END here at 0 while the pose side happily eased the rendered pawn via its own
+        // desc-keyed category — the howitzer turned but the strike chain never armed. The caller's name-based
+        // fallbacks answer for it instead.
+        // Its own function since 2026-12-26: TurnRateForUnitDef names the engine's clock and cannot run in the unit
+        // suite, and inline there `EffectiveTurnRate(e)` could be swapped for `e.turnRate` (the link lost on the
+        // unit side only) or the plane line dropped with every test green.
+        internal static bool OwnTurnRateSettles(ModelEntry e, out float rate)
+        {
+            rate = 0f;
+            if (e == null) return false;
+            float er = EffectiveTurnRate(e);
+            if (er > 0f) { rate = er; return true; }
+            return e.profCat == CatPlane;
+        }
         internal static float turnPivot = 90f;                // pivot-in-place threshold, deg (dial `pivot=`; 0 = off)
         const float PivotFailsafeSec = 4f;                    // a move start is never held longer than this
 
@@ -705,16 +825,7 @@ namespace HumankindAssetFramework
         internal static float TurnRateForUnitDef(string unitDef)
         {
             var e = FindEntryForUnitDefinition(unitDef);
-            if (e != null)   // our entry: the pawn side's own formula (per-model > link > category > global), so the two cannot differ
-            {
-                float er = EffectiveTurnRate(e);
-                if (er > 0f) return er;
-                if (e.profCat == CatPlane) return 0f;              // planes stay excluded even from fallbacks
-                // FALL THROUGH (regression fix): an entry with no per-model rate and an unset/stale
-                // profCat/descId used to DEAD-END here at 0 while the pose side happily eased the rendered
-                // pawn via its own desc-keyed category — the howitzer turned but the strike chain never armed.
-                // The name-based category fallback below answers for it instead.
-            }
+            if (OwnTurnRateSettles(e, out float own)) return own;
             if (string.IsNullOrEmpty(unitDef)) return 0f;
             foreach (var kv in FormationOverride.TurnRateByUnit)
                 if (TurnLinkMatches(unitDef, kv.Key)) return kv.Value;   // incl. the culture-variant relaxation

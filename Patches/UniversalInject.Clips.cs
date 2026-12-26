@@ -109,7 +109,7 @@ namespace HumankindAssetFramework
         [SessionScoped] static readonly Dictionary<int, string> unitScaleNameByDesc = new Dictionary<int, string>();   // F8 readout only
         // TURN EASE for VANILLA units (docs/Turn-Ease.md): Formation Lab turn links resolved to descriptor ids at
         // addon load (same session-scoped resolution as the Resize rules above); read by the pose hook per pawn.
-        [SessionScoped] static readonly Dictionary<int, float> vanillaTurnByDesc = new Dictionary<int, float>();
+        [SessionScoped] internal static readonly Dictionary<int, float> vanillaTurnByDesc = new Dictionary<int, float>();   // internal: EntryTurnRateTests seeds a link to hold EffectiveTurnRate's use of it
         [SessionScoped] static readonly HashSet<int> vanillaEaseLogged = new HashSet<int>();   // one "easing vanilla desc N" line per type per session
         [SessionScoped] static readonly Dictionary<string, int> addonDefIds = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);   // every addon seen this session: name -> PawnDefinitionId
         [SessionScoped] internal static readonly HashSet<int> descCensusLogged = new HashSet<int>();   // diag=1 census: one line per rendered descriptor per session

@@ -972,7 +972,10 @@ namespace HumankindAssetFramework
                 int vp = (int)(100.0 * b.Verts / Math.Max(1, b.VertsMax));
                 int xp = b.IdxMax > 0 ? (int)(100.0 * b.Idx / b.IdxMax) : 0;
                 string state = $"verts {vp}% ({b.Verts:n0}/{b.VertsMax:n0}) | idx {xp}% | meshes {b.Meshes}/{b.MeshesMax}";
-                string remedy = $" Raise Buffers.BufferOverrides (e.g. \"{b.Name}:verts=+500000,idx=+1000000,meshes=+500\").";
+                // at the index ceiling no override adds an index: the advice names what does (BufferRules.FillRemedy).
+                // 85% is the band's own first threshold (BudgetBand): a size below it did not raise this warning.
+                int mp = b.MeshesMax > 0 ? (int)(100.0 * b.Meshes / b.MeshesMax) : 0;
+                string remedy = BufferRules.FillRemedy(b.Name, b.IdxMax, idxFilling: xp >= 85, othersFilling: vp >= 85 || mp >= 85);
                 if (band == 3)
                     Plugin.Log.LogError($"[Uni][BUDGET] pawn layer '{b.Name}' is FULL ({state}; checked at load of '{modelName}') — " +
                                         (b.CapacityDrops > 0 ? $"{b.CapacityDrops} mesh(es) were REFUSED for lack of capacity and do not draw: {string.Join(", ", b.CapacityNames)}." : "anything that did not fit has been dropped SILENTLY, and nothing further will fit.") + remedy);
