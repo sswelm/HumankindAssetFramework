@@ -715,7 +715,8 @@ own `[PASS]`/`[FAIL]`/`[SKIP]` lines back as the row's lines), and **all** (both
 takes the gate's lock like any gate, so a push started meanwhile waits for it, and takes about 25 minutes.
 The hook explicitly selects `push`, even when its parent shell has `HAF_GATE=parity` or `all` set. The Bake Tests row
 requires a complete successful CHECK verdict and no skipped steps; Cancel asks the gate to stop its workers and release
-its lock, including while waiting for another gate. `bash tools/parity_row_unity_drill.sh --self-test` exercises its
+its lock. A cancelled waiter leaves the active gate's workers running, and a cancelled holder lets the next gate in
+the same checkout acquire the lock. `bash tools/parity_row_unity_drill.sh --self-test` exercises its
 verdict and cancellation regressions in a temporary Unity project without running Blender.
 
 **The parity stamp connects the two (2026-10-31).** For a day nothing did: a ported script or its C# port could change

@@ -739,6 +739,73 @@ echo "still here"
         self.assertFalse(lock.exists())
         self.assertIn("DONE ABORTED (interrupted)", (self.path / "progress.md").read_text())
 
+    @unittest.skipUnless(os.name == "nt", "Windows cancellation sweeps worker command lines")
+    def test_cancelling_the_holder_leaves_a_same_checkout_waiter_running(self):
+        self.env.update(HAF_GATE_LOCK=(self.path / "gate.lock").as_posix(), HAF_GATE_LOCK_POLL="0.2")
+        tools = self.path / "tools"
+        tools.mkdir()
+        write(tools / "check.sh", 'set -uo pipefail\nROOT="$1"\n' + self.helpers() + '''
+trap gate_unlock EXIT
+gate_lock
+gate_unlock
+echo WAITER_RAN
+''')
+        result = self.run_shell(self.helpers() + '''
+trap gate_abort TERM
+trap gate_unlock EXIT
+gate_lock
+TMPDIR="$HOST_TMP" bash "$ROOT/tools/check.sh" "$ROOT" > "$ROOT/waiter.log" 2>&1 &
+for i in {1..100}; do
+  if grep -q '^another gate is running' "$ROOT/waiter.log"; then kill -TERM $$; fi
+  sleep .1
+done
+exit 2
+''', timeout=60)
+        self.assertEqual(result.returncode, 130, result.stdout + result.stderr)
+        waiter = self.path / "waiter.log"
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline and "WAITER_RAN" not in waiter.read_text():
+            time.sleep(.1)
+        self.assertIn("WAITER_RAN", waiter.read_text())
+
+    @unittest.skipUnless(os.name == "nt", "Windows cancellation sweeps worker command lines")
+    def test_cancelling_a_waiter_leaves_the_same_checkouts_running_worker_alone(self):
+        lock = self.path / "gate.lock"
+        lock.mkdir()
+        write(lock / "holder", "other gate pid 1\n")
+        write(lock / "beat", str(int(time.time())))
+        cancel = self.path / "cancel"
+        write(cancel, "stop")
+        self.env.update(HAF_GATE_LOCK=lock.as_posix(), HAF_GATE_LOCK_POLL="0.2",
+                        HAF_GATE_CANCEL_FILE=cancel.as_posix())
+        tools = self.path / "tools"
+        tools.mkdir()
+        worker = tools / "worker.sh"
+        write(worker, 'touch "$2"\nuntil [ -f "$1" ]; do sleep .1; done\necho WORKER_RAN\n')
+        release = self.path / "release"
+        ready = self.path / "worker.ready"
+        proc = subprocess.Popen([BASH, worker.as_posix(), release.as_posix(), ready.as_posix()],
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            deadline = time.monotonic() + 15
+            while time.monotonic() < deadline and not ready.exists() and proc.poll() is None:
+                time.sleep(.1)
+            self.assertTrue(ready.exists())
+            result = self.run_shell(self.helpers() + '''
+trap gate_abort TERM
+trap gate_unlock EXIT
+gate_cancel_watch
+gate_lock
+exit 2
+''', timeout=60)
+        finally:
+            write(release, "continue")
+            out, err = proc.communicate(timeout=15)
+        self.assertEqual(result.returncode, 130, result.stdout + result.stderr)
+        self.assertTrue(lock.exists())
+        self.assertEqual(proc.returncode, 0, err)
+        self.assertIn("WORKER_RAN", out)
+
     def test_a_hung_step_is_killed_and_failed_within_the_step_limit(self):
         self.env["HAF_STEP_TIMEOUT"] = "2"
         t0 = time.monotonic()

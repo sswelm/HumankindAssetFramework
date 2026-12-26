@@ -257,20 +257,27 @@ run_bg_wait() {
   find "$BG_LOGS" -mindepth 1 -delete 2>/dev/null; bg_n=0
 }
 gate_abort() {  # INT/TERM: stop everything this gate spawned, drop the logs, free the lock, say so
+  local self tag rt holder_beat="$LOCK_BEAT_PID"
   gate_stop_aux   # stop auxiliaries gracefully before the Windows worker sweep can kill their shells
   # Windows keeps no usable parent chain for what Cygwin exec'd — every drill script, Blender shard and Mono run has
   # a parent that is already gone — so `taskkill /T` stops at the worker's shell and the drills ran on underneath
   # (drilled 2026-10-12: a gate killed at 60 s into its drills left eleven processes that were still starting
   # Blender a minute later). What this gate spawned names, on its command line, this checkout's tools/ or a temp
   # directory under the gate's own one (TMPDIR, exported for every step): those are killed by name, this process
-  # and the hook's own stub excluded. The other session's gate has another checkout and another temp directory.
-  local self tag rt
+  # and gate coordinator processes excluded. A push can be waiting on the same checkout with its own temp directory.
   self=$(ps -W -p $$ 2>/dev/null | awk 'NR == 2 { print $4 }'); [ -n "$self" ] || self=0
   tag=$(basename "$BG_LOGS"); rt=$(basename "$ROOT")
-  if [ -n "$tag" ] && [ -n "$rt" ]; then
+  if [ -n "$holder_beat" ] && [ -n "$tag" ] && [ -n "$rt" ]; then
     # the gate's temp directory name is unique (mktemp): anything naming it is this gate's; the checkout's tools/ path
-    # is shared with the user's own shells, so that match is limited to the kinds of process a step runs
-    powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { \$_.ProcessId -ne $self -and \$_.CommandLine -and -not \$_.CommandLine.Contains('git-hooks/pre-push') -and (\$_.CommandLine.Contains('$tag') -or ((@('bash.exe','sh.exe','timeout.exe','blender.exe','mono.exe','python.exe','perl.exe','dotnet.exe','csc.exe') -contains \$_.Name) -and \$_.CommandLine.Contains('$rt/tools/'))) } | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force -ErrorAction SilentlyContinue }" > /dev/null 2>&1
+    # is shared with other shells. Only the lock holder has started workers.
+    powershell -NoProfile -Command "
+      \$workerNames = @('bash.exe','sh.exe','timeout.exe','blender.exe','mono.exe','python.exe','perl.exe','dotnet.exe','csc.exe')
+      Get-CimInstance Win32_Process | Where-Object {
+        \$commandLine = \$_.CommandLine
+        \$_.ProcessId -ne $self -and \$commandLine -and
+          -not \$commandLine.Contains('git-hooks/pre-push') -and -not \$commandLine.Contains('$rt/tools/check.sh') -and
+          (\$commandLine.Contains('$tag') -or (\$workerNames -contains \$_.Name -and \$commandLine.Contains('$rt/tools/')))
+      } | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force -ErrorAction SilentlyContinue }" > /dev/null 2>&1
   fi
   local p; for p in ${BG_PID[@]+"${BG_PID[@]}"}; do kill "$p" 2>/dev/null; done
   rm -rf "$BG_LOGS" 2>/dev/null; note "DONE ABORTED (interrupted)"; gate_unlock; exit 130
