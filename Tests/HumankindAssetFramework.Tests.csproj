@@ -75,6 +75,8 @@
     <Compile Include="..\editor\BlenderDissolve.cs" Link="BlenderDissolve.cs" />
     <Compile Include="..\editor\BlenderPolyfill.cs" Link="BlenderPolyfill.cs" />
     <Compile Include="../tools/vehiclerig-drill/VehicleRigDrill.cs" Link="VehicleRigDrill.cs" />
+    <!-- the drill's jobs writer (2026-12-26, review 9): which saved recipes become jobs with and without a size cap - VehicleRigJobsTests -->
+    <Compile Include="../tools/vehiclerig-drill/VehicleRigJobs.cs" Link="VehicleRigJobs.cs" />
     <Compile Include="..\editor\GitStamp.cs" Link="GitStamp.cs" />
     <!-- The generation the Pick lists' kept scans are valid for (2026-11-24): the pure half, which asset paths move it. -->
     <Compile Include="..\editor\DefinitionCaches.cs" Link="DefinitionCaches.cs" />

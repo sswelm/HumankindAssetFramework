@@ -424,6 +424,73 @@ verdict; exit $?
                 self.assertLess(result.stdout.index("parity stamp written"), result.stdout.index("CHECK: PASS"))
                 self.assertEqual(result.stdout.count("CHECK: "), 1)
 
+    # WHAT RAN REACHES THE STAMP (2026-12-26, review 9): a parity drill says its population in one line of its output,
+    # `POPULATION <drill> <what ran>`; run_bg_wait gathers those lines from the step logs before it empties them and the
+    # verdict writes each into the pass record as `population ...` - the stamp writer copies them. Until then a run under
+    # a lower size cap, or on a smaller project, wrote the same stamp as a full one.
+    def test_a_parity_pass_carries_the_drills_population_lines_into_the_pass_record(self):
+        self.stamp_writer('echo "parity stamp written: stub"; exit 0\n')
+        for mode in ("parity", "all"):
+            with self.subTest(mode=mode):
+                self.env["HAF_GATE"] = mode
+                (self.path / "tools/record").unlink(missing_ok=True)
+                result = self.run_shell(self.helpers() + '''
+PARITY_START_DIGEST="abc123 150"
+run_bg drill bash -c 'echo "LEFT a: over 40 MB"; printf "POPULATION vehicle_rig recipes 3/4 capped 1 fixtures 5 cap 40MB\\r\\n"; echo "PASS — drill"'
+run_bg other bash -c 'echo "  POPULATION indented is no population line"; echo "the word POPULATION in prose"; echo "POPULATIONS x y"; echo "POPULATION"'
+run_lane laned bash -c 'echo "POPULATION rig_anim recipes 2/2"'
+run_bg_wait
+verdict; exit $?
+''')
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                record = (self.path / "tools/record").read_text()
+                # a line that starts with the word and names a drill, whole and without its carriage return; in the order
+                # of the steps; nothing else of the logs
+                self.assertEqual([line for line in record.splitlines() if "opulation" in line.lower()],
+                                 ["population vehicle_rig recipes 3/4 capped 1 fixtures 5 cap 40MB", "population rig_anim recipes 2/2"])
+                self.assertTrue(record.startswith("pass abc123\n"), record)   # the record's own lines are as they were
+                self.assertIn("\nblender ", record)
+
+    def test_a_parity_pass_without_a_population_line_writes_a_record_without_one(self):
+        # the gate adds nothing of its own: a record without the drill's line is what the stamp writer refuses
+        # (tools/check-parity-stamp.sh --self-test: "a record without the drill's population is refused")
+        self.stamp_writer('echo "parity stamp written: stub"; exit 0\n')
+        self.env["HAF_GATE"] = "parity"
+        result = self.run_shell(self.helpers() + '''
+PARITY_START_DIGEST="abc123 150"
+run_bg good bash -c 'echo good-output'
+run_bg_wait
+verdict; exit $?
+''')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("population", (self.path / "tools/record").read_text())
+
+    def test_the_vehicle_rig_drills_population_line_is_the_one_the_stamp_writer_accepts(self):
+        # the drill prints it, the gate carries it, the stamp writer refuses a record without a well-formed one: the line
+        # as tools/vehiclerig_drill.sh echoes it, from its own variables (set -u: a renamed one fails here), held to the
+        # pattern tools/check-parity-stamp.sh reads it by. A 20-minute parity run is the wrong place to find they differ.
+        drill = (ROOT / "tools/vehiclerig_drill.sh").read_text(encoding="utf-8")
+        said = [line for line in drill.splitlines() if line.startswith('echo "POPULATION vehicle_rig ')]
+        self.assertEqual(len(said), 1, said)
+        guard = (ROOT / "tools/check-parity-stamp.sh").read_text(encoding="utf-8")
+        pattern = [line for line in guard.splitlines() if line.startswith("POP_RE=")]
+        self.assertEqual(len(pattern), 1, pattern)
+        for cap, expected in (("all", "POPULATION vehicle_rig recipes 55/68 capped 13 fixtures 285 cap all"),
+                              ("40MB", "POPULATION vehicle_rig recipes 55/68 capped 13 fixtures 285 cap 40MB"),
+                              ("0.5MB", "POPULATION vehicle_rig recipes 55/68 capped 13 fixtures 285 cap 0.5MB")):
+            with self.subTest(cap=cap):
+                result = self.run_shell('n_reg=55; n_left=13; n_size=13; n_fx=285; CAP_SAID=' + cap + '\n' + pattern[0] + '\n'
+                                        + 'said="$(' + said[0] + ')"\nprintf "%s\\n" "$said"\n[[ "${said#POPULATION }" =~ $POP_RE ]] || exit 7\n')
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(result.stdout.strip(), expected)
+        # and the pattern is a pattern: prose, a count that is missing and a cap without its unit do not pass as a population
+        for bad in ("vehicle_rig recipes 55 of 68", "vehicle_rig recipes 55/68 fixtures 285 cap all", "vehicle_rig recipes 55/68 capped 13 fixtures 285 cap 40",
+                    "vehicle_rig recipes /68 capped 13 fixtures 285 cap all", "rig_anim recipes 55/68 capped 13 fixtures 285 cap all",
+                    "vehicle_rig recipes 55/68 capped 13 fixtures 285 cap all and more"):
+            with self.subTest(bad=bad):
+                result = self.run_shell(pattern[0] + '\n[[ "' + bad + '" =~ $POP_RE ]] && exit 8\nexit 0\n')
+                self.assertEqual(result.returncode, 0, bad)
+
     def test_a_refused_stamp_write_fails_the_verdict(self):
         self.stamp_writer('echo "FAIL — a covered file changed DURING the parity run"; exit 1\n')
         self.env["HAF_GATE"] = "parity"
