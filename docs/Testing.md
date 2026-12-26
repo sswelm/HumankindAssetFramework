@@ -7828,24 +7828,33 @@ backend a project `vehicle_rig.py` from before the check is refused by name when
   fixture turned onto Y by the Orientation dial, must be the script's death in stage 3 with the C# dead on the same
   line, on the C#'s own note and Blender's COVER row that the branch was taken; `fx_r_tracks_wide`, the belt 5 across,
   must come out equal through the export, on the C#'s note that it met the shape. Run with Blender live on the
-  branch (2026-12-26): PASS - 57 of 71 saved recipes (14 over the size limit) and 287 fixture jobs, Blender 226 s;
+  branch (2026-12-26), once on the first form of the rule and again on the one above: PASS both times - 57 of 71
+  saved recipes (14 over the size limit) and 287 fixture jobs, Blender 226 s and 225 s;
   `COVER 1 a moving tread along Y refused by name`, `MODEL 1 a moving tread along Y: the script's own refusal`,
   `MODEL 1 a tread part wider than long whose wheels are spread along X (not refused)`.
 - *Old code against new.* The five saved recipes with moving tracks and every drill fixture through the in-process
   rig of origin/master and of the branch, into the same work path one after the other: 292 jobs, 291 with the same
   log and the same GLB bytes (233 with a GLB, 58 with none on either side), 1 different - `fx_d_tracks_along_y`
-  itself, which the old code rigged.
+  itself, which the old code rigged. Run on the first form of the rule and again on the one above, with the same
+  counts.
 - *The user's model through Blender.* With the branch's script, as imported: exit 1 on the line above, no file
   written. At Yaw Z 90: a GLB whose 409 buffer views of geometry, skin and animation are the C# backend's byte for
-  byte; 7 of its 28 images are compressed differently by the two PNG writers and decode to the same pixels.
+  byte; 7 of its 28 images are compressed differently by the two PNG writers (their decoded pixels were compared on
+  the first run and were equal).
+- *The review's case on the user's model.* As imported with only the two sprockets marked Wheel, through the C#
+  stages: the code of origin/master writes a rig with loops of 1.60; the branch refuses `Object_3` on the line above.
 
 The old-against-new run, the plants and the two runs of the user's model were made with scratch scripts that are not
 in the repository (one-off: `regress.sh`, `regress_cmp.py`, `plants.py`, `blrun.sh` under `C:/tmp/haf-build/ht251`).
 
+**Seen in the editor.** The user ran it on the half-track in the Vehicle Lab the same evening (2026-12-26), with the
+Orientation at 0 / 0 / 90 and the tracks on Rigid links at the wheels' pace: "yes it moves really well now". Their
+picture of the window shows both tracks round their sprocket, road wheels and idler.
+
 **Not seen, not covered.**
 
-- The Lab's window. `tools/editor_compile_check.sh` compiles the editor with the warning and the button; the window
-  was not opened and the button not pressed by me. The game was not looked at.
+- The Lab's warning and its button were not seen by me: `tools/editor_compile_check.sh` compiles the editor with
+  them, and the user's picture shows the model after the turn, when neither is drawn. The game was not looked at.
 - A model at another angle than a quarter turn. The rule compares the box's extents, so a track 45 degrees off the
   axes is a coin toss between refused and rigged askew; the cure it names is a quarter turn either way.
 - A band on end (longest along Z) is not named: it is another fault, and the preview shows it.
