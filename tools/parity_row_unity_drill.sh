@@ -2,7 +2,7 @@
 # parity_row_unity_drill.sh — the Bake Tests row "Do the C# ports still match Blender?" run from a REAL Unity editor
 # process (batch mode, a throwaway project with the editor sources compiled in), the way the window runs it: the row
 # starts Git's bash on tools/check.sh in its parity mode from Unity's own environment, and the drill reads the section
-# back. Blender runs (about twenty minutes); the gate's lock is taken. SKIP without Unity.
+# back. Blender runs (about 25 minutes); the gate's lock is taken. SKIP without Unity.
 #
 #   bash tools/parity_row_unity_drill.sh [--self-test]  # verdict/cancellation regressions only; no Blender
 #

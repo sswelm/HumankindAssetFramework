@@ -218,6 +218,94 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal("2026-12-13T10:00:00Z", e.bakedUtc);
         }
 
+        // THE BAKE'S REVISION IS THE EDITOR'S ALONE (2026-12-26, ninth review). The Factory writes `bakedRev` (the commit of
+        // the editor code that made the bake) beside `bakedUtc`. The plugin has no use for it and must not see it: the
+        // key is not on its list, so it is stripped before the entry is parsed - exactly what happens to `packMesh` -
+        // and an entry reads the same with it as without it, on the object parse and on the regex fallback.
+        const string Rev = "1b5f9c5e0d4c3b2a1908f7e6d5c4b3a291807f6e";
+
+        [Fact]
+        public void ParseModels_AnEntryWithTheBakeRevision_ReadsAsTheSameEntryWithoutIt()
+        {
+            string Pack(string extra) => @"{ ""models"": [
+                { ""resourceName"": ""Frigate"", ""pawnDescription"": ""Pawn_Frigate""" + extra + @", ""bakedUtc"": ""2026-12-26T10:00:00Z"",
+                  ""skel"": [1, -2, 3, -4], ""atlas"": [5, 6, 7, 8], ""tintMask"": [11, -22, 33, -44], ""pageAtlas"": [21, 22, 23, 24],
+                  ""position"": { ""x"": 0.25, ""y"": -0.5, ""z"": -0.28 }, ""disabled"": true, ""turretAxis"": 2, ""packMesh"": true },
+                { ""resourceName"": ""Tank"", ""pawnDescription"": ""Pawn_Tank"", ""scale"": 3.0" + extra + @" }
+            ] }";
+            var with = UniversalInject.ParseModels(Pack(@", ""bakedRev"": """ + Rev + @""""));
+            var without = UniversalInject.ParseModels(Pack(""));
+            Assert.Equal(2, with.Count);
+            Assert.Equal(2, without.Count);
+            for (int i = 0; i < 2; i++) AssertSameEntry(without[i], with[i]);
+            // and it is the OBJECT parse that read them (the fallback pairs nothing by index any more, but a key that sent
+            // the pack there would be a regression all the same): each entry keeps its own scale, and the values are the pack's
+            Assert.Equal(1f, with[0].scale);
+            Assert.Equal(3f, with[1].scale);
+            Assert.Equal(new[] { 1, -2, 3, -4 }, new[] { with[0].sa, with[0].sb, with[0].sc, with[0].sd });
+            Assert.Equal(new[] { 21, 22, 23, 24 }, with[0].pageGuids);
+            Assert.Equal(-0.28f, with[0].position.z);
+            Assert.True(with[0].disabled);
+            Assert.Equal(2, with[0].turretAxis);
+            Assert.False(string.IsNullOrEmpty(with[0].bakedUtc));
+        }
+
+        [Fact]
+        public void ParseModels_TheBakeRevisionOnTheRegexFallback_ChangesNothingEither()
+        {
+            // truncated: JObject.Parse rejects the document and every field is read from the entry's text
+            string Doc(string extra) => @"{ ""models"": [ { ""resourceName"": ""X"", ""pawnDescription"": ""Y""" + extra
+                + @", ""bakedUtc"": ""2026-12-26T10:00:00Z"", ""skel"": [1,2,3,4], ""atlas"": [5,6,7,8], ""position"": { ""x"": 0.25, ""y"": -0.5, ""z"": -0.28 } }";
+            var with = Assert.Single(UniversalInject.ParseModels(Doc(@", ""bakedRev"": """ + Rev + @"""")));
+            var without = Assert.Single(UniversalInject.ParseModels(Doc("")));
+            AssertSameEntry(without, with);
+            Assert.Equal("2026-12-26T10:00:00Z", with.bakedUtc);
+            Assert.Equal(8, with.td);
+            Assert.Equal(-0.5f, with.position.y);
+        }
+
+        [Fact]
+        public void TheBakeRevision_IsNoKeyAndNoFieldOfThePlugin()
+        {
+            const System.Reflection.BindingFlags Any = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
+                | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.FlattenHierarchy;
+            const System.Reflection.BindingFlags Static = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
+            var configKeys = (System.Collections.Generic.HashSet<string>)typeof(UniversalInject).GetField("registryConfigKeys", Static).GetValue(null);
+            var handReadKeys = (System.Collections.Generic.HashSet<string>)typeof(UniversalInject).GetField("registryHandReadKeys", Static).GetValue(null);
+            // not on the list: the strip takes it out before ToObject (a listed key binds to a public field of its name,
+            // and a wrong type there throws - the pack then falls to the regex fallback)
+            Assert.DoesNotContain("bakedRev", configKeys);
+            Assert.DoesNotContain("bakedRev", handReadKeys);
+            Assert.Contains("bakedUtc", configKeys);         // its neighbour IS the plugin's: the F8 unit table shows the date
+            Assert.DoesNotContain("packMesh", configKeys);   // the key whose handling this one mirrors
+            // and neither the entry nor the shared schema has a member of that name, in any case
+            foreach (var type in new[] { typeof(ModelEntry), typeof(Haf.Schema.HafModelSchema) })
+                Assert.DoesNotContain(type.GetMembers(Any), m => string.Equals(m.Name, "bakedRev", System.StringComparison.OrdinalIgnoreCase));
+        }
+
+        // every public field of the two entries holds the same value (arrays and lists by their elements)
+        static void AssertSameEntry(ModelEntry expected, ModelEntry actual)
+        {
+            int compared = 0;
+            foreach (var f in typeof(ModelEntry).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
+            {
+                object a = f.GetValue(expected), b = f.GetValue(actual);
+                if (a is System.Collections.IEnumerable ea && !(a is string))
+                {
+                    Assert.True(b is System.Collections.IEnumerable, f.Name + ": one entry has a list here and the other has none");
+                    Assert.True(ea.Cast<object>().Select(x => x?.ToString()).SequenceEqual(((System.Collections.IEnumerable)b).Cast<object>().Select(x => x?.ToString())), f.Name + ": the lists differ");
+                }
+                else if (!Equals(a, b))
+                {
+                    // said only on a failure, and a Unity vector by its numbers: its own ToString asks for an assembly of Unity's that the tests do not carry
+                    string Say(object o) => o is UnityEngine.Vector3 v ? $"({v.x}, {v.y}, {v.z})" : System.Convert.ToString(o, System.Globalization.CultureInfo.InvariantCulture);
+                    Assert.True(false, $"{f.Name}: '{Say(a)}' without the key, '{Say(b)}' with it");
+                }
+                compared++;
+            }
+            Assert.True(compared > 60, $"only {compared} public fields were compared (the shared schema alone has more)");
+        }
+
         // When JObject.Parse rejects the document (here: truncated), the regex fallback still recovers the fields.
         // NOTE: the fallback keys the entry count on Min(pawnDescription, skel, atlas) — a recoverable model needs all
         // three (line ~729). That's the fallback's documented shape, so the test carries an atlas too.

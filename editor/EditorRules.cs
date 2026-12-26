@@ -944,6 +944,40 @@ public static class VehicleLabRules
     internal static float CaterpillarReducePercent(float pct)
         => float.IsNaN(pct) || float.IsInfinity(pct) ? 0f : Math.Max(0f, Math.Min(95f, pct));
 
+    // THE TREAD'S STATES, ONE RULE EACH (2026-12-26, review 9). The Lab window and the argument line each spelled these
+    // conditions out for themselves; a one-character slip in the window's copy (`&&` for `||`, `<` for `>`) passed every
+    // test, because only the argument line's copy was run. The conditions are these rules now, with tests of their own
+    // (VehicleLabTreadRulesTests): TreadsStatic, TreadLinksSent and TreadPaceSent are asked by the window and the
+    // argument line, RigidLinksRun by the argument line alone (the window reaches it through the two after it), the two
+    // Caterpillar rules by the window alone. What no test runs is the
+    // window's own CALL of a rule - two bools swapped at a call compile and pass - so those lines are held by reading.
+
+    /// <summary>Are the tracks hull geometry for this Generate? The Static tracks box, or Spin switched off - the rig is told
+    /// "static" either way (the argument line's 17th value).</summary>
+    public static bool TreadsStatic(bool tracksStatic, bool spinEnabled) => tracksStatic || !spinEnabled;
+
+    /// <summary>Do rigid links run? Tread type Rigid links (1) on tracks that move: the treadmode=links tag.</summary>
+    public static bool RigidLinksRun(int treadMode, bool tracksStatic, bool spinEnabled)
+        => treadMode == 1 && !TreadsStatic(tracksStatic, spinEnabled);
+
+    /// <summary>Is "Links per track" sent (treadlinks=)? A count above 0, and only beside rigid links that run.</summary>
+    public static bool TreadLinksSent(int treadMode, int treadLinkCount, bool tracksStatic, bool spinEnabled)
+        => treadLinkCount > 0 && RigidLinksRun(treadMode, tracksStatic, spinEnabled);
+
+    /// <summary>Is "Follow the wheels" sent (treadpace=wheels)? The box, and only beside rigid links that run.</summary>
+    public static bool TreadPaceSent(int treadMode, bool treadFollowWheels, bool tracksStatic, bool spinEnabled)
+        => treadFollowWheels && RigidLinksRun(treadMode, tracksStatic, spinEnabled);
+
+    /// <summary>Does the Caterpillar dial do anything? Never on the fast path, which rebuilds no tread; on static tracks (a
+    /// weld tier like any other) and on rigid links (the template link is cut); not on the conveyor.</summary>
+    public static bool CaterpillarDialApplies(bool fastPath, bool tracksStatic, bool spinEnabled, int treadMode)
+        => !fastPath && (TreadsStatic(tracksStatic, spinEnabled) || treadMode == 1);
+
+    /// <summary>The Caterpillar dial as a TIER of the part list (its projected vertices, the Generate gate): the dial as it
+    /// is sent, on static tracks alone - on rigid links the tread step's own count has it, and a tier would count it twice.</summary>
+    public static float CaterpillarTierPercent(bool fastPath, bool tracksStatic, bool spinEnabled, float pct)
+        => !fastPath && TreadsStatic(tracksStatic, spinEnabled) ? CaterpillarReducePercent(pct) : 0f;
+
     // Keep the parsed value a double, as in Generate: converting back to float can change the integer vertex target.
     static double SentReduceDial(float pct)
     {

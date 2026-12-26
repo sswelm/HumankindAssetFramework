@@ -1,10 +1,15 @@
 # tools/parity-stamp.txt - written by tools/check.sh after a PASS of the parity mode (HAF_GATE=parity:
 # tools/blender_parity.sh or the Bake Tests row), not by hand. The digest is over the blob ids of every file
 # the parity drills compile, run or read (tools/check-parity-stamp.sh --list); the push compares it.
-digest 21326a7878cea309e44e6c1709698ca35827180ce03a9bda1c2bf33157b6cda8
+# blender_version, blender_exe and population say which Blender build that run used and what the vehicle_rig
+# drill ran. What this file cannot prove: that the run happened - a digest line edited by hand passes the push.
+digest 3a5de3a78fa6de7338d4528e24ab3a8001b151d5901b492ac965c565124ff7c4
 files 212
-commit 5d643754b7afd6b13b95619e25eded1f0fe93e2b
-date 2026-12-26T10:18:39Z
+commit d8b1f2af43daded7c53824d3674dd51ca1928a6b
+date 2026-12-26T18:09:50Z
 oracle live
 blender /c/Program Files/Blender Foundation/Blender 5.1/blender.exe
+blender_version 5.1.2 ec6e62d40fa9
+blender_exe 108687824 1779154846
+population vehicle_rig recipes 69/69 capped 0 fixtures 285 cap all
 gate parity

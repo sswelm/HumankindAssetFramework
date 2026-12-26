@@ -475,12 +475,12 @@ public class VehicleLabWindow : EditorWindow
     // either way): the parts are hull geometry and the dial is a weld tier like any other, projected like one. Rigid links: the
     // dial cuts the template link inside the tread step, whose vertex count only a Generate measures - so no tier projection.
     // The conveyor: not applied.
-    bool TreadsStatic => tracksStatic || !spinEnabled;
-    bool CaterpillarDialApplies => !FastPath && (TreadsStatic || treadMode == 1);
+    bool TreadsStatic => VehicleLabRules.TreadsStatic(tracksStatic, spinEnabled);
+    bool CaterpillarDialApplies => VehicleLabRules.CaterpillarDialApplies(FastPath, tracksStatic, spinEnabled, treadMode);
     // as the argument line sends it (one decimal) and both backends read it: 0.54 is sent as 0.5 and cuts nothing
     float CaterpillarPct => VehicleLabRules.CaterpillarReducePercent(caterpillarReducePct);
     bool CaterpillarDialActive => VehicleLabRules.ReduceDialActive(true, CaterpillarPct);
-    float CaterpillarTierPct => !FastPath && TreadsStatic ? CaterpillarPct : 0f;
+    float CaterpillarTierPct => VehicleLabRules.CaterpillarTierPercent(FastPath, tracksStatic, spinEnabled, caterpillarReducePct);
     /// <summary>Explain when the project's Blender script predates a requested geometry option.</summary>
     string GenerateScriptRefusal(IEnumerable<Part> src, bool hasTwoSidedUnmarked, VehicleRigArgs rigArgs)
     {
@@ -490,8 +490,8 @@ public class VehicleLabWindow : EditorWindow
         bool turretFloor = !FastPath && turretTwoSided && src.Any(p => p.role == Role.Turret);   // the floor comes with the Turret group's 2-sided box
         bool caterpillar = CaterpillarDialApplies && CaterpillarDialActive && src.Any(p => p.role == Role.Caterpillar);   // an older script ignores caterpillarreduce=: the tracks uncut, DONE all the same
         bool secWheels = src.Any(p => p.role == Role.SecondaryWheel);   // an older script ignores secwheels=: the wheels would neither spin nor leave the tread
-        bool treadLinks = treadMode == 1 && treadLinkCount > 0 && !tracksStatic && spinEnabled && src.Any(p => p.role == Role.Caterpillar);   // an older script ignores treadlinks=: the measured link, or the carriers, under a count that did nothing
-        bool treadPace = treadMode == 1 && treadFollowWheels && !tracksStatic && spinEnabled && src.Any(p => p.role == Role.Caterpillar);   // an older script ignores treadpace=wheels: the dial's pace with the dial greyed out
+        bool treadLinks = VehicleLabRules.TreadLinksSent(treadMode, treadLinkCount, tracksStatic, spinEnabled) && src.Any(p => p.role == Role.Caterpillar);   // an older script ignores treadlinks=: the measured link, or the carriers, under a count that did nothing
+        bool treadPace = VehicleLabRules.TreadPaceSent(treadMode, treadFollowWheels, tracksStatic, spinEnabled) && src.Any(p => p.role == Role.Caterpillar);   // an older script ignores treadpace=wheels: the dial's pace with the dial greyed out
         bool wheelGroupOn = !FastPath && wheelGroup == 1 && src.Any(p => IsWheel(p.role));   // an older script ignores wheelgroup=part: grouped by distance again, DONE all the same
         bool banners = !FastPath && src.Any(p => p.role == Role.Banner);   // an older script ignores banners=: the parts would be no flags at all; one from before bannerhide=on strikes them with the flags whatever the box says
         bool roleSingle = VehicleRigArgs.RoleSingleSidedAsked(rigArgs, src.Select(p => (int)p.role), out bool roleWeld);
@@ -2661,7 +2661,7 @@ public class VehicleLabWindow : EditorWindow
                 long totalV = 0, totalProj = 0, doubledV = 0; bool treadUnknown = false;
                 var twoSidedGroups = TwoSidedGroupRoles();
                 bool hasSelectiveBackFaces = false;
-                bool movingTreads = !FastPath && !tracksStatic && spinEnabled;
+                bool movingTreads = !FastPath && !TreadsStatic;
                 bool treadMeasured = movingTreads && treadMeasureIn > 0
                     && treadMeasureCount == vlist.Count(p => p.role == Role.Caterpillar)
                     && treadMeasureKey == TreadMeasurementKey();
@@ -3956,7 +3956,7 @@ public class VehicleLabWindow : EditorWindow
 
     string TreadMeasurementKey()
     {
-        if (FastPath || tracksStatic || !spinEnabled || !parts.Any(p => p.role == Role.Caterpillar)) return "";
+        if (FastPath || TreadsStatic || !parts.Any(p => p.role == Role.Caterpillar)) return "";
         // Use the same input fields as Generate, with output paths omitted. The part names, roles and
         // placements normally travel in separate files, so include their contents in the key.
         string inputs = Newtonsoft.Json.JsonConvert.SerializeObject(new

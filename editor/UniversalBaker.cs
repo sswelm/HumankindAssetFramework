@@ -3388,37 +3388,18 @@ public static class UniversalBaker
             if (AssetDatabase.Contains(m)) { lines.Add($"{tag}: left alone (an asset, not a mesh of this bake)"); continue; }
             if (m.subMeshCount != 1) { lines.Add($"{tag}: left alone ({m.subMeshCount} sub-meshes)"); continue; }
             int[] tris = m.triangles;
-            var v = m.vertices; var n = m.normals; var u = m.uv; var t4 = m.tangents; var bw = m.boneWeights; var bp = m.bindposes;
-            bool hasN = n != null && n.Length == v.Length, hasU = u != null && u.Length == v.Length,
-                 hasT = t4 != null && t4.Length == v.Length, hasB = bw != null && bw.Length == v.Length;
+            var v = m.vertices; var bp = m.bindposes;
+            // PackMeshRules (pure, unit-tested since the ninth review): which channels the piece carries, the row of
+            // floats that says two vertices are the same, the rebuilt arrays, and the two guards below
+            var source = new PackMeshRules.Attributes(v, m.normals, m.uv, m.tangents, m.boneWeights);
             // the copies are merged only when EVERY attribute the mesh carries is compared: a mesh with a channel this
             // function does not copy (colours, a second UV set, blend shapes) keeps its vertices and only its order changes
             // (also a UV of more than two components, or more than four bone influences: `uv` and `boneWeights` read less)
-            bool plain = m.blendShapeCount == 0 && !m.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.Color)
-                && m.GetVertexAttributeDimension(UnityEngine.Rendering.VertexAttribute.TexCoord0) <= 2
-                && m.GetVertexAttributeDimension(UnityEngine.Rendering.VertexAttribute.BlendWeight) <= 4
-                && m.GetVertexAttributeDimension(UnityEngine.Rendering.VertexAttribute.BlendIndices) <= 4;
-            for (var a = UnityEngine.Rendering.VertexAttribute.TexCoord1; plain && a <= UnityEngine.Rendering.VertexAttribute.TexCoord7; a++)
-                if (m.HasVertexAttribute(a)) plain = false;
-            float[] records = null; int stride = 3 + (hasN ? 3 : 0) + (hasU ? 2 : 0) + (hasT ? 4 : 0) + (hasB ? 8 : 0);
-            if (plain)
-            {
-                records = new float[v.Length * stride];
-                for (int i = 0, o = 0; i < v.Length; i++)
-                {
-                    records[o++] = v[i].x; records[o++] = v[i].y; records[o++] = v[i].z;
-                    if (hasN) { records[o++] = n[i].x; records[o++] = n[i].y; records[o++] = n[i].z; }
-                    if (hasU) { records[o++] = u[i].x; records[o++] = u[i].y; }
-                    if (hasT) { records[o++] = t4[i].x; records[o++] = t4[i].y; records[o++] = t4[i].z; records[o++] = t4[i].w; }
-                    if (hasB)
-                    {
-                        records[o++] = bw[i].weight0; records[o++] = bw[i].weight1; records[o++] = bw[i].weight2; records[o++] = bw[i].weight3;
-                        records[o++] = bw[i].boneIndex0; records[o++] = bw[i].boneIndex1; records[o++] = bw[i].boneIndex2; records[o++] = bw[i].boneIndex3;
-                    }
-                }
-            }
+            bool plain = PackMeshRules.Plain(m.blendShapeCount, m.HasVertexAttribute, m.GetVertexAttributeDimension);
+            float[] records = null; int stride = source.Stride;
+            if (plain) records = source.Records();
             var p = QuadPairing.Pack(v.Length, tris, records, stride);
-            bool stillOver = p.Changed && p.QuadsAfter > EngineQuadCeiling;
+            bool stillOver = PackMeshRules.StillOverCeiling(p.Changed, p.QuadsAfter, EngineQuadCeiling);
             bool changed = p.Changed && !stillOver;
             quads0 += p.QuadsBefore; quads1 += changed ? p.QuadsAfter : p.QuadsBefore;
             verts0 += p.VerticesBefore; verts1 += changed ? p.VerticesAfter : p.VerticesBefore;
@@ -3436,24 +3417,13 @@ public static class UniversalBaker
             if (p.Kept == null) m.SetTriangles(p.Triangles, 0, calculateBounds: false);
             else
             {
-                int k = p.Kept.Length;
-                var cv = new Vector3[k]; var cn = hasN ? new Vector3[k] : null; var cu = hasU ? new Vector2[k] : null;
-                var ct4 = hasT ? new Vector4[k] : null; var cbw = hasB ? new BoneWeight[k] : null;
-                for (int i = 0; i < k; i++)
-                {
-                    int o = p.Kept[i];
-                    cv[i] = v[o];
-                    if (hasN) cn[i] = n[o];
-                    if (hasU) cu[i] = u[o];
-                    if (hasT) ct4[i] = t4[o];
-                    if (hasB) cbw[i] = bw[o];
-                }
+                var merged = source.Rebuild(p.Kept);   // vertex i of the new mesh is vertex Kept[i] of the old one, in every channel it carries
                 var m2 = new Mesh { name = m.name, indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
-                m2.SetVertices(cv);
-                if (hasN) m2.SetNormals(cn);
-                if (hasU) m2.SetUVs(0, cu);
-                if (hasT) m2.SetTangents(ct4);
-                if (hasB) m2.boneWeights = cbw;
+                m2.SetVertices(merged.Vertices);
+                if (merged.Normals != null) m2.SetNormals(merged.Normals);
+                if (merged.Uv != null) m2.SetUVs(0, merged.Uv);
+                if (merged.Tangents != null) m2.SetTangents(merged.Tangents);
+                if (merged.Weights != null) m2.boneWeights = merged.Weights;
                 if (bp != null && bp.Length > 0) m2.bindposes = bp;
                 m2.SetTriangles(p.Triangles, 0);
                 m2.RecalculateBounds();

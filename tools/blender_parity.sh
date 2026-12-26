@@ -11,7 +11,7 @@
 # Bake Tests row "Do the C# ports still match Blender?" runs exactly this from Unity.
 #
 # Run it after changing a script under editor/Tools~, a port under editor/ that one of the drills covers, a saved recipe,
-# a registry source or a drill's fixtures. About twenty minutes, Blender's share included. Blender is found like
+# a registry source or a drill's fixtures. About 25 minutes, Blender's share included. Blender is found like
 # UniversalBaker.FindBlender (newest "Blender*" under Program Files); BLENDER=<exe> overrides. HAF_ORACLE=record or
 # replay, set explicitly, still store or replay a record (tools/blender_oracle.sh) for an offline rerun; nothing in the
 # push reads one.

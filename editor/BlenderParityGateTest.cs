@@ -11,7 +11,7 @@
 // inside it) with HAF_GATE=parity and HAF_ORACLE=live, hands it the Blender the Factory uses and this project as the
 // modding project, and reads the gate's own verdict lines back: every `[PASS]`, `[FAIL]` and `[SKIP]` step is a line of
 // this section, and the CHECK line is the row's verdict. The gate takes its lock (one gate at a time on this machine),
-// so a push started meanwhile waits for it; it takes about twenty minutes, Blender's share included.
+// so a push started meanwhile waits for it; it takes about 25 minutes, Blender's share included.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -22,7 +22,7 @@ using UnityEngine;
 
 public static class BlenderParityGateTest
 {
-    const int TimeoutMs = 90 * 60 * 1000;   // the parity gate takes about twenty minutes; a hung drill is the gate's own step limit (30 min) first
+    const int TimeoutMs = 105 * 60 * 1000;   // the parity gate takes about 25 minutes; a hung drill is the gate's own step limit (45 min) first, after up to an hour's wait for the lock
 
     public static BakeTestSection RunSection()
     {

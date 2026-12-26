@@ -780,8 +780,9 @@ public class VehicleRigArgsTests
         Assert.Contains("caterpillarReducePct = caterpillarReducePct, defaultTwoSided", window); Assert.Contains("caterpillarReducePct = r.caterpillarReducePct;", window);
         Assert.Contains("secondariesReducePct = 0f; caterpillarReducePct = 0f;", window);
         Assert.Contains("caterpillarReducePct = caterpillarReducePct, defaultReducePct = defaultReducePct,", window);
-        Assert.Contains("float CaterpillarTierPct => !FastPath && TreadsStatic ? CaterpillarPct : 0f;", window);
-        Assert.Contains("bool CaterpillarDialApplies => !FastPath && (TreadsStatic || treadMode == 1);", window);
+        // the two conditions themselves are rules with tests of their own (VehicleLabTreadRulesTests); here only that the window asks them
+        Assert.Contains("float CaterpillarTierPct => VehicleLabRules.CaterpillarTierPercent(FastPath, tracksStatic, spinEnabled, caterpillarReducePct);", window);
+        Assert.Contains("bool CaterpillarDialApplies => VehicleLabRules.CaterpillarDialApplies(FastPath, tracksStatic, spinEnabled, treadMode);", window);
         Assert.Contains("using (new EditorGUI.DisabledScope(nCat == 0 || !CaterpillarDialApplies))", window);
         Assert.Contains("|| TierActive(Role.Caterpillar, CaterpillarTierPct);", window);
         Assert.Contains("VehicleLabRules.CaterpillarScriptRefusal(script, source)", window);

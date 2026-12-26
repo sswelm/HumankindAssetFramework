@@ -524,7 +524,6 @@ namespace HumankindAssetFramework.Tests
         public void Both_bake_paths_pack_only_with_the_box_and_verify_the_SDK_quad_indices()
         {
             string baker = Source("editor", "UniversalBaker.cs");
-            Assert.Contains("public bool    packMesh;", baker);
             // static: the body pieces, before the flag piece joins them and before anything becomes an asset
             int pack = baker.IndexOf("if (cfg.packMesh) { packedQuads = PackForGame(chunks, bodyChunks, name); Lap(\"pack mesh for the game\"); }", StringComparison.Ordinal);
             int flag = baker.IndexOf("if (flagPieces != null) chunks.Add(flagPieces.Chunk);", StringComparison.Ordinal);
@@ -544,7 +543,9 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(2, Count(baker, "packedPieces = packedQuads?.Count ?? 0"));
             // a piece that is an asset, or would still be over the draw ceiling, is left as it is
             Assert.Contains("if (AssetDatabase.Contains(m)) {", baker);
-            Assert.Contains("bool stillOver = p.Changed && p.QuadsAfter > EngineQuadCeiling;", baker);
+            // (the rule itself is PackMeshRules.StillOverCeiling, held by PackMeshRulesTests; this is its call, with the baker's ceiling)
+            Assert.Equal(1, Live(baker, "bool stillOver = PackMeshRules.StillOverCeiling(p.Changed, p.QuadsAfter, EngineQuadCeiling);"));
+            Assert.Equal(1, Live(baker, "bool changed = p.Changed && !stillOver;"));
             // every dictionary keyed by packed vertex indices mixes its bits first (a long hashes as low ^ high, and
             // nearby indices collapse: 2.4 s against 34 ms on 28,800 triangles, review of PR #403)
             string kernel = Source("editor", "QuadPairing.cs");
@@ -552,15 +553,32 @@ namespace HumankindAssetFramework.Tests
             Assert.Contains("var drawn = new Dictionary<long, int>(quads.Length / 2, Mixed);", kernel);
             Assert.DoesNotContain("new Dictionary<long, int>()", kernel);
             Assert.DoesNotContain("new Dictionary<long, int>(n * 3)", kernel);
-            // a mesh with a channel the rebuild does not copy keeps its vertices
-            Assert.Contains("float[] records = null;", baker);
-            Assert.Contains("var p = QuadPairing.Pack(v.Length, tris, records, stride);", baker);
+            // THE ATTRIBUTE HALF IS CALLED, NOT COPIED (ninth review, 2026-12-26): which vertices are the same, what the
+            // rebuilt mesh carries and which mesh may be merged at all are PackMeshRules (PackMeshRulesTests holds every
+            // component and attribute by value). What only the source can show is that the baker calls them: the row is
+            // made only for a plain mesh, and the mesh that is saved is the one the rule rebuilt. Each line is counted in
+            // LIVE code (Live: a line behind `//` does not count)
+            foreach (string call in new[]
+            {
+                "var source = new PackMeshRules.Attributes(v, m.normals, m.uv, m.tangents, m.boneWeights);",
+                "bool plain = PackMeshRules.Plain(m.blendShapeCount, m.HasVertexAttribute, m.GetVertexAttributeDimension);",
+                "float[] records = null; int stride = source.Stride;",
+                "            if (plain) records = source.Records();",
+                "var p = QuadPairing.Pack(v.Length, tris, records, stride);",
+                "var merged = source.Rebuild(p.Kept);",
+                "m2.SetVertices(merged.Vertices);", "if (merged.Normals != null) m2.SetNormals(merged.Normals);", "if (merged.Uv != null) m2.SetUVs(0, merged.Uv);",
+                "if (merged.Tangents != null) m2.SetTangents(merged.Tangents);", "if (merged.Weights != null) m2.boneWeights = merged.Weights;",
+            })
+                Assert.True(Live(baker, call) == 1, "UniversalBaker.PackForGame: expected exactly one live `" + call.Trim() + "`");
+            Assert.Equal(1, Count(baker, "records = source.Records();"));   // and nowhere without the `if (plain)`
+            // and no second copy of either loop is left in the baker to drift from the tested one
+            Assert.DoesNotContain("records[o++]", baker);
+            Assert.DoesNotContain("[i] = v[o]", baker);
 
             string window = Source("editor", "ModelFactoryWindow.cs");
             Assert.Contains("cur.packMesh = EditorGUILayout.Toggle(new GUIContent(\"Pack mesh for the game\",", window);
             Assert.Contains("packMesh = cur.packMesh,", window);
             Assert.Contains("cur.packMesh = form.packMesh;", window);
-            Assert.Contains("public bool packMesh = false;", Source("editor", "ModelRegistry.cs"));
         }
 
         [Fact]
@@ -571,23 +589,32 @@ namespace HumankindAssetFramework.Tests
             // "Save settings" and a bake rebase on the registry; the switch is shared with the Animation Lab, so each
             // window writes it only when ITS box was toggled - a stale form of one cannot flip the other's change back
             Assert.Contains("if (cur.disabled != wasDisabled) disabledEdited = true;", window);
-            Assert.Contains("if (disabledEdited) cur.disabled = form.disabled;", window);
-            Assert.DoesNotContain("\n        cur.disabled = form.disabled;", window.Replace("\r\n", "\n"));
+            // THE RESTORE AND THE WRITE ARE ONE TESTED FUNCTION (ninth review, 2026-12-26: the write moved above the restore
+            // passed this test, which matched its text, and the box would never have been saved). SharedSwitchRulesTests
+            // runs SharedSwitchRules.RestoreThenApply in both directions; what only the source can show is that each
+            // window's restore goes THROUGH it and that no second write of the switch stands beside it
+            Assert.Equal(1, Live(window, "        SharedSwitchRules.RestoreThenApply(form, disabledEdited, () => { JsonUtility.FromJsonOverwrite(JsonUtility.ToJson(regE), cur); return cur; });"));
+            Assert.Equal(1, Count(window, "JsonUtility.FromJsonOverwrite(JsonUtility.ToJson(regE), cur)"));
+            Assert.DoesNotContain("cur.disabled = form.disabled", window);
+            // the same order for every OTHER field the window re-applies from its form: none stands above the restore
+            int rebase = window.IndexOf("void RebaseLabOwnedOnRegistry()", StringComparison.Ordinal);
+            int restore = window.IndexOf("SharedSwitchRules.RestoreThenApply(form, disabledEdited,", rebase, StringComparison.Ordinal);
+            Assert.True(rebase > 0 && restore > rebase && window.IndexOf(" = form.", rebase, StringComparison.Ordinal) > restore, "Model Factory re-applies a field from its form before the registry's entry is restored");
             string lab = Source("editor", "AnimationLabWindow.cs");
+            int rebaseLab = lab.IndexOf("void RebaseOnRegistry()", StringComparison.Ordinal);
+            int restoreLab = lab.IndexOf("cur = SharedSwitchRules.RestoreThenApply(mine, disabledEdited,", rebaseLab, StringComparison.Ordinal);
+            Assert.True(rebaseLab > 0 && restoreLab > rebaseLab && lab.IndexOf(" = mine.", rebaseLab, StringComparison.Ordinal) > restoreLab, "the Animation Lab re-applies a field from its form before the registry's entry is restored");
             Assert.Contains("if (cur.disabled != wasDisabled) { formDiffersFromRegistry = true; disabledEdited = true; }", lab);
-            Assert.Contains("if (disabledEdited) cur.disabled = mine.disabled;", lab);
-            Assert.DoesNotContain("; cur.disabled = mine.disabled;", lab);
+            Assert.Equal(1, Live(lab, "        cur = SharedSwitchRules.RestoreThenApply(mine, disabledEdited, () => JsonUtility.FromJson<ModelDef>(JsonUtility.ToJson(reg)));"));
+            Assert.Equal(1, Count(lab, "JsonUtility.FromJson<ModelDef>(JsonUtility.ToJson(reg))"));
+            Assert.DoesNotContain("cur.disabled = mine.disabled", lab);
             Assert.Equal(4, Count(window, "disabledEdited = false;"));   // on load and after each of the three saves
             Assert.Equal(3, Count(lab, "disabledEdited = false;"));
             Assert.Contains("clone.bakeLocked = false; clone.disabled = false;", window);   // a clone starts enabled
-            // the plugin drops a disabled entry before it loads anything of it
-            string plugin = Source("Patches", "UniversalInjectPatch.cs");
-            int skip = plugin.IndexOf("if (e.disabled)", StringComparison.Ordinal);
-            int built = plugin.IndexOf("r.Built.Add(e);", StringComparison.Ordinal);
-            Assert.True(skip > 0 && skip < built);
-            // and says which models are off: they never reach the F8 table
-            Assert.Contains("r.Disabled.Add(e.resourceName);", plugin);
-            Assert.Contains("if (merged.Disabled.Count > 0)", plugin);
+            // the plugin drops a disabled entry before it loads anything of it and lists it: MergeModelsTests runs that
+            // (Every_disabled_entry_is_named_whether_or_not_another_pack_owns_its_pawn). The list is SAID - a disabled
+            // model never reaches the F8 table - and that line only the source can show
+            Assert.Contains("if (merged.Disabled.Count > 0)", Source("Patches", "UniversalInjectPatch.cs"));
         }
 
         // ---- helpers --------------------------------------------------------------------------------------------
@@ -721,6 +748,19 @@ namespace HumankindAssetFramework.Tests
         {
             int n = 0;
             for (int at = text.IndexOf(part, StringComparison.Ordinal); at >= 0; at = text.IndexOf(part, at + part.Length, StringComparison.Ordinal)) n++;
+            return n;
+        }
+
+        // how often `part` stands in LIVE code: an occurrence behind a `//` on its line is a comment and does not count
+        // (ninth review: a call line commented out still "contains" its text)
+        static int Live(string text, string part)
+        {
+            int n = 0;
+            for (int at = text.IndexOf(part, StringComparison.Ordinal); at >= 0; at = text.IndexOf(part, at + part.Length, StringComparison.Ordinal))
+            {
+                int lineStart = text.LastIndexOf('\n', at) + 1;
+                if (text.IndexOf("//", lineStart, at - lineStart, StringComparison.Ordinal) < 0) n++;
+            }
             return n;
         }
 

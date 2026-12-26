@@ -149,10 +149,19 @@ printf 'refs/heads/test abc refs/heads/test def\\n' | bash "''' + hook + '''"
     def test_real_step_declarations_are_routed_to_their_gate(self):
         source = (ROOT / "tools/check.sh").read_text(encoding="utf-8")
         steps = source[source.index("# ==== the gate itself"):]
+        tools = self.path / "tools"
+        tools.mkdir()
+        blender = self.path / "stand-in-blender"
+        write(blender, "#!/usr/bin/env bash\nexit 97\n")
+        blender.chmod(0o755)
+        write(tools / "blender_oracle.sh", 'oracle_find_blender() { BLENDER="$ROOT/stand-in-blender"; }\n')
+        write(tools / "check-parity-stamp.sh", 'printf "abc123 150\\n"\n')
+        write(tools / "temp_sweep.sh", "")
         # Run every actual registration with inert commands, including the synchronous build/test registrations.
         stubs = '''
 gate_lock() { :; }; gate_cancel_watch() { :; }; gate_unlock() { :; }
-note() { :; }; run_lane_go() { :; }; run_bg_wait() { :; }; verdict() { :; }
+note() { :; }; run_lane_go() { :; }; run_bg_wait() { :; }
+verdict() { printf "BLENDER_MARK=[%s]\\n" "${PARITY_BLENDER_MARK:-}"; }
 run() { echo "STEP $*"; case "$1" in "plugin unit tests"*) echo "CULTURE_VARS=[$(compgen -e | grep -ix HAF_TEST_CULTURE | tr '\\n' ' ')]";; esac; }
 run_bg() { run "$@"; }; run_lane() { echo "LANE $1"; run "$@"; }
 '''
@@ -167,6 +176,8 @@ run_bg() { run "$@"; }; run_lane() { echo "LANE $1"; run "$@"; }
             self.env["haf_test_culture" if mode == "push" else "HAF_TEST_CULTURE"] = "en-US"
             result = self.run_shell(self.helpers() + stubs + steps)
             self.assertEqual(result.returncode, 0, result.stderr)
+            mark = f"{blender.stat().st_size} {int(blender.stat().st_mtime)}" if mode in ("parity", "all") else ""
+            self.assertIn(f"BLENDER_MARK=[{mark}]", result.stdout)
             for label in ("plugin build", "plugin unit tests", "native kernels drill", "TechRequireAll game drill", "yield cluster game drill", "tech link game drill", "exit status"):
                 self.assertEqual("STEP " + label in result.stdout, mode in ("push", "all"), result.stdout)
             # the Unity mode (review 8): its own steps only, every one on the lane (one Unity editor at a time), and in no
@@ -408,6 +419,8 @@ verdict; exit $?
                 (self.path / "tools/calls").unlink(missing_ok=True)
                 result = self.run_shell(self.helpers() + '''
 PARITY_START_DIGEST="abc123 150"
+BLENDER="/parity/bin/blender"
+PARITY_BLENDER_MARK="1234 5678"
 run_bg good bash -c 'echo good-output'
 run_bg_wait
 verdict; exit $?
@@ -421,8 +434,94 @@ verdict; exit $?
                 self.assertIn(f"gate {mode}\n", record)
                 self.assertRegex(record, r"gatepid [0-9]+\n")
                 self.assertIn("oracle ", record)
+                self.assertIn("blender /parity/bin/blender\nblender_exe 1234 5678\n", record)
                 self.assertLess(result.stdout.index("parity stamp written"), result.stdout.index("CHECK: PASS"))
                 self.assertEqual(result.stdout.count("CHECK: "), 1)
+
+    # WHAT RAN REACHES THE STAMP (2026-12-26, review 9): a parity drill says its population in one line of its output,
+    # `POPULATION <drill> <what ran>`; run_bg_wait gathers those lines from the step logs before it empties them and the
+    # verdict writes each into the pass record as `population ...` - the stamp writer copies them. Until then a run under
+    # a lower size cap, or on a smaller project, wrote the same stamp as a full one.
+    def test_a_parity_pass_carries_the_drills_population_lines_into_the_pass_record(self):
+        self.stamp_writer('echo "parity stamp written: stub"; exit 0\n')
+        for mode in ("parity", "all"):
+            with self.subTest(mode=mode):
+                self.env["HAF_GATE"] = mode
+                (self.path / "tools/record").unlink(missing_ok=True)
+                result = self.run_shell(self.helpers() + '''
+PARITY_START_DIGEST="abc123 150"
+run_bg drill bash -c 'echo "LEFT a: over 40 MB"; printf "POPULATION vehicle_rig recipes 3/4 capped 1 fixtures 5 cap 40MB\\r\\n"; echo "PASS — drill"'
+run_bg other bash -c 'echo "  POPULATION indented is no population line"; echo "the word POPULATION in prose"; echo "POPULATIONS x y"; echo "POPULATION"'
+run_lane laned bash -c 'echo "POPULATION rig_anim recipes 2/2"'
+run_bg_wait
+verdict; exit $?
+''')
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                record = (self.path / "tools/record").read_text()
+                # a line that starts with the word and names a drill, whole and without its carriage return; in the order
+                # of the steps; nothing else of the logs
+                self.assertEqual([line for line in record.splitlines() if "opulation" in line.lower()],
+                                 ["population vehicle_rig recipes 3/4 capped 1 fixtures 5 cap 40MB", "population rig_anim recipes 2/2"])
+                self.assertTrue(record.startswith("pass abc123\n"), record)   # the record's own lines are as they were
+                self.assertIn("\nblender ", record)
+                # the drill's carriage return (a Windows program's line end) is not carried: read as BYTES - read_text()
+                # would turn it into a newline and hide it. Said: Git for Windows' grep drops the CR by itself, so here
+                # the gate's `tr -d '\r'` can be planted away unseen (tried 2026-12-26); a grep that keeps it needs the tr
+                self.assertNotIn(b"\r", (self.path / "tools/record").read_bytes())
+
+    def test_a_parity_pass_without_a_population_line_writes_a_record_without_one(self):
+        # the gate adds nothing of its own: a record without the drill's line is what the stamp writer refuses
+        # (tools/check-parity-stamp.sh --self-test: "a record without the drill's population is refused")
+        self.stamp_writer('echo "parity stamp written: stub"; exit 0\n')
+        self.env["HAF_GATE"] = "parity"
+        result = self.run_shell(self.helpers() + '''
+PARITY_START_DIGEST="abc123 150"
+run_bg good bash -c 'echo good-output'
+run_bg_wait
+verdict; exit $?
+''')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("population", (self.path / "tools/record").read_text())
+
+    def test_the_population_is_gathered_in_the_parity_modes_only(self):
+        # the push writes no stamp and has some forty step logs: it does not read them for a line nobody will use (one
+        # more process start per push on a machine where those are slow)
+        self.stamp_writer('echo "parity stamp written: stub"; exit 0\n')
+        for mode, gathered in (("push", ""), ("unity", ""), ("parity", "POPULATION vehicle_rig told"), ("all", "POPULATION vehicle_rig told")):
+            with self.subTest(mode=mode):
+                self.env["HAF_GATE"] = mode
+                result = self.run_shell(self.helpers() + '''
+PARITY_START_DIGEST="abc123 150"
+run_bg drill bash -c 'echo "POPULATION vehicle_rig told"'
+run_bg_wait
+printf 'GATHERED[%s]\\n' "${PARITY_POPULATION%$'\\n'}"
+''')
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("GATHERED[" + gathered + "]\n", result.stdout)
+
+    def test_the_vehicle_rig_drills_population_line_is_the_one_the_stamp_writer_accepts(self):
+        # the drill prints it, the gate carries it, the stamp writer refuses a record without a well-formed one: the line
+        # as tools/vehiclerig_drill.sh echoes it, from its own variables (set -u: a renamed one fails here), held to the
+        # pattern tools/check-parity-stamp.sh reads it by. A 20-minute parity run is the wrong place to find they differ.
+        drill = (ROOT / "tools/vehiclerig_drill.sh").read_text(encoding="utf-8")
+        said = [line for line in drill.splitlines() if line.startswith('echo "POPULATION vehicle_rig ')]
+        self.assertEqual(len(said), 1, said)
+        guard = (ROOT / "tools/check-parity-stamp.sh").read_text(encoding="utf-8")
+        pattern = [line for line in guard.splitlines() if line.startswith("POP_RE=")]
+        self.assertEqual(len(pattern), 1, pattern)
+        for cap, capped in (("all", 0), ("40MB", 13), ("0.5MB", 13)):
+            with self.subTest(cap=cap):
+                result = self.run_shell(f'n_reg=55; n_left=13; n_size={capped}; n_fx=285; CAP_SAID={cap}\n' + pattern[0] + '\n'
+                                        + 'said="$(' + said[0] + ')"\nprintf "%s\\n" "$said"\n[[ "${said#POPULATION }" =~ $POP_RE ]] || exit 7\n')
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(result.stdout.strip(), f"POPULATION vehicle_rig recipes 55/68 capped {capped} fixtures 285 cap {cap}")
+        # and the pattern is a pattern: prose, a count that is missing and a cap without its unit do not pass as a population
+        for bad in ("vehicle_rig recipes 55 of 68", "vehicle_rig recipes 55/68 fixtures 285 cap all", "vehicle_rig recipes 55/68 capped 13 fixtures 285 cap 40",
+                    "vehicle_rig recipes /68 capped 13 fixtures 285 cap all", "rig_anim recipes 55/68 capped 13 fixtures 285 cap all",
+                    "vehicle_rig recipes 55/68 capped 13 fixtures 285 cap all and more"):
+            with self.subTest(bad=bad):
+                result = self.run_shell(pattern[0] + '\n[[ "' + bad + '" =~ $POP_RE ]] && exit 8\nexit 0\n')
+                self.assertEqual(result.returncode, 0, bad)
 
     def test_a_refused_stamp_write_fails_the_verdict(self):
         self.stamp_writer('echo "FAIL — a covered file changed DURING the parity run"; exit 1\n')
@@ -639,6 +738,73 @@ echo "still here"
         self.assertEqual(alive, "0", "the worker's grandchild survived the abort")
         self.assertFalse(lock.exists())
         self.assertIn("DONE ABORTED (interrupted)", (self.path / "progress.md").read_text())
+
+    @unittest.skipUnless(os.name == "nt", "Windows cancellation sweeps worker command lines")
+    def test_cancelling_the_holder_leaves_a_same_checkout_waiter_running(self):
+        self.env.update(HAF_GATE_LOCK=(self.path / "gate.lock").as_posix(), HAF_GATE_LOCK_POLL="0.2")
+        tools = self.path / "tools"
+        tools.mkdir()
+        write(tools / "check.sh", 'set -uo pipefail\nROOT="$1"\n' + self.helpers() + '''
+trap gate_unlock EXIT
+gate_lock
+gate_unlock
+echo WAITER_RAN
+''')
+        result = self.run_shell(self.helpers() + '''
+trap gate_abort TERM
+trap gate_unlock EXIT
+gate_lock
+TMPDIR="$HOST_TMP" bash "$ROOT/tools/check.sh" "$ROOT" > "$ROOT/waiter.log" 2>&1 &
+for i in {1..100}; do
+  if grep -q '^another gate is running' "$ROOT/waiter.log"; then kill -TERM $$; fi
+  sleep .1
+done
+exit 2
+''', timeout=60)
+        self.assertEqual(result.returncode, 130, result.stdout + result.stderr)
+        waiter = self.path / "waiter.log"
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline and "WAITER_RAN" not in waiter.read_text():
+            time.sleep(.1)
+        self.assertIn("WAITER_RAN", waiter.read_text())
+
+    @unittest.skipUnless(os.name == "nt", "Windows cancellation sweeps worker command lines")
+    def test_cancelling_a_waiter_leaves_the_same_checkouts_running_worker_alone(self):
+        lock = self.path / "gate.lock"
+        lock.mkdir()
+        write(lock / "holder", "other gate pid 1\n")
+        write(lock / "beat", str(int(time.time())))
+        cancel = self.path / "cancel"
+        write(cancel, "stop")
+        self.env.update(HAF_GATE_LOCK=lock.as_posix(), HAF_GATE_LOCK_POLL="0.2",
+                        HAF_GATE_CANCEL_FILE=cancel.as_posix())
+        tools = self.path / "tools"
+        tools.mkdir()
+        worker = tools / "worker.sh"
+        write(worker, 'touch "$2"\nuntil [ -f "$1" ]; do sleep .1; done\necho WORKER_RAN\n')
+        release = self.path / "release"
+        ready = self.path / "worker.ready"
+        proc = subprocess.Popen([BASH, worker.as_posix(), release.as_posix(), ready.as_posix()],
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            deadline = time.monotonic() + 15
+            while time.monotonic() < deadline and not ready.exists() and proc.poll() is None:
+                time.sleep(.1)
+            self.assertTrue(ready.exists())
+            result = self.run_shell(self.helpers() + '''
+trap gate_abort TERM
+trap gate_unlock EXIT
+gate_cancel_watch
+gate_lock
+exit 2
+''', timeout=60)
+        finally:
+            write(release, "continue")
+            out, err = proc.communicate(timeout=15)
+        self.assertEqual(result.returncode, 130, result.stdout + result.stderr)
+        self.assertTrue(lock.exists())
+        self.assertEqual(proc.returncode, 0, err)
+        self.assertIn("WORKER_RAN", out)
 
     def test_a_hung_step_is_killed_and_failed_within_the_step_limit(self):
         self.env["HAF_STEP_TIMEOUT"] = "2"

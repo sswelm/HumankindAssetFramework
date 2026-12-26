@@ -151,7 +151,7 @@ public static class VehicleRigArgLine
         U(a.fast ? "rigfast" : "rig"); Q(a.srcFile); Q(a.outGlb); Q(a.previewFbx); Q(Names(a, "wheels")); Q(Names(a, "turrets"));
         U(a.axisChoice == 0 ? "AUTO" : AxisOptions[a.axisChoice]); U(a.frames.ToString(Inv)); U(F1(a.spinEnabled ? a.degrees : 0f));
         Q(Names(a, "ignore")); Q(Names(a, "tracks")); Q(Names(a, "guns"));
-        U(a.treadAdvCells.ToString(Inv)); U("1"); U("1"); U(F2(a.treadCellsPerLink)); U(a.tracksStatic || !a.spinEnabled ? "1" : "0");
+        U(a.treadAdvCells.ToString(Inv)); U("1"); U("1"); U(F2(a.treadCellsPerLink)); U(VehicleLabRules.TreadsStatic(a.tracksStatic, a.spinEnabled) ? "1" : "0");
         U(F2(a.waveEnabled ? a.rockDegrees : 0f)); U(a.rockFrames.ToString(Inv)); U(a.rockAxisChoice == 1 ? "X" : a.rockAxisChoice == 2 ? "Y" : "AUTO");
         U(F2(a.rockHeading)); U(F2(a.waveEnabled ? a.rockPitchDeg : 0f)); U(a.rockPitchCycles.ToString(Inv));
         Q(F2(a.modelRotX) + "," + F2(a.modelRotY) + "," + F2(a.modelRotZ)); U(F2(a.rockPitchPhase)); U(a.rockRollCycles.ToString(Inv));
@@ -188,9 +188,9 @@ public static class VehicleRigArgLine
         if (a.twoSidedFile != null && a.twoSidedUnmarkedFile != null) Q("twosidedunmarked=@" + a.twoSidedUnmarkedFile);
         if (a.secWheelsMarked) Q("secwheels=" + Names(a, "secwheels"));   // only when a part is marked Secondary wheel (2026-12-06): every other recipe keeps its line
         if (a.bannersMarked) Q("banners=" + Names(a, "banners"));   // only when a part is marked Banner (2026-12-15): every other recipe keeps its line
-        if (a.treadMode == 1 && !a.tracksStatic && a.spinEnabled) Q("treadmode=links");   // absent = the conveyor, as every recipe before 2026-11-10
-        if (a.treadMode == 1 && a.treadLinkCount > 0 && !a.tracksStatic && a.spinEnabled) Q("treadlinks=" + VehicleLabRules.TreadLinkCount(a.treadLinkCount).ToString(Inv));   // absent = the measured link, as every recipe before 2026-12-25; rigid links only
-        if (a.treadMode == 1 && a.treadFollowWheels && !a.tracksStatic && a.spinEnabled) Q("treadpace=wheels");   // absent = the speed dial, as every recipe before 2026-12-07; rigid links only
+        if (VehicleLabRules.RigidLinksRun(a.treadMode, a.tracksStatic, a.spinEnabled)) Q("treadmode=links");   // absent = the conveyor, as every recipe before 2026-11-10
+        if (VehicleLabRules.TreadLinksSent(a.treadMode, a.treadLinkCount, a.tracksStatic, a.spinEnabled)) Q("treadlinks=" + VehicleLabRules.TreadLinkCount(a.treadLinkCount).ToString(Inv));   // absent = the measured link, as every recipe before 2026-12-25; rigid links only
+        if (VehicleLabRules.TreadPaceSent(a.treadMode, a.treadFollowWheels, a.tracksStatic, a.spinEnabled)) Q("treadpace=wheels");   // absent = the speed dial, as every recipe before 2026-12-07; rigid links only
         if (a.wheelCentre == 1 && !a.fast) Q("wheelcentre=area");   // absent = the box centre, as every recipe before 2026-11-23; never on the fast path, which places no wheel bone
         if (a.wheelGroup == 1 && !a.fast) Q("wheelgroup=part");   // absent = grouped by distance, as every recipe before 2026-12-14; never on the fast path, which groups no wheel part
         if (a.sailSingleSided && !a.fast) Q("saildouble=off");   // absent = the Sail role doubles its canvas, as every recipe before 2026-12-18; never on the fast path, which doubles nothing

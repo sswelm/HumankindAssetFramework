@@ -34,5 +34,58 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(0f, UniversalInject.LinkTurnRateForDesc(-1));
             Assert.Equal(0f, UniversalInject.LinkTurnRateForDesc(987654));   // no session in the unit suite maps this descriptor
         }
+
+        // ---- the formula AS IT IS CALLED (2026-12-26) ----
+        // The rows above hold EntryTurnRate's arithmetic. They did not hold what is handed to it: the link written as
+        // 0 in EffectiveTurnRate, or the unit side reading `e.turnRate` in place of the formula, passed them all.
+        // A link is a session's: these rows put one in the table for a descriptor no session uses and take it out.
+        const int LinkedDesc = 987001;
+        static void WithLink(float rate, System.Action body)
+        {
+            UniversalInject.vanillaTurnByDesc[LinkedDesc] = rate;
+            try { body(); }
+            finally { UniversalInject.vanillaTurnByDesc.Remove(LinkedDesc); }
+        }
+        // profCat -1: no category, so nothing but the link (or the model's own rate) can answer
+        static ModelEntry Model(float perModel = 0f, int profCat = -1, int descId = LinkedDesc)
+            => new ModelEntry { resourceName = "TurnRateRow", turnRate = perModel, profCat = profCat, descId = descId };
+
+        [Fact]
+        public void A_models_pawn_turns_at_the_link_on_its_unit() => WithLink(120f, () =>
+        {
+            Assert.Equal(120f, UniversalInject.EffectiveTurnRate(Model()));
+            Assert.Equal(60f, UniversalInject.EffectiveTurnRate(Model(perModel: 60f)));                       // its own rate still wins
+            Assert.Equal(0f, UniversalInject.EffectiveTurnRate(Model(descId: 987002)));                       // the link is that unit's, not every model's
+            Assert.Equal(0f, UniversalInject.EffectiveTurnRate(Model(profCat: UniversalInject.CatPlane)));    // a plane takes no link
+        });
+
+        [Fact]
+        public void The_unit_side_takes_the_pawn_sides_rate_for_a_model_of_ours() => WithLink(120f, () =>
+        {
+            // The strike waits for the turn at the rate the pawn turns at: the link, for a model with no rate of its own.
+            Assert.True(UniversalInject.OwnTurnRateSettles(Model(), out float linked));
+            Assert.Equal(120f, linked);
+            Assert.True(UniversalInject.OwnTurnRateSettles(Model(perModel: 60f), out float own));
+            Assert.Equal(60f, own);
+        });
+
+        [Fact]
+        public void A_plane_settles_the_unit_side_at_no_ease_and_never_reaches_the_fallbacks() => WithLink(120f, () =>
+        {
+            Assert.True(UniversalInject.OwnTurnRateSettles(Model(profCat: UniversalInject.CatPlane), out float plane));
+            Assert.Equal(0f, plane);
+            Assert.True(UniversalInject.OwnTurnRateSettles(Model(perModel: 45f, profCat: UniversalInject.CatPlane), out float dialled));
+            Assert.Equal(45f, dialled);                                                                       // only from its own rate
+        });
+
+        [Fact]
+        public void A_model_with_no_rate_of_any_kind_leaves_the_unit_side_to_its_fallbacks()
+        {
+            // no link in the table here: the 2026-08 regression fix (the howitzer turned, the strike never armed)
+            Assert.False(UniversalInject.OwnTurnRateSettles(Model(), out float none));
+            Assert.Equal(0f, none);
+            Assert.False(UniversalInject.OwnTurnRateSettles(null, out float noModel));                        // a vanilla unit
+            Assert.Equal(0f, noModel);
+        }
     }
 }
