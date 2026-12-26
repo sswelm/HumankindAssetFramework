@@ -71,15 +71,6 @@ namespace HumankindAssetFramework
              : !string.IsNullOrEmpty(e.turretBone) ? AimStep.Turret
              : AimStep.Sanitize;
 
-        // THE HAND-OFF OF SLOT 3, WITHOUT A HAND (2026-12-26). Until this date the hook carried a bool from
-        // ApplyGunElevation through ApplyAnimatedPose into the aim layer, two call sites that no test could run
-        // (both methods name the engine's clock): either could pass `false` and the whole suite stayed green, with
-        // the elevation erased in game. Now the write itself records WHICH boxed pawn entry it wrote (WriteGunElevation,
-        // UniversalInject.Pose.cs) and the aim layer of that same box asks. A box lives for one pawn add
-        // (TryReadLastPawn boxes a fresh copy each time), so "this box" is "this pawn on this frame" exactly; the
-        // record is taken, not read, so it cannot outlive the step it was written for.
-        internal static void ApplyAimLayer(object entry, ModelEntry e) => ApplyAimLayer(entry, e, TakeElevationWrite(entry));
-
         internal static void ApplyAimLayer(object entry, ModelEntry e, bool wroteElevation)
         {
             // In game, one bombard proves the hand-off end to end: `[Elev] ... APPLYING` and then this line. APPLYING
