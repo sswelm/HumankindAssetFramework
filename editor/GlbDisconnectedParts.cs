@@ -1727,9 +1727,13 @@ public static partial class GlbDisconnectedParts
     public static Result FuseNodes(byte[] source, IList<int> nodeIndices, double weldFraction, string fusedName, bool checkMirrored) => FuseNodes(source, nodeIndices, weldFraction, fusedName, checkMirrored, false);
 
     /// <summary>liftLayers: the "Fix z-fighting" pass (GlbDisconnectedParts.Layers.cs).</summary>
-    public static Result FuseNodes(byte[] source, IList<int> nodeIndices, double weldFraction, string fusedName, bool checkMirrored, bool liftLayers)
+    public static Result FuseNodes(byte[] source, IList<int> nodeIndices, double weldFraction, string fusedName, bool checkMirrored, bool liftLayers) => FuseNodes(source, nodeIndices, weldFraction, fusedName, checkMirrored, liftLayers, false);
+
+    /// <summary>cornerNormals: the Fuser's "Fix corners lit from behind" box ("a corner's normal follows its own face"). Off, the
+    /// fuse writes the file it always wrote and only reports the corners.</summary>
+    public static Result FuseNodes(byte[] source, IList<int> nodeIndices, double weldFraction, string fusedName, bool checkMirrored, bool liftLayers, bool cornerNormals)
     {
-        FusePlan plan = PlanFuse(source, nodeIndices, weldFraction, fusedName, checkMirrored, null, null, liftLayers);
+        FusePlan plan = PlanFuse(source, nodeIndices, weldFraction, fusedName, checkMirrored, null, null, liftLayers, cornerNormals);
         if (plan.Empty) return plan.Result;
         Document document = Parse(source);
         JObject root = document.Root;
@@ -1747,7 +1751,7 @@ public static partial class GlbDisconnectedParts
     }
 
     /// <summary>One group of a multi-group fuse: the node indices and the fused part's name (null = "&lt;first part&gt;_Fused").</summary>
-    public sealed class FuseJob { public IList<int> NodeIndices; public string Name; public bool CheckMirrored; public bool LiftLayers; }
+    public sealed class FuseJob { public IList<int> NodeIndices; public string Name; public bool CheckMirrored; public bool LiftLayers; public bool CornerNormals; }
 
     /// <summary>
     /// PARITY REPAIR (2026-09-23, SMS Wespe). The parity walk gives every face of a sheet a colour by the first path
@@ -1870,7 +1874,7 @@ public static partial class GlbDisconnectedParts
             if (poll) onTick?.Invoke(done);
             foreach (int at in indices.OrderBy(k => k)) if (failed[at] != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failed[at]).Throw();
         }
-        RunScheduled(Enumerable.Range(0, jobs.Count).ToList(), at => PlanFuse(source, jobs[at].NodeIndices, weldFraction, jobs[at].Name, jobs[at].CheckMirrored, null, shared, jobs[at].LiftLayers), true);
+        RunScheduled(Enumerable.Range(0, jobs.Count).ToList(), at => PlanFuse(source, jobs[at].NodeIndices, weldFraction, jobs[at].Name, jobs[at].CheckMirrored, null, shared, jobs[at].LiftLayers, jobs[at].CornerNormals), true);
         // THE RUN'S MIRRORED VERDICT (2026-09-20, the frigate's deck). Pool every group's evidence: if the file clearly
         // stores its mirrored parts already facing outward, the groups that had too little evidence of their own are
         // re-planned with that answer. Only those groups are re-planned, and only when they hold mirrored parts.
@@ -1896,7 +1900,7 @@ public static partial class GlbDisconnectedParts
                 if (again.Count > 0)
                 {
                     var previous = plans.ToArray();   // the re-plans read the first plans' names and nodes, never what a re-plan wrote
-                    RunScheduled(again, at => PlanFuse(source, previous[at].NodeIndices, weldFraction, previous[at].FusedName, true, true, shared, previous[at].LiftLayers), false);
+                    RunScheduled(again, at => PlanFuse(source, previous[at].NodeIndices, weldFraction, previous[at].FusedName, true, true, shared, previous[at].LiftLayers, previous[at].CornerNormals), false);
                 }
             }
         }
@@ -1983,11 +1987,12 @@ public static partial class GlbDisconnectedParts
         public string SharedLine;   // said only for a group that points into more than it names: what the fuse held beside the count in its first line
         public string MirroredLine;   // the mirrored-part check's verdicts (null unless the check ran with the option on)
         public string HiddenTwinsLine;   // what the hidden-twin pass removed and kept (null unless it found a candidate)
+        public string CornerNormalsLine;   // the corners that carry their vertex's normal turned over (null unless there are any)
         public string TwinsLine, TwinsRestoredLine, AsAuthoredLine, FromAboveLine, UndersideLine, DeckDownLine;   // doubled-face diagnostics (null unless found) - appended AFTER the summary, which the Workshop shows as Details[0] (review of PR #82, P3)
         public int MirroredJudgedUndo, MirroredJudgedKeep, MirroredParts;   // this group's evidence, pooled across the run by FuseGroups
         public int MirroredStillParts, MirroredStillFaces;   // option off: mirrored parts (and their faces) the gather reversed and no winding pass turned back
         public bool NoPlainPart;   // the FILE has mesh parts and every one of them is mirrored: no seam can judge, each part's own normals answer (3b)
-        public IList<int> NodeIndices; public string FusedName; public bool CheckMirrored, LiftLayers;   // enough to re-plan the group once the run's verdict is known
+        public IList<int> NodeIndices; public string FusedName; public bool CheckMirrored, LiftLayers, CornerNormals;   // enough to re-plan the group once the run's verdict is known
         public string LayersLine;   // what the z-fighting pass found and lifted, or that it found nothing or did not look (null with the box off)
         public bool Empty;   // no triangles: nothing to append, the sources keep their meshes, Result.Changed stays false
     }
@@ -2217,18 +2222,18 @@ public static partial class GlbDisconnectedParts
     // `runVerdict`: the whole fuse run's answer to "does this FILE store its mirrored parts already facing outward",
     // pooled by FuseGroups from every group's evidence and handed back to the groups that had none of their own.
     // null = decide from this group alone (a single-group fuse, where the group IS the run).
-    static FusePlan PlanFuse(byte[] source, IList<int> nodeIndices, double weldFraction, string fusedName, bool checkMirrored, bool? runVerdict, OccluderCache shared = null, bool liftLayers = false)
+    static FusePlan PlanFuse(byte[] source, IList<int> nodeIndices, double weldFraction, string fusedName, bool checkMirrored, bool? runVerdict, OccluderCache shared = null, bool liftLayers = false, bool cornerNormals = false)
     {
         // The native column index pins the occluder and face corners (a quarter of a gigabyte on a 3.6-million-triangle ship)
         // and holds the C++ ladder: released when the plan ends, on every exit, not left to a finalizer (review of PR #202).
         var native = new List<IDisposable>();
-        try { return PlanFuseCore(source, nodeIndices, weldFraction, fusedName, checkMirrored, runVerdict, native, shared, liftLayers); }
+        try { return PlanFuseCore(source, nodeIndices, weldFraction, fusedName, checkMirrored, runVerdict, native, shared, liftLayers, cornerNormals); }
         finally { foreach (var owned in native) owned.Dispose(); }
     }
 
     // `shared`: the file's occluders read once for every group of a FuseGroups run (GlbDisconnectedParts.Occluders.cs); null
     // for a single plan, which then reads them for itself.
-    static FusePlan PlanFuseCore(byte[] source, IList<int> nodeIndices, double weldFraction, string fusedName, bool checkMirrored, bool? runVerdict, List<IDisposable> native, OccluderCache shared, bool liftLayers = false)
+    static FusePlan PlanFuseCore(byte[] source, IList<int> nodeIndices, double weldFraction, string fusedName, bool checkMirrored, bool? runVerdict, List<IDisposable> native, OccluderCache shared, bool liftLayers = false, bool cornerNormals = false)
     {
         if (source == null) throw new ArgumentNullException(nameof(source));
         if (nodeIndices == null || nodeIndices.Count == 0) throw new ArgumentException("Nothing to fuse — no node indices.", nameof(nodeIndices));
@@ -2248,7 +2253,7 @@ public static partial class GlbDisconnectedParts
         JArray meshes = root["meshes"] as JArray ?? throw new InvalidDataException("GLB has no meshes array.");
         byte[] originalData = fileCache.Bin;
         Accessors reader = new Accessors(root, originalData);
-        var plan = new FusePlan { NodeIndices = nodeIndices, FusedName = fusedName, CheckMirrored = checkMirrored, LiftLayers = liftLayers }; Result result = plan.Result;
+        var plan = new FusePlan { NodeIndices = nodeIndices, FusedName = fusedName, CheckMirrored = checkMirrored, LiftLayers = liftLayers, CornerNormals = cornerNormals }; Result result = plan.Result;
         Mark("parse");
 
         // 1) gather every triangle of every chosen part in WORLD space, with normal / UV / material per vertex
@@ -4342,6 +4347,80 @@ public static partial class GlbDisconnectedParts
             else finalNormal[v] = FLen(acc) > 1e-18 ? FUnit(acc) : new Vec3 { X = 0, Y = 1, Z = 0 };
         }
 
+        // A CORNER'S NORMAL FOLLOWS ITS OWN FACE (2026-12-25, the Heavy Xebec's lateen sails; user: "after fusion some of
+        // the vertices seem to get reverse lighting on the sail"). The sign above is ONE per vertex, by the sum of its
+        // faces - and a vertex can be shared by faces that end up facing opposite ways. Each of that ship's sails is a
+        // thin pillow, two skins a hair apart authored facing EACH OTHER, pinched shut at the tack and the clew: there
+        // the two skins' last triangles lie in one place, wound opposite ways, a doubled pair, and each shares two of
+        // its three vertices with the next face of its own skin. The direction pass turned the pillow's 428 faces
+        // outward; the pair kept its authored winding, as a pair wound both ways does; and at the two shared vertices
+        // the larger tip outvoted its neighbour. That neighbour was written with the normal of the far side at two of
+        // its three corners: 12 such faces over the three sails, a triangle at each end of every foot lit from behind
+        // (drawn with back faces culled, as the editor's previews and the game draw: 1,293 of 179,634 sail pixels from
+        // either side). Turning the pair with its skins instead was tried and withdrawn the same day: over the 56 fused
+        // models on the user's disk it turned doubled faces on 25 (9,229 on HMS Roberts), moved what the hidden-twin
+        // pass leaves out on 9, and on a model whose every face is doubled it turns which copy - which material - shows.
+        // So the winding stays and the NORMAL is given per corner: a corner whose vertex normal points more than 120
+        // degrees away from its own face's final winding carries that normal turned over, on an output vertex of its
+        // own. Short of that the corner is left alone: a normal near a right angle to its face is what a smooth normal
+        // on a sharp crease looks like from both of its faces, and turning one side over would cut the crease in two
+        // (of the corners with a normal behind their face in those 25 models, 40,836 are beyond 120 degrees - 29,159
+        // of them within 26 degrees of dead opposite - and 25,568 short of it). Over the 56 models every face stays
+        // where it was, wound as it was; 48 change, by 45,456 corners in all, and the corners of faces with any area
+        // to speak of that stand beyond 120 degrees go from 30,997 to 2, both within rounding of the line.
+        // Not only where the passes turned part of a vertex's faces: the rule above already reads the final winding and
+        // nothing else (a mirrored instance ships normals against its winding), and a face drawn with a normal that
+        // looks behind it is lit from behind whoever wound it. The report says how many corners are of which kind.
+        // A BOX, OFF BY DEFAULT (the same day; user: "can't you just make an checkbox option?"). Always on, the change
+        // moved the fused vertex count of 52 of the 61 Workshop goldens, each to be captured again by hand in Unity.
+        // The corners are counted and reported either way; they are turned over only with `cornerNormals` (the Fuser's
+        // "Fix corners lit from behind"). Without it the fuse writes the file it always wrote, byte for byte.
+        // A NEEDLE HAS NO SIDE (review of the first cut, before its push). Three vertices in a line under a node that
+        // scales come through the matrix a rounding apart, and the cross product of the two edges is then some 1e-20
+        // long and looks anywhere: too short to sign its vertex above, long enough to stand "more than 120 degrees"
+        // from it. On one model 32 corners of 11 such faces were turned over and 17 vertices were left in the file that
+        // no face named. Two tests, each with its own reason. A face too small to sign its vertex above (the same
+        // 1e-18) does not overrule it: with that, a vertex whose every corner is turned over cannot exist - the faces
+        // that would do it are the faces whose sum gave the vertex its sign - and no vertex is written unnamed. And a
+        // face a million times longer than it is high has no side: its normal is the rounding of its vertices, in
+        // doubles here and more so in the floats that are written. (Tried first, on the reviewer's word and mine: the
+        // height against the fuse's own rounding, a millionth of the GROUP. On a finely modelled ship of 527,704
+        // faces in groups 2 to 16 long that put well-shaped faces under the line, and 2,470 corners of real faces
+        // stayed lit from behind where the unguarded rule had left none. A needle is a shape, not a size.)
+        bool[] otherSide = null;   // per face corner: the corner carries its vertex's normal turned over
+        byte[] turnedInPart = null;   // per vertex, once: 1 = the passes turned some of its written faces and not others, 2 = all or none
+        int cornersOtherSide = 0, facesOtherSide = 0, cornersOfPartTurned = 0;
+        for (int f = 0; f < faceCount; f++)
+        {
+            if (drop[f]) continue;
+            Vec3 faceNormal = FaceNormal(f); double faceLength = FLen(faceNormal);
+            double longestEdge = Math.Max(FLen(FSub(P(f, 1), P(f, 0))), Math.Max(FLen(FSub(P(f, 2), P(f, 1))), FLen(FSub(P(f, 0), P(f, 2)))));
+            if (!(faceLength > 1e-18) || !(faceLength > 1e-6 * longestEdge * longestEdge)) continue;
+            bool any = false;
+            for (int c = 0; c < 3; c++)
+            {
+                int v = tris[f * 3 + c]; Vec3 n = finalNormal[v]; double length = FLen(n);
+                if (!(length > 1e-18) || !(FDot(n, faceNormal) < -0.5 * length * faceLength)) continue;
+                if (otherSide == null) { otherSide = new bool[3 * faceCount]; turnedInPart = new byte[pos.Count]; }
+                otherSide[f * 3 + c] = true; cornersOtherSide++; any = true;
+                // did the passes turn some of this vertex's written faces and not others? Asked once per vertex: at the
+                // hub of a fan every corner would walk every face again (120,000 faces: 23 s where master took 18 ms)
+                if (turnedInPart[v] == 0)
+                {
+                    bool turned = false, kept = false;
+                    foreach (int g in incident[v]) { if (flip[g]) turned = true; else kept = true; }
+                    turnedInPart[v] = (byte)(turned && kept ? 1 : 2);
+                }
+                if (turnedInPart[v] == 1) cornersOfPartTurned++;
+            }
+            if (any) facesOtherSide++;
+        }
+        if (cornersOtherSide > 0) plan.CornerNormalsLine = string.Format(System.Globalization.CultureInfo.InvariantCulture, cornerNormals
+            ? "normals: {0} corner(s) of {1} face(s) carry their vertex's normal turned over - it stood more than 120 degrees from the face, which would be lit from behind ({2} at a vertex the winding passes turned some faces of and not others, {3} that stood so in the source)"
+            : "normals: {0} corner(s) of {1} face(s) are written with a normal more than 120 degrees from their face and are lit from behind ({2} at a vertex the winding passes turned some faces of and not others, {3} that stood so in the source) - tick 'Fix corners lit from behind' and fuse again to give each a normal of its own",
+            cornersOtherSide, facesOtherSide, cornersOfPartTurned, cornersOtherSide - cornersOfPartTurned);
+        if (!cornerNormals) otherSide = null;   // counted, reported, and written as they always were
+
         Mark("normals");
         // 7) output vertices: one per welded class + material + matching UV + matching normal; one primitive per material
         bool ExtrasSame(int a, int b)   // every extra attribute carried by both within 1e-4, or by neither
@@ -4358,25 +4437,42 @@ public static partial class GlbDisconnectedParts
         }
         var primitiveOf = new Dictionary<int, FusePrimitive>();
         var vertexMap = new int[pos.Count];
-        var reps = new Dictionary<long, List<int>>(PairKeyComparer.Instance);   // (class, material) -> representative original vertices already emitted
+        int[] vertexMapOther = null;   // the output vertex that carries v's normal turned over (see "a corner's normal follows its own face"); -1 where no corner asks for it
+        // (class, material) -> representative original vertices already emitted. A representative that stands for its
+        // vertex with the normal turned over is held as ~v (negative): only the second pass below adds those.
+        var reps = new Dictionary<long, List<int>>(PairKeyComparer.Instance);
         for (int v = 0; v < pos.Count; v++)
         {
             if (incident[v] == null) { vertexMap[v] = -1; continue; }   // unreferenced source vertex: dropped
+            vertexMap[v] = EmitVertex(v, false);
+        }
+        if (otherSide != null)
+        {
+            // ...then the turned-over normals, after every vertex the file had before, so a fused part without one is
+            // written as it always was
+            vertexMapOther = new int[pos.Count]; for (int v = 0; v < pos.Count; v++) vertexMapOther[v] = -1;
+            var wanted = new bool[pos.Count];
+            for (int k = 0; k < otherSide.Length; k++) if (otherSide[k]) wanted[tris[k]] = true;
+            for (int v = 0; v < pos.Count; v++) if (wanted[v]) vertexMapOther[v] = EmitVertex(v, true);
+        }
+        int EmitVertex(int v, bool turnedOver)
+        {
             int material = mat[v];
             if (!primitiveOf.TryGetValue(material, out FusePrimitive prim)) primitiveOf.Add(material, prim = new FusePrimitive { Material = material });
             long groupKey = ((long)classes[v] << 32) | (uint)(material + 1);
             if (!reps.TryGetValue(groupKey, out List<int> group)) reps.Add(groupKey, group = new List<int>());
-            int found = -1;
-            foreach (int r in group)
+            Vec3 nn = turnedOver ? FScale(finalNormal[v], -1.0) : finalNormal[v];
+            foreach (int held in group)
             {
+                int r = held < 0 ? ~held : held;
+                Vec3 rn = held < 0 ? FScale(finalNormal[r], -1.0) : finalNormal[r];
                 bool uvSame = (!hasUv[v] && !hasUv[r]) || (hasUv[v] && hasUv[r] && Math.Abs(uv[2 * v] - uv[2 * r]) < 1e-4 && Math.Abs(uv[2 * v + 1] - uv[2 * r + 1]) < 1e-4);
                 bool shiftSame = layerShift == null || (layerShift[3 * v] == layerShift[3 * r] && layerShift[3 * v + 1] == layerShift[3 * r + 1] && layerShift[3 * v + 2] == layerShift[3 * r + 2]);   // a lifted vertex and one that stayed are two places now
-                if (uvSame && shiftSame && FDot(finalNormal[v], finalNormal[r]) > 0.999 && ExtrasSame(v, r)) { found = r; break; }
+                if (uvSame && shiftSame && FDot(nn, rn) > 0.999 && ExtrasSame(v, r)) return held < 0 ? vertexMapOther[r] : vertexMap[r];
             }
-            if (found >= 0) { vertexMap[v] = vertexMap[found]; continue; }
-            group.Add(v);
-            vertexMap[v] = prim.Positions.Count / 3;
-            Vec3 p = pos[v], nn = finalNormal[v];
+            group.Add(turnedOver ? ~v : v);
+            int index = prim.Positions.Count / 3;
+            Vec3 p = pos[v];
             prim.Positions.Add((float)p.X); prim.Positions.Add((float)p.Y); prim.Positions.Add((float)p.Z);
             prim.Normals.Add((float)nn.X); prim.Normals.Add((float)nn.Y); prim.Normals.Add((float)nn.Z);
             // a vertex from a part without UVs is padded (0,0) — the primitive used to drop TEXCOORD_0 for EVERY part of the
@@ -4390,12 +4486,14 @@ public static partial class GlbDisconnectedParts
                 // a vertex from a part without the attribute: white for a colour, zero for anything else
                 for (int c = 0; c < comps; c++) list.Add(carried ? (float)values[v * comps + c] : extraNames[k].StartsWith("COLOR_", StringComparison.Ordinal) ? 1f : 0f);
             }
+            return index;
         }
+        int OutputVertex(int f, int c) { int v = tris[f * 3 + c]; return otherSide != null && otherSide[f * 3 + c] ? vertexMapOther[v] : vertexMap[v]; }
         for (int f = 0; f < faceCount; f++)
         {
             if (drop[f]) continue;
             FusePrimitive prim = primitiveOf[mat[tris[f * 3]]];
-            int i0 = vertexMap[tris[f * 3]], i1 = vertexMap[tris[f * 3 + 1]], i2 = vertexMap[tris[f * 3 + 2]];
+            int i0 = OutputVertex(f, 0), i1 = OutputVertex(f, 1), i2 = OutputVertex(f, 2);
             if (flip[f]) { int t = i1; i1 = i2; i2 = t; }
             prim.Indices.Add((uint)i0); prim.Indices.Add((uint)i1); prim.Indices.Add((uint)i2);
             result.OutputTriangles++;
@@ -4481,6 +4579,7 @@ public static partial class GlbDisconnectedParts
         if (plan.UndersideLine != null) result.Details.Add(plan.UndersideLine);
         if (plan.DeckDownLine != null) result.Details.Add(plan.DeckDownLine);
         if (plan.HiddenTwinsLine != null) result.Details.Add(plan.HiddenTwinsLine);
+        if (plan.CornerNormalsLine != null) result.Details.Add(plan.CornerNormalsLine);
         if (plan.LayersLine != null) result.Details.Add(plan.LayersLine);
         if (plan.LooseLine != null) result.Details.Add(plan.LooseLine);
         // last of the fuse's own lines, and the one that says what the fuse HELD: the first line counts the vertices the triangles name,

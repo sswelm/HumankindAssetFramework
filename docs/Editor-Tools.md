@@ -742,6 +742,10 @@ The window and the game read, limit and write the file with the same source code
   because it draws the source as stored; a model mirrored as a whole - every part under one mirrored node, so no
   plain part to check against - is answered by each part's own normals instead, the mirrored parts in no group
   included, and the report then says each of the group's parts "answered by its own normals"),
+  tick **Fix corners lit from behind** if a fused part shows a triangle lit from the wrong side - bright on its shadow
+  side, dark on the lit one, typically at the corner of a sail built as two skins (0.5.7, off by default; unticked the
+  fuse writes what it always wrote, and the report's `normals:` line of a group tells you when the box would do
+  something),
   tick **Leave out faces no camera can see** on a group to drop what lies inside it (0.5.7, per group, off by default:
   set **View mode** to the group and the tick sits under its name; the fuse options list the groups ticked.
   Opening a different model or replacing the file clears these choices): after the
@@ -800,7 +804,9 @@ The window and the game read, limit and write the file with the same source code
   memory bandwidth — lower it when the editor must stay responsive during a fuse or memory is short; the output never
   depends on it),
   press **Fuse … into one shell each**: every group becomes ONE mesh in the output GLB, their seam vertices
-  welded (a UV seam or a hard edge keeps its own vertex; connectivity is by position regardless), the winding
+  welded (a UV seam or a hard edge keeps its own vertex, and with *Fix corners lit from behind* so does a corner whose
+  normal had to be turned over;
+  connectivity is by position regardless), the winding
   made **consistent by majority**
   (and a LEVEL sheet above the hull's floor — a deck — is taken to face up rather than judged against the hull's
   belly line, which a sailing rig pushes above the decks; 0.5.7)
@@ -835,7 +841,20 @@ The window and the game read, limit and write the file with the same source code
   back. The rule does not reach a sheet under cover, a deck that carries its rim in its sheet, or one thick enough
   for the volume to judge. A part *double-sided by duplication* (every
   face twice, wound both ways) is kept as two copies through the weld, so each is judged and emitted whole — welded
-  together they made four-face edges everywhere and an importer then dropped one copy at random. **Hidden twins are left out** (0.5.7, at weld 0 only; with a non-zero weld the report says the pass was not run): where a face lies
+  together they made four-face edges everywhere and an importer then dropped one copy at random. **Fix corners lit
+  from behind** (0.5.7, a box of the Fuser, off by default): a vertex keeps its authored normal with one sign, by the sum of its faces, and a
+  vertex can be shared by faces that end up facing opposite ways - the tip of a sail built as two skins that close on
+  each other at its corners, where the doubled tip keeps its winding and the skin beside it is turned outward; a plate
+  doubled on one set of vertices. The smaller side was written with the far side's normal and was lit from behind: on
+  a lateen sail, a bright triangle at each end of the foot on the shadow side. With the box ticked, a corner whose
+  vertex normal points more than 120 degrees away from its own face carries that normal turned over, on an output vertex of its own
+  (or on a vertex already written in that place with that normal and the same texture coordinates). No winding
+  changes and no face moves; the corner no longer shares its vertex with its neighbours, so a tool that splits a
+  mesh by shared vertices sees a few more loose faces. Short of 120 degrees the corner is left alone: that is a
+  smooth normal on a sharp crease. A needle - a face a million times longer than it is high - has no side and is
+  not asked.
+  The report's `normals:` line counts the corners, ticked or not, and says how many stand at a vertex the winding
+  passes turned some faces of and not others, and how many stood so in the source; unticked it ends by naming the box. **Hidden twins are left out** (0.5.7, at weld 0 only; with a non-zero weld the report says the pass was not run): where a face lies
   exactly on a face wound the other way — a ceiling under the deck laid on it, the inner copy of a doubled mast — and no
   camera above the horizon can see its front while the other side is seen, the fused shell carries the visible face only.
   The game drew the hidden one through the visible one (the RSS Centurion's upper deck, in grey patches). A pair that

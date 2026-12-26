@@ -130,6 +130,9 @@ public abstract class ModelWorkshopWindow : EditorWindow
     // they clearly agree the file stores mirrored parts already facing outward, undoes the glTF reversal that would turn
     // them inward (see GlbDisconnectedParts, step 3b). The fuse report and a warning say when it would help.
     [SerializeField] bool checkMirrored = false;
+    // FIX CORNERS LIT FROM BEHIND (2026-12-25, the Heavy Xebec's sails; GlbDisconnectedParts.cs, "a corner's normal follows its
+    // own face"). A box and off by default on the user's word: always on, it moved the fused vertex count of 52 Workshop goldens.
+    [SerializeField] bool cornerNormals = false;
     // FIX Z-FIGHTING PER GROUP (2026-12-05, the Sultanhisar's railing: the window-wide box lifted 2,455 faces of the
     // rail group by up to 0.15 - more than a rail is thick - and tore flags at every rail/post junction; user: "apply
     // the Z fighting more targeted on a selection group rather than globally"). Opted in by letter like the unseen faces.
@@ -865,6 +868,14 @@ public abstract class ModelWorkshopWindow : EditorWindow
                 "answers by its own normals - normals that point the way its stored faces do mean it is stored facing outward - and the " +
                 "mirrored parts in no group are turned the same way. Off by default. " +
                 "The fuse warns you when a group would need it."), checkMirrored);
+            cornerNormals = EditorGUILayout.ToggleLeft(new GUIContent("Fix corners lit from behind",
+                "The fuse keeps one normal per vertex. Where a vertex is shared by faces that end up facing opposite ways - the corner of a " +
+                "sail built as two skins that close on each other, a plate doubled on one set of vertices - the smaller side is written with " +
+                "the far side's normal and is lit from behind: a bright triangle on the shadow side, a dark one on the lit side. Ticked, a " +
+                "corner whose normal stands more than 120 degrees from its own face gets that normal turned over, on a vertex of its own. " +
+                "No face moves and no winding changes; the fused part gains a few vertices. Short of 120 degrees a corner is left alone " +
+                "(a smooth normal on a sharp crease). Off by default: unticked, the fuse writes what it always wrote. Either way the " +
+                "report's 'normals:' line of a group counts the corners, so it tells you when the box would do something."), cornerNormals);
             var zfightOn = ZfightGroupsInUse();
             EditorGUILayout.LabelField(new GUIContent("Fix z-fighting: " + (zfightOn.Count == 0 ? "no group (tick it on a group: View mode → the group)" : string.Join(" ", zfightOn.Select(l => "⊕" + l))),
                 "Ticked per group: View mode → one group, then the tick under the group's name. " + ZfightTooltip), EditorStyles.miniLabel);
@@ -2059,7 +2070,7 @@ public abstract class ModelWorkshopWindow : EditorWindow
                 // fused parts are appended in the same order chaining would, so node indices and names come out the same
                 // the group letter leads the fused part's name — "Fused_B_Object_54" — so the Lab's list shows at a glance which
                 // group a shell came from and the fused parts sort together (user 2026-09-17)
-                var jobs = groups.Select(g => new GlbDisconnectedParts.FuseJob { NodeIndices = g.Select(r => r.nodeIndex).ToList(), Name = WorkshopRules.ShellName(g.Key, GroupName(g.Key), g.First().node), CheckMirrored = checkMirrored, LiftLayers = zfightGroups.Contains(g.Key) }).ToList();   // the group's name when it has one, else the first row's
+                var jobs = groups.Select(g => new GlbDisconnectedParts.FuseJob { NodeIndices = g.Select(r => r.nodeIndex).ToList(), Name = WorkshopRules.ShellName(g.Key, GroupName(g.Key), g.First().node), CheckMirrored = checkMirrored, LiftLayers = zfightGroups.Contains(g.Key), CornerNormals = cornerNormals }).ToList();   // the group's name when it has one, else the first row's
                 int total = jobs.Count; string letters = string.Join(" ", groups.Select(g => "⊕" + g.Key));
                 EditorUtility.DisplayProgressBar("Model Workshop", $"Fusing {total} group(s) in parallel: {letters}…", 0.2f);
                 GlbDisconnectedParts.FuseGroupWorkers = groupsAtOnce;   // the window's setting (0 = the default); the bytes do not depend on it
