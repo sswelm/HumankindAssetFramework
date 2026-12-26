@@ -141,10 +141,14 @@ verdict() {  # the one summary line, and the status the hook returns
     # Written here, before the one CHECK line (the Bake Tests row reads that line last), and only on a full PASS.
     # The write needs this run's PASS RECORD (review 8: `check-parity-stamp.sh --write` by hand turned a STALE stamp
     # into a PASS with no drill run, and wrote "oracle live"): the digest taken before the drills, this gate's pid -
-    # which must hold the gate lock - and the oracle and Blender the drills ran with.
+    # which must hold the gate lock - and the oracle and Blender the drills ran with. Since review 9 also WHAT RAN: the
+    # drills' population lines (run_bg_wait gathered them), one `population ...` line each; the writer asks that Blender
+    # for its version and build, and refuses a record without the vehicle_rig drill's population.
     if can_stamp_parity; then
-      local rec="$BG_LOGS/parity-pass"
-      if ! printf 'pass %s\ngate %s\ngatepid %s\noracle %s\nblender %s\n' "${PARITY_START_DIGEST%% *}" "$GATE" "$$" "$HAF_ORACLE" "$(parity_blender)" > "$rec" ||
+      local rec="$BG_LOGS/parity-pass" pop_line
+      if ! { printf 'pass %s\ngate %s\ngatepid %s\noracle %s\nblender %s\n' "${PARITY_START_DIGEST%% *}" "$GATE" "$$" "$HAF_ORACLE" "$(parity_blender)"
+             while IFS= read -r pop_line; do [ -z "$pop_line" ] || printf 'population %s\n' "${pop_line#POPULATION }"; done <<< "$PARITY_POPULATION"
+           } > "$rec" ||
          ! HAF_PARITY_PASS="$rec" bash "$ROOT/tools/check-parity-stamp.sh" --write "${PARITY_START_DIGEST:-}"; then
         printf 'CHECK: FAIL — the parity drills passed but the parity stamp could not be written (see above).\n'; note "DONE FAIL (stamp)"; return 1
       fi
@@ -168,6 +172,7 @@ verdict() {  # the one summary line, and the status the hook returns
 HOST_TMP="$(cd "${TMPDIR:-${TEMP:-${TMP:-/tmp}}}" 2>/dev/null && pwd -P)"   # the user's temp root, for the sweep (TMPDIR is redirected below)
 BG_LOGS=$(mktemp -d "${HOST_TMP:-${TMPDIR:-/tmp}}/haf-gate.XXXXXXXXXX") || exit 2
 bg_n=0; declare -a BG_LABEL BG_PID BG_T0; LANE_STEPS=()   # assigned, not only declared: set -u counts an unassigned array as unbound
+PARITY_POPULATION=""   # the parity drills' `POPULATION ...` lines, gathered by run_bg_wait for the stamp (review 9)
 export TMPDIR="$BG_LOGS"   # every step's mktemp lands under the gate's own directory: what an abort has to find (gate_abort)
 prepare_step_log() {  # <log prefix> <label>: stale files from a prior phase must never stand in for this step.
   local log="$1" label="$2"
@@ -239,6 +244,14 @@ run_bg_wait() {
     if [ "$completed" = "1" ] && [[ "$rc" =~ ^[0-9]+$ ]]; then record "${BG_LABEL[$i]}" "$rc" "$((t1 - BG_T0[$i]))"
     else printf '[FAIL] %s (%d s) — no completion status\n' "${BG_LABEL[$i]}" "$((t1 - BG_T0[$i]))"; fail=1; fi
   done
+  # WHAT THE PARITY DRILLS RAN (2026-12-26, review 9): a drill says its population in one line of its own output,
+  # `POPULATION <drill> <what ran>` (tools/vehiclerig_drill.sh: recipes run of recipes found, fixture jobs, the size cap),
+  # and the verdict carries those lines into the pass record and so into the stamp - until then a run under a lower cap or
+  # on a smaller project wrote the same stamp as a full one. Read here, from the logs the steps just left, before they
+  # are emptied: nothing is run again. One grep for all logs, in the parity modes only (forks are slow on this machine).
+  if is_parity && [ "$bg_n" -gt 0 ]; then
+    PARITY_POPULATION+="$(grep -ahE '^POPULATION [a-z_]+ ' "$BG_LOGS"/[0-9]*.out 2>/dev/null | tr -d '\r')"$'\n'
+  fi
   # emptied, not removed: TMPDIR still names it for every step after the parallel phase (2026-10-12: the goldens step,
   # the first tail step to call mktemp, found its TMPDIR gone and failed on "No such file or directory")
   find "$BG_LOGS" -mindepth 1 -delete 2>/dev/null; bg_n=0
@@ -377,6 +390,12 @@ push_step run_lane "parity stamp drill (the guard refuses a changed covered file
 push_step run_lane "vehicle lab math tests (oar calibration guard)" python "$ROOT/Tests/test_vehicle_rig_math.py"
 push_step run_lane "recipe migration tests (a Vehicle Lab recipe across a Model Workshop fuse)" python "$ROOT/Tests/test_recipe_migrate.py"
 push_step run_lane "advisor corpus tests (the Workshop advisor's corpus export and metrics: unique names, sidecar resolution, split children, recipe joins, pair agreement)" python "$ROOT/Tests/test_advisor_corpus.py"
+# WHICH BAKES WERE MADE ON CODE THAT NEVER REACHED MASTER (2026-12-26, review 9: seven models in the live registry were
+# baked while the editor compiled a local merge of an open pull request, and nothing could find them afterwards). The
+# registry keeps `bakedRev` since; tools/bakes-vs-master.sh reads it against this clone's history. The report is run by
+# hand (it is no gate: a model baked on an open branch is the author's to judge); its rules are held here, on a small
+# repository the test builds - one model per verdict.
+push_step run_lane "bakes against master tests (a bake's revision against master: never landed, unknown, landed but baked earlier, no revision, OK - on a repository built for it)" python "$ROOT/Tests/test_bakes_vs_master.py"
 #    5a) The editor compiles. Roslyn against Unity's own reference assemblies — the ONE check that needs a licensed
 #        Unity install (UnityEditor.dll + the MonoBleedingEdge profile), so it stays hook-only and never runs in CI.
 # No guard: the script itself fails LOUD when Unity/dotnet/Newtonsoft are absent. The old guard here was
