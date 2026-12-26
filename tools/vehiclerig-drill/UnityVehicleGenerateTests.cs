@@ -401,8 +401,24 @@ public static class UnityVehicleGenerateTests
             Check("banner box: a recipe without the key shows the box unticked",!Hide(),"bannerHide "+Hide());
             verify=null;try{Method("VerifySelection").Invoke(w,null);}catch(Exception){}
             Check("banner box: Verify says a banner is always shown, and Generate is available for it alone",
-                verify!=null&&!verify.Contains("Generate unavailable")&&verify.Contains("banner part(s) on the Banner bone under the body, every face two-sided. Always shown, in the same place: no clip moves them")
+                verify!=null&&!verify.Contains("Generate unavailable")&&verify.Contains("banner part(s) on the Banner bone under the body, every face two-sided. Always shown, in the same place on the model: no clip moves them on their own")
                 &&!verify.Contains("strike below the keel"),verify??"no Verify line");
+            // A FLAG BESIDE A SHOWN BANNER (the Laurore frigate's shape): the log names the flags as what is struck, and Verify says
+            // whose motion is whose. Then the same banner model through the BLENDER route with the real script: the box's default
+            // is the script's own too, not only its port's.
+            string mixed=Path.Combine(fixtures,"recipes","fx_e2_banner_flying.json");
+            bool m=VehicleLabWindow.GenerateHeadless(mixed,"Logs/banner_box/mixed","csharp",out string lm,out string sm,out _,out string rm,out string fm);
+            Check("banner box: beside a shown banner the flag clip's line names the flags",m&&rm=="csharp"
+                &&lm.Contains("VEHICLE BANNER: 1 part(s) on the Banner bone, a child of the body bone")&&lm.Contains("VEHICLE FLAG: 1 part(s) on one Flag bone")
+                &&lm.Contains("VEHICLE FLAG clip: flags held below the keel through Spin")&&lm.Contains("idle only (the banners stay shown)")
+                &&!lm.Contains("VEHICLE FLAG clip: banners"),sm+" | route "+rm+" "+fm);
+            Method("LoadRecipeFromPath").Invoke(w,new object[]{mixed});
+            verify=null;try{Method("VerifySelection").Invoke(w,null);}catch(Exception){}
+            Check("banner box: Verify says the flag is struck and the banner beside it stays",
+                verify!=null&&verify.Contains("flag part(s) on the Flag bone and 1 banner part(s) on the Banner bone under the body, every face two-sided. The flag part(s) fly at idle and strike below the keel while moving. The banner part(s) are always shown, in the same place on the model"),verify??"no Verify line");
+            bool viaBlender=VehicleLabWindow.GenerateHeadless(shown,"Logs/banner_box/shown_blender","blender",out string lbl,out string sbl,out _,out string rbl,out string fbl);
+            Check("banner box: the Blender route with the real script shows the banner too",viaBlender&&rbl=="blender"
+                &&lbl.Contains("VEHICLE BANNER: 1 part(s) on the Banner bone, a child of the body bone")&&!lbl.Contains("VEHICLE FLAG:"),sbl+" | route "+rbl+" "+fbl);
             Method("LoadRecipeFromPath").Invoke(w,new object[]{saved});Check("banner box: the saved box survives a reload",Hide(),"bannerHide "+Hide());
             // THE BLENDER BACKEND WITH A PROJECT SCRIPT FROM BEFORE THE BOX: it knows banners= and hangs every banner under the Flag bone,
             // so it is refused by name whenever a part is marked Banner - with the box unticked as much as ticked. The script is this

@@ -585,9 +585,13 @@ banners while moving** in the Deploy section (recipe key `bannerHide`, sent to t
 says: struck below the keel through `Spin`, or folded with the flags in Fold mode. Regenerate and rebake after
 changing the box. **Recipes saved before 2026-12-26** have no such key and hid their banners while moving; they now
 show them, from the next Generate on. An animated unit whose only flag parts were banners, with no sail, also loses
-its `Furl` clip that way: if its registry entry names `Furl` (Idle/reference `Furl[0..0]`), the next bake stops with
-"clip 'Furl' not found" — press **Auto-detect** in the Animation Lab again, or tick the box to keep the old rig. A static bake drops the rig and showed its banners all along, with the box in
-either state. On the Blender backend a project copy of `vehicle_rig.py` older than the box is refused by name.
+its `Furl` clip that way: if its registry entry names `Furl` (Idle/reference `Furl[0..0]`), the next bake stops
+because that clip is gone — press **Auto-detect** in the Animation Lab again, or tick the box to keep the old rig.
+When nothing else on the model moves (no wheel, oar or wave rock either) the rig has **no clip at all**, Auto-detect
+finds none, and only the ticked box lets the model bake animated. Beside a shown banner a flag in Fold mode hinges
+at the top of the flags alone (the banner used to count), and the log's flag line reads "flags held … (the banners
+stay shown)". **The box acts on the rig**: it hides a banner in the Lab's preview and in an animated bake. A static
+bake drops the rig and shows its banners all the time, with the box in either state. On the Blender backend a project copy of `vehicle_rig.py` older than the box is refused by name.
 
 **Oars (galley rowing).** A galley's oars usually arrive as a **few merged meshes** — all the poles in one, all the
 blades in another (often split front/back) — each mesh holding *every* oar across *both* banks. Mark those meshes

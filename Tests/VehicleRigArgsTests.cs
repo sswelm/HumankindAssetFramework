@@ -871,7 +871,7 @@ public class VehicleRigArgsTests
         Assert.Contains("if (deployBanners > 0)", window.Substring(section, box - section));
         // Verify says which of the two it will be
         Assert.Contains("bannerHide ? $\"{nBanner} banner part(s) on the Banner bone under Flag\" : $\"{nBanner} banner part(s) on the Banner bone under the body\"", window);
-        Assert.Contains("Always shown, in the same place: no clip moves them (Deploy: Hide banners while moving is off).", window);
+        Assert.Contains("Always shown, in the same place on the model: no clip moves them on their own (Deploy: Hide banners while moving is off).", window);
     }
 
     // 2026-12-12: a ship with only its sails marked could not Generate - the gate asked for a spinner, an oar, wave rock,

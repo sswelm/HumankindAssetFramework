@@ -1046,7 +1046,7 @@ public static partial class BlenderVehicleRig
             Objs = groups.Select(g => g.members[0]).ToList(), Arm = armObj, BodyBone = bodyBone,
             OarBones = oarParts.Count > 0 ? boneNames.Count(n => n.StartsWith("Oar_", StringComparison.Ordinal)) : 0,
             TrailBones = boneNames.Count(n => n.StartsWith("Trail_", StringComparison.Ordinal)),
-            SailClip = sailFound.Count > 0, FlagClip = flagRiders.Count > 0, Recoil = boneNames.Contains("RecoilArm"),
+            SailClip = sailFound.Count > 0, FlagClip = flagRiders.Count > 0, BannersShown = bannerFound.Count > 0 && !a.BannerHide, Recoil = boneNames.Contains("RecoilArm"),
             Oars = oarStrokes, SailYard = sailYard, FlagAxis = flagAxis, WheelAxes = wheelAxes,
             Trails = trails, GunAxis = retainedGunAxis, GunBore = retainedGunBore,
             RecoilPivot = recoilPivot, RecoilAxis = recoilAxis, RecoilBore = recoilBore, RecoilCentre = recoilCentre,

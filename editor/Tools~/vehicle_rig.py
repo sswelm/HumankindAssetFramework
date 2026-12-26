@@ -4578,9 +4578,12 @@ if flag_riders and arm.pose.bones.get("Flag") is not None:
     _pbG.keyframe_insert('rotation_quaternion', frame=0)
     _pbG.keyframe_insert('rotation_quaternion', frame=_clip_frames)
     _pbG.rotation_quaternion = Quaternion((1.0, 0.0, 0.0, 0.0))          # leave the POSE at rest for later bakes
-    # ("banners" is this line's word since 2026-09-05, when the Flag role was the banners'; it stays, because a Lab golden holds
-    # the whole log and a reworded line would fail every flag recipe's golden - what is held are the Flag bone's riders)
-    print("VEHICLE FLAG clip: banners %s through Spin 0..%d — visible/deployed at idle only" % (_hold_desc, _clip_frames))
+    # ("banners" is this line's word since 2026-09-05, when the Flag role was the banners'; it stays where it stood, because a
+    # Lab golden holds the whole log and a reworded line would fail every flag recipe's golden - what is held are the Flag
+    # bone's riders. Beside banners that are ALWAYS SHOWN the old word is false - the line above it in the log says they stay -
+    # so that one case names the flags, 2026-12-26: its recipes' goldens differ by the VEHICLE BANNER line already)
+    _banners_stay = bool(banner_found) and not banner_hide
+    print("VEHICLE FLAG clip: %s %s through Spin 0..%d — visible/deployed at idle only%s" % ("flags" if _banners_stay else "banners", _hold_desc, _clip_frames, " (the banners stay shown)" if _banners_stay else ""))
 
 
 # ROLLING-CONTACT wheel speeds (user field report: the small road wheels looked draggy — "they should be

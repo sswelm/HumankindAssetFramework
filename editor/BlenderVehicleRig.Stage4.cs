@@ -43,6 +43,7 @@ public static partial class BlenderVehicleRig
         public Dictionary<string, int> BoneId = new Dictionary<string, int>(StringComparer.Ordinal);
         public int OarBones, TrailBones;
         public bool SailClip, FlagClip, Recoil;
+        public bool BannersShown;   // banners marked and not hidden (bannerhide=on): they stay while the Flag bone's riders are struck - the flag clip's log line names the flags then
         public List<(string bone, float side, float[] dip)> Oars = new List<(string, float, float[])>();
         public float[] SailYard = { 1f, 0f, 0f }, FlagAxis = { 1f, 0f, 0f };
         public List<(string bone, float[] hinge, float[] spade)> Trails = new List<(string, float[], float[])>();
@@ -384,7 +385,7 @@ public static partial class BlenderVehicleRig
             var q = BlenderDeploy.QuaternionAxisAngle(axis, a.FlagFoldOn ? a.FlagFoldDeg * (Math.PI / 180.0) : Math.PI);
             KeyQ("Flag", q, 0); KeyQ("Flag", q, clip); SetPose("Flag", "QUATERNION", null, IdentityQ());
             string description = a.FlagFoldOn ? "held FOLDED (" + BlenderRigAnim.PyFixed(a.FlagFoldDeg, 0) + " deg at the top hinge)" : "held below the keel";
-            s.Logs4.Add("VEHICLE FLAG clip: banners " + description + " through Spin 0.." + clip + " — visible/deployed at idle only");
+            s.Logs4.Add("VEHICLE FLAG clip: " + (st.BannersShown ? "flags " : "banners ") + description + " through Spin 0.." + clip + " — visible/deployed at idle only" + (st.BannersShown ? " (the banners stay shown)" : ""));
         }
 
         // ---- the WHEELS: rolling contact, the spoke-symmetry snap, the rotors keyed every frame

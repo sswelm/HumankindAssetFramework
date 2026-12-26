@@ -1637,28 +1637,33 @@ public class VehicleLabWindow : EditorWindow
                 {
                     bannerHide = EditorGUILayout.ToggleLeft(new GUIContent("  Hide banners while moving",
                         "Off (default): a part marked Banner is always shown, in the same place on the model - at idle and " +
-                        "while moving. No clip moves it, and it takes no part in the flags' strike or fold. " +
+                        "while moving. It rides the hull: no clip moves it on its own, and it takes no part in the flags' strike or fold. " +
                         "On: banners move as the flags do - struck below the keel while moving, or folded with them in " +
-                        "Fold mode. Regenerate + rebake to apply."), bannerHide);
+                        "Fold mode. That is the rig's motion: it shows in the preview here and in an ANIMATED bake. A static bake " +
+                        "drops the rig and shows the banner all the time, with the box in either state. Regenerate + rebake to apply."), bannerHide);
                     if (!bannerHide)
-                        EditorGUILayout.HelpBox("Banners marked: always shown, in the same place, at idle and while moving. " +
+                        EditorGUILayout.HelpBox("Banners marked: always shown, in the same place on the model, at idle and while moving. " +
                             "They need no clip of their own and none assigned for them.", MessageType.None);
+                    else   // the box acts on the rig: say where that is seen, so a static bake's banner is no surprise
+                        EditorGUILayout.HelpBox("Banners hide with the flags while moving: in the preview here and in an animated bake. " +
+                            "A static bake drops the rig, so there the banner is always shown.", MessageType.None);
                 }
                 // FLAG FOLD — the land-unit deploy: a Flag-marked tripod/stand folds at its TOP hinge instead
                 // of the naval below-keel strike, and the fold PLAYS (2026-09-16, the TOW tripod).
                 // Asked of what RIDES the Flag bone: the flags, and the banners only under the box above.
                 int deployFlags = ActiveParts.Count(p => RidesFlagBone(p.role));
+                string flagNoun = ActiveParts.Any(p => p.role == Role.Flag) ? "Flags" : "Hidden banners";   // banners alone under the box: say whose motion this is
                 if (deployFlags > 0)
                 {
                     EditorGUILayout.HelpBox(flagFoldOn
-                        ? "Flags marked, FOLD mode: the 'Furl' clip FOLDS the flag parts " +
+                        ? flagNoun + " marked, FOLD mode: the 'Furl' clip FOLDS them " +
                           $"{flagFoldDeg:0.#}° at their TOP hinge over {flagFoldFrames} frame(s) — deployed at idle" +
                           (Mathf.Abs(flagFoldDeg) < 0.01f ? " AND while moving (angle 0 = no fold, never struck)" : ", tucked while moving") +
                           ". Assign after baking (or press Auto-detect): Idle/reference = Furl[0..0] (the DEPLOYED frame — " +
                           "never Spin[0..0]: Spin holds the folded pose on every frame, and a folded reference bakes into " +
                           $"the rest skeleton and the bake's grounding lifts the model into the sky) · Movement = Spin · Pre-move = Furl[0..{flagFoldFrames}] " +
                           $"(folds before moving — the unit WAITS for it) · After-move = Furl[{flagFoldFrames}..0] (redeploys on arrival)."
-                        : "Flags marked: they fly at idle and are struck below the keel while moving (an instant stance " +
+                        : flagNoun + " marked: they fly at idle and are struck below the keel while moving (an instant stance " +
                           "swap — the naval default). For a tripod/stand, tick Fold mode below: the part then folds at its " +
                           "TOP hinge by the dialed angle — or stays deployed at angle 0 — instead of mirroring under the model.", MessageType.None);
                     flagFoldOn = EditorGUILayout.ToggleLeft(new GUIContent("  Fold mode (instead of the naval strike)",
@@ -2560,8 +2565,8 @@ public class VehicleLabWindow : EditorWindow
                 string flagMotion = nFlag == 0 && !bannerHide ? ""
                     : flagFoldOn ? (flagsOnly ? "The flag part(s) fold " : "Fold ") + $"{flagFoldDeg:0.#}° at the top hinge over {flagFoldFrames} frame(s) in the Furl clip."
                                  : (flagsOnly ? "The flag part(s) fly" : "Fly") + " at idle and strike below the keel while moving.";
-                string bannerStay = nBanner > 0 && !bannerHide ? (nFlag > 0 ? " The banner part(s) are always shown, in the same place (Deploy: Hide banners while moving is off)."
-                                                                             : "Always shown, in the same place: no clip moves them (Deploy: Hide banners while moving is off).") : "";
+                string bannerStay = nBanner > 0 && !bannerHide ? (nFlag > 0 ? " The banner part(s) are always shown, in the same place on the model (Deploy: Hide banners while moving is off)."
+                                                                             : "Always shown, in the same place on the model: no clip moves them on their own (Deploy: Hide banners while moving is off).") : "";
                 report.Add(($"• {string.Join(" and ", cloth)}, every face two-sided. " + flagMotion + bannerStay, null));
             }
             if (nRudder > 0) report.Add((rudderSingleSided ? $"• {nRudder} rudder part(s), not doubled (the Rudder row's 2-sided box is unticked: no back faces added)." : $"• {nRudder} rudder part(s), every face two-sided.", null));

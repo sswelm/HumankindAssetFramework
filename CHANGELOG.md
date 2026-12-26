@@ -29,9 +29,9 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   project `vehicle_rig.py` from before the box is refused by name whenever a Banner part is marked, because it would
   strike the banners with the box unticked - so the project's own `Tools/vehicle_rig.py` must be the package's again
   before the next Generate of a banner model on that backend. No log line of a flag changes, so a recipe without a
-  Banner part generates the file and the log it did; the Lab goldens of the banner recipes (the frigate, the hulk,
+  Banner part generates the file and the log it did; the Lab goldens of the banner recipes (the frigate, the hulk, the cog,
   the bomb ketch) differ by design and want capturing again. An animated unit whose only flag parts were banners,
-  with no sail, loses its `Furl` clip (none of the four is one). Parity: the five banner fixtures now run the shown branch, two more hold it where the flags' dials have
+  with no sail, loses its `Furl` clip, and with nothing else that moves (no wheel, oar or wave rock either) it has no clip at all, so an animated bake of it stops until the box is ticked (none of the four is one). Beside a shown banner the flag clip's log line reads "flags held ... (the banners stay shown)"; everywhere else it keeps its old word, "banners". The box's tooltip and help line say that it acts on the rig: the Lab's preview and an animated bake, not a static bake. Parity: the five banner fixtures now run the shown branch, two more hold it where the flags' dials have
   nothing to act on (Fold mode with no flag, a curled sail with no flag), four `_hide` twins hold the old rig, and
   the drill fails a run in which every banner took one branch (which closes a Review Backlog item: the banner
   fixtures had no "compared, not left" assertion). First live run: 54 saved recipes and 285 fixture jobs, 277

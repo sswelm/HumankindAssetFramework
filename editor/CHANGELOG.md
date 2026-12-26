@@ -10,12 +10,12 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   same location"). A part marked **Banner** now stays where the model has it, at idle and while the unit moves: its
   `Banner` bone hangs from the body bone and no clip moves it. Until now it hung from the `Flag` bone and was struck
   below the keel while moving (or folded) like a flag. To get that back, tick **Hide banners while moving** in the
-  Lab's *Deploy* section; the box shows when a part is marked Banner. Flag parts are unchanged: struck while moving,
-  or folded in Fold mode. **Good to know:** recipes saved before have no such setting and show their banners from the
+  Lab's *Deploy* section; the box shows when a part is marked Banner (not on the fast path, which builds no Banner bone). Flag parts are still struck while moving,
+  or folded in Fold mode; beside a banner a flag in Fold mode now hinges at the top of the flags alone, where the banner used to count. **Good to know:** recipes saved before have no such setting and show their banners from the
   next Generate on. A static bake drops the rig and showed its banners all along, so nothing changes there; the
   difference is in the Lab's preview and in an animated bake. A model with banners and no Flag part gets no `Flag`
   bone, and no `Furl` clip unless it has a sail: an animated unit set up on that `Furl` clip needs **Auto-detect**
-  in the Animation Lab again (or the box ticked). On the Blender backend a project copy of `Tools/vehicle_rig.py`
+  in the Animation Lab again (or the box ticked). A model with nothing else that moves (no sail, wheel, oar or wave rock) then has no clip at all, and only the ticked box lets it bake animated. The box hides a banner in the Lab's preview and in an animated bake; a static bake always shows it. On the Blender backend a project copy of `Tools/vehicle_rig.py`
   from before this is refused by name for a model with a Banner part: copy the package's `Tools~/vehicle_rig.py`
   over it, or pick the C# Generate backend. Re-generate and re-bake to apply. Not yet seen in the game.
 - **Model Fuser: Fix corners lit from behind** (2026-12-25, a xebec: "after fusion some of the vertices seem to get

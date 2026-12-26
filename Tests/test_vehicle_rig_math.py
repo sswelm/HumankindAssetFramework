@@ -1036,6 +1036,8 @@ class RoleDoublingTests(unittest.TestCase):
         self.assertLess(bone.index("elif banner_found:"), bone.index("_bebn.parent = eb_body"))
         # after the bone section nothing asks flag_found again: every clip test is the riders'
         self.assertNotIn("flag_found", SOURCE[SOURCE.index("# ---- OAR bones"):])
+        self.assertEqual(1, SOURCE.count('_banners_stay = bool(banner_found) and not banner_hide'))   # the flag clip's line: "flags" beside banners that stay
+        self.assertEqual(1, SOURCE.count('"flags" if _banners_stay else "banners", _hold_desc, _clip_frames, " (the banners stay shown)" if _banners_stay else ""'))
         self.assertEqual(3, SOURCE.count('flag_riders and arm.pose.bones.get("Flag") is not None'))   # the Furl clip, its flag keys, the Spin hold
 
     def test_the_tags_are_read_as_written_and_both_doubling_paths_ask_the_one_rule(self):

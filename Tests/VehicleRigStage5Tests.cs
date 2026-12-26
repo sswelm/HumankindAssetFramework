@@ -81,6 +81,12 @@ public class VehicleRigStage5Tests
         // and under bannerhide=on the banner moves that bone: the box and the hinge are the riders'
         var hide = BlenderVehicleRig.ParseArgs(Line("banners=Streamer", "bannerhide=on")); var sh = Stage4(Scene(), hide); var xh = Export(sh, hide);
         Assert.NotEqual(flagAlone.Translation, xh.Nodes.Single(n => n.Name == "Flag").Translation);
+        // the flag clip's log line names what is held: "flags" beside banners that stay (the line above it in the log says they are
+        // always shown), and its word since 2026-09-05, "banners", everywhere else - a flag recipe's Lab golden holds that line
+        string Held(BlenderRigAnim.Stage1 r) => r.Logs4.Single(line => line.StartsWith("VEHICLE FLAG clip: "));
+        Assert.StartsWith("VEHICLE FLAG clip: flags ", Held(s)); Assert.EndsWith(" (the banners stay shown)", Held(s));
+        Assert.StartsWith("VEHICLE FLAG clip: banners ", Held(sh)); Assert.EndsWith("idle only", Held(sh));
+        Assert.StartsWith("VEHICLE FLAG clip: banners ", Held(sa)); Assert.EndsWith("idle only", Held(sa));
     }
 
     // Banners alone, always shown: no Flag bone, no Furl clip, no key on the Banner bone - the rig holds them still. Hidden, the
@@ -101,6 +107,9 @@ public class VehicleRigStage5Tests
         Assert.Contains(x.Nodes, n => n.Name == "Banner" && n.Joint);
         Assert.Equal(hide, x.Nodes.Any(n => n.Name == "Flag"));
         Assert.Equal(hide, x.Animations.Contains("Furl"));
+        // with nothing else that moves the shown banner leaves NO clip at all (Spin too): an animated bake of such a model stops
+        // until the box is ticked - the docs say so; the hidden one has both, as every banner model had
+        Assert.Equal(hide ? new[] { "Furl", "Spin" } : new string[0], x.Animations.OrderBy(name => name, StringComparer.Ordinal).ToArray());
         Assert.Equal(hide, s.Logs3.Any(line => line.StartsWith("VEHICLE FLAG: 1 part(s) on one Flag bone")));
         Assert.Equal(hide, s.Logs4.Any(line => line.StartsWith("VEHICLE FLAG clip: banners held ")));
         Assert.Equal(!hide, s.Logs3.Any(line => line.StartsWith("VEHICLE BANNER: 1 part(s) on the Banner bone, a child of the body bone")));
