@@ -54,20 +54,22 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   and the write are one function (`SharedSwitchRules.RestoreThenApply`), used by the Model Factory and the Animation
   Lab. The Vehicle Lab window and the argument line each spelled out "static tracks", "rigid links run", "the link
   count is sent", "follow the wheels" and when the Caterpillar dial applies, and only the argument line's copy ran in
-  a test: `&&` for `||` or `<` for `>` in the window passed. The conditions are six rules of `VehicleLabRules` now, four
+  a test: `&&` for `||` or `<` for `>` in the window passed. The conditions are six rules of `VehicleLabRules` now, three
   of them asked by both (41 rows of hand-written truth tables; no behaviour changed).
   *The commit of a bake.* Seven models were baked while the editor's checkout held an unmerged branch, and a bake
   recorded only its date. A bake now writes `bakedRev` beside `bakedUtc`: the forty characters of the commit the
   editor package was compiled from, read from git's own files without starting git (a plain checkout, a worktree,
-  packed refs, a detached HEAD), empty when no commit names the code. It names committed code only. The plugin does
+  packed refs, a detached HEAD), empty when no commit names the code. It is read when Unity loads the code and again
+  at the bake, and written only when the two agree: a checkout that moved under the running editor leaves the stamp
+  empty, and the Console says so once. It names committed code only. The plugin does
   not read the key. `tools/bakes-vs-master.sh <pack.json>` ranks every model against the clone's history: never
   landed, unknown, landed but baked before the merged state, no revision, OK. Today all 76 read "no revision"; a model
   gets one at its next bake.
   *The runtime.* A pawn the game makes on the donor's skeleton keeps the donor's bone numbers in its four aim-layer
   slots for life, and the engine turns the bone of our rig that has the number (the half-track's links missing from
   one track). The plugin knew the case and said it in a verbose line only. It says it once per model now, as a
-  warning: which slots, which bones by name, and the setting that stops it - *Clear aim layer* or a *Turret bone* for
-  an animated model; for a static model, that neither does anything, because the plugin runs no aim-layer step for a
+  warning: which slots, which bones by name, and the setting that stops it - *Clear aim layer* (for a vehicle or a gun; a
+  character keeps the layer, which carries its facing) or a *Turret bone* for an animated model; for a static model, that neither does anything, because the plugin runs no aim-layer step for a
   static model. That step was NOT added: nothing here could be looked at in the game. Four decisions of PR #406 that
   sat in the pawn hook, where no test runs, are made in functions the suite reaches (whose pawn this is, the unit
   side's turn rate and its plane exclusion, the link in the effective rate); the map view's sessions, capture
@@ -79,7 +81,11 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   of the saved recipes (69 today), the Galliot among them, skipped every default parity run while the C# route baked them.
   Every saved recipe is the default; `VEHICLERIG_MAX_MB=<n>` asks for a cap by name. The first run with all 69 (and
   285 fixture jobs) passed: the vehicle_rig step took 1,290 s where the capped sample took about 820 s that day, the
-  whole parity mode 24 minutes; the gate's step limit goes from 1,800 to 2,700 s to leave a loaded day room. The parity stamp held the
+  whole parity mode 24 minutes; the gate's step limit goes from 1,800 to 2,700 s to leave a loaded day room. That is
+  the vehicle drill: the rig-animation drill still takes a sample (25 of 31 animated recipes that day, six left for
+  their size). The Unity gate mode, run on this branch, found one defect more: a recipe whose name is 70 characters
+  long could not be generated under the gate's temp folder - the path of Generate's temporary file was 265
+  characters, Windows allows 259. The temporary carries eight characters of its id now, not thirty-two. The parity stamp held the
   Blender's folder and nothing about the population; it carries the version and build hash the run's Blender printed
   and the drill's own count of what it ran, and a pass record without them writes no stamp. The push never fails on
   these lines: it prints a NOTE for a stamp that predates them, a capped population, or another Blender build, and it
@@ -90,9 +96,13 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   first time: of twelve, eight were held already and four were not - the padding texel beside a tinted flag cell, cell
   sharing by tile repeats, one normal across a fold seam, the hidden-twin rule - each has a check now that fails under
   its plant by name (the flag drill 119 checks to 122, the Tech Tree drill 402 to 403).
-  **Not done, said plainly:** nothing here was seen in the game; the three new or stronger Bake Tests rows are
-  compiled, not run, and nothing of the editor part (the rewritten pack step, both windows' save, the Lab window's
-  rule calls, `bakedRev`) has run in a Unity process; the hook and window lines that CALL the newly tested functions
+  **Not done, said plainly:** nothing here was seen in the game. The editor part has run in Unity, once, in a
+  throw-away project with the real SDK, by the second review of this change - with a one-off harness that is not in
+  the repository, so no gate repeats it: the Bake Tests' Feature rows 37 of 37 where master has 35, both of the first
+  review's planted defects failing those rows, a Factory bake writing its commit, the empty stamp and its one Console
+  line after the checkout moved, and *Disable in game* through both windows' Save and through a Bake (the click on
+  the box itself was set by reflection). The Unity gate mode on the final code: 20 of 21 drills passed in 35 minutes; the Vehicle Generate drill failed on a Lab golden stale by input and on the temporary file's path, which is fixed and was run again for that recipe under a temp folder of the gate's length. Nothing of it has
+  run in the author's own editor yet; the hook and window lines that CALL the newly tested functions
   are still verified by reading (the hooks cannot run outside the engine); the fallback and the refusal of Links per track are held
   on the port only, no drill fixture taking those branches in the script; the review's process findings (merge pace,
   no required checks, 206 merged branches) are settings and habits, not code. `docs/Review-Backlog.md` has the list.

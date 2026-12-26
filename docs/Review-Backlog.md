@@ -928,8 +928,8 @@ execution. It found no defect in a bake. Planted = a one-line defect put in on p
 - ~~**"Disable in game" could be left unsaved with its pin still passing** (`ModelFactoryWindow.cs` ~:2416).~~ **FIXED**:
   `SharedSwitchRules.RestoreThenApply`, Factory and Animation Lab.
 - ~~**The Lab window's tread conditions were its own copy** (static, the link count, the Caterpillar dial).~~ **FIXED**:
-  `VehicleLabRules.TreadsStatic` and five more - four asked by the window and the argument line, the two Caterpillar
-  rules by the window alone, all six tested; six plants die. The window's CALLS of them are by reading (below).
+  `VehicleLabRules.TreadsStatic` and five more - three asked by the window and the argument line, `RigidLinksRun` by
+  the argument line alone, the two Caterpillar rules by the window alone, all six tested; six plants die. The window's CALLS of them are by reading (below).
 - ~~**A bake records no code revision; seven bakes were made on unmerged branches.**~~ **FIXED going forward**:
   `bakedRev`, `tools/bakes-vs-master.sh`. Those seven (SteamSubmarines, EarlyTanks, BombKetch, AircraftCarriers,
   TankDestroyers, HandCrankedSubmarines, Privateers) predate the key. BombKetch and Privateers were baked again on
@@ -958,7 +958,8 @@ execution. It found no defect in a bake. Planted = a one-line defect put in on p
 
 **Open:**
 
-- **Eight hook lines call the newly tested functions and nothing runs them** (each planted, the whole suite green): the
+- **Twelve hook and window lines call the newly tested functions and nothing runs them** (each planted, the whole
+  suite green; eight from the fix, four from its review): the
   hook reading `who.Vanilla`; the `[Aim]` warning's log call; `ApplyAnimatedPose(ctx, e, wroteElevation)` given
   `false` (the elevation's hand-off, as before); the `OwnTurnRateSettles` line in `TurnRateForUnitDef`; `OnLoad`
   emptied and the first `MayPublish` removed in `CameraPersistPatch`; the sweep told no hook slot; `FillRemedy` given
@@ -988,6 +989,37 @@ execution. It found no defect in a bake. Planted = a one-line defect put in on p
   answers the HOST repository for an embedded package without a `.git` of its own; `bakes-vs-master` reads a bake on a
   local merge of an open pull request in the main checkout as NEVER LANDED even after the merge, unless its folders
   equal a master commit (that checkout's six local commits never land by id).
+- **The second review of this change (2026-12-26: the fix commits read as new code, each new thing walked to the end
+  of its consumers, and the editor part RUN in Unity).** Fixed by it: `bakedRev` read at the load alone was one commit
+  behind after a commit or a merge that changes no compiled file (6 of the main checkout's last 60 moves) and after
+  an edit compiled and then committed in place - a bake records the commit only when the load's read and the bake's
+  agree now, else an empty stamp and one Console line (seen in Unity: the id before the move, `''` and one warning
+  after it, the Feature row passing in both states); the `[Aim]` warning told every animated model to tick *Clear aim
+  layer (artillery)*, which its own tooltip says to leave off for a character; a watched model was looked at every
+  second for the whole session (1, 2, 4 ... 32 s now); `bakes-vs-master` gave a landed and an unlanded revision of one
+  code two verdicts; the stamp's path fix had no test that could fail; the gate's lock wait had become equal to the
+  step limit. Left open by it:
+  - **How loud the `[Aim]` warning is on the real roster is not known.** By their settings 65 of the 76 models can
+    get it: 22 animated on the sanitize step and 43 static or frozen, for which the line can only say that no setting
+    helps. All 43 static skeletons have two bones, so only a donor slot numbered 0 or 1 fires there; which donors
+    carry those numbers is prefab data. At most 43 warning lines a session that the user can do nothing about, and
+    possibly none. If a session shows them, make the static case an info line.
+  - **Both windows' Save is in no gate.** The second review drove *Disable in game* through the Factory's and the
+    Animation Lab's Save and through a Bake with a one-off harness
+    (`C:/tmp/haf-review9-scratch/r2-unity/r2-unity-harness.patch`, not in the repository; its `disable` mode needs no
+    SDK and would fit a drill). The click on the box (`if (cur.disabled != wasDisabled) disabledEdited = true;`) has
+    not run anywhere. Seen there, not judged: tick and untick again before Save still counts as "toggled here", so
+    that Save writes enabled over another window's disable.
+  - **No drill can see `bakedRev`**: the drills compile the editor into `Assets/`, where the package lookup is null
+    and the stamp is `''`. It takes a project that references the package by a `file:` path, as the author's does.
+    An embedded package inside a project that is itself a git repository records the HOST's commit.
+  - **The parity drills read live inputs.** The author regenerated a model while the parity mode ran: the rig_anim
+    drill failed on Privateers with 59,488 vertices here against 52,837 in Blender, the source GLB having been
+    rewritten between the two reads. A drill that copied its inputs first would not see that.
+  - Small: the new warning shares its `[Aim]` tag with the verbose `[Aim] streamed slot` line; a twin without
+    `editor/` is refused by a line no fixture reaches; with two units of a `hideSubPawns` model the hidden duplicates
+    still count as strays; `sweepFixLogged` is never reset, so the sweep's twelve lines are per process; the
+    rig-animation drill still samples by size (25 of 31 animated recipes, the Galliot left).
 - **`[SRCFIX]` writes a boxed int into the game's uint `AnimationId`** (`UniversalInject.Inject.cs` ~:501): reflection
   refuses it without a word on the unit suite's runtime (not tried on Unity's Mono), and the Diag line then reports a
   write that did not land. The sweep's fallback had the same slip and is fixed; this one changes what the game draws.
@@ -998,8 +1030,10 @@ execution. It found no defect in a bake. Planted = a one-line defect put in on p
 - **The static bake's drill**: the other axis of the tile repeats (`RV, RV`; a fixture is written,
   `C:/tmp/haf-review9-scratch/fix-drills/band-extension.patch`, a one-off, its planted runs not made) and the seam
   join's second call (winding fix with double-sided) are not held.
-- **The Unity mode and the Bake Tests still run only when started.** No stamp, no schedule; the three Bake Tests rows
-  this section added or strengthened (the pack's values, two vertices apart by V, `bakedRev`) are compiled, not run.
+- **The Unity mode and the Bake Tests still run only when started.** No stamp, no schedule. The three Bake Tests rows
+  this section added or strengthened (the pack's values, two vertices apart by V, `bakedRev`) have run once, in the
+  second review's throw-away project (37 of 37; 35 on master), not yet in the author's editor. The Unity mode on the
+  final code of this change: 20 of 21 drills passed in 35 minutes; the Vehicle Generate drill failed on a Lab golden stale by input and on the temporary file's path, which is fixed and was run again for that recipe under a temp folder of the gate's length. The parity mode passed on the final code (69 of 69 recipes, the vehicle_rig step 1,377 s; 1,290 and 1,387 s in the two runs before it).
 - **A failing drill's own output is lost in the Bake Tests report**: the Unity-drills row keeps the gate's last lines,
   which on 12-26 were the Yield Icons drill's PASS lines, not the Vehicle Generate drill's FAIL.
 - **Two drills leave Unity's recent-projects list changed**: `workshop_ticks_unity_drill.sh` never removes its
@@ -1016,7 +1050,7 @@ execution. It found no defect in a bake. Planted = a one-line defect put in on p
 - **Process** (settings and habits, not code): #403 to #406 merged 0.5 to 1.0 h after a review-fix rewrite; no GitHub
   review on any pull request; master has no required checks; 206 merged remote branches and 44 worktrees when the
   review counted them.
-- **Docs**: `docs/Testing.md` is 7,772 lines with seven second-level headings; `llms.txt` calls everything under
+- **Docs**: `docs/Testing.md` is about 7,800 lines with seven second-level headings; `llms.txt` calls everything under
   `docs/` current.
 
 ## From the 2026-12-10 and 2026-12-20 critical reviews (reviews 7 and 8)
@@ -1086,7 +1120,9 @@ Planted = a one-line defect put in on purpose, the suite and the gates run again
   parity mode it has no stamp, so a push never hears that a file the 21 drills test changed since they last passed - the
   rot #399 found (two reflection calls one argument short for three days) can come back the same way until someone runs
   the Bake Tests' Everything preset or the mode by hand. `vehiclerig_unity_generate_drill.sh`'s path fix has 11 characters
-  of room (`haf-vgen.`: 249 of 260 for today's longest recipe name), and nothing prints the length.
+  of room (`haf-vgen.`: 249 of 260 for today's longest recipe name), and nothing prints the length. (2026-12-26: a
+  recipe name of 70 characters went over - 265 - and failed the drill under the gate; the Generate's temporary file
+  carries 8 characters of its id now instead of 32, today's longest path is 241. Still nothing prints the length.)
 - ~~**A `HAF_ORACLE=replay` parity run writes a stamp the push takes as current.**~~ **FIXED** in #399. Offline
   runs leave the stamp alone, and the push requires a stamp from `live` or `record`.
 - **The GLB writer drill threw once under the parity mode's load** (2026-12-21): `salegs_revenge_split_fused_Spin.glb`

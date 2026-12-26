@@ -704,7 +704,7 @@ default, the pre-push hook: the build, the unit tests, the source guards, the Un
 of Blender, a few minutes), **parity** (ONLY the nine drills, with Blender: `bash tools/blender_parity.sh`, and the Bake
 Tests row *Do the C# ports still match Blender?* runs exactly that from Unity through Git's bash, reading the gate's
 own `[PASS]`/`[FAIL]`/`[SKIP]` lines back as the row's lines), and **all** (both, the gate as it was). The parity mode
-takes the gate's lock like any gate, so a push started meanwhile waits for it, and takes about twenty minutes.
+takes the gate's lock like any gate, so a push started meanwhile waits for it, and takes about 25 minutes.
 The hook explicitly selects `push`, even when its parent shell has `HAF_GATE=parity` or `all` set. The Bake Tests row
 requires a complete successful CHECK verdict and no skipped steps; Cancel asks the gate to stop its workers and release
 its lock, including while waiting for another gate. `bash tools/parity_row_unity_drill.sh --self-test` exercises its
@@ -719,7 +719,7 @@ each hashed as git stores it so CRLF and LF checkouts agree. The set is derived 
 `tools/check.sh` and followed transitively through every script it reaches, not hand-listed, and the guard FAILS
 rather than guards nothing when it loses a known anchor or when a drill references a file git does not track. The
 digest is taken BEFORE the drills start and the write refuses a different one, so a covered file edited during the
-twenty minutes gets no stamp. The push's step `parity stamp` (the push mode's alone: in the combined mode the drills
+run gets no stamp. The push's step `parity stamp` (the push mode's alone: in the combined mode the drills
 themselves are the claim) compares the digest with those files as they are now: equal is `[PASS]`; a changed covered
 file, or no stamp, is `[SKIP]` with the changed files named, which the verdict counts as a FAIL unless
 `HAF_ALLOW_SKIP=1` says, meaning it, that the push goes without the parity claim. The remedy is a parity run (`bash
@@ -740,26 +740,36 @@ self-test adds refused writes (by hand with and without a digest, a record for a
 gate holds no lock, and a replay record), each before the covered set is built, and checks the stamp is left byte for byte. This refuses a
 shortcut, not a forgery.
 
-**What ran, and with which Blender (2026-12-26, review 9).** The stamp says what its run held: `population vehicle_rig
-recipes <run>/<found> capped <n> fixtures <jobs> cap <all|<n>MB>` (the drill's own line, carried by the pass record),
+**What ran, and with which Blender (2026-12-26, review 9).** The stamp says what its run held:
+`population vehicle_rig recipes <run>/<found> capped <n> fixtures <jobs> cap <all|<n>MB>` (the drill's own line, carried
+by the pass record),
 `blender_version <x.y.z> <build hash>` and `blender_exe <bytes> <mtime>`, asked of the run's Blender at the write. A
 record without exactly one vehicle_rig population, or a Blender that gives no version, writes no stamp. The push never
 fails on these lines: it prints a NOTE for a stamp that predates them, a population under a cap, no Blender on the
 machine, and another Blender build than the stamp's, and it starts no Blender while the file the stamp names is
-unchanged (one `stat`). What the stamp cannot prove is that the run happened: after an edit to a covered file, a
+unchanged (one `stat`, the path compared as a file, not as text; a changed file is asked for its version once). What the stamp cannot prove is that the run happened: after an edit to a covered file, a
 `digest` line replaced by the output of `--digest` passes the push. Every saved recipe is the vehicle_rig drill's
 default since this date (14 of 69 were over the old 40 MB sample; the step takes 1,290 s with them, about 820 s
-without, and the gate's step limit is 2,700 s); `VEHICLERIG_MAX_MB=<n>` asks for a cap.
+without, and the gate's step limit is 2,700 s); `VEHICLERIG_MAX_MB=<n>` asks for a cap. The rig_anim, deploy and
+probe drills keep size samples of their own.
 
 **Bakes against master (2026-12-26).** `bash tools/bakes-vs-master.sh <pack.json> [<ref>]` reads each model's
-`bakedRev` (the commit of the editor code at its bake) against the clone's history and prints, worst first: `NEVER
-LANDED` (a non-merge commit of the bake's revision is not on the ref, and its `editor/`, `Patches/` and `shaders/` are
-those of no commit on the ref's own line; the editor checkout's local merges do not count, nor do its local commits
-whose code landed under another id), `UNKNOWN REV`, `LANDED, BAKED EARLIER` (one verdict: everything landed, but
-those three folders differ from the merged state - a bake made before a branch's review fixes), `NO REV` (baked
-before the key existed) and `OK`. A report,
-never a gate: it exits 0 whenever it could read its inputs. It cannot see uncommitted edits at bake time, a squashed
-merge, or a stale ref (it never fetches). `Tests/test_bakes_vs_master.py` builds a small repository for each verdict.
+`bakedRev` against the clone's history and prints, worst first:
+
+- `NEVER LANDED`: a non-merge commit of the bake's revision is not on the ref, and its `editor/`, `Patches/` and
+  `shaders/` are those of no commit on the ref's own line. The editor checkout's local merges do not count, nor do its
+  local commits whose code landed under another id.
+- `UNKNOWN REV`: not a commit of this repository.
+- `LANDED, BAKED EARLIER` (one verdict): everything landed, but the three folders differ from the merged state and
+  from every other commit of the ref's line - a bake made before a branch's review fixes.
+- `NO REV`: no `bakedRev` - baked before the key existed, or a bake whose commit could not be named.
+- `OK`: the three folders are the merged state's, or those of a commit on the ref's line, which is named.
+
+`bakedRev` is the commit of the editor code at the bake: the id read when Unity loaded the code and the id read at the
+bake, when they agree; empty when the checkout moved in between (one Console line says so). A report, never a gate: it
+exits 0 whenever it could read its inputs. It cannot see uncommitted edits at bake time, the modding project's own
+copies of the Blender scripts, or a stale ref (it never fetches). `Tests/test_bakes_vs_master.py` builds a small
+repository for each verdict.
 
 The recorded oracle remains an OPTION of the parity mode, nothing more: `tools/blender_oracle.sh` wraps every Blender
 invocation of the drills in `HAF_ORACLE=live` (the default in the parity mode: Blender runs, nothing stored), `record`
@@ -778,7 +788,7 @@ on 2026-10-11). The gate now takes a **lock** — a directory under the user's t
 shares it (`HAF_GATE_LOCK` overrides) — and a second gate prints `another gate is running (…); waiting for it`, notes the
 same in `PROGRESS.md`, and polls until the first finishes (up to 45 minutes, then it fails and names the holder). The
 holder heartbeats every 20 s; a holder that stopped (a killed shell) is taken over after 3 minutes, and only the holder
-ever removes the lock. Every step runs under a limit (`HAF_STEP_TIMEOUT`, 30 minutes): a hung Blender or Mono is killed
+ever removes the lock. Every step runs under a limit (`HAF_STEP_TIMEOUT`, 45 minutes since 2026-12-26): a hung Blender or Mono is killed
 and reported as `[FAIL] … timed out`, where before it blocked the push with no message. `Ctrl-C` stops the workers, drops
 their logs, frees the lock and notes `DONE ABORTED` — and it stops what the workers spawned, which is the part that
 needed a drill: Windows keeps no usable parent chain for what Cygwin `exec`'d (every drill script, Blender shard and
