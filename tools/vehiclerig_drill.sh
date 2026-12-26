@@ -11,7 +11,7 @@
 # port. Damaged copies of the real dump (missing_vehiclerig.py) must each be refused.
 #
 # Needs Blender and the ENCReload project's recipes (HAF_UNITY_PROJECT, default C:/Repo/ENCReload): SKIP (exit 3) without
-# them. EVERY saved recipe runs by default (2026-12-26, review 9: the 40 MB default left 13 of 68 recipes, the Galliot
+# them. EVERY saved recipe runs by default (2026-12-26, review 9: the 40 MB default left 14 of 68 recipes, the Galliot
 # among them, out of every default parity run while the C# route baked them). VEHICLERIG_MAX_MB=<n> asks for a size cap
 # (a quick local run; the recipes it leaves are named, and the stamp's population line records the cap); FULL=1 takes
 # them all whatever the cap says, as it always did. The line `POPULATION vehicle_rig ...` before the closing PASS line is the
@@ -510,7 +510,7 @@ done < "$TMPD/tampers.txt"
 echo "PASS — vehicle_rig drill refuses $n_t kinds of damaged evidence (a missing, doubled, short or misplaced row of every kind; an early stop; a stop with export rows; a completed run without its GLB rows; an unknown job, row kind or mode; $n_s1t changed values of stage 1 rows and $n_s2t of stage 2 rows and $n_s3t of stage 3 rows and $n_s4t of stage 4 rows and $n_s5t of stage 5/export rows, each caught by the model of that stage)"
 n_size=$(grep -c "^LEFT	.*	over .* MB" "$TMPD/jobs.txt")
 # WHAT RAN, SAID (2026-12-26, review 9): the recipes a cap left out by name, and one machine-readable line the parity gate
-# carries into the stamp (tools/check.sh reads `POPULATION <drill> ...` lines of the steps that passed) - a run on a smaller
+# carries into the stamp (tools/check.sh reads `POPULATION <drill> ...` lines of the parity steps' logs) - a run on a smaller
 # project or under a cap no longer writes the stamp of a full one. It is printed here, after every check above has passed,
 # and before the PASS line, which stays the drill's last.
 capped=$(grep "^LEFT	.*	over .* MB" "$TMPD/jobs.txt" | cut -f2 | paste -sd, -); capped="${capped//,/, }"

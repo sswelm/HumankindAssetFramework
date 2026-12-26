@@ -80,6 +80,9 @@ class BakesVsMasterTests(unittest.TestCase):
         git("checkout", "-q", "-b", "clean"); c["k1"] = commit("clean: a feature", {"editor/c.cs": "clean\n"})
         git("checkout", "-q", "-b", "local2", c["M1"]); c["L2"] = merge("clean", "Local merge for the editor: clean (PR #2, not merged yet)")
         git("checkout", "-q", "master"); c["M2"] = merge("clean", "Merge pull request #2 from clean")
+        # copy: the same change committed in the editor checkout by hand - ONE parent, another id, the merge's trees
+        git("checkout", "-q", "-b", "local5", c["M1"]); git("cherry-pick", c["k1"]); c["X1"] = git("rev-parse", "HEAD")
+        git("checkout", "-q", "master")
         # feat2: baked on a local merge; the later commit touches nothing a bake depends on
         git("checkout", "-q", "-b", "feat2"); c["f1"] = commit("feat2: a patch", {"Patches/e.cs": "patch two\n"})
         git("checkout", "-q", "-b", "local4", c["M2"]); c["L4"] = merge("feat2", "Local merge for the editor: feat2 (PR #3, not merged yet)")
@@ -92,6 +95,12 @@ class BakesVsMasterTests(unittest.TestCase):
         git("checkout", "-q", "-b", "local3", c["tip"]); c["L3"] = merge("open", "Local merge for the editor: open (PR #4, not merged yet)")
         git("checkout", "-q", "master")
         git("update-ref", "refs/remotes/origin/master", c["tip"])   # the default ref, with no remote and no network
+        # feat3, AFTER the tip (so `master` is one merge ahead of origin/master, which stays the tip): baked before a
+        # review fix that touches Patches/ alone
+        git("checkout", "-q", "-b", "feat3"); c["p1"] = commit("feat3: a patch, first cut", {"Patches/q.cs": "first cut\n"})
+        git("checkout", "-q", "-b", "local6", c["tip"]); c["L6"] = merge("feat3", "Local merge for the editor: feat3 (PR #5, not merged yet)")
+        git("checkout", "-q", "feat3"); c["p2"] = commit("fix: the patch", {"Patches/q.cs": "fixed\n"})
+        git("checkout", "-q", "master"); c["M4"] = merge("feat3", "Merge pull request #5 from feat3")
         cls.state = git("rev-parse", "HEAD") + git("status", "--porcelain")
 
     def pack(self, models, name="pack.json", text=None):
@@ -121,6 +130,23 @@ class BakesVsMasterTests(unittest.TestCase):
         if rev is not None:
             entry["bakedRev"] = rev
         return entry
+
+    def test_a_local_commit_that_carries_landed_code_is_ok_and_a_fix_under_patches_alone_is_seen(self):
+        c = self.commits
+        self.assertNotEqual(c["X1"], c["k1"])   # another id ...
+        self.assertEqual(self.git("rev-parse", c["X1"] + "^{tree}"), self.git("rev-parse", c["M2"] + "^{tree}"))   # ... the merge's tree
+        self.assertEqual(len(self.git("rev-list", "--parents", "-n", "1", c["X1"]).split()), 2)                    # ... and ONE parent
+        lines = self.rows(self.run_tool(self.pack([
+            self.model("LocalCopy", "2026-12-16T10:00:00Z", c["X1"]),          # not on master by id; its code is master's
+            self.model("PatchBeforeFix", "2026-12-16T11:00:00Z", c["L6"]),     # the review fix changed Patches/q.cs only
+            self.model("OpenBranchTip", "2026-12-14T09:00:00Z", c["o2"]),      # single-parent and really not landed
+        ]), "master"))
+        self.assertRegex(self.row(lines, "LocalCopy"),
+                         r"^OK +LocalCopy .* equal to %s Merge pull request #2 from clean in editor, Patches, shaders \(1 commit\(s\) of its own are not on master\)$" % c["M2"][:9])
+        self.assertRegex(self.row(lines, "PatchBeforeFix"),
+                         r"^LANDED, BAKED EARLIER +PatchBeforeFix .* 1 file\(s\) under editor, Patches, shaders differ from %s Merge pull request #5 from feat3$" % c["M4"][:9])
+        self.assertTrue(self.row(lines, "OpenBranchTip").startswith("NEVER LANDED "))
+        self.assertEqual(lines[-1], "bakes against master: 3 model(s) - 1 NEVER LANDED, 0 UNKNOWN REV, 1 LANDED, BAKED EARLIER, 0 NO REV, 1 OK")
 
     def test_each_verdict_on_its_own_model(self):
         c = self.commits

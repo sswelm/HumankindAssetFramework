@@ -11,7 +11,8 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   `tools/bakes-vs-master.sh <pack.json>` in the repository lists the models baked on code that never reached master.
 - **Pack mesh for the game, Disable in game, the Vehicle Lab's tread boxes** (2026-12-26): no change in behaviour.
   Their rules moved into tested code (`PackMeshRules.cs`, `SharedSwitchRules.cs`, `VehicleLabRules`). The Bake Tests
-  have two new Feature rows, and the pack's rebuild row compares attribute values, not array lengths.
+  have two new Feature rows, and the pack's rebuild row compares attribute values, not array lengths (compiled; not run
+  in Unity yet).
 - **Vehicle Lab: a banner is always shown; Hide banners while moving** (2026-12-26, "a checkbox (in the Vehicle Lab
   Deploy section) that will explicitly hide the banner while moving, meaning by default it will always show at the
   same location"). A part marked **Banner** now stays where the model has it, at idle and while the unit moves: its

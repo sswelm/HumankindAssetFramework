@@ -121,11 +121,19 @@ internal static class HafPackageContext
     }
 
     /// The commit this editor package is compiled from, for a bake's `bakedRev` (ModelDef): 40 lowercase hex
-    /// characters, or "" when no commit can be read (GitStamp.OfPackage has the rule and its tests). Read from git's
-    /// own files at EVERY bake, never kept: the checkout moves under a running editor (a fast-forward recompiles it,
-    /// a branch switch too). It runs inside a bake's registry commit, where a throw would leave the save unsettled -
-    /// so it never throws.
-    internal static string BakedRev()
+    /// characters, or "" when no commit can be read (GitStamp.OfPackage has the rule and its tests).
+    /// READ WHEN THE CODE IS LOADED, NOT AT THE BAKE (the review of this key, 2026-12-26). The checkout moves under a
+    /// running editor - a local merge, a fast-forward - and Unity compiles the new files only at its next refresh. A
+    /// bake that runs meanwhile runs the OLD code; read at the bake, HEAD named the new commit, and a bake made on a
+    /// local merge read as made on what landed: the very case the key is for, hidden. Every recompile reloads the
+    /// domain and runs this again, so the value is the commit of the code that is loaded (committed code only: an
+    /// uncommitted edit does not show). It never throws: BakedRev runs inside a bake's registry commit, where a throw
+    /// would leave the save unsettled.
+    static string loadedRev;
+    [UnityEditor.InitializeOnLoadMethod]
+    static void RememberLoadedRev() { loadedRev = ReadRev(); }
+    internal static string BakedRev() => loadedRev ?? (loadedRev = ReadRev());   // the fallback: asked before the load hook ran
+    static string ReadRev()
     {
         try
         {

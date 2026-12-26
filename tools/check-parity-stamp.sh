@@ -192,7 +192,9 @@ stamp_notes() {  # the NOTE lines of a stamp: what it records beyond the digest,
     return 0
   fi
   # the same file as at the stamp - path, size and time: the push starts no Blender
-  [ "$exe" != "$(stamp_line blender)" ] || [ "$(exe_mark "$exe")" != "$(stamp_line blender_exe)" ] || return 0
+  # -ef, not the path's text: the Bake Tests row records `C:/Program Files/...` and a push finds `/c/Program Files/...` -
+  # compared as text that stamp made EVERY push start Blender (the review of this change, 2026-12-26)
+  ! [ "$exe" -ef "$(stamp_line blender)" ] || [ "$(exe_mark "$exe")" != "$(stamp_line blender_exe)" ] || return 0
   now="$(blender_version_of "$exe")" || now="of no readable version"
   [ "$now" != "$version" ] || return 0   # the same build, installed again or found under another path
   printf 'NOTE — the parity stamp was held to Blender %s (%s); this machine now finds Blender %s (%s). The C# ports have not been compared with that build: `bash tools/blender_parity.sh` holds them to it.\n' \

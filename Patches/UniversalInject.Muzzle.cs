@@ -121,14 +121,24 @@ namespace HumankindAssetFramework
         const float DonorAimLookEvery = 1f;   // seconds between looks at a model that is being watched
 
         /// <summary>The warning a model is owed, or null. Call it for every pawn of ours BEFORE anything of ours
-        /// writes a slot. After the model's line (or once it is known to need none) the cost is the first test; while
-        /// a model is watched it reads the four slots once a second, not once a pawn.</summary>
+        /// writes a slot. After the model's line (or once it is known to need none) the cost is two tests for a
+        /// donor-made pawn and one for any other; while a model is watched its donor-made pawns read their four slots
+        /// in one frame a second, not in every frame.</summary>
         /// <param name="donorMade">the game made this pawn on the donor's skeleton (PawnOwner.DonorMade)</param>
         /// <param name="now">the hook's clock for this pawn (it has just read it)</param>
         internal static string DonorAimWarning(object entry, ModelEntry e, bool donorMade, float now)
         {
-            if (!donorMade || e.donorAimSettled || now < e.donorAimLookAt) return null;
-            e.donorAimLookAt = now + DonorAimLookEvery;
+            if (!donorMade || e.donorAimSettled) return null;
+            // EVERY donor-made pawn of the model looks in the frame a look is due, not only the first (review of this
+            // change, 2026-12-26): the hook's clock is one value for a whole frame, and with the look given to the
+            // first pawn alone a model whose first unit on screen is parked was never reported while a second one
+            // drove (36,000 frames in the reviewer's probe). `now == donorAimLookNow` is that frame's other pawns.
+            if (now != e.donorAimLookNow)
+            {
+                if (now < e.donorAimLookAt) return null;
+                e.donorAimLookNow = now;
+                e.donorAimLookAt = now + DonorAimLookEvery;
+            }
             try
             {
                 for (int i = 0; i < 4; i++)
@@ -163,8 +173,8 @@ namespace HumankindAssetFramework
                 slots.Append(Plugin.Inv($" at {angles[i]:0.#}°"));
             }
             string remedy = pose == PoseKind.Animated
-                ? "Animation Lab: tick 'Clear aim layer' (stops every slot), or name the model's 'Turret bone' if it has a turret (the heading then turns the turret and the other slots are stopped)."
-                : "This model is static (it plays no clip of its own) and the plugin runs no aim-layer step for a static model: 'Clear aim layer' and 'Turret bone' do nothing for it, and no setting stops these angles today.";
+                ? "Animation Lab: tick 'Clear aim layer (artillery)' (stops every slot), or name the model's 'Turret bone (aims at target)' if it has a turret (the heading then turns the turret and the other slots are stopped)."
+                : "This model is static (it plays no clip of its own) and the plugin runs no aim-layer step for a static model: 'Clear aim layer (artillery)' and 'Turret bone (aims at target)' do nothing for it, and no setting stops these angles today.";
             return $"[Aim] '{model}': the game made this model's pawn on the donor's skeleton, so the donor's bone numbers are turning bones of the model's own rig as the unit drives or aims ({slots}) — parts that spin, lean or go missing. {remedy}";
         }
 

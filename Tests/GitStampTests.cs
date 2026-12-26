@@ -294,9 +294,14 @@ public class GitStampTests
             Assert.Equal(0, Live(text, ".bakedRev = "));
         }
 
-        // the id is the package's own commit, read at the bake and never thrown
+        // the id is the package's own commit, never thrown - and it is the commit of the code that is LOADED: read once
+        // per domain load (every recompile reloads the domain), not at the bake, where HEAD may already name files Unity
+        // has not compiled yet
         string context = Source("editor", "HafPackageContext.cs");
-        int baked = context.IndexOf("internal static string BakedRev()", StringComparison.Ordinal);
+        Assert.Equal(1, Live(context, "[UnityEditor.InitializeOnLoadMethod]"));
+        Assert.Equal(1, Live(context, "static void RememberLoadedRev() { loadedRev = ReadRev(); }"));
+        Assert.Equal(1, Live(context, "internal static string BakedRev() => loadedRev ?? (loadedRev = ReadRev());"));
+        int baked = context.IndexOf("static string ReadRev()", StringComparison.Ordinal);
         Assert.True(baked > 0);
         string bakedBody = context.Substring(baked, context.IndexOf("\n    }", baked, StringComparison.Ordinal) - baked);
         Assert.Equal(1, Live(bakedBody, "return GitStamp.OfPackage(info.source.ToString(), info.git != null ? info.git.hash : null, info.resolvedPath);"));

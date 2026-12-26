@@ -2661,7 +2661,7 @@ public class VehicleLabWindow : EditorWindow
                 long totalV = 0, totalProj = 0, doubledV = 0; bool treadUnknown = false;
                 var twoSidedGroups = TwoSidedGroupRoles();
                 bool hasSelectiveBackFaces = false;
-                bool movingTreads = !FastPath && !tracksStatic && spinEnabled;
+                bool movingTreads = !FastPath && !TreadsStatic;
                 bool treadMeasured = movingTreads && treadMeasureIn > 0
                     && treadMeasureCount == vlist.Count(p => p.role == Role.Caterpillar)
                     && treadMeasureKey == TreadMeasurementKey();
@@ -3956,7 +3956,7 @@ public class VehicleLabWindow : EditorWindow
 
     string TreadMeasurementKey()
     {
-        if (FastPath || tracksStatic || !spinEnabled || !parts.Any(p => p.role == Role.Caterpillar)) return "";
+        if (FastPath || TreadsStatic || !parts.Any(p => p.role == Role.Caterpillar)) return "";
         // Use the same input fields as Generate, with output paths omitted. The part names, roles and
         // placements normally travel in separate files, so include their contents in the key.
         string inputs = Newtonsoft.Json.JsonConvert.SerializeObject(new

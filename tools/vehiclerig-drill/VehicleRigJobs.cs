@@ -8,7 +8,7 @@
 //   VehicleRigJobs.exe <recipes dir> <work dir> [--max-mb N] [--all]
 //
 // EVERY RECIPE IS THE DEFAULT (2026-12-26, the ninth critical review). Until then a recipe whose source was over 40 MB was
-// LEFT unless --all was given, and the drill gave --all only under FULL=1: 13 of 68 saved recipes - the Galliot, the one real
+// LEFT unless --all was given, and the drill gave --all only under FULL=1: 14 of 68 saved recipes - the Galliot, the one real
 // hull-along-Y oar model, among them - skipped every default parity run while the C# route baked them. A size cap is now
 // something the caller asks for (--max-mb N: a quick local run, VEHICLERIG_MAX_MB=N in the drill); --all still overrides it,
 // so FULL=1 means what it meant.

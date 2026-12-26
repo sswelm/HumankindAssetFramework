@@ -946,8 +946,9 @@ public static class VehicleLabRules
 
     // THE TREAD'S STATES, ONE RULE EACH (2026-12-26, review 9). The Lab window and the argument line each spelled these
     // conditions out for themselves; a one-character slip in the window's copy (`&&` for `||`, `<` for `>`) passed every
-    // test, because only the argument line's copy was run. Both call these now, so the tests of the argument line hold
-    // the window's greyed dial, its tier and its "the project's script is too old" refusals as well.
+    // test, because only the argument line's copy was run. The conditions are these rules now, with tests of their own
+    // (VehicleLabTreadRulesTests): the argument line asks the first four, the window all six. What no test runs is the
+    // window's own CALL of a rule - two bools swapped at a call compile and pass - so those lines are held by reading.
 
     /// <summary>Are the tracks hull geometry for this Generate? The Static tracks box, or Spin switched off - the rig is told
     /// "static" either way (the argument line's 17th value).</summary>

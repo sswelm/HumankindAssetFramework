@@ -92,7 +92,8 @@ def entries_of(document):
 
 def history(repo, tips):
     """One `git log` for everything reachable from the tips: parents and subject per commit."""
-    code, out, err = git(repo, ["log", "--format=%H%x09%P%x09%s"] + tips + ["--"])
+    # the tips on stdin: several hundred revisions on a command line are refused by Windows ([WinError 206])
+    code, out, err = git(repo, ["log", "--format=%H%x09%P%x09%s", "--stdin"], stdin="".join(tip + "\n" for tip in tips))
     if code != 0:
         raise Unreadable("git log failed: %s" % err.strip())
     parents, subject = {}, {}
@@ -180,6 +181,7 @@ def judge(repo, ref, entries):
 
     verdict_of = {}
     pairs = []   # (rev, M) whose trees are to be compared
+    unlanded = {}   # rev -> its non-merge commits that are not on the ref
     for rev in known:
         own = [commit for commit in ancestors(parents, rev) if len(parents.get(commit, ())) <= 1]   # the non-merge commits
         missing = [commit for commit in own if commit not in on_ref]
@@ -197,13 +199,32 @@ def judge(repo, ref, entries):
                             nxt.append(parent)
                 frontier, step = nxt, step + 1
             missing.sort(key=lambda commit: (depth[commit], commit))
-            named = "; ".join("%s %s" % (short(commit), subject.get(commit, "")) for commit in missing[:SUBJECTS_NAMED])
-            more = "" if len(missing) <= SUBJECTS_NAMED else " (+%d more)" % (len(missing) - SUBJECTS_NAMED)
-            verdict_of[rev] = ("NEVER LANDED", "%d commit(s) not on %s: %s%s" % (len(missing), ref, named, more))
+            unlanded[rev] = missing
             continue
         place = max(landed[commit] for commit in own)
         merged = oldest_first[place]
         pairs.append((rev, merged))
+
+    # A revision with commits that are not on the ref has still LANDED when the code a bake depends on is, tree for
+    # tree, the code of a commit on the ref's own line. The editor checkout carries such commits: a fix made there and
+    # merged later under another id, a local commit of a pull request that was rebased (the review of this tool,
+    # 2026-12-26: the main checkout's six single-parent local commits made every bake from it NEVER LANDED, although
+    # its editor/, Patches/ and shaders/ were master's bit for bit). One more batch for all of them.
+    if unlanded:
+        names = ["%s:%s" % (commit, path) for commit in line + sorted(unlanded) for path in BAKE_PATHS]
+        trees = batch_check(repo, names)
+        twin_of = {}
+        for commit in oldest_first:   # the newest commit of the line with these trees wins
+            twin_of[tuple(trees["%s:%s" % (commit, path)] for path in BAKE_PATHS)] = commit
+        for rev, missing in unlanded.items():
+            twin = twin_of.get(tuple(trees["%s:%s" % (rev, path)] for path in BAKE_PATHS))
+            if twin is not None:
+                verdict_of[rev] = ("OK", "equal to %s %s in %s (%d commit(s) of its own are not on %s)"
+                                   % (short(twin), subject.get(twin, ""), ", ".join(BAKE_PATHS), len(missing), ref))
+                continue
+            named = "; ".join("%s %s" % (short(commit), subject.get(commit, "")) for commit in missing[:SUBJECTS_NAMED])
+            more = "" if len(missing) <= SUBJECTS_NAMED else " (+%d more)" % (len(missing) - SUBJECTS_NAMED)
+            verdict_of[rev] = ("NEVER LANDED", "%d commit(s) not on %s: %s%s" % (len(missing), ref, named, more))
 
     # the trees of the paths a bake depends on, at the revision and at M: one process for all of them
     names = []

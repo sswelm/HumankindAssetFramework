@@ -500,8 +500,8 @@ namespace HumankindAssetFramework.Tests
             Assert.NotNull(said);
             Assert.StartsWith("[Aim] 'DonorAimHalfTrack': ", said);
             Assert.Contains(TheWheels, said);                    // the heading on bone 1 reads 0: it is not listed
-            Assert.Contains("tick 'Clear aim layer'", said);
-            Assert.Contains("'Turret bone'", said);
+            Assert.Contains("tick 'Clear aim layer (artillery)'", said);   // the Animation Lab's own labels, letter for letter
+            Assert.Contains("'Turret bone (aims at target)'", said);
             // the second pawn of the model, the same pawn a frame later, and the same pawn an hour later
             Assert.Null(UniversalInject.DonorAimWarning(HalfTrackSlots(0f), e, true, 10f));
             Assert.Null(UniversalInject.DonorAimWarning(HalfTrackSlots(0f), e, true, 10.016f));
@@ -522,8 +522,8 @@ namespace HumankindAssetFramework.Tests
                 Assert.NotNull(said);
                 Assert.Contains(TheWheels, said);
                 Assert.Contains("This model is static", said);
-                Assert.Contains("'Clear aim layer' and 'Turret bone' do nothing for it", said);
-                Assert.DoesNotContain("tick 'Clear aim layer'", said);
+                Assert.Contains("'Clear aim layer (artillery)' and 'Turret bone (aims at target)' do nothing for it", said);
+                Assert.DoesNotContain("tick 'Clear aim layer", said);
                 Assert.Null(UniversalInject.DonorAimWarning(HalfTrackSlots(0f), e, true, 20f));
             }
         }
@@ -581,6 +581,58 @@ namespace HumankindAssetFramework.Tests
             Assert.Null(UniversalInject.DonorAimWarning(driving, e, true, 10.5f));    // not looked at: the watch reads slots once a second, not once a pawn
             string said = UniversalInject.DonorAimWarning(driving, e, true, 11f);
             Assert.Contains("(slot 1 bone 36 'b035_Track_00_R_L34' at 12.5°)", said);
+        }
+
+        // The hook's clock is ONE value for a whole frame. With the look given to the first pawn of the frame alone, a
+        // model whose first unit on screen is parked was never reported while a second one drove (the review of this
+        // warning: 36,000 frames, never). Every donor-made pawn of the model looks in the frame a look is due.
+        [Fact]
+        public void A_parked_unit_first_in_the_frame_does_not_hide_a_second_unit_that_drives()
+        {
+            var e = Animated("DonorAimTwoUnits");
+            Entry parked = new Entry { BoneRotation0 = R(1, 1, 0f), BoneRotation1 = R(36, 0, 0f), BoneRotation2 = R(Unused, 0, 0f), BoneRotation3 = R(Unused, 0, 0f) };
+            Entry driving = parked; driving.BoneRotation1 = R(36, 0, 12.5f);
+
+            Assert.Null(UniversalInject.DonorAimWarning(parked, e, true, 10f));       // the first pawn of the frame: nothing turns
+            string said = UniversalInject.DonorAimWarning(driving, e, true, 10f);     // the second pawn of the SAME frame is looked at too
+            Assert.Contains("(slot 1 bone 36 'b035_Track_00_R_L34' at 12.5°)", said);
+            Assert.True(e.donorAimSettled);
+            Assert.Null(UniversalInject.DonorAimWarning(driving, e, true, 10f));      // once per model: a third pawn of that frame says nothing
+        }
+
+        // ... and between two looks no pawn reads its slots, whichever comes first in a frame.
+        [Fact]
+        public void Between_two_looks_no_pawn_of_a_watched_model_is_looked_at()
+        {
+            var e = Animated("DonorAimBetweenLooks");
+            Entry parked = new Entry { BoneRotation0 = R(1, 1, 0f), BoneRotation1 = R(36, 0, 0f), BoneRotation2 = R(Unused, 0, 0f), BoneRotation3 = R(Unused, 0, 0f) };
+            Entry driving = parked; driving.BoneRotation1 = R(36, 0, 12.5f);
+
+            Assert.Null(UniversalInject.DonorAimWarning(parked, e, true, 10f));       // the look of second 10
+            Assert.Null(UniversalInject.DonorAimWarning(parked, e, true, 10f));
+            for (float t = 10.1f; t < 10.95f; t += 0.1f)
+                Assert.Null(UniversalInject.DonorAimWarning(driving, e, true, t));    // eight frames, a driving pawn in each: not looked at
+            Assert.False(e.donorAimSettled);
+            Assert.Equal(11f, e.donorAimLookAt);
+            Assert.NotNull(UniversalInject.DonorAimWarning(driving, e, true, 11f));   // the next look finds it
+        }
+
+        // The game has four slots and any of them can be the one that turns: the verdict reads all four.
+        [Theory]
+        [InlineData(0)]
+        [InlineData(1)]
+        [InlineData(2)]
+        [InlineData(3)]
+        public void A_turning_slot_is_found_in_whichever_of_the_four_it_sits(int slot)
+        {
+            var bones = new[] { 65535L, 65535L, 65535L, 65535L };
+            var angles = new[] { 0f, 0f, 0f, 0f };
+            bones[slot] = 36; angles[slot] = 12.5f;
+            Assert.Equal(UniversalInject.DonorAim.Warn,
+                UniversalInject.DonorAimVerdict(UniversalInject.PoseKind.Static, UniversalInject.AimStep.Sanitize, bones, angles, 118));
+            angles[slot] = 0f;   // named, not turning yet
+            Assert.Equal(UniversalInject.DonorAim.Watch,
+                UniversalInject.DonorAimVerdict(UniversalInject.PoseKind.Static, UniversalInject.AimStep.Sanitize, bones, angles, 118));
         }
 
         [Fact]

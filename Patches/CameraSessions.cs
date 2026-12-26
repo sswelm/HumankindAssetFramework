@@ -11,7 +11,7 @@
 // box on the main thread. Two locks, taken in one order only (viewLock, then the map's own):
 //   viewLock    every read and write of a Session's fields, the generation, and the PUBLICATION of a side-file:
 //               Invalidate takes it too, so a switch of the setting and a publication cannot interleave.
-//   the map     WeakKeyed's own lock, inside its calls. Forget and the map's GetValue run OUTSIDE viewLock; Capture
+//   the map     WeakKeyed's own lock, inside its calls. The session's removal (Load) and the map's GetValue run OUTSIDE viewLock; Capture
 //               looks the session up INSIDE it, as the hook always did.
 // `enabled` (the setting) is read inside viewLock wherever the hook read it there.
 using System;

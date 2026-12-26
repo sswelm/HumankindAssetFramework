@@ -230,7 +230,7 @@ namespace HumankindAssetFramework
         {
             if (Plugin.PersistCameraView.Value == on) return true;
             // BepInEx sets the value and writes the file before notifying listeners. Invalidate first so a failed
-            // write still drops earlier captures. Keep the config write outside viewLock.
+            // write still drops earlier captures. Keep the config write outside the sessions' lock (CameraSessions.viewLock).
             views.Invalidate();
             bool saved = true;
             try { Plugin.PersistCameraView.Value = on; }
