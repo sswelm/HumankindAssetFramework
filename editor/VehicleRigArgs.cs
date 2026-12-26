@@ -5,7 +5,7 @@
 // vehicle_rig.py on exactly the arguments a Generate runs it on. The Lab's gate rows hold the two fillings to the same
 // line on every saved recipe (VehicleLabWindow.GenerateHeadless), the unit tests hold the template to the script's
 // argv table (argv[1..75] positional, then the tagged merge2= bright= flagfold= defaultreduce= shroudreduce= gunreduce=
-// windowreduce= railingreduce= chainreduce= deckreduce= secondariesreduce= caterpillarreduce= twosided= secwheels= banners= treadmode= treadlinks= treadpace= wheelcentre= wheelgroup= saildouble= rudderdouble= parttx= arguments, each quoted as one token).
+// windowreduce= railingreduce= chainreduce= deckreduce= secondariesreduce= caterpillarreduce= twosided= secwheels= banners= treadmode= treadlinks= treadpace= wheelcentre= wheelgroup= saildouble= rudderdouble= bannerhide= parttx= arguments, each quoted as one token).
 // twosided= names its OWN file (VehicleRigArgs.twoSidedFile): the Two-sided role's parts and those of every group whose box is checked.
 using System;
 using System.Collections.Generic;
@@ -102,6 +102,15 @@ public sealed class VehicleRigArgs
     /// <summary>A part is marked Banner (2026-12-15): the banners= tag (its names file) is sent only then, so a recipe
     /// without the role keeps its argument line. The script treats those parts as flags and puts them on the Banner bone.</summary>
     public bool bannersMarked;
+    /// <summary>THE DEPLOY SECTION'S "HIDE BANNERS WHILE MOVING" BOX (2026-12-26, user: "a checkbox (in the Vehicle Lab Deploy
+    /// section) that will explicitly hide the banner while moving, meaning by default it will always show at the same
+    /// location"). False - the default, and every recipe saved before, whose banners were struck with the flags until
+    /// then - = the Banner bone hangs from the body bone and no clip keys it: a banner is always shown where the model has
+    /// it, and takes no part in the Flag bone's box, hinge, strike or fold. True = the Banner bone is a child of the Flag
+    /// bone, as it always was before: struck below the keel while moving, or folded with the flags in Fold mode. Reaches
+    /// the script as the tagged argument <c>bannerhide=on</c>, only beside a marked Banner part and never on the
+    /// source-skeleton fast path, which builds no Banner bone.</summary>
+    public bool bannerHide;
     public float oarSweepDeg = 24f, oarDipDeg = 18f; public int oarFrames = 24; public float oarBladeRollDeg, oarLiftDeg, oarRakeDeg, oarPivotPct = 30f, oarLengthPct = 100f;
     public float riggingReducePct = 75f, structureReducePct = 50f, bodyReducePct, oarReducePct, sailReducePct, rudderReducePct, wheelReducePct, flipReducePct, preserveReducePct, detailReducePct, shroudReducePct, gunReducePct, turretReducePct, windowReducePct, railingReducePct, chainReducePct, deckReducePct, secondariesReducePct, defaultReducePct;
     /// <summary>The Caterpillar parts' reduce dial (2026-12-24), 0..95: sent as <c>caterpillarreduce=&lt;percent&gt;</c> only when it acts (above 0.5), so
@@ -186,6 +195,7 @@ public static class VehicleRigArgLine
         if (a.wheelGroup == 1 && !a.fast) Q("wheelgroup=part");   // absent = grouped by distance, as every recipe before 2026-12-14; never on the fast path, which groups no wheel part
         if (a.sailSingleSided && !a.fast) Q("saildouble=off");   // absent = the Sail role doubles its canvas, as every recipe before 2026-12-18; never on the fast path, which doubles nothing
         if (a.rudderSingleSided && !a.fast) Q("rudderdouble=off");   // the same for the Rudder role
+        if (a.bannerHide && a.bannersMarked && !a.fast) Q("bannerhide=on");   // absent = the banners always shown (2026-12-26); only beside a marked Banner part, never on the fast path, which builds no Banner bone
         if (a.partTxFile != null) Q("parttx=@" + a.partTxFile);
         return t;
     }
@@ -268,7 +278,8 @@ public static class VehicleRigArgLine
     /// generate rig yet I have marked something as sail so it should become available"). The Lab's Generate gate asked for
     /// a spinner, an oar, wave rock, geometry work or a sail WITH the fold box, and refused a plain marked sail - whose
     /// mark alone makes the rig author the Sail bone, the doubled canvas and the Furl stance. Each role here is one the
-    /// mesh path builds something for from the mark alone (vehicle_rig.py): Sail, Flag and Banner a bone and the Furl clip, Rudder
+    /// mesh path builds something for from the mark alone (vehicle_rig.py): Sail and Flag a bone and the Furl clip, Banner a bone
+    /// and a mesh of its own (with the Flag bone and the Furl clip only under the Deploy section's "Hide banners while moving"), Rudder
     /// a doubled mesh, Trail a bone (and the Deploy clip at a spread above 0), Turret a bone, Gun / Muzzle / Cradle the one Gun bone.
     /// Caterpillar is NOT here: a tread without a wheel was not looked at. Mesh path only: the source-skeleton fast path
     /// spins the source's wheel bones and builds none of these.
@@ -317,6 +328,7 @@ public static class VehicleRigArgLine
         a.wheelCentre = Int(o, "wheelCentre", 0) == 1 ? 1 : 0;
         a.wheelGroup = Int(o, "wheelGroup", 0) == 1 ? 1 : 0;
         a.sailSingleSided = Bool(o, "sailSingleSided", false); a.rudderSingleSided = Bool(o, "rudderSingleSided", false);
+        a.bannerHide = Bool(o, "bannerHide", false);
         var mr = Vec(o, "modelRot", 0, 0, 0); a.modelRotX = mr[0]; a.modelRotY = mr[1]; a.modelRotZ = mr[2];
         a.tracksStatic = Bool(o, "tracksStatic", false); a.spinEnabled = Bool(o, "spinEnabled", true); a.doubleSided = Bool(o, "doubleSided", false); a.fixInsideOut = Bool(o, "fixInsideOut", false);
         a.oarSweepDeg = Flt(o, "oarSweepDeg", 24f); a.oarDipDeg = Flt(o, "oarDipDeg", 18f); a.oarFrames = Int(o, "oarFrames", 24);

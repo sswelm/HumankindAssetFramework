@@ -43,6 +43,7 @@ public static partial class BlenderVehicleRig
         public bool WheelGroupPart;                 // a `wheelgroup=part` argument: every part marked Wheel its own wheel, no grouping by distance
         public bool SailDouble = true;              // false under a `saildouble=off` argument: the Sail canvas ships as authored, no doubling at export
         public bool RudderDouble = true;            // false under a `rudderdouble=off` argument: the Rudder parts ship as authored, no doubling at export
+        public bool BannerHide;                     // a `bannerhide=on` argument: the Banner bone a child of the Flag bone (struck or folded with the flags); absent = a child of the body bone, always shown
         public bool PreserveJpegAlpha;              // not an argument: the caller's export option, for the fast path (it exports inside stage 1)
         public int TreadAdvCells = 3;               // max(1, min(8, int(float(argv[12])))) or 3: the conveyor's advance per loop, in cells
         public double TreadCellsPerLink = 4.0;      // max(0.25, min(4.0, float(argv[15]))) or 4: cells per molded link (the Lab's Tread detail)
@@ -189,6 +190,7 @@ public static partial class BlenderVehicleRig
         a.WheelGroupPart = argv.Any(x => VehicleProbe.Input.PyStrip(x) == "wheelgroup=part");
         a.SailDouble = !argv.Any(x => VehicleProbe.Input.PyStrip(x) == "saildouble=off");
         a.RudderDouble = !argv.Any(x => VehicleProbe.Input.PyStrip(x) == "rudderdouble=off");
+        a.BannerHide = argv.Any(x => VehicleProbe.Input.PyStrip(x) == "bannerhide=on");
         a.DoubleSided = VehicleProbe.Input.PyStrip(At(41)) == "1";
         a.FixInsideOut = VehicleProbe.Input.PyStrip(At(46)) == "1";
         // the reduce tags in the script's order - defaultreduce, shroudreduce, gunreduce, turretreduce, windowreduce, railingreduce, chainreduce, deckreduce, secondariesreduce, caterpillarreduce -, the names before the LAST
@@ -281,7 +283,8 @@ public static partial class BlenderVehicleRig
             catch (Exception e) when (NamesFileException(e)) { a.Unsupported = SecWheelsLeave; }
         }
         // banners=@<names file> (2026-12-15, the Banner role): `namelist(arg[8:])` when `arg[8:].strip()`, right after secwheels=;
-        // the names join the flags after them, once each (a name the Flag role lists stays a flag) - Stage3 puts them on the Banner bone
+        // the names join the flags after them, once each (a name the Flag role lists stays a flag) - Stage3 puts them on the Banner bone,
+        // under the body bone or, with bannerhide=on, under the Flag bone
         a.Names["banners"] = new List<string>();
         string ban = argv.FirstOrDefault(x => x.StartsWith("banners=", StringComparison.Ordinal));
         if (ban != null && PyNonBlank(ban.Substring(8)) && a.NamesDie == null && a.Unsupported == null && a.TagError == null)

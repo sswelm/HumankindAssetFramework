@@ -1021,6 +1021,23 @@ class RoleDoublingTests(unittest.TestCase):
                 self.assertTrue(doubled("Mesh_Flag.001", ["SailF3"], sail, rudder, True))
                 self.assertTrue(doubled("Mesh_Banner", ["SailF2"], sail, rudder, True))
 
+    # 2026-12-26, the Deploy section's "Hide banners while moving": bannerhide=on hangs the Banner bone under the Flag bone;
+    # absent - the default - under the body bone, out of the Flag bone's box and keys. The riders' list is what every later
+    # test of "is there a flag to key" asks, so a model with banners alone authors no Furl clip and no strike.
+    def test_the_banner_tag_is_read_as_written_and_the_flag_keys_ask_the_riders(self):
+        self.assertEqual(1, SOURCE.count('banner_hide = any(a.strip() == "bannerhide=on" for a in argv)'))
+        self.assertEqual(1, SOURCE.count('flag_riders = list(flag_found) if banner_hide else [_n for _n in flag_found if _n not in _banner_found_set]'))
+        bone = SOURCE[SOURCE.index("# ---- FLAG bone:"):SOURCE.index("# ---- OAR bones")]
+        self.assertIn("for _n in flag_riders for _c in bpy.data.objects[_n].bound_box]", bone)   # the Flag bone's box: the riders'
+        self.assertIn("if banner_found and banner_hide:", bone)
+        self.assertIn("_bebn.parent = _gebn", bone)       # hidden: a child of the Flag bone
+        self.assertIn("_bebn.parent = eb_body", bone)     # shown: a child of the body bone
+        self.assertLess(bone.index("_bebn.parent = _gebn"), bone.index("elif banner_found:"))
+        self.assertLess(bone.index("elif banner_found:"), bone.index("_bebn.parent = eb_body"))
+        # after the bone section nothing asks flag_found again: every clip test is the riders'
+        self.assertNotIn("flag_found", SOURCE[SOURCE.index("# ---- OAR bones"):])
+        self.assertEqual(3, SOURCE.count('flag_riders and arm.pose.bones.get("Flag") is not None'))   # the Furl clip, its flag keys, the Spin hold
+
     def test_the_tags_are_read_as_written_and_both_doubling_paths_ask_the_one_rule(self):
         self.assertEqual(1, SOURCE.count('sail_double = not any(a.strip() == "saildouble=off" for a in argv)'))
         self.assertEqual(1, SOURCE.count('rudder_double = not any(a.strip() == "rudderdouble=off" for a in argv)'))

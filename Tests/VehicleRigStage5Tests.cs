@@ -19,15 +19,16 @@ public class VehicleRigStage5Tests
         Assert.All(x.Meshes.SelectMany(me => me.Primitives), p => Assert.All(Enumerable.Range(0, p.VertexCount), v => Assert.Equal(1f, p.Weights.Skip(4 * v).Take(4).Sum())));
     }
 
-    // 2026-12-15, the Banner role: a flag in everything the rig does, on a bone of its own under the Flag bone
+    // 2026-12-15, the Banner role: a flag in everything the rig does, on a bone of its own under the Flag bone - since 2026-12-26
+    // only under bannerhide=on (the Deploy section's "Hide banners while moving")
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void A_banner_is_a_flag_on_its_own_bone_under_the_Flag_bone(bool fold)
+    public void A_hidden_banner_is_a_flag_on_its_own_bone_under_the_Flag_bone(bool fold)
     {
         var m = Model(); Box(m, "Hull", 0, 0, 0); Box(m, "Ensign", 0, 3, 0); Box(m, "Streamer", 1, 5, 0);
         var argv = Enumerable.Repeat("", 76).ToList(); argv[0] = "rig"; argv[1] = "scene.glb"; argv[2] = "out.glb"; argv[7] = "15"; argv[8] = "-360"; argv[17] = "0"; argv[21] = "0";
-        argv[55] = "Ensign"; argv.Add("banners=Streamer"); if (fold) argv.Add("flagfold=90|6");
+        argv[55] = "Ensign"; argv.Add("banners=Streamer"); argv.Add("bannerhide=on"); if (fold) argv.Add("flagfold=90|6");
         var a = BlenderVehicleRig.ParseArgs(argv);
         var s = Stage4(m, a); var x = Export(s, a);
         Assert.Equal(16, Mesh(s, "Mesh_Flag").Vertices); Assert.Equal(16, Mesh(s, "Mesh_Banner").Vertices);   // a mesh each, both doubled
@@ -42,6 +43,69 @@ public class VehicleRigStage5Tests
         Assert.True(flag >= 0 && banner >= 0);
         Assert.True(nodes[flag].Joint && nodes[banner].Joint);
         Assert.Equal(flag, nodes[banner].Parent); Assert.Contains(banner, nodes[flag].Children);
+    }
+
+    // 2026-12-26 (user: "a checkbox ... that will explicitly hide the banner while moving, meaning by default it will always show
+    // at the same location"): without bannerhide=on the Banner bone hangs from the body bone and no clip keys it. The flag beside
+    // it is struck or folded as ever - by its OWN box: the banner is out of the Flag bone's count, hinge and keys.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_banner_is_always_shown_by_default_on_a_bone_under_the_body(bool fold)
+    {
+        HafModel Scene() { var m = Model(); Box(m, "Hull", 0, 0, 0); Box(m, "Ensign", 0, 3, 0); Box(m, "Streamer", 1, 5, 0); return m; }
+        List<string> Line(params string[] tags)
+        {
+            var argv = Enumerable.Repeat("", 76).ToList(); argv[0] = "rig"; argv[1] = "scene.glb"; argv[2] = "out.glb"; argv[7] = "15"; argv[8] = "-360"; argv[17] = "0"; argv[21] = "0";
+            argv[55] = "Ensign"; argv.AddRange(tags); if (fold) argv.Add("flagfold=90|6");
+            return argv;
+        }
+        var a = BlenderVehicleRig.ParseArgs(Line("banners=Streamer"));
+        Assert.False(a.BannerHide);
+        var s = Stage4(Scene(), a); var x = Export(s, a);
+        Assert.Equal(16, Mesh(s, "Mesh_Flag").Vertices); Assert.Equal(16, Mesh(s, "Mesh_Banner").Vertices);   // a mesh each, both doubled as before
+        Assert.Equal(new[] { "Banner" }, Mesh(s, "Mesh_Banner").Groups); Assert.Equal(new[] { "Flag" }, Mesh(s, "Mesh_Flag").Groups);
+        Assert.Contains(s.Logs3, line => line.StartsWith("VEHICLE FLAG: 1 part(s) on one Flag bone"));          // the flag alone rides it
+        Assert.Contains(s.Logs3, line => line.StartsWith("VEHICLE BANNER: 1 part(s) on the Banner bone, a child of the body bone — always shown, keyed in no clip"));
+        var curves = s.Actions.SelectMany(action => action.Slots).SelectMany(slot => slot.FCurves).ToList();
+        Assert.Contains(curves, fc => fc.Bone == "Flag"); Assert.DoesNotContain(curves, fc => fc.Bone == "Banner");
+        // the exported skin: Banner a joint beside Flag, both children of the one body joint - nothing that moves is above it
+        var nodes = x.Nodes; int flag = nodes.FindIndex(n => n.Name == "Flag"), banner = nodes.FindIndex(n => n.Name == "Banner");
+        Assert.True(flag >= 0 && banner >= 0 && nodes[flag].Joint && nodes[banner].Joint);
+        Assert.NotEqual(flag, nodes[banner].Parent); Assert.Equal(nodes[flag].Parent, nodes[banner].Parent);
+        Assert.DoesNotContain(banner, nodes[flag].Children);
+        // the Flag bone is the flag's own: the same bone, to the float, as the model with no banner marked at all
+        var alone = BlenderVehicleRig.ParseArgs(Line()); var sa = Stage4(Scene(), alone); var xa = Export(sa, alone);
+        var flagAlone = xa.Nodes.Single(n => n.Name == "Flag");
+        Assert.Equal(flagAlone.Translation, nodes[flag].Translation); Assert.Equal(flagAlone.Rotation, nodes[flag].Rotation);
+        // and under bannerhide=on the banner moves that bone: the box and the hinge are the riders'
+        var hide = BlenderVehicleRig.ParseArgs(Line("banners=Streamer", "bannerhide=on")); var sh = Stage4(Scene(), hide); var xh = Export(sh, hide);
+        Assert.NotEqual(flagAlone.Translation, xh.Nodes.Single(n => n.Name == "Flag").Translation);
+    }
+
+    // Banners alone, always shown: no Flag bone, no Furl clip, no key on the Banner bone - the rig holds them still. Hidden, the
+    // same model authors the Flag bone and its strike for them, as every banner recipe did before 2026-12-26.
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Banners_alone_make_a_Flag_bone_only_when_they_are_hidden(bool hide, bool fold)
+    {
+        var m = Model(); Box(m, "Hull", 0, 0, 0); Box(m, "Streamer", 1, 5, 0);
+        var argv = Enumerable.Repeat("", 76).ToList(); argv[0] = "rig"; argv[1] = "scene.glb"; argv[2] = "out.glb"; argv[7] = "15"; argv[8] = "-360"; argv[17] = "0"; argv[21] = "0";
+        argv.Add("banners=Streamer"); if (hide) argv.Add("bannerhide=on"); if (fold) argv.Add("flagfold=90|6");
+        var a = BlenderVehicleRig.ParseArgs(argv);
+        var s = Stage4(m, a); var x = Export(s, a);
+        Assert.Equal(16, Mesh(s, "Mesh_Banner").Vertices); Assert.DoesNotContain(s.Objects, o => o.Name == "Mesh_Flag");
+        Assert.Contains(x.Nodes, n => n.Name == "Banner" && n.Joint);
+        Assert.Equal(hide, x.Nodes.Any(n => n.Name == "Flag"));
+        Assert.Equal(hide, x.Animations.Contains("Furl"));
+        Assert.Equal(hide, s.Logs3.Any(line => line.StartsWith("VEHICLE FLAG: 1 part(s) on one Flag bone")));
+        Assert.Equal(hide, s.Logs4.Any(line => line.StartsWith("VEHICLE FLAG clip: banners held ")));
+        Assert.Equal(!hide, s.Logs3.Any(line => line.StartsWith("VEHICLE BANNER: 1 part(s) on the Banner bone, a child of the body bone")));
+        var curves = s.Actions.SelectMany(action => action.Slots).SelectMany(slot => slot.FCurves).ToList();
+        Assert.Equal(hide, curves.Any(fc => fc.Bone == "Flag")); Assert.DoesNotContain(curves, fc => fc.Bone == "Banner");
     }
 
     [Fact]

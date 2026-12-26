@@ -366,6 +366,72 @@ public static class UnityVehicleGenerateTests
     // boxes unticked generates the canvas and the rudder as authored - the rig's own lines say so - and one without the keys doubles
     // them as before (GenerateHeadless also holds the window's argument line to the recipe reader's); the boxes are recipe state -
     // saved, loaded, cleared by a recipe without them and by New model; Verify says what ships.
+    // The Deploy section's "Hide banners while moving" (2026-12-26, bannerhide=on) through the WINDOW: a recipe without the key
+    // generates its banner always shown - the Banner bone under the body bone, and with no flag beside it no Flag bone and no Furl
+    // clip -, one with bannerHide generates it under the Flag bone as every banner was before (GenerateHeadless also holds the
+    // window's argument line to the recipe reader's); the box is recipe state - saved, loaded, cleared by a recipe without it and
+    // by New model; Verify says which of the two it will be; the Blender backend refuses a project script from before the box.
+    static void BannerBox()
+    {
+        string shown=Path.Combine(fixtures,"recipes","fx_e2_banner_alone.json"),hidden=Path.Combine(fixtures,"recipes","fx_e2_banner_alone_hide.json");
+        bool a=VehicleLabWindow.GenerateHeadless(shown,"Logs/banner_box/shown","csharp",out string la,out string sa,out _,out string ra,out string fa);
+        Check("banner box: a recipe without the key generates the banner always shown, with no Flag bone",a&&ra=="csharp"
+            &&la.Contains("VEHICLE BANNER: 1 part(s) on the Banner bone, a child of the body bone")&&!la.Contains("VEHICLE FLAG:")
+            &&!la.Contains("VEHICLE FLAG clip:")&&!la.Contains("VEHICLE 'Furl' stance:"),sa+" | route "+ra+" "+fa);
+        bool b=VehicleLabWindow.GenerateHeadless(hidden,"Logs/banner_box/hidden","csharp",out string lb,out string sb,out _,out string rb,out string fb);
+        Check("banner box: bannerHide generates the banner under the Flag bone, struck through Spin",b&&rb=="csharp"
+            &&lb.Contains("VEHICLE BANNER: 1 of them on the Banner bone, a child of the Flag bone")&&lb.Contains("VEHICLE FLAG: 1 part(s) on one Flag bone")
+            &&lb.Contains("VEHICLE FLAG clip: banners held below the keel through Spin"),sb+" | route "+rb+" "+fb);
+        var w=ScriptableObject.CreateInstance<VehicleLabWindow>();
+        string verify=null;
+        Application.LogCallback capture=(message,trace,type)=>{if(message.StartsWith("[VehicleLab] Verify:",StringComparison.Ordinal))verify=message;};
+        Application.logMessageReceived+=capture;
+        try
+        {
+            bool Hide()=>(bool)Field("bannerHide").GetValue(w);
+            Method("LoadRecipeFromPath").Invoke(w,new object[]{hidden});
+            Check("banner box: the recipe's ticked box loads",Hide(),"bannerHide "+Hide());
+            string json=JsonUtility.ToJson(Method("BuildRecipe").Invoke(w,null));
+            Check("banner box: the ticked box saves",json.Contains("\"bannerHide\":true"),"recipe state");
+            string saved=Path.Combine(fixtures,"banner_box_saved.json");File.WriteAllText(saved,json);
+            verify=null;try{Method("VerifySelection").Invoke(w,null);}catch(Exception e){Row("NOTE banner box: Verify's report window did not open in batch mode ("+(e.InnerException??e).GetType().Name+"); its log line is read instead");}
+            Check("banner box: Verify says a hidden banner rides the Flag bone and is struck",
+                verify!=null&&verify.Contains("banner part(s) on the Banner bone under Flag, every face two-sided. Fly at idle and strike below the keel while moving."),verify??"no Verify line");
+            Method("LoadRecipeFromPath").Invoke(w,new object[]{shown});
+            Check("banner box: a recipe without the key shows the box unticked",!Hide(),"bannerHide "+Hide());
+            verify=null;try{Method("VerifySelection").Invoke(w,null);}catch(Exception){}
+            Check("banner box: Verify says a banner is always shown, and Generate is available for it alone",
+                verify!=null&&!verify.Contains("Generate unavailable")&&verify.Contains("banner part(s) on the Banner bone under the body, every face two-sided. Always shown, in the same place: no clip moves them")
+                &&!verify.Contains("strike below the keel"),verify??"no Verify line");
+            Method("LoadRecipeFromPath").Invoke(w,new object[]{saved});Check("banner box: the saved box survives a reload",Hide(),"bannerHide "+Hide());
+            // THE BLENDER BACKEND WITH A PROJECT SCRIPT FROM BEFORE THE BOX: it knows banners= and hangs every banner under the Flag bone,
+            // so it is refused by name whenever a part is marked Banner - with the box unticked as much as ticked. The script is this
+            // drill project's own copy (Tools/vehicle_rig.py), put back afterwards.
+            string script=HafPackageContext.ToolPath("vehicle_rig.py"),projectTools=Path.Combine(Directory.GetParent(Application.dataPath).FullName,"Tools");
+            if(!Path.GetFullPath(script).StartsWith(Path.GetFullPath(projectTools),StringComparison.OrdinalIgnoreCase))Check("banner box: the script under test is the drill project's copy",false,script);
+            else
+            {
+                byte[] kept=File.ReadAllBytes(script);
+                try
+                {
+                    const string ran = "VEHICLE OLD SCRIPT RAN";
+                    File.WriteAllText(script, "# banners=@<names file>  bannerhide=on\nprint('" + ran + "')\n");
+                    foreach (string key in new[] { "fx_e2_banner_alone", "fx_e2_banner_alone_hide" })
+                    {
+                        bool written = VehicleLabWindow.GenerateHeadless(Path.Combine(fixtures, "recipes", key + ".json"), "Logs/banner_box/blender", "blender", out string stdout, out string refusal, out _, out _, out _);
+                        Check("banner box: Generate refuses the script from before the box on " + key,
+                            !written && string.IsNullOrEmpty(stdout) && refusal.Contains("Hide banners while moving") && refusal.Contains("vehicle_rig.py"), refusal);
+                    }
+                    VehicleLabWindow.GenerateHeadless(Path.Combine(fixtures, "recipes", "fx_e2_flag_flying.json"), "Logs/banner_box/blender", "blender", out string flagStdout, out string flagStatus, out _, out _, out _);
+                    Check("banner box: Generate invokes the same script when no part is marked Banner", flagStdout?.Contains(ran) == true, flagStatus);
+                }
+                finally{File.WriteAllBytes(script,kept);}
+            }
+            Method("LoadRecipeFromPath").Invoke(w,new object[]{saved});
+            Method("NewModel").Invoke(w,null);Check("banner box: New model returns to the box unticked",!Hide(),"no previous recipe's box leaks");
+        }
+        finally{Application.logMessageReceived-=capture;UnityEngine.Object.DestroyImmediate(w);}
+    }
     static void RoleDoubling()
     {
         string on=Path.Combine(fixtures,"recipes","fx_f_both_single.json"),off=Path.Combine(fixtures,"recipes","fx_f_roles.json");
@@ -634,7 +700,7 @@ public static class UnityVehicleGenerateTests
         try
         {
             ParallelNormals();NativeRigMeshPersistence();ImageEncodingParity();Availability();SecondSourceFingerprint();foreach(string key in new[]{"fx_e2_stances","fx_e3_deploy","fx_f_layers"})Preview(key);
-            StaleBaseline();WheelGrouping();RoleDoubling();
+            StaleBaseline();WheelGrouping();RoleDoubling();BannerBox();
         }
         catch(Exception e){Check("exception",false,e.ToString());}
         Row("TOTAL failed "+failed);EditorApplication.Exit(failed==0?0:1);
@@ -684,7 +750,7 @@ public static class UnityVehicleGenerateTests
             var keys=new[]{"fx_e2_stances","fx_e3_deploy","fx_f_global","fx_f_layers","fx_f_merge_textures","fx_f_uv_inactive","fx_f_signed_zero"};
             var jobs=keys.Select(k=>Path.Combine(fixtures,"recipes",k+".json")).ToArray();
             ParallelNormals();NativeRigMeshPersistence();ImageEncodingParity();Availability();SecondSourceFingerprint();Persistence(jobs[0]);StaleBaseline();Recipes("fixtures",jobs,"Tools/fixture_goldens");
-            GeneratedPlayback(); WheelGrouping(); RoleDoubling(); foreach(string key in new[]{"fx_e2_stances","fx_e3_deploy","fx_f_layers"})Preview(key);
+            GeneratedPlayback(); WheelGrouping(); RoleDoubling(); BannerBox(); foreach(string key in new[]{"fx_e2_stances","fx_e3_deploy","fx_f_layers"})Preview(key);
             string saved=Arg("-hafGenerateRecipes");if(Directory.Exists(saved))Recipes("saved",Directory.GetFiles(saved,"*.json"),"Tools/lab_golden");else Check("saved recipes",false,"recipes not found");
         }
         catch(Exception e){Check("exception",false,e.ToString());}

@@ -20,7 +20,8 @@ public static class EmpireFlagMask
     public static bool IsFlagBone(string name) =>
         name != null && (name == "Flag" || name.EndsWith("_Flag", StringComparison.Ordinal));
 
-    /// <summary>The Banner bone the rig makes for the parts marked Banner (2026-12-15), a child of the Flag bone: "Banner", or
+    /// <summary>The Banner bone the rig makes for the parts marked Banner (2026-12-15) - a child of the body bone, or of the Flag
+    /// bone under the Lab's "Hide banners while moving" (2026-12-26); told by its name alone, never by its parent: "Banner", or
     /// "b012_Banner" after the rig is converted. A banner is a flag to the rig; the bake tells the two apart by this bone:
     /// a Banner is always eligible for the owner's first colour. A Flag is eligible when Flag tint is enabled.</summary>
     public static bool IsBannerBone(string name)

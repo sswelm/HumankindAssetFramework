@@ -800,8 +800,78 @@ public class VehicleRigArgsTests
         Assert.Contains("bannersMarked = ActiveParts.Any(p => p.role == Role.Banner),", window);
         Assert.Contains("static bool IsFlag(Role r) => r == Role.Flag || r == Role.Banner;", window);
         Assert.Contains("File.WriteAllLines(flagsFile, src.Where(p => p.role == Role.Flag).Select(p => p.name).ToArray());", window);   // the flags file stays the Flag role's alone
-        Assert.Contains("bool wantFlagFold = flagFoldOn && list.Any(x => IsFlag(x.role));", window);
+        Assert.Contains("bool wantFlagFold = flagFoldOn && list.Any(x => RidesFlagBone(x.role));", window);   // a banner that is always shown makes no Flag bone to fold (2026-12-26)
         Assert.Contains(": partFilter == 32 ? r == Role.Banner : true;", window);
+    }
+
+    /// <summary>The Deploy section's "Hide banners while moving" (2026-12-26, user: "a checkbox (in the Vehicle Lab Deploy
+    /// section) that will explicitly hide the banner while moving, meaning by default it will always show at the same
+    /// location"): ticked travels as bannerhide=on, and only beside a marked Banner part; unticked - the default - sends
+    /// nothing, so the banners= line of every recipe is the one it was.</summary>
+    [Fact]
+    public void The_bannerhide_tag_is_sent_only_for_a_ticked_box_beside_a_marked_banner()
+    {
+        var a = Sample(); a.bannersMarked = true;
+        var shown = VehicleRigArgLine.RigArgv(a).Select(v => v.value).ToList();
+        Assert.DoesNotContain(shown, v => v.StartsWith("bannerhide=", StringComparison.Ordinal));           // the default: always shown
+        a.bannerHide = true;
+        var hidden = VehicleRigArgLine.RigArgv(a);
+        Assert.Equal(("bannerhide=on", true), Assert.Single(hidden.Where(v => v.value.StartsWith("bannerhide=", StringComparison.Ordinal))));
+        Assert.Equal(shown, hidden.Select(v => v.value).Where(v => v != "bannerhide=on").ToList());          // the tag is the only difference
+        Assert.Contains("\"bannerhide=on\"", VehicleRigArgLine.RigArgLine(a));                               // one quoted token, like every tagged argument
+        var values = hidden.Select(v => v.value).ToList();
+        Assert.True(values.IndexOf("bannerhide=on") > values.FindIndex(v => v.StartsWith("banners=", StringComparison.Ordinal)));   // after the names it speaks of
+        a.partTxFile = "C:/p/ship_parttx.txt";
+        values = VehicleRigArgLine.RigArgv(a).Select(v => v.value).ToList();
+        Assert.Equal(values.Count - 1, values.FindIndex(v => v.StartsWith("parttx=", StringComparison.Ordinal)));                     // parttx= stays last
+        Assert.Equal(values.Count - 2, values.IndexOf("bannerhide=on"));
+        a.bannersMarked = false;                                                                             // a ticked box with no banner marked says nothing
+        Assert.DoesNotContain(VehicleRigArgLine.RigArgv(a), v => v.value.StartsWith("bannerhide=", StringComparison.Ordinal));
+        a.bannersMarked = true; a.fast = true;                                                               // the fast path builds no Banner bone
+        Assert.DoesNotContain(VehicleRigArgLine.RigArgv(a), v => v.value.StartsWith("bannerhide=", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("", 30, false)]                                   // every recipe before the box: the banners always shown
+    [InlineData(",\"bannerHide\":true", 30, true)]
+    [InlineData(",\"bannerHide\":false", 30, false)]
+    [InlineData(",\"bannerHide\":null", 30, false)]
+    [InlineData(",\"bannerHide\":1", 30, false)]                  // not a JSON boolean: shown, never a guess
+    [InlineData(",\"bannerHide\":\"true\"", 30, false)]
+    [InlineData(",\"bannerHide\":true", 17, false)]               // the box ticked and no part marked Banner: the field is read, no tag is sent
+    public void A_recipe_names_the_hidden_banners_or_means_always_shown(string field, int role, bool tag)
+    {
+        var r = VehicleRigArgLine.RigArgsFromRecipe("{\"srcFile\":\"D:/m/a.glb\",\"outGlb\":\"D:/m/a_Spin.glb\",\"frames\":15,\"axisChoice\":0,\"minVerts\":1,\"degrees\":60.0" + field + ",\"parts\":[{\"name\":\"Ensign\",\"verts\":8,\"role\":17},{\"name\":\"Streamer\",\"verts\":8,\"role\":" + role + "}]}");
+        Assert.Equal(field == ",\"bannerHide\":true", r.args.bannerHide);
+        Assert.Equal(tag, VehicleRigArgLine.RigArgv(WithNames(r.args)).Any(v => v.value == "bannerhide=on"));
+    }
+
+    /// <summary>The window holds the box in every place a recipe field lives - the field, the recipe, save, load, New model's
+    /// reset and the argument filling -, draws it in the Deploy section, and asks the flag block and the fold gate of what
+    /// rides the Flag bone, which a banner that is always shown does not.</summary>
+    [Fact]
+    public void The_window_carries_the_banner_box_through_save_load_reset_and_the_argument_line()
+    {
+        var dir = new System.IO.DirectoryInfo(System.AppContext.BaseDirectory);
+        while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "editor", "VehicleLabWindow.cs"))) dir = dir.Parent;
+        Assert.NotNull(dir);
+        string window = System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", "VehicleLabWindow.cs"));
+        Assert.Contains("[SerializeField] bool bannerHide = false;", window);
+        Assert.Contains("public bool bannerHide = false;", window);                                                     // the recipe: absent key = false = always shown
+        Assert.Contains("flagFoldFrames = flagFoldFrames, bannerHide = bannerHide, srcFile2 = srcFile2, model2Off = model2Off,", window);   // BuildRecipe
+        Assert.Contains("bannersMarked = ActiveParts.Any(p => p.role == Role.Banner), bannerHide = bannerHide,", window);                   // RigArgsFromFields
+        Assert.Contains("bannerHide = r.bannerHide;", window);                                                          // load
+        Assert.Contains("sailSingleSided = false; rudderSingleSided = false; bannerHide = false;", window);             // New model: no previous recipe's box leaks
+        Assert.Contains("bool RidesFlagBone(Role r) => r == Role.Flag || (bannerHide && r == Role.Banner);", window);
+        // the Deploy section: the box, drawn for a marked banner and before the flag block it decides
+        int section = window.IndexOf("if (Section(ref foldTrails, \"Deploy", StringComparison.Ordinal), gun = window.IndexOf("if (Section(ref foldGun,", StringComparison.Ordinal);
+        int box = window.IndexOf("bannerHide = EditorGUILayout.ToggleLeft(new GUIContent(\"  Hide banners while moving\",", StringComparison.Ordinal);
+        int flags = window.IndexOf("int deployFlags = ActiveParts.Count(p => RidesFlagBone(p.role));", StringComparison.Ordinal);
+        Assert.True(section > 0 && section < box && box < flags && flags < gun);
+        Assert.Contains("if (deployBanners > 0)", window.Substring(section, box - section));
+        // Verify says which of the two it will be
+        Assert.Contains("bannerHide ? $\"{nBanner} banner part(s) on the Banner bone under Flag\" : $\"{nBanner} banner part(s) on the Banner bone under the body\"", window);
+        Assert.Contains("Always shown, in the same place: no clip moves them (Deploy: Hide banners while moving is off).", window);
     }
 
     // 2026-12-12: a ship with only its sails marked could not Generate - the gate asked for a spinner, an oar, wave rock,

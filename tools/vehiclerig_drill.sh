@@ -324,6 +324,22 @@ done
 grep -qE "^MODEL [0-9]+ a role's doubling switched off \(saildouble=off / rudderdouble=off\)" "$TMPD/s1.txt" \
   || { echo "FAIL — vehicle_rig drill: the C# never left a mesh as authored under saildouble=off / rudderdouble=off on the fixtures"; exit 1; }
 grep -F "a role's doubling switched off (saildouble=off / rudderdouble=off)" "$TMPD/cs.txt" | grep -qE "^COVER[[:space:]]+[1-9]" || { echo "FAIL — vehicle_rig drill: no fixture's Blender run shows the line of a role's doubling switched off"; exit 1; }
+# THE BANNER'S TWO PLACES ARE COMPARED, NOT LEFT (2026-12-26, bannerhide=on - the Deploy section's "Hide banners while moving"): the
+# banner always shown (the Banner bone under the body bone, out of the flags' box, hinge and keys) beside a struck flag, beside a
+# folding flag, alone, alone under Fold mode, beside a curled sail with and without a flag and under Fix inside-out; and the same
+# banner hidden with the flags (a child of the Flag bone) flying, folding, alone and beside the sail must each come out equal
+# through the export. The C# must have taken each branch itself (its MODEL note) and Blender's side must have printed the script's
+# line for each (its COVER row); a run where every banner took one branch would compare half the rule.
+for key in fx_e2_banner_flying fx_e2_banner_fold fx_e2_banner_alone fx_e2_banner_alone_fold fx_e2_banner_sail fx_e2_banner_insideout fx_e2_banner_stances \
+           fx_e2_banner_flying_hide fx_e2_banner_fold_hide fx_e2_banner_alone_hide fx_e2_banner_stances_hide; do
+  grep -qE "^EXPORT $key: equal - .* byte-identical GLB" "$TMPD/s1.txt" || { grep -E "^(FAIL|STAGE[0-9]) $key" "$TMPD/s1.txt" | head -3 | cut -c1-300; echo "FAIL — vehicle_rig drill: the banner fixture $key is not equal to Blender through the export"; exit 1; }
+done
+for note in "the banner bone \(always shown\)" "the banner bone \(hidden with the flags, bannerhide=on\)"; do
+  grep -qE "^MODEL [0-9]+ $note" "$TMPD/s1.txt" || { echo "FAIL — vehicle_rig drill: the C# never made $note on the fixtures"; exit 1; }
+done
+for cover in "a banner always shown (the Banner bone under the body bone)" "a banner hidden with the flags (bannerhide=on)"; do
+  grep -F "$cover" "$TMPD/cs.txt" | grep -qE "^COVER[[:space:]]+[1-9]" || { echo "FAIL — vehicle_rig drill: no fixture's Blender run shows this line: $cover"; exit 1; }
+done
 # THE TWO-SIDED CLOTH UNDER THE UNTICKED BOX (2026-12-18, the review): a cloth whose back lies on its front's own positions loses
 # that back at a weld tier's weld (and at the ADD pass's) - with the box unticked the script says so. The nine cloth fixtures (the
 # weld, the ADD pass, the dial at 0, the box ticked, a rudder, the back on the front's own vertices, a gap behind, on another material at a

@@ -4551,9 +4551,29 @@ and `fx_e2_flag_fold` cover the separate stances and holds; `fx_e2_action_names`
 `fx_e2_clamps` post-edits blank frames, NaN curl and infinite sag; `fx_e2_missing` has no found sail/flag and creates no Furl.
 `fx_e2_banner_flying`, `fx_e2_banner_fold`, `fx_e2_banner_alone`, `fx_e2_banner_stances` and `fx_e2_banner_insideout`
 (Fix inside-out on: the script's own exclusion of the Banner group) (2026-12-15) hold the Banner role
-(`banners=`): a streamer marked Banner beside the flag part, in the flags' box and hinge, on the `Banner` bone under the `Flag`
-bone, a mesh of its own, doubled at export; struck, folded, with no flag at all, and beside a curled sail. Each also lists
-the flag part under Banner (it stays a flag) and a Banner name the scene has not (the flags' WARN).
+(`banners=`): a streamer marked Banner beside the flag part, on the `Banner` bone, a mesh of its own, doubled at export. Since
+2026-12-26 they run the default, the banner always shown: the `Banner` bone under the body bone, keyed in no clip, out of the
+flags' box and hinge; beside a struck flag, beside a folding flag, with no flag at all (no `Flag` bone, no Furl clip), and
+beside a curled sail. Each also lists the flag part under Banner (it stays a flag) and a Banner name the scene has not (the
+flags' WARN). `fx_e2_banner_alone_fold` (Fold mode with no flag to fold; a wheel evaluates Spin) and `fx_e2_banner_sail` (a
+curled sail and no flag: the Furl clip is the sail's alone) are the shown banner where the flags' dials find nothing to act
+on. `fx_e2_banner_flying_hide`, `fx_e2_banner_fold_hide`, `fx_e2_banner_alone_hide` and `fx_e2_banner_stances_hide` run the
+same models under `bannerHide` (`bannerhide=on`, the Deploy section's **Hide banners while moving**): the `Banner` bone under
+the `Flag` bone, in the flags' box and hinge, as every banner was rigged before. The drill requires all eleven equal to Blender
+through the export, the C#'s note for each branch (`the banner bone (always shown)`, `the banner bone (hidden with the flags,
+bannerhide=on)`) and a Blender line for each (the two COVER rows), so a run in which every banner took one branch fails.
+`tools/vehiclerig-drill/UnityVehicleGenerateTests.cs` (`BannerBox`, in `Run` and `RunChecks`) holds the window in batch Unity:
+a recipe without the key generates the banner under the body bone with no `Flag` bone and no Furl clip, one with `bannerHide`
+under the `Flag` bone and struck; the box loads, saves, survives a reload and is cleared by New model; Verify names which of
+the two it will be; and on the Blender backend a project script that names the tag only in a comment is refused for a marked
+Banner part with the box in either state, while a recipe with no Banner part still runs it. Unit side: `VehicleRigStage5Tests`
+(the shown banner beside a struck and a folding flag - the Flag bone equal to the float to the model with no banner marked -,
+banners alone in the four combinations of the box and Fold mode), `VehicleRigArgsTests` (the tag only for a ticked box beside a
+marked Banner part, never on the fast path; the recipe key a JSON boolean or nothing), `VehicleRigNamesFileTests` (the tag read
+as written) and `VehicleLabRulesTests` (the script refusal). Ten planted defects (the banner always a rider, the shown banner
+under the Flag bone, the hidden one under the body, the Furl stance still naming flags, the tag without a marked banner or on
+the fast path, a reader that ignores case, a truthy recipe key, a refusal that accepts the tag in a comment, a window that does
+not load the key) are each failed by one of those tests by name.
 
 Furl exposes a signed-zero rule in original-pose write-back: a constant negative-zero Spin channel cannot overwrite the
 positive zero explicitly restored after authoring the stance. A nonzero evaluation followed by zero must still write that

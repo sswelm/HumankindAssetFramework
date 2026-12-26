@@ -1184,13 +1184,22 @@ if _swarg is not None and _swarg[10:].strip():
 # BANNERS (tagged, 2026-12-15, user: "split up the flag group into flag and vaandel", then: "instead of vaandel, we
 # should call it Banner and it should always use the Team Primary Color"): the Flag role's second kind. A ship flies a
 # flag (the ensign at the stern) and banners (the streamers at the mastheads), and the bake treats the two differently -
-# a banner always takes the owner's first colour, a flag is to carry the nation's own flag. The rig makes no difference
-# between them: a banner is a flag in everything this script does (the flag box, the hinge, the fold or the strike, the
-# doubling at export), so its names join flag_names here. Told apart by the BONE alone: a banner part rides "Banner",
-# a child of the Flag bone that is never keyed - it moves as the Flag bone moves - and so becomes a mesh of its own
-# (Mesh_Banner) that the bake finds by its joint. The tag carries the names file and is sent only when a part is
-# marked, so an unmarked recipe's argument line is unchanged.
+# a banner always takes the owner's first colour, a flag is to carry the nation's own flag. A banner is a flag in the
+# doubling at export and in what the inside-out fix leaves alone, so its names join flag_names here. Told apart by the
+# BONE alone: a banner part rides "Banner", a bone that is never keyed, and so becomes a mesh of its own (Mesh_Banner)
+# that the bake finds by its joint. The tag carries the names file and is sent only when a part is marked, so an
+# unmarked recipe's argument line is unchanged.
 #   banners=@<names file>
+# WHERE THE BANNER BONE HANGS (2026-12-26, user: "a checkbox (in the Vehicle Lab Deploy section) that will explicitly
+# hide the banner while moving, meaning by default it will always show at the same location"). Until then the Banner
+# bone was always a child of the Flag bone, so a banner was struck below the keel (or folded) through the whole
+# movement clip like a flag. Now that is the tagged argument
+#   bannerhide=on
+# Absent - the default, and every recipe saved before - the Banner bone is a child of the BODY bone with a head of its
+# own and no key in any clip: the banners stay where the model has them, at idle and while moving, and take no part in
+# the Flag bone's box, hinge, strike or fold (banners alone make no Flag bone and no flag keys at all). With the tag
+# the banners ride the Flag bone as before: in its box and hinge, struck or folded with the flags.
+banner_hide = any(a.strip() == "bannerhide=on" for a in argv)
 _bnarg = next((a for a in argv if a.startswith("banners=")), None)
 banner_names = []
 if _bnarg is not None and _bnarg[8:].strip():
@@ -2752,9 +2761,10 @@ for _sn9 in flip_names:
 if flip_by_name:
     print("VEHICLE FLIP: %d part(s) — winding reversed once at export (XOR with the inside-out fix)" % len(flip_by_name))
 
-# ---- FLAG bone: every marked flag welds to ONE bone so the banners can be struck as a unit (hidden underway) ----
+# ---- FLAG bone: every marked flag welds to ONE bone so the flags can be struck as a unit (hidden underway) ----
 flag_found = []
 banner_found = []   # the flag parts that ride the Banner bone (banners=), a subset of flag_found
+flag_riders = []    # the parts the Flag bone carries through its strike or fold: the flags, and the banners under bannerhide=on
 if flag_names:
     _banner_set = set(banner_names)
     for _gn in flag_names:
@@ -2764,8 +2774,11 @@ if flag_names:
         flag_found.append(_go.name); bone_of[_go.name] = "Flag"
         if _gn in _banner_set:
             banner_found.append(_go.name); bone_of[_go.name] = "Banner"
-    if flag_found:
-        _gcorners = [bpy.data.objects[_n].matrix_world @ Vector(_c) for _n in flag_found for _c in bpy.data.objects[_n].bound_box]
+    # a banner that is always shown (no bannerhide=on) is no rider: it stays out of the Flag bone's box, hinge and keys
+    _banner_found_set = set(banner_found)
+    flag_riders = list(flag_found) if banner_hide else [_n for _n in flag_found if _n not in _banner_found_set]
+    if flag_riders:
+        _gcorners = [bpy.data.objects[_n].matrix_world @ Vector(_c) for _n in flag_riders for _c in bpy.data.objects[_n].bound_box]
         _gmn = Vector((min(p.x for p in _gcorners), min(p.y for p in _gcorners), min(p.z for p in _gcorners)))
         _gmx = Vector((max(p.x for p in _gcorners), max(p.y for p in _gcorners), max(p.z for p in _gcorners)))
         _gkeel = min((bpy.data.objects[_n2].matrix_world @ Vector(_c2)).z
@@ -2782,16 +2795,28 @@ if flag_names:
         _gebn.tail = _gebn.head + Vector((0.0, 0.0, max(0.3, 0.25 * (_gmx.z - _gmn.z))))
         _gebn.parent = eb_body
         print("VEHICLE FLAG: %d part(s) on one Flag bone — %s; double-sided at export"
-              % (len(flag_found),
+              % (len(flag_riders),
                  ("FOLDS %.0f deg at the top hinge over %d frame(s) (deployed at idle, folded underway)" % (flag_fold_deg, flag_fold_frames))
                  if flag_fold_on else "flies at anchor, struck below the keel through Spin (the opposite of sails)"))
-        if banner_found:
-            # the Banner bone: the Flag bone's own head and tail, its child, never keyed - a banner folds, strikes and
-            # flies with the flags; the bone only names its faces for the bake
-            _bebn = arm_data.edit_bones.new("Banner")
-            _bebn.head = _gebn.head.copy(); _bebn.tail = _gebn.tail.copy()
-            _bebn.parent = _gebn
-            print("VEHICLE BANNER: %d of them on the Banner bone, a child of the Flag bone — the same motion, a mesh of its own" % len(banner_found))
+    if banner_found and banner_hide:
+        # HIDDEN WHILE MOVING (bannerhide=on): the Banner bone has the Flag bone's own head and tail and is its child,
+        # never keyed - a banner folds, strikes and flies with the flags; the bone only names its faces for the bake
+        _bebn = arm_data.edit_bones.new("Banner")
+        _bebn.head = _gebn.head.copy(); _bebn.tail = _gebn.tail.copy()
+        _bebn.parent = _gebn
+        print("VEHICLE BANNER: %d of them on the Banner bone, a child of the Flag bone — the same motion, a mesh of its own" % len(banner_found))
+    elif banner_found:
+        # ALWAYS SHOWN (the default): a child of the body bone, its head under the middle of the banners' own box, the
+        # tail up by the flags' rule. No clip keys it and no keyed bone is above it but the body's own, so a banner
+        # stays where the model has it, at idle and while moving (it rocks with the hull, as every body part does).
+        _bcorners = [bpy.data.objects[_n].matrix_world @ Vector(_c) for _n in banner_found for _c in bpy.data.objects[_n].bound_box]
+        _bmn = Vector((min(p.x for p in _bcorners), min(p.y for p in _bcorners), min(p.z for p in _bcorners)))
+        _bmx = Vector((max(p.x for p in _bcorners), max(p.y for p in _bcorners), max(p.z for p in _bcorners)))
+        _bebn = arm_data.edit_bones.new("Banner")
+        _bebn.head = Vector((0.5 * (_bmn.x + _bmx.x), 0.5 * (_bmn.y + _bmx.y), _bmn.z))
+        _bebn.tail = _bebn.head + Vector((0.0, 0.0, max(0.3, 0.25 * (_bmx.z - _bmn.z))))
+        _bebn.parent = eb_body
+        print("VEHICLE BANNER: %d part(s) on the Banner bone, a child of the body bone — always shown, keyed in no clip (bannerhide=on strikes or folds them with the flags); a mesh of its own, double-sided at export" % len(banner_found))
 
 # ---- OAR bones (galley rowing): one merged oar mesh -> one bone per physical oar ----
 # The marked oar parts (poles + blades, each mesh spanning BOTH banks) are split into individual oars by projecting
@@ -4413,7 +4438,7 @@ if oar_bake:
 # FOLD mode instead spans sail_fold_frames so the gather can be PLAYED (Pre-move Furl[N..0] / After-move
 # Furl[0..N], the trails' Deploy pattern) — held as a stance via Furl[N..N] either way.
 SAIL_FURL_FRAMES = sail_fold_frames if (sail_fold and sail_found) else 1
-if (sail_found and arm.pose.bones.get("Sail") is not None) or (flag_found and arm.pose.bones.get("Flag") is not None):
+if (sail_found and arm.pose.bones.get("Sail") is not None) or (flag_riders and arm.pose.bones.get("Flag") is not None):
     # ROTATION, not translation (2026-09-05): the strike is a 180-degree flip of the Sail bone about the keel-line
     # head, mirroring the canvas below the hull. The translation version fought the converter — the rest-fold made
     # the struck pose the rest, the strip classified the raise as residue, and the kept-curve fix still shipped the
@@ -4477,7 +4502,7 @@ if (sail_found and arm.pose.bones.get("Sail") is not None) or (flag_found and ar
     # previous evaluation left (the preview sampling Spin first left the flag STRUCK; field report: "the flags
     # seem to be down when the sails are down"), and the conversion's snapshots share the hazard. Every stance
     # bone is keyed in BOTH clips so no consumer ever depends on leftover pose.
-    if flag_found and arm.pose.bones.get("Flag") is not None:
+    if flag_riders and arm.pose.bones.get("Flag") is not None:
         _pbG2 = arm.pose.bones["Flag"]
         _pbG2.rotation_mode = 'QUATERNION'
         if flag_fold_on:
@@ -4509,13 +4534,13 @@ if (sail_found and arm.pose.bones.get("Sail") is not None) or (flag_found and ar
     # then lifts the whole model by the struck part's depth. Furl frame 0 is always the deployed state. (Boats
     # dodged this only because they did not auto-ground; since 2026-09-20 every bake grounds, so the guidance is
     # not merely uniform — it is the only safe one, and rig_anim warns in the log when a lift looks like this.)
-    if flag_fold_on and flag_found and not sail_found:
+    if flag_fold_on and flag_riders and not sail_found:
         print("VEHICLE 'Furl' stance: flags FOLD %.0f deg at the top hinge over %d frame(s) — Idle/reference Furl[0..0] (deployed), Movement Spin (folded), Pre-move Furl[0..%d] (folds — the unit waits), After-move Furl[%d..0] (redeploys), Keep bone translations OFF"
               % (flag_fold_deg, flag_fold_frames, flag_fold_frames, flag_fold_frames))
     else:
         print("VEHICLE 'Furl' stance: %s — Idle/reference Furl[0..0] (deployed), %sMovement Spin, %s, Keep bone translations OFF"
               % ((("sails CURLED to the yard (hand-close roll, %d frame(s), %.0f deg total, sag %.2f)" % (SAIL_FURL_FRAMES, sail_fold_angle, sail_fold_sag) if sail_fold else "sails FLIPPED below the keel")
-                  + (", flags keyed flying" if flag_found else "")) if sail_found else "flags keyed flying (no sails)",
+                  + (", flags keyed flying" if flag_riders else "")) if sail_found else "flags keyed flying (no sails)",
                  ("Idle stance (override) Furl[%d..%d] (furled at anchor), " % (SAIL_FURL_FRAMES, SAIL_FURL_FRAMES)) if sail_found else "",
                  ("Pre-move Furl[%d..0] / After-move Furl[0..%d] to PLAY the gather (or EMPTY for a one-tick swap)" % (SAIL_FURL_FRAMES, SAIL_FURL_FRAMES))
                  if (sail_fold and sail_found) else "After-move/Pre-move EMPTY"))
@@ -4536,7 +4561,7 @@ if sail_found and arm.pose.bones.get("Sail") is not None:
 # leaves the Flag bone at rest) and are held flipped below the keel for the entire movement clip. Constant
 # rotation keys at the clip's ends; rotations are the pipeline's native currency, and the conversion's
 # visual-keyed rebake keeps every clip faithful to its snapshot wherever the canonical rest lands.
-if flag_found and arm.pose.bones.get("Flag") is not None:
+if flag_riders and arm.pose.bones.get("Flag") is not None:
     _pbG = arm.pose.bones["Flag"]; _dbG = arm.data.bones["Flag"]
     _m3G = (arm.matrix_world @ _dbG.matrix_local).to_3x3()
     _pbG.rotation_mode = 'QUATERNION'
@@ -4553,6 +4578,8 @@ if flag_found and arm.pose.bones.get("Flag") is not None:
     _pbG.keyframe_insert('rotation_quaternion', frame=0)
     _pbG.keyframe_insert('rotation_quaternion', frame=_clip_frames)
     _pbG.rotation_quaternion = Quaternion((1.0, 0.0, 0.0, 0.0))          # leave the POSE at rest for later bakes
+    # ("banners" is this line's word since 2026-09-05, when the Flag role was the banners'; it stays, because a Lab golden holds
+    # the whole log and a reworded line would fail every flag recipe's golden - what is held are the Flag bone's riders)
     print("VEHICLE FLAG clip: banners %s through Spin 0..%d — visible/deployed at idle only" % (_hold_desc, _clip_frames))
 
 

@@ -10,6 +10,34 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Vehicle Lab: a banner is always shown; "Hide banners while moving" is a box (2026-12-26, user: "a checkbox (in
+  the Vehicle Lab Deploy section) that will explicitly hide the banner while moving, meaning by default it will
+  always show at the same location").** Since the Banner role (2026-12-15) the `Banner` bone was a child of the
+  `Flag` bone, so a banner was struck below the keel through the whole movement clip like a flag, or folded with it.
+  Now that is the Deploy section's box **Hide banners while moving**, off by default (recipe key `bannerHide`,
+  tagged argument `bannerhide=on`, sent only beside a marked Banner part and never on the fast path). Off, the
+  `Banner` bone is a child of the body bone with its head under the middle of the banners' own box, keyed in no
+  clip: the banner stays where the model has it, at idle and while moving. It is no longer in the Flag bone's box,
+  hinge or count, so a flag beside it is struck or folded by its own geometry, and a model with banners and no Flag
+  part gets no `Flag` bone, no strike and no `Furl` clip of its own. On, the rig is what it was. In `vehicle_rig.py`
+  and the C# stages alike: one list of what rides the Flag bone (`flag_riders` / `flagRiders`) decides the bone, the
+  Furl keys and the Spin hold. **This changes saved recipes**: the four with a Banner part (cog, hulk, the bomb ketch, the
+  Laurore frigate) hid their banners while moving and show them from the next Generate on; none has the key. All
+  four are static bakes, which drop the rig and showed the banner all along, so the game shows no difference on
+  them; the difference is in the Lab's preview and in an animated bake. The Lab: the box, save / load / New model,
+  Verify's wording, the flag block and the Fold-mode gate asked of what rides the Flag bone; on the Blender backend a
+  project `vehicle_rig.py` from before the box is refused by name whenever a Banner part is marked, because it would
+  strike the banners with the box unticked - so the project's own `Tools/vehicle_rig.py` must be the package's again
+  before the next Generate of a banner model on that backend. No log line of a flag changes, so a recipe without a
+  Banner part generates the file and the log it did; the Lab goldens of the banner recipes (the frigate, the hulk,
+  the bomb ketch) differ by design and want capturing again. An animated unit whose only flag parts were banners,
+  with no sail, loses its `Furl` clip (none of the four is one). Parity: the five banner fixtures now run the shown branch, two more hold it where the flags' dials have
+  nothing to act on (Fold mode with no flag, a curled sail with no flag), four `_hide` twins hold the old rig, and
+  the drill fails a run in which every banner took one branch (which closes a Review Backlog item: the banner
+  fixtures had no "compared, not left" assertion). First live run: 54 saved recipes and 285 fixture jobs, 277
+  exports byte-identical, Blender on the shown branch 10 times and on the hidden one 4. The window in batch Unity:
+  `BannerBox` in `UnityVehicleGenerateTests`. Not yet seen in the game.
+
 - **A corner lit from behind after the fuse (2026-12-25, a xebec: "after fusion some of the vertices seem to get
   reverse lighting on the sail").** Three pictures: the sail smooth before the fuse, and after it a bright triangle at
   each end of the foot. Measured on the files: each sail is one 428-face island, two skins a hair apart that close on
