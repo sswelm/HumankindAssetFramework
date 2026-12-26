@@ -116,7 +116,12 @@ public static class BlenderVehicleRigInProcess
             Tick(); var file = BlenderGlbWriter.Build(x);
             if (file.Fallback != null) { o.UseBlender = "the file: " + file.Fallback; return o; }
             // Do not touch a previous successful result on a decline, error, cancellation or failed write.
-            temporary = a.OutGlb + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            // Eight characters of the id, as GlbWriter's temporary has: with all 32 the name was 37 longer than the output's,
+            // and a recipe with a 70-character name could not be written under the gate's temp folder (265 characters,
+            // Windows' limit is 259: "Generate FAILED in C#: the output could not be written (DirectoryNotFoundException",
+            // the Unity gate mode on 2026-12-26). The output's own path is what the user chose; the temporary must not be
+            // what breaks it.
+            temporary = a.OutGlb + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp";
             try
             {
                 File.WriteAllBytes(temporary, file.Glb);
