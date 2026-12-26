@@ -589,23 +589,32 @@ namespace HumankindAssetFramework.Tests
             // "Save settings" and a bake rebase on the registry; the switch is shared with the Animation Lab, so each
             // window writes it only when ITS box was toggled - a stale form of one cannot flip the other's change back
             Assert.Contains("if (cur.disabled != wasDisabled) disabledEdited = true;", window);
-            Assert.Contains("if (disabledEdited) cur.disabled = form.disabled;", window);
-            Assert.DoesNotContain("\n        cur.disabled = form.disabled;", window.Replace("\r\n", "\n"));
+            // THE RESTORE AND THE WRITE ARE ONE TESTED FUNCTION (ninth review, 2026-12-26: the write moved above the restore
+            // passed this test, which matched its text, and the box would never have been saved). SharedSwitchRulesTests
+            // runs SharedSwitchRules.RestoreThenApply in both directions; what only the source can show is that each
+            // window's restore goes THROUGH it and that no second write of the switch stands beside it
+            Assert.Equal(1, Live(window, "        SharedSwitchRules.RestoreThenApply(form, disabledEdited, () => { JsonUtility.FromJsonOverwrite(JsonUtility.ToJson(regE), cur); return cur; });"));
+            Assert.Equal(1, Count(window, "JsonUtility.FromJsonOverwrite(JsonUtility.ToJson(regE), cur)"));
+            Assert.DoesNotContain("cur.disabled = form.disabled", window);
+            // the same order for every OTHER field the window re-applies from its form: none stands above the restore
+            int rebase = window.IndexOf("void RebaseLabOwnedOnRegistry()", StringComparison.Ordinal);
+            int restore = window.IndexOf("SharedSwitchRules.RestoreThenApply(form, disabledEdited,", rebase, StringComparison.Ordinal);
+            Assert.True(rebase > 0 && restore > rebase && window.IndexOf(" = form.", rebase, StringComparison.Ordinal) > restore, "Model Factory re-applies a field from its form before the registry's entry is restored");
             string lab = Source("editor", "AnimationLabWindow.cs");
+            int rebaseLab = lab.IndexOf("void RebaseOnRegistry()", StringComparison.Ordinal);
+            int restoreLab = lab.IndexOf("cur = SharedSwitchRules.RestoreThenApply(mine, disabledEdited,", rebaseLab, StringComparison.Ordinal);
+            Assert.True(rebaseLab > 0 && restoreLab > rebaseLab && lab.IndexOf(" = mine.", rebaseLab, StringComparison.Ordinal) > restoreLab, "the Animation Lab re-applies a field from its form before the registry's entry is restored");
             Assert.Contains("if (cur.disabled != wasDisabled) { formDiffersFromRegistry = true; disabledEdited = true; }", lab);
-            Assert.Contains("if (disabledEdited) cur.disabled = mine.disabled;", lab);
-            Assert.DoesNotContain("; cur.disabled = mine.disabled;", lab);
+            Assert.Equal(1, Live(lab, "        cur = SharedSwitchRules.RestoreThenApply(mine, disabledEdited, () => JsonUtility.FromJson<ModelDef>(JsonUtility.ToJson(reg)));"));
+            Assert.Equal(1, Count(lab, "JsonUtility.FromJson<ModelDef>(JsonUtility.ToJson(reg))"));
+            Assert.DoesNotContain("cur.disabled = mine.disabled", lab);
             Assert.Equal(4, Count(window, "disabledEdited = false;"));   // on load and after each of the three saves
             Assert.Equal(3, Count(lab, "disabledEdited = false;"));
             Assert.Contains("clone.bakeLocked = false; clone.disabled = false;", window);   // a clone starts enabled
-            // the plugin drops a disabled entry before it loads anything of it
-            string plugin = Source("Patches", "UniversalInjectPatch.cs");
-            int skip = plugin.IndexOf("if (e.disabled)", StringComparison.Ordinal);
-            int built = plugin.IndexOf("r.Built.Add(e);", StringComparison.Ordinal);
-            Assert.True(skip > 0 && skip < built);
-            // and says which models are off: they never reach the F8 table
-            Assert.Contains("r.Disabled.Add(e.resourceName);", plugin);
-            Assert.Contains("if (merged.Disabled.Count > 0)", plugin);
+            // the plugin drops a disabled entry before it loads anything of it and lists it: MergeModelsTests runs that
+            // (Every_disabled_entry_is_named_whether_or_not_another_pack_owns_its_pawn). The list is SAID - a disabled
+            // model never reaches the F8 table - and that line only the source can show
+            Assert.Contains("if (merged.Disabled.Count > 0)", Source("Patches", "UniversalInjectPatch.cs"));
         }
 
         // ---- helpers --------------------------------------------------------------------------------------------

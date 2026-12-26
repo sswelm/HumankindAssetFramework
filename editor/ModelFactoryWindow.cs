@@ -2413,7 +2413,10 @@ public class ModelFactoryWindow : EditorWindow
         var regE = FindSavedEntry(ModelRegistry.Load());
         if (regE == null) return;
         var form = JsonUtility.FromJson<ModelDef>(JsonUtility.ToJson(cur));   // snapshot the form — the Factory-owned values live here
-        JsonUtility.FromJsonOverwrite(JsonUtility.ToJson(regE), cur);         // cur := the saved entry IN PLACE (every field preserved, no reference swap)
+        // cur := the saved entry IN PLACE (every field preserved, no reference swap), THEN "Disable in game" from the form when ITS box was
+        // toggled here - else the registry's value stands: the field is shared with the Animation Lab (review of PR #403). Both steps are in
+        // the rule, in that order: the write placed before the restore is overwritten by it and the box is never saved (ninth review).
+        SharedSwitchRules.RestoreThenApply(form, disabledEdited, () => { JsonUtility.FromJsonOverwrite(JsonUtility.ToJson(regE), cur); return cur; });
         // …then re-apply ONLY the fields the Factory owns, from the form:
         cur.resourceName = form.resourceName; cur.pawnDescription = form.pawnDescription; cur.modelFile = form.modelFile;
         cur.rotation = form.rotation; cur.position = form.position; cur.size = form.size; cur.waterOffset = form.waterOffset;
@@ -2429,7 +2432,6 @@ public class ModelFactoryWindow : EditorWindow
         // The registry copy (already in cur via the FromJsonOverwrite above) is always at-least-as-fresh; a Factory
         // bake overwrites cur's GUIDs from the fresh assets right after this rebase anyway.
         cur.respawnAfterLoad = form.respawnAfterLoad; cur.freezeDonorAnim = form.freezeDonorAnim; cur.silenceDonorVfx = form.silenceDonorVfx;
-        if (disabledEdited) cur.disabled = form.disabled;   // else the registry's value stands: the field is shared with the Animation Lab (review of PR #403)
         cur.useDonorClip = form.useDonorClip;
         cur.turnRate = form.turnRate; cur.turnBank = form.turnBank;
         cur.hugDrop = form.hugDrop; cur.hugLookahead = form.hugLookahead;
