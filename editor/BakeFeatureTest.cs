@@ -294,14 +294,21 @@ public static class BakeFeatureTest
             }
 
             // ---- PACK MESH FOR THE GAME, the Unity half on meshes whose gain is CERTAIN (review of PR #403: the grid
-            //      above gains only if Unity's recalculated normals and tangents happen to be bit-equal). Three meshes
+            //      above gains only if Unity's recalculated normals and tangents happen to be bit-equal). Four meshes
             //      built here, every attribute set by hand:
             //        A - four flat cells, every triangle on three vertices of its own: all copies -> 24 vertices become
             //            10 and 8 lone triangles become 4 quads (the REBUILD branch: a new Mesh replaces the old one);
             //        B - a welded strip stored B, C, A, D: 3 quads become 2 (the ORDER branch: the same Mesh object);
-            //        C - mesh A with vertex colours: a channel the rebuild does not copy, so nothing is merged. ----
+            //        C - mesh A with vertex colours: a channel the rebuild does not copy, so nothing is merged;
+            //        D - mesh A with ONE stored corner whose UV has another V (what the atlas fold writes on a tile
+            //            edge): that vertex is no copy, 24 vertices become 11 and the quads stay 4.
+            //      THE VALUES ARE COMPARED, NOT THE LENGTHS (ninth review, 2026-12-26: every vertex had the same normal,
+            //      tangent and weight, the UV followed the position, and only array lengths were checked - a rebuild
+            //      that copied the UV of the wrong vertex passed). Each of the ten places now has a normal, a tangent, a
+            //      UV and bone weights of its own, and Corners compares every one of them corner by corner.
+            //      Tests/PackMeshRulesTests.cs runs the same two meshes through the pure half (10 and 11 vertices). ----
             {
-                Mesh Cells(string n, bool colours)
+                Mesh Cells(string n, bool colours, bool fold = false)
                 {
                     var pv = new List<Vector3>(); var pt = new List<int>();
                     for (int x = 0; x < 4; x++)
@@ -309,21 +316,30 @@ public static class BakeFeatureTest
                         { pt.Add(pv.Count); pv.Add(corner); }
                     var mesh = new Mesh { name = n };
                     mesh.SetVertices(pv);
-                    mesh.SetNormals(pv.Select(_ => Vector3.forward).ToList());
-                    mesh.SetTangents(pv.Select(_ => new Vector4(1, 0, 0, 1)).ToList());
-                    mesh.SetUVs(0, pv.Select(p => new Vector2(p.x * 0.25f, p.y)).ToList());
-                    mesh.boneWeights = pv.Select(_ => new BoneWeight { weight0 = 1f }).ToArray();
-                    mesh.bindposes = new[] { Matrix4x4.identity };
+                    // every number is a small binary fraction (exact as a float), and two stored corners in one place get the same ones
+                    mesh.SetNormals(pv.Select(p => new Vector3(p.y * 0.5f, p.x * 0.125f, 1f)).ToList());
+                    mesh.SetTangents(pv.Select(p => new Vector4(1f, p.x * 0.0625f, p.y * 0.25f, (int)p.x % 2 == 0 ? 1f : -1f)).ToList());
+                    var uvs = pv.Select(p => new Vector2((int)p.x * 3 % 5 * 0.125f, p.y * 0.5f + p.x * 0.03125f)).ToList();
+                    if (fold) uvs[6] = new Vector2(uvs[6].x, uvs[6].y + 0.25f);   // the first corner of the second cell, at (1,0,0): the same place as vertices 1 and 4, another V
+                    mesh.SetUVs(0, uvs);
+                    mesh.boneWeights = pv.Select(p => new BoneWeight { weight0 = 1f - p.x * 0.0625f, weight1 = p.x * 0.0625f, boneIndex0 = (int)p.y, boneIndex1 = p.x > 0f ? 1 - (int)p.y : 0 }).ToArray();
+                    mesh.bindposes = new[] { Matrix4x4.identity, Matrix4x4.identity };
                     if (colours) mesh.SetColors(pv.Select(_ => Color.white).ToList());
                     mesh.SetTriangles(pt, 0);
                     return mesh;
                 }
-                string Corners(Mesh mesh)   // the triangles by the positions of their corners, whatever their order
+                string Corners(Mesh mesh)   // the triangles by EVERY attribute of their corners (position, normal, UV, tangent, bone weights), whatever their order
                 {
                     var vs = mesh.vertices; var ts = mesh.triangles; var rows = new List<string>();
+                    var ns = mesh.normals; var us = mesh.uv; var tg = mesh.tangents; var ws = mesh.boneWeights;
+                    string At(int i) => vs[i].ToString("F3")
+                        + (ns.Length == vs.Length ? "n" + ns[i].ToString("F4") : "")
+                        + (us.Length == vs.Length ? "u" + us[i].ToString("F5") : "")
+                        + (tg.Length == vs.Length ? "t" + tg[i].ToString("F4") : "")
+                        + (ws.Length == vs.Length ? $"w{ws[i].weight0:F4}/{ws[i].weight1:F4}/{ws[i].weight2:F4}/{ws[i].weight3:F4}b{ws[i].boneIndex0}/{ws[i].boneIndex1}/{ws[i].boneIndex2}/{ws[i].boneIndex3}" : "");
                     for (int i = 0; i + 2 < ts.Length; i += 3)
                     {
-                        var c = new[] { vs[ts[i]].ToString("F3"), vs[ts[i + 1]].ToString("F3"), vs[ts[i + 2]].ToString("F3") };
+                        var c = new[] { At(ts[i]), At(ts[i + 1]), At(ts[i + 2]) };
                         int low = Array.IndexOf(c, c.OrderBy(q => q, StringComparer.Ordinal).First());
                         rows.Add(c[low] + c[(low + 1) % 3] + c[(low + 2) % 3]);
                     }
@@ -336,28 +352,56 @@ public static class BakeFeatureTest
                 b.SetVertices(new List<Vector3> { new Vector3(0, 0, 0), new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(1, 1, 0), new Vector3(0, 2, 0), new Vector3(1, 2, 0) });
                 b.SetTriangles(new[] { 2, 1, 3,  2, 3, 4,  0, 1, 2,  4, 3, 5 }, 0);
                 var cMesh = Cells(pn + "_ModelMesh_C", true);
-                string aCorners = Corners(a), bCorners = Corners(b);
-                var list = new List<Mesh> { a, b, cMesh };
+                var dMesh = Cells(pn + "_ModelMesh_D", false, fold: true);
+                string aCorners = Corners(a), bCorners = Corners(b), dCorners = Corners(dMesh);
+                var list = new List<Mesh> { a, b, cMesh, dMesh };
                 var predicted = UniversalBaker.PackForGame(list, list.Count, pn);
                 var a2 = list[0];
+                // Corners(a2) == aCorners holds the VALUES of all five attributes at every corner of every triangle; the lengths say the channels came along at all
                 bool rebuilt = !ReferenceEquals(a2, a) && a == null && a2.name == pn + "_ModelMesh" && a2.vertexCount == 10 && a2.triangles.Length == 24
                     && QuadPairing.GameQuads(a2.vertexCount, a2.triangles) == 4 && Corners(a2) == aCorners
-                    && a2.bindposes.Length == 1 && a2.boneWeights.Length == 10 && a2.boneWeights.All(w => w.weight0 == 1f)
+                    && a2.bindposes.Length == 2 && a2.boneWeights.Length == 10
                     && a2.normals.Length == 10 && a2.tangents.Length == 10 && a2.uv.Length == 10;
                 Check(res, ref pass, ref fail, "pack rebuilds a mesh of copied vertices: 24 -> 10 vertices, 8 -> 4 quads, every attribute and triangle kept",
                     rebuilt, $"new object={!ReferenceEquals(a2, a)}, old destroyed={a == null}, name='{a2.name}', verts={a2.vertexCount}, quads={QuadPairing.GameQuads(a2.vertexCount, a2.triangles)}, " +
-                             $"triangles kept={Corners(a2) == aCorners}, bindposes={a2.bindposes.Length}, boneWeights={a2.boneWeights.Length}");
+                             $"triangles and attributes kept={Corners(a2) == aCorners}, bindposes={a2.bindposes.Length}, boneWeights={a2.boneWeights.Length}");
+                var d2 = list[3];
+                bool apart = !ReferenceEquals(d2, dMesh) && d2.vertexCount == 11 && d2.triangles.Length == 24
+                    && QuadPairing.GameQuads(d2.vertexCount, d2.triangles) == 4 && Corners(d2) == dCorners;
+                Check(res, ref pass, ref fail, "pack keeps two vertices in one place apart when only the V of their UV differs: 24 -> 11 vertices, 8 -> 4 quads, every attribute kept",
+                    apart, $"new object={!ReferenceEquals(d2, dMesh)}, verts={d2.vertexCount}, quads={QuadPairing.GameQuads(d2.vertexCount, d2.triangles)}, triangles and attributes kept={Corners(d2) == dCorners}");
                 bool ordered = ReferenceEquals(list[1], b) && b != null && b.vertexCount == 6 && QuadPairing.GameQuads(6, b.triangles) == 2 && Corners(b) == bCorners;
                 Check(res, ref pass, ref fail, "pack re-orders a welded mesh in place: 3 -> 2 quads, the same Mesh, the same triangles",
                     ordered, $"same object={ReferenceEquals(list[1], b)}, verts={(b != null ? b.vertexCount : -1)}, quads={(b != null ? QuadPairing.GameQuads(6, b.triangles) : -1)}");
                 bool kept = ReferenceEquals(list[2], cMesh) && cMesh != null && cMesh.vertexCount == 24 && QuadPairing.GameQuads(24, cMesh.triangles) == 8 && cMesh.colors.Length == 24;
                 Check(res, ref pass, ref fail, "pack merges nothing on a mesh with a channel it does not copy (vertex colours)",
                     kept, $"same object={ReferenceEquals(list[2], cMesh)}, verts={(cMesh != null ? cMesh.vertexCount : -1)}");
-                bool said = predicted.Count == 3 && predicted.TryGetValue(pn + "_ModelMesh", out var qa) && qa.Length == 4 * 4
-                    && predicted.TryGetValue(pn + "_ModelMesh_B", out var qb) && qb.Length == 2 * 4 && predicted.TryGetValue(pn + "_ModelMesh_C", out var qc) && qc.Length == 8 * 4;
+                bool said = predicted.Count == 4 && predicted.TryGetValue(pn + "_ModelMesh", out var qa) && qa.Length == 4 * 4
+                    && predicted.TryGetValue(pn + "_ModelMesh_B", out var qb) && qb.Length == 2 * 4 && predicted.TryGetValue(pn + "_ModelMesh_C", out var qc) && qc.Length == 8 * 4
+                    && predicted.TryGetValue(pn + "_ModelMesh_D", out var qd) && qd.Length == 4 * 4;
                 Check(res, ref pass, ref fail, "pack predicts the SDK's count for every piece it examined, changed or not",
                     said, string.Join(", ", predicted.Select(kv => kv.Key.Substring(pn.Length) + "=" + kv.Value.Length / 4)));
                 foreach (var made in list) if (made != null) UnityEngine.Object.DestroyImmediate(made);
+            }
+
+            // ---- THE BAKE'S REVISION (2026-12-26, ninth review): seven models were baked from an unmerged branch and a
+            //      bake recorded only its date. ApplyBakeGuids - the one writer the Factory, the Animation Lab and the CLI
+            //      share - now writes `bakedRev` beside `bakedUtc`: the full commit of the checkout this package is compiled
+            //      from. Held here where the real pieces run: the stamp is a commit id (or empty), in a home checkout it is
+            //      the commit the goldens' header names, the registry's JSON keeps it, and an entry written before the key
+            //      still loads. The reading itself (GitStamp) is unit-tested on built folders. ----
+            {
+                var d = new ModelDef { resourceName = Prefix + "rev", bakedRev = "stale" };
+                ModelFactoryWindow.ApplyBakeGuids(d, default(BakeConfig), default(BakeResult));
+                string rev = d.bakedRev ?? "<null>", shortRev = BakeGoldenFiles.EditorStamp();
+                bool wellFormed = rev == "" || GitStamp.FullId(rev) == rev;
+                bool named = HafPackageContext.RunningAsPackage || shortRev == "unknown" || rev.StartsWith(shortRev, StringComparison.Ordinal);
+                var back = JsonUtility.FromJson<ModelDef>(JsonUtility.ToJson(d));
+                var old = JsonUtility.FromJson<ModelDef>("{\"resourceName\":\"Old\",\"bakedUtc\":\"2026-11-19T00:02:11Z\"}");
+                Check(res, ref pass, ref fail, "a bake records the commit of the editor code beside its date, the registry's JSON keeps it, and an entry without the key loads",
+                    wellFormed && named && !string.IsNullOrEmpty(d.bakedUtc) && back.bakedRev == rev && back.bakedUtc == d.bakedUtc
+                        && old.bakedRev == "" && old.bakedUtc == "2026-11-19T00:02:11Z" && old.resourceName == "Old",
+                    $"bakedRev='{rev}' (the goldens' stamp: '{shortRev}'), after the JSON round trip '{back.bakedRev}', an entry without the key '{old.bakedRev}'");
             }
 
             // ---- materialMode Multi on a 2-material model: packs an atlas, bake succeeds (packing detail covered by real models) ----

@@ -82,6 +82,10 @@
     <Compile Include="..\editor\QuadEstimate.cs" Link="QuadEstimate.cs" />
     <!-- "Pack mesh for the game" (2026-12-24): the port of the SDK's quad pass, the pairing order and the copy merge. -->
     <Compile Include="..\editor\QuadPairing.cs" Link="QuadPairing.cs" />
+    <!-- Its attribute half (2026-12-26, ninth review): the row that says two vertices are the same, the rebuilt arrays, the two guards. -->
+    <Compile Include="..\editor\PackMeshRules.cs" Link="PackMeshRules.cs" />
+    <!-- "Disable in game" through a save (2026-12-26): the registry's entry restored, THEN the form's switch - one function, in that order. -->
+    <Compile Include="..\editor\SharedSwitchRules.cs" Link="SharedSwitchRules.cs" />
     <!-- The rig route acceptance row's pose stream rule (2026-10-27): frame counts equal or one apart, the SDK's rounding. -->
     <Compile Include="..\editor\PoseStreamParity.cs" Link="PoseStreamParity.cs" />
     <!-- The registry source's write, checked by what it displaced (review of PR #100): driven against real files. -->

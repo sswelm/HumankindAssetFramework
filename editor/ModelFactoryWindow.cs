@@ -941,6 +941,7 @@ public class ModelFactoryWindow : EditorWindow
                     clone.clipPreMove = new int[4]; clone.clipIdle = new int[4];
                     clone.clipIdleAlt = new int[4]; clone.clipIdleAlt2 = new int[4];
                     clone.bakedUtc = "";         // nor a bake date: the clone has no bake
+                    clone.bakedRev = "";         // nor the commit a bake was made with
                     clone.bakeLocked = false; clone.disabled = false;
                     cur = clone; selected = 0; sel = 0; GUI.FocusControl(null);   // sel too — else the popup-apply below reads the stale index as a "selection change" and reloads the source entry right over the clone
                     formDiffersFromRegistry = false;   // the banner is about a SAVED entry's form; a clone is unsaved by definition (and the banner's Reload would wipe it)
@@ -2297,6 +2298,7 @@ public class ModelFactoryWindow : EditorWindow
         bool sd = cfg.animated && cfg.animStateDriven;
         int[] Role(string guid) => sd && !string.IsNullOrEmpty(guid) ? ModelRegistry.ParseGuid(guid) : new int[4];
         d.bakedUtc = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture);   // the date belongs to the assets these guids name
+        d.bakedRev = HafPackageContext.BakedRev();   // and so does the commit of the editor code that made them ("" when it cannot be read; never throws)
         d.skel = ModelRegistry.ParseGuid(r.skeletonGuid);
         d.atlas = ModelRegistry.ParseGuid(r.atlasGuid);
         // "Full-size pictures": four numbers per slot from 1 on; empty when this bake made one atlas (a stale list would send the game to textures this bake swept)
@@ -2413,7 +2415,10 @@ public class ModelFactoryWindow : EditorWindow
         var regE = FindSavedEntry(ModelRegistry.Load());
         if (regE == null) return;
         var form = JsonUtility.FromJson<ModelDef>(JsonUtility.ToJson(cur));   // snapshot the form — the Factory-owned values live here
-        JsonUtility.FromJsonOverwrite(JsonUtility.ToJson(regE), cur);         // cur := the saved entry IN PLACE (every field preserved, no reference swap)
+        // cur := the saved entry IN PLACE (every field preserved, no reference swap), THEN "Disable in game" from the form when ITS box was
+        // toggled here - else the registry's value stands: the field is shared with the Animation Lab (review of PR #403). Both steps are in
+        // the rule, in that order: the write placed before the restore is overwritten by it and the box is never saved (ninth review).
+        SharedSwitchRules.RestoreThenApply(form, disabledEdited, () => { JsonUtility.FromJsonOverwrite(JsonUtility.ToJson(regE), cur); return cur; });
         // …then re-apply ONLY the fields the Factory owns, from the form:
         cur.resourceName = form.resourceName; cur.pawnDescription = form.pawnDescription; cur.modelFile = form.modelFile;
         cur.rotation = form.rotation; cur.position = form.position; cur.size = form.size; cur.waterOffset = form.waterOffset;
@@ -2429,7 +2434,6 @@ public class ModelFactoryWindow : EditorWindow
         // The registry copy (already in cur via the FromJsonOverwrite above) is always at-least-as-fresh; a Factory
         // bake overwrites cur's GUIDs from the fresh assets right after this rebase anyway.
         cur.respawnAfterLoad = form.respawnAfterLoad; cur.freezeDonorAnim = form.freezeDonorAnim; cur.silenceDonorVfx = form.silenceDonorVfx;
-        if (disabledEdited) cur.disabled = form.disabled;   // else the registry's value stands: the field is shared with the Animation Lab (review of PR #403)
         cur.useDonorClip = form.useDonorClip;
         cur.turnRate = form.turnRate; cur.turnBank = form.turnBank;
         cur.hugDrop = form.hugDrop; cur.hugLookahead = form.hugLookahead;
@@ -2530,7 +2534,7 @@ public class ModelFactoryWindow : EditorWindow
         bool modelFileChanged = false;
         if (regE != null)
         {
-            cur.skel = regE.skel; cur.atlas = regE.atlas; cur.tintMask = regE.tintMask; cur.pageAtlas = regE.pageAtlas; cur.clip = regE.clip; cur.bakedUtc = regE.bakedUtc;
+            cur.skel = regE.skel; cur.atlas = regE.atlas; cur.tintMask = regE.tintMask; cur.pageAtlas = regE.pageAtlas; cur.clip = regE.clip; cur.bakedUtc = regE.bakedUtc; cur.bakedRev = regE.bakedRev;
             cur.clipMove = regE.clipMove; cur.clipAfter = regE.clipAfter; cur.clipAttack = regE.clipAttack;
             cur.clipCombat = regE.clipCombat; cur.clipPreMove = regE.clipPreMove; cur.clipIdle = regE.clipIdle;
             cur.clipIdleAlt = regE.clipIdleAlt; cur.clipIdleAlt2 = regE.clipIdleAlt2;

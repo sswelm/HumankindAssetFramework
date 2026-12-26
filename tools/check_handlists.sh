@@ -19,9 +19,16 @@ ui_fields() {  # ui_fields <file> — fields the window's controls write into th
     | sed 's/cur\.\([a-zA-Z0-9_]*\).*/\1/' | sort -u
 }
 list_fields() {  # list_fields <file> <rebase-fn-signature> <snapshot-var> — fields the rebase re-applies
-  sed -n "/$2/,/^    }/p" "$1" \
-    | grep -oE "cur\.[a-zA-Z0-9_]+ = $3\.[a-zA-Z0-9_]+" \
-    | sed 's/cur\.\([a-zA-Z0-9_]*\).*/\1/' | sort -u
+  local body
+  body=$(sed -n "/$2/,/^    }/p" "$1")
+  {
+    grep -oE "cur\.[a-zA-Z0-9_]+ = $3\.[a-zA-Z0-9_]+" <<<"$body" | sed 's/cur\.\([a-zA-Z0-9_]*\).*/\1/'
+    # ONE field is re-applied inside a rule since 2026-12-26 (ninth review): `disabled`, the switch both windows show.
+    # SharedSwitchRules.RestoreThenApply restores the registry's entry and THEN writes the snapshot's switch, in that
+    # order, and is unit-tested (the bare line, moved above the restore, saved nothing and no gate saw it). Its call
+    # with THIS window's snapshot is that field's line in the list; without the call `disabled` is missing as before.
+    if grep -qF "SharedSwitchRules.RestoreThenApply($3, disabledEdited," <<<"$body"; then echo disabled; fi
+  } | sort -u
 }
 
 fail=0

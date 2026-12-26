@@ -2,6 +2,12 @@
 // A golden's header names the editor commit it was captured at (BakeGoldenRules.Compose), so a moved count can be
 // attributed to the commits since. The package lives in a plain checkout or in a worktree (whose .git is a FILE naming
 // the gitdir, with refs in the common dir); either is read here. Never throws, never launches anything.
+//
+// THE FULL ID TOO (2026-12-26, ninth review): seven models were baked while the editor's checkout held an unmerged
+// branch, and a bake recorded only its date - nothing could find those bakes afterwards. A bake now records the commit
+// the editor package was compiled from (the registry's `bakedRev`, written beside `bakedUtc` by
+// ModelFactoryWindow.ApplyBakeGuids): FullHead is the same reading as ShortHead, all forty characters, and OfPackage
+// says which commit an installed package is at. What it cannot say: edits that were never committed.
 using System;
 using System.IO;
 using System.Linq;
@@ -9,7 +15,35 @@ using System.Linq;
 public static class GitStamp
 {
     /// The short (7) commit hash of the checkout containing `startDir`, or "unknown".
-    public static string ShortHead(string startDir)
+    public static string ShortHead(string startDir) => Short(Head(startDir));
+
+    /// The full commit id of the checkout containing `startDir`: 40 lowercase hex characters, or "" when it cannot be
+    /// read (no checkout, a broken one, a ref that names no commit).
+    public static string FullHead(string startDir) => FullId(Head(startDir));
+
+    /// `text` as a full commit id - 40 hex characters, lowercase - or "" when it is not one.
+    public static string FullId(string text)
+    {
+        string sha = (text ?? "").Trim();
+        return sha.Length == 40 && sha.All(Uri.IsHexDigit) ? sha.ToLowerInvariant() : "";
+    }
+
+    /// The commit an installed editor package is compiled from, for a bake's `bakedRev`; "" when no commit names that
+    /// code. `source` is the Package Manager's word for how the package got there (PackageSource, as text):
+    ///   Git               the commit the Package Manager resolved (`gitHash`). The copy it compiles lies in the HOST
+    ///                     project's package cache without a .git of its own, so walking up from it would find the
+    ///                     host project's checkout - somebody else's commit;
+    ///   Local, Embedded   the developer's working copy: HEAD of the checkout that holds `resolvedPath`;
+    ///   anything else     (a registry, a tarball, built in, unknown, or null = compiled out of Assets/) "".
+    public static string OfPackage(string source, string gitHash, string resolvedPath)
+    {
+        if (source == "Git") return FullId(gitHash);
+        if ((source == "Local" || source == "Embedded") && !string.IsNullOrEmpty(resolvedPath)) return FullHead(resolvedPath);
+        return "";
+    }
+
+    // what HEAD of the checkout containing `startDir` names, as git wrote it (not validated), or null
+    static string Head(string startDir)
     {
         try
         {
@@ -21,7 +55,7 @@ public static class GitStamp
                 if (File.Exists(dotGit))
                 {
                     string first = File.ReadLines(dotGit).FirstOrDefault() ?? "";
-                    if (!first.StartsWith("gitdir:", StringComparison.Ordinal)) return "unknown";
+                    if (!first.StartsWith("gitdir:", StringComparison.Ordinal)) return null;
                     string gitdir = first.Substring(7).Trim();
                     if (!Path.IsPathRooted(gitdir)) gitdir = Path.GetFullPath(Path.Combine(dir, gitdir));
                     string common = gitdir, commonFile = Path.Combine(gitdir, "commondir");
@@ -36,26 +70,26 @@ public static class GitStamp
             }
         }
         catch { }
-        return "unknown";
+        return null;
     }
 
     static string Resolve(string gitdir, string common)
     {
         string head = (File.ReadLines(Path.Combine(gitdir, "HEAD")).FirstOrDefault() ?? "").Trim();
-        if (!head.StartsWith("ref:", StringComparison.Ordinal)) return Short(head);
+        if (!head.StartsWith("ref:", StringComparison.Ordinal)) return head;
         string refName = head.Substring(4).Trim();
         foreach (string root in new[] { gitdir, common })
         {
             string refFile = Path.Combine(root, refName.Replace('/', Path.DirectorySeparatorChar));
-            if (File.Exists(refFile)) return Short((File.ReadLines(refFile).FirstOrDefault() ?? "").Trim());
+            if (File.Exists(refFile)) return (File.ReadLines(refFile).FirstOrDefault() ?? "").Trim();
         }
         string packed = Path.Combine(common, "packed-refs");
         if (File.Exists(packed))
             foreach (string line in File.ReadLines(packed))
                 if (line.EndsWith(" " + refName, StringComparison.Ordinal) && line.IndexOf(' ') > 0)
-                    return Short(line.Substring(0, line.IndexOf(' ')));
-        return "unknown";
+                    return line.Substring(0, line.IndexOf(' '));
+        return null;
     }
 
-    static string Short(string sha) => sha.Length >= 7 && sha.All(Uri.IsHexDigit) ? sha.Substring(0, 7).ToLowerInvariant() : "unknown";
+    static string Short(string sha) => sha != null && sha.Length >= 7 && sha.All(Uri.IsHexDigit) ? sha.Substring(0, 7).ToLowerInvariant() : "unknown";
 }
