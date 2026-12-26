@@ -7631,7 +7631,7 @@ confirmed the measurements below and found four things, all taken in:
 - *Three planted defects passed the first tests*: a turned-over vertex shared across a layer lift, shared whatever
   its extra attributes, and written without them. The review's fixtures for them are kept (below).
 
-Two findings stand as limits. *Only what is drawn stays the same*: every face keeps its place and its winding, but a
+Two findings stand as limits of the box when ticked. *Only what is drawn stays the same*: every face keeps its place and its winding, but a
 corner on a vertex of its own no longer shares that index with its neighbours, so faces that share no index edge with
 any other rise from 189,280 to 195,488 over the 56 models. A split by index (the Lab's loose split of a model that
 is one mesh object, the game's quad pairing) sees those faces alone; no model on that disk is one mesh object after
@@ -7696,9 +7696,32 @@ an checkbox option?". Unticked, the corners are counted and reported and written
 and every job that does not name the box leaves it off, the row among them, and the goldens stand. The box is the
 window's (as *Check mirrored parts* is), not a group's, and is not saved with the groups.
 
-**What this does not show.** The game and the editor's own preview were not looked at: the pixel counts are a
-software drawing of the written file. No Vehicle Lab Generate and no bake was run on a fused output of the change; in
-particular a pair doubled on one set of vertices now leaves the fuse on two, and whether the Lab's import then keeps
+**Review after the merge.** The pull request was merged the night it was opened and the user asked for one more
+critical review. A third independent review, of the box alone, found no defect in its code: it replayed every fuse
+input of the 378 tests (1,595 distinct ones, with welds, lifts, mirrored nodes and several groups) on master and on
+the merged code unticked, all 1,595 outputs equal; fused four real models with *Check mirrored parts* on and off,
+unticked equal to master on all eight; and read every consumer of the report's lines (each reads the first line or by
+prefix; the new line is never first). What it found were holes in the tests: each wire of the box was held in one
+direction only, and four of its ten plants passed - a group planned again gaining the box, the same group taking its
+*Check mirrored parts* tick for the box, an unticked group with the Z-fighting tick turned over all the same, and a
+ticked group with that tick losing the box. Seven cases were added for them (41 in the file, 385 in the fuse classes;
+the four plants are caught by name, 36 in all). Two things it names stand: nothing automated holds the window's own
+line that hands the box to the jobs (the window is not compiled into the unit tests), and the report line that says
+the box would act appears on 268 groups of 48 models and so does not single out the visible cases. The unticked claim
+over the 56 models was measured at weld 0 with *Check mirrored parts* on and the Z-fighting box off; the other
+settings are held by the fixtures and the replay above. A comment in `GlbDisconnectedParts.cs` on the report line
+still describes the ticked wording only; it was left so that this follow-up changes no file the parity drills cover.
+Beside the review, the user's own run of that night was read back: the file they fused in Unity with the box ticked
+is the drill's ticked output byte for byte (Unity's Mono against the .NET Framework), the Vehicle Lab output they
+generated from it has all 1,858 sail faces with normals on their own side where the earlier one had 15 against, and
+the editor's log since the change holds no compile error and no exception of ours.
+
+**Seen in the editor.** The user fused the xebec in the Model Fuser with the box ticked (2026-12-26): "the corners look
+good now with the box ticked".
+
+**What this does not show.** The game was not looked at, and the pixel counts above are a software drawing of the
+written file, not the editor's preview. No Vehicle Lab Generate and no bake was run on a fused output of the change; in
+particular a pair doubled on one set of vertices leaves a ticked fuse on two, and whether the Lab's import then keeps
 both faces was not run (the Vehicle Lab guide's table of sail back sides describes the case as it was). Needle faces
 are counted apart because their normal in the written floats is rounding (8,760 corners of needles read as
 beyond 120 degrees after the change). A vertex without an authored normal whose faces cancel gets the placeholder
@@ -7706,5 +7729,6 @@ beyond 120 degrees after the change). A vertex without an authored normal whose 
 weld 0 with *Check mirrored parts* on and the Z-fighting box off; a weld, a mirrored node and the box have fixtures
 only (the review's, of which the Z-fighting box's is kept). The xebec's sails have a third spot each where the two skins pass
 through each other (two faces a side, 0.003 apart): it is in the download, no normal is wrong there, and a renderer
-that draws both sides shows it. The lighter rectangle in the middle of the sail in the user's third picture is not
-explained by any of this: no face, normal or texture of the fused file accounts for it.
+that draws both sides shows it. (The first version of this section listed a lighter rectangle in the middle of the sail
+in the user's third picture as unexplained. There was none: asked, the user said it was the light on the sail's
+bulge. Nothing in the fused file had matched it because nothing was there to match.)
