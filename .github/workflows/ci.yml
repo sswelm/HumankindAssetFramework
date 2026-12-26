@@ -86,6 +86,9 @@ jobs:
         run: python Tests/test_parity_preflight.py
       - name: Recipe migration tests
         run: python Tests/test_recipe_migrate.py
+      # tools/bakes-vs-master.sh (review 9): a bake's revision against master, each verdict on a repository the test builds.
+      - name: Bakes against master tests
+        run: python Tests/test_bakes_vs_master.py
       # Every tools/*drill*.sh is named by a gate step or a CI job (review 8: 21 of 45 were run by nothing).
       - name: Drill wiring (every drill is run by a gate)
         run: python tools/check-drill-wiring.py && python tools/check-drill-wiring.py --self-test

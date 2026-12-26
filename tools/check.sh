@@ -390,6 +390,12 @@ push_step run_lane "parity stamp drill (the guard refuses a changed covered file
 push_step run_lane "vehicle lab math tests (oar calibration guard)" python "$ROOT/Tests/test_vehicle_rig_math.py"
 push_step run_lane "recipe migration tests (a Vehicle Lab recipe across a Model Workshop fuse)" python "$ROOT/Tests/test_recipe_migrate.py"
 push_step run_lane "advisor corpus tests (the Workshop advisor's corpus export and metrics: unique names, sidecar resolution, split children, recipe joins, pair agreement)" python "$ROOT/Tests/test_advisor_corpus.py"
+# WHICH BAKES WERE MADE ON CODE THAT NEVER REACHED MASTER (2026-12-26, review 9: seven models in the live registry were
+# baked while the editor compiled a local merge of an open pull request, and nothing could find them afterwards). The
+# registry keeps `bakedRev` since; tools/bakes-vs-master.sh reads it against this clone's history. The report is run by
+# hand (it is no gate: a model baked on an open branch is the author's to judge); its rules are held here, on a small
+# repository the test builds - one model per verdict.
+push_step run_lane "bakes against master tests (a bake's revision against master: never landed, unknown, landed but baked earlier, no revision, OK - on a repository built for it)" python "$ROOT/Tests/test_bakes_vs_master.py"
 #    5a) The editor compiles. Roslyn against Unity's own reference assemblies — the ONE check that needs a licensed
 #        Unity install (UnityEditor.dll + the MonoBleedingEdge profile), so it stays hook-only and never runs in CI.
 # No guard: the script itself fails LOUD when Unity/dotnet/Newtonsoft are absent. The old guard here was
