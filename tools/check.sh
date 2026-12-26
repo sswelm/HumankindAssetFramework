@@ -147,7 +147,7 @@ verdict() {  # the one summary line, and the status the hook returns
     if can_stamp_parity; then
       local rec="$BG_LOGS/parity-pass" pop_line
       if ! { printf 'pass %s\ngate %s\ngatepid %s\noracle %s\nblender %s\n' "${PARITY_START_DIGEST%% *}" "$GATE" "$$" "$HAF_ORACLE" "$(parity_blender)"
-             while IFS= read -r pop_line; do case "$pop_line" in "POPULATION "*) printf 'population %s\n' "${pop_line#POPULATION }";; esac; done <<< "$PARITY_POPULATION"
+             while IFS= read -r pop_line; do [ -z "$pop_line" ] || printf 'population %s\n' "${pop_line#POPULATION }"; done <<< "$PARITY_POPULATION"
            } > "$rec" ||
          ! HAF_PARITY_PASS="$rec" bash "$ROOT/tools/check-parity-stamp.sh" --write "${PARITY_START_DIGEST:-}"; then
         printf 'CHECK: FAIL — the parity drills passed but the parity stamp could not be written (see above).\n'; note "DONE FAIL (stamp)"; return 1

@@ -450,6 +450,10 @@ verdict; exit $?
                                  ["population vehicle_rig recipes 3/4 capped 1 fixtures 5 cap 40MB", "population rig_anim recipes 2/2"])
                 self.assertTrue(record.startswith("pass abc123\n"), record)   # the record's own lines are as they were
                 self.assertIn("\nblender ", record)
+                # the drill's carriage return (a Windows program's line end) is not carried: read as BYTES - read_text()
+                # would turn it into a newline and hide it. Said: Git for Windows' grep drops the CR by itself, so here
+                # the gate's `tr -d '\r'` can be planted away unseen (tried 2026-12-26); a grep that keeps it needs the tr
+                self.assertNotIn(b"\r", (self.path / "tools/record").read_bytes())
 
     def test_a_parity_pass_without_a_population_line_writes_a_record_without_one(self):
         # the gate adds nothing of its own: a record without the drill's line is what the stamp writer refuses
@@ -464,6 +468,22 @@ verdict; exit $?
 ''')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotIn("population", (self.path / "tools/record").read_text())
+
+    def test_the_population_is_gathered_in_the_parity_modes_only(self):
+        # the push writes no stamp and has some forty step logs: it does not read them for a line nobody will use (one
+        # more process start per push on a machine where those are slow)
+        self.stamp_writer('echo "parity stamp written: stub"; exit 0\n')
+        for mode, gathered in (("push", ""), ("unity", ""), ("parity", "POPULATION vehicle_rig told"), ("all", "POPULATION vehicle_rig told")):
+            with self.subTest(mode=mode):
+                self.env["HAF_GATE"] = mode
+                result = self.run_shell(self.helpers() + '''
+PARITY_START_DIGEST="abc123 150"
+run_bg drill bash -c 'echo "POPULATION vehicle_rig told"'
+run_bg_wait
+printf 'GATHERED[%s]\\n' "${PARITY_POPULATION%$'\\n'}"
+''')
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("GATHERED[" + gathered + "]\n", result.stdout)
 
     def test_the_vehicle_rig_drills_population_line_is_the_one_the_stamp_writer_accepts(self):
         # the drill prints it, the gate carries it, the stamp writer refuses a record without a well-formed one: the line
