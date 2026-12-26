@@ -169,7 +169,7 @@ Measured 2026-12-24 with a one-off harness outside the repository, on the baked 
 | vertices | 7,197,740 | 7,059,215 | 1.92 % fewer |
 | per model, quads | | | 0.9 % (UnmannedAerialVehicle) to 6.5 % (HandCrankedSubmarines); 2 to 4 % for 26 of the 54 |
 | per model, vertices | | | none to 27 % (HandCrankedSubmarines), 21 % (MotorTorpedoBoats) |
-| time | | | 3.9 s for the 259 pieces on .NET 8, 82 ms for the slowest; not timed on Unity's Mono |
+| time | | | 3.9 s for the 259 pieces on .NET 8, 82 ms for the slowest; on Unity's Mono 0.5 to 1.0 s over MotorTorpedoBoats' eight bakes of 2026-12-26 (80,220 to 123,602 quads; the editor's log) |
 
 257 of the 259 pieces changed and none refused its merge. Where merging two copies would make the SDK draw a triangle
 wrongly - a sliver whose corners are copies, two triangles that would come to run one edge in the same direction -
@@ -186,16 +186,21 @@ Console warns that the box did nothing). A piece that would still be over the 16
 is: the game clips the tail of the stored order, and a new order would clip scattered unpaired triangles instead of
 the parts baked last.
 
-Seven Bake Tests rows run the Unity half: four
-on three meshes built by hand whose gain is certain (copies merged through the rebuild, a welded mesh re-ordered in
-place, nothing merged beside vertex colours, a prediction for every piece), and three on a bake of a faceted grid.
+Eight Bake Tests rows run the Unity half: five
+on four meshes built by hand whose gain is certain (copies merged through the rebuild with every attribute compared
+by value, two vertices in one place kept apart when only their V differs, a welded mesh re-ordered in place, nothing
+merged beside vertex colours, a prediction for every piece), and three on a bake of a faceted grid. The rule of which
+vertices are copies and the rebuild itself are `editor/PackMeshRules.cs`, held by the unit suite (2026-12-26). Seven
+of the eight rows ran on 2026-12-26 in their earlier form; the eighth and the comparison by value are compiled, not
+run yet.
 The grid checks include rejecting a quad stream with the right count and different indices.
 
 **Or take a model out of the game.** The Factory's **Disable in game** (Runtime section; the Animation Lab's
 *Disable override*) makes the plugin skip a model before it loads anything of it: the original unit shows (or the
 model of another pack that owns the pawn) and the model's meshes are not registered in this buffer. No re-bake -
 Save settings and restart the game. That it frees the room is read from the plugin's code (the skeleton is loaded
-for the merged list only); the F8 fill before and after disabling a model is the measurement, and was not taken yet.
+for the merged list only); the F8 fill before and after disabling a model is the measurement, and was not taken yet (the game's load report of
+2026-12-25 does list `DISABLED in the registry, not loaded (1): Hulk`).
 A prop collection named in the plugin's `PropCollectionGuids` loads whatever the registry says. The game's log
 (`[Uni] DISABLED in the registry, not loaded`) and `haf_load_report.txt` list the models that are off.
 

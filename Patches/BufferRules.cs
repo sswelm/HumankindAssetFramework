@@ -88,6 +88,38 @@ namespace HumankindAssetFramework
             return IndexCeiling;
         }
 
+        // WHAT TO ADVISE WHEN A LAYER FILLS (2026-12-26). Both warnings used to say "raise BufferOverrides ... idx=+N"
+        // whatever the layer's sizes were — also with the index buffer already AT the ceiling above, where no override
+        // can add an index (ClampedIndexSize holds it there). The user's roster stood at 96% of the ceiling with the
+        // config at its maximum on 2026-12-24, and the advice named the one dial that was spent. At the ceiling the
+        // way down is the roster's own cost: the Model Factory's two boxes.
+        public const string AtCeilingAdvice =
+            "Model Factory: tick \"Pack mesh for the game\" on the heaviest models and bake them again (fewer indices for the same model), or \"Disable in game\" on models the game does not need";
+        public static bool IndexAtCeiling(int idxMax) => idxMax >= IndexCeiling;
+        static readonly string CeilingText = IndexCeiling.ToString("n0", CultureInfo.InvariantCulture);   // "16,777,216" on every machine: a log line a test can hold
+
+        /// <summary>The pawn layer's fill warning: the sentence after the state.</summary>
+        /// <param name="idxFilling">the INDEX buffer is one of the sizes that raised the warning</param>
+        /// <param name="othersFilling">vertices or the mesh table are</param>
+        public static string FillRemedy(string layer, int idxMax, bool idxFilling, bool othersFilling)
+        {
+            if (!IndexAtCeiling(idxMax))
+                return $" Raise Buffers.BufferOverrides (e.g. \"{layer}:verts=+500000,idx=+1000000,meshes=+500\").";
+            string ceiling = $" The index buffer is at its ceiling ({CeilingText}) and BufferOverrides cannot raise it: {AtCeilingAdvice}.";
+            string others = $" Raise Buffers.BufferOverrides for the other sizes (e.g. \"{layer}:verts=+500000,meshes=+500\").";
+            // neither named (a refused mesh with the cursors still low): say both, the reader has the numbers
+            return idxFilling && !othersFilling ? ceiling
+                 : othersFilling && !idxFilling ? others + $" (The index buffer is already at its ceiling of {CeilingText}.)"
+                 : others + ceiling;
+        }
+
+        /// <summary>A mesh the layer refused for lack of room: what to do about it.</summary>
+        /// <param name="indexShort">it was the index buffer that could not hold the mesh</param>
+        public static string DropRemedy(string layer, bool indexShort, int idxMax)
+            => indexShort && IndexAtCeiling(idxMax)
+                ? $"The index buffer of '{layer}' is at its ceiling ({CeilingText}) and BufferOverrides cannot raise it: {AtCeilingAdvice}."
+                : $"Raise [Buffers] BufferOverrides for '{layer}' or reduce the roster.";
+
         public static int AddedSize(int current, int extra, out string note)
         {
             long want = (long)current + extra;

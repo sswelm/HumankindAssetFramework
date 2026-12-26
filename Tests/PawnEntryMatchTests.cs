@@ -83,6 +83,68 @@ namespace HumankindAssetFramework.Tests
             Assert.Null(UniversalInject.EntryForDescriptor(new List<ModelEntry>(), 25));
         }
 
+        // ---- the question as the HOOK asks it (2026-12-26): one call per pawn, and the hook only reads the answer ----
+        // "That the hook ASKS it is verified by reading" was the gap: `EasesAsVanilla(hooked, byDesc)` written as
+        // `(hooked, null)` at the hook passed this whole class. WhoseIs is what the hook calls now.
+        [Fact]
+        public void The_hooks_answer_for_a_pawn_of_ours_on_the_donors_skeleton()
+        {
+            var halfTrack = Entry("AntiTankHalftrack", skeletonId: 145, descId: 25);
+            var list = new List<ModelEntry> { Entry("InfantryTanks", 170, 79), halfTrack, Entry("TOW-Infantry", 208, 68) };
+
+            var who = UniversalInject.WhoseIs(list, skelId: 36, descId: 25);   // the logged pawn: skel 36 is the donor's
+
+            Assert.Same(halfTrack, who.Entry);
+            Assert.Null(who.BySkeleton);
+            Assert.Same(halfTrack, who.ByDescriptor);
+            Assert.True(who.DonorMade);
+            Assert.False(who.Vanilla);          // never eased as a vanilla unit: its entry eases it (the double ease, "stuck for 1 second")
+        }
+
+        [Fact]
+        public void The_hooks_answer_for_a_pawn_on_our_own_skeleton()
+        {
+            var halfTrack = Entry("AntiTankHalftrack", 145, 25);
+            var tank = Entry("InfantryTanks", 170, 79);
+            var list = new List<ModelEntry> { tank, halfTrack };
+
+            var who = UniversalInject.WhoseIs(list, skelId: 145, descId: 25);
+            Assert.Same(halfTrack, who.Entry);
+            Assert.Same(halfTrack, who.BySkeleton);
+            Assert.False(who.DonorMade);
+            Assert.False(who.Vanilla);
+
+            // The skeleton decides alone: the descriptor is not asked once the skeleton has answered.
+            var mixed = UniversalInject.WhoseIs(list, skelId: 145, descId: 79);
+            Assert.Same(halfTrack, mixed.Entry);
+            Assert.Null(mixed.ByDescriptor);
+            Assert.False(mixed.DonorMade);
+        }
+
+        [Fact]
+        public void The_hooks_answer_for_a_vanilla_pawn()
+        {
+            var list = new List<ModelEntry> { Entry("InfantryTanks", 170, 79), Entry("AntiTankHalftrack", 145, 25) };
+
+            var who = UniversalInject.WhoseIs(list, skelId: 36, descId: 44);
+            Assert.Null(who.Entry);
+            Assert.True(who.Vanilla);
+            Assert.False(who.DonorMade);
+
+            var none = UniversalInject.WhoseIs(null, 36, 44);                  // no registry yet
+            Assert.Null(none.Entry);
+            Assert.True(none.Vanilla);
+        }
+
+        [Fact]
+        public void A_skeleton_match_needs_a_repointed_entry_as_the_descriptor_match_does()
+        {
+            var list = new List<ModelEntry> { Entry("NotRepointed", 145, 25, repointed: false) };
+            Assert.Null(UniversalInject.EntryForSkeleton(list, 145));
+            Assert.Null(UniversalInject.EntryForSkeleton(list, -1));
+            Assert.True(UniversalInject.WhoseIs(list, 145, 25).Vanilla);
+        }
+
         [Fact]
         public void The_first_entry_with_the_descriptor_wins_as_it_did()
         {

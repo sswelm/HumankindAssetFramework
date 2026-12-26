@@ -2443,6 +2443,14 @@ public static class TechRequireAllWindowDrill
 
                     Check("the effect key distinguishes one reference containing delimiters from two references",
                           TechTreeUnlocks.EffectKey(Unl(false, "A,@B")) != TechTreeUnlocks.EffectKey(Unl(false, "A", "B")));
+                    // The rule itself, called (the critical review of 2026-12-26 took "the other one is shown" out of it
+                    // and every check passed): the window only ever asks it about a SHOWN effect - a hidden one makes no
+                    // icon and no row to drag (TechTreeUnlocks.Read) - so no drag can show what it answers for two hidden
+                    // copies, and the drags above hold only its first half.
+                    Check("the hidden-twin rule: a hidden copy is the twin of the shown effect it copies; two hidden copies are not twins of each other, nor two shown ones",
+                          TechTreeUnlocks.IsHiddenTwin(Unl(true, "Bank"), Unl(false, "Bank")) && !TechTreeUnlocks.IsHiddenTwin(Unl(true, "Bank"), Unl(true, "Bank"))
+                          && !TechTreeUnlocks.IsHiddenTwin(Unl(false, "Bank"), Unl(false, "Bank")) && !TechTreeUnlocks.IsHiddenTwin(Unl(true, "Bank"), Unl(false, "Walls")),
+                          "hidden/shown " + TechTreeUnlocks.IsHiddenTwin(Unl(true, "Bank"), Unl(false, "Bank")) + " hidden/hidden " + TechTreeUnlocks.IsHiddenTwin(Unl(true, "Bank"), Unl(true, "Bank")));
                     var u2Now = Asset<TechTreeDrillDefinition>(DbDefs + "/" + U2 + ".asset");
                     var saved2 = u2Now.SimulationEventEffects;
                     u2Now.SimulationEventEffects = saved2.Concat(new[] { Unl(true, "Bank", "Walls") }).ToArray();
