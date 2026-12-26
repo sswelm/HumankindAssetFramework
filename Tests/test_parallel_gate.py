@@ -149,10 +149,19 @@ printf 'refs/heads/test abc refs/heads/test def\\n' | bash "''' + hook + '''"
     def test_real_step_declarations_are_routed_to_their_gate(self):
         source = (ROOT / "tools/check.sh").read_text(encoding="utf-8")
         steps = source[source.index("# ==== the gate itself"):]
+        tools = self.path / "tools"
+        tools.mkdir()
+        blender = self.path / "stand-in-blender"
+        write(blender, "#!/usr/bin/env bash\nexit 97\n")
+        blender.chmod(0o755)
+        write(tools / "blender_oracle.sh", 'oracle_find_blender() { BLENDER="$ROOT/stand-in-blender"; }\n')
+        write(tools / "check-parity-stamp.sh", 'printf "abc123 150\\n"\n')
+        write(tools / "temp_sweep.sh", "")
         # Run every actual registration with inert commands, including the synchronous build/test registrations.
         stubs = '''
 gate_lock() { :; }; gate_cancel_watch() { :; }; gate_unlock() { :; }
-note() { :; }; run_lane_go() { :; }; run_bg_wait() { :; }; verdict() { :; }
+note() { :; }; run_lane_go() { :; }; run_bg_wait() { :; }
+verdict() { printf "BLENDER_MARK=[%s]\\n" "${PARITY_BLENDER_MARK:-}"; }
 run() { echo "STEP $*"; case "$1" in "plugin unit tests"*) echo "CULTURE_VARS=[$(compgen -e | grep -ix HAF_TEST_CULTURE | tr '\\n' ' ')]";; esac; }
 run_bg() { run "$@"; }; run_lane() { echo "LANE $1"; run "$@"; }
 '''
@@ -167,6 +176,8 @@ run_bg() { run "$@"; }; run_lane() { echo "LANE $1"; run "$@"; }
             self.env["haf_test_culture" if mode == "push" else "HAF_TEST_CULTURE"] = "en-US"
             result = self.run_shell(self.helpers() + stubs + steps)
             self.assertEqual(result.returncode, 0, result.stderr)
+            mark = f"{blender.stat().st_size} {int(blender.stat().st_mtime)}" if mode in ("parity", "all") else ""
+            self.assertIn(f"BLENDER_MARK=[{mark}]", result.stdout)
             for label in ("plugin build", "plugin unit tests", "native kernels drill", "TechRequireAll game drill", "yield cluster game drill", "tech link game drill", "exit status"):
                 self.assertEqual("STEP " + label in result.stdout, mode in ("push", "all"), result.stdout)
             # the Unity mode (review 8): its own steps only, every one on the lane (one Unity editor at a time), and in no

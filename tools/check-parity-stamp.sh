@@ -393,20 +393,11 @@ case "$MODE" in
     live_record "$TMPD/no-version" "$POPULATION"
     HAF_PARITY_PASS="$TMPD/record" guard --write "$now" > "$TMPD/out" 2>&1; rc=$?
     expect "a record whose Blender gives no version is refused" 1 "$rc" "gave no version"
-    live_record "$TMPD/blender" "$POPULATION"
-    fake_blender 9.9.0 fff000fff000 "a replacement after the initial mark"
-    n0="$(starts)"
-    HAF_PARITY_PASS="$TMPD/record" guard --write "$now" > "$TMPD/out" 2>&1; rc=$?
-    expect "a changed Blender executable cannot be stamped" 1 "$rc" "Blender executable changed DURING the parity run"
-    [ "$(starts)" = "$n0" ] || { echo "FAIL — self-test: a refused write started the replacement"; exit 1; }
     cmp -s tools/parity-stamp.txt "$TMPD/stale-stamp" || { echo "FAIL — self-test: a refused write changed the stamp"; exit 1; }
     printf 'PASS self-test the refused writes left the stamp as it was\n'
     # THE PUSH'S NOTES (review 9), on the stamp as it is (--notes: the lines the check prints under its PASS). The stamp
     # was held to Blender 9.8.8 0123456789ab, at $TMPD/blender, every recipe.
     n0="$(starts)"
-    # Restore the stub recorded in the stamp for the unchanged-file checks.
-    fake_blender 9.8.8 0123456789ab
-    touch -m -d "@$(stamp_line blender_exe | cut -d ' ' -f2)" "$TMPD/blender"
     expect "the notes of a stamp held to the Blender found here" 0 "$(notes_rc)"; quiet "the same Blender file, every recipe"
     [ "$(starts)" = "$n0" ] || { echo "FAIL — self-test: the notes started Blender though the file the stamp names is unchanged"; exit 1; }
     # ... and the same FILE under another spelling of its path (the Bake Tests row records C:/..., a push finds /c/...:
@@ -420,11 +411,15 @@ case "$MODE" in
       [ "$(starts)" = "$n0" ] || { echo "FAIL — self-test: the notes started Blender for the same file under another spelling of its path ($other)"; exit 1; }
       cp "$TMPD/stale-stamp" tools/parity-stamp.txt
     fi
-    fake_blender 9.9.0 fff000fff000 "an upgrade in the same folder"
+    live_record "$TMPD/blender" "$POPULATION"
+    fake_blender 9.9.0 fff000fff000 "a replacement after the initial mark"
     n0="$(starts)"
+    HAF_PARITY_PASS="$TMPD/record" guard --write "$now" > "$TMPD/out" 2>&1; rc=$?
+    expect "a changed Blender executable cannot be stamped" 1 "$rc" "Blender executable changed DURING the parity run"
+    cmp -s tools/parity-stamp.txt "$TMPD/stale-stamp" || { echo "FAIL — self-test: a refused write changed the stamp"; exit 1; }
     expect "the full push check notes a changed executable" 0 "$(rc_of)" "the executable found here differs from the recorded file"
     expect "the notes name the stamped build and changed executable" 0 "$(notes_rc)" "Blender 9.8.8 0123456789ab ($TMPD/blender); the executable found here differs from the recorded file ($TMPD/blender)"
-    [ "$(starts)" = "$n0" ] || { echo "FAIL — self-test: the push started a changed Blender executable"; exit 1; }
+    [ "$(starts)" = "$n0" ] || { echo "FAIL — self-test: a refused write or the push started the replacement"; exit 1; }
     BLENDER="$TMPD/no-blender" guard --notes > "$TMPD/out" 2>&1; rc=$?
     expect "no Blender on the machine is said, with the stamp's build" 0 "$rc" "NOTE — no Blender found on this machine (BLENDER=<exe>), so the stamp's Blender 9.8.8 0123456789ab was not compared"
     sed 's/ capped 0 fixtures 5 cap all$/ capped 1 fixtures 5 cap 40MB/' "$TMPD/stale-stamp" > tools/parity-stamp.txt
