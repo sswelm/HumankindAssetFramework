@@ -67,6 +67,134 @@ public class VehicleRigTreadTests
         Assert.Contains("Mark the tread's wheels as Wheel or enable Static tracks.", s.Logs3.Last());
     }
 
+    /// <summary>Tracked() with its hull along Blender's Y: every box turned a quarter turn about the vertical (glTF (x, y, z) ->
+    /// (z, y, -x), the sizes with it). The belt is then 0.2 along X and 4 along Y.</summary>
+    static HafModel TrackedAlongY()
+    {
+        var m = Model();
+        void Turned(string name, float x, float y, float z, float sx, float sy, float sz) => Box(m, name, z, y, -x, sz, sy, sx);
+        Turned("Hull", 0, 0, 0, 3, 2, 2);
+        Turned("W0", 1.6f, 0, 1.2f, .8f, .8f, .25f); Turned("W1", -1.6f, 0, 1.2f, .8f, .8f, .25f);
+        Turned("W2", 1.6f, 0, -1.2f, .6f, .6f, .25f); Turned("W3", -1.6f, 0, -1.2f, .6f, .6f, .25f);
+        Turned("Belt", 0, -.3f, 1.25f, 4, .1f, .2f);
+        return m;
+    }
+
+    // 2026-12-26, the Sd.Kfz. 251/22 (a half-track whose hull imports along Y): the tread rig reads x as the band's travel, so it
+    // laid the path round the band's cross-section and wrote that rig. A moving tread along Y is refused by name, with the cure.
+    [Fact]
+    public void A_moving_tread_along_Y_is_refused_by_name_with_the_cure()
+    {
+        var a = TrackedArgs();
+        var s = Stages(TrackedAlongY(), a, 2);
+        BlenderVehicleRig.RunStage3(s, a);
+        Assert.Null(s.Fallback);
+        Assert.Equal("RuntimeError: Track 'Belt' runs along Y. Moving treads need the hull along X: turn the model a quarter turn (Orientation, Yaw Z 90) or enable Static tracks.", s.Dies);
+        Assert.Equal("VEHICLE ERROR: " + s.Dies.Substring("RuntimeError: ".Length), s.Logs3.Last());
+        Assert.Contains("a moving tread along Y: the script's own refusal", s.Notes);
+    }
+
+    [Fact]
+    public void The_cures_the_refusal_names_both_rig_the_model_along_Y()
+    {
+        // Static tracks: no tread is moved, so no axis is read
+        var still = Args(null, tracksStatic: true, wheelNames: "W0;W1;W2;W3"); Mark(still, "tracks", "Belt");
+        Assert.Null(Stages(TrackedAlongY(), still, 3).Fallback);
+        // the Orientation dial, a quarter turn either way: the rig of the model along X - the nine carriers, the tread skinned
+        foreach (double yaw in new[] { 90.0, -90.0 })
+        {
+            var a = TrackedArgs(); a.ModelRot = new[] { 0.0, 0.0, yaw };
+            var s = Stages(TrackedAlongY(), a, 3);
+            Assert.Null(s.Fallback);
+            Assert.Equal(9, s.Armature.BoneNodes.Select(b => s.Names.BoneOfJoint[b]).Count(n => n.StartsWith("Track_00_", StringComparison.Ordinal)));
+            Assert.Contains(s.Logs3, l => l.StartsWith("VEHICLE tread 'Belt' skinned (carrier blend fallback): ", StringComparison.Ordinal));
+            Assert.DoesNotContain("a moving tread along Y: the script's own refusal", s.Notes);
+        }
+        // and the model along X is not refused when it is turned ONTO Y by the dial: the rule reads the turned model
+        var wrong = TrackedArgs(); wrong.ModelRot = new[] { 0.0, 0.0, 90.0 };
+        var t = BlenderVehicleRig.RunStage1(Tracked(), wrong); BlenderVehicleRig.RunStage2(t, wrong); BlenderVehicleRig.RunStage3(t, wrong);
+        Assert.StartsWith("RuntimeError: Track 'Belt' runs along Y.", t.Dies);
+    }
+
+    [Fact]
+    public void A_tread_part_wider_than_long_whose_wheels_are_spread_along_X_is_not_refused()
+    {
+        // both tracks of a short, wide hull in ONE part: 4 long, 5 across - the wheels stand 3.2 apart along X and 2.4 across
+        var m = Model(); Box(m, "Hull", 0, 0, 0, 3, 2, 2);
+        Box(m, "W0", 1.6f, 0, 1.2f, .8f, .8f, .25f); Box(m, "W1", -1.6f, 0, 1.2f, .8f, .8f, .25f);
+        Box(m, "W2", 1.6f, 0, -1.2f, .6f, .6f, .25f); Box(m, "W3", -1.6f, 0, -1.2f, .6f, .6f, .25f);
+        Box(m, "Belt", 0, -.3f, 0, 4, .1f, 5);
+        var s = Stages(m, TrackedArgs(), 3);
+        Assert.Null(s.Fallback);
+        Assert.Contains("a tread part wider than long whose wheels are spread along X (not refused)", s.Notes);
+        Assert.Contains(s.Logs3, l => l.StartsWith("VEHICLE tread 'Belt' skinned (carrier blend fallback): ", StringComparison.Ordinal));
+        // the wheels asked are the TREAD's: a Secondary wheel far out to the side (6 across with it) spins and says nothing here
+        Box(m, "Far", 0, 0, 4.8f, .8f, .8f, .25f);
+        var withFar = Stages(m, TrackedArgs("secwheels=Far"), 3);
+        Assert.Null(withFar.Fallback);
+        Assert.Contains("a tread part wider than long whose wheels are spread along X (not refused)", withFar.Notes);
+        // the ordinary belt takes neither note
+        var plain = Stages(Tracked(), TrackedArgs(), 3);
+        Assert.DoesNotContain(plain.Notes, n => n.Contains("along Y") || n.Contains("wider than long"));
+    }
+
+    // THE RULE (vehicle_rig.py's _tread_runs_along_y; the same table is in Tests/test_vehicle_rig_math.py): the size of the part's
+    // world box, then the wheels' centres as x0,y0;x1,y1;...
+    [Theory]
+    [InlineData(3.65f, 0.28f, 0.89f, "", false)]                          // along X: every tracked vehicle so far
+    [InlineData(0.28f, 3.65f, 0.89f, "", true)]                           // the half-track's band, no wheel marked
+    [InlineData(0.28f, 3.65f, 0.89f, "0.8,1.6", true)]                    // one wheel says nothing
+    [InlineData(0.28f, 3.65f, 0.89f, "0.8,-1.25;0.8,1.61;-0.8,-1.25;-0.8,1.61", true)]   // its wheels: 1.6 across, 2.86 along Y
+    [InlineData(4f, 5f, 0.1f, "1.6,1.2;-1.6,1.2;1.6,-1.2;-1.6,-1.2", false)]            // wider than long, the wheels along X
+    [InlineData(4f, 5f, 0.1f, "1.2,1.2;-1.2,1.2;1.2,-1.2;-1.2,-1.2", true)]             // the wheels say neither: the part decides
+    [InlineData(4f, 5f, 0.1f, "1.6,0;-1.6,0", false)]                     // two wheels in line along X
+    [InlineData(0.28f, 3.65f, 0.89f, "0.8,-1.25;-0.8,-1.25", true)]       // only the two sprockets marked: one axle is spread ACROSS the hull, and a band 0.28 wide does not span 1.6
+    [InlineData(2f, 5f, 0.1f, "1.6,1.2;-1.6,1.2;1.6,-1.2;-1.6,-1.2", true)]             // wheels along X, but the part does not reach them: 2 long under a spread of 3.2
+    [InlineData(3.2f, 5f, 0.1f, "1.6,1.2;-1.6,1.2;1.6,-1.2;-1.6,-1.2", false)]          // a part exactly as long as its wheels are spread reaches them
+    [InlineData(4f, 5f, 0.1f, "1,1;0,1E-08", false)]                      // the spreads are doubles: 1 against 1 - 1e-8 (in float32 a tie, which would refuse)
+    [InlineData(2f, 2f, 0.5f, "", false)]                                 // a tie is X, as the hull's length axis is
+    [InlineData(0.28f, 0.89f, 3.65f, "", false)]                          // a band on end: another fault, not this one
+    [InlineData(0.28f, 3.65f, 3.65f, "", true)]                           // as high as long still runs along Y
+    public void A_tread_runs_along_Y_when_its_box_does_and_its_wheels_do_not_say_X(float sx, float sy, float sz, string wheels, bool alongY)
+    {
+        var centres = wheels.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries)
+            .Select(w => w.Split(',').Select(v => float.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).Concat(new[] { 0.4f }).ToArray()).ToList();
+        Assert.Equal(alongY, BlenderVehicleRig.TreadRunsAlongY(sx, sy, sz, centres));
+    }
+
+    [Fact]
+    public void The_Lab_names_the_track_along_Y_before_a_Generate_and_a_quarter_turn_of_the_dial_clears_it()
+    {
+        // the Sd.Kfz. 251/22's part list: two bands 0.28 x 3.65 x 0.89, the wheels 1.6 apart across and 2.9 apart along the hull
+        var tracks = new List<(string name, float[] size)> { ("Object_3", new[] { 0.28f, 3.6536f, 0.8934f }), ("Object_7", new[] { 0.28f, 3.6536f, 0.8934f }) };
+        var wheels = new List<float[]> { new[] { -0.8f, -1.25f, 0.48f }, new[] { -0.81f, 1.61f, 0.43f }, new[] { 0.8f, -1.25f, 0.48f }, new[] { 0.73f, 1.61f, 0.43f } };
+        Assert.Equal("Object_3", BlenderVehicleRig.TrackAlongYInLab(tracks, wheels, 0, 0, 0));
+        Assert.Null(BlenderVehicleRig.TrackAlongYInLab(tracks, wheels, 0, 0, 90));
+        Assert.Null(BlenderVehicleRig.TrackAlongYInLab(tracks, wheels, 0, 0, -90));
+        Assert.Equal("Object_3", BlenderVehicleRig.TrackAlongYInLab(tracks, wheels, 0, 0, 180));   // half a turn is the same axis
+        Assert.Null(BlenderVehicleRig.TrackAlongYInLab(tracks, wheels, 90, 0, 0));                 // rolled onto its side: on end, not along Y
+        // the second track is named when the first is fine, and no track is no finding
+        var mixed = new List<(string name, float[] size)> { ("Ahead", new[] { 3.65f, 0.28f, 0.89f }), ("Across", new[] { 0.28f, 3.65f, 0.89f }) };
+        Assert.Equal("Across", BlenderVehicleRig.TrackAlongYInLab(mixed, new List<float[]>(), 0, 0, 0));
+        Assert.Equal("Ahead", BlenderVehicleRig.TrackAlongYInLab(mixed, new List<float[]>(), 0, 0, 90));
+        Assert.Null(BlenderVehicleRig.TrackAlongYInLab(new List<(string name, float[] size)>(), wheels, 0, 0, 0));
+        // the dial's order is the script's, the yaw first: a band along X is yawed onto Y and then rolled on end - not along Y
+        // (the roll first would leave it along X, and the yaw would then lay it along Y)
+        Assert.Null(BlenderVehicleRig.TrackAlongYInLab(mixed.Take(1).ToList(), new List<float[]>(), 90, 0, 90));
+        // the wheels turn with the model: along X as imported, a part wider than long is cleared by them - and named once turned
+        var wide = new List<(string name, float[] size)> { ("Both", new[] { 4f, 5f, 0.1f }) };
+        var four = new List<float[]> { new[] { 1.6f, 1.2f, 0f }, new[] { -1.6f, 1.2f, 0f }, new[] { 1.6f, -1.2f, 0f }, new[] { -1.6f, -1.2f, 0f } };
+        Assert.Null(BlenderVehicleRig.TrackAlongYInLab(wide, four, 0, 0, 0));
+        Assert.Null(BlenderVehicleRig.TrackAlongYInLab(wide, four, 0, 0, 90));     // turned: 5 long, 4 across - along X by its box
+        var long4 = new List<(string name, float[] size)> { ("Both", new[] { 5f, 4f, 0.1f }) };
+        Assert.Equal("Both", BlenderVehicleRig.TrackAlongYInLab(long4, four, 0, 0, 90));   // turned onto Y, its wheels with it
+        // all three angles at once (computed apart from the code under test, Rx @ Ry @ Rz): at (20, 30, 10) the box is 4.21 x 5.84 and
+        // two wheels on a diagonal come out 2.37 apart along X and 3.21 along Y - named; at (25, 35, -15) the box is 4.28 x 4.73 and
+        // two wheels come out 2.16 along X and 0.94 along Y - cleared. A wrong sign in one of the matrix's mixed terms swaps both.
+        Assert.Equal("Both", BlenderVehicleRig.TrackAlongYInLab(wide, new List<float[]> { new[] { 1.6f, 1.2f, 0f }, new[] { -1.6f, -1.2f, 0f } }, 20, 30, 10));
+        Assert.Null(BlenderVehicleRig.TrackAlongYInLab(wide, new List<float[]> { new[] { 1.5f, -0.5f, 0f }, new[] { -1.5f, 0.5f, 0f } }, 25, 35, -15));
+    }
+
     [Fact]
     public void Live_tracks_get_nine_bones_after_the_wheels_and_a_subdivided_mesh_of_polygons()
     {

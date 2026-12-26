@@ -5,6 +5,19 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Vehicle Lab: tracks that run along Y are named, and one button turns the model** (2026-12-26, a half-track whose
+  tracks "are moving around along the wrong axis"). Moving tracks need the vehicle's length along X. A model that
+  imports with its length along Y used to get a rig all the same, with the track links fanned out under the hull.
+  Now the Spin section says so in its header and shows a warning under **Static tracks** that names the track, with the button
+  **Turn the model 90° (Yaw Z)**: it adds a quarter turn to **Orientation ▸ Yaw Z**, and Generate then rigs the
+  tracks as on any other vehicle. Without the turn, Generate stops and the status box says which track runs along Y
+  and what to do. The turn is part of the generated model, so set the facing in game with the Factory's Rotation as
+  usual, and negate **Spin degrees** if the wheels and tracks roll backward. Static tracks need no turn. Models
+  whose tracks already run along X are generated exactly as before. If the two tracks come out unequal after the
+  turn, try the opposite quarter turn (one half-track measured one track 8% longer at -90 than at 90). On a fused
+  model whose fuse left out unseen faces, Generate asks about any turn of the model, as before. On the Blender
+  backend, a project copy of `vehicle_rig.py` from before this check is refused by name when the Lab finds such a
+  track: copy the package's `Tools~/vehicle_rig.py` over it, or use the C# backend.
 - **Baked unit previews show alpha cutouts** (2026-12-26). Re-bake to see them in the Model Factory and Animation Lab.
   The previews discard pixels below 50% alpha and draw the rest solid. The game uses that cutoff and can reduce
   coverage above it with MSAA. Use **Solid atlas (ignore texture alpha)** to fill cutouts across the whole unit,

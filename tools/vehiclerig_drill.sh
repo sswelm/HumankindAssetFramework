@@ -254,6 +254,16 @@ for key in fx_r_tracks_fallback fx_r_tracks_recoil fx_r_tracks_roads fx_r_tracks
 done
 grep -qE "^STAGE3 DIES:3:fx_links_full: equal - dies: RuntimeError: rigid links need at least 4 bones per track" "$TMPD/s1.txt" || { echo "FAIL — vehicle_rig drill: the rigid-links budget error (fx_links_full) is not held as the script's death in stage 3"; exit 1; }
 grep -qE "^STAGE5 DIES:5:fx_links_fallback: equal - dies: RuntimeError: rigid links exceed the 126-bone budget" "$TMPD/s1.txt" || { echo "FAIL — vehicle_rig drill: the rigid-links bone-wall error (fx_links_fallback) is not held as the script's death in stage 5"; exit 1; }
+# A MOVING TREAD RUNS ALONG X (2026-12-26, the Sd.Kfz. 251/22: a half-track whose hull imports along Y, its path laid round the
+# band's cross-section and the rig written). The script refuses such a track by name and the C# dies on the same line
+# (fx_d_tracks_along_y: fx_r_tracks_fallback turned onto Y by the Orientation dial); both sides must have taken the branch (the
+# C#'s MODEL note, Blender's COVER row). A part wider than long whose wheels are spread along X is NOT refused and comes out equal
+# through the export (fx_r_tracks_wide), on the C#'s own note that it met that shape.
+grep -qE "^STAGE3 DIES:3:fx_d_tracks_along_y: equal - dies: RuntimeError: Track 'Belt' runs along Y\. Moving treads need the hull along X" "$TMPD/s1.txt" || { grep -E "fx_d_tracks_along_y" "$TMPD/s1.txt" | head -3 | cut -c1-300; echo "FAIL — vehicle_rig drill: the tread along Y (fx_d_tracks_along_y) is not held as the script's death in stage 3"; exit 1; }
+grep -qE "^MODEL [0-9]+ a moving tread along Y: the script's own refusal$" "$TMPD/s1.txt" || { echo "FAIL — vehicle_rig drill: the C# never refused a tread along Y in this run"; exit 1; }
+grep -F "a moving tread along Y refused by name" "$TMPD/cs.txt" | grep -qE "^COVER[[:space:]]+[1-9]" || { echo "FAIL — vehicle_rig drill: no fixture's Blender run shows the refusal of a tread along Y"; exit 1; }
+grep -qE "^EXPORT fx_r_tracks_wide: equal - .* byte-identical GLB" "$TMPD/s1.txt" || { grep -E "^(FAIL|STAGE[0-9]) fx_r_tracks_wide" "$TMPD/s1.txt" | head -3 | cut -c1-300; echo "FAIL — vehicle_rig drill: the tread wider than long (fx_r_tracks_wide) is not equal to Blender through the export"; exit 1; }
+grep -qE "^MODEL [0-9]+ a tread part wider than long whose wheels are spread along X \(not refused\)$" "$TMPD/s1.txt" || { echo "FAIL — vehicle_rig drill: the C# never met a tread part wider than long that its wheels clear (fx_r_tracks_wide)"; exit 1; }
 # THE WHEEL CENTRE FIXTURES ARE COMPARED, NOT LEFT (2026-11-23, wheelcentre=area): the screw, its forced axles (X and Z), the zero-area
 # wheel and the three treads whose wheel bones leave their anchors' box centres must each come out equal through the export, and the
 # C# must have taken the branch itself (its MODEL note) - a leave by name here would be the new rule unheld.

@@ -163,6 +163,11 @@ Stage 3 (step (d), part d3: the turret, the gun assembly, the trails):
   fx_r_tracks_fallback  LIVE tracks (no tracksStatic) on the wheeled rig: an 8-vertex belt has no link pitch, so the tread takes the
                      carrier-blend fallback - its vertex groups were created from a SET (random order per run until 2026-11-06); the
                      drill dumps it twice and holds the runs equal; the C# models it (BlenderVehicleRig.Tread.cs, 2026-11-16)
+  fx_d_tracks_along_y  fx_r_tracks_fallback turned a quarter turn by the Orientation dial (2026-12-26, the Sd.Kfz. 251/22: a
+                     half-track whose hull imports along Y): the belt is then 0.2 along X and 4 along Y, the tread rig reads x as
+                     the band's travel, and the script refuses the track by name - its death in stage 3, the C#'s the same line
+  fx_r_tracks_wide   the same rig with the belt 5 across and 4 long (both tracks of a short, wide hull in one part): wider than
+                     long, and NOT refused, because its wheels stand 3.2 apart along X and 2.4 across
   fx_r_tracks_roads  LIVE tracks on a running gear the 8-vertex belt never meets: a ribbon belt wrapped round a sprocket and an idler
                      (dense arcs: the wrap bands MEASURED on eight or more vertices), under two road wheels below the belt's centre
                      (their under-bands measured, the WrapGF / WrapGR weights), past a return roller above it (the upper-rear
@@ -1729,7 +1734,7 @@ def main(out):
     # groups came from a set in hash order; the recoil variant hangs a 1.4-unit tube (brake included) 8 units below the tracks: the
     # arc's pivot is R = 0.28 / tan(3 deg) = 5.3 above the bore, the tracks' centre 7.7 above it, so a sign test reading the track
     # centre (the old script's rebound _tc) swings the muzzle the other way. A brake pins the muzzle.
-    def tracked(key, gun=False, sheet=False, inverted=False, **more):
+    def tracked(key, gun=False, sheet=False, inverted=False, wide=False, **more):
         r = Rig(); ma = r.material("Paint", (0.5, 0.5, 0.5))
         r.node("Hull", mesh=r.mesh("Hull", at=(-1.5, 0.0, -1.0), size=2.0, material=ma), scale=[1.5, 1.0, 1.0])
         for i, (x, z) in enumerate(((1.6, 1.2), (-1.6, 1.2), (1.6, -1.2), (-1.6, -1.2))):
@@ -1741,7 +1746,7 @@ def main(out):
             idx = [i for t in range(0, len(idx), 3) for i in (idx[t], idx[t + 2], idx[t + 1])]
             r.node("Belt", mesh=raw_mesh(r, "Belt", ma, pos, idx))
         else:
-            r.node("Belt", mesh=r.mesh("Belt", at=(-0.5, -0.5, -0.5), material=ma), translation=[0.0, -0.3, 1.25], scale=[4.0, 0.1, 0.2])
+            r.node("Belt", mesh=r.mesh("Belt", at=(-0.5, -0.5, -0.5), material=ma), translation=[0.0, -0.3, 1.25], scale=[4.0, 0.1, 5.0 if wide else 0.2])
         parts = [("Hull", 0, {})] + [("W%d" % i, 1, {}) for i in range(4)] + [("Belt", 6, {})]
         fields = {}
         if gun:
@@ -1756,6 +1761,11 @@ def main(out):
         fields.update(more)
         recipe(out, key, r.write(models, key), parts, **fields)
     tracked("fx_r_tracks_fallback"); tracked("fx_r_tracks_recoil", gun=True)
+    # A MOVING TREAD RUNS ALONG X (2026-12-26, the Sd.Kfz. 251/22: its hull imports along Y). The same rig turned onto Y by the
+    # Orientation dial is the script's own refusal, by name (_tread_runs_along_y); a belt wider than long whose wheels are spread
+    # along X is not one.
+    tracked("fx_d_tracks_along_y", sub="recipes_exit", modelRot={"x": 0.0, "y": 0.0, "z": 90.0})
+    tracked("fx_r_tracks_wide", wide=True)
     # the Caterpillar dial under Rigid links on a belt WITHOUT a link pitch (2026-12-24): the tread is not rebuilt from one link, it
     # keeps its band on the carriers - the script says the dial is not applied, and the GLB is the one without the dial
     tracked("fx_links_cat_nopitch", treadMode=1, caterpillarReducePct=50.0)
@@ -2307,6 +2317,7 @@ EXITS = {
     "fx_r_missing_trail": ("EXIT", lambda a: None),
     "fx_d_trail_frames": ("DIES", lambda a: a.__setitem__(33, "nan")),
     "fx_d_gun_pivot": ("DIES", lambda a: a.__setitem__(34, "x")),
+    "fx_d_tracks_along_y": ("DIES", lambda a: None),
     "fx_r_missing_wheel": ("EXIT", lambda a: None),
     "fx_r_missing_rotor": ("EXIT", lambda a: None),
     "fx_e_speeds": (None, lambda a: (a.__setitem__(13, "1.5"), a.__setitem__(14, "0.5"))),
@@ -2348,7 +2359,7 @@ EXITS = {
 
 
 # the stage an exit or death fixture stops in, when not stage 1
-STAGE_OF = {"fx_r_oars_inf": 4, "fx_d_chunk_splice": 2, "fx_r_missing_wheel": 3, "fx_r_missing_rotor": 3, "fx_r_missing_turret": 3, "fx_r_missing_trail": 3, "fx_r_names_bom": 3}
+STAGE_OF = {"fx_d_tracks_along_y": 3, "fx_r_oars_inf": 4, "fx_d_chunk_splice": 2, "fx_r_missing_wheel": 3, "fx_r_missing_rotor": 3, "fx_r_missing_turret": 3, "fx_r_missing_trail": 3, "fx_r_names_bom": 3}
 
 
 def exits(jobs_path):

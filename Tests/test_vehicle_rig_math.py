@@ -11,7 +11,7 @@ import unittest
 SCRIPT = Path(__file__).parents[1] / "editor" / "Tools~" / "vehicle_rig.py"
 SOURCE = SCRIPT.read_text(encoding="utf-8")
 TREE = ast.parse(SOURCE, filename=str(SCRIPT))
-PURE_NAMES = {"_role_doubled", "_coincident_faces", "_add_dial_for", "_fitted_cycle_count", "_oar_recovery_metrics", "_merge2_scale", "_tagged_reduce_pct", "_tagged_names_pct", "_rigid_link_budget", "_tread_link_count", "_two_sided_origin", "_area_centroid", "_reduce_dial", "_add_angle", "_add_plan", "_turret_floor_edges_meet", "_turret_floor_ears"}
+PURE_NAMES = {"_tread_runs_along_y", "_role_doubled", "_coincident_faces", "_add_dial_for", "_fitted_cycle_count", "_oar_recovery_metrics", "_merge2_scale", "_tagged_reduce_pct", "_tagged_names_pct", "_rigid_link_budget", "_tread_link_count", "_two_sided_origin", "_area_centroid", "_reduce_dial", "_add_angle", "_add_plan", "_turret_floor_edges_meet", "_turret_floor_ears"}
 PURE_DEFS = [node for node in TREE.body if isinstance(node, ast.FunctionDef) and node.name in PURE_NAMES]
 if {node.name for node in PURE_DEFS} != PURE_NAMES:
     raise RuntimeError("Vehicle Lab pure helper contract changed; update this test deliberately")
@@ -1053,6 +1053,28 @@ class RoleDoublingTests(unittest.TestCase):
         # this block's three (the meshes left, their line, the role pass)
         self.assertEqual(6, SOURCE.count("sail_double")); self.assertEqual(6, SOURCE.count("rudder_double"))
         self.assertEqual(3, block.count("sail_double")); self.assertEqual(3, block.count("rudder_double"))
+
+    def test_a_moving_tread_runs_along_y_when_its_box_does_and_its_wheels_do_not_say_x(self):
+        # 2026-12-26, the Sd.Kfz. 251/22 (hull along Y as imported): the tread rig reads x as the band's travel. The same table
+        # is in Tests/VehicleRigTreadTests.cs (BlenderVehicleRig.TreadRunsAlongY): box size, the wheels' centres (x, y), the verdict.
+        along_y = NAMESPACE["_tread_runs_along_y"]
+        for size, wheels, expected in (
+                ((3.65, 0.28, 0.89), (), False),                                              # along X: every tracked vehicle so far
+                ((0.28, 3.65, 0.89), (), True),                                               # the half-track's band, no wheel marked
+                ((0.28, 3.65, 0.89), ((0.8, 1.6),), True),                                    # one wheel says nothing
+                ((0.28, 3.65, 0.89), ((0.8, -1.25), (0.8, 1.61), (-0.8, -1.25), (-0.8, 1.61)), True),
+                ((4.0, 5.0, 0.1), ((1.6, 1.2), (-1.6, 1.2), (1.6, -1.2), (-1.6, -1.2)), False),   # wider than long, the wheels along X
+                ((4.0, 5.0, 0.1), ((1.2, 1.2), (-1.2, 1.2), (1.2, -1.2), (-1.2, -1.2)), True),    # the wheels say neither: the part decides
+                ((4.0, 5.0, 0.1), ((1.6, 0.0), (-1.6, 0.0)), False),                          # two wheels in line along X
+                ((0.28, 3.65, 0.89), ((0.8, -1.25), (-0.8, -1.25)), True),                    # only the two sprockets: one axle is spread across the hull
+                ((2.0, 5.0, 0.1), ((1.6, 1.2), (-1.6, 1.2), (1.6, -1.2), (-1.6, -1.2)), True),    # wheels along X, the part does not reach them
+                ((3.200000047683716, 5.0, 0.1), ((1.600000023841858, 1.2), (-1.600000023841858, 1.2), (1.600000023841858, -1.2), (-1.600000023841858, -1.2)), False),   # exactly as long as the spread (float32 values)
+                ((4.0, 5.0, 0.1), ((1.0, 1.0), (0.0, 9.99999993922529e-09)), False),          # the spreads are doubles: 1 against 1 - 1e-8
+                ((2.0, 2.0, 0.5), (), False),                                                 # a tie is X
+                ((0.28, 0.89, 3.65), (), False),                                              # a band on end: another fault
+                ((0.28, 3.65, 3.65), (), True)):                                              # as high as long still runs along Y
+            with self.subTest(size=size, wheels=wheels):
+                self.assertIs(expected, along_y(size[0], size[1], size[2], [w[0] for w in wheels], [w[1] for w in wheels]))
 
 
 class TwinFaceTests(unittest.TestCase):

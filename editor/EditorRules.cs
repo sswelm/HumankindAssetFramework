@@ -1098,6 +1098,15 @@ public static class VehicleLabRules
             ? "'Links per track' is set, but the Blender script at " + scriptPath + " is older than that setting: the track would be cut by its measured link, or not at all. Copy the package's Tools~/vehicle_rig.py over it, or pick the C# Generate backend."
             : null;
 
+    /// <summary>The Blender backend on a model whose moving track runs along Y needs a vehicle_rig.py that refuses such a
+    /// track (_tread_runs_along_y, 2026-12-26). An older project copy writes the rig all the same, the belt's path laid
+    /// round the band's own cross-section, while the Lab says that Generate stops. Null when the script is fine or
+    /// cannot be read.</summary>
+    public static string TreadAlongYScriptRefusal(string scriptPath, string scriptText, string track)
+        => scriptText != null && !scriptText.Contains("_tread_runs_along_y")
+            ? "Track '" + track + "' runs along Y, and the Blender script at " + scriptPath + " is older than the check that stops such a rig: it would lay the track round its own cross-section. Turn the model a quarter turn (Orientation, Yaw Z 90) or enable Static tracks. To have the script itself stop it, copy the package's Tools~/vehicle_rig.py over it, or pick the C# Generate backend."
+            : null;
+
     /// <summary>The Blender backend with "Tracks keep pace with the wheels" needs a vehicle_rig.py that knows the tagged
     /// argument treadpace=wheels (2026-12-07). An older project copy ignores it: the track runs at the speed dial's pace
     /// while the Lab shows the dial greyed out. Null when the script is fine or cannot be read.</summary>
