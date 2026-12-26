@@ -37,9 +37,8 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   reviewer's guard was right on the two ships it was tried on. It is a box of the Fuser, *Fix corners lit from
   behind*, off by default: always on, it moved the fused vertex count that 52 of the 61 Workshop goldens record, each
   to be captured again by hand in Unity, and the user asked for a checkbox instead. Unticked, all 56 models are the
-  files the fuse wrote before, and each group's report says when the box would act. Not seen in the game, and one
-  thing in the third picture is still unexplained: a lighter rectangle in the middle of the sail that no face, normal
-  or texture of the fused file accounts for. Details: [Testing](docs/Testing.md), *A corner's normal follows its own
+  files the fuse wrote before, and each group's report says when the box would act. The user fused the xebec with the
+  box ticked the same night: "the corners look good now with the box ticked". Not seen in the game. Details: [Testing](docs/Testing.md), *A corner's normal follows its own
   face*.
 - **A turret on a pawn the game made on the donor's skeleton (2026-12-25, the half-track: "let now make the turret
   function").** Its right track was missing links in game and whole in the preview. The `[PawnLive]` line named the

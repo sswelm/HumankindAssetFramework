@@ -615,4 +615,81 @@ public partial class GlbFuseTests
         Assert.Contains(results[1].Details, d => d.StartsWith("mirrored parts", StringComparison.Ordinal) && d.Contains("undone for 1 part(s)"));   // the fixture's premise: planned again
         Assert.Contains(results[1].Details, d => d.StartsWith("normals: 6 corner(s) of 2 face(s) carry their vertex's normal turned over", StringComparison.Ordinal));
     }
+
+    // ---- from the review of the box (2026-12-26, after the merge): each wire held in BOTH directions. Four plants had passed:
+    // a group planned again GAINING the box, taking its Check-mirrored tick for it, an unticked group with the Z-fighting tick
+    // turned over all the same, and a ticked one with that tick losing the box.
+
+    static Part DoubledPlateAt(float x) => new Part
+    {
+        Name = "Plate", Positions = new float[] { x, 9, 3,   x + 4, 9, 3,   x + 4, 13, 3,   x, 13, 3 }, Normals = new float[] { 0, 0, 1,   0, 0, 1,   0, 0, 1,   0, 0, 1 },
+        Indices = new[] { 0, 1, 2,   0, 2, 3,   0, 2, 1,   0, 3, 2 },
+    };
+
+    [Fact]
+    public void A_group_planned_again_without_the_box_stays_without_it()
+    {
+        // The fixture of A_group_planned_again_for_the_mirrored_verdict_keeps_its_box, with the box NOT ticked on group C.
+        var parts = MirrorPairs(true, true, true, true, true, true, true, true, true).ToList();   // nodes 0..17
+        var lone = Strip("LC", 0, 1, 240, inward: true); lone.Scale = new double[] { -1, 1, 1 };
+        parts.Add(lone);                                                                            // node 18
+        parts.Add(DoubledPlateAt(500));                                                        // node 19
+        var jobs = new List<GlbDisconnectedParts.FuseJob>
+        {
+            new GlbDisconnectedParts.FuseJob { NodeIndices = Enumerable.Range(0, 18).ToArray(), Name = "Fused_A", CheckMirrored = true },
+            new GlbDisconnectedParts.FuseJob { NodeIndices = new[] { 18, 19 }, Name = "Fused_C", CheckMirrored = true },
+        };
+        byte[] fused = GlbDisconnectedParts.FuseGroups(BuildGlb(parts.ToArray()), jobs, 0.0, out var results);
+        Assert.Contains(results[1].Details, d => d.StartsWith("mirrored parts", StringComparison.Ordinal) && d.Contains("undone for 1 part(s)"));   // the premise: planned again
+        Assert.Contains(results[1].Details, d => d.StartsWith("normals: 6 corner(s) of 2 face(s) are written with a normal", StringComparison.Ordinal));
+        Assert.Equal(6, WrittenFaces(new GlbDisconnectedParts.Result { Bytes = fused }, "Fused_C").Sum(f => f.CornersBehind()));
+    }
+
+    static byte[] PlateOnStrip()
+    {
+        var pos = new List<float> { 0, 9, 3,   4, 9, 3,   4, 13, 3,   0, 13, 3 }; var nrm = new List<float> { 0, 0, 1,   0, 0, 1,   0, 0, 1,   0, 0, 1 };
+        var idx = new List<int> { 0, 1, 2,   0, 2, 3,   0, 2, 1,   0, 3, 2 };
+        pos.AddRange(new float[] { -4, 9, 3,   0, 9, 3,   4, 9, 3,   8, 9, 3,   8, 13, 3,   4, 13, 3,   0, 13, 3,   -4, 13, 3 });
+        for (int k = 0; k < 8; k++) nrm.AddRange(new float[] { 0, 0, -1 });
+        idx.AddRange(new[] { 4, 10, 5,   4, 11, 10,     5, 9, 6,   5, 10, 9,     6, 8, 7,   6, 9, 8 });
+        var part = new Part { Name = "Plate", Positions = pos.ToArray(), Normals = nrm.ToArray(), Indices = idx.ToArray() };
+        return BuildGlb(Box("Hull", 6, 0, 0, 0, inward: false), part);
+    }
+
+    [Theory]
+    [InlineData(false, true, 0.0)]    // the Z-fighting box alone
+    [InlineData(true, false, 0.0)]    // Check mirrored parts alone
+    [InlineData(false, false, 0.002)] // a weld alone
+    [InlineData(true, true, 0.002)]
+    public void Unticked_stays_unticked_whatever_the_other_boxes(bool checkMirrored, bool liftLayers, double weld)
+    {
+        byte[] glb = PlateOnStrip();
+        var off = GlbDisconnectedParts.FuseNodes(glb, new[] { 1 }, weld, null, checkMirrored, liftLayers);
+        var on = GlbDisconnectedParts.FuseNodes(glb, new[] { 1 }, weld, null, checkMirrored, liftLayers, true);
+        Assert.Contains(off.Details, d => d.StartsWith("normals: 6 corner(s) of 2 face(s) are written with a normal", StringComparison.Ordinal));
+        Assert.Contains(on.Details, d => d.StartsWith("normals: 6 corner(s) of 2 face(s) carry their vertex's normal turned over", StringComparison.Ordinal));
+        Assert.Equal(6, WrittenFaces(off, "Plate_Fused").Sum(f => f.CornersBehind()));
+        Assert.Equal(0, WrittenFaces(on, "Plate_Fused").Sum(f => f.CornersBehind()));
+        Assert.Equal(0, UnreferencedVertices(off, "Plate_Fused"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_box_and_the_z_fighting_tick_are_two_ticks_in_a_fuse_of_several(bool liftLayers)
+    {
+        // two groups, each the upright doubled plate; the first with the box and the second without, both with or without the Z-fighting tick
+        var a = DoubledPlateAt(0); a.Name = "A"; var b = DoubledPlateAt(100); b.Name = "B";
+        var jobs = new List<GlbDisconnectedParts.FuseJob>
+        {
+            new GlbDisconnectedParts.FuseJob { NodeIndices = new[] { 1 }, Name = "A_Fused", LiftLayers = liftLayers, CornerNormals = true },
+            new GlbDisconnectedParts.FuseJob { NodeIndices = new[] { 2 }, Name = "B_Fused", LiftLayers = liftLayers },
+        };
+        byte[] fused = GlbDisconnectedParts.FuseGroups(BuildGlb(Box("Hull", 6, 0, 0, 0, inward: false), a, b), jobs, 0.0, out var results);
+        var whole = new GlbDisconnectedParts.Result { Bytes = fused };
+        Assert.Equal(0, WrittenFaces(whole, "A_Fused").Sum(f => f.CornersBehind()));
+        Assert.Equal(6, WrittenFaces(whole, "B_Fused").Sum(f => f.CornersBehind()));
+        Assert.Contains(results[0].Details, d => d.StartsWith("normals: 6 corner(s) of 2 face(s) carry", StringComparison.Ordinal));
+        Assert.Contains(results[1].Details, d => d.StartsWith("normals: 6 corner(s) of 2 face(s) are written", StringComparison.Ordinal));
+    }
 }

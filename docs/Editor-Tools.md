@@ -845,7 +845,7 @@ The window and the game read, limit and write the file with the same source code
   from behind** (0.5.7, a box of the Fuser, off by default): a vertex keeps its authored normal with one sign, by the sum of its faces, and a
   vertex can be shared by faces that end up facing opposite ways - the tip of a sail built as two skins that close on
   each other at its corners, where the doubled tip keeps its winding and the skin beside it is turned outward; a plate
-  doubled on one set of vertices. The smaller side was written with the far side's normal and was lit from behind: on
+  doubled on one set of vertices. The smaller side is written with the far side's normal and is lit from behind: on
   a lateen sail, a bright triangle at each end of the foot on the shadow side. With the box ticked, a corner whose
   vertex normal points more than 120 degrees away from its own face carries that normal turned over, on an output vertex of its own
   (or on a vertex already written in that place with that normal and the same texture coordinates). No winding
