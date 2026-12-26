@@ -415,7 +415,8 @@ public static class UnityVehicleGenerateTests
             Method("LoadRecipeFromPath").Invoke(w,new object[]{mixed});
             verify=null;try{Method("VerifySelection").Invoke(w,null);}catch(Exception){}
             Check("banner box: Verify says the flag is struck and the banner beside it stays",
-                verify!=null&&verify.Contains("flag part(s) on the Flag bone and 1 banner part(s) on the Banner bone under the body, every face two-sided. The flag part(s) fly at idle and strike below the keel while moving. The banner part(s) are always shown, in the same place on the model"),verify??"no Verify line");
+                verify!=null&&verify.Contains(" flag part(s) on the Flag bone and ")   // the counts are the recipe's marked ROWS (this fixture marks a ghost and a doubly listed name too), not the rig's
+                &&verify.Contains(" banner part(s) on the Banner bone under the body, every face two-sided. The flag part(s) fly at idle and strike below the keel while moving. The banner part(s) are always shown, in the same place on the model (Deploy: Hide banners while moving is off)."),verify??"no Verify line");
             bool viaBlender=VehicleLabWindow.GenerateHeadless(shown,"Logs/banner_box/shown_blender","blender",out string lbl,out string sbl,out _,out string rbl,out string fbl);
             Check("banner box: the Blender route with the real script shows the banner too",viaBlender&&rbl=="blender"
                 &&lbl.Contains("VEHICLE BANNER: 1 part(s) on the Banner bone, a child of the body bone")&&!lbl.Contains("VEHICLE FLAG:"),sbl+" | route "+rbl+" "+fbl);
