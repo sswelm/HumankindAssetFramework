@@ -120,6 +120,22 @@ internal static class HafPackageContext
         return File.Exists(pkg) || Directory.Exists(pkg) ? pkg : null;
     }
 
+    /// The commit this editor package is compiled from, for a bake's `bakedRev` (ModelDef): 40 lowercase hex
+    /// characters, or "" when no commit can be read (GitStamp.OfPackage has the rule and its tests). Read from git's
+    /// own files at EVERY bake, never kept: the checkout moves under a running editor (a fast-forward recompiles it,
+    /// a branch switch too). It runs inside a bake's registry commit, where a throw would leave the save unsettled -
+    /// so it never throws.
+    internal static string BakedRev()
+    {
+        try
+        {
+            var info = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(HafPackageContext).Assembly);
+            if (info == null) return "";
+            return GitStamp.OfPackage(info.source.ToString(), info.git != null ? info.git.hash : null, info.resolvedPath);
+        }
+        catch { return ""; }
+    }
+
     // ---- PACK IDENTITY (2026-08-24, the same afternoon as everything else in this file) ----
     //
     // The tools used to hardcode ONE pack: haf_packs/ENCReload, modId "enc". ConfigDir auto-detects the GAME's

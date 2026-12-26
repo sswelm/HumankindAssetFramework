@@ -384,6 +384,26 @@ public static class BakeFeatureTest
                 foreach (var made in list) if (made != null) UnityEngine.Object.DestroyImmediate(made);
             }
 
+            // ---- THE BAKE'S REVISION (2026-12-26, ninth review): seven models were baked from an unmerged branch and a
+            //      bake recorded only its date. ApplyBakeGuids - the one writer the Factory, the Animation Lab and the CLI
+            //      share - now writes `bakedRev` beside `bakedUtc`: the full commit of the checkout this package is compiled
+            //      from. Held here where the real pieces run: the stamp is a commit id (or empty), in a home checkout it is
+            //      the commit the goldens' header names, the registry's JSON keeps it, and an entry written before the key
+            //      still loads. The reading itself (GitStamp) is unit-tested on built folders. ----
+            {
+                var d = new ModelDef { resourceName = Prefix + "rev", bakedRev = "stale" };
+                ModelFactoryWindow.ApplyBakeGuids(d, default(BakeConfig), default(BakeResult));
+                string rev = d.bakedRev ?? "<null>", shortRev = BakeGoldenFiles.EditorStamp();
+                bool wellFormed = rev == "" || GitStamp.FullId(rev) == rev;
+                bool named = HafPackageContext.RunningAsPackage || shortRev == "unknown" || rev.StartsWith(shortRev, StringComparison.Ordinal);
+                var back = JsonUtility.FromJson<ModelDef>(JsonUtility.ToJson(d));
+                var old = JsonUtility.FromJson<ModelDef>("{\"resourceName\":\"Old\",\"bakedUtc\":\"2026-11-19T00:02:11Z\"}");
+                Check(res, ref pass, ref fail, "a bake records the commit of the editor code beside its date, the registry's JSON keeps it, and an entry without the key loads",
+                    wellFormed && named && !string.IsNullOrEmpty(d.bakedUtc) && back.bakedRev == rev && back.bakedUtc == d.bakedUtc
+                        && old.bakedRev == "" && old.bakedUtc == "2026-11-19T00:02:11Z" && old.resourceName == "Old",
+                    $"bakedRev='{rev}' (the goldens' stamp: '{shortRev}'), after the JSON round trip '{back.bakedRev}', an entry without the key '{old.bakedRev}'");
+            }
+
             // ---- materialMode Multi on a 2-material model: packs an atlas, bake succeeds (packing detail covered by real models) ----
             {
                 // Both source materials must actually reach the packed atlas (review 2026-09-14: `atlas != null` alone

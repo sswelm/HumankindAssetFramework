@@ -941,6 +941,7 @@ public class ModelFactoryWindow : EditorWindow
                     clone.clipPreMove = new int[4]; clone.clipIdle = new int[4];
                     clone.clipIdleAlt = new int[4]; clone.clipIdleAlt2 = new int[4];
                     clone.bakedUtc = "";         // nor a bake date: the clone has no bake
+                    clone.bakedRev = "";         // nor the commit a bake was made with
                     clone.bakeLocked = false; clone.disabled = false;
                     cur = clone; selected = 0; sel = 0; GUI.FocusControl(null);   // sel too — else the popup-apply below reads the stale index as a "selection change" and reloads the source entry right over the clone
                     formDiffersFromRegistry = false;   // the banner is about a SAVED entry's form; a clone is unsaved by definition (and the banner's Reload would wipe it)
@@ -2297,6 +2298,7 @@ public class ModelFactoryWindow : EditorWindow
         bool sd = cfg.animated && cfg.animStateDriven;
         int[] Role(string guid) => sd && !string.IsNullOrEmpty(guid) ? ModelRegistry.ParseGuid(guid) : new int[4];
         d.bakedUtc = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture);   // the date belongs to the assets these guids name
+        d.bakedRev = HafPackageContext.BakedRev();   // and so does the commit of the editor code that made them ("" when it cannot be read; never throws)
         d.skel = ModelRegistry.ParseGuid(r.skeletonGuid);
         d.atlas = ModelRegistry.ParseGuid(r.atlasGuid);
         // "Full-size pictures": four numbers per slot from 1 on; empty when this bake made one atlas (a stale list would send the game to textures this bake swept)
@@ -2532,7 +2534,7 @@ public class ModelFactoryWindow : EditorWindow
         bool modelFileChanged = false;
         if (regE != null)
         {
-            cur.skel = regE.skel; cur.atlas = regE.atlas; cur.tintMask = regE.tintMask; cur.pageAtlas = regE.pageAtlas; cur.clip = regE.clip; cur.bakedUtc = regE.bakedUtc;
+            cur.skel = regE.skel; cur.atlas = regE.atlas; cur.tintMask = regE.tintMask; cur.pageAtlas = regE.pageAtlas; cur.clip = regE.clip; cur.bakedUtc = regE.bakedUtc; cur.bakedRev = regE.bakedRev;
             cur.clipMove = regE.clipMove; cur.clipAfter = regE.clipAfter; cur.clipAttack = regE.clipAttack;
             cur.clipCombat = regE.clipCombat; cur.clipPreMove = regE.clipPreMove; cur.clipIdle = regE.clipIdle;
             cur.clipIdleAlt = regE.clipIdleAlt; cur.clipIdleAlt2 = regE.clipIdleAlt2;
