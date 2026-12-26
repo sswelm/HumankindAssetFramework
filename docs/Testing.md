@@ -602,6 +602,14 @@ Banner GLB, bakes a plain source for the same resource, and re-bakes with the Mo
 conversion preserves edited albedos, a locked source fails even with a reusable cache, and a refused registry save leaves
 the extraction selection in place. Unit tests cover the material stamps, the stored selection, and the Banner joint probe.
 
+The same drill checks baked preview cutouts. A static unit baked with the Model Factory configuration saves its atlas
+and full-size picture materials in Standard cutout mode at 0.5 with depth writing. The shared static bake defaults to
+opaque preview materials even when the picture keeps its source alpha. Re-baking with **Solid atlas (ignore texture
+alpha)** removes alpha from the full-size picture. The animated material is created through `GeneratePreviewPrefab`,
+the preview step of the animated bake. The drill renders it and the Model Factory's tinted flag preview against
+texels with alpha 127 and 128, then compares them to the opaque rendering. The first texel shows the camera background
+and the second remains visible. The 0.5 cutoff is based on disassembly of the game's lit unit shader.
+
 **A nation's flag on the Flag part (2026-12-16).** Three test files and two drill sections; the flag in the game itself
 is not among them. `Tests/NationFlagCutTests.cs` holds the bake's kernel (`editor/NationFlagCut.cs`): a face is the
 flag's when all three corners lie in a flag material's atlas cell, each material shows the whole picture on its own
