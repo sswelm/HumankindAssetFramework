@@ -13,6 +13,9 @@ using UnityEngine;
 // path packs them, the flag's a flat 8 x 8 swatch. And, when HAF_FLAG_DRILL_GLB names a Vehicle Lab .glb, the marking
 // of its Flag part (EmpireFlagGlb.Mark) on Unity's Mono, with HAF_FLAG_DRILL_GLB_SHA256 = the hash the marked file
 // must have (what another runtime wrote).
+// And two calls of the static bake that this drill let through until 2026-12-26, on a model made for them
+// (StaticCellsAndFoldSeam): which materials of one picture share an atlas cell, and one normal across a vertex the
+// fold wrote twice.
 public static class FlagTintBakeDrill
 {
     static readonly System.Text.StringBuilder log = new System.Text.StringBuilder();
@@ -409,6 +412,102 @@ public static class FlagTintBakeDrill
             (hull - flag).sqrMagnitude > 1e-8f && !string.IsNullOrEmpty(tinted.tintMaskGuid) && hullMask == 0f && flagMask == 1f);
     }
 
+    // TWO CALLS OF THE STATIC BAKE that only Unity compiles, each held by what the bake WRITES (the critical review of
+    // 2026-12-26 planted a one-line defect at both and no drill failed; the rules behind them are the unit suite's):
+    // PackCells' "same repeats" (UniversalBaker.PackCells: materials of one picture share a cell only with the same
+    // repeats on BOTH axes) and the join of the corners the fold wrote twice (UniversalBaker.RecalculateNormalsAcrossSeams,
+    // which the bake reaches only where it works normals out itself: here the winding fix). One model, file Y up,
+    // front to back along Z:
+    //   Wall, Wall2  one picture (32 x 96), each a quad mapped 0..1 x 0..1                  -> one cell for both
+    //   Tower        the same picture, mapped 0..1 across and 0..2 down: tiled down, 2 repeats -> a cell of its own
+    //   Roof         a picture of its own on two slopes that meet at a ridge; the mapping runs 0.5..1 up one slope and
+    //                1..1.5 down the other, so the ridge lies on a tile edge and the fold writes its two vertices twice
+    static string CellsAndSeamSource()
+    {
+        string path = Path.GetFullPath("flag-drill-cells-seam.glb");
+        var model = new HafModel { Scene = 0 };
+        byte[] Picture(int w, int h, Color32 top, Color32 bottom)
+        {
+            var picture = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            var px = new Color32[w * h];
+            for (int i = 0; i < px.Length; i++) px[i] = (i / w) < h / 2 ? bottom : top;
+            picture.SetPixels32(px); picture.Apply();
+            byte[] png = picture.EncodeToPNG();
+            UnityEngine.Object.DestroyImmediate(picture);
+            return png;
+        }
+        model.Images.Add(new HafImage { Name = "wall", MimeType = "image/png", Bytes = Picture(32, 96, new Color32(200, 30, 30, 255), new Color32(30, 30, 200, 255)) });
+        model.Images.Add(new HafImage { Name = "roof", MimeType = "image/png", Bytes = Picture(32, 32, new Color32(40, 160, 60, 255), new Color32(220, 200, 40, 255)) });
+        model.Textures.Add(new HafTexture { Source = 0 });
+        model.Textures.Add(new HafTexture { Source = 1 });
+        foreach (string material in new[] { "Wall", "Wall2", "Tower" }) model.Materials.Add(new HafMaterial { Name = material, BaseColorTexture = 0 });
+        model.Materials.Add(new HafMaterial { Name = "Roof", BaseColorTexture = 1 });
+        var body = new HafMesh { Name = "Body" };
+        model.Meshes.Add(body);
+        // the three walls: a quad each at the model's front (z = 1), one above the other, facing forward
+        for (int wall = 0; wall < 3; wall++)
+        {
+            float y0 = wall * 2f, y1 = y0 + 1f, vTop = wall == 2 ? 2f : 1f;
+            body.Primitives.Add(new HafPrimitive
+            {
+                Material = wall, VertexCount = 4, Indices = new[] { 0, 1, 2, 0, 2, 3 },
+                Positions = new float[] { 0, y0, 1, 1, y0, 1, 1, y1, 1, 0, y1, 1 },
+                Normals = new float[] { 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1 },
+                Uv0 = new float[] { 0, vTop, 1, vTop, 1, 0, 0, 0 }
+            });
+        }
+        // the roof: eaves at y = 6 (z = -1 and z = 1), the ridge at y = 7 along x; the two slopes cut the same way
+        // seen from the ridge, so whatever weight a face has in a normal, the ridge's is straight up
+        const float s = 0.70710678f;
+        body.Primitives.Add(new HafPrimitive
+        {
+            Material = 3, VertexCount = 6, Indices = new[] { 0, 2, 3, 0, 3, 1, 4, 3, 2, 4, 5, 3 },
+            Positions = new float[] { 0, 6, -1, 1, 6, -1,   0, 7, 0, 1, 7, 0,   0, 6, 1, 1, 6, 1 },
+            Normals = new float[] { 0, s, -s, 0, s, -s,   0, 1, 0, 0, 1, 0,   0, s, s, 0, s, s },
+            Uv0 = new float[] { 0.5f, 0.25f, 0.5f, 0.75f,   1f, 0.25f, 1f, 0.75f,   1.5f, 0.25f, 1.5f, 0.75f }
+        });
+        model.Nodes.Add(new HafNode { Name = "Body", Mesh = 0 });
+        model.Scenes.Add(new HafScene { Nodes = { 0 } });
+        GlbWriter.Write(model, path);
+        return path;
+    }
+
+    static void StaticCellsAndFoldSeam()
+    {
+        const string name = "__flag_drill_cells_seam";
+        string cellsLine = null;
+        void Hear(string message, string stack, LogType type) { if (message.StartsWith("[Factory] " + name + " one atlas cell per picture", StringComparison.Ordinal)) cellsLine = message; }
+        Application.logMessageReceived += Hear;
+        BakeResult result;
+        try { result = UniversalBaker.Build(new BakeConfig { resourceName = name, modelFile = CellsAndSeamSource(), atlasMaxDim = 256, windingFix = true }); }
+        finally { Application.logMessageReceived -= Hear; }
+        var mesh = result.ok ? Baked(name, "_ModelMesh") : null;
+        if (mesh == null) { Check("static cells and seam: the bake of the four-material model succeeds (" + result.error + ")", false); return; }
+        var v = mesh.vertices; var uv = mesh.uv; var n = mesh.normals;
+        float height = mesh.bounds.max.z;   // the bake stands the model on z = 0, its height (7 in the file) along z
+        // a part's vertices by how high they stand: walls at 0..1, 2..3, 4..5 of 7, the roof from 6 up
+        List<int> Part(float from, float to) => Enumerable.Range(0, v.Length).Where(i => v[i].z >= height * from / 7f - 1e-3f && v[i].z <= height * to / 7f + 1e-3f).ToList();
+        Vector2 Centre(List<int> part) => part.Count == 0 ? new Vector2(-1f, -1f)
+            : new Vector2((part.Min(i => uv[i].x) + part.Max(i => uv[i].x)) * 0.5f, (part.Min(i => uv[i].y) + part.Max(i => uv[i].y)) * 0.5f);
+        List<int> wall = Part(0f, 1f), wall2 = Part(2f, 3f), tower = Part(4f, 5f), roof = Part(6f, 7f);
+        Vector2 cWall = Centre(wall), cWall2 = Centre(wall2), cTower = Centre(tower);
+        Check("static cells: two materials of one picture with the same repeats share a cell, and the one tiled twice down the same picture has a cell of its own (centres " +
+              cWall.ToString("0.0000") + " " + cWall2.ToString("0.0000") + " " + cTower.ToString("0.0000") + "; " + (cellsLine ?? "no line about shared cells") + ")",
+            wall.Count > 0 && wall2.Count > 0 && tower.Count > 0 && (cWall - cWall2).sqrMagnitude < 1e-8f && (cTower - cWall).sqrMagnitude > 1e-4f);
+
+        // the ridge: the two highest places of the model, each written twice by the fold (one corner per slope, with
+        // texture coordinates of its own), and the two corners of a place carry ONE normal, across both slopes
+        var ridge = roof.Where(i => v[i].z > height - 1e-3f).ToList();
+        var places = ridge.GroupBy(i => Mathf.RoundToInt(v[i].x * 1000f) + "," + Mathf.RoundToInt(v[i].y * 1000f)).ToList();
+        bool twice = places.Count == 2 && places.All(g => g.Count() == 2 && (uv[g.First()] - uv[g.Last()]).sqrMagnitude > 1e-6f);
+        bool oneNormal = twice && places.All(g => (n[g.First()] - n[g.Last()]).sqrMagnitude < 1e-8f && n[g.First()].z > 0.999f);
+        bool slopes = roof.Count == 8 && roof.Except(ridge).All(i => n[i].z > 0.6f && n[i].z < 0.8f);   // the eaves keep their slope's own normal (0.707 up)
+        Check("static seam: the fold wrote the roof's two ridge vertices twice (" + ridge.Count + " corners at " + places.Count + " places, " + roof.Count + " roof vertices), and with the winding fix both corners of each carry one normal, straight up between the slopes (z " +
+              string.Join(" ", ridge.Select(i => n[i].z.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture))) + "; eaves " +
+              string.Join(" ", roof.Except(ridge).Select(i => n[i].z.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture))) + ")",
+            twice && oneNormal && slopes);
+    }
+
     static void NationFlagBakes()
     {
         foreach (string cloth in new[] { "flat", "textured", "inset", "unmapped", "wrapped" })
@@ -686,6 +785,31 @@ public static class FlagTintBakeDrill
                 if (changed && !(nearX && nearY)) { strayed++; if (strays.Length < 80) strays += " " + x + "," + y; }
             }
         Check("static: nothing changed further than one texel from the flag's cell at " + fx0 + ".." + fx1 + " x " + fy0 + ".." + fy1 + " (" + strayed + strays + ")", strayed == 0);
+        // ... and that one texel IS the flag's (the critical review of 2026-12-26 planted a gutter of 0 at the static
+        // bake's call and no check failed: every check above holds with the padding left as the packer made it). The packer leaves two texels
+        // between cells; the flag takes the one on its side wherever no cell covers it, by the rule's 4-neighbour
+        // growth round the atlas's edges (EmpireFlagMask.PaleSet), and that texel reads the pale of what it held.
+        bool Covered(int x, int y)
+        {
+            for (int c = 0; c < cells.Length; c++)
+                if (x >= Mathf.RoundToInt(cells[c].x * w) && x < Mathf.RoundToInt(cells[c].xMax * w) && y >= Mathf.RoundToInt(cells[c].y * h) && y < Mathf.RoundToInt(cells[c].yMax * h)) return true;
+            return false;
+        }
+        int ring = 0, ringPale = 0, ringMoved = 0;
+        void Ring(int x, int y)
+        {
+            x = (x % w + w) % w; y = (y % h + h) % h;
+            if (Covered(x, y)) return;
+            ring++;
+            var was = before[x + y * w]; var now = after[x + y * w];
+            byte want = EmpireFlagMask.Pale(was.r, was.g, was.b);
+            if (now.r == want && now.g == want && now.b == want && now.a == was.a) ringPale++;
+            if (now.r != was.r || now.g != was.g || now.b != was.b) ringMoved++;
+        }
+        for (int x = fx0; x < fx1; x++) { Ring(x, fy0 - 1); Ring(x, fy1); }
+        for (int y = fy0; y < fy1; y++) { Ring(fx0 - 1, y); Ring(fx1, y); }
+        Check("static: the texel of padding on each side of the flag's cell is pale with it, wherever no cell lies there (" + ringPale + " of " + ring + " pale, " + ringMoved + " changed)",
+            ring > 0 && ringPale == ring && ringMoved > 0);
 
         var atlasN = new Texture2D(2, 2, TextureFormat.RGBA32, false);
         var cellsN = atlasN.PackTextures(Albedos(), 2, 4096);
@@ -1029,6 +1153,8 @@ public static class FlagTintBakeDrill
         try { StaticExtractionSelection(); }
         catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
         try { StaticSharedFlagAlbedo(); }
+        catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
+        try { StaticCellsAndFoldSeam(); }
         catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
         try { StaticCells(); PackRealExtraction(MarkRealFile()); }
         catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
