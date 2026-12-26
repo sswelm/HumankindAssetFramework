@@ -438,12 +438,12 @@ namespace HumankindAssetFramework
                     // Runs before the pose handlers; they mutate the same boxed entry and write it back.
                     long tA = FrameCost.Begin();
                     ApplyTurnEase(e, ctx.entry);
-                    ApplyGunElevation(e, ctx.entry);   // distance-proportional barrel raise during a bombard; a write records its own pawn (WriteGunElevation) and the aim layer asks, so nothing is handed over here
+                    bool wroteElevation = ApplyGunElevation(e, ctx.entry);   // distance-proportional barrel raise during a bombard
                     ApplyCombatZ(e, ctx.entry);        // combat height offset — for EVERY non-donor entry (a STATIC submarine dives too); mutates the same boxed entry the branches below write back
                     FrameCost.End(FrameCost.PoseAdjust, tA);
                     long tP = FrameCost.Begin();
                     if (kind == PoseKind.Freeze) ApplyFreeze(ctx, e);
-                    else if (kind == PoseKind.Animated) ApplyAnimatedPose(ctx, e);
+                    else if (kind == PoseKind.Animated) ApplyAnimatedPose(ctx, e, wroteElevation);
                     else ctx.pawnEntries.SetValue(ctx.entry, ctx.idx);
                     FrameCost.End(FrameCost.PoseAnim, tP);
                 }
@@ -924,25 +924,9 @@ namespace HumankindAssetFramework
             return true;
         }
 
-        // The aim layer preserves slot 3 for this pawn only after the new rotation reached the entry — and the write
-        // is what tells it: the boxed entry is recorded here and taken by ApplyAimLayer(entry, e) for the same box.
-        // A failed write records nothing (and drops an earlier record: one write, one pawn).
-        static object elevationWroteTo;   // main thread, like the hook; one boxed PawnEntry, held until the next aim layer or write
+        // The caller preserves slot 3 for this pawn only after the new rotation reached the entry.
         internal static bool WriteGunElevation(object entry, ModelEntry e, float angle)
-        {
-            bool wrote = SetBoneRotation(entry, 3, (uint)e.gunElevBoneIdx, (uint)e.gunElevAxis, angle);
-            elevationWroteTo = wrote ? entry : null;
-            return wrote;
-        }
-        // Did the gun elevation write slot 3 of THIS boxed entry? Asked once: the asking clears the record. A pawn whose
-        // model reaches no aim layer (static, frozen, donor clip) leaves its record standing until the next ask or
-        // write, and no other pawn can match it: a box is never reused (TryReadLastPawn boxes a fresh copy per pawn add).
-        internal static bool TakeElevationWrite(object entry)
-        {
-            bool mine = entry != null && ReferenceEquals(elevationWroteTo, entry);
-            elevationWroteTo = null;
-            return mine;
-        }
+            => SetBoneRotation(entry, 3, (uint)e.gunElevBoneIdx, (uint)e.gunElevAxis, angle);
 
         static void ApplyRotorTrim(object entry, ModelEntry e)
         {
@@ -1037,7 +1021,7 @@ namespace HumankindAssetFramework
             catch (Exception ex) { Plugin.Log.LogWarning("[PawnLive] " + ex.Message); }
         }
 
-        static void ApplyAnimatedPose(PawnCtx ctx, ModelEntry e)
+        static void ApplyAnimatedPose(PawnCtx ctx, ModelEntry e, bool wroteElevation)
         {
             var entry = ctx.entry;
             DumpAnimEntries(e);                                        // one-shot [AnimDiag] per entry (no-op after first)
@@ -1120,7 +1104,7 @@ namespace HumankindAssetFramework
             }
             for (int i = 1; i < 9; i++) SetPoseWeight(entry, i, 0f);   // zero the secondary slots (never all-zero => NaN => invisible)
             long tAim = FrameCost.Begin();
-            ApplyAimLayer(entry, e);   // slot 3 is kept if the gun elevation wrote it for THIS pawn on this frame (TakeElevationWrite)
+            ApplyAimLayer(entry, e, wroteElevation);
             FrameCost.End(FrameCost.PoseAim, tAim);
             ApplyPositionOffset(e, entry);
             ApplyMoveTilt(e, entry);       // nose-down while moving (helicopter attitude), eased; no-op at moveTilt 0
