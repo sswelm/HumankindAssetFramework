@@ -314,7 +314,8 @@ public class GitStampTests
         Assert.Equal(1, Live(context, "[UnityEditor.InitializeOnLoadMethod]"));
         Assert.Equal(1, Live(context, "static void RememberLoadedRev() { loadedRev = ReadRev(); }"));
         // ... and written only when that id and the one read at the bake agree (GitStamp.Agreed, tested below)
-        Assert.Equal(1, Live(context, "if (string.IsNullOrEmpty(loadedRev)) loadedRev = ReadRev();"));
+        Assert.Equal(1, Live(context, "if (loadedRev == null) loadedRev = ReadRev();"));   // null = the hook has not run; an empty read at the load is kept
+        Assert.Equal(0, Live(context, "if (string.IsNullOrEmpty(loadedRev)) loadedRev = ReadRev();"));
         Assert.Equal(1, Live(context, "string now = ReadRev();"));
         Assert.Equal(1, Live(context, "string agreed = GitStamp.Agreed(loadedRev, now);"));
         Assert.Equal(1, Live(context, "return agreed;"));

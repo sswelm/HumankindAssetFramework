@@ -136,7 +136,9 @@ internal static class HafPackageContext
     internal static string LoadedRev => loadedRev ?? "";
     internal static string BakedRev()
     {
-        if (string.IsNullOrEmpty(loadedRev)) loadedRev = ReadRev();   // asked before the load hook ran, or nothing could be read then
+        // asked before the load hook ran. A read that came back EMPTY at the load stays empty: adopting the bake's read
+        // then would rest the stamp on that read alone, which is what the rule above refuses (seen in Unity, 2026-12-26)
+        if (loadedRev == null) loadedRev = ReadRev();
         string now = ReadRev();
         string agreed = GitStamp.Agreed(loadedRev, now);
         if (agreed == "" && !string.IsNullOrEmpty(loadedRev) && !string.IsNullOrEmpty(now) && revMismatchSaid != loadedRev + now)
