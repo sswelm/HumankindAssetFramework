@@ -169,7 +169,7 @@ Measured 2026-12-24 with a one-off harness outside the repository, on the baked 
 | vertices | 7,197,740 | 7,059,215 | 1.92 % fewer |
 | per model, quads | | | 0.9 % (UnmannedAerialVehicle) to 6.5 % (HandCrankedSubmarines); 2 to 4 % for 26 of the 54 |
 | per model, vertices | | | none to 27 % (HandCrankedSubmarines), 21 % (MotorTorpedoBoats) |
-| time | | | 3.9 s for the 259 pieces on .NET 8, 82 ms for the slowest; on Unity's Mono 0.6 to 0.9 s for MotorTorpedoBoats (84,408 quads; the editor's log, 2026-12-26) |
+| time | | | 3.9 s for the 259 pieces on .NET 8, 82 ms for the slowest; on Unity's Mono 0.5 to 1.0 s over MotorTorpedoBoats' eight bakes of 2026-12-26 (80,220 to 123,602 quads; the editor's log) |
 
 257 of the 259 pieces changed and none refused its merge. Where merging two copies would make the SDK draw a triangle
 wrongly - a sliver whose corners are copies, two triangles that would come to run one edge in the same direction -
@@ -190,7 +190,9 @@ Eight Bake Tests rows run the Unity half: five
 on four meshes built by hand whose gain is certain (copies merged through the rebuild with every attribute compared
 by value, two vertices in one place kept apart when only their V differs, a welded mesh re-ordered in place, nothing
 merged beside vertex colours, a prediction for every piece), and three on a bake of a faceted grid. The rule of which
-vertices are copies and the rebuild itself are `editor/PackMeshRules.cs`, held by the unit suite (2026-12-26).
+vertices are copies and the rebuild itself are `editor/PackMeshRules.cs`, held by the unit suite (2026-12-26). Seven
+of the eight rows ran on 2026-12-26 in their earlier form; the eighth and the comparison by value are compiled, not
+run yet.
 The grid checks include rejecting a quad stream with the right count and different indices.
 
 **Or take a model out of the game.** The Factory's **Disable in game** (Runtime section; the Animation Lab's

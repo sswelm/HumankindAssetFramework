@@ -289,9 +289,11 @@ own aim math rotates it — no per-frame trig.
   `BR0 bone=1 axis=1 | BR1 bone=36 axis=0 | BR2 bone=40 axis=0 | BR3 bone=35 axis=0`. On its baked skeleton
   (`AntiTankHalftrack_Skeleton`: 0 `VehicleRig`, 1 `b000_Root`, 2 to 49 the right track's links, 98 `b097_Turret`)
   that is the gun heading on the Root bone and the wheels on links L34, L38 and L33 of the right track (seen in game
-  as links missing from that track). Since 2026-12-26 the plugin logs this once per model, whatever the verbose
-  setting, and names the bones: `[Aim] '<model>': … (slot 1 bone 36 '<name>' at 6882.1°, …)`; a donor number at or
-  past the end of our skeleton names no bone and is not reported. Read the numbers against the **baked skeleton's** bone list, not the GLB's joint
+  as links missing from that track). Since 2026-12-26 the plugin logs such slots once per model, whatever the verbose
+  setting, and names the bones (`[Aim] '<model>': … (slot 1 bone 36 '<name>' at 6882.1°, …)`) - for a model with
+  neither *Clear aim layer* nor a *Turret bone*, and for a static one; the half-track itself has a Turret bone now
+  and gets no line. A donor number at or past the end of our skeleton names no bone and is not reported. The line
+  has not been seen in a game session yet. Read the numbers against the **baked skeleton's** bone list, not the GLB's joint
   order: they differ. So the **axis** says what a slot is, and Turretize goes by it alone: the first axis-1 slot is
   moved to the turret bone however its index arrived, and every other slot is zeroed, a second heading included
   (the engine applies every slot that names a bone, so two on one bone would add). The one slot it leaves is slot 3

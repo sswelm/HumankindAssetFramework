@@ -751,10 +751,12 @@ unchanged (one `stat`). What the stamp cannot prove is that the run happened: af
 default since this date (14 of 69 were over the old 40 MB sample); `VEHICLERIG_MAX_MB=<n>` asks for a cap.
 
 **Bakes against master (2026-12-26).** `bash tools/bakes-vs-master.sh <pack.json> [<ref>]` reads each model's
-`bakedRev` (the commit of the editor code at its bake) against the clone's history and prints, worst first: NEVER
-LANDED (a non-merge commit of the bake's revision is not on the ref; the editor checkout's own local merges do not
-count), UNKNOWN REV, LANDED, BAKED EARLIER (everything landed, but `editor/`, `Patches/` or `shaders/` differ from the
-merged state - a bake made before a branch's review fixes), NO REV (baked before the key existed) and OK. A report,
+`bakedRev` (the commit of the editor code at its bake) against the clone's history and prints, worst first: `NEVER
+LANDED` (a non-merge commit of the bake's revision is not on the ref, and its `editor/`, `Patches/` and `shaders/` are
+those of no commit on the ref's own line; the editor checkout's local merges do not count, nor do its local commits
+whose code landed under another id), `UNKNOWN REV`, `LANDED, BAKED EARLIER` (one verdict: everything landed, but
+those three folders differ from the merged state - a bake made before a branch's review fixes), `NO REV` (baked
+before the key existed) and `OK`. A report,
 never a gate: it exits 0 whenever it could read its inputs. It cannot see uncommitted edits at bake time, a squashed
 merge, or a stale ref (it never fetches). `Tests/test_bakes_vs_master.py` builds a small repository for each verdict.
 

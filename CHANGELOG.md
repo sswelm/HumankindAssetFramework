@@ -54,8 +54,8 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   and the write are one function (`SharedSwitchRules.RestoreThenApply`), used by the Model Factory and the Animation
   Lab. The Vehicle Lab window and the argument line each spelled out "static tracks", "rigid links run", "the link
   count is sent", "follow the wheels" and when the Caterpillar dial applies, and only the argument line's copy ran in
-  a test: `&&` for `||` or `<` for `>` in the window passed. Both ask `VehicleLabRules` now (41 rows of hand-written
-  truth tables; no behaviour changed).
+  a test: `&&` for `||` or `<` for `>` in the window passed. The conditions are six rules of `VehicleLabRules` now, four
+  of them asked by both (41 rows of hand-written truth tables; no behaviour changed).
   *The commit of a bake.* Seven models were baked while the editor's checkout held an unmerged branch, and a bake
   recorded only its date. A bake now writes `bakedRev` beside `bakedUtc`: the forty characters of the commit the
   editor package was compiled from, read from git's own files without starting git (a plain checkout, a worktree,
@@ -76,7 +76,7 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   ceiling; they name *Pack mesh for the game* and *Disable in game*. The stray sweep no longer counts the pawn the hook
   is handling as a rescued stray, which is where its twelve log lines went on 12-25.
   *What a green gate claims.* The vehicle_rig drill's default sample was the recipes whose source is under 40 MB: 14
-  of the 69 saved recipes, the Galliot among them, skipped every default parity run while the C# route baked them.
+  of the saved recipes (69 today), the Galliot among them, skipped every default parity run while the C# route baked them.
   Every saved recipe is the default; `VEHICLERIG_MAX_MB=<n>` asks for a cap by name. The parity stamp held the
   Blender's folder and nothing about the population; it carries the version and build hash the run's Blender printed
   and the drill's own count of what it ran, and a pass record without them writes no stamp. The push never fails on
@@ -89,8 +89,9 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   sharing by tile repeats, one normal across a fold seam, the hidden-twin rule - each has a check now that fails under
   its plant by name (the flag drill 119 checks to 122, the Tech Tree drill 402 to 403).
   **Not done, said plainly:** nothing here was seen in the game; the three new or stronger Bake Tests rows are
-  compiled, not run; eight hook lines that call the newly tested functions are still verified by reading (a method
-  that names the engine's clock does not compile outside it); the fallback and the refusal of Links per track are held
+  compiled, not run, and nothing of the editor part (the rewritten pack step, both windows' save, the Lab window's
+  rule calls, `bakedRev`) has run in a Unity process; the hook and window lines that CALL the newly tested functions
+  are still verified by reading (the hooks cannot run outside the engine); the fallback and the refusal of Links per track are held
   on the port only, no drill fixture taking those branches in the script; the review's process findings (merge pace,
   no required checks, 206 merged branches) are settings and habits, not code. `docs/Review-Backlog.md` has the list.
 - **A corner lit from behind after the fuse (2026-12-25, a xebec: "after fusion some of the vertices seem to get
@@ -243,8 +244,9 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   reports each piece's gain, and after the skeleton bake `CheckPackedQuads` holds every examined piece to the
   predicted count. **Not done yet: a bake in Unity and a look in the game** - the editor assembly compiles and the
   kernel is tested, the Unity half has not run. *(Since then: the Bake Tests ran the pack rows on 2026-12-26, all
-  passing, and seven models in the registry are baked with the box - 0.6 to 0.9 s for MotorTorpedoBoats' 84,408
-  quads on Unity's Mono. A look in the game is still not recorded.)* The second box, **Disable in game**, shows the registry's `disabled`
+  passing, and seven models in the registry are baked with the box - 0.5 to 1.0 s over MotorTorpedoBoats' eight
+  bakes of that day (80,220 to 123,602 quads) on Unity's Mono. Those runs were the code as it stood before the
+  review-9 change above. A look in the game is still not recorded.)* The second box, **Disable in game**, shows the registry's `disabled`
   switch in the Factory (it was in the Animation Lab only): the plugin drops a disabled entry before it loads
   anything of it (`MergeModels`; the skeleton, atlas and clips are loaded for the merged list only), so the model
   costs no buffer room - read from the plugin's code, not yet seen as a drop of the F8 fill.
