@@ -408,6 +408,8 @@ verdict; exit $?
                 (self.path / "tools/calls").unlink(missing_ok=True)
                 result = self.run_shell(self.helpers() + '''
 PARITY_START_DIGEST="abc123 150"
+BLENDER="/parity/bin/blender"
+PARITY_BLENDER_MARK="1234 5678"
 run_bg good bash -c 'echo good-output'
 run_bg_wait
 verdict; exit $?
@@ -421,6 +423,7 @@ verdict; exit $?
                 self.assertIn(f"gate {mode}\n", record)
                 self.assertRegex(record, r"gatepid [0-9]+\n")
                 self.assertIn("oracle ", record)
+                self.assertIn("blender /parity/bin/blender\nblender_exe 1234 5678\n", record)
                 self.assertLess(result.stdout.index("parity stamp written"), result.stdout.index("CHECK: PASS"))
                 self.assertEqual(result.stdout.count("CHECK: "), 1)
 
@@ -495,14 +498,12 @@ printf 'GATHERED[%s]\\n' "${PARITY_POPULATION%$'\\n'}"
         guard = (ROOT / "tools/check-parity-stamp.sh").read_text(encoding="utf-8")
         pattern = [line for line in guard.splitlines() if line.startswith("POP_RE=")]
         self.assertEqual(len(pattern), 1, pattern)
-        for cap, expected in (("all", "POPULATION vehicle_rig recipes 55/68 capped 13 fixtures 285 cap all"),
-                              ("40MB", "POPULATION vehicle_rig recipes 55/68 capped 13 fixtures 285 cap 40MB"),
-                              ("0.5MB", "POPULATION vehicle_rig recipes 55/68 capped 13 fixtures 285 cap 0.5MB")):
+        for cap, capped in (("all", 0), ("40MB", 13), ("0.5MB", 13)):
             with self.subTest(cap=cap):
-                result = self.run_shell('n_reg=55; n_left=13; n_size=13; n_fx=285; CAP_SAID=' + cap + '\n' + pattern[0] + '\n'
+                result = self.run_shell(f'n_reg=55; n_left=13; n_size={capped}; n_fx=285; CAP_SAID={cap}\n' + pattern[0] + '\n'
                                         + 'said="$(' + said[0] + ')"\nprintf "%s\\n" "$said"\n[[ "${said#POPULATION }" =~ $POP_RE ]] || exit 7\n')
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertEqual(result.stdout.strip(), expected)
+                self.assertEqual(result.stdout.strip(), f"POPULATION vehicle_rig recipes 55/68 capped {capped} fixtures 285 cap {cap}")
         # and the pattern is a pattern: prose, a count that is missing and a cap without its unit do not pass as a population
         for bad in ("vehicle_rig recipes 55 of 68", "vehicle_rig recipes 55/68 fixtures 285 cap all", "vehicle_rig recipes 55/68 capped 13 fixtures 285 cap 40",
                     "vehicle_rig recipes /68 capped 13 fixtures 285 cap all", "rig_anim recipes 55/68 capped 13 fixtures 285 cap all",

@@ -893,13 +893,9 @@ C:\GameData\Humankind), no temporary Community version folder was left, no slice
   restamped by whichever of them moves, which would defeat the move-start hold's "from a real stop" test. PR #406
   removed one instance of the class (one pawn eased twice a frame), not the class. Before acting: put two eased
   units on adjacent tiles and read the `[Pivot]` lines.
-- **(2026-12-25, same review; BY READING ONLY.)** *Resize Lab on a model's donor-skeleton pawn.* The vanilla scale
-  branch of the pawn hook still asks "ours?" by skeleton alone (`unitScaleByDesc ... && hooked == null`), so a pawn of
-  a model that the game made on the donor's skeleton takes `ApplyVanillaScale` and then the entry's `ApplyScale`,
-  while a pawn of the same model on our skeleton takes only the second. `docs/Unit-Size.md` says custom models are
-  not touched by that axis. No unit hits it today: the registry's only `unitScales` rule names a unit no model
-  replaces, and every model's `scale` is 1. The turn ease had the same by-skeleton test until PR #406
-  (`EasesAsVanilla`).
+- **(2026-12-25, same review; fixed in the review of PR #411.)** *Resize Lab on a model's donor-skeleton pawn.*
+  The vanilla scale branch now uses the same ownership check as vanilla turn easing. A pawn matched to a model
+  by its descriptor applies the model's scale even when it spawns on the donor's skeleton.
 - **(2026-12-25, same review; 2026-12-26: the vanilla-ease DECISION is tested, `WhoseIs` in `PawnEntryMatchTests`; both
   hook lines - the hook reading it, and the elevation hand-off - are still by reading, see review 9 below.)** *The per-pawn hook has no test.* `OnPawnAdded` needs the engine (the ease reads
   `UnityEngine.Time`, the rotation writes are engine calls), so two lines PR #406 depends on are verified by reading
@@ -981,12 +977,11 @@ execution. It found no defect in a bake. Planted = a one-line defect put in on p
   local commits whose code landed under other ids (a revision whose three folders equal a commit of the ref's line
   is OK now); a stamp written from the Bake Tests row made every push start Blender, its path being `C:/...` where a
   push finds `/c/...` (compared as files now). Left open by it: a parity run under a size cap still makes the push
-  green with a NOTE (the author's choice; "SKIP is not PASS" would refuse it); the stamp writer accepts a population of
-  `0/0` or `99/3`; the source-text pins of this change can each be dodged by a wrong line that keeps the text (seven
+  green with a NOTE (the author's choice; "SKIP is not PASS" would refuse it); the source-text pins of this change can
+  each be dodged by a wrong line that keeps the text (seven
   tried, seven passed; a pin is a last guard); the flag drill's seam check would also pass if the join were never
   called (the file's ridge normals are straight up already), its cells check holds repeats down only, and the script
-  counts no checks; the budget lines print one number in the machine's culture and one invariant; `GitStamp.OfPackage`
-  answers the HOST repository for an embedded package without a `.git` of its own; `bakes-vs-master` reads a bake on a
+  counts no checks; the budget lines print one number in the machine's culture and one invariant; `bakes-vs-master` reads a bake on a
   local merge of an open pull request in the main checkout as NEVER LANDED even after the merge, unless its folders
   equal a master commit (that checkout's six local commits never land by id).
 - **The second review of this change (2026-12-26: the fix commits read as new code, each new thing walked to the end
@@ -1012,7 +1007,7 @@ execution. It found no defect in a bake. Planted = a one-line defect put in on p
     that Save writes enabled over another window's disable.
   - **No drill can see `bakedRev`**: the drills compile the editor into `Assets/`, where the package lookup is null
     and the stamp is `''`. It takes a project that references the package by a `file:` path, as the author's does.
-    An embedded package inside a project that is itself a git repository records the HOST's commit.
+    The package lookup tests cover embedded copies and local checkouts.
   - **The parity drills read live inputs.** The author regenerated a model while the parity mode ran: the rig_anim
     drill failed on Privateers with 59,488 vertices here against 52,837 in Blender, the source GLB having been
     rewritten between the two reads. A drill that copied its inputs first would not see that.

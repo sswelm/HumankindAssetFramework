@@ -539,18 +539,22 @@ namespace HumankindAssetFramework.Tests
         }
 
         [Fact]
-        public void Slots_that_name_no_bone_are_never_warned_about_and_the_model_is_not_looked_at_again()
+        public void A_pawn_without_matching_bones_does_not_hide_another_pawn_in_the_same_or_later_frame()
         {
-            var e = Animated("DonorAimNoBone");
             object slots = new Entry
             {
                 BoneRotation0 = R(NoBone, 1, 20f), BoneRotation1 = R(NoBone, 0, 911f),     // GetBoneIndex found no such name
                 BoneRotation2 = R(Unused, 0, 0f), BoneRotation3 = R(Unused, 0, 500f),      // the game's filler (500 is not the game's: 65535 names nothing whatever the angle)
             };
 
-            Assert.Null(UniversalInject.DonorAimWarning(slots, e, true, 10f));
-            Assert.True(e.donorAimSettled);
-            Assert.Null(UniversalInject.DonorAimWarning(HalfTrackSlots(0f), e, true, 20f));   // settled is settled: one model, one skeleton, one set of numbers
+            foreach (float nextPawnAt in new[] { 10f, 11f })
+            {
+                var e = Animated("DonorAimNoBone");
+                Assert.Null(UniversalInject.DonorAimWarning(slots, e, true, 10f));
+                Assert.False(e.donorAimSettled);
+                Assert.NotNull(UniversalInject.DonorAimWarning(HalfTrackSlots(0f), e, true, nextPawnAt));
+                Assert.Null(UniversalInject.DonorAimWarning(HalfTrackSlots(0f), e, true, nextPawnAt));
+            }
         }
 
         [Fact]
@@ -565,7 +569,7 @@ namespace HumankindAssetFramework.Tests
             object slots = new Entry { BoneRotation0 = R(Unused, 0, 0f), BoneRotation1 = R(36, 0, 6882.1f), BoneRotation2 = R(40, 0, 6881.8f), BoneRotation3 = R(35, 0, 7464.2f) };
 
             Assert.Null(UniversalInject.DonorAimWarning(slots, e, true, 10f));
-            Assert.True(e.donorAimSettled);
+            Assert.False(e.donorAimSettled);
         }
 
         [Fact]
@@ -682,12 +686,12 @@ namespace HumankindAssetFramework.Tests
         [InlineData((int)UniversalInject.PoseKind.Animated,  (int)UniversalInject.AimStep.Sanitize, 36L,          0f,      118, (int)UniversalInject.DonorAim.Watch)]
         [InlineData((int)UniversalInject.PoseKind.Animated,  (int)UniversalInject.AimStep.Sanitize, 0L,           5f,      118, (int)UniversalInject.DonorAim.Warn)]      // bone 0 is a bone
         [InlineData((int)UniversalInject.PoseKind.Animated,  (int)UniversalInject.AimStep.Sanitize, 117L,         5f,      118, (int)UniversalInject.DonorAim.Warn)]      // the last bone of ours
-        [InlineData((int)UniversalInject.PoseKind.Animated,  (int)UniversalInject.AimStep.Sanitize, 118L,         5f,      118, (int)UniversalInject.DonorAim.Settled)]   // one past it
+        [InlineData((int)UniversalInject.PoseKind.Animated,  (int)UniversalInject.AimStep.Sanitize, 118L,         5f,      118, (int)UniversalInject.DonorAim.Watch)]     // one past it
         [InlineData((int)UniversalInject.PoseKind.Animated,  (int)UniversalInject.AimStep.Sanitize, 118L,         5f,      -1,  (int)UniversalInject.DonorAim.Warn)]      // our bone count unreadable: any bone number counts
-        [InlineData((int)UniversalInject.PoseKind.Animated,  (int)UniversalInject.AimStep.Sanitize, 65535L,       5f,      -1,  (int)UniversalInject.DonorAim.Settled)]   // the game's filler
-        [InlineData((int)UniversalInject.PoseKind.Animated,  (int)UniversalInject.AimStep.Sanitize, 4294967295L,  5f,      -1,  (int)UniversalInject.DonorAim.Settled)]   // no bone
-        [InlineData((int)UniversalInject.PoseKind.Animated,  (int)UniversalInject.AimStep.Sanitize, -1L,          5f,      -1,  (int)UniversalInject.DonorAim.Settled)]   // the same, read signed
-        [InlineData((int)UniversalInject.PoseKind.Animated,  (int)UniversalInject.AimStep.Sanitize, long.MinValue, 5f,     118, (int)UniversalInject.DonorAim.Settled)]   // a slot that could not be read
+        [InlineData((int)UniversalInject.PoseKind.Animated,  (int)UniversalInject.AimStep.Sanitize, 65535L,       5f,      -1,  (int)UniversalInject.DonorAim.Watch)]     // the game's filler
+        [InlineData((int)UniversalInject.PoseKind.Animated,  (int)UniversalInject.AimStep.Sanitize, 4294967295L,  5f,      -1,  (int)UniversalInject.DonorAim.Watch)]     // no bone
+        [InlineData((int)UniversalInject.PoseKind.Animated,  (int)UniversalInject.AimStep.Sanitize, -1L,          5f,      -1,  (int)UniversalInject.DonorAim.Watch)]     // the same, read signed
+        [InlineData((int)UniversalInject.PoseKind.Animated,  (int)UniversalInject.AimStep.Sanitize, long.MinValue, 5f,     118, (int)UniversalInject.DonorAim.Watch)]     // a slot that could not be read
         [InlineData((int)UniversalInject.PoseKind.Animated,  (int)UniversalInject.AimStep.Clear,    36L,          6882.1f, 118, (int)UniversalInject.DonorAim.Settled)]
         [InlineData((int)UniversalInject.PoseKind.Animated,  (int)UniversalInject.AimStep.Turret,   36L,          6882.1f, 118, (int)UniversalInject.DonorAim.Settled)]
         [InlineData((int)UniversalInject.PoseKind.Static,    (int)UniversalInject.AimStep.Clear,    36L,          6882.1f, 118, (int)UniversalInject.DonorAim.Warn)]      // a static model reaches no aim step: its settings stop nothing

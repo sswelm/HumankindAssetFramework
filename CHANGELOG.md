@@ -61,7 +61,7 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   editor package was compiled from, read from git's own files without starting git (a plain checkout, a worktree,
   packed refs, a detached HEAD), empty when no commit names the code. It is read when Unity loads the code and again
   at the bake, and written only when the two agree: a checkout that moved under the running editor leaves the stamp
-  empty, and the Console says so once. It names committed code only. The plugin does
+  empty, and the Console says so once. Embedded copies without their own checkout also leave it empty. It names committed code only. The plugin does
   not read the key. `tools/bakes-vs-master.sh <pack.json>` ranks every model against the clone's history: never
   landed, unknown, landed but baked before the merged state, no revision, OK. Today all 76 read "no revision"; a model
   gets one at its next bake.
@@ -74,7 +74,8 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   sat in the pawn hook, where no test runs, are made in functions the suite reaches (whose pawn this is, the unit
   side's turn rate and its plane exclusion, the link in the effective rate); the map view's sessions, capture
   generation and lock are `Patches/CameraSessions.cs`, driven by tests (a view captured before the switch is never
-  written after it). The fill warnings no longer advise raising the index buffer when it stands at its 16,777,216
+  written after it). The vanilla Resize Lab rule uses the same pawn ownership check as turn easing. The fill warnings
+  no longer advise raising the index buffer when it stands at its 16,777,216
   ceiling; they name *Pack mesh for the game* and *Disable in game*. The stray sweep no longer counts the pawn the hook
   is handling as a rescued stray, which is where its twelve log lines went on 12-25.
   *What a green gate claims.* The vehicle_rig drill's default sample was the recipes whose source is under 40 MB: 14
@@ -87,9 +88,9 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   long could not be generated under the gate's temp folder - the path of Generate's temporary file was 265
   characters, Windows allows 259. The temporary carries eight characters of its id now, not thirty-two. The parity stamp held the
   Blender's folder and nothing about the population; it carries the version and build hash the run's Blender printed
-  and the drill's own count of what it ran, and a pass record without them writes no stamp. The push never fails on
-  these lines: it prints a NOTE for a stamp that predates them, a capped population, or another Blender build, and it
-  starts no Blender while the file the stamp names is unchanged. Three rules of Links per track that a defect planted
+  and the drill's own count of what it ran. The writer requires consistent counts and checks that the executable's
+  size and timestamp match the start of the run. The push notes missing metadata, a capped run or a different
+  executable without launching Blender. Three rules of Links per track that a defect planted
   identically in the script and its port passed (the dial's speed, the fallback for a ground run the band does not
   cover, the refusal of a template with a missing cell) are held on the port by tests with hand-derived values. And
   the review's one-line defects at call sites in files only Unity compiles were run against the Unity drills for the

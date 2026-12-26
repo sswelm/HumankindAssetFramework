@@ -11,7 +11,7 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   including its windows.
 - **A bake records the commit of the editor code that made it** (2026-12-26). `pack.json` gets `bakedRev` beside
   `bakedUtc`: the commit the package was compiled from when the model was baked (empty until a model's next bake, and
-  for a package installed from a registry or a tarball). It is written only when the commit read as Unity loaded the
+  for registry installs, tarballs and embedded copies without their own checkout). It is written only when the commit read as Unity loaded the
   code and the commit read at the bake are the same; after a commit or a merge under the running editor a bake leaves
   it empty and the Console says so once. It names committed code only. The game does not read it.
   `tools/bakes-vs-master.sh <pack.json>` in the repository lists the models baked on code that never reached master.

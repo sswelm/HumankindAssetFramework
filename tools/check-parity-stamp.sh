@@ -28,16 +28,13 @@
 # oracle in silence, and a run under a lower VEHICLERIG_MAX_MB or on a smaller project wrote the same stamp as a full one.
 # The stamp now also carries
 #   blender_version <x.y.z> <build hash>   what `blender --version` of the run's Blender printed, asked once, at the write
-#   blender_exe <bytes> <mtime>            that file's size and time: how the push sees a change WITHOUT starting Blender
+#   blender_exe <bytes> <mtime>            the executable's size and time, checked before and after the parity run
 #   population vehicle_rig recipes <run>/<found> capped <n> fixtures <jobs> cap <all|<n>MB>
 #                                          the vehicle_rig drill's own `POPULATION` line, carried by the gate's pass record
 # and the write refuses a pass record without that population or a Blender that gives no version. THE PUSH NEVER FAILS ON
 # THEM - the stamp is a true record of the run that wrote it - it says so in one NOTE line each: a stamp that predates the
-# lines; a population under a cap; no Blender on this machine to compare with; another Blender build than the stamp's.
-# The push starts no Blender (2026-10-30: "for pushes to github it should no longer use any blender!!!") while the Blender
-# it finds is the file the stamp names, by path, size and time; only when that differs is the found one asked for its
-# version, so the NOTE can name both builds (one process start: `blender --version` took 0.4, 0.8 and 1.4 s in three runs
-# on 2026-12-26, Blender 5.1.2 - affordable, and still not spent on a push where nothing changed).
+# lines, a run under a cap, no Blender on this machine, or an executable that differs from the one recorded.
+# The push compares file identity, size and time. Only the parity run executes Blender to get a version.
 #
 # THE COVERED SET is derived from the drills, not hand-listed, and followed transitively: every parity_step drill in
 # tools/check.sh is read for the paths it names under editor/ and tools/ ($E/..., $ROOT/editor/..., $WROOT/tools/...,
@@ -156,10 +153,12 @@ stamp_line() { awk -v k="$1" '$1 == k { sub(/\r$/, ""); sub(/^[^ ]+ /, ""); prin
 # the vehicle_rig drill's population as tools/vehiclerig_drill.sh prints it after `POPULATION ` (Tests/test_parallel_gate.py
 # holds the drill's line to this pattern)
 POP_RE='^vehicle_rig recipes [0-9]+/[0-9]+ capped [0-9]+ fixtures [0-9]+ cap (all|[0-9]+(\.[0-9]+)?MB)$'
-record_population() {  # the pass record's population lines; 1 unless exactly one is the vehicle_rig drill's, well formed
-  local line n=0
-  while IFS= read -r line; do [[ "$line" =~ $POP_RE ]] && n=$((n + 1)); done < <(awk '$1 == "population" { sub(/\r$/, ""); sub(/^[^ ]+ /, ""); print }' "$HAF_PARITY_PASS")
-  [ "$n" -eq 1 ]
+record_population() {  # the vehicle drill must supply one consistent count
+  local line
+  line="$(awk '$1 == "population" && $2 == "vehicle_rig" { sub(/\r$/, ""); sub(/^[^ ]+ /, ""); print }' "$HAF_PARITY_PASS")"
+  [[ "$line" =~ $POP_RE ]] || return 1
+  awk '{ split($3, recipes, "/"); exit !(recipes[1] > 0 && $7 > 0 && recipes[1] + $5 <= recipes[2] &&
+         ($9 == "all" ? $5 == 0 : $9 + 0 > 0)) }' <<< "$line"
 }
 blender_version_of() {  # <exe> -> "<x.y.z> <build hash>" as `--version` prints them; 1 when it gives no version (one process start)
   local exe="$1" out version hash
@@ -171,13 +170,13 @@ blender_version_of() {  # <exe> -> "<x.y.z> <build hash>" as `--version` prints 
   [[ "$version" =~ ^[0-9]+(\.[0-9A-Za-z]+)+$ ]] || return 1
   printf '%s %s\n' "$version" "${hash:-nohash}"
 }
-exe_mark() { stat -c '%s %Y' "$1" 2>/dev/null; }   # size and time: the same file as at the stamp, told without starting it
+exe_mark() { stat -Lc '%s %Y' "$1" 2>/dev/null; }
 found_blender() {  # the Blender a parity run would use now (tools/blender_oracle.sh's rule; BLENDER=<exe> overrides); nothing when there is none
   ( BLENDER="${BLENDER:-}"; . "$ROOT/tools/blender_oracle.sh" >/dev/null 2>&1 && oracle_find_blender
     [ -n "${BLENDER:-}" ] && [ -x "$BLENDER" ] && printf '%s\n' "$BLENDER" )
 }
 stamp_notes() {  # the NOTE lines of a stamp: what it records beyond the digest, beside this machine. Never a FAIL
-  local version pop line exe now
+  local version pop line exe recorded
   version="$(stamp_line blender_version)"; pop="$(stamp_line population)"
   if [ -z "$version" ] || [ -z "$pop" ]; then
     printf 'NOTE — this parity stamp predates its blender_version and population lines (2026-12-26): it does not say which Blender build its run held the ports to, nor how many recipes. The next parity run records both.\n'
@@ -194,11 +193,10 @@ stamp_notes() {  # the NOTE lines of a stamp: what it records beyond the digest,
   # the same file as at the stamp - path, size and time: the push starts no Blender
   # -ef, not the path's text: the Bake Tests row records `C:/Program Files/...` and a push finds `/c/Program Files/...` -
   # compared as text that stamp made EVERY push start Blender (the review of this change, 2026-12-26)
-  ! [ "$exe" -ef "$(stamp_line blender)" ] || [ "$(exe_mark "$exe")" != "$(stamp_line blender_exe)" ] || return 0
-  now="$(blender_version_of "$exe")" || now="of no readable version"
-  [ "$now" != "$version" ] || return 0   # the same build, installed again or found under another path
-  printf 'NOTE — the parity stamp was held to Blender %s (%s); this machine now finds Blender %s (%s). The C# ports have not been compared with that build: `bash tools/blender_parity.sh` holds them to it.\n' \
-    "$version" "$(stamp_line blender)" "$now" "$exe"
+  recorded="$(stamp_line blender)"
+  if [ "$exe" -ef "$recorded" ] && [ "$(exe_mark "$exe")" = "$(stamp_line blender_exe)" ]; then return 0; fi
+  printf 'NOTE — the parity stamp was held to Blender %s (%s); the executable found here differs from the recorded file (%s). Run `bash tools/blender_parity.sh` to verify it.\n' \
+    "$version" "$recorded" "$exe"
   return 0
 }
 LOCK="${HAF_GATE_LOCK:-${TEMP:-${TMP:-/tmp}}/haf-gate.lock}"   # tools/check.sh's lock, by its rule
@@ -232,9 +230,13 @@ case "$MODE" in
     not_by_hand "${before%% *}" || exit 1
     # the Blender the run used, asked for its version and build once, here (review 9): the folder's name says neither
     blender="$(record_field blender)"
+    bmark="$(record_field blender_exe)"
+    same_blender() { [ -n "$bmark" ] && [ "$bmark" = "$(exe_mark "$blender")" ]; }
+    blender_changed() { printf 'FAIL — the Blender executable changed DURING the parity run or its initial size and time were unavailable (%s). No stamp is written.\n' "$blender"; }
+    same_blender || { blender_changed; exit 1; }
     bversion="$(blender_version_of "$blender")" || {
       printf 'FAIL — the parity stamp records the Blender build its run was held to, and the Blender the pass record names gave no version (`%s --version`). No stamp is written.\n' "$blender"; exit 1; }
-    bmark="$(exe_mark "$blender")"
+    same_blender || { blender_changed; exit 1; }
     build_list
     read -r dg n < <(digest_of "$LIST") || exit 2
     if [ "${before%% *}" != "$dg" ]; then
@@ -288,7 +290,8 @@ case "$MODE" in
     export BLENDER="$TMPD/blender"
     POPULATION="vehicle_rig recipes 3/4 capped 0 fixtures 5 cap all"
     passed_write() {  # <digest before>: the write as tools/check.sh's verdict makes it
-      printf 'pass %s\ngate parity\ngatepid 424242\noracle live\nblender %s\npopulation %s\n' "${1%% *}" "$TMPD/blender" "$POPULATION" > "$TMPD/record"
+      printf 'pass %s\ngate parity\ngatepid 424242\noracle live\nblender %s\nblender_exe %s\npopulation %s\n' \
+        "${1%% *}" "$BLENDER" "$(exe_mark "$BLENDER")" "$POPULATION" > "$TMPD/record"
       HAF_PARITY_PASS="$TMPD/record" guard --write "$1"
     }
     in_clone() { env -u GIT_DIR -u GIT_WORK_TREE git -c core.safecrlf=false -c user.email=parity@self.test -c user.name=parity-self-test "$@"; }
@@ -363,7 +366,12 @@ case "$MODE" in
     expect "a replay cannot write a stamp" 1 "$rc" "HAF_ORACLE=live or record"
     # WHAT RAN IS PART OF THE RECORD (review 9): no population line, a malformed one, two of them, and a Blender that
     # gives no version are each refused - a stamp that cannot say what its run held to Blender is not written
-    live_record() { printf 'pass %s\ngate parity\ngatepid 424242\noracle live\nblender %s\n' "${now%% *}" "$1" > "$TMPD/record"; shift; [ $# -eq 0 ] || printf 'population %s\n' "$@" >> "$TMPD/record"; }
+    live_record() {
+      printf 'pass %s\ngate parity\ngatepid 424242\noracle live\nblender %s\nblender_exe %s\n' \
+        "${now%% *}" "$1" "$(exe_mark "$1")" > "$TMPD/record"
+      shift
+      [ $# -eq 0 ] || printf 'population %s\n' "$@" >> "$TMPD/record"
+    }
     live_record "$TMPD/blender"
     HAF_PARITY_PASS="$TMPD/record" guard --write "$now" > "$TMPD/out" 2>&1; rc=$?
     expect "a record without the drill's population is refused" 1 "$rc" "does not say what the vehicle_rig drill ran"
@@ -373,14 +381,32 @@ case "$MODE" in
     live_record "$TMPD/blender" "$POPULATION" "vehicle_rig recipes 1/4 capped 3 fixtures 5 cap 1MB"
     HAF_PARITY_PASS="$TMPD/record" guard --write "$now" > "$TMPD/out" 2>&1; rc=$?
     expect "a record with two populations of the one drill is refused" 1 "$rc" "does not say what the vehicle_rig drill ran"
-    live_record "$TMPD/no-blender" "$POPULATION"
+    for bad_population in "0/0 capped 0 fixtures 5 cap all" "99/3 capped 0 fixtures 5 cap all" \
+                          "3/4 capped 2 fixtures 5 cap 40MB" "3/4 capped 1 fixtures 5 cap all" \
+                          "3/4 capped 0 fixtures 5 cap 0MB" "3/4 capped 0 fixtures 0 cap all"; do
+      live_record "$TMPD/blender" "vehicle_rig recipes $bad_population"
+      HAF_PARITY_PASS="$TMPD/record" guard --write "$now" > "$TMPD/out" 2>&1; rc=$?
+      expect "an inconsistent population is refused ($bad_population)" 1 "$rc" "does not say what the vehicle_rig drill ran"
+    done
+    printf '#!/usr/bin/env bash\nexit 0\n' > "$TMPD/no-version"
+    chmod +x "$TMPD/no-version"
+    live_record "$TMPD/no-version" "$POPULATION"
     HAF_PARITY_PASS="$TMPD/record" guard --write "$now" > "$TMPD/out" 2>&1; rc=$?
     expect "a record whose Blender gives no version is refused" 1 "$rc" "gave no version"
+    live_record "$TMPD/blender" "$POPULATION"
+    fake_blender 9.9.0 fff000fff000 "a replacement after the initial mark"
+    n0="$(starts)"
+    HAF_PARITY_PASS="$TMPD/record" guard --write "$now" > "$TMPD/out" 2>&1; rc=$?
+    expect "a changed Blender executable cannot be stamped" 1 "$rc" "Blender executable changed DURING the parity run"
+    [ "$(starts)" = "$n0" ] || { echo "FAIL — self-test: a refused write started the replacement"; exit 1; }
     cmp -s tools/parity-stamp.txt "$TMPD/stale-stamp" || { echo "FAIL — self-test: a refused write changed the stamp"; exit 1; }
     printf 'PASS self-test the refused writes left the stamp as it was\n'
     # THE PUSH'S NOTES (review 9), on the stamp as it is (--notes: the lines the check prints under its PASS). The stamp
     # was held to Blender 9.8.8 0123456789ab, at $TMPD/blender, every recipe.
     n0="$(starts)"
+    # Restore the stub recorded in the stamp for the unchanged-file checks.
+    fake_blender 9.8.8 0123456789ab
+    touch -m -d "@$(stamp_line blender_exe | cut -d ' ' -f2)" "$TMPD/blender"
     expect "the notes of a stamp held to the Blender found here" 0 "$(notes_rc)"; quiet "the same Blender file, every recipe"
     [ "$(starts)" = "$n0" ] || { echo "FAIL — self-test: the notes started Blender though the file the stamp names is unchanged"; exit 1; }
     # ... and the same FILE under another spelling of its path (the Bake Tests row records C:/..., a push finds /c/...:
@@ -395,11 +421,10 @@ case "$MODE" in
       cp "$TMPD/stale-stamp" tools/parity-stamp.txt
     fi
     fake_blender 9.9.0 fff000fff000 "an upgrade in the same folder"
-    expect "another Blender build than the stamp's is noted, both named" 0 "$(notes_rc)" "NOTE — the parity stamp was held to Blender 9.8.8 0123456789ab ($TMPD/blender); this machine now finds Blender 9.9.0 fff000fff000 ($TMPD/blender)."
-    fake_blender 9.8.8 0123456789ab "the same build, installed again"
     n0="$(starts)"
-    expect "the notes after the same build was installed again" 0 "$(notes_rc)"; quiet "another file of the same Blender build"
-    [ "$(starts)" = "$((n0 + 1))" ] || { echo "FAIL — self-test: a changed Blender file was not asked for its version exactly once ($n0 -> $(starts) starts)"; exit 1; }
+    expect "the full push check notes a changed executable" 0 "$(rc_of)" "the executable found here differs from the recorded file"
+    expect "the notes name the stamped build and changed executable" 0 "$(notes_rc)" "Blender 9.8.8 0123456789ab ($TMPD/blender); the executable found here differs from the recorded file ($TMPD/blender)"
+    [ "$(starts)" = "$n0" ] || { echo "FAIL — self-test: the push started a changed Blender executable"; exit 1; }
     BLENDER="$TMPD/no-blender" guard --notes > "$TMPD/out" 2>&1; rc=$?
     expect "no Blender on the machine is said, with the stamp's build" 0 "$rc" "NOTE — no Blender found on this machine (BLENDER=<exe>), so the stamp's Blender 9.8.8 0123456789ab was not compared"
     sed 's/ capped 0 fixtures 5 cap all$/ capped 1 fixtures 5 cap 40MB/' "$TMPD/stale-stamp" > tools/parity-stamp.txt

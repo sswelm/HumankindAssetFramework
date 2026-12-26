@@ -97,21 +97,18 @@ namespace HumankindAssetFramework
         // boneCount: how many bones OUR skeleton has (-1 = could not be read: any number the game treats as a bone counts).
         internal static bool NamesABoneOfOurs(long bone, int boneCount)
             => bone >= 0 && bone < ushort.MaxValue && (boneCount < 0 || bone < boneCount);
-        // Settled: nothing to say for this model, ever (its step deals with every slot, or no slot names a bone of ours).
-        // Watch: a slot names a bone of ours and reads 0 for now (a heading before the unit aims, a wheel before it drives).
+        // Settled: the model's pose or aim step handles the donor slots.
+        // Watch: this pawn has no active slot on our rig. Another pawn or a later frame can have one.
         // Warn: a slot is turning a bone of ours right now.
         internal static DonorAim DonorAimVerdict(PoseKind pose, AimStep step, long[] bones, float[] angles, int boneCount)
         {
             if (pose == PoseKind.DonorClip) return DonorAim.Settled;
             if (pose == PoseKind.Animated && step != AimStep.Sanitize) return DonorAim.Settled;
-            bool named = false;
             for (int i = 0; i < 4; i++)
             {
-                if (!NamesABoneOfOurs(bones[i], boneCount)) continue;
-                if (angles[i] != 0f) return DonorAim.Warn;
-                named = true;
+                if (angles[i] != 0f && NamesABoneOfOurs(bones[i], boneCount)) return DonorAim.Warn;
             }
-            return named ? DonorAim.Watch : DonorAim.Settled;
+            return DonorAim.Watch;
         }
 
         // The slots as the game left them, for the look below: main thread only (the pose hook), so one pair of

@@ -751,11 +751,11 @@ shortcut, not a forgery.
 **What ran, and with which Blender (2026-12-26, review 9).** The stamp says what its run held:
 `population vehicle_rig recipes <run>/<found> capped <n> fixtures <jobs> cap <all|<n>MB>` (the drill's own line, carried
 by the pass record),
-`blender_version <x.y.z> <build hash>` and `blender_exe <bytes> <mtime>`, asked of the run's Blender at the write. A
-record without exactly one vehicle_rig population, or a Blender that gives no version, writes no stamp. The push never
-fails on these lines: it prints a NOTE for a stamp that predates them, a population under a cap, no Blender on the
-machine, and another Blender build than the stamp's, and it starts no Blender while the file the stamp names is
-unchanged (one `stat`, the path compared as a file, not as text; a changed file is asked for its version once). What the stamp cannot prove is that the run happened: after an edit to a covered file, a
+`blender_version <x.y.z> <build hash>` and `blender_exe <bytes> <mtime>`. The gate fixes the executable path at
+the start and checks its size and timestamp when it writes the stamp. A changed executable, missing version or
+inconsistent vehicle_rig population prevents a stamp. The push prints a NOTE for a stamp that predates these
+fields, a capped run, a missing Blender installation or a different executable. It compares file metadata
+without launching Blender. What the stamp cannot prove is that the run happened: after an edit to a covered file, a
 `digest` line replaced by the output of `--digest` passes the push. Every saved recipe is the vehicle_rig drill's
 default since this date (14 of 69 were over the old 40 MB sample; the step takes 1,290 s with them, about 820 s
 without, and the gate's step limit is 2,700 s); `VEHICLERIG_MAX_MB=<n>` asks for a cap. The rig_anim, deploy and
@@ -767,15 +767,16 @@ probe drills keep size samples of their own.
 - `NEVER LANDED`: a non-merge commit of the bake's revision is not on the ref, and its `editor/`, `Patches/` and
   `shaders/` are those of no commit on the ref's own line. The editor checkout's local merges do not count, nor do its
   local commits whose code landed under another id.
-- `UNKNOWN REV`: not a commit of this repository.
+- `UNKNOWN REV` covers malformed IDs, missing commits and commits without `editor/`.
 - `LANDED, BAKED EARLIER` (one verdict): everything landed, but the three folders differ from the merged state and
   from every other commit of the ref's line - a bake made before a branch's review fixes.
 - `NO REV`: no `bakedRev` - baked before the key existed, or a bake whose commit could not be named.
 - `OK`: the three folders are the merged state's, or those of a commit on the ref's line, which is named.
 
 `bakedRev` is the commit of the editor code at the bake: the id read when Unity loaded the code and the id read at the
-bake, when they agree; empty when the checkout moved in between (one Console line says so). A report, never a gate: it
-exits 0 whenever it could read its inputs. It cannot see uncommitted edits at bake time, the modding project's own
+bake, when they agree. It stays empty when the checkout moved or an embedded copy has no checkout of its own.
+The report includes older models without either stamp field and exits 0 when it can read the registry and ref.
+It cannot see uncommitted edits at bake time, the modding project's own
 copies of the Blender scripts, or a stale ref (it never fetches). `Tests/test_bakes_vs_master.py` builds a small
 repository for each verdict.
 

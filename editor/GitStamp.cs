@@ -47,13 +47,30 @@ public static class GitStamp
     ///   Git               the commit the Package Manager resolved (`gitHash`). The copy it compiles lies in the HOST
     ///                     project's package cache without a .git of its own, so walking up from it would find the
     ///                     host project's checkout - somebody else's commit;
-    ///   Local, Embedded   the developer's working copy: HEAD of the checkout that holds `resolvedPath`;
+    ///   Local, Embedded   HEAD of a checkout rooted at the package itself or the HAF repo containing editor/.
     ///   anything else     (a registry, a tarball, built in, unknown, or null = compiled out of Assets/) "".
     public static string OfPackage(string source, string gitHash, string resolvedPath)
     {
         if (source == "Git") return FullId(gitHash);
-        if ((source == "Local" || source == "Embedded") && !string.IsNullOrEmpty(resolvedPath)) return FullHead(resolvedPath);
+        if ((source != "Local" && source != "Embedded") || string.IsNullOrEmpty(resolvedPath)) return "";
+        try
+        {
+            var package = new DirectoryInfo(resolvedPath);
+            if (HasGitEntry(package.FullName)) return FullHead(package.FullName);
+            var parent = package.Parent;
+            // Embedded and local packages can be copies inside the host project. Only walk up for the HAF layout.
+            if (parent != null && package.Name == "editor" && HasGitEntry(parent.FullName)
+                && File.Exists(Path.Combine(parent.FullName, "HumankindAssetFramework.csproj")))
+                return FullHead(parent.FullName);
+        }
+        catch { }
         return "";
+    }
+
+    static bool HasGitEntry(string root)
+    {
+        string path = Path.Combine(root, ".git");
+        return Directory.Exists(path) || File.Exists(path);
     }
 
     // what HEAD of the checkout containing `startDir` names, as git wrote it (not validated), or null

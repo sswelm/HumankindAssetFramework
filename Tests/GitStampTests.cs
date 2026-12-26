@@ -247,10 +247,19 @@ public class GitStampTests
             Directory.CreateDirectory(Path.Combine(git, "refs", "heads"));
             File.WriteAllText(Path.Combine(git, "refs", "heads", "master"), A + "\n");
             string editor = t.Sub("repo", "editor");
+            File.WriteAllText(Path.Combine(t.Sub("repo"), "HumankindAssetFramework.csproj"), "");
 
-            // a working copy (a file: dependency, or a folder under Packages/): HEAD of the checkout that holds it
+            // A file: dependency on HAF's editor/ or a package that has a checkout of its own.
             Assert.Equal(A, GitStamp.OfPackage("Local", null, editor));
-            Assert.Equal(A, GitStamp.OfPackage("Embedded", "", editor));
+            string embeddedPath = t.Sub("repo", "Packages", "com.sswelm.haf-authoring");
+            Assert.Equal("", GitStamp.OfPackage("Embedded", null, embeddedPath));
+            Assert.Equal("", GitStamp.OfPackage("Local", null, embeddedPath));
+            Checkout(t, Path.Combine("repo", "Packages", "com.sswelm.haf-authoring"), B + "\n");
+            Assert.Equal(B, GitStamp.OfPackage("Embedded", null, embeddedPath));
+
+            Checkout(t, "host", B + "\n");
+            Assert.Equal("", GitStamp.OfPackage("Local", null, t.Sub("host", "editor")));
+            Assert.Equal("", GitStamp.OfPackage("Embedded", null, t.Sub("host", "Packages", "com.sswelm.haf-authoring")));
             Assert.Equal(A, GitStamp.OfPackage("Local", B, editor));             // a hash is not asked of a working copy
             Assert.Equal("", GitStamp.OfPackage("Local", B, null));
             Assert.Equal("", GitStamp.OfPackage("Local", B, ""));
@@ -314,8 +323,8 @@ public class GitStampTests
         Assert.Equal(1, Live(context, "[UnityEditor.InitializeOnLoadMethod]"));
         Assert.Equal(1, Live(context, "static void RememberLoadedRev() { loadedRev = ReadRev(); }"));
         // ... and written only when that id and the one read at the bake agree (GitStamp.Agreed, tested below)
-        Assert.Equal(1, Live(context, "if (loadedRev == null) loadedRev = ReadRev();"));   // null = the hook has not run; an empty read at the load is kept
-        Assert.Equal(0, Live(context, "if (string.IsNullOrEmpty(loadedRev)) loadedRev = ReadRev();"));
+        Assert.Equal(1, Live(context, "if (string.IsNullOrEmpty(loadedRev)) return \"\";"));
+        Assert.Equal(1, Live(context, "loadedRev = ReadRev();"));    // only the load hook may establish the revision
         Assert.Equal(1, Live(context, "string now = ReadRev();"));
         Assert.Equal(1, Live(context, "string agreed = GitStamp.Agreed(loadedRev, now);"));
         Assert.Equal(1, Live(context, "return agreed;"));

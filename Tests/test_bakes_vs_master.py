@@ -69,6 +69,7 @@ class BakesVsMasterTests(unittest.TestCase):
         cls.git = staticmethod(git)
         git("init", "-q", "-b", "master")
         c = cls.commits = {}
+        c["preEditor"] = commit("before the editor package", {"README.md": "first\n"})
         c["base"] = commit("base", {"editor/a.cs": "one\n", "Patches/p.cs": "patch\n", "shaders/s.shader": "shader\n", "README.md": "readme\n"})
         c["m1"] = commit("master moves", {"editor/a.cs": "two\n"})
         # feat: baked on a local merge of its first commit, then fixed in review, then merged
@@ -257,6 +258,19 @@ class BakesVsMasterTests(unittest.TestCase):
         self.assertEqual([line.split()[2] for line in lines[:-1]], ["Old%d" % i for i in range(7, -1, -1)])
         self.assertTrue(all(line.startswith("NO REV ") for line in lines[:-1]))
 
+    def test_only_models_are_reported_including_models_without_stamp_keys(self):
+        c = self.commits
+        document = {"bakedUtc": "2026-12-01T10:00:00Z", "models": [
+            {"resourceName": "Legacy", "nested": self.model("Nested", "", c["tip"])},
+            self.model("PredatesEditor", "", c["preEditor"]),
+            self.model("Uppercase", "", c["tip"].upper()),
+        ]}
+        lines = self.rows(self.run_tool(self.pack([], text=json.dumps(document)), "master", "--all"))
+        self.assertTrue(self.row(lines, "Legacy").startswith("NO REV "))
+        self.assertTrue(self.row(lines, "PredatesEditor").endswith("commit does not contain editor/"))
+        self.assertTrue(self.row(lines, "Uppercase").startswith("OK "))
+        self.assertEqual(lines[-1], "bakes against master: 3 model(s) - 0 NEVER LANDED, 1 UNKNOWN REV, 0 LANDED, BAKED EARLIER, 1 NO REV, 1 OK")
+
     def test_unreadable_inputs_are_an_error_and_everything_else_is_a_report(self):
         c = self.commits
         good = self.pack([self.model("StillOpen", "2026-12-14T10:00:00Z", c["L3"])])
@@ -277,6 +291,11 @@ class BakesVsMasterTests(unittest.TestCase):
                                 capture_output=True, text=True, encoding="utf-8", timeout=120)
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertIn("not a git repository", result.stderr)
+        for document in ({}, {"models": {}}, {"models": [None]}):
+            with self.subTest(document=document):
+                result = self.run_tool(self.pack([], text=json.dumps(document)), "master")
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn("models", result.stderr)
         # a registry without a single model is a report too
         lines = self.rows(self.run_tool(self.pack([]), "master"))
         self.assertEqual(lines, ["bakes against master: 0 model(s) - 0 NEVER LANDED, 0 UNKNOWN REV, 0 LANDED, BAKED EARLIER, 0 NO REV, 0 OK"])

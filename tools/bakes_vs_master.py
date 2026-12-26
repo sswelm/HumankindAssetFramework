@@ -23,8 +23,8 @@ THE VERDICTS, worst first; one row per model, within a verdict the newest bake f
                           are named. The editor checkout's own "Local merge for the editor" commits are MERGES and do
                           not count: what counts is the branch's commits they brought in. Its single-parent local
                           commits whose code landed under another id do not make a bake NEVER LANDED either (see OK).
-  UNKNOWN REV             the id is not a commit of this repository (a branch deleted and collected, another clone's
-                          commit, or not a 40-hex id at all).
+  UNKNOWN REV             the id cannot identify a bake in this repository (a malformed id, a missing commit, or a
+                          commit without the editor package).
   LANDED, BAKED EARLIER   every commit landed, but the bake predates the merged state: M is the EARLIEST commit on
                           <ref>'s first-parent line that contains all of the revision's non-merge commits, the trees
                           of the paths a bake depends on (BAKE_PATHS) differ between the revision and M, and they are
@@ -82,21 +82,17 @@ def git(repo, args, stdin=None):
 
 
 def entries_of(document):
-    """Every object of the registry that holds a bake stamp (`bakedUtc` or `bakedRev`), in file order."""
+    """Every model in the pack's models array, including entries without bake metadata."""
+    models = document.get("models") if isinstance(document, dict) else None
+    if not isinstance(models, list):
+        raise Unreadable("the registry must contain a models array")
     found = []
-
-    def walk(node, where):
-        if isinstance(node, dict):
-            if "bakedUtc" in node or "bakedRev" in node:
-                name = next((str(node[key]) for key in ("resourceName", "name", "pawnDescription") if node.get(key)), where)
-                found.append({"name": name, "utc": str(node.get("bakedUtc") or ""), "rev": str(node.get("bakedRev") or "").strip()})
-            for key, value in node.items():
-                walk(value, where + "/" + str(key))
-        elif isinstance(node, list):
-            for index, value in enumerate(node):
-                walk(value, "%s[%d]" % (where, index))
-
-    walk(document, "")
+    for index, model in enumerate(models):
+        if not isinstance(model, dict):
+            raise Unreadable("models[%d] must be an object" % index)
+        name = next((str(model[key]) for key in ("resourceName", "name", "pawnDescription") if model.get(key)), "models[%d]" % index)
+        found.append({"name": name, "utc": str(model.get("bakedUtc") or ""),
+                      "rev": str(model.get("bakedRev") or "").strip().lower()})
     return found
 
 
@@ -173,15 +169,16 @@ def short(sha):
 
 def judge(repo, ref, entries):
     """-> rows: (verdict, name, utc, rev, detail)."""
-    code, out, err = git(repo, ["rev-parse", "--verify", "--quiet", ref + "^{commit}"])
+    code, out, err = git(repo, ["rev-parse", "--verify", "--quiet", "--end-of-options", ref + "^{commit}"])
     if code != 0 or not out.strip():
         raise Unreadable("no such ref in %s: %s (nothing is fetched: `git fetch` first, or name another ref)" % (repo, ref))
     ref_sha = out.strip()
 
     revs = sorted({entry["rev"] for entry in entries if entry["rev"]})
     wellformed = [rev for rev in revs if HEX40.match(rev)]
-    exists = batch_check(repo, [rev + "^{commit}" for rev in wellformed])
-    known = [rev for rev in wellformed if exists[rev + "^{commit}"] == rev]
+    exists = batch_check(repo, [rev + suffix for rev in wellformed for suffix in ("^{commit}", ":editor")])
+    commits = {rev for rev in wellformed if exists[rev + "^{commit}"] == rev}
+    known = sorted(rev for rev in commits if exists[rev + ":editor"] is not None)
 
     parents, subject = history(repo, [ref_sha] + known)
     on_ref = ancestors(parents, ref_sha)
@@ -277,7 +274,12 @@ def judge(repo, ref, entries):
         if not rev:
             rows.append(("NO REV", entry["name"], entry["utc"], "", ""))
         elif rev not in verdict_of:
-            why = "not a 40-hex commit id" if not HEX40.match(rev) else "not a commit of this repository"
+            if rev in commits:
+                why = "commit does not contain editor/"
+            elif HEX40.match(rev):
+                why = "not a commit of this repository"
+            else:
+                why = "not a 40-hex commit id"
             rows.append(("UNKNOWN REV", entry["name"], entry["utc"], rev, why))
         else:
             verdict, detail = verdict_of[rev]

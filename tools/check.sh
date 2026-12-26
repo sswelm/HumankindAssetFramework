@@ -127,9 +127,6 @@ gate_unlock() {  # only the holder removes the lock: a waiter that gave up must 
   if grep -q "pid $$\$" "$LOCK/holder" 2>/dev/null; then rm -rf "$LOCK"; fi
   return 0
 }
-parity_blender() {  # the Blender the parity drills found (blender_oracle.sh's rule), for the stamp
-  ( BLENDER="${BLENDER:-}"; . "$ROOT/tools/blender_oracle.sh" >/dev/null 2>&1 && oracle_find_blender; echo "${BLENDER:-unknown}" )
-}
 verdict() {  # the one summary line, and the status the hook returns
   local n=${#skipped[@]} list=""
   [ "$n" -eq 0 ] || list=$(printf '\n  [SKIP] %s' "${skipped[@]}")
@@ -148,7 +145,8 @@ verdict() {  # the one summary line, and the status the hook returns
     # for its version and build, and refuses a record without the vehicle_rig drill's population.
     if can_stamp_parity; then
       local rec="$BG_LOGS/parity-pass" pop_line
-      if ! { printf 'pass %s\ngate %s\ngatepid %s\noracle %s\nblender %s\n' "${PARITY_START_DIGEST%% *}" "$GATE" "$$" "$HAF_ORACLE" "$(parity_blender)"
+      if ! { printf 'pass %s\ngate %s\ngatepid %s\noracle %s\nblender %s\nblender_exe %s\n' \
+               "${PARITY_START_DIGEST%% *}" "$GATE" "$$" "$HAF_ORACLE" "${BLENDER:-}" "${PARITY_BLENDER_MARK:-}"
              while IFS= read -r pop_line; do [ -z "$pop_line" ] || printf 'population %s\n' "${pop_line#POPULATION }"; done <<< "$PARITY_POPULATION"
            } > "$rec" ||
          ! HAF_PARITY_PASS="$rec" bash "$ROOT/tools/check-parity-stamp.sh" --write "${PARITY_START_DIGEST:-}"; then
@@ -320,6 +318,13 @@ push_step run_lane "FBX model coverage tests (lost inputs and skipped fixtures c
 # so a covered file edited during the run - which the drills did not test - gets no stamp (the review of PR #228).
 PARITY_START_DIGEST=""
 if can_stamp_parity; then
+  # Resolve once for all drills, and refuse a stamp if the executable is replaced during the run.
+  BLENDER="$(. "$ROOT/tools/blender_oracle.sh" && oracle_find_blender && printf '%s' "$BLENDER")"
+  if [ ! -x "$BLENDER" ] || ! PARITY_BLENDER_MARK="$(stat -Lc '%s %Y' "$BLENDER")"; then
+    printf 'FAIL — cannot mark the parity run'\''s Blender executable (BLENDER=%s).\n' "$BLENDER"
+    fail=1; verdict; exit 1
+  fi
+  export BLENDER
   PARITY_START_DIGEST="$(bash "$ROOT/tools/check-parity-stamp.sh" --digest)" || { printf 'FAIL — the parity stamp cannot be prepared:\n%s\n' "$PARITY_START_DIGEST"; fail=1; }
 fi
 parity_step run_lane "blender oracle tests (the recorded Blender oracle: keyed by its inputs, stale-aware, replayable)" python "$ROOT/Tests/test_blender_oracle.py"
