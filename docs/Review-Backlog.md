@@ -942,7 +942,10 @@ execution. It found no defect in a bake. Planted = a one-line defect put in on p
   bone names and the setting that stops it. The static case is open, below.
 - ~~**13 of 68 recipes outside the default parity run; the stamp without Blender build or population.**~~ **FIXED**:
   every recipe is the default (by the drill's own rule, source plus second model, it was 14 of 68; the review counted
-  13, without `sms_wespe`'s second model), the stamp's writer records both and the push NOTEs a difference.
+  13, without `sms_wespe`'s second model), the stamp's writer records both and the push NOTEs a difference. The first
+  run with every recipe (2026-12-26: 69 of 69 and 285 fixture jobs, Blender 5.1.2) passed; the vehicle_rig step took
+  1,290 s against 793 to 862 s capped that day, the whole parity mode 24 minutes. The gate's step limit was raised
+  from 1,800 to 2,700 s.
 - ~~**Three rules of Links per track pass a defect planted in script and port alike.**~~ **FIXED on the port**:
   `Tests/VehicleRigTreadIntentTests.cs`, expected values by hand. The script side of two is open, below.
 - ~~**The call-site plants in Unity-only files were never run against the Unity drills.**~~ **RUN**: of twelve, eight

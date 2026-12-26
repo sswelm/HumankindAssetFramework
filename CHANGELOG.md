@@ -77,7 +77,9 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   is handling as a rescued stray, which is where its twelve log lines went on 12-25.
   *What a green gate claims.* The vehicle_rig drill's default sample was the recipes whose source is under 40 MB: 14
   of the saved recipes (69 today), the Galliot among them, skipped every default parity run while the C# route baked them.
-  Every saved recipe is the default; `VEHICLERIG_MAX_MB=<n>` asks for a cap by name. The parity stamp held the
+  Every saved recipe is the default; `VEHICLERIG_MAX_MB=<n>` asks for a cap by name. The first run with all 69 (and
+  285 fixture jobs) passed: the vehicle_rig step took 1,290 s where the capped sample took about 820 s that day, the
+  whole parity mode 24 minutes; the gate's step limit goes from 1,800 to 2,700 s to leave a loaded day room. The parity stamp held the
   Blender's folder and nothing about the population; it carries the version and build hash the run's Blender printed
   and the drill's own count of what it ran, and a pass record without them writes no stamp. The push never fails on
   these lines: it prints a NOTE for a stamp that predates them, a capped population, or another Blender build, and it

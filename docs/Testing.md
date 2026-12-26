@@ -748,7 +748,8 @@ fails on these lines: it prints a NOTE for a stamp that predates them, a populat
 machine, and another Blender build than the stamp's, and it starts no Blender while the file the stamp names is
 unchanged (one `stat`). What the stamp cannot prove is that the run happened: after an edit to a covered file, a
 `digest` line replaced by the output of `--digest` passes the push. Every saved recipe is the vehicle_rig drill's
-default since this date (14 of 69 were over the old 40 MB sample); `VEHICLERIG_MAX_MB=<n>` asks for a cap.
+default since this date (14 of 69 were over the old 40 MB sample; the step takes 1,290 s with them, about 820 s
+without, and the gate's step limit is 2,700 s); `VEHICLERIG_MAX_MB=<n>` asks for a cap.
 
 **Bakes against master (2026-12-26).** `bash tools/bakes-vs-master.sh <pack.json> [<ref>]` reads each model's
 `bakedRev` (the commit of the editor code at its bake) against the clone's history and prints, worst first: `NEVER

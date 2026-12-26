@@ -35,7 +35,9 @@ skipped=()
 PROGRESS="${HAF_PROGRESS:-$ROOT/../PROGRESS.md}"
 [ -f "$PROGRESS" ] || [ ! -f "$ROOT/../haf-wt/PROGRESS.md" ] || PROGRESS="$ROOT/../haf-wt/PROGRESS.md"
 # A step may take this long; a hung Blender or Mono used to block the push forever, with no message (2026-10-12).
-STEP_TIMEOUT="${HAF_STEP_TIMEOUT:-1800}"
+# 2,700 s since 2026-12-26: with every saved recipe the vehicle_rig drill takes 1,290 s on a quiet machine (about 820 s
+# under the old 40 MB sample, which reached 1,458 s under load), and 1,800 s left a loaded day too little room.
+STEP_TIMEOUT="${HAF_STEP_TIMEOUT:-2700}"
 # The mode (see the header): push_step and parity_step prefix every step with the mode it belongs to.
 GATE="${HAF_GATE:-push}"
 case "$GATE" in push|parity|unity|all) ;; *) echo "FAIL — HAF_GATE must be push, parity, unity or all (got '$GATE')"; exit 2;; esac
