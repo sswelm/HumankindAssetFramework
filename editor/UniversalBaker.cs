@@ -37,6 +37,7 @@ public struct BakeConfig
     public bool    bakeSurfaceDetail; // the Factory's "Bake surface detail": each material's glTF occlusion, normal and metal maps baked into its albedo before packing
     public float   occlusionStrength, reliefStrength, sheenStrength; // 0..1 each (BakerRules.Occlude / ReliefFactor / Sheen); 0 = that part off
     public bool    opaqueAlbedo;     // the Factory's "Solid atlas (ignore texture alpha)": the atlas is opaque whatever alpha the source albedos carry (BakerRules.KeepsAlpha)
+    public bool    unitPreviewAlphaCut; // static unit bakes opt in to the game's alpha cutoff. The shared static baker defaults to opaque materials.
     public bool    keepBlack;        // MULTI-MATERIAL only: skip the near-black->grey remap so an intentionally black material (glossy canopy, dark cockpit) stays black. Default false = neutralize (hides UV dead-zones / packing gaps)
     public bool    empireFlags;      // the Factory's "Tint Flag in owner's colour". When enabled, the Vehicle Lab's Flag part is made pale in the atlas and named in <name>_TintMask.asset; the game then multiplies it by the owner's first colour. Animated: the faces on the rig's Flag bone (EmpireFlagBake.Apply). Static: the part is marked in the .glb before extraction and its atlas cells are the flag (EmpireFlagGlb, EmpireFlagBake.ApplyCells). The parts on the Banner bone are tinted with this false too (2026-12-15)
     public bool    nationFlags;      // the Factory's "Nation flag on the Flag part" (static bakes). The Vehicle Lab's Flag part is cut out of the body as a draw piece of its own (<name>_ModelMesh_Flag) and shipped a second time mapped for a flag picture (<name>_NationFlagMesh); the plugin draws that copy with the picture of the nation that owns the unit (the Nation Flags window, <pack>/flags). Off = the bake is what it was.
@@ -1948,6 +1949,19 @@ public static class UniversalBaker
         return true;
     }
 
+    // Standard's cutout mode uses clip(alpha - _Cutoff) and writes depth. The Factory's flag preview copies this cutoff.
+    internal static void CutAsTheGame(Material mat)
+    {
+        mat.SetFloat("_Mode", 1f);
+        mat.SetOverrideTag("RenderType", "TransparentCutout");
+        mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.One);
+        mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.Zero);
+        mat.SetInt("_ZWrite", 1);
+        mat.SetFloat("_Cutoff", PreviewRules.GameAlphaCut);
+        mat.EnableKeyword("_ALPHATEST_ON");
+        mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
+    }
+
     static void GeneratePreviewPrefab(string name, string resDir, string fbxRel, Texture2D atlas, Vector3 rotationEuler, List<Mesh> overrideMeshes = null)
     {
         try
@@ -1983,6 +1997,7 @@ public static class UniversalBaker
             if (mesh == null) { Debug.LogWarning("[Factory] preview: no mesh found in " + fbxRel); return; }
             var mat = new Material(Shader.Find("Standard")) { name = name + "_PreviewMat", mainTexture = atlas };
             mat.SetFloat("_Glossiness", 0f); mat.SetFloat("_Metallic", 0f);   // matte (Standard defaults to 0.5 smoothness -> glossy on dark textures, e.g. tyres)
+            CutAsTheGame(mat);
             string matPath = resDir + "/" + name + "_PreviewMat.mat";
             AssetDatabase.DeleteAsset(matPath); AssetDatabase.CreateAsset(mat, matPath);
             // Mesh on a CHILD: the registry Rotation offset, then a fixed 180° world-X flip so the preview lands upright
@@ -3073,6 +3088,7 @@ public static class UniversalBaker
 
         var mat = new Material(Shader.Find("Standard")) { name = name + "_Mat", mainTexture = atlas };
         mat.SetFloat("_Glossiness", 0f); mat.SetFloat("_Metallic", 0f);   // matte (Standard defaults to 0.5 smoothness -> glossy on dark textures, e.g. tyres)
+        if (cfg.unitPreviewAlphaCut) CutAsTheGame(mat);
         // surface-map atlases (when packed above): the swizzled PREVIEW variant (never the game-RGB _NormalAtlas — the
         // Standard shader decodes the swizzle) at a calibrated scale. Full strength read as chaos on the dense temple
         // maps (user-verified: fine at low scale, "crap" at 1.0 after every re-bake reset) — 0.35 is the shipped
@@ -3092,6 +3108,7 @@ public static class UniversalBaker
         {
             var slotMat = new Material(Shader.Find("Standard")) { name = TexturePageRules.MaterialName(name, slot), mainTexture = slotTextures[slot] };
             slotMat.SetFloat("_Glossiness", 0f); slotMat.SetFloat("_Metallic", 0f);
+            if (cfg.unitPreviewAlphaCut) CutAsTheGame(slotMat);
             AssetDatabase.CreateAsset(slotMat, "Assets/Resources/" + slotMat.name + ".mat");
             slotMats.Add(slotMat);
         }

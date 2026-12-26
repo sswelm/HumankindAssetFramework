@@ -18,4 +18,11 @@ public static class PreviewRules
 
     /// <summary>Is a texel's alpha partial - neither clear (0..5) nor solid (250..255)?</summary>
     public static bool PartialAlpha(byte alpha) => alpha > 5 && alpha < 250;
+
+    // The lit unit shader (Amplitude/ParticleSkinnedMeshRender Implementation) discards visible pixels below 0.5
+    // albedo alpha, with or without _ALPHATEST_ON. Observed in the DXBC disassembly (tools/ShaderDump, 2026-12-26).
+    // Its pass uses Blend One Zero, ZWrite On and AlphaToMask On. The preview matches the cutoff and writes full
+    // coverage above it. In game, MSAA can reduce coverage and the donor's shadow keyword controls shadow cutout.
+    /// <summary>The albedo alpha cutoff for baked unit previews.</summary>
+    public const float GameAlphaCut = 0.5f;
 }

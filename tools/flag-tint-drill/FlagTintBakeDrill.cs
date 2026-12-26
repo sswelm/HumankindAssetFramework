@@ -274,12 +274,15 @@ public static class FlagTintBakeDrill
         model.Materials.Add(new HafMaterial { Name = "Hull", BaseColorFactor = new[] { 0.3, 0.25, 0.2, 1.0 } });
         var clothMaterial = new HafMaterial { Name = "Cloth", BaseColorFactor = new[] { 0.9, 0.9, 0.9, 1.0 } };
         bool sharedPicture = cloth == "shared";
+        bool cutoutPage = cloth == "cutout-page";
         float[] insetUv = { 0.1f, 0.9f, 0.9f, 0.9f, 0.9f, 0.1f, 0.1f, 0.1f };
-        if (cloth == "textured" || cloth == "inset" || cloth == "wrapped" || sharedPicture || cloth.StartsWith("staff", StringComparison.Ordinal))
+        if (cloth == "textured" || cloth == "inset" || cloth == "wrapped" || sharedPicture || cutoutPage || cloth.StartsWith("staff", StringComparison.Ordinal))
         {
-            var picture = new Texture2D(32, 16, TextureFormat.RGBA32, false);
-            var px = new Color32[32 * 16];
-            for (int i = 0; i < px.Length; i++) px[i] = (i / 32) < 8 ? new Color32(200, 30, 30, 255) : new Color32(30, 30, 200, 255);
+            int width = cutoutPage ? TexturePageRules.MinPictureSide : 32;
+            var picture = new Texture2D(width, 16, TextureFormat.RGBA32, false);
+            var px = new Color32[width * 16];
+            for (int i = 0; i < px.Length; i++)
+                px[i] = i / width < 8 ? new Color32(200, 30, 30, cutoutPage ? (byte)32 : (byte)255) : new Color32(30, 30, 200, 255);
             picture.SetPixels32(px); picture.Apply();
             model.Images.Add(new HafImage { Name = "cloth", MimeType = "image/png", Bytes = picture.EncodeToPNG() });
             UnityEngine.Object.DestroyImmediate(picture);
@@ -907,6 +910,126 @@ public static class FlagTintBakeDrill
         }
     }
 
+    static bool CutsAsTheGame(Material material) => material != null && material.shader.name == "Standard" &&
+        PreviewRules.GameAlphaCut == 0.5f && material.GetFloat("_Mode") == 1f && material.GetFloat("_Cutoff") == 0.5f &&
+        material.IsKeywordEnabled("_ALPHATEST_ON") && material.GetInt("_ZWrite") == 1 && material.renderQueue == 2450 &&
+        material.GetInt("_SrcBlend") == (int)UnityEngine.Rendering.BlendMode.One &&
+        material.GetInt("_DstBlend") == (int)UnityEngine.Rendering.BlendMode.Zero;
+
+    static void StaticPreviewCut()
+    {
+        const string name = "__flag_drill_preview_page";
+        const string prefix = "Assets/Resources/" + name;
+        var model = new ModelDef
+        {
+            resourceName = name, modelFile = NationSource("cutout-page"), atlasMaxDim = 128,
+            texturePages = true, reuseExtracted = true
+        };
+        Material BakePage(BakeConfig cfg)
+        {
+            var result = UniversalBaker.Build(cfg);
+            if (!result.ok) throw new InvalidOperationException(result.error);
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(prefix + "_Model.prefab");
+            return prefab.GetComponentsInChildren<SkinnedMeshRenderer>()
+                .Single(renderer => renderer.sharedMesh.name == name + "_ModelMesh_P1").sharedMaterial;
+        }
+
+        var page = BakePage(ModelFactoryWindow.ConfigFor(model));
+        var atlasMaterial = AssetDatabase.LoadAssetAtPath<Material>(prefix + "_Mat.mat");
+        Check("static Factory: the prefab's atlas and full-size picture materials both cut at half alpha",
+            CutsAsTheGame(atlasMaterial) && CutsAsTheGame(page));
+        var picture = page.mainTexture as Texture2D;
+        Check("static Factory: the full-size picture keeps its source alpha",
+            picture != null && picture.format == TextureFormat.DXT5 && picture.GetPixels32().Any(pixel => pixel.a < 128));
+
+        var sharedPage = BakePage(new BakeConfig
+        {
+            resourceName = name, modelFile = model.modelFile, atlasMaxDim = model.atlasMaxDim,
+            texturePages = true, reuseExtracted = true
+        });
+        var sharedPicture = sharedPage.mainTexture as Texture2D;
+        Check("shared static bake: cutoff is opt-in and keeping source alpha alone leaves the preview opaque",
+            sharedPage.GetFloat("_Mode") == 0f && !sharedPage.IsKeywordEnabled("_ALPHATEST_ON") &&
+            sharedPicture != null && sharedPicture.format == TextureFormat.DXT5);
+
+        model.opaqueAlbedo = true;
+        var solidPage = BakePage(ModelFactoryWindow.ConfigFor(model));
+        var solidPicture = solidPage.mainTexture as Texture2D;
+        Check("static Factory: Solid atlas removes source alpha from full-size pictures on rebake",
+            solidPicture != null && solidPicture.format == TextureFormat.DXT1);
+    }
+
+    // The game's unit shader draws nothing of a pixel whose atlas alpha is under one half and draws the rest solid
+    // (PreviewRules.GameAlphaCut). The preview material an animated bake saves is drawn here over an atlas whose left
+    // half is one alpha step under the cut (127 of 255) and whose right half is the first step at it (128).
+    static void PreviewCut()
+    {
+        const string name = "__flag_drill_cut";
+        const string dir = "Assets/FactorySource/" + name;
+        Directory.CreateDirectory(dir);
+        AssetDatabase.Refresh();
+        var atlas = new Texture2D(4, 4, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
+        var texels = new Color32[16];
+        for (int i = 0; i < texels.Length; i++) texels[i] = new Color32(200, 200, 200, (byte)(i % 4 < 2 ? 127 : 128));
+        atlas.SetPixels32(texels);
+        atlas.Apply(false);
+        AssetDatabase.CreateAsset(atlas, dir + "/" + name + "_Atlas.asset");
+        var mesh = new Mesh();
+        mesh.SetVertices(new List<Vector3> { new Vector3(-1, -1, 0), new Vector3(1, -1, 0), new Vector3(1, 1, 0), new Vector3(-1, 1, 0) });
+        mesh.SetUVs(0, new List<Vector2> { new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1) });
+        mesh.SetNormals(new List<Vector3> { Vector3.back, Vector3.back, Vector3.back, Vector3.back });
+        mesh.SetTriangles(new[] { 0, 3, 2, 0, 2, 1 }, 0);
+        typeof(UniversalBaker).GetMethod("GeneratePreviewPrefab", BindingFlags.Static | BindingFlags.NonPublic)
+            .Invoke(null, new object[] { name, dir, null, atlas, Vector3.zero, new List<Mesh> { mesh } });
+        var saved = AssetDatabase.LoadAssetAtPath<Material>(dir + "/" + name + "_PreviewMat.mat");
+        Check("animated: the preview material the bake saves cuts at the game's half alpha, depth written, over the bake's atlas",
+            CutsAsTheGame(saved) && saved.mainTexture == atlas);
+        if (saved == null) return;
+
+        // what the previews drew before: the same material, opaque
+        var opaque = new Material(saved);
+        opaque.SetFloat("_Mode", 0f);
+        opaque.DisableKeyword("_ALPHATEST_ON");
+        opaque.SetOverrideTag("RenderType", "");
+        opaque.renderQueue = -1;
+        var render = new PreviewRenderUtility();
+        try
+        {
+            var camera = render.camera;
+            camera.transform.position = new Vector3(0, 0, -5);
+            camera.orthographic = true;
+            camera.orthographicSize = 1f;
+            camera.clearFlags = CameraClearFlags.SolidColor;
+            camera.backgroundColor = new Color(0f, 0f, 1f, 1f);
+            render.lights[0].transform.rotation = Quaternion.identity;
+            render.lights[0].intensity = 1f;
+            render.lights[1].intensity = 0f;
+            render.ambientColor = new Color(0.3f, 0.3f, 0.3f);
+            (Color under, Color at) Draw(Material material)
+            {
+                render.BeginStaticPreview(new Rect(0, 0, 64, 64));
+                render.DrawMesh(mesh, Matrix4x4.identity, material, 0);
+                camera.Render();
+                var pixels = render.EndStaticPreview();
+                try { return (pixels.GetPixel(16, 32), pixels.GetPixel(48, 32)); }
+                finally { UnityEngine.Object.DestroyImmediate(pixels); }
+            }
+            bool Grey(Color color) => color.r > 0.2f && Mathf.Abs(color.r - color.g) < 0.03f && Mathf.Abs(color.r - color.b) < 0.03f;
+            bool Empty(Color color) => color.b > 0.9f && color.r < 0.05f && color.g < 0.05f;
+            var before = Draw(opaque);
+            Check($"preview cut: the same material without the cut paints alpha 127 and alpha 128 alike ({before.under}, {before.at})",
+                Grey(before.under) && Grey(before.at) && Mathf.Abs(before.under.r - before.at.r) < 0.02f);
+            var after = Draw(saved);
+            Check($"preview cut: the bake's material draws nothing at alpha 127 and draws alpha 128 solid ({after.under}, {after.at})",
+                Empty(after.under) && Grey(after.at) && Mathf.Abs(after.at.r - before.at.r) < 0.02f);
+        }
+        finally
+        {
+            render.Cleanup();
+            UnityEngine.Object.DestroyImmediate(opaque);
+        }
+    }
+
     static void FactoryPreview()
     {
         var shader = Shader.Find("Hidden/HAF/FlagPreview");
@@ -917,7 +1040,11 @@ public static class FlagTintBakeDrill
         const string prefix = "Assets/Resources/" + name;
         Directory.CreateDirectory("Assets/Resources");
         AssetDatabase.Refresh();
-        var atlas = Solid(4, 4, new Color32(200, 200, 200, 255));
+        var atlas = new Texture2D(4, 4, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
+        var texels = new Color32[16];
+        for (int i = 0; i < texels.Length; i++) texels[i] = new Color32(200, 200, 200, (byte)(i % 4 < 2 ? 127 : 128));
+        atlas.SetPixels32(texels);
+        atlas.Apply(false);
         AssetDatabase.CreateAsset(atlas, prefix + "_Atlas.asset");
         var mask = new Texture2D(2, 1, TextureFormat.R8, false, true) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
         mask.SetPixelData(new byte[] { 0, 255 }, 0);
@@ -974,6 +1101,8 @@ public static class FlagTintBakeDrill
             camera.transform.position = new Vector3(0, 0, -5);
             camera.orthographic = true;
             camera.orthographicSize = 1f;
+            camera.clearFlags = CameraClearFlags.SolidColor;
+            camera.backgroundColor = Color.blue;
             render.lights[0].transform.rotation = Quaternion.identity;
             render.lights[0].intensity = 1f;
             render.lights[1].intensity = 0f;
@@ -1002,14 +1131,14 @@ public static class FlagTintBakeDrill
             Check("preview: a material edit is visible on the next draw", darker.r < hull.r - 0.08f);
             material.color = Color.white;
 
-            material.SetFloat("_Mode", 1f);
-            material.EnableKeyword("_ALPHATEST_ON");
-            material.color = new Color(1f, 1f, 1f, 0f);
+            UniversalBaker.CutAsTheGame(material);
             var cutout = Draw();
-            Check("preview: the tint material respects Standard's alpha cutoff", cutout.hull.r < hull.r - 0.2f);
-            material.color = Color.white;
+            Check("preview: the tint material discards alpha 127 and still tints alpha 128",
+                cutout.hull.b > 0.9f && cutout.hull.r < 0.05f && cutout.hull.g < 0.05f && Pink(hull, cutout.flag));
             material.DisableKeyword("_ALPHATEST_ON");
             material.SetFloat("_Mode", 0f);
+            material.SetOverrideTag("RenderType", "");
+            material.renderQueue = -1;
 
             material.mainTexture = Solid(4, 4, new Color32(200, 200, 200, 255));
             var unrelated = Draw();
@@ -1156,6 +1285,8 @@ public static class FlagTintBakeDrill
         catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
         try { StaticCellsAndFoldSeam(); }
         catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
+        try { StaticPreviewCut(); }
+        catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
         try { StaticCells(); PackRealExtraction(MarkRealFile()); }
         catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
         try { NationFlagBakes(); }
@@ -1163,6 +1294,8 @@ public static class FlagTintBakeDrill
         try { NationRealFile(); }
         catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
         try { FactoryPreview(); }
+        catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
+        try { PreviewCut(); }
         catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
         log.AppendLine("TOTAL failed " + failed);
         File.WriteAllText(output, log.ToString());

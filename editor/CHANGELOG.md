@@ -5,6 +5,10 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Baked unit previews show alpha cutouts** (2026-12-26). Re-bake to see them in the Model Factory and Animation Lab.
+  The previews discard pixels below 50% alpha and draw the rest solid. The game uses that cutoff and can reduce
+  coverage above it with MSAA. Use **Solid atlas (ignore texture alpha)** to fill cutouts across the whole unit,
+  including its windows.
 - **A bake records the commit of the editor code that made it** (2026-12-26). `pack.json` gets `bakedRev` beside
   `bakedUtc`: the commit the package was compiled from when the model was baked (empty until a model's next bake, and
   for a package installed from a registry or a tarball). It is written only when the commit read as Unity loaded the
@@ -13,8 +17,8 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   `tools/bakes-vs-master.sh <pack.json>` in the repository lists the models baked on code that never reached master.
 - **Pack mesh for the game, Disable in game, the Vehicle Lab's tread boxes** (2026-12-26): no change in behaviour.
   Their rules moved into tested code (`PackMeshRules.cs`, `SharedSwitchRules.cs`, `VehicleLabRules`). The Bake Tests
-  have two new Feature rows, and the pack's rebuild row compares attribute values, not array lengths (compiled; not run
-  in Unity yet).
+  have two new Feature rows, and the pack's rebuild row compares attribute values, not array lengths (run once in
+  Unity, in a throw-away project; not yet in a modding project's editor).
 - **Vehicle Lab: a banner is always shown; Hide banners while moving** (2026-12-26, "a checkbox (in the Vehicle Lab
   Deploy section) that will explicitly hide the banner while moving, meaning by default it will always show at the
   same location"). A part marked **Banner** now stays where the model has it, at idle and while the unit moves: its
