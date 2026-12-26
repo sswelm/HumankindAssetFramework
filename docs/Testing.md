@@ -7777,7 +7777,7 @@ drill.
 
 | | as imported (hull along Y) | Yaw Z 90 (hull along X) |
 |---|---|---|
-| loop, left / right track | 2.45 / 1.70 | 7.78 / 7.80 |
+| loop, `Object_3` / `Object_7` | 2.45 / 1.70 | 7.78 / 7.80 |
 | links per track | 5 / 4 | 20 / 20 (40 link bones each at 2 cells a link) |
 | template cells' slope, largest | 3.45 | 0.05 |
 | bottom-run vertices the pitch search read | 220 | 522 |
@@ -7874,7 +7874,8 @@ picture of the window shows both tracks round their sprocket, road wheels and id
 - The rule's fourteen rows are written out twice, in the C# test and in the Python test; nothing holds the two
   copies equal but their reader.
 - Which end points along +X. On the half-track, Yaw Z 90 gives two equal tracks (7.78 and 7.80, 40 link bones each);
-  Yaw Z -90 gives the right track a loop of 8.42 and 44 link bones against 7.78 and 40 on the left. At 90 the log has
+  Yaw Z -90 gives `Object_7` (the vehicle's left track) a loop of 8.42 and 44 link bones against 7.78 and 40 for
+  `Object_3`. At 90 the log has
   `top roller at x=-1.61 lies under the belt's line between its neighbours: the path passes over it` for that track,
   at -90 it has no such line; the wheel at that place is one of the idler's two discs (two parts on one axle, each a
   wheel of its own under *Every part its own wheel*). Why the other turn keeps it in the path was not followed up; the
