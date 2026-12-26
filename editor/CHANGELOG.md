@@ -5,6 +5,13 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **A bake records the commit of the editor code that made it** (2026-12-26). `pack.json` gets `bakedRev` beside
+  `bakedUtc`: the commit the package was compiled from when the model was baked (empty until a model's next bake, and
+  for a package installed from a registry or a tarball). It names committed code only. The game does not read it.
+  `tools/bakes-vs-master.sh <pack.json>` in the repository lists the models baked on code that never reached master.
+- **Pack mesh for the game, Disable in game, the Vehicle Lab's tread boxes** (2026-12-26): no change in behaviour.
+  Their rules moved into tested code (`PackMeshRules.cs`, `SharedSwitchRules.cs`, `VehicleLabRules`). The Bake Tests
+  have two new Feature rows, and the pack's rebuild row compares attribute values, not array lengths.
 - **Vehicle Lab: a banner is always shown; Hide banners while moving** (2026-12-26, "a checkbox (in the Vehicle Lab
   Deploy section) that will explicitly hide the banner while moving, meaning by default it will always show at the
   same location"). A part marked **Banner** now stays where the model has it, at idle and while the unit moves: its
@@ -100,7 +107,7 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   would still be over the 16,320-quad draw ceiling is left alone too. Re-bake to apply; untick and re-bake to go
   back. What it does not touch: triangles whose shared corners differ in their normal (hard edges) still cannot pair.
   [Vertex-Budget](../docs/Vertex-Budget.md) has the numbers. When this was written no model had been baked with the
-  box in Unity yet: the Bake Tests have six rows for it.
+  box in Unity yet; seven are since (2026-12-26). The Bake Tests have eight rows for it.
 - **Model Factory: Disable in game** (2026-12-24). The first box of the *Runtime* section. Ticked, the game ignores
   the model completely: the original unit shows (or the model of another pack that owns the pawn) and the model's
   meshes are not loaded, so they take no room in the game's shared unit buffer. No re-bake: **Save settings** and

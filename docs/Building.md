@@ -52,7 +52,8 @@ together. The editor package consumes the same tracked DLL from `editor/Plugins/
 **The push remembers the last parity PASS (2026-10-31).** A parity run that passes writes `tools/parity-stamp.txt`, a
 digest of every file the parity drills compile, run or read; the push's `parity stamp` step compares it and SKIPs,
 naming the files, when a Blender script, a ported `editor/*.cs` or a drill fixture changed since. Commit the stamp
-the parity run writes beside such a change. See [Testing](Testing.md#the-fast-gates--two-lanes-checksh-and-ci).
+the parity run writes beside such a change. The stamp also records the Blender build and what the vehicle_rig drill
+ran (2026-12-26); the push prints a NOTE when the build differs from this machine's or the run was capped. See [Testing](Testing.md#the-fast-gates--two-lanes-checksh-and-ci).
 
 **The push gate runs no Blender and no Blender-parity drill (2026-10-30).** The nine drills that hold the C# ports to
 Blender's own output are the gate's parity mode (`HAF_GATE=parity`: `bash tools/blender_parity.sh`, or the Bake Tests
@@ -60,7 +61,7 @@ row *Do the C# ports still match Blender?*, which runs exactly that from Unity) 
 build, the tests, the source guards and the Unity-backed drills only. A record of Blender's output (`HAF_ORACLE=record`
 with `tools/refresh_blender_oracle.sh`, then `replay`) remains an option of the parity mode for an offline rerun; nothing
 requires it. A third mode, `HAF_GATE=unity` (2026-12-21; the Bake Tests row *Do the Unity drills still pass?*), runs
-the twenty Unity drills and the `.max` reader drill one after another, about an hour; the push fails a drill that no mode
+the twenty Unity drills and the `.max` reader drill one after another, about half an hour (28 min on 2026-12-26); the push fails a drill that no mode
 names. See [Testing](Testing.md#the-fast-gates--two-lanes-checksh-and-ci). Blender is still needed for the editor's own uses below
 and for the Bake Tests rows that run it.
 

@@ -38,6 +38,61 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   exports byte-identical, Blender on the shown branch 10 times and on the hidden one 4. The window in batch Unity:
   `BannerBox` in `UnityVehicleGenerateTests`. Not yet seen in the game.
 
+- **The ninth critical review's second-rank findings (2026-12-26).** The review (five reviewers on `45c80b8d`, each
+  headline re-run) found no defect in a bake; what it found was held by nothing, said nowhere, or recorded nowhere.
+  One pull request, five parts.
+  *Pack mesh for the game.* The row of numbers that says two vertices are the same, and the rebuild of a merged mesh,
+  lived in `UniversalBaker.PackForGame` where no test reached them: the review read uv.x for uv.y in the first and
+  copied the wrong vertex's UV in the second, and every gate stayed green, because only positions were compared by
+  value. A dropped V welds the two sides of an atlas tile edge, which is what the atlas fold writes. Both are
+  `editor/PackMeshRules.cs` now, with the function's two guards; 41 cases tell each of a vertex's twenty components
+  apart and follow each of the five attributes through the rebuild. The Bake Tests row compares normals, UVs, tangents
+  and bone weights corner by corner where it compared array lengths, and a new row keeps two vertices in one place
+  apart when only their V differs.
+  *Disable in game, and the Lab's tread boxes.* The line that writes the Disable box had to stand after the line that
+  restores the registry's entry; moved above it, the suite passed and the box would never have been saved. The restore
+  and the write are one function (`SharedSwitchRules.RestoreThenApply`), used by the Model Factory and the Animation
+  Lab. The Vehicle Lab window and the argument line each spelled out "static tracks", "rigid links run", "the link
+  count is sent", "follow the wheels" and when the Caterpillar dial applies, and only the argument line's copy ran in
+  a test: `&&` for `||` or `<` for `>` in the window passed. Both ask `VehicleLabRules` now (41 rows of hand-written
+  truth tables; no behaviour changed).
+  *The commit of a bake.* Seven models were baked while the editor's checkout held an unmerged branch, and a bake
+  recorded only its date. A bake now writes `bakedRev` beside `bakedUtc`: the forty characters of the commit the
+  editor package was compiled from, read from git's own files without starting git (a plain checkout, a worktree,
+  packed refs, a detached HEAD), empty when no commit names the code. It names committed code only. The plugin does
+  not read the key. `tools/bakes-vs-master.sh <pack.json>` ranks every model against the clone's history: never
+  landed, unknown, landed but baked before the merged state, no revision, OK. Today all 76 read "no revision"; a model
+  gets one at its next bake.
+  *The runtime.* A pawn the game makes on the donor's skeleton keeps the donor's bone numbers in its four aim-layer
+  slots for life, and the engine turns the bone of our rig that has the number (the half-track's links missing from
+  one track). The plugin knew the case and said it in a verbose line only. It says it once per model now, as a
+  warning: which slots, which bones by name, and the setting that stops it - *Clear aim layer* or a *Turret bone* for
+  an animated model; for a static model, that neither does anything, because the plugin runs no aim-layer step for a
+  static model. That step was NOT added: nothing here could be looked at in the game. Four decisions of PR #406 that
+  sat in the pawn hook, where no test runs, are made in functions the suite reaches (whose pawn this is, the unit
+  side's turn rate and its plane exclusion, the link in the effective rate); the map view's sessions, capture
+  generation and lock are `Patches/CameraSessions.cs`, driven by tests (a view captured before the switch is never
+  written after it). The fill warnings no longer advise raising the index buffer when it stands at its 16,777,216
+  ceiling; they name *Pack mesh for the game* and *Disable in game*. The stray sweep no longer counts the pawn the hook
+  is handling as a rescued stray, which is where its twelve log lines went on 12-25.
+  *What a green gate claims.* The vehicle_rig drill's default sample was the recipes whose source is under 40 MB: 14
+  of the 69 saved recipes, the Galliot among them, skipped every default parity run while the C# route baked them.
+  Every saved recipe is the default; `VEHICLERIG_MAX_MB=<n>` asks for a cap by name. The parity stamp held the
+  Blender's folder and nothing about the population; it carries the version and build hash the run's Blender printed
+  and the drill's own count of what it ran, and a pass record without them writes no stamp. The push never fails on
+  these lines: it prints a NOTE for a stamp that predates them, a capped population, or another Blender build, and it
+  starts no Blender while the file the stamp names is unchanged. Three rules of Links per track that a defect planted
+  identically in the script and its port passed (the dial's speed, the fallback for a ground run the band does not
+  cover, the refusal of a template with a missing cell) are held on the port by tests with hand-derived values. And
+  the review's one-line defects at call sites in files only Unity compiles were run against the Unity drills for the
+  first time: of twelve, eight were held already and four were not - the padding texel beside a tinted flag cell, cell
+  sharing by tile repeats, one normal across a fold seam, the hidden-twin rule - each has a check now that fails under
+  its plant by name (the flag drill 119 checks to 122, the Tech Tree drill 402 to 403).
+  **Not done, said plainly:** nothing here was seen in the game; the three new or stronger Bake Tests rows are
+  compiled, not run; eight hook lines that call the newly tested functions are still verified by reading (a method
+  that names the engine's clock does not compile outside it); the fallback and the refusal of Links per track are held
+  on the port only, no drill fixture taking those branches in the script; the review's process findings (merge pace,
+  no required checks, 206 merged branches) are settings and habits, not code. `docs/Review-Backlog.md` has the list.
 - **A corner lit from behind after the fuse (2026-12-25, a xebec: "after fusion some of the vertices seem to get
   reverse lighting on the sail").** Three pictures: the sail smooth before the fuse, and after it a bright triangle at
   each end of the foot. Measured on the files: each sail is one 428-face island, two skins a hair apart that close on
@@ -187,7 +242,9 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   not protect a real one. `Tests/sdk_quad_counts.txt` keeps three real index lists beside the SDK's counts. The bake
   reports each piece's gain, and after the skeleton bake `CheckPackedQuads` holds every examined piece to the
   predicted count. **Not done yet: a bake in Unity and a look in the game** - the editor assembly compiles and the
-  kernel is tested, the Unity half has not run. The second box, **Disable in game**, shows the registry's `disabled`
+  kernel is tested, the Unity half has not run. *(Since then: the Bake Tests ran the pack rows on 2026-12-26, all
+  passing, and seven models in the registry are baked with the box - 0.6 to 0.9 s for MotorTorpedoBoats' 84,408
+  quads on Unity's Mono. A look in the game is still not recorded.)* The second box, **Disable in game**, shows the registry's `disabled`
   switch in the Factory (it was in the Animation Lab only): the plugin drops a disabled entry before it loads
   anything of it (`MergeModels`; the skeleton, atlas and clips are loaded for the merged list only), so the model
   costs no buffer room - read from the plugin's code, not yet seen as a drop of the F8 fill.

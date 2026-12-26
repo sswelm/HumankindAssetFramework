@@ -82,10 +82,18 @@ Every frame the game writes each pawn's `PawnEntry`; our postfix rewrites it for
   (a per-unit ramped hold, driven by `ProcessDeployState`'s settle-immune **render-position-delta** movement signal —
   deliberately not `IsAnyPawnMoving`, whose wait-to-idle settle reads as "moving").
 - **BoneRotation layer policy:** the game **turns pawns** through `BoneRotation0..3` (each slot:
-  `SkeletonBoneIndex`, `AxisIndex`, `Angle`), and vehicle donors also stream **wheel-spin** into it. The plugin
-  clears the layer **only for artillery models** (fire/deploy behaviors — the game's aim would twist the barrel) and
-  zeroes junk axis-0 slots elsewhere. Note: a slot whose `SkeletonBoneIndex` matches no bone's `LocalIndex` (e.g. the
-  `0xFFFFFFFF` sentinel) is a **no-op** — `ApplyBoneRotation` fires only on an exact index match.
+  `SkeletonBoneIndex`, `AxisIndex`, `Angle`), and vehicle donors also stream **wheel-spin** into it. A slot whose
+  `SkeletonBoneIndex` matches no bone's `LocalIndex` (e.g. the `0xFFFFFFFF` sentinel) is a **no-op** —
+  `ApplyBoneRotation` fires only on an exact index match. For an **animated** model the plugin does one of three
+  things (`AimStepFor`): it **clears** all four angles (*Clear aim layer*, or the legacy Fire on attack / Deploy when
+  stopped on a model that is not state-driven — the game's aim would twist the barrel); with a **Turret bone** it
+  moves the first heading onto that bone and zeroes every other slot; otherwise the **sanitize**, which zeroes only
+  axis-0 angles that arrive with no bone and **leaves every slot with a real bone number alone**. A **static**,
+  frozen or donor-clip model gets **no aim-layer step at all**. That matters for a pawn the game made on the
+  **donor's** skeleton: its slots carry the donor's bone numbers for life, so on the sanitize path and on a static
+  model they turn whichever bones of ours have those numbers (the half-track's links missing from one track,
+  2026-12-25). The plugin says so once per model, as a warning (`[Aim] '<model>': …`, 2026-12-26), with the slots,
+  the bone names and the setting that stops it — for a static model, that no setting does today.
 - **Runtime extras:** the registry `position` is applied **in the pawn's frame** (planar part rotated by
   `ObjectSpace.Rotation` each frame; z = world-up altitude), and `scale` multiplies `ObjectSpace.Scale`.
 

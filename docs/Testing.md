@@ -125,7 +125,7 @@ script compares its exit code with a load-only control (139). On 2026-11-21, wit
 beside it, one run of three exited 127 after `DRILL PASS` and was reported as a failure; two reruns exited 139. A
 failure of that shape (every check passed, only the exit code differs) is the runtime's exit, not the hooks: rerun.
 `bash tools/tech_requires_all_unity_drill.sh` drives the real Tech Requires All window and the Tech Tree viewer in one
-temporary Unity project and reads every deployed list back with the plugin's parser: 402 checks, held by the
+temporary Unity project and reads every deployed list back with the plugin's parser: 403 checks, held by the
 script's expected count (14 before PR #301,
 which were the list window's own: add, save, reopen, remove). The viewer's part:
 - **The two windows on one list.** The OR / AND switch is staged and written on Save; an open list window without
@@ -739,6 +739,24 @@ push's message keeps a `+dirty` commit (a stamp written from uncommitted edits) 
 self-test adds refused writes (by hand with and without a digest, a record for another digest, a record whose
 gate holds no lock, and a replay record), each before the covered set is built, and checks the stamp is left byte for byte. This refuses a
 shortcut, not a forgery.
+
+**What ran, and with which Blender (2026-12-26, review 9).** The stamp says what its run held: `population vehicle_rig
+recipes <run>/<found> capped <n> fixtures <jobs> cap <all|<n>MB>` (the drill's own line, carried by the pass record),
+`blender_version <x.y.z> <build hash>` and `blender_exe <bytes> <mtime>`, asked of the run's Blender at the write. A
+record without exactly one vehicle_rig population, or a Blender that gives no version, writes no stamp. The push never
+fails on these lines: it prints a NOTE for a stamp that predates them, a population under a cap, no Blender on the
+machine, and another Blender build than the stamp's, and it starts no Blender while the file the stamp names is
+unchanged (one `stat`). What the stamp cannot prove is that the run happened: after an edit to a covered file, a
+`digest` line replaced by the output of `--digest` passes the push. Every saved recipe is the vehicle_rig drill's
+default since this date (14 of 69 were over the old 40 MB sample); `VEHICLERIG_MAX_MB=<n>` asks for a cap.
+
+**Bakes against master (2026-12-26).** `bash tools/bakes-vs-master.sh <pack.json> [<ref>]` reads each model's
+`bakedRev` (the commit of the editor code at its bake) against the clone's history and prints, worst first: NEVER
+LANDED (a non-merge commit of the bake's revision is not on the ref; the editor checkout's own local merges do not
+count), UNKNOWN REV, LANDED, BAKED EARLIER (everything landed, but `editor/`, `Patches/` or `shaders/` differ from the
+merged state - a bake made before a branch's review fixes), NO REV (baked before the key existed) and OK. A report,
+never a gate: it exits 0 whenever it could read its inputs. It cannot see uncommitted edits at bake time, a squashed
+merge, or a stale ref (it never fetches). `Tests/test_bakes_vs_master.py` builds a small repository for each verdict.
 
 The recorded oracle remains an OPTION of the parity mode, nothing more: `tools/blender_oracle.sh` wraps every Blender
 invocation of the drills in `HAF_ORACLE=live` (the default in the parity mode: Blender runs, nothing stored), `record`

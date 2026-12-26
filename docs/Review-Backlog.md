@@ -899,11 +899,95 @@ C:\GameData\Humankind), no temporary Community version folder was left, no slice
   not touched by that axis. No unit hits it today: the registry's only `unitScales` rule names a unit no model
   replaces, and every model's `scale` is 1. The turn ease had the same by-skeleton test until PR #406
   (`EasesAsVanilla`).
-- **(2026-12-25, same review.)** *The per-pawn hook has no test.* `OnPawnAdded` needs the engine (the ease reads
+- **(2026-12-25, same review; HALF CLOSED 2026-12-26: the vanilla-ease gate is `WhoseIs` now, held by
+  `PawnEntryMatchTests`; the elevation hand-off is still by reading - see review 9 below.)** *The per-pawn hook has no test.* `OnPawnAdded` needs the engine (the ease reads
   `UnityEngine.Time`, the rotation writes are engine calls), so two lines PR #406 depends on are verified by reading
   and in game only: the vanilla-ease gate (`EasesAsVanilla(hooked, byDesc)`) and the hand-off of
   `ApplyGunElevation`'s result to `ApplyAnimatedPose`. Planting either fails no test. A game-DLL drill on Unity's
   Mono with the clock and rotation calls stubbed (the `tools/tech_link_game_drill.sh` pattern) would cover both.
+
+## From the 2026-12-26 critical review (review 9)
+
+Five area reviewers on a detached tree (`45c80b8d`, ten pull requests after review 8), each headline re-checked by
+execution. It found no defect in a bake. Planted = a one-line defect put in on purpose, the gates run against it.
+
+**Closed (struck, with the evidence):**
+
+- ~~**No Bake Tests run and no Unity-mode run since 12-21; ten pull requests seen by neither** (P1).~~ **Ran 2026-12-26
+  08:42** on the editor checkout `6800b698`: 785 passed, 28 failed, 115 skipped. The 28 were nine Lab goldens stale by
+  input (the recipes re-saved 12-22 to 12-25; the same source, another recipe hash) in three rows, and the Unity
+  Generate drill on the same goldens; on the current recipes the run's Blender and C# GLBs were byte-identical on
+  seven and equal by decoded pixels on the other two. The nine candidates and the four first captures were installed
+  and verified by a second generation, the four Banner recipes captured again after #409 (ENCReload `afb0bcd`). The
+  parity mode passed and the Unity mode ran 20 of 21. Open: see "runs only when started", below.
+- ~~**"Pack mesh for the game": only positions were compared by value** (`UniversalBaker.cs` ~:3394, ~:3424).~~ **FIXED**:
+  `editor/PackMeshRules.cs`, 41 cases; both of the review's plants die. The Bake Tests rows are stronger but not run yet.
+- ~~**"Disable in game" could be left unsaved with its pin still passing** (`ModelFactoryWindow.cs` ~:2416).~~ **FIXED**:
+  `SharedSwitchRules.RestoreThenApply`, Factory and Animation Lab.
+- ~~**The Lab window's tread conditions were its own copy** (static, the link count, the Caterpillar dial).~~ **FIXED**:
+  `VehicleLabRules.TreadsStatic` and five more, asked by the window and the argument line; six plants die.
+- ~~**A bake records no code revision; seven bakes were made on unmerged branches.**~~ **FIXED going forward**:
+  `bakedRev`, `tools/bakes-vs-master.sh`. Those seven (SteamSubmarines, EarlyTanks, BombKetch, AircraftCarriers,
+  TankDestroyers, HandCrankedSubmarines, Privateers) predate the key; BombKetch and Privateers were baked again on
+  2026-12-26.
+- ~~**Four decisions of #406 and the camera's save side were held by nothing.**~~ **FIXED at the decision**: `WhoseIs`,
+  `OwnTurnRateSettles`, the link in `EffectiveTurnRate`, `Patches/CameraSessions.cs`; 22 plants die by name.
+- ~~**Donor bone numbers reach the aim layer in silence.**~~ **SAID**: one `[Aim]` warning per model with the slots, the
+  bone names and the setting that stops it. The static case is open, below.
+- ~~**13 of 68 recipes outside the default parity run; the stamp without Blender build or population.**~~ **FIXED**:
+  every recipe is the default (14 of 69 that day), the stamp records both, the push NOTEs a difference.
+- ~~**Three rules of Links per track pass a defect planted in script and port alike.**~~ **FIXED on the port**:
+  `Tests/VehicleRigTreadIntentTests.cs`, expected values by hand. The script side of two is open, below.
+- ~~**The call-site plants in Unity-only files were never run against the Unity drills.**~~ **RUN**: of twelve, eight
+  were held (the Tech Tree's save seams, the Workshop ticks, the flag raster, the tint cells) and four have a check
+  now (the flag cell's padding, cell sharing by tile repeats, one normal across a fold seam, the hidden-twin rule).
+- ~~**The budget warning advises raising `idx=` at the ceiling; the sweep's twelve log lines go to pawns the hook
+  handles.**~~ **FIXED**, both.
+- ~~**Docs: Animated-Runtime's aim-layer policy and Animation-Pitfalls' "exonerated" row contradict #406; the Pack mesh
+  entries say the Unity half never ran; three finished backlog items listed open.**~~ **FIXED** with this section.
+
+**Open:**
+
+- **Eight hook lines call the newly tested functions and nothing runs them** (each planted, 5,000+ tests green): the
+  hook reading `who.Vanilla`; the `[Aim]` warning's log call; `ApplyAnimatedPose(ctx, e, wroteElevation)` given
+  `false` (the elevation's hand-off, as before); the `OwnTurnRateSettles` line in `TurnRateForUnitDef`; `OnLoad`
+  emptied and the first `MayPublish` removed in `CameraPersistPatch`; the sweep told no hook slot; `FillRemedy` given
+  an index maximum of 0. A method that names the engine's clock does not compile outside the engine. The holder is
+  the game-DLL drill with the clock stubbed that the #406 section proposes.
+- **A static or frozen model gets no aim-layer step**, so *Clear aim layer* and *Turret bone* do nothing for it and a
+  donor-made pawn's slots turn its bones (44 static models with a skeleton in the deployed pack; which of them have a
+  bone at a donor's number was not checked). The fix would zero, for donor-made pawns of Freeze/Static models, every
+  slot whose number names a bone of ours. Not made: a game session has to show a static model on a wheeled donor
+  driving and aiming with nothing turning and its facing still following.
+- **`[SRCFIX]` writes a boxed int into the game's uint `AnimationId`** (`UniversalInject.Inject.cs` ~:501): reflection
+  refuses it without a word on the unit suite's runtime (not tried on Unity's Mono), and the Diag line then reports a
+  write that did not land. The sweep's fallback had the same slip and is fixed; this one changes what the game draws.
+- **Links per track, the script's side**: the fallback for an uncovered ground run and the refusal of an incomplete
+  template are held on the port only - no drill fixture takes those branches, so the parity drill does not tie the
+  script to the port there. A scrap of band with `treadlinks=4` (the intent test's stage-3 model) is a ready `DIES:3:`
+  fixture for the refusal.
+- **The static bake's drill**: the other axis of the tile repeats (`RV, RV`; a fixture is written,
+  `C:/tmp/haf-review9-scratch/fix-drills/band-extension.patch`, a one-off, its planted runs not made) and the seam
+  join's second call (winding fix with double-sided) are not held.
+- **The Unity mode and the Bake Tests still run only when started.** No stamp, no schedule; the three Bake Tests rows
+  this section added or strengthened (the pack's values, two vertices apart by V, `bakedRev`) are compiled, not run.
+- **A failing drill's own output is lost in the Bake Tests report**: the Unity-drills row keeps the gate's last lines,
+  which on 12-26 were the Yield Icons drill's PASS lines, not the Vehicle Generate drill's FAIL.
+- **Two drills leave Unity's recent-projects list changed**: `workshop_ticks_unity_drill.sh` never removes its
+  temporary project, and `flag_tint_unity_drill.sh`'s restore gives up when the list changes under it (a dead entry
+  Unity drops at its start is enough). The Tech drill's `Remove-DrillProject` has neither problem.
+- **Not taken from the review's third rank**: `tools/check-bindings.sh` runs in no gate (it alone sees a misspelt game
+  member that is misspelt in the catalog too); #350's flag on Split and Cut, now measured (an open sheet fuses facing
+  the other way, a closed body heals); `HafCli` reports `ok` on an unreadable registry (`HafCli.cs` ~:46-76);
+  `FacingPersistPatch.cs` has no test; the merged candidate's unexpected-triangle check (`QuadPairing.cs` ~:393) is
+  held by no test, and the pack's guard compares triangles by vertex index (188 of 600,709 fuzzed index soups with
+  unmerged exact copies draw differently; none of 299,209 grids); only unlock moves verify that a Tech Tree save
+  landed; the Factory loads the 499 KB pack on every OnGUI event; the rig_anim, deploy and probe drills keep size
+  samples of their own; a hand-edited `digest` line passes the push.
+- **Process** (settings and habits, not code): #403 to #406 merged 0.5 to 1.0 h after a review-fix rewrite; no GitHub
+  review on any pull request; master has no required checks; 206 merged remote branches; 44 worktrees.
+- **Docs**: `docs/Testing.md` is 7,600 lines with seven second-level headings; `llms.txt` calls everything under
+  `docs/` current.
 
 ## From the 2026-12-10 and 2026-12-20 critical reviews (reviews 7 and 8)
 
@@ -949,7 +1033,8 @@ Planted = a one-line defect put in on purpose, the suite and the gates run again
 
 **Open:**
 
-- **Blender is not repeatable on `HMS_Bellona.fbx` through the direct import** (review 8): 5 runs, 5 different GLBs,
+- ~~**Blender is not repeatable on `HMS_Bellona.fbx` through the direct import**~~ **FIXED #400** (review 9: two Blender
+  runs of the direct import byte-identical, the C# equal through all five stages and the GLB). The finding (review 8): 5 runs, 5 different GLBs,
   and the C# differs stably in mat2's normals (2 rows, 747 ulp). **Cause found 2026-12-21**: `vehicle_rig.py`'s
   `separate(type='LOOSE')` (~:1468, the probe's ~:612) re-encodes the custom normals through BMesh, which reads an
   UNINITIALIZED array where a fan's normals sum to zero (zero-area faces; Blender's `bmesh_mesh_normals.cc`); the C#
@@ -957,14 +1042,16 @@ Planted = a one-line defect put in on purpose, the suite and the gates run again
   across the separate (and deleting the C#'s decode/re-encode) gave 3 of 3 byte-equal Blender runs, equal to the C#.
   Open until it lands: it changes every single-mesh source with custom normals and more than one loose part, so the
   vehicle_rig drill's dumps and the Lab goldens are re-baked with it.
-- **CarracksCannon's atlas in the game was baked on pre-review code** (12-19, a local merge of Full-size pictures
+- ~~**CarracksCannon's atlas in the game was baked on pre-review code**~~ **Re-baked 2026-12-24** (`bakedUtc`
+  2026-12-24T20:02:32Z), and a bake records its commit since 2026-12-26 (`bakedRev`, `tools/bakes-vs-master.sh`). (12-19, a local merge of Full-size pictures
   before its review fixes `80aa6890`/`6704c0b1`). Re-bake it. Practice: a bake made on a local merge is re-baked once
   the PR merges.
 - **The C# `.max` reader refuses a compound file whose last sector is short** (`MaxDocument.cs` ~:86, "whole sectors
   after the header"): both `DDG125*.max` under `D:/3DModels` end mid-sector; the Python reader reads them (no mesh: it
   finds no part). Today the outcome is the same (nothing to convert) and the drill prints the C# reason; a short last
   sector holding a mesh would be refused for the container, not the mesh.
-- **The Unity mode runs only when started** (the review of PR #399): nothing schedules `HAF_GATE=unity`, and unlike the
+- **The Unity mode runs only when started** (the review of PR #399; it ran 2026-12-26 from the Bake Tests, 28 min, 20
+  of 21 - the one being stale Lab goldens; still nothing schedules or stamps it): nothing schedules `HAF_GATE=unity`, and unlike the
   parity mode it has no stamp, so a push never hears that a file the 21 drills test changed since they last passed - the
   rot #399 found (two reflection calls one argument short for three days) can come back the same way until someone runs
   the Bake Tests' Everything preset or the mode by hand. `vehiclerig_unity_generate_drill.sh`'s path fix has 11 characters
@@ -976,17 +1063,20 @@ Planted = a one-line defect put in on purpose, the suite and the gates run again
   parity mode ran its drills at once; alone the same drill wrote all 185 back equal ten minutes later. The throw's
   stack is not in the drill's output (it prints the message only), so the cause is not known.
 - **The #349 call site** (`ModelWorkshopWindow.cs` ~:1699, the ticks passed to the sidecar writer) stays green in the
-  suite; its Unity drill (`workshop_ticks_unity_drill.sh`) runs in the Unity mode now, not in the push.
-- **The camera view's save side and session reset** (`CameraPersistPatch`: the capture generation / `CanPublish`, the
+  suite (review 9 planted it against the drill: killed, "1 Save groups writes the ticks beside the letters"); its Unity drill (`workshop_ticks_unity_drill.sh`) runs in the Unity mode now, not in the push.
+- ~~**The camera view's save side and session reset**~~ **FIXED 2026-12-26**: `Patches/CameraSessions.cs`, driven by
+  `CameraPersistTests`; five plants die by name. The hooks' own calls of it are by reading. (`CameraPersistPatch`: the capture generation / `CanPublish`, the
   `sessions.Remove` in `OnLoad`): planted in review 8, green in the suite; #397 held the load side only.
 - **#350: Split and Cut drop `hafMirroredWindingCorrected`** (`GlbDisconnectedParts.cs` ~:936 and ~:1637): planted
   `false` at both, green in the suite AND the Workshop golden drill - none of the 66 recipe sources carries the flag.
   A later fuse can turn such a part twice (plausible, not run).
 - **#353 guards D (`Tread.cs` ~:406) and E (`Stage4.cs` ~:433)** green in the suite and in the live vehicle_rig drill
   on the default population (D is also listed above as the carriers' roller rule).
-- **The Blender oracle is not pinned**: `blender_oracle.sh` takes the newest `Blender*` folder, and the stamp records
+- **The Blender oracle is recorded, not pinned** (2026-12-26: the stamp carries the version and build hash, the push
+  NOTEs another build and does not refuse it): `blender_oracle.sh` takes the newest `Blender*` folder, and the stamp records
   no Blender version (it records it now - but nothing refuses another one).
-- **No FULL vehicle_rig run since #354/#355**: the default skips the 11 recipes over 40 MB; only the Bake Tests'
+- ~~**No FULL vehicle_rig run since #354/#355**~~ **Closed**: a FULL run passed on 2026-12-22 (`e089b72d`, 1,031 s, 67
+  recipes and 251 fixture jobs; PR #400's comment), and every saved recipe is the drill's default since 2026-12-26. Was: the default skips the 11 recipes over 40 MB; only the Bake Tests'
   backend acceptance covers them.
 - ~~**The Banner fixtures have no "compared, not left" assertion**~~ - closed 2026-12-26 with the Deploy section's
   **Hide banners while moving**: `vehiclerig_drill.sh` names the eleven banner fixtures, requires each equal through
@@ -1639,8 +1729,8 @@ stale aim marker) was fixed the same day and is not repeated here. Ranked by con
   loaded from now asks first (Edit pre-loads and skips the dialog). Still open: Apply can create a duplicate `Retex_`
   entry for a pawn that already has a model entry (two entries, same pawn, undefined winner).
 - **TechTreeWindow** — PARTLY FIXED 2026-07-19: skipped edits now survive a partial save (only fully-written entries
-  leave the overlay), and a MouseUp outside the canvas ends the drag (no more phantom teleport). Still open:
-  `_pending` isn't serialized — a domain reload drops staged, unsaved edits.
+  leave the overlay), and a MouseUp outside the canvas ends the drag (no more phantom teleport). ~~Still open:~~
+  (FIXED since: `_pendingRecords` is serialized, `TechTreeWindow.cs` ~:114) ~~`_pending` isn't serialized — a domain reload drops staged, unsaved edits.~~
 - **ProjectileBaker** — MOSTLY FIXED 2026-07-19: sprite donors (null mesh) now refuse to bake with the verdict's
   guidance; Dump only auto-fills the donor field on a ✓ verdict; `ApplyTint` no longer wipes the clipboard. Still
   open: invalid impact-donor GUID silently ignored; muzzle swapped beyond the tooltip's documented scope.
