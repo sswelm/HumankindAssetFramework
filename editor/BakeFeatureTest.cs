@@ -294,7 +294,7 @@ public static class BakeFeatureTest
             }
 
             // ---- PACK MESH FOR THE GAME, the Unity half on meshes whose gain is CERTAIN (review of PR #403: the grid
-            //      above gains only if Unity's recalculated normals and tangents happen to be bit-equal). Three meshes
+            //      above gains only if Unity's recalculated normals and tangents happen to be bit-equal). Four meshes
             //      built here, every attribute set by hand:
             //        A - four flat cells, every triangle on three vertices of its own: all copies -> 24 vertices become
             //            10 and 8 lone triangles become 4 quads (the REBUILD branch: a new Mesh replaces the old one);

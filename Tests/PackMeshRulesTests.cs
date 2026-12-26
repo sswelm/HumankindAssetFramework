@@ -111,16 +111,16 @@ namespace HumankindAssetFramework.Tests
             switch (attribute)
             {
                 case "position":
-                    Assert.Equal(new[] { new Vector3(104f, 204f, 304f), new Vector3(100f, 200f, 300f), new Vector3(105f, 205f, 305f), new Vector3(102f, 202f, 302f) }, made.Vertices);
+                    Assert.Equal(new[] { "104,204,304", "100,200,300", "105,205,305", "102,202,302" }, Show(made.Vertices));
                     break;
                 case "normal":
-                    Assert.Equal(new[] { new Vector3(404f, 504f, 604f), new Vector3(400f, 500f, 600f), new Vector3(405f, 505f, 605f), new Vector3(402f, 502f, 602f) }, made.Normals);
+                    Assert.Equal(new[] { "404,504,604", "400,500,600", "405,505,605", "402,502,602" }, Show(made.Normals));
                     break;
                 case "uv":
-                    Assert.Equal(new[] { new Vector2(704f, 804f), new Vector2(700f, 800f), new Vector2(705f, 805f), new Vector2(702f, 802f) }, made.Uv);
+                    Assert.Equal(new[] { "704,804", "700,800", "705,805", "702,802" }, Show(made.Uv));
                     break;
                 case "tangent":
-                    Assert.Equal(new[] { new Vector4(904f, 1004f, 1104f, 1204f), new Vector4(900f, 1000f, 1100f, 1200f), new Vector4(905f, 1005f, 1105f, 1205f), new Vector4(902f, 1002f, 1102f, 1202f) }, made.Tangents);
+                    Assert.Equal(new[] { "904,1004,1104,1204", "900,1000,1100,1200", "905,1005,1105,1205", "902,1002,1102,1202" }, Show(made.Tangents));
                     break;
                 default:
                     Assert.Equal(new[] { "1304/1404/1504/1604 1704/1804/1904/2004", "1300/1400/1500/1600 1700/1800/1900/2000", "1305/1405/1505/1605 1705/1805/1905/2005", "1302/1402/1502/1602 1702/1802/1902/2002" },
@@ -135,12 +135,12 @@ namespace HumankindAssetFramework.Tests
             var full = Numbered(3);
             var onlyUv = new PackMeshRules.Attributes(full.Vertices, null, full.Uv, null, null).Rebuild(new[] { 2, 1 });
             Assert.Null(onlyUv.Normals); Assert.Null(onlyUv.Tangents); Assert.Null(onlyUv.Weights);
-            Assert.Equal(new[] { new Vector2(702f, 802f), new Vector2(701f, 801f) }, onlyUv.Uv);
-            Assert.Equal(new[] { new Vector3(102f, 202f, 302f), new Vector3(101f, 201f, 301f) }, onlyUv.Vertices);
+            Assert.Equal(new[] { "702,802", "701,801" }, Show(onlyUv.Uv));
+            Assert.Equal(new[] { "102,202,302", "101,201,301" }, Show(onlyUv.Vertices));
             var noUv = new PackMeshRules.Attributes(full.Vertices, full.Normals, null, full.Tangents, full.Weights).Rebuild(new[] { 1 });
             Assert.Null(noUv.Uv);
-            Assert.Equal(new[] { new Vector3(401f, 501f, 601f) }, noUv.Normals);
-            Assert.Equal(new[] { new Vector4(901f, 1001f, 1101f, 1201f) }, noUv.Tangents);
+            Assert.Equal(new[] { "401,501,601" }, Show(noUv.Normals));
+            Assert.Equal(new[] { "901,1001,1101,1201" }, Show(noUv.Tangents));
             Assert.Equal("1301/1401/1501/1601 1701/1801/1901/2001", Text(noUv.Weights[0]));
             Assert.Empty(full.Rebuild(new int[0]).Vertices);
             Assert.Throws<ArgumentNullException>(() => full.Rebuild(null));
@@ -260,6 +260,13 @@ namespace HumankindAssetFramework.Tests
         // `count` vertices; component c (0..19, the order of the row) of vertex i is 100 * (c + 1) + i
         static PackMeshRules.Attributes Numbered(int count) =>
             Vertices(Enumerable.Range(0, count).Select(i => Enumerable.Range(0, 20).Select(c => 100f * (c + 1) + i).ToArray()).ToArray());
+
+        // a vector by its numbers: a failed comparison then prints them (Unity's own ToString asks for an assembly of Unity's
+        // that the test project does not carry, and the message would be that exception instead of the values)
+        static string N(float f) => f.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+        static string[] Show(Vector3[] a) => a.Select(v => N(v.x) + "," + N(v.y) + "," + N(v.z)).ToArray();
+        static string[] Show(Vector2[] a) => a.Select(v => N(v.x) + "," + N(v.y)).ToArray();
+        static string[] Show(Vector4[] a) => a.Select(v => N(v.x) + "," + N(v.y) + "," + N(v.z) + "," + N(v.w)).ToArray();
 
         static string Text(BoneWeight w) => $"{w.weight0:R}/{w.weight1:R}/{w.weight2:R}/{w.weight3:R} {w.boneIndex0}/{w.boneIndex1}/{w.boneIndex2}/{w.boneIndex3}";
 
