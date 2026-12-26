@@ -5,25 +5,27 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
-- **Model Fuser: a corner lit from the wrong side after fusing** (2026-12-25, a xebec: "after fusion some of the
-  vertices seem to get reverse lighting on the sail"). Each of that ship's sails is two skins a hair apart that close
-  on each other at the corners. The download has the skins facing each other; the fuse turns them outward, and at each
-  corner the two skins' last triangles lie in one place, wound both ways, and keep their winding. A vertex shared by a
-  face that was turned and one that was not got one normal for both, and the smaller of the two was lit from behind:
-  a triangle at each end of every sail's foot, bright on the sail's shadow side and dark on the lit one. The fuse now
-  gives such a corner the normal turned over, on a vertex of its own. Only normals change: every face is the face it
-  was, wound as it was. It applies wherever a vertex's normal points more than 120 degrees away from one of its
-  faces, whether the fuse's own turning caused it or the download came that way (a plate doubled on one set of
-  vertices), and leaves a smooth normal on a sharp crease alone. The fuse report has a new `normals:` line with the
-  count. Measured on the 56 fused models of one disk, each fused before and after: every face in the same place with
-  the same winding and texture coordinates on all 56; 48 models change, 45,456 corners in all (29,585 at a vertex the
-  fuse had turned part of, 15,871 as downloaded), and the corners of real faces more than 120 degrees behind their
-  face go from 30,997 to 2; the vertex count rises by 0.15 % (16,681,428 to 16,706,402 over those 48), and no vertex
-  is left that no face uses. A face a million times longer than it is high is not asked: it has no side. Fuse
-  again to get it; a Vehicle Lab model made from the old fused file keeps the old normals until it is generated
-  again. A corner on a vertex of its own no longer shares it with its neighbours: faces stay where they are, but a
-  split of the mesh by shared vertices sees a few more loose ones. The Bake Tests' Workshop goldens record the fused
-  vertex count, so the rows of the models that change need re-blessing once. Not seen in the game.
+- **Model Fuser: Fix corners lit from behind** (2026-12-25, a xebec: "after fusion some of the vertices seem to get
+  reverse lighting on the sail"). A new box under *Check mirrored parts*, off by default. Each of that ship's sails is
+  two skins a hair apart that close on each other at the corners. The download has the skins facing each other; the
+  fuse turns them outward, and at each corner the two skins' last triangles lie in one place, wound both ways, and
+  keep their winding. A vertex shared by a face that was turned and one that was not gets one normal for both, and the
+  smaller of the two is lit from behind: a triangle at each end of every sail's foot, bright on the sail's shadow side
+  and dark on the lit one. Ticked, the fuse gives such a corner the normal turned over, on a vertex of its own. Only
+  normals change: every face is the face it was, wound as it was. It applies wherever a vertex's normal points more
+  than 120 degrees away from one of its faces, whether the fuse's own turning caused it or the download came that way
+  (a plate doubled on one set of vertices), and leaves a smooth normal on a sharp crease alone; a face a million times
+  longer than it is high is not asked, it has no side. Unticked, the fuse writes the file it always wrote, byte for
+  byte, and the report's `normals:` line of each group still counts the corners and names the box, so the report tells
+  you when ticking it would do something. Measured on the 56 fused models of one disk, each fused unticked and ticked:
+  unticked, all 56 are the files the fuse wrote before; ticked, every face is in the same place with the same winding
+  and texture coordinates on all 56, 48 models change, 45,456 corners in all (29,585 at a vertex the fuse had turned
+  part of, 15,871 as downloaded), the corners of real faces more than 120 degrees behind their face go from 30,997 to
+  2, the vertex count rises by 0.15 % (16,681,428 to 16,706,402 over those 48) and no vertex is left that no face
+  uses. A corner on a vertex of its own no longer shares it with its neighbours: faces stay where they are, but a split
+  of the mesh by shared vertices sees a few more loose ones. A Vehicle Lab model made from an earlier fused file keeps
+  its normals until the source is fused again with the box and generated again. The box is the window's, not the
+  group's, and stays as you left it from model to model. Not seen in the game.
 - **Vehicle Lab: Links per track** (2026-12-25, a half-track whose tracks are smooth bands with the links only painted
   on: "I want them to move correctly ... like the other tracked units"). A new field in *Spin — wheels & tracks*,
   under *Tread type*: **Links per track (0 = measured)**, for Rigid links. At 0 nothing changes: the track is cut by

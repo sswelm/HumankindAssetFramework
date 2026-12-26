@@ -7566,7 +7566,8 @@ and by the drill's comparison, where a fixture reaches the branch.
 
 The fuse's vertex-normal step (`GlbDisconnectedParts.cs`, "a corner's normal follows its own face"; 2026-12-25, a xebec
 whose sails showed a bright triangle at each end of the foot after fusing: "after fusion some of the vertices seem to
-get reverse lighting on the sail").
+get reverse lighting on the sail"), behind the Model Fuser's box **Fix corners lit from behind**, off by default
+(`FuseJob.CornerNormals`, the last argument of `FuseNodes`).
 
 **What was wrong, found on the model.** Each sail is one 428-face island: two skins a hair apart (0.19 units at the
 middle of a sail some 200 tall), joined round the rim, authored facing each other, under a material flagged
@@ -7588,8 +7589,8 @@ out and showed the house's own top - the same number of faces, the other materia
 plain faces' to turn. The rule and its nine tests were removed before any push; neither they nor the review's
 fixtures for them are in the repository, and these figures are that evening's runs.
 
-**The rule.** After the per-vertex sign, a corner whose vertex normal points more than 120 degrees away from its own
-face's final winding carries the normal turned over. The vertex written for it is a new one, or one already written
+**The rule.** With the box ticked: after the per-vertex sign, a corner whose vertex normal points more than 120 degrees
+away from its own face's final winding carries the normal turned over. The vertex written for it is a new one, or one already written
 in that place with that normal, the same texture coordinates, the same extra attributes and the same layer lift (the
 emission's ordinary test; on the xebec's sails 29 corners needed 2 new vertices, the other skin's vertices served the
 rest). Turned-over vertices are written after all others, so a part with none is the file it was, byte for byte. Two
@@ -7640,7 +7641,8 @@ faces, end on one index triple where master kept them apart (the review's fixtur
 opposite faces on one triple fell from 1,228 to 1,076 and rose on none, counted by the review before the needle
 guards).
 
-**Unit tests.** `Tests/GlbFuseTests.CornerNormals.cs`, 30 cases; the fuse classes run 374 where they ran 344. The
+**Unit tests.** `Tests/GlbFuseTests.CornerNormals.cs`, 34 cases, every fixture fused with the box unless it says
+otherwise; the fuse classes run 378 where they ran 344. The
 pinched sail with a tip smaller than the skin's faces (the tip's corners are turned over: 4 corners of 2 faces) and
 larger (the skin's: 6 of 4, the xebec's case), both with the windings asserted unchanged and ten vertices in, ten out;
 the same sail with the two skins on different texture coordinates (14 vertices, each tip on its own skin's
@@ -7653,22 +7655,29 @@ area; the line of three under a scaling node, small and large; the speck; the ne
 two parts with one material, with colours on one part only
 and with two materials (a corner keeps its own part's colour, coordinates and primitive); the plate on a strip with
 the Z-fighting box off and on (a turned-over corner does not follow a lifted vertex); and the plate and the sail in
-one group (six corners the source's, four the passes').
-`The_gather_writes_the_file_that_the_gather_of_whole_accessors_wrote` still holds over its 600 files; its count of
-files that end with fewer vertices than they named moved from 321 to 300.
+one group (six corners the source's, four the passes'). For the box: the sail and the doubled plate unticked (the
+corners behind their faces as before, on the vertices the part came with, the line naming the box, and the same bytes
+from every overload that does not name it); two sails in a fuse of two groups, one ticked and one not; and a group
+that is planned a second time for the mirrored verdict and keeps its box.
+`The_gather_writes_the_file_that_the_gather_of_whole_accessors_wrote` holds over its 600 files unticked as it did (321
+end with fewer vertices than they named) and now also ticked, where 300 do.
 
-**Plants.** 25 defects planted one at a time in a copy of the source, the suite green without them: the rule off, the
+**Plants.** 32 defects planted one at a time in a copy of the source, the suite green without them: the rule off, the
 line at 0 and at 162 degrees, a face left out still asking, the corner marked and the old vertex written, the new
 vertex with the old normal, three ways of mistaking a turned-over vertex for a plain one, never sharing and always
 sharing a vertex, the two counts of the line swapped, a vertex turned whole counted as turned in part, faces counted
 per corner, the line not made, the line not carried into the report, only the first vertex served, the shape test
 off, the 1e-18 off, the needle told by the group's size, a slim face taken for a needle, sharing across a layer lift,
-sharing whatever the extras, the extras not written, one vertex's answer serving all. 25 caught on the final source -
-four of them only after a fixture was added for them (the fold wound the other way; the plate and the sail in one
-group; the needle by its shape, twice).
+sharing whatever the extras, the extras not written, one vertex's answer serving all; and for the box: unticked and
+turned over all the same, the two report lines swapped, the overload without the box ticking it, a job of several
+losing its box, a group planned again losing it, the plan not handing it on, the plan not remembering it. 32 caught on
+the final source - four of them only after a fixture was added for them (the fold wound the other way; the plate and
+the sail in one group; the needle by its shape, twice).
 
-**On the user's models.** Each of the 56 fused with master's build and with the change, from a snapshot of the inputs,
-and compared face by face (one-off scripts, not in the repository; the second review repeated it with its own): every
+**On the user's models.** Each of the 56 fused with master's build and with the change, unticked and ticked, from a
+snapshot of the inputs (one-off scripts, not in the repository; the second review repeated the ticked comparison with
+its own). Unticked: all 56 are master's files, byte for byte, and 268 groups' reports say the box would act. Ticked,
+compared face by face: every
 face in the same place, in the same order, with the same winding on all 56, texture coordinates within the emission's
 1e-4; every changed corner normal is the old one turned over (within the emission's 0.999, taken twice where both the
 old and the new corner share a vertex: at most 3.8 degrees off); no vertex is written that no face names (0 before, 0 after).
@@ -7678,11 +7687,14 @@ their face, on faces that are no needles (height at least a hundredth of the lon
 after. Vertices over those 48: 16,681,428 to 16,706,402. On the xebec: 111 corners, 59 new vertices on
 158,651, the sail group 15 faces with a wrong normal to none, and 0 wrong pixels in the culled drawing from both sides.
 
-**The Workshop goldens move.** A golden of the Bake Tests' Workshop row records the fused vertex count
-(`FUSE ... verts=<named>-><written>`). `tools/workshop_golden_drill.sh --gate` over the 65 recipe sources: with
-master's editor 61 equal their golden and 4 have none; with the change 9 equal theirs and 52 differ, each
-in that one number and nothing else, by 1 to 3,459 vertices more. A golden is blessed by the Unity row only,
-so those 52 are captured again there.
+**Why it is a box.** The rule was always on at first. A golden of the Bake Tests' Workshop row records the fused
+vertex count (`FUSE ... verts=<named>-><written>`), and `tools/workshop_golden_drill.sh --gate` over the 65 recipe
+sources read: with master's editor 61 equal their golden and 4 have none; with the rule always on 9 equal theirs and
+52 differ, each in that one number and nothing else, by 1 to 3,459 vertices more. A golden is blessed by the Unity row
+only, so 52 would have had to be captured again by hand; the user, asked whether to delete them: "can't you just make
+an checkbox option?". Unticked, the corners are counted and reported and written as they always were: every overload
+and every job that does not name the box leaves it off, the row among them, and the goldens stand. The box is the
+window's (as *Check mirrored parts* is), not a group's, and is not saved with the groups.
 
 **What this does not show.** The game and the editor's own preview were not looked at: the pixel counts are a
 software drawing of the written file. No Vehicle Lab Generate and no bake was run on a fused output of the change; in
@@ -7692,7 +7704,7 @@ are counted apart because their normal in the written floats is rounding (8,760 
 beyond 120 degrees after the change). A vertex without an authored normal whose faces cancel gets the placeholder
 (0, 1, 0): its faces are helped only where that happens to stand more than 120 degrees from them. The corpus ran at
 weld 0 with *Check mirrored parts* on and the Z-fighting box off; a weld, a mirrored node and the box have fixtures
-only (the review's, of which the box's is kept). The xebec's sails have a third spot each where the two skins pass
+only (the review's, of which the Z-fighting box's is kept). The xebec's sails have a third spot each where the two skins pass
 through each other (two faces a side, 0.003 apart): it is in the download, no normal is wrong there, and a renderer
 that draws both sides shows it. The lighter rectangle in the middle of the sail in the user's third picture is not
 explained by any of this: no face, normal or texture of the fused file accounts for it.

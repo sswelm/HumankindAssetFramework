@@ -93,7 +93,9 @@ public partial class GlbFuseTests
         return faces;
     }
     static readonly double[] SailP = { 10, 7, 3.01 }, SailQ = { 10, 17, 3.01 }, SailA0 = { 0, 7, 3 }, SailB0 = { 0, 7, 3.02 };
-    static GlbDisconnectedParts.Result FuseSail(Part sail) => GlbDisconnectedParts.FuseNodes(BuildGlb(Box("Hull", 6, 0, 0, 0, inward: false), sail), new[] { 1 }, 0.0);
+    // The Fuser's "Fix corners lit from behind" box, ticked: every fixture below is fused with it unless it says otherwise.
+    static GlbDisconnectedParts.Result FuseTicked(byte[] glb, int[] nodes, bool liftLayers = false) => GlbDisconnectedParts.FuseNodes(glb, nodes, 0.0, null, false, liftLayers, true);
+    static GlbDisconnectedParts.Result FuseSail(Part sail) => FuseTicked(BuildGlb(Box("Hull", 6, 0, 0, 0, inward: false), sail), new[] { 1 });
     static int WrittenVertices(GlbDisconnectedParts.Result r, string node) { var g = Read(r.Bytes); return VertexCount(g, g.Node(node)); }
 
     [Theory]
@@ -194,7 +196,7 @@ public partial class GlbFuseTests
     [InlineData(170.0, 2, true)]
     public void A_normal_is_turned_over_only_past_120_degrees_from_its_face(double degrees, int corners, bool upsideDown)
     {
-        var r = GlbDisconnectedParts.FuseNodes(BuildGlb(Box("Hull", 6, 0, 0, 0, inward: false), Fold(degrees, upsideDown)), new[] { 1 }, 0.0);
+        var r = FuseTicked(BuildGlb(Box("Hull", 6, 0, 0, 0, inward: false), Fold(degrees, upsideDown)), new[] { 1 });
         Assert.True(r.FacesRewound == 0 || r.FacesRewound == 2, "the sheet is one sheet: kept whole or turned whole");
         var faces = WrittenFaces(r, "Fold_Fused");
         Assert.Equal(2, faces.Count);
@@ -233,7 +235,7 @@ public partial class GlbFuseTests
             Name = "Plate", Positions = new float[] { 0, 9, 3,   4, 9, 3,   4, 13, 3,   0, 13, 3 }, Normals = new float[] { 0, 0, 1,   0, 0, 1,   0, 0, 1,   0, 0, 1 },
             Indices = new[] { 0, 1, 2,   0, 2, 3,   0, 2, 1,   0, 3, 2 },   // (0, 1, 2): (4,0,0) x (4,4,0) = (0, 0, 16): +Z; then the same two the other way
         };
-        var r = GlbDisconnectedParts.FuseNodes(BuildGlb(Box("Hull", 6, 0, 0, 0, inward: false), plate), new[] { 1 }, 0.0);
+        var r = FuseTicked(BuildGlb(Box("Hull", 6, 0, 0, 0, inward: false), plate), new[] { 1 });
         Assert.Equal(0, r.HiddenFacesRemoved);   // the fixture's point: both copies are written (a pair in the open shows on both sides)
         var faces = WrittenFaces(r, "Plate_Fused");
         Assert.Equal(4, faces.Count);
@@ -263,7 +265,7 @@ public partial class GlbFuseTests
             Normals = new float[] { 0, 0, 1,   0, 0, 1,   0, 0, 1,   0, 0, 1,   0, 0, 1,   0, 0, 1,   0, 0, 1,   0, 0, 1 },
             Indices = new[] { 0, 1, 2,   0, 2, 3,   0, 2, 1,   0, 3, 2,   4, 5, 6,   4, 6, 7,   4, 6, 5,   4, 7, 6 },
         };
-        var r = GlbDisconnectedParts.FuseNodes(BuildGlb(Box("Hull", 6, 0, 0, 0, inward: false), plate), new[] { 1 }, 0.0);
+        var r = FuseTicked(BuildGlb(Box("Hull", 6, 0, 0, 0, inward: false), plate), new[] { 1 });
         Assert.Equal(0, r.HiddenFacesRemoved); Assert.Equal(0, r.FacesRewound);   // the fixture's point: all eight are written as authored
         var faces = WrittenFaces(r, "Plate_Fused");
         Assert.Equal(8, faces.Count);
@@ -284,7 +286,7 @@ public partial class GlbFuseTests
             Name = "Plate", Positions = new float[] { 0, 9, 0,   4, 9, 0,   4, 9, 4,   0, 9, 4 }, Normals = new float[] { 0, 1, 0,   0, 1, 0,   0, 1, 0,   0, 1, 0 },
             Indices = new[] { 0, 2, 1,   0, 3, 2,   0, 1, 2,   0, 2, 3 },   // (0, 2, 1): (4,0,4) x (4,0,0) = (0, 16, 0): up; then the same two the other way
         };
-        var r = GlbDisconnectedParts.FuseNodes(BuildGlb(Box("Hull", 6, 0, 0, 0, inward: false), plate), new[] { 1 }, 0.0);
+        var r = FuseTicked(BuildGlb(Box("Hull", 6, 0, 0, 0, inward: false), plate), new[] { 1 });
         Assert.Equal(2, r.HiddenFacesRemoved);   // the fixture's point
         var faces = WrittenFaces(r, "Plate_Fused");
         Assert.Equal(2, faces.Count);
@@ -303,7 +305,7 @@ public partial class GlbFuseTests
             Name = "Plate", Positions = new float[] { 0, 9, 3,   4, 9, 3,   4, 13, 3,   0, 13, 3 }, Normals = new float[] { 0, 0, 1,   0, 0, 1,   0, 0, 1,   0, 0, 1 },
             Indices = new[] { 0, 1, 2,   0, 2, 3,   0, 2, 1,   0, 3, 2,   0, 2, 2 },
         };
-        var r = GlbDisconnectedParts.FuseNodes(BuildGlb(Box("Hull", 6, 0, 0, 0, inward: false), plate), new[] { 1 }, 0.0);
+        var r = FuseTicked(BuildGlb(Box("Hull", 6, 0, 0, 0, inward: false), plate), new[] { 1 });
         Assert.Equal(5, r.OutputTriangles);
         Assert.Contains(r.Details, d => d.StartsWith("normals: 6 corner(s) of 2 face(s)", StringComparison.Ordinal));
         Assert.Equal(8, WrittenVertices(r, "Plate_Fused"));
@@ -347,7 +349,7 @@ public partial class GlbFuseTests
         // (a real plate beside it, so that the group has a size and the file a face with a side)
         var plate = Quad("Plate", 0, 1, 0, 1, 0); plate.Normals = new float[] { 0, 0, 1,   0, 0, 1,   0, 0, 1,   0, 0, 1 };
         var line = new Part { Name = "Line", Positions = pos.ToArray(), Normals = nrm.ToArray(), Indices = idx.ToArray(), Scale = new[] { sx, sy, sz }, Translation = new[] { tx, ty, tz } };
-        var r = GlbDisconnectedParts.FuseNodes(BuildGlb(line, plate), new[] { 0, 1 }, 0.0);
+        var r = FuseTicked(BuildGlb(line, plate), new[] { 0, 1 });
         Assert.Equal(8, r.OutputTriangles);
         Assert.DoesNotContain(r.Details, d => d.StartsWith("normals:", StringComparison.Ordinal));
         // the six copies on three vertices each and the plate's four - where the line is small. Made large, what the rounding
@@ -381,7 +383,7 @@ public partial class GlbFuseTests
     public void A_turned_over_corner_keeps_its_own_parts_attributes(bool colours, int materialA, int materialB, int vertices)
     {
         Part[] parts = SailInTwo(colours, materialA, materialB);
-        var r = GlbDisconnectedParts.FuseNodes(BuildGlb(Box("Hull", 6, 0, 0, 0, inward: false), parts[0], parts[1]), new[] { 1, 2 }, 0.0);
+        var r = FuseTicked(BuildGlb(Box("Hull", 6, 0, 0, 0, inward: false), parts[0], parts[1]), new[] { 1, 2 });
         Assert.Contains(r.Details, d => d.StartsWith("normals: 4 corner(s) of 2 face(s)", StringComparison.Ordinal));
         Assert.Equal(vertices, WrittenVertices(r, "SailA_Fused"));
         Assert.Equal(0, UnreferencedVertices(r, "SailA_Fused"));
@@ -435,7 +437,7 @@ public partial class GlbFuseTests
         for (int k = 0; k < 8; k++) nrm.AddRange(new float[] { 0, 0, -1 });
         idx.AddRange(new[] { 4, 10, 5,   4, 11, 10,     5, 9, 6,   5, 10, 9,     6, 8, 7,   6, 9, 8 });   // (a, c, b), (a, d, c) of each quad a b c d: -Z
         var part = new Part { Name = "Plate", Positions = pos.ToArray(), Normals = nrm.ToArray(), Indices = idx.ToArray() };
-        var r = GlbDisconnectedParts.FuseNodes(BuildGlb(Box("Hull", 6, 0, 0, 0, inward: false), part), new[] { 1 }, 0.0, null, false, liftLayers);
+        var r = FuseTicked(BuildGlb(Box("Hull", 6, 0, 0, 0, inward: false), part), new[] { 1 }, liftLayers);
         var faces = WrittenFaces(r, "Plate_Fused");
         Assert.Equal(10, faces.Count); Assert.Equal(0, r.FacesRewound); Assert.Equal(0, r.HiddenFacesRemoved);   // the fixture's premises: ten faces, as authored
         Assert.Equal(liftLayers, faces.Any(f => f.P.Any(q => Math.Abs(q[2] - 3.0) > 1e-4)));                    // ...and the box lifts a sheet, or nothing moves
@@ -456,7 +458,7 @@ public partial class GlbFuseTests
             Name = "Plate", Positions = new float[] { 0, 9, 5,   4, 9, 5,   4, 13, 5,   0, 13, 5 }, Normals = new float[] { 0, 0, 1,   0, 0, 1,   0, 0, 1,   0, 0, 1 },
             Indices = new[] { 0, 1, 2,   0, 2, 3,   0, 2, 1,   0, 3, 2 },
         };
-        var r = GlbDisconnectedParts.FuseNodes(BuildGlb(Box("Hull", 6, 0, 0, 0, inward: false), plate, PinchedSail(inward: true)), new[] { 1, 2 }, 0.0);
+        var r = FuseTicked(BuildGlb(Box("Hull", 6, 0, 0, 0, inward: false), plate, PinchedSail(inward: true)), new[] { 1, 2 });
         Assert.Equal(4, r.FacesRewound);   // the fixture's premise: the sail's four skin faces, and nothing of the plate
         Assert.Contains(r.Details, d => d.StartsWith("normals: 10 corner(s) of 4 face(s)", StringComparison.Ordinal)
             && d.EndsWith("(4 at a vertex the winding passes turned some faces of and not others, 6 that stood so in the source)", StringComparison.Ordinal));
@@ -476,7 +478,7 @@ public partial class GlbFuseTests
             Name = "Speck", Positions = new float[] { 0, 0, 0,   1, 0, 0,   0, 1, 0 }, Normals = new float[] { 0, 0, -1,   0, 0, -1,   0, 0, -1 },
             Indices = new[] { 0, 1, 2 }, Scale = new[] { 1e-10, 1e-10, 1e-10 }, Translation = new[] { 0.0, 9.0, 0.0 },
         };
-        var r = GlbDisconnectedParts.FuseNodes(BuildGlb(Box("Hull", 6, 0, 0, 0, inward: false), speck), new[] { 1 }, 0.0);
+        var r = FuseTicked(BuildGlb(Box("Hull", 6, 0, 0, 0, inward: false), speck), new[] { 1 });
         Assert.Equal(1, r.OutputTriangles);
         Assert.DoesNotContain(r.Details, d => d.StartsWith("normals:", StringComparison.Ordinal));
         Assert.Equal(3, WrittenVertices(r, "Speck_Fused"));
@@ -504,7 +506,7 @@ public partial class GlbFuseTests
             Indices = new[] { 0, 1, 2,   0, 3, 4,   1, 5, 6,   2, 7, 8 },
         };
         var far = Quad("Far", 50000, 50001, 0, 1, 0); far.Normals = new float[] { 0, 0, 1,   0, 0, 1,   0, 0, 1,   0, 0, 1 };
-        var r = GlbDisconnectedParts.FuseNodes(BuildGlb(slim, far), new[] { 0, 1 }, 0.0);
+        var r = FuseTicked(BuildGlb(slim, far), new[] { 0, 1 });
         var faces = WrittenFaces(r, "Slim_Fused");
         Assert.Equal(6, faces.Count);
         // the fixture's premise: the triangle is written looking +Z and the three large faces -Z, whatever the passes thought
@@ -519,5 +521,98 @@ public partial class GlbFuseTests
             Assert.All(triangle.N, n => Assert.True(n[2] > 0.99));
         }
         Assert.Equal(0, UnreferencedVertices(r, "Slim_Fused"));
+    }
+
+    // ---- the box: off by default, and off the fuse writes what it always wrote ----
+
+    [Fact]
+    public void Unticked_the_corners_are_reported_and_written_as_they_were()
+    {
+        // The pinched sail through the fuse as every caller before the box calls it. The skins are turned outward as ever,
+        // the tips keep their winding, and the tip's two corners at P and Q carry their skin's normal: four corners lit from
+        // behind, on the ten vertices the part came with - and the report says so and names the box.
+        var r = GlbDisconnectedParts.FuseNodes(BuildGlb(Box("Hull", 6, 0, 0, 0, inward: false), PinchedSail(inward: true)), new[] { 1 }, 0.0);
+        var faces = WrittenFaces(r, "Sail_Fused");
+        Assert.Equal(4, r.FacesRewound);
+        Assert.Equal(4, faces.Sum(f => f.CornersBehind()));
+        Assert.Equal(2, faces.Count(f => f.CornersBehind() == 2));
+        Assert.Equal(10, WrittenVertices(r, "Sail_Fused"));
+        Assert.Contains(r.Details, d => d.StartsWith("normals: 4 corner(s) of 2 face(s) are written with a normal more than 120 degrees from their face", StringComparison.Ordinal)
+            && d.Contains("(4 at a vertex the winding passes turned some faces of and not others, 0 that stood so in the source)")
+            && d.EndsWith("tick 'Fix corners lit from behind' and fuse again to give each a normal of its own", StringComparison.Ordinal));
+        Assert.DoesNotContain(r.Details, d => d.Contains("turned over"));
+        // every overload that does not name the box leaves it off: the same bytes
+        byte[] glb = BuildGlb(Box("Hull", 6, 0, 0, 0, inward: false), PinchedSail(inward: true));
+        byte[] plain = GlbDisconnectedParts.FuseNodes(glb, new[] { 1 }, 0.0).Bytes;
+        Assert.True(plain.SequenceEqual(GlbDisconnectedParts.FuseNodes(glb, new[] { 1 }, 0.0, null, false, false).Bytes));
+        Assert.True(plain.SequenceEqual(GlbDisconnectedParts.FuseNodes(glb, new[] { 1 }, 0.0, null, false, false, false).Bytes));
+        Assert.False(plain.SequenceEqual(GlbDisconnectedParts.FuseNodes(glb, new[] { 1 }, 0.0, null, false, false, true).Bytes));
+    }
+
+    [Fact]
+    public void Unticked_a_pair_doubled_on_one_set_of_vertices_stays_on_it()
+    {
+        // The upright plate doubled on four vertices: as before the box, both copies on the four vertices, the -Z copy's six
+        // corners lit from the far side, each pair of faces on one index triple.
+        var plate = new Part
+        {
+            Name = "Plate", Positions = new float[] { 0, 9, 3,   4, 9, 3,   4, 13, 3,   0, 13, 3 }, Normals = new float[] { 0, 0, 1,   0, 0, 1,   0, 0, 1,   0, 0, 1 },
+            Indices = new[] { 0, 1, 2,   0, 2, 3,   0, 2, 1,   0, 3, 2 },
+        };
+        var r = GlbDisconnectedParts.FuseNodes(BuildGlb(Box("Hull", 6, 0, 0, 0, inward: false), plate), new[] { 1 }, 0.0);
+        var faces = WrittenFaces(r, "Plate_Fused");
+        Assert.Equal(4, faces.Count);
+        Assert.Equal(4, WrittenVertices(r, "Plate_Fused"));
+        Assert.Equal(6, faces.Sum(f => f.CornersBehind()));
+        Assert.All(faces, f => Assert.All(f.N, n => Assert.True(n[2] > 0.99)));
+        Assert.Contains(r.Details, d => d.StartsWith("normals: 6 corner(s) of 2 face(s) are written with a normal", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void The_box_is_each_groups_own_in_a_fuse_of_several()
+    {
+        // Two sails in one file, a fuse group each: the first with the box, the second without. Each group's line and
+        // vertices are its own job's.
+        Part first = PinchedSail(inward: true), second = PinchedSail(inward: true);
+        first.Name = "First"; second.Name = "Second";
+        for (int i = 0; i < second.Positions.Length; i += 3) second.Positions[i] += 40;   // 40 along X, clear of the first
+        for (int i = 0; i < second.Uvs.Length; i += 2) second.Uvs[i] = second.Positions[i / 2 * 3] / 40f;
+        byte[] glb = BuildGlb(Box("Hull", 6, 0, 0, 0, inward: false), first, second);
+        var jobs = new List<GlbDisconnectedParts.FuseJob>
+        {
+            new GlbDisconnectedParts.FuseJob { NodeIndices = new[] { 1 }, Name = "First_Fused", CornerNormals = true },
+            new GlbDisconnectedParts.FuseJob { NodeIndices = new[] { 2 }, Name = "Second_Fused" },
+        };
+        byte[] fused = GlbDisconnectedParts.FuseGroups(glb, jobs, 0.0, out List<GlbDisconnectedParts.Result> results);
+        Assert.Contains(results[0].Details, d => d.StartsWith("normals: 4 corner(s) of 2 face(s) carry their vertex's normal turned over", StringComparison.Ordinal));
+        Assert.Contains(results[1].Details, d => d.StartsWith("normals: 4 corner(s) of 2 face(s) are written with a normal", StringComparison.Ordinal));
+        var whole = new GlbDisconnectedParts.Result { Bytes = fused };
+        Assert.All(WrittenFaces(whole, "First_Fused"), f => Assert.Equal(0, f.CornersBehind()));
+        Assert.Equal(4, WrittenFaces(whole, "Second_Fused").Sum(f => f.CornersBehind()));
+    }
+
+    [Fact]
+    public void A_group_planned_again_for_the_mirrored_verdict_keeps_its_box()
+    {
+        // The fixture of "a group with evidence of its own against the verdict": nine pre-flipped mirrored pairs in group A, a
+        // lone pre-flipped mirrored strip in group C, which has no evidence of its own and is planned a second time with the
+        // run's verdict. Here group C also holds the upright doubled plate, far from the strip, and has the box ticked: the
+        // second plan is still a plan with the box.
+        var parts = MirrorPairs(true, true, true, true, true, true, true, true, true).ToList();   // nodes 0..17
+        var lone = Strip("LC", 0, 1, 240, inward: true); lone.Scale = new double[] { -1, 1, 1 };
+        parts.Add(lone);                                                                            // node 18
+        parts.Add(new Part
+        {
+            Name = "Plate", Positions = new float[] { 500, 9, 3,   504, 9, 3,   504, 13, 3,   500, 13, 3 }, Normals = new float[] { 0, 0, 1,   0, 0, 1,   0, 0, 1,   0, 0, 1 },
+            Indices = new[] { 0, 1, 2,   0, 2, 3,   0, 2, 1,   0, 3, 2 },
+        });                                                                                         // node 19
+        var jobs = new List<GlbDisconnectedParts.FuseJob>
+        {
+            new GlbDisconnectedParts.FuseJob { NodeIndices = Enumerable.Range(0, 18).ToArray(), Name = "Fused_A", CheckMirrored = true },
+            new GlbDisconnectedParts.FuseJob { NodeIndices = new[] { 18, 19 }, Name = "Fused_C", CheckMirrored = true, CornerNormals = true },
+        };
+        GlbDisconnectedParts.FuseGroups(BuildGlb(parts.ToArray()), jobs, 0.0, out var results);
+        Assert.Contains(results[1].Details, d => d.StartsWith("mirrored parts", StringComparison.Ordinal) && d.Contains("undone for 1 part(s)"));   // the fixture's premise: planned again
+        Assert.Contains(results[1].Details, d => d.StartsWith("normals: 6 corner(s) of 2 face(s) carry their vertex's normal turned over", StringComparison.Ordinal));
     }
 }

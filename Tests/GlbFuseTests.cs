@@ -3723,7 +3723,7 @@ public partial class GlbFuseTests
         // 600 such files, each fused twice: as the fuse gathers now, and with every primitive's whole accessor
         // gathered as its own vertices (GlbDisconnectedParts.GatherWholeAccessors: the fuse until 2026-12-02). The
         // written bytes must be the same - every welded place to the last bit, every face, every refusal.
-        int kept = 0, welded = 0, severalParts = 0, refused = 0;
+        int kept = 0, welded = 0, severalParts = 0, refused = 0, weldedTicked = 0;
         for (int seed = 0; seed < 600; seed++)
         {
             var (glb, group, weld) = SharedBufferCase(seed);
@@ -3738,14 +3738,23 @@ public partial class GlbFuseTests
             Assert.Equal(0, before.GhostVertices);
             Assert.True(before.VerticesBefore >= now.VerticesBefore, $"seed {seed}: more vertices named than the accessors hold");
             Assert.True(before.Bytes != null && now.Bytes != null && before.Bytes.SequenceEqual(now.Bytes), $"seed {seed}: the written file differs (weld {weld}, group {string.Join(",", group)})");
+            // ...and the same with "Fix corners lit from behind" ticked (2026-12-25): the corners that get a vertex of their own are
+            // the same corners, on the same vertices, whichever way the file was gathered
+            var ticked = GlbDisconnectedParts.FuseNodes(glb, group, weld, null, mirrored, false, true);
+            GlbDisconnectedParts.GatherWholeAccessors = true;
+            GlbDisconnectedParts.Result tickedBefore;
+            try { tickedBefore = GlbDisconnectedParts.FuseNodes(glb, group, weld, null, mirrored, false, true); } finally { GlbDisconnectedParts.GatherWholeAccessors = false; }
+            Assert.True(tickedBefore.Bytes.SequenceEqual(ticked.Bytes), $"seed {seed}: the written file differs with the corners' box ticked (weld {weld}, group {string.Join(",", group)})");
+            if (ticked.VerticesAfter < ticked.VerticesBefore) weldedTicked++;
             if (now.GhostVertices > 0) kept++;
             if (now.VerticesAfter < now.VerticesBefore) welded++;
             if (group.Length > 1) severalParts++;
         }
         // ...and the files are of the kind that can tell (counted when the generator was written; it is seeded)
-        // (2026-12-25: 300 files end with fewer vertices than they named, where 321 did - in 21 the corners that now carry their
-        // vertex's normal turned over, on output vertices of their own, make up for what the weld merged)
-        Assert.Equal((554, 300, 476, 0), (kept, welded, severalParts, refused));   // vertices kept beside the named; fewer vertices written than named; a group of several parts; refusals
+        Assert.Equal((554, 321, 476, 0), (kept, welded, severalParts, refused));   // vertices kept beside the named; a weld that merged; a group of several parts; refusals
+        // with the box ticked 300 of the 321 still end with fewer vertices than they named: in 21 the corners that carry their
+        // vertex's normal turned over, on output vertices of their own, make up for what the weld merged
+        Assert.Equal(300, weldedTicked);
     }
 
     // ---- the gather's and the weld's flat tables (GlbDisconnectedParts.Weld.cs, 2026-10-27) ----
