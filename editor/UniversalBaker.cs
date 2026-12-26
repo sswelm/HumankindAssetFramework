@@ -1948,6 +1948,24 @@ public static class UniversalBaker
         return true;
     }
 
+    // THE PREVIEW MATERIALS CUT AS THE GAME DOES (BakerRules.GameAlphaCut, 2026-12-26): the game draws nothing of a pixel
+    // whose atlas alpha is under one half and draws the rest solid. The Standard materials a bake saves for the editor
+    // (<name>_PreviewMat of an animated bake; <name>_Mat and the full-size pictures' materials of a static one) were
+    // opaque and ignored that alpha, so a kept glass or leaf card showed solid in every preview and was gone in game.
+    // Standard's cutout mode is the same rule: clip(alpha - _Cutoff). The Factory's flag twin copies it (FlagPreview.shader).
+    /// <summary>Puts the game's alpha cut on a Standard material: cutout at BakerRules.GameAlphaCut, depth written.</summary>
+    internal static void CutAsTheGame(Material mat)
+    {
+        mat.SetFloat("_Mode", 1f);
+        mat.SetOverrideTag("RenderType", "TransparentCutout");
+        mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.One);
+        mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.Zero);
+        mat.SetInt("_ZWrite", 1);
+        mat.SetFloat("_Cutoff", BakerRules.GameAlphaCut);
+        mat.EnableKeyword("_ALPHATEST_ON");
+        mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
+    }
+
     static void GeneratePreviewPrefab(string name, string resDir, string fbxRel, Texture2D atlas, Vector3 rotationEuler, List<Mesh> overrideMeshes = null)
     {
         try
@@ -1983,6 +2001,7 @@ public static class UniversalBaker
             if (mesh == null) { Debug.LogWarning("[Factory] preview: no mesh found in " + fbxRel); return; }
             var mat = new Material(Shader.Find("Standard")) { name = name + "_PreviewMat", mainTexture = atlas };
             mat.SetFloat("_Glossiness", 0f); mat.SetFloat("_Metallic", 0f);   // matte (Standard defaults to 0.5 smoothness -> glossy on dark textures, e.g. tyres)
+            CutAsTheGame(mat);
             string matPath = resDir + "/" + name + "_PreviewMat.mat";
             AssetDatabase.DeleteAsset(matPath); AssetDatabase.CreateAsset(mat, matPath);
             // Mesh on a CHILD: the registry Rotation offset, then a fixed 180° world-X flip so the preview lands upright
@@ -3073,6 +3092,7 @@ public static class UniversalBaker
 
         var mat = new Material(Shader.Find("Standard")) { name = name + "_Mat", mainTexture = atlas };
         mat.SetFloat("_Glossiness", 0f); mat.SetFloat("_Metallic", 0f);   // matte (Standard defaults to 0.5 smoothness -> glossy on dark textures, e.g. tyres)
+        CutAsTheGame(mat);
         // surface-map atlases (when packed above): the swizzled PREVIEW variant (never the game-RGB _NormalAtlas — the
         // Standard shader decodes the swizzle) at a calibrated scale. Full strength read as chaos on the dense temple
         // maps (user-verified: fine at low scale, "crap" at 1.0 after every re-bake reset) — 0.35 is the shipped
@@ -3092,6 +3112,7 @@ public static class UniversalBaker
         {
             var slotMat = new Material(Shader.Find("Standard")) { name = TexturePageRules.MaterialName(name, slot), mainTexture = slotTextures[slot] };
             slotMat.SetFloat("_Glossiness", 0f); slotMat.SetFloat("_Metallic", 0f);
+            CutAsTheGame(slotMat);
             AssetDatabase.CreateAsset(slotMat, "Assets/Resources/" + slotMat.name + ".mat");
             slotMats.Add(slotMat);
         }

@@ -5,6 +5,20 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Previews of a bake cut the texture where the game does** (2026-12-26, a galleon whose window glass was
+  see-through in the Vehicle Lab and solid in the Model Factory after the bake: "can you make them optionally
+  transparent?"). The bake had kept the glass: its atlas was saved with alpha, and the pane's faces read an alpha of 50
+  of 255. The game has no half see-through for a unit. Its shader draws nothing of a pixel whose texture alpha is under
+  one half and draws every other pixel solid, so in game those panes are open windows. The Factory's preview used a
+  material that ignored alpha and painted them solid. The materials a bake saves for the editor (`<name>_PreviewMat`,
+  `<name>_Mat` and the materials of full-size pictures) now cut at one half, as the game does, so the Model Factory,
+  the Animation Lab and every other window that shows a baked model draw the holes the game will draw. An atlas without
+  alpha loses nothing. The switch already existed and is unchanged: **Solid atlas (ignore texture alpha)** bakes the
+  whole model opaque, glass included; unticked, glass under one half is cut out. A model baked before this shows the
+  cut after its next bake. What the game ships is the same, byte for byte: these materials are the editor's own. The
+  Vehicle Lab still shows the source file's glass blended, which the game cannot do. The game's rule was read from its
+  shader, and it matches the Mk I track of 12-06 (alpha 0.33 to 0.73, about 45 % gone); this ship was not seen in the
+  game.
 - **Vehicle Lab: a banner is always shown; Hide banners while moving** (2026-12-26, "a checkbox (in the Vehicle Lab
   Deploy section) that will explicitly hide the banner while moving, meaning by default it will always show at the
   same location"). A part marked **Banner** now stays where the model has it, at idle and while the unit moves: its
