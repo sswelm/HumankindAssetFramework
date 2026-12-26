@@ -601,7 +601,7 @@ enabling Flag tint. The drill also runs the static Factory bake with SDK stand-i
 Banner GLB, bakes a plain source for the same resource, and re-bakes with the Model file empty. It checks that a failed
 conversion preserves edited albedos, a locked source fails even with a reusable cache, and a refused registry save leaves
 the extraction selection in place. Unit tests cover the material stamps, the stored selection, and the Banner joint probe.
-Since 2026-12-26 the same drill holds the previews' alpha cut (`BakerRules.GameAlphaCut`, `UniversalBaker.CutAsTheGame`):
+Since 2026-12-26 the same drill holds the previews' alpha cut (`PreviewRules.GameAlphaCut`, `UniversalBaker.CutAsTheGame`):
 the material the static bake saves (`<name>_Mat`) and the one the animated bake's preview step saves
 (`<name>_PreviewMat`, through `GeneratePreviewPrefab` by reflection) must be Standard cutout at 0.5 with depth written,
 and the second is drawn over an atlas whose left half is alpha 127 and right half alpha 128: nothing at 127 (the

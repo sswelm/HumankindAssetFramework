@@ -786,11 +786,11 @@ public static class FlagTintBakeDrill
     }
 
     static bool CutsAsTheGame(Material material) => material != null && material.shader.name == "Standard" &&
-        BakerRules.GameAlphaCut == 0.5f && material.GetFloat("_Mode") == 1f && material.GetFloat("_Cutoff") == 0.5f &&
+        PreviewRules.GameAlphaCut == 0.5f && material.GetFloat("_Mode") == 1f && material.GetFloat("_Cutoff") == 0.5f &&
         material.IsKeywordEnabled("_ALPHATEST_ON") && material.GetInt("_ZWrite") == 1 && material.renderQueue == 2450;
 
     // The game's unit shader draws nothing of a pixel whose atlas alpha is under one half and draws the rest solid
-    // (BakerRules.GameAlphaCut). The preview material an animated bake saves is drawn here over an atlas whose left
+    // (PreviewRules.GameAlphaCut). The preview material an animated bake saves is drawn here over an atlas whose left
     // half is one alpha step under the cut (127 of 255) and whose right half is the first step at it (128).
     static void PreviewCut()
     {

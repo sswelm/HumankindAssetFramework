@@ -1948,12 +1948,12 @@ public static class UniversalBaker
         return true;
     }
 
-    // THE PREVIEW MATERIALS CUT AS THE GAME DOES (BakerRules.GameAlphaCut, 2026-12-26): the game draws nothing of a pixel
+    // THE PREVIEW MATERIALS CUT AS THE GAME DOES (PreviewRules.GameAlphaCut, 2026-12-26): the game draws nothing of a pixel
     // whose atlas alpha is under one half and draws the rest solid. The Standard materials a bake saves for the editor
     // (<name>_PreviewMat of an animated bake; <name>_Mat and the full-size pictures' materials of a static one) were
     // opaque and ignored that alpha, so a kept glass or leaf card showed solid in every preview and was gone in game.
     // Standard's cutout mode is the same rule: clip(alpha - _Cutoff). The Factory's flag twin copies it (FlagPreview.shader).
-    /// <summary>Puts the game's alpha cut on a Standard material: cutout at BakerRules.GameAlphaCut, depth written.</summary>
+    /// <summary>Puts the game's alpha cut on a Standard material: cutout at PreviewRules.GameAlphaCut, depth written.</summary>
     internal static void CutAsTheGame(Material mat)
     {
         mat.SetFloat("_Mode", 1f);
@@ -1961,7 +1961,7 @@ public static class UniversalBaker
         mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.One);
         mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.Zero);
         mat.SetInt("_ZWrite", 1);
-        mat.SetFloat("_Cutoff", BakerRules.GameAlphaCut);
+        mat.SetFloat("_Cutoff", PreviewRules.GameAlphaCut);
         mat.EnableKeyword("_ALPHATEST_ON");
         mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
     }

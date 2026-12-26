@@ -531,18 +531,6 @@ public static class BakerRules
     /// <summary>Does the atlas keep the sources' alpha? `transparent` of `seen` sampled texels are under 250.</summary>
     public static bool KeepsAlpha(bool opaqueAlbedo, int transparent, int seen) => !opaqueAlbedo && transparent > seen / 100;
 
-    // WHAT THE GAME DOES WITH THAT ALPHA (2026-12-26, a galleon's window glass: see-through in the Vehicle Lab, solid in the
-    // Factory's preview of the bake; user: "can you make them optionally transparent?"). The game's unit shader has no
-    // blending. Its lit pixel programs end the albedo read with `alpha x f - 0.5 < 0 -> discard` (f is 1 outside the
-    // game's own dissolve effect): a pixel whose texture alpha is under one half is not drawn at all, one at a half or
-    // over is drawn solid. Read from the DXBC disassembly of `Amplitude/ParticleSkinnedMeshRender Implementation` (all 64
-    // lit variants; a one-off reading of 2026-12-26, the toolkit is not in the repo); it agrees with what the game showed:
-    // the Mk I's track, alpha 0.33-0.73, about 45 % gone. So that ship's glass - alpha 50 of 255 on every face - is no pane
-    // in game but an open window, and the previews of a bake must show that: UniversalBaker.CutAsTheGame puts this cut on
-    // the materials a bake saves for the editor's previews. An atlas without alpha reads 1 everywhere and loses nothing.
-    /// <summary>The texture alpha under which the game draws nothing of a unit's pixel (at or over it: solid).</summary>
-    public const float GameAlphaCut = 0.5f;
-
     // AMBIENT OCCLUSION BAKED INTO THE ALBEDO (2026-12-07, the Mk I heavy tank: "the web version looks to have more contrast" -
     // Sketchfab renders its glTF occlusion map, the game takes the albedo alone, and the grooves between the track's links went
     // flat). The Factory's "Bake ambient occlusion" multiplies each material's occlusion (the glTF map's RED channel) into its

@@ -18,4 +18,18 @@ public static class PreviewRules
 
     /// <summary>Is a texel's alpha partial - neither clear (0..5) nor solid (250..255)?</summary>
     public static bool PartialAlpha(byte alpha) => alpha > 5 && alpha < 250;
+
+    // WHAT THE GAME DOES WITH A BAKE'S ALPHA (2026-12-26, a galleon's window glass: see-through in the Vehicle Lab, solid
+    // in the Factory's preview of the bake; user: "can you make them optionally transparent?"). The bake keeps a source
+    // texture's alpha (BakerRules.KeepsAlpha), and the game's unit shader has no blending. Its lit pixel programs end the
+    // albedo read with `alpha x f - 0.5 < 0 -> discard` (f is 1 outside the game's own dissolve effect), and its shadow
+    // pass does the same: a pixel whose texture alpha is under one half is not drawn at all, one at a half or over is
+    // drawn solid. Read from the DXBC disassembly of `Amplitude/ParticleSkinnedMeshRender Implementation` (64 lit and 32
+    // shadow variants; a one-off reading of 2026-12-26, the toolkit is not in the repo). It agrees with what the game
+    // showed on 12-06: the Mk I's track, alpha 0.33-0.73, about 45 % gone. So that ship's glass - alpha 50 of 255 on every
+    // face - is no pane in game but an open window, and a preview of the bake must show that:
+    // UniversalBaker.CutAsTheGame puts this cut on the materials a bake saves for the editor's previews. An atlas without
+    // alpha reads 1 everywhere and loses nothing.
+    /// <summary>The texture alpha under which the game draws nothing of a unit's pixel (at or over it: solid).</summary>
+    public const float GameAlphaCut = 0.5f;
 }
