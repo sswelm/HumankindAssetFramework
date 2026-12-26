@@ -213,8 +213,6 @@ public static class FlagTintBakeDrill
         Check("static Factory: a Banner GLB extracts into the marked folder and bakes a mask with the box clear",
             banner.ok && !string.IsNullOrEmpty(banner.tintMaskGuid) && File.Exists(selection) && File.ReadAllText(selection) == "static-flags");
         if (!banner.ok) throw new InvalidOperationException(banner.error);
-        Check("static Factory: the material the bake saves for the previews cuts at the game's half alpha, depth written",
-            CutsAsTheGame(AssetDatabase.LoadAssetAtPath<Material>("Assets/Resources/" + name + "_Mat.mat")));
 
         string editedAlbedo = Directory.GetFiles(marked, "*_albedo.tga")[0];
         byte[] editedPixels = File.ReadAllBytes(editedAlbedo);
@@ -273,12 +271,15 @@ public static class FlagTintBakeDrill
         model.Materials.Add(new HafMaterial { Name = "Hull", BaseColorFactor = new[] { 0.3, 0.25, 0.2, 1.0 } });
         var clothMaterial = new HafMaterial { Name = "Cloth", BaseColorFactor = new[] { 0.9, 0.9, 0.9, 1.0 } };
         bool sharedPicture = cloth == "shared";
+        bool cutoutPage = cloth == "cutout-page";
         float[] insetUv = { 0.1f, 0.9f, 0.9f, 0.9f, 0.9f, 0.1f, 0.1f, 0.1f };
-        if (cloth == "textured" || cloth == "inset" || cloth == "wrapped" || sharedPicture || cloth.StartsWith("staff", StringComparison.Ordinal))
+        if (cloth == "textured" || cloth == "inset" || cloth == "wrapped" || sharedPicture || cutoutPage || cloth.StartsWith("staff", StringComparison.Ordinal))
         {
-            var picture = new Texture2D(32, 16, TextureFormat.RGBA32, false);
-            var px = new Color32[32 * 16];
-            for (int i = 0; i < px.Length; i++) px[i] = (i / 32) < 8 ? new Color32(200, 30, 30, 255) : new Color32(30, 30, 200, 255);
+            int width = cutoutPage ? TexturePageRules.MinPictureSide : 32;
+            var picture = new Texture2D(width, 16, TextureFormat.RGBA32, false);
+            var px = new Color32[width * 16];
+            for (int i = 0; i < px.Length; i++)
+                px[i] = i / width < 8 ? new Color32(200, 30, 30, cutoutPage ? (byte)32 : (byte)255) : new Color32(30, 30, 200, 255);
             picture.SetPixels32(px); picture.Apply();
             model.Images.Add(new HafImage { Name = "cloth", MimeType = "image/png", Bytes = picture.EncodeToPNG() });
             UnityEngine.Object.DestroyImmediate(picture);
@@ -409,16 +410,6 @@ public static class FlagTintBakeDrill
         float flagMask = mask == null ? -1f : mask.GetPixelBilinear(flag.x, flag.y).r;
         Check($"static Factory: the shared picture gets a mask on the flag only (hull {hullMask:G3}, flag {flagMask:G3})",
             (hull - flag).sqrMagnitude > 1e-8f && !string.IsNullOrEmpty(tinted.tintMaskGuid) && hullMask == 0f && flagMask == 1f);
-
-        // A bake the game's unit shader does not draw (a district, a prop, a projectile) says so, and its material stays opaque.
-        Check("static Factory: this unit bake's material cuts at the game's half alpha",
-            CutsAsTheGame(AssetDatabase.LoadAssetAtPath<Material>("Assets/Resources/" + name + "_Mat.mat")));
-        cfg.opaquePreview = true;
-        var notAUnit = UniversalBaker.Build(cfg);
-        if (!notAUnit.ok) throw new InvalidOperationException(notAUnit.error);
-        var plain = AssetDatabase.LoadAssetAtPath<Material>("Assets/Resources/" + name + "_Mat.mat");
-        Check("static Factory: the same bake marked as not a unit (a district, a prop, a projectile) saves an opaque material",
-            plain != null && plain.GetFloat("_Mode") == 0f && !plain.IsKeywordEnabled("_ALPHATEST_ON") && plain.renderQueue != 2450);
     }
 
     static void NationFlagBakes()
@@ -797,7 +788,52 @@ public static class FlagTintBakeDrill
 
     static bool CutsAsTheGame(Material material) => material != null && material.shader.name == "Standard" &&
         PreviewRules.GameAlphaCut == 0.5f && material.GetFloat("_Mode") == 1f && material.GetFloat("_Cutoff") == 0.5f &&
-        material.IsKeywordEnabled("_ALPHATEST_ON") && material.GetInt("_ZWrite") == 1 && material.renderQueue == 2450;
+        material.IsKeywordEnabled("_ALPHATEST_ON") && material.GetInt("_ZWrite") == 1 && material.renderQueue == 2450 &&
+        material.GetInt("_SrcBlend") == (int)UnityEngine.Rendering.BlendMode.One &&
+        material.GetInt("_DstBlend") == (int)UnityEngine.Rendering.BlendMode.Zero;
+
+    static void StaticPreviewCut()
+    {
+        const string name = "__flag_drill_preview_page";
+        const string prefix = "Assets/Resources/" + name;
+        var model = new ModelDef
+        {
+            resourceName = name, modelFile = NationSource("cutout-page"), atlasMaxDim = 128,
+            texturePages = true, reuseExtracted = true
+        };
+        Material BakePage(BakeConfig cfg)
+        {
+            var result = UniversalBaker.Build(cfg);
+            if (!result.ok) throw new InvalidOperationException(result.error);
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(prefix + "_Model.prefab");
+            return prefab.GetComponentsInChildren<SkinnedMeshRenderer>()
+                .Single(renderer => renderer.sharedMesh.name == name + "_ModelMesh_P1").sharedMaterial;
+        }
+
+        var page = BakePage(ModelFactoryWindow.ConfigFor(model));
+        var atlasMaterial = AssetDatabase.LoadAssetAtPath<Material>(prefix + "_Mat.mat");
+        Check("static Factory: the prefab's atlas and full-size picture materials both cut at half alpha",
+            CutsAsTheGame(atlasMaterial) && CutsAsTheGame(page));
+        var picture = page.mainTexture as Texture2D;
+        Check("static Factory: the full-size picture keeps its source alpha",
+            picture != null && picture.format == TextureFormat.DXT5 && picture.GetPixels32().Any(pixel => pixel.a < 128));
+
+        var sharedPage = BakePage(new BakeConfig
+        {
+            resourceName = name, modelFile = model.modelFile, atlasMaxDim = model.atlasMaxDim,
+            texturePages = true, reuseExtracted = true
+        });
+        var sharedPicture = sharedPage.mainTexture as Texture2D;
+        Check("shared static bake: cutoff is opt-in and keeping source alpha alone leaves the preview opaque",
+            sharedPage.GetFloat("_Mode") == 0f && !sharedPage.IsKeywordEnabled("_ALPHATEST_ON") &&
+            sharedPicture != null && sharedPicture.format == TextureFormat.DXT5);
+
+        model.opaqueAlbedo = true;
+        var solidPage = BakePage(ModelFactoryWindow.ConfigFor(model));
+        var solidPicture = solidPage.mainTexture as Texture2D;
+        Check("static Factory: Solid atlas removes source alpha from full-size pictures on rebake",
+            solidPicture != null && solidPicture.format == TextureFormat.DXT1);
+    }
 
     // The game's unit shader draws nothing of a pixel whose atlas alpha is under one half and draws the rest solid
     // (PreviewRules.GameAlphaCut). The preview material an animated bake saves is drawn here over an atlas whose left
@@ -880,7 +916,11 @@ public static class FlagTintBakeDrill
         const string prefix = "Assets/Resources/" + name;
         Directory.CreateDirectory("Assets/Resources");
         AssetDatabase.Refresh();
-        var atlas = Solid(4, 4, new Color32(200, 200, 200, 255));
+        var atlas = new Texture2D(4, 4, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
+        var texels = new Color32[16];
+        for (int i = 0; i < texels.Length; i++) texels[i] = new Color32(200, 200, 200, (byte)(i % 4 < 2 ? 127 : 128));
+        atlas.SetPixels32(texels);
+        atlas.Apply(false);
         AssetDatabase.CreateAsset(atlas, prefix + "_Atlas.asset");
         var mask = new Texture2D(2, 1, TextureFormat.R8, false, true) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
         mask.SetPixelData(new byte[] { 0, 255 }, 0);
@@ -937,6 +977,8 @@ public static class FlagTintBakeDrill
             camera.transform.position = new Vector3(0, 0, -5);
             camera.orthographic = true;
             camera.orthographicSize = 1f;
+            camera.clearFlags = CameraClearFlags.SolidColor;
+            camera.backgroundColor = Color.blue;
             render.lights[0].transform.rotation = Quaternion.identity;
             render.lights[0].intensity = 1f;
             render.lights[1].intensity = 0f;
@@ -965,14 +1007,14 @@ public static class FlagTintBakeDrill
             Check("preview: a material edit is visible on the next draw", darker.r < hull.r - 0.08f);
             material.color = Color.white;
 
-            material.SetFloat("_Mode", 1f);
-            material.EnableKeyword("_ALPHATEST_ON");
-            material.color = new Color(1f, 1f, 1f, 0f);
+            UniversalBaker.CutAsTheGame(material);
             var cutout = Draw();
-            Check("preview: the tint material respects Standard's alpha cutoff", cutout.hull.r < hull.r - 0.2f);
-            material.color = Color.white;
+            Check("preview: the tint material discards alpha 127 and still tints alpha 128",
+                cutout.hull.b > 0.9f && cutout.hull.r < 0.05f && cutout.hull.g < 0.05f && Pink(hull, cutout.flag));
             material.DisableKeyword("_ALPHATEST_ON");
             material.SetFloat("_Mode", 0f);
+            material.SetOverrideTag("RenderType", "");
+            material.renderQueue = -1;
 
             material.mainTexture = Solid(4, 4, new Color32(200, 200, 200, 255));
             var unrelated = Draw();
@@ -1116,6 +1158,8 @@ public static class FlagTintBakeDrill
         try { StaticExtractionSelection(); }
         catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
         try { StaticSharedFlagAlbedo(); }
+        catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
+        try { StaticPreviewCut(); }
         catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
         try { StaticCells(); PackRealExtraction(MarkRealFile()); }
         catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }

@@ -5,23 +5,10 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
-- **Previews of a unit's bake cut the texture where the game does** (2026-12-26, a galleon whose window glass was
-  see-through in the Vehicle Lab and solid in the Model Factory after the bake: "can you make them optionally
-  transparent?"). The bake had kept the glass: its atlas was saved with alpha, and the pane's faces read an alpha of 50
-  of 255. The game never blends a unit's texture. Its shader draws nothing of a pixel whose texture alpha is under one
-  half, so in game those panes are open windows. The Factory's preview used a material that ignored alpha and painted
-  them solid. The materials a unit's bake saves for the editor (`<name>_PreviewMat`, `<name>_Mat` and the materials of
-  full-size pictures) now cut at one half, so the Model Factory and the Animation Lab draw the holes the game will
-  draw. An atlas without alpha loses nothing. The switch already existed and is unchanged: **Solid atlas (ignore
-  texture alpha)** bakes the whole model opaque, glass included; unticked, glass under one half is cut out. There is no
-  switch for the glass alone. A model baked before this shows the cut after its next bake.
-  What the preview does not show: with the game's MSAA on, alpha between one half and full is thinned (the shader has
-  alpha to coverage on), where the preview draws it solid; and a pane cut out of the picture can still cast a shadow
-  (the shadow is cut only when the donor unit's own material asks for it). Districts, props and projectiles are drawn
-  by other shaders in game and their previews are as they were. In game nothing changes: the plugin loads no material
-  from the mod (`<name>_Mat` is in the mod's files with the new mode, unused). The Vehicle Lab still shows the source
-  file's glass blended, which the game does not do. The game's rule was read from its shader (the cut in all 64 lit
-  programs, the render state `Blend One Zero`, `AlphaToMask On`); this ship was not seen in the game.
+- **Baked unit previews show alpha cutouts** (2026-12-26). Re-bake to see them in the Model Factory and Animation Lab.
+  The previews discard pixels below 50% alpha and draw the rest solid. The game uses that cutoff and can reduce
+  coverage above it with MSAA. Use **Solid atlas (ignore texture alpha)** to fill cutouts across the whole unit,
+  including its windows.
 - **Vehicle Lab: a banner is always shown; Hide banners while moving** (2026-12-26, "a checkbox (in the Vehicle Lab
   Deploy section) that will explicitly hide the banner while moving, meaning by default it will always show at the
   same location"). A part marked **Banner** now stays where the model has it, at idle and while the unit moves: its

@@ -278,7 +278,7 @@ public class ProjectileBakerWindow : EditorWindow
         // 1) static bake → mesh, then bone-free rigid FxMesh (same as districts; the drawer draws a rigid mesh particle)
         var cfg = new BakeConfig
         {
-            resourceName = resourceName, modelFile = modelFile, pawnDescription = "", opaquePreview = true,
+            resourceName = resourceName, modelFile = modelFile, pawnDescription = "",
             rotationEuler = rotation, positionOffset = posOffset, size = size,
             normals = NormalsMode.Recalculate, smoothingAngle = 30f, convertGrid = 0,
             targetTris = targetTris, materialMode = MaterialMode.Auto, atlasMaxDim = 256,

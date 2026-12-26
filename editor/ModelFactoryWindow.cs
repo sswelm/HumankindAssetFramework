@@ -1438,12 +1438,10 @@ public class ModelFactoryWindow : EditorWindow
             "dead-zones and packing gaps (which would render as black patches). That also flattens an INTENTIONALLY black " +
             "material — a glossy canopy, a dark cockpit — to grey. Tick this to keep true black on such a model. Re-bake to apply."), cur.keepBlack);
         cur.opaqueAlbedo = EditorGUILayout.Toggle(new GUIContent("Solid atlas (ignore texture alpha)",
-            "The bake keeps a source texture's alpha when it has any, and the game cuts a unit's texture at half alpha: a pixel " +
-            "under 50% is not drawn at all. Nothing is blended - a window pane at 20% becomes an open window, a leaf card keeps " +
-            "its outline; with the game's MSAA on, alpha between 50% and 100% is thinned. After a bake the preview below cuts at " +
-            "50% too. Some textures carry alpha that was never meant as transparency - a cut-out (MASK) material whose visible " +
-            "pixels all pass its own cutoff, a gloss map stored in alpha - and the unit then comes out with holes in game. Tick " +
-            "this to bake a fully opaque atlas: glass becomes a solid pane, on the whole model. Re-bake to apply."), cur.opaqueAlbedo);
+            "Tick to bake fully opaque textures for the whole unit, including its glass and foliage. With the box clear, " +
+            "the bake can preserve source alpha. The game and the baked preview discard pixels below 50% alpha, so a " +
+            "pane at 20% becomes an open window. The game can also reduce coverage above the cutoff when MSAA is on. " +
+            "Tick the box if data such as gloss stored in alpha creates unwanted holes. Re-bake to apply."), cur.opaqueAlbedo);
         cur.empireFlags = EditorGUILayout.Toggle(new GUIContent(EmpireFlagBake.FlagTintLabel,
             "Tick to tint parts marked Flag in the Vehicle Lab with the owning empire's first colour. Clear to keep their " +
             "original texture. On static bakes, if Nation flag on the Flag part supplies a picture in the game, that " +
@@ -2320,6 +2318,7 @@ public class ModelFactoryWindow : EditorWindow
     internal static BakeConfig ConfigFor(ModelDef cur) => new BakeConfig
     {
         resourceName = cur.resourceName, modelFile = cur.modelFile, pawnDescription = cur.pawnDescription,
+        unitPreviewAlphaCut = true,
         rotationEuler = cur.rotation, positionOffset = cur.position, size = cur.size,
         normals = (NormalsMode)cur.normalsMode, smoothingAngle = cur.smoothingAngle, convertGrid = cur.convertGrid,
         reuseExtracted = cur.reuseExtracted, doubleSided = cur.doubleSided, windingFix = cur.windingFix, multiMesh = cur.multiMesh, heightUV = cur.heightUV, targetTris = cur.targetTris,

@@ -19,24 +19,10 @@ public static class PreviewRules
     /// <summary>Is a texel's alpha partial - neither clear (0..5) nor solid (250..255)?</summary>
     public static bool PartialAlpha(byte alpha) => alpha > 5 && alpha < 250;
 
-    // WHAT THE GAME DOES WITH A BAKE'S ALPHA (2026-12-26, a galleon's window glass: see-through in the Vehicle Lab, solid
-    // in the Factory's preview of the bake; user: "can you make them optionally transparent?"). The bake keeps a source
-    // texture's alpha (BakerRules.KeepsAlpha). The game's unit shader, `Amplitude/ParticleSkinnedMeshRender Implementation`:
-    //  - never blends: its one pass is `Blend One Zero`, `ZWrite On`, `AlphaToMask On` (the Shader asset's parsed form);
-    //  - drops every pixel whose albedo alpha is under one half: all 64 lit pixel programs end the `_MainTex` read with
-    //    `alpha x f - 0.5 < 0 -> discard`, a literal 0.5 no material property moves (f is 0 or 1, the game's own hidden /
-    //    dissolve state), with or without `_ALPHATEST_ON`;
-    //  - at a half or over, draws the pixel solid when the game renders without MSAA, and on alpha's share of the
-    //    samples when it renders with it (alpha to coverage: 0.75 covers 3 of 4);
-    //  - cuts the SHADOW the same way only when the host's material has `_ALPHATEST_ON` (the plugin never sets it on a
-    //    unit): a pane cut out of the picture can still cast its shadow.
-    // A one-off reading of 2026-12-26 (DXBC disassembly as tools/ShaderDump describes, the render state with UnityPy; the
-    // scripts of that day are not in the repo). Nothing of it was seen in the game that day. So that ship's glass - alpha
-    // 50 of 255 on every face - is no pane in game but an open window, and a preview of the bake must show that:
-    // UniversalBaker.CutAsTheGame puts the cut on the materials a UNIT's bake saves for the editor's previews. Over the
-    // cut the preview draws solid: exact without MSAA, the nearest a cutout material comes with it. An atlas without
-    // alpha reads 1 everywhere and loses nothing. Districts, props and projectiles are not drawn by this shader and keep
-    // an opaque preview material (BakeConfig.opaquePreview).
-    /// <summary>The texture alpha under which the game draws nothing of a unit's pixel.</summary>
+    // The lit unit shader (Amplitude/ParticleSkinnedMeshRender Implementation) discards visible pixels below 0.5
+    // albedo alpha, with or without _ALPHATEST_ON. Observed in the DXBC disassembly (tools/ShaderDump, 2026-12-26).
+    // Its pass uses Blend One Zero, ZWrite On and AlphaToMask On. The preview matches the cutoff and writes full
+    // coverage above it. In game, MSAA can reduce coverage and the donor's shadow keyword controls shadow cutout.
+    /// <summary>The albedo alpha cutoff for baked unit previews.</summary>
     public const float GameAlphaCut = 0.5f;
 }

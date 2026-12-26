@@ -612,7 +612,7 @@ public class PropBakerWindow : EditorWindow
         // 1) static bake via the shared core (pawnDescription is registry-only; unused by Build)
         var cfg = new BakeConfig
         {
-            resourceName = resourceName, modelFile = modelFile, pawnDescription = "", opaquePreview = true,
+            resourceName = resourceName, modelFile = modelFile, pawnDescription = "",
             rotationEuler = rotation, positionOffset = posOffset, size = size,
             normals = NormalsMode.Recalculate, smoothingAngle = 30f, convertGrid = 0,
             targetTris = targetTris, materialMode = MaterialMode.Auto, atlasMaxDim = 256,
