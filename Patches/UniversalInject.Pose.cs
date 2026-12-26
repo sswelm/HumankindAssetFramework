@@ -172,12 +172,6 @@ namespace HumankindAssetFramework
         // out of `Hooked` and lose the skeleton force too; it keeps it now.
         static bool Rescuable(ModelEntry x) => x.skeletonId >= 0 && x.repointed;
         internal static bool lastPawnMatched;   // set per pawn-add: did this pawn match one of OUR entries? (FrameCost splits vanilla vs ours on it)
-        static ModelEntry HookedEntryFor(int skeletonId)
-        {
-            if (entries == null || skeletonId < 0) return null;
-            foreach (var e in entries) if (Rescuable(e) && e.skeletonId == skeletonId) return e;
-            return null;
-        }
         // The entry of a pawn the game made on ANOTHER skeleton (the donor's): by the descriptor the entry learned or
         // was seeded with. A plain loop, NOT FirstOrDefault: a lambda here captured the pawn into a fresh closure
         // allocation for EVERY pawn the game adds — including every vanilla pawn (perf pass 2026-07-19).
@@ -196,6 +190,48 @@ namespace HumankindAssetFramework
         // (turret category, 90 deg/s, on a descriptor the scan calls "no turret", 180) turned in 1.0 s and was held
         // 2.1: `[Pivot] holding army move 2,10 s: turn 180 deg to the next tile at 90 deg/s`, "stuck for 1 second".
         internal static bool EasesAsVanilla(ModelEntry bySkeleton, ModelEntry byDescriptor) => bySkeleton == null && byDescriptor == null;
+
+        // WHOSE PAWN IS THIS — asked once per pawn add, answered whole (2026-12-26). The hook used to hold the two
+        // lookups in two locals and put the questions to them at three places, and the hook cannot run in the unit
+        // suite (it names the engine's clock): `EasesAsVanilla(hooked, byDesc)` written as `(hooked, null)` — the
+        // double turn ease of 2026-12-25 again — passed every test. The answers are made here, where a test can
+        // reach them, and the hook only reads them.
+        internal struct PawnOwner
+        {
+            public ModelEntry BySkeleton;      // ours, on our own skeleton
+            public ModelEntry ByDescriptor;    // ours, made by the game on the donor's skeleton (asked only when BySkeleton is null)
+            public bool Vanilla;               // neither: the vanilla turn ease and the vanilla scale are for these alone
+            public ModelEntry Entry => BySkeleton ?? ByDescriptor;
+            // The game made it on the donor's skeleton: ForceOurSkeleton moves it each frame, and its aim-layer
+            // slots carry DONOR bone numbers for life (PresentationSubPawn.InitAmpliAnimation asks the skeleton once).
+            public bool DonorMade => BySkeleton == null && ByDescriptor != null;
+        }
+        internal static PawnOwner WhoseIs(List<ModelEntry> list, int skelId, int descId)
+        {
+            var bySkeleton = EntryForSkeleton(list, skelId);   // resolved ONCE per pawn-add (was three lookups on the vanilla path — perf 2026-08-21)
+            var byDescriptor = bySkeleton == null ? EntryForDescriptor(list, descId) : null;
+            return new PawnOwner { BySkeleton = bySkeleton, ByDescriptor = byDescriptor, Vanilla = EasesAsVanilla(bySkeleton, byDescriptor) };
+        }
+        internal static ModelEntry EntryForSkeleton(List<ModelEntry> list, int skeletonId)
+        {
+            if (list == null || skeletonId < 0) return null;
+            for (int i = 0; i < list.Count; i++)
+            { var x = list[i]; if (Rescuable(x) && x.skeletonId == skeletonId) return x; }
+            return null;
+        }
+
+        // WHAT THE HOOK DOES WITH A PAWN OF OURS, as one answer (2026-12-26): the dispatch at the end of OnPawnAdded
+        // reads it, and so does the donor-bone warning, which has to know that only Animated reaches the aim layer.
+        //   DonorClip: the donor's clip plays on our skeleton; the pawn-level adjusters run, the aim layer does not.
+        //   Freeze:    no clip of ours — the donor pose is pinned to frame 0.
+        //   Animated:  our clip on Pose0, then the aim layer (ApplyAimLayer).
+        //   Static:    a purely static repointed model: the skeleton force and nothing else.
+        internal enum PoseKind { DonorClip, Freeze, Animated, Static }
+        internal static PoseKind PoseKindFor(bool useDonorClip, bool freezeDonorAnim, int animId)
+            => useDonorClip ? PoseKind.DonorClip
+             : freezeDonorAnim && animId < 0 ? PoseKind.Freeze
+             : animId >= 0 ? PoseKind.Animated
+             : PoseKind.Static;
 
         // Precomputed member names (perf pass 2026-07-19): "Pose" + i / "BoneRotation" + i built fresh STRINGS per
         // pawn per FRAME on the game's hottest loop — thousands of small allocations a second at scale, pure GC churn.
@@ -228,8 +264,8 @@ namespace HumankindAssetFramework
                 pawnMgrRef = pawnManager;   // cached for the live rotor-trim re-apply (PollRotorTrim walks live pawns)
                 if (!TryReadLastPawn(pawnManager, out var ctx)) return;
                 if (!knownManagers.Contains(pawnManager)) knownManagers.Add(pawnManager);   // every manager, incl. ones only adding vanilla pawns — the sweep needs them all
-                var hooked = HookedEntryFor(ctx.skelId);   // resolved ONCE per pawn-add (was three lookups on the vanilla path — perf 2026-08-21)
-                var byDesc = hooked == null ? EntryForDescriptor(entries, ctx.descId) : null;   // ours on the donor's skeleton (the loop ran further down anyway)
+                var who = WhoseIs(entries, ctx.skelId, ctx.descId);   // ours by skeleton, ours on the donor's skeleton (by descriptor), or vanilla
+                var hooked = who.BySkeleton;
 
                 // RESIZE LAB: a vanilla pawn (no model entry) whose descriptor has a resolved scale rule gets its
                 // ObjectSpace.Scale multiplied ONCE at spawn — the same mechanism the per-entry `scale` field uses.
@@ -242,7 +278,7 @@ namespace HumankindAssetFramework
                 // army scan. Same write-back rule as the vanilla scale above: this pawn matches no entry (by
                 // skeleton OR descriptor — EasesAsVanilla; a pawn of ours on the donor's skeleton is its entry's), so
                 // nothing downstream persists the mutation for us.
-                if ((vanillaTurnByDesc.Count > 0 || AnyCatRate) && EasesAsVanilla(hooked, byDesc))
+                if ((vanillaTurnByDesc.Count > 0 || AnyCatRate) && who.Vanilla)
                 {
                     float vTurn = 0f; int vCat = -1;
                     if (!vanillaTurnByDesc.TryGetValue(ctx.descId, out vTurn) && AnyCatRate)
@@ -287,7 +323,7 @@ namespace HumankindAssetFramework
                     Plugin.Log.LogInfo($"[Census] desc {ctx.descId} ('{an ?? "?"}') skel {ctx.skelId} entry={(hooked?.resourceName ?? "-")} vanillaTurn={(vanillaTurnByDesc.TryGetValue(ctx.descId, out var cvr) ? cvr.ToString("0") : "-")}");
                 }
 
-                var e = hooked ?? byDesc; if (e != null) errSite = "pose:" + e.resourceName;
+                var e = who.Entry; if (e != null) errSite = "pose:" + e.resourceName;
                 if (hooked != null) hooked.descId = ctx.descId;        // learn our unit's descriptor from the correct pawn
                 if (e == null)
                 {
@@ -348,6 +384,11 @@ namespace HumankindAssetFramework
 
                 ForceOurSkeleton(ctx, e);
                 ApplyNationFlag(pawnManager, ctx, e);   // the owner's nation flag: this pawn's COPY in the array takes a variant of the descriptor (ctx.descId stays the base)
+                // Donor bone numbers turning bones of OURS, said once per model. Here, before anything of ours writes a
+                // slot: what is read is what the game left. For a pawn on our own skeleton, and for a model that has
+                // had its line or needs none, this is one test (DonorAimWarning, UniversalInject.Muzzle.cs).
+                string donorAim = DonorAimWarning(ctx.entry, e, who.DonorMade, e.lastPoseHookAt);
+                if (donorAim != null) Plugin.Log.LogWarning(donorAim);
                 // Each times ITSELF, inside its own throttle (PoseSweep / PoseNear): a Begin/End here counted every
                 // "ours" add as a sweep, so the sweep's runs/frame read ~50× too high and its ns/run ~50× too low.
                 SweepForStrays(ctx, e);   // stale same-descriptor slots the game no longer rewrites (the ghost-donor fix)
@@ -368,7 +409,8 @@ namespace HumankindAssetFramework
                 // Donor-clip path: the donor's clip drives the pose, but the pawn-level adjusters must still run —
                 // they live in ApplyAnimatedPose, which this branch bypasses, and without them Position offset
                 // (hover height!), moveTilt and runtime scale are silently dead on donor-clip models.
-                if (e.useDonorClip)
+                var kind = PoseKindFor(e.useDonorClip, e.freezeDonorAnim, e.animId);
+                if (kind == PoseKind.DonorClip)
                 {
                     // Split into three nested sub-buckets (2026-08-23) — PoseDonor is 72-74% of PoseOurs whenever it
                     // runs, and one bucket over nine applies cannot say which. Grouped by KIND of work, since that is
@@ -396,12 +438,12 @@ namespace HumankindAssetFramework
                     // Runs before the pose handlers; they mutate the same boxed entry and write it back.
                     long tA = FrameCost.Begin();
                     ApplyTurnEase(e, ctx.entry);
-                    bool wroteElevation = ApplyGunElevation(e, ctx.entry);   // distance-proportional barrel raise during a bombard
+                    ApplyGunElevation(e, ctx.entry);   // distance-proportional barrel raise during a bombard; a write records its own pawn (WriteGunElevation) and the aim layer asks, so nothing is handed over here
                     ApplyCombatZ(e, ctx.entry);        // combat height offset — for EVERY non-donor entry (a STATIC submarine dives too); mutates the same boxed entry the branches below write back
                     FrameCost.End(FrameCost.PoseAdjust, tA);
                     long tP = FrameCost.Begin();
-                    if (e.freezeDonorAnim && e.animId < 0) ApplyFreeze(ctx, e);
-                    else if (e.animId >= 0) ApplyAnimatedPose(ctx, e, wroteElevation);
+                    if (kind == PoseKind.Freeze) ApplyFreeze(ctx, e);
+                    else if (kind == PoseKind.Animated) ApplyAnimatedPose(ctx, e);
                     else ctx.pawnEntries.SetValue(ctx.entry, ctx.idx);
                     FrameCost.End(FrameCost.PoseAnim, tP);
                 }
@@ -474,6 +516,46 @@ namespace HumankindAssetFramework
             descId = skelId = -1;
             return TryMemberInt(slot, "PawnDescriptorId", out descId) && TryMemberInt(slot, "SkeletonId", out skelId);
         }
+        // One manager's slots: every slot of this model that sits on a foreign skeleton is moved to ours (and given
+        // our clip). Returns how many STRAYS that was; `seen` = the slots that carry the model's descriptor.
+        // THE HOOK'S OWN PAWN IS NOT A STRAY (2026-12-26). The sweep runs inside the hook, between ForceOurSkeleton
+        // (which changes the hook's boxed copy) and the pose handler's write-back, so the array slot of the pawn being
+        // handled still reads as the game left it. For a pawn the game makes on the donor's skeleton that is a foreign
+        // skeleton on EVERY sweep: it was written here, counted, and logged as "rescued 1 stray slot(s)" — and the
+        // twelve lines the log allows a session went to pawns the hook handles every frame (2026-12-25: six for the
+        // AttackHelicopter, six for the SailFrigate, then the cap), leaving none for a real stale slot. The slot is
+        // still written, as it always was (the handler's write-back follows and wins; if the handler throws, this
+        // write is what the pawn keeps), it is only not counted.
+        internal static int RescueStraySlots(Array arr, int cnt, ModelEntry e, Array hookArray, int hookSlot, out int seen)
+        {
+            int strays = 0; seen = 0;
+            for (int i = 0; i < cnt; i++)
+            {
+                var slot = arr.GetValue(i);
+                if (!TryReadSlotIds(slot, out int d, out int s)) continue;
+                if (d != e.descId) continue;
+                seen++;
+                if (s == e.skeletonId) continue;
+                WriteSkelId(slot, e.skeletonId);
+                if (e.animId >= 0)
+                {   // AnimationId + Weight only, as before — Time is left as the slot had it (no clip restart on a rescue)
+                    if (PawnFast.Ready) { PawnFast.PoseAnimId[0](slot, (uint)e.animId); PawnFast.PoseWeight[0](slot, 1f); }
+                    else
+                    {
+                        // (uint): the field is a uint, and reflection refuses a boxed int for it without a word
+                        // (SetMember returns false; seen on the unit suite's runtime, PoseSweepTests) — until
+                        // 2026-12-26 this fallback set the weight and left the donor's clip id. The game runs the
+                        // compiled path above; this is the path a renamed member would fall back to.
+                        var p0 = GetMember(slot, "Pose0");
+                        if (p0 != null) { SetMember(p0, "AnimationId", (uint)e.animId); SetMember(p0, "Weight", 1f); SetMember(slot, "Pose0", p0); }
+                    }
+                }
+                arr.SetValue(slot, i);
+                if (!(ReferenceEquals(arr, hookArray) && i == hookSlot)) strays++;
+            }
+            return strays;
+        }
+
         static void SweepForStrays(PawnCtx ctx, ModelEntry e)
         {
             if (e.descId < 0) return;
@@ -500,27 +582,7 @@ namespace HumankindAssetFramework
                 }
                 mgrEmptySweeps.Remove(mgr);
                 if (cnt > arr.Length) continue;
-                int nFixed = 0, nSeen = 0;
-                for (int i = 0; i < cnt; i++)
-                {
-                    var slot = arr.GetValue(i);
-                    if (!TryReadSlotIds(slot, out int d, out int s)) continue;
-                    if (d != e.descId) continue;
-                    nSeen++;
-                    if (s == e.skeletonId) continue;
-                    WriteSkelId(slot, e.skeletonId);
-                    if (e.animId >= 0)
-                    {   // AnimationId + Weight only, as before — Time is left as the slot had it (no clip restart on a rescue)
-                        if (PawnFast.Ready) { PawnFast.PoseAnimId[0](slot, (uint)e.animId); PawnFast.PoseWeight[0](slot, 1f); }
-                        else
-                        {
-                            var p0 = GetMember(slot, "Pose0");
-                            if (p0 != null) { SetMember(p0, "AnimationId", e.animId); SetMember(p0, "Weight", 1f); SetMember(slot, "Pose0", p0); }
-                        }
-                    }
-                    arr.SetValue(slot, i);
-                    nFixed++;
-                }
+                int nFixed = RescueStraySlots(arr, cnt, e, ctx.pawnEntries, ctx.idx, out int nSeen);
                 if (nFixed > 0 && sweepFixLogged < 12)
                 { sweepFixLogged++; Plugin.Log.LogInfo($"[Uni][SWEEP] '{e.resourceName}' manager#{m}: rescued {nFixed} stray slot(s) off a foreign skeleton ({nSeen} slot(s) carry desc {e.descId})"); }
                 else if (sweepScanLogged.Add(e.resourceName + "#" + m))
@@ -862,9 +924,25 @@ namespace HumankindAssetFramework
             return true;
         }
 
-        // The caller preserves slot 3 for this pawn only after the new rotation reached the entry.
+        // The aim layer preserves slot 3 for this pawn only after the new rotation reached the entry — and the write
+        // is what tells it: the boxed entry is recorded here and taken by ApplyAimLayer(entry, e) for the same box.
+        // A failed write records nothing (and drops an earlier record: one write, one pawn).
+        static object elevationWroteTo;   // main thread, like the hook; one boxed PawnEntry, held until the next aim layer or write
         internal static bool WriteGunElevation(object entry, ModelEntry e, float angle)
-            => SetBoneRotation(entry, 3, (uint)e.gunElevBoneIdx, (uint)e.gunElevAxis, angle);
+        {
+            bool wrote = SetBoneRotation(entry, 3, (uint)e.gunElevBoneIdx, (uint)e.gunElevAxis, angle);
+            elevationWroteTo = wrote ? entry : null;
+            return wrote;
+        }
+        // Did the gun elevation write slot 3 of THIS boxed entry? Asked once: the asking clears the record. A pawn whose
+        // model reaches no aim layer (static, frozen, donor clip) leaves its record standing until the next ask or
+        // write, and no other pawn can match it: a box is never reused (TryReadLastPawn boxes a fresh copy per pawn add).
+        internal static bool TakeElevationWrite(object entry)
+        {
+            bool mine = entry != null && ReferenceEquals(elevationWroteTo, entry);
+            elevationWroteTo = null;
+            return mine;
+        }
 
         static void ApplyRotorTrim(object entry, ModelEntry e)
         {
@@ -959,7 +1037,7 @@ namespace HumankindAssetFramework
             catch (Exception ex) { Plugin.Log.LogWarning("[PawnLive] " + ex.Message); }
         }
 
-        static void ApplyAnimatedPose(PawnCtx ctx, ModelEntry e, bool wroteElevation)
+        static void ApplyAnimatedPose(PawnCtx ctx, ModelEntry e)
         {
             var entry = ctx.entry;
             DumpAnimEntries(e);                                        // one-shot [AnimDiag] per entry (no-op after first)
@@ -1042,7 +1120,7 @@ namespace HumankindAssetFramework
             }
             for (int i = 1; i < 9; i++) SetPoseWeight(entry, i, 0f);   // zero the secondary slots (never all-zero => NaN => invisible)
             long tAim = FrameCost.Begin();
-            ApplyAimLayer(entry, e, wroteElevation);
+            ApplyAimLayer(entry, e);   // slot 3 is kept if the gun elevation wrote it for THIS pawn on this frame (TakeElevationWrite)
             FrameCost.End(FrameCost.PoseAim, tAim);
             ApplyPositionOffset(e, entry);
             ApplyMoveTilt(e, entry);       // nose-down while moving (helicopter attitude), eased; no-op at moveTilt 0

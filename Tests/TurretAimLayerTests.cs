@@ -473,5 +473,233 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(0f, got.BoneRotation1.Angle);
             Assert.Equal(0f, got.BoneRotation2.Angle);
         }
+
+        // ---- the hand-off of slot 3 as the HOOK makes it (2026-12-26): the write records its pawn, the aim layer asks ----
+        // Until this date the hook passed a bool through two call sites no test could run; `false` at either passed
+        // the suite. ApplyAimLayer(entry, e) is the call the hook makes now, and it takes no such argument.
+        [Theory]
+        [InlineData(false)]   // turretized
+        [InlineData(true)]    // cleared
+        public void An_elevation_is_kept_by_the_aim_layer_of_the_pawn_it_was_written_for_with_nothing_handed_over(bool clearAimLayer)
+        {
+            var e = Turreted("ElevationClaimRow", HalfTrackTurret);
+            e.clearAimLayer = clearAimLayer; e.gunElevBoneIdx = 98; e.gunElevAxis = 0;
+            object pawn = HalfTrackSlots(37.5f);
+
+            Assert.True(UniversalInject.WriteGunElevation(pawn, e, -12.8f));
+            UniversalInject.ApplyAimLayer(pawn, e);
+
+            var got = (Entry)pawn;
+            Assert.Equal(-12.8f, got.BoneRotation3.Angle);            // 7464.2 was the donor's wheel; -12.8 is ours and stays
+            Assert.Equal(98u, got.BoneRotation3.SkeletonBoneIndex);
+            Assert.Equal(0f, got.BoneRotation1.Angle);                // the claim is slot 3's alone
+        }
+
+        [Fact]
+        public void An_elevation_written_for_one_pawn_keeps_nothing_on_another()
+        {
+            // The next pawn of the model, on a frame its own elevation did not write: its slot 3 is the game's.
+            var e = Turreted("ElevationOtherPawnRow", HalfTrackTurret);
+            e.gunElevBoneIdx = 98; e.gunElevAxis = 0;
+            object first = HalfTrackSlots(37.5f), second = HalfTrackSlots(37.5f);
+
+            Assert.True(UniversalInject.WriteGunElevation(first, e, -12.8f));
+            UniversalInject.ApplyAimLayer(second, e);
+
+            Assert.Equal(0f, ((Entry)second).BoneRotation3.Angle);    // 7464.2, the donor's wheel on link L33: stopped
+        }
+
+        [Fact]
+        public void An_elevation_is_kept_for_the_one_aim_layer_step_it_was_written_before()
+        {
+            // Taken, not read: a model that reaches no aim layer (static, donor clip) leaves no claim behind, and the
+            // same boxed entry asked a second time has none.
+            var e = Turreted("ElevationOnceRow", HalfTrackTurret);
+            e.gunElevBoneIdx = 98; e.gunElevAxis = 0;
+            object pawn = HalfTrackSlots(37.5f);
+
+            Assert.True(UniversalInject.WriteGunElevation(pawn, e, -12.8f));
+            Assert.True(UniversalInject.TakeElevationWrite(pawn));
+            Assert.False(UniversalInject.TakeElevationWrite(pawn));
+            UniversalInject.ApplyAimLayer(pawn, e);
+            Assert.Equal(0f, ((Entry)pawn).BoneRotation3.Angle);
+        }
+
+        [Fact]
+        public void A_failed_elevation_write_claims_nothing_and_drops_an_earlier_claim()
+        {
+            var e = Turreted("ElevationFailedClaimRow", HalfTrackTurret);
+            e.gunElevBoneIdx = 98; e.gunElevAxis = 0;
+            object earlier = HalfTrackSlots(37.5f);
+            object entry = new EntryWithReadOnlyBone { BoneRotation3 = new RotationWithReadOnlyBone { Angle = 7464.2f } };
+
+            Assert.True(UniversalInject.WriteGunElevation(earlier, e, -12.8f));
+            Assert.False(UniversalInject.WriteGunElevation(entry, e, -12.8f));
+            UniversalInject.ApplyAimLayer(entry, e);
+
+            Assert.Equal(0f, ((EntryWithReadOnlyBone)entry).BoneRotation3.Angle);   // the donor's wheel, not an elevation: cleared
+            Assert.False(UniversalInject.TakeElevationWrite(earlier));              // one write, one pawn
+        }
+
+        // ---- donor bone numbers on a rig of ours: said once per model (2026-12-26) ----
+        // The half-track before any setting: its pawn was made on the donor's skeleton, the sanitize leaves real bone
+        // numbers alone, and the donor's wheels turned links L34, L38 and L33 of the right track with one verbose-only
+        // line to show it. A skeleton of 118 bones, named so the line can be read against the real one.
+        static Skeleton HalfTrackSkeleton()
+        {
+            var bones = new Bone[118];
+            for (int i = 0; i < bones.Length; i++) bones[i] = new Bone { Name = "bone" + i };
+            bones[1].Name = "b000_Root"; bones[35].Name = "b034_Track_00_R_L33"; bones[36].Name = "b035_Track_00_R_L34"; bones[40].Name = "b039_Track_00_R_L38";
+            return new Skeleton { BoneInfos = bones };
+        }
+        static ModelEntry Animated(string name) => new ModelEntry { resourceName = name, animId = 257143, skeleton = HalfTrackSkeleton() };
+        static ModelEntry Static(string name) => new ModelEntry { resourceName = name, skeleton = HalfTrackSkeleton() };   // animId -1: no clip of its own
+
+        const string TheWheels = "(slot 1 bone 36 'b035_Track_00_R_L34' at 6882.1°, slot 2 bone 40 'b039_Track_00_R_L38' at 6881.8°, slot 3 bone 35 'b034_Track_00_R_L33' at 7464.2°)";
+
+        [Fact]
+        public void A_model_whose_donor_wheels_turn_its_own_bones_is_told_once_with_the_setting_that_stops_them()
+        {
+            var e = Animated("DonorAimHalfTrack");
+
+            string said = UniversalInject.DonorAimWarning(HalfTrackSlots(0f), e, donorMade: true, now: 10f);
+
+            Assert.NotNull(said);
+            Assert.StartsWith("[Aim] 'DonorAimHalfTrack': ", said);
+            Assert.Contains(TheWheels, said);                    // the heading on bone 1 reads 0: it is not listed
+            Assert.Contains("tick 'Clear aim layer'", said);
+            Assert.Contains("'Turret bone'", said);
+            // the second pawn of the model, the same pawn a frame later, and the same pawn an hour later
+            Assert.Null(UniversalInject.DonorAimWarning(HalfTrackSlots(0f), e, true, 10f));
+            Assert.Null(UniversalInject.DonorAimWarning(HalfTrackSlots(0f), e, true, 10.016f));
+            Assert.Null(UniversalInject.DonorAimWarning(HalfTrackSlots(0f), e, true, 3610f));
+        }
+
+        [Fact]
+        public void A_static_model_is_told_that_the_aim_layer_settings_do_nothing_for_it()
+        {
+            // The hook runs no aim-layer step for a static or frozen model: 'Clear aim layer' would be advice that
+            // cannot work. The line says so instead.
+            foreach (bool frozen in new[] { false, true })
+            {
+                var e = Static("DonorAimStatic" + frozen); e.freezeDonorAnim = frozen;
+
+                string said = UniversalInject.DonorAimWarning(HalfTrackSlots(0f), e, true, 10f);
+
+                Assert.NotNull(said);
+                Assert.Contains(TheWheels, said);
+                Assert.Contains("This model is static", said);
+                Assert.Contains("'Clear aim layer' and 'Turret bone' do nothing for it", said);
+                Assert.DoesNotContain("tick 'Clear aim layer'", said);
+                Assert.Null(UniversalInject.DonorAimWarning(HalfTrackSlots(0f), e, true, 20f));
+            }
+        }
+
+        [Fact]
+        public void A_pawn_on_our_own_skeleton_is_never_warned_about_and_does_not_use_up_the_models_line()
+        {
+            var e = Animated("DonorAimOwnSkeleton");
+            // Real bone numbers on a pawn made on OUR skeleton are our own bones by name (socket bones): a genuine layer.
+            Assert.Null(UniversalInject.DonorAimWarning(HalfTrackSlots(0f), e, donorMade: false, now: 10f));
+            Assert.False(e.donorAimSettled);
+            Assert.NotNull(UniversalInject.DonorAimWarning(HalfTrackSlots(0f), e, donorMade: true, now: 10f));
+        }
+
+        [Fact]
+        public void Slots_that_name_no_bone_are_never_warned_about_and_the_model_is_not_looked_at_again()
+        {
+            var e = Animated("DonorAimNoBone");
+            object slots = new Entry
+            {
+                BoneRotation0 = R(NoBone, 1, 20f), BoneRotation1 = R(NoBone, 0, 911f),     // GetBoneIndex found no such name
+                BoneRotation2 = R(Unused, 0, 0f), BoneRotation3 = R(Unused, 0, 500f),      // the game's filler (500 is not the game's: 65535 names nothing whatever the angle)
+            };
+
+            Assert.Null(UniversalInject.DonorAimWarning(slots, e, true, 10f));
+            Assert.True(e.donorAimSettled);
+            Assert.Null(UniversalInject.DonorAimWarning(HalfTrackSlots(0f), e, true, 20f));   // settled is settled: one model, one skeleton, one set of numbers
+        }
+
+        [Fact]
+        public void A_donor_number_past_the_end_of_our_skeleton_names_no_bone_of_ours()
+        {
+            // The engine applies a slot to the bone whose LocalIndex EQUALS the number (ApplyBoneRotation): on a rig of
+            // 30 bones the donor's bones 36, 40 and 35 are nobody's.
+            var e = Animated("DonorAimShortRig");
+            var bones = new Bone[30];
+            for (int i = 0; i < bones.Length; i++) bones[i] = new Bone { Name = "bone" + i };
+            e.skeleton = new Skeleton { BoneInfos = bones };
+            object slots = new Entry { BoneRotation0 = R(Unused, 0, 0f), BoneRotation1 = R(36, 0, 6882.1f), BoneRotation2 = R(40, 0, 6881.8f), BoneRotation3 = R(35, 0, 7464.2f) };
+
+            Assert.Null(UniversalInject.DonorAimWarning(slots, e, true, 10f));
+            Assert.True(e.donorAimSettled);
+        }
+
+        [Fact]
+        public void A_slot_on_a_bone_of_ours_that_still_reads_zero_is_watched_once_a_second_until_it_turns()
+        {
+            var e = Animated("DonorAimWatched");
+            Entry parked = new Entry { BoneRotation0 = R(1, 1, 0f), BoneRotation1 = R(36, 0, 0f), BoneRotation2 = R(Unused, 0, 0f), BoneRotation3 = R(Unused, 0, 0f) };
+            Entry driving = parked; driving.BoneRotation1 = R(36, 0, 12.5f);
+
+            Assert.Null(UniversalInject.DonorAimWarning(parked, e, true, 10f));       // nothing turns yet
+            Assert.False(e.donorAimSettled);
+            Assert.Equal(11f, e.donorAimLookAt);                                      // 10 + 1 s
+            Assert.Null(UniversalInject.DonorAimWarning(driving, e, true, 10.5f));    // not looked at: the watch reads slots once a second, not once a pawn
+            string said = UniversalInject.DonorAimWarning(driving, e, true, 11f);
+            Assert.Contains("(slot 1 bone 36 'b035_Track_00_R_L34' at 12.5°)", said);
+        }
+
+        [Fact]
+        public void A_model_whose_aim_step_deals_with_every_slot_is_never_warned_about()
+        {
+            var cleared = Animated("DonorAimCleared"); cleared.clearAimLayer = true;
+            var turreted = Animated("DonorAimTurreted"); turreted.turretBone = "Turret";
+            var donorClip = Static("DonorAimDonorClip"); donorClip.useDonorClip = true;   // the donor moving our bones by number is that feature
+            foreach (var e in new[] { cleared, turreted, donorClip })
+            {
+                Assert.Null(UniversalInject.DonorAimWarning(HalfTrackSlots(37.5f), e, true, 10f));
+                Assert.True(e.donorAimSettled);
+            }
+        }
+
+        [Theory]
+        // pose, step, bone, angle, bones of ours, expected
+        [InlineData((int)UniversalInject.PoseKind.Animated,  (int)UniversalInject.AimStep.Sanitize, 36L,          6882.1f, 118, (int)UniversalInject.DonorAim.Warn)]
+        [InlineData((int)UniversalInject.PoseKind.Animated,  (int)UniversalInject.AimStep.Sanitize, 36L,          0f,      118, (int)UniversalInject.DonorAim.Watch)]
+        [InlineData((int)UniversalInject.PoseKind.Animated,  (int)UniversalInject.AimStep.Sanitize, 0L,           5f,      118, (int)UniversalInject.DonorAim.Warn)]      // bone 0 is a bone
+        [InlineData((int)UniversalInject.PoseKind.Animated,  (int)UniversalInject.AimStep.Sanitize, 117L,         5f,      118, (int)UniversalInject.DonorAim.Warn)]      // the last bone of ours
+        [InlineData((int)UniversalInject.PoseKind.Animated,  (int)UniversalInject.AimStep.Sanitize, 118L,         5f,      118, (int)UniversalInject.DonorAim.Settled)]   // one past it
+        [InlineData((int)UniversalInject.PoseKind.Animated,  (int)UniversalInject.AimStep.Sanitize, 118L,         5f,      -1,  (int)UniversalInject.DonorAim.Warn)]      // our bone count unreadable: any bone number counts
+        [InlineData((int)UniversalInject.PoseKind.Animated,  (int)UniversalInject.AimStep.Sanitize, 65535L,       5f,      -1,  (int)UniversalInject.DonorAim.Settled)]   // the game's filler
+        [InlineData((int)UniversalInject.PoseKind.Animated,  (int)UniversalInject.AimStep.Sanitize, 4294967295L,  5f,      -1,  (int)UniversalInject.DonorAim.Settled)]   // no bone
+        [InlineData((int)UniversalInject.PoseKind.Animated,  (int)UniversalInject.AimStep.Sanitize, -1L,          5f,      -1,  (int)UniversalInject.DonorAim.Settled)]   // the same, read signed
+        [InlineData((int)UniversalInject.PoseKind.Animated,  (int)UniversalInject.AimStep.Sanitize, long.MinValue, 5f,     118, (int)UniversalInject.DonorAim.Settled)]   // a slot that could not be read
+        [InlineData((int)UniversalInject.PoseKind.Animated,  (int)UniversalInject.AimStep.Clear,    36L,          6882.1f, 118, (int)UniversalInject.DonorAim.Settled)]
+        [InlineData((int)UniversalInject.PoseKind.Animated,  (int)UniversalInject.AimStep.Turret,   36L,          6882.1f, 118, (int)UniversalInject.DonorAim.Settled)]
+        [InlineData((int)UniversalInject.PoseKind.Static,    (int)UniversalInject.AimStep.Clear,    36L,          6882.1f, 118, (int)UniversalInject.DonorAim.Warn)]      // a static model reaches no aim step: its settings stop nothing
+        [InlineData((int)UniversalInject.PoseKind.Freeze,    (int)UniversalInject.AimStep.Turret,   36L,          6882.1f, 118, (int)UniversalInject.DonorAim.Warn)]
+        [InlineData((int)UniversalInject.PoseKind.Static,    (int)UniversalInject.AimStep.Sanitize, 36L,          0f,      118, (int)UniversalInject.DonorAim.Watch)]
+        [InlineData((int)UniversalInject.PoseKind.DonorClip, (int)UniversalInject.AimStep.Sanitize, 36L,          6882.1f, 118, (int)UniversalInject.DonorAim.Settled)]
+        public void What_the_log_owes_a_model_whose_pawn_was_made_on_the_donors_skeleton(int pose, int step, long bone, float angle, int ourBones, int expected)
+        {
+            // the slot under test is slot 2; the others are the game's filler
+            var bones = new[] { 65535L, 65535L, bone, 65535L };
+            var angles = new[] { 0f, 0f, angle, 0f };
+            Assert.Equal((UniversalInject.DonorAim)expected,
+                UniversalInject.DonorAimVerdict((UniversalInject.PoseKind)pose, (UniversalInject.AimStep)step, bones, angles, ourBones));
+        }
+
+        [Theory]
+        // useDonorClip, freezeDonorAnim, animId, expected
+        [InlineData(true,  false, 257143, (int)UniversalInject.PoseKind.DonorClip)]   // the donor's clip wins over a clip of our own
+        [InlineData(true,  true,  -1,     (int)UniversalInject.PoseKind.DonorClip)]
+        [InlineData(false, true,  -1,     (int)UniversalInject.PoseKind.Freeze)]
+        [InlineData(false, true,  257143, (int)UniversalInject.PoseKind.Animated)]    // a model with a clip is animated, whatever the freeze box says
+        [InlineData(false, false, 257143, (int)UniversalInject.PoseKind.Animated)]
+        [InlineData(false, false, 0,      (int)UniversalInject.PoseKind.Animated)]    // clip id 0 is a clip
+        [InlineData(false, false, -1,     (int)UniversalInject.PoseKind.Static)]
+        public void What_the_hook_does_with_a_pawn_of_ours(bool useDonorClip, bool freeze, int animId, int expected)
+            => Assert.Equal((UniversalInject.PoseKind)expected, UniversalInject.PoseKindFor(useDonorClip, freeze, animId));
     }
 }

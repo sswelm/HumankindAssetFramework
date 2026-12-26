@@ -119,6 +119,8 @@ namespace HumankindAssetFramework
         public bool attackOpenLogged;   // diagnostic: log the attack clip's first frame once per shot
         public float turnEaseLoggedRate = float.NaN;   // session: the rate the [TurnEase] easing line last reported for this entry (NaN = never)
         public bool turretSlotLogged;     // session flag: the [Turret] heading line, once per entry
+        public bool donorAimSettled;      // the donor-bone warning (DonorAimWarning): this model has had its line, or is known to need none
+        public float donorAimLookAt;      // ... and while it is watched (a slot names a bone of ours, still at 0): the hook's clock at which to look again
         public bool muzzlePinLogged;      // session flag: log the first StartVFXEvent pin once per entry
         public object handPropLayer;      // session-scoped: our PRIVATE clone of the borrowed weapon output layer, painted with the prop's own atlas (<prop>_Atlas)
         public UnityEngine.Texture2D propAtlasTex;   // session-scoped: the prop atlas — repainted EVERY TICK like the unit retexture (the game resets the material; a one-shot paint flip-flopped between sessions)
