@@ -1439,11 +1439,11 @@ public class ModelFactoryWindow : EditorWindow
             "material — a glossy canopy, a dark cockpit — to grey. Tick this to keep true black on such a model. Re-bake to apply."), cur.keepBlack);
         cur.opaqueAlbedo = EditorGUILayout.Toggle(new GUIContent("Solid atlas (ignore texture alpha)",
             "The bake keeps a source texture's alpha when it has any, and the game cuts a unit's texture at half alpha: a pixel " +
-            "under 50% is not drawn at all, one over it is drawn solid. Nothing is drawn half see-through - a window pane at 20% " +
-            "becomes an open window, a leaf card keeps its outline. The preview below cuts the same way. Some textures carry " +
-            "alpha that was never meant as transparency - a cut-out (MASK) material whose visible pixels all pass its own " +
-            "cutoff, a gloss map stored in alpha - and the unit then comes out with holes in game. Tick this to bake a fully " +
-            "opaque atlas: glass becomes a solid pane, on the whole model. Re-bake to apply."), cur.opaqueAlbedo);
+            "under 50% is not drawn at all. Nothing is blended - a window pane at 20% becomes an open window, a leaf card keeps " +
+            "its outline; with the game's MSAA on, alpha between 50% and 100% is thinned. After a bake the preview below cuts at " +
+            "50% too. Some textures carry alpha that was never meant as transparency - a cut-out (MASK) material whose visible " +
+            "pixels all pass its own cutoff, a gloss map stored in alpha - and the unit then comes out with holes in game. Tick " +
+            "this to bake a fully opaque atlas: glass becomes a solid pane, on the whole model. Re-bake to apply."), cur.opaqueAlbedo);
         cur.empireFlags = EditorGUILayout.Toggle(new GUIContent(EmpireFlagBake.FlagTintLabel,
             "Tick to tint parts marked Flag in the Vehicle Lab with the owning empire's first colour. Clear to keep their " +
             "original texture. On static bakes, if Nation flag on the Flag part supplies a picture in the game, that " +

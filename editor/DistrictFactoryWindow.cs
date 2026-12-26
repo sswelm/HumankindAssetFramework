@@ -619,7 +619,7 @@ public class DistrictFactoryWindow : EditorWindow
         // 1) the same static bake core as the unit Factory — pawnDescription stays empty (registry-only field, unused by Build)
         var cfg = new BakeConfig
         {
-            resourceName = cur.resourceName, modelFile = cur.modelFile, pawnDescription = "",
+            resourceName = cur.resourceName, modelFile = cur.modelFile, pawnDescription = "", opaquePreview = true,
             rotationEuler = cur.rotation, positionOffset = Vector3.zero, size = cur.size,
             normals = (NormalsMode)cur.normalsMode, smoothingAngle = cur.smoothingAngle, convertGrid = cur.convertGrid,
             targetTris = cur.targetTris, stripParts = cur.stripParts, reuseExtracted = cur.reuseExtracted,
@@ -648,7 +648,7 @@ public class DistrictFactoryWindow : EditorWindow
                 if (string.IsNullOrWhiteSpace(p.modelFile)) { status = $"Part {i + 1} has no Model file — set it or remove the part."; return; }
                 var pcfg = new BakeConfig
                 {
-                    resourceName = cur.resourceName + "_p" + (i + 1), modelFile = p.modelFile.Trim(), pawnDescription = "",
+                    resourceName = cur.resourceName + "_p" + (i + 1), modelFile = p.modelFile.Trim(), pawnDescription = "", opaquePreview = true,
                     rotationEuler = p.rotation, positionOffset = Vector3.zero, size = p.size,
                     normals = (NormalsMode)cur.normalsMode, smoothingAngle = cur.smoothingAngle, convertGrid = cur.convertGrid,
                     targetTris = p.targetTris > 0 ? p.targetTris : cur.targetTris, stripParts = "", reuseExtracted = false,

@@ -37,6 +37,7 @@ public struct BakeConfig
     public bool    bakeSurfaceDetail; // the Factory's "Bake surface detail": each material's glTF occlusion, normal and metal maps baked into its albedo before packing
     public float   occlusionStrength, reliefStrength, sheenStrength; // 0..1 each (BakerRules.Occlude / ReliefFactor / Sheen); 0 = that part off
     public bool    opaqueAlbedo;     // the Factory's "Solid atlas (ignore texture alpha)": the atlas is opaque whatever alpha the source albedos carry (BakerRules.KeepsAlpha)
+    public bool    opaquePreview;    // this bake is NOT drawn by the game's unit shader (a district, a prop, a projectile): the materials saved for the editor's previews stay opaque. Off = a unit: they cut at PreviewRules.GameAlphaCut (CutAsTheGame)
     public bool    keepBlack;        // MULTI-MATERIAL only: skip the near-black->grey remap so an intentionally black material (glossy canopy, dark cockpit) stays black. Default false = neutralize (hides UV dead-zones / packing gaps)
     public bool    empireFlags;      // the Factory's "Tint Flag in owner's colour". When enabled, the Vehicle Lab's Flag part is made pale in the atlas and named in <name>_TintMask.asset; the game then multiplies it by the owner's first colour. Animated: the faces on the rig's Flag bone (EmpireFlagBake.Apply). Static: the part is marked in the .glb before extraction and its atlas cells are the flag (EmpireFlagGlb, EmpireFlagBake.ApplyCells). The parts on the Banner bone are tinted with this false too (2026-12-15)
     public bool    nationFlags;      // the Factory's "Nation flag on the Flag part" (static bakes). The Vehicle Lab's Flag part is cut out of the body as a draw piece of its own (<name>_ModelMesh_Flag) and shipped a second time mapped for a flag picture (<name>_NationFlagMesh); the plugin draws that copy with the picture of the nation that owns the unit (the Nation Flags window, <pack>/flags). Off = the bake is what it was.
@@ -1948,11 +1949,13 @@ public static class UniversalBaker
         return true;
     }
 
-    // THE PREVIEW MATERIALS CUT AS THE GAME DOES (PreviewRules.GameAlphaCut, 2026-12-26): the game draws nothing of a pixel
-    // whose atlas alpha is under one half and draws the rest solid. The Standard materials a bake saves for the editor
+    // THE PREVIEW MATERIALS OF A UNIT CUT AS THE GAME DOES (PreviewRules.GameAlphaCut, 2026-12-26): the game draws
+    // nothing of a unit's pixel whose atlas alpha is under one half. The Standard materials a bake saves for the editor
     // (<name>_PreviewMat of an animated bake; <name>_Mat and the full-size pictures' materials of a static one) were
     // opaque and ignored that alpha, so a kept glass or leaf card showed solid in every preview and was gone in game.
     // Standard's cutout mode is the same rule: clip(alpha - _Cutoff). The Factory's flag twin copies it (FlagPreview.shader).
+    // <name>_Mat lies in Resources and so in the mod's bundle; the plugin loads no material from it. A bake that is not a
+    // unit's (BakeConfig.opaquePreview: a district, a prop, a projectile - other shaders in game) keeps the opaque material.
     /// <summary>Puts the game's alpha cut on a Standard material: cutout at PreviewRules.GameAlphaCut, depth written.</summary>
     internal static void CutAsTheGame(Material mat)
     {
@@ -3092,7 +3095,7 @@ public static class UniversalBaker
 
         var mat = new Material(Shader.Find("Standard")) { name = name + "_Mat", mainTexture = atlas };
         mat.SetFloat("_Glossiness", 0f); mat.SetFloat("_Metallic", 0f);   // matte (Standard defaults to 0.5 smoothness -> glossy on dark textures, e.g. tyres)
-        CutAsTheGame(mat);
+        if (!cfg.opaquePreview) CutAsTheGame(mat);
         // surface-map atlases (when packed above): the swizzled PREVIEW variant (never the game-RGB _NormalAtlas — the
         // Standard shader decodes the swizzle) at a calibrated scale. Full strength read as chaos on the dense temple
         // maps (user-verified: fine at low scale, "crap" at 1.0 after every re-bake reset) — 0.35 is the shipped
@@ -3112,7 +3115,7 @@ public static class UniversalBaker
         {
             var slotMat = new Material(Shader.Find("Standard")) { name = TexturePageRules.MaterialName(name, slot), mainTexture = slotTextures[slot] };
             slotMat.SetFloat("_Glossiness", 0f); slotMat.SetFloat("_Metallic", 0f);
-            CutAsTheGame(slotMat);
+            if (!cfg.opaquePreview) CutAsTheGame(slotMat);
             AssetDatabase.CreateAsset(slotMat, "Assets/Resources/" + slotMat.name + ".mat");
             slotMats.Add(slotMat);
         }

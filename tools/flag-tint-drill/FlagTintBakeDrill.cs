@@ -409,6 +409,16 @@ public static class FlagTintBakeDrill
         float flagMask = mask == null ? -1f : mask.GetPixelBilinear(flag.x, flag.y).r;
         Check($"static Factory: the shared picture gets a mask on the flag only (hull {hullMask:G3}, flag {flagMask:G3})",
             (hull - flag).sqrMagnitude > 1e-8f && !string.IsNullOrEmpty(tinted.tintMaskGuid) && hullMask == 0f && flagMask == 1f);
+
+        // A bake the game's unit shader does not draw (a district, a prop, a projectile) says so, and its material stays opaque.
+        Check("static Factory: this unit bake's material cuts at the game's half alpha",
+            CutsAsTheGame(AssetDatabase.LoadAssetAtPath<Material>("Assets/Resources/" + name + "_Mat.mat")));
+        cfg.opaquePreview = true;
+        var notAUnit = UniversalBaker.Build(cfg);
+        if (!notAUnit.ok) throw new InvalidOperationException(notAUnit.error);
+        var plain = AssetDatabase.LoadAssetAtPath<Material>("Assets/Resources/" + name + "_Mat.mat");
+        Check("static Factory: the same bake marked as not a unit (a district, a prop, a projectile) saves an opaque material",
+            plain != null && plain.GetFloat("_Mode") == 0f && !plain.IsKeywordEnabled("_ALPHATEST_ON") && plain.renderQueue != 2450);
     }
 
     static void NationFlagBakes()

@@ -602,13 +602,17 @@ Banner GLB, bakes a plain source for the same resource, and re-bakes with the Mo
 conversion preserves edited albedos, a locked source fails even with a reusable cache, and a refused registry save leaves
 the extraction selection in place. Unit tests cover the material stamps, the stored selection, and the Banner joint probe.
 Since 2026-12-26 the same drill holds the previews' alpha cut (`PreviewRules.GameAlphaCut`, `UniversalBaker.CutAsTheGame`):
-the material the static bake saves (`<name>_Mat`) and the one the animated bake's preview step saves
+the material the static bake saves (`<name>_Mat`, two bakes) and the one the animated bake's preview step saves
 (`<name>_PreviewMat`, through `GeneratePreviewPrefab` by reflection) must be Standard cutout at 0.5 with depth written,
 and the second is drawn over an atlas whose left half is alpha 127 and right half alpha 128: nothing at 127 (the
-camera's blue shows), solid grey at 128, where the same material made opaque paints both halves alike. Planted: without
-the call on either material its row fails by name. What the drill does not hold: the game's own rule, which was read
-from the shader's disassembly once and is not in the repo; the materials of full-size pictures (the same call, no row);
-and a whole animated bake (the row runs the preview step alone).
+camera's blue shows), solid grey at 128, where the same material made opaque paints both halves alike. A bake marked
+as not a unit's (`BakeConfig.opaquePreview`, what the district, prop and projectile bakers set) must save an opaque
+material. Planted 2026-12-26: without the call on `<name>_PreviewMat` and on `<name>_Mat`, the static row, the animated
+row and the drawn row fail by name (3 of 124). What the drill does not hold: the game's own rule, read once from the
+shader (the disassembly as `tools/ShaderDump` describes it, the pass's render state with UnityPy; that day's scripts
+are not in the repo); the thinning of alpha between one half and full under the game's MSAA, which no preview shows;
+the materials of full-size pictures (the same call, no row); a whole animated bake (the row runs the preview step
+alone); and that the three other bakers set the mark (read in the code, their windows are not run).
 
 **A nation's flag on the Flag part (2026-12-16).** Three test files and two drill sections; the flag in the game itself
 is not among them. `Tests/NationFlagCutTests.cs` holds the bake's kernel (`editor/NationFlagCut.cs`): a face is the
