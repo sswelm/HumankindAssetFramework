@@ -616,10 +616,12 @@ public static partial class BlenderVehicleRig
         var flip = NameSet("flip", "flip");
         if (flip.Count > 0) s.Logs3.Add("VEHICLE FLIP: " + flip.Count + " part(s) — winding reversed once at export (XOR with the inside-out fix)");
 
-        // ---- the FLAG bone: every found flag part on it; struck (the head at the keel line less 0.05) or, under flagfold=, hinged at
-        // the flags' top; the tail up by max(0.3, a quarter of the flags' height)
-        // the BANNERS (banners=, 2026-12-15): flags in everything here, but on the Banner bone - a child of the Flag bone with
-        // the Flag bone's own head and tail, never keyed, so a banner moves as the flags move and becomes a mesh of its own
+        // ---- the FLAG bone: every flag part that rides it; struck (the head at the keel line less 0.05) or, under flagfold=, hinged at
+        // the riders' top; the tail up by max(0.3, a quarter of the riders' height)
+        // the BANNERS (banners=, 2026-12-15): on the Banner bone, never keyed, a mesh of its own. WHERE IT HANGS (2026-12-26):
+        // without bannerhide=on - the default - a child of the BODY bone, its head under the middle of the banners' own box: always
+        // shown, and no rider of the Flag bone (out of its box, hinge and count; banners alone make no Flag bone and no flag keys).
+        // Under bannerhide=on a child of the Flag bone with the Flag bone's own head and tail, so a banner moves as the flags move.
         var flagFound = new List<string>();
         var bannerFound = new List<string>();
         var bannerSet = new HashSet<string>(a.Names.TryGetValue("banners", out var bannerNames) ? bannerNames : new List<string>(), StringComparer.Ordinal);
@@ -630,25 +632,38 @@ public static partial class BlenderVehicleRig
             flagFound.Add(o.Name); boneOf[o.Name] = "Flag";
             if (bannerSet.Contains(n)) { bannerFound.Add(o.Name); boneOf[o.Name] = "Banner"; }
         }
-        if (flagFound.Count > 0)
+        var bannerFoundSet = new HashSet<string>(bannerFound, StringComparer.Ordinal);
+        var flagRiders = a.BannerHide ? new List<string>(flagFound) : flagFound.Where(n => !bannerFoundSet.Contains(n)).ToList();
+        int flagBone = -1; float[] flagHead = null, flagTail = null;
+        if (flagRiders.Count > 0)
         {
-            BoxOf(flagFound, out var gmn, out var gmx);
+            BoxOf(flagRiders, out var gmn, out var gmx);
             flagAxis = gmx[0] - gmn[0] >= gmx[1] - gmn[1] ? new[] { 1f, 0f, 0f } : new[] { 0f, 1f, 0f };
             double keel = Keel();
-            var fh = new[] { (float)(0.5 * (gmn[0] + gmx[0])), (float)(0.5 * (gmn[1] + gmx[1])), (float)(a.FlagFoldOn ? gmx[2] : keel - 0.05) };
+            flagHead = new[] { (float)(0.5 * (gmn[0] + gmx[0])), (float)(0.5 * (gmn[1] + gmx[1])), (float)(a.FlagFoldOn ? gmx[2] : keel - 0.05) };
             float rise = (float)PyMax(0.3, 0.25 * (gmx[2] - gmn[2]));
-            var flagTail = new[] { (float)(fh[0] + 0f), (float)(fh[1] + 0f), (float)(fh[2] + rise) };
-            int flagBone = AddBone("Flag", fh, flagTail, body);
-            s.Logs3.Add("VEHICLE FLAG: " + flagFound.Count + " part(s) on one Flag bone — " +
+            flagTail = new[] { (float)(flagHead[0] + 0f), (float)(flagHead[1] + 0f), (float)(flagHead[2] + rise) };
+            flagBone = AddBone("Flag", flagHead, flagTail, body);
+            s.Logs3.Add("VEHICLE FLAG: " + flagRiders.Count + " part(s) on one Flag bone — " +
                         (a.FlagFoldOn ? "FOLDS " + BlenderRigAnim.PyFixed(a.FlagFoldDeg, 0) + " deg at the top hinge over " + a.FlagFoldFrames + " frame(s) (deployed at idle, folded underway)"
                                       : "flies at anchor, struck below the keel through Spin (the opposite of sails)") + "; double-sided at export");
             Note(s, a.FlagFoldOn ? "the flag bone (folding)" : "the flag bone (struck)");
-            if (bannerFound.Count > 0)
-            {
-                AddBone("Banner", (float[])fh.Clone(), (float[])flagTail.Clone(), flagBone);
-                s.Logs3.Add("VEHICLE BANNER: " + bannerFound.Count + " of them on the Banner bone, a child of the Flag bone — the same motion, a mesh of its own");
-                Note(s, "the banner bone");
-            }
+        }
+        if (bannerFound.Count > 0 && a.BannerHide)
+        {
+            // every banner is a rider here, so the Flag bone above was made
+            AddBone("Banner", (float[])flagHead.Clone(), (float[])flagTail.Clone(), flagBone);
+            s.Logs3.Add("VEHICLE BANNER: " + bannerFound.Count + " of them on the Banner bone, a child of the Flag bone — the same motion, a mesh of its own");
+            Note(s, "the banner bone (hidden with the flags, bannerhide=on)");
+        }
+        else if (bannerFound.Count > 0)
+        {
+            BoxOf(bannerFound, out var bmn, out var bmx);
+            var bh = new[] { (float)(0.5 * (bmn[0] + bmx[0])), (float)(0.5 * (bmn[1] + bmx[1])), (float)bmn[2] };
+            float bannerRise = (float)PyMax(0.3, 0.25 * (bmx[2] - bmn[2]));
+            AddBone("Banner", bh, new[] { (float)(bh[0] + 0f), (float)(bh[1] + 0f), (float)(bh[2] + bannerRise) }, body);
+            s.Logs3.Add("VEHICLE BANNER: " + bannerFound.Count + " part(s) on the Banner bone, a child of the body bone — always shown, keyed in no clip (bannerhide=on strikes or folds them with the flags); a mesh of its own, double-sided at export");
+            Note(s, "the banner bone (always shown)");
         }
 
         // ---- the OAR bones (d5, vehicle_rig.py 2033-2230): the marked oar parts' connected islands, per bank (the island centre's beam
@@ -1031,7 +1046,7 @@ public static partial class BlenderVehicleRig
             Objs = groups.Select(g => g.members[0]).ToList(), Arm = armObj, BodyBone = bodyBone,
             OarBones = oarParts.Count > 0 ? boneNames.Count(n => n.StartsWith("Oar_", StringComparison.Ordinal)) : 0,
             TrailBones = boneNames.Count(n => n.StartsWith("Trail_", StringComparison.Ordinal)),
-            SailClip = sailFound.Count > 0, FlagClip = flagFound.Count > 0, Recoil = boneNames.Contains("RecoilArm"),
+            SailClip = sailFound.Count > 0, FlagClip = flagRiders.Count > 0, BannersShown = bannerFound.Count > 0 && !a.BannerHide, Recoil = boneNames.Contains("RecoilArm"),
             Oars = oarStrokes, SailYard = sailYard, FlagAxis = flagAxis, WheelAxes = wheelAxes,
             Trails = trails, GunAxis = retainedGunAxis, GunBore = retainedGunBore,
             RecoilPivot = recoilPivot, RecoilAxis = recoilAxis, RecoilBore = recoilBore, RecoilCentre = recoilCentre,

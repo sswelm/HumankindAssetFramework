@@ -341,7 +341,7 @@ namespace HumankindAssetFramework.Tests
             Assert.Contains("&& !wheelGroupOn && !banners && !roleSingle) return null;", window);   // (the Sail and Rudder boxes joined the list after the banners, 2026-12-18)
             Assert.Contains("string oldForBanners = banners ? VehicleLabRules.BannersScriptRefusal(script, source) : null;", window);
             Assert.Contains("static bool FixSkipsRole(Role r) => r == Role.Sail || r == Role.Oar || IsFlag(r) || r == Role.Rudder", window);
-            Assert.Contains("int deployFlags = ActiveParts.Count(p => IsFlag(p.role));", window);
+            Assert.Contains("int deployFlags = ActiveParts.Count(p => RidesFlagBone(p.role));", window);   // the flags, and the banners only under "Hide banners while moving" (2026-12-26)
             // the script's two tests of a canvas mesh by its vertex groups: the inside-out exclusion and the doubling
             string script = File.ReadAllText(Path.Combine(dir.FullName, "editor", "Tools~", "vehicle_rig.py"));
             Assert.Contains("if any(g.name.startswith(\"Oar_\") or g.name in (\"Sail\", \"Flag\", \"Banner\") for g in _fo.vertex_groups)", script);

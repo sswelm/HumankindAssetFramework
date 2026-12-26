@@ -250,6 +250,11 @@ public class VehicleLabWindow : EditorWindow
     [SerializeField] bool flagFoldOn = false;   // fold MODE is this checkbox, not the angle (field: "make it work at 0") — in fold mode angle 0 = "stays deployed while moving"; unchecked = the naval strike ships rely on
     [SerializeField] float flagFoldDeg = 0f;
     [SerializeField] int flagFoldFrames = 12;
+    // HIDE BANNERS WHILE MOVING (2026-12-26, user: "a checkbox (in the Vehicle Lab Deploy section) that will explicitly
+    // hide the banner while moving, meaning by default it will always show at the same location"): off = the Banner bone
+    // hangs from the body bone, keyed in no clip - a banner is always shown where the model has it. On = the Banner bone
+    // is a child of the Flag bone, as it always was before: struck (or folded) with the flags while moving.
+    [SerializeField] bool bannerHide = false;
     // GUN PIVOT: where the Gun bone sits along the assembly — the runtime elevation rotates about it, so this IS
     // the trunnion. 0.5 = bbox centre (unchanged default); an artillery piece wants ~0.4 (measured on the M114).
     [SerializeField] float gunPivot = 0.5f;
@@ -450,8 +455,12 @@ public class VehicleLabWindow : EditorWindow
     static bool IsSpinner(Role r) => r == Role.Wheel || r == Role.SecondaryWheel || r == Role.Rotor || r == Role.TailRotor;
     // A wheel in every count the rig makes of wheels (its cluster, its bone, the wheel reduce dial): Wheel and Secondary wheel.
     static bool IsWheel(Role r) => r == Role.Wheel || r == Role.SecondaryWheel;
-    // A flag in everything the rig does with flags (the Flag bone's box and hinge, the fold or the strike, the doubling): Flag and Banner.
+    // Cloth of the flags' kind - doubled at export, left alone by the inside-out fix, counted in the back-face projection: Flag and
+    // Banner. (Whose box, hinge, strike and fold the Flag bone's are is another question since 2026-12-26: RidesFlagBone.)
     static bool IsFlag(Role r) => r == Role.Flag || r == Role.Banner;
+    // What the Flag bone carries through its strike or fold: the flags, and the banners only under "Hide banners while moving".
+    // A banner that is always shown (the default) rides its own bone under the body and is no part of the Flag bone's motion.
+    bool RidesFlagBone(Role r) => r == Role.Flag || (bannerHide && r == Role.Banner);
     // THE ADD PASS (2026-12-02, user: "the opposite of reduce and set a negative value to add vertices that smooth the object"):
     // a weld tier's reduce dial runs down to -100 (at most twice the vertices; the user's limit after trying -25); below zero the tier ADDS vertices and rounds the part (vehicle_rig.py
     // _add_vertices, BlenderVehicleRig.AddVertices). The four rope tiers have no surface to round and stop at 0.
@@ -484,7 +493,7 @@ public class VehicleLabWindow : EditorWindow
         bool treadLinks = treadMode == 1 && treadLinkCount > 0 && !tracksStatic && spinEnabled && src.Any(p => p.role == Role.Caterpillar);   // an older script ignores treadlinks=: the measured link, or the carriers, under a count that did nothing
         bool treadPace = treadMode == 1 && treadFollowWheels && !tracksStatic && spinEnabled && src.Any(p => p.role == Role.Caterpillar);   // an older script ignores treadpace=wheels: the dial's pace with the dial greyed out
         bool wheelGroupOn = !FastPath && wheelGroup == 1 && src.Any(p => IsWheel(p.role));   // an older script ignores wheelgroup=part: grouped by distance again, DONE all the same
-        bool banners = !FastPath && src.Any(p => p.role == Role.Banner);   // an older script ignores banners=: the parts would be no flags at all
+        bool banners = !FastPath && src.Any(p => p.role == Role.Banner);   // an older script ignores banners=: the parts would be no flags at all; one from before bannerhide=on strikes them with the flags whatever the box says
         bool roleSingle = VehicleRigArgs.RoleSingleSidedAsked(rigArgs, src.Select(p => (int)p.role), out bool roleWeld);
         if (!adds && !hasTwoSidedUnmarked && !secondaries && !caterpillar && !gunBox && !turretFloor && !secWheels && !treadPace && !treadLinks && !wheelGroupOn && !banners && !roleSingle) return null;
         string script = HafPackageContext.ToolPath("vehicle_rig.py");
@@ -667,6 +676,7 @@ public class VehicleLabWindow : EditorWindow
         public bool flagFoldOn = false;        // fold mode switch (absent-key false == the naval strike — ships unchanged)
         public float flagFoldDeg = 0f;         // fold angle at the top hinge; 0 in fold mode = stays deployed while moving (absent-key 0)
         public int flagFoldFrames = 12;        // Furl span for the flag fold (absent-key 12)
+        public bool bannerHide = false;        // the Deploy section's "Hide banners while moving" (absent-key false == a banner is always shown; recipes before 2026-12-26 struck theirs with the flags)
         public string srcFile2 = "";           // optional second model merged into the scene (absent-key "" == none)
         public Vector3 model2Off = Vector3.zero;    // its placement against the first model
         public Vector3 model2Rot = Vector3.zero;    // Euler degrees, X then Y then Z, about its own origin
@@ -1554,12 +1564,14 @@ public class VehicleLabWindow : EditorWindow
             // with the arms at their folded rest. Assign in the Lab as: Idle/reference `Deploy`, Idle stance
             // `Deploy[N..N]`, Movement `Spin`, After-move `Deploy`, Pre-move `Deploy[N..0]`.
             int deploySails = ActiveParts.Count(p => p.role == Role.Sail);
+            int deployBanners = FastPath ? 0 : ActiveParts.Count(p => p.role == Role.Banner);   // the fast path builds no Banner bone: no box to offer there
             if (Section(ref foldTrails, "Deploy — trails opening, sails furling",
-                    (ActiveParts.Count(p => p.role == Role.Trail) == 0 && deploySails == 0) ? "no trails or sails marked"
+                    (ActiveParts.Count(p => p.role == Role.Trail) == 0 && deploySails == 0 && deployBanners == 0) ? "no trails or sails marked"
                         : string.Join(" · ", new[] {
                             ActiveParts.Count(p => p.role == Role.Trail) > 0 ? $"{ActiveParts.Count(p => p.role == Role.Trail)} trail(s) · {trailSpreadDeg:0.#}° over {trailFrames} frames" : null,
                             gunDeployElev != 0f ? $"gun +{gunDeployElev:0.#}°" : null,
                             deploySails > 0 ? (sailFoldIdle ? $"sail curls {sailFoldAngleDeg:0.#}° over {Mathf.Max(1, sailFoldFrames)} frames" : "sail hides at idle") : null,
+                            deployBanners > 0 ? (bannerHide ? "banners hide while moving" : "banners always shown") : null,
                           }.Where(s => s != null))))
             {
                 using (new EditorGUI.DisabledScope(ActiveParts.Count(p => p.role == Role.Trail) == 0))
@@ -1618,25 +1630,45 @@ public class VehicleLabWindow : EditorWindow
                             "is unchanged."), sailFoldSag, 0f, 1f);
                     }
                 }
+                // BANNERS — shown or hidden while moving (2026-12-26, user: "a checkbox ... that will explicitly hide the
+                // banner while moving, meaning by default it will always show at the same location"). Drawn before the
+                // flag block: ticked, the banners are flag parts in everything that block says and dials.
+                if (deployBanners > 0)
+                {
+                    bannerHide = EditorGUILayout.ToggleLeft(new GUIContent("  Hide banners while moving",
+                        "Off (default): a part marked Banner is always shown, in the same place on the model - at idle and " +
+                        "while moving. It rides the hull: no clip moves it on its own, and it takes no part in the flags' strike or fold. " +
+                        "On: banners move as the flags do - struck below the keel while moving, or folded with them in " +
+                        "Fold mode. That is the rig's motion: it shows in the preview here and in an ANIMATED bake. A static bake " +
+                        "drops the rig and shows the banner all the time, with the box in either state. Regenerate + rebake to apply."), bannerHide);
+                    if (!bannerHide)
+                        EditorGUILayout.HelpBox("Banners marked: always shown, in the same place on the model, at idle and while moving. " +
+                            "They need no clip of their own and none assigned for them.", MessageType.None);
+                    else   // the box acts on the rig: say where that is seen, so a static bake's banner is no surprise
+                        EditorGUILayout.HelpBox("Banners hide with the flags while moving: in the preview here and in an animated bake. " +
+                            "A static bake drops the rig, so there the banner is always shown.", MessageType.None);
+                }
                 // FLAG FOLD — the land-unit deploy: a Flag-marked tripod/stand folds at its TOP hinge instead
                 // of the naval below-keel strike, and the fold PLAYS (2026-09-16, the TOW tripod).
-                int deployFlags = ActiveParts.Count(p => IsFlag(p.role));
+                // Asked of what RIDES the Flag bone: the flags, and the banners only under the box above.
+                int deployFlags = ActiveParts.Count(p => RidesFlagBone(p.role));
+                string flagNoun = ActiveParts.Any(p => p.role == Role.Flag) ? "Flags" : "Hidden banners";   // banners alone under the box: say whose motion this is
                 if (deployFlags > 0)
                 {
                     EditorGUILayout.HelpBox(flagFoldOn
-                        ? "Flags marked, FOLD mode: the 'Furl' clip FOLDS the flag parts " +
+                        ? flagNoun + " marked, FOLD mode: the 'Furl' clip FOLDS them " +
                           $"{flagFoldDeg:0.#}° at their TOP hinge over {flagFoldFrames} frame(s) — deployed at idle" +
                           (Mathf.Abs(flagFoldDeg) < 0.01f ? " AND while moving (angle 0 = no fold, never struck)" : ", tucked while moving") +
                           ". Assign after baking (or press Auto-detect): Idle/reference = Furl[0..0] (the DEPLOYED frame — " +
                           "never Spin[0..0]: Spin holds the folded pose on every frame, and a folded reference bakes into " +
                           $"the rest skeleton and the bake's grounding lifts the model into the sky) · Movement = Spin · Pre-move = Furl[0..{flagFoldFrames}] " +
                           $"(folds before moving — the unit WAITS for it) · After-move = Furl[{flagFoldFrames}..0] (redeploys on arrival)."
-                        : "Flags marked: banners fly at idle and are struck below the keel while moving (an instant stance " +
+                        : flagNoun + " marked: they fly at idle and are struck below the keel while moving (an instant stance " +
                           "swap — the naval default). For a tripod/stand, tick Fold mode below: the part then folds at its " +
                           "TOP hinge by the dialed angle — or stays deployed at angle 0 — instead of mirroring under the model.", MessageType.None);
                     flagFoldOn = EditorGUILayout.ToggleLeft(new GUIContent("  Fold mode (instead of the naval strike)",
                         "On: flag parts hinge at the TOP of their geometry and fold by the angle below while moving — " +
-                        "angle 0 means they simply STAY DEPLOYED (never struck). Off: the naval default — banners " +
+                        "angle 0 means they simply STAY DEPLOYED (never struck). Off: the naval default — flags " +
                         "mirrored below the keel while moving. Regenerate + rebake to apply."), flagFoldOn);
                     using (new EditorGUI.DisabledScope(!flagFoldOn))
                     {
@@ -2401,7 +2433,7 @@ public class VehicleLabWindow : EditorWindow
         bool hasModel2 = !string.IsNullOrWhiteSpace(srcFile2);   // a merge is real geometry work: two static hulls may need no spinner at all
         bool fastModel2 = FastPath && hasModel2;
         bool wantBright = Mathf.Abs(model1Bright - 1f) > 0.005f || (hasModel2 && Mathf.Abs(model2Bright - 1f) > 0.005f);   // PR #34 review P4: the documented standalone brightness must satisfy the gate
-        bool wantFlagFold = flagFoldOn && list.Any(x => IsFlag(x.role));   // the flag fold needs the generated Flag bone + Furl clip
+        bool wantFlagFold = flagFoldOn && list.Any(x => RidesFlagBone(x.role));   // the flag fold needs the generated Flag bone + Furl clip (a banner that is always shown makes neither)
         bool fastFlagFold = FastPath && wantFlagFold;
         // A ROLE THAT IS RIG WORK ON ITS OWN (2026-12-12, a ship with only its sails marked could not Generate): a marked
         // Sail, Flag, Rudder, Trail, Turret or Gun part makes the mesh path author a bone, a clip or a doubled mesh from
@@ -2527,10 +2559,15 @@ public class VehicleLabWindow : EditorWindow
             {
                 var cloth = new List<string>();
                 if (nFlag > 0) cloth.Add($"{nFlag} flag part(s) on the Flag bone");
-                if (nBanner > 0) cloth.Add($"{nBanner} banner part(s) on the Banner bone under Flag");
-                report.Add(($"• {string.Join(" and ", cloth)}, every face two-sided. " +
-                    (flagFoldOn ? $"Fold {flagFoldDeg:0.#}° at the top hinge over {flagFoldFrames} frame(s) in the Furl clip." :
-                                  "Fly at idle and strike below the keel while moving."), null));
+                if (nBanner > 0) cloth.Add(bannerHide ? $"{nBanner} banner part(s) on the Banner bone under Flag" : $"{nBanner} banner part(s) on the Banner bone under the body");
+                // what moves is what rides the Flag bone: the flags, and the banners only under "Hide banners while moving"
+                bool flagsOnly = nFlag > 0 && nBanner > 0 && !bannerHide;   // beside banners that stay, say whose motion it is
+                string flagMotion = nFlag == 0 && !bannerHide ? ""
+                    : flagFoldOn ? (flagsOnly ? "The flag part(s) fold " : "Fold ") + $"{flagFoldDeg:0.#}° at the top hinge over {flagFoldFrames} frame(s) in the Furl clip."
+                                 : (flagsOnly ? "The flag part(s) fly" : "Fly") + " at idle and strike below the keel while moving.";
+                string bannerStay = nBanner > 0 && !bannerHide ? (nFlag > 0 ? " The banner part(s) are always shown, in the same place on the model (Deploy: Hide banners while moving is off)."
+                                                                             : "Always shown, in the same place on the model: no clip moves them on their own (Deploy: Hide banners while moving is off).") : "";
+                report.Add(($"• {string.Join(" and ", cloth)}, every face two-sided. " + flagMotion + bannerStay, null));
             }
             if (nRudder > 0) report.Add((rudderSingleSided ? $"• {nRudder} rudder part(s), not doubled (the Rudder row's 2-sided box is unticked: no back faces added)." : $"• {nRudder} rudder part(s), every face two-sided.", null));
             if (nTrail > 0)
@@ -2819,7 +2856,7 @@ public class VehicleLabWindow : EditorWindow
         rockDegrees = 0f; rockFrames = 120; rockAxisChoice = 0; rockHeading = 0f; rockPitchDeg = 2.4f; rockRollCycles = 1; rockPitchCycles = 1; rockPitchPhase = 90f; waveEnabled = false; foldSpin = true; foldWave = false; foldOrient = false; foldParts = true; foldOars = false; foldReduce = false; foldTrails = false; modelRot = Vector3.zero;
         // 0.5.4/0.5.5 fields (review find 2026-09-06: "new model" silently carried a 95% reduce or a tuned
         // stroke into the next model) — reset to the live defaults, same values as a fresh window.
-        doubleSided = false; fixInsideOut = false; sailSingleSided = false; rudderSingleSided = false;
+        doubleSided = false; fixInsideOut = false; sailSingleSided = false; rudderSingleSided = false; bannerHide = false;
         oarSweepDeg = 24f; oarDipDeg = 18f; oarFrames = 24; oarBladeRollDeg = 0f; oarLiftDeg = 0f; oarRakeDeg = 0f; oarPivotPct = 30f; oarLengthPct = 100f;
         riggingReducePct = 75f; structureReducePct = 50f; bodyReducePct = 0f; oarReducePct = 0f; sailReducePct = 0f; rudderReducePct = 0f; wheelReducePct = 0f; flipReducePct = 0f; preserveReducePct = 0f; defaultReducePct = 0f; detailReducePct = 0f; shroudReducePct = 0f; turretReducePct = 0f; gunReducePct = 0f; windowReducePct = 0f; railingReducePct = 0f; chainReducePct = 0f; deckReducePct = 0f; secondariesReducePct = 0f; caterpillarReducePct = 0f; defaultTwoSided = shroudTwoSided = railingTwoSided = chainTwoSided = turretTwoSided = windowTwoSided = structureTwoSided = bodyTwoSided = deckTwoSided = detailTwoSided = gunTwoSided = secondariesTwoSided = false; sailFoldIdle = false; sailFoldFrames = 12; sailFoldAngleDeg = 270f; sailFoldReverse = false; sailFoldSag = 0f; flagFoldOn = false; flagFoldDeg = 0f; flagFoldFrames = 12; srcFile2 = ""; model2Off = Vector3.zero; model2Rot = Vector3.zero; model2Scale = Vector3.one; model1Bright = 1f; model2Bright = 1f;
         // …and the pre-0.5.4 generation dials the reset had ALWAYS skipped (review round 2): a tuned trail
@@ -2950,7 +2987,7 @@ public class VehicleLabWindow : EditorWindow
         srcFile = srcFile, outGlb = outGlb, frames = frames, axisChoice = axisChoice, minVerts = minVerts, degrees = degrees,
         parts = parts, boneParts = boneParts, useSourceRig = useSourceRig, treadAdvCells = treadAdvCells, treadCellsPerLink = treadCellsPerLink,
         // orientation + tread isolation + wave rock — the rest of what the bake command consumes
-        tracksStatic = tracksStatic, treadMode = treadMode, treadFollowWheels = treadFollowWheels, treadLinkCount = VehicleLabRules.TreadLinkCount(treadLinkCount), wheelCentre = wheelCentre, wheelGroup = wheelGroup, spinEnabled = spinEnabled, doubleSided = doubleSided, fixInsideOut = fixInsideOut, sailSingleSided = sailSingleSided, rudderSingleSided = rudderSingleSided, oarSweepDeg = oarSweepDeg, oarDipDeg = oarDipDeg, oarFrames = oarFrames, oarBladeRollDeg = oarBladeRollDeg, oarLiftDeg = oarLiftDeg, oarRakeDeg = oarRakeDeg, oarPivotPct = oarPivotPct, oarLengthPct = oarLengthPct, riggingReducePct = riggingReducePct, structureReducePct = structureReducePct, bodyReducePct = bodyReducePct, oarReducePct = oarReducePct, sailReducePct = sailReducePct, rudderReducePct = rudderReducePct, wheelReducePct = wheelReducePct, flipReducePct = flipReducePct, preserveReducePct = preserveReducePct, detailReducePct = detailReducePct, defaultReducePct = defaultReducePct, shroudReducePct = shroudReducePct, turretReducePct = turretReducePct, gunReducePct = gunReducePct, windowReducePct = windowReducePct, railingReducePct = railingReducePct, chainReducePct = chainReducePct, deckReducePct = deckReducePct, secondariesReducePct = secondariesReducePct, caterpillarReducePct = caterpillarReducePct, defaultTwoSided = defaultTwoSided, shroudTwoSided = shroudTwoSided, railingTwoSided = railingTwoSided, chainTwoSided = chainTwoSided, turretTwoSided = turretTwoSided, windowTwoSided = windowTwoSided, structureTwoSided = structureTwoSided, bodyTwoSided = bodyTwoSided, deckTwoSided = deckTwoSided, detailTwoSided = detailTwoSided, gunTwoSided = gunTwoSided, secondariesTwoSided = secondariesTwoSided, sailFoldIdle = sailFoldIdle, sailFoldFrames = sailFoldFrames, sailFoldAngleDeg = sailFoldAngleDeg, sailFoldReverse = sailFoldReverse, sailFoldSag = sailFoldSag, flagFoldOn = flagFoldOn, flagFoldDeg = flagFoldDeg, flagFoldFrames = flagFoldFrames, srcFile2 = srcFile2, model2Off = model2Off, model2Rot = model2Rot, model2Scale = 1f, model2ScaleXYZ = model2Scale, model1Bright = model1Bright, model2Bright = model2Bright, tailAxisChoice = tailAxisChoice, tailYawAdj = tailYawAdj, tailPitchAdj = tailPitchAdj, modelRot = modelRot, waveEnabled = waveEnabled,
+        tracksStatic = tracksStatic, treadMode = treadMode, treadFollowWheels = treadFollowWheels, treadLinkCount = VehicleLabRules.TreadLinkCount(treadLinkCount), wheelCentre = wheelCentre, wheelGroup = wheelGroup, spinEnabled = spinEnabled, doubleSided = doubleSided, fixInsideOut = fixInsideOut, sailSingleSided = sailSingleSided, rudderSingleSided = rudderSingleSided, oarSweepDeg = oarSweepDeg, oarDipDeg = oarDipDeg, oarFrames = oarFrames, oarBladeRollDeg = oarBladeRollDeg, oarLiftDeg = oarLiftDeg, oarRakeDeg = oarRakeDeg, oarPivotPct = oarPivotPct, oarLengthPct = oarLengthPct, riggingReducePct = riggingReducePct, structureReducePct = structureReducePct, bodyReducePct = bodyReducePct, oarReducePct = oarReducePct, sailReducePct = sailReducePct, rudderReducePct = rudderReducePct, wheelReducePct = wheelReducePct, flipReducePct = flipReducePct, preserveReducePct = preserveReducePct, detailReducePct = detailReducePct, defaultReducePct = defaultReducePct, shroudReducePct = shroudReducePct, turretReducePct = turretReducePct, gunReducePct = gunReducePct, windowReducePct = windowReducePct, railingReducePct = railingReducePct, chainReducePct = chainReducePct, deckReducePct = deckReducePct, secondariesReducePct = secondariesReducePct, caterpillarReducePct = caterpillarReducePct, defaultTwoSided = defaultTwoSided, shroudTwoSided = shroudTwoSided, railingTwoSided = railingTwoSided, chainTwoSided = chainTwoSided, turretTwoSided = turretTwoSided, windowTwoSided = windowTwoSided, structureTwoSided = structureTwoSided, bodyTwoSided = bodyTwoSided, deckTwoSided = deckTwoSided, detailTwoSided = detailTwoSided, gunTwoSided = gunTwoSided, secondariesTwoSided = secondariesTwoSided, sailFoldIdle = sailFoldIdle, sailFoldFrames = sailFoldFrames, sailFoldAngleDeg = sailFoldAngleDeg, sailFoldReverse = sailFoldReverse, sailFoldSag = sailFoldSag, flagFoldOn = flagFoldOn, flagFoldDeg = flagFoldDeg, flagFoldFrames = flagFoldFrames, bannerHide = bannerHide, srcFile2 = srcFile2, model2Off = model2Off, model2Rot = model2Rot, model2Scale = 1f, model2ScaleXYZ = model2Scale, model1Bright = model1Bright, model2Bright = model2Bright, tailAxisChoice = tailAxisChoice, tailYawAdj = tailYawAdj, tailPitchAdj = tailPitchAdj, modelRot = modelRot, waveEnabled = waveEnabled,
         trailSpreadDeg = trailSpreadDeg, trailFrames = trailFrames, gunPivot = gunPivot, gunDeployElev = gunDeployElev, recoilDist = recoilDist, recoilFrames = recoilFrames, recoilLead = recoilLead,
         rockDegrees = rockDegrees, rockFrames = rockFrames, rockAxisChoice = rockAxisChoice, rockHeading = rockHeading,
         rockPitchDeg = rockPitchDeg, rockRollCycles = rockRollCycles, rockPitchCycles = rockPitchCycles, rockPitchPhase = rockPitchPhase,
@@ -3192,6 +3229,7 @@ public class VehicleLabWindow : EditorWindow
             sailFoldSag = Mathf.Clamp01(r.sailFoldSag);   // absent-key 0 == the open zero-g curl
             flagFoldOn = r.flagFoldOn;   // absent-key false == the naval strike (ships unchanged)
             flagFoldDeg = Mathf.Clamp(r.flagFoldDeg, -175f, 175f); flagFoldFrames = r.flagFoldFrames <= 0 ? 12 : r.flagFoldFrames;   // in fold mode, angle 0 == stays deployed
+            bannerHide = r.bannerHide;   // absent-key false == the banners always shown
             srcFile2 = (r.srcFile2 ?? "").Trim(); model2Off = r.model2Off; model2Rot = r.model2Rot;
             // legacy uniform x per-axis, component-wise: an old recipe (no per-axis key) keeps its number on all three axes,
             // a new one (legacy written as 1) is simply its per-axis value; non-positive on either side counts as 1.
@@ -3786,7 +3824,7 @@ public class VehicleLabWindow : EditorWindow
         wheelReducePct = wheelReducePct, flipReducePct = flipReducePct, preserveReducePct = preserveReducePct, detailReducePct = detailReducePct, shroudReducePct = shroudReducePct, turretReducePct = turretReducePct, gunReducePct = gunReducePct,
         twoSidedFile = twoSidedFile, chainMarked = ActiveParts.Any(p => p.role == Role.Chain), deckMarked = ActiveParts.Any(p => p.role == Role.Deck), secondariesMarked = ActiveParts.Any(p => p.role == Role.Secondaries),
         secWheelsMarked = ActiveParts.Any(p => p.role == Role.SecondaryWheel),
-        bannersMarked = ActiveParts.Any(p => p.role == Role.Banner),
+        bannersMarked = ActiveParts.Any(p => p.role == Role.Banner), bannerHide = bannerHide,
         windowReducePct = windowReducePct, railingReducePct = railingReducePct, chainReducePct = chainReducePct, deckReducePct = deckReducePct, secondariesReducePct = secondariesReducePct, caterpillarReducePct = caterpillarReducePct, defaultReducePct = defaultReducePct, sailFoldIdle = sailFoldIdle, sailFoldFrames = sailFoldFrames, sailFoldAngleDeg = sailFoldAngleDeg, sailFoldReverse = sailFoldReverse, sailFoldSag = sailFoldSag,
         flagFoldOn = flagFoldOn, flagFoldDeg = flagFoldDeg, flagFoldFrames = flagFoldFrames, srcFile2 = srcFile2, model2OffX = model2Off.x, model2OffY = model2Off.y, model2OffZ = model2Off.z,
         model2RotX = model2Rot.x, model2RotY = model2Rot.y, model2RotZ = model2Rot.z, model2ScaleX = model2Scale.x, model2ScaleY = model2Scale.y, model2ScaleZ = model2Scale.z,

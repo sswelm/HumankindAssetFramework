@@ -829,6 +829,15 @@ namespace HumankindAssetFramework.Tests
             const string oldScript = "_swarg = next((a for a in argv if a.startswith(\"secwheels=\")), None)\n";
             string refusal = VehicleLabRules.BannersScriptRefusal("C:/p/Tools/vehicle_rig.py", oldScript);
             Assert.Contains("C:/p/Tools/vehicle_rig.py", refusal); Assert.Contains("Banner", refusal); Assert.Contains("C# Generate backend", refusal);
+            Assert.Contains("older than that role", refusal);
+            // 2026-12-26: a script that has the role and not the Deploy section's box hangs the Banner bone under the Flag bone
+            // ALWAYS - the banners struck while moving with the box unticked. Refused whatever the box says; the tag named in a
+            // comment alone is no reader of it.
+            const string roleOnly = oldScript + "_bnarg = next((a for a in argv if a.startswith(\"banners=\")), None)\n";
+            string older = VehicleLabRules.BannersScriptRefusal("C:/p/Tools/vehicle_rig.py", roleOnly);
+            Assert.Contains("C:/p/Tools/vehicle_rig.py", older); Assert.Contains("Hide banners while moving", older); Assert.Contains("whether the box is ticked or not", older); Assert.Contains("C# Generate backend", older);
+            Assert.NotNull(VehicleLabRules.BannersScriptRefusal("C:/p/Tools/vehicle_rig.py", roleOnly + "# bannerhide=on\n"));
+            Assert.Null(VehicleLabRules.BannersScriptRefusal("C:/p/Tools/vehicle_rig.py", roleOnly + "banner_hide = any(a.strip() == \"bannerhide=on\" for a in argv)\n"));
             Assert.Null(VehicleLabRules.BannersScriptRefusal("C:/p/Tools/vehicle_rig.py", null));   // unreadable or missing: the run's own error
             var dir = new System.IO.DirectoryInfo(System.AppContext.BaseDirectory);
             while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "editor", "Tools~", "vehicle_rig.py"))) dir = dir.Parent;

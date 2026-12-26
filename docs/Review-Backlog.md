@@ -988,8 +988,9 @@ Planted = a one-line defect put in on purpose, the suite and the gates run again
   no Blender version (it records it now - but nothing refuses another one).
 - **No FULL vehicle_rig run since #354/#355**: the default skips the 11 recipes over 40 MB; only the Bake Tests'
   backend acceptance covers them.
-- **The Banner fixtures have no "compared, not left" assertion** (`vehiclerig_drill.sh` ~:233-305 names the wheel-group,
-  Sail/Rudder and fps fixtures; a later C# leave of the Banner role would pass green).
+- ~~**The Banner fixtures have no "compared, not left" assertion**~~ - closed 2026-12-26 with the Deploy section's
+  **Hide banners while moving**: `vehiclerig_drill.sh` names the eleven banner fixtures, requires each equal through
+  the export, the C#'s note for each of the two branches and a Blender line for each.
 - **A 71 MB `.fbx` (Thronycroft) spends 321-370 s in C# before it goes to Blender**: the UV-name refusal
   (`BlenderVehicleRig.FbxDirect.cs` ~:24-34) runs after the whole `FbxModel.Build`.
 - **A false "keeps the baked flag" warning** (`UniversalInject.NationFlags.cs` ~:649-651): the independents' one colour

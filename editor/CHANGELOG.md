@@ -5,6 +5,19 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Vehicle Lab: a banner is always shown; Hide banners while moving** (2026-12-26, "a checkbox (in the Vehicle Lab
+  Deploy section) that will explicitly hide the banner while moving, meaning by default it will always show at the
+  same location"). A part marked **Banner** now stays where the model has it, at idle and while the unit moves: its
+  `Banner` bone hangs from the body bone and no clip moves it. Until now it hung from the `Flag` bone and was struck
+  below the keel while moving (or folded) like a flag. To get that back, tick **Hide banners while moving** in the
+  Lab's *Deploy* section; the box shows when a part is marked Banner (not on the fast path, which builds no Banner bone). Flag parts are still struck while moving,
+  or folded in Fold mode; beside a banner a flag in Fold mode now hinges at the top of the flags alone, where the banner used to count. **Good to know:** recipes saved before have no such setting and show their banners from the
+  next Generate on. A static bake drops the rig and showed its banners all along, so nothing changes there; the
+  difference is in the Lab's preview and in an animated bake. A model with banners and no Flag part gets no `Flag`
+  bone, and no `Furl` clip unless it has a sail: an animated unit set up on that `Furl` clip needs **Auto-detect**
+  in the Animation Lab again (or the box ticked). A model with nothing else that moves (no sail, wheel, oar or wave rock) then has no clip at all, and only the ticked box lets it bake animated. The box hides a banner in the Lab's preview and in an animated bake; a static bake always shows it. On the Blender backend a project copy of `Tools/vehicle_rig.py`
+  from before this is refused by name for a model with a Banner part: copy the package's `Tools~/vehicle_rig.py`
+  over it, or pick the C# Generate backend. Re-generate and re-bake to apply. Not yet seen in the game.
 - **Model Fuser: Fix corners lit from behind** (2026-12-25, a xebec: "after fusion some of the vertices seem to get
   reverse lighting on the sail"). A new box under *Check mirrored parts*, off by default. Each of that ship's sails is
   two skins a hair apart that close on each other at the corners. The download has the skins facing each other; the
@@ -199,8 +212,9 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 - **Vehicle Lab: a Banner role beside Flag** (2026-12-15). Mark a ship's streamers and pennants **Banner** and its
   flag proper **Flag**. A banner always takes the colour of the empire that owns the unit, with the Model Factory's
   **Flags in the owner's colour** box ticked or clear; the box now decides for the Flag parts alone, which keep
-  their own picture when it is clear. In the rig a banner behaves as a flag (same fold or strike, two-sided) on a
-  `Banner` bone under the `Flag` bone. Needs the package's `Tools~/vehicle_rig.py` on the Blender backend; an older
+  their own picture when it is clear. In the rig a banner is two-sided like a flag, on a `Banner` bone of its own
+  (under the `Flag` bone, struck or folded with the flags, until 2026-12-26; since then only with **Hide banners
+  while moving** ticked - see the entry above). Needs the package's `Tools~/vehicle_rig.py` on the Blender backend; an older
   project copy is refused by name. Re-generate in the Vehicle Lab and re-bake to use it. Good to know: a part named
   *banner*, *pennant*, *streamer*, *vaandel* or *wimpel* is now guessed Banner on a fresh probe (banner and pennant
   used to guess Flag); a static model already baked with the box ticked re-extracts once on its next bake; on a

@@ -284,11 +284,19 @@ Stage 4 e2:
   fx_e2_sail_strike / fx_e2_sail_curl  sail-only strike or 180-degree draped curl; explicit raised Spin holds
   fx_e2_flag_flying / fx_e2_flag_fold flag-only flying or folding stances; the latter evaluated by a wheel's frame_set
   fx_e2_banner_flying / _fold / _alone / _stances / _insideout  the Banner role (banners=, 2026-12-15): a streamer ("Wimpel") marked Banner
-                     beside the flag part - in the flags' box and hinge, on the Banner bone (a child of the Flag bone, never
-                     keyed), a mesh of its own, doubled at export; struck through Spin, folded, with no flag at all (a Flag bone
-                     with no vertex of its own) and beside a curled sail. Each also lists the flag part (the node the older
-                     fixtures named "Banner", marked Flag) under the Banner role too - it stays a flag - and a Banner name the
-                     scene has not (the flags' WARN). _insideout runs Fix inside-out: Mesh_Banner is left out of it like Mesh_Flag
+                     beside the flag part, on the Banner bone, a mesh of its own, doubled at export. ALWAYS SHOWN since 2026-12-26
+                     (no bannerhide=on): the Banner bone a child of the body bone, keyed in no clip, out of the flags' box and
+                     hinge - beside a flag struck through Spin, beside a folding flag (hinged at the flag's own top), with no flag
+                     at all (no Flag bone, no Furl clip) and beside a curled sail. Each also lists the flag part (the node the
+                     older fixtures named "Banner", marked Flag) under the Banner role too - it stays a flag - and a Banner name
+                     the scene has not (the flags' WARN). _insideout runs Fix inside-out: Mesh_Banner is left out of it like Mesh_Flag
+  fx_e2_banner_alone_fold / fx_e2_banner_sail  the always-shown banner where the flags' dials have nothing to act on: Fold mode
+                     with no flag (no Flag bone, no fold axis, no Furl clip - the wheel still evaluates Spin), and a curled sail
+                     with no flag (the Furl clip is the sail's alone: its stance line names no flags)
+  fx_e2_banner_flying_hide / _fold_hide / _alone_hide / _stances_hide  the same models under bannerHide (bannerhide=on, the Deploy
+                     section's "Hide banners while moving"): the Banner bone a child of the Flag bone with its head and tail -
+                     in the flags' box and hinge, struck through Spin, folded, alone (a Flag bone with no vertex of its own)
+                     and beside a curled sail, as every banner recipe was rigged before 2026-12-26
   fx_e2_action_names source Spin and Furl actions collide with both authored names (the .001 actions are purged)
   fx_e2_clamps       argument variant: blank fold frames, NaN curl (30 degrees), infinite sag (1, drape capped at .98)
   fx_e2_missing      missing sail and flag names make WARNs, no Furl action and an empty Spin
@@ -2071,10 +2079,20 @@ def main(out):
     stance("fx_e2_sail_curl_single", flag=False, sailFoldFrames=7, sailFoldAngleDeg=180, sailFoldSag=.5, sailSingleSided=True)
     stance("fx_e2_flag_flying", sail=False, fold=False)
     stance("fx_e2_flag_fold", sail=False, wheel=True, flagFoldOn=True, flagFoldDeg=110, flagFoldFrames=6)
-    # the Banner role (banners=, 2026-12-15): flags on the Banner bone, a child of the Flag bone
+    # the Banner role (banners=, 2026-12-15): flags on the Banner bone. Since 2026-12-26 always shown unless bannerHide: a child of
+    # the body bone, out of the flags' box, hinge and keys
     stance("fx_e2_banner_flying", sail=False, fold=False, banner=True)
     stance("fx_e2_banner_fold", sail=False, wheel=True, banner=True, flagFoldOn=True, flagFoldDeg=110, flagFoldFrames=6)
     stance("fx_e2_banner_alone", sail=False, flag=False, fold=False, banner=True)
+    # ... where the flags' dials find nothing to act on: Fold mode with no flag, and a curled sail whose Furl clip names no flags
+    stance("fx_e2_banner_alone_fold", sail=False, flag=False, fold=False, wheel=True, banner=True, flagFoldOn=True, flagFoldDeg=110, flagFoldFrames=6)
+    stance("fx_e2_banner_sail", flag=False, banner=True, sailFoldFrames=7, sailFoldAngleDeg=180, sailFoldSag=.5)
+    # ... and hidden while moving (bannerHide -> bannerhide=on): a child of the Flag bone, as every banner was before 2026-12-26
+    stance("fx_e2_banner_flying_hide", sail=False, fold=False, banner=True, bannerHide=True)
+    stance("fx_e2_banner_fold_hide", sail=False, wheel=True, banner=True, bannerHide=True, flagFoldOn=True, flagFoldDeg=110, flagFoldFrames=6)
+    stance("fx_e2_banner_alone_hide", sail=False, flag=False, fold=False, banner=True, bannerHide=True)
+    stance("fx_e2_banner_stances_hide", wheel=True, banner=True, bannerHide=True, sailFoldFrames=8, sailFoldAngleDeg=360, sailFoldSag=.98, sailFoldReverse=True,
+           flagFoldOn=True, flagFoldDeg=-90, flagFoldFrames=13)
     # Fix inside-out leaves a canvas mesh alone by its vertex group: the script's own line for the Banner group (the C# shares one test)
     stance("fx_e2_banner_insideout", sail=False, fold=False, banner=True, fixInsideOut=True)
     stance("fx_e2_banner_stances", wheel=True, banner=True, sailFoldFrames=8, sailFoldAngleDeg=360, sailFoldSag=.98, sailFoldReverse=True,

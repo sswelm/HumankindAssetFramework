@@ -142,6 +142,22 @@ public class VehicleRigNamesFileTests
         Assert.Null(args.Unsupported); Assert.Contains("not enough values to unpack", args.TagError);
     }
 
+    // 2026-12-26, the Deploy section's "Hide banners while moving": `any(a.strip() == "bannerhide=on" for a in argv)` - the text
+    // as written, after Python's strip; absent, the banners are always shown
+    [Theory]
+    [InlineData("bannerhide=on", true)]
+    [InlineData(" bannerhide=on\t", true)]
+    [InlineData("bannerhide=ON", false)]
+    [InlineData("bannerhide=off", false)]
+    [InlineData("bannerhide=", false)]
+    [InlineData("bannerhide=on|1", false)]
+    [InlineData("banners=Streamer", false)]
+    public void The_bannerhide_tag_is_read_as_written(string tag, bool hide)
+    {
+        Assert.Equal(hide, BlenderVehicleRig.ParseArgs(Argv(tag)).BannerHide);
+        Assert.False(BlenderVehicleRig.ParseArgs(Argv()).BannerHide);
+    }
+
     [Fact]
     public void Default_two_sided_targets_are_not_marked_for_artifact_retention()
     {

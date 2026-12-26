@@ -1034,10 +1034,17 @@ public static class VehicleLabRules
 
     /// <summary>The Blender backend with parts marked Banner needs a vehicle_rig.py that reads the banners= tag
     /// (2026-12-15). An older project copy ignores it: the banners would not be flags at all - no bone, never struck or
-    /// folded, single-sided - and the bake would find nothing to tint. Null when the script is fine or cannot be read.</summary>
+    /// folded, single-sided - and the bake would find nothing to tint. It must also know bannerhide=on (2026-12-26, the
+    /// Deploy section's "Hide banners while moving"): a copy from between the two dates hangs the Banner bone under the
+    /// Flag bone ALWAYS, so the banners would be struck while moving with the box unticked - the very thing the box is
+    /// off against - while Generate reports DONE. Asked whenever a part is marked Banner, whatever the box says.
+    /// Null when the script is fine or cannot be read.</summary>
     public static string BannersScriptRefusal(string scriptPath, string scriptText)
-        => scriptText != null && !scriptText.Contains("banners=")
-            ? "Parts are marked Banner, but the Blender script at " + scriptPath + " is older than that role: they would be left out of the flags, with no bone and no doubling. Copy the package's Tools~/vehicle_rig.py over it, or pick the C# Generate backend."
+        => scriptText == null ? null
+            : !scriptText.Contains("banners=")
+                ? "Parts are marked Banner, but the Blender script at " + scriptPath + " is older than that role: they would be left out of the flags, with no bone and no doubling. Copy the package's Tools~/vehicle_rig.py over it, or pick the C# Generate backend."
+            : !scriptText.Contains("banner_hide = any(a.strip() == \"bannerhide=on\" for a in argv)")
+                ? "Parts are marked Banner, but the Blender script at " + scriptPath + " is older than the Deploy section's 'Hide banners while moving' box: it would strike or fold the banners with the flags whether the box is ticked or not. Copy the package's Tools~/vehicle_rig.py over it, or pick the C# Generate backend."
             : null;
 
     /// <summary>The Blender backend with Wheel parts = Every part its own wheel needs a vehicle_rig.py that knows the tagged

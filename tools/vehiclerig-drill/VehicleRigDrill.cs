@@ -394,6 +394,8 @@ static class VehicleRigDrill
         ("the SAIL fold bands", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE SAIL fold bands"))),
         ("the FLAG bone", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE FLAG:"))),
         ("the BANNER bone", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE BANNER:"))),
+        ("a banner always shown (the Banner bone under the body bone)", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE BANNER:") && l.Contains("a child of the body bone"))),
+        ("a banner hidden with the flags (bannerhide=on)", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE BANNER:") && l.Contains("a child of the Flag bone"))),
         ("the FLAG clip", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE FLAG clip:"))),
         ("the oar bank (ROWING)", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE ROWING"))),
         ("the rowing clip", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE ROWING clip:"))),
