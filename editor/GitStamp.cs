@@ -28,6 +28,20 @@ public static class GitStamp
         return sha.Length == 40 && sha.All(Uri.IsHexDigit) ? sha.ToLowerInvariant() : "";
     }
 
+    /// <summary>The commit a bake may record: the id read when the editor LOADED its code and the id read AT THE BAKE,
+    /// when both are the same full id; "" otherwise. Neither read is right alone (the two reviews of `bakedRev`,
+    /// 2026-12-26). Read at the bake only: the checkout moves under a running editor and Unity compiles the new files
+    /// at its next refresh, so a bake that runs meanwhile runs the old code under the new id. Read at the load only: a
+    /// commit or a merge that changes no compiled file reloads nothing, and an edit Unity compiled and that was then
+    /// committed in place is the commit AFTER the one read - the id stays one behind. When the two agree no such move
+    /// happened since the code was loaded; when they differ the bake's commit is not known, and an empty stamp is
+    /// honest where either id would be a guess.</summary>
+    public static string Agreed(string atLoad, string atBake)
+    {
+        string a = FullId(atLoad);
+        return a != "" && a == FullId(atBake) ? a : "";
+    }
+
     /// The commit an installed editor package is compiled from, for a bake's `bakedRev`; "" when no commit names that
     /// code. `source` is the Package Manager's word for how the package got there (PackageSource, as text):
     ///   Git               the commit the Package Manager resolved (`gitHash`). The copy it compiles lies in the HOST

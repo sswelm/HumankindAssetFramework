@@ -118,12 +118,16 @@ namespace HumankindAssetFramework
         // arrays serves every pawn and the look allocates nothing of its own.
         [ProcessLived("scratch of the donor-aim look, overwritten on every look")] static readonly long[] donorAimBones = new long[4];
         [ProcessLived("scratch of the donor-aim look, overwritten on every look")] static readonly float[] donorAimAngles = new float[4];
-        const float DonorAimLookEvery = 1f;   // seconds between looks at a model that is being watched
+        // A watched model is looked at after 1 s, then 2, 4 ... up to every 32 s (ModelEntry.donorAimLookGap): a look
+        // reads four slots by reflection for every donor-made pawn of the model in that frame (measured on .NET
+        // Framework, not Unity's Mono: about 1.5 to 2 microseconds and 321 bytes a pawn), and a unit that never drives or
+        // aims stays watched for the whole session. A wheel that has rolled keeps its angle, so a later look still finds it.
+        const float DonorAimLookMax = 32f;
 
         /// <summary>The warning a model is owed, or null. Call it for every pawn of ours BEFORE anything of ours
         /// writes a slot. After the model's line (or once it is known to need none) the cost is two tests for a
         /// donor-made pawn and one for any other; while a model is watched its donor-made pawns read their four slots
-        /// in one frame a second, not in every frame.</summary>
+        /// in one frame every 1, 2, 4 ... 32 seconds, not in every frame.</summary>
         /// <param name="donorMade">the game made this pawn on the donor's skeleton (PawnOwner.DonorMade)</param>
         /// <param name="now">the hook's clock for this pawn (it has just read it)</param>
         internal static string DonorAimWarning(object entry, ModelEntry e, bool donorMade, float now)
@@ -137,7 +141,8 @@ namespace HumankindAssetFramework
             {
                 if (now < e.donorAimLookAt) return null;
                 e.donorAimLookNow = now;
-                e.donorAimLookAt = now + DonorAimLookEvery;
+                e.donorAimLookAt = now + e.donorAimLookGap;
+                if (e.donorAimLookGap < DonorAimLookMax) e.donorAimLookGap *= 2f;
             }
             try
             {
@@ -173,7 +178,7 @@ namespace HumankindAssetFramework
                 slots.Append(Plugin.Inv($" at {angles[i]:0.#}°"));
             }
             string remedy = pose == PoseKind.Animated
-                ? "Animation Lab: tick 'Clear aim layer (artillery)' (stops every slot), or name the model's 'Turret bone (aims at target)' if it has a turret (the heading then turns the turret and the other slots are stopped)."
+                ? "Animation Lab: for a vehicle or a gun tick 'Clear aim layer (artillery)' (stops every slot; leave it off for a character, whose facing the layer carries), or name the model's 'Turret bone (aims at target)' if it has a turret (the heading then turns the turret and the other slots are stopped)."
                 : "This model is static (it plays no clip of its own) and the plugin runs no aim-layer step for a static model: 'Clear aim layer (artillery)' and 'Turret bone (aims at target)' do nothing for it, and no setting stops these angles today.";
             return $"[Aim] '{model}': the game made this model's pawn on the donor's skeleton, so the donor's bone numbers are turning bones of the model's own rig as the unit drives or aims ({slots}) — parts that spin, lean or go missing. {remedy}";
         }

@@ -383,6 +383,17 @@ case "$MODE" in
     n0="$(starts)"
     expect "the notes of a stamp held to the Blender found here" 0 "$(notes_rc)"; quiet "the same Blender file, every recipe"
     [ "$(starts)" = "$n0" ] || { echo "FAIL — self-test: the notes started Blender though the file the stamp names is unchanged"; exit 1; }
+    # ... and the same FILE under another spelling of its path (the Bake Tests row records C:/..., a push finds /c/...:
+    # compared as text, that stamp made every push start Blender). Where the shell has no second spelling, nothing to try.
+    other="$(cygpath -m "$TMPD/blender" 2>/dev/null || true)"
+    if [ -n "$other" ] && [ "$other" != "$TMPD/blender" ]; then
+      sed "s|^blender .*|blender $other|" "$TMPD/stale-stamp" > tools/parity-stamp.txt
+      grep -qx "blender $other" tools/parity-stamp.txt || { echo "FAIL — self-test: the stamp's Blender line was not respelled ($other)"; exit 1; }
+      n0="$(starts)"
+      expect "the notes of a stamp that spells the Blender's path another way" 0 "$(notes_rc)"; quiet "the same Blender file under another spelling of its path"
+      [ "$(starts)" = "$n0" ] || { echo "FAIL — self-test: the notes started Blender for the same file under another spelling of its path ($other)"; exit 1; }
+      cp "$TMPD/stale-stamp" tools/parity-stamp.txt
+    fi
     fake_blender 9.9.0 fff000fff000 "an upgrade in the same folder"
     expect "another Blender build than the stamp's is noted, both named" 0 "$(notes_rc)" "NOTE — the parity stamp was held to Blender 9.8.8 0123456789ab ($TMPD/blender); this machine now finds Blender 9.9.0 fff000fff000 ($TMPD/blender)."
     fake_blender 9.8.8 0123456789ab "the same build, installed again"

@@ -101,6 +101,10 @@ class BakesVsMasterTests(unittest.TestCase):
         git("checkout", "-q", "-b", "local6", c["tip"]); c["L6"] = merge("feat3", "Local merge for the editor: feat3 (PR #5, not merged yet)")
         git("checkout", "-q", "feat3"); c["p2"] = commit("fix: the patch", {"Patches/q.cs": "fixed\n"})
         git("checkout", "-q", "master"); c["M4"] = merge("feat3", "Merge pull request #5 from feat3")
+        # late: a branch off an OLD master (m1) that adds a note outside the three folders and is merged at the very end.
+        # Its commit landed, and its three folders are m1's - not the merged state's
+        git("checkout", "-q", "-b", "late", c["m1"]); c["d1"] = commit("docs: late", {"NOTES-late.md": "late\n"})
+        git("checkout", "-q", "master"); c["M5"] = merge("late", "Merge pull request #6 from late")
         cls.state = git("rev-parse", "HEAD") + git("status", "--porcelain")
 
     def pack(self, models, name="pack.json", text=None):
@@ -148,6 +152,22 @@ class BakesVsMasterTests(unittest.TestCase):
         self.assertTrue(self.row(lines, "OpenBranchTip").startswith("NEVER LANDED "))
         self.assertEqual(lines[-1], "bakes against master: 3 model(s) - 1 NEVER LANDED, 0 UNKNOWN REV, 1 LANDED, BAKED EARLIER, 0 NO REV, 1 OK")
 
+    def test_the_same_code_reads_the_same_whether_its_commit_landed_or_not(self):
+        c = self.commits
+        # d1 is on master (merged as #6) with the three folders of m1, an old master state; X2 is the same three folders
+        # on a commit that never landed. One verdict for both: OK, the old state named.
+        self.git("checkout", "-q", "-b", "local7", c["m1"])
+        (self.repo / "NOTES.md").write_text("local\n", encoding="utf-8")
+        self.git("add", "-A"); self.git("commit", "-q", "-m", "local: a note")
+        x2 = self.git("rev-parse", "HEAD")
+        self.git("checkout", "-q", "master")
+        lines = self.rows(self.run_tool(self.pack([
+            self.model("LandedOnOldCode", "2026-12-17T10:00:00Z", c["d1"]),
+            self.model("LocalOnOldCode", "2026-12-17T11:00:00Z", x2),
+        ]), "master"))
+        self.assertRegex(self.row(lines, "LandedOnOldCode"), r"^OK +LandedOnOldCode .* equal to %s master moves in editor, Patches, shaders \(not the merged state %s\)$" % (c["m1"][:9], c["M5"][:9]))
+        self.assertRegex(self.row(lines, "LocalOnOldCode"), r"^OK +LocalOnOldCode .* equal to %s master moves in editor, Patches, shaders \(1 commit\(s\) of its own are not on master\)$" % c["m1"][:9])
+
     def test_each_verdict_on_its_own_model(self):
         c = self.commits
         lines = self.rows(self.run_tool(self.pack([
@@ -194,7 +214,7 @@ class BakesVsMasterTests(unittest.TestCase):
         # NO REV: a count and the newest few, not a row each - an absent key, an empty one, with a bake date and without
         norev = [line for line in lines if line.startswith("NO REV")]
         self.assertEqual(len(norev), 1, lines)
-        self.assertRegex(norev[0], r"^NO REV +3 model\(s\) baked before bakedRev was recorded \(2 with a bake date\); the newest: "
+        self.assertRegex(norev[0], r"^NO REV +3 model\(s\) with no bakedRev - baked before it was recorded, or a bake whose commit could not be named \(2 with a bake date\); the newest: "
                                    r"EmptyRev \(2026-11-25T10:00:00Z\), Old \(2026-11-20T10:00:00Z\), Older \(no bake date\)$")
 
         # RANKED WORST FIRST, and within a verdict the newest bake first
@@ -229,7 +249,7 @@ class BakesVsMasterTests(unittest.TestCase):
     def test_all_lists_every_model_without_a_revision(self):
         pack = self.pack([self.model("Old%d" % i, "2026-11-%02dT10:00:00Z" % (10 + i)) for i in range(8)])
         lines = self.rows(self.run_tool(pack, "master"))
-        self.assertRegex(lines[0], r"^NO REV +8 model\(s\) baked before bakedRev was recorded \(8 with a bake date\); the newest: "
+        self.assertRegex(lines[0], r"^NO REV +8 model\(s\) with no bakedRev - baked before it was recorded, or a bake whose commit could not be named \(8 with a bake date\); the newest: "
                                    r"Old7 \(2026-11-17T10:00:00Z\), Old6 \(2026-11-16T10:00:00Z\), Old5 \(2026-11-15T10:00:00Z\), Old4 \(2026-11-14T10:00:00Z\), "
                                    r"Old3 \(2026-11-13T10:00:00Z\) \.\.\. \(--all lists every one\)$")
         self.assertEqual(len(lines), 2)

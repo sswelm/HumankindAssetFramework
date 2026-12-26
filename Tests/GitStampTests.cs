@@ -209,6 +209,20 @@ public class GitStampTests
         }
     }
 
+    // A bake records its commit only when the id read at the load and the id read at the bake are the same full id.
+    [Theory]
+    [InlineData("0123456789abcdef0123456789abcdef01234567", "0123456789abcdef0123456789abcdef01234567", "0123456789abcdef0123456789abcdef01234567")]   // nothing moved
+    [InlineData("0123456789abcdef0123456789abcdef01234567", "fedcba9876543210fedcba9876543210fedcba98", "")]   // the checkout moved since the load
+    [InlineData("fedcba9876543210fedcba9876543210fedcba98", "0123456789abcdef0123456789abcdef01234567", "")]   // ... either way round
+    [InlineData("", "0123456789abcdef0123456789abcdef01234567", "")]                                           // nothing read at the load
+    [InlineData("0123456789abcdef0123456789abcdef01234567", "", "")]                                           // nothing read at the bake
+    [InlineData("", "", "")]
+    [InlineData(null, null, "")]
+    [InlineData("0123456", "0123456", "")]                                                                      // two short ids that agree are still no full id
+    [InlineData("0123456789ABCDEF0123456789ABCDEF01234567", "0123456789abcdef0123456789abcdef01234567", "0123456789abcdef0123456789abcdef01234567")]   // one commit, two spellings
+    public void A_bake_records_its_commit_only_when_the_load_and_the_bake_read_the_same_one(string atLoad, string atBake, string expected)
+        => Assert.Equal(expected, GitStamp.Agreed(atLoad, atBake));
+
     [Fact]
     public void A_full_id_is_forty_hex_characters_and_nothing_else()
     {
@@ -294,13 +308,16 @@ public class GitStampTests
             Assert.Equal(0, Live(text, ".bakedRev = "));
         }
 
-        // the id is the package's own commit, never thrown - and it is the commit of the code that is LOADED: read once
-        // per domain load (every recompile reloads the domain), not at the bake, where HEAD may already name files Unity
-        // has not compiled yet
+        // the id is the package's own commit, never thrown - read once per domain load (every recompile reloads the
+        // domain) AND at the bake:
         string context = Source("editor", "HafPackageContext.cs");
         Assert.Equal(1, Live(context, "[UnityEditor.InitializeOnLoadMethod]"));
         Assert.Equal(1, Live(context, "static void RememberLoadedRev() { loadedRev = ReadRev(); }"));
-        Assert.Equal(1, Live(context, "internal static string BakedRev() => loadedRev ?? (loadedRev = ReadRev());"));
+        // ... and written only when that id and the one read at the bake agree (GitStamp.Agreed, tested below)
+        Assert.Equal(1, Live(context, "if (string.IsNullOrEmpty(loadedRev)) loadedRev = ReadRev();"));
+        Assert.Equal(1, Live(context, "string now = ReadRev();"));
+        Assert.Equal(1, Live(context, "string agreed = GitStamp.Agreed(loadedRev, now);"));
+        Assert.Equal(1, Live(context, "return agreed;"));
         int baked = context.IndexOf("static string ReadRev()", StringComparison.Ordinal);
         Assert.True(baked > 0);
         string bakedBody = context.Substring(baked, context.IndexOf("\n    }", baked, StringComparison.Ordinal) - baked);

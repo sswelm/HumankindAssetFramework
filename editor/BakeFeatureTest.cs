@@ -395,7 +395,11 @@ public static class BakeFeatureTest
                 ModelFactoryWindow.ApplyBakeGuids(d, default(BakeConfig), default(BakeResult));
                 string rev = d.bakedRev ?? "<null>", shortRev = BakeGoldenFiles.EditorStamp();
                 bool wellFormed = rev == "" || GitStamp.FullId(rev) == rev;
-                bool named = HafPackageContext.RunningAsPackage || shortRev == "unknown" || rev.StartsWith(shortRev, StringComparison.Ordinal);
+                // what the bake itself goes by (HafPackageContext.BakedRev): the id read when this code was loaded, when
+                // the checkout is still there - and NO id when it moved since (a commit that reloaded nothing: an empty
+                // stamp is the honest one, and this row must not fail for it)
+                bool atHead = HafPackageContext.LoadedRev.StartsWith(shortRev, StringComparison.Ordinal);
+                bool named = HafPackageContext.RunningAsPackage || shortRev == "unknown" || (atHead ? rev == HafPackageContext.LoadedRev : rev == "");
                 var back = JsonUtility.FromJson<ModelDef>(JsonUtility.ToJson(d));
                 var old = JsonUtility.FromJson<ModelDef>("{\"resourceName\":\"Old\",\"bakedUtc\":\"2026-11-19T00:02:11Z\"}");
                 Check(res, ref pass, ref fail, "a bake records the commit of the editor code beside its date, the registry's JSON keeps it, and an entry without the key loads",

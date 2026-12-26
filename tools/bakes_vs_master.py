@@ -18,27 +18,37 @@ prints a row for every NO REV model instead of a count and the newest few.
 THE VERDICTS, worst first; one row per model, within a verdict the newest bake first:
 
   NEVER LANDED            a non-merge commit reachable from the bake's revision is not reachable from <ref>
-                          (git rev-list <rev> --not <ref> --no-merges is not empty): up to three of their subjects are
-                          named. The editor checkout's own "Local merge for the editor" commits are MERGES and do not
-                          count: what counts is the branch's commits they brought in.
+                          (git rev-list <rev> --not <ref> --no-merges is not empty), AND the code a bake depends on
+                          (BAKE_PATHS) is that of no commit on <ref>'s own line: up to three of the commits' subjects
+                          are named. The editor checkout's own "Local merge for the editor" commits are MERGES and do
+                          not count: what counts is the branch's commits they brought in. Its single-parent local
+                          commits whose code landed under another id do not make a bake NEVER LANDED either (see OK).
   UNKNOWN REV             the id is not a commit of this repository (a branch deleted and collected, another clone's
                           commit, or not a 40-hex id at all).
   LANDED, BAKED EARLIER   every commit landed, but the bake predates the merged state: M is the EARLIEST commit on
-                          <ref>'s first-parent line that contains all of the revision's non-merge commits, and the trees
-                          of the paths a bake depends on (BAKE_PATHS) differ between the revision and M. Named: M and
-                          the number of files that differ. This is "baked on a branch before its review fixes" - and
-                          also a bake on a local merge under which master then moved; either way no state of master
-                          baked this model.
+                          <ref>'s first-parent line that contains all of the revision's non-merge commits, the trees
+                          of the paths a bake depends on (BAKE_PATHS) differ between the revision and M, and they are
+                          those of no other commit on that line either. Named: M and the number of files that differ.
+                          This is "baked on a branch before its review fixes" - and also a bake on a local merge under
+                          which master then moved; either way no state of master baked this model.
   NO REV                  the entry has no bakedRev: every bake before this field existed. A count, and the newest few.
-  OK                      the trees are equal at M: the code that baked this model is the code master holds.
+  OK                      the trees are equal at M - or, whatever landed by id, equal to those of SOME commit on
+                          <ref>'s first-parent line (the newest such is named): the code that baked this model is code
+                          master holds or held. The second half is what makes a bake from the editor checkout readable
+                          at all: that checkout carries single-parent local commits whose changes were merged under
+                          other ids (the review of this tool, 2026-12-26). `editor/` must exist at both commits.
 
-WHAT IT CANNOT SEE, said: a pull request merged by SQUASH or after a REBASE leaves its original commits unreachable
-from master, so its bakes read NEVER LANDED for good (this repository merges with merge commits); uncommitted edits in
-the checkout at bake time (the id says nothing of them); and a stale <ref> (see above).
+WHAT IT CANNOT SEE, said: uncommitted edits in the checkout at bake time (the id says nothing of them); a stale <ref>
+(see above); the modding project's own copies of the Blender scripts (`<project>/Tools/*.py` shadow the package's
+`Tools~`: an OK says nothing of them); and WHICH state of master an OK means when the twin is an old one (it is named).
+A pull request merged by SQUASH or after a REBASE leaves its original commits unreachable from master: its bakes read
+OK when the squashed code equals a commit of master's line, NEVER LANDED otherwise (this repository merges with merge
+commits). In the main checkout a bake on a local merge of an OPEN pull request reads NEVER LANDED even after the merge,
+where LANDED, BAKED EARLIER would be the finer word, because that checkout's own local commits never land by id.
 
 Exit status: 0 whenever the inputs could be read - it is a report, not a gate; 2 for unreadable inputs (no such file,
 not JSON, not a git repository, no such ref). Git is called a fixed number of times whatever the registry's size (one
-log for the whole history, two batched object checks, and one diff per distinct revision whose trees differ): process
+log for the whole history, at most three batched object checks, and one diff per distinct revision whose trees differ): process
 starts are slow on this machine.
 """
 import json
@@ -210,32 +220,50 @@ def judge(repo, ref, entries):
     # merged later under another id, a local commit of a pull request that was rebased (the review of this tool,
     # 2026-12-26: the main checkout's six single-parent local commits made every bake from it NEVER LANDED, although
     # its editor/, Patches/ and shaders/ were master's bit for bit). One more batch for all of them.
-    if unlanded:
-        names = ["%s:%s" % (commit, path) for commit in line + sorted(unlanded) for path in BAKE_PATHS]
-        trees = batch_check(repo, names)
-        twin_of = {}
-        for commit in oldest_first:   # the newest commit of the line with these trees wins
-            twin_of[tuple(trees["%s:%s" % (commit, path)] for path in BAKE_PATHS)] = commit
-        for rev, missing in unlanded.items():
-            twin = twin_of.get(tuple(trees["%s:%s" % (rev, path)] for path in BAKE_PATHS))
-            if twin is not None:
-                verdict_of[rev] = ("OK", "equal to %s %s in %s (%d commit(s) of its own are not on %s)"
-                                   % (short(twin), subject.get(twin, ""), ", ".join(BAKE_PATHS), len(missing), ref))
-                continue
-            named = "; ".join("%s %s" % (short(commit), subject.get(commit, "")) for commit in missing[:SUBJECTS_NAMED])
-            more = "" if len(missing) <= SUBJECTS_NAMED else " (+%d more)" % (len(missing) - SUBJECTS_NAMED)
-            verdict_of[rev] = ("NEVER LANDED", "%d commit(s) not on %s: %s%s" % (len(missing), ref, named, more))
-
-    # the trees of the paths a bake depends on, at the revision and at M: one process for all of them
+    # ONE answer for a landed and an unlanded revision alike: the three trees of every revision that needs it are read
+    # in one batch, and those of the ref's line in one more, only when some revision is not simply at its merged state.
     names = []
     for rev, merged in pairs:
         if rev != merged:
             names += ["%s:%s" % (commit, path) for commit in (rev, merged) for path in BAKE_PATHS]
+    names += ["%s:%s" % (rev, path) for rev in unlanded for path in BAKE_PATHS]
     trees = batch_check(repo, sorted(set(names)))
+
+    def at_merged(rev, merged):
+        return rev == merged or all(trees["%s:%s" % (rev, path)] == trees["%s:%s" % (merged, path)] for path in BAKE_PATHS)
+
+    twin_of = {}   # the three trees -> the newest commit of the ref's line that has them
+    if unlanded or any(not at_merged(rev, merged) for rev, merged in pairs):
+        line_trees = batch_check(repo, ["%s:%s" % (commit, path) for commit in line for path in BAKE_PATHS])
+        for commit in oldest_first:   # the newest commit of the line with these trees wins
+            key = tuple(line_trees["%s:%s" % (commit, path)] for path in BAKE_PATHS)
+            if key[0] is not None:   # no editor/ at that commit: nothing a bake could have run (and None == None is no match)
+                twin_of[key] = commit
+
+    def twin(rev):
+        return twin_of.get(tuple(trees["%s:%s" % (rev, path)] for path in BAKE_PATHS))
+
+    for rev, missing in unlanded.items():
+        twin_commit = twin(rev)
+        if twin_commit is not None:
+            verdict_of[rev] = ("OK", "equal to %s %s in %s (%d commit(s) of its own are not on %s)"
+                               % (short(twin_commit), subject.get(twin_commit, ""), ", ".join(BAKE_PATHS), len(missing), ref))
+            continue
+        named = "; ".join("%s %s" % (short(commit), subject.get(commit, "")) for commit in missing[:SUBJECTS_NAMED])
+        more = "" if len(missing) <= SUBJECTS_NAMED else " (+%d more)" % (len(missing) - SUBJECTS_NAMED)
+        verdict_of[rev] = ("NEVER LANDED", "%d commit(s) not on %s: %s%s" % (len(missing), ref, named, more))
+
     for rev, merged in pairs:
-        if rev == merged or all(trees["%s:%s" % (rev, path)] == trees["%s:%s" % (merged, path)] for path in BAKE_PATHS):
+        if at_merged(rev, merged):
             where = "on %s's first-parent line" % ref if rev == merged else "equal to %s %s in %s" % (short(merged), subject.get(merged, ""), ", ".join(BAKE_PATHS))
             verdict_of[rev] = ("OK", where)
+            continue
+        # the same code as ANOTHER commit of the ref's line (a branch off an older master that only moved files outside
+        # the three folders, say): the same answer as for an unlanded revision with those trees - OK, the twin named
+        twin_commit = twin(rev)
+        if twin_commit is not None:
+            verdict_of[rev] = ("OK", "equal to %s %s in %s (not the merged state %s)"
+                               % (short(twin_commit), subject.get(twin_commit, ""), ", ".join(BAKE_PATHS), short(merged)))
             continue
         code, out, err = git(repo, ["diff", "--name-only", rev, merged, "--"] + BAKE_PATHS)
         if code != 0:
@@ -269,7 +297,7 @@ def report(rows, ref, show_all, out):
         if verdict == "NO REV" and not show_all:
             newest = ", ".join("%s (%s)" % (row[1], row[2] or "no bake date") for row in group[:NEWEST_NO_REV])
             dated = len([row for row in group if row[2]])
-            out.write("%-22s %d model(s) baked before bakedRev was recorded (%d with a bake date); the newest: %s%s\n"
+            out.write("%-22s %d model(s) with no bakedRev - baked before it was recorded, or a bake whose commit could not be named (%d with a bake date); the newest: %s%s\n"
                       % (verdict, len(group), dated, newest, "" if len(group) <= NEWEST_NO_REV else " ... (--all lists every one)"))
             continue
         for _, name, utc, rev, detail in group:

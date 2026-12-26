@@ -121,18 +121,37 @@ internal static class HafPackageContext
     }
 
     /// The commit this editor package is compiled from, for a bake's `bakedRev` (ModelDef): 40 lowercase hex
-    /// characters, or "" when no commit can be read (GitStamp.OfPackage has the rule and its tests).
-    /// READ WHEN THE CODE IS LOADED, NOT AT THE BAKE (the review of this key, 2026-12-26). The checkout moves under a
-    /// running editor - a local merge, a fast-forward - and Unity compiles the new files only at its next refresh. A
-    /// bake that runs meanwhile runs the OLD code; read at the bake, HEAD named the new commit, and a bake made on a
-    /// local merge read as made on what landed: the very case the key is for, hidden. Every recompile reloads the
-    /// domain and runs this again, so the value is the commit of the code that is loaded (committed code only: an
-    /// uncommitted edit does not show). It never throws: BakedRev runs inside a bake's registry commit, where a throw
-    /// would leave the save unsettled.
-    static string loadedRev;
+    /// characters, or "" when no commit can be read (GitStamp.OfPackage has the rule and its tests) or NAMED WITH
+    /// CERTAINTY. Read twice (the two reviews of this key, 2026-12-26): once when the code is loaded - every recompile
+    /// reloads the domain and runs RememberLoadedRev again - and once at the bake, and written only when the two agree
+    /// (GitStamp.Agreed has the reasons). When they differ the checkout moved since the code was loaded: a merge Unity
+    /// has not compiled yet, or a commit that reloaded nothing. The bake then records no commit and says so once in
+    /// the Console. Committed code only: an uncommitted edit does not show. It never throws: BakedRev runs inside a
+    /// bake's registry commit, where a throw would leave the save unsettled.
+    static string loadedRev, revMismatchSaid;
     [UnityEditor.InitializeOnLoadMethod]
     static void RememberLoadedRev() { loadedRev = ReadRev(); }
-    internal static string BakedRev() => loadedRev ?? (loadedRev = ReadRev());   // the fallback: asked before the load hook ran
+    /// The id read when the code was loaded ("" when none could be read): for the Bake Tests row, which must expect
+    /// what the bake itself goes by.
+    internal static string LoadedRev => loadedRev ?? "";
+    internal static string BakedRev()
+    {
+        if (string.IsNullOrEmpty(loadedRev)) loadedRev = ReadRev();   // asked before the load hook ran, or nothing could be read then
+        string now = ReadRev();
+        string agreed = GitStamp.Agreed(loadedRev, now);
+        if (agreed == "" && !string.IsNullOrEmpty(loadedRev) && !string.IsNullOrEmpty(now) && revMismatchSaid != loadedRev + now)
+        {
+            revMismatchSaid = loadedRev + now;   // once for this pair of commits, not at every bake
+            try
+            {
+                UnityEngine.Debug.LogWarning("[HAF] This bake records no commit (bakedRev stays empty): Unity loaded the editor code at "
+                    + loadedRev.Substring(0, 9) + " and the checkout is at " + now.Substring(0, 9) + " now - a commit or a merge since the code was loaded. "
+                    + "A bake names its commit again once Unity has reloaded the code (a changed script, or a restart; a commit that changes no editor script reloads nothing).");
+            }
+            catch { }
+        }
+        return agreed;
+    }
     static string ReadRev()
     {
         try

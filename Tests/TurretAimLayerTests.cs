@@ -611,10 +611,38 @@ namespace HumankindAssetFramework.Tests
             Assert.Null(UniversalInject.DonorAimWarning(parked, e, true, 10f));       // the look of second 10
             Assert.Null(UniversalInject.DonorAimWarning(parked, e, true, 10f));
             for (float t = 10.1f; t < 10.95f; t += 0.1f)
-                Assert.Null(UniversalInject.DonorAimWarning(driving, e, true, t));    // eight frames, a driving pawn in each: not looked at
+                Assert.Null(UniversalInject.DonorAimWarning(driving, e, true, t));    // nine frames, a driving pawn in each: not looked at
             Assert.False(e.donorAimSettled);
             Assert.Equal(11f, e.donorAimLookAt);
             Assert.NotNull(UniversalInject.DonorAimWarning(driving, e, true, 11f));   // the next look finds it
+        }
+
+        // A unit that never drives or aims stays watched for the whole session, and a look reads every donor-made pawn
+        // of the model by reflection: the looks back off - after 1 s, then 2, 4, 8, 16, and every 32 s from there.
+        [Fact]
+        public void The_looks_at_a_model_that_stays_parked_back_off_to_one_in_thirty_two_seconds()
+        {
+            var e = Animated("DonorAimBackOff");
+            Entry parked = new Entry { BoneRotation0 = R(1, 1, 0f), BoneRotation1 = R(36, 0, 0f), BoneRotation2 = R(Unused, 0, 0f), BoneRotation3 = R(Unused, 0, 0f) };
+            // the look at second 10 sets the next for 11 (10 + 1); that one for 13 (11 + 2); 17 (13 + 4); 25; 41; 73 (41 + 32); 105 (73 + 32)
+            float[] looks = { 10f, 11f, 13f, 17f, 25f, 41f, 73f };
+            float[] next = { 11f, 13f, 17f, 25f, 41f, 73f, 105f };
+            for (int i = 0; i < looks.Length; i++)
+            {
+                if (i > 0) { Assert.Null(UniversalInject.DonorAimWarning(parked, e, true, looks[i] - 0.5f)); Assert.Equal(looks[i], e.donorAimLookAt); }   // half a second early: no look, nothing moved
+                Assert.Null(UniversalInject.DonorAimWarning(parked, e, true, looks[i]));
+                Assert.Equal(next[i], e.donorAimLookAt);
+            }
+            Entry driving = parked; driving.BoneRotation1 = R(36, 0, 12.5f);
+            Assert.NotNull(UniversalInject.DonorAimWarning(driving, e, true, 105f));   // a wheel that rolled meanwhile is still found
+        }
+
+        // The advice must not send a character's facing away: the Lab's own tooltip says to leave the box off for one.
+        [Fact]
+        public void The_advice_for_an_animated_model_says_whom_the_clear_is_for()
+        {
+            string said = UniversalInject.DonorAimWarning(HalfTrackSlots(37.5f), Animated("DonorAimAdvice"), true, 10f);
+            Assert.Contains("for a vehicle or a gun tick 'Clear aim layer (artillery)' (stops every slot; leave it off for a character, whose facing the layer carries)", said);
         }
 
         // The game has four slots and any of them can be the one that turns: the verdict reads all four.
