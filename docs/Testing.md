@@ -7895,7 +7895,8 @@ early are not held to the end of the run.
   stand unchanged in the new files. The other 83 are the signature, the empty group's exit, and 81 lines that
   declare a local that is now a field, each read against its rewritten line. The main file is identical before and
   after the method.
-- *Unit tests*: 5,156 passed, 0 failed, the count unchanged. One run of some twenty reported 1 failed; its output
+- *Unit tests*: 5,156 passed, 0 failed, the count unchanged (5,163 once the branch stood on the master of the same
+  day, which had gained seven). One run of some twenty reported 1 failed; its output
   had been cut to the last line, so the test's name was not kept, and seventeen runs after it (fourteen of them with
   full logs) passed. It is unexplained.
 - *Unity's compiler* (`tools/editor_compile_check.sh`): passes, 206 sources (200 before).
@@ -7913,8 +7914,11 @@ early are not held to the end of the run.
 - *Parity, Blender live* (`tools/blender_parity.sh`, on the first commit `0ac9e479`): 13 of 14 steps passed, the
   Workshop compaction drill among them (the parity drill that compiles the fuse). The vehicle_rig drill failed on one
   recipe saved that night, `s-100_war_thunder_split_fused`: Blender's own script stops at "part 'screw01' not found",
-  a part the recipe names and its model does not have. The second commit
-  (comments only, in five files) came after that run: no parity run has passed on the final tree.
+  a part the recipe names and its model does not have. A second run on both
+  commits, after that recipe was saved again with its own model's parts: the same 13 steps passed, and vehicle_rig
+  failed on the same model at its last stage, where the C# GLB export refuses the model's materials as "not modelled
+  yet" (a specular-glossiness image shared by materials of different glossiness). So no parity run has passed on
+  this branch. The branch changes no code that drill compiles.
 
 **Time.** On the .NET Framework (64-bit), which the unit tests and the corpus run on, the sets without a weld took
 the same time on both builds (totals over the 58 models: 259 s and 247 s; 248 s and 240 s; with z-fighting 5,248 s
