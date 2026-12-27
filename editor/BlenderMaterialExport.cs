@@ -200,6 +200,8 @@ public static class BlenderMaterialExport
 
         // the roughness images the importer baked, per source image: the factor of the FIRST material that made it, and the copy's Blender name
         readonly Dictionary<int, (double factor, string copyName)> roughnessOf = new Dictionary<int, (double, string)>();
+        // Cache the exported PNG by source. Each texture still has its own sampler and UV set.
+        readonly Dictionary<int, int> composedRoughnessOf = new Dictionary<int, int>();
 
         /// <summary>The roughness image the importer baked from a specular-glossiness texture's image (make_roughness_image: a copy
         /// of the image whose alpha becomes 1 - glossinessFactor * alpha, packed), as the exporter writes it for the
@@ -221,18 +223,14 @@ public static class BlenderMaterialExport
 
         int RoughnessImage(int source)
         {
+            if (composedRoughnessOf.TryGetValue(source, out int index)) return index;
             if (!roughnessOf.TryGetValue(source, out var made)) throw new LeftException($"image {source}: no roughness copy was made for it");
-            // the cache is keyed on the image (make_roughness_image: pyimg.blender_roughness_image_name), so a later material
-            // of ANOTHER factor gets the roughness the first one baked: the image is the first factor's, whatever this one's is
-            // (so the asking material's own factor is not an argument here). Until 2026-12-27 this was left to Blender by
-            // name, "not measured", and a model with such a pair generated in Blender.
-            double factor = made.factor;
             var im = M.Images[source];
             if (!OpaqueSpecularGlossinessImage(im.Bytes, out string why)) throw new LeftException($"image {source}: {why}");
             var size = ImageSize(M, source);
             if (!size.HasValue || size.Value.w <= 0 || size.Value.h <= 0) throw new LeftException($"image {source}: its size could not be read");
             if ((long)size.Value.w * size.Value.h > int.MaxValue / 4) throw new LeftException($"image {source}: too large to compose");
-            byte g = RoughnessByte(factor);
+            byte g = RoughnessByte(made.factor);
             var rgba = new byte[size.Value.w * size.Value.h * 4];
             for (int i = 0; i < rgba.Length; i += 4) { rgba[i] = 255; rgba[i + 1] = g; rgba[i + 2] = 255; rgba[i + 3] = 255; }
             byte[] bytes = PngCodec.Encode(size.Value.w, size.Value.h, rgba, false);
@@ -240,11 +238,15 @@ public static class BlenderMaterialExport
             string name = UriStem(im);
             if (name == null) { name = SplitExt(made.copyName); if (name.Length == 0) name = "Image"; }
             string key = "image/png\t" + name + "\t" + Sha(bytes);
-            if (imageOf.TryGetValue(key, out int done)) return done;
-            R.Images.Add((name, "image/png", bytes, source));
-            imageOf[key] = R.Images.Count - 1;
-            R.ComposedImages.Add(R.Images.Count - 1);
-            return R.Images.Count - 1;
+            if (!imageOf.TryGetValue(key, out index))
+            {
+                index = R.Images.Count;
+                R.Images.Add((name, "image/png", bytes, source));
+                imageOf.Add(key, index);
+                R.ComposedImages.Add(index);
+            }
+            composedRoughnessOf.Add(source, index);
+            return index;
         }
 
         /// <summary>The stem of the file a uri image was read from, when it is a .png, .jpg or .jpeg file (__gather_name); else null.</summary>
