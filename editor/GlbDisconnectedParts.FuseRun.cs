@@ -44,7 +44,7 @@ public static partial class GlbDisconnectedParts
         // MeasureWeldDistance
         double[] mn; double[] mx; double longest; double rounding; double weld;
         // Weld
-        double[] weldFlat; int[] classes; bool[] twinFace;
+        int[] classes; bool[] twinFace;
         // FindIslands
         List<List<int>> allIslands; long[] fEdgeKeys; bool[] fEdgeDir; Dictionary<long, List<int>> fEdgeFaces; int collapsedFaces;
         // JudgeMirroredParts

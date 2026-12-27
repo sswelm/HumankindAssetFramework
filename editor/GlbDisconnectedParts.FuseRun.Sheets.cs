@@ -27,6 +27,7 @@ public static partial class GlbDisconnectedParts
         void FindSheets()
         {
             fileCache.Belly(nodes, meshes, reader, pos, realCount, ghostWeight, out lengthAxis, out widthAxis, out centreW, out bellyY, out floorY);   // the file's frame, read once per fuse
+            ghostWeight = null;
             flip = new bool[faceCount];
             sideJoinsKept = 0;
             islandsMadeConsistent = 0; islandsNotOrientable = 0; asAuthoredSheets = 0; fromAboveKept = 0; reversalsVetoed = 0; sideReversalsVetoed = 0; undersidesKept = 0;
@@ -64,7 +65,7 @@ public static partial class GlbDisconnectedParts
                     }
                     sheets.Add(members);
                 }
-            allIslands = null;   // read by nothing after this walk; a local of the one method until 2026-12-27, which ended here
+            allIslands = null;   // the direction pass reads the sheets built by this walk
         }
 
         // Do two partnered faces walk their shared edge the SAME way (inconsistent neighbours)? Both walking it the

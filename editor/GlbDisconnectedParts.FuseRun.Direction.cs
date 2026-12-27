@@ -151,6 +151,13 @@ public static partial class GlbDisconnectedParts
                 () => { int[] seen; return twinSeenPool.TryTake(out seen) ? seen : new int[faceCount]; },
                 (f, loop, seen) => { TwinOfFace(f, seen); return seen; },
                 seen => twinSeenPool.Add(seen));
+            // The census has joined all workers. The remaining passes only need its results.
+            twinCells = null;
+            twinPacked = null;
+            twinCentres = null;
+            twinUnit = null;
+            twinRadius = null;
+            twinSeenPool = null;
             for (int ii = 0; ii < sheets.Count; ii++)
             {
                 int partnered = 0, twinInFront = 0, twinBehind = 0;
@@ -182,6 +189,7 @@ public static partial class GlbDisconnectedParts
                     }
                 }
             }
+            twinBest = null;
             Mark("twin stats");
         }
 
@@ -598,6 +606,8 @@ public static partial class GlbDisconnectedParts
         {
             flipAtJudge = (bool[])flip.Clone();   // the winding the direction pass starts from, for LiesOnAFront: read by every sheet, changed by none
             System.Threading.Tasks.Parallel.For(0, sheets.Count, FuseParallel, JudgeSheet);
+            twinProj = null;
+            twinBestG = null;
             Mark("direction");
             // TWINS KEEP THEIR AUTHORED WINDING (2026-09-24, the Wespe's gun, second cut). Kept apart, the two copies were
             // still judged as two sheets - and each copy is only MOSTLY one way: at the reinforce ring, where the surface

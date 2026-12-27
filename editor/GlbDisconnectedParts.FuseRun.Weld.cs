@@ -13,10 +13,10 @@ public static partial class GlbDisconnectedParts
         // 2) weld classes — union-find over vertices within `weld` (a hash grid, the 27 neighbouring cells)
         void Weld()
         {
-            weldFlat = null;   // the positions flat for the native weld, built once for both passes (pos does not move between them)
-            int[] coincident = WeldClasses(rounding);   // coincident positions only: what the source already connects (kept: the weld's cost below is counted against it)
+            double[] weldFlat = null;   // the positions flat for the native weld, built once for both passes (pos does not move between them)
+            int[] coincident = WeldClasses(rounding, ref weldFlat);   // coincident positions only: what the source already connects (kept: the weld's cost below is counted against it)
             result.IslandsBefore = Islands(coincident, out _, out _, out _, out _).Count;
-            classes = weld == rounding ? (int[])coincident.Clone() : WeldClasses(weld);
+            classes = weld == rounding ? (int[])coincident.Clone() : WeldClasses(weld, ref weldFlat);
             List<Vec3> baseline = null;
             if (weld != rounding && !coincident.SequenceEqual(classes))
             {
@@ -56,6 +56,9 @@ public static partial class GlbDisconnectedParts
             // beside a 20,000-face deck vanished without a word. Compare with dial 0, whose coincident weld already
             // moves vertices, and use only faces with baseline area in the face-loss percentages.
             MoveToCentroids(pos, classes);
+            // Both centroid passes have finished replaying the source primitives and their shared accessors.
+            gathered = null;
+            ghostBlocks = null;
             {
                 int measuredParts = partNames.Count;
                 var partFaces = new int[measuredParts]; var partFlat = new int[measuredParts]; var partBefore = new double[measuredParts]; var partAfter = new double[measuredParts];
@@ -91,7 +94,7 @@ public static partial class GlbDisconnectedParts
             }
         }
 
-        int[] WeldClasses(double distance)
+        int[] WeldClasses(double distance, ref double[] weldFlat)
         {
             double cellSize = distance > 0 ? distance : longest * 1e-7;
             double thresh2 = distance > 0 ? distance * distance : 0.0;
