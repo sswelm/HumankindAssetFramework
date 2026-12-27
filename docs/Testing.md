@@ -7883,8 +7883,9 @@ The main file went from 5,794 lines to 3,519. Nothing was meant to change in wha
 **How it was moved.** By a script, not by hand (a one-off script outside the repository,
 `C:/tmp/haf-build/fuse-stages-tool`): it reads the method with the compiler's own model of the test project, finds
 which locals are read by more than one stage or local function, and rewrites only their declarations (`var pos = ...`
-became `pos = ...`, `out int x` became `out x`). Every other line is moved as text. Four statements are new: the
-empty group's exit returns `false` to `Run()` where it returned the plan, and three fields are set to `null` after
+became `pos = ...`, `out int x` became `out x`). Every other line is moved as text. Five statements are new: the
+empty group's exit returns `false` to `Run()` where it returned the plan (and the gather's end returns `true`), and
+three fields are set to `null` after
 their last reader (`allIslands`, `fEdgeFaces`, `edgeSame`), so that three large tables the method could let go of
 early are not held to the end of the run.
 
@@ -7908,7 +7909,12 @@ early are not held to the end of the run.
   goldens, 4 have no golden yet, and 1 fails by its input (the drill's words: the KMS Schnellboot's source file changed
   since its golden of 2026-12-07, "stale by input, not by code"). `tools/check-goldens.sh` passes (141 goldens).
   `tools/workshop_compact_drill.sh` compiled and ran the new files on Unity's Mono and ended SKIP: its Blender
-  record is stale for today's inputs, so it compared nothing (the parity run does that with Blender live).
+  record is stale for today's inputs, so it compared nothing.
+- *Parity, Blender live* (`tools/blender_parity.sh`, on the first commit `0ac9e479`): 13 of 14 steps passed, the
+  Workshop compaction drill among them (the parity drill that compiles the fuse). The vehicle_rig drill failed on one
+  recipe saved that night, `s-100_war_thunder_split_fused`: Blender's own script stops at "part 'screw01' not found",
+  a part the recipe names and its model does not have. The second commit
+  (comments only, in five files) came after that run: no parity run has passed on the final tree.
 
 **Time.** On the .NET Framework (64-bit), which the unit tests and the corpus run on, the sets without a weld took
 the same time on both builds (totals over the 58 models: 259 s and 247 s; 248 s and 240 s; with z-fighting 5,248 s

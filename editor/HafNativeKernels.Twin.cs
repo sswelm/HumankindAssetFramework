@@ -1,4 +1,4 @@
-// HafNativeKernels.Twin.cs - the Workshop fuse's twin census (GlbDisconnectedParts.cs, the twin grid and TwinOfFace) in
+// HafNativeKernels.Twin.cs - the Workshop fuse's twin census (GlbDisconnectedParts.FuseRun.Direction.cs, the twin grid and TwinOfFace) in
 // native/haftwin.cpp. The fuse hands its face corners (9 doubles a face), the passes' winding so far (a byte a face) and the
 // three numbers it chose (the cell, the reach, the float pad); the C++ builds the same grid - the same cells, the same
 // 40-cell cap, the candidates of a cell in face order - and answers every face's nearest facing-back twin with the same

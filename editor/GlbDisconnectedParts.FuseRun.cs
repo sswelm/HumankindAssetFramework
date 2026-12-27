@@ -90,7 +90,9 @@ public static partial class GlbDisconnectedParts
         }
 
         /// <summary>The plan, stage by stage. Each line is one stage; the words after it are the report's timing marks
-        /// the stage ends with (FusePlan.Timing).</summary>
+        /// set in it (FusePlan.Timing). A mark charges everything since the mark before it, and two do not stand at
+        /// a stage's end: "weld" is set inside Weld, before the classes move to their centroids, and "islands" is the
+        /// first statement of FindStitchedParts - so "islands" is the rest of Weld, FindIslands and JudgeMirroredParts.</summary>
         public FusePlan Run()
         {
             ReadFile();                    // "parse"
