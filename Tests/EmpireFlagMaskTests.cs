@@ -209,6 +209,57 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(new[] { false, true, false, true, true, true, false, true, false }, pale);   // a plus, not the corners
         }
 
+        // A BANNER IS PLAIN (2026-12-27, the Motor Torpedo Boat's ensign seen through the owner's colour). `cov` is the raster
+        // of everything tinted, `banner` the same raster with only the banners as its Flag.
+        [Fact]
+        public void ThePlainSetIsTheBannersTexelsAmongThePaleOnes()
+        {
+            // row of 10: a tinted flag on 1..2, a banner on 4..5, a banner texel shared with another part on 7, a part on 8
+            var cov = new byte[] { 0, M.Flag, M.Flag, 0, M.Flag, M.Flag, 0, M.Flag | M.Other, M.Other, 0 };
+            var banner = new byte[] { 0, M.Other, M.Other, 0, M.Flag, M.Flag, 0, M.Flag | M.Other, M.Other, 0 };
+            var pale = M.PaleSet(cov, 10, 1, 0, out _, out _);
+            var plain = M.PlainSet(cov, banner, pale, 10, 1, 0);
+            // the banner's own texels and no other: not the flag's (pale, a trace of its picture kept), not the shared one
+            // (never tinted, so never repainted)
+            Assert.Equal(new[] { false, false, false, false, true, true, false, false, false, false }, plain);
+            Assert.Equal(255, M.Plain);
+        }
+
+        [Fact]
+        public void ThePlainSetGrowsIntoTheBannersGutterAndNotIntoAFlag()
+        {
+            // flag 0..1, gutter 2..3, banner 4, gutter 5..6, another part 7
+            var cov = new byte[] { M.Flag, M.Flag, 0, 0, M.Flag, 0, 0, M.Other };
+            var banner = new byte[] { M.Other, M.Other, 0, 0, M.Flag, 0, 0, M.Other };
+            var pale = M.PaleSet(cov, 8, 1, 1, out _, out _);
+            Assert.Equal(new[] { true, true, true, true, true, true, false, false }, pale);
+            // one texel each way from the banner: 3 and 5. Texel 2 is the FLAG's gutter (pale, not plain); the flag itself
+            // stays pale however far the banner's gutter grows
+            Assert.Equal(new[] { false, false, false, true, true, true, false, false }, M.PlainSet(cov, banner, pale, 8, 1, 1));
+            Assert.Equal(new[] { false, false, true, true, true, true, false, false }, M.PlainSet(cov, banner, pale, 8, 1, 5));
+        }
+
+        [Fact]
+        public void ATexelABannerAndATintedFlagShareIsPlain()
+        {
+            // the box ticked, the banner and the flag on one texel (2): tinted for both, and the banner's rule is the strict one
+            var cov = new byte[] { 0, M.Flag, M.Flag, M.Flag, 0 };
+            var banner = new byte[] { 0, M.Other, M.Flag | M.Other, M.Flag, 0 };
+            var pale = M.PaleSet(cov, 5, 1, 0, out _, out _);
+            Assert.Equal(new[] { false, false, true, true, false }, M.PlainSet(cov, banner, pale, 5, 1, 0));
+        }
+
+        [Fact]
+        public void ThePlainSetOfAModelWithNoBannerIsEmptyAndItRefusesRastersOfAnotherSize()
+        {
+            var cov = new byte[] { 0, M.Flag, M.Flag, 0 };
+            var pale = M.PaleSet(cov, 4, 1, 1, out _, out _);
+            Assert.All(M.PlainSet(cov, new byte[] { 0, M.Other, M.Other, 0 }, pale, 4, 1, 2), p => Assert.False(p));
+            Assert.Throws<ArgumentException>(() => M.PlainSet(cov, new byte[3], pale, 4, 1, 1));
+            Assert.Throws<ArgumentException>(() => M.PlainSet(cov, new byte[4], new bool[5], 4, 1, 1));
+            Assert.Throws<ArgumentNullException>(() => M.PlainSet(cov, null, pale, 4, 1, 1));
+        }
+
         [Fact]
         public void TheHalfMaskIsOnWhereABlockHoldsFlagAndNoOtherPart()
         {

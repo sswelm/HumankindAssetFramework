@@ -37,7 +37,10 @@ internal static class EmpireFlagBake
         }
         // Check the effect of enabling Flag tint only if the mask failed due to shared texels.
         Func<int, int, byte[]> withFlags = flags ? null : (width, height) => Coverage(Collect(root, true, out _), width, height);
-        return Bake((width, height) => Coverage(meshes, width, height), Gutter, atlas, name, withFlags);
+        // The banners alone, for the texels made plain: with the box clear they are all this bake found.
+        var banners = flags ? Collect(root, false, out _) : meshes;
+        return Bake((width, height) => Coverage(meshes, width, height), (width, height) => Coverage(banners, width, height),
+            Gutter, atlas, name, withFlags);
     }
 
     /// <summary>Will <see cref="Apply"/> look for faces to tint on this rig (its own first test: the Flag box ticked, or
@@ -56,18 +59,30 @@ internal static class EmpireFlagBake
 
     /// <summary>
     /// The static bake: the flag is the atlas CELLS of the materials the extraction marked (EmpireFlagGlb), whole, since
-    /// no other part can sample a marked material's cell. `cells` are the packer's rectangles, one per material.
+    /// no other part can sample a marked material's cell. `cells` are the packer's rectangles, one per material;
+    /// `flagCell` names the cells to tint (banners, and flags under the box), `bannerCell` those of them that are a
+    /// banner's and are made plain.
     /// </summary>
-    internal static Texture2D ApplyCells(Rect[] cells, bool[] flagCell, Texture2D atlas, string name) =>
-        Bake((width, height) => StaticBakeSteps.FlagCellCoverage(cells, flagCell, width, height), CellGutter, atlas, name);
+    internal static Texture2D ApplyCells(Rect[] cells, bool[] flagCell, bool[] bannerCell, Texture2D atlas, string name)
+    {
+        if (flagCell == null || bannerCell == null || bannerCell.Length != flagCell.Length)
+            throw new ArgumentException("one banner entry per tinted cell entry");
+        return Bake((width, height) => StaticBakeSteps.FlagCellCoverage(cells, flagCell, width, height),
+            (width, height) => StaticBakeSteps.FlagCellCoverage(cells, bannerCell, width, height), CellGutter, atlas, name);
+    }
 
-    // `coverageAt` gives the Flag / Other raster at a size; the atlas is made pale and the mask built from it.
-    static Texture2D Bake(Func<int, int, byte[]> coverageAt, int gutter, Texture2D atlas, string name, Func<int, int, byte[]> withFlags = null)
+    // `coverageAt` gives the Flag / Other raster at a size, `bannerAt` the same raster with only the BANNERS as its Flag:
+    // the atlas is made pale where a flag is tinted and plain white where a banner is, and the mask built from the first.
+    static Texture2D Bake(Func<int, int, byte[]> coverageAt, Func<int, int, byte[]> bannerAt, int gutter, Texture2D atlas, string name,
+        Func<int, int, byte[]> withFlags = null)
     {
         string log = $"[Factory] {name} flags in the owner's colour";
         int w = atlas.width, h = atlas.height;
         var coverage = coverageAt(w, h);
         var pale = EmpireFlagMask.PaleSet(coverage, w, h, gutter, out int flagOnly, out int shared);
+        var plain = EmpireFlagMask.PlainSet(coverage, bannerAt(w, h), pale, w, h, gutter);
+        int plainTexels = 0;
+        for (int i = 0; i < plain.Length; i++) if (plain[i] && coverage[i] == EmpireFlagMask.Flag) plainTexels++;
         int mw = EmpireFlagMask.MaskSide(w), mh = EmpireFlagMask.MaskSide(h);
         var maskCoverage = w == 2 * mw && h == 2 * mh ? coverage : coverageAt(2 * mw, 2 * mh);
         var mask = EmpireFlagMask.HalfMask(maskCoverage, 2 * mw, 2 * mh);
@@ -101,7 +116,8 @@ internal static class EmpireFlagBake
                 if (pale[i])
                 {
                     var pixel = pixels[i];
-                    byte grey = EmpireFlagMask.Pale(pixel.r, pixel.g, pixel.b);
+                    // a banner is the owner's colour and nothing else; a tinted flag keeps a trace of its picture
+                    byte grey = plain[i] ? EmpireFlagMask.Plain : EmpireFlagMask.Pale(pixel.r, pixel.g, pixel.b);
                     pixels[i] = new Color32(grey, grey, grey, pixel.a);
                 }
             atlas.SetPixels32(pixels);
@@ -112,7 +128,8 @@ internal static class EmpireFlagBake
             UnityEngine.Object.DestroyImmediate(texture);
             throw;
         }
-        Debug.Log($"{log}: {flagOnly} exclusive atlas texel(s), {shared} shared and kept, {masked} mask texel(s) on");
+        Debug.Log($"{log}: {flagOnly} exclusive atlas texel(s), {shared} shared and kept, {masked} mask texel(s) on" +
+                  (plainTexels > 0 ? $"; {plainTexels} of them a banner's, made plain white (the owner's colour alone)" : ""));
         return texture;
     }
 

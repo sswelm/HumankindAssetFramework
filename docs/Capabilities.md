@@ -103,7 +103,8 @@ can do; it is not an ordered tutorial. Start with [Getting started](Getting-Star
   Tick **Keep black** to preserve dark materials such as rubber tyres and glossy canopies.
   **Tint Flag in owner's colour** (animated and static bakes, seen in the game on a static bake on 2026-12-15) bakes
   parts marked **Flag** pale with a mask texture. The game multiplies the masked areas by the owning empire's first
-  colour. Parts marked **Banner** use the owner's colour in either setting ([Factory Manual](Factory-Manual.md)).
+  colour. Parts marked **Banner** use the owner's colour in either setting, and that colour alone: the bake paints
+  them plain white, so no picture shows under it (2026-12-27; [Factory Manual](Factory-Manual.md)).
   **A nation's own flag on the Flag part** (static bakes; seen in the game 2026-12-16): tick the
   Model Factory's **Nation flag on the Flag part** and a unit of that model shows the flag of the nation that owns it -
   the picture set for that nation in the editor's Nation Flags window, kept in the pack. The bake puts the picture's

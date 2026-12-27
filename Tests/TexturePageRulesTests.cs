@@ -219,7 +219,7 @@ public class TexturePageRulesTests
         int split = body.IndexOf("var chunks = pagePlan != null ? SplitTexturePages(mesh, name, pagePlan.Slots, cfg.multiMesh, out chunkSlot, out pageRefusal)", StringComparison.Ordinal);
         Assert.True(cut > 0 && cut < split);
         // the steps that read the ATLAS by its cells are given the atlas's materials only
-        Assert.Contains("StaticFlagMask(atlas, name, cfg, AtlasOnly(atlasRects, pagePlan), AtlasOnly(tintCells, pagePlan))", body);
+        Assert.Contains("StaticFlagMask(atlas, name, cfg, AtlasOnly(atlasRects, pagePlan), AtlasOnly(tintCells, pagePlan), AtlasOnly(bannerCells, pagePlan))", body);
         Assert.Contains("AtlasOnly(matList.ToArray(), pagePlan).ToList(), AtlasOnly(atlasRects, pagePlan), atlas.width, atlas.height);", body);
         // every slot's outputs are on the list a re-bake sweeps and a failed bake restores
         Assert.Contains("internal static readonly string[] OutputSuffixes = FixedOutputSuffixes.Concat(TexturePageOutputs()).ToArray();", baker);

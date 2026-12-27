@@ -318,7 +318,7 @@ namespace HumankindAssetFramework.Tests
             Assert.Contains("ConvertGlb(flagGlb ?? srcFile, converted.OutputDirectory, name, cfg.convertGrid)", baker);
             Assert.Contains("finally { DeleteTemporaryFbxGlb(flagGlb); }", baker);
             int resize = baker.LastIndexOf("atlas = ResizeAtlas(atlas, cfg.atlasMaxDim);", StringComparison.Ordinal);
-            int mask = baker.IndexOf("StaticFlagMask(atlas, name, cfg, AtlasOnly(atlasRects, pagePlan), AtlasOnly(tintCells, pagePlan))", StringComparison.Ordinal);   // the atlas's own cells: a full-size picture has none
+            int mask = baker.IndexOf("StaticFlagMask(atlas, name, cfg, AtlasOnly(atlasRects, pagePlan), AtlasOnly(tintCells, pagePlan), AtlasOnly(bannerCells, pagePlan))", StringComparison.Ordinal);   // the atlas's own cells: a full-size picture has none
             int finalize = baker.IndexOf("FinalizeAtlas(atlas, name);", mask < 0 ? 0 : mask, StringComparison.Ordinal);
             Assert.True(resize >= 0 && mask > resize && finalize > mask, "the static flag mask uses the final atlas before compression");
             Assert.Contains("tintMaskGuid = tintMaskGuid, bbox = dims };", baker);                       // the static result carries the mask
@@ -333,7 +333,9 @@ namespace HumankindAssetFramework.Tests
             Assert.Contains("Texture2D tintMask = (cfg.empireFlags || markedBanners.Count > 0) && atlas != null", baker);
             Assert.Contains("else File.WriteAllLines(pendingStamp, EmpireFlagGlb.StampLines(extractArgsKey, markedMaterials, markedBanners));", baker);
             // the gates a banner passes with the box clear, each of them (the review planted all of them at once and no test failed)
-            Assert.Contains("EmpireFlagGlb.IsBannerMaterial(m.name, markedBanners) ||", baker);
+            Assert.Contains("var bannerCells = matList.Select(m => EmpireFlagGlb.IsBannerMaterial(m.name, markedBanners)).ToArray();", baker);
+            Assert.Contains("var tintCells = matList.Select((m, i) => bannerCells[i] ||", baker);   // (a banner's cell is also the one made plain, 2026-12-27)
+            Assert.Contains("return EmpireFlagBake.ApplyCells(cells, tintCells, bannerCells, atlas, name);", baker);
             Assert.Contains("(cfg.empireFlags && EmpireFlagGlb.IsFlagMaterial(m.name, markedMaterials))).ToArray();", baker);
             Assert.Contains("if (flags && flagPieces == 0 && marked.BannerPieces == 0 && marked.Notes.Count == 0)", baker);
             string window = File.ReadAllText(Path.Combine(dir.FullName, "editor", "VehicleLabWindow.cs"));

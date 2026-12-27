@@ -133,8 +133,12 @@ public static class FlagTintBakeDrill
             var flagOverlap = Model("Flag", hullUv, clothUv, bannerUv: clothUv);
             Check("animated: overlap with Flag prevents Banner tint and the warning names the box",
                 EmpireFlagBake.Apply(flagOverlap, Atlas(), "drill-banner-overlap", false) == null && warning?.Contains(hint) == true);
+            var sharedCloth = Atlas();
             Check("animated: enabling Flag tint masks the shared cloth",
-                EmpireFlagBake.Apply(flagOverlap, Atlas(), "drill-banner-overlap", true) != null);
+                EmpireFlagBake.Apply(flagOverlap, sharedCloth, "drill-banner-overlap", true) != null);
+            var sharedTexel = sharedCloth.GetPixels32()[40 + 36 * 64];
+            Check("animated: cloth a banner and a tinted flag share is plain white, the banner's rule (" + sharedTexel.r + ")",
+                sharedTexel.r == 255 && sharedTexel.g == 255 && sharedTexel.b == 255 && sharedTexel.a == 255);
 
             var hullOverlap = Model("Flag", hullUv, clothUv, bannerUv: hullUv);
             warning = null;
@@ -216,6 +220,26 @@ public static class FlagTintBakeDrill
         Check("static Factory: a Banner GLB extracts into the marked folder and bakes a mask with the box clear",
             banner.ok && !string.IsNullOrEmpty(banner.tintMaskGuid) && File.Exists(selection) && File.ReadAllText(selection) == "static-flags");
         if (!banner.ok) throw new InvalidOperationException(banner.error);
+        // the bake end to end: the banner's material is a red colour (0.75, 0.2, 0.2), and the SAVED atlas holds white there
+        var bakedAtlas = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Resources/" + name + "_Atlas.asset");
+        if (bakedAtlas == null) Check("static Factory: the banner bake saved an atlas", false);
+        else
+        {
+            var target = RenderTexture.GetTemporary(bakedAtlas.width, bakedAtlas.height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            var previous = RenderTexture.active;
+            Graphics.Blit(bakedAtlas, target);
+            RenderTexture.active = target;
+            var copy = new Texture2D(bakedAtlas.width, bakedAtlas.height, TextureFormat.RGBA32, false);
+            copy.ReadPixels(new Rect(0, 0, bakedAtlas.width, bakedAtlas.height), 0, 0); copy.Apply();
+            RenderTexture.active = previous; RenderTexture.ReleaseTemporary(target);
+            var saved = copy.GetPixels32(); int white = 0;
+            foreach (var c in saved) if (c.r >= 250 && c.g >= 250 && c.b >= 250) white++;
+            var mid = saved[bakedAtlas.width / 2 + (bakedAtlas.height / 2) * bakedAtlas.width];
+            Check("static Factory: the saved atlas of a banner with a red material is plain white where the banner samples (" +
+                  bakedAtlas.width + " x " + bakedAtlas.height + " " + bakedAtlas.format + ", centre " + mid.r + "," + mid.g + "," + mid.b + ", white texels " + white + " of " + saved.Length + ")",
+                mid.r >= 250 && mid.g >= 250 && mid.b >= 250 && white > 0);
+            UnityEngine.Object.DestroyImmediate(copy);
+        }
 
         string editedAlbedo = Directory.GetFiles(marked, "*_albedo.tga")[0];
         byte[] editedPixels = File.ReadAllBytes(editedAlbedo);
@@ -735,7 +759,7 @@ public static class FlagTintBakeDrill
         var cells = atlas.PackTextures(Albedos(), 2, 4096);
         int w = atlas.width, h = atlas.height;
         var before = atlas.GetPixels32();
-        var mask = EmpireFlagBake.ApplyCells(cells, flagCell, atlas, "drill-cells");
+        var mask = EmpireFlagBake.ApplyCells(cells, flagCell, new bool[5], atlas, "drill-cells");
         Check("static: the packer gave five cells on a " + w + " x " + h + " atlas and ApplyCells returns a mask of half its size", cells.Length == 5 && mask != null && mask.width == w / 2 && mask.height == h / 2);
         if (mask == null) return;
         var after = atlas.GetPixels32();
@@ -817,7 +841,43 @@ public static class FlagTintBakeDrill
         var atlasN = new Texture2D(2, 2, TextureFormat.RGBA32, false);
         var cellsN = atlasN.PackTextures(Albedos(), 2, 4096);
         var beforeN = atlasN.GetPixels32();
-        Check("static: no marked material: no mask, the atlas unchanged", EmpireFlagBake.ApplyCells(cellsN, new bool[5], atlasN, "drill-cells-none") == null && Same(beforeN, atlasN.GetPixels32()));
+        Check("static: no marked material: no mask, the atlas unchanged", EmpireFlagBake.ApplyCells(cellsN, new bool[5], new bool[5], atlasN, "drill-cells-none") == null && Same(beforeN, atlasN.GetPixels32()));
+
+        // A BANNER IS PLAIN (2026-12-27, the Motor Torpedo Boat). Its albedo is a PICTURE here - two colours, as an ensign
+        // has - and a tinted flag sits in the same atlas: the banner's cell must come out white throughout, the flag's pale.
+        var ensign = new Texture2D(32, 32, TextureFormat.RGBA32, false);
+        var ensignPixels = new Color32[32 * 32];
+        for (int i = 0; i < ensignPixels.Length; i++) ensignPixels[i] = (i % 32) < 16 ? red : black;
+        ensign.SetPixels32(ensignPixels); ensign.Apply();
+        var atlasP = new Texture2D(2, 2, TextureFormat.RGBA32, false) { name = "banner_Atlas" };
+        var cellsP = atlasP.PackTextures(new[] { Solid(64, 64, brown), Solid(8, 8, red), Solid(8, 8, black), ensign, Solid(8, 8, black) }, 2, 4096);
+        bool[] tintP = { false, true, false, true, false }, bannerP = { false, false, false, true, false };
+        int wp = atlasP.width, hp = atlasP.height;
+        var beforeP = atlasP.GetPixels32();
+        var maskP = EmpireFlagBake.ApplyCells(cellsP, tintP, bannerP, atlasP, "drill-cells-banner");
+        var afterP = atlasP.GetPixels32();
+        int bannerTexels = 0, bannerNotWhite = 0, flagNotPale = 0, otherChanged = 0, bannerHadPicture = 0;
+        for (int c = 0; c < cellsP.Length; c++)
+        {
+            int x0 = Mathf.RoundToInt(cellsP[c].x * wp), y0 = Mathf.RoundToInt(cellsP[c].y * hp), x1 = Mathf.RoundToInt(cellsP[c].xMax * wp), y1 = Mathf.RoundToInt(cellsP[c].yMax * hp);
+            for (int y = y0; y < y1; y++)
+                for (int x = x0; x < x1; x++)
+                {
+                    var a = afterP[x + y * wp]; var b = beforeP[x + y * wp];
+                    if (bannerP[c]) { bannerTexels++; if (b.r != 255) bannerHadPicture++; if (a.r != 255 || a.g != 255 || a.b != 255 || a.a != b.a) bannerNotWhite++; }
+                    else if (tintP[c]) { if (a.r != pale || a.g != pale || a.b != pale) flagNotPale++; }
+                    else if (a.r != b.r || a.g != b.g || a.b != b.b || a.a != b.a) otherChanged++;
+                }
+        }
+        Check("static: a banner's cell holding a picture (" + bannerHadPicture + " of " + bannerTexels + " texels coloured) became white throughout (" + bannerNotWhite + " not)",
+            maskP != null && bannerTexels == 32 * 32 && bannerHadPicture == bannerTexels && bannerNotWhite == 0);
+        Check("static: the tinted flag beside it is the pale grey of the rule, every other cell its own colour (" + flagNotPale + ", " + otherChanged + ")", flagNotPale == 0 && otherChanged == 0);
+        if (maskP != null)
+        {
+            var mp = maskP.GetPixels32();
+            var centre = cellsP[3].center;
+            Check("static: the banner's cell is masked at its centre, as a flag's is", mp[(int)(centre.x * maskP.width) + (int)(centre.y * maskP.height) * maskP.width].r == 255);
+        }
     }
 
     // The marking of a real Vehicle Lab file on THIS runtime (Unity's Mono reads and writes floats its own way).
@@ -865,11 +925,12 @@ public static class FlagTintBakeDrill
             else { albedos[i] = new Texture2D(2, 2, TextureFormat.RGBA32, false); albedos[i].LoadImage(bytes); }
             texels += (long)albedos[i].width * albedos[i].height;
         }
-        var flagCell = new bool[names.Count];
+        var flagCell = new bool[names.Count]; var bannerCell = new bool[names.Count];
         int flags = 0;
         for (int i = 0; i < names.Count; i++)
         {
-            flagCell[i] = EmpireFlagGlb.IsFlagMaterial(names[i], markedMaterials) || EmpireFlagGlb.IsBannerMaterial(names[i], realBanners);
+            bannerCell[i] = EmpireFlagGlb.IsBannerMaterial(names[i], realBanners);
+            flagCell[i] = EmpireFlagGlb.IsFlagMaterial(names[i], markedMaterials) || bannerCell[i];
             if (flagCell[i]) flags++;
         }
         Check("real extraction: the converted material table contains every appended flag and banner material", flags > 0 && flags == markedMaterials.Count + realBanners.Count);
@@ -885,7 +946,27 @@ public static class FlagTintBakeDrill
                 least = Math.Min(least, Math.Min((double)c.width * w, (double)c.height * h));
             }
             log.AppendLine("NOTE real extraction at max " + max + ": " + names.Count + " materials, " + texels + " source texels -> atlas " + w + " x " + h + "; cells off the texel grid " + offGrid + "; smallest cell side " + least.ToString("0.###"));
-            var mask = EmpireFlagBake.ApplyCells(cells, flagCell, atlas, "drill-real-" + max);
+            var packed = atlas.GetPixels32();
+            var mask = EmpireFlagBake.ApplyCells(cells, flagCell, bannerCell, atlas, "drill-real-" + max);
+            var tinted = atlas.GetPixels32();
+            for (int i = 0; i < cells.Length; i++)
+            {
+                if (!bannerCell[i]) continue;
+                // a banner's cell, texel by texel: what the picture held before, and that nothing of it is left
+                int x0 = (int)Math.Ceiling((double)cells[i].x * w - 1e-3), y0 = (int)Math.Ceiling((double)cells[i].y * h - 1e-3);
+                int x1 = (int)Math.Floor((double)cells[i].xMax * w + 1e-3), y1 = (int)Math.Floor((double)cells[i].yMax * h + 1e-3);
+                int texelsIn = 0, coloured = 0, notWhite = 0;
+                for (int y = y0; y < y1; y++)
+                    for (int x = x0; x < x1; x++)
+                    {
+                        var b = packed[x + y * w]; var a = tinted[x + y * w];
+                        texelsIn++;
+                        if (b.r != 255 || b.g != 255 || b.b != 255) coloured++;
+                        if (a.r != 255 || a.g != 255 || a.b != 255 || a.a != b.a) notWhite++;
+                    }
+                log.AppendLine("NOTE   banner cell " + names[i] + " at max " + max + ": " + texelsIn + " texel(s), " + coloured + " of them not white before the tint step, " + notWhite + " not white after");
+                Check("real extraction, max " + max + ": the banner cell " + names[i] + " is plain white throughout (" + notWhite + " of " + texelsIn + " texels not)", mask != null && texelsIn > 0 && notWhite == 0);
+            }
             var maskPixels = mask != null ? mask.GetPixels32() : null; int mw = mask != null ? mask.width : 1, mh = mask != null ? mask.height : 1;
             double Read(double u, double v)
             {
@@ -1247,10 +1328,35 @@ public static class FlagTintBakeDrill
             var atlasB = Atlas();
             var maskB = EmpireFlagBake.Apply(Model("Banner", hull, flag), atlasB, "drill-banner", false);
             Check("a Banner bone with the box clear: the banner is found and masked like a flag under the box",
-                maskB != null && Same(px, atlasB.GetPixels32()) && Same(mask.GetPixels32(), maskB.GetPixels32()));
+                maskB != null && Same(mask.GetPixels32(), maskB.GetPixels32()));
+            // A BANNER IS PLAIN (2026-12-27): white where the flag above became the pale grey that keeps a trace of its picture
+            var pb = atlasB.GetPixels32();
+            Color32 B(int x, int y) => pb[x + y * 64];
+            bool White(Color32 c) => c.r == 255 && c.g == 255 && c.b == 255 && c.a == 255;
+            Check("a Banner's red texel became plain white, not the pale grey " + red + " (" + B(40, 36).r + ")", White(B(40, 36)) && White(B(40, 48)));
+            int notWhite = 0;
+            for (int y = 32; y < 64; y++) for (int x = 32; x < 64; x++) if (!White(B(x, y))) notWhite++;
+            Check("every texel of the banner is white: nothing of its picture is left (" + notWhite + " not)", notWhite == 0);
+            Check("the banner's gutter grew white by two texels and no further; the hull kept its colour",
+                White(B(31, 40)) && White(B(30, 40)) && B(29, 40).r == 128 && B(10, 10).r == 120 && B(10, 10).g == 80 && B(10, 10).b == 40 && B(28, 28).r == 128);
             var atlasB2 = Atlas();
             Check("a converted rig's b013_Banner bone with the box ticked: the same",
-                EmpireFlagBake.Apply(Model("b013_Banner", hull, flag, twoRenderers: true), atlasB2, "drill-banner-converted", true) != null && atlasB2.GetPixels32()[40 + 36 * 64].r == red);
+                EmpireFlagBake.Apply(Model("b013_Banner", hull, flag, twoRenderers: true), atlasB2, "drill-banner-converted", true) != null && White(atlasB2.GetPixels32()[40 + 36 * 64]));
+            // a flag and a banner side by side under the box: flag on texels 32..43, banner on 52..63, eight unused between
+            var atlasFB = Atlas();
+            var maskFB = EmpireFlagBake.Apply(Model("Flag", hull, new[] { 0.5f, 0.5f, 0.6875f, 1f }, bannerUv: new[] { 0.8125f, 0.5f, 1f, 1f }), atlasFB, "drill-flag-and-banner", true);
+            var pf = atlasFB.GetPixels32();
+            Color32 FB(int x, int y) => pf[x + y * 64];
+            Check("under the box a flag beside a banner: the flag pale (" + FB(40, 36).r + "), the banner plain white (" + FB(56, 36).r + ")",
+                maskFB != null && FB(40, 36).r == red && FB(40, 36).g == red && White(FB(56, 36)));
+            Check("each keeps its own gutter: pale beside the flag, white beside the banner, untouched between (" + FB(45, 36).r + ", " + FB(50, 36).r + ", " + FB(47, 36).r + ")",
+                FB(44, 36).r == red && FB(45, 36).r == red && White(FB(51, 36)) && White(FB(50, 36)) &&
+                FB(46, 36).r == 200 && FB(47, 36).r == 200 && FB(48, 36).r == 200 && FB(49, 36).r == 200);
+            var atlasFB0 = Atlas();
+            var maskFB0 = EmpireFlagBake.Apply(Model("Flag", hull, new[] { 0.5f, 0.5f, 0.6875f, 1f }, bannerUv: new[] { 0.8125f, 0.5f, 1f, 1f }), atlasFB0, "drill-flag-and-banner-clear", false);
+            var pf0 = atlasFB0.GetPixels32();
+            Check("the same with the box clear: the banner plain white, the flag its own picture",
+                maskFB0 != null && White(pf0[56 + 36 * 64]) && pf0[40 + 36 * 64].r == 200 && pf0[40 + 36 * 64].g == 20);
             var atlasF = Atlas(); var beforeF = atlasF.GetPixels32();
             Check("a Flag bone with the box clear: no mask, the atlas unchanged",
                 EmpireFlagBake.Apply(Model("Flag", hull, flag), atlasF, "drill-flag-unasked", false) == null && Same(beforeF, atlasF.GetPixels32()));

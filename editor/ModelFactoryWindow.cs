@@ -1446,7 +1446,8 @@ public class ModelFactoryWindow : EditorWindow
         cur.empireFlags = EditorGUILayout.Toggle(new GUIContent(EmpireFlagBake.FlagTintLabel,
             "Tick to tint parts marked Flag in the Vehicle Lab with the owning empire's first colour. Clear to keep their " +
             "original texture. On static bakes, if Nation flag on the Flag part supplies a picture in the game, that " +
-            "picture takes precedence in either case. Parts marked Banner use the owner's colour in both settings. " +
+            "picture takes precedence in either case. Parts marked Banner use the owner's colour in both settings, and " +
+            "that colour alone: the bake paints a banner plain white, so no picture shows under it. " +
             "The Factory preview shows tintable areas in pink. Shared atlas texels can prevent tinting on animated " +
             "bakes. Static tinting uses the Vehicle Lab's .glb with Convert grid 0. Re-bake to apply."), cur.empireFlags);
         cur.nationFlags = EditorGUILayout.Toggle(new GUIContent("Nation flag on the Flag part",
