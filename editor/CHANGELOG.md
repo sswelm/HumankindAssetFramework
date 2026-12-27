@@ -5,12 +5,23 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Model Fuser: parts bound to a skeleton can be fused** (2026-12-27, "it seems I'm unable to fuse"). A model that
+  comes with its own skeleton - a Sketchfab download of an animated `.fbx`, say - has skinned parts, and the fuse
+  refused every group that held one (`… is skinned — fuse static parts only`). Now they fuse like any other part, in
+  the pose the model's skeleton holds them (what a glTF viewer shows). The shell is a static part: the model's own
+  skeleton and animation no longer move it, so give it its role in the Vehicle Lab. Parts you leave unfused keep
+  their skin. The preview still draws a skinned part *unposed*; when the skeleton holds the model somewhere else
+  (the test model stands 25.49 higher), the status after a fuse says how far, and a partly fused output is drawn
+  with its shells that far from the parts left unfused. They are not apart: the Vehicle Lab shows them together.
+  Not yet seen in the editor window or in the game.
+
 - **Vehicle Lab: a model whose materials share one specular-glossiness image generates in C#** (2026-12-27). Older
   Sketchfab downloads (a War Thunder S-100 here) keep colour and gloss in `KHR_materials_pbrSpecularGlossiness`; where
   two materials used one gloss image at different glossiness, Generate fell back to Blender, and the preview after it
   had no textures (Blender's preview file refers to picture files a packed GLB does not have). Generate now opens the
   textured GLB in the preview. Turn off **Checker** to see the model's textures. Before Generate such a model still
   previews without textures.
+
 - **A Banner part shows the owner's colour and nothing else** (2026-12-27). Re-bake a model whose banner has a picture
   (a national ensign, stripes) and rebuild the mod. Until now the bake made a banner pale like a tinted flag, so its
   picture showed through the colour. Now it paints the banner's part of the atlas plain white; the extracted albedo

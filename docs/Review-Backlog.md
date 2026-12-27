@@ -2145,6 +2145,31 @@ dismissed.
   the belt collapses to one circle; it is not in the drill). "The longest turn first" changes no output on any
   fixture of the review's, only the order of two log lines.
 
+## Model Workshop — skinned parts, left open (2026-12-27)
+
+The fuse takes skinned parts since 2026-12-27 and writes them in the pose the file's skeleton holds them
+(`GlbDisconnectedParts.Skin.cs`; [Testing](Testing.md), "A skinned part, fused where its skeleton holds it"). Left open:
+
+- **The Workshop's own reading of a skinned part is still the unposed one.** The preview, the size column, the mirror
+  finder, the Plane cut and Split's and Tear's distances read a skinned part as its stored vertices under its own
+  node (`NodeWorldMatrix`, ten call sites before this change). On a file whose skeleton stands in its bind pose
+  under mesh nodes without a transform that is the posed place. On the WW1 anti-tank gun it is 25.49 below it, so a
+  partly fused output is drawn with its shells above the parts left unfused. The fuse report and the status say the
+  distance; nothing draws it. The remedy is the fuse's own: read the file's posed twin (`PoseSkins`) wherever the
+  Workshop reads, and keep writing from the file - not measured, and the Plane cut's slider and Split's children
+  would then be shown in one pose and written in the other.
+- **A fuse run whose groups hold no skinned part reads the skinned parts round them unposed**, as it always did: the
+  posed twin is made only when a group refuses a skinned part, so that a file without one is written to the byte it
+  was. A static group judged against a skinned part that stands away from its bind place (its exposure tests, its
+  hidden twins) is judged against the wrong place. No file of the recipes was looked at for this.
+- **A skinned part under a mirrored node** is posed by its joints and has its winding reversed for the node's
+  mirror, as a static part's is. glTF says a skinned part's own node is ignored and says nothing of its winding;
+  no file with the shape was found, and the one fixture (`A_skinned_group_follows_the_runs_mirrored_verdict`) pins
+  that the run's verdict reaches such a group, not which way its faces should look.
+- **Not run:** a Vehicle Lab Generate and a bake of a shell made of skinned parts. The Lab's Probe was run on a
+  partly fused copy of the gun (by hand, Blender 5.1) and shows the shells and the unfused parts together; its
+  `VERTEX` lines for the unfused skinned parts are the unposed mesh data all the same, as on the source.
+
 ## Model Workshop — "Check mirrored parts" by the parts' own normals, left open (2026-12-07)
 
 - **Unity validation.** Batch mode fused the T-28's six saved groups in a scratch project and verified the winding
