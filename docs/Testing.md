@@ -7842,7 +7842,10 @@ port already kept the first factor per image, in the importer's order; it now us
   the two rows with two factors other than 0 fail by name; the two rows with a 0 pass either way, as they must (only
   one material bakes).
 
-**What this does not show.** Not done at this commit: the full parity run. Nothing was run in the Unity editor: that the Lab's preview after a C#
+**What this does not show.** The full parity run (`tools/blender_parity.sh`, Blender 5.1.2) passed on its
+second go: 14 of 14 steps, vehicle_rig on 72 of 72 recipes, the S-100's among them. The first go failed two other steps
+by crashes - the GLB writer drill threw a null reference on one file of 193, the deploy drill's tamper check exited
+139 - and both passed alone on the same code minutes later; what crashed them was not found. Nothing was run in the Unity editor: that the Lab's preview after a C#
 Generate of the S-100 shows its textures is read from the code, not seen. Before Generate the previews (the Model
 Reader, the Workshop, the Lab's probe) still draw such a model without its textures: they read the standard
 base-colour texture only, and a specular-glossiness material keeps its picture in the extension's `diffuseTexture`.
