@@ -237,7 +237,7 @@ public partial class GlbFuseTests
 
     // The posed twin against HAF's own reader (GlbReader + HafTransforms.WorldPositions / WorldNormals at the pose that
     // reader and the Lab's probe evaluate - the first animation at time 0, HafTransforms.PoseAt; the blend a viewer
-    // draws): read as the static file it is, the twin stands where that reader's skinning puts the source - under a joint
+    // draws): the twin stands where that reader's skinning puts the source - under a joint
     // turned an eighth round with a bind matrix of its own, weights that are not halves, and a part whose node is scaled
     // unevenly and moved (which the pose ignores and the twin must undo; the turned normal lies along none of the
     // scale's axes - turned a quarter it lay along X, and a normal not taken back through the node passed).
@@ -269,8 +269,10 @@ public partial class GlbFuseTests
 
         HafModel before = GlbReader.Read(src), after = GlbReader.Read(posed.Bytes);
         Assert.Equal(clip, HafTransforms.PoseAt(before, 0, 0.0) != null);
-        // the source at the first clip's start; the twin as the static file it is (the clip is still in it, and must not be asked)
+        // Match the fuse cache, which uses identity for mesh buffers that already contain world-space geometry.
         double[][] worldBefore = HafTransforms.WorldMatrices(before, HafTransforms.PoseAt(before, 0, 0.0)), worldAfter = HafTransforms.WorldMatrices(after);
+        var twin = new GlbDisconnectedParts.OccluderCache(posed.Bytes, posedNodes: posed.Nodes);
+        foreach (int ni in posed.Nodes) worldAfter[ni] = twin.MeshWorldMatrix((JArray)twin.Document.Root["nodes"], ni);
         double[][] storedBefore = HafTransforms.WorldMatrices(before);
         Assert.Equal(before.Nodes.Count, after.Nodes.Count);
         foreach (int ni in new[] { 0, 1, 2 })
@@ -326,7 +328,7 @@ public partial class GlbFuseTests
         int last = -1;
         byte[] fused = GlbDisconnectedParts.FuseGroups(src, jobs, 0.001, out var results, n => last = n);
 
-        Assert.Equal(2, last);   // the bar ends at the number of groups, though they were planned twice
+        Assert.Equal(2, last);
         Assert.Equal(0, results[0].SkinnedPartsFused); Assert.Equal(2, results[1].SkinnedPartsFused);
         Assert.Equal(0.0, results[0].SkinnedMoved); Assert.Equal(Math.Sqrt(1.5 * 1.5 + 5 * 5), results[1].SkinnedMoved, 5);
         Assert.DoesNotContain(results[0].Details, x => x.Contains("skinned"));
@@ -518,22 +520,22 @@ public partial class GlbFuseTests
     }
 
     // One mesh on two skinned nodes that stand in different places: both are held in ONE place by the skeleton (a
-    // skinned part's own node is ignored), each through its own node in the twin, and each is as far from where its
+    // skinned part's own node is ignored), with one posed buffer, and each is as far from where its
     // node would draw it as that node says.
     [Fact]
-    public void One_mesh_on_two_skinned_nodes_is_posed_through_each_node()
+    public void One_mesh_on_two_skinned_nodes_shares_posed_geometry()
     {
         var d = RvOpen(BuildGlb(Quad("S", 0, 1, 0, 1, 0), Quad("Again", 0, 1, 0, 1, 0), Quad("B", 7, 8, 0, 1, 0)));
         d.Nodes[1]["mesh"] = 0; d.Nodes[1]["translation"] = new JArray(0, 50, 0); d.Nodes[1]["scale"] = new JArray(2, 2, 2);
         byte[] src = SkWithSkin(d.Write(), true, new SkRig(), 0, 1);
         var posed = GlbDisconnectedParts.PoseSkins(src, null);
         HafModel before = GlbReader.Read(src), after = GlbReader.Read(posed.Bytes);
-        double[][] wb = HafTransforms.WorldMatrices(before), wa = HafTransforms.WorldMatrices(after);
-        Assert.NotEqual(after.Nodes[0].Mesh, after.Nodes[1].Mesh);
+        double[][] wb = HafTransforms.WorldMatrices(before);
+        Assert.Equal(after.Nodes[0].Mesh, after.Nodes[1].Mesh);
         foreach (int ni in new[] { 0, 1 })
         {
             double[] want = HafTransforms.WorldPositions(before, ni, before.Meshes[before.Nodes[ni].Mesh].Primitives[0], wb);
-            double[] got = HafTransforms.WorldPositions(after, ni, after.Meshes[after.Nodes[ni].Mesh].Primitives[0], wa);
+            float[] got = after.Meshes[after.Nodes[ni].Mesh].Primitives[0].Positions;
             for (int i = 0; i < want.Length; i++) Assert.True(Math.Abs(want[i] - got[i]) < 1e-5, "node " + ni + " position " + i + ": " + got[i] + " for " + want[i]);
         }
         Assert.Equal(Math.Sqrt(1.5 * 1.5 + 5 * 5), posed.Moved[0], 5);
@@ -545,14 +547,15 @@ public partial class GlbFuseTests
     // (review of PR #415: such a part refused the whole fuse, where a static group of the same file fused).
     [Theory]
     [InlineData("JOINTS_2", "'X' has more than eight influences per vertex (JOINTS_2)")]
-    [InlineData("flat", "'X' is skinned under a node flattened to nothing")]
+    [InlineData("missing-skin", "'X' references a missing skin or a skin without joints.")]
     [InlineData("sparse", "'X': Sparse accessors are not supported by this splitter.")]
     public void A_skinned_part_in_no_group_that_cannot_be_posed_does_not_stop_the_fuse(string kind, string said)
     {
-        var x = Quad("X", 0, 1, 20, 21, 0); if (kind == "flat") x.Scale = new double[] { 1, 0, 1 };
+        var x = Quad("X", 0, 1, 20, 21, 0);
         var d = RvOpen(SkWithSkin(BuildGlb(Quad("C", 0, 1, 0, 1, 0), Quad("B", 1.5f, 2.5f, 5, 6, 0), x), true, new SkRig(), 0, 2));
         var attrs = (JObject)d.Prim(2)["attributes"];
         if (kind == "JOINTS_2") attrs["JOINTS_2"] = attrs.Value<int>("JOINTS_0");
+        if (kind == "missing-skin") d.Nodes[2]["skin"] = 7;
         if (kind == "sparse") ((JObject)d.Accessors[attrs.Value<int>("JOINTS_0")])["sparse"] = new JObject { ["count"] = 1 };
         byte[] src = d.Write();
         foreach (bool run in new[] { false, true })
@@ -568,7 +571,8 @@ public partial class GlbFuseTests
             string line = Assert.Single(r.Details, y => y.Contains("could not be posed"));
             Assert.StartsWith("1 skinned part(s) in no group could not be posed and were read where their own nodes place them, as before: " + said, line);
             var g = Read(bytes);
-            Assert.Equal(0, (int)g.Node("X")["skin"]); Assert.NotNull(g.Node("X")["mesh"]);   // the part itself is as it was
+            Assert.Equal((int)d.Nodes[2]["skin"], (int)g.Node("X")["skin"]);
+            Assert.NotNull(g.Node("X")["mesh"]);
         }
     }
 
@@ -576,11 +580,10 @@ public partial class GlbFuseTests
     [InlineData("JOINTS_2", "'S' has more than eight influences per vertex (JOINTS_2) — the fuse does not carry them.")]
     [InlineData("JOINTS_1", "'S' has one of JOINTS_1 / WEIGHTS_1 without the other.")]
     [InlineData("count", "'S' has joint data for 3 vertices and positions for 4.")]
-    [InlineData("flat", "'S' is skinned under a node flattened to nothing — it has no pose to fuse.")]
     [InlineData("sparse", "'S' is skinned and cannot be posed: Sparse accessors are not supported by this splitter.")]
     public void Joint_data_the_blend_cannot_read_is_refused_by_name(string kind, string message)
     {
-        var s = Quad("S", 0, 1, 0, 1, 0); if (kind == "flat") s.Scale = new double[] { 1, 0, 1 };
+        var s = Quad("S", 0, 1, 0, 1, 0);
         var d = RvOpen(SkWithSkin(BuildGlb(s, Quad("B", 1, 2, 0, 1, 0)), true, new SkRig(), 0));
         var attrs = (JObject)d.Prim(0)["attributes"];
         if (kind == "JOINTS_2" || kind == "JOINTS_1") attrs[kind] = attrs.Value<int>("JOINTS_0");
@@ -596,25 +599,63 @@ public partial class GlbFuseTests
         Assert.False(GlbDisconnectedParts.PoseRefused(new System.IO.InvalidDataException("'S' has morph targets — fuse static parts only.")));
     }
 
-    // What has a `skin` and cannot be posed stays where its node places it, and is still fused (HafTransforms.BlendJoints):
-    // a skin index the file does not have, a skin without joints, a mesh with no joint data at all.
     [Theory]
-    [InlineData("noskin")]
-    [InlineData("nojoints")]
-    [InlineData("nodata")]
-    public void A_part_whose_skin_cannot_pose_it_is_fused_where_its_node_places_it(string kind)
+    [InlineData("noskin", "references a missing skin or a skin without joints.")]
+    [InlineData("nojoints", "references a missing skin or a skin without joints.")]
+    [InlineData("nodata", "has no primitive with both JOINTS_0 and WEIGHTS_0.")]
+    public void A_selected_part_whose_skin_cannot_pose_it_is_refused(string kind, string message)
     {
         var s = Quad("S", 0, 1, 0, 1, 0); s.Translation = new double[] { 10, 0, 0 };
         var d = RvOpen(SkWithSkin(BuildGlb(s, Quad("B", 11, 12, 0, 1, 0)), true, new SkRig(), 0));
         if (kind == "noskin") d.Nodes[0]["skin"] = 7;
         if (kind == "nojoints") d.Root["skins"][0]["joints"] = new JArray();
         if (kind == "nodata") { var attrs = (JObject)d.Prim(0)["attributes"]; attrs.Remove("JOINTS_0"); attrs.Remove("WEIGHTS_0"); }
-        var r = GlbDisconnectedParts.FuseNodes(d.Write(), new[] { 0, 1 }, 0.001);
-        Assert.Equal(1, r.SkinnedPartsFused); Assert.Equal(0.0, r.SkinnedMoved);
+        var error = Assert.Throws<System.IO.InvalidDataException>(() => GlbDisconnectedParts.FuseNodes(d.Write(), new[] { 0, 1 }, 0.001));
+        Assert.Equal("'S' " + message, error.Message);
+        Assert.True(GlbDisconnectedParts.PoseRefused(error));
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(1, 100000000)]
+    public void A_skinned_part_ignores_its_own_singular_or_distant_transform(double yScale, double xTranslation)
+    {
+        var s = Quad("S", 0, 1, 0, 1, 0);
+        s.Translation = new[] { xTranslation, 0.0, 0.0 };
+        s.Scale = new[] { 1.0, yScale, 1.0 };
+        byte[] source = SkWithSkin(BuildGlb(s, Quad("B", 2.5f, 3.5f, 5, 6, 0)), true, new SkRig(), 0);
+        var r = GlbDisconnectedParts.FuseNodes(source, new[] { 0, 1 }, 0.001);
+        Assert.Equal(1, r.SkinnedPartsFused);
         var g = Read(r.Bytes);
         float[] p = g.Floats(((JObject)((JObject)g.Primitives(g.Node("S_Fused"))[0])["attributes"]).Value<int>("POSITION"), 3);
-        Assert.Equal((10f, 12f), SkRange(p, 0)); Assert.Equal((0f, 1f), SkRange(p, 1));
+        Assert.Equal((1.5f, 3.5f), SkRange(p, 0)); Assert.Equal((5f, 6f), SkRange(p, 1));
         Assert.Equal(6, p.Length / 3);
         Assert.Null(g.Node("S")["skin"]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void An_unreadable_animation_channel_only_blocks_skins_using_its_target(bool targetsJoint)
+    {
+        var d = RvOpen(SkWithSkin(BuildGlb(Quad("S", 0, 1, 0, 1, 0), Quad("B", 7, 8, 0, 1, 0)),
+            true, new SkRig { Clip = "linear" }, 0));
+        JToken animation = d.Root["animations"][0];
+        var channel = animation["channels"][0];
+        if (!targetsJoint) channel["target"]["node"] = 1;
+        int output = animation["samplers"][0].Value<int>("output");
+        d.Accessors[output]["sparse"] = new JObject { ["count"] = 1 };
+        byte[] source = d.Write();
+        if (targetsJoint)
+        {
+            var error = Assert.Throws<System.IO.InvalidDataException>(() => GlbDisconnectedParts.FuseNodes(source, new[] { 0 }, 0));
+            Assert.StartsWith("'S' is skinned and cannot be posed: Cannot read the first animation for node 2", error.Message);
+        }
+        else
+        {
+            var result = GlbDisconnectedParts.FuseNodes(source, new[] { 0 }, 0);
+            Assert.Equal(1, result.SkinnedPartsFused);
+            Assert.NotNull(Read(result.Bytes).Node("S_Fused")["mesh"]);
+        }
     }
 }

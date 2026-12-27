@@ -15,6 +15,9 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   with its shells that far from the parts left unfused. They are not apart: the Vehicle Lab shows them together.
   Not yet seen in the editor window or in the game.
 
+- **Model Fuser: no change in behaviour** (2026-12-27). The code that plans one fuse group was one method of 2,280
+  lines; it is 21 named stages in six files now (`GlbDisconnectedParts.FuseRun*.cs`). The 58 fused models of the
+  author's library come out byte for byte the same, four option sets each. Not yet run in a Unity editor.
 - **Vehicle Lab: a model whose materials share one specular-glossiness image generates in C#** (2026-12-27). Older
   Sketchfab downloads (a War Thunder S-100 here) keep colour and gloss in `KHR_materials_pbrSpecularGlossiness`; where
   two materials used one gloss image at different glossiness, Generate fell back to Blender, and the preview after it

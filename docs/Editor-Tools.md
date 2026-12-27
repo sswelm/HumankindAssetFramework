@@ -938,13 +938,10 @@ The window and the game read, limit and write the file with the same source code
   fuse report says how far for each group (`N skinned part(s) fused in the pose the file's skeleton holds them …: up
   to 25.4898 from where the Workshop's preview draws them`), and the status says it once for the run, after the
   groups' lines. The Cutter's Split, Tear and Plane cut still work on the unposed part and keep its skin. A skinned
-  part's own node is ignored, a mirror in it too: its faces are fused as they are stored. Still refused by the fuse:
-  a part with morph targets, and a part **of a group** whose joint data the blend cannot read - more than eight
-  influences a vertex, one of `JOINTS_1` / `WEIGHTS_1` without the other, a count that is not the positions', an
-  accessor it cannot read, a node scaled to nothing. A skinned part in **no** group that cannot be read does not stop
-  the fuse: it is read where its node places it, and the last group's report says so (`N skinned part(s) in no group
-  could not be posed …`). A part whose `skin` cannot pose it (a skin the file does not have, one without joints, a
-  mesh with no joint data) is fused where its node places it.
+  part's geometry comes from its joints, even if its own node has a mirror or zero scale. The fuse refuses parts
+  with morph targets. It also names and refuses selected parts whose pose data it cannot read, including missing
+  skins or joints, incomplete joint weights, more than eight influences per vertex, and unreadable joint animation.
+  Unselected parts with unreadable pose data are used where their nodes place them and listed once in the fuse report.
   The ⊕ letters persist beside the source as `<source>.glb.fuse.txt` (a `#fuse-groups v2` header, then one
   `letter|node index|name` line per marked part — the name last, so it may contain anything; written by every Fuse
   and by **Save groups**, read when a file is first probed into the window and by

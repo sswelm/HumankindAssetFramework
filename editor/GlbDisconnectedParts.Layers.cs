@@ -32,7 +32,7 @@
 //   - a stack needing more than the four lifting looks can still have layers left within the gap;
 //   - two faces of like size overlapping in part can pass between the four points and are not found.
 //
-// No Unity type and no reading of the file: PlanFuseCore hands over the final corners and gets back a shift per vertex.
+// No Unity type and no reading of the file: the fuse run (FuseRun.LiftLayersClear) hands over the final corners and gets back a shift per vertex.
 using System;
 using System.Collections.Generic;
 

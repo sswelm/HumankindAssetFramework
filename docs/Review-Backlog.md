@@ -1164,7 +1164,8 @@ Planted = a one-line defect put in on purpose, the suite and the gates run again
   `test_parity_preflight.py` and `test_recipe_migrate.py`, run in CI since this section.)
 - **Maintainability**: the static bake's `BuildInner` grew from 635 to 904 lines in ten days; the atomic replace
   (`File.Replace` or `File.Move`) is written by hand in 13 places while `SingleSourceRegistry.WriteAtomic` exists;
-  `PlanFuseCore` 2,187 lines; about 119 new tests pin a source LINE (`Assert.Contains`) - the line beside a pinned one
+  ~~`PlanFuseCore` 2,187 lines~~ (**SPLIT 2026-12-27**: `FuseRun`, 21 stage methods in six files, the output byte for
+  byte on 58 models; Testing.md, "The fuse run in named stages"); about 119 new tests pin a source LINE (`Assert.Contains`) - the line beside a pinned one
   passes, so a pin is a last guard, never the main one.
 
 ## From the 2026-09-14 critical review (confirmed in source, unfixed)

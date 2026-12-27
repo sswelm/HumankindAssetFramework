@@ -18,8 +18,8 @@
 //
 // HOW. The plan is not touched. A plan that meets a skinned part refuses it as before (SkinnedPartRefusal, the old
 // words); FuseNodes and FuseGroups answer by planning again on the file's POSED TWIN: the same file, same nodes in the
-// same places in the list, in which every skinned part is a static part whose stored vertices put it, through its own
-// node, where the skeleton holds it (v' = inverse(node world) x posed v, the normal likewise), with no joint data.
+// same places in the list, with skinned positions and normals stored directly in world space and joint data removed.
+// The fuse cache uses identity for those mesh buffers while keeping the original hierarchy for other nodes.
 // Every skinned part of the FILE is posed, not only the group's: a group's exposure tests read the parts round it, and
 // they must stand in the same pose. The shell a plan makes is then appended to the file itself, whose other skinned
 // parts keep their skin; the fused sources lose theirs with their mesh (ApplyPlan). A file whose groups hold no skinned
@@ -32,9 +32,8 @@
 // read the stored transforms alone, and a file whose first clip starts elsewhere then got its shells where the Lab
 // does not look for the parts (review of PR #415). The part's OWN node is read as stored, as the gather reads it.
 //
-// A MIRRORED NODE REVERSES NOTHING HERE. A posed part is placed by its joints; a mirror in its own node is undone with
-// the rest of that node, and the twin marks the part (IsPosedSkin) so that the gather and the ray tree wind it as
-// stored - as the Lab's probe does (VehicleProbe.Visibility.cs: a skinned part is never `Mirrored`). The first cut
+// A MIRRORED NODE REVERSES NOTHING HERE. A posed part is placed by its joints, so the gather and the ray tree wind
+// it as stored, as the Lab's probe does (VehicleProbe.Visibility.cs: a skinned part is never `Mirrored`). The first cut
 // reversed it like a static part's and wrote a sound sheet inside out (same review). Whether the MODEL hangs under a
 // mirror ("no plain part to ask") is still asked of every part's node, a posed part's included.
 //
@@ -45,9 +44,9 @@
 // THE BLEND is HafTransforms.BlendMatrix's, rule for rule: both influence sets, a weight of zero or less and a joint the
 // skin does not have left out, the sum normalized when it is more than a millionth off 1, a vertex without weight on
 // its first JOINTS_0 joint; a primitive without joint data in a mesh that has a skinned one rides joint 0; a mesh
-// with no skinned primitive at all, or a skin that cannot be read, stays where its node places it. The children the
+// with no skinned primitive at all, or a skin that cannot be read, is handled as unposeable. The children the
 // Cutter split from one mesh point into their parent's vertex buffers: the posed buffers are made once for each set of
-// source accessors, skin and node matrix and shared the same way, so the gather's "a buffer once, not once per part"
+// source accessors and skin and shared the same way, so the gather's "a buffer once, not once per part"
 // holds on the twin as it does on the file.
 //
 // NOT DONE: the Workshop's own preview, size column, mirror finder, Plane Cut and Split still read a skinned part
@@ -75,17 +74,14 @@ public static partial class GlbDisconnectedParts
     internal sealed class PosedSkins
     {
         public byte[] Bytes;   // the twin (nodes, materials and every source accessor as in the file; meshes and accessors appended)
+        public readonly HashSet<int> Nodes = new HashSet<int>();   // mesh buffers stored in world space
         public readonly Dictionary<int, int> SourceMeshOf = new Dictionary<int, int>();   // a posed copy's mesh -> the mesh of the file it was made from
         public readonly Dictionary<int, double> Moved = new Dictionary<int, double>();    // per skinned node: how far the farthest vertex its triangles name stands from where the node alone would place it
         public readonly Dictionary<int, string> Names = new Dictionary<int, string>();
         public readonly List<string> LeftUnposed = new List<string>();   // skinned parts in no group that could not be read: left where their nodes place them
     }
 
-    const string PosedSkinKey = "haf_posed_twin_of_a_skinned_part";   // on a node of the twin only (the twin is never written to disk)
     const string PoseRefusalKey = "haf.pose-refused";
-
-    /// <summary>A node of a posed twin that was a skinned part: placed by its joints, so a mirror in its own node reverses nothing.</summary>
-    internal static bool IsPosedSkin(JObject node) => node?["extras"] is JObject extras && extras[PosedSkinKey]?.Type == JTokenType.Boolean && (bool)extras[PosedSkinKey];
 
     /// <summary>Was this the fuse refusing a skinned part of a group because its joint data cannot be read?</summary>
     public static bool PoseRefused(Exception e) => e is InvalidDataException && e.Data.Contains(PoseRefusalKey);
@@ -96,6 +92,9 @@ public static partial class GlbDisconnectedParts
         e.Data[PoseRefusalKey] = true;
         return e;
     }
+
+    static bool UnreadablePoseData(Exception e) => e is InvalidDataException || e is FormatException || e is InvalidCastException
+        || e is ArgumentException || e is OverflowException || e is InvalidOperationException;
 
     /// <summary>A plan made on the twin, made ready for the file: its meshes named as the file numbers them, and what
     /// it fused of skinned parts said (Result.SkinnedPartsFused, SkinnedMoved and the report's line). `sayUnposed`: this
@@ -127,9 +126,9 @@ public static partial class GlbDisconnectedParts
     /// last key whose time is not after 0, the first one in a file that keeps glTF's rule of times from 0 up; of a
     /// CUBICSPLINE key its value, between the tangents - over the node's stored translation, rotation and scale (of a
     /// node stored as a matrix: its translation, and no rotation or scale, as that reader has it). A later channel of
-    /// the same node and path wins. A channel that cannot be read throws.
+    /// the same node and path wins. Unreadable channels are reported when a skin uses their target's transform.
     /// </summary>
-    static Dictionary<int, double[]> ClipStartLocals(JObject root, JArray nodes, Accessors reader)
+    static Dictionary<int, double[]> ClipStartLocals(JObject root, JArray nodes, Accessors reader, Dictionary<int, Exception> unreadable)
     {
         var locals = new Dictionary<int, double[]>();
         if (!((root["animations"] as JArray)?.FirstOrDefault() is JObject animation) || !(animation["channels"] is JArray channels)) return locals;
@@ -138,27 +137,45 @@ public static partial class GlbDisconnectedParts
         foreach (JObject channel in channels.OfType<JObject>())
         {
             if (!(channel["target"] is JObject target) || !TryMeshIndex(target["node"], out int ni) || ni < 0 || ni >= nodes.Count) continue;
-            if (!TryMeshIndex(channel["sampler"], out int si) || si < 0 || si >= samplers.Count || !(samplers[si] is JObject sampler)) continue;
-            if (!TryMeshIndex(sampler["input"], out int input) || !TryMeshIndex(sampler["output"], out int output)) continue;
             string path = (string)target["path"]; int components = path == "rotation" ? 4 : path == "translation" || path == "scale" ? 3 : 0;
             if (components == 0) continue;
-            int keys = reader.Count(input);
-            if (keys <= 0) continue;
-            int key = 0;
-            while (key + 1 < keys && reader.Vector(input, (uint)(key + 1), 1)[0] <= 0.0) key++;
-            bool cubic = (string)sampler["interpolation"] == "CUBICSPLINE";
-            double[] value = reader.Vector(output, (uint)(cubic ? key * 3 + 1 : key), components);
-            if (value.Length != components) continue;
-            (path == "rotation" ? r : path == "translation" ? t : s)[ni] = value;
+            try
+            {
+                if (!TryMeshIndex(channel["sampler"], out int si) || si < 0 || si >= samplers.Count || !(samplers[si] is JObject sampler))
+                    throw new InvalidDataException("Animation channel references a missing sampler.");
+                if (!TryMeshIndex(sampler["input"], out int input) || !TryMeshIndex(sampler["output"], out int output))
+                    throw new InvalidDataException("Animation sampler has an invalid accessor index.");
+                int keys = reader.Count(input);
+                if (keys <= 0) throw new InvalidDataException("Animation sampler has no keyframes.");
+                reader.Vector(input, 0, 1);
+                int key = 0;
+                while (key + 1 < keys && reader.Vector(input, (uint)(key + 1), 1)[0] <= 0.0) key++;
+                bool cubic = (string)sampler["interpolation"] == "CUBICSPLINE";
+                double[] value = reader.Vector(output, (uint)(cubic ? key * 3 + 1 : key), components);
+                if (value.Length != components) throw new InvalidDataException("Animation output has the wrong number of components.");
+                (path == "rotation" ? r : path == "translation" ? t : s)[ni] = value;
+            }
+            catch (Exception e) when (UnreadablePoseData(e))
+            {
+                unreadable[ni] = e;
+            }
         }
         foreach (int ni in t.Keys.Concat(r.Keys).Concat(s.Keys).Distinct().ToList())
         {
-            var node = nodes[ni] as JObject; var posedNode = new JObject();
-            bool matrix = node?["matrix"] is JArray m16 && m16.Count == 16;
-            posedNode["translation"] = t.TryGetValue(ni, out double[] tv) ? new JArray(tv) : matrix ? new JArray(((JArray)node["matrix"]).Skip(12).Take(3)) : node?["translation"]?.DeepClone();
-            posedNode["rotation"] = r.TryGetValue(ni, out double[] rv) ? new JArray(rv) : matrix ? null : node?["rotation"]?.DeepClone();
-            posedNode["scale"] = s.TryGetValue(ni, out double[] sv) ? new JArray(sv) : matrix ? null : node?["scale"]?.DeepClone();
-            locals[ni] = LocalMatrix(posedNode);
+            if (unreadable.ContainsKey(ni)) continue;
+            try
+            {
+                var node = nodes[ni] as JObject; var posedNode = new JObject();
+                bool matrix = node?["matrix"] is JArray m16 && m16.Count == 16;
+                posedNode["translation"] = t.TryGetValue(ni, out double[] tv) ? new JArray(tv) : matrix ? new JArray(((JArray)node["matrix"]).Skip(12).Take(3)) : node?["translation"]?.DeepClone();
+                posedNode["rotation"] = r.TryGetValue(ni, out double[] rv) ? new JArray(rv) : matrix ? null : node?["rotation"]?.DeepClone();
+                posedNode["scale"] = s.TryGetValue(ni, out double[] sv) ? new JArray(sv) : matrix ? null : node?["scale"]?.DeepClone();
+                locals[ni] = LocalMatrix(posedNode);
+            }
+            catch (Exception e) when (UnreadablePoseData(e))
+            {
+                unreadable[ni] = e;
+            }
         }
         return locals;
     }
@@ -167,7 +184,7 @@ public static partial class GlbDisconnectedParts
     /// The posed twin of a file (see the head of this file). `picked`: the nodes the fuse's groups name. For one of
     /// those, joint data the blend cannot read throws an InvalidDataException that names the part (PoseRefused): more
     /// than eight influences a vertex, one of JOINTS_1 / WEIGHTS_1 without the other, a count that is not the
-    /// positions', an accessor that cannot be read, a node whose transform has no inverse. Any other skinned part that
+    /// positions', or an accessor that cannot be read. Any other skinned part that
     /// cannot be read is left where its node places it and listed (LeftUnposed).
     /// </summary>
     internal static PosedSkins PoseSkins(byte[] source, ISet<int> picked)
@@ -190,15 +207,18 @@ public static partial class GlbDisconnectedParts
             if ((nodes[i] as JObject)?["children"] is JArray kids)
                 foreach (JToken kid in kids) { if (TryMeshIndex(kid, out int ci) && !parentOf.ContainsKey(ci)) parentOf.Add(ci, i); }   // the first parent that names it, as NodeWorldMatrix reads it
         Dictionary<int, double[]> clipStart = null;
+        var unreadableChannels = new Dictionary<int, Exception>();
         var posedWorldOf = new Dictionary<int, double[]>();
         double[] PosedWorld(int ni)
         {
             if (posedWorldOf.TryGetValue(ni, out double[] known)) return known;
-            if (clipStart == null) clipStart = ClipStartLocals(root, nodes, reader);
+            if (clipStart == null) clipStart = ClipStartLocals(root, nodes, reader, unreadableChannels);
             var chain = new List<int>(); var seen = new HashSet<int>(); int walk = ni;
             while (true)
             {
                 if (!seen.Add(walk)) throw new InvalidDataException("Node parent chain contains a cycle.");
+                if (unreadableChannels.TryGetValue(walk, out Exception error))
+                    throw new InvalidDataException("Cannot read the first animation for node " + walk + ": " + error.Message, error);
                 chain.Add(walk);
                 if (!parentOf.TryGetValue(walk, out walk)) break;
             }
@@ -214,7 +234,9 @@ public static partial class GlbDisconnectedParts
             if (skinIndex >= 0 && skinIndex < skins.Count && skins[skinIndex] is JObject skin && skin["joints"] is JArray joints && joints.Count > 0)
             {
                 jm = new double[joints.Count][];
-                int ibmAcc = TryMeshIndex(skin["inverseBindMatrices"], out int a) ? a : -1;
+                int ibmAcc = -1;
+                if (skin["inverseBindMatrices"] != null && (!TryMeshIndex(skin["inverseBindMatrices"], out ibmAcc) || ibmAcc < 0))
+                    throw new InvalidDataException("Invalid inverseBindMatrices accessor index.");
                 for (int j = 0; j < joints.Count; j++)
                 {
                     if (!TryMeshIndex(joints[j], out int jn) || jn < 0 || jn >= nodes.Count) throw new InvalidDataException("skin " + skinIndex + " names a joint node the file does not have.");
@@ -224,26 +246,24 @@ public static partial class GlbDisconnectedParts
             return jointsOf[skinIndex] = jm;
         }
 
-        // per set of source accessors, skin and node matrix: the posed POSITION and NORMAL accessors; per posed POSITION accessor, each vertex's distance
+        // Share world-space buffers for the same source accessors and skin, including across split parts and instances.
         var posedAccessors = new Dictionary<string, (int pos, int nrm)>();
-        var movedOf = new Dictionary<int, float[]>();
-        var posedMeshes = new Dictionary<string, int>();
-        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        var posedMeshes = new Dictionary<(int mesh, int skin), int>();
         var blend = new double[16]; var element = new double[4];
+        var posedPositionBytes = new byte[12];
 
-        // one skinned node: its posed mesh copy (made or found) and how far the part moved; -1 = nothing to pose, the part stays where its node places it
-        int PoseNode(int ni, JObject node, int mi, int skinIndex, string name, out double movedHere)
+        // One skinned node: its posed mesh copy and how far its geometry moved relative to the preview.
+        int PoseNode(int ni, int mi, int skinIndex, string name, out double movedHere)
         {
             movedHere = 0;
-            if (mi < 0 || mi >= sourceMeshes || !(meshes[mi] is JObject mesh) || !(mesh["primitives"] is JArray primitives)) return -1;
+            if (mi < 0 || mi >= sourceMeshes || !(meshes[mi] is JObject mesh) || !(mesh["primitives"] is JArray primitives))
+                throw PoseRefusal(name, "references a mesh without primitives.");
             double[][] jm = JointMatrices(skinIndex);
-            if (jm == null) return -1;   // a skin the file does not have, or one without joints (HafTransforms.BlendJoints)
+            if (jm == null) throw PoseRefusal(name, "references a missing skin or a skin without joints.");
             bool HasJoints(JToken p) => p is JObject o && o["attributes"] is JObject at && at["JOINTS_0"] != null && at["WEIGHTS_0"] != null;
-            if (!primitives.Any(HasJoints)) return -1;   // a mesh with a skin and no joint data (as above)
+            if (!primitives.Any(HasJoints)) throw PoseRefusal(name, "has no primitive with both JOINTS_0 and WEIGHTS_0.");
             double[] world = NodeWorldMatrix(nodes, ni);
-            double[] back = InverseAffine(world) ?? throw PoseRefusal(name, "is skinned under a node flattened to nothing — it has no pose to fuse.");
-            string worldKey = string.Join(",", world.Select(x => x.ToString("R", inv)));
-            string meshKey = mi + "|" + skinIndex + "|" + worldKey;
+            var meshKey = (mi, skinIndex);
             if (!posedMeshes.TryGetValue(meshKey, out int copyIndex))
             {
                 var copy = (JObject)mesh.DeepClone(); var copyPrims = (JArray)copy["primitives"];
@@ -251,20 +271,24 @@ public static partial class GlbDisconnectedParts
                 {
                     if (!(copyPrims[k] is JObject prim) || !(prim["attributes"] is JObject attrs) || attrs["POSITION"] == null) continue;
                     if (attrs["JOINTS_2"] != null || attrs["WEIGHTS_2"] != null) throw PoseRefusal(name, "has more than eight influences per vertex (JOINTS_2) — the fuse does not carry them.");
+                    if ((attrs["JOINTS_0"] == null) != (attrs["WEIGHTS_0"] == null)) throw PoseRefusal(name, "has one of JOINTS_0 / WEIGHTS_0 without the other.");
                     if ((attrs["JOINTS_1"] == null) != (attrs["WEIGHTS_1"] == null)) throw PoseRefusal(name, "has one of JOINTS_1 / WEIGHTS_1 without the other.");
                     int posAcc = attrs.Value<int>("POSITION"); int count = reader.Count(posAcc);
                     int nAcc = attrs["NORMAL"] == null ? -1 : attrs.Value<int>("NORMAL");
                     if (nAcc >= 0 && reader.Count(nAcc) != count) nAcc = -1;   // the gather does not read such normals either: they are left as they are
                     bool skinnedPrim = HasJoints(prim);
+                    if (!skinnedPrim && attrs["JOINTS_1"] != null) throw PoseRefusal(name, "has JOINTS_1 / WEIGHTS_1 without JOINTS_0 / WEIGHTS_0.");
                     int j0 = skinnedPrim ? attrs.Value<int>("JOINTS_0") : -1, w0 = skinnedPrim ? attrs.Value<int>("WEIGHTS_0") : -1;
                     int j1 = skinnedPrim && attrs["JOINTS_1"] != null ? attrs.Value<int>("JOINTS_1") : -1, w1 = j1 >= 0 ? attrs.Value<int>("WEIGHTS_1") : -1;
+                    if (skinnedPrim && (j0 < 0 || w0 < 0 || (attrs["JOINTS_1"] != null && (j1 < 0 || w1 < 0))))
+                        throw PoseRefusal(name, "references a negative joint data accessor index.");
                     foreach (int acc in new[] { j0, w0, j1, w1 })
                         if (acc >= 0 && reader.Count(acc) != count) throw PoseRefusal(name, "has joint data for " + reader.Count(acc) + " vertices and positions for " + count + ".");
-                    string key = posAcc + "|" + nAcc + "|" + j0 + "|" + w0 + "|" + j1 + "|" + w1 + "|" + skinIndex + "|" + worldKey;
+                    string key = posAcc + "|" + nAcc + "|" + j0 + "|" + w0 + "|" + j1 + "|" + w1 + "|" + skinIndex;
                     if (!posedAccessors.TryGetValue(key, out var made))
                     {
+                        if (count > 0) reader.Position(posAcc, (uint)(count - 1)); // check the BIN bounds before allocating
                         var positions = new List<float>(Math.Max(0, count) * 3); var normals = nAcc >= 0 ? new List<float>(Math.Max(0, count) * 3) : null;
-                        var moved = new float[Math.Max(0, count)];
                         for (uint v = 0; v < count; v++)
                         {
                             double[] m = jm[0];   // a primitive without joint data beside a skinned one rides joint 0 (HafTransforms.BlendMatrices)
@@ -290,22 +314,19 @@ public static partial class GlbDisconnectedParts
                                 if (!(sum > 0)) m = jm[first >= 0 && first < jm.Length ? first : 0];
                                 else { if (Math.Abs(sum - 1.0) > 1e-6) for (int e = 0; e < 16; e++) blend[e] /= sum; m = blend; }
                             }
-                            Vec3 stored = reader.Position(posAcc, v);
-                            Vec3 held = XForm(m, stored), drawn = XForm(world, stored), local = XForm(back, held);
-                            positions.Add((float)local.X); positions.Add((float)local.Y); positions.Add((float)local.Z);
-                            moved[v] = (float)Math.Sqrt((held.X - drawn.X) * (held.X - drawn.X) + (held.Y - drawn.Y) * (held.Y - drawn.Y) + (held.Z - drawn.Z) * (held.Z - drawn.Z));
+                            Vec3 held = XForm(m, reader.Position(posAcc, v));
+                            if (!(Math.Abs(held.X) <= float.MaxValue && Math.Abs(held.Y) <= float.MaxValue && Math.Abs(held.Z) <= float.MaxValue))
+                                throw PoseRefusal(name, "has a posed position outside the range of a glTF float.");
+                            positions.Add((float)held.X); positions.Add((float)held.Y); positions.Add((float)held.Z);
                             if (normals != null)
                             {
                                 reader.Vector(nAcc, v, 3, element);
-                                // the normal through the blend (its inverse transpose), then back through the node so that the
-                                // gather's inverse transpose of the node's matrix gives it again: n' = transpose(world) x n
-                                Vec3 n = XFormDir(NormalMatrix(m), new Vec3 { X = element[0], Y = element[1], Z = element[2] });
-                                Vec3 nl = FUnit(new Vec3 { X = world[0] * n.X + world[1] * n.Y + world[2] * n.Z, Y = world[4] * n.X + world[5] * n.Y + world[6] * n.Z, Z = world[8] * n.X + world[9] * n.Y + world[10] * n.Z });
-                                normals.Add((float)nl.X); normals.Add((float)nl.Y); normals.Add((float)nl.Z);
+                                double[] n = HafTransforms.ApplyNormal(m, element[0], element[1], element[2]);
+                                normals.Add((float)n[0]); normals.Add((float)n[1]); normals.Add((float)n[2]);
                             }
                         }
                         made = (AppendFloats(root, bin, positions, 3, "VEC3", true), normals == null ? -1 : AppendFloats(root, bin, normals, 3, "VEC3", false));
-                        posedAccessors[key] = made; movedOf[made.pos] = moved;
+                        posedAccessors[key] = made;
                     }
                     attrs["POSITION"] = made.pos;
                     if (made.nrm >= 0) attrs["NORMAL"] = made.nrm;
@@ -315,15 +336,29 @@ public static partial class GlbDisconnectedParts
                 posed.SourceMeshOf[copyIndex] = mi; posedMeshes[meshKey] = copyIndex;
             }
             // how far THIS part moved: over the vertices its own triangles name (a child the Cutter split points into its parent's whole buffer)
-            var copyPrimitives = (JArray)((JObject)meshes[copyIndex])["primitives"];
+            double maxDistanceSquared = 0;
+            var copyPrimitives = (JArray)meshes[copyIndex]["primitives"];
             for (int k = 0; k < primitives.Count; k++)
             {
                 if (!(primitives[k] is JObject prim) || !(prim["attributes"] is JObject attrs) || attrs["POSITION"] == null) continue;
-                float[] moved = movedOf[((JObject)copyPrimitives[k])["attributes"].Value<int>("POSITION")];
-                if (prim["indices"] == null) { foreach (float d in moved) if (d > movedHere) movedHere = d; continue; }
-                int indexAcc = prim.Value<int>("indices"); int indexCount = reader.Count(indexAcc);
-                for (uint i = 0; i < indexCount; i++) { uint v = reader.Index(indexAcc, i); if (v < moved.Length && moved[v] > movedHere) movedHere = moved[v]; }
+                int posAcc = attrs.Value<int>("POSITION"), count = reader.Count(posAcc);
+                int posedAcc = copyPrimitives[k]["attributes"].Value<int>("POSITION");
+                int view = root["accessors"][posedAcc].Value<int>("bufferView");
+                int offset = root["bufferViews"][view].Value<int>("byteOffset");
+                int indexAcc = prim.Value<int?>("indices") ?? -1;
+                int indexCount = indexAcc < 0 ? count : reader.Count(indexAcc);
+                for (uint i = 0; i < indexCount; i++)
+                {
+                    uint v = indexAcc < 0 ? i : reader.Index(indexAcc, i);
+                    if (v >= count) continue;
+                    bin.CopyTo(offset + (int)v * 12, posedPositionBytes, 0, 12);
+                    Vec3 drawn = XForm(world, reader.Position(posAcc, v));
+                    var delta = new Vec3 { X = BitConverter.ToSingle(posedPositionBytes, 0) - drawn.X,
+                        Y = BitConverter.ToSingle(posedPositionBytes, 4) - drawn.Y, Z = BitConverter.ToSingle(posedPositionBytes, 8) - drawn.Z };
+                    maxDistanceSquared = Math.Max(maxDistanceSquared, FDot(delta, delta));
+                }
             }
+            movedHere = Math.Sqrt(maxDistanceSquared);
             return copyIndex;
         }
 
@@ -335,8 +370,8 @@ public static partial class GlbDisconnectedParts
             int skinIndex = TryMeshIndex(node["skin"], out int si) ? si : -1;
             node.Remove("skin");   // in the twin every such node is a static part, whatever follows
             int copyIndex; double movedHere;
-            try { copyIndex = PoseNode(ni, node, mi, skinIndex, name, out movedHere); }
-            catch (Exception e) when (e is InvalidDataException || e is FormatException || e is InvalidCastException || e is ArgumentException || e is OverflowException || e is InvalidOperationException)
+            try { copyIndex = PoseNode(ni, mi, skinIndex, name, out movedHere); }
+            catch (Exception e) when (UnreadablePoseData(e))
             {
                 // A part of a group is refused, by name. A part in no group is only read: it stays where its node places it.
                 if (inGroup) { if (PoseRefused(e)) throw; throw PoseRefusal(name, "is skinned and cannot be posed: " + e.Message); }
@@ -344,9 +379,8 @@ public static partial class GlbDisconnectedParts
                 continue;
             }
             posed.Names[ni] = name; posed.Moved[ni] = movedHere;
-            if (copyIndex < 0) continue;   // nothing to pose: a static part where its node places it, a mirrored node's reversal included
             node["mesh"] = copyIndex;
-            if (node["extras"] is JObject extras) extras[PosedSkinKey] = true; else node["extras"] = new JObject { [PosedSkinKey] = true };
+            posed.Nodes.Add(ni);
         }
         if (buffers != null && buffers.Count > 0) buffers[0]["byteLength"] = bin.Count;
         document.Chunks[document.BinIndex].Data = bin.ToArray();
@@ -361,7 +395,7 @@ public static partial class GlbDisconnectedParts
         document.Chunks[document.JsonIndex].Data = Pad(Encoding.UTF8.GetBytes(document.Root.ToString(Formatting.None)), 0x20);
         document.Chunks[document.BinIndex].Data = Pad(document.Chunks[document.BinIndex].Data, 0x00);
         long total = 12 + document.Chunks.Sum(c => 8L + c.Data.Length);
-        if (total > uint.MaxValue) throw new InvalidDataException("The posed copy of the file exceeds the 4 GiB container limit.");
+        if (total > int.MaxValue) throw new InvalidDataException("The posed copy of the file is too large to hold in a byte array.");
         var output = new byte[(int)total];
         WriteUInt32(output, 0, Magic); WriteUInt32(output, 4, 2); WriteUInt32(output, 8, (uint)total);
         int offset = 12;
@@ -372,22 +406,5 @@ public static partial class GlbDisconnectedParts
             offset += 8 + chunk.Data.Length;
         }
         return output;
-    }
-
-    // the inverse of an affine column-major matrix (its last row 0 0 0 1); null when its 3x3 has none (a determinant of
-    // zero, or not a number: a node scaled to a millionth still has one - review of PR #415, where 1e-18 was the bar)
-    static double[] InverseAffine(double[] m)
-    {
-        double det = Det3(m);
-        if (det == 0 || double.IsNaN(det) || double.IsInfinity(det) || double.IsInfinity(1.0 / det)) return null;
-        double a = m[0], b = m[4], c = m[8], d = m[1], e = m[5], f = m[9], g = m[2], h = m[6], i = m[10];   // rows [a b c; d e f; g h i]
-        double[] r = Identity();
-        r[0] = (e * i - f * h) / det; r[4] = (c * h - b * i) / det; r[8] = (b * f - c * e) / det;
-        r[1] = (f * g - d * i) / det; r[5] = (a * i - c * g) / det; r[9] = (c * d - a * f) / det;
-        r[2] = (d * h - e * g) / det; r[6] = (b * g - a * h) / det; r[10] = (a * e - b * d) / det;
-        r[12] = -(r[0] * m[12] + r[4] * m[13] + r[8] * m[14]);
-        r[13] = -(r[1] * m[12] + r[5] * m[13] + r[9] * m[14]);
-        r[14] = -(r[2] * m[12] + r[6] * m[13] + r[10] * m[14]);
-        return r;
     }
 }

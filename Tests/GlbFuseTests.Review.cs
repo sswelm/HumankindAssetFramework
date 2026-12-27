@@ -524,7 +524,7 @@ public partial class GlbFuseTests
     [Fact]
     public void Review_two_loose_nodes_that_share_a_mesh_each_get_their_own_answer_whatever_their_order()
     {
-        // each node's own answer, as a group of one gives it (the same question, asked by PlanFuseCore)
+        // each node's own answer, as a group of one gives it (the same question, asked by the fuse run: FuseRun.JudgeMirroredParts)
         byte[] alone = BuildGlb(RvLeaning("X", 1, 0), RvLeaning("Y", 4, 0));
         var xAlone = GlbDisconnectedParts.FuseNodes(alone, new[] { 0 }, 0.0, null, true); var yAlone = GlbDisconnectedParts.FuseNodes(alone, new[] { 1 }, 0.0, null, true);
         Assert.Contains(xAlone.Details, x => x.Contains("own normals: 1 part(s)"));

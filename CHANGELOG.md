@@ -21,10 +21,9 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   (Blender 5.1's import of the file: mesh data from Y = -25.34, evaluated from 0.15). A first cut fused the parts
   where the Workshop draws them, 25.49 below where the Vehicle Lab's probe places a part left unfused. The
   fuse writes the posed part, the one HAF's reader computes (`HafTransforms.WorldPositions`), at the pose that
-  reader and the Lab's probe evaluate: the joints as the first animation has them at time 0. The plan itself is
-  untouched: it refuses a skinned part as before, and `FuseNodes` / `FuseGroups` answer by planning again on the file's
-  *posed twin* (`GlbDisconnectedParts.Skin.cs`) - every skinned part of the file a static one at its posed place, so a
-  group and the parts round it are judged in one pose - and appending the shells to the file itself. A fuse whose
+  reader and the Lab's probe evaluate: the joints as the first animation has them at time 0. `FuseNodes` and
+  `FuseGroups` plan against world-space posed geometry (`GlbDisconnectedParts.Skin.cs`) so each group and the
+  parts around it are evaluated in one pose. The fuse appends the shells to the source document. A fuse whose
   groups hold no skinned part makes no twin and writes the bytes it wrote before. The fuse report says how far the
   skeleton holds each group's parts from where the preview draws them, and the Fuser's status says it once for the
   run. **Not done:** the Workshop's own preview, size column, mirror finder, Plane cut and Split still read a skinned
@@ -41,6 +40,13 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   ([Testing](docs/Testing.md)). Not checked: the window in the editor, a
   Vehicle Lab Generate or a bake of such a shell, a skeleton that changes the model's shape.
 
+- **The fuse run in named stages (2026-12-27; no change in behaviour).** `PlanFuseCore`, the 2,280-line method that
+  planned one fuse group, is the class `GlbDisconnectedParts.FuseRun`: 21 stage methods run in the old order, the 26
+  local functions as methods, 120 shared locals as fields, in six files. The lines were moved by a script that
+  rewrote only declarations. The 58 fused models come out byte for byte the same from master's build and this one in
+  four option sets (228 pairs), report lines included. Time is unchanged on Unity's standalone Mono; on the .NET
+  Framework a welded fuse's lap-strip check runs in about 0.6 of the time. Not run in the Unity editor. See
+  [Testing.md](docs/Testing.md), "The fuse run in named stages".
 - **One glossiness image at two factors generates in C# (2026-12-27, a War Thunder S-100; user: "it texture only
   becomes visible after baking").** The Vehicle Lab generated that model in Blender on every run - "a
   specular-glossiness image shared by materials of different glossiness (not measured)" - and a Blender Generate shows
