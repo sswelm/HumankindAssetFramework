@@ -290,6 +290,46 @@ public class BlenderMaterialExportTests
         }
     }
 
+    // WHICH MATERIAL IS FIRST (the review of PR #413: in the rows above the file's order, the importer's order and the
+    // export's order are one order, so they cannot tell them apart). The importer makes a material when a mesh first uses
+    // it (imp/mesh.py), walking the nodes depth first from the roots, the roots by NODE INDEX (imp/vnode.py: the scene's
+    // own list does not order them) - so "first" is that order, not the material's index.
+    [Fact]
+    public void The_first_material_is_the_first_the_importer_makes_not_the_lowest_index()
+    {
+        string Sg(double factor, int tex) => "{\"KHR_materials_pbrSpecularGlossiness\":{\"glossinessFactor\":" + factor.ToString(System.Globalization.CultureInfo.InvariantCulture) + ",\"specularGlossinessTexture\":{\"index\":" + tex + "}}}";
+        var f = new File();
+        int t = f.Texture(f.Image("", Jpeg));
+        f.Material("a").ExtensionsJson = Sg(0.4, t);           // index 0
+        f.Material("b").ExtensionsJson = Sg(0.2, t);           // index 1
+        // the two meshes use each other's material: node 0, met first, carries "b"
+        f.M.Meshes[0].Primitives[0].Material = 1; f.M.Meshes[1].Primitives[0].Material = 0;
+        var x = f.Build();
+        Assert.Null(x.Fallback);
+        var px = PngCodec.Decode(x.Images[Assert.Single(x.ComposedImages)].bytes, out _, out string why);
+        Assert.Null(why);
+        Assert.Equal((byte)204, px[1]);                        // b's 0.2 (by index it would be a's 0.4: 153)
+    }
+
+    // ... and not the first material WRITTEN: a material the export leaves out (the vehicle route passes only those still on
+    // faces) was imported all the same, and baked the copy. From the importer's source only: no drill has such a pair.
+    [Fact]
+    public void A_material_that_is_not_exported_still_baked_the_roughness_of_the_image_it_shares()
+    {
+        string Sg(double factor, int tex) => "{\"KHR_materials_pbrSpecularGlossiness\":{\"glossinessFactor\":" + factor.ToString(System.Globalization.CultureInfo.InvariantCulture) + ",\"specularGlossinessTexture\":{\"index\":" + tex + "}}}";
+        var f = new File();
+        int t = f.Texture(f.Image("", Jpeg));
+        f.Material("a").ExtensionsJson = Sg(0.2, t);
+        f.Material("b").ExtensionsJson = Sg(0.4, t);
+        var sc = new HafScene(); sc.Nodes.Add(0); sc.Nodes.Add(1); f.M.Scenes.Add(sc); f.M.Scene = 0;
+        var x = BlenderMaterialExport.Build(f.M, BlenderNames.Compute(f.M), new[] { "b" }, composeRoughness: true);
+        Assert.Null(x.Fallback);
+        Assert.Single(x.Materials);
+        var px = PngCodec.Decode(x.Images[Assert.Single(x.ComposedImages)].bytes, out _, out string why);
+        Assert.Null(why);
+        Assert.Equal((byte)204, px[1]);                        // a's 0.2, though only b is written (b's own 0.4: 153)
+    }
+
     [Fact]
     public void A_composed_roughness_keeps_the_copys_name_and_a_factor_of_0_bakes_none()
     {

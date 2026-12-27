@@ -209,23 +209,24 @@ public static class BlenderMaterialExport
         /// copies collide with). Only an image WITHOUT an alpha channel (its alpha 1 everywhere, so the roughness one value).
         /// An image shared by materials of DIFFERENT factors has ONE copy, the first material's (the importer caches it on
         /// the image): every later material is written with that roughness, not its own - measured 2026-12-27 on a War
-        /// Thunder S-100 (32 materials, 11 composed images) and on the fixture's four shared pairs.</summary>
-        public int RoughnessTexture(int texture, double factor)
+        /// Thunder S-100 (32 materials, 11 composed images) and on the fixture's five shared pairs.</summary>
+        public int RoughnessTexture(int texture)
         {
             var t = M.Textures[texture];
-            int img = RoughnessImage(t.Source, factor);
+            int img = RoughnessImage(t.Source);
             int samp = Sampler(t.Sampler);
             R.Textures.Add((img, samp));
             return R.Textures.Count - 1;
         }
 
-        int RoughnessImage(int source, double factor)
+        int RoughnessImage(int source)
         {
             if (!roughnessOf.TryGetValue(source, out var made)) throw new LeftException($"image {source}: no roughness copy was made for it");
             // the cache is keyed on the image (make_roughness_image: pyimg.blender_roughness_image_name), so a later material
-            // of ANOTHER factor gets the roughness the first one baked: the image is the first factor's, whatever this one asks.
-            // (Until 2026-12-27 this was left to Blender by name, "not measured", and a model with such a pair generated in Blender.)
-            factor = made.factor;
+            // of ANOTHER factor gets the roughness the first one baked: the image is the first factor's, whatever this one's is
+            // (so the asking material's own factor is not an argument here). Until 2026-12-27 this was left to Blender by
+            // name, "not measured", and a model with such a pair generated in Blender.
+            double factor = made.factor;
             var im = M.Images[source];
             if (!OpaqueSpecularGlossinessImage(im.Bytes, out string why)) throw new LeftException($"image {source}: {why}");
             var size = ImageSize(M, source);
@@ -621,7 +622,7 @@ public static class BlenderMaterialExport
             if (mrTex == -2) pbr["metallicRoughnessTexture"] = TextureInfo(occTexIndex, mrCoord, uvSets);
             else if (mrTex >= 0) pbr["metallicRoughnessTexture"] = TextureInfo(c.Texture(mrTex, false), mrCoord, uvSets);
             // a specular-glossiness texture at a factor other than 0: the baked roughness image on the Roughness socket, no factor
-            if (sgTex >= 0 && glossiness != 0) pbr["metallicRoughnessTexture"] = TextureInfo(c.RoughnessTexture(sgTex, glossiness), sgTexCoord, uvSets);
+            if (sgTex >= 0 && glossiness != 0) pbr["metallicRoughnessTexture"] = TextureInfo(c.RoughnessTexture(sgTex), sgTexCoord, uvSets);
             else if (roughness != 1f) pbr["roughnessFactor"] = (double)roughness;
         }
         else

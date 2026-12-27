@@ -1082,7 +1082,10 @@ def fx_export_spec_gloss_texture(out):
     at one factor; a name with an extension; a name the copies collide with; a non-white specular factor. Four more images
     are shared at TWO factors (2026-12-27, a War Thunder S-100): the cache is on the image, so the first material that
     bakes a copy decides the roughness of both - in either order, and with a factor of 0 (which bakes none) before and
-    after the other. The .gltf twin reads its image from a file: the roughness is named after the file's stem."""
+    after the other. A fifth pair's two meshes use each other's material, so the higher material index is met first:
+    "first" is the order the importer makes the materials (the nodes by index, depth first, a mesh's materials as it is
+    first used), not the materials' own order. The .gltf twin reads its image from a file: the roughness is named after
+    the file's stem."""
     import base64
     jpeg = base64.b64decode("/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/yQALCAABAAEBAREA/8wABgAQEAX/2gAIAQEAAD8A0s8g/9k=")
     f32 = lambda x: struct.unpack("<f", struct.pack("<f", x))[0]
@@ -1108,7 +1111,7 @@ def fx_export_spec_gloss_texture(out):
     specs += [dict(fac=0.3, colour=2, name=None, share=None, spec=[1, 1, 1], ignored={ext: value})
               for ext, value in ignored_extensions]
     # one image at two factors (appended, so every earlier material keeps its index and its image)
-    for share, pair in (("B", (0.2, 0.4)), ("C", (0.4, 0.2)), ("D", (0.0, 0.4)), ("E", (0.4, 0.0))):
+    for share, pair in (("B", (0.2, 0.4)), ("C", (0.4, 0.2)), ("D", (0.0, 0.4)), ("E", (0.4, 0.0)), ("F", (0.4, 0.2))):
         specs += [dict(fac=fac, colour=2, name=None, share=share, spec=[1, 1, 1]) for fac in pair]
     b = Buf()
     p = b.accessor([(0, 0, 0), (1, 0, 0), (0, 1, 0)], "f", "VEC3")
@@ -1131,8 +1134,13 @@ def fx_export_spec_gloss_texture(out):
         mats.append({"name": "SG%02d" % i, "extensions": {"KHR_materials_pbrSpecularGlossiness": sg, **s.get("ignored", {})}})
         meshes.append({"primitives": [{"attributes": {"POSITION": p, "TEXCOORD_0": uv}, "material": i}]})
         nodes.append({"name": "N%02d" % i, "mesh": i, "translation": [2.0 * i, 0, 0]})
+    # the last pair (F): its two meshes use each other's material, so the node met first carries the 0.2 material though
+    # that has the higher index - by index the roughness would be 0.4's, by the importer's order it is 0.2's. (The roots
+    # are taken by node index, imp/vnode.py: the scene's own list does not order them.)
+    meshes[-2]["primitives"][0]["material"], meshes[-1]["primitives"][0]["material"] = len(mats) - 1, len(mats) - 2
+    scene_nodes = list(range(len(nodes)))
     root = base("export_spec_gloss_texture", extensionsUsed=["KHR_materials_pbrSpecularGlossiness"] + sorted({ext for ext, _ in ignored_extensions}), materials=mats, meshes=meshes, nodes=nodes,
-                images=images, textures=textures, samplers=[{"magFilter": 9729, "minFilter": 9987}], scenes=[{"nodes": list(range(len(nodes)))}], scene=0)
+                images=images, textures=textures, samplers=[{"magFilter": 9729, "minFilter": 9987}], scenes=[{"nodes": scene_nodes}], scene=0)
     write_glb(os.path.join(out, "export_spec_gloss_texture.glb"), root, b)
     # the .gltf twin: one material, its image a file
     with open(os.path.join(out, "spec_gloss_rough.png"), "wb") as f:
