@@ -7902,7 +7902,10 @@ early are not held to the end of the run.
 **Review follow-up.** The flattened native weld positions are local to the weld. The run releases the gathered
 primitive data after centroid replay, ghost weights after the body frame is measured, twin search data as the census
 and direction passes finish, and authored normals after the final normal signs are determined. The review also ran the
-Model Workshop group-tick drill in Unity batch mode. It wrote and reopened fused and split GLBs.
+Model Workshop group-tick drill in Unity batch mode. It wrote and reopened fused and split GLBs. On the Barbaros,
+Electric Submarine and Heavy Xebec, with both corner-normal correction and z-fighting correction enabled, the reviewed
+build matched `master` (`42d31550`) byte for byte and in every report line apart from timings. This held in all twelve
+pairs across native and managed kernels at weld 0 and 0.5 per mille.
 
 **What was checked.**
 
