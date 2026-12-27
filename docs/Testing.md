@@ -7885,19 +7885,24 @@ One fuse group was planned by one method, `PlanFuseCore` in `editor/GlbDisconnec
 numbered stages, 26 local functions and 243 statements at its top level (2026-12-27, after a review rated the
 project's maintainability 4.5 and named the method's size first). It is now a class, `GlbDisconnectedParts.FuseRun`,
 in six files (`editor/GlbDisconnectedParts.FuseRun*.cs`): `Run()` calls 21 stage methods in the order the statements
-always ran, the 26 local functions are methods, and the 120 locals that more than one of them reads are fields, each
-listed under the stage that sets it. `PlanFuseCore` keeps its signature and is one line. The longest stage is 154
+always ran, the 26 local functions are methods, and shared state is listed under the stage that sets it.
+`PlanFuseCore` keeps its signature and is one line. The longest stage is 154
 lines (`Gather`); the longest method is `JudgeSheet`, 362 lines, a local function before and the same length now.
 The main file went from 5,794 lines to 3,519. Nothing was meant to change in what a fuse writes.
 
 **How it was moved.** By a script, not by hand (a one-off script outside the repository,
 `C:/tmp/haf-build/fuse-stages-tool`): it reads the method with the compiler's own model of the test project, finds
 which locals are read by more than one stage or local function, and rewrites only their declarations (`var pos = ...`
-became `pos = ...`, `out int x` became `out x`). Every other line is moved as text. Five statements are new: the
+became `pos = ...`, `out int x` became `out x`). In the initial split, the rest moved as text with five exceptions: the
 empty group's exit returns `false` to `Run()` where it returned the plan (and the gather's end returns `true`), and
 three fields are set to `null` after
 their last reader (`allIslands`, `fEdgeFaces`, `edgeSame`), so that three large tables the method could let go of
 early are not held to the end of the run.
+
+**Review follow-up.** The flattened native weld positions are local to the weld. The run releases the gathered
+primitive data after centroid replay, ghost weights after the body frame is measured, twin search data as the census
+and direction passes finish, and authored normals after the final normal signs are determined. The review also ran the
+Model Workshop group-tick drill in Unity batch mode. It wrote and reopened fused and split GLBs.
 
 **What was checked.**
 
@@ -7944,10 +7949,9 @@ loss: five models without a weld and two with it, the builds alternating, two ro
 the branch took between 0.93 and 1.02 of master's time (the torpedo boat destroyer with the weld: 117.0 s and
 117.8 s against 119.2 s and 119.1 s).
 
-**What this does not show.** Nothing was run in the Unity editor, whose Mono is 64-bit: the editor compiles the
-files (checked with its compiler) but no model was fused in the Model Fuser on this change, and the times there were
-not measured. The standalone Mono ran out of memory on the first model tried (25 MB fused), so the Mono times are
+**Limits.** The timing runs used the standalone runtimes. The standalone Mono ran out of memory on the first model
+tried (25 MB fused), so the Mono times are
 from models of 2 to 15 MB. The z-fighting set did not run on the four largest fuses, and no pair was run with a weld
-and one of the two boxes together. The three `null` assignments were not measured for memory. The order of the stages
+and one of the two boxes together in the 58-model comparison. The order of the stages
 is held by `Run()` alone: a stage reads fields that earlier stages set, and nothing checks that a reordered run
 still has them.

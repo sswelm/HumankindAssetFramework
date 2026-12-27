@@ -73,7 +73,7 @@ public static partial class GlbDisconnectedParts
             }
             // per PART: how many of its faces were turned — the reader's question after "why does my port side still render
             // inside out" is which part the pass left alone (2026-09-18, the Romanic's group D)
-        
+
             {
                 var facesOf = new int[picked.Count]; var turnedOf = new int[picked.Count];
                 for (int f = 0; f < faceCount; f++) { if (drop[f]) continue; int pp = partOf[tris[f * 3]]; facesOf[pp]++; if (flip[f]) turnedOf[pp]++; }   // of the faces WRITTEN: a hidden twin left out is in neither number
@@ -82,7 +82,7 @@ public static partial class GlbDisconnectedParts
             // the largest islands, so a reader can see WHAT was judged (faces, boundary share, how many faces the majority
             // rule turned) — the Teutonic's hole was a 1,613-face minority inside a 4,013-face island. Details[0] stays
             // the one-line summary (the Workshop's status reads it); this is Details[1].
-        
+
             {
                 var rows = new List<string>();
                 // (third review: ordered by the faces WRITTEN, and the parts counted over them - a sheet all of whose faces were

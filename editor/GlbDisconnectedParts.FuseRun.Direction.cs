@@ -641,7 +641,6 @@ public static partial class GlbDisconnectedParts
         // the per-part line count what is in the output.
         void LeaveOutHiddenTwins()
         {
-        
             if (weld > rounding)
             {
                 // not at a non-zero weld (GlbDisconnectedParts.Covered.cs, "AT WELD 0 ONLY")
