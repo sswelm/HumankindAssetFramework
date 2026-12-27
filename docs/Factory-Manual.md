@@ -280,13 +280,14 @@ their settings and work together**:
   colour. Clear it to keep their original texture. On static bakes with **Nation flag on the Flag part** enabled,
   an available nation picture takes precedence in either setting. The checkbox was previously named
   **Flags in the owner's colour**.
-  - **Banner tint is automatic** *(2026-12-15; seen in the game on the Motor Torpedo Boat on 2026-12-27).* Mark
+  - **Banner tint is automatic** *(2026-12-15; a banner's tint was seen in the game on the Motor Torpedo Boat on
+    2026-12-27, with the box ticked; the box-clear case is pending in-game verification).* Mark
     streamers and pennants **Banner** in the Vehicle Lab to use the owner's first colour in either checkbox setting.
     The bake recognizes `Banner` and the numbered bone names produced by the rig slimmer.
-    **A banner shows the owner's colour and nothing else** *(2026-12-27)*: the bake paints its texels plain white, so
-    whatever picture the cloth came with (a national ensign, stripes, a crest) is gone from the atlas and the game's
-    multiply gives the owner's colour itself. Before that date a banner was made pale like a tinted flag and its
-    picture showed through the colour. Re-bake a model with a textured banner to get the plain one; the extracted
+    **A banner shows the owner's colour and nothing else** *(2026-12-27, pending in-game verification)*: the bake
+    paints its texels plain white, so whatever picture the cloth came with (a national ensign, stripes, a crest) is
+    gone from the atlas and the game's multiply has only the owner's colour to show. Before that date a banner was
+    made pale like a tinted flag and its picture showed through the colour (that is what was seen on the boat). Re-bake a model with a textured banner to get the plain one; the extracted
     albedo in `static-flags` keeps the picture, only the atlas changes. If you want the picture kept as shades of
     the owner's colour, mark the part **Flag** and tick the box.
     Static banner materials start with `HAFBanner_`, and a banner can use the only material on a model. An
@@ -332,7 +333,9 @@ their settings and work together**:
   - **Limits:** the mask is in texture space. A flag that samples texels other parts use too (a flat colour the hull
     shares, overlapping UVs) can only tint regions with room for the mask's filtered samples. The log counts shared
     texels. If the bake finds no usable region, it keeps the original atlas colours. A larger atlas can help when
-    the flag has its own UV space.
+    the flag has its own UV space. On an animated bake, a banner whose texture area touches another part's has a rim
+    of one or two texels the mask cannot reach: those are plain white and take no colour (before 2026-12-27 they were
+    the pale grey). A static bake gives a banner a cell of its own and has no such rim.
 - **Nation flag on the Flag part** — *static bakes; seen in the game 2026-12-16, on a frigate.* A unit of this
   model shows the flag of the nation that owns it: the picture set for that nation in
   [`Tools ▸ HAF ▸ Nation Flags`](Editor-Tools.md#nation-flags--tools--haf--nation-flags). Off by default; with the box

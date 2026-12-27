@@ -11,7 +11,7 @@
 // A BANNER IS PLAIN (2026-12-27). The pale grey keeps a trace of the flag's own picture, by design: fine for a flag the
 // owner asked to tint, wrong for a part marked Banner, which carries the owner's colour and nothing else. Seen in the
 // game on the Motor Torpedo Boat: its banner, a textured naval ensign, showed that ensign in every empire's colour. So a
-// banner's texels are made WHITE (`Plain`, `PlainSet`): the multiply over white is the owner's colour itself, and the
+// banner's texels are made WHITE (`Plain`, `PlainSet`): the multiply over white is the owner's colour with nothing under it, and the
 // cloth's folds are the lighting's to draw.
 //
 // The mask is in TEXTURE space. A texel that a flag face and another part both use cannot be tinted for one and not
@@ -240,6 +240,10 @@ public static class EmpireFlagMask
     /// <summary>What every colour channel of a BANNER texel becomes: white, so the game's multiply gives the owner's colour and
     /// nothing of the picture the cloth came with.</summary>
     public const byte Plain = 255;
+
+    /// <summary>The grey a tinted texel is written as (all three channels): `Plain` for a banner's, whatever it held, and
+    /// `Pale` of its own colour for a tinted flag's. The bake's one write (EmpireFlagBake.Bake) asks here.</summary>
+    public static byte TintBase(byte r, byte g, byte b, bool plain) => plain ? Plain : Pale(r, g, b);
 
     /// <summary>
     /// Of the texels `PaleSet` chose (`pale`), those made plain: the ones a banner face uses, and the gutter round them.

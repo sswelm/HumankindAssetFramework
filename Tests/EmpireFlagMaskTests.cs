@@ -250,6 +250,42 @@ namespace HumankindAssetFramework.Tests
         }
 
         [Fact]
+        public void ThePlainSetsGutterGoesRoundTheAtlasEdgeAsTheSamplerDoes()
+        {
+            // a banner on the last column of a 6 x 1 atlas: its gutter is column 4 and, round the edge, column 0
+            var cov = new byte[] { 0, 0, M.Other, 0, 0, M.Flag };
+            var pale = M.PaleSet(cov, 6, 1, 1, out _, out _);
+            Assert.Equal(new[] { true, false, false, false, true, true }, pale);
+            Assert.Equal(new[] { true, false, false, false, true, true }, M.PlainSet(cov, cov, pale, 6, 1, 1));
+            // and upwards round the top edge: a banner on the top row of a 1 x 4 column reaches row 0
+            var column = new byte[] { 0, 0, 0, M.Flag };
+            var paleColumn = M.PaleSet(column, 1, 4, 1, out _, out _);
+            Assert.Equal(new[] { true, false, true, true }, M.PlainSet(column, column, paleColumn, 1, 4, 1));
+        }
+
+        [Fact]
+        public void ATintedTexelIsWrittenPlainForABannerAndPaleForAFlag()
+        {
+            // the bake's one write (EmpireFlagBake.Bake asks TintBase): a banner's texel is white whatever it held, a flag's
+            // the pale grey of its own colour
+            Assert.Equal(255, M.TintBase(200, 20, 20, true));
+            Assert.Equal(255, M.TintBase(0, 0, 0, true));
+            Assert.Equal(M.Pale(200, 20, 20), M.TintBase(200, 20, 20, false));
+            Assert.Equal(M.Pale(0, 0, 0), M.TintBase(0, 0, 0, false));
+            Assert.True(M.TintBase(200, 20, 20, false) < 255);
+            // and the bake asks it, with the banners' own raster: the lines a wrong or missing call would pass every unit test
+            var dir = new System.IO.DirectoryInfo(AppContext.BaseDirectory);
+            while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "editor", "EmpireFlagBake.cs"))) dir = dir.Parent;
+            Assert.NotNull(dir);
+            string bake = System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", "EmpireFlagBake.cs"));
+            Assert.Contains("byte grey = EmpireFlagMask.TintBase(pixel.r, pixel.g, pixel.b, plain[i]);", bake);
+            Assert.Contains("pixels[i] = new Color32(grey, grey, grey, pixel.a);", bake);
+            Assert.Contains("var plain = bannerCoverage != null ? EmpireFlagMask.PlainSet(coverage, bannerCoverage, pale, w, h, gutter) : new bool[pale.Length];", bake);
+            Assert.Contains("if (!flags) bannersOf = (width, height, coverage) => coverage;", bake);
+            Assert.Contains("(width, height, coverage) => anyBanner ? StaticBakeSteps.FlagCellCoverage(cells, bannerCell, width, height) : null,", bake);
+        }
+
+        [Fact]
         public void ThePlainSetOfAModelWithNoBannerIsEmptyAndItRefusesRastersOfAnotherSize()
         {
             var cov = new byte[] { 0, M.Flag, M.Flag, 0 };

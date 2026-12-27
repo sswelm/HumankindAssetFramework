@@ -37,10 +37,17 @@ internal static class EmpireFlagBake
         }
         // Check the effect of enabling Flag tint only if the mask failed due to shared texels.
         Func<int, int, byte[]> withFlags = flags ? null : (width, height) => Coverage(Collect(root, true, out _), width, height);
-        // The banners alone, for the texels made plain: with the box clear they are all this bake found.
-        var banners = flags ? Collect(root, false, out _) : meshes;
-        return Bake((width, height) => Coverage(meshes, width, height), (width, height) => Coverage(banners, width, height),
-            Gutter, atlas, name, withFlags);
+        // The banners alone, for the texels made plain. With the box clear they are all this bake found, so the raster in
+        // hand is theirs; under the box a rig with no Banner bone has none, and only a rig with both is collected again.
+        Func<int, int, byte[], byte[]> bannersOf;
+        if (!flags) bannersOf = (width, height, coverage) => coverage;
+        else if (!HasBannerBone(root)) bannersOf = (width, height, coverage) => null;
+        else
+        {
+            var banners = Collect(root, false, out _);
+            bannersOf = (width, height, coverage) => Coverage(banners, width, height);
+        }
+        return Bake((width, height) => Coverage(meshes, width, height), bannersOf, Gutter, atlas, name, withFlags);
     }
 
     /// <summary>Will <see cref="Apply"/> look for faces to tint on this rig (its own first test: the Flag box ticked, or
@@ -67,22 +74,22 @@ internal static class EmpireFlagBake
     {
         if (flagCell == null || bannerCell == null || bannerCell.Length != flagCell.Length)
             throw new ArgumentException("one banner entry per tinted cell entry");
+        bool anyBanner = Array.IndexOf(bannerCell, true) >= 0;
         return Bake((width, height) => StaticBakeSteps.FlagCellCoverage(cells, flagCell, width, height),
-            (width, height) => StaticBakeSteps.FlagCellCoverage(cells, bannerCell, width, height), CellGutter, atlas, name);
+            (width, height, coverage) => anyBanner ? StaticBakeSteps.FlagCellCoverage(cells, bannerCell, width, height) : null,
+            CellGutter, atlas, name);
     }
 
-    // `coverageAt` gives the Flag / Other raster at a size, `bannerAt` the same raster with only the BANNERS as its Flag:
-    // the atlas is made pale where a flag is tinted and plain white where a banner is, and the mask built from the first.
-    static Texture2D Bake(Func<int, int, byte[]> coverageAt, Func<int, int, byte[]> bannerAt, int gutter, Texture2D atlas, string name,
+    // `coverageAt` gives the Flag / Other raster at a size; `bannersOf` the same raster with only the BANNERS as its Flag
+    // (it is handed the first raster, which is its answer when everything tinted is a banner's), or null for no banner.
+    // The atlas is made pale where a flag is tinted and plain white where a banner is, and the mask built from the first.
+    static Texture2D Bake(Func<int, int, byte[]> coverageAt, Func<int, int, byte[], byte[]> bannersOf, int gutter, Texture2D atlas, string name,
         Func<int, int, byte[]> withFlags = null)
     {
         string log = $"[Factory] {name} flags in the owner's colour";
         int w = atlas.width, h = atlas.height;
         var coverage = coverageAt(w, h);
         var pale = EmpireFlagMask.PaleSet(coverage, w, h, gutter, out int flagOnly, out int shared);
-        var plain = EmpireFlagMask.PlainSet(coverage, bannerAt(w, h), pale, w, h, gutter);
-        int plainTexels = 0;
-        for (int i = 0; i < plain.Length; i++) if (plain[i] && coverage[i] == EmpireFlagMask.Flag) plainTexels++;
         int mw = EmpireFlagMask.MaskSide(w), mh = EmpireFlagMask.MaskSide(h);
         var maskCoverage = w == 2 * mw && h == 2 * mh ? coverage : coverageAt(2 * mw, 2 * mh);
         var mask = EmpireFlagMask.HalfMask(maskCoverage, 2 * mw, 2 * mh);
@@ -98,6 +105,12 @@ internal static class EmpireFlagBake
                              "Give the cloth its own texture area or try a larger Atlas size." + hint);
             return null;
         }
+
+        // Asked only now: a bake that tints nothing has no use for the banners' raster.
+        var bannerCoverage = bannersOf(w, h, coverage);
+        var plain = bannerCoverage != null ? EmpireFlagMask.PlainSet(coverage, bannerCoverage, pale, w, h, gutter) : new bool[pale.Length];
+        int plainTexels = 0;
+        for (int i = 0; i < plain.Length; i++) if (plain[i] && coverage[i] == EmpireFlagMask.Flag) plainTexels++;
 
         // A linear single channel preserves exact zeros in the mask beside a flag.
         var texture = new Texture2D(mw, mh, TextureFormat.R8, false, true)
@@ -117,7 +130,7 @@ internal static class EmpireFlagBake
                 {
                     var pixel = pixels[i];
                     // a banner is the owner's colour and nothing else; a tinted flag keeps a trace of its picture
-                    byte grey = plain[i] ? EmpireFlagMask.Plain : EmpireFlagMask.Pale(pixel.r, pixel.g, pixel.b);
+                    byte grey = EmpireFlagMask.TintBase(pixel.r, pixel.g, pixel.b, plain[i]);
                     pixels[i] = new Color32(grey, grey, grey, pixel.a);
                 }
             atlas.SetPixels32(pixels);
@@ -129,7 +142,7 @@ internal static class EmpireFlagBake
             throw;
         }
         Debug.Log($"{log}: {flagOnly} exclusive atlas texel(s), {shared} shared and kept, {masked} mask texel(s) on" +
-                  (plainTexels > 0 ? $"; {plainTexels} of them a banner's, made plain white (the owner's colour alone)" : ""));
+                  (plainTexels > 0 ? $"; {plainTexels} of the exclusive atlas texel(s) are a banner's and were made plain white" : ""));
         return texture;
     }
 
