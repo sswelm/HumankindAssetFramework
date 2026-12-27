@@ -7862,6 +7862,10 @@ the materials' order in the file and not the order they are written in.
   build took 66 ms, down from 212 ms on the same machine (five timed runs after warm-up for each revision).
 - *S-100 preview in Unity 2021.3.1f1 batch mode.* The Vehicle Lab's Generate action used C# with the saved recipe.
   After turning off Checker, all 30 textured materials in the GLB had decoded textures on the preview renderers.
+- *Full review run.* Thirteen of 14 parity checks passed, including all 72 Vehicle Rig recipes and 294 byte-identical
+  exports. The FBX model drill threw an `ArgumentOutOfRangeException` in `FbxModel.ExportMesh` on
+  `Thronycroft  2nd Class Torpedo Boat 1882.fbx`. The same failure reproduced on the original PR head. The parity
+  stamp still records the last full pass.
 
 **What this does not show.** The full parity run (`tools/blender_parity.sh`, Blender 5.1.2) passed on its
 second go: 14 of 14 steps, vehicle_rig on 72 of 72 recipes, the S-100's among them (on the first commit; on the second, with the fifth pair, 14 of 14 at the first go). The first go failed two other steps
