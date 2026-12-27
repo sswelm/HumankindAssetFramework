@@ -255,6 +255,15 @@ public class BlenderMaterialExportTests
         for (int i = 0; i < px.Length; i += 4) Assert.Equal(new byte[] { 255, 204, 255, 255 }, px.Skip(i).Take(4).ToArray());
     }
 
+    static string SpecularGlossiness(double factor, int texture) => Json(new JObject
+    {
+        ["KHR_materials_pbrSpecularGlossiness"] = new JObject
+        {
+            ["glossinessFactor"] = factor,
+            ["specularGlossinessTexture"] = new JObject { ["index"] = texture }
+        }
+    });
+
     // ONE IMAGE, TWO FACTORS (2026-12-27, a War Thunder S-100 whose Generate went to Blender: "a specular-glossiness image
     // shared by materials of different glossiness (not measured)"). The importer's make_roughness_image caches the baked copy
     // on the IMAGE (pyimg.blender_roughness_image_name) and returns it for every later material whatever its factor; at a
@@ -267,11 +276,10 @@ public class BlenderMaterialExportTests
     [InlineData(0.4, 0.0, 153)]   // ... and a later 0 takes no texture at all
     public void An_image_shared_at_two_glossiness_factors_has_the_roughness_the_first_material_baked(double first, double second, byte expected)
     {
-        string Sg(double factor, int tex) => "{\"KHR_materials_pbrSpecularGlossiness\":{\"glossinessFactor\":" + factor.ToString(System.Globalization.CultureInfo.InvariantCulture) + ",\"specularGlossinessTexture\":{\"index\":" + tex + "}}}";
         var f = new File();
         int t = f.Texture(f.Image("", Jpeg));                  // 4 x 2, opaque
-        f.Material("a").ExtensionsJson = Sg(first, t);
-        f.Material("b").ExtensionsJson = Sg(second, t);
+        f.Material("a").ExtensionsJson = SpecularGlossiness(first, t);
+        f.Material("b").ExtensionsJson = SpecularGlossiness(second, t);
         var x = f.Build();
         Assert.Null(x.Fallback);
         int composed = Assert.Single(x.ComposedImages);        // one copy for the image, whatever the factors
@@ -297,18 +305,26 @@ public class BlenderMaterialExportTests
     [Fact]
     public void The_first_material_is_the_first_the_importer_makes_not_the_lowest_index()
     {
-        string Sg(double factor, int tex) => "{\"KHR_materials_pbrSpecularGlossiness\":{\"glossinessFactor\":" + factor.ToString(System.Globalization.CultureInfo.InvariantCulture) + ",\"specularGlossinessTexture\":{\"index\":" + tex + "}}}";
         var f = new File();
-        int t = f.Texture(f.Image("", Jpeg));
-        f.Material("a").ExtensionsJson = Sg(0.4, t);           // index 0
-        f.Material("b").ExtensionsJson = Sg(0.2, t);           // index 1
+        int image = f.Image("", Jpeg);
+        int linear = f.Texture(image);
+        int nearest = f.Texture(image, f.Sampler("{\"magFilter\":9728,\"minFilter\":9728}"));
+        f.Material("a").ExtensionsJson = SpecularGlossiness(0.4, linear);  // index 0
+        f.Material("b").ExtensionsJson = SpecularGlossiness(0.2, nearest); // index 1
         // the two meshes use each other's material: node 0, met first, carries "b"
         f.M.Meshes[0].Primitives[0].Material = 1; f.M.Meshes[1].Primitives[0].Material = 0;
         var x = f.Build();
         Assert.Null(x.Fallback);
-        var px = PngCodec.Decode(x.Images[Assert.Single(x.ComposedImages)].bytes, out _, out string why);
+        int composed = Assert.Single(x.ComposedImages);
+        var px = PngCodec.Decode(x.Images[composed].bytes, out _, out string why);
         Assert.Null(why);
         Assert.Equal((byte)204, px[1]);                        // b's 0.2 (by index it would be a's 0.4: 153)
+        foreach (var material in x.Materials)
+        {
+            var texture = x.Textures[(int)material["pbrMetallicRoughness"]["metallicRoughnessTexture"]["index"]];
+            Assert.Equal(composed, texture.image);
+            Assert.Equal((string)material["name"] == "a" ? 9729 : 9728, (int)x.Samplers[texture.sampler]["magFilter"]);
+        }
     }
 
     // ... and not the first material WRITTEN: a material the export leaves out (the vehicle route passes only those still on
@@ -316,11 +332,10 @@ public class BlenderMaterialExportTests
     [Fact]
     public void A_material_that_is_not_exported_still_baked_the_roughness_of_the_image_it_shares()
     {
-        string Sg(double factor, int tex) => "{\"KHR_materials_pbrSpecularGlossiness\":{\"glossinessFactor\":" + factor.ToString(System.Globalization.CultureInfo.InvariantCulture) + ",\"specularGlossinessTexture\":{\"index\":" + tex + "}}}";
         var f = new File();
         int t = f.Texture(f.Image("", Jpeg));
-        f.Material("a").ExtensionsJson = Sg(0.2, t);
-        f.Material("b").ExtensionsJson = Sg(0.4, t);
+        f.Material("a").ExtensionsJson = SpecularGlossiness(0.2, t);
+        f.Material("b").ExtensionsJson = SpecularGlossiness(0.4, t);
         var sc = new HafScene(); sc.Nodes.Add(0); sc.Nodes.Add(1); f.M.Scenes.Add(sc); f.M.Scene = 0;
         var x = BlenderMaterialExport.Build(f.M, BlenderNames.Compute(f.M), new[] { "b" }, composeRoughness: true);
         Assert.Null(x.Fallback);

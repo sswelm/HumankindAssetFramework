@@ -1138,9 +1138,12 @@ def fx_export_spec_gloss_texture(out):
     # that has the higher index - by index the roughness would be 0.4's, by the importer's order it is 0.2's. (The roots
     # are taken by node index, imp/vnode.py: the scene's own list does not order them.)
     meshes[-2]["primitives"][0]["material"], meshes[-1]["primitives"][0]["material"] = len(mats) - 1, len(mats) - 2
-    scene_nodes = list(range(len(nodes)))
+    # The last pair also uses two texture indices with different filters on the same image.
+    textures.append({"source": textures[shared["F"]]["source"], "sampler": 1})
+    mats[-1]["extensions"]["KHR_materials_pbrSpecularGlossiness"]["specularGlossinessTexture"]["index"] = len(textures) - 1
+    samplers = [{"magFilter": 9729, "minFilter": 9987}, {"magFilter": 9728, "minFilter": 9984}]
     root = base("export_spec_gloss_texture", extensionsUsed=["KHR_materials_pbrSpecularGlossiness"] + sorted({ext for ext, _ in ignored_extensions}), materials=mats, meshes=meshes, nodes=nodes,
-                images=images, textures=textures, samplers=[{"magFilter": 9729, "minFilter": 9987}], scenes=[{"nodes": scene_nodes}], scene=0)
+                images=images, textures=textures, samplers=samplers, scenes=[{"nodes": list(range(len(nodes)))}], scene=0)
     write_glb(os.path.join(out, "export_spec_gloss_texture.glb"), root, b)
     # the .gltf twin: one material, its image a file
     with open(os.path.join(out, "spec_gloss_rough.png"), "wb") as f:
