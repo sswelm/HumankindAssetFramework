@@ -7879,3 +7879,83 @@ it shares: the port gives the written one that copy, from the importer's source 
 pair. Still left to Blender by name, among others: a specular-glossiness image with an alpha channel (a palette's
 tRNS included), 16-bit or under 8 bits, one that is neither a PNG nor a JPEG, one beside an occlusion texture, and
 every route but the vehicle one. The game was not looked at.
+### The fuse run in named stages
+
+One fuse group was planned by one method, `PlanFuseCore` in `editor/GlbDisconnectedParts.cs`: 2,280 lines, seven
+numbered stages, 26 local functions and 243 statements at its top level (2026-12-27, after a review rated the
+project's maintainability 4.5 and named the method's size first). It is now a class, `GlbDisconnectedParts.FuseRun`,
+in six files (`editor/GlbDisconnectedParts.FuseRun*.cs`): `Run()` calls 21 stage methods in the order the statements
+always ran, the 26 local functions are methods, and shared state is listed under the stage that sets it.
+`PlanFuseCore` keeps its signature and is one line. The longest stage is 154
+lines (`Gather`); the longest method is `JudgeSheet`, 362 lines, a local function before and the same length now.
+The main file went from 5,794 lines to 3,519. Nothing was meant to change in what a fuse writes.
+
+**How it was moved.** By a script, not by hand (a one-off script outside the repository,
+`C:/tmp/haf-build/fuse-stages-tool`): it reads the method with the compiler's own model of the test project, finds
+which locals are read by more than one stage or local function, and rewrites only their declarations (`var pos = ...`
+became `pos = ...`, `out int x` became `out x`). In the initial split, the rest moved as text with five exceptions: the
+empty group's exit returns `false` to `Run()` where it returned the plan (and the gather's end returns `true`), and
+three fields are set to `null` after
+their last reader (`allIslands`, `fEdgeFaces`, `edgeSame`), so that three large tables the method could let go of
+early are not held to the end of the run.
+
+**Review follow-up.** The flattened native weld positions are local to the weld. The run releases the gathered
+primitive data after centroid replay, ghost weights after the body frame is measured, twin search data as the census
+and direction passes finish, and authored normals after the final normal signs are determined. The review also ran the
+Model Workshop group-tick drill in Unity batch mode. It wrote and reopened fused and split GLBs. On the Barbaros,
+Electric Submarine and Heavy Xebec, with both corner-normal correction and z-fighting correction enabled, the reviewed
+build matched `master` (`42d31550`) byte for byte and in every report line apart from timings. This held in all twelve
+pairs across native and managed kernels at weld 0 and 0.5 per mille. The reviewed branch passed all 14 live Blender
+parity checks on Blender 5.1.2, including all 72 Vehicle Rig recipes.
+
+**What was checked.**
+
+- *Line for line* (one-off, `C:/tmp/haf-fuse-stages/linecheck.py`): of the method's 2,269 non-empty lines, 2,186
+  stand unchanged in the new files. The other 83 are the signature, the empty group's exit, and 81 lines that
+  declare a local that is now a field, each read against its rewritten line. The main file is identical before and
+  after the method.
+- *Unit tests*: 5,156 passed, 0 failed, the count unchanged (5,169 once the branch stood on the master of the same
+  day and the fix named below, which had gained thirteen between them). One run of some twenty reported 1 failed; its output
+  had been cut to the last line, so the test's name was not kept, and seventeen runs after it (fourteen of them with
+  full logs) passed. It is unexplained.
+- *Unity's compiler* (`tools/editor_compile_check.sh`): passes, 206 sources (200 before).
+- *Every fused model* (one-off, `C:/tmp/haf-fuse-stages/corpus_resume.sh`): the 58 models under `D:\3DModels` that
+  have a fuse sidecar, from a snapshot, fused by master's build (`d7bc5375`) and by this one, four ways: the Fuser's
+  defaults (*Check mirrored parts* on, weld 0); *Check mirrored parts* off with *Fix corners lit from behind* on; a
+  weld of 0.5 per mille; and *Fix z-fighting* on. 228 pairs: the written bytes are the same in every one, and so is
+  every report line apart from the times. The z-fighting set left out the four models whose default fuse takes more
+  than 8 seconds (that pass takes some 25 times the fuse).
+- *The fuse drills on the branch*: `tools/workshop_golden_drill.sh` judged 69 Workshop rows: 64 match their
+  goldens, 4 have no golden yet, and 1 fails by its input (the drill's words: the KMS Schnellboot's source file changed
+  since its golden of 2026-12-07, "stale by input, not by code"). `tools/check-goldens.sh` passes (141 goldens).
+  `tools/workshop_compact_drill.sh` compiled and ran the new files on Unity's Mono and ended SKIP: its Blender
+  record is stale for today's inputs, so it compared nothing.
+- *Parity, Blender live* (`tools/blender_parity.sh`, on the first commit as it first stood): 13 of 14 steps passed, the
+  Workshop compaction drill among them (the parity drill that compiles the fuse). The vehicle_rig drill failed on one
+  recipe saved that night, `s-100_war_thunder_split_fused`: Blender's own script stops at "part 'screw01' not found",
+  a part the recipe names and its model does not have. A second run on both
+  commits, after that recipe was saved again with its own model's parts: the same 13 steps passed, and vehicle_rig
+  failed on the same model at its last stage, where the C# GLB export refuses the model's materials as "not modelled
+  yet" (a specular-glossiness image shared by materials of different glossiness). The branch changes no code that
+  drill compiles: that refusal stood in the way of every branch, and was fixed on its own first ("One glossiness image,
+  two factors", above). This branch was then moved on top of that fix, and the third run passed: 14 of 14 steps,
+  vehicle_rig on 72 of 72 recipes, Blender 5.1.2.
+
+**Time.** On the .NET Framework (64-bit), which the unit tests and the corpus run on, the sets without a weld took
+the same time on both builds (totals over the 58 models: 259 s and 247 s; 248 s and 240 s; with z-fighting 5,248 s
+and 5,240 s). With the weld the branch took 2,105 s against 3,461 s: between 0.54 and 0.71 of master's time on each
+of the 14 slowest models. Master ran first in every pair there, so two models were timed again with the branch first, two
+rounds each: 13.3 s and 13.2 s against 18.5 s and 18.5 s, 38.5 s and 39.3 s against 71.7 s and 70.1 s, the output
+the same. The stage times put all of it in one stage, the lap-strip check (`FindStitchedParts`: 40.7 s against 73.0 s,
+summed over the groups); no other stage moved. Why that runtime compiles the loop better as a method of its own was
+not probed. On Unity's standalone Mono (32-bit; one-off, `C:/tmp/haf-fuse-stages/mono`) there is no such gain and no
+loss: five models without a weld and two with it, the builds alternating, two rounds, 14 pairs with the same output;
+the branch took between 0.93 and 1.02 of master's time (the torpedo boat destroyer with the weld: 117.0 s and
+117.8 s against 119.2 s and 119.1 s).
+
+**Limits.** The timing runs used the standalone runtimes. The standalone Mono ran out of memory on the first model
+tried (25 MB fused), so the Mono times are
+from models of 2 to 15 MB. The z-fighting set did not run on the four largest fuses, and no pair was run with a weld
+and one of the two boxes together in the 58-model comparison. The order of the stages
+is held by `Run()` alone: a stage reads fields that earlier stages set, and nothing checks that a reordered run
+still has them.

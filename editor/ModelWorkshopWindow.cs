@@ -130,7 +130,7 @@ public abstract class ModelWorkshopWindow : EditorWindow
     // they clearly agree the file stores mirrored parts already facing outward, undoes the glTF reversal that would turn
     // them inward (see GlbDisconnectedParts, step 3b). The fuse report and a warning say when it would help.
     [SerializeField] bool checkMirrored = false;
-    // FIX CORNERS LIT FROM BEHIND (2026-12-25, the Heavy Xebec's sails; GlbDisconnectedParts.cs, "a corner's normal follows its
+    // FIX CORNERS LIT FROM BEHIND (2026-12-25, the Heavy Xebec's sails; GlbDisconnectedParts.FuseRun.Output.cs, "a corner's normal follows its
     // own face"). A box and off by default on the user's word: always on, it moved the fused vertex count of 52 Workshop goldens.
     [SerializeField] bool cornerNormals = false;
     // FIX Z-FIGHTING PER GROUP (2026-12-05, the Sultanhisar's railing: the window-wide box lifted 2,455 faces of the
