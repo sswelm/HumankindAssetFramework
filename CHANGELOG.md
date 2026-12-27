@@ -10,6 +10,13 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **The fuse run in named stages (2026-12-27; no change in behaviour).** `PlanFuseCore`, the 2,280-line method that
+  planned one fuse group, is the class `GlbDisconnectedParts.FuseRun`: 21 stage methods run in the old order, the 26
+  local functions as methods, 120 shared locals as fields, in six files. The lines were moved by a script that
+  rewrote only declarations. The 58 fused models come out byte for byte the same from master's build and this one in
+  four option sets (228 pairs), report lines included. Time is unchanged on Unity's standalone Mono; on the .NET
+  Framework a welded fuse's lap-strip check runs in about 0.6 of the time. Not run in the Unity editor. See
+  [Testing.md](docs/Testing.md), "The fuse run in named stages".
 - **One glossiness image at two factors generates in C# (2026-12-27, a War Thunder S-100; user: "it texture only
   becomes visible after baking").** The Vehicle Lab generated that model in Blender on every run - "a
   specular-glossiness image shared by materials of different glossiness (not measured)" - and a Blender Generate shows
