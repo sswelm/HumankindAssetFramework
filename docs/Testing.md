@@ -7858,7 +7858,7 @@ the materials' order in the file and not the order they are written in.
   run before the two later tests were written.
 
 **What this does not show.** The full parity run (`tools/blender_parity.sh`, Blender 5.1.2) passed on its
-second go: 14 of 14 steps, vehicle_rig on 72 of 72 recipes, the S-100's among them (on the first commit; not yet run on the second). The first go failed two other steps
+second go: 14 of 14 steps, vehicle_rig on 72 of 72 recipes, the S-100's among them (on the first commit; on the second, with the fifth pair, 14 of 14 at the first go). The first go failed two other steps
 by crashes - the GLB writer drill threw a null reference on one file of 193, the deploy drill's tamper check exited
 139 - and both passed alone on the same code minutes later; what crashed them was not found. Nothing was run in the Unity editor: that the Lab's preview after a C#
 Generate of the S-100 shows its textures is read from the code, not seen. Before Generate the previews (the Model
