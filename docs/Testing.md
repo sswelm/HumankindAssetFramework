@@ -7804,3 +7804,78 @@ through each other (two faces a side, 0.003 apart): it is in the download, no no
 that draws both sides shows it. (The first version of this section listed a lighter rectangle in the middle of the sail
 in the user's third picture as unexplained. There was none: asked, the user said it was the light on the sail's
 bulge. Nothing in the fused file had matched it because nothing was there to match.)
+
+### One glossiness image, two factors
+
+The material export's roughness image for a specular-glossiness texture (`editor/BlenderMaterialExport.cs`,
+`RoughnessImage`; 2026-12-27, a War Thunder S-100 from Sketchfab, user: "it texture only becomes visible after baking").
+
+**What was wrong, found in the editor's log.** Every Generate of that model in the Vehicle Lab logged
+`Generate: using Blender because stage 5: the GLB export (material '8079cd54-...': image 4: a specular-glossiness image
+shared by materials of different glossiness (not measured)) is not modelled yet`. The model's 32 materials are all
+`KHR_materials_pbrSpecularGlossiness`, and some share one specular-glossiness image at different `glossinessFactor`s:
+the one shape of that conversion the port of 2026-12-11 had left to Blender by name. Two things followed. The Lab
+generated in Blender, and after a Blender Generate the Lab shows Blender's preview FBX. For this model that file has
+no pictures: the one in the user's project (written at that Generate, 5.8 MB) holds no image data and 128 references
+to texture files that are not on disk - the source's pictures are packed inside its GLB, and the script embeds
+textures in the preview only when a brightness dial is off 1 (`vehicle_rig.py`, `_embed_previews`). A C# Generate
+shows the generated GLB itself, pictures included (`VehicleLabWindow`, `generatedInProcess`). And the vehicle_rig
+parity drill failed on the recipe, for every branch, because a job the C# leaves to Blender fails it.
+
+**The rule, from Blender's source, then measured.** `make_roughness_image`
+(`io_scene_gltf2/blender/imp/KHR_materials_pbrSpecularGlossiness.py`, Blender 5.1) caches the baked copy on the IMAGE
+(`pyimg.blender_roughness_image_name`) and returns it to every later material, whatever its factor; a factor of 0 takes
+no texture, bakes nothing and caches nothing. So an image has one roughness copy, baked at the factor of the first
+material that asks for one, and a later material of another factor is exported with that roughness, not its own. The
+port already kept the first factor per image, in the importer's order; it now uses it where it refused. "First" is
+the order the importer makes the materials - a mesh's materials when the mesh is first used (`imp/mesh.py`), the nodes
+depth first from the roots, the roots by node index (`imp/vnode.py`; the scene's own list does not order them) - not
+the materials' order in the file and not the order they are written in.
+
+**Measured.**
+
+- *The S-100 itself* (`tools/vehiclerig_drill.sh`, Blender live, on a snapshot of the recipe and the model, alone): its
+  five stages equal Blender's, and the run's 228 exports (the recipe's and the drill's fixtures') equal Blender's files
+  byte for byte, 11 composed images by their pixels. With the other rule planted (each material's own factor) the same
+  run fails on the recipe: 51 images against Blender's 50, the first difference at image 3.
+- *Five fixture pairs* (`tools/glb-reader-drill/fixtures.py`, `export_spec_gloss_texture`: one image at 0.2 then 0.4,
+  at 0.4 then 0.2, at 0 then 0.4, at 0.4 then 0, and a fifth whose two meshes use each other's material) through the
+  deploy drill's material round trip, Blender live: 208 materials, 199 textures and 173 images equal to what Blender writes (198 materials, 181 textures
+  and 163 images before the pairs), 69 specular-glossiness materials converted (59), 54 composed images equal by their
+  pixels (49) - one composed image for each of the five shared images.
+- *Which material is first.* The review of the first push found that the four pairs, the unit rows and the S-100 all
+  have the file's order, the importer's order and the written order as one order (the S-100's one such image is used
+  by material 1 at 0.3996 and material 21 at 0.1175, made in that order), so none of them could tell a port that
+  takes the lowest material index from one that takes the first made. The fifth pair can: its first node carries the
+  higher material (0.2 before 0.4), Blender's composed image equals the port's by its pixels, and the unit test of the
+  same arrangement holds the port's byte at 204, where the lowest index would give 153. (The first version of that
+  test and fixture reordered the scene's node list instead and failed at once: the importer takes the roots by node
+  index. It was the test that was wrong.)
+- *Unit tests*: 5,169 passed (5,163 before: the four rows of
+  `An_image_shared_at_two_glossiness_factors_has_the_roughness_the_first_material_baked`, and the two tests of which
+  material is first). With the other rule planted (each material's own factor), the two rows with two factors other
+  than 0 fail by name; the two rows with a 0 pass either way, as they must (only one material bakes). The plant was
+  run before the two later tests were written.
+- *Shared images with different samplers.* The fifth fixture pair uses two texture indices with different filters.
+  Blender and C# agree on the material and texture rows, the two samplers and the shared roughness pixels. The C#
+  exporter now encodes each roughness PNG once per source image in a material build. On the S-100, the median material
+  build took 66 ms, down from 212 ms on the same machine (five timed runs after warm-up for each revision).
+- *S-100 preview in Unity 2021.3.1f1 batch mode.* The Vehicle Lab's Generate action used C# with the saved recipe.
+  After turning off Checker, all 30 textured materials in the GLB had decoded textures on the preview renderers.
+- *Full review run.* Thirteen of 14 parity checks passed, including all 72 Vehicle Rig recipes and 294 byte-identical
+  exports. The FBX model drill threw an `ArgumentOutOfRangeException` in `FbxModel.ExportMesh` on
+  `Thronycroft  2nd Class Torpedo Boat 1882.fbx`. The same failure reproduced on the original PR head. The parity
+  stamp still records the last full pass.
+
+**What this does not show.** The full parity run (`tools/blender_parity.sh`, Blender 5.1.2) passed on its
+second go: 14 of 14 steps, vehicle_rig on 72 of 72 recipes, the S-100's among them (on the first commit; on the second, with the fifth pair, 14 of 14 at the first go). The first go failed two other steps
+by crashes - the GLB writer drill threw a null reference on one file of 193, the deploy drill's tamper check exited
+139 - and both passed alone on the same code minutes later; what crashed them was not found. The Unity check inspected
+the preview renderers in batch mode. Before Generate the previews (the Model
+Reader, the Workshop, the Lab's probe) still draw such a model without its textures: they read the standard
+base-colour texture only, and a specular-glossiness material keeps its picture in the extension's `diffuseTexture`.
+A material that is not written (the vehicle route writes only those still on faces) but baked the copy of an image
+it shares: the port gives the written one that copy, from the importer's source and a unit test; no drill has such a
+pair. Still left to Blender by name, among others: a specular-glossiness image with an alpha channel (a palette's
+tRNS included), 16-bit or under 8 bits, one that is neither a PNG nor a JPEG, one beside an occlusion texture, and
+every route but the vehicle one. The game was not looked at.

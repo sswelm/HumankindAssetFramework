@@ -255,6 +255,96 @@ public class BlenderMaterialExportTests
         for (int i = 0; i < px.Length; i += 4) Assert.Equal(new byte[] { 255, 204, 255, 255 }, px.Skip(i).Take(4).ToArray());
     }
 
+    static string SpecularGlossiness(double factor, int texture) => Json(new JObject
+    {
+        ["KHR_materials_pbrSpecularGlossiness"] = new JObject
+        {
+            ["glossinessFactor"] = factor,
+            ["specularGlossinessTexture"] = new JObject { ["index"] = texture }
+        }
+    });
+
+    // ONE IMAGE, TWO FACTORS (2026-12-27, a War Thunder S-100 whose Generate went to Blender: "a specular-glossiness image
+    // shared by materials of different glossiness (not measured)"). The importer's make_roughness_image caches the baked copy
+    // on the IMAGE (pyimg.blender_roughness_image_name) and returns it for every later material whatever its factor; at a
+    // factor of 0 it bakes nothing and caches nothing. So the roughness byte is the FIRST baking material's:
+    // round(255 * (1 - factor)) = 204 at 0.2, 153 at 0.4 - derived from that source, then measured against Blender.
+    [Theory]
+    [InlineData(0.2, 0.4, 204)]   // the first material's factor, not the second's
+    [InlineData(0.4, 0.2, 153)]   // ... in either order
+    [InlineData(0.0, 0.4, 153)]   // a factor of 0 bakes none: the later material bakes its own
+    [InlineData(0.4, 0.0, 153)]   // ... and a later 0 takes no texture at all
+    public void An_image_shared_at_two_glossiness_factors_has_the_roughness_the_first_material_baked(double first, double second, byte expected)
+    {
+        var f = new File();
+        int t = f.Texture(f.Image("", Jpeg));                  // 4 x 2, opaque
+        f.Material("a").ExtensionsJson = SpecularGlossiness(first, t);
+        f.Material("b").ExtensionsJson = SpecularGlossiness(second, t);
+        var x = f.Build();
+        Assert.Null(x.Fallback);
+        int composed = Assert.Single(x.ComposedImages);        // one copy for the image, whatever the factors
+        var px = PngCodec.Decode(x.Images[composed].bytes, out var info, out string why);
+        Assert.Null(why); Assert.Equal((4, 2), (info.Width, info.Height));
+        for (int i = 0; i < px.Length; i += 4) Assert.Equal(new byte[] { 255, expected, 255, 255 }, px.Skip(i).Take(4).ToArray());
+        // a material at a factor other than 0 is written with THAT image on its roughness and no factor; one at 0 with neither
+        // (a roughness of 1 is the default)
+        var factors = new[] { first, second };
+        for (int k = 0; k < 2; k++)
+        {
+            var pbr = (JObject)x.Materials[k]["pbrMetallicRoughness"];
+            Assert.Null(pbr["roughnessFactor"]);
+            if (factors[k] == 0) { Assert.Null(pbr["metallicRoughnessTexture"]); continue; }
+            Assert.Equal(composed, x.Textures[(int)pbr["metallicRoughnessTexture"]["index"]].image);
+        }
+    }
+
+    // WHICH MATERIAL IS FIRST (the review of PR #413: in the rows above the file's order, the importer's order and the
+    // export's order are one order, so they cannot tell them apart). The importer makes a material when a mesh first uses
+    // it (imp/mesh.py), walking the nodes depth first from the roots, the roots by NODE INDEX (imp/vnode.py: the scene's
+    // own list does not order them) - so "first" is that order, not the material's index.
+    [Fact]
+    public void The_first_material_is_the_first_the_importer_makes_not_the_lowest_index()
+    {
+        var f = new File();
+        int image = f.Image("", Jpeg);
+        int linear = f.Texture(image);
+        int nearest = f.Texture(image, f.Sampler("{\"magFilter\":9728,\"minFilter\":9728}"));
+        f.Material("a").ExtensionsJson = SpecularGlossiness(0.4, linear);  // index 0
+        f.Material("b").ExtensionsJson = SpecularGlossiness(0.2, nearest); // index 1
+        // the two meshes use each other's material: node 0, met first, carries "b"
+        f.M.Meshes[0].Primitives[0].Material = 1; f.M.Meshes[1].Primitives[0].Material = 0;
+        var x = f.Build();
+        Assert.Null(x.Fallback);
+        int composed = Assert.Single(x.ComposedImages);
+        var px = PngCodec.Decode(x.Images[composed].bytes, out _, out string why);
+        Assert.Null(why);
+        Assert.Equal((byte)204, px[1]);                        // b's 0.2 (by index it would be a's 0.4: 153)
+        foreach (var material in x.Materials)
+        {
+            var texture = x.Textures[(int)material["pbrMetallicRoughness"]["metallicRoughnessTexture"]["index"]];
+            Assert.Equal(composed, texture.image);
+            Assert.Equal((string)material["name"] == "a" ? 9729 : 9728, (int)x.Samplers[texture.sampler]["magFilter"]);
+        }
+    }
+
+    // ... and not the first material WRITTEN: a material the export leaves out (the vehicle route passes only those still on
+    // faces) was imported all the same, and baked the copy. From the importer's source only: no drill has such a pair.
+    [Fact]
+    public void A_material_that_is_not_exported_still_baked_the_roughness_of_the_image_it_shares()
+    {
+        var f = new File();
+        int t = f.Texture(f.Image("", Jpeg));
+        f.Material("a").ExtensionsJson = SpecularGlossiness(0.2, t);
+        f.Material("b").ExtensionsJson = SpecularGlossiness(0.4, t);
+        var sc = new HafScene(); sc.Nodes.Add(0); sc.Nodes.Add(1); f.M.Scenes.Add(sc); f.M.Scene = 0;
+        var x = BlenderMaterialExport.Build(f.M, BlenderNames.Compute(f.M), new[] { "b" }, composeRoughness: true);
+        Assert.Null(x.Fallback);
+        Assert.Single(x.Materials);
+        var px = PngCodec.Decode(x.Images[Assert.Single(x.ComposedImages)].bytes, out _, out string why);
+        Assert.Null(why);
+        Assert.Equal((byte)204, px[1]);                        // a's 0.2, though only b is written (b's own 0.4: 153)
+    }
+
     [Fact]
     public void A_composed_roughness_keeps_the_copys_name_and_a_factor_of_0_bakes_none()
     {
@@ -289,7 +379,7 @@ public class BlenderMaterialExportTests
         Assert.Contains("16-bit", Left(PngOf(2, 2, 2, depth: 16)));
         Assert.Contains("4-bit", Left(PngOf(2, 2, 3, depth: 4)));
         Assert.Contains("beside an occlusion texture", Left(Jpeg, "occlusion"));
-        Assert.Contains("different glossiness", Left(Jpeg, factor2: 0.4));
+        Assert.Null(Left(Jpeg, factor2: 0.4));                // another factor: converted since 2026-12-27 (the test below says with which roughness)
         Assert.Null(Left(Jpeg, factor2: 0.3));                // the same factor: one roughness image, measured
         Assert.Null(Left(PngOf(2, 2, 3)));                     // a palette without tRNS: opaque
         // a chunk whose length runs past the file (the review of PR #364: the walk overflowed and threw) is left, not thrown

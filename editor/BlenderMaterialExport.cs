@@ -200,34 +200,37 @@ public static class BlenderMaterialExport
 
         // the roughness images the importer baked, per source image: the factor of the FIRST material that made it, and the copy's Blender name
         readonly Dictionary<int, (double factor, string copyName)> roughnessOf = new Dictionary<int, (double, string)>();
+        // Cache the exported PNG by source. Each texture still has its own sampler and UV set.
+        readonly Dictionary<int, int> composedRoughnessOf = new Dictionary<int, int>();
 
         /// <summary>The roughness image the importer baked from a specular-glossiness texture's image (make_roughness_image: a copy
         /// of the image whose alpha becomes 1 - glossinessFactor * alpha, packed), as the exporter writes it for the
         /// metallic-roughness slot: a NEW image (encode_image.py's unhappy path) - a float buffer of ones, the copy's alpha in
         /// the green channel, no alpha channel -, a PNG named after the copy (image.py __gather_name). Measured on 311 materials
         /// (factors across every byte boundary, grey, palette and RGB images, a shared image, a name with an extension, a name the
-        /// copies collide with). Only an image WITHOUT an alpha channel (its alpha 1 everywhere, so the roughness one value) and
-        /// only the factor that made the copy.</summary>
-        public int RoughnessTexture(int texture, double factor)
+        /// copies collide with). Only an image WITHOUT an alpha channel (its alpha 1 everywhere, so the roughness one value).
+        /// An image shared by materials of DIFFERENT factors has ONE copy, the first material's (the importer caches it on
+        /// the image): every later material is written with that roughness, not its own - measured 2026-12-27 on a War
+        /// Thunder S-100 (32 materials, 11 composed images) and on the fixture's five shared pairs.</summary>
+        public int RoughnessTexture(int texture)
         {
             var t = M.Textures[texture];
-            int img = RoughnessImage(t.Source, factor);
+            int img = RoughnessImage(t.Source);
             int samp = Sampler(t.Sampler);
             R.Textures.Add((img, samp));
             return R.Textures.Count - 1;
         }
 
-        int RoughnessImage(int source, double factor)
+        int RoughnessImage(int source)
         {
+            if (composedRoughnessOf.TryGetValue(source, out int index)) return index;
             if (!roughnessOf.TryGetValue(source, out var made)) throw new LeftException($"image {source}: no roughness copy was made for it");
-            // the cache is keyed on the image: a later material of another factor gets the first one's roughness (not measured)
-            if (made.factor != factor) throw new LeftException($"image {source}: a specular-glossiness image shared by materials of different glossiness (not measured)");
             var im = M.Images[source];
             if (!OpaqueSpecularGlossinessImage(im.Bytes, out string why)) throw new LeftException($"image {source}: {why}");
             var size = ImageSize(M, source);
             if (!size.HasValue || size.Value.w <= 0 || size.Value.h <= 0) throw new LeftException($"image {source}: its size could not be read");
             if ((long)size.Value.w * size.Value.h > int.MaxValue / 4) throw new LeftException($"image {source}: too large to compose");
-            byte g = RoughnessByte(factor);
+            byte g = RoughnessByte(made.factor);
             var rgba = new byte[size.Value.w * size.Value.h * 4];
             for (int i = 0; i < rgba.Length; i += 4) { rgba[i] = 255; rgba[i + 1] = g; rgba[i + 2] = 255; rgba[i + 3] = 255; }
             byte[] bytes = PngCodec.Encode(size.Value.w, size.Value.h, rgba, false);
@@ -235,11 +238,15 @@ public static class BlenderMaterialExport
             string name = UriStem(im);
             if (name == null) { name = SplitExt(made.copyName); if (name.Length == 0) name = "Image"; }
             string key = "image/png\t" + name + "\t" + Sha(bytes);
-            if (imageOf.TryGetValue(key, out int done)) return done;
-            R.Images.Add((name, "image/png", bytes, source));
-            imageOf[key] = R.Images.Count - 1;
-            R.ComposedImages.Add(R.Images.Count - 1);
-            return R.Images.Count - 1;
+            if (!imageOf.TryGetValue(key, out index))
+            {
+                index = R.Images.Count;
+                R.Images.Add((name, "image/png", bytes, source));
+                imageOf.Add(key, index);
+                R.ComposedImages.Add(index);
+            }
+            composedRoughnessOf.Add(source, index);
+            return index;
         }
 
         /// <summary>The stem of the file a uri image was read from, when it is a .png, .jpg or .jpeg file (__gather_name); else null.</summary>
@@ -617,7 +624,7 @@ public static class BlenderMaterialExport
             if (mrTex == -2) pbr["metallicRoughnessTexture"] = TextureInfo(occTexIndex, mrCoord, uvSets);
             else if (mrTex >= 0) pbr["metallicRoughnessTexture"] = TextureInfo(c.Texture(mrTex, false), mrCoord, uvSets);
             // a specular-glossiness texture at a factor other than 0: the baked roughness image on the Roughness socket, no factor
-            if (sgTex >= 0 && glossiness != 0) pbr["metallicRoughnessTexture"] = TextureInfo(c.RoughnessTexture(sgTex, glossiness), sgTexCoord, uvSets);
+            if (sgTex >= 0 && glossiness != 0) pbr["metallicRoughnessTexture"] = TextureInfo(c.RoughnessTexture(sgTex), sgTexCoord, uvSets);
             else if (roughness != 1f) pbr["roughnessFactor"] = (double)roughness;
         }
         else
