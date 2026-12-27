@@ -110,10 +110,10 @@ namespace HumankindAssetFramework.Tests
         [Fact]
         public void The_range_that_loses_nothing_is_what_the_strip_says()
         {
-            Assert.Equal(-300, R.UncutMinX);
-            Assert.Equal(10, R.UncutMaxX);
+            Assert.Equal(-300, R.UncutMinX());
+            Assert.Equal(10, R.UncutMaxX());
             for (int x = -R.Limit; x <= R.Limit; x++)
-                Assert.Equal(x >= R.UncutMinX && x <= R.UncutMaxX, R.CutAtScreenEdge(x) == 0f);
+                Assert.Equal(x >= R.UncutMinX() && x <= R.UncutMaxX(), R.CutAtScreenEdge(x) == 0f);
         }
 
         // The card goes when its right edge is 100 left of the screen's left edge. The box then spans X - 210 to
@@ -147,7 +147,7 @@ namespace HumankindAssetFramework.Tests
                                  "        {\n            \"technology\": \"Technology_Era3_01\",\n            \"x\": 0,\n            \"y\": -25\n        }\n    ]\n}";
 
         static string Show(System.Collections.Generic.Dictionary<string, R.Offset> offsets) =>
-            string.Join(" | ", offsets.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + " " + kv.Value.X + " " + kv.Value.Y + (kv.Value.Mirror ? " mirrored" : "")));
+            string.Join(" | ", offsets.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + " " + kv.Value.X + " " + kv.Value.Y + (kv.Value.Scale != 100 ? " " + kv.Value.Scale + "%" : "") + (kv.Value.Mirror ? " mirrored" : "")));
 
         [Fact]
         public void ParseOffsets_reads_the_file_the_editor_writes()
@@ -330,5 +330,116 @@ namespace HumankindAssetFramework.Tests
         [InlineData(-1f, false, -1f)]
         public void The_mirror_turns_the_texture_scale_over_from_what_the_game_gave_the_image(float home, bool mirror, float expected)
             => Assert.Equal(expected, R.TextureScaleX(home, mirror));
+
+        // ---- the scale (2026-12-28) ----
+
+        // 150 percent of 200 is 300: 50 more on every side of the game's 200, -60. 50 percent is 100: 50 less.
+        [Theory]
+        [InlineData(100, 0, 0, "200 -60 200")]
+        [InlineData(150, 0, 0, "150 -110 300")]
+        [InlineData(50, 0, 0, "250 -10 100")]
+        [InlineData(120, -40, 12, "140 -68 240")]
+        [InlineData(51, 0, 0, "249 -11 102")]
+        public void A_scaled_box_grows_about_its_centre(int scale, int x, int y, string box)
+        {
+            R.Box(0, 0, 1f, new R.Offset(x, y, false, scale), out float left, out float top, out float side);
+            Assert.Equal(box, FormattableString.Invariant($"{left} {top} {side}"));
+            Assert.Equal(300f + x, left + side / 2f); Assert.Equal(40f + y, top + side / 2f);   // the centre the game has, moved by the offset
+        }
+
+        [Fact]
+        public void A_scaled_box_on_a_card_drawn_at_half_size_is_half_of_it()
+        {
+            R.Box(10, 20, 0.5f, new R.Offset(0, 0, false, 150), out float left, out float top, out float side);
+            Assert.Equal("85 -35 150", FormattableString.Invariant($"{left} {top} {side}"));
+        }
+
+        [Theory]
+        [InlineData(0, 0, 50)]
+        [InlineData(0, 0, 150)]
+        [InlineData(-40, 12, 73)]
+        [InlineData(400, -400, 150)]
+        public void The_anchors_and_size_the_hook_writes_make_the_game_put_a_scaled_box_where_the_window_draws_it(int x, int y, int scale)
+        {
+            R.Box(0, 0, 1f, new R.Offset(x, y, false, scale), out float left, out float top, out float side);
+            float growth = R.Growth(200f, scale), size = 200f + 2f * growth;
+            Assert.Equal(side, size);
+            // the game's anchoring (GameLeft, GameTop above) with the box's new size
+            Assert.Equal(left, 310f - size - R.RightAnchorOffset(R.PrefabRightOffset, x, growth));
+            Assert.Equal(top, 116f - size - R.BottomAnchorOffset(R.PrefabBottomOffset, y, growth));
+        }
+
+        [Theory]
+        [InlineData(100, 100)]
+        [InlineData(50, 50)]
+        [InlineData(49, 50)]
+        [InlineData(150, 150)]
+        [InlineData(151, 150)]
+        [InlineData(0, 50)]
+        [InlineData(int.MaxValue, 150)]
+        public void A_scale_is_kept_within_50_and_150(int typed, int kept)
+        {
+            Assert.Equal(kept, R.ClampScale(typed));
+            Assert.True(R.Clamp(new R.Offset(4000, 1, true, typed)).Same(new R.Offset(400, 1, true, kept)));
+        }
+
+        [Fact]
+        public void An_entry_without_a_scale_has_the_games_size_and_a_scale_alone_is_an_entry()
+        {
+            Assert.Equal(100, default(R.Offset).Scale);
+            Assert.True(default(R.Offset).IsPlain);
+            Assert.False(new R.Offset(0, 0, false, 101).IsPlain);
+            Assert.False(new R.Offset(1, 2, false, 101).Same(new R.Offset(1, 2)));
+        }
+
+        [Fact]
+        public void ParseOffsets_reads_the_scale_absent_or_null_as_the_games_size_and_limits_a_far_one()
+        {
+            var offsets = TechCardArtRules.ParseOffsets(
+                ("{'offsets':[{'technology':'A','x':0,'y':0,'mirror':false,'scale':120}, {'technology':'B','x':1,'y':1}, {'technology':'C','x':1,'y':1,'scale':null}, " +
+                "{'technology':'D','scale':1e300}, {'technology':'E','scale':0}, {'technology':'F','scale':99.9,'mirror':true}, {'technology':'G','x':0,'y':0,'scale':100}, " +
+                "{'technology':'H','scale':'120'}, {'technology':'I','x':1,'scale':[120]}, {'technology':'J','x':1,'scale':true}]}").Replace('\'', '"'), out string problem, out int skipped);
+            Assert.Equal("", problem);
+            Assert.Equal(3, skipped);   // H, I, J: not a number
+            Assert.Equal("A 0 0 120% | B 1 1 | C 1 1 | D 0 0 150% | E 0 0 50% | F 0 0 99% mirrored", Show(offsets));   // G changes nothing
+        }
+
+        // At 150 percent the box reaches 50 further on each side: 140 past the card's right edge, 150 inside its left one.
+        [Theory]
+        [InlineData(150, -40, 0f, 0f)]
+        [InlineData(150, 0, 40f, 0f)]
+        [InlineData(150, -250, 0f, 0f)]
+        [InlineData(150, -251, 1f, 0f)]
+        [InlineData(150, 260, 300f, 0f)]    // the whole box, 300 wide
+        [InlineData(150, 400, 300f, 140f)]
+        [InlineData(50, 60, 0f, 0f)]
+        [InlineData(50, 61, 1f, 0f)]
+        [InlineData(50, 161, 100f, 1f)]     // a box of 100 is wholly on screen sooner
+        [InlineData(50, -400, 50f, 0f)]
+        public void What_the_game_hides_of_a_scaled_box(int scale, int x, float strip, float inside)
+        {
+            Assert.Equal(strip, R.CutAtScreenEdge(x, scale));
+            Assert.Equal(inside, R.InsideScreenWhenHidden(x, scale));
+        }
+
+        [Theory]
+        [InlineData(50, -350, 60)]
+        [InlineData(100, -300, 10)]
+        [InlineData(125, -275, -15)]
+        [InlineData(150, -250, -40)]
+        public void The_range_that_loses_nothing_follows_the_scale(int scale, int from, int to)
+        {
+            Assert.Equal(from, R.UncutMinX(scale)); Assert.Equal(to, R.UncutMaxX(scale));
+            for (int x = -R.Limit; x <= R.Limit; x++) Assert.Equal(x >= from && x <= to, R.CutAtScreenEdge(x, scale) == 0f);
+            Assert.True(R.CutAtLeftEdge(to + 1, scale)); Assert.False(R.CutAtLeftEdge(from - 1, scale));
+        }
+
+        [Theory]
+        [InlineData(50, -40, false)]
+        [InlineData(50, -41, true)]
+        [InlineData(150, -140, false)]
+        [InlineData(150, -141, true)]
+        public void The_tooltip_opens_beside_the_card_once_a_scaled_box_no_longer_reaches_past_it(int scale, int x, bool besideCard)
+            => Assert.Equal(besideCard, R.TooltipBesideCard(x, scale));
     }
 }

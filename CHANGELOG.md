@@ -10,6 +10,20 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Tech screen: a card's image can be scaled, 50 to 150 percent, per technology (2026-12-28, user, with a screenshot
+  of the Tech Tree window: "could you add the ability to scale an image between 50 and 150% size"; drilled, NOT yet
+  seen in the game).** A **Scale** row between Offset and Mirror, a slider with a number field and a 100 button. The
+  image grows and shrinks about its centre, here and in the game.
+  - **How:** the hook sets the size of the image's box through the game's own setter (`UITransform.WidthHeight`) and
+    moves the two anchors that hold it by half the growth. The game stretches the picture over that box (UnityPy:
+    `stretch` on, no children). The texture scale, which the mirror uses, was not an option: a picture enlarged that
+    way is cut off at the box. The faint backdrop keeps its size, as it does for the offset.
+  - **One list entry:** `"scale"` beside x, y and mirror in `haf_tech_card_art.json`; absent (an older list) is 100.
+  - **The tooltip and the screen edge** count the size in: the X from which the tooltips open beside the card, and the
+    note in the side strip on what the game cuts off (at 150 percent an image at X = 0 already loses up to 40 units).
+  - **All or nothing:** size and anchors are written as one; a failure in any of the three setters puts all three back.
+  - **Measured:** 17 more checks in the game drill (85 in the main run, 155 in all), 15 more in the Tech Tree window
+    drill (418), 37 more unit cases.
 - **Model Fuser: a skinned part is fused, in the pose its skeleton holds it (2026-12-27, user, on a WW1 anti-tank
   gun from Sketchfab: "it seems I'm unable to fuse").** The gun is an animated `.fbx`: one skeleton of 8 joints and 47
   parts, every one bound to it. The fuse had refused any skinned part since its first day (`'Object_31' is skinned —

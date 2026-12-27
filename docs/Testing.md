@@ -264,7 +264,7 @@ level, upright or an elbow, from and to the edges the rule names, and never slan
 The expected points are worked out by hand from the game's code for its card (310 x 116) and curviness (40).
 Three cases hold `GameAlone`, what the game draws without the hook and the window's **Vanilla links** box shows:
 centre to centre wherever the game gives up, and the plugin's own route everywhere else.
-**The tech screen's card images** (`Tests/TechCardArtRulesTests.cs`, 66 cases): the rule
+**The tech screen's card images** (`Tests/TechCardArtRulesTests.cs`, 103 cases): the rule
 (`editor/TechCardArtRules.cs`) against the game's own anchoring written out in the test from the decompiled code
 (`left = cardWidth * Percent - boxWidth - Offset`): the prefab's anchors give the box the rule has, an offset moves
 it right and down and scales with the card, the anchors the hook writes make the game's formula give the window's
@@ -278,7 +278,9 @@ as an empty list, entries that are not an offset left out and counted, a missing
 made one), not-a-number and infinity left out, 0 / 0 not kept, a name twice, names that differ in case. The mirror
 (2026-12-21): read as the editor writes it, absent (a list from before it) as not mirrored, a mirror alone at 0 / 0
 kept, a "mirror" that is not true or false not an entry, the limit keeps it, and the texture scale's X turned over
-from what the game gave the image (1.15 stays 1.15). Two guards
+from what the game gave the image (1.15 stays 1.15). The scale (2026-12-28): the box about its centre at 50 to 150
+percent, the size and anchors the hook writes put through the game's formula, the limits, absent as 100, a scale
+alone kept, one that is not a number not an entry, and the strip, the range and the tooltip's X at other sizes. Two guards
 pin what the docs and the deployed copies rely on: the file's name and its key, and the switch's section, key and
 default in `Plugin.cs`.
 `bash tools/tech_card_art_game_drill.sh` runs the hook against the **installed game's own code** (the push gate's
@@ -291,7 +293,7 @@ the place is then computed by the game's own layout step (`UITransform.Recompute
 Most widgets have their sorting range set to Invalid, the state of a widget outside the UI hierarchy: the setter
 then stores the anchor and returns, and the drill calls the layout step. In the game a card under the loaded tech
 screen has a valid range (it is not tied to being visible); one block gives a box that, and there the game's setter
-alone moves it. Eight runs, 68, 10, 10, 10, 11, 10, 10 and 9 checks (the script counts its runs and sums what
+alone moves it. Eight runs, 85, 10, 10, 10, 11, 10, 10 and 9 checks (the script counts its runs and sums what
 they ran):
 - the control, unhooked: a card built with its box and backdrop at a place that is not theirs; the prefab's
   numbers through the game's layout put the box 200 right and 60 above, the backdrop centred; an anchor written by
@@ -328,6 +330,13 @@ they ran):
   the next binds give the game's scale back and mirror again (the review of PR #401 found an image forgotten before
   the roll-back put it back mirrored, wrong way round for good); a mirrored technology on a card whose anchor setter
   fails, or on a card of another shape, is not mirrored either; the switch off gives the game's scale back;
+- **the scale**, through the game's own `UITransform.WidthHeight` setter: 150, 50 and 73 percent land where
+  `TechCardArtRules.Box` draws them with the backdrop and the texture scale untouched; a pooled card goes from one
+  size to another and back to the game's to the bit (201 binds, nothing drifts); a box in the hierarchy is laid out
+  by the setters alone, also where the offset cancels the growth and both anchors keep their value; the tooltips
+  follow the scaled box's edge; a failure after the size was written, or in the last anchor setter, puts size and
+  anchors back together; a card whose own box is not the prefab's is scaled from ITS size; the switch off gives the
+  game's size back;
 - binding 215 cards, 162 of them listed, is timed and held under 50 ms (measured about 2 ms);
 - the other seven runs, each a process of its own: no list file (nothing logged), a list file cut off (named as
   not used, with the reason), and the switch off from the start with a list file in place (the file is not read, no
@@ -338,7 +347,7 @@ they ran):
   stays the game's.
 What it cannot show: the image and the tooltip on the game's screen, and whether a style animation of the game
 writes the same anchors. The Tech Tree window's side of it runs in `tools/tech_requires_all_unity_drill.sh` (hidden
-Unity, NOT in the gate, so a push holds the editor side by the compile check alone): 83 checks. The Offset row
+Unity, NOT in the gate, so a push holds the editor side by the compile check alone): 98 checks. The Offset row
 driven as a person drives it (a digit typed into each field, the 0 button pressed at its drawn place, the row
 greyed out and the list's three ways out stacked inside the strip when the list is broken), the note under it,
 Shift + drag at two zooms and on a detached image, the image's pixels (also for a card out of view whose moved image is in view), Save with
@@ -353,7 +362,10 @@ a picture red on the left and blue on the right drawn blue on the left and red o
 unticked, back and nothing staged; a staged mirror through a script reload; saved beside the offset and read back
 by the plugin's parser as mirrored; the 0 button leaves it; a mirror alone kept at 0, 0; an offset typed keeps it;
 the mirror ALONE changed in the list outside under a staged offset: said, kept by the first Save, the staged entry
-applied by the second.
+applied by the second. The Scale row (2026-12-28): the slider pressed at its left end, 150 and 900 typed into its
+number field, the 100 button, the image's reach at 50, 100 and 150 percent read from the drawn pixels, the note under
+the rows, an offset or mirror set afterwards keeps it, a script reload, Save, the scale alone changed outside, and a
+scale alone kept at 0, 0.
 `bash tools/tech_link_game_drill.sh` runs the hook against the **installed game's own code** (the push gate's step
 *tech link game drill*, near the end of the lane, before the card image drill): `TechnologyScreen_Links.Link.RebuildCurve` on links and cards built
 without their constructors. **On Unity's 64-bit Mono only**, entered through `tools/deploy-drill/MonoHost.cs`: the

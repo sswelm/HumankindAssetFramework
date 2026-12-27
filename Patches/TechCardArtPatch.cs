@@ -27,10 +27,17 @@
 // whole. A failure while mirroring puts back the scales already written. Without a TextureScale on the game's image
 // (another game version) the images are moved and not mirrored, said once.
 //
+// SCALE (2026-12-28): an entry can also show the image at 50 to 150 percent of the game's size. The box is made that
+// much larger or smaller through the game's own setter (UITransform.WidthHeight), and the two anchors' Offset take
+// up half of the difference, so it grows about its centre; the game stretches the picture over the box. Size and
+// anchors are written as one: a failure in any of the three setters puts all three back. The size the box had is
+// remembered with its anchors. Without a WidthHeight on the game's transform (another game version) the image is
+// moved and not scaled, said once.
+//
 // THE CARD'S TOOLTIPS. The box is also the transform the game opens the card's tooltips at when the card is in the
 // left half of the screen (TechnologyItem.rightTooltipAnchor; editor/TechCardArtRules.cs has the detail), so they
 // move with the image, as the game has it: beside the image. Where the moved box no longer reaches past the card's
-// right edge (X below -90) the tooltip would open on the card itself; there the card's own transform is written
+// right edge (X below -90 at the game's size) the tooltip would open on the card itself; there the card's own transform is written
 // into rightTooltipAnchor instead, and the box is written back when the image is. The game hands that field to
 // the tooltips in SetTooltipsOnLeft: once inside Bind, BEFORE this postfix, and again for every card in view whenever
 // the range of cards in view changes (TechnologyScreen.RefreshTechnologyItemsVisibility; the range is reset each time
@@ -42,8 +49,8 @@
 // (when a game is loaded). With the switch off the file is not read; without the file, or with an empty list, the
 // hook returns before it reads anything of the card.
 //
-// NOT covered: the game hides a whole card once it is 100 units outside the screen, so an image moved more than 10
-// to the right or 300 to the left loses a strip at the screen's edge a moment early (TechCardArtRules.CutAtScreenEdge;
+// NOT covered: the game hides a whole card once it is 100 units outside the screen, so an image (of the game's size)
+// moved more than 10 to the right or 300 to the left loses a strip at the screen's edge a moment early (TechCardArtRules.CutAtScreenEdge;
 // the Tech Tree window says so for such an offset). The game's culling is left alone.
 
 using System;
@@ -86,9 +93,9 @@ namespace HumankindAssetFramework
                 var parsed = TechCardArtRules.ParseOffsets(File.ReadAllText(path), out string problem, out int skipped);
                 if (problem.Length > 0) { Plugin.Log.LogError($"[TechArt] {TechCardArtRules.FileName} is not used: {problem}"); return; }
                 offsets = parsed;
-                if (skipped > 0) Plugin.Log.LogWarning($"[TechArt] {skipped} entr{(skipped == 1 ? "y" : "ies")} of {TechCardArtRules.FileName} {(skipped == 1 ? "is" : "are")} not an offset (a technology name with whole numbers x and y, and a mirror of true or false where there is one) and {(skipped == 1 ? "is" : "are")} left out");
+                if (skipped > 0) Plugin.Log.LogWarning($"[TechArt] {skipped} entr{(skipped == 1 ? "y" : "ies")} of {TechCardArtRules.FileName} {(skipped == 1 ? "is" : "are")} not an offset (a technology name with whole numbers x and y, and, where there is one, a scale in percent and a mirror of true or false) and {(skipped == 1 ? "is" : "are")} left out");
                 if (parsed.Count > 0)
-                    Plugin.Log.LogInfo($"[TechArt] {parsed.Count} technolog{(parsed.Count == 1 ? "y has" : "ies have")} the image of {(parsed.Count == 1 ? "its" : "their")} tech screen card moved or mirrored ({TechCardArtRules.FileName})");
+                    Plugin.Log.LogInfo($"[TechArt] {parsed.Count} technolog{(parsed.Count == 1 ? "y has" : "ies have")} the image of {(parsed.Count == 1 ? "its" : "their")} tech screen card moved, scaled or mirrored ({TechCardArtRules.FileName})");
             }
             catch (Exception ex) { Plugin.Log.LogError($"[TechArt] {TechCardArtRules.FileName} could not be read (it is read once per launch: every image stays where the game has it until the game is started again): " + ex); }
         }
@@ -99,6 +106,7 @@ namespace HumankindAssetFramework
             public readonly FieldInfo Images, Transform, Attach, AnchorOffset, PivotAttach;
             public readonly FieldInfo Card, RightTip;   // the card's own transform, and where its tooltips open on the right; RightTip is null when the game has no such field
             public readonly PropertyInfo DefinitionName, Left, Right, Top, Bottom, PivotX, PivotY;
+            public readonly PropertyInfo Size;       // a transform's width and height (UITransform.WidthHeight); null when the game has none: no scaling
             public readonly PropertyInfo TexScale;   // an image's texture scale (UIAbstractImage.TextureScale); null when the game has none: no mirror
             public Bind(Type item)
             {
@@ -118,6 +126,9 @@ namespace HumankindAssetFramework
                 Top = ArtProperty(transform, "TopAnchor"); Bottom = ArtProperty(transform, "BottomAnchor");
                 PivotX = ArtProperty(transform, "PivotXAnchor"); PivotY = ArtProperty(transform, "PivotYAnchor");
                 Type border = Right.PropertyType, pivot = PivotX.PropertyType;
+                // The scale is a courtesy on top of the move as well.
+                Size = AccessTools.Property(transform, "WidthHeight");
+                if (Size == null || Size.PropertyType != typeof(UnityEngine.Vector2) || !Size.CanRead || !Size.CanWrite) Size = null;
                 Attach = ArtField(border, "Attach");
                 AnchorOffset = ArtField(border, "Offset");
                 PivotAttach = ArtField(pivot, "Attach");
@@ -142,22 +153,37 @@ namespace HumankindAssetFramework
 
             public float OffsetOf(PropertyInfo anchor, object transform) => (float)AnchorOffset.GetValue(anchor.GetValue(transform, null));
 
-            public void SetOffsets(object transform, float right, float bottom)
+            public UnityEngine.Vector2 SizeOf(object transform) => Size == null ? default(UnityEngine.Vector2) : (UnityEngine.Vector2)Size.GetValue(transform, null);
+
+            /// <summary>The box's size and the two anchor offsets that hold it, written as one: all of them, or none.</summary>
+            public void Place(object transform, float right, float bottom, UnityEngine.Vector2 size)
             {
                 float previousRight = OffsetOf(Right, transform), previousBottom = OffsetOf(Bottom, transform);
+                var previousSize = SizeOf(transform);
                 try
                 {
+                    SetSize(transform, size);
                     if (right != previousRight) SetOffset(Right, transform, right);
                     if (bottom != previousBottom) SetOffset(Bottom, transform, bottom);
                 }
                 catch
                 {
-                    // A setter can fail during layout after updating its anchor. Restore both values that were in use
-                    // before this bind, including an earlier technology's offset if this card was reused.
-                    try { SetOffset(Right, transform, previousRight); }
-                    finally { SetOffset(Bottom, transform, previousBottom); }
+                    // A setter can fail during layout after updating its value. Restore all that was in use
+                    // before this bind, including an earlier technology's offset and size if this card was reused.
+                    try { SetSize(transform, previousSize); }
+                    finally
+                    {
+                        try { SetOffset(Right, transform, previousRight); }
+                        finally { SetOffset(Bottom, transform, previousBottom); }
+                    }
                     throw;
                 }
+            }
+
+            void SetSize(object transform, UnityEngine.Vector2 size)
+            {
+                // Vector2's == lets a tiny difference pass for none; the size is given back to the bit
+                if (Size != null && !SizeOf(transform).Equals(size)) Size.SetValue(transform, size, null);
             }
 
             // Use the game's setter to lay out the box. An equal value needs no write.
@@ -175,14 +201,15 @@ namespace HumankindAssetFramework
         [MainThread("the tech screen's card bind")] [ProcessLived("set when the card's members did not resolve")]
         static bool unusable;
 
-        // The two anchor offsets of a box as the game had them, kept while the box is moved. Weak keys: nothing
+        // The two anchor offsets and the size of a box as the game had them, kept while the box is moved or scaled. Weak keys: nothing
         // here keeps a card alive that the game lets go of.
         sealed class Home
         {
             public float Right, Bottom;
+            public UnityEngine.Vector2 Size;
             public bool TipOnBox;   // the card opened its right-hand tooltips at this box when it was first moved (the game's prefab)
         }
-        [MainThread("the tech screen's card bind")] [ProcessLived("image box -> its anchors' offsets before this hook moved it; an entry leaves when the box is put back, or with its card")]
+        [MainThread("the tech screen's card bind")] [ProcessLived("image box -> its anchors' offsets and its size before this hook moved or scaled it; an entry leaves when the box is put back, or with its card")]
         static readonly WeakKeyed<Home> moved = new WeakKeyed<Home>();
         // The texture scale of an image as the game had it, kept while its picture is mirrored. Weak keys, as above.
         sealed class ScaleHome { public UnityEngine.Vector2 Scale; }
@@ -229,7 +256,12 @@ namespace HumankindAssetFramework
             string name = b.DefinitionName.GetValue(item, null)?.ToString() ?? "";
             var want = On && offsets.TryGetValue(name, out var listed) ? listed : default(TechCardArtRules.Offset);
 
-            bool moves = want.X != 0 || want.Y != 0;
+            if (want.Scale != TechCardArtRules.PlainScale && b.Size == null)
+            {
+                Plugin.LogOnceWarning("techart:noscale", $"[TechArt] the images of the tech screen's cards have no size that can be set in this game version: '{name}' and every other card listed with a scale show their image at the game's size (first occurrence)");
+                want = new TechCardArtRules.Offset(want.X, want.Y, want.Mirror);
+            }
+            bool moves = want.X != 0 || want.Y != 0 || want.Scale != TechCardArtRules.PlainScale;   // moved or scaled: the box is ours to write
 
             object box = null; int boxes = 0, notReady = 0;
             var images = b.Images.GetValue(item) as Array;
@@ -266,23 +298,25 @@ namespace HumankindAssetFramework
                     // allocated at the top of this method, on every bind, the ones that return at the second line
                     // included (the drill measured 22 bytes a bind with no list at all).
                     home = moved.GetValue(box, _ => new Home());
-                    home.Right = b.OffsetOf(b.Right, box); home.Bottom = b.OffsetOf(b.Bottom, box);
+                    home.Right = b.OffsetOf(b.Right, box); home.Bottom = b.OffsetOf(b.Bottom, box); home.Size = b.SizeOf(box);
                     home.TipOnBox = b.RightTip != null && ReferenceEquals(b.RightTip.GetValue(item), box);
                     everChanged = true;
                 }
-                b.SetOffsets(box, TechCardArtRules.RightAnchorOffset(home.Right, want.X),
-                                  TechCardArtRules.BottomAnchorOffset(home.Bottom, want.Y));
+                float wider = TechCardArtRules.Growth(home.Size.x, want.Scale), higher = TechCardArtRules.Growth(home.Size.y, want.Scale);   // on each side; 0 at 100 percent
+                b.Place(box, TechCardArtRules.RightAnchorOffset(home.Right, want.X, wider),
+                             TechCardArtRules.BottomAnchorOffset(home.Bottom, want.Y, higher),
+                             new UnityEngine.Vector2(home.Size.x + 2f * wider, home.Size.y + 2f * higher));
                 if (home.TipOnBox)
                 {
                     // Beside the image while the image reaches past the card; beside the card once it does not. Put back
-                    // to the box when the image is put back (want is 0, 0: the box reaches 90 past the card).
-                    object card = TechCardArtRules.TooltipBesideCard(want.X) ? b.Card.GetValue(item) : null;
+                    // to the box when the image is put back (want is plain: the box reaches 90 past the card).
+                    object card = TechCardArtRules.TooltipBesideCard(want.X, want.Scale) ? b.Card.GetValue(item) : null;
                     object tip = card ?? box;
                     if (!ReferenceEquals(b.RightTip.GetValue(item), tip)) b.RightTip.SetValue(item, tip);
                 }
                 if (!moves) moved.Remove(box);   // back where the game has it: nothing of ours to remember
                 else if (Plugin.Once("techart:first"))
-                    Plugin.Log.LogInfo($"[TechArt] the image of a tech screen card is moved by its offset from {TechCardArtRules.FileName} (first: {name}, {want.X} to the right and {want.Y} down)");
+                    Plugin.Log.LogInfo($"[TechArt] the image of a tech screen card is moved by its offset from {TechCardArtRules.FileName} (first: {name}, {want.X} to the right and {want.Y} down{(want.Scale == TechCardArtRules.PlainScale ? "" : ", at " + want.Scale + " percent")})");
             }
             Mirror(b, images, want.Mirror, name);
         }
@@ -373,7 +407,7 @@ namespace HumankindAssetFramework
                 // and what the once-only key is made of.
                 var cause = ex is TargetInvocationException && ex.InnerException != null ? ex.InnerException : ex;
                 Plugin.LogOnceWarning("techart:apply:" + cause.GetType().Name + ":" + (cause.TargetSite != null ? cause.TargetSite.Name : ""),
-                                      "[TechArt] moving or mirroring the image of a tech screen card failed (first occurrence of this failure): " + cause);
+                                      "[TechArt] moving, scaling or mirroring the image of a tech screen card failed (first occurrence of this failure): " + cause);
             }
         }
     }

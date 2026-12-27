@@ -58,6 +58,13 @@ static class TechCardArtGameDrill
     static Type tItem, tInfo, tAbstractImage, tImage, tTransform, tBorder, tPivot, tRange;
     static MethodInfo bindMethod, layoutMethod;
     static bool rightAnchorThrowsOnce, bottomAnchorThrowsOnce;
+    static bool sizeSetterThrowsOnce;   // the box's size setter fails, once, after it has written (planted)
+    static void PlantedSizeSetter()
+    {
+        if (!sizeSetterThrowsOnce) return;
+        sizeSetterThrowsOnce = false;
+        throw new InvalidOperationException("planted: the size failed after it was written");
+    }
     static object scaleSetterThrowsOn;   // the image whose texture scale setter fails, once, before it writes (planted)
     static object scaleSetterThrowsAfterOn;   // the same AFTER the setter has written (planted as a postfix)
     static void PlantedScaleSetterAfter(object __instance)
@@ -240,9 +247,9 @@ static class TechCardArtGameDrill
     // where the box stands, the two anchor offsets that put it there, and where the backdrop stands
     static string Show(Card c) => "box " + Place(c.Box) + " anchors " + Num(AnchorOffset(c.Box, "rightAnchor")) + "/" + Num(AnchorOffset(c.Box, "bottomAnchor")) + " backdrop " + Place(c.Backdrop);
     // The same from the rule the Tech Tree window draws with (editor/TechCardArtRules.cs), for a card whose top left corner is the origin.
-    static string Window(int x, int y)
+    static string Window(int x, int y, int scale = 100)
     {
-        R.Box(0f, 0f, 1f, new R.Offset(x, y), out float left, out float top, out float side);
+        R.Box(0f, 0f, 1f, new R.Offset(x, y, false, scale), out float left, out float top, out float side);
         return Num(left) + "," + Num(top) + " " + Num(side) + "x" + Num(side);
     }
 
@@ -331,6 +338,7 @@ static class TechCardArtGameDrill
         h.Patch(bindMethod, transpiler: new HarmonyMethod(me.GetMethod(nameof(ReplaceBindBody), ALL)));
         h.Patch(AccessTools.Property(tTransform, "RightAnchor").GetSetMethod(true), prefix: new HarmonyMethod(me.GetMethod(nameof(PlantedSetter), ALL)));
         h.Patch(AccessTools.Property(tTransform, "BottomAnchor").GetSetMethod(true), postfix: new HarmonyMethod(me.GetMethod(nameof(PlantedBottomSetter), ALL)));
+        h.Patch(AccessTools.Property(tTransform, "WidthHeight").GetSetMethod(true), postfix: new HarmonyMethod(me.GetMethod(nameof(PlantedSizeSetter), ALL)));
         h.Patch(AccessTools.Property(tAbstractImage, "TextureScale").GetSetMethod(true), prefix: new HarmonyMethod(me.GetMethod(nameof(PlantedScaleSetter), ALL)),
                 postfix: new HarmonyMethod(me.GetMethod(nameof(PlantedScaleSetterAfter), ALL)));
 
@@ -352,7 +360,7 @@ static class TechCardArtGameDrill
         if (stage == "full" || stage == "off" || stage == "locked")
             File.WriteAllText(listFile, "{\n    \"offsets\": [\n        {\n            \"technology\": \"Technology_A\",\n            \"x\": -40,\n            \"y\": 12\n        },\n" +
                 "        {\n            \"technology\": \"Technology_B\",\n            \"x\": 30,\n            \"y\": 0,\n            \"mirror\": true\n        },\n" +
-                "        {\n            \"technology\": \"Technology_D\",\n            \"x\": 4000,\n            \"y\": -4000\n        },\n        {\n            \"x\": 5,\n            \"y\": 5\n        }\n    ]\n}");
+                "        {\n            \"technology\": \"Technology_D\",\n            \"x\": 4000,\n            \"y\": -4000,\n            \"mirror\": false,\n            \"scale\": 100\n        },\n        {\n            \"x\": 5,\n            \"y\": 5\n        }\n    ]\n}");
         else if (stage == "broken") File.WriteAllText(listFile, "{ \"offsets\": [ { \"technology\": \"Technology_A\", \"x\": -40");
         else if (stage != "nofile")
             TechCardArt.SetOffsets(new Dictionary<string, R.Offset>(StringComparer.Ordinal) { { "Technology_A", new R.Offset(-40, 12) } });
@@ -536,7 +544,7 @@ static class TechCardArtGameDrill
         Check("a failure in the game's anchor setter (planted, once): the game's Bind does not see it, the card keeps what it had",
               failed == Unmoved && !rightAnchorThrowsOnce, failed);
         Check("    and the failure is in the log, as a warning, by its cause",
-              log.Count == before3 + 1 && log[before3].StartsWith("Warning: [TechArt] moving or mirroring the image of a tech screen card failed") && log[before3].Contains("planted: the anchor could not be written"), Log());
+              log.Count == before3 + 1 && log[before3].StartsWith("Warning: [TechArt] moving, scaling or mirroring the image of a tech screen card failed") && log[before3].Contains("planted: the anchor could not be written"), Log());
         Check("    the cause itself is what is named, not the reflection call's wrapper around it",
               log[before3].Contains("(first occurrence of this failure): System.InvalidOperationException: planted") && !log[before3].Split('\n')[0].Contains("TargetInvocationException"), log[before3].Split('\n')[0]);
         Check("    the next bind of that card moves it", Bind(failing) == MovedA && log.Count == before3 + 1, Show(failing));
@@ -609,7 +617,7 @@ static class TechCardArtGameDrill
                   scaleSetterThrowsOn == null && failedShow == Unmoved && Scales(failingScale) == Plain
                   && !TechCardArt.MirrorRemembers(failingScale.Front) && !TechCardArt.MirrorRemembers(failingScale.Back), failedShow + " | " + Scales(failingScale));
             Check("    said once, as a warning that names the cause",
-                  log.Count == beforeFail + 1 && log[beforeFail].StartsWith("Warning: [TechArt] moving or mirroring the image of a tech screen card failed") && log[beforeFail].Contains("planted: the texture scale could not be written"), Log());
+                  log.Count == beforeFail + 1 && log[beforeFail].StartsWith("Warning: [TechArt] moving, scaling or mirroring the image of a tech screen card failed") && log[beforeFail].Contains("planted: the texture scale could not be written"), Log());
             F(tImage, "textureScale").SetValue(failingScale.Front, new UnityEngine.Vector2(1.25f, 0.75f));
             Check("    the next bind of that card mirrors the game's current scale", Bind(failingScale) == Unmoved
                   && Scale(failingScale.Front) == Num(-1.25f) + "," + Num(0.75f) && Scale(failingScale.Back) == "-1,1"
@@ -649,6 +657,73 @@ static class TechCardArtGameDrill
             Plugin.TechCardImageOffsets.Value = true;
             Check("    on again: mirrored", Bind(failingScale) == Unmoved && Scale(failingScale.Front) == Num(-1.25f) + "," + Num(0.75f)
                   && Scale(failingScale.Back) == "-1,1", Scales(failingScale));
+        }
+
+        // ---- the scale: the box itself larger or smaller about its centre, by the game's own size setter ----
+        TechCardArt.SetOffsets(new Dictionary<string, R.Offset>(StringComparer.Ordinal) {
+            { "Technology_A", new R.Offset(-40, 12) }, { "Technology_L", new R.Offset(0, 0, false, 150) }, { "Technology_S", new R.Offset(0, 0, false, 50) },
+            { "Technology_T", new R.Offset(-40, 12, true, 73) }, { "Technology_P", new R.Offset(-50, -50, false, 150) },
+            { "Technology_U", new R.Offset(-41, 0, false, 50) }, { "Technology_V", new R.Offset(-140, 0, false, 150) } });
+        {
+            const string Large = "box 150,-110 300x300 anchors -140/-74" + Backdrop;    // 310 - 300 + 140, 116 - 300 + 74
+            const string Small = "box 250,-10 100x100 anchors -40/26" + Backdrop;       // 310 - 100 + 40, 116 - 100 - 26
+            const string Tilted = "box 187,-21 146x146 anchors -23/-9" + Backdrop;      // 73 percent of 200 = 146, 27 less a side: 310 - 146 + 23, 116 - 146 + 9
+            var s = NewCard("Technology_L");
+            int beforeScale = log.Count;
+            Check("L at 150 percent: the game's layout puts a box of 300 with the centre where the game has it; the backdrop stays; the texture scale is not touched; nothing said",
+                  Bind(s) == Large && Scales(s) == Plain && TechCardArt.Remembers(s.Box) && log.Count == beforeScale, Show(s) + " | " + Scales(s) + " | " + Log());
+            Check("    which is where the Tech Tree window draws it", Large.StartsWith("box " + Window(0, 0, 150) + " "), Window(0, 0, 150));
+            Check("    bound a second time: the same size, not 150 percent of 300", Bind(s) == Large, Show(s));
+            Check("    the pooled card given to S, 50 percent: half of the GAME's size", Bind(s, "Technology_S") == Small && Small.StartsWith("box " + Window(0, 0, 50) + " "), Show(s));
+            Check("    to T, moved, scaled to 73 percent and mirrored: all three", Bind(s, "Technology_T") == Tilted && Tilted.StartsWith("box " + Window(-40, 12, 73) + " ") && Scales(s) == Mirrored, Show(s) + " | " + Scales(s));
+            Check("    to A, moved only: the game's size at A's place", Bind(s, "Technology_A") == MovedA && Scales(s) == Plain, Show(s));
+            Check("    to C, which has no entry: place and size the game's to the bit, and forgotten", Bind(s, "Technology_L") == Large && Bind(s, "Technology_C") == Unmoved && !TechCardArt.Remembers(s.Box), Show(s));
+            for (int i = 0; i < 201; i++) Bind(s, i % 4 == 0 ? "Technology_T" : i % 4 == 1 ? "Technology_L" : i % 4 == 2 ? "Technology_S" : "Technology_C");   // i = 200 is T
+            Check("    201 more binds through T, L, S, C: ends on T's place and size (nothing drifts), and C gives the game's back", Show(s) == Tilted && Bind(s, "Technology_C") == Unmoved, Show(s));
+
+            // in the hierarchy the setters lay the box out themselves. P moves by exactly what the box grows (-50 against
+            // 50), so its two anchors keep their value and the size setter alone has to put the box in its place.
+            var liveScale = NewCard("Technology_A");
+            F(tTransform, "sortingRange").SetValue(liveScale.Box, Activator.CreateInstance(tRange, 5L, 6L));
+            Bind(liveScale, "Technology_C");
+            Check("a box with a VALID sorting range, no layout call by the drill: the setters alone put L, S and T in place",
+                  BindLive(liveScale, "Technology_L") == "150,-110 300x300" && BindLive(liveScale, "Technology_S") == "250,-10 100x100" && BindLive(liveScale, "Technology_T") == "187,-21 146x146", Place(liveScale.Box) + " | " + Log());
+            Check("    back to the game's, then P, whose anchors keep the game's value: the size setter alone lays it out",
+                  BindLive(liveScale, "Technology_C") == "200,-60 200x200" && BindLive(liveScale, "Technology_P") == "100,-160 300x300" && AnchorOffset(liveScale.Box, "rightAnchor") == -90f && AnchorOffset(liveScale.Box, "bottomAnchor") == -24f,
+                  Place(liveScale.Box) + " | " + Log());
+            Check("    and back", BindLive(liveScale, "Technology_C") == "200,-60 200x200" && log.Count == beforeScale, Place(liveScale.Box) + " | " + Log());
+
+            // where the tooltips open follows the scaled box's right edge
+            var tipScale = NewCard("Technology_U");
+            Bind(tipScale);
+            string smallTip = Tip(tipScale);
+            Bind(tipScale, "Technology_V");
+            Check("the tooltips: at the CARD for 50 percent at X = -41 (the small box ends 1 inside the card), at the box for 150 percent at X = -140 (it ends flush with the card)",
+                  smallTip == "card" && Tip(tipScale) == "box", smallTip + " " + Tip(tipScale));
+
+            // a failure in the size setter after it wrote, and one in the last anchor setter: size and anchors go back together
+            var sizeFails = NewCard("Technology_A");
+            Bind(sizeFails);
+            sizeSetterThrowsOnce = true;
+            string afterSize = Bind(sizeFails, "Technology_T");
+            Check("a failure in the size setter AFTER it wrote (planted, once): the reused card keeps A's place and the game's size, and nothing is mirrored",
+                  !sizeSetterThrowsOnce && afterSize == MovedA && Scales(sizeFails) == Plain, afterSize + " | " + Scales(sizeFails));
+            Bind(sizeFails, "Technology_L");
+            bottomAnchorThrowsOnce = true;
+            string afterBottom = Bind(sizeFails, "Technology_S");
+            Check("a failure in the bottom anchor's setter while going from L to S (planted, once): L's size and L's place, not S's size at L's place",
+                  !bottomAnchorThrowsOnce && afterBottom == Large, afterBottom);
+            Check("    the next binds: S, and C with the game's size", Bind(sizeFails, "Technology_S") == Small && Bind(sizeFails, "Technology_C") == Unmoved, Show(sizeFails));
+
+            var odd = NewCard("Technology_L");
+            F(tTransform, "widthHeight").SetValue(odd.Box, new UnityEngine.Vector2(120f, 80f));
+            Check("a card whose own box is 120 x 80 (not the prefab's): 150 percent of ITS size, 30 and 20 more a side, and exactly 120 x 80 afterwards",
+                  Bind(odd) == "box 250,40 180x120 anchors -120/-44" + Backdrop && Bind(odd, "Technology_C") == "box 280,60 120x80 anchors -90/-24" + Backdrop, Show(odd));
+
+            Bind(s, "Technology_L");
+            Plugin.TechCardImageOffsets.Value = false;
+            Check("TechCardImageOffsets = false, a scaled card bound again: the game's size and place, and forgotten", Bind(s) == Unmoved && !TechCardArt.Remembers(s.Box), Show(s));
+            Plugin.TechCardImageOffsets.Value = true;
         }
 
         // ---- what binding a whole tech screen costs (215 cards: about the size of the ENC tree, 216 to 229 technologies in 2026) ----

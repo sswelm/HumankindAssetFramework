@@ -5,6 +5,10 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Tech Tree: scale a card's image** (2026-12-28). A **Scale** slider under the Offset row shows the selected
+  technology's image at 50 to 150 percent of the game's size, about its own centre; the **100** button goes back. Saved
+  with the offset and the mirror in the card image list. **The game shows it only with HAF's plugin of this version or
+  later**, after a relaunch; an older plugin shows the image at its normal size.
 - **Model Fuser: parts bound to a skeleton can be fused** (2026-12-27, "it seems I'm unable to fuse"). A model that
   comes with its own skeleton - a Sketchfab download of an animated `.fbx`, say - has skinned parts, and the fuse
   refused every group that held one (`… is skinned — fuse static parts only`). Now they fuse like any other part, in
