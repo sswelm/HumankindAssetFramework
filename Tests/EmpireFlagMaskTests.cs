@@ -233,10 +233,10 @@ namespace HumankindAssetFramework.Tests
             var banner = new byte[] { M.Other, M.Other, 0, 0, M.Flag, 0, 0, M.Other };
             var pale = M.PaleSet(cov, 8, 1, 1, out _, out _);
             Assert.Equal(new[] { true, true, true, true, true, true, false, false }, pale);
-            // one texel each way from the banner: 3 and 5. Texel 2 is the FLAG's gutter (pale, not plain); the flag itself
-            // stays pale however far the banner's gutter grows
+            // Texel 2 is immediately beside the flag, while 3 is immediately beside the banner.
             Assert.Equal(new[] { false, false, false, true, true, true, false, false }, M.PlainSet(cov, banner, pale, 8, 1, 1));
-            Assert.Equal(new[] { false, false, true, true, true, true, false, false }, M.PlainSet(cov, banner, pale, 8, 1, 5));
+            var wide = M.PaleSet(cov, 8, 1, 2, out _, out _);
+            Assert.Equal(new[] { false, false, false, true, true, true, true, false }, M.PlainSet(cov, banner, wide, 8, 1, 2));
         }
 
         [Fact]
@@ -266,23 +266,11 @@ namespace HumankindAssetFramework.Tests
         [Fact]
         public void ATintedTexelIsWrittenPlainForABannerAndPaleForAFlag()
         {
-            // the bake's one write (EmpireFlagBake.Bake asks TintBase): a banner's texel is white whatever it held, a flag's
-            // the pale grey of its own colour
             Assert.Equal(255, M.TintBase(200, 20, 20, true));
             Assert.Equal(255, M.TintBase(0, 0, 0, true));
             Assert.Equal(M.Pale(200, 20, 20), M.TintBase(200, 20, 20, false));
             Assert.Equal(M.Pale(0, 0, 0), M.TintBase(0, 0, 0, false));
             Assert.True(M.TintBase(200, 20, 20, false) < 255);
-            // and the bake asks it, with the banners' own raster: the lines a wrong or missing call would pass every unit test
-            var dir = new System.IO.DirectoryInfo(AppContext.BaseDirectory);
-            while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "editor", "EmpireFlagBake.cs"))) dir = dir.Parent;
-            Assert.NotNull(dir);
-            string bake = System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", "EmpireFlagBake.cs"));
-            Assert.Contains("byte grey = EmpireFlagMask.TintBase(pixel.r, pixel.g, pixel.b, plain[i]);", bake);
-            Assert.Contains("pixels[i] = new Color32(grey, grey, grey, pixel.a);", bake);
-            Assert.Contains("var plain = bannerCoverage != null ? EmpireFlagMask.PlainSet(coverage, bannerCoverage, pale, w, h, gutter) : new bool[pale.Length];", bake);
-            Assert.Contains("if (!flags) bannersOf = (width, height, coverage) => coverage;", bake);
-            Assert.Contains("(width, height, coverage) => anyBanner ? StaticBakeSteps.FlagCellCoverage(cells, bannerCell, width, height) : null,", bake);
         }
 
         [Fact]

@@ -302,9 +302,9 @@ their settings and work together**:
     A missing or unreadable named Model file stops the bake before it reuses or replaces the cached extraction.
   - **What the animated bake does.** It finds faces on the rig's `Banner` bone and includes the `Flag` bone when Flag
     tint is enabled. It turns a Flag's texels pale in the atlas. White stays white and the darkest part stops at 65 %
-    grey, preserving folds and a faint trace of the picture. A Banner's texels turn plain white (above); texels a
-    Banner and a tinted Flag both use are white too. The bake writes `<name>_TintMask.asset` to mark the tint
-    regions.
+    grey, preserving folds and a faint trace of the picture. A Banner's texels turn plain white, including texels it
+    shares with a tinted Flag. Where the two gutters meet, the closest tinted texel supplies the colour, with white
+    used at equal distances. The bake writes `<name>_TintMask.asset` to mark the tint regions.
   - **On a static bake** *(2026-12-15; most sailing ships are static bakes)* there is no rig, so the flag is read from
     the Vehicle Lab's `.glb` itself: every piece whose faces all ride the `Flag` bone is given a material of its own
     before the model is extracted (the names start with `HAFFlag_`). The flag then has an atlas cell no other part

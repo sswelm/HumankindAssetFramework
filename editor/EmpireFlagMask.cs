@@ -249,30 +249,45 @@ public static class EmpireFlagMask
     /// Of the texels `PaleSet` chose (`pale`), those made plain: the ones a banner face uses, and the gutter round them.
     /// `bannerCov` is a coverage raster of the same size in which the Flag bit means "a BANNER face touches this texel"
     /// (the banners alone; `cov` is the raster `pale` came from, banners and tinted flags together). A texel a banner and
-    /// a tinted flag both use is plain: the banner's rule is the strict one. The gutter grows as `PaleSet` grows it, by
-    /// `grow` texels into pale texels no face uses, so a filtered sample at a banner's edge reads white too.
+    /// a tinted flag both use is plain. The nearest tinted face supplies each unused gutter texel, up to `grow` texels
+    /// away. Banners win ties, so a shared gutter reads white where both cloth edges are equally close.
     /// </summary>
     public static bool[] PlainSet(byte[] cov, byte[] bannerCov, bool[] pale, int w, int h, int grow)
     {
         if (cov == null || bannerCov == null || pale == null) throw new ArgumentNullException();
         if (w <= 0 || h <= 0 || cov.Length != w * h || bannerCov.Length != w * h || pale.Length != w * h)
             throw new ArgumentException("the rasters are not w x h");
-        var plain = new bool[cov.Length];
-        for (int i = 0; i < cov.Length; i++)
-            plain[i] = pale[i] && (bannerCov[i] & Flag) != 0;
+        const byte flagOwner = 1, bannerOwner = 2;
+        var owners = new byte[cov.Length];
+        for (int i = 0; i < owners.Length; i++)
+            if (pale[i] && cov[i] == Flag)
+                owners[i] = (bannerCov[i] & Flag) != 0 ? bannerOwner : flagOwner;
+
+        // Grow both colours one texel at a time. Once assigned, a gutter texel keeps its closest colour.
+        var next = new byte[owners.Length];
         for (int pass = 0; pass < grow; pass++)
         {
-            var next = (bool[])plain.Clone();
             for (int y = 0; y < h; y++)
+            {
+                int row = y * w, below = Mod(y - 1, h) * w, above = Mod(y + 1, h) * w;
                 for (int x = 0; x < w; x++)
                 {
-                    int i = x + y * w;
-                    if (plain[i] || !pale[i] || cov[i] != 0) continue;   // only the pale gutter can be grown into
-                    if (plain[Mod(x - 1, w) + y * w] || plain[Mod(x + 1, w) + y * w] ||
-                        plain[x + Mod(y - 1, h) * w] || plain[x + Mod(y + 1, h) * w]) next[i] = true;
+                    int i = row + x;
+                    byte owner = owners[i];
+                    if (owner == 0 && pale[i] && cov[i] == 0)
+                    {
+                        int neighbours = owners[row + Mod(x - 1, w)] | owners[row + Mod(x + 1, w)] |
+                                         owners[below + x] | owners[above + x];
+                        owner = (neighbours & bannerOwner) != 0 ? bannerOwner : (byte)neighbours;
+                    }
+                    next[i] = owner;
                 }
-            plain = next;
+            }
+            (owners, next) = (next, owners);
         }
+
+        var plain = new bool[cov.Length];
+        for (int i = 0; i < plain.Length; i++) plain[i] = owners[i] == bannerOwner;
         return plain;
     }
 

@@ -603,13 +603,14 @@ conversion preserves edited albedos, a locked source fails even with a reusable 
 the extraction selection in place. Unit tests cover the material stamps, the stored selection, and the Banner joint probe.
 Since 2026-12-27 the drill holds that a banner is PLAIN: on the animated step a banner's texels and its two-texel
 gutter are white where a flag's are the pale grey, a flag and a banner side by side under the box each keep their own
-look and gutter, and cloth the two share is white; on the static step a banner's cell holding a two-colour picture is
-white throughout beside a pale flag cell; the static Factory bake of the Banner GLB saves an atlas that is white where
-the banner samples; and with `HAF_FLAG_DRILL_GLB` and `HAF_FLAG_DRILL_EXTRACT` set, every banner cell of the real
+look, and overlapping gutters take the colour of the closest cloth. Texels the two faces share are white. On the
+static step a banner's cell holding a two-colour picture is white throughout beside a pale flag cell. The static
+Factory bake of the Banner GLB saves an atlas that is white where the banner samples. With
+`HAF_FLAG_DRILL_GLB` and `HAF_FLAG_DRILL_EXTRACT` set, every banner cell of the real
 extraction is counted texel by texel before and after (the texels a cell covers whole; an edge texel of a cell off
-the texel grid is not looked at). `Tests/EmpireFlagMaskTests.cs` holds the rule itself (`PlainSet`, its gutter round
-the atlas edge, and `TintBase`, the one write, with the bake's lines that ask it) and `Tests/StaticBakeStepsTests.cs`
-the static bake's two rasters. Not reached by any check: the size guard of `ApplyCells`, and a face with corners on
+the texel grid is not looked at). `Tests/EmpireFlagMaskTests.cs` covers `PlainSet`, its gutter round the atlas edge,
+and `TintBase`. `Tests/StaticBakeStepsTests.cs` covers the static bake's two rasters. Not reached by any check:
+the argument guards of `ApplyCells` and a face with corners on
 both the Banner and the Flag bone (pale, not plain; the Lab makes one part per bone).
 
 The same drill checks baked preview cutouts. A static unit baked with the Model Factory configuration saves its atlas

@@ -1352,6 +1352,15 @@ public static class FlagTintBakeDrill
             Check("each keeps its own gutter: pale beside the flag, white beside the banner, untouched between (" + FB(45, 36).r + ", " + FB(50, 36).r + ", " + FB(47, 36).r + ")",
                 FB(44, 36).r == red && FB(45, 36).r == red && White(FB(51, 36)) && White(FB(50, 36)) &&
                 FB(46, 36).r == 200 && FB(47, 36).r == 200 && FB(48, 36).r == 200 && FB(49, 36).r == 200);
+            // The flag ends at column 43 and the banner starts at 46. Both two-texel gutters reach 44 and 45.
+            var closeAtlas = Atlas();
+            var closeMask = EmpireFlagBake.Apply(Model("Flag", hull, new[] { 0.5f, 0.5f, 44f / 64f, 1f },
+                bannerUv: new[] { 46f / 64f, 0.5f, 1f, 1f }), closeAtlas, "drill-close-flag-and-banner", true);
+            var closePixels = closeAtlas.GetPixels32();
+            var flagGutter = closePixels[44 + 36 * 64];
+            var bannerGutter = closePixels[45 + 36 * 64];
+            Check("animated: overlapping gutters keep the colour of the closest cloth (" + flagGutter.r + ", " + bannerGutter.r + ")",
+                closeMask != null && flagGutter.r == red && flagGutter.g == red && flagGutter.b == red && White(bannerGutter));
             var atlasFB0 = Atlas();
             var maskFB0 = EmpireFlagBake.Apply(Model("Flag", hull, new[] { 0.5f, 0.5f, 0.6875f, 1f }, bannerUv: new[] { 0.8125f, 0.5f, 1f, 1f }), atlasFB0, "drill-flag-and-banner-clear", false);
             var pf0 = atlasFB0.GetPixels32();
