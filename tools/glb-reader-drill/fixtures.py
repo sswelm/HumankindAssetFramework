@@ -1079,8 +1079,10 @@ def fx_export_spec_gloss_texture(out):
     (255, roughness, 255) named after the copy, and the image itself becomes KHR_materials_specular's colour texture. One
     material per factor, each on its own image (the importer caches the roughness per image): factors either side of a
     byte's rounding edge, 1, absent, 0 (no roughness image), over 1; grey, RGB, palette and JPEG images; one image shared
-    at one factor; a name with an extension; a name the copies collide with; a non-white specular factor. The .gltf twin
-    reads its image from a file: the roughness is named after the file's stem."""
+    at one factor; a name with an extension; a name the copies collide with; a non-white specular factor. Four more images
+    are shared at TWO factors (2026-12-27, a War Thunder S-100): the cache is on the image, so the first material that
+    bakes a copy decides the roughness of both - in either order, and with a factor of 0 (which bakes none) before and
+    after the other. The .gltf twin reads its image from a file: the roughness is named after the file's stem."""
     import base64
     jpeg = base64.b64decode("/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/yQALCAABAAEBAREA/8wABgAQEAX/2gAIAQEAAD8A0s8g/9k=")
     f32 = lambda x: struct.unpack("<f", struct.pack("<f", x))[0]
@@ -1105,6 +1107,9 @@ def fx_export_spec_gloss_texture(out):
     ]
     specs += [dict(fac=0.3, colour=2, name=None, share=None, spec=[1, 1, 1], ignored={ext: value})
               for ext, value in ignored_extensions]
+    # one image at two factors (appended, so every earlier material keeps its index and its image)
+    for share, pair in (("B", (0.2, 0.4)), ("C", (0.4, 0.2)), ("D", (0.0, 0.4)), ("E", (0.4, 0.0))):
+        specs += [dict(fac=fac, colour=2, name=None, share=share, spec=[1, 1, 1]) for fac in pair]
     b = Buf()
     p = b.accessor([(0, 0, 0), (1, 0, 0), (0, 1, 0)], "f", "VEC3")
     uv = b.accessor([(0, 0), (1, 0), (0, 1)], "f", "VEC2", minmax=False)

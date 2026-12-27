@@ -7804,3 +7804,47 @@ through each other (two faces a side, 0.003 apart): it is in the download, no no
 that draws both sides shows it. (The first version of this section listed a lighter rectangle in the middle of the sail
 in the user's third picture as unexplained. There was none: asked, the user said it was the light on the sail's
 bulge. Nothing in the fused file had matched it because nothing was there to match.)
+
+### One glossiness image, two factors
+
+The material export's roughness image for a specular-glossiness texture (`editor/BlenderMaterialExport.cs`,
+`RoughnessImage`; 2026-12-27, a War Thunder S-100 from Sketchfab, user: "it texture only becomes visible after baking").
+
+**What was wrong, found in the editor's log.** Every Generate of that model in the Vehicle Lab logged
+`Generate: using Blender because stage 5: the GLB export (material '8079cd54-...': image 4: a specular-glossiness image
+shared by materials of different glossiness (not measured)) is not modelled yet`. The model's 32 materials are all
+`KHR_materials_pbrSpecularGlossiness`, and some share one specular-glossiness image at different `glossinessFactor`s:
+the one shape of that conversion the port of 2026-12-11 had left to Blender by name. Two things followed. The Lab
+generated in Blender, and after a Blender Generate the Lab shows Blender's preview FBX, which carries no textures; a
+C# Generate shows the generated GLB itself, with them (`VehicleLabWindow`, `generatedInProcess`). And the vehicle_rig
+parity drill failed on the recipe, for every branch, because a job the C# leaves to Blender fails it.
+
+**The rule, from Blender's source, then measured.** `make_roughness_image`
+(`io_scene_gltf2/blender/imp/KHR_materials_pbrSpecularGlossiness.py`, Blender 5.1) caches the baked copy on the IMAGE
+(`pyimg.blender_roughness_image_name`) and returns it to every later material, whatever its factor; a factor of 0 takes
+no texture, bakes nothing and caches nothing. So an image has one roughness copy, baked at the factor of the first
+material that asks for one, and a later material of another factor is exported with that roughness, not its own. The
+port already kept the first factor per image, in the importer's order; it now uses it where it refused.
+
+**Measured.**
+
+- *The S-100 itself* (`tools/vehiclerig_drill.sh`, Blender live, on a snapshot of the recipe and the model, alone): its
+  five stages equal Blender's, and the run's 228 exports (the recipe's and the drill's fixtures') equal Blender's files
+  byte for byte, 11 composed images by their pixels. With the other rule planted (each material's own factor) the same
+  run fails on the recipe: 51 images against Blender's 50, the first difference at image 3.
+- *Four fixture pairs* (`tools/glb-reader-drill/fixtures.py`, `export_spec_gloss_texture`: one image at 0.2 then 0.4,
+  at 0.4 then 0.2, at 0 then 0.4, at 0.4 then 0) through the deploy drill's material round trip, Blender live: 206
+  materials, 195 textures and 171 images equal to what Blender writes (198, 181 and 163 before the pairs), 67
+  specular-glossiness materials converted (59), 53 composed images equal by their pixels (49) - one composed image for
+  each of the four shared images.
+- *Unit tests*: 5,167 passed (5,163 before; the four rows of
+  `An_image_shared_at_two_glossiness_factors_has_the_roughness_the_first_material_baked`). With the other rule planted,
+  the two rows with two factors other than 0 fail by name; the two rows with a 0 pass either way, as they must (only
+  one material bakes).
+
+**What this does not show.** Not done at this commit: the full parity run. Nothing was run in the Unity editor: that the Lab's preview after a C#
+Generate of the S-100 shows its textures is read from the code, not seen. Before Generate the previews (the Model
+Reader, the Workshop, the Lab's probe) still draw such a model without its textures: they read the standard
+base-colour texture only, and a specular-glossiness material keeps its picture in the extension's `diffuseTexture`.
+Still left to Blender by name: a specular-glossiness image with an alpha channel, 16-bit or under 8 bits, and one
+beside an occlusion texture. The game was not looked at.

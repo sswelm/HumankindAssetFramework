@@ -10,6 +10,14 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **One glossiness image at two factors generates in C# (2026-12-27, a War Thunder S-100; user: "it texture only
+  becomes visible after baking").** The Vehicle Lab generated that model in Blender on every run - "a
+  specular-glossiness image shared by materials of different glossiness (not measured)" - and a Blender Generate shows
+  Blender's preview FBX, which has no textures. Blender's importer caches the baked roughness copy on the image, so
+  the first material that bakes one decides it for every later material of that image; the port now does the same
+  (`BlenderMaterialExport.RoughnessImage`). The S-100's C# export equals Blender's (the vehicle_rig drill, Blender
+  live), four fixture pairs equal Blender's round trip (the deploy drill), and the vehicle_rig parity drill no longer
+  fails on that recipe. Not seen in the editor. See [Testing.md](docs/Testing.md), "One glossiness image, two factors".
 - **A banner is the owner's colour and nothing else (2026-12-27, user, on the Motor Torpedo Boat in the Model
   Factory and in the game: "I still see the underlying true flag of the vessel, which is undesirable").** The
   boat's cloth is marked Banner and was tinted as it should be, but the bake made every tinted texel PALE: a grey
