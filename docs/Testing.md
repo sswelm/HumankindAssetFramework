@@ -7879,6 +7879,133 @@ it shares: the port gives the written one that copy, from the importer's source 
 pair. Still left to Blender by name, among others: a specular-glossiness image with an alpha channel (a palette's
 tRNS included), 16-bit or under 8 bits, one that is neither a PNG nor a JPEG, one beside an occlusion texture, and
 every route but the vehicle one. The game was not looked at.
+
+### A skinned part, fused where its skeleton holds it
+
+The Model Fuser refused every group that held a skinned part (`'Object_31' is skinned — fuse static parts only`;
+2026-12-27, user, on a WW1 anti-tank gun from Sketchfab: "it seems I'm unable to fuse"). The file: an animated `.fbx`
+converted by Sketchfab, 72,642,112 bytes after the Cutter's Split, one skin of 8 joints, one animation, 47 mesh parts,
+every one bound to the skin; 31 of them are the children the Cutter split from one part and point into its one buffer
+of 6,557 vertices. The user's five groups name all 47, so nothing could be fused.
+
+**Which pose.** A skinned part has two places, and on this file they are not the same. Measured by hand on a copy of
+the file (two scratch scripts, not in the repository: the joint matrices read from the GLB, and Blender 5.1's glTF
+import of it): every joint below the root stands 25.4898 above its bind place (the seven joint matrices are the identity
+to within 6e-7 and a translation of 25.48983 +- 0.000002 along Y, under 7e-6 across), so the posed model is the
+unposed one lifted whole.
+
+| | Object_33, Y | Object_47, Y |
+|---|---|---|
+| its stored vertices under its own node - what the Workshop draws; Blender's mesh data | -12.7776 .. -8.9431 | -25.3360 .. -9.8733 |
+| through its joints - the glTF rule, by the scratch script; Blender's evaluated import; the fused shells | 12.7122 .. 16.5467 | 0.1538 .. 15.6165 |
+
+The posed gun stands on the ground. A first cut of this change fused the parts where the Workshop draws them (each
+shell's box equal to its parts' unposed boxes); the Vehicle Lab's probe places a part left unfused at its posed box
+(below), 25.49 higher. The fuse writes the posed part, by the rule `HafTransforms.WorldPositions` has, at the pose
+HAF's reader and the Lab's probe evaluate: the joints as the file's first animation has them at time 0, and as they
+are stored where it has no channel (`HafTransforms.PoseAt(m, 0, 0)`; "The pose both sides evaluate" above). On the
+gun every first key is the stored value to the seventh decimal, so the two are one pose there.
+
+**How** (`editor/GlbDisconnectedParts.Skin.cs`). When a selected part has a skin, `FuseNodes` and `FuseGroups`
+plan against a copy with skinned positions and normals stored in world space. The gather, occluders and model frame
+use those buffers directly. The shells are written to the source document, and each fused node loses its skin with
+its mesh. `FuseGroups` selects which geometry to use before scheduling the groups.
+
+**Checked.** See `Tests/GlbFuseTests.Skinned.cs` and `WorkshopRulesTests`.
+
+- the twin against HAF's own reader: read as the static file it is (`GlbReader`, `HafTransforms.WorldPositions` and
+  `WorldNormals`), every vertex and normal stands within 1e-5 of where that reader's skinning puts the source - under
+  a joint turned an eighth round with a bind matrix of its own, a part whose node is scaled unevenly and moved, and
+  eleven shapes of joint data and pose (weights uneven, summing to 0.4, all on the second joint, none at all with the
+  first joint named joint 0 and with it named joint 1, the second joint in `JOINTS_1` / `WEIGHTS_1`, no inverse bind
+  matrices, ushort joints with weights as normalized bytes, an influence on a joint the skin does not have, and a
+  first animation that holds the joints elsewhere at time 0, as LINEAR and as CUBICSPLINE keys); the static part
+  beside them keeps its mesh; two instances of one mesh and skin share a posed buffer;
+- the fuse against the fuse: two boxes (one wound inward) and a quad, skinned, give the shell - positions, normals,
+  indices, every count and every report line but the skinned one - that the same parts give as static parts under
+  nodes at the posed place; with the skeleton in its bind pose the whole output is, byte for byte, the output of the
+  same file with the parts' `skin` taken away;
+- the parts round a group: a pair of faces lying on each other is "buried on both sides" when a skinned case stored a
+  hundred above them is held round them by its skeleton, and "shows on both sides" with that skeleton in its bind pose;
+- a run of a static and a skinned group (the static shell as in a file without the skeleton, the unfused skinned part
+  left bound with its own vertices, the bar ending at the group count, one group at a time giving the same shells);
+  the Cutter's split children over one buffer (one posed buffer for both, each child's distance over its own
+  vertices); a second node on the fused mesh still named; a group with a skinned part re-planned with the run's
+  mirrored verdict; unreadable selected skins are refused by name;
+- the review's four (below): the shell at the first clip's start, against the reader at `PoseAt(m, 0, 0)`; a skinned
+  sheet under a mirrored node fused facing as stored, box on and off, with no word about mirrors; a skinned part in
+  no group that cannot be posed (three kinds) leaving the fuse to go on and the report to say so once; the case
+  round the pair again with a mirror in the case's own node;
+- a mesh with zero scale or a 100-million-unit translation on its own node produces the same posed shell;
+  an unreadable animation channel affects only skins that use the targeted transform.
+
+**Planted**, one at a time, each undone from a copy (twelve changes to the two source files; the 407 fuse tests run
+on each). Eleven fail tests by name: the fused source keeps its skin (5 tests); the first plans' shared read is kept
+for the second pass (3 tests: the plans meet the skinned parts again); the weights ignored, not normalized, or only
+the first influence set read (`The_posed_twin_stands_where_the_model_readers_skinning_puts_the_part`, each); the node
+not undone (that test and the first); the normal not taken back through the node (that test); no pose at all, the
+first cut of this change (6 tests); the plan keeping the twin's mesh numbers
+(`A_node_that_shares_a_fused_skinned_mesh_is_still_named`); float noise called a distance
+(`Float_noise_of_a_resting_skeleton_is_not_a_distance`); a posed buffer per part
+(`Split_children_of_a_skinned_part_share_one_posed_buffer`). Two of them passed a first version of the tests: the
+normal's plant, because the fixture's joint turned the normal a quarter round onto the node's X axis, where an uneven
+scale cannot turn it (the joint now turns an eighth), and the second influence set, which no fixture had. The twelfth
+changes nothing and fails nothing: a re-plan handed the file instead of the twin still reads the twin, because a
+re-plan happens only among several groups and those read the run's shared parse (`PlanFuseCore`: `shared ?? ...`).
+
+**The review** (2026-12-27, a second reader on the pushed PR, read-only, with eight probe tests of its own). Seven
+findings, none on the gun; what was changed for them:
+
+1. *The pose was the joints' stored transforms*, where HAF's reader, the Model Reader preview and the Lab's probe pose
+   at the first clip's start. A fixture keying a joint to 20 up at time 0 got its shell 5 up. The joints are now read
+   at the clip's start.
+2. *A skinned part in no group refused the whole fuse* when its joint data could not be read (`JOINTS_2`, a node scaled
+   to nothing, a sparse accessor), though a static group of the same file fused. Such a part is now left where its node
+   places it and named in the report; a part OF a group is still refused, and its refusal names it.
+3. *A skinned part under a mirrored node had its winding reversed*, against the Lab's probe
+   (`VehicleProbe.Visibility.cs`: a skinned part is never `Mirrored`) and against this change's own comment: a sound
+   sheet came out facing down, with a warning that blamed the file. The twin now marks a posed part and the gather and
+   the ray tree wind it as stored.
+4. *Every static group was planned to the end before the refusal was acted on, then planned again.* A run of several
+   groups now looks before it plans. Not measured.
+5. *Tests.* The row "a vertex without weight rides its first joint" could not tell the first joint from joint 0; the
+   rows above were added for it and for the rules that had none.
+6. *The Bake Tests' Workshop row* skipped a skinned source with "the Workshop fuses static parts only". It now fuses
+   one, and skips only on a part of its group that cannot be posed (`GlbDisconnectedParts.PoseRefused`), saying which.
+7. Small claims: a comment that joint data "cannot occur" in the gather (it is passed over); the rule test's gun
+   numbers; a node scaled to a millionth refused as "flattened" (only a determinant of zero is, now).
+
+Planted again after those changes, twelve more (the 421 fuse tests of that moment on each): ten fail tests by name - the clip not
+asked; a cubic key giving its tangent; the gather reversing a posed part under a mirrored node; the ray tree doing
+so (caught only by the row added for it); an unposable part in no group refusing the fuse; a vertex without weight
+riding joint 0; a joint the skin lacks counted as joint 0; a skin without bind matrices left unposed; the unposed
+note said with every shell; a group's refusal left unmarked. One was withdrawn with its code: a posed part under a
+mirrored node counting as "a plain part of the file" passed every test, and on reflection was wrong - whether the
+MODEL hangs under a mirror is asked of every part's node, a posed one's included. One changes no result and fails
+nothing: not looking before planning costs time only.
+
+On the gun (a copy of the user's file and of their `.fuse.txt`, through `FuseGroups` in the test host as the window
+calls it, weld 0, *Check mirrored parts* on; by hand, the harness is not in the repository): the five groups fuse in
+about a second, each shell reports `up to 25.4898 from where the Workshop's preview draws them`, shell G's box is
+(-1.163, 12.7122, -24.7147) .. (1.1777, 16.5467, -11.0095) and shell M's (-1.6322, 4.1391, -11.3359) .. (2.2566,
+15.34, 14.5505) - Blender's evaluated boxes of their parts to the four decimals printed - the output holds 5 mesh
+nodes, none rigged, with the skin and its 8 joints still in the file, and it fuses again. Rendered in Blender from one
+direction with back faces culled (Workbench, 900 x 700, by hand), the fused file and the source as Blender poses it
+differ in 183 of 630,000 pixels, 4 of them by more than 16 of 255. At the clip's start group H welds to 17,557
+vertices and leaves out 2 hidden twins, the counts its unposed parts give. (Posed by the joints' STORED transforms -
+the pose before the review, in which the boxes, the render and the probe below were taken - the joints differ among
+themselves by three millionths and H gave 17,553 and 4; the shells' boxes are the same to the four decimals printed
+in both, the island counts the same.) A partly fused copy (groups G and M; 44 parts left bound) through the Vehicle Lab's Blender probe
+(`vehicle_rig.py probe`) lists the shells and an unfused part in one frame: `Fused_M_Object_45` centred 9.7396 up,
+`Object_47` 7.8852 - the middles of the posed boxes above.
+
+**Not checked.** The Fuser window itself in the editor (the status line is a tested rule, `WorkshopRules.
+SkinnedFuseSummary`; the window's use of it was compiled, `tools/editor_compile_check.sh`, not run). A Vehicle Lab
+Generate and a bake of a shell made of skinned parts. A file whose skeleton changes the model's SHAPE (the gun's
+only lifts it), or whose first clip starts away from the stored pose, beyond fixtures. And the Workshop's own
+preview, sizes and cuts still read a skinned part unposed ([Review-Backlog](Review-Backlog.md), "Model Workshop —
+skinned parts", with what else is left open).
+
 ### The fuse run in named stages
 
 One fuse group was planned by one method, `PlanFuseCore` in `editor/GlbDisconnectedParts.cs`: 2,280 lines, seven

@@ -923,6 +923,25 @@ The window and the game read, limit and write the file with the same source code
   and every Split, Plane cut and Fuse writes it; the first Probe of a file reads it. Both windows share it.
   Triangles are preserved exactly, hidden twins and (when ticked) unseen faces apart (above: they are left out); the source parts keep their transforms and children and lose only their mesh;
   the fused part is a new root node named `Fused_<letter>_<first row of the group>`. The output can never be the source file.
+  **Skinned parts** (2026-12-27): a part bound to the model's skeleton takes a letter and fuses like any other. Until
+  then every group that held one was refused (`'Object_31' is skinned — fuse static parts only`), which on a model
+  whose every part is bound - a Sketchfab download of an animated gun, 47 parts on one skeleton - meant no group
+  could be fused at all. Such a part is fused **in the pose the file's skeleton holds it** - the joints as the file's
+  first animation has them at its start, or as they are stored when it has none: where a glTF viewer shows the
+  model and where the Vehicle Lab's Probe looks for it - and the shell is a static part: it carries no joint weights, the fused source loses its skin with its
+  mesh, and the model's own skeleton and animation no longer move the shell. The skeleton, its animation and every
+  part left unfused stay in the file as they were. While the groups are judged, every other skinned part of the file
+  is read in that same pose. **The preview draws a skinned part unposed** - its stored vertices under its own node -
+  which is the same place only while the skeleton stands in its bind pose. On that gun the skeleton lifts the whole
+  model 25.49 onto the ground: fuse some of its parts, Probe the output, and the shells are drawn that far above
+  the skinned parts left unfused, though they belong together (the Vehicle Lab's Probe shows them together). The
+  fuse report says how far for each group (`N skinned part(s) fused in the pose the file's skeleton holds them …: up
+  to 25.4898 from where the Workshop's preview draws them`), and the status says it once for the run, after the
+  groups' lines. The Cutter's Split, Tear and Plane cut still work on the unposed part and keep its skin. A skinned
+  part's geometry comes from its joints, even if its own node has a mirror or zero scale. The fuse refuses parts
+  with morph targets. It also names and refuses selected parts whose pose data it cannot read, including missing
+  skins or joints, incomplete joint weights, more than eight influences per vertex, and unreadable joint animation.
+  Unselected parts with unreadable pose data are used where their nodes place them and listed once in the fuse report.
   The ⊕ letters persist beside the source as `<source>.glb.fuse.txt` (a `#fuse-groups v2` header, then one
   `letter|node index|name` line per marked part — the name last, so it may contain anything; written by every Fuse
   and by **Save groups**, read when a file is first probed into the window and by

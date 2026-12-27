@@ -178,7 +178,7 @@ public static partial class GlbDisconnectedParts
             // Every OTHER vertex attribute (COLOR_n, TEXCOORD_1.., custom _NAMEs) rides along untouched and takes part in
             // the merge decision — the first fuse silently dropped vertex colours and second UV sets (review of 3052ed0).
             // TANGENT is the one exception: it is derived from winding + UVs, both of which this pass may change, so it is
-            // dropped with a warning and left for the importer to recompute. JOINTS/WEIGHTS cannot occur (skins refused).
+            // dropped with a warning and left for the importer to recompute. Stray JOINTS_n/WEIGHTS_n are skipped.
             extraNames = new List<string>(); extraComps = new List<int>();
             extraValues = new List<List<double>>(); extraHas = new List<List<bool>>();   // per extra attribute: its components per vertex, and whether the vertex's part carried it
             bool tangentsDropped = false;
@@ -192,10 +192,10 @@ public static partial class GlbDisconnectedParts
             {
                 JObject node = NodeWithMesh(nodes, ni, out int mi);
                 string nodeName = (string)node["name"] ?? ("node " + ni);
-                if (node["skin"] != null) throw new InvalidDataException("'" + nodeName + "' is skinned — fuse static parts only.");
+                if (node["skin"] != null) throw new SkinnedPartRefusal("'" + nodeName + "' is skinned — fuse static parts only.");
                 var mesh = meshes[mi] as JObject ?? throw new InvalidDataException("Mesh is not an object.");
                 var primitives = mesh["primitives"] as JArray ?? throw new InvalidDataException("Mesh has no primitives.");
-                double[] world = NodeWorldMatrix(nodes, ni);
+                double[] world = fileCache.MeshWorldMatrix(nodes, ni);
                 // glTF: a node whose transform has a negative determinant (a MIRRORED instance) renders its triangles
                 // with the front face reversed. Baked to world space on an identity root, that winding must be swapped
                 // or the part arrives inside-out — the Teutonic's port half is the starboard meshes under a

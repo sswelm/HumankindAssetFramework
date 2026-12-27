@@ -525,10 +525,12 @@ public partial class GlbFuseTests
     }
 
     [Fact]
-    public void Refuses_skinned_parts_empty_selections_and_bad_weld_values()
+    public void Refuses_morphing_parts_empty_selections_and_bad_weld_values()
     {
-        var skinned = new Part { Name = "S", Positions = new float[] { 0, 0, 0, 1, 0, 0, 0, 1, 0 }, Indices = new[] { 0, 1, 2 }, Skinned = true };
-        Assert.Throws<System.IO.InvalidDataException>(() => GlbDisconnectedParts.FuseNodes(BuildGlb(skinned), new[] { 0 }, 0.001));
+        // (a skinned part was refused here as well until 2026-12-27: GlbFuseTests.Skinned.cs)
+        var morphing = new Part { Name = "M", Positions = new float[] { 0, 0, 0, 1, 0, 0, 0, 1, 0 }, Indices = new[] { 0, 1, 2 } };
+        var refused = Assert.Throws<System.IO.InvalidDataException>(() => GlbDisconnectedParts.FuseNodes(SkWithMorphTargets(BuildGlb(morphing), 0), new[] { 0 }, 0.001));
+        Assert.Equal("'M' has morph targets — fuse static parts only.", refused.Message);
         Assert.Throws<ArgumentException>(() => GlbDisconnectedParts.FuseNodes(BuildGlb(Quad("A", 0, 1, 0, 1, 0)), new int[0], 0.001));
         Assert.Throws<ArgumentOutOfRangeException>(() => GlbDisconnectedParts.FuseNodes(BuildGlb(Quad("A", 0, 1, 0, 1, 0)), new[] { 0 }, -1));
     }
@@ -2910,8 +2912,8 @@ public partial class GlbFuseTests
         Assert.Equal("Fused_A_A1", results[0].FusedNodeName); Assert.Equal("Fused_A_A1", (string)gb.Root["nodes"][results[0].FusedNodeIndex]["name"]);
         Assert.Equal("Fused_B_B1", results[1].FusedNodeName); Assert.Equal("Fused_B_B1", (string)gb.Root["nodes"][results[1].FusedNodeIndex]["name"]);
         // a failing group surfaces its own exception, not an AggregateException
-        var skinned = Quad("S", 0, 1, 0, 1, 0); skinned.Skinned = true;
-        Assert.Throws<System.IO.InvalidDataException>(() => GlbDisconnectedParts.FuseGroups(BuildGlb(a1, skinned), new List<GlbDisconnectedParts.FuseJob> { new GlbDisconnectedParts.FuseJob { NodeIndices = new[] { 1 } } }, 0.001, out _, null));
+        var morphing = Quad("S", 0, 1, 0, 1, 0);
+        Assert.Throws<System.IO.InvalidDataException>(() => GlbDisconnectedParts.FuseGroups(SkWithMorphTargets(BuildGlb(a1, morphing), 1), new List<GlbDisconnectedParts.FuseJob> { new GlbDisconnectedParts.FuseJob { NodeIndices = new[] { 1 } } }, 0.001, out _, null));
         // a node in two groups is refused before anything runs (review of 6d8bb08: it fused twice, four triangles from two)
         var overlap = Assert.Throws<ArgumentException>(() => GlbDisconnectedParts.FuseGroups(src, new List<GlbDisconnectedParts.FuseJob> {
             new GlbDisconnectedParts.FuseJob { NodeIndices = new[] { 0, 1 } }, new GlbDisconnectedParts.FuseJob { NodeIndices = new[] { 1, 2 } } }, 0.001, out _, null));
@@ -3153,13 +3155,13 @@ public partial class GlbFuseTests
     }
 
     // A failure is still reported for the first group in GROUP order, although the largest group is now planned first:
-    // group 0 (one bad node index) and group 2 (three parts, one skinned) both fail; group 2 fails first in time.
+    // group 0 (one bad node index) and group 2 (three parts, one with morph targets) both fail; group 2 fails first in time.
     [Fact]
     public void The_first_failing_group_in_group_order_is_reported_whatever_ran_first()
     {
         var a = Box("A", 1, 0, 0, 0, inward: false); var b = Box("B", 1, 3, 0, 0, inward: false); var c = Box("C", 1, 6, 0, 0, inward: false);
-        var d = Box("D", 1, 9, 0, 0, inward: false); d.Skinned = true;
-        byte[] src = BuildGlb(a, b, c, d);
+        var d = Box("D", 1, 9, 0, 0, inward: false);
+        byte[] src = SkWithMorphTargets(BuildGlb(a, b, c, d), 3);
         var jobs = new List<GlbDisconnectedParts.FuseJob> {
             new GlbDisconnectedParts.FuseJob { NodeIndices = new[] { 999 }, Name = "First_Fused" },
             new GlbDisconnectedParts.FuseJob { NodeIndices = new[] { 0 }, Name = "Fine_Fused" },

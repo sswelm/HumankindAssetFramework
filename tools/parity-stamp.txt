@@ -3,10 +3,10 @@
 # the parity drills compile, run or read (tools/check-parity-stamp.sh --list); the push compares it.
 # blender_version, blender_exe and population say which Blender build that run used and what the vehicle_rig
 # drill ran. What this file cannot prove: that the run happened - a digest line edited by hand passes the push.
-digest 6fe438191dd46a9aa6846f8382b3810b769d702653a743d56ff37d934faf939f
-files 218
-commit 6f5040d73cecddd567d067e9267308bd41e82572
-date 2026-12-27T17:59:54Z
+digest 7faa0f04aa39882e79172a824240f3f8b74a8456b83685bb5dbb25d632e481b6
+files 219
+commit 6a0daba97662e7c25c31aab0e9da90d010c7463c
+date 2026-12-27T21:51:31Z
 oracle live
 blender /c/Program Files/Blender Foundation/Blender 5.1/blender.exe
 blender_version 5.1.2 ec6e62d40fa9

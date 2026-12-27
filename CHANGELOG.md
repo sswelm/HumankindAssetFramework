@@ -10,6 +10,36 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Model Fuser: a skinned part is fused, in the pose its skeleton holds it (2026-12-27, user, on a WW1 anti-tank
+  gun from Sketchfab: "it seems I'm unable to fuse").** The gun is an animated `.fbx`: one skeleton of 8 joints and 47
+  parts, every one bound to it. The fuse had refused any skinned part since its first day (`'Object_31' is skinned —
+  fuse static parts only`), so none of the five groups could be fused, and the status that said so was gone with the
+  next **Save groups**. Now a skinned part is fused like any other and the shell is a static part: no joint weights,
+  the fused source loses its skin with its mesh, the skeleton and every part left unfused stay as they were.
+  **Which pose** took a measurement. The Workshop draws a skinned part as its stored vertices under its own node; glTF
+  draws it through its joints. On the gun the two are 25.49 apart: the skeleton lifts the whole model onto the ground
+  (Blender 5.1's import of the file: mesh data from Y = -25.34, evaluated from 0.15). A first cut fused the parts
+  where the Workshop draws them, 25.49 below where the Vehicle Lab's probe places a part left unfused. The
+  fuse writes the posed part, the one HAF's reader computes (`HafTransforms.WorldPositions`), at the pose that
+  reader and the Lab's probe evaluate: the joints as the first animation has them at time 0. `FuseNodes` and
+  `FuseGroups` plan against world-space posed geometry (`GlbDisconnectedParts.Skin.cs`) so each group and the
+  parts around it are evaluated in one pose. The fuse appends the shells to the source document. A fuse whose
+  groups hold no skinned part makes no twin and writes the bytes it wrote before. The fuse report says how far the
+  skeleton holds each group's parts from where the preview draws them, and the Fuser's status says it once for the
+  run. **Not done:** the Workshop's own preview, size column, mirror finder, Plane cut and Split still read a skinned
+  part unposed, so a partly fused output of such a model is drawn with its shells apart from the parts left unfused
+  ([Review-Backlog](docs/Review-Backlog.md)). A review of the pushed PR changed four things: the pose (it was the
+  joints' stored transforms), a skinned part in no group that cannot be read (it refused the whole fuse; it is now
+  left where its node places it and named), a skinned part under a mirrored node (its faces were reversed; its own
+  node is ignored, mirror and all), and a run of several groups (planned twice; it now looks first). Checked: 16
+  new tests in 37 rows - the twin against `GlbReader` + `HafTransforms`, the fuse against the same parts as static
+  parts at the posed place, the parts round a group, the Cutter's split children over one buffer - with twenty-four
+  planted changes in two rounds: twenty-one refused by name, two that change no result, one withdrawn with its code; on a copy of the gun the five groups fuse in about a second, the shells' boxes are Blender's
+  evaluated ones to four decimals and one rendered view differs from the posed source in 183 of 630,000 pixels, and
+  the Lab's Blender probe lists a partly fused copy's shells and unfused parts in one frame
+  ([Testing](docs/Testing.md)). Not checked: the window in the editor, a
+  Vehicle Lab Generate or a bake of such a shell, a skeleton that changes the model's shape.
+
 - **The fuse run in named stages (2026-12-27; no change in behaviour).** `PlanFuseCore`, the 2,280-line method that
   planned one fuse group, is the class `GlbDisconnectedParts.FuseRun`: 21 stage methods run in the old order, the 26
   local functions as methods, 120 shared locals as fields, in six files. The lines were moved by a script that
@@ -26,6 +56,7 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   live), five fixture pairs equal Blender's round trip (the deploy drill), and the vehicle_rig parity drill no longer
   fails on that recipe. Unity batch mode confirmed that its generated preview loads all 30 textured materials with
   Checker turned off. See [Testing.md](docs/Testing.md), "One glossiness image, two factors".
+
 - **A banner is the owner's colour and nothing else (2026-12-27, user, on the Motor Torpedo Boat in the Model
   Factory and in the game: "I still see the underlying true flag of the vessel, which is undesirable").** The
   boat's cloth is marked Banner and was tinted as it should be, but the bake made every tinted texel PALE: a grey

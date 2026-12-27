@@ -2099,6 +2099,32 @@ public static class WorkshopRules
     }
 
     /// <summary>
+    /// The lines of the Fuser's status for a run that fused skinned parts (2026-12-27, a WW1 anti-tank gun whose every
+    /// part is bound to the model's skeleton; until then the fuse refused them). Null when no group took one. One entry
+    /// per group that did: its letter, how many of its parts were skinned, and how far the skeleton holds them from
+    /// where the preview draws them (0 = the same place). Not a warning: the shells are sound. The lines say what
+    /// changed about them - they are static - and, when the skeleton does not stand in its bind pose, that the preview
+    /// draws a skinned part somewhere else than the shell was written (GlbDisconnectedParts.Skin.cs).
+    /// </summary>
+    public static string SkinnedFuseSummary(IList<(string letter, int parts, double moved)> groups)
+    {
+        if (groups == null || groups.Count == 0) return null;
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        int parts = groups.Sum(g => g.parts); double moved = groups.Max(g => g.moved); bool one = groups.Count == 1;
+        var sb = new System.Text.StringBuilder();
+        sb.Append(parts.ToString("N0", inv)).Append(parts == 1 ? " skinned part" : " skinned parts").Append(" fused in ").Append(groups.Count).Append(one ? " group" : " groups")
+          .Append(", in the pose the model's skeleton holds them (what a glTF viewer shows)");
+        if (moved > 0)
+            sb.Append(": up to ").Append(moved.ToString("0.####", inv)).Append(" from where this preview draws them. The preview draws a skinned part unposed, so after a Probe of the output a shell and a skinned part left unfused look that far apart here; they are not");
+        else sb.Append(", which is where this preview draws them");
+        sb.Append(". ").Append(one ? "The shell is a static part" : "The shells are static parts").Append(": the model's own skeleton and animation no longer move ").Append(one ? "it" : "them").Append(".\n   ");
+        const int shown = 12;
+        sb.Append(string.Join("  ", groups.OrderBy(g => g.letter, StringComparer.Ordinal).Take(shown).Select(g => "⊕" + g.letter + "×" + g.parts.ToString(inv))));
+        if (groups.Count > shown) sb.Append("  … and ").Append(groups.Count - shown).Append(" more");
+        return sb.Append('\n').ToString();
+    }
+
+    /// <summary>
     /// The weld dial as text: three decimals, and as many as it takes for a dial typed smaller than that — "0‰, not 0"
     /// was what 0.0004 printed (review of the first cut).
     /// </summary>
