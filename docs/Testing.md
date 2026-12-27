@@ -7856,12 +7856,18 @@ the materials' order in the file and not the order they are written in.
   material is first). With the other rule planted (each material's own factor), the two rows with two factors other
   than 0 fail by name; the two rows with a 0 pass either way, as they must (only one material bakes). The plant was
   run before the two later tests were written.
+- *Shared images with different samplers.* The fifth fixture pair uses two texture indices with different filters.
+  Blender and C# agree on the material and texture rows, the two samplers and the shared roughness pixels. The C#
+  exporter now encodes each roughness PNG once per source image in a material build. On the S-100, the median material
+  build took 66 ms, down from 212 ms on the same machine (five timed runs after warm-up for each revision).
+- *S-100 preview in Unity 2021.3.1f1 batch mode.* The Vehicle Lab's Generate action used C# with the saved recipe.
+  After turning off Checker, all 30 textured materials in the GLB had decoded textures on the preview renderers.
 
 **What this does not show.** The full parity run (`tools/blender_parity.sh`, Blender 5.1.2) passed on its
 second go: 14 of 14 steps, vehicle_rig on 72 of 72 recipes, the S-100's among them (on the first commit; on the second, with the fifth pair, 14 of 14 at the first go). The first go failed two other steps
 by crashes - the GLB writer drill threw a null reference on one file of 193, the deploy drill's tamper check exited
-139 - and both passed alone on the same code minutes later; what crashed them was not found. Nothing was run in the Unity editor: that the Lab's preview after a C#
-Generate of the S-100 shows its textures is read from the code, not seen. Before Generate the previews (the Model
+139 - and both passed alone on the same code minutes later; what crashed them was not found. The Unity check inspected
+the preview renderers in batch mode. Before Generate the previews (the Model
 Reader, the Workshop, the Lab's probe) still draw such a model without its textures: they read the standard
 base-colour texture only, and a specular-glossiness material keeps its picture in the extension's `diffuseTexture`.
 A material that is not written (the vehicle route writes only those still on faces) but baked the copy of an image

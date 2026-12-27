@@ -8,8 +8,9 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 - **Vehicle Lab: a model whose materials share one specular-glossiness image generates in C#** (2026-12-27). Older
   Sketchfab downloads (a War Thunder S-100 here) keep colour and gloss in `KHR_materials_pbrSpecularGlossiness`; where
   two materials used one gloss image at different glossiness, Generate fell back to Blender, and the preview after it
-  had no textures (Blender's preview file refers to picture files a packed GLB does not have). Now it generates in C# and the preview is the generated file, textures included. Before Generate
-  such a model still previews without textures. Not yet seen in a Unity editor.
+  had no textures (Blender's preview file refers to picture files a packed GLB does not have). Generate now opens the
+  textured GLB in the preview. Turn off **Checker** to see the model's textures. Before Generate such a model still
+  previews without textures.
 - **A Banner part shows the owner's colour and nothing else** (2026-12-27). Re-bake a model whose banner has a picture
   (a national ensign, stripes) and rebuild the mod. Until now the bake made a banner pale like a tinted flag, so its
   picture showed through the colour. Now it paints the banner's part of the atlas plain white; the extracted albedo
