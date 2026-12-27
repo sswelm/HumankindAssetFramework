@@ -2145,6 +2145,20 @@ dismissed.
   the belt collapses to one circle; it is not in the drill). "The longest turn first" changes no output on any
   fixture of the review's, only the order of two log lines.
 
+## The parity stamp's digest depends on the shell's locale (found 2026-12-27, open)
+
+`tools/check-parity-stamp.sh` sorts its list of covered files with the shell's own collation (`sort -u`, no
+`LC_ALL=C`) before it hashes their blob ids, so the digest of one and the same tree differs between a shell without
+`LANG` and one with a UTF-8 locale. Measured on `ad2a7572`, 213 covered files, nothing modified: `91757e39dd39` with
+`LANG` unset (the editor's terminal tools, and every stamp committed so far), `b70ef21a8625` under
+`LANG=nl_NL.UTF-8` (a Git Bash login shell). A parity run started from a login shell passed 14 of 14 steps and wrote
+a stamp that the push, from a shell without `LANG`, then called stale ("No covered file differs from that commit: the
+covered SET changed … or the stamp was written from uncommitted edits") - neither of which was so. The run was repeated
+in the push's locale. The remedy is one line (the sorts under `LC_ALL=C`), which leaves the digests of the stamps
+committed so far as they are; it was not made here because the guard has its own drill
+(`tools/check-parity-stamp.sh --self-test`) and a fixture for this belongs there. Until then: a parity run and the push after it
+must be started from the same kind of shell.
+
 ## Model Workshop — skinned parts, left open (2026-12-27)
 
 The fuse takes skinned parts since 2026-12-27 and writes them in the pose the file's skeleton holds them
