@@ -10,6 +10,26 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **A banner is the owner's colour and nothing else (2026-12-27, user, on the Motor Torpedo Boat in the Model
+  Factory and in the game: "I still see the underlying true flag of the vessel, which is undesirable").** The
+  boat's cloth is marked Banner and was tinted as it should be, but the bake made every tinted texel PALE: a grey
+  between 65 % and white by the texel's brightness, chosen on 2026-12-13 so a flag keeps "a faint trace of its
+  pattern". On a banner whose texture is a whole national ensign that trace is the ensign, in every empire's colour.
+  Now the bake paints a banner's texels plain white (`EmpireFlagMask.Plain`, `PlainSet`, `TintBase`), so the game's
+  multiply has only the owner's colour to show; the cloth's folds are left to the lighting. A Flag part under **Tint Flag in
+  owner's colour** is unchanged (pale, its picture kept as shades), which is now the way to ask for that look. On
+  an animated bake the banner's texels are those its faces cover, with the same two-texel gutter; a texel a banner
+  and a tinted flag share is white. On a static bake it is the atlas cell of each `HAFBanner_` material
+  (`EmpireFlagBake.ApplyCells` takes the banner cells beside the tinted ones). The mask, the extraction and the
+  plugin are untouched: **re-bake** a model with a textured banner and rebuild the mod. The extracted albedo keeps
+  its picture; only the atlas changes. The bake's log line adds how many texels were a banner's and made white.
+  On an animated bake a banner texel the mask cannot reach (a rim beside another part's texture area) is white and
+  untinted, where it was pale grey and untinted.
+  Checked: 7 new unit tests (the plain set, its gutter, the shared texel, the write itself, the static bake's two rasters); the Unity
+  drill (`tools/flag_tint_unity_drill.sh`, 149 checks) on built models and on the boat's own file and extraction,
+  where the banner's cell (384,000 texels, 309,554 coloured before) is white throughout at atlas sizes 4096, 2048
+  and 1024. Not checked here: the look in the game after a re-bake.
+
 - **Vehicle Lab: a banner is always shown; "Hide banners while moving" is a box (2026-12-26, user: "a checkbox (in
   the Vehicle Lab Deploy section) that will explicitly hide the banner while moving, meaning by default it will
   always show at the same location").** Since the Banner role (2026-12-15) the `Banner` bone was a child of the

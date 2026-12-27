@@ -5,6 +5,12 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **A Banner part shows the owner's colour and nothing else** (2026-12-27). Re-bake a model whose banner has a picture
+  (a national ensign, stripes) and rebuild the mod. Until now the bake made a banner pale like a tinted flag, so its
+  picture showed through the colour. Now it paints the banner's part of the atlas plain white; the extracted albedo
+  keeps the picture. A part marked **Flag** under **Tint Flag in owner's colour** is unchanged and keeps its picture
+  as shades of the colour. Not yet seen in the game.
+
 - **Baked unit previews show alpha cutouts** (2026-12-26). Re-bake to see them in the Model Factory and Animation Lab.
   The previews discard pixels below 50% alpha and draw the rest solid. The game uses that cutoff and can reduce
   coverage above it with MSAA. Use **Solid atlas (ignore texture alpha)** to fill cutouts across the whole unit,

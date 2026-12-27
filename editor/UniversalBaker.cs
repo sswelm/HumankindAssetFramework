@@ -2604,8 +2604,9 @@ public static class UniversalBaker
                 if (smat != null && !matList.Contains(smat)) matList.Add(smat);
             }
         }
-        var tintCells = matList.Select(m =>
-            EmpireFlagGlb.IsBannerMaterial(m.name, markedBanners) ||
+        // A banner's cell is tinted always and made plain white (the owner's colour alone, 2026-12-27); a flag's under the box, pale.
+        var bannerCells = matList.Select(m => EmpireFlagGlb.IsBannerMaterial(m.name, markedBanners)).ToArray();
+        var tintCells = matList.Select((m, i) => bannerCells[i] ||
             (cfg.empireFlags && EmpireFlagGlb.IsFlagMaterial(m.name, markedMaterials))).ToArray();
         // NATION FLAGS: the cells of the Flag part's materials (never a banner's: a banner is the owner's colour, always).
         // Decided HERE, before the meshes are combined: a flag's vertices are carried into their cell un-pinned (below), and a
@@ -2947,7 +2948,7 @@ public static class UniversalBaker
             Debug.LogWarning($"[Factory] {name} flags in the owner's colour: the extracted model was made with the box clear, so only its banners are marked. " +
                              "Choose the model file again and bake to tint the flags too.");
         Texture2D tintMask = (cfg.empireFlags || markedBanners.Count > 0) && atlas != null
-            ? StaticFlagMask(atlas, name, cfg, AtlasOnly(atlasRects, pagePlan), AtlasOnly(tintCells, pagePlan)) : null;
+            ? StaticFlagMask(atlas, name, cfg, AtlasOnly(atlasRects, pagePlan), AtlasOnly(tintCells, pagePlan), AtlasOnly(bannerCells, pagePlan)) : null;
         FinalizeAtlas(atlas, name);
         // delete-first like the animated path: CreateAsset over an existing _Atlas.asset can keep the STALE atlas (old
         // skin) on a re-bake -- the same in-place-overwrite trap the mesh/prefab/skeleton delete-first block below fixes.
@@ -5012,7 +5013,7 @@ public static class UniversalBaker
     /// <summary>
     /// The flag mask of a static bake covers the atlas cells of the marked materials.
     /// </summary>
-    static Texture2D StaticFlagMask(Texture2D atlas, string name, BakeConfig cfg, Rect[] cells, bool[] tintCells)
+    static Texture2D StaticFlagMask(Texture2D atlas, string name, BakeConfig cfg, Rect[] cells, bool[] tintCells, bool[] bannerCells)
     {
         string log = $"[Factory] {name} flags in the owner's colour";
         if (cfg.convertGrid > 0 || cfg.heightUV)
@@ -5027,7 +5028,7 @@ public static class UniversalBaker
             Debug.LogWarning($"{log}: the extraction has no packed flag or banner cell. Choose a Vehicle Lab .glb with a part marked Flag or Banner.");
             return null;
         }
-        return EmpireFlagBake.ApplyCells(cells, tintCells, atlas, name);
+        return EmpireFlagBake.ApplyCells(cells, tintCells, bannerCells, atlas, name);
     }
 
     /// <summary>Blender's own FBX import and glTF export of `fbx` into `outGlb` (Tools/fbx_export.py, every option at its default):

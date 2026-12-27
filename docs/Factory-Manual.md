@@ -280,9 +280,16 @@ their settings and work together**:
   colour. Clear it to keep their original texture. On static bakes with **Nation flag on the Flag part** enabled,
   an available nation picture takes precedence in either setting. The checkbox was previously named
   **Flags in the owner's colour**.
-  - **Banner tint is automatic** *(2026-12-15, pending in-game verification).* Mark streamers and pennants **Banner**
-    in the Vehicle Lab to use the owner's first colour in either checkbox setting. The bake recognizes `Banner`
-    and the numbered bone names produced by the rig slimmer.
+  - **Banner tint is automatic** *(2026-12-15; a banner's tint was seen in the game on the Motor Torpedo Boat on
+    2026-12-27, with the box ticked; the box-clear case is pending in-game verification).* Mark
+    streamers and pennants **Banner** in the Vehicle Lab to use the owner's first colour in either checkbox setting.
+    The bake recognizes `Banner` and the numbered bone names produced by the rig slimmer.
+    **A banner shows the owner's colour and nothing else** *(2026-12-27, pending in-game verification)*: the bake
+    paints its texels plain white, so whatever picture the cloth came with (a national ensign, stripes, a crest) is
+    gone from the atlas and the game's multiply has only the owner's colour to show. Before that date a banner was
+    made pale like a tinted flag and its picture showed through the colour (that is what was seen on the boat). Re-bake a model with a textured banner to get the plain one; the extracted
+    albedo in `static-flags` keeps the picture, only the atlas changes. If you want the picture kept as shades of
+    the owner's colour, mark the part **Flag** and tick the box.
     Static banner materials start with `HAFBanner_`, and a banner can use the only material on a model. An
     animated banner needs exclusive atlas texels to show the owner's colour. If a Banner shares texels only with
     a Flag part, ticking the box lets both be tinted. On a static bake the side effects
@@ -294,13 +301,14 @@ their settings and work together**:
     available. With the box ticked and settings that allow tint, it prefers an available `static-flags` extraction.
     A missing or unreadable named Model file stops the bake before it reuses or replaces the cached extraction.
   - **What the animated bake does.** It finds faces on the rig's `Banner` bone and includes the `Flag` bone when Flag
-    tint is enabled. It turns their texels pale in the atlas. White stays white and the darkest part stops at 65 %
-    grey, preserving folds and a faint trace of the picture. The bake writes `<name>_TintMask.asset` to mark the tint
-    regions.
+    tint is enabled. It turns a Flag's texels pale in the atlas. White stays white and the darkest part stops at 65 %
+    grey, preserving folds and a faint trace of the picture. A Banner's texels turn plain white, including texels it
+    shares with a tinted Flag. Where the two gutters meet, the closest tinted texel supplies the colour, with white
+    used at equal distances. The bake writes `<name>_TintMask.asset` to mark the tint regions.
   - **On a static bake** *(2026-12-15; most sailing ships are static bakes)* there is no rig, so the flag is read from
     the Vehicle Lab's `.glb` itself: every piece whose faces all ride the `Flag` bone is given a material of its own
     before the model is extracted (the names start with `HAFFlag_`). The flag then has an atlas cell no other part
-    uses; that whole cell turns pale and the mask covers it. It needs a `.glb` model file and **Convert grid 0** (a
+    uses; that whole cell turns pale (a banner's cell, named `HAFBanner_`, plain white) and the mask covers it. It needs a `.glb` model file and **Convert grid 0** (a
     grid above 0 merges every material into one). With flag tinting enabled, the Model Factory stores the OBJ and
     albedos in `Assets/FactorySource/<name>/static-flags`. With **Keep extracted texture** enabled, each layout reuses
     its own files, so switching between static flag tinting and an animated bake preserves the edits in both. The log
@@ -313,8 +321,10 @@ their settings and work together**:
   - The game multiplies the pale flag by the owner's first colour wherever the mask applies. The Model Factory
     preview uses **pink** in place of the owner's colour so you can see which areas will be tinted in the game.
     The baked atlas keeps the pale flag. A white or very light empire colour leaves the flag pale in the game.
+    A banner is plain pink in the preview, with no picture under it.
   - **To use it:** mark the flag as **Flag** in the Vehicle Lab (not Delete), Generate, tick the box, Bake, rebuild
-    the mod. The bake log (`[Factory] <name> flags in the owner's colour: ...`) says how many texels became the flag.
+    the mod. The bake log (`[Factory] <name> flags in the owner's colour: ...`) says how many texels became the flag,
+    and how many of them are a banner's and were made plain white.
   - **When the flag shows:** the Flag role strikes its parts below the keel while the unit MOVES (see the Vehicle
     Lab's Flag row), so by default the colour is seen on a unit at rest. To keep the flag flying under way, tick the
     Vehicle Lab's **Fold mode** and leave its angle at 0. Whatever rides a bone named `Flag` is tinted, also a part
@@ -323,7 +333,9 @@ their settings and work together**:
   - **Limits:** the mask is in texture space. A flag that samples texels other parts use too (a flat colour the hull
     shares, overlapping UVs) can only tint regions with room for the mask's filtered samples. The log counts shared
     texels. If the bake finds no usable region, it keeps the original atlas colours. A larger atlas can help when
-    the flag has its own UV space.
+    the flag has its own UV space. On an animated bake, a banner whose texture area touches another part's has a rim
+    of one or two texels the mask cannot reach: those are plain white and take no colour (before 2026-12-27 they were
+    the pale grey). A static bake gives a banner a cell of its own and has no such rim.
 - **Nation flag on the Flag part** — *static bakes; seen in the game 2026-12-16, on a frigate.* A unit of this
   model shows the flag of the nation that owns it: the picture set for that nation in
   [`Tools ▸ HAF ▸ Nation Flags`](Editor-Tools.md#nation-flags--tools--haf--nation-flags). Off by default; with the box

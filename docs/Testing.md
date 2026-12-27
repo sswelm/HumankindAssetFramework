@@ -601,6 +601,17 @@ enabling Flag tint. The drill also runs the static Factory bake with SDK stand-i
 Banner GLB, bakes a plain source for the same resource, and re-bakes with the Model file empty. It checks that a failed
 conversion preserves edited albedos, a locked source fails even with a reusable cache, and a refused registry save leaves
 the extraction selection in place. Unit tests cover the material stamps, the stored selection, and the Banner joint probe.
+Since 2026-12-27 the drill holds that a banner is PLAIN: on the animated step a banner's texels and its two-texel
+gutter are white where a flag's are the pale grey, a flag and a banner side by side under the box each keep their own
+look, and overlapping gutters take the colour of the closest cloth. Texels the two faces share are white. On the
+static step a banner's cell holding a two-colour picture is white throughout beside a pale flag cell. The static
+Factory bake of the Banner GLB saves an atlas that is white where the banner samples. With
+`HAF_FLAG_DRILL_GLB` and `HAF_FLAG_DRILL_EXTRACT` set, every banner cell of the real
+extraction is counted texel by texel before and after (the texels a cell covers whole; an edge texel of a cell off
+the texel grid is not looked at). `Tests/EmpireFlagMaskTests.cs` covers `PlainSet`, its gutter round the atlas edge,
+and `TintBase`. `Tests/StaticBakeStepsTests.cs` covers the static bake's two rasters. Not reached by any check:
+the argument guards of `ApplyCells` and a face with corners on
+both the Banner and the Flag bone (pale, not plain; the Lab makes one part per bone).
 
 The same drill checks baked preview cutouts. A static unit baked with the Model Factory configuration saves its atlas
 and full-size picture materials in Standard cutout mode at 0.5 with depth writing. The shared static bake defaults to
@@ -650,7 +661,7 @@ partly on the Flag bone, a mesh two nodes use). `Tests/EmpireFlagMaskTests.cs` h
 texels for the flag, a flat 8 x 8 swatch cell tinted whole and its neighbours not at all, in both alignments; and the
 animated path's flat-colour flag (faces with no area mark the texels a filtered sample reads, so the mask at the cell's
 centre is full). The Unity
-drill above runs the static step too (`EmpireFlagBake.ApplyCells`, 7 checks on cells from Unity's own packer, the mask read as
+drill above runs the static step too (`EmpireFlagBake.ApplyCells`, 11 checks on cells from Unity's own packer, three of them the plain banner cell of 2026-12-27, the mask read as
 the game's sampler reads it), and with `HAF_FLAG_DRILL_GLB=<file.glb>` it marks a real Vehicle Lab file on Unity's Mono;
 `HAF_FLAG_DRILL_GLB_SHA256` holds the hash the marked file must have. Set `HAF_FLAG_DRILL_EXTRACT=<folder>` to the converter
 extraction of that marked file (the `.mtl` and its albedos) to run the baker's packer call at 4096, 2048 and 1024 and

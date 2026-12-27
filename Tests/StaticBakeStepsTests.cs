@@ -35,6 +35,32 @@ public class StaticBakeStepsTests
         Assert.All(flagged, t => Assert.True(t.Item1 >= 4 && t.Item1 < 12 && t.Item2 >= 6, $"flag texel at {t}"));
     }
 
+    [Fact]
+    public void A_banner_cell_is_plain_and_the_tinted_flag_cell_beside_it_only_pale()
+    {
+        // The static bake's two rasters as EmpireFlagBake.ApplyCells asks for them (2026-12-27): three cells in a row of a
+        // 12 x 4 atlas with a one-texel gap between them - a flag (columns 0..2), a banner (4..6), the body (8..10).
+        var cells = new[] { new Rect(0f, 0f, 0.25f, 1f), new Rect(4f / 12f, 0f, 0.25f, 1f), new Rect(8f / 12f, 0f, 0.25f, 1f) };
+        bool[] tinted = { true, true, false }, banner = { false, true, false };
+        var coverage = StaticBakeSteps.FlagCellCoverage(cells, tinted, 12, 4);
+        var banners = StaticBakeSteps.FlagCellCoverage(cells, banner, 12, 4);
+        var pale = EmpireFlagMask.PaleSet(coverage, 12, 4, 1, out int flagOnly, out int shared);
+        var plain = EmpireFlagMask.PlainSet(coverage, banners, pale, 12, 4, 1);
+        Assert.Equal(24, flagOnly);
+        Assert.Equal(0, shared);
+        for (int y = 0; y < 4; y++)
+            for (int x = 0; x < 12; x++)
+            {
+                // column 3 lies between the flag and the banner: pale for both, and the banner's white wins the tie;
+                // column 7 is the banner's gutter; 11 is the flag's, round the atlas's edge; the body is neither
+                bool expectedPale = x <= 7 || x == 11, expectedPlain = x >= 3 && x <= 7;
+                Assert.True(expectedPale == pale[y * 12 + x], $"pale at ({x},{y}): {pale[y * 12 + x]}");
+                Assert.True(expectedPlain == plain[y * 12 + x], $"plain at ({x},{y}): {plain[y * 12 + x]}");
+            }
+        // with no banner cell nothing is plain: a tinted flag keeps the trace of its picture
+        Assert.All(EmpireFlagMask.PlainSet(coverage, StaticBakeSteps.FlagCellCoverage(cells, new bool[3], 12, 4), pale, 12, 4, 1), p => Assert.False(p));
+    }
+
     // Two faces of a roof meeting at its ridge. The atlas fold wrote the ridge's two corners twice (render indices 3 and
     // 4 repeat 0 and 1), as it does where a face crosses a tile edge of its picture.
     static readonly Vector3[] Roof =
