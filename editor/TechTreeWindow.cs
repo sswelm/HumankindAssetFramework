@@ -1836,7 +1836,7 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
         " of them and the image's box " + ArtRules.BoxSide + " x " + ArtRules.BoxSide + ", so the same numbers are the same part of a card at every zoom here and at every screen resolution in the game. " +
         "Type a number, drag the X / Y label, or hold Shift and then drag the card or its image on the canvas (Shift before the mouse button; not while zoomed out so far that a row of the tree is under two pixels). " +
         "Where a card's image lies over another card, a Shift + drag there moves that image. At most " + ArtRules.Limit + " either way.\n" +
-        "Only the image that stands out of the card moves; the faint copy inside the card stays. The card's tooltip opens beside the image in the game, so it moves along; from X = " + (int)(ArtRules.CardWidth - ArtRules.BoxLeft - ArtRules.BoxSide - 1) + " to the left, where the image no longer reaches past the card, it opens beside the card. " +
+        "Only the image that stands out of the card moves; the faint copy inside the card stays. The card's tooltip opens beside the image in the game, so it moves along; from X = " + (int)(ArtRules.CardWidth - ArtRules.BoxLeft - ArtRules.BoxSide - 1) + " to the left, where the image no longer reaches past the card, it opens beside the card (at a Scale of 100; a larger image reaches further, a smaller one less far). " +
         "Save writes it to HAF's card image list (" + TechCardArtRegistry.ArtifactName +
         "), which HAF's plugin applies in the game: relaunch the game to see it. Without the plugin, or with [Technologies] TechCardImageOffsets = false, the game shows every image at its own place.");
     internal static readonly GUIContent ArtScaleLabel = new GUIContent("Scale",
@@ -1957,7 +1957,8 @@ public class TechTreeWindow : EditorWindow, ISerializationCallbackReceiver
     void SetArtEntry(TechTreeData.Node n, ArtRules.Offset entry)
     {
         if (ArtUnreadable) return;   // what the list holds is unknown: nothing to compare a staged offset with
-        // A limited field loses the focus, or it would go on showing the typed number.
+        // A limited X or Y field loses the focus, or it would go on showing the typed number. (The Scale slider limits
+        // its own number, and shows what was typed until the field is left: the 1 of a typed 120 is below 50 too.)
         var kept = ArtRules.Clamp(entry);
         if (!kept.Same(entry)) { entry = kept; _dropFocus = true; }
         var saved = SavedArt(n);
