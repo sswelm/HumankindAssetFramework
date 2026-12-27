@@ -926,8 +926,9 @@ The window and the game read, limit and write the file with the same source code
   **Skinned parts** (2026-12-27): a part bound to the model's skeleton takes a letter and fuses like any other. Until
   then every group that held one was refused (`'Object_31' is skinned — fuse static parts only`), which on a model
   whose every part is bound - a Sketchfab download of an animated gun, 47 parts on one skeleton - meant no group
-  could be fused at all. Such a part is fused **in the pose the file's skeleton holds it**, where a glTF viewer shows
-  the model, and the shell is a static part: it carries no joint weights, the fused source loses its skin with its
+  could be fused at all. Such a part is fused **in the pose the file's skeleton holds it** - the joints as the file's
+  first animation has them at its start, or as they are stored when it has none: where a glTF viewer shows the
+  model and where the Vehicle Lab's Probe looks for it - and the shell is a static part: it carries no joint weights, the fused source loses its skin with its
   mesh, and the model's own skeleton and animation no longer move the shell. The skeleton, its animation and every
   part left unfused stay in the file as they were. While the groups are judged, every other skinned part of the file
   is read in that same pose. **The preview draws a skinned part unposed** - its stored vertices under its own node -
@@ -936,11 +937,14 @@ The window and the game read, limit and write the file with the same source code
   the skinned parts left unfused, though they belong together (the Vehicle Lab's Probe shows them together). The
   fuse report says how far for each group (`N skinned part(s) fused in the pose the file's skeleton holds them …: up
   to 25.4898 from where the Workshop's preview draws them`), and the status says it once for the run, after the
-  groups' lines. The Cutter's Split, Tear and Plane cut still work on the unposed part and keep its skin. Still
-  refused by the fuse: a part with morph targets, and joint data the blend cannot read - more than eight influences
-  a vertex, one of `JOINTS_1` / `WEIGHTS_1` without the other, a count that is not the positions', a skinned part
-  under a node scaled to nothing. A part whose `skin` cannot pose it (a skin the file does not have, one without
-  joints, a mesh with no joint data) is fused where its node places it.
+  groups' lines. The Cutter's Split, Tear and Plane cut still work on the unposed part and keep its skin. A skinned
+  part's own node is ignored, a mirror in it too: its faces are fused as they are stored. Still refused by the fuse:
+  a part with morph targets, and a part **of a group** whose joint data the blend cannot read - more than eight
+  influences a vertex, one of `JOINTS_1` / `WEIGHTS_1` without the other, a count that is not the positions', an
+  accessor it cannot read, a node scaled to nothing. A skinned part in **no** group that cannot be read does not stop
+  the fuse: it is read where its node places it, and the last group's report says so (`N skinned part(s) in no group
+  could not be posed …`). A part whose `skin` cannot pose it (a skin the file does not have, one without joints, a
+  mesh with no joint data) is fused where its node places it.
   The ⊕ letters persist beside the source as `<source>.glb.fuse.txt` (a `#fuse-groups v2` header, then one
   `letter|node index|name` line per marked part — the name last, so it may contain anything; written by every Fuse
   and by **Save groups**, read when a file is first probed into the window and by

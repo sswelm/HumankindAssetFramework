@@ -159,8 +159,10 @@ public static class WorkshopGateTest
         var job = new GlbDisconnectedParts.FuseJob { NodeIndices = picked, Name = "Fused_T_" + name, CheckMirrored = false };
         byte[] fused; List<GlbDisconnectedParts.Result> results;
         try { fused = GlbDisconnectedParts.FuseGroups(bytes, new[] { job }, 0, out results); }
-        catch (InvalidDataException ex) when (ex.Message.IndexOf("skinned", StringComparison.OrdinalIgnoreCase) >= 0)
-        { snap.Add("FUSE skipped (a skinned source — the Workshop fuses static parts only)"); return; }
+        // (a skinned source is fused since 2026-12-27, in the pose its skeleton holds it; what is skipped is a skinned part
+        // of the group whose joint data the fuse cannot read - GlbDisconnectedParts.PoseRefused - and the row says which)
+        catch (InvalidDataException ex) when (GlbDisconnectedParts.PoseRefused(ex))
+        { snap.Add("FUSE skipped (a skinned part the fuse cannot pose: " + ex.Message + ")"); return; }
         var r = results[0];
         if (r.OutputTriangles > r.SourceTriangles) problems.Add($"the fuse GAINED triangles ({r.SourceTriangles} -> {r.OutputTriangles})");
         // every triangle is in the shell or is a hidden twin the fuse left out (2026-11-24; a doubled model loses close to half

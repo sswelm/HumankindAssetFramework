@@ -2176,13 +2176,27 @@ The fuse takes skinned parts since 2026-12-27 and writes them in the pose the fi
   posed twin is made only when a group refuses a skinned part, so that a file without one is written to the byte it
   was. A static group judged against a skinned part that stands away from its bind place (its exposure tests, its
   hidden twins) is judged against the wrong place. No file of the recipes was looked at for this.
-- **A skinned part under a mirrored node** is posed by its joints and has its winding reversed for the node's
-  mirror, as a static part's is. glTF says a skinned part's own node is ignored and says nothing of its winding;
-  no file with the shape was found, and the one fixture (`A_skinned_group_follows_the_runs_mirrored_verdict`) pins
-  that the run's verdict reaches such a group, not which way its faces should look.
+- **A static part under an animated node** is still read by the fuse where its stored transforms place it, while
+  the Lab's probe reads it at the first clip's start (`VehicleProbe`, `PoseAt(m, 0, 0)`). The fuse poses only the
+  JOINTS of skinned parts at the clip's start (review of PR #415); a static part that the first clip moves at time 0
+  and a posed shell beside it are then read in two poses. As it was before this change for two static parts; not
+  looked for in the recipes.
+- **A skinned part whose joints mirror it** (a blend with a negative determinant) is fused with its stored winding.
+  A mirror in the part's own node is ignored with the rest of that node, as the Lab's probe ignores it
+  (`A_skinned_part_under_a_mirrored_node_keeps_its_faces`); a mirror in a JOINT is not looked at. No file with the
+  shape was found.
+- **The posed vertices are stored as 32-bit floats in the part's own node's space** (the twin undoes the node so the
+  gather can apply it again). A skinned part's node is arbitrary - glTF ignores it - so one that is far away or
+  scaled very small costs the pose precision. Not measured; the gun's mesh nodes have no transform.
+- **Unpinned by a fixture:** a primitive without joint data beside a skinned one (it rides joint 0, as
+  `HafTransforms.BlendMatrices` has it; the review's own probe found them equal), a node stored as a matrix that the
+  first clip animates, a clip whose first key lies after time 0, and that a run with a skinned group plans its
+  groups once (it looks before it plans; planted away, every test still passes - only time is lost).
 - **Not run:** a Vehicle Lab Generate and a bake of a shell made of skinned parts. The Lab's Probe was run on a
   partly fused copy of the gun (by hand, Blender 5.1) and shows the shells and the unfused parts together; its
-  `VERTEX` lines for the unfused skinned parts are the unposed mesh data all the same, as on the source.
+  `VERTEX` lines for the unfused skinned parts are the unposed mesh data all the same, as on the source. That probe
+  is Blender's untouched import (the Lab sends an animated skinned source to Blender), which blends every clip one
+  frame in - a third pose beside the stored one and the clip's start; on the gun all three are one.
 
 ## Model Workshop — "Check mirrored parts" by the parts' own normals, left open (2026-12-07)
 

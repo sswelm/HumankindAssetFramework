@@ -20,7 +20,8 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   draws it through its joints. On the gun the two are 25.49 apart: the skeleton lifts the whole model onto the ground
   (Blender 5.1's import of the file: mesh data from Y = -25.34, evaluated from 0.15). A first cut fused the parts
   where the Workshop draws them, 25.49 below where the Vehicle Lab's probe places a part left unfused. The
-  fuse writes the posed part, the one HAF's reader computes (`HafTransforms.WorldPositions`). The plan itself is
+  fuse writes the posed part, the one HAF's reader computes (`HafTransforms.WorldPositions`), at the pose that
+  reader and the Lab's probe evaluate: the joints as the first animation has them at time 0. The plan itself is
   untouched: it refuses a skinned part as before, and `FuseNodes` / `FuseGroups` answer by planning again on the file's
   *posed twin* (`GlbDisconnectedParts.Skin.cs`) - every skinned part of the file a static one at its posed place, so a
   group and the parts round it are judged in one pose - and appending the shells to the file itself. A fuse whose
@@ -28,10 +29,13 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   skeleton holds each group's parts from where the preview draws them, and the Fuser's status says it once for the
   run. **Not done:** the Workshop's own preview, size column, mirror finder, Plane cut and Split still read a skinned
   part unposed, so a partly fused output of such a model is drawn with its shells apart from the parts left unfused
-  ([Review-Backlog](docs/Review-Backlog.md)). Checked: 12 new tests in 22 rows - the twin against `GlbReader` +
-  `HafTransforms`, the fuse against the same parts as static parts at the posed place, the parts round a group, the
-  Cutter's split children over one buffer - with twelve planted changes, eleven refused by name and one that
-  changes nothing; on a copy of the gun the five groups fuse in about a second, the shells' boxes are Blender's
+  ([Review-Backlog](docs/Review-Backlog.md)). A review of the pushed PR changed four things: the pose (it was the
+  joints' stored transforms), a skinned part in no group that cannot be read (it refused the whole fuse; it is now
+  left where its node places it and named), a skinned part under a mirrored node (its faces were reversed; its own
+  node is ignored, mirror and all), and a run of several groups (planned twice; it now looks first). Checked: 16
+  new tests in 37 rows - the twin against `GlbReader` + `HafTransforms`, the fuse against the same parts as static
+  parts at the posed place, the parts round a group, the Cutter's split children over one buffer - with twenty-four
+  planted changes in two rounds: twenty-one refused by name, two that change no result, one withdrawn with its code; on a copy of the gun the five groups fuse in about a second, the shells' boxes are Blender's
   evaluated ones to four decimals and one rendered view differs from the posed source in 183 of 630,000 pixels, and
   the Lab's Blender probe lists a partly fused copy's shells and unfused parts in one frame
   ([Testing](docs/Testing.md)). Not checked: the window in the editor, a

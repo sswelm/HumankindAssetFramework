@@ -314,7 +314,7 @@ public class WorkshopRulesTests
         Assert.Equal("   ⊕G×1", one[1]); Assert.Equal("", one[2]); Assert.Equal(3, one.Length);
 
         // the WW1 anti-tank gun's five groups, by letter whatever order they come in; the farthest group's distance is the one said
-        var gun = WorkshopRules.SkinnedFuseSummary(new List<(string, int, double)> { ("R", 14, 25.489825), ("G", 2, 25.489821), ("M", 1, 0), ("H", 16, 25.489828), ("L", 14, 25.489826) }).Split('\n');
+        var gun = WorkshopRules.SkinnedFuseSummary(new List<(string, int, double)> { ("R", 14, 25.489825), ("G", 2, 25.489821), ("M", 1, 25.489826), ("H", 16, 25.489828), ("L", 14, 25.489826) }).Split('\n');
         Assert.Equal("47 skinned parts fused in 5 groups, in the pose the model's skeleton holds them (what a glTF viewer shows): up to 25.4898 from where this preview draws them. The preview draws a skinned part unposed, so after a Probe of the output a shell and a skinned part left unfused look that far apart here; they are not. The shells are static parts: the model's own skeleton and animation no longer move them.", gun[0]);
         Assert.Equal("   ⊕G×2  ⊕H×16  ⊕L×14  ⊕M×1  ⊕R×14", gun[1]);
 

@@ -1754,9 +1754,9 @@ public static partial class GlbDisconnectedParts
         catch (SkinnedPartRefusal)
         {
             // a skinned part: the plan reads the file's posed twin, the shell is written into the file itself (GlbDisconnectedParts.Skin.cs)
-            PosedSkins posed = PoseSkins(source);
+            PosedSkins posed = PoseSkins(source, new HashSet<int>(nodeIndices));
             plan = PlanFuse(posed.Bytes, nodeIndices, weldFraction, fusedName, checkMirrored, null, null, liftLayers, cornerNormals);
-            DescribePosed(posed, plan);
+            DescribePosed(posed, plan, true);
         }
         if (plan.Empty) return plan.Result;
         Document document = Parse(source);
@@ -1900,15 +1900,24 @@ public static partial class GlbDisconnectedParts
             foreach (int at in indices.OrderBy(k => k)) if (failed[at] != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failed[at]).Throw();
         }
         FusePlan First(int at) => PlanFuse(read, jobs[at].NodeIndices, weldFraction, jobs[at].Name, jobs[at].CheckMirrored, null, shared, jobs[at].LiftLayers, jobs[at].CornerNormals);
-        try { RunScheduled(Enumerable.Range(0, jobs.Count).ToList(), First, true); }
-        catch (SkinnedPartRefusal)
+        // A GROUP HOLDS A SKINNED PART (2026-12-27): every group is planned on the file's posed twin - every skinned part
+        // of the FILE a static part in the pose its skeleton holds it, so a group and the parts round it are read in one
+        // pose - and the shells are written into the file itself below (GlbDisconnectedParts.Skin.cs). A file without
+        // such a group never makes one: it is read, planned and written as it always was.
+        void ReadPosed()
         {
-            // A GROUP HOLDS A SKINNED PART (2026-12-27): every group is planned again on the file's posed twin - every
-            // skinned part of the FILE a static part in the pose its skeleton holds it, so a group and the parts round it
-            // are read in one pose - and the shells are written into the file itself below (GlbDisconnectedParts.Skin.cs).
-            // A file without such a group never comes here: it is read, planned and written as it always was.
-            posed = PoseSkins(source); read = posed.Bytes;
+            posed = PoseSkins(source, new HashSet<int>(owner.Keys)); read = posed.Bytes;
             if (shared != null) shared = new OccluderCache(read);
+        }
+        // Looked for BEFORE the groups are planned, in the parse they share (review: a ship of twenty static groups and
+        // one skinned one planned the twenty to the end, met the refusal, and planned them all again). A lone group has
+        // no shared parse to look in and meets the refusal at its first skinned part instead.
+        if (shared != null && (shared.Document.Root["nodes"] is JArray sharedNodes)
+            && owner.Keys.Any(ni => ni >= 0 && ni < sharedNodes.Count && sharedNodes[ni] is JObject n && n["skin"] != null)) ReadPosed();
+        try { RunScheduled(Enumerable.Range(0, jobs.Count).ToList(), First, true); }
+        catch (SkinnedPartRefusal) when (posed == null)
+        {
+            ReadPosed();
             Array.Clear(plans, 0, plans.Length); done = 0;
             RunScheduled(Enumerable.Range(0, jobs.Count).ToList(), First, true);
         }
@@ -1970,7 +1979,11 @@ public static partial class GlbDisconnectedParts
                             undoOff, judgedOff, pl.MirroredStillFaces, pl.MirroredStillParts));
                 }
         }
-        if (posed != null) foreach (FusePlan pl in plans) DescribePosed(posed, pl);   // after the re-plans: each plan as it will be applied
+        if (posed != null)   // after the re-plans: each plan as it will be applied; what was left unposed is said once, with the last shell
+        {
+            FusePlan lastApplied = plans.LastOrDefault(pl => pl != null && !pl.Empty);
+            foreach (FusePlan pl in plans) DescribePosed(posed, pl, ReferenceEquals(pl, lastApplied));
+        }
         Document document = Parse(source);
         JObject root = document.Root;
         JArray nodes = root["nodes"] as JArray ?? new JArray();
@@ -2024,6 +2037,7 @@ public static partial class GlbDisconnectedParts
         public string LooseLine;    // said only for a group with a part that carried points or lines beside its triangles (TrianglePrimitivesAt)
         public string SharedLine;   // said only for a group that points into more than it names: what the fuse held beside the count in its first line
         public string SkinnedLine;  // said only for a group with a part that was bound to a skin: the pose it was fused in, and that the shell is static
+        public string UnposedLine;  // said once for a run: skinned parts in no group that could not be posed and were read where their nodes place them
         public string MirroredLine;   // the mirrored-part check's verdicts (null unless the check ran with the option on)
         public string HiddenTwinsLine;   // what the hidden-twin pass removed and kept (null unless it found a candidate)
         public string CornerNormalsLine;   // the corners that carry their vertex's normal turned over (null unless there are any)
@@ -2166,7 +2180,9 @@ public static partial class GlbDisconnectedParts
     // 2026-12-27. The fuse takes skinned parts now, and what this test sees depends on what it is asked about: on the
     // file as it stands a skinned node is still left out (UnmirrorLooseParts: a reader ignores a skinned node's own
     // transform, so there is no reversal of a mirrored node to answer); on the posed twin a plan reads, every skinned
-    // part IS a static part and counts as one (EveryMeshNodeMirrored there).
+    // part IS a static part and counts as one, by its node's place in the file like any other (EveryMeshNodeMirrored:
+    // the question there is whether the MODEL hangs under a mirror, and a skinned part under that mirror does not make
+    // it a file with a plain part - though the gather winds the part itself as stored, IsPosedSkin).
     static bool TryMeshIndex(JToken token, out int index)
     {
         index = -1;
@@ -2331,8 +2347,8 @@ public static partial class GlbDisconnectedParts
         // Every OTHER vertex attribute (COLOR_n, TEXCOORD_1.., custom _NAMEs) rides along untouched and takes part in
         // the merge decision — the first fuse silently dropped vertex colours and second UV sets (review of 3052ed0).
         // TANGENT is the one exception: it is derived from winding + UVs, both of which this pass may change, so it is
-        // dropped with a warning and left for the importer to recompute. JOINTS/WEIGHTS cannot occur (a plan refuses a skinned
-        // part; the posed twin a fuse then reads has none: GlbDisconnectedParts.Skin.cs).
+        // dropped with a warning and left for the importer to recompute. JOINTS_n/WEIGHTS_n are passed over: a plan
+        // refuses a skinned part, and a static part that carries stray joint data loses it here.
         var extraNames = new List<string>(); var extraComps = new List<int>();
         var extraValues = new List<List<double>>(); var extraHas = new List<List<bool>>();   // per extra attribute: its components per vertex, and whether the vertex's part carried it
         bool tangentsDropped = false;
@@ -2354,7 +2370,9 @@ public static partial class GlbDisconnectedParts
             // with the front face reversed. Baked to world space on an identity root, that winding must be swapped
             // or the part arrives inside-out — the Teutonic's port half is the starboard meshes under a
             // (0.0254, -0.0254, 0.0254) node, and without this every port island came in inverted (2026-09-15).
-            bool mirrored = Det3(world) < 0;
+            // (a posed skinned part is placed by its joints, not by its node: a mirror in that node reverses nothing -
+            // IsPosedSkin, GlbDisconnectedParts.Skin.cs; the Lab's probe reads it so: VehicleProbe.Visibility.cs, `Mirrored`)
+            bool mirrored = Det3(world) < 0 && !IsPosedSkin(node);
             partNames.Add(nodeName); partMirrored.Add(mirrored); fusedMeshes.Add(mi);
             partCorrected.Add(mirrored && HasCorrectedMirrorWinding(root, primitives));
             int looseHere = LooseBesideTriangles(primitives);
@@ -4627,6 +4645,7 @@ public static partial class GlbDisconnectedParts
         if (plan.LayersLine != null) result.Details.Add(plan.LayersLine);
         if (plan.LooseLine != null) result.Details.Add(plan.LooseLine);
         if (plan.SkinnedLine != null) result.Details.Add(plan.SkinnedLine);
+        if (plan.UnposedLine != null) result.Details.Add(plan.UnposedLine);
         // last of the fuse's own lines, and the one that says what the fuse HELD: the first line counts the vertices the triangles name,
         // and the Barbaros was diagnosed from a first line that read 86867 for a part of 751
         if (plan.SharedLine != null) result.Details.Add(plan.SharedLine);

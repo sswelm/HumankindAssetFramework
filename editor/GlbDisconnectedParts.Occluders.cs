@@ -189,7 +189,7 @@ public static partial class GlbDisconnectedParts
                     if (pl != null)
                     {
                         double[] world = NodeWorldMatrix(fileNodes, ni);
-                        mirrored = Det3(world) < 0;
+                        mirrored = Det3(world) < 0 && !IsPosedSkin(node);   // a posed skinned part is wound as stored (the gather's rule)
                         foreach (JObject prim in TrianglesOnly(pl))
                         {
                             var attrs = prim["attributes"] as JObject; if (attrs?["POSITION"] == null) continue;
