@@ -7905,7 +7905,8 @@ and direction passes finish, and authored normals after the final normal signs a
 Model Workshop group-tick drill in Unity batch mode. It wrote and reopened fused and split GLBs. On the Barbaros,
 Electric Submarine and Heavy Xebec, with both corner-normal correction and z-fighting correction enabled, the reviewed
 build matched `master` (`42d31550`) byte for byte and in every report line apart from timings. This held in all twelve
-pairs across native and managed kernels at weld 0 and 0.5 per mille.
+pairs across native and managed kernels at weld 0 and 0.5 per mille. The reviewed branch passed all 14 live Blender
+parity checks on Blender 5.1.2, including all 72 Vehicle Rig recipes.
 
 **What was checked.**
 
