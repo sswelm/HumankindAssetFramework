@@ -1,6 +1,7 @@
 """Exercise the actual gate shell functions with small commands, without Unity or Blender."""
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -579,6 +580,159 @@ verdict; exit $?
         self.assertEqual(result.returncode, 0, result.stderr)   # allowed skips pass, but a partial gate earns no stamp
         self.assertIn("CHECK: PASS WITH 2 SKIP", result.stdout)
         self.assertFalse((self.path / "tools/calls").exists())
+
+    # THE SLOW TIERS (2026-12-28, review 10): every push prints how far the Bake Tests and the Unity drills are behind
+    # master, and the Unity mode leaves a line of its own run - both through tools/slow_tiers.py, which has tests of its
+    # own (Tests/test_slow_tiers.py). What is held HERE is the gate's side: when it calls the tool, with what, where the
+    # report lands, and that nothing the tool does can change the verdict. The tool is a stub that records its arguments.
+    def slow_tiers_stub(self, body='print("slow tiers against origin/master (stub)")\nprint("SUMMARY slow tiers: Bake Tests 3 behind (#1, #2, #3)")\n'):
+        (self.path / "tools").mkdir(exist_ok=True)
+        write(self.path / "tools/slow_tiers.py", 'import os, sys\n'
+              'open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "tier-calls"), "a").write(" ".join(sys.argv[1:]) + "\\n")\n' + body)
+
+    def tier_calls(self):
+        calls = self.path / "tools/tier-calls"
+        return calls.read_text().splitlines() if calls.exists() else []
+
+    def test_a_push_prints_the_slow_tiers_before_its_check_line_and_notes_the_summary(self):
+        self.slow_tiers_stub()
+        self.env["HAF_GATE"] = "push"
+        result = self.run_shell(self.helpers() + '''
+run_bg good bash -c 'echo good-output'
+run_bg_wait
+verdict; exit $?
+''')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.tier_calls(), [""])                # the report: no arguments, nothing recorded
+        out = result.stdout
+        self.assertIn("=== slow tiers (a report, not a step", out)
+        self.assertLess(out.index("SUMMARY slow tiers: Bake Tests 3 behind"), out.index("CHECK: PASS"))
+        self.assertEqual(out.count("CHECK: "), 1)                # the Bake Tests rows refuse a second such line
+        self.assertIn("slow tiers: Bake Tests 3 behind (#1, #2, #3)", (self.path / "progress.md").read_text())
+
+    def test_a_failing_push_prints_the_slow_tiers_too_and_stays_failed(self):
+        self.slow_tiers_stub()
+        self.env["HAF_GATE"] = "all"                             # "all" holds the push steps: it reports as a push does
+        result = self.run_shell(self.helpers() + '''
+run_bg broken bash -c 'echo broken-output; exit 7'
+run_bg_wait
+verdict; exit $?
+''')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(self.tier_calls(), [""])
+        self.assertIn("CHECK: FAIL", result.stdout)
+
+    def test_a_slow_tier_tool_that_fails_or_is_missing_never_changes_the_verdict(self):
+        self.env["HAF_GATE"] = "push"
+        script = self.helpers() + '''
+run_bg good bash -c 'echo good-output'
+run_bg_wait
+verdict; exit $?
+'''
+        result = self.run_shell(script)                          # no tools/slow_tiers.py at all
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("CHECK: PASS", result.stdout)
+        self.slow_tiers_stub('print("FAIL - the record is unreadable")\nsys.stderr.write("a trace on the error stream\\n")\nsys.exit(2)\n')
+        result = self.run_shell(script)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("the record is unreadable", result.stdout) # said, not hidden
+        self.assertIn("a trace on the error stream", result.stdout)   # nor is what the tool wrote to its error stream
+        self.assertIn("CHECK: PASS", result.stdout)
+        self.assertIn("DONE PASS", (self.path / "progress.md").read_text())
+
+    def test_a_slow_tier_report_timeout_leaves_the_push_verdict_unchanged(self):
+        self.env["HAF_GATE"] = "push"
+        result = self.run_shell(self.helpers() + '''
+timeout() {
+  case "$5" in */slow_tiers.py) [ "$3" = 30 ] || return 2; return 124;; esac
+  command timeout "$@"
+}
+run_bg good bash -c 'echo good-output'
+run_bg_wait
+verdict; exit $?
+''')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertLess(result.stdout.index("the record tool timed out"), result.stdout.index("CHECK: PASS"))
+        self.assertIn("slow tiers: record tool timed out", (self.path / "progress.md").read_text())
+
+    def test_the_parity_mode_neither_reports_nor_records_the_slow_tiers(self):
+        self.slow_tiers_stub()
+        self.env.update(HAF_GATE="parity", HAF_ORACLE="replay")
+        result = self.run_shell(self.helpers() + '''
+run_bg good bash -c 'echo good-output'
+run_bg_wait
+verdict; exit $?
+''')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.tier_calls(), [])
+        self.assertNotIn("slow tiers", result.stdout)
+
+    def test_the_unity_mode_records_its_run_with_the_verdict_and_the_step_counts(self):
+        self.slow_tiers_stub('print("slow tiers: recorded (stub)")\n')
+        self.env["HAF_GATE"] = "unity"
+        cases = [("run_bg one bash -c 'echo a'\nrun_bg two bash -c 'echo b'\n", {}, 0, "PASS", "2,0,0", 0),
+                 ("run_bg one bash -c 'echo a'\nrun_bg broken bash -c 'exit 7'\n", {}, 1, "FAIL", "1,1,0", 0),
+                 ("run_bg one bash -c 'echo a'\nrun_bg slow bash -c 'exit 124'\n", {}, 1, "FAIL", "1,1,0", 1),
+                 ("run_bg one bash -c 'echo a'\nrun_bg killed bash -c 'exit 137'\n", {}, 1, "FAIL", "1,1,0", 1),
+                 # a SKIP fails the gate, so the record says FAIL with no failed step and one skipped ...
+                 ("run_bg one bash -c 'echo a'\nrun_bg skipper bash -c 'exit 3'\n", {}, 1, "FAIL", "1,0,1", 0),
+                 # ... unless the partial gate was asked for
+                 ("run_bg one bash -c 'echo a'\nrun_bg skipper bash -c 'exit 3'\n", {"HAF_ALLOW_SKIP": "1"}, 0, "PASS", "1,0,1", 0),
+                 # a step that left no completion status is a failed step, in the count as in the verdict
+                 ("run_bg one bash -c 'echo a'\nrun_bg lost bash -c 'echo b'\nwait \"${BG_PID[1]}\"\nrm \"$BG_LOGS/1.rc\"\n", {}, 1, "FAIL", "1,1,0", 1),
+                 ("run_lane one bash -c 'echo a'\nrun_lane lost bash -c 'echo b'\nrm \"$BG_LOGS/1.cmd\"\n", {}, 1, "FAIL", "1,1,0", 1)]
+        for steps, extra, rc, word, counts, incomplete in cases:
+            with self.subTest(steps=steps, extra=extra):
+                (self.path / "tools/tier-calls").unlink(missing_ok=True)
+                env = dict(self.env, **extra)
+                start = "unity_run_start\nUNITY_REV_START=" + "c" * 40 + "\nUNITY_DIRTY_START=1\n"
+                result = subprocess.run(self.script(self.helpers() + start + steps + "run_bg_wait\nverdict; exit $?\n"),
+                                        env=env, capture_output=True, text=True, timeout=120)
+                self.assertEqual(result.returncode, rc, result.stdout + result.stderr)
+                calls = self.tier_calls()
+                self.assertEqual(len(calls), 1, calls)
+                self.assertRegex(calls[0], r"^--record unity-drills --verdict %s --steps %s --seconds \d+ --rev-start c{40} --dirty-start 1 --incomplete %d$"
+                                 % (word, counts, incomplete))
+                self.assertLess(result.stdout.index("slow tiers: recorded (stub)"), result.stdout.index("CHECK: "))
+                self.assertEqual(result.stdout.count("CHECK: "), 1)
+
+    def test_the_unity_mode_without_a_start_commit_still_records(self):
+        self.slow_tiers_stub('print("slow tiers: recorded (stub)")\n')
+        self.env["HAF_GATE"] = "unity"
+        result = self.run_shell(self.helpers() + "unity_run_start\nrun_bg one bash -c 'echo a'\nrun_bg_wait\nverdict; exit $?\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertRegex(self.tier_calls()[0], r"^--record unity-drills --verdict PASS --steps 1,0,0 --seconds \d+ --rev-start  --dirty-start - --incomplete 0$")
+
+    def recorded_seconds(self):
+        return int(re.search(r"--seconds (\d+) ", self.tier_calls()[0]).group(1))
+
+    def test_the_unity_modes_record_holds_the_time_the_steps_took(self):
+        self.slow_tiers_stub('print("slow tiers: recorded (stub)")\n')
+        self.env["HAF_GATE"] = "unity"
+        result = self.run_shell(self.helpers() + "unity_run_start\nrun_bg slow bash -c 'sleep 3'\nrun_bg_wait\nverdict; exit $?\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertGreaterEqual(self.recorded_seconds(), 3)
+        self.assertLess(self.recorded_seconds(), 100)
+
+    def test_the_recorded_time_starts_when_the_unity_run_starts(self):
+        # a clock left far back, as a long wait for another gate's lock would leave one read at the top of the script:
+        # the start of the Unity run sets it (the real gate calls it once the lock is held - the text pin below)
+        self.slow_tiers_stub('print("slow tiers: recorded (stub)")\n')
+        self.env["HAF_GATE"] = "unity"
+        result = self.run_shell(self.helpers() + "GATE_T0=1000\nunity_run_start\nrun_bg one bash -c 'echo a'\nrun_bg_wait\nverdict; exit $?\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertLess(self.recorded_seconds(), 100)
+
+    def test_the_real_gate_reads_its_start_commit_in_the_unity_mode_and_runs_the_slow_tier_tests_at_a_push(self):
+        # the two lines of the real gate that lie AFTER the helpers the tests above run: held here by their text
+        gate = (ROOT / "tools/check.sh").read_text(encoding="utf-8")
+        body = gate[gate.index("# ==== the gate itself"):]
+        start = '[ "$GATE" != unity ] || unity_run_start\n'
+        self.assertEqual(body.count(start), 1)
+        self.assertNotIn("GATE_T0=", body)                                             # the clock is the Unity run's own
+        self.assertLess(body.index("gate_lock\n"), body.index(start))                 # read once the lock is held ...
+        self.assertLess(body.index(start), body.index("unity_step "))                   # ... and before the first Unity step
+        self.assertEqual(len(re.findall(r'^push_step run_lane "slow tier tests [^"]*" python "\$ROOT/Tests/test_slow_tiers\.py"$', body, re.M)), 1)
 
     def test_a_skip_with_missing_completion_metadata_fails_closed(self):
         self.env["HAF_ALLOW_SKIP"] = "1"
