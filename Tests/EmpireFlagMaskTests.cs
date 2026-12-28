@@ -350,7 +350,7 @@ namespace HumankindAssetFramework.Tests
             while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "editor", "UniversalBaker.cs"))) dir = dir.Parent;
             Assert.NotNull(dir);
             string Read(params string[] parts) => System.IO.File.ReadAllText(System.IO.Path.Combine(new[] { dir.FullName }.Concat(parts).ToArray()));
-            string baker = Read("editor", "UniversalBaker.cs"), window = Read("editor", "ModelFactoryWindow.cs"), registry = Read("editor", "ModelRegistry.cs");
+            string baker = BakerSource.Main(), window = Read("editor", "ModelFactoryWindow.cs"), registry = Read("editor", "ModelRegistry.cs");
             string parse = Read("Patches", "UniversalInjectPatch.cs"), paint = Read("Patches", "UniversalInject.Combat.cs");
 
             Assert.Contains("cur.empireFlags = EditorGUILayout.Toggle(", window);

@@ -66,7 +66,7 @@ public class BakerRulesTests
         while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "editor", "UniversalBaker.cs"))) dir = dir.Parent;
         Assert.NotNull(dir);
         string Read(string f) => System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", f));
-        string baker = Read("UniversalBaker.cs"), window = Read("ModelFactoryWindow.cs"), registry = Read("ModelRegistry.cs");
+        string baker = BakerSource.ReadBoth(), window = Read("ModelFactoryWindow.cs"), registry = Read("ModelRegistry.cs");
         Assert.Contains("ApplySurfaceDetailAll(orderedAlb, cfg, animatedDetail, name);", baker);                   // the animated atlas
         Assert.Contains("ApplySurfaceDetail(albs[i], DetailMaterialIndex(staticDetail", baker);                             // the static atlas
         Assert.Contains("ApplySurfaceDetail(atlas, mi, detail, cfg, name, key);", baker);                           // the single texture
@@ -93,7 +93,7 @@ public class BakerRulesTests
         while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "editor", "UniversalBaker.cs"))) dir = dir.Parent;
         Assert.NotNull(dir);
         string Read(string f) => System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", f));
-        string baker = Read("UniversalBaker.cs"), window = Read("ModelFactoryWindow.cs");
+        string baker = BakerSource.ReadBoth(), window = Read("ModelFactoryWindow.cs");
         Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(baker, @"if \(BakerRules\.KeepsAlpha\(cfg\.opaqueAlbedo, tr, seen\)\) srcHasAlpha = true;").Count);
         Assert.Contains("bool srcHasAlpha = BakerRules.KeepsAlpha(cfg.opaqueAlbedo, tr, seen);", baker);
         Assert.DoesNotContain("tr > seen / 100", baker);   // no alpha decision left outside the rule

@@ -9,10 +9,14 @@ public class MaterialModeStaticTests
     [Fact]
     public void The_static_bake_does_not_read_the_material_mode_and_the_animated_bake_does()
     {
-        string baker = File.ReadAllText(Path.Combine(RepoRoot(), "editor", "UniversalBaker.cs"));
+        string baker = BakerSource.Main();
         Assert.Contains("cfg.materialMode", BakeBody(baker, "BuildAnimatedInner"));
         // If this fails because a static single-texture path was added: re-enable the Factory's control for static models.
+        // (the static bake is a file of its own since 2026-12-28: every stage of it, and BuildInner, which starts them)
         Assert.DoesNotContain("cfg.materialMode", BakeBody(baker, "BuildInner"));
+        string staticBake = BakerSource.StaticBake();
+        Assert.Contains("BakeResult? ExtractSource()", staticBake);   // the file read IS the bake
+        Assert.DoesNotContain("cfg.materialMode", staticBake);
     }
 
     [Fact]

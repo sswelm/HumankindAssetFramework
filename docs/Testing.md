@@ -8232,3 +8232,83 @@ reached its rest orientation before the final key.
 only tilts, how the first steps near rest read, how the roll reads at playing distance, and whether 20 units is too far
 for a gun 52 long on its tile. The C# rig route of the bake was not run on this file; its own drill holds it to
 `rig_anim.py`. No saved recipe carries the keys yet, so the Bake Tests' Lab rows do not run a roll-back.
+
+### The static bake in named stages
+
+The static bake was one method, `BuildInner` in `editor/UniversalBaker.cs`: 913 lines, 224 statements at its top
+level and 26 ways out (2026-12-28; the review of 2026-12-26 named it second among the long methods, and it is the one
+that changes most: 42 commits touched it in the 30 days before, and it grew from 635 lines to 904 in ten of them). It
+is now a class, `UniversalBaker.StaticBake`, in a file of its own (`editor/UniversalBaker.StaticBake.cs`): `Run()`
+starts 25 stage methods in the order the statements always ran, and the 66 locals that more than one stage reads are
+fields, each listed under the stage that sets it. `BuildInner` keeps its signature and is five statements. The longest
+stage is `ExtractSource`, 150 lines (one `if` of the old method, moved whole); the next are `CombineMeshes` (117) and
+`PackAtlas` (91). `UniversalBaker.cs` went from 5,141 lines to 4,237. Nothing was meant to change in what a bake
+writes. The animated bake (`BuildAnimatedInner`, 852 lines) is not touched.
+
+**How it was moved.** By the script that split the fuse run ("The fuse run in named stages", above), adapted (a
+one-off script outside the repository, `C:/tmp/haf-build/bake-stages-tool`): it reads the method with the compiler's
+own model of the editor sources, finds which locals are read by more than one stage, and rewrites only their
+declarations (`string name = ...` became `name = ...`). What is new, written by hand:
+
+- A stage returns `BakeResult?`: `null` to go on, or the result that ends the bake. So each of the 25
+  `return Fail(...)` lines stands in a stage word for word, and `Run()` is one chain of `??` that stops at the first
+  stage that returns a result. 24 stages end with a new `return null;`; the last one, `Finish`, returns the result.
+- The prepared copy of the source was a `using var` of the one method, released when the method ended. It is a field
+  now, and `Run()` releases it in a `finally`: at every exit, as before.
+- `BuildInner` creates the run, starts it and hands on `extraction` (which extraction a bake that succeeded read).
+- The timing helper `Lap` was a local function and is a method. Its lines in the Console name the same spans as
+  before: a lap can end in a later stage than its name suggests, which is how the one method counted them (`Run()`
+  marks the stage that writes each).
+- One comment line above each stage that had none, and the class's head.
+
+**What was checked.**
+
+- *Line for line* (one-off, `C:/tmp/haf-build/bake-stages-tool/split/linecheck.py` and `diffclass.py`): of the
+  method's 890 non-empty lines, 826 stand unchanged in the new file: all in the same order but the ten of `Lap`
+  and its note, which moved up beside `Run()`. 63 declare a local that is now a field, each compared with its old line by rule: nothing but the type
+  is gone. 1 was a declaration without a value (`bool useMarked;`) and is gone. `UniversalBaker.cs` is identical
+  before the method but for the word `partial` on the class line, and identical after it.
+- *Unity's compiler* (`tools/editor_compile_check.sh`): passes, 208 sources. It gives 6 warnings before and 6 after.
+- *Unit tests*: the source checks read the static bake, the main baker, or both through `Tests/BakerSource.cs`.
+  The order checks for flags, texture pages, and packed meshes look in the relevant bake path. The material-mode
+  check reads every static stage and the `BuildInner` entry point.
+- *Stage tests*: `Tests/StaticBakeStagesTests.cs` parses the C# source. It checks that `BuildInner` starts the
+  bake and forwards its result and extraction, that `Run()` short-circuits in the original stage order and
+  disposes the prepared source, that each stage is accounted for, and that method-local declarations cannot
+  shadow fields. For example, a stage that declares a local `tintMask` writes to that local and can leave the
+  field empty when a later stage needs it. Planted changes confirmed that the checks reject a tuple declaration
+  shadowing `tintMask`, a pair of stages swapped in both the call chain and the file, an empty cleanup block,
+  an uncalled extra stage, and an entry point that skips the bake.
+- *Real bakes, old code against new* (one-off, `C:/tmp/haf-bake-stages`: `BakeCompare.cs`, `compare.py`,
+  `compare_files.py`). Unity 2021.3.1f1 in batch mode, in two throw-away projects that hold a copy of the game SDK's
+  assemblies and this package by a `file:` path, one on master's `editor/` (`63680b3b`) and one on the same folder
+  with the two changed files. 29 cases from a snapshot of the registry (`pack.json`) and of each model file, baked
+  through `UniversalBaker.Build` as the Factory configures it: 13 entries as they are saved and 9 with an option
+  changed, which between them have the reduce step, Recalculate and Faceted normals, a convert grid, double-sided,
+  the winding fix, height-based UVs, the solid-atlas box, the preview's alpha cut, surface detail (on a model that
+  has no maps for it), multi-mesh, Pack mesh, the owner's colour on flags, a nation's flag, full-size pictures, a
+  model over the quad ceiling baked as one mesh, a second bake that reuses the extraction and a bake with the Model
+  file field empty; three direct sources (one `.obj`, and two `.fbx` that the native reader took); and four that
+  must be refused. For each case the record holds the result, every Console
+  line, every baked mesh (positions, normals, tangents, texture coordinates, triangles, bone weights and bind poses,
+  as the floats' bits), every texture (its compressed bytes), the materials, the prefab's nodes and renderers, and
+  the extracted files. **All 29 records are the same on both sides** once the times and the GUIDs in the Console
+  lines are masked (472 and 50 lines). Three kinds of file differ in bytes between any two bakes and were compared
+  with exactly that taken out: the `.obj`'s first comment names a temp file (23 files, the same after it), the
+  prefab's objects are written in the order of ids Unity invents (24, the same as a set), and the skeleton asset
+  holds GUIDs as numbers (23, the same with those masked; this is the SDK's real skeleton bake).
+- *The Bake Tests' feature rows* (`BakeFeatureTest.RunTier1Section`, in the same two projects): 37 passed, 0 failed
+  on both sides, the rows the same word for word.
+- *Would the comparison have seen a difference?* Planted once, in a third project: the new code with `FixWinding` taken out of `Run()`, on three of the cases. The one without the winding fix is the same as master's; the two with it (the saved Hovercraft entry and the variant with the box) differ, each in the Console line the stage writes and in the mesh (normals and tangents; on the Hovercraft, whose back faces are added after it, the positions too).
+- *Parity stamp* (`tools/check-parity-stamp.sh`): current with the change in place. The Blender drills do not
+  compile the bake core, so no Blender run was needed.
+
+**Time.** Not measured cleanly. The six longest cases were baked again in the two projects, the sides alternating, two rounds, each case clocked by the harness in whole seconds: 180 s and 128 s on master's code, 152 s and 102 s on this one, summed (full-size pictures, the slowest: 67 s and 40 s against 51 s and 35 s). Other sessions ran Blender and push checks on the machine during three of the four runs, so the rounds differ more than the sides do. It shows no sign that the split costs time; it does not show that it saves any.
+
+**Limits.** Of the 25 refusals, two ran in the comparison (a resource name with a space, an unsupported file type);
+the other two refused cases are turned away by `Build` before the stages start. The other 23 stand as they were
+written and were not made to happen. Not baked: a `.blend` source, an `.fbx` the native reader leaves to Unity's
+importer, Strip parts, a nation flag whose cut is refused, a bake refused for too many draw pieces. Nothing was run in the editor on screen or in the game, and the district, prop
+and projectile windows were not opened: they reach the same `Build`, with configurations of their own that the 29
+cases do not include. The stage tests pin the execution order and check for declarations that shadow fields.
+The Unity comparisons exercise how the stages set and use those fields.

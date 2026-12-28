@@ -523,15 +523,17 @@ namespace HumankindAssetFramework.Tests
         [Fact]
         public void Both_bake_paths_pack_only_with_the_box_and_verify_the_SDK_quad_indices()
         {
-            string baker = Source("editor", "UniversalBaker.cs");
+            string baker = BakerSource.ReadBoth();
             // static: the body pieces, before the flag piece joins them and before anything becomes an asset
-            int pack = baker.IndexOf("if (cfg.packMesh) { packedQuads = PackForGame(chunks, bodyChunks, name); Lap(\"pack mesh for the game\"); }", StringComparison.Ordinal);
-            int flag = baker.IndexOf("if (flagPieces != null) chunks.Add(flagPieces.Chunk);", StringComparison.Ordinal);
-            int asset = baker.IndexOf("AssetDatabase.CreateAsset(chunk, \"Assets/Resources/\" + chunk.name + \".asset\");", StringComparison.Ordinal);
+            string staticBake = BakerSource.StaticBake();
+            int pack = staticBake.IndexOf("if (cfg.packMesh) { packedQuads = PackForGame(chunks, bodyChunks, name); Lap(\"pack mesh for the game\"); }", StringComparison.Ordinal);
+            int flag = staticBake.IndexOf("if (flagPieces != null) chunks.Add(flagPieces.Chunk);", StringComparison.Ordinal);
+            int asset = staticBake.IndexOf("AssetDatabase.CreateAsset(chunk, \"Assets/Resources/\" + chunk.name + \".asset\");", StringComparison.Ordinal);
             Assert.True(pack > 0 && pack < flag && flag < asset);
             // animated: the fragments of a split, before they become assets
-            int packAnim = baker.IndexOf("if (cfg.packMesh) packedQuads = PackForGame(chunks, chunks.Count, name);", StringComparison.Ordinal);
-            int assetAnim = baker.IndexOf("foreach (var ch in chunks) AssetDatabase.CreateAsset(ch, \"Assets/Resources/\" + ch.name + \".asset\");", StringComparison.Ordinal);
+            string main = BakerSource.Main();
+            int packAnim = main.IndexOf("if (cfg.packMesh) packedQuads = PackForGame(chunks, chunks.Count, name);", StringComparison.Ordinal);
+            int assetAnim = main.IndexOf("foreach (var ch in chunks) AssetDatabase.CreateAsset(ch, \"Assets/Resources/\" + ch.name + \".asset\");", StringComparison.Ordinal);
             Assert.True(packAnim > 0 && packAnim < assetAnim);
             Assert.Contains("if (cfg.packMesh && packedQuads == null)", baker);
             // on both paths the bake is REFUSED unless the SDK counts every examined piece as predicted (review of PR #403:
