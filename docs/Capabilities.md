@@ -71,6 +71,12 @@ can do; it is not an ordered tutorial. Start with [Getting started](Getting-Star
   degrees so the tube swings on a long arc that *reads* as a near-straight backward slide (the arm's rotation bakes; FK rebuilds
   the motion). It keeps a slight swing — a perfectly straight glide is NOT reachable this way (counter-rotating to straighten it
   needs translation → the default bake drops it → the model explodes; that is what Keep bone translations is for). A plain rotation muzzle-jolt is the simpler fallback. See [Firing-On-Attack.md](Firing-On-Attack.md).
+- **The whole gun rolls back when it fires (Vehicle Lab, 2026-12-28).** The Lab's **Roll back (fraction of tube)** adds
+  the carriage's own travel to the `Recoil` clip: the model rolls back on its wheels, stands a moment and rolls forward
+  again to where it stood, the wheels on the ground turning by the distance. It is the barrel's FK-arc applied to the
+  whole rig: a hidden far arm (`RootRoll`) carries a second body bone (`RootRollBody`) and everything on it, so the
+  motion is rotation only. Works alone or beside the barrel's recoil. Measured in the generated file and after the
+  bake's rig step; not run in Unity, not seen in game. See [Vehicle-Lab-Quickstart.md](Vehicle-Lab-Quickstart.md), *The whole gun rolls back when it fires*.
 - **Fire-on-attack — a model that animates when the unit *fires*.** Tick **Fire on attack** and the baked clip plays
   **once, on the combat action**, instead of looping: the model rests, then plays a single pass the moment the unit
   attacks and returns to rest. Proven with a **howitzer whose barrel elevates only when it bombards**. The plugin

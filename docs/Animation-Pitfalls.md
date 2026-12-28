@@ -78,7 +78,11 @@ move — the unit spends the whole trip in the fold's first frames ("it forgets 
 ### Law 5 — Bone POSITIONS are pinned at the bind pose; only ROTATIONS animate *(default — see the revision above)*
 Stricter than Law 1, discovered by experiment (Arc-R scaling test): the engine keeps every bone at its
 bind-pose position and plays only orientations through the hierarchy. Consequences:
-- a whole-body lurch (the M114's carriage recoiling backward) cannot be expressed in a clip at all;
+- a whole-body lurch (the M114's carriage recoiling backward) cannot be expressed in a clip as a slide. Since 2026-12-28
+  the Vehicle Lab's **Roll back** authors it as an arc instead, the whole rig hung under a far arm
+  ([Vehicle Lab quickstart](Vehicle-Lab-Quickstart.md), *The whole gun rolls back when it fires*). It rests on the
+  2026-08-22 finding below (an ancestor's rotation moves a bone), not on the next bullet's older reading, and it has
+  **not been seen in game**: if the next bullet were right for a whole rig, the gun would tilt 2 degrees in place;
 - the far-pivot "RecoilArm" arc — designed to fake a slide as rotation — renders as a **small in-place pitch**
   (the tube tilts by θ instead of swinging R·θ along the arc). The beloved legacy "kickback" was always exactly
   this modest pitch, read at map zoom; up close it looks like a nose-dip. Judge fire effects at PLAYING distance.

@@ -5,7 +5,7 @@
 // vehicle_rig.py on exactly the arguments a Generate runs it on. The Lab's gate rows hold the two fillings to the same
 // line on every saved recipe (VehicleLabWindow.GenerateHeadless), the unit tests hold the template to the script's
 // argv table (argv[1..75] positional, then the tagged merge2= bright= flagfold= defaultreduce= shroudreduce= gunreduce=
-// windowreduce= railingreduce= chainreduce= deckreduce= secondariesreduce= caterpillarreduce= twosided= secwheels= banners= treadmode= treadlinks= treadpace= wheelcentre= wheelgroup= saildouble= rudderdouble= bannerhide= parttx= arguments, each quoted as one token).
+// windowreduce= railingreduce= chainreduce= deckreduce= secondariesreduce= caterpillarreduce= twosided= secwheels= banners= treadmode= treadlinks= treadpace= wheelcentre= wheelgroup= saildouble= rudderdouble= bannerhide= rollback= parttx= arguments, each quoted as one token).
 // twosided= names its OWN file (VehicleRigArgs.twoSidedFile): the Two-sided role's parts and those of every group whose box is checked.
 using System;
 using System.Collections.Generic;
@@ -111,6 +111,14 @@ public sealed class VehicleRigArgs
     /// the script as the tagged argument <c>bannerhide=on</c>, only beside a marked Banner part and never on the
     /// source-skeleton fast path, which builds no Banner bone.</summary>
     public bool bannerHide;
+    /// <summary>The Gun section's "Roll back (fraction of tube)" and "Roll-back frames" (2026-12-28): when the gun fires, the
+    /// whole carriage rolls back by that fraction of the tube's length and forward again to where it stood, over that many
+    /// frames of the Recoil clip, the wheels on the ground turning by the distance. 0 (every recipe before) = no roll-back:
+    /// no RootRoll arm, no RootRollBody bone, no key. Reaches the script as the tagged argument
+    /// <c>rollback=&lt;permille&gt;|&lt;frames&gt;</c> (<see cref="VehicleLabRules.RollBackPermille"/>,
+    /// <see cref="VehicleLabRules.RollFrames"/>), only while the fraction rounds to a permille above 0 and never on the
+    /// source-skeleton fast path, which builds no bone.</summary>
+    public float rollBack; public int rollFrames = VehicleLabRules.RollFramesDefault;
     public float oarSweepDeg = 24f, oarDipDeg = 18f; public int oarFrames = 24; public float oarBladeRollDeg, oarLiftDeg, oarRakeDeg, oarPivotPct = 30f, oarLengthPct = 100f;
     public float riggingReducePct = 75f, structureReducePct = 50f, bodyReducePct, oarReducePct, sailReducePct, rudderReducePct, wheelReducePct, flipReducePct, preserveReducePct, detailReducePct, shroudReducePct, gunReducePct, turretReducePct, windowReducePct, railingReducePct, chainReducePct, deckReducePct, secondariesReducePct, defaultReducePct;
     /// <summary>The Caterpillar parts' reduce dial (2026-12-24), 0..95: sent as <c>caterpillarreduce=&lt;percent&gt;</c> only when it acts (above 0.5), so
@@ -196,6 +204,8 @@ public static class VehicleRigArgLine
         if (a.sailSingleSided && !a.fast) Q("saildouble=off");   // absent = the Sail role doubles its canvas, as every recipe before 2026-12-18; never on the fast path, which doubles nothing
         if (a.rudderSingleSided && !a.fast) Q("rudderdouble=off");   // the same for the Rudder role
         if (a.bannerHide && a.bannersMarked && !a.fast) Q("bannerhide=on");   // absent = the banners always shown (2026-12-26); only beside a marked Banner part, never on the fast path, which builds no Banner bone
+        int rollPermille = VehicleLabRules.RollBackPermille(a.rollBack);
+        if (rollPermille > 0 && !a.fast) Q("rollback=" + rollPermille.ToString(Inv) + "|" + VehicleLabRules.RollFrames(a.rollFrames).ToString(Inv));   // absent = no roll-back, as every recipe before 2026-12-28; never on the fast path, which builds no bone
         if (a.partTxFile != null) Q("parttx=@" + a.partTxFile);
         return t;
     }
@@ -353,6 +363,7 @@ public static class VehicleRigArgLine
         a.tailAxisChoice = Int(o, "tailAxisChoice", 0); a.tailYawAdj = Flt(o, "tailYawAdj", 0f); a.tailPitchAdj = Flt(o, "tailPitchAdj", 0f);
         a.trailSpreadDeg = Flt(o, "trailSpreadDeg", 35f); a.trailFrames = Int(o, "trailFrames", 12); a.gunPivot = Flt(o, "gunPivot", 0.5f); a.gunDeployElev = Flt(o, "gunDeployElev", 0f);
         a.recoilDist = Flt(o, "recoilDist", 0f); a.recoilFrames = Int(o, "recoilFrames", 16); a.recoilLead = Int(o, "recoilLead", 0);
+        a.rollBack = Flt(o, "rollBack", 0f); a.rollFrames = VehicleLabRules.RollFrames(Int(o, "rollFrames", VehicleLabRules.RollFramesDefault));   // absent keys = no roll-back
         a.waveEnabled = Bool(o, "waveEnabled", false); a.rockDegrees = Flt(o, "rockDegrees", 0f); a.rockAxisChoice = Int(o, "rockAxisChoice", 0); a.rockHeading = Flt(o, "rockHeading", 0f);
         a.rockPitchDeg = Flt(o, "rockPitchDeg", 2.4f); a.rockPitchPhase = Flt(o, "rockPitchPhase", 90f);
         int rf = Int(o, "rockFrames", 120); a.rockFrames = rf > 0 ? rf : 120;

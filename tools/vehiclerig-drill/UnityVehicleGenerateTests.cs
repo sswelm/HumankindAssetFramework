@@ -449,6 +449,54 @@ public static class UnityVehicleGenerateTests
         }
         finally{Application.logMessageReceived-=capture;UnityEngine.Object.DestroyImmediate(w);}
     }
+    // The Gun section's "Roll back (fraction of tube)" and "Roll-back frames" (2026-12-28, rollback=<permille>|<frames>) through the
+    // WINDOW: a recipe with the dials generates the far arm, the carried body bone and the carriage's travel in the Recoil clip - the
+    // rig's own lines say so, with the distance, the frame split and the wheels' turn read off the fixture (a 4-unit tube at 0.8 =
+    // 3.20 units; 20 frames = 6 back, 2 standing, 12 forward; 3.2 on a wheel radius of 0.4 = 458.4 degrees) -, one without the keys
+    // makes none, and without a barrel recoil the Recoil clip is the roll's alone (GenerateHeadless also holds the window's argument
+    // line to the recipe reader's); the dials are recipe state - saved, loaded, cleared by a recipe without them and by New model;
+    // Verify says what Generate will do.
+    static void RollBack()
+    {
+        string on=Path.Combine(fixtures,"recipes","fx_roll_gun.json"),off=Path.Combine(fixtures,"recipes","fx_e3_deploy.json"),alone=Path.Combine(fixtures,"recipes","fx_roll_only.json");
+        bool a=VehicleLabWindow.GenerateHeadless(on,"Logs/roll_back/gun","csharp",out string la,out string sa,out _,out string ra,out string fa);
+        Check("roll back: a recipe with the dials generates the arm and the carriage's travel beside the barrel's recoil",a&&ra=="csharp"
+            &&la.Contains("for a 3.20-unit roll (0.800 of a 4.0-unit tube, residual tilt 2.0 deg) below the wheels' middle")
+            &&la.Contains("VEHICLE ROLLBACK clip: the carriage rolls 3.20 units back over 6 frame(s), stands 2, rolls forward over 12, from frame 3 of 'Recoil'; 2 wheel(s) turn with it (deg): Wheel_00=458.4, Wheel_01=458.4")
+            &&la.Contains("VEHICLE RECOIL clip:")&&!la.Contains("will play backwards"),sa+" | route "+ra+" "+fa);
+        bool b=VehicleLabWindow.GenerateHeadless(off,"Logs/roll_back/none","csharp",out string lb,out string sb,out _,out string rb,out string fb);
+        Check("roll back: a recipe without the keys makes no roll-back",b&&rb=="csharp"&&!lb.Contains("ROLLBACK")&&lb.Contains("VEHICLE RECOIL clip:"),sb+" | route "+rb+" "+fb);
+        bool c=VehicleLabWindow.GenerateHeadless(alone,"Logs/roll_back/alone","csharp",out string lc,out string sc,out _,out string rc,out string fc);
+        Check("roll back: without a barrel recoil the Recoil clip is the roll's alone, below the gun's trunnion",c&&rc=="csharp"
+            &&lc.Contains("below the gun's trunnion")
+            &&lc.Contains("VEHICLE ROLLBACK clip: the carriage rolls 6.00 units back over 2 frame(s), stands 1, rolls forward over 6, from frame 4 of 'Recoil'; no wheel on the ground to turn")
+            &&!lc.Contains("VEHICLE RECOIL clip:"),sc+" | route "+rc+" "+fc);
+        var w=ScriptableObject.CreateInstance<VehicleLabWindow>();
+        string verify=null;
+        Application.LogCallback capture=(message,trace,type)=>{if(message.StartsWith("[VehicleLab] Verify:",StringComparison.Ordinal))verify=message;};
+        Application.logMessageReceived+=capture;
+        try
+        {
+            float Roll()=>(float)Field("rollBack").GetValue(w); int Frames()=>(int)Field("rollFrames").GetValue(w);
+            Method("LoadRecipeFromPath").Invoke(w,new object[]{on});
+            Check("roll back: the recipe's dials load",Math.Abs(Roll()-.8f)<1e-6f&&Frames()==20,"rollBack "+Roll()+" rollFrames "+Frames());
+            string json=JsonUtility.ToJson(Method("BuildRecipe").Invoke(w,null));
+            Check("roll back: the dials save",json.Contains("\"rollBack\":0.8")&&json.Contains("\"rollFrames\":20"),"recipe state");
+            string saved=Path.Combine(fixtures,"roll_back_saved.json");File.WriteAllText(saved,json);
+            verify=null;try{Method("VerifySelection").Invoke(w,null);}catch(Exception e){Row("NOTE roll back: Verify's report window did not open in batch mode ("+(e.InnerException??e).GetType().Name+"); its log line is read instead");}
+            Check("roll back: Verify says the whole model rolls back and forward again in the Recoil clip",
+                verify!=null&&verify.Contains("Roll back: when it fires, the whole model rolls back "+0.8f.ToString("0.##")+" of the tube's length and forward again over 20 frames of the Recoil clip, on two added bones (RootRoll, RootRollBody)"),verify??"no Verify line");   // the window writes its numbers in the machine's culture, as its other lines do
+            Method("LoadRecipeFromPath").Invoke(w,new object[]{off});
+            Check("roll back: a recipe without the keys shows the dial at 0 and the frames at their default",Roll()==0f&&Frames()==96,"rollBack "+Roll()+" rollFrames "+Frames());
+            verify=null;try{Method("VerifySelection").Invoke(w,null);}catch(Exception){}
+            Check("roll back: Verify says nothing of a roll-back that is not set",verify!=null&&!verify.Contains("Roll back"),verify??"no Verify line");
+            Method("LoadRecipeFromPath").Invoke(w,new object[]{saved});
+            Check("roll back: the saved dials survive a reload",Math.Abs(Roll()-.8f)<1e-6f&&Frames()==20,"rollBack "+Roll()+" rollFrames "+Frames());
+            Field("rollBack").SetValue(w,1.5f);Field("rollFrames").SetValue(w,40);Method("NewModel").Invoke(w,null);
+            Check("roll back: New model returns to no roll-back",Roll()==0f&&Frames()==96,"no previous recipe's dials leak");
+        }
+        finally{Application.logMessageReceived-=capture;UnityEngine.Object.DestroyImmediate(w);}
+    }
     static void RoleDoubling()
     {
         string on=Path.Combine(fixtures,"recipes","fx_f_both_single.json"),off=Path.Combine(fixtures,"recipes","fx_f_roles.json");
@@ -717,7 +765,7 @@ public static class UnityVehicleGenerateTests
         try
         {
             ParallelNormals();NativeRigMeshPersistence();ImageEncodingParity();Availability();SecondSourceFingerprint();foreach(string key in new[]{"fx_e2_stances","fx_e3_deploy","fx_f_layers"})Preview(key);
-            StaleBaseline();WheelGrouping();RoleDoubling();BannerBox();
+            StaleBaseline();WheelGrouping();RoleDoubling();BannerBox();RollBack();Preview("fx_roll_short");
         }
         catch(Exception e){Check("exception",false,e.ToString());}
         Row("TOTAL failed "+failed);EditorApplication.Exit(failed==0?0:1);
@@ -767,7 +815,7 @@ public static class UnityVehicleGenerateTests
             var keys=new[]{"fx_e2_stances","fx_e3_deploy","fx_f_global","fx_f_layers","fx_f_merge_textures","fx_f_uv_inactive","fx_f_signed_zero"};
             var jobs=keys.Select(k=>Path.Combine(fixtures,"recipes",k+".json")).ToArray();
             ParallelNormals();NativeRigMeshPersistence();ImageEncodingParity();Availability();SecondSourceFingerprint();Persistence(jobs[0]);StaleBaseline();Recipes("fixtures",jobs,"Tools/fixture_goldens");
-            GeneratedPlayback(); WheelGrouping(); RoleDoubling(); BannerBox(); foreach(string key in new[]{"fx_e2_stances","fx_e3_deploy","fx_f_layers"})Preview(key);
+            GeneratedPlayback(); WheelGrouping(); RoleDoubling(); BannerBox(); RollBack(); foreach(string key in new[]{"fx_e2_stances","fx_e3_deploy","fx_f_layers","fx_roll_short"})Preview(key);
             string saved=Arg("-hafGenerateRecipes");if(Directory.Exists(saved))Recipes("saved",Directory.GetFiles(saved,"*.json"),"Tools/lab_golden");else Check("saved recipes",false,"recipes not found");
         }
         catch(Exception e){Check("exception",false,e.ToString());}

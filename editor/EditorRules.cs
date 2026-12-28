@@ -1123,6 +1123,22 @@ public static class VehicleLabRules
     /// rig's wall, so no track can hold more (the script still merges what the other bones leave no room for).</summary>
     public static int TreadLinkCount(int count) => count <= 0 ? 0 : Math.Max(4, Math.Min(126, count));
 
+    /// <summary>"Roll back (fraction of tube)" as the Generate arguments hold it: whole permille of the tube's length, 0 (no
+    /// roll-back) to 3000 - three tube lengths. The script reads one to four digits; a fraction that is not a number is 0.</summary>
+    public static int RollBackPermille(float fraction) => float.IsNaN(fraction) || fraction <= 0f ? 0 : (int)Math.Min(3000.0, Math.Round(fraction * 1000.0));
+    /// <summary>The roll-back's dial ends: 3 tube lengths, and 8 to 400 frames (the script reads one to three digits and needs
+    /// four frames; under eight the travel curve is a zigzag).</summary>
+    public const float RollBackMax = 3f;
+    public const int RollFramesDefault = 96;
+    public static int RollFrames(int frames) => Math.Max(8, Math.Min(400, frames));
+    /// <summary>The Blender backend with "Roll back" set needs a vehicle_rig.py that knows the tagged argument rollback=
+    /// (2026-12-28). An older project copy ignores it: the gun would stand still when it fires while the Lab shows a
+    /// distance, and Generate would report DONE. Null when the script is fine or cannot be read.</summary>
+    public static string RollBackScriptRefusal(string scriptPath, string scriptText)
+        => scriptText != null && !scriptText.Contains("rollback=")
+            ? "'Roll back (fraction of tube)' is set, but the Blender script at " + scriptPath + " is older than that setting: the gun would not roll back at all. Copy the package's Tools~/vehicle_rig.py over it, or pick the C# Generate backend."
+            : null;
+
     /// <summary>The Blender backend with "Links per track" set needs a vehicle_rig.py that knows the tagged argument
     /// treadlinks= (2026-12-25). An older project copy ignores it: the track is cut by the measured link, or - a band
     /// without one - stays on the carriers, and the Lab shows a count that did nothing. Null when the script is fine or

@@ -340,7 +340,7 @@ namespace HumankindAssetFramework.Tests
             Assert.Contains("if (flags && flagPieces == 0 && marked.BannerPieces == 0 && marked.Notes.Count == 0)", baker);
             string window = File.ReadAllText(Path.Combine(dir.FullName, "editor", "VehicleLabWindow.cs"));
             Assert.Contains("bool banners = !FastPath && src.Any(p => p.role == Role.Banner);", window);
-            Assert.Contains("&& !wheelGroupOn && !banners && !roleSingle) return null;", window);   // (the Sail and Rudder boxes joined the list after the banners, 2026-12-18)
+            Assert.Contains("&& !wheelGroupOn && !banners && !roleSingle && !rollBackOn) return null;", window);   // (the Sail and Rudder boxes joined the list after the banners, 2026-12-18; the roll-back 2026-12-28)
             Assert.Contains("string oldForBanners = banners ? VehicleLabRules.BannersScriptRefusal(script, source) : null;", window);
             Assert.Contains("static bool FixSkipsRole(Role r) => r == Role.Sail || r == Role.Oar || IsFlag(r) || r == Role.Rudder", window);
             Assert.Contains("int deployFlags = ActiveParts.Count(p => RidesFlagBone(p.role));", window);   // the flags, and the banners only under "Hide banners while moving" (2026-12-26)
