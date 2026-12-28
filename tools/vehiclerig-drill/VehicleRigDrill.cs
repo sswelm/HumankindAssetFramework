@@ -400,6 +400,7 @@ static class VehicleRigDrill
         ("the oar bank (ROWING)", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE ROWING"))),
         ("the rowing clip", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE ROWING clip:"))),
         ("the oars of a hull along Y (the banks split along X)", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE ROWING hull: runs along Y"))),
+        ("a moving tread along Y refused by name", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE ERROR: Track '") && l.Contains("' runs along Y. Moving treads need the hull along X"))),
         // one dial on Auto, two rules: the oars measure the hull without its oars, the rock every part (fx_r_oars_roll_wave)
         ("the oars along X beside a wave rock that measures Y longer (Auto counts the oars for the rock only)", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE ROWING recovery scale:") && l.Contains("beam centre Y")) && d.AllLogs.Any(l => l.StartsWith("VEHICLE wave rock:") && l.Contains("auto (Y longer"))),
         ("the Furl stance", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE 'Furl' stance:"))),

@@ -549,6 +549,16 @@ public static partial class BlenderVehicleRig
                 return;
             }
             WorldBbox(o, out var c, out var sz);
+            if (TreadRunsAlongY(sz[0], sz[1], sz[2], treadWheels.Select(k => clusters[k].c).ToList()))
+            {
+                // the band along Y: refused by name - what follows reads x as its travel and y as its side
+                string reason = "Track '" + liveTracks[i] + "' runs along Y. Moving treads need the hull along X: turn the model a quarter turn "
+                    + "(Orientation, Yaw Z 90) or enable Static tracks.";
+                s.Logs3.Add("VEHICLE ERROR: " + reason);
+                s.Dies = "RuntimeError: " + reason; Note(s, "a moving tread along Y: the script's own refusal");
+                return;
+            }
+            if (sz[1] > sz[0] && sz[1] >= sz[2]) Note(s, "a tread part wider than long whose wheels are spread along X (not refused)");
             bool pos = c[1] >= 0; string side = pos ? "L" : "R";
             // Use this side's tread wheels when available; the other side is the fallback.
             var sideCls = treadWheels.Where(k => (clusters[k].c[1] >= 0) == pos).ToList();

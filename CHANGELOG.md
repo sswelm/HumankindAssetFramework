@@ -152,6 +152,28 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   where the banner's cell (384,000 texels, 309,554 coloured before) is white throughout at atlas sizes 4096, 2048
   and 1024. Not checked here: the look in the game after a re-bake.
 
+- **Vehicle Lab: a moving tread along Y is refused by name, with the turn one click away (2026-12-26, a half-track
+  whose hull imports along Y: "it appears the tracks are moving around along the wrong axis").** The tread rig reads x
+  as the way a band travels and y as its side, in `vehicle_rig.py` and in its C# port alike, and nothing checked it.
+  The Sd.Kfz. 251/22 (`sd.kfz.25122_war_thunder_split_fused.glb`: each track part 0.28 x 3.65 x 0.89, the gun from
+  y 1.81 to y -2.53) was the first tracked model here whose hull runs along Y as imported; all five saved recipes with
+  moving tracks run along X. On it the belt's path went round the band's own cross-section - a loop of 2.45 and of 1.70
+  on two equal tracks 3.65 long, 5 and 4 links, template slopes up to 3.45 - and the links fanned out under the hull,
+  in a rig that was written without a warning. The same job with **Orientation ▸ Yaw Z** at 90 gives loops of 7.78 and
+  7.80, 20 links a track (40 link bones) and slopes within 0.05. Now Generate stops on such a track, on both backends
+  and with the same sentence: `Track 'Object_3' runs along Y. Moving treads need the hull along X: turn the model a
+  quarter turn (Orientation, Yaw Z 90) or enable Static tracks.` The rule (`_tread_runs_along_y` /
+  `BlenderVehicleRig.TreadRunsAlongY`): the track part's box is longer along Y than along X and no shorter than it is
+  high, unless the tread's own wheels are spread wider along X than along Y and the part is as long along X as they
+  are spread (both tracks of a short, wide hull in one part still run along X; the first form of the rule let the
+  wheels alone decide, and the review's case - only the two sprockets marked - cleared a band along Y). Static
+  tracks, a model with Spin switched off and the source-skeleton fast path move no tread and are not asked. The Lab
+  says it before the run: the Spin section's header and a warning under *Static tracks* name it, and a button
+  **Turn the model 90° (Yaw Z)** adds the quarter turn to the Orientation dial; a project copy of the Blender script
+  from before the check is refused by name when the Lab finds such a track. No saved recipe changes: the five tracked ones and 286 drill fixtures come out byte for byte as
+  before (old code against new, 292 jobs). The turn is baked into the generated model like any Orientation, so its
+  nose then points along X and the Factory's Rotation sets the facing in game. Details and what was not seen:
+  [docs/Testing.md](docs/Testing.md), *A moving tread runs along X*.
 - **Vehicle Lab: a banner is always shown; "Hide banners while moving" is a box (2026-12-26, user: "a checkbox (in
   the Vehicle Lab Deploy section) that will explicitly hide the banner while moving, meaning by default it will
   always show at the same location").** Since the Banner role (2026-12-15) the `Banner` bone was a child of the
