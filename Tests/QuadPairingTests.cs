@@ -523,7 +523,7 @@ namespace HumankindAssetFramework.Tests
         [Fact]
         public void Both_bake_paths_pack_only_with_the_box_and_verify_the_SDK_quad_indices()
         {
-            string baker = Source("editor", "UniversalBaker.cs");
+            string baker = BakerSource.Read();
             // static: the body pieces, before the flag piece joins them and before anything becomes an asset
             int pack = baker.IndexOf("if (cfg.packMesh) { packedQuads = PackForGame(chunks, bodyChunks, name); Lap(\"pack mesh for the game\"); }", StringComparison.Ordinal);
             int flag = baker.IndexOf("if (flagPieces != null) chunks.Add(flagPieces.Chunk);", StringComparison.Ordinal);

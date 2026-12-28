@@ -204,7 +204,7 @@ public class AtlasFoldRulesTests
     {
         string dir = AppContext.BaseDirectory;
         for (int i = 0; i < 8 && !File.Exists(Path.Combine(dir, "editor", "UniversalBaker.cs")); i++) dir = Path.GetDirectoryName(dir);
-        string baker = File.ReadAllText(Path.Combine(dir, "editor", "UniversalBaker.cs"));
+        string baker = BakerSource.Read();
         Assert.Contains("int[] cornerOf = AtlasFoldRules.Corners(uvFlat, tris, foldU, foldV, corners);", baker);
         Assert.Contains(": ts0 != null ? ts0.Cell(u, r, corner.TileU, corner.TileV)", baker);
         Assert.Contains("foreach (int number in cornerOf) cTris.Add(firstCorner + number);", baker);
@@ -224,7 +224,7 @@ public class AtlasFoldRulesTests
     {
         string dir = AppContext.BaseDirectory;
         for (int i = 0; i < 8 && !File.Exists(Path.Combine(dir, "editor", "UniversalBaker.cs")); i++) dir = Path.GetDirectoryName(dir);
-        string baker = File.ReadAllText(Path.Combine(dir, "editor", "UniversalBaker.cs"));
+        string baker = BakerSource.Read();
         Assert.Contains("foreach (int first in AtlasFoldRules.SeamOf(corners)) seamOf.Add(firstCorner + first);", baker);
         Assert.Contains("if (cfg.doubleSided) RecalculateNormalsAcrossSeams(mesh, seamOf);", baker);
         Assert.Contains("if (seamOf.Count == vn) for (int i = 0; i < vn; i++) seamOf.Add(vn + seamOf[i]);", baker);
