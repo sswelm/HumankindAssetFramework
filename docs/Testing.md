@@ -8577,10 +8577,10 @@ where it returned (2026-12-28). Of the long methods whose output can be compared
 most: 21 commits touched it in the 30 days before, and it had grown from 996 lines to 1,051 in the last day. It is now
 a class in the same file, `BlenderVehicleRig.Stage3Run`: `Run()` starts 19 stage methods in the order the statements
 always ran, the 11 local functions are methods of the same names, and the 63 locals that more than one of them reads
-are fields, each listed under the stage that sets it. `RunStage3` keeps its two signatures and makes the run. The
+are fields, each listed under the stage that first sets it. `RunStage3` keeps its two signatures and makes the run. The
 longest stage is `AddOarBones`, 205 lines (one `if` of the old method, moved whole); the next are `ClusterRotors` (108)
-and `AddGunBones` (103). The file went from 1,526 lines to 1,696: the stages' frames, the fields and the list in
-`Run()`. It stays one file because the drills and the test project name it in their compile lists. Nothing was meant
+and `AddGunBones` (103). The file went from 1,526 lines to 1,722: the stages' frames, the fields, the list in
+`Run()`, the comments corrected after the review and the ten lines of PR 422. It stays one file because the drills and the test project name it in their compile lists. Nothing was meant
 to change in what Generate writes.
 
 **How it was moved.** By the script that split the fuse run and the static bake, adapted (a one-off script outside the
@@ -8590,42 +8590,94 @@ returns `bool` instead: the script rewrote each of the method's own 26 `return;`
 stood in a lambda or a local function - and every stage ends with a new `return true;`. `Run()` is one chain of `&&`
 that stops at the first stage that answered false. The other rewrite is the declarations of what became a field. By
 hand: the class's frame, the three arguments kept as read-only fields, one comment line above each of three stages
-that had none.
+that had none, and after the review the comments the move had left untrue (below).
 
 **What was checked.**
 
-- *Line for line* (one-off, `C:/tmp/haf-rig-stages/tool/linecheck.py`): of the method's 1,033 non-empty lines, 936
-  stand unchanged and in the same order in the class. 26 moved unchanged (the local functions, each after the stage it
-  stood in, and one comment). 45 declare a local that is now a field and lost only their type (four of them declared
-  several on one line and are as many assignments). 26 are the `return;` lines. The file is identical before the
-  method and after it.
-- *Unity's compiler* (`tools/editor_compile_check.sh`): passes, 208 sources.
-- *Unit tests*: 5,303 passed, 0 failed: the count before, and five new ones. The stage's own tests
+- *Line for line* (one-off, `C:/tmp/haf-rig-stages/tool/linecheck.py`, on the commit of the move, `735bdd95`): of the
+  method's 1,033 non-empty lines, 936 stand unchanged and in the same order in the class. 26 moved unchanged (the local
+  functions, each after the stage it stood in, and one comment). 45 declare a local that is now a field and lost only
+  their type (four of them declared several on one line and are as many assignments). 26 are the `return;` lines. The
+  file is identical before the method and after it. The comments corrected after the review (below) came later: the
+  file's tokens before and after them are the same 24,302 (one-off, `C:/tmp/haf-build/tokcmp`), counted before PR 422's
+  ten lines went in.
+- *Unity's compiler* (`tools/editor_compile_check.sh`): passes on the final file with master merged in, 209 sources.
+- *Unit tests*: 5,363 passed, 0 failed, on the branch with master merged in; six of them are new. The stage's own tests
   (`VehicleRigStage3Tests` and the stage 4 and 5 tests that run it first) pass unchanged.
-- *Against Blender* (`tools/blender_parity.sh`, Blender live): 14 of 14 steps passed on the final file (Blender 5.1.2). The vehicle_rig drill ran 73 of 73 saved recipes and 306 fixture jobs through Blender's `vehicle_rig.py`, cut at its five stages, against the C#: every stage's dump the same, and all 316 export jobs equal to Blender's bytes. Master's C# matches Blender bit for
-  bit on the same recipes and fixtures (its stamp was current), so matching Blender there is matching the old code
-  there.
-- *What the compiler does not see* (`Tests/VehicleRigStage3RunTests.cs`, five tests that read the file as C# syntax):
-  `RunStage3` alone makes the run, with its three arguments, which are read-only fields; `Run()` is exactly the 19
-  stages in order; every stage is declared once, plain, takes nothing, and is named in no other method, and every
-  method of the class is reached from `Run()`; a stage answers `true` only on its last line, and each stage has the
-  number of `return false;` it had as `return;` in the one method (a table, 26 in all); and no method declares a name
-  that is a field or a method of the class.
-- *Planted faults*, once each on a copy of the file, each failing its test by name: `var objs = ...` (a field declared
-  again); a stage taken out of `Run()`; a `return false;` turned into `return true;`; a stage called from another
-  stage; a method nothing names; an exit taken out of `SkinParts` and one added to `StartArmature` (the total stays
-  26); the one call of `Walk` from outside itself taken away; a local function `Up` inside a stage; a field made
-  `static`. A tenth, `checkpoint = null;` in a stage, no longer compiles.
-- *An independent reviewer* read the change before the Blender run. No change in behaviour found: no name of the 66
-  fields, the 19 stages or the 11 helpers is a member of `BlenderVehicleRig`; every variable that stayed local is used
-  in one method only; all 26 returns stood in the method's own body; nothing spanned what is now a stage boundary.
-  Five gaps in the first version of the tests (the exits were counted in total, a helper that only calls itself
-  counted as used, the arguments could be set again, a `static` field and a local function named after a helper went
-  unseen) and three comments were corrected from that reading.
+- *Against Blender* (`tools/blender_parity.sh`, Blender live): 14 of 14 steps passed on the final file (Blender
+  5.1.2). In the vehicle_rig drill Blender ran 73 of 73 saved recipes and 308 fixture jobs through `vehicle_rig.py`,
+  cut at its five stages (319 to the end, 5 on the fast path, 57 stopped by the script's own exit). The C# was held to
+  those dumps: 370 of 381 jobs equal to Blender row for row through stage 5, and all 317 export jobs equal to
+  Blender's bytes. The other 11 are left by name, as they were before the move, and the drill says where (its
+  `LEFTJOB` lines): five before the C# rig runs at all (a names file that is not UTF-8: `fx_x_tag_names_utf8`,
+  `fx_d_pos_names_utf8`; an FBX the reader leaves to Blender: `BARBAROS_FBX`; a skinned or animated FBX:
+  `fx_d_fbx_before_import`, `SKM_Ehrhardt_E_V_Games`); one in stage 3 (the oar blade roll of an infinite angle:
+  `fx_r_oars_inf`); one in stage 4 (a clip of more than 100,000 frames: `fx_e_long`); four in stage 5, after the rig
+  (a JPEG whose alpha is read: `ship_u_split_fused`, `rss_centurion_split_fused`,
+  `spanish_battleship_espana_split_fused`; brightness-edited image bytes: `fx_b_bright`). Five of the 11 are saved
+  recipes, so 68 of the 73 recipes were compared to their end. Old and new were each held to Blender, in separate
+  runs, and never to each other: master's stamp was current, so where both equal Blender on the same input they equal
+  each other, but that the recipes were the same files in both runs was not checked, and no direct old-against-new run
+  was made (the static bake's split had one).
+- *What the compiler does not see* (`Tests/VehicleRigStage3RunTests.cs`, six tests that read the file as C# syntax):
+  1. `RunStage3` alone makes the run, with its three arguments, which are read-only fields. The class's name stands in
+     three places in every file under `editor/` - where the run is made, the class, its constructor - whichever way
+     `UNITY_EDITOR` stands, and in no text another symbol switches off.
+  2. `Run()` is exactly the 19 stages in order.
+  3. Every stage is declared once, plain, takes nothing, and is named in no other method; neither is `Run` or
+     `RunStage3`; and every method of the class is reached from `Run()`, a local function nothing calls not counting.
+  4. A stage answers `true` only on its last line, and each stage has the number of `return false;` it had as `return;`
+     in the one method (a table: those 26, and a 27th that PR 422 added since - below).
+  5. No method declares a name that is a field or a method of the class.
+  6. Every one of the 63 fields is first set by a stage that comes before every other stage that names it; in that
+     stage the first statement that names it, itself or through a helper, is `x = ...;` at the stage's top level; it is
+     listed under that stage where the fields are declared; and exactly three are set by a second stage as well
+     (`body` and `bodyBone` by `AddRollBackArm`, `flagAxis` by `AddFlagBones`). This is what the compiler held while
+     they were locals.
+- *Planted faults*, once each on a copy of the file in a throw-away worktree, each failing a test by name - 21 of 21
+  (one-off, `C:/tmp/haf-build/flow421/plant.py`). A second run: made as `new BlenderVehicleRig.Stage3Run(...)`, as
+  `Stage3Run again = new(...)`, in a part of the class in a file of another name, in such a part under
+  `#if UNITY_EDITOR_WIN`; `Run()` or `RunStage3` named in a stage. The stages: one taken out of `Run()`, one started
+  from another stage, a `return false;` turned into `return true;`, a method nothing names, the last caller of `Walk`
+  replaced by a `nameof`, or wrapped in a local function nothing calls. The fields: one declared again as a local, a
+  local function `Up` inside a stage, a field made `static`, the line that makes `boneOf` moved to a later stage than
+  its first reader, the line that makes `trails` taken away, `turretBone = -1;` taken away, `AddBone` called before the
+  bone tables are made, a field listed under another stage, a fourth field set again. Before that, ten on the first
+  version of the tests; `checkpoint = null;` in a stage does not compile.
+- *Reviews.* An independent reviewer read the move before the Blender run, and another read the final diff for the
+  review of the pull request (2026-12-28). Neither found a change in behaviour: no name of the 66 fields, the 19 stages
+  or the 11 helpers is a member of `BlenderVehicleRig`; every variable that stayed local is used in one method only;
+  all 26 returns stood in the method's own body; nothing spanned what is now a stage boundary; no field is a struct
+  that a read-only field would copy. A scan of the fields (one-off, `C:/tmp/haf-build/flow421`) found none read before
+  the stage that sets it. What the review of the pull request did find, and what was done:
+  - These notes said "every stage's dump the same" for all 379 jobs and "every saved recipe" in the editor's change
+    log. The drill's own count is the one above; both are corrected.
+  - The first five tests let a second run through in four ways, and a field read too early in three: seven of the
+    plants above passed them. The first test now counts the places the class is named, and the sixth test is new.
+    A third reviewer read those corrections and found more ways round them; five of the 21 plants are those.
+  - PR 422 (a moving tread that runs along Y is refused) merged while this was in review. Its ten lines stand in
+    `AddTrackBones` where they stood in the method, and its `return;` is `return false;`: that stage's third exit, the
+    27th in all. The Blender run above is on the merged file.
+  - Six comments were untrue or said less than the code: the old head of the turret block stood over the helper
+    `CombinedBox`; "each field listed under the stage that sets it" is true of the first assignment only; the heads
+    of the name sets, the skinning, the join and the published state were older than the code under them. Corrected,
+    with the two lines of the file's head comment that left the two-sided set out.
 
-**Limits.** Not held by the new tests: that a `return false;` is preceded by its reason, and what the helpers answer
-(`Find` returning null and `CombinedBox` returning false end the run in ten of the 26 places; a `continue` written
-there instead would go on with a part missing). Both were as true of the one method, and the fixtures that make the
-script exit are what holds them. Which fields each stage needs from the ones before it is held by the order alone.
-Nothing was run in the editor on screen or in the game; time was not measured. Stage 4 (`RunStage4`, 810 lines) and
-the Lab's own `OnGUI` are as they were.
+**Limits.**
+
+- Not held by the tests: that a `return false;` is preceded by its reason (`if (why != null) return false;` without
+  the `s.Fallback` line ends the run in silence, and `RunStage3` has no use for `Run()`'s answer), where in its stage an
+  exit stands, and what the helpers answer (`Find` returning null and `CombinedBox` returning false end the run in ten
+  of the 27 places; a `continue` written there instead would go on with a part missing). All were as true of the one
+  method, and the fixtures that make the script exit are what holds them. How many of the 27 exits a fixture reaches
+  was not counted.
+- The sixth test holds the first statement that names a field, not the order of what follows it in the same stage.
+  The tests read syntax: a second run made from a name built as a string, or a lambda kept and never called, is beyond
+  them.
+- The split is partial. `AddOarBones` is still 205 lines; a stage reads 9 to 21 fields that earlier stages set and
+  `PublishState` reads 38; `children` and `order` are fields only because `Walk`, which one stage calls, became a
+  method.
+- Time was not measured. The drill's C# side took about as long as in an earlier run on another branch, which says
+  nothing at the grain of one stage.
+- Nothing was run in the editor on screen or in the game. Stage 4 (`RunStage4`, 810 lines) and the Lab's own `OnGUI`
+  are as they were.
