@@ -5,6 +5,22 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Vehicle Lab: the whole gun rolls back when it fires** (2026-12-28, "the unit need to move in game backwards and
+  forward again like a real gun"). Two new dials in the *Gun* section: **Roll back (fraction of tube)** and
+  **Roll-back frames**. With Roll back above 0 the `Recoil` clip also moves the carriage: the model rolls back on its
+  wheels by that fraction of the tube's length, stands a moment and rolls forward again to where it stood, and the
+  wheels on the ground roll with it. It works alone (a gun with no recoil system) or beside **Recoil (fraction of
+  tube)**. It needs a gun part (Gun, Muzzle or Cradle); a tracked vehicle keeps its wheels and tracks still. Assign
+  `Recoil` to the Attack clip in the Animation Lab; the Lab's status line after Generate now names it. The roll is
+  rotation only (a hidden arm far below the model turns a little), so the model tilts by 2 degrees at the far end of
+  the travel, and close to its resting place it moves in a few small steps. Generate warns when a long roll in few
+  frames turns a wheel too fast to play. At 0, the default, nothing changes: every saved recipe generates the same
+  file as before. Not baked in Unity and not seen in game yet. See the Vehicle Lab quickstart, *The whole gun rolls
+  back when it fires*.
+- **Tech Tree: scale a card's image** (2026-12-28). A **Scale** slider under the Offset row shows the selected
+  technology's image at 50 to 150 percent of the game's size, about its own centre; the **100** button goes back. Saved
+  with the offset and the mirror in the card image list. **The game shows it only with HAF's plugin of this version or
+  later**, after a relaunch; an older plugin shows the image at its normal size.
 - **Model Fuser: parts bound to a skeleton can be fused** (2026-12-27, "it seems I'm unable to fuse"). A model that
   comes with its own skeleton - a Sketchfab download of an animated `.fbx`, say - has skinned parts, and the fuse
   refused every group that held one (`… is skinned — fuse static parts only`). Now they fuse like any other part, in

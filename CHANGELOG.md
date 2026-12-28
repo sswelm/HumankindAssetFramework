@@ -10,6 +10,46 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Vehicle Lab: the whole gun rolls back when it fires, and forward again (2026-12-28, user, on the WW1 anti-tank
+  gun's own animation: "I think the cannon need drive physicly backwards and back after firing ... the unit need to
+  move in game backwards and forward again like a real gun").** The source animation does two things at the shot: the
+  barrel slides back 7.05 units (the tube 4.0 into its jacket, the jacket 3.2 on the carriage), and from frame 73 the
+  whole gun rolls back 20.25 units of its 52.4, the wheels turning 179 degrees, and stays there. The Lab had the first
+  (`Recoil (fraction of tube)`); nothing moved the carriage. [Animation-Pitfalls](docs/Animation-Pitfalls.md) records
+  that a bone's own translation does not show in game and that an ancestor's rotation moves a bone, which is why the
+  barrel's recoil is an arc under a far-pivot arm. **Roll back (fraction of tube)** is that construction above a whole
+  rig: `RootRoll`, an arm whose pivot sits distance / tan(2 deg) below the middle of the wheels, and `RootRollBody`, a
+  second body bone under it that every other bone and the body's own mesh hang from. The `Recoil` clip turns the arm by
+  distance / radius times a travel curve - back over 3/10 of **Roll-back frames** (fast at the shot, slowing), held
+  to 4/10, forward over the rest, one more frame at rest - and turns each wheel on the ground by rolling contact:
+  (distance / radius) x ((axle x up) . back), whatever the Spin dial says. Every frame is keyed. On that gun: Roll back
+  1.47 of the 13.7 tube = 20.18 units, the wheels 171.7 degrees; in the exported file the wheels' middle stands 20.18
+  back, 0.35 lower, and is exactly home at the end; a wheel's lowest point moves at 1% to 4% of the axle's speed while
+  it rolls. The roll works without a barrel recoil (the clip is then the roll's alone), from a Cradle alone, and holds
+  the deployed pose as the recoil does. A tracked vehicle keeps its wheels and belts still. The script
+  (`rollback=<permille>|<frames>`, two whole numbers, so no float parse to keep in step) and its C# port make the
+  same file; the keys leave every pose bone as it was. Absent, nothing changes: no bone, no key. Three reviews of the
+  first version changed it: the wheels' direction came from the Spin dial's sign; the arm stood at a quarter turn from
+  its parent, which the game's clip encoder would store as a small turn at rest - 0.4 units of the whole model on an
+  arm this long; the roll ended on the clip's last frame, which the game's importer never samples; and an upright
+  round tube passed for one with a direction. Known and kept: the model tilts 2 degrees at the far end; the encoder's
+  first step away from rest is 2% of the travel; the roll follows the tube as the model stands, also on a turret.
+  **Not baked in Unity, not seen in game** - where the older bullet of Law 5 ("renders as a small in-place pitch")
+  would mean a gun that only tilts. [Testing](docs/Testing.md), *The whole gun rolls back when it fires*.
+- **Tech screen: a card's image can be scaled, 50 to 150 percent, per technology (2026-12-28, user, with a screenshot
+  of the Tech Tree window: "could you add the ability to scale an image between 50 and 150% size"; drilled, NOT yet
+  seen in the game).** A **Scale** row between Offset and Mirror, a slider with a number field and a 100 button. The
+  image grows and shrinks about its centre, here and in the game.
+  - **How:** the hook sets the size of the image's box through the game's own setter (`UITransform.WidthHeight`) and
+    moves the two anchors that hold it by half the growth. The game stretches the picture over that box (UnityPy:
+    `stretch` on, no children). The texture scale, which the mirror uses, was not an option: a picture enlarged that
+    way is cut off at the box. The faint backdrop keeps its size, as it does for the offset.
+  - **One list entry:** `"scale"` beside x, y and mirror in `haf_tech_card_art.json`; absent (an older list) is 100.
+  - **The tooltip and the screen edge** count the size in: the X from which the tooltips open beside the card, and the
+    note in the side strip on what the game cuts off (at 150 percent an image at X = 0 already loses up to 40 units).
+  - **All or nothing:** size and anchors are written as one; a failure in any of the three setters puts all three back.
+  - **Measured:** 17 more checks in the game drill (85 in the main run, 155 in all), 15 more in the Tech Tree window
+    drill (418), 37 more unit cases.
 - **Model Fuser: a skinned part is fused, in the pose its skeleton holds it (2026-12-27, user, on a WW1 anti-tank
   gun from Sketchfab: "it seems I'm unable to fuse").** The gun is an animated `.fbx`: one skeleton of 8 joints and 47
   parts, every one bound to it. The fuse had refused any skinned part since its first day (`'Object_31' is skinned —

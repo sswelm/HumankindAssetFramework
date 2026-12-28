@@ -6,10 +6,11 @@
 #   bash tools/tech_requires_all_unity_drill.sh
 #   bash tools/tech_requires_all_unity_drill.sh --picture <prefix>   also save the Tech Tree window as the editor drew
 #                                                                    it, to look at: <prefix>-offset.png (a card's image
-#                                                                    moved, the Offset row) and <prefix>-broken.png (the
+#                                                                    moved, the Offset row), <prefix>-scale.png (the image
+#                                                                    at 150 percent) and <prefix>-broken.png (the
 #                                                                    card image list's banner in the side strip)
 set -uo pipefail
-EXPECT=403   # the drill's checks: see the count at the end of this script
+EXPECT=418   # the drill's checks: see the count at the end of this script
 PICTURE=""
 [ "${1:-}" = "--picture" ] && { PICTURE="$(cygpath -m "$(cd "$(dirname "$2")" && pwd)/$(basename "$2")")" || exit 2; }
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
