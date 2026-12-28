@@ -8099,6 +8099,20 @@ and one of the two boxes together in the 58-model comparison. The order of the s
 is held by `Run()` alone: a stage reads fields that earlier stages set, and nothing checks that a reordered run
 still has them.
 
+**Held by tests since 2026-12-28.** The review of the static bake's split ("The static bake in named stages", below)
+found what a method turned into a class can get wrong without the compiler saying so, and the fuse run has the same
+shape. `Tests/FuseRunStagesTests.cs` reads the six files as C# syntax and holds five things: `PlanFuseCore` hands
+its ten arguments to the run in their own order and the constructor keeps each in the field of its name; `Run()` is
+exactly the 21 stages in fuse order, with the empty gather its only early end; every stage is declared once, takes
+nothing, and is named in no other method; every method but `Run` is named somewhere in the class (48 methods); and
+no method declares a local, a parameter or a loop variable with the name of one of the 130 fields - a stage that did
+would set the local and leave the field unset for every stage after it. The fuse run had none of these faults. Planted
+once each, on copies of the files: `int[] classes = ...` in `Weld` fails the last test by name; `FindIslands()` taken
+out of `Run()` fails the second and the fourth; a method nothing names fails the fourth; `Report()` called from
+`FillPlan` fails the third; `liftLayers` and `cornerNormals` swapped in `PlanFuseCore` (both are `bool`, so it builds)
+fails the first. Not held: that a stage moved to another place in the list would still find its fields set - the list
+is pinned as it is, so a reorder fails the second test and is then a decision.
+
 ### The whole gun rolls back when it fires
 
 The roll-back (`rollback=<permille>|<frames>`, recipe keys `rollBack` and `rollFrames`, the Lab's *Roll back (fraction of
