@@ -205,8 +205,12 @@ public static class CameraViewGameDrill {
     Check("switched off while turned: the map turns back smoothly, then the game's switch is back",turnedAt>140&&Mathf.Abs(Yaw)<.1f&&drift<.5f&&maxStep<12f&&Stock,"from "+turnedAt+", largest step in one frame "+maxStep+", the screen centre moved "+drift);
     Turn(1,180); stockMax=maxYaw; Turn(0,120);
     Check("and the game's own limit is back",stockMax>20&&stockMax<36&&Mathf.Abs(Yaw)<.1f,"largest "+stockMax+", then "+Yaw);
-    CameraFreeRotate.SetEnabled(true); TurnTo(150); CameraFreeRotate.SetEnabled(false); Turn(0,10); float midTurn=Yaw; CameraFreeRotate.SetEnabled(true); Turn(0,180); float stay=Yaw; Turn(0,120);
-    Check("switched off and on again in mid-turn: the camera stops near where it had got to, and is free",midTurn<140&&midTurn>60&&Mathf.Abs(Mathf.DeltaAngle(midTurn,stay))<15f&&Mathf.Abs(Mathf.DeltaAngle(stay,Yaw))<.01f&&!Stock,"switched on again at "+midTurn+", rests at "+Yaw);
+    // The plugin looks the mover up every 15th frame: five tries at different moments of that count, so that stopping
+    // at once cannot pass by the luck of one.
+    bool midOk=true; string midWhy="";
+    for(int rep=0;rep<5;rep++){ CameraFreeRotate.SetEnabled(true); TurnTo(150); Turn(0,rep*3); CameraFreeRotate.SetEnabled(false); Turn(0,10); float midTurn=Yaw; CameraFreeRotate.SetEnabled(true); Turn(0,180); float stay=Yaw; Turn(0,60);
+      midOk&=midTurn<140&&midTurn>60&&Mathf.Abs(Mathf.DeltaAngle(midTurn,stay))<15f&&Mathf.Abs(Mathf.DeltaAngle(stay,Yaw))<.01f&&!Stock; midWhy+=(rep>0?", ":"")+midTurn.ToString("F1")+" -> "+Yaw.ToString("F1"); }
+    Check("switched off and on again in mid-turn, at five moments: the camera stops near where it had got to, and is free",midOk,"switched on again at -> rests at: "+midWhy);
     TurnTo(-150); float negAt=Yaw; CameraFreeRotate.SetEnabled(false); Turn(0,300);
     Check("switched off while turned the other way (the camera reports about 210): back the short way, no jump",negAt<-140&&Mathf.Abs(Yaw)<.1f&&Mathf.Abs(turned+negAt)<1f&&drift<.5f&&maxStep<12f&&Stock,"from "+negAt+" turned "+turned+", largest step in one frame "+maxStep+", the screen centre moved "+drift);
     keepCamera=true;   // from here a new session finds the camera as the last one left it: north has to be the plugin's doing
