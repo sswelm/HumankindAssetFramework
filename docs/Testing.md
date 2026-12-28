@@ -8094,7 +8094,7 @@ level and 26 ways out (2026-12-28; the review of 2026-12-26 named it second amon
 that changes most: 42 commits touched it in the 30 days before, and it grew from 635 lines to 904 in ten of them). It
 is now a class, `UniversalBaker.StaticBake`, in a file of its own (`editor/UniversalBaker.StaticBake.cs`): `Run()`
 starts 25 stage methods in the order the statements always ran, and the 66 locals that more than one stage reads are
-fields, each listed under the stage that sets it. `BuildInner` keeps its signature and is five lines. The longest
+fields, each listed under the stage that sets it. `BuildInner` keeps its signature and is five statements. The longest
 stage is `ExtractSource`, 150 lines (one `if` of the old method, moved whole); the next are `CombineMeshes` (117) and
 `PackAtlas` (91). `UniversalBaker.cs` went from 5,141 lines to 4,237. Nothing was meant to change in what a bake
 writes. The animated bake (`BuildAnimatedInner`, 852 lines) is not touched.
@@ -8118,20 +8118,31 @@ declarations (`string name = ...` became `name = ...`). What is new, written by 
 **What was checked.**
 
 - *Line for line* (one-off, `C:/tmp/haf-build/bake-stages-tool/split/linecheck.py` and `diffclass.py`): of the
-  method's 890 non-empty lines, 817 stand unchanged and in the same order in the new file. 9 moved unchanged (`Lap`
-  and its note). 63 declare a local that is now a field, each compared with its old line by rule: nothing but the type
+  method's 890 non-empty lines, 826 stand unchanged in the new file: all in the same order but the ten of `Lap`
+  and its note, which moved up beside `Run()`. 63 declare a local that is now a field, each compared with its old line by rule: nothing but the type
   is gone. 1 was a declaration without a value (`bool useMarked;`) and is gone. `UniversalBaker.cs` is identical
   before the method but for the word `partial` on the class line, and identical after it.
 - *Unity's compiler* (`tools/editor_compile_check.sh`): passes, 208 sources. It gives 6 warnings before and 6 after.
-- *Unit tests*: 5,213 passed, 0 failed (5,210 before, and three new ones). Eight tests hold lines of the bake by
-  their text and read `UniversalBaker.cs` for them; they read both files now, through `Tests/BakerSource.cs`, which
-  puts the stages where the one method stood so that "this line comes before that one" means what it meant. Eleven
-  pinned lines lost the type word they began with. One test asked that the static bake never reads the material
+- *Unit tests*: 5,216 passed, 0 failed (5,210 before, and six new ones). Eleven tests in eight files hold lines of
+  the bake by their text and read `UniversalBaker.cs` for them; they read both files now, through
+  `Tests/BakerSource.cs`, which puts the stages where the one method stood so that "this line comes before that one"
+  means what it meant. Eleven pinned lines lost the type word they began with; each is pinned from the start of its
+  line, so the typed form does not pass for it. One test asked that the static bake never reads the material
   mode by looking inside `BuildInner`; it would have passed on the five lines left there whatever the stages did, so
   it reads the whole new file. The three new tests (`Tests/StaticBakeStagesTests.cs`) hold what the compiler does
   not: that `Run()` starts every stage the file defines, once, in the file's order. Planted once (a copy of the file
   with `FixWinding` taken out of `Run()`): `Run_starts_every_stage_once_in_the_order_the_file_defines_them` fails,
   the other two pass; the file was put back from the copy.
+- *The review of this change* (an independent reader of the diff, 2026-12-28) found no change in behaviour, and two
+  things the split made possible that no test saw. A local declared with a field's name: in the one method a
+  second declaration did not compile; in a stage `Texture2D tintMask = ...` compiles without a warning, the stage
+  sets the local, and every later stage reads a field that is still empty (for the tint mask: a bake that reports
+  success and ships none). And a stage written in another shape than the list test knew (a parameter, a
+  modifier) that nothing starts. Three tests were added: no stage declares a name that is a field (68 names, by
+  a reader of declarations that has its own test on ten ways to write one and seven uses that are not);
+  every method after the constructor is `Run`, `Lap` or a stage, and a stage's name is written only where it is
+  defined and where `Run()` starts it. Planted once each, on copies: `Texture2D ` put back before `tintMask =`
+  fails the first by name; a stage `BakeResult? Extra(int n)` that nothing starts fails the second.
 - *Real bakes, old code against new* (one-off, `C:/tmp/haf-bake-stages`: `BakeCompare.cs`, `compare.py`,
   `compare_files.py`). Unity 2021.3.1f1 in batch mode, in two throw-away projects that hold a copy of the game SDK's
   assemblies and this package by a `file:` path, one on master's `editor/` (`63680b3b`) and one on the same folder
@@ -8163,5 +8174,6 @@ the other two refused cases are turned away by `Build` before the stages start. 
 written and were not made to happen. Not baked: a `.blend` source, an `.fbx` the native reader leaves to Unity's
 importer, Strip parts, a nation flag whose cut is refused, a bake refused for too many draw pieces. Nothing was run in the editor on screen or in the game, and the district, prop
 and projectile windows were not opened: they reach the same `Build`, with configurations of their own that the 29
-cases do not include. The order of the stages is held by `Run()`; the new tests hold that none is skipped, not that
-a reordered run still finds its fields set.
+cases do not include. The order of the stages is held by `Run()`; the new tests hold that none is skipped and that
+no field is declared again, not that a reordered run still finds its fields set. The reader of declarations is a
+set of patterns, not a compiler: a declaration it does not know (a tuple's parts, a pattern variable) passes it.

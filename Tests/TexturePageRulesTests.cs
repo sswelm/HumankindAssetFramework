@@ -216,7 +216,7 @@ public class TexturePageRulesTests
         Assert.Contains("faces[Mathf.Min(slots - 1, TexturePageRules.SlotOfU(u[tris[f * 3]].x))].Add(f);", baker);
         Assert.Contains("cu.Add(new Vector2(u[oldIdx].x - back, u[oldIdx].y));", baker);
         int cut = body.IndexOf("flagPieces = NationFlagBake.Cut(mesh, name, atlasRects,", StringComparison.Ordinal);
-        int split = body.IndexOf(" chunks = pagePlan != null ? SplitTexturePages(mesh, name, pagePlan.Slots, cfg.multiMesh, out chunkSlot, out pageRefusal)", StringComparison.Ordinal);
+        int split = body.IndexOf("            chunks = pagePlan != null ? SplitTexturePages(mesh, name, pagePlan.Slots, cfg.multiMesh, out chunkSlot, out pageRefusal)", StringComparison.Ordinal);
         Assert.True(cut > 0 && cut < split);
         // the steps that read the ATLAS by its cells are given the atlas's materials only
         Assert.Contains("StaticFlagMask(atlas, name, cfg, AtlasOnly(atlasRects, pagePlan), AtlasOnly(tintCells, pagePlan), AtlasOnly(bannerCells, pagePlan))", body);

@@ -313,7 +313,7 @@ namespace HumankindAssetFramework.Tests
             Assert.Contains("sb.Append(char.IsLetterOrDigit(ch) || ch == '_' ? ch : '_')", converter);
 
             string baker = BakerSource.Read();
-            Assert.Contains(" flagDir = sourceDir + \"/static-flags\";", baker);
+            Assert.Contains("            flagDir = sourceDir + \"/static-flags\";", baker);
             Assert.Contains("string flagGlb = markFlags ? MarkFlagSource(srcFile, name, wantFlags, markedMaterials, markedBanners, out cacheExtraction) : null;", baker);
             Assert.Contains("ConvertGlb(flagGlb ?? srcFile, converted.OutputDirectory, name, cfg.convertGrid)", baker);
             Assert.Contains("finally { DeleteTemporaryFbxGlb(flagGlb); }", baker);
@@ -327,14 +327,14 @@ namespace HumankindAssetFramework.Tests
             Assert.All(G.BannerMarker, c => Assert.True(char.IsLetterOrDigit(c) || c == '_'));
             Assert.False(G.BannerMarker.StartsWith(G.Marker) || G.Marker.StartsWith(G.BannerMarker));   // neither name reads as the other's
             Assert.Contains("useMarked = (wantFlags || sourceBanner) && canTint &&", baker);
-            Assert.Contains(" wantFlags = cfg.empireFlags || cfg.nationFlags;", baker);   // the Flag part is marked for the owner's colour or for a nation's flag; only the first tints it
-            Assert.Contains(" markFlags = useMarked && canTint;", baker);
+            Assert.Contains("            wantFlags = cfg.empireFlags || cfg.nationFlags;", baker);   // the Flag part is marked for the owner's colour or for a nation's flag; only the first tints it
+            Assert.Contains("            markFlags = useMarked && canTint;", baker);
             Assert.Contains("if (useMarked) EmpireFlagGlb.ReadStamp(extractStamp, markedMaterials, markedBanners);", baker);
-            Assert.Contains(" tintMask = (cfg.empireFlags || markedBanners.Count > 0) && atlas != null", baker);
+            Assert.Contains("            tintMask = (cfg.empireFlags || markedBanners.Count > 0) && atlas != null", baker);
             Assert.Contains("else File.WriteAllLines(pendingStamp, EmpireFlagGlb.StampLines(extractArgsKey, markedMaterials, markedBanners));", baker);
             // the gates a banner passes with the box clear, each of them (the review planted all of them at once and no test failed)
-            Assert.Contains(" bannerCells = matList.Select(m => EmpireFlagGlb.IsBannerMaterial(m.name, markedBanners)).ToArray();", baker);
-            Assert.Contains(" tintCells = matList.Select((m, i) => bannerCells[i] ||", baker);   // (a banner's cell is also the one made plain, 2026-12-27)
+            Assert.Contains("            bannerCells = matList.Select(m => EmpireFlagGlb.IsBannerMaterial(m.name, markedBanners)).ToArray();", baker);
+            Assert.Contains("            tintCells = matList.Select((m, i) => bannerCells[i] ||", baker);   // (a banner's cell is also the one made plain, 2026-12-27)
             Assert.Contains("return EmpireFlagBake.ApplyCells(cells, tintCells, bannerCells, atlas, name);", baker);
             Assert.Contains("(cfg.empireFlags && EmpireFlagGlb.IsFlagMaterial(m.name, markedMaterials))).ToArray();", baker);
             Assert.Contains("if (flags && flagPieces == 0 && marked.BannerPieces == 0 && marked.Notes.Count == 0)", baker);

@@ -398,19 +398,19 @@ namespace HumankindAssetFramework.Tests
         public void The_static_bake_marks_the_flag_for_either_box_and_tints_it_for_one()
         {
             string baker = BakerSource.Read();
-            Assert.Contains(" wantFlags = cfg.empireFlags || cfg.nationFlags;", baker);
+            Assert.Contains("            wantFlags = cfg.empireFlags || cfg.nationFlags;", baker);
             Assert.Contains("(cfg.empireFlags && EmpireFlagGlb.IsFlagMaterial(m.name, markedMaterials))).ToArray();", baker);   // the tint is the first box's alone
             Assert.Contains("EmpireFlagGlb.IsFlagMaterial(m.name, markedMaterials) && !EmpireFlagGlb.IsBannerMaterial(m.name, markedBanners)).ToArray();", baker);   // a banner is never a nation's flag
             Assert.Contains("if (nationHere) flat = false;", baker);                                                           // the flag's mapping is carried through the bake
             Assert.Contains("if (!ts0.TiledU && NationFlagCut.WithinOneTile(ts0.RawU0, ts0.RawU1)) inCell.x = r.x + NationFlagCut.PlaceInTile(u.x, ts0.RawU0) * r.width;", baker);   // and unfolded
             int cut = baker.IndexOf("flagPieces = NationFlagBake.Cut(mesh, name, atlasRects, nationCells, flatSwatch, nationOwnMapping, EngineQuadCeiling, cfg.nationFlagMirror);", StringComparison.Ordinal);
             int tangents = baker.IndexOf("mesh.RecalculateTangents();", baker.IndexOf("// --- 6) rig + bake skeleton", StringComparison.Ordinal), StringComparison.Ordinal);
-            int split = baker.IndexOf(" chunks = pagePlan != null ? SplitTexturePages(mesh, name, pagePlan.Slots, cfg.multiMesh, out chunkSlot, out pageRefusal)", StringComparison.Ordinal);
+            int split = baker.IndexOf("            chunks = pagePlan != null ? SplitTexturePages(mesh, name, pagePlan.Slots, cfg.multiMesh, out chunkSlot, out pageRefusal)", StringComparison.Ordinal);
             Assert.True(tangents > 0 && tangents < cut && cut < split, "the Flag part leaves the body after the last step that moves vertices and before the split");
             Assert.Contains("else NationFlagBake.PinFlatCells(mesh, atlasRects, nationCells, flatSwatch);", baker);                 // a refused cut leaves the bake's own mesh
-            Assert.Contains(" nationCells = matList.Select(m => cfg.nationFlags && canTint && !facesWithoutMaterial &&", baker);  // decided before anything is un-pinned
+            Assert.Contains("            nationCells = matList.Select(m => cfg.nationFlags && canTint && !facesWithoutMaterial &&", baker);  // decided before anything is un-pinned
             Assert.Contains("\"_ModelMesh_Flag.asset\", \"_NationFlagMesh.asset\",", baker);                                    // swept and restored with the other outputs
-            Assert.Contains(" prefab = AssetDatabase.LoadAssetAtPath<GameObject>(skeletonPrefabPath);", baker);              // the picture copy reaches the skeleton, not the preview's prefab
+            Assert.Contains("            prefab = AssetDatabase.LoadAssetAtPath<GameObject>(skeletonPrefabPath);", baker);              // the picture copy reaches the skeleton, not the preview's prefab
         }
 
         [Fact]
