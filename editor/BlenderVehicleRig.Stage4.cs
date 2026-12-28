@@ -1059,6 +1059,59 @@ public static partial class BlenderVehicleRig
         return i;
     }
 
+    /// <summary>_tread_runs_along_y: a LIVE tread must run along X - the tread rig reads x as the way the band travels and y as
+    /// its side, everywhere (2026-12-26, the Sd.Kfz. 251/22, a half-track whose hull imports along Y: the path went round the
+    /// band's own cross-section and the links fanned out under the hull). True = the part's world box (size) is longer along Y
+    /// than along X and no shorter than it is high (a band on end is another fault, not named here), unless the tread's wheels
+    /// are spread wider along X than along Y AND the part is as long along X as they are spread: both tracks of a short, wide
+    /// hull in one part still run along X. A band of one side along Y is narrower than its hull's gauge, so two sprockets on
+    /// one axle do not clear it; no wheel, or one, has no spread and leaves it to the box. Stage 3 refuses such a tread by name.</summary>
+    internal static bool TreadRunsAlongY(float sizeX, float sizeY, float sizeZ, IReadOnlyList<float[]> wheelCentres)
+    {
+        if (!(sizeY > sizeX && sizeY >= sizeZ)) return false;
+        if (wheelCentres.Count == 0) return true;
+        float x0 = wheelCentres[0][0], x1 = x0, y0 = wheelCentres[0][1], y1 = y0;
+        foreach (var c in wheelCentres)
+        {
+            if (c[0] < x0) x0 = c[0]; if (c[0] > x1) x1 = c[0];
+            if (c[1] < y0) y0 = c[1]; if (c[1] > y1) y1 = c[1];
+        }
+        double spreadX = (double)x1 - x0, spreadY = (double)y1 - y0;   // as Python takes them: doubles of the float32 centres
+        return !(spreadX > spreadY && sizeX >= spreadX);
+    }
+
+    /// <summary>The Vehicle Lab's reading of TreadRunsAlongY BEFORE a Generate, from the part list's boxes (centre and size, in
+    /// the model file's axes) turned by the Orientation dial the way the script turns the model (Rotation X @ Y @ Z, degrees):
+    /// the name of the first track whose turned box runs along Y, or null. A reading BEFORE the rig, not the rig's: the wheels
+    /// here are the box centres of the parts marked Wheel, where the rig asks its wheel clusters (a group's anchor; a rotor's hub
+    /// is a cluster too), and under a turn that is no quarter turn the box of a turned box is larger than the turned mesh's own.
+    /// The boxes are exact for quarter turns, and with every part its own wheel the wheels are the rig's. The refusal at Generate
+    /// (stage 3, on the meshes) decides.</summary>
+    internal static string TrackAlongYInLab(IReadOnlyList<(string name, float[] size)> tracks, IReadOnlyList<float[]> wheelCentres,
+                                            float rotX, float rotY, float rotZ)
+    {
+        double rx = rotX * (Math.PI / 180.0), ry = rotY * (Math.PI / 180.0), rz = rotZ * (Math.PI / 180.0);
+        double cx = Math.Cos(rx), sx = Math.Sin(rx), cy = Math.Cos(ry), sy = Math.Sin(ry), cz = Math.Cos(rz), sz = Math.Sin(rz);
+        // Rx @ Ry @ Rz, rows: the yaw is applied first, as vehicle_rig.py's _orient does
+        var r = new[]
+        {
+            cy * cz, -cy * sz, sy,
+            cx * sz + sx * sy * cz, cx * cz - sx * sy * sz, -sx * cy,
+            sx * sz - cx * sy * cz, sx * cz + cx * sy * sz, cx * cy,
+        };
+        var turned = new List<float[]>(wheelCentres.Count);
+        foreach (var c in wheelCentres)
+            turned.Add(new[] { (float)(r[0] * c[0] + r[1] * c[1] + r[2] * c[2]), (float)(r[3] * c[0] + r[4] * c[1] + r[5] * c[2]), 0f });
+        foreach (var (name, size) in tracks)
+        {
+            float tx = (float)(Math.Abs(r[0]) * size[0] + Math.Abs(r[1]) * size[1] + Math.Abs(r[2]) * size[2]);
+            float ty = (float)(Math.Abs(r[3]) * size[0] + Math.Abs(r[4]) * size[1] + Math.Abs(r[5]) * size[2]);
+            float tz = (float)(Math.Abs(r[6]) * size[0] + Math.Abs(r[7]) * size[1] + Math.Abs(r[8]) * size[2]);
+            if (TreadRunsAlongY(tx, ty, tz, turned)) return name;
+        }
+        return null;
+    }
+
     /// <summary>Python's round() of a float to an int: half to even.</summary>
     static double PyRound(double x) => Math.Round(x, MidpointRounding.ToEven);
 

@@ -64,6 +64,10 @@ generated GLB, so the preview, the probe and the Factory atlas all show the same
 3. Press **Probe parts**.
 4. Open **Orientation — straighten the model** before tuning axes or tracks. Vehicle Lab expects the vehicle's length
    along X. Orientation is baked into the generated rig; Model Factory's Rotation is a later whole-model adjustment.
+   Moving tracks require it: when a part marked **Caterpillar** runs along Y, the Spin section shows a warning that
+   names the track, with the button **Turn the model 90° (Yaw Z)**, and Generate stops with `Track '<name>' runs
+   along Y` until the model is turned. Tracks that do not move are not asked (**Static tracks** ticked, spin
+   switched off, or the source-skeleton fast path). Wheels alone turn on any axis and need no turn.
 5. Use the height/side filters and click a row to zoom and highlight the corresponding part. The **Only flat
    parts** slider (0.5.7) is the deck finder: at ~60% only parts whose surface lies mostly level remain —
    decks, platforms, hatch tops — while masts, plating and rigging vanish; bracket with the height sliders to

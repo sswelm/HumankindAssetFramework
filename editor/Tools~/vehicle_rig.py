@@ -120,6 +120,23 @@ def _hull_length_axis(forced, meshes):
     _i = 0 if _span.x >= _span.y else 1
     return _i, "auto (%s longer: %.2f vs %.2f)" % ("XYZ"[_i], max(_span.x, _span.y), min(_span.x, _span.y))
 
+def _tread_runs_along_y(size_x, size_y, size_z, wheel_xs, wheel_ys):
+    """A LIVE TREAD MUST RUN ALONG X (2026-12-26, the Sd.Kfz. 251/22: a half-track that imports with its hull along
+    Y). The tread rig reads x as the way the band travels and y as its side, everywhere: on a band along Y it laid
+    the path round the band's own cross-section (a loop of 2.45 on a 3.65 long track) and fanned the links out
+    under the hull - and wrote that rig. True = the part's world box is longer along Y than along X and no shorter
+    than it is high (a band on end is another fault, not named here), unless the tread's wheels are spread wider
+    along X than along Y AND the part is as long along X as they are spread: both tracks of a short, wide hull in
+    one part still run along X. A band of one side along Y is narrower than its hull's gauge, so two sprockets on
+    one axle (spread across the hull, not along it) do not clear it; no wheel, or one, has no spread and leaves
+    it to the box. The caller refuses such a tread by name; the cure is the Orientation dial."""
+    if not (size_y > size_x and size_y >= size_z):
+        return False
+    if not wheel_xs:
+        return True
+    spread_x = max(wheel_xs) - min(wheel_xs)
+    return not (spread_x > max(wheel_ys) - min(wheel_ys) and size_x >= spread_x)
+
 # ---- PER-PART PLACEMENT (2026-09-20, user: "address the floating objects") ----
 # The pipeline was measured clean end to end (Cutter 962/962 parts in place, Fuser 20/20 groups, probe 20/20),
 # so a prop that floats or intersects is AUTHORED that way in the source. This is the hand-correction: the Lab
@@ -2690,6 +2707,12 @@ for i, tn in enumerate(track_names):
         print("VEHICLE ERROR: " + _why)
         raise RuntimeError(_why)
     c, s = world_bbox(o)
+    # the band along Y: refused by name (_tread_runs_along_y) - what follows reads x as its travel and y as its side
+    if _tread_runs_along_y(s.x, s.y, s.z, [cl["c"].x for cl in _tread_wheels], [cl["c"].y for cl in _tread_wheels]):
+        _why = ("Track '%s' runs along Y. Moving treads need the hull along X: turn the model a quarter turn "
+                "(Orientation, Yaw Z 90) or enable Static tracks.") % tn
+        print("VEHICLE ERROR: " + _why)
+        raise RuntimeError(_why)
     side = "L" if c.y >= 0 else "R"
     # this track's wheel clusters -> frontmost = sprocket, rearmost = idler (wrap carriers)
     side_cls = [cl for cl in _tread_wheels if (cl["c"].y >= 0) == (c.y >= 0)] or _tread_wheels

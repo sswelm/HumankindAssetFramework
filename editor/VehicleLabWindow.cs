@@ -485,9 +485,25 @@ public class VehicleLabWindow : EditorWindow
     float CaterpillarPct => VehicleLabRules.CaterpillarReducePercent(caterpillarReducePct);
     bool CaterpillarDialActive => VehicleLabRules.ReduceDialActive(true, CaterpillarPct);
     float CaterpillarTierPct => VehicleLabRules.CaterpillarTierPercent(FastPath, tracksStatic, spinEnabled, caterpillarReducePct);
+    /// <summary>The first MOVING track that runs along Y under the Orientation dial as it stands, or null: the tread rig reads x
+    /// as the band's travel, and Generate refuses such a track by name (BlenderVehicleRig.TreadRunsAlongY, vehicle_rig.py's
+    /// _tread_runs_along_y; 2026-12-26, the Sd.Kfz. 251/22, whose hull imports along Y). Read off the part list's boxes
+    /// (BlenderVehicleRig.TrackAlongYInLab: the boxes are exact for quarter turns of the dial). Static tracks, Spin switched off and the
+    /// source-skeleton fast path move no tread and are not asked. The wheels are the parts marked Wheel, where the rig asks its
+    /// clusters: a reading before the run, which the rig's own refusal settles.</summary>
+    string TrackAlongY(IEnumerable<Part> src)
+    {
+        if (tracksStatic || !spinEnabled || FastPath) return null;
+        var all = src as IList<Part> ?? src.ToList();
+        return BlenderVehicleRig.TrackAlongYInLab(
+            all.Where(x => x.role == Role.Caterpillar).Select(x => (x.name, new[] { x.size.x, x.size.y, x.size.z })).ToList(),
+            all.Where(x => x.role == Role.Wheel).Select(x => new[] { x.center.x, x.center.y, x.center.z }).ToList(),
+            modelRot.x, modelRot.y, modelRot.z);
+    }
     /// <summary>Explain when the project's Blender script predates a requested geometry option.</summary>
     string GenerateScriptRefusal(IEnumerable<Part> src, bool hasTwoSidedUnmarked, VehicleRigArgs rigArgs)
     {
+        string alongY = TrackAlongY(src);   // an older script writes the rig of a track along Y, round its own cross-section
         bool adds = !FastPath && src.Any(p => ReduceDialOf(p.role) < 0f && DialActive(p.role, ReduceDialOf(p.role)));
         bool secondaries = !FastPath && DialActive(Role.Secondaries, secondariesReducePct) && src.Any(p => p.role == Role.Secondaries);
         bool gunBox = !FastPath && gunTwoSided && recoilDist > 0f && src.Any(p => p.role == Role.Gun);   // the breech clearance must find the two-sided tube
@@ -500,7 +516,7 @@ public class VehicleLabWindow : EditorWindow
         bool banners = !FastPath && src.Any(p => p.role == Role.Banner);   // an older script ignores banners=: the parts would be no flags at all; one from before bannerhide=on strikes them with the flags whatever the box says
         bool roleSingle = VehicleRigArgs.RoleSingleSidedAsked(rigArgs, src.Select(p => (int)p.role), out bool roleWeld);
         bool rollBackOn = !FastPath && VehicleLabRules.RollBackPermille(rollBack) > 0;   // an older script ignores rollback=: the gun stands still, DONE all the same
-        if (!adds && !hasTwoSidedUnmarked && !secondaries && !caterpillar && !gunBox && !turretFloor && !secWheels && !treadPace && !treadLinks && !wheelGroupOn && !banners && !roleSingle && !rollBackOn) return null;
+        if (!adds && !hasTwoSidedUnmarked && !secondaries && !caterpillar && !gunBox && !turretFloor && !secWheels && !treadPace && !treadLinks && !wheelGroupOn && !banners && !roleSingle && !rollBackOn && alongY == null) return null;
         string script = HafPackageContext.ToolPath("vehicle_rig.py");
         try
         {
@@ -517,6 +533,8 @@ public class VehicleLabWindow : EditorWindow
             if (oldForSecWheels != null) return oldForSecWheels;
             string oldForBanners = banners ? VehicleLabRules.BannersScriptRefusal(script, source) : null;
             if (oldForBanners != null) return oldForBanners;
+            string oldForAlongY = alongY != null ? VehicleLabRules.TreadAlongYScriptRefusal(script, source, alongY) : null;
+            if (oldForAlongY != null) return oldForAlongY;
             string oldForTreadLinks = treadLinks ? VehicleLabRules.TreadLinksScriptRefusal(script, source) : null;
             if (oldForTreadLinks != null) return oldForTreadLinks;
             string oldForTreadPace = treadPace ? VehicleLabRules.TreadPaceScriptRefusal(script, source) : null;
@@ -1212,10 +1230,11 @@ public class VehicleLabWindow : EditorWindow
             // floating one, so showing both knob sets at once was ~10 permanently-irrelevant rows. Each header
             // summarises its state while collapsed, so nothing is hidden — only folded away.
             int wheelCount = list.Count(x => IsSpinner(x.role));
+            string trackAlongY = TrackAlongY(list);   // said on the folded header too: Generate would stop on it
             if (Section(ref foldSpin, "Spin — wheels & tracks",
-                    wheelCount == 0 ? "no wheels/rotors marked — inert"
+                    (wheelCount == 0 ? "no wheels/rotors marked — inert"
                     : !spinEnabled ? "DISABLED (rig keeps bones, nothing turns)"
-                    : $"{wheelCount} spinning part(s) · {degrees:0}° / {frames} frames"))
+                    : $"{wheelCount} spinning part(s) · {degrees:0}° / {frames} frames") + (trackAlongY != null ? " · A TRACK RUNS ALONG Y" : "")))
             {
                 // MASTER SWITCH (2026-08-19, the wave-checkbox lesson applied to spin: disabling spin on a wheeled
                 // vehicle used to mean unmarking every wheel). Off = Generate passes 0 spin degrees and forces
@@ -1262,6 +1281,26 @@ public class VehicleLabWindow : EditorWindow
                     // The isolation switch FIRST, gating the dials it makes moot (user design 2026-08-19: "the
                     // checkbox should be moved before tread speed and should enable the tread speed controls").
                     tracksStatic = EditorGUILayout.Toggle(new GUIContent("Static tracks (no movement)", "ISOLATION SWITCH: rig the tread loops rigid to the hull — no link bones, no conveyor animation. Wheels still spin; the track geometry stays but doesn't run. For debugging (or a cheap LOD-style rig). Untick to enable the tread dials below."), tracksStatic);
+                    // A MOVING TREAD RUNS ALONG X (2026-12-26, the Sd.Kfz. 251/22: its hull imports along Y, and the rig laid the
+                    // path round the band's cross-section). Generate refuses such a track by name (BlenderVehicleRig.TreadRunsAlongY,
+                    // vehicle_rig.py's _tread_runs_along_y); this says so before the run and offers the cure, the Orientation dial.
+                    if (trackAlongY != null)
+                    {
+                        // the cure stays clickable with no wheel marked: this block sits in the section's greyed-out scope then
+                        bool greyed = !GUI.enabled; GUI.enabled = true;
+                        EditorGUILayout.HelpBox("Track '" + trackAlongY + "' runs along Y. Moving treads need the hull along X: as it stands, Generate stops and names this track. " +
+                            "Turn the model a quarter turn (the button below, or Orientation above)" + (greyed ? "." : ", or tick Static tracks."), MessageType.Warning);
+                        using (new EditorGUILayout.HorizontalScope())
+                        {
+                            GUILayout.Space(EditorGUIUtility.labelWidth);
+                            if (GUILayout.Button(new GUIContent("Turn the model 90° (Yaw Z)", "Adds 90 degrees to Orientation > Yaw Z, so the hull runs along X - the same dial, set for you. " +
+                                    "The turn is baked into the generated model: its nose then points along +X or -X, and the Factory's own Rotation sets the facing in game as for any other vehicle. " +
+                                    "If the wheels and tracks then roll backward, negate Spin degrees. If the two tracks come out unequal, try the opposite quarter turn (Orientation's Z +180° button). " +
+                                    "On a fused model whose fuse left out unseen faces, Generate asks about any turn, as it does for the dial."), GUILayout.Width(200)))
+                                modelRot.z = Mathf.Repeat(modelRot.z + 90f + 180f, 360f) - 180f;
+                        }
+                        GUI.enabled = !greyed;
+                    }
                     using (new EditorGUI.DisabledScope(tracksStatic))
                     {
                         treadMode = EditorGUILayout.Popup(new GUIContent("Tread type", "HOW THE TRACK RUNS. Conveyor: the tread since 2026-07 - rigid cells with link bones on the wheel wraps, the straight runs sliding as shuttles, a short loop that restarts onto itself. Rigid links: learned from the T-62 - one complete link of the ground run is copied onto every place of the loop, each copy flat on its own bone, and the clip runs ONE FULL CIRCUIT, so nothing stretches and nothing snaps back (a longer clip, a polygon round each wheel). Tread detail then asks for bones per link, as far as the 126-bone wall allows; Tread speed sets the pace. Switch back any time - the choice is saved in the recipe."), treadMode == 1 ? 1 : 0, TreadModeNames);

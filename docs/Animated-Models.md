@@ -259,6 +259,18 @@ a longer clip, a polygon round each wheel (one flat facet per link), and the han
 sat. A new model starts on Rigid links with the wheels' pace. Saved recipes retain their tread type, with Conveyor
 as the default for recipes without a tread type.
 
+**The hull along X** (2026-12-26). Both tread types read x as the way the band travels and y as its side. A track part
+that is longer along Y than along X (and no shorter than it is high) is refused at Generate, by name: `Track '<name>'
+runs along Y. Moving treads need the hull along X: turn the model a quarter turn (Orientation, Yaw Z 90) or enable
+Static tracks.` The Lab shows the same finding under *Static tracks* before the run, with a button that adds the
+quarter turn to **Orientation ▸ Yaw Z**. One shape is let through: a part wider than long whose tread wheels are spread
+wider along X than along Y and that is itself as long along X as they are spread, which is both tracks of a short,
+wide hull in one part. Before this the rig was written anyway, with the belt's path laid round the band's
+cross-section (a half-track, hull along Y: loops of 2.45 and 1.70 on tracks 3.65 long). Either quarter turn satisfies
+the rule, and which end then points along +X sets the sign of *Spin degrees*. The two turns need not give the same
+tread: on that half-track 90 gave two equal tracks and -90 one track 8% longer than the other
+([Testing](Testing.md), *A moving tread runs along X*), so look at both tracks in the preview after the turn.
+
 **Links per track** (2026-12-25; the Lab's field under *Tread type*, recipe `treadLinkCount`, argument
 `treadlinks=<n>`, Rigid links only). At 0 the loop is cut by the link the Lab measures on the ground run, as above.
 Any other number cuts each track into that many links, whatever it measures. Three cases call for it:

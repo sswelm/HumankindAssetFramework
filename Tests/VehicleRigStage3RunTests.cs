@@ -221,7 +221,8 @@ public class VehicleRigStage3RunTests
     // it had said why (s.Fallback, s.Exits or s.Dies; the first of them, at the top, because stage 1 or 2 of the script
     // already had). In a stage that is `return false;`. A `return true;` anywhere but a stage's last line would skip the
     // rest of that stage and go on with the next: a different thing, which the one method could not say. The moved code
-    // has none. Held: how many exits each stage has. Not held: that an exit is preceded by its reason (`if (why != null)
+    // has none. A 27th exit came after the move, written as `return false;` from the start: AddTrackBones refuses a moving
+    // tread that runs along Y (PR 422). Held: how many exits each stage has. Not held: that an exit is preceded by its reason (`if (why != null)
     // return false;` without the s.Fallback line ends the run in silence), nor where in its stage an exit stands.
     [Fact]
     public void A_stage_returns_true_only_at_its_end_and_false_wherever_the_one_method_returned()
@@ -230,9 +231,9 @@ public class VehicleRigStage3RunTests
         var expected = new Dictionary<string, int>
         {
             ["CheckScene"] = 5, ["ClusterWheels"] = 1, ["ClusterRotors"] = 3, ["AddTurretBone"] = 1, ["AddGunBones"] = 5, ["AddTrailBones"] = 1,
-            ["AddTrackBones"] = 2, ["AddOarBones"] = 5, ["SkinTreads"] = 1, ["SkinParts"] = 1, ["JoinPerBone"] = 1
+            ["AddTrackBones"] = 3, ["AddOarBones"] = 5, ["SkinTreads"] = 1, ["SkinParts"] = 1, ["JoinPerBone"] = 1
         };
-        Assert.Equal(26, expected.Values.Sum());
+        Assert.Equal(27, expected.Values.Sum());   // the 26 of the one method, and the refusal of a tread along Y (PR 422, merged after the move)
         var stopsOf = Stages.ToDictionary(stage => stage, stage => 0);
         foreach (var stage in Methods().Where(method => Stages.Contains(method.Identifier.ValueText)))
         {
