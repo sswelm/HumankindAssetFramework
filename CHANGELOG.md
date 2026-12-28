@@ -40,6 +40,13 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   ([Testing](docs/Testing.md)). Not checked: the window in the editor, a
   Vehicle Lab Generate or a bake of such a shell, a skeleton that changes the model's shape.
 
+- **The static bake in named stages (2026-12-28; no change in behaviour).** `BuildInner`, the 913-line method that
+  bakes a model without a rig (static units, districts, props, projectiles), is the class `UniversalBaker.StaticBake`
+  in a file of its own: 25 stage methods run in the old order, 66 shared locals as fields, every refusal word for
+  word in its stage. The lines were moved by the script that split the fuse run. 29 real bakes in Unity (22 from
+  the registry, 3 direct `.obj`/`.fbx` sources, 4 refused) come out the same from master's code and this one - meshes,
+  textures, prefab, the SDK's skeleton, Console lines - and the Bake Tests' feature rows read 37 of 37 on both. Not
+  run in the editor on screen or in the game. See [Testing.md](docs/Testing.md), "The static bake in named stages".
 - **The fuse run in named stages (2026-12-27; no change in behaviour).** `PlanFuseCore`, the 2,280-line method that
   planned one fuse group, is the class `GlbDisconnectedParts.FuseRun`: 21 stage methods run in the old order, the 26
   local functions as methods, 120 shared locals as fields, in six files. The lines were moved by a script that
