@@ -47,7 +47,7 @@ pinpointed corruption and one-click recovery in each window). The runtime plugin
 | **Formations** (`haf_formations.json`) | `config/haf_formations.json` (artifact) | `Assets/Databases/haf_formations.backup.json` (THE source — historical name) | Formation Override |
 | **Sound overrides** (`haf_sounds.json`) | `config/haf_sounds.json` | project backup | Game Sound Lab |
 | **Technologies that require all prerequisites** (`haf_tech_requires_all.json`) | `config/haf_tech_requires_all.json` (artifact) | `Assets/Databases/haf_tech_requires_all.backup.json` (THE source) | Tech Requires All |
-| **Tech screen card image offsets** (`haf_tech_card_art.json`) | `config/haf_tech_card_art.json` (artifact) | `Assets/Databases/haf_tech_card_art.backup.json` (THE source) | Tech Tree (the Offset row) |
+| **Tech screen card image offsets** (`haf_tech_card_art.json`) | `config/haf_tech_card_art.json` (artifact) | `Assets/Databases/haf_tech_card_art.backup.json` (THE source) | Tech Tree (the Offset, Scale and Mirror rows) |
 | **Props** (`haf_props.json`) | `Assets/Databases/haf_props.json` | — | Prop Lab (editor-side recipe store; the runtime reads the baked GUIDs, not this file) |
 
 > **Files beside the registry.** Unit Retexture, Sound Studio and Nation Flags keep files in the pack's own folders
@@ -1080,7 +1080,13 @@ The window and the game read, limit and write the file with the same source code
       the list. The two numbers are ONE value: staged and written as a pair. If the list changes outside the
       editor (for example, a pull or hand edit) under a staged offset, Save keeps the staged offsets and shows
       the changed values. Save again to apply the staged offsets, or enter the saved values to keep them.
-    - **Mirror.** The box under the Offset row shows the selected technology's picture mirrored, left for right: a
+    - **Scale.** The slider under the Offset row shows the selected technology's image at 50 to 150 percent of the
+      game's size (100). It grows and shrinks about its centre, so it keeps its place and its offset, here and in the
+      game. Drag the slider or type a number; the **100** button goes back to the game's size. Only the image that
+      stands out of the card is scaled, not the faint copy inside it. It is part of the same list entry as the offset
+      (`"scale": 120`), staged and saved with it; the 0 button resets the offset and leaves the scale. A technology
+      that is only scaled stays in the list at 0, 0.
+    - **Mirror.** The box under the Scale row shows the selected technology's picture mirrored, left for right: a
       ship that sails to the left sails to the right. The image keeps its place and its offset; only the picture
       turns over, here and in the game (on the image that stands out of the card and on the faint copy inside it).
       It is part of the same list entry as the offset (`"mirror": true`), staged and saved with it; the 0 button
@@ -1091,12 +1097,14 @@ The window and the game read, limit and write the file with the same source code
     - **The card's tooltip moves along.** For a card in the left half of the screen the game opens the card's
       tooltip, and the tooltip of each icon in its unlock row, at the right edge of the image's box, so they open
       beside the image wherever it is moved to. From X = -91 to the left the image no longer reaches past the
-      card; the plugin then lets the tooltips open at the card's right edge, so they never open on the card.
+      card (at 100 percent; -141 at 150, -41 at 50); the plugin then lets the tooltips open at the card's right edge, so they never open on the card.
     - **One limit, said in the strip when it applies.** The game hides a whole card once it is 100 units outside
       the screen. An image moved more than 10 to the right or more than 300 to the left still has a strip on
       screen at that moment and loses it with the card, a moment before it has scrolled out; moved more than 210
       to the right, the whole image is still on screen then and disappears at once. An X from -300 to 10 is free
-      of that. Y is not cut that way. Read from the tech screen's prefab and not seen in the game: its header is
+      of that. These numbers are for an image at 100 percent; a larger one has a smaller range (-250 to -40 at 150
+      percent, so there the strip already names a loss at X = 0), a smaller one a larger range. The strip counts the
+      scale in. Y is not cut that way. Read from the tech screen's prefab and not seen in the game: its header is
       drawn over the tree, so an image moved up on a card of the top rows would go under it.
     - **What this window does not show.** It draws every image on top of every card. The game draws a card's image
       with its card, so an image moved onto a neighbouring card can lie UNDER that card in the game where it lies

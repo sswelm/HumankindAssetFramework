@@ -119,6 +119,19 @@ public static class TechRequireAllWindowDrill
         return Seen(Around(new Vector2(box.x + box.width * 0.15f, box.center.y), 2)) + " | " + Seen(Around(new Vector2(box.x + box.width * 0.85f, box.center.y), 2));
     }
 
+    // T's opaque red image probed 60, 90 and 140 units left of its box's centre, and 160 left (outside at any scale):
+    // R where the image is, - where it is not
+    static string ArtSpan()
+    {
+        TechTreeWindow.AfterCanvasDrawn = Capture;
+        viewer.SendEvent(new Event { type = EventType.Layout }); viewer.SendEvent(new Event { type = EventType.Repaint });
+        TechTreeWindow.AfterCanvasDrawn = null;
+        var card = (Rect)VCall("NodeRect", N("Technology_T")); var at = Art("Technology_T"); float unit = card.width / 310f;
+        Vector2 centre = new Vector2(card.x + (300f + at.x) * unit, card.y + (40f + at.y) * unit);
+        Func<float, string> probe = away => { var seen = Around(new Vector2(centre.x - away * unit, centre.y), 1); return seen.Count > 0 && seen.All(Red) ? "R" : "-"; };
+        return probe(60f) + probe(90f) + probe(140f) + " " + probe(160f);
+    }
+
     // a Unity GUID text as the four ints a UI mapper stores (the reverse of TechTreeData.AmplitudeGuidToUnity)
     static TechTreeDrillTypes.DrillImage Image(string key, string unityGuid)
     {
@@ -218,7 +231,8 @@ public static class TechRequireAllWindowDrill
         var rows = new List<string>();
         foreach (System.Collections.DictionaryEntry e in found)
             rows.Add(e.Key + " " + e.Value.GetType().GetField("X").GetValue(e.Value) + " " + e.Value.GetType().GetField("Y").GetValue(e.Value)
-                     + ((bool)e.Value.GetType().GetField("Mirror").GetValue(e.Value) ? " mirrored" : ""));
+                     + ((bool)e.Value.GetType().GetField("Mirror").GetValue(e.Value) ? " mirrored" : "")
+                     + ((int)e.Value.GetType().GetProperty("Scale", BindingFlags.Instance | BindingFlags.Public).GetValue(e.Value, null) is int percent && percent != 100 ? " " + percent + "%" : ""));
         rows.Sort(StringComparer.Ordinal);
         return ((string)args[1] != "" ? "PROBLEM " + args[1] + " " : "") + ((int)args[2] != 0 ? "SKIPPED " + args[2] + " " : "") + string.Join(" | ", rows);
     }
@@ -226,6 +240,7 @@ public static class TechRequireAllWindowDrill
     static string artGood; static int artStagedBefore, artStateDraws;   // carried from the step that breaks the list to the one that mends it
     static Vector2Int Art(string name) => (Vector2Int)VCall("EffArt", N(name));
     static bool Mirror(string name) => (bool)VCall("EffMirror", N(name));
+    static int ScaleOf(string name) => (int)VCall("EffScale", N(name));
     // How the last repaint drew a card's image: "mirrored" (the texture read right to left), "plain", or "absent" (not drawn)
     static string ArtDrawn(string name)
     {
@@ -1420,7 +1435,7 @@ public static class TechRequireAllWindowDrill
                     VCall("CommitChanges");
                     string source = File.Exists(TechCardArtRegistry.SourcePath) ? File.ReadAllText(TechCardArtRegistry.SourcePath).Replace("\r\n", "\n") : "no file";
                     Check("save: the offset is in the project's list, in the form the editor writes",
-                          source == "{\n    \"offsets\": [\n        {\n            \"technology\": \"Technology_T\",\n            \"x\": -40,\n            \"y\": 12,\n            \"mirror\": false\n        }\n    ]\n}", source);
+                          source == "{\n    \"offsets\": [\n        {\n            \"technology\": \"Technology_T\",\n            \"x\": -40,\n            \"y\": 12,\n            \"mirror\": false,\n            \"scale\": 100\n        }\n    ]\n}", source);
                     Check("save: the plugin reads the deployed file as T -40 12", ArtDeployed == "Technology_T -40 12", ArtDeployed);
                     Check("save: said in the Save line, with the file the game reads", LastSave.Contains(", 1 image offset -> " + TechCardArtRegistry.ArtifactName + "; relaunch the game to apply"), LastSave);
                     Check("save: nothing of it stays staged, and the reloaded window shows the saved offset", Staged == stagedBefore && Art(T) == new Vector2Int(-40, 12), "staged " + Staged + " offset " + Art(T));
@@ -1465,6 +1480,61 @@ public static class TechRequireAllWindowDrill
                     VCall("SetArt", N(T), -40, 12, false);
                     VCall("CommitChanges");
                     Check("save: the mirror taken off with the offset back to -40, 12: the plugin reads T -40 12, not mirrored", ArtDeployed == "Technology_T -40 12" && !Mirror(T) && Staged == stagedBefore, ArtDeployed);
+
+                    // ---- the Scale row (2026-12-28), driven as a person drives it: the slider, its number field, its 100 button ----
+                    viewer.SendEvent(new Event { type = EventType.Layout }); viewer.SendEvent(new Event { type = EventType.Repaint });
+                    Rect scaleRow = viewer.ArtScaleRect, scaleReset = viewer.ArtScaleResetRect;
+                    Check("scale: the slider and its 100 button are drawn inside the side strip, beside each other, at 100 percent for an image that is not scaled",
+                          ScaleOf(T) == 100 && scaleRow.width > 90f && scaleRow.xMin > viewer.position.width - 300f && scaleRow.xMax < scaleReset.xMin && scaleReset.xMax <= viewer.position.width && scaleReset.width > 20f,
+                          "scale " + ScaleOf(T) + " slider " + scaleRow + " button " + scaleReset + " window " + viewer.position.width);
+                    ClickViewer(new Vector2(scaleRow.xMin + 2f, scaleRow.center.y));
+                    Check("scale: the slider pressed at its left end: 50 percent, staged with the offset as it was, nothing written", ScaleOf(T) == 50 && Art(T) == new Vector2Int(-40, 12) && !Mirror(T) && Staged == stagedBefore + 1 && ArtDeployed == "Technology_T -40 12",
+                          "scale " + ScaleOf(T) + " offset " + Art(T) + " staged " + Staged + " deployed " + ArtDeployed);
+                    string small = ArtSpan();
+                    ClickViewer(scaleReset.center);
+                    Check("scale: the 100 button: the game's size, as the list has it, nothing staged", ScaleOf(T) == 100 && Staged == stagedBefore, "scale " + ScaleOf(T) + " staged " + Staged);
+                    string plainSpan = ArtSpan();
+                    TypeIntoViewer(TechTreeWindow.ArtScaleControl, "150");
+                    Check("scale: 150 typed into the number field: 150 percent (typing the first digits does not take the focus)", ScaleOf(T) == 150 && Art(T) == new Vector2Int(-40, 12) && Staged == stagedBefore + 1, "scale " + ScaleOf(T) + " staged " + Staged);
+                    string large = ArtSpan();
+                    Check("    in pixels, at 60, 90 and 140 units left of the image's centre: the image reaches 50 at 50 percent, 100 at 100 and 150 at 150",
+                          small == "--- -" && plainSpan == "RR- -" && large == "RRR -", small + " | " + plainSpan + " | " + large);
+                    Check("    the rule's box: 300 wide with the same centre", SameRect(TechTreeWindow.ArtRect(new Rect(100, 200, 310, 116), new Vector2Int(-40, 12), 150), 210, 102, 300, 300)
+                          && SameRect(TechTreeWindow.ArtRect(new Rect(0, 0, 155, 58), Vector2Int.zero, 50), 125, -5, 50, 50));
+                    Picture("scale");
+                    TypeIntoViewer(TechTreeWindow.ArtScaleControl, "900");
+                    Check("scale: 900 typed: limited to 150", ScaleOf(T) == 150, "scale " + ScaleOf(T));
+                    string noteLarge = TechTreeWindow.ArtOffsetNote(0, false, 150);
+                    Check("scale: the note under the rows counts the size in", noteLarge.Contains("loses up to 40 units at the screen's left edge") && noteLarge.EndsWith("An X from -250 to -40 is free of that at this scale.")
+                          && TechTreeWindow.ArtOffsetNote(60, false, 50) == "" && TechTreeWindow.ArtOffsetNote(-260, false, 150).Contains("loses up to 10 units at the screen's right edge"), noteLarge);
+                    VCall("SetArt", N(T), -40, 12, true);
+                    VCall("SetArtOffset", N(T), -30, 12);
+                    Check("scale: an offset or a mirror set afterwards keeps it", ScaleOf(T) == 150 && Mirror(T) && Art(T) == new Vector2Int(-30, 12), "scale " + ScaleOf(T) + " mirror " + Mirror(T) + " offset " + Art(T));
+                    string scaleFrozen = EditorJsonUtility.ToJson(viewer);
+                    ((System.Collections.IDictionary)typeof(TechTreeWindow).GetField("_pending", Private).GetValue(viewer)).Clear();
+                    EditorJsonUtility.FromJsonOverwrite(scaleFrozen, viewer);
+                    Check("scale: a staged scale comes back after a script reload, with its offset and mirror", ScaleOf(T) == 150 && Mirror(T) && Art(T) == new Vector2Int(-30, 12) && Staged == stagedBefore + 1, "scale " + ScaleOf(T) + " staged " + Staged);
+                    VCall("CommitChanges");
+                    Check("save: the scale is in the project's list, and the plugin reads all three parts; nothing stays staged",
+                          File.ReadAllText(TechCardArtRegistry.SourcePath).Replace("\r\n", "\n").Contains("\"mirror\": true,\n            \"scale\": 150") && ArtDeployed == "Technology_T -30 12 mirrored 150%" && ScaleOf(T) == 150 && Staged == stagedBefore, ArtDeployed + " staged " + Staged);
+                    // the scale ALONE changed in the list outside, under a staged offset
+                    VCall("SetArtOffset", N(T), -31, 12);
+                    string at150 = File.ReadAllText(TechCardArtRegistry.SourcePath);
+                    File.WriteAllText(TechCardArtRegistry.SourcePath, at150.Replace("\"scale\": 150", "\"scale\": 80"));
+                    VCall("CommitChanges");
+                    Check("the SCALE alone changed outside under a staged offset: the first Save keeps the list's and says it", File.ReadAllText(TechCardArtRegistry.SourcePath).Contains("\"scale\": 80")
+                          && LastSave.Contains("Save again") && LastSave.Contains("(-30, 12 at 80 percent mirrored)") && ScaleOf(T) == 150 && Staged == stagedBefore + 1, LastSave);
+                    VCall("CommitChanges");
+                    Check("    the second applies the staged entry, whole", ArtDeployed == "Technology_T -31 12 mirrored 150%" && Staged == stagedBefore, ArtDeployed);
+                    VCall("SetArt", N(T), 0, 0, false);
+                    VCall("CommitChanges");
+                    Check("save: a scale alone (0, 0, not mirrored) is kept in the list", ArtDeployed == "Technology_T 0 0 150%" && Staged == stagedBefore, ArtDeployed);
+                    viewer.SendEvent(new Event { type = EventType.Layout }); viewer.SendEvent(new Event { type = EventType.Repaint });
+                    ClickViewer(viewer.ArtScaleResetRect.center);
+                    VCall("CommitChanges");
+                    Check("save: back to 100, the only edit: written, and the technology leaves the list", ArtDeployed == "" && Staged == stagedBefore, ArtDeployed);
+                    VCall("SetArtOffset", N(T), -40, 12);
+                    VCall("CommitChanges");
                     // Y ALONE changed, and nothing else in this Save: the list's comparison must see it
                     VCall("SetArtOffset", N(T), -40, 20);
                     VCall("CommitChanges");
