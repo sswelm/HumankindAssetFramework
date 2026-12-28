@@ -21,8 +21,9 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   number of changes merged to master since that touch the code it runs, with the pull requests named
   (`tools/slow_tiers.py`; the summary goes to `PROGRESS.md`). The commit of a Bake Tests run is read three times -
   when Unity loaded the package, at the start and at the end - and a run whose readings differ names no single commit
-  and is held to the one furthest behind. It is a report and never a step: nothing it finds can fail a push. Checked
-  by 27 unit cases, 24 tests on a repository built for them, six tests of the gate's own side, and the Unity drill of
+  and is held to the one furthest behind when all readings are available. Unity gate runs with skipped or unfinished
+  drills leave a partial record. The report runs independently of the push verdict. Checked
+  by unit cases, history and gate tests, and the Unity drill of
   the real window (66 new checks, passing 2026-12-28). Not done: no real Everything run or Unity-mode gate has
   written a line yet, so both tiers read "not on record" until the next run of each. Details:
   [Testing](docs/Testing.md), *How far the slow tiers are behind*; the review's findings are in

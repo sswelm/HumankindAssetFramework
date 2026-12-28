@@ -195,12 +195,21 @@ class SlowTiersTests(unittest.TestCase):
         self.assertIn("held to the commit furthest behind", bake)
         self.assertNotIn("UP TO DATE", bake)
 
-    def test_a_run_whose_end_could_not_be_read_is_not_called_certain(self):
+    def test_a_run_with_a_missing_revision_cannot_be_called_current(self):
         self.lines(self.bake("2026-12-02T10:00:00Z", self.tip, start=self.tip, end=""))
         bake = self.block(self.tool()[1], "Bake Tests")
         self.assertIn("on NO SINGLE COMMIT (%s, and a reading that is missing)" % self.tip[:9], bake)
-        self.assertIn("UP TO DATE", bake)
-        self.assertIn("held to the commit furthest behind", bake)
+        self.assertIn("NOT KNOWN: a commit reading is missing", bake)
+        self.assertNotIn("UP TO DATE", bake)
+
+    def test_a_bake_record_without_pass_completion_cannot_replace_a_complete_run(self):
+        complete_run = self.bake("2026-12-02T10:00:00Z", self.m1)
+        incomplete_run = self.bake("2026-12-03T10:00:00Z", self.tip).replace(" done=40/40", "")
+        no_checks = self.bake("2026-12-04T10:00:00Z", self.tip, verdict="NONE").replace("pass=836", "pass=0")
+        self.lines(complete_run, incomplete_run, no_checks)
+        bake = self.block(self.tool()[1], "Bake Tests")
+        self.assertIn("last run        2026-12-02 10:00 UTC", bake)
+        self.assertIn("2 newer partial, incomplete or stopped run(s)", bake)
 
     def test_a_run_with_no_commit_is_not_known_never_zero(self):
         self.lines(self.bake("2026-12-02T10:00:00Z", ""))
@@ -222,13 +231,13 @@ class SlowTiersTests(unittest.TestCase):
         bake = self.block(self.tool()[1], "Bake Tests")
         self.assertIn("last run        2026-12-02 10:00 UTC", bake)
         self.assertIn("BEHIND by 2 change(s)", bake)
-        self.assertIn("4 newer partial or stopped run(s), not counted; the newest 2026-12-07 10:00 UTC", bake)
+        self.assertIn("4 newer partial, incomplete or stopped run(s), not counted; the newest 2026-12-07 10:00 UTC", bake)
 
     def test_only_partial_runs_means_not_on_record(self):
         self.lines(self.bake("2026-12-03T10:00:00Z", self.tip, set_="partial"))
         bake = self.block(self.tool()[1], "Bake Tests")
         self.assertIn("NOT ON RECORD", bake)
-        self.assertIn("1 newer partial or stopped run(s)", bake)
+        self.assertIn("1 newer partial, incomplete or stopped run(s)", bake)
 
     def test_a_failed_last_run_also_shows_the_last_clean_one_and_how_far_that_is_behind(self):
         self.lines(self.bake("2026-12-02T10:00:00Z", self.m1, verdict="PASS"),
@@ -260,7 +269,8 @@ class SlowTiersTests(unittest.TestCase):
 
     # ---- the gate's own line ----
     def test_the_gate_records_a_unity_run_at_head_and_the_report_reads_it_back(self):
-        rc, out = self.tool("--record", "unity-drills", "--verdict", "PASS", "--steps", "21,0,0", "--seconds", "1810", "--rev-start", self.tip)
+        rc, out = self.tool("--record", "unity-drills", "--verdict", "PASS", "--steps", "21,0,0", "--seconds", "1810",
+                            "--rev-start", self.tip, "--dirty-start", "0")
         self.assertEqual(rc, 0, out)
         line = self.runs.read_text(encoding="utf-8").strip()
         self.assertTrue(line.startswith("run v1 tier=unity-drills utc="), line)
@@ -281,6 +291,36 @@ class SlowTiersTests(unittest.TestCase):
         self.assertIn(" revStart=- ", lines[0])                 # no start id given: a dash, and the run is not "certain"
         self.assertIn(" verdict=PASS ", lines[1])
 
+    def test_skipped_and_unfinished_drills_do_not_replace_a_complete_run(self):
+        clean = ("run v1 tier=unity-drills utc=2026-12-02T10:00:00Z verdict=PASS pass=21 fail=0 skip=0 "
+                 "minutes=30.0 set=everything cancelled=0 rev=%s revStart=%s revEnd=%s dirty=0" % ((self.m1,) * 3))
+        # Older v1 writers used set=everything even for a run with skipped drills.
+        skipped = clean.replace("10:00:00Z", "10:00:01Z").replace("pass=21 fail=0 skip=0", "pass=20 fail=0 skip=1")
+        self.lines(clean, skipped)
+        args = ("--record", "unity-drills", "--rev-start", self.tip)
+        for extra in (("--verdict", "PASS", "--steps", "20,0,1"),
+                      ("--verdict", "FAIL", "--steps", "20,1,0", "--incomplete", "1")):
+            rc, out = self.tool(*args, *extra)
+            self.assertEqual(rc, 0, out)
+        lines = self.runs.read_text(encoding="utf-8").splitlines()
+        self.assertTrue(all(" set=partial " in line for line in lines[2:]), lines)
+        unity = self.block(self.tool()[1], "Unity drills")
+        self.assertIn("BEHIND by 2 change(s)", unity)
+        self.assertIn("3 newer partial, incomplete or stopped run(s)", unity)
+
+    def test_partial_run_appended_in_the_same_second_is_reported_as_newer(self):
+        when = "2026-12-02T10:00:00Z"
+        self.lines(self.bake(when, self.tip), self.bake(when, self.tip, set_="partial"))
+        self.assertIn("1 newer partial, incomplete or stopped run(s)", self.block(self.tool()[1], "Bake Tests"))
+
+    def test_a_truncated_last_line_is_ignored(self):
+        self.lines(self.bake("2026-12-02T10:00:00Z", self.m1))
+        with self.runs.open("a", encoding="utf-8") as file:
+            file.write(self.bake("2026-12-03T10:00:00Z", self.tip))
+        _, out = self.tool()
+        self.assertIn("1 line(s) not understood", out)
+        self.assertIn("BEHIND by 2 change(s)", self.block(out, "Bake Tests"))
+
     def test_a_gate_run_with_uncommitted_edits_says_so(self):
         work = Path(self.tmp.name) / ("dirty-" + self.project.name)
         subprocess.run(["git", "clone", "-q", str(self.repo), str(work)], check=True, env=CLEAN)
@@ -288,6 +328,12 @@ class SlowTiersTests(unittest.TestCase):
         rc, out = self.tool("--record", "unity-drills", "--verdict", "PASS", "--steps", "21,0,0", "--seconds", "60", "--rev-start", self.tip, repo=work)
         self.assertEqual(rc, 0, out)
         self.assertIn(" dirty=1", self.runs.read_text(encoding="utf-8"))
+        self.assertIn("with uncommitted edits", self.block(self.tool()[1], "Unity drills"))
+
+    def test_a_gate_run_dirty_at_start_stays_marked_after_the_tree_is_clean(self):
+        rc, out = self.tool("--record", "unity-drills", "--verdict", "PASS", "--steps", "21,0,0",
+                            "--rev-start", self.tip, "--dirty-start", "1")
+        self.assertEqual(rc, 0, out)
         self.assertIn("with uncommitted edits", self.block(self.tool()[1], "Unity drills"))
 
     def test_no_project_means_no_record_and_no_failure(self):
@@ -303,7 +349,8 @@ class SlowTiersTests(unittest.TestCase):
         other.mkdir()
         subprocess.run(["git", "-C", str(other), "init", "-q"], check=True, env=CLEAN)
         self.lines(self.bake("2026-12-02T10:00:00Z", self.m1))
-        rc, out = self.tool(env=dict(os.environ, GIT_DIR=str(other / ".git"), GIT_WORK_TREE=str(other)))
+        rc, out = self.tool(env=dict(os.environ, GIT_DIR=str(other / ".git"), GIT_WORK_TREE=str(other),
+                                     GIT_OBJECT_DIRECTORY=str(other / ".git" / "objects")))
         self.assertEqual(rc, 0, out)
         self.assertIn("BEHIND by 2 change(s)", self.block(out, "Bake Tests"))
 
@@ -311,6 +358,21 @@ class SlowTiersTests(unittest.TestCase):
         rc, out = self.tool("--ref", "origin/no-such-branch")
         self.assertEqual(rc, 2, out)
         self.assertIn("is not a commit", out)
+
+    def test_a_shallow_clone_reports_unknown_instead_of_missing_changes(self):
+        shallow = self.project / "shallow"
+        subprocess.run(["git", "clone", "-q", "--depth", "1", self.repo.as_uri(), str(shallow)], check=True, env=CLEAN)
+        self.lines(self.bake("2026-12-02T10:00:00Z", self.m1))
+        rc, out = self.tool(repo=shallow)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("NOT KNOWN: this clone has shallow history", self.block(out, "Bake Tests"))
+
+    def test_an_unreadable_record_is_reported_as_unavailable(self):
+        self.runs.mkdir(parents=True)
+        rc, out = self.tool()
+        self.assertEqual(rc, 2, out)
+        self.assertIn("SUMMARY slow tiers: record unavailable", out)
+        self.assertNotIn("NOT ON RECORD", out)
 
     def test_a_bad_command_line_is_refused(self):
         for args in (["--nonsense"], ["--record", "bake-tests", "--verdict", "PASS", "--steps", "1,0,0"],

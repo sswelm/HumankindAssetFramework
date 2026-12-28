@@ -638,6 +638,21 @@ verdict; exit $?
         self.assertIn("CHECK: PASS", result.stdout)
         self.assertIn("DONE PASS", (self.path / "progress.md").read_text())
 
+    def test_a_slow_tier_report_timeout_leaves_the_push_verdict_unchanged(self):
+        self.env["HAF_GATE"] = "push"
+        result = self.run_shell(self.helpers() + '''
+timeout() {
+  case "$5" in */slow_tiers.py) [ "$3" = 30 ] || return 2; return 124;; esac
+  command timeout "$@"
+}
+run_bg good bash -c 'echo good-output'
+run_bg_wait
+verdict; exit $?
+''')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertLess(result.stdout.index("the record tool timed out"), result.stdout.index("CHECK: PASS"))
+        self.assertIn("slow tiers: record tool timed out", (self.path / "progress.md").read_text())
+
     def test_the_parity_mode_neither_reports_nor_records_the_slow_tiers(self):
         self.slow_tiers_stub()
         self.env.update(HAF_GATE="parity", HAF_ORACLE="replay")
@@ -653,34 +668,38 @@ verdict; exit $?
     def test_the_unity_mode_records_its_run_with_the_verdict_and_the_step_counts(self):
         self.slow_tiers_stub('print("slow tiers: recorded (stub)")\n')
         self.env["HAF_GATE"] = "unity"
-        cases = [("run_bg one bash -c 'echo a'\nrun_bg two bash -c 'echo b'\n", {}, 0, "PASS", "2,0,0"),
-                 ("run_bg one bash -c 'echo a'\nrun_bg broken bash -c 'exit 7'\n", {}, 1, "FAIL", "1,1,0"),
-                 ("run_bg one bash -c 'echo a'\nrun_bg slow bash -c 'exit 124'\n", {}, 1, "FAIL", "1,1,0"),
+        cases = [("run_bg one bash -c 'echo a'\nrun_bg two bash -c 'echo b'\n", {}, 0, "PASS", "2,0,0", 0),
+                 ("run_bg one bash -c 'echo a'\nrun_bg broken bash -c 'exit 7'\n", {}, 1, "FAIL", "1,1,0", 0),
+                 ("run_bg one bash -c 'echo a'\nrun_bg slow bash -c 'exit 124'\n", {}, 1, "FAIL", "1,1,0", 1),
+                 ("run_bg one bash -c 'echo a'\nrun_bg killed bash -c 'exit 137'\n", {}, 1, "FAIL", "1,1,0", 1),
                  # a SKIP fails the gate, so the record says FAIL with no failed step and one skipped ...
-                 ("run_bg one bash -c 'echo a'\nrun_bg skipper bash -c 'exit 3'\n", {}, 1, "FAIL", "1,0,1"),
+                 ("run_bg one bash -c 'echo a'\nrun_bg skipper bash -c 'exit 3'\n", {}, 1, "FAIL", "1,0,1", 0),
                  # ... unless the partial gate was asked for
-                 ("run_bg one bash -c 'echo a'\nrun_bg skipper bash -c 'exit 3'\n", {"HAF_ALLOW_SKIP": "1"}, 0, "PASS", "1,0,1"),
+                 ("run_bg one bash -c 'echo a'\nrun_bg skipper bash -c 'exit 3'\n", {"HAF_ALLOW_SKIP": "1"}, 0, "PASS", "1,0,1", 0),
                  # a step that left no completion status is a failed step, in the count as in the verdict
-                 ("run_bg one bash -c 'echo a'\nrun_bg lost bash -c 'echo b'\nwait \"${BG_PID[1]}\"\nrm \"$BG_LOGS/1.rc\"\n", {}, 1, "FAIL", "1,1,0")]
-        for steps, extra, rc, word, counts in cases:
+                 ("run_bg one bash -c 'echo a'\nrun_bg lost bash -c 'echo b'\nwait \"${BG_PID[1]}\"\nrm \"$BG_LOGS/1.rc\"\n", {}, 1, "FAIL", "1,1,0", 1),
+                 ("run_lane one bash -c 'echo a'\nrun_lane lost bash -c 'echo b'\nrm \"$BG_LOGS/1.cmd\"\n", {}, 1, "FAIL", "1,1,0", 1)]
+        for steps, extra, rc, word, counts, incomplete in cases:
             with self.subTest(steps=steps, extra=extra):
                 (self.path / "tools/tier-calls").unlink(missing_ok=True)
                 env = dict(self.env, **extra)
-                result = subprocess.run(self.script(self.helpers() + "UNITY_REV_START=" + "c" * 40 + "\n" + steps + "run_bg_wait\nverdict; exit $?\n"),
+                start = "unity_run_start\nUNITY_REV_START=" + "c" * 40 + "\nUNITY_DIRTY_START=1\n"
+                result = subprocess.run(self.script(self.helpers() + start + steps + "run_bg_wait\nverdict; exit $?\n"),
                                         env=env, capture_output=True, text=True, timeout=120)
                 self.assertEqual(result.returncode, rc, result.stdout + result.stderr)
                 calls = self.tier_calls()
                 self.assertEqual(len(calls), 1, calls)
-                self.assertRegex(calls[0], r"^--record unity-drills --verdict %s --steps %s --seconds \d+ --rev-start c{40}$" % (word, counts))
+                self.assertRegex(calls[0], r"^--record unity-drills --verdict %s --steps %s --seconds \d+ --rev-start c{40} --dirty-start 1 --incomplete %d$"
+                                 % (word, counts, incomplete))
                 self.assertLess(result.stdout.index("slow tiers: recorded (stub)"), result.stdout.index("CHECK: "))
                 self.assertEqual(result.stdout.count("CHECK: "), 1)
 
     def test_the_unity_mode_without_a_start_commit_still_records(self):
         self.slow_tiers_stub('print("slow tiers: recorded (stub)")\n')
         self.env["HAF_GATE"] = "unity"
-        result = self.run_shell(self.helpers() + "run_bg one bash -c 'echo a'\nrun_bg_wait\nverdict; exit $?\n")
+        result = self.run_shell(self.helpers() + "unity_run_start\nrun_bg one bash -c 'echo a'\nrun_bg_wait\nverdict; exit $?\n")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertRegex(self.tier_calls()[0], r"^--record unity-drills --verdict PASS --steps 1,0,0 --seconds \d+ --rev-start $")
+        self.assertRegex(self.tier_calls()[0], r"^--record unity-drills --verdict PASS --steps 1,0,0 --seconds \d+ --rev-start  --dirty-start - --incomplete 0$")
 
     def test_a_skip_with_missing_completion_metadata_fails_closed(self):
         self.env["HAF_ALLOW_SKIP"] = "1"

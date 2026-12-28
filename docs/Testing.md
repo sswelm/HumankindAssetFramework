@@ -8333,19 +8333,22 @@ started and when it ended - because the editor's checkout is shared and has move
 report's new `Code:` line names the commit when the three agree and says `NO SINGLE COMMIT` with the three readings
 when they do not. The header of `tools/slow_tiers.py` has every key.
 
-**The report.** `python tools/slow_tiers.py` prints, per tier, the last COMPLETE run (the Everything set, not stopped,
-every planned pass finished), its verdict, and how far it is behind: the number of commits on `origin/master`'s own
+**The report.** `python tools/slow_tiers.py` prints each tier's last complete run, its verdict, and its distance from
+master. A Bake Tests run must finish every planned pass in the Everything set and have at least one passing or
+failing check. A Unity gate run must finish every drill with zero skips, even when `HAF_ALLOW_SKIP=1` accepts its
+verdict. Distance is the number of commits on `origin/master`'s own
 line - one per merged pull request - that the run's commit does not reach and that change `editor/`, `Patches/`,
 `shaders/`, `native/`, `baker/`, `Haf.Schema/`, `Plugin.cs` or `Prober.cs`, with the pull requests named. A merge that
 changes only documents, tests or tools does not count. When the last run failed, the last clean one is shown under it
-with its own distance. Partial and stopped runs are counted and the newest is named. A run that names no commit, or one
-this clone does not have, is "NOT KNOWN", never a number; a run whose readings differ is held to the one furthest
-behind. The push gate prints the same report before its CHECK line and writes the one-line summary to `PROGRESS.md`
-(the push and "all" modes; the parity mode has its own stamp). It is a report: no exit status of the tool, and no
-count, changes the gate's verdict - a push is not the moment to start a five-hour run, only to see that one is owed.
+with its own distance. The report lists the count and newest date of any subsequent partial, incomplete, or stopped
+runs. Missing commit readings, commits this clone lacks, and shallow history give a distance of "NOT KNOWN".
+When all readings are available and differ, the report uses the furthest-behind commit. The push and "all" modes
+print the same report before CHECK and write its summary to `PROGRESS.md`. The report has a 30-second timeout and
+the gate's verdict is independent of its exit status.
 
-**What it cannot see.** Uncommitted edits in the editor's checkout during a run (the gate's own line says `dirty=1`;
-the editor cannot tell). A stale `origin/master` (nothing is fetched). Whether a FAIL was a stale golden or a defect:
+**What it cannot see.** The Unity gate reads worktree status at the start and end and marks a dirty reading with
+`dirty=1`. The Bake Tests window cannot see uncommitted edits. A stale `origin/master` (nothing is fetched).
+Whether a FAIL was a stale golden or a defect:
 the report file says, and it is still overwritten by the next run. Runs made before the record began: the Bake Tests
 run of 2026-12-28 13:15 (836 passed, 6 failed, 126 skipped, on `64089579`) left no line, so both tiers read NOT ON
 RECORD until their next run. And the record lives in one Unity project on one machine: a clone that runs its gates
@@ -8353,16 +8356,17 @@ elsewhere reads "does not exist".
 
 **How it is held.** `Tests/BakeTestRunRecordTests.cs` (27 cases): the line, the verdict word, the Everything set against
 every other choice of rows (a row missing, a quick twin in place of the thorough one, both twins), the three commit
-readings, a comma-decimal culture, the `Code:` line, the append. `Tests/test_slow_tiers.py` (24 tests) builds a small
+readings, a comma-decimal culture, the `Code:` line, the append. `Tests/test_slow_tiers.py` builds a small
 repository - three merged pull requests, one of them documents only, a commit made on master itself, and a local
 merge of an open branch on an old master, which is what the editor's checkout usually holds - and expects each count
 from that history: behind by two, by one, up to date, a moved checkout, no commit, partial and stopped runs, the last
 clean run, the gate's own line appended and marked dirty, a hook's `GIT_DIR` ignored. The line the editor composes is
 pinned in both files (`SharedLine` / `SHARED_LINE`): a change of the format on one side fails a test on the other.
-`Tests/test_parallel_gate.py` (six new tests) holds the gate's side with a stub tool: a push prints the report before
+`Tests/test_parallel_gate.py` holds the gate's side with a stub tool: a push prints the report before
 its one CHECK line and notes the summary, the Unity mode records the verdict the gate is about to give with its step
-counts (a SKIP makes it FAIL unless the partial gate was asked for; a step that left no status is a failed step), the
-parity mode does neither, and a missing or failing tool changes no verdict. That the WINDOW writes the line - once per
+counts (a SKIP makes it FAIL unless the partial gate was asked for; a timed-out step or a step with missing completion
+status leaves the run incomplete), the parity mode does neither, and a missing or failing tool changes no verdict.
+That the WINDOW writes the line - once per
 run, with the run's verdict, set and stop - is checked in a real Unity run by `tools/bake_tests_kernel_unity_drill.sh`,
 which now reads the record after each of its eleven runs, in both of its launches (sixty-six checks; it also expects `NO SINGLE COMMIT` in
 the report, since its project compiles the package from a DLL and no commit can be read there).

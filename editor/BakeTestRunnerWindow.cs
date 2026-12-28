@@ -73,12 +73,13 @@ public class BakeTestRunnerWindow : EditorWindow
     // still passed. The dropdown (EditorPrefs) picks the mode, BakeTestKernelPlan turns it into passes per row, the loader
     // row at the top fails when the DLL did not load, and the report header names mode and loaded status.
     BakeTestKernelMode kernelMode;
-    static string kernelHeader;   // the report's "Kernels:" line for the run on the stack (static: WriteReport is)
+    string kernelHeader;   // the report's "Kernels:" line for this run
     // WHICH COMMIT THE RUN EXERCISED (2026-12-28, review 10: the report named no code, and four reviews in a row had to
     // dig the answer out of golden headers). The checkout's id when the run started, set beside the id Unity loaded
     // the code at and the id at the end: the report's "Code:" line and the run record (BakeTestRunRecord).
-    static string revAtRunStart;
-    bool runEverything; int runRowsTicked;   // what was ticked when Run was pressed: the record says whether it was the Everything set
+    string revAtRunStart;
+    bool runEverything;
+    int runRowsTicked;
     struct Planned { public TestRow row; public BakeTestKernelPlan.Pass pass; }
 
     [MenuItem("Tools/HAF/Bake Tests…", false, 30)]
@@ -507,7 +508,7 @@ public class BakeTestRunnerWindow : EditorWindow
                 if (r.last.fail > 0) r.open = true;   // failures unfold themselves — the detail is the point
                 pending.Dequeue();
                 // durable after EVERY test: an interrupted run still leaves a report of what did finish
-                lastReportPath = WriteReport(collected, InterimVerdict(collected, runWatch, finished: false));
+                lastReportPath = WriteReport(collected, InterimVerdict(collected, runWatch, finished: false), HafPackageContext.RevNow());
                 if (Progress.CancelRequested) { cancelled = true; r.open = true; break; }   // Cancel pressed inside the row: the section stopped early and says so in its body
             }
         }
@@ -689,11 +690,12 @@ public class BakeTestRunnerWindow : EditorWindow
         runWatch.Stop();
         lastVerdict = InterimVerdict(collected, runWatch, finished: true)
                     + (cancelled ? FormattableString.Invariant($"  — CANCELLED after {collected.Count} of {planned} test(s)") : "");
-        lastReportPath = WriteReport(collected, lastVerdict);
+        string revAtRunEnd = HafPackageContext.RevNow();
+        lastReportPath = WriteReport(collected, lastVerdict, revAtRunEnd);
         // THE RUN RECORD: one line per finished run, appended beside the report and never rewritten, so the push gate
         // can say how far the last complete run is behind master (tools/slow_tiers.py). A cancelled or partial run
         // leaves its line too, marked as such; a run that could not write it says so here and in the Console.
-        string recordLine = BakeTestRunRecord.Line(DateTime.UtcNow, HafPackageContext.LoadedRev, revAtRunStart, HafPackageContext.RevNow(),
+        string recordLine = BakeTestRunRecord.Line(DateTime.UtcNow, HafPackageContext.LoadedRev, revAtRunStart, revAtRunEnd,
             collected.Sum(s => s.pass), collected.Sum(s => s.fail), collected.Sum(s => s.skip), runWatch.Elapsed.TotalMinutes,
             runEverything, runRowsTicked, rows.Count, collected.Count, planned, cancelled, kernelMode.ToString());
         string recordError = BakeTestRunRecord.Append(LogsDir(), recordLine);
@@ -718,7 +720,7 @@ public class BakeTestRunnerWindow : EditorWindow
 
     // One durable record per run (overwritten each run — git/backup history is not the job of a test artifact).
     static string LogsDir() => Path.Combine(Directory.GetParent(Application.dataPath).FullName, "Logs");
-    static string WriteReport(List<BakeTestSection> sections, string verdict)
+    string WriteReport(List<BakeTestSection> sections, string verdict, string revision)
     {
         string dir = LogsDir();
         string path = Path.Combine(dir, "haf_bake_tests_report.txt");
@@ -729,7 +731,7 @@ public class BakeTestRunnerWindow : EditorWindow
             sb.AppendLine(FormattableString.Invariant($"HAF bake-test report — {DateTime.Now:yyyy-MM-dd HH:mm:ss}"));
             sb.AppendLine(verdict);
             if (kernelHeader != null) sb.AppendLine(kernelHeader);
-            sb.AppendLine(BakeTestRunRecord.CodeLine(HafPackageContext.LoadedRev, revAtRunStart, HafPackageContext.RevNow()));
+            sb.AppendLine(BakeTestRunRecord.CodeLine(HafPackageContext.LoadedRev, revAtRunStart, revision));
             sb.AppendLine();
             foreach (var s in sections)
             {
