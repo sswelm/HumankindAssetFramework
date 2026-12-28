@@ -312,7 +312,7 @@ namespace HumankindAssetFramework.Tests
             Assert.Contains("? $\"mat{mi}_{Sanitize(model.LogicalMaterials[mi].Name ?? \"mat\")}\"", converter);
             Assert.Contains("sb.Append(char.IsLetterOrDigit(ch) || ch == '_' ? ch : '_')", converter);
 
-            string baker = BakerSource.Read();
+            string baker = BakerSource.ReadBoth();
             Assert.Contains("            flagDir = sourceDir + \"/static-flags\";", baker);
             Assert.Contains("string flagGlb = markFlags ? MarkFlagSource(srcFile, name, wantFlags, markedMaterials, markedBanners, out cacheExtraction) : null;", baker);
             Assert.Contains("ConvertGlb(flagGlb ?? srcFile, converted.OutputDirectory, name, cfg.convertGrid)", baker);
@@ -546,10 +546,7 @@ namespace HumankindAssetFramework.Tests
             finally { Directory.Delete(dir, true); }
 
             // Validate before entering the bake transaction and record the extraction after it succeeds.
-            var root = new DirectoryInfo(AppContext.BaseDirectory);
-            while (root != null && !File.Exists(Path.Combine(root.FullName, "HumankindAssetFramework.csproj"))) root = root.Parent;
-            Assert.NotNull(root);
-            string baker = BakerSource.Read();
+            string baker = BakerSource.Main();
             int asks = baker.IndexOf("string problem = EmpireFlagGlb.ModelFileProblem(cfg.modelFile);", StringComparison.Ordinal);
             int fails = baker.IndexOf("if (problem != null) return Fail(problem);", StringComparison.Ordinal);
             int transaction = baker.IndexOf("var result = Transact(cfg, commit,", StringComparison.Ordinal);

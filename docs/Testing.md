@@ -8269,26 +8269,16 @@ declarations (`string name = ...` became `name = ...`). What is new, written by 
   is gone. 1 was a declaration without a value (`bool useMarked;`) and is gone. `UniversalBaker.cs` is identical
   before the method but for the word `partial` on the class line, and identical after it.
 - *Unity's compiler* (`tools/editor_compile_check.sh`): passes, 208 sources. It gives 6 warnings before and 6 after.
-- *Unit tests*: 5,216 passed, 0 failed (5,210 before, and six new ones). Eleven tests in eight files hold lines of
-  the bake by their text and read `UniversalBaker.cs` for them; they read both files now, through
-  `Tests/BakerSource.cs`, which puts the stages where the one method stood so that "this line comes before that one"
-  means what it meant. Eleven pinned lines lost the type word they began with; each is pinned from the start of its
-  line, so the typed form does not pass for it. One test asked that the static bake never reads the material
-  mode by looking inside `BuildInner`; it would have passed on the five lines left there whatever the stages did, so
-  it reads the whole new file. The three new tests (`Tests/StaticBakeStagesTests.cs`) hold what the compiler does
-  not: that `Run()` starts every stage the file defines, once, in the file's order. Planted once (a copy of the file
-  with `FixWinding` taken out of `Run()`): `Run_starts_every_stage_once_in_the_order_the_file_defines_them` fails,
-  the other two pass; the file was put back from the copy.
-- *The review of this change* (an independent reader of the diff, 2026-12-28) found no change in behaviour, and two
-  things the split made possible that no test saw. A local declared with a field's name: in the one method a
-  second declaration did not compile; in a stage `Texture2D tintMask = ...` compiles without a warning, the stage
-  sets the local, and every later stage reads a field that is still empty (for the tint mask: a bake that reports
-  success and ships none). And a stage written in another shape than the list test knew (a parameter, a
-  modifier) that nothing starts. Three tests were added: no stage declares a name that is a field (68 names, by
-  a reader of declarations that has its own test on ten ways to write one and seven uses that are not);
-  every method after the constructor is `Run`, `Lap` or a stage, and a stage's name is written only where it is
-  defined and where `Run()` starts it. Planted once each, on copies: `Texture2D ` put back before `tintMask =`
-  fails the first by name; a stage `BakeResult? Extra(int n)` that nothing starts fails the second.
+- *Unit tests*: the source checks read the static bake, the main baker, or both through `Tests/BakerSource.cs`.
+  The order checks for flags, texture pages, and packed meshes look in the relevant bake path. The material-mode
+  check reads every static stage and the `BuildInner` entry point.
+- *Stage tests*: `Tests/StaticBakeStagesTests.cs` parses the C# source. It checks that `BuildInner` starts the
+  bake and forwards its result and extraction, that `Run()` short-circuits in the original stage order and
+  disposes the prepared source, that each stage is accounted for, and that method-local declarations cannot
+  shadow fields. For example, a stage that declares a local `tintMask` writes to that local and can leave the
+  field empty when a later stage needs it. Planted changes confirmed that the checks reject a tuple declaration
+  shadowing `tintMask`, a pair of stages swapped in both the call chain and the file, an empty cleanup block,
+  an uncalled extra stage, and an entry point that skips the bake.
 - *Real bakes, old code against new* (one-off, `C:/tmp/haf-bake-stages`: `BakeCompare.cs`, `compare.py`,
   `compare_files.py`). Unity 2021.3.1f1 in batch mode, in two throw-away projects that hold a copy of the game SDK's
   assemblies and this package by a `file:` path, one on master's `editor/` (`63680b3b`) and one on the same folder
@@ -8320,6 +8310,5 @@ the other two refused cases are turned away by `Build` before the stages start. 
 written and were not made to happen. Not baked: a `.blend` source, an `.fbx` the native reader leaves to Unity's
 importer, Strip parts, a nation flag whose cut is refused, a bake refused for too many draw pieces. Nothing was run in the editor on screen or in the game, and the district, prop
 and projectile windows were not opened: they reach the same `Build`, with configurations of their own that the 29
-cases do not include. The order of the stages is held by `Run()`; the new tests hold that none is skipped and that
-no field is declared again, not that a reordered run still finds its fields set. The reader of declarations is a
-set of patterns, not a compiler: a declaration it does not know (a tuple's parts, a pattern variable) passes it.
+cases do not include. The stage tests pin the execution order and check for declarations that shadow fields.
+The Unity comparisons exercise how the stages set and use those fields.

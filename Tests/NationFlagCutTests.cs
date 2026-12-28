@@ -397,7 +397,7 @@ namespace HumankindAssetFramework.Tests
         [Fact]
         public void The_static_bake_marks_the_flag_for_either_box_and_tints_it_for_one()
         {
-            string baker = BakerSource.Read();
+            string baker = BakerSource.StaticBake();
             Assert.Contains("            wantFlags = cfg.empireFlags || cfg.nationFlags;", baker);
             Assert.Contains("(cfg.empireFlags && EmpireFlagGlb.IsFlagMaterial(m.name, markedMaterials))).ToArray();", baker);   // the tint is the first box's alone
             Assert.Contains("EmpireFlagGlb.IsFlagMaterial(m.name, markedMaterials) && !EmpireFlagGlb.IsBannerMaterial(m.name, markedBanners)).ToArray();", baker);   // a banner is never a nation's flag
@@ -409,7 +409,7 @@ namespace HumankindAssetFramework.Tests
             Assert.True(tangents > 0 && tangents < cut && cut < split, "the Flag part leaves the body after the last step that moves vertices and before the split");
             Assert.Contains("else NationFlagBake.PinFlatCells(mesh, atlasRects, nationCells, flatSwatch);", baker);                 // a refused cut leaves the bake's own mesh
             Assert.Contains("            nationCells = matList.Select(m => cfg.nationFlags && canTint && !facesWithoutMaterial &&", baker);  // decided before anything is un-pinned
-            Assert.Contains("\"_ModelMesh_Flag.asset\", \"_NationFlagMesh.asset\",", baker);                                    // swept and restored with the other outputs
+            Assert.Contains("\"_ModelMesh_Flag.asset\", \"_NationFlagMesh.asset\",", BakerSource.Main());                       // swept and restored with the other outputs
             Assert.Contains("            prefab = AssetDatabase.LoadAssetAtPath<GameObject>(skeletonPrefabPath);", baker);              // the picture copy reaches the skeleton, not the preview's prefab
         }
 

@@ -201,10 +201,10 @@ public class TexturePageRulesTests
     [Fact]
     public void The_static_bake_plans_packs_cuts_and_reports_by_the_shared_rules()
     {
-        string baker = BakerSource.Read();
+        string baker = BakerSource.Main();
         int still = baker.IndexOf("static BakeResult BuildInner(BakeConfig cfg,", StringComparison.Ordinal);
         Assert.True(still > 0);
-        string body = baker.Substring(still);
+        string body = BakerSource.StaticBake();
         // only with the box, and only the static bake
         Assert.Contains("if (cfg.texturePages) pagePlan = PlanTexturePages(name, cfg, canShareCells, albs, albedoIds, ownCell, tileSpans, nationCells);", body);
         Assert.DoesNotContain("texturePages", baker.Substring(0, still).Substring(baker.IndexOf("static BakeResult BuildAnimatedInner(BakeConfig cfg)", StringComparison.Ordinal)));
