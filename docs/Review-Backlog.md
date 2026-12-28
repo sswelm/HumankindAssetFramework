@@ -903,6 +903,81 @@ C:\GameData\Humankind), no temporary Community version folder was left, no slice
   `ApplyGunElevation`'s result to `ApplyAnimatedPose`. Planting either fails no test. A game-DLL drill on Unity's
   Mono with the clock and rotation calls stubbed (the `tools/tech_link_game_drill.sh` pattern) would cover both.
 
+## From the 2026-12-28 critical review (review 10)
+
+Five area reviewers on a detached tree (`63680b3b`, nine pull requests after review 9: #407 to #415), each headline
+re-run by the lead. It found no defect in a bake. Planted = a one-line defect put in on purpose, the tests run against
+it. Master moved to #416, #417 and #418 during and after the review: none of the three was read.
+
+**Closed (struck, with the evidence):**
+
+- ~~**The Bake Tests and the Unity mode were seven pull requests behind again (#409 to #415), the fourth review in a
+  row** (P1).~~ **Ran 2026-12-28 13:15** on the editor checkout `64089579` (master with #416, beside the unpushed
+  `fix/tread-along-y`): 836 passed, 6 failed, 126 skipped, 268 minutes. The six were two goldens stale by input - the
+  Artemis recipe re-saved with its reduce dial at 65% (three Lab rows and the Unity Generate drill; the candidate was
+  installed and verified by a second generation), and the KMS Schnellboot's source cut again (two Workshop rows; its
+  golden was removed for a fresh capture). The catalog baked in both kernel modes, the parity mode passed 14 of 14 and
+  20 of the Unity mode's 21 drills passed. Not through them: #417, and #418 (the static bake in named stages).
+- ~~**"Runs only when started": nothing recorded a slow-tier run, and its report named no code** (reviews 8, 9 and
+  10).~~ **FIXED**: a finished Bake Tests run and a finished Unity-mode gate each append one line to
+  `<project>/Logs/haf_slow_tier_runs.txt`, the Bake Tests report has a `Code:` line, and every push prints per tier the
+  last complete run and how many changes merged to master since touch the code it runs
+  ([Testing](Testing.md), *How far the slow tiers are behind*). It is a report: a push is not held for it.
+- ~~**The game ran review 9's plugin** (built 2026-12-25; nothing of #411's runtime half had run in a game).~~ **Deployed
+  2026-12-28**: the build of `e5d09206` (through #417). Not played yet: the `[Aim]` warning and the budget advice at
+  the ceiling are still unseen in a game log.
+- ~~**Five fused models had no Workshop golden, and the push's Workshop golden drill passed with them unjudged**
+  (Artemis, the WW1 anti-tank gun, cv_ijn_soryu, s-100, sd.kfz.251/22).~~ **Captured** by the run above (uncommitted in
+  ENCReload). Open: the drill still has no ceiling on unjudged models, below.
+
+**Open:**
+
+- **What only the slow tiers see is one line from a green suite** (P1). 29 planted defects applied TOGETHER leave all
+  5,210 unit tests green: hook call lines (`Patches/UniversalInject.Pose.cs` the elevation hand-off and the freeze box,
+  `UniversalInject.Muzzle.cs` the `OwnTurnRateSettles` call, `MeshDropWatch.cs` the short index buffer,
+  `CameraPersistPatch.cs` Tick's `SetLive`), window lines (`ModelWorkshopWindow.cs` the corners box never sent and the
+  skinned summary, `VehicleLabWindow.cs` the banner box) and Unity-only bake lines - among them every merged UV zeroed
+  under Pack mesh (one line added after the rebuild in `UniversalBaker.cs`) and a lost "Disable in game"
+  (`disabledEdited` cleared before `SharedSwitchRules.RestoreThenApply` in `ModelFactoryWindow.cs`), review 9's two
+  headline defects. The rules behind them are held (13 of 13 Pack mesh plants and 26 of 29 runtime rule plants die);
+  the lines that call them are not. A Unity-mode drill that bakes one packed fixture and saves one switch would hold
+  the two worst.
+- **The only two bakes that carry a `bakedRev` are on code master does not have** (P2): MotorTorpedoBoats and
+  MotorTorpedoBoats2, baked 2026-12-27 on the editor checkout's unpushed `fix/tread-along-y` (505 lines, 17 files, no
+  pull request, no gate run, no parity stamp though it changes covered files). `tools/bakes-vs-master.sh` says so when
+  run; nothing runs it.
+- **Three static ships are predicted to turn whole with the donor's turret** (P2; derived, NOT seen in a game):
+  TorpedoBoatDestroyers, TurbineTorpedoBoats, AircraftCarriers. A static bake's skeleton is `Dummy_Root, Base` with
+  every vertex on bone 1; their donor's bone 1 is its turret heading, and a static model never reaches the aim-layer
+  step (`UniversalInject.Pose.cs`, the static branch). Check: play with master's plugin and search the log for `[Aim]`.
+- **A PARTLY fused skinned model is torn apart at Generate, on both routes** (P2; #415). The fuse writes its shell
+  posed; Generate's flatten keeps an unfused skinned part at its stored place (`BlenderVehicleRig.cs`, the flatten;
+  `vehicle_rig.py`, the same step). A two-part fixture: both parts stand at height 5 to 6, the generated mesh spans 0
+  to 6. Script and port agree, so parity cannot see it. The owner's anti-tank gun is fused whole and is not hit.
+- **The push's Workshop golden drill passes whatever it could not judge** (P2): `tools/workshop_golden_drill.sh` needs
+  one match and has no ceiling on models without a golden or cut again since. No recipe source holds a skinned mesh, so
+  no drill enters the skinned fuse at all; it rests on its fixture tests and one hand run.
+- **"Fix corners lit from behind" is not saved** (P2; #407): window state, off by default, not in the fuse record. A
+  re-fuse from a fresh window writes the corners lit from behind again, and no golden runs the ticked path.
+- **Failures cleared by running again** (P2). Master's CI was red once (`42d31550`, #413's merge:
+  `FbxConvertTests.Picks_are_kept_beside_the_copy_and_a_second_pick_of_the_fbx_changes_nothing`, 1 of 5,169; candidate
+  cause not probed: `MaxModel.cs` reads a failed read of the existing copy as "changed"). Three crashes in parity runs
+  of 12-27 (`FbxModel.ExportMesh` out of range on the Thronycroft `.fbx`, a GLB writer null reference, the deploy drill
+  exit 139) passed on the next run with no cause found.
+- **The reviewer's last commit is the unread one** (P2, process): in six of the nine pull requests the last code before
+  the merge was the reviewer's, with no later read on record; #415 had 173 added and 109 removed lines inside a merge
+  commit and merged 51 minutes later. No GitHub review on any of the nine; master is unprotected; thirteen push steps
+  (the editor compile among them) run in the hook only, so a pull request can merge with neither.
+- **Defects planted alike in a script and its port** (P3): 5 of 12 pass the push - the Banner bone's head, rise and
+  hidden tail (`vehicle_rig.py` and `BlenderVehicleRig.Stage3.cs`; unkeyed, so the picture should not move), the cut
+  link's sharp angle (`Stage2.cs`), and the bank sign for a hull along Y, which only the live `oar_twins.py` catches.
+- **Smaller** (P3): `FacingPersistPatch.cs` has no test and keeps an older `.facing` file when a save's snapshot is
+  empty; `QuadPairing.cs` `newly += NewlyWrong(unexpected, ...)` is held by nothing; the mirrored-winding flag on Split
+  and Cut (`GlbDisconnectedParts.cs`) is held by nothing; `PreviewRules.GameAlphaCut` is held only by the flag-tint Unity
+  drill; the plugin's build stamp is a date with no commit; the four `donorAim*` fields are not in the re-arm sweep (the
+  warning is once per process, not per session); the Codex clone's gates write no `started` line (its checkout has no
+  `PROGRESS.md` beside it); `TechTreeWindow.cs` 2,949 lines, `BuildAnimatedInner` 852, the atomic write by hand in 14 files.
+
 ## From the 2026-12-26 critical review (review 9)
 
 Five area reviewers on a detached tree (`45c80b8d`, ten pull requests after review 8), each headline re-checked by
@@ -1025,7 +1100,7 @@ execution. It found no defect in a bake. Planted = a one-line defect put in on p
 - **The static bake's drill**: the other axis of the tile repeats (`RV, RV`; a fixture is written,
   `C:/tmp/haf-review9-scratch/fix-drills/band-extension.patch`, a one-off, its planted runs not made) and the seam
   join's second call (winding fix with double-sided) are not held.
-- **The Unity mode and the Bake Tests still run only when started.** No stamp, no schedule. The three Bake Tests rows
+- **The Unity mode and the Bake Tests still run only when started.** No stamp, no schedule. **(2026-12-28: a run of either now leaves a line and every push says how far behind master the last one is - review 10, above; still no schedule.)** The three Bake Tests rows
   this section added or strengthened (the pack's values, two vertices apart by V, `bakedRev`) have run once, in the
   second review's throw-away project (37 of 37; 35 on master), not yet in the author's editor. The Unity mode on the
   final code of this change: 20 of 21 drills passed in 35 minutes; the Vehicle Generate drill failed on a Lab golden stale by input and on the temporary file's path, which is fixed and was run again for that recipe under a temp folder of the gate's length. The parity mode passed on the final code (69 of 69 recipes, the vehicle_rig step 1,377 s; 1,290 and 1,387 s in the two runs before it).
@@ -1110,7 +1185,7 @@ Planted = a one-line defect put in on purpose, the suite and the gates run again
   after the header"): both `DDG125*.max` under `D:/3DModels` end mid-sector; the Python reader reads them (no mesh: it
   finds no part). Today the outcome is the same (nothing to convert) and the drill prints the C# reason; a short last
   sector holding a mesh would be refused for the container, not the mesh.
-- **The Unity mode runs only when started** (the review of PR #399; it ran 2026-12-26 from the Bake Tests, 28.6 min,
+- **The Unity mode runs only when started** (**2026-12-28: its runs are recorded and every push reports the distance to master - review 10, above; the path length below is still unprinted**; the review of PR #399; it ran 2026-12-26 from the Bake Tests, 28.6 min,
   20 of 21 passing - the one on stale Lab goldens; still nothing schedules or stamps it): nothing schedules `HAF_GATE=unity`, and unlike the
   parity mode it has no stamp, so a push never hears that a file the 21 drills test changed since they last passed - the
   rot #399 found (two reflection calls one argument short for three days) can come back the same way until someone runs

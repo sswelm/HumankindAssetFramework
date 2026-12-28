@@ -5,6 +5,13 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Bake Tests: the report names the code it ran on, and every run leaves a line** (2026-12-28). The report
+  (`Logs/haf_bake_tests_report.txt`) has a new line in its header, `Code:`, with the commit the editor package was at - or
+  `NO SINGLE COMMIT` and the three readings when the checkout moved between Unity loading the code and the end of the
+  run. Each finished run, stopped ones too, also appends one line to `Logs/haf_slow_tier_runs.txt` (when, the
+  verdict and counts, whether the ticked rows were exactly the **Everything** set, the commit). Nothing reads that
+  file inside the editor; the HAF repository's push gate does, to say how many merged changes the last Everything run
+  is behind. A package installed from a registry or a tarball has no commit to read: its lines say `-`.
 - **Vehicle Lab: the whole gun rolls back when it fires** (2026-12-28, "the unit need to move in game backwards and
   forward again like a real gun"). Two new dials in the *Gun* section: **Roll back (fraction of tube)** and
   **Roll-back frames**. With Roll back above 0 the `Recoil` clip also moves the carriage: the model rolls back on its

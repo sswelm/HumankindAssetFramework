@@ -10,6 +10,23 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **The slow tiers leave a record, and every push says how far behind master they are (2026-12-28, the tenth
+  critical review: the Bake Tests and the Unity drills were seven pull requests behind, the fourth review in a row
+  to find them so).** The Bake Tests' Everything set takes four to five hours and the gate's Unity mode half an hour;
+  both run when somebody starts them, and until now a run left nothing behind - the report is overwritten by the next
+  one and named no commit, so "which code did the last run see?" was answered from golden headers and file dates. A
+  finished run of either now appends one line to `Logs/haf_slow_tier_runs.txt` in the Unity project (the time, the
+  verdict and counts, whether it was the whole Everything set, whether it was stopped, the commit), the Bake Tests
+  report has a `Code:` line, and the push gate prints before its verdict, per tier: the last complete run and the
+  number of changes merged to master since that touch the code it runs, with the pull requests named
+  (`tools/slow_tiers.py`; the summary goes to `PROGRESS.md`). The commit of a Bake Tests run is read three times -
+  when Unity loaded the package, at the start and at the end - and a run whose readings differ names no single commit
+  and is held to the one furthest behind. It is a report and never a step: nothing it finds can fail a push. Checked
+  by 27 unit cases, 24 tests on a repository built for them, six tests of the gate's own side, and the Unity drill of
+  the real window (66 new checks, passing 2026-12-28). Not done: no real Everything run or Unity-mode gate has
+  written a line yet, so both tiers read "not on record" until the next run of each. Details:
+  [Testing](docs/Testing.md), *How far the slow tiers are behind*; the review's findings are in
+  [Review-Backlog](docs/Review-Backlog.md), *From the 2026-12-28 critical review*.
 - **Vehicle Lab: the whole gun rolls back when it fires, and forward again (2026-12-28, user, on the WW1 anti-tank
   gun's own animation: "I think the cannon need drive physicly backwards and back after firing ... the unit need to
   move in game backwards and forward again like a real gun").** The source animation does two things at the shot: the

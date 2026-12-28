@@ -216,11 +216,13 @@ class SlowTiersTests(unittest.TestCase):
         self.lines(self.bake("2026-12-02T10:00:00Z", self.m1),
                    self.bake("2026-12-03T10:00:00Z", self.tip, set_="partial"),
                    self.bake("2026-12-04T10:00:00Z", self.tip, cancelled="1", done="12/40"),
-                   self.bake("2026-12-05T10:00:00Z", self.tip, done="39/40"))
+                   self.bake("2026-12-05T10:00:00Z", self.tip, done="39/40"),
+                   # stopped inside its LAST row: every planned pass is counted done, and it is still a stopped run
+                   self.bake("2026-12-07T10:00:00Z", self.tip, cancelled="1", done="40/40"))
         bake = self.block(self.tool()[1], "Bake Tests")
         self.assertIn("last run        2026-12-02 10:00 UTC", bake)
         self.assertIn("BEHIND by 2 change(s)", bake)
-        self.assertIn("3 newer partial or stopped run(s), not counted; the newest 2026-12-05 10:00 UTC", bake)
+        self.assertIn("4 newer partial or stopped run(s), not counted; the newest 2026-12-07 10:00 UTC", bake)
 
     def test_only_partial_runs_means_not_on_record(self):
         self.lines(self.bake("2026-12-03T10:00:00Z", self.tip, set_="partial"))
