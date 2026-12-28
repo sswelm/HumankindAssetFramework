@@ -293,6 +293,10 @@ the mechanics are detailed in [Animated-Runtime §3b](Animated-Runtime.md#3b-run
   of on your capital ([Camera-Persistence](Camera-Persistence.md); seen in the game 2026-12-18). Each has its own
   switch in the config, both on by default; the map view also has a box in the in-game F8 window, so it can be
   switched off while you play.
+- **The map camera can turn all the way round (2026-12-28, not yet seen in the game).** The game turns the map about
+  30 degrees and springs back. With the F8 window's box ticked the same keys turn it without limit and it stays
+  turned; Home faces north. Off by default until the map has been looked at from behind
+  ([Camera-Rotation](Camera-Rotation.md)).
 - **Late-game saves load.** Loading a 180-turn save no longer crashes the game (2026-11-05): the drop watch's weak table
   used a Mono collection that throws under the game's runtime, and was replaced by HAF's own weak-keyed store.
 - **Fail-soft.** Every injection path (repoint, register, clip-reload, pose hook) is individually try/catch-wrapped:

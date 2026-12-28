@@ -536,7 +536,7 @@ namespace HumankindAssetFramework
             new Dep(PresentationStartupController, nameof(PresentationStartupController), "SetPresentationStartupFlag", "OnGameStarted", "startupFlags"),   // camera persistence
             new Dep(PresentationCameraController, nameof(PresentationCameraController), "FocusCameraAt", "mercuryCameraMover"),
             new Dep(PresentationCameraSequenceController, nameof(PresentationCameraSequenceController), "currentPlayingSequence"),
-            new Dep(PresentationCameraMover, nameof(PresentationCameraMover), "Camera", "ZoomRatio"),
+            new Dep(PresentationCameraMover, nameof(PresentationCameraMover), "Camera", "ZoomRatio", "AutoResetRotation", "MaxRotationDegTheorical", "resetRotationToDo"),   // the last three: free map rotation (CameraFreeRotate), declared on the mover's abstract base
             new Dep(PresentationEntityFactoryController, nameof(PresentationEntityFactoryController), "PresentationArmyEntities", "presentationSquadronEntities"),   // the next hops off that root — the army array every walk enumerates, and the AIR units (squadrons) beside it
             new Dep(PresentationPawn, nameof(PresentationPawn), "Transform", "PresentationUnit",
                 "SubPawns", "SubPawnCount", "IsTurning", "PlayAnimationState", "TriggerDeath", "InstantiatePawn", "rotationTransformInfos", "Dummy"),   // + battle hold-fire replay, death cue, pawn-spawn hook, turret census

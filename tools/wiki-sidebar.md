@@ -33,6 +33,7 @@
 - [Turn Ease](Turn-Ease)
 - [Facing Persistence](Facing-Persistence)
 - [Camera Persistence](Camera-Persistence)
+- [Camera Rotation](Camera-Rotation)
 - [Yield Icons](Yield-Icons)
 - [Donor Clip Flight](Donor-Clip-Flight)
 

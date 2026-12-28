@@ -16,7 +16,8 @@ default; [Turning it off](#turning-it-off) has the two ways to switch it off.
 
 ## Limits
 
-- A turned map is not kept. The save opens on the same spot with the map straight.
+- A turned map is not kept. The save opens on the same spot with the map straight, also with
+  [free map rotation](Camera-Rotation.md) on.
 - The game can still move the camera after the load: when a narrative event's window opens, it centres on the event, and
   a cinematic that was not finished when you saved plays again.
 - Multiplayer: the host's saves keep their view. The autosaves the game sends to the other players are written without

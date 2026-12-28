@@ -1250,6 +1250,9 @@ Press **F8** in a loaded game for HAF's runtime panel. It's trimmed to what a mo
   [map view persistence](Camera-Persistence.md#turning-it-off), on by default. Clear the box and every load opens on
   your capital again, as in the game itself; it works at once and is kept in the config file
   (`[Factory] PersistCameraView`).
+- **Let the map camera turn all the way round and stay there** — the switch of
+  [free map rotation](Camera-Rotation.md), off by default (`[Factory] FreeCameraRotation`). While it is ticked a
+  **Face north** button sits beside it. Clearing the box while the map is turned turns it back to north first.
 - **Empire tint test** — a box and a palette-row slider (cape to sash). **Not yet seen working in the game: it is a
   test of the game's rule, written out in `Patches/EmpireTintRules.cs`.** The question it asks: can a marked part,
   such as a ship's flag, take its owner's colour? While the box is ticked, HAF binds a part-id texture naming the

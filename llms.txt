@@ -76,6 +76,7 @@ so an agent can crawl the whole doc set from here with no authentication. The hu
 - [docs/Firing-On-Attack.md](docs/Firing-On-Attack.md): the one-shot fire trigger via Humankind's SimulationEvent bus.
 - [docs/Facing-Persistence.md](docs/Facing-Persistence.md): how unit facing survives save/load.
 - [docs/Camera-Persistence.md](docs/Camera-Persistence.md): how a loaded game opens on the map position and zoom it was saved at, and how to switch that off (F8 box or `[Factory] PersistCameraView`).
+- [docs/Camera-Rotation.md](docs/Camera-Rotation.md): free map rotation, the game's rotate keys turn the camera all the way round and it stays there (F8 box or `[Factory] FreeCameraRotation`, off by default; drilled on the game's camera code, not yet seen in the game).
 - [docs/Vertex-Budget.md](docs/Vertex-Budget.md): the shared GPU mesh-buffer ceiling and how to budget by model type.
 - [docs/Capabilities.md](docs/Capabilities.md): the full capability list and known limitations, in reference form.
 - [docs/Animation-Pitfalls.md](docs/Animation-Pitfalls.md): hard-won post-mortems — what broke, why, and the fix.

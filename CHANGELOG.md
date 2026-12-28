@@ -905,6 +905,21 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   faces with the Double-sided switch off as well, and a polygon rudder with its box unticked stays in C# (the
   second reviewer's commits).
 
+- **The map camera turns all the way round and stays there (2026-12-28, user: "rotate a full 360 degrees and it
+  will not return to default view"). NOT yet seen in the game; off by default.** The game's rotate keys turn the map
+  about 30 degrees and it springs back on release. The limit is the game's own switch: its camera mover has a public
+  field `AutoResetRotation`, and with it off the mover's code skips the clamp and the spring-back and wraps the heading
+  at 180 degrees. Measured first on the installed game's mover in a headless Unity project: stock stops at 29 degrees
+  and is back at north a second after release; with the field off the camera turns 50 degrees a second without end,
+  stays put, and panning, focus and zoom follow the turned view. So no hook: `Patches/CameraFreeRotate.cs` holds the
+  field off from `Plugin.Update` while `[Factory] FreeCameraRotation` is on (a box in the F8 window), and Home (or the
+  F8 button) turns back to north by writing what the game's own reset action writes. One thing the measurement found
+  shaped the code: putting the limit back while turned clamps the heading in one frame (153 to 34 degrees, the view
+  jumping), so switching off first turns the map back and returns the field inside the limit. Twelve new checks in
+  `tools/camera_view_game_drill.sh` (60 in all) and `Tests/CameraFreeRotateTests.cs`. Open: how terrain, buildings and
+  fog look from behind, which only the game can show; a save still opens facing north
+  ([Camera-Rotation](docs/Camera-Rotation.md)).
+
 - **The map view per save: seen in the game, and a box to switch it off (2026-12-18, user: "it seems to work quite
   well, make sure ... we can configure it somehow (turned off)").** The entry below was first seen working in the game
   on this date, with the build of 2026-12-18 (`cfbbd9ca`). The switch was already there (`[Factory] PersistCameraView`),

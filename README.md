@@ -206,6 +206,10 @@ history and shipped examples.
   restored on load; the game itself opens every load on your capital. On by default; a box in the in-game F8 window
   (or `PersistCameraView = false` in the config) switches it off. See
   [Camera-Persistence.md](docs/Camera-Persistence.md).
+- **The map camera turns all the way round** — with a box in the in-game F8 window ticked (or
+  `FreeCameraRotation = true` in the config), the game's rotate keys turn the map without the 30 degree limit and the
+  camera stays where you leave it; Home faces north again. Off by default, and not yet seen in the game: see
+  [Camera-Rotation.md](docs/Camera-Rotation.md).
 
 > **Polishing:** moving **caterpillar tracks** (treadize) run in-game, with a remaining idle micro-twitch to smooth out;
 > the **death / battle-start war-cry** creature voices are built and awaiting in-game verification. See [CHANGELOG.md](CHANGELOG.md).

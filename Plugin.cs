@@ -106,6 +106,8 @@ namespace HumankindAssetFramework
         internal static ConfigEntry<int>    RespawnDelayFrames; // frames to wait after a borrowed-rotor unit renders before re-spawning it (first-instance rotor fix)
         internal static ConfigEntry<string> SkinRoughness;      // neutral _RoughnessMap value painted on injected-model materials (0..1); live-tunable from the F8 window (angle-dependent sky-sheen fix)
         internal static ConfigEntry<bool>   PersistCameraView;  // keep the map position and zoom of each save in a HAF side-file and open the save there (the game opens every load on the capital)
+        internal static ConfigEntry<bool>   FreeCameraRotation; // the map camera turns all the way round with the game's rotate keys and stays there (Patches/CameraFreeRotate.cs); off by default
+        internal static ConfigEntry<KeyCode> CameraFaceNorthKey; // with FreeCameraRotation on: the key that turns the map camera back to north
         internal static ConfigEntry<bool>   PersistUnitFacing;  // persist each army's on-screen facing to a HAF side-file on save and restore it on load (the standard save has no facing field)
         // --- EXPERIMENTAL: district visual repoint (the second injection axis; see docs/District-Visuals.md) ---
         internal static ConfigEntry<bool>   DistrictRepointOn;   // master enable for the district-visual repoint hook
@@ -291,6 +293,7 @@ namespace HumankindAssetFramework
                                   "GUID; never touches the standard save. true = on (default).");
 
             PersistCameraView = CameraPersist.BindSetting(Config);
+            CameraFreeRotate.BindSettings(Config);
 
             // --- EXPERIMENTAL district-visual repoint (docs/District-Visuals.md). Off by default; scoped to ONE district by
             //     name so the shared visual affinity other districts borrow is never touched. Two independent modes below. ---
@@ -622,6 +625,7 @@ namespace HumankindAssetFramework
             pBattleTurn = StepBattleTurn,
             pFacingPersist = FacingPersist.Tick,
             pCameraPersist = CameraPersist.Tick,
+            pCameraFreeRotate = CameraFreeRotate.Tick,
             pPropRegister = UniversalInject.TickPropRegister,
             pFormation = FormationOverride.Tick,
             pYieldIcons = YieldIconStyle.Tick;
@@ -670,6 +674,7 @@ namespace HumankindAssetFramework
             Poll(FrameCost.BattleTurn, "BattleTurn", pBattleTurn);   // turn rate + hold-fire for ALL units, plus deferred bombard poses — independent of model injection, so outside the UniversalInject gate
             if (PersistUnitFacing.Value) Poll(FrameCost.FacingPersist, "FacingPersist", pFacingPersist);   // OWN gate — facing is independent of model injection, so turning UniversalInject off must NOT silence it
             if (PersistCameraView.Value) Poll(FrameCost.CameraPersist, "CameraPersist", pCameraPersist);   // the map view the next save keeps
+            Poll(FrameCost.CameraFreeRotate, "CameraFreeRotate", pCameraFreeRotate);   // free map rotation. Polled with its switch off too: a switch flipped while the game runs still has to give the camera back as the game made it
             if (PropRegisterOn.Value)    Poll(FrameCost.PropRegister,  "PropRegister",  pPropRegister);    // EXPERIMENTAL (opt-in, [Props] PropRegister=false by default)
             if (FormationOverrideOn.Value) Poll(FrameCost.Formation,   "Formation",     pFormation);       // FORMATION axis: retry inject+repoint if the databases weren't up at AnimationLoad
             // YIELD ICONS: a few bool tests per frame while the restyle is off and its dialog is closed. Polled with the
@@ -859,6 +864,14 @@ namespace HumankindAssetFramework
             bool keepCameraView = GUILayout.Toggle(cameraViewEnabled, " Open a loaded save on the map position and zoom it was saved at");
             if (keepCameraView != cameraViewEnabled)
                 cameraSettingWriteFailed = !CameraPersist.SetEnabled(keepCameraView);
+            using (new GUILayout.HorizontalScope())
+            {
+                bool freeRotation = FreeCameraRotation.Value;
+                bool wantFreeRotation = GUILayout.Toggle(freeRotation, $" Let the map camera turn all the way round and stay there ({CameraFaceNorthKey.Value} = face north)");
+                if (wantFreeRotation != freeRotation)
+                    cameraSettingWriteFailed = !CameraFreeRotate.SetEnabled(wantFreeRotation);
+                if (freeRotation && GUILayout.Button("Face north", GUILayout.Width(90))) CameraFreeRotate.AskNorth();
+            }
             if (cameraSettingWriteFailed)
                 GUILayout.Label("The last camera setting change could not be saved to disk.");
             GUILayout.Space(4);
