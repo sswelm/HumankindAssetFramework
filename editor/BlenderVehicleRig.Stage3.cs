@@ -13,11 +13,11 @@
 //     max(0.05, largest extent * 0.25), parented to the body bone; leaving edit mode builds the rest (RestFromEditBones);
 //     under the tagged argument wheelcentre=area (2026-11-23, a screw with an odd blade count) a wheel bone leaves the box
 //     centre for its cluster's area-weighted surface centroid, across the axle only (AreaCentroid; rotors keep their hub);
-//   - the RUDDER, PRESERVE and FLIP name sets (find_opt: a missing name is a WARN) and their lines;
+//   - the TWO-SIDED, RUDDER, PRESERVE and FLIP name sets (find_opt: a missing name is a WARN) and their lines;
 //   - rigid skinning: every mesh the script holds (the scene's meshes with vertices, in scene order) loses its vertex groups
 //     and gets one group, its bone (its wheel cluster's, else the body bone), every vertex at weight 1, an Armature modifier
 //     on VehicleRig, and VehicleRig as its parent (the local transform kept: the armature sits at the identity);
-//   - the join per bone: the meshes grouped by their bone - an oar, rudder, preserve or flip part keyed apart on its own -, each group
+//   - the join per bone: the meshes grouped by their bone - an oar, rudder, two-sided, preserve or flip part keyed apart on its own -, each group
 //     joined into its first member (BlenderRigAnim.JoinMeshes, bpy.ops.object.join) and renamed Mesh_<key>.
 // Parts d2 to d5 add their branches between the wheels and the armature's rest:
 //   - d2: the sail (its SailF1..F3 fold chain and the canvas skinned by height band), rigging on the sail, the flag;
@@ -63,17 +63,25 @@ public static partial class BlenderVehicleRig
     // Generate's cancellation/deadline callback must also reach tread path fitting and link instancing.
     public static void RunStage3(BlenderRigAnim.Stage1 s, Args a, Action checkpoint)
     {
-        new Stage3Run(s, a, checkpoint).Run();   // the rig, stage by stage: the class below (one method here until 2026-12-28)
+        // the rig, stage by stage: the class below (one method here until 2026-12-28). Run()'s answer is not used: a stage
+        // that ended the run has said why in s
+        new Stage3Run(s, a, checkpoint).Run();
     }
 
     // THE RIG, STAGE BY STAGE (2026-12-28). Stage 3 was ONE method, RunStage3, of 1,051 lines: the parts d1 to d6 of the
     // head comment and what grew between them. The parts are methods now, run by Run() in the order they always ran, and
-    // what they share is the fields below, each listed under the stage that sets it. The code was MOVED by a script. It
-    // rewrote two things: the declaration of what became a field (`var objs = ...` is `objs = ...`; a line that declared
-    // several is as many assignments), and the method's own `return;` - the run ends there - which is `return false;` in
-    // a stage. The statements and their order are the method's, and so are their comments, but for one line above each of
-    // three stages that had none. The eleven local functions are methods of the same names, each after the stage it stood
-    // in: a declaration runs nothing, so no statement changed its turn.
+    // what they share is the fields below, each listed under the stage that FIRST sets it. Three are set again by a later
+    // stage: body and bodyBone by AddRollBackArm where the roll-back is on (it hangs the old body's children under the new
+    // one), flagAxis by AddFlagBones. A list made by one stage is often filled by later ones: the bone tables by every
+    // AddBone, and clusters, boneOf, clusterBoneIds, wheelAxes and trails among the rest.
+    // Only the order of Run() says that a stage finds what it reads: a field read before it is set is null or 0, where
+    // the local was a compiler error (Tests/VehicleRigStage3RunTests.cs holds the order per field). The code was MOVED
+    // by a script. It rewrote two things: the declaration of what became a field (`var objs = ...` is `objs = ...`; a
+    // line that declared several is as many assignments), and the method's own `return;` - the run ends there - which is
+    // `return false;` in a stage. The statements and their order are the method's, and so are their comments, but for one
+    // line above each of three stages that had none and the comments corrected after the move's review (the combined box
+    // and Up, the name sets, the skinning, the join, the state). The eleven local functions are methods of the same
+    // names, each after the stage it stood in: a declaration runs nothing, so no statement changed its turn.
     sealed class Stage3Run
     {
         readonly BlenderRigAnim.Stage1 s; readonly Args a; readonly Action checkpoint;   // the arguments of the run: never set again
@@ -115,7 +123,7 @@ public static partial class BlenderVehicleRig
 
         // The stages, in the order the one method ran them. A stage returns false where the one method returned: it has
         // said why by then - a shape left to Blender (s.Fallback), the script's own exit or error (s.Exits, s.Dies) - and
-        // true to go on. Run() answers whether the rig was built.
+        // true to go on. Run() answers whether the rig was built; RunStage3 has no use for the answer.
         internal bool Run()
         {
             return CheckScene()        // a scene this part does not expect is left to Blender by name
@@ -131,12 +139,12 @@ public static partial class BlenderVehicleRig
                 && AddSailBones()      // d2: the sail and its fold chain; rigging on the sail
                 && ReadNameSets()      // two-sided, rudder, preserve, flip: the parts keyed apart at the join
                 && AddFlagBones()      // d2: the flag; the banners
-                && AddOarBones()       // d5: a bone per oar at its oarlock
-                && SkinTreads()        // d6: the treads' skinning, which decides their bones
+                && AddOarBones()       // d5: a bone per oar at its oarlock; the blade roll and the length move the oar's vertices
+                && SkinTreads()        // d6: the treads' skinning, which decides their bones (link and shuttle bones come, a linked tread's nine go)
                 && BuildRest()         // the rest pose from the edit bones; the armature object
                 && SkinParts()         // every part to its bone
-                && JoinPerBone()       // one mesh per bone
-                && PublishState();     // what stage 4 reads
+                && JoinPerBone()       // one mesh per bone, and one per part the join keys apart
+                && PublishState();     // what stages 4 and 5 read
         }
 
         // ---- the scene stage 2 left: what this stage leaves to Blender by name, and the parts it rigs
@@ -422,7 +430,7 @@ public static partial class BlenderVehicleRig
             return true;
         }
 
-        // ---- the TURRET bone, at the turret parts' combined box (CombinedBox, below)
+        // ---- the TURRET bone, at the turret parts' combined box (CombinedBox, below), its tail straight up (Up, below)
         bool AddTurretBone()
         {
             var turretNames = a.Names.TryGetValue("turrets", out var tnl) ? tnl : new List<string>();
@@ -437,8 +445,9 @@ public static partial class BlenderVehicleRig
             return true;
         }
 
-        // ---- the TURRET bone: the turret parts' combined box (_combined_bbox: each part's world_bbox, min(c - s/2) and max(c + s/2) in
-        // Python floats, the Vectors' (mn + mx) / 2 and mx - mn in float32), the tail up by max(0.05, its largest extent * 0.25)
+        // The combined box of some parts - the turret's, the gun's, the recoil tube's (_combined_bbox: each part's world_bbox,
+        // min(c - s/2) and max(c + s/2) in Python floats, the Vectors' (mn + mx) / 2 and mx - mn in float32). False where a part
+        // is missing: Find has said so and set the script's exit, and the stage that asked ends the run.
         bool CombinedBox(List<string> partNames, out float[] cc, out float[] cs)
         {
             cc = cs = null;
@@ -455,6 +464,7 @@ public static partial class BlenderVehicleRig
             return true;
         }
 
+        // a bone's tail, straight up from its head h: by max(0.05, the box's largest extent * 0.25)
         float[] Up(float[] h, float[] size) { double q = MaxOf(size) * 0.25; float r = (float)(q > 0.05 ? q : 0.05); return new[] { (float)(h[0] + 0f), (float)(h[1] + 0f), (float)(h[2] + r) }; }
 
         // ---- the GUN assembly: ONE Gun bone for barrel + brake + cradle, its head slid along the TUBE's breech->muzzle span by gun_pivot
@@ -779,7 +789,7 @@ public static partial class BlenderVehicleRig
                 for (int k = 0; k < 3; k++) { if (p[k] < mn[k]) mn[k] = p[k]; if (p[k] > mx[k]) mx[k] = p[k]; }
         }
 
-        // ---- the RUDDER, PRESERVE and FLIP name sets
+        // ---- the TWO-SIDED, RUDDER, PRESERVE and FLIP name sets: read here, each with its line; the join keys their parts apart
         bool ReadNameSets()
         {
             twoSided = NameSet("twosided", "two-sided");
@@ -1152,7 +1162,9 @@ public static partial class BlenderVehicleRig
 
         void Walk(int b) { order.Add(b); foreach (int c in children[b]) Walk(c); }
 
-        // ---- rigid skinning: one group per part, its bone, every vertex at 1.0; the Armature modifier; parented to the rig
+        // ---- rigid skinning: one group per part, its bone, every vertex at 1.0 - but an oar part has a group per oar bone, a
+        // folded sail one per height band that holds a vertex, and a tread was skinned by SkinTreads; the Armature modifier;
+        // parented to the rig
         bool SkinParts()
         {
             foreach (var o in objs)
@@ -1216,7 +1228,8 @@ public static partial class BlenderVehicleRig
             return true;
         }
 
-        // ---- the join per bone
+        // ---- the join per bone: the parts of one bone become one mesh - but an oar, rudder, two-sided, preserve or flip part
+        // and a tread each stay a mesh of their own, and the rigging on a sail is one mesh
         bool JoinPerBone()
         {
             groups = new List<(string key, List<BlenderRigAnim.SceneObject> members)>();   // dict insertion order
@@ -1259,7 +1272,10 @@ public static partial class BlenderVehicleRig
             return true;
         }
 
-        // what stage 4 reads: the clusters and their bones, the joined meshes (objs = joined), the branches a later part ports
+        // what stages 4 and 5 read (RigState). Among it: the clusters and their bones, the treads, the joined meshes (each
+        // group's first member), what the stages measured for the clips (the wheels' axles, the gun, the recoil and roll-back
+        // arms, the sail, the flag, the oars, the trails), the two-sided meshes on the barrel and on the turret, and the bones
+        // that are left (the nine a linked tread gave up are not)
         bool PublishState()
         {
             var rs = new RigState
