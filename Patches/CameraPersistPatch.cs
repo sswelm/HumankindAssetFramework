@@ -1,4 +1,5 @@
-// CameraPersistPatch.cs — bring back the map position and zoom a save was made at (2026-12-17).
+// CameraPersistPatch.cs — bring back the map position and zoom a save was made at (2026-12-17), and with free map
+// rotation on (Patches/CameraFreeRotate.cs) the heading too (2026-12-28).
 //
 // WHY: the game's save holds no camera. Every start of a session, a load included, runs PresentationStartupController:
 // it picks the capital (else a city, else an army) and sends the camera there, once behind the loading screen
@@ -81,7 +82,7 @@ namespace HumankindAssetFramework
         internal static ConfigEntry<bool> BindSetting(ConfigFile config)
         {
             var entry = config.Bind("Factory", "PersistCameraView", true,
-                "Keep the map position and zoom of each save in a HAF side-file " +
+                "Keep the map position, zoom and (with FreeCameraRotation) heading of each save in a HAF side-file " +
                 "(BepInEx/config/haf_state/camera/<save>.camera), and open the save there. " +
                 "Never touches the standard save. true = on (default). " +
                 "The in-game HAF window (F8) can change this setting without a restart.");
@@ -194,11 +195,22 @@ namespace HumankindAssetFramework
         // Returns the view it asked the camera for, or null when the game's own opening view stays.
         static CameraView Restore(CameraView view)
         {
-            if (view == null || !Plugin.PersistCameraView.Value) return null;
             var controller = Controller("PresentationCameraController");
             if (controller == null) return null;
+            var mover = UniversalInject.GetMember(controller, "mercuryCameraMover");
+            if (view == null || !Plugin.PersistCameraView.Value)
+            {
+                // No view to bring back: the game's own opening view stays. With free rotation its heading is still
+                // HAF's to settle: a new mover reads its heading from the camera, and the camera may be the one the
+                // last session left turned (review 2026-12-28). A session without a saved view opens facing north.
+                CameraFreeRotate.Face(mover, 0f);
+                return null;
+            }
             var focus = AccessTools.Method(controller.GetType(), "FocusCameraAt", new[] { typeof(Vector3), typeof(Vector2), typeof(float), typeof(float) });
             if (focus == null) { Plugin.LogOnceWarning("camera:focus", "[Camera] the game's FocusCameraAt is not the one HAF knows — the saved map view cannot be restored"); return null; }
+            // The heading first: the game's FocusAt works out the camera's place from the heading the mover has NOW.
+            // Without free rotation the game's own camera springs back to north, so the view opens straight.
+            if (!CameraFreeRotate.Face(mover, view.Yaw)) view = view.Straight();
             focus.Invoke(controller, new object[] { view.Point, new Vector2(0.5f, 0.5f), view.Zoom, 0f });   // 0 = at once
             return view;
         }
@@ -222,6 +234,9 @@ namespace HumankindAssetFramework
             if (camera == null || !UniversalInject.TryMemberFloat(mover, "ZoomRatio", out float zoom)) return;
             var t = camera.transform;
             if (!CameraView.TryFromCamera(t.position, t.forward, zoom, out var view)) return;
+            // Without free rotation the game's camera is on its way back to north whenever it is turned: a heading caught
+            // in that swing is not a view the player chose.
+            if (!Plugin.FreeCameraRotation.Value) view = view.Straight();
             views.SetLive(session, view, generation);
         }
 
@@ -250,7 +265,7 @@ namespace HumankindAssetFramework
         }
 
         // One of Presentation's static controllers. The Unity comparison also refuses one that was destroyed.
-        static object Controller(string field)
+        internal static object Controller(string field)
         {
             var type = GameBinding.Presentation;
             var o = type == null ? null : UniversalInject.CachedField(type, field)?.GetValue(null) as UnityEngine.Object;

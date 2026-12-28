@@ -105,9 +105,9 @@ namespace HumankindAssetFramework
         internal static ConfigEntry<string> DumpPawnRig;      // CATERPILLAR investigation: pawn-name substring (e.g. "MediumTanks"); when that VANILLA addon loads, dump its skeleton bone tables + clip fields once (how do vanilla tank treads roll?). "" = off.
         internal static ConfigEntry<int>    RespawnDelayFrames; // frames to wait after a borrowed-rotor unit renders before re-spawning it (first-instance rotor fix)
         internal static ConfigEntry<string> SkinRoughness;      // neutral _RoughnessMap value painted on injected-model materials (0..1); live-tunable from the F8 window (angle-dependent sky-sheen fix)
-        internal static ConfigEntry<bool>   PersistCameraView;  // keep the map position and zoom of each save in a HAF side-file and open the save there (the game opens every load on the capital)
-        internal static ConfigEntry<bool>   FreeCameraRotation; // the map camera turns all the way round with the game's rotate keys and stays there (Patches/CameraFreeRotate.cs); off by default
-        internal static ConfigEntry<KeyCode> CameraFaceNorthKey; // with FreeCameraRotation on: the key that turns the map camera back to north
+        internal static ConfigEntry<bool>   PersistCameraView;  // keep the map position, zoom and (with FreeCameraRotation) heading of each save in a HAF side-file and open the save there (the game opens every load on the capital)
+        internal static ConfigEntry<bool>   FreeCameraRotation; // the map camera turns all the way round with the game's rotate keys and stays there (Patches/CameraFreeRotate.cs); on by default, false = the game's own 30 degree turn that springs back
+        internal static ConfigEntry<KeyCode> CameraFaceNorthKey; // with FreeCameraRotation on: an optional second key that turns the map camera back to north (None by default: the game has its own)
         internal static ConfigEntry<bool>   PersistUnitFacing;  // persist each army's on-screen facing to a HAF side-file on save and restore it on load (the standard save has no facing field)
         // --- EXPERIMENTAL: district visual repoint (the second injection axis; see docs/District-Visuals.md) ---
         internal static ConfigEntry<bool>   DistrictRepointOn;   // master enable for the district-visual repoint hook
@@ -216,7 +216,7 @@ namespace HumankindAssetFramework
                 typeof(Hk_FormationSpawnDiag),     // FORMATION axis TEMP diagnostic: log dummies/pawns/health at InstantiatePawns for >9-dummy formations (2026-07-27)
                 typeof(Hk_FormationPawnScale),     // FORMATION axis: per-model Scale from the registry link (pawn root localScale -> GPU TRS) (2026-07-28)
                 typeof(Hk_SandboxSave), typeof(Hk_SandboxLoad),  // FACING PERSIST: capture each army's FormationAngle on save, restore on load (the standard save has no facing) (2026-08-01)
-                typeof(Hk_CameraStartupFocus), typeof(Hk_CameraGameStarted), typeof(Hk_CameraSaveDescriptor),  // CAMERA PERSIST: reopen each save on its saved map position and zoom
+                typeof(Hk_CameraStartupFocus), typeof(Hk_CameraGameStarted), typeof(Hk_CameraSaveDescriptor), typeof(Hk_CameraSequenceStart),  // CAMERA PERSIST: reopen each save on its saved map position and zoom
                 typeof(Hk_ArtilleryAimPrep),  // BATTLE TURN: arm the strike's aim overrides + ONE shared release clock before flip/teleport/schedules — keeps anim, sound, smoke, shell in lockstep (2026-08-05)
                 typeof(Hk_ArtilleryLaunchPose), // BATTLE TURN: re-capture + re-aim the shell's spawn pose at FIRE time (vanilla captures it pre-pivot; the transform never turns with the eased model) (2026-08-05)
                 typeof(Hk_ArtilleryHold),     // BATTLE TURN (verified): MAP BOMBARD — add the striker's remaining turn-ease time to the artillery launch/hit schedules (2026-08-05, docs/Turn-Ease.md)
@@ -867,7 +867,7 @@ namespace HumankindAssetFramework
             using (new GUILayout.HorizontalScope())
             {
                 bool freeRotation = FreeCameraRotation.Value;
-                bool wantFreeRotation = GUILayout.Toggle(freeRotation, $" Let the map camera turn all the way round and stay there ({CameraFaceNorthKey.Value} = face north)");
+                bool wantFreeRotation = GUILayout.Toggle(freeRotation, " Let the map camera turn all the way round and stay there");
                 if (wantFreeRotation != freeRotation)
                     cameraSettingWriteFailed = !CameraFreeRotate.SetEnabled(wantFreeRotation);
                 if (freeRotation && GUILayout.Button("Face north", GUILayout.Width(90))) CameraFreeRotate.AskNorth();

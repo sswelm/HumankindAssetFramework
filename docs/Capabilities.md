@@ -289,13 +289,13 @@ the mechanics are detailed in [Animated-Runtime §3b](Animated-Runtime.md#3b-run
   end. There's no per-instance asset streaming to leak or fragment.
 - **A loaded game looks as you left it (map view 2026-12-17).** The game's save holds neither the direction units face
   nor the camera. HAF keeps both in side-files per save: every army's heading
-  ([Facing-Persistence](Facing-Persistence.md)), and the map position and zoom, so a load opens where you saved instead
+  ([Facing-Persistence](Facing-Persistence.md)), and the map position, zoom and (since 2026-12-28) heading, so a load opens where you saved instead
   of on your capital ([Camera-Persistence](Camera-Persistence.md); seen in the game 2026-12-18). Each has its own
   switch in the config, both on by default; the map view also has a box in the in-game F8 window, so it can be
   switched off while you play.
-- **The map camera can turn all the way round (2026-12-28, not yet seen in the game).** The game turns the map about
-  30 degrees and springs back. With the F8 window's box ticked the same keys turn it without limit and it stays
-  turned; Home faces north. Off by default until the map has been looked at from behind
+- **The map camera can turn all the way round (the turning seen in the game 2026-12-28, then switched on by hand).** The game turns the map about
+  30 degrees and springs back. With HAF the same keys turn it without limit and it stays turned; the game's own
+  reset rotation key faces north. On by default, with a config switch and an F8 box to get the game's own turn back
   ([Camera-Rotation](Camera-Rotation.md)).
 - **Late-game saves load.** Loading a 180-turn save no longer crashes the game (2026-11-05): the drop watch's weak table
   used a Mono collection that throws under the game's runtime, and was replaced by HAF's own weak-keyed store.

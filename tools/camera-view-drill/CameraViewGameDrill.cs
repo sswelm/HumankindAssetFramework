@@ -6,7 +6,8 @@ using HarmonyLib; using HumankindAssetFramework; using UnityEngine;
 // plugin's hooks applied as the plugin applies them. Built and run by tools/camera_view_game_drill.sh.
 // Then free map rotation (Patches/CameraFreeRotate.cs, no hook): the plugin's poll and the game's mover, frame by frame.
 //
-// NOT the game's here: the map (a flat plane), the zoom's height and tilt curves, where the capital is, the player's input
+// NOT the game's here: the map (a flat plane), the zoom's height and tilt curves, the rotation speed (50 degrees a second,
+// the profile class's default), the camera's pose when a session starts, where the capital is, the player's input
 // (none, or a held rotation key), and the bodies of Sandbox.Save and Sandbox.Load. The save stand-in writes a real
 // descriptor with SaveHelper into an isolated container, and the load stand-in reads it with the same helper.
 public class Ground : IPickableZone {
@@ -43,14 +44,14 @@ public static class CameraViewGameDrill {
   // Free map rotation (Patches/CameraFreeRotate.cs): frames as the game runs them, the plugin's poll and then the mover.
   static float Yaw=>((Vector3)AccessTools.Property(mover.GetType(),"TheoricalCameraEulerAngles").GetValue(mover)).y;   // the mover's own heading, -180..180
   static bool Stock=>(bool)Get(mover,"AutoResetRotation");
-  static float turned, drift, maxYaw, maxStep;
+  static float turned, drift, maxYaw, maxStep; static bool keepCamera;
   static void Turn(float key,int frames){ turned=0; drift=0; maxYaw=0; maxStep=0; var pivot=CentreAt(3f); keys=new Vector4(0,0,0,key);
     for(int i=0;i<frames;i++){ float a=Yaw; CameraFreeRotate.Tick(); update(mover,1f/60f); float d=Mathf.DeltaAngle(a,Yaw); turned+=d; maxStep=Mathf.Max(maxStep,Mathf.Abs(d)); maxYaw=Mathf.Max(maxYaw,Mathf.Abs(Yaw)); drift=Mathf.Max(drift,(CentreAt(3f)-pivot).magnitude); }
     keys=Vector4.zero; }
   static void TurnTo(float heading){ keys=new Vector4(0,0,0,1); for(int i=0;i<2000&&Mathf.Abs(Mathf.DeltaAngle(Yaw,heading))>1.5f;i++){ CameraFreeRotate.Tick(); update(mover,1f/60f); } keys=Vector4.zero; Turn(0,120); }
   static float Zoom=>(float)AccessTools.Property(mover.GetType(),"ZoomRatio").GetValue(mover);
   static void Begin(){   // a fresh presentation, as a session start makes one; the camera starts where a scene puts it
-    cam.transform.position=new Vector3(0,50,0); cam.transform.eulerAngles=new Vector3(45,0,0);
+    if(!keepCamera){ cam.transform.position=new Vector3(0,50,0); cam.transform.eulerAngles=new Vector3(45,0,0); }   // keepCamera: the camera as the last session left it, heading and all
     mover=Activator.CreateInstance(P("PresentationCameraMover")); typeof(UnityEngine.Object).GetField("m_CachedPtr",ALL).SetValue(mover,new IntPtr(1));
     Set(mover,"camera",cam); Set(mover,"cameraTransform",cam.transform); Set(mover,"pickableZone",new Ground()); Set(mover,"enablePanning",false);
     var tp=game.GetType("MercuryCameraMoverProfile",true); var prof=FormatterServices.GetUninitializedObject(tp); var mm=tp.GetNestedType("MinMaxCurve");
@@ -169,17 +170,19 @@ public static class CameraViewGameDrill {
     cam=new GameObject("cam").AddComponent<Camera>(); cam.fieldOfView=35;
 
     Begin(); Start(); Check("CONTROL, no hooks: the game opens on the capital at zoom 0.1",AtCapital(),S(Centre())); End();
-    foreach(var t in new[]{typeof(Hk_SandboxSave),typeof(Hk_SandboxLoad),typeof(Hk_CameraStartupFocus),typeof(Hk_CameraGameStarted),typeof(Hk_CameraSaveDescriptor)}){ var r=h.CreateClassProcessor(t).Patch(); Check(t.Name+" applies to the game's method",r!=null&&r.Count==1); }
+    foreach(var t in new[]{typeof(Hk_SandboxSave),typeof(Hk_SandboxLoad),typeof(Hk_CameraStartupFocus),typeof(Hk_CameraGameStarted),typeof(Hk_CameraSaveDescriptor),typeof(Hk_CameraSequenceStart)}){ var r=h.CreateClassProcessor(t).Patch(); Check(t.Name+" applies to the game's method",r!=null&&r.Count==1); }
 
     Begin(); Start(); Check("a new game (no load) still opens on the capital",AtCapital(),S(Centre()));
     var cases=new (string n,Vector3 p,float z)[]{ ("mid map",new Vector3(700,0,500),.45f),("closest",new Vector3(1500,0,900),0f),("farthest",new Vector3(1000,0,600),1f),("map edge",new Vector3(900,0,1190),.2f),("scrolled 2 worlds east",new Vector3(4700,0,400),.3f),("scrolled west",new Vector3(-900,0,400),.15f) };
     foreach(var c in cases){ Look(c.p,c.z); Ticks(); var pos=cam.transform.position; var e=cam.transform.eulerAngles; float z=Zoom; Save(c.n); End(); Load(c.n); Begin(); Start();
       Check(c.n+": same camera after the load",Near(pos,cam.transform.position)&&Mathf.Abs(z-Zoom)<1e-4f&&Mathf.Abs(e.x-cam.transform.eulerAngles.x)<.01f,"saved "+pos.ToString("F3")+" z"+z.ToString("F4")+" -> "+cam.transform.position.ToString("F3")+" z"+Zoom.ToString("F4"));
       Check(c.n+": already there behind the loading screen, and on the first frame shown",Near(pos,behindPos,.5f)&&Near(pos,firstShown,.5f),behindPos.ToString("F3")+" / "+firstShown.ToString("F3")); }
-    Look(new Vector3(800,0,500),.3f); keys=new Vector4(0,0,0,1); Frames(25); Ticks(); var ce=Centre(); float yaw=cam.transform.eulerAngles.y; Save("turned"); keys=Vector4.zero; End(); Load("turned"); Begin(); Start();
-    Check("saved while turned: the same point at the centre, the map straight again",Near(ce,Centre())&&yaw>3&&Mathf.Abs(cam.transform.eulerAngles.y)<.01f,"yaw "+yaw+" centre "+ce+" -> "+Centre());
+    Check("free rotation is on by default, and takes no key of its own",Plugin.FreeCameraRotation.Value&&Plugin.CameraFaceNorthKey.Value==KeyCode.None);
+    CameraFreeRotate.SetEnabled(false); Check("switched off in the config: the config file says so",File.ReadAllText(cf.ConfigFilePath).Contains("FreeCameraRotation = false"));
+    Turn(0,1); Look(new Vector3(800,0,500),.3f); keys=new Vector4(0,0,0,1); Frames(25); Ticks(); var ce=Centre(); float yaw=cam.transform.eulerAngles.y; Save("turned"); keys=Vector4.zero; CameraFreeRotate.SetEnabled(true); End(); Load("turned"); Begin(); Start();
+    Check("free rotation off, saved in the game's own swing, loaded with it on: the same point at the centre, the map straight",Near(ce,Centre())&&yaw>3&&Mathf.Abs(cam.transform.eulerAngles.y)<.01f,"yaw "+yaw+" centre "+ce+" -> "+Centre());
     // ---- free map rotation, on the mover of the session that just started ----
-    Check("free rotation is off by default, and its key is Home",!Plugin.FreeCameraRotation.Value&&Plugin.CameraFaceNorthKey.Value==KeyCode.Home);
+    CameraFreeRotate.SetEnabled(false); Turn(0,1);
     Look(new Vector3(1000,0,600),.3f); Turn(1,180); float stockMax=maxYaw; Turn(0,120);
     Check("CONTROL, free rotation off: the game turns under 36 degrees and springs back",stockMax>20&&stockMax<36&&Mathf.Abs(Yaw)<.1f,"largest "+stockMax+", then "+Yaw);
     CameraFreeRotate.SetEnabled(true); Turn(0,20);
@@ -188,6 +191,13 @@ public static class CameraViewGameDrill {
     Check("the rotate key held 9 s: all the way round and on",Mathf.Abs(turned)>400&&drift<.5f,"turned "+turned+", the screen centre moved "+drift);
     Turn(0,60); float rest=Yaw; Turn(0,180);
     Check("the key let go: the camera stays turned",Mathf.Abs(rest)>36&&Mathf.Abs(Mathf.DeltaAngle(rest,Yaw))<.01f,"at "+rest+", three seconds later "+Yaw);
+    // a cinematic: the hook's own call, as the game's StartSequence would make it, then the game's controller saying it plays
+    float cy=Yaw; Set(seq,"currentPlayingSequence",0); CameraFreeRotate.OnSequenceStart();
+    Check("a cinematic about to start: the map faces north at once, and the mover is the game's own",Mathf.Abs(cy)>36&&Mathf.Abs(Yaw)<.01f&&Mathf.Abs(Mathf.DeltaAngle(cam.transform.eulerAngles.y,0f))<.01f&&Stock,"from "+cy+" to "+Yaw);
+    Turn(1,180); float cineMax=maxYaw; Turn(0,120);
+    Check("during the cinematic the game's own limit holds, and HAF leaves the mover alone",cineMax>20&&cineMax<36&&Mathf.Abs(Yaw)<.1f&&Stock,"largest "+cineMax+", then "+Yaw);
+    Set(seq,"currentPlayingSequence",-1); Turn(0,240);
+    Check("the cinematic over: back to the heading the player had, and free again",Mathf.Abs(Mathf.DeltaAngle(cy,Yaw))<.5f&&!Stock,"was "+cy+", now "+Yaw);
     // the camera's transform reports this heading as about 190: north is the SHORT way round from there
     TurnTo(-170); float fromYaw=Yaw; CameraFreeRotate.AskNorth(); Turn(0,240);
     Check("face north from about -170: the short way, around the screen centre, and still free",fromYaw<-150&&Mathf.Abs(Yaw)<.1f&&Mathf.Abs(turned+fromYaw)<1f&&drift<.5f&&!Stock,"from "+fromYaw+" turned "+turned+", the screen centre moved "+drift);
@@ -195,13 +205,26 @@ public static class CameraViewGameDrill {
     Check("switched off while turned: the map turns back smoothly, then the game's switch is back",turnedAt>140&&Mathf.Abs(Yaw)<.1f&&drift<.5f&&maxStep<12f&&Stock,"from "+turnedAt+", largest step in one frame "+maxStep+", the screen centre moved "+drift);
     Turn(1,180); stockMax=maxYaw; Turn(0,120);
     Check("and the game's own limit is back",stockMax>20&&stockMax<36&&Mathf.Abs(Yaw)<.1f,"largest "+stockMax+", then "+Yaw);
-    CameraFreeRotate.SetEnabled(true); Look(new Vector3(800,0,500),.3f); TurnTo(170); Ticks(); var fc=Centre(); float fy=Yaw; Save("free turned"); End(); Load("free turned"); Begin(); bool fresh=Stock; Start();
-    Check("saved while turned right round: the same point at the centre, facing north",fy>160&&Near(fc,Centre())&&Mathf.Abs(cam.transform.eulerAngles.y)<.01f,"yaw "+fy+" centre "+fc+" -> "+Centre());
-    Turn(0,20);
-    Check("the next session's mover starts as the game made it and is taken over",fresh&&!Stock);
-    CameraFreeRotate.SetEnabled(false); Turn(0,1);
+    CameraFreeRotate.SetEnabled(true); TurnTo(150); CameraFreeRotate.SetEnabled(false); Turn(0,10); float midTurn=Yaw; CameraFreeRotate.SetEnabled(true); Turn(0,180); float stay=Yaw; Turn(0,120);
+    Check("switched off and on again in mid-turn: the camera stops near where it had got to, and is free",midTurn<140&&midTurn>60&&Mathf.Abs(Mathf.DeltaAngle(midTurn,stay))<15f&&Mathf.Abs(Mathf.DeltaAngle(stay,Yaw))<.01f&&!Stock,"switched on again at "+midTurn+", rests at "+Yaw);
+    TurnTo(-150); float negAt=Yaw; CameraFreeRotate.SetEnabled(false); Turn(0,300);
+    Check("switched off while turned the other way (the camera reports about 210): back the short way, no jump",negAt<-140&&Mathf.Abs(Yaw)<.1f&&Mathf.Abs(turned+negAt)<1f&&drift<.5f&&maxStep<12f&&Stock,"from "+negAt+" turned "+turned+", largest step in one frame "+maxStep+", the screen centre moved "+drift);
+    keepCamera=true;   // from here a new session finds the camera as the last one left it: north has to be the plugin's doing
+    CameraFreeRotate.SetEnabled(true); Look(new Vector3(800,0,500),.3f); TurnTo(170); Ticks(); var fp=cam.transform.position; float fy=Yaw; Save("free turned"); End(); Load("free turned"); Begin(); bool fresh=Stock; Start();
+    Check("saved while turned right round: the same camera after the load, heading and all",fy>160&&Near(fp,cam.transform.position)&&Mathf.Abs(Mathf.DeltaAngle(fy,cam.transform.eulerAngles.y))<.01f&&Near(fp,behindPos,.5f)&&Near(fp,firstShown,.5f),"yaw "+fy+" at "+fp.ToString("F3")+" -> yaw "+cam.transform.eulerAngles.y+" at "+cam.transform.position.ToString("F3")+", behind the loading screen "+behindPos.ToString("F3"));
+    Check("the next session's mover starts as the game made it, and the load takes it over at once",fresh&&!Stock);
+    Turn(0,180);
+    Check("and the loaded heading stays",Mathf.Abs(Mathf.DeltaAngle(fy,Yaw))<.01f&&!Stock,"yaw "+Yaw);
+    Ticks(); var oc=Centre(); Save("old file"); { var of=CameraPersist.FileFor("old file"); var ot=File.ReadAllText(of).Trim(); File.WriteAllText(of,ot.Substring(0,ot.LastIndexOf(','))+"\n"); } End(); Load("old file"); Begin(); Start();
+    Check("a view file from before the heading was kept: the same point at the centre, facing north",Near(oc,Centre())&&Mathf.Abs(cam.transform.eulerAngles.y)<.01f,"centre "+oc+" -> "+Centre()+" yaw "+cam.transform.eulerAngles.y);
+    Turn(0,20); CameraFreeRotate.SetEnabled(false); Turn(0,1);
     Check("switched off without a turn: the mover is given back at once",Stock);
-    Check("the free rotation box writes the config file",File.ReadAllText(cf.ConfigFilePath).Contains("FreeCameraRotation = false")&&File.ReadAllText(cf.ConfigFilePath).Contains("CameraFaceNorthKey = Home"));
+    CameraFreeRotate.SetEnabled(true); TurnTo(120); Ticks(); var sc=Centre(); float sy=Yaw; Save("turned, then off"); CameraFreeRotate.SetEnabled(false); End(); Load("turned, then off"); Begin(); Start();
+    Check("saved turned, loaded with free rotation off: the same point at the centre, facing north, the game's own mover",sy>110&&Near(sc,Centre(),.5f)&&Mathf.Abs(cam.transform.eulerAngles.y)<.01f&&Stock,"saved at yaw "+sy+", centre "+sc+" -> "+Centre()+" yaw "+cam.transform.eulerAngles.y);
+    CameraFreeRotate.SetEnabled(true); TurnTo(120); float ny=Yaw; End(); Written("no view"); Load("no view"); Begin(); bool fresh2=Stock; float inherited=cam.transform.eulerAngles.y; Start();
+    Check("a session with no saved view, after a turned one: the capital, facing north",ny>110&&inherited>20&&AtCapital()&&Mathf.Abs(cam.transform.eulerAngles.y)<.01f&&fresh2&&!Stock,"left at "+ny+", the new session's camera began at "+inherited+", now "+cam.transform.eulerAngles.y+" "+S(Centre()));
+    keepCamera=false;
+    Check("switched on again: the config file says so, and names no key",File.ReadAllText(cf.ConfigFilePath).Contains("FreeCameraRotation = true")&&File.ReadAllText(cf.ConfigFilePath).Contains("CameraFaceNorthKey = None"));
     Look(new Vector3(600,0,400),.25f); Ticks(); var keep=cam.transform.position; Set(seq,"currentPlayingSequence",0); Look(new Vector3(1700,0,200),.05f); Ticks(); Save("cinematic"); End(); Load("cinematic"); Begin(); Start(sample: false);
     Check("saved during a cinematic: the player's own last view",Near(keep,cam.transform.position),S(cam.transform.position));
     Save("at once"); End(); Load("at once"); Begin(); Start(); Check("loaded and saved again before the first capture",Near(keep,cam.transform.position),S(cam.transform.position));

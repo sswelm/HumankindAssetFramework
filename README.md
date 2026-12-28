@@ -202,13 +202,14 @@ history and shipped examples.
   orphaned native layers or textures.
 - **Unit facing survives save/load** — a HAF side-file restores each unit's heading on load (the game save has none),
   including `respawnAfterLoad` units (helicopters) whose post-load pawn rebuild would otherwise reset it to neutral.
-- **A loaded game opens where you saved it** — the map position and zoom of each save are kept in a HAF side-file and
+- **A loaded game opens where you saved it** — the map position, zoom and heading of each save are kept in a HAF side-file and
   restored on load; the game itself opens every load on your capital. On by default; a box in the in-game F8 window
   (or `PersistCameraView = false` in the config) switches it off. See
   [Camera-Persistence.md](docs/Camera-Persistence.md).
-- **The map camera turns all the way round** — with a box in the in-game F8 window ticked (or
-  `FreeCameraRotation = true` in the config), the game's rotate keys turn the map without the 30 degree limit and the
-  camera stays where you leave it; Home faces north again. Off by default, and not yet seen in the game: see
+- **The map camera turns all the way round** — the game's rotate keys turn the map without the game's 30 degree
+  limit and the camera stays where you leave it; the game's own reset rotation key faces north again. On by default;
+  `FreeCameraRotation = false` in the config (or a box in the in-game F8 window) gives the game's own behaviour back.
+  The turning was seen in the game 2026-12-28 (then switched on by hand). See
   [Camera-Rotation.md](docs/Camera-Rotation.md).
 
 > **Polishing:** moving **caterpillar tracks** (treadize) run in-game, with a remaining idle micro-twitch to smooth out;

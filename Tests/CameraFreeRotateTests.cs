@@ -41,6 +41,20 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(inside, CameraTurn.InsideLimit(yaw, 30f));
         }
 
+        // After a cinematic: from where the camera is, back to the heading the player had, the short way.
+        [Theory]
+        [InlineData(0f, 150f, 150f)]
+        [InlineData(10f, 150f, 140f)]
+        [InlineData(0f, -150f, -150f)]
+        [InlineData(170f, -170f, 20f)]     // across the back: 20 on, not 340 round
+        [InlineData(-170f, 170f, -20f)]
+        [InlineData(350f, 10f, 20f)]       // the transform's name for -10
+        [InlineData(90f, 90f, 0f)]
+        public void Between_two_headings_is_the_short_way_round(float from, float to, float turn)
+        {
+            Assert.Equal(turn, CameraTurn.Between(from, to), 3);
+        }
+
         [Fact]
         public void A_turn_never_leaves_the_half_circle()
         {

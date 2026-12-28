@@ -112,6 +112,7 @@ namespace HumankindAssetFramework
         internal static Type PresentationStartupController => Cached("Amplitude.Mercury.Presentation.PresentationStartupController");   // sends the camera to the capital when a session starts (CameraPersist)
         internal static Type PresentationCameraController  => Cached("Amplitude.Mercury.Presentation.PresentationCameraController");
         internal static Type PresentationCameraSequenceController => Cached("Amplitude.Mercury.Presentation.PresentationCameraSequenceController");
+        internal static Type CameraSequenceExecuter        => Cached("Amplitude.Mercury.Presentation.CameraSequenceExecuter");   // runs one cinematic; its StartSequence is where free map rotation puts the map facing north (CameraFreeRotate)
         internal static Type PresentationCameraMover       => CachedDerived("PresentationCameraMover", () => FieldOrPropType(PresentationCameraController, "mercuryCameraMover"));
         internal static Type PresentationEntityFactoryController => Cached("Amplitude.Mercury.Presentation.PresentationEntityFactoryController", "PresentationEntityFactoryController");   // the army-walk root; read as a STATIC field off Presentation by respawn/facing/class-scan/census
         // ---- animation / pawn ----
@@ -536,7 +537,8 @@ namespace HumankindAssetFramework
             new Dep(PresentationStartupController, nameof(PresentationStartupController), "SetPresentationStartupFlag", "OnGameStarted", "startupFlags"),   // camera persistence
             new Dep(PresentationCameraController, nameof(PresentationCameraController), "FocusCameraAt", "mercuryCameraMover"),
             new Dep(PresentationCameraSequenceController, nameof(PresentationCameraSequenceController), "currentPlayingSequence"),
-            new Dep(PresentationCameraMover, nameof(PresentationCameraMover), "Camera", "ZoomRatio", "AutoResetRotation", "MaxRotationDegTheorical", "resetRotationToDo"),   // the last three: free map rotation (CameraFreeRotate), declared on the mover's abstract base
+            new Dep(CameraSequenceExecuter, nameof(CameraSequenceExecuter), "StartSequence"),
+            new Dep(PresentationCameraMover, nameof(PresentationCameraMover), "Camera", "ZoomRatio", "AutoResetRotation", "MaxRotationDegTheorical", "resetRotationToDo", "theoricalCameraEulerAngles"),   // the last four: free map rotation and a loaded save's heading (CameraFreeRotate), declared on the mover's abstract base
             new Dep(PresentationEntityFactoryController, nameof(PresentationEntityFactoryController), "PresentationArmyEntities", "presentationSquadronEntities"),   // the next hops off that root — the army array every walk enumerates, and the AIR units (squadrons) beside it
             new Dep(PresentationPawn, nameof(PresentationPawn), "Transform", "PresentationUnit",
                 "SubPawns", "SubPawnCount", "IsTurning", "PlayAnimationState", "TriggerDeath", "InstantiatePawn", "rotationTransformInfos", "Dummy"),   // + battle hold-fire replay, death cue, pawn-spawn hook, turret census
