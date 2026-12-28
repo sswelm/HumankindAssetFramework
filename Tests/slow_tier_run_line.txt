@@ -1,0 +1,1 @@
+run v1 tier=bake-tests utc=2026-12-28T12:15:03Z verdict=FAIL pass=836 fail=6 skip=126 minutes=267.6 set=everything rows=19/21 done=30/30 cancelled=0 blender=1 kernels=Both rev=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa revStart=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa revEnd=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa

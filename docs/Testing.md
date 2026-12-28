@@ -8329,3 +8329,120 @@ importer, Strip parts, a nation flag whose cut is refused, a bake refused for to
 and projectile windows were not opened: they reach the same `Build`, with configurations of their own that the 29
 cases do not include. The stage tests pin the execution order and check for declarations that shadow fields.
 The Unity comparisons exercise how the stages set and use those fields.
+
+### How far the slow tiers are behind
+
+Two tiers of checks are too slow for a push and run only when somebody starts them: the Bake Tests window's
+**Everything** set (the whole catalog baked, every recipe generated, the Workshop and Lab goldens; four to five hours
+in the editor) and the Unity mode of the gate (`HAF_GATE=unity bash tools/check.sh`, about half an hour). The reviews
+of 2026-12-20, 12-26 and 12-28 each found the Bake Tests several pull requests behind master (the one of 12-10 found
+them run the day before; the Unity mode exists since 12-21 and was behind in the last two), and each time the number
+was dug out of file dates and golden headers, because a run left nothing behind: the Bake Tests report is overwritten
+by the next run and named no commit. Since 2026-12-28 a run leaves a record, and every push reads it.
+
+**The record.** A finished run appends one line to `Logs/haf_slow_tier_runs.txt` in the Unity project
+(`HAF_UNITY_PROJECT`, default `C:/Repo/ENCReload`); the file is only ever appended to. The Bake Tests window writes
+its line at the end of every run, complete or not (`BakeTestRunnerWindow.FinishRun`; the line is composed by
+`editor/BakeTestRunRecord.cs`), and the gate's Unity mode writes one at its verdict, PASS or FAIL
+(`slow_tiers_say` in `tools/check.sh`, through `tools/slow_tiers.py --record`). A line says the tier, the time (UTC),
+the verdict and the counts, whether the ticked rows were exactly the Everything set, whether the run was stopped,
+whether Blender was found (without it the window skips 11 of the 19 rows of the Everything set), the Kernels mode, and
+the commit. The line the window writes for a whole run under the mode Both, with 19 of its 21 rows ticked and 30
+passes, is `Tests/slow_tier_run_line.txt`. For the Bake Tests the commit is read three times - when Unity loaded the editor package, when the run
+started and when it ended - because the editor's checkout is shared and has moved under a running suite before; the
+report's new `Code:` line names the commit when the three agree and says `NO SINGLE COMMIT` with the three readings
+when they do not. The header of `tools/slow_tiers.py` has every key. A line is read only whole - every key of its
+tier, each once, no empty value, counts not below zero, a commit id of 40 hex digits or `-` - so a line cut short by a
+crash is counted as "not understood" and is never a run; both writers start on a new line when the file's last one
+has no line end.
+
+**The report.** `python tools/slow_tiers.py` prints each tier's last complete run, its verdict, and its distance from
+master. A Bake Tests run must be the Everything set, not stopped, finish every planned pass with Blender there, and
+have at least one passing or failing check. A Unity gate run must finish every drill with zero skips, even when
+`HAF_ALLOW_SKIP=1` accepts its verdict. Every other run is counted, and the newest is named with its reason. Distance
+is the number of commits on `origin/master`'s own line - one per merged pull request - that the run's commit does not
+reach and whose change against their first parent touches `editor/`, `Patches/`, `shaders/`, `native/`, `baker/`,
+`Haf.Schema/`, `Plugin.cs` or `Prober.cs`, with the pull requests named. A merge that changes only documents, tests or
+tools does not count. The editor's checkout usually holds a local merge of master with an open branch, and two rules
+follow from that. A pull request whose branch tip the run already reached is not counted when it merges - the run held
+that branch whole - and is named as "not counted". And when the run held commits of its own that master does not
+have, the line says how many: "up to date" is then not "master's code". When the last run failed, the last clean one
+is shown under it with its own distance. Missing commit readings, commits this clone lacks, and shallow history give a
+distance of "NOT KNOWN", never a number; under a run this clone lacks, the newest run it can place is shown. When all
+readings are available and differ, the report uses the furthest-behind commit. A Bake Tests run under one Kernels mode
+counts and its line names the mode. The push and "all" modes print the same report before CHECK and write its summary
+to `PROGRESS.md` (the parity mode has its own stamp). The report has a 30-second timeout and the gate's verdict is
+independent of its exit status - a push is not the moment to start a five-hour run, only to see that one is owed.
+
+**What it cannot see.** The Unity gate reads worktree status at the start and end and marks a dirty reading with
+`dirty=1`. The Bake Tests window cannot see uncommitted edits. A stale `origin/master` (nothing is fetched).
+Whether a FAIL was a stale golden or a defect:
+the report file says, and it is still overwritten by the next run. Runs made before the record began: the Bake Tests
+run of 2026-12-28 13:15 (836 passed, 6 failed, 126 skipped, on `64089579`) left no line, so both tiers read NOT ON
+RECORD until their next run. A change to a tier's own harness outside those folders - a new Unity drill under
+`tools/`, the gate's step list - leaves the run before it reading up to date (3 of the 120 merges before 2026-12-28
+were such). Whose run a line is: every checkout's Unity-mode gate writes the one record of the project, and the line
+names a commit, not a branch. And the record lives in one Unity project on one machine: a clone that runs its gates
+elsewhere reads "does not exist".
+
+**The first push of this counted one short (found by the review of PR #420, 2026-12-28).** "Behind" was
+`git log --first-parent <run>..origin/master -- <the folders>`. With a path, git simplifies history, and for a run on
+a local merge it drops the first merge after the master commit that merge holds. On the real history: the Bake Tests
+run of 13:15 sat on `64089579`, a local merge holding master at #416; #417 and #418 merged after it and both change
+the editor, and the report said "1 behind (#418)". With exactly one pull request merged it said UP TO DATE. The tests
+did not show it because in their history the dropped merge was the documents-only one. The count now lists master's
+own line without a path and reads each commit's change against its first parent; the test history has a local merge
+whose next master merge changes code (`test_a_local_merge_whose_next_master_merge_changes_code_counts_that_merge`),
+one with master as its second parent, as the real checkout has it, and with the old command put back that test fails.
+On the real history the same record line now reads "2 behind (#418, #417)".
+
+**How it is held.** `Tests/BakeTestRunRecordTests.cs` (34 cases): the line against `Tests/slow_tier_run_line.txt`,
+the verdict word, the Everything set against every other choice of rows (a row missing, a quick twin in place of the
+thorough one, both twins), the three commit readings in their order, a 24-hour clock, Blender, a comma-decimal
+culture, the `Code:` line and which reading is which, the append, the new line after a cut-off one, the file's name.
+`Tests/test_slow_tiers.py` (62 tests) builds a small repository - four merged pull requests, one of them documents
+only, a commit made on master itself, six local merges (master as the first parent and as the second, one whose next
+master merge changes code, one that holds a branch before it merges, one whose branch grew before it merged, one
+that holds documents only) and a line of fourteen changes - and expects each count from that history: behind by two, by one, up to date, a moved
+checkout, no commit, a missing reading, a shallow clone, another clone's run, partial, stopped, Blender-less and
+skipped runs with their reasons, the last clean run, more than a dozen behind, lines cut at six places, a key twice, a
+byte order mark, a future date, the gate's own line appended, marked dirty and started on a new line, a hook's git
+variables ignored. The reader is given the same `Tests/slow_tier_run_line.txt` the editor's test composes, and must
+refuse it with any one of ten keys taken out: a change of the format has to change that file, and then the other
+side's test fails. (Two constants, one in each test, did not do that: the review renamed a key in the editor together
+with its constant, and the reader's tests stayed green.) `Tests/test_parallel_gate.py` holds the gate's side with a
+stub tool: a push prints the report before its one CHECK line and notes the summary, the Unity mode records the
+verdict the gate is about to give with its step counts (a SKIP makes it FAIL unless the partial gate was asked for; a
+timed-out step or a step with missing completion status leaves the run incomplete), the recorded time is the Unity
+run's own, the tool's error stream is shown, the parity mode does neither, and a missing, failing or hanging tool
+changes no verdict; the two lines of the real gate that lie after the helpers those tests run - the Unity run started
+once the lock is held, the push step that runs `test_slow_tiers.py` - are held by their text. That the WINDOW writes
+the line is checked in a real Unity run by `tools/bake_tests_kernel_unity_drill.sh`, which reads the record after
+each of its twelve runs, in both of its launches (194 checks: one line per run; the verdict, set, rows, stop and
+mode; the three counts against what the rows returned; the passes done against the plan; the time against the UTC
+clock; Blender, with one run without it; it also expects `NO SINGLE COMMIT` in the report, since its project compiles
+the package from a DLL and no commit can be read there - so the three readings' order in the window's call rests on
+the unit test of the line and on reading `FinishRun`).
+
+**Planted.** Three rounds, each in a copy of the tree, each defect run against the suite that should see it. The
+first push: 22 one-line defects, 21 failed a named test; the one that passed (a run stopped inside its last row, with
+every planned pass counted done, taken for complete) got a case. The review of PR #420 then planted 25 of its own and
+22 passed every test - among them the count's defect above, a pull request number cut to its first digit, the oldest
+clean run shown as the last, a 12-hour clock in the line, and a key renamed on the editor's side only. After the
+fixes and the reviewer's commit `cbb3a261`, on the merged code: 88 one-line defects - the first round's and the
+review's, each rewritten for the code as it is now where it still can be, and new ones for what the second round and
+the reviewer's commit added. 84 failed a named test at once. Three
+passed, and each was a hole in the tests, not in the code: "dirty at the start is forgotten" passed because the
+merge of the two rounds had dropped the reviewer's test for it (put back, and every test name of `cbb3a261` checked
+against the merged file); "runs older than the last complete one are called newer" passed because a `assertNotIn`
+had gone empty when the message's wording changed (it now names the wording in use); "documents of the run's own
+count as its own code" had no case (a sixth local merge was added). One more had to be rewritten after the merge.
+All 88 now fail a named test. The key renamed in the editor with the shared line following fails the reader's tests.
+In the window - a file no unit test compiles or reads - four defects planted together (the pass and fail counts
+changed places, the local clock instead of UTC, Blender always said to be there, done and planned changed places)
+fail the Unity drill with 72 failing checks, each defect in a check of its own. The plant scripts are one-offs
+outside the repository.
+
+**Not done.** No Everything run has written a line yet, and no Unity-mode gate has: the first real lines come from the
+owner's next runs. The Bake Tests window does not show the distance itself (it would have to start git from the
+editor); the push does. Nothing schedules a run.
