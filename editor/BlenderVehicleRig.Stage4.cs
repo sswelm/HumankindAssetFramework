@@ -1090,26 +1090,62 @@ public static partial class BlenderVehicleRig
     internal static string TrackAlongYInLab(IReadOnlyList<(string name, float[] size)> tracks, IReadOnlyList<float[]> wheelCentres,
                                             float rotX, float rotY, float rotZ)
     {
-        double rx = rotX * (Math.PI / 180.0), ry = rotY * (Math.PI / 180.0), rz = rotZ * (Math.PI / 180.0);
-        double cx = Math.Cos(rx), sx = Math.Sin(rx), cy = Math.Cos(ry), sy = Math.Sin(ry), cz = Math.Cos(rz), sz = Math.Sin(rz);
-        // Rx @ Ry @ Rz, rows: the yaw is applied first, as vehicle_rig.py's _orient does
-        var r = new[]
-        {
-            cy * cz, -cy * sz, sy,
-            cx * sz + sx * sy * cz, cx * cz - sx * sy * sz, -sx * cy,
-            sx * sz - cx * sy * cz, sx * cz + cx * sy * sz, cx * cy,
-        };
+        var r = LabTurn(rotX, rotY, rotZ);
         var turned = new List<float[]>(wheelCentres.Count);
         foreach (var c in wheelCentres)
             turned.Add(new[] { (float)(r[0] * c[0] + r[1] * c[1] + r[2] * c[2]), (float)(r[3] * c[0] + r[4] * c[1] + r[5] * c[2]), 0f });
         foreach (var (name, size) in tracks)
         {
-            float tx = (float)(Math.Abs(r[0]) * size[0] + Math.Abs(r[1]) * size[1] + Math.Abs(r[2]) * size[2]);
-            float ty = (float)(Math.Abs(r[3]) * size[0] + Math.Abs(r[4]) * size[1] + Math.Abs(r[5]) * size[2]);
-            float tz = (float)(Math.Abs(r[6]) * size[0] + Math.Abs(r[7]) * size[1] + Math.Abs(r[8]) * size[2]);
-            if (TreadRunsAlongY(tx, ty, tz, turned)) return name;
+            var t = LabTurnedSize(r, size);
+            if (TreadRunsAlongY(t[0], t[1], t[2], turned)) return name;
         }
         return null;
+    }
+
+    /// <summary>The Orientation dial as a matrix, rows of Rx @ Ry @ Rz (degrees): the yaw is applied first, as vehicle_rig.py's
+    /// _orient does.</summary>
+    static double[] LabTurn(float rotX, float rotY, float rotZ)
+    {
+        double rx = rotX * (Math.PI / 180.0), ry = rotY * (Math.PI / 180.0), rz = rotZ * (Math.PI / 180.0);
+        double cx = Math.Cos(rx), sx = Math.Sin(rx), cy = Math.Cos(ry), sy = Math.Sin(ry), cz = Math.Cos(rz), sz = Math.Sin(rz);
+        return new[]
+        {
+            cy * cz, -cy * sz, sy,
+            cx * sz + sx * sy * cz, cx * cz - sx * sy * sz, -sx * cy,
+            sx * sz - cx * sy * cz, sx * cz + cx * sy * sz, cx * cy,
+        };
+    }
+
+    /// <summary>The extents of a box of `size` after the turn `r`: the box of the turned box (exact for quarter turns).</summary>
+    static float[] LabTurnedSize(double[] r, float[] size) => new[]
+    {
+        (float)(Math.Abs(r[0]) * size[0] + Math.Abs(r[1]) * size[1] + Math.Abs(r[2]) * size[2]),
+        (float)(Math.Abs(r[3]) * size[0] + Math.Abs(r[4]) * size[1] + Math.Abs(r[5]) * size[2]),
+        (float)(Math.Abs(r[6]) * size[0] + Math.Abs(r[7]) * size[1] + Math.Abs(r[8]) * size[2]),
+    };
+
+    /// <summary>What the Lab's button "Turn the model 90° (Yaw Z)" would do, read BEFORE it is offered: `yaw` is the dial's
+    /// Yaw Z after a quarter turn more (wrapped to -180..180), and the result says whether that turn CURES the model as the
+    /// Lab reads it - no track along Y after it, and none stood on end by it (longest along Z: no refusal names a band on end,
+    /// and its rig is no tread). The dial is Rx @ Ry @ Rz with the yaw applied FIRST, so with Roll X or Pitch Y set a quarter
+    /// turn of Yaw Z is not a turn about the vertical: a model laid down with Roll X 90 keeps its tracks along Y at every yaw,
+    /// and under Pitch Y 90 one more quarter of yaw stands the band on end (the review of PR #422, 2026-12-28: the button was
+    /// offered in both cases, never cleared the warning in the first and hid a band on end in the second). The window offers
+    /// the button only when this is true, and says to set the Orientation by hand when it is not.</summary>
+    internal static bool QuarterYawCuresInLab(IReadOnlyList<(string name, float[] size)> tracks, IReadOnlyList<float[]> wheelCentres,
+                                              float rotX, float rotY, float rotZ, out float yaw)
+    {
+        yaw = rotZ + 90f + 180f;
+        yaw -= 360f * (float)Math.Floor(yaw / 360f);     // Mathf.Repeat(z + 270, 360), without Unity: the test project has none
+        yaw -= 180f;
+        if (TrackAlongYInLab(tracks, wheelCentres, rotX, rotY, yaw) != null) return false;
+        var r = LabTurn(rotX, rotY, yaw);
+        foreach (var (_, size) in tracks)
+        {
+            var t = LabTurnedSize(r, size);
+            if (t[2] > t[0] && t[2] > t[1]) return false;
+        }
+        return true;
     }
 
     /// <summary>Python's round() of a float to an int: half to even.</summary>

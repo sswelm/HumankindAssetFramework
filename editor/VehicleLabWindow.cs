@@ -495,10 +495,17 @@ public class VehicleLabWindow : EditorWindow
     {
         if (tracksStatic || !spinEnabled || FastPath) return null;
         var all = src as IList<Part> ?? src.ToList();
-        return BlenderVehicleRig.TrackAlongYInLab(
-            all.Where(x => x.role == Role.Caterpillar).Select(x => (x.name, new[] { x.size.x, x.size.y, x.size.z })).ToList(),
-            all.Where(x => x.role == Role.Wheel).Select(x => new[] { x.center.x, x.center.y, x.center.z }).ToList(),
-            modelRot.x, modelRot.y, modelRot.z);
+        return BlenderVehicleRig.TrackAlongYInLab(LabTracks(all), LabWheels(all), modelRot.x, modelRot.y, modelRot.z);
+    }
+    static List<(string name, float[] size)> LabTracks(IList<Part> all) => all.Where(x => x.role == Role.Caterpillar).Select(x => (x.name, new[] { x.size.x, x.size.y, x.size.z })).ToList();
+    static List<float[]> LabWheels(IList<Part> all) => all.Where(x => x.role == Role.Wheel).Select(x => new[] { x.center.x, x.center.y, x.center.z }).ToList();
+    /// <summary>Whether one more quarter turn of Yaw Z lays every moving track along X as the Lab reads the part list, and the
+    /// Yaw Z the dial would then hold (BlenderVehicleRig.QuarterYawCuresInLab). False with Roll X or Pitch Y set so that the
+    /// yaw, which the dial applies first, is no turn about the vertical: the button is then not offered.</summary>
+    bool QuarterYawCures(IEnumerable<Part> src, out float yaw)
+    {
+        var all = src as IList<Part> ?? src.ToList();
+        return BlenderVehicleRig.QuarterYawCuresInLab(LabTracks(all), LabWheels(all), modelRot.x, modelRot.y, modelRot.z, out yaw);
     }
     /// <summary>Explain when the project's Blender script predates a requested geometry option.</summary>
     string GenerateScriptRefusal(IEnumerable<Part> src, bool hasTwoSidedUnmarked, VehicleRigArgs rigArgs)
@@ -1288,8 +1295,14 @@ public class VehicleLabWindow : EditorWindow
                     {
                         // the cure stays clickable with no wheel marked: this block sits in the section's greyed-out scope then
                         bool greyed = !GUI.enabled; GUI.enabled = true;
+                        // THE BUTTON ONLY WHERE IT CURES (the review of PR #422): the dial applies the yaw first, so with Roll X or
+                        // Pitch Y set a quarter turn of Yaw Z can leave the track along Y at every click, or stand it on end
+                        bool turnCures = QuarterYawCures(list, out float turnedYaw);
                         EditorGUILayout.HelpBox("Track '" + trackAlongY + "' runs along Y. Moving treads need the hull along X: as it stands, Generate stops and names this track. " +
-                            "Turn the model a quarter turn (the button below, or Orientation above)" + (greyed ? "." : ", or tick Static tracks."), MessageType.Warning);
+                            (turnCures ? "Turn the model a quarter turn (the button below, or Orientation above)"
+                                       : "With Roll X and Pitch Y as they stand, a quarter turn of Yaw Z does not lay it along X: set Orientation above so that the hull's length runs along X")
+                            + (greyed ? "." : ", or tick Static tracks."), MessageType.Warning);
+                        if (turnCures)
                         using (new EditorGUILayout.HorizontalScope())
                         {
                             GUILayout.Space(EditorGUIUtility.labelWidth);
@@ -1297,7 +1310,7 @@ public class VehicleLabWindow : EditorWindow
                                     "The turn is baked into the generated model: its nose then points along +X or -X, and the Factory's own Rotation sets the facing in game as for any other vehicle. " +
                                     "If the wheels and tracks then roll backward, negate Spin degrees. If the two tracks come out unequal, try the opposite quarter turn (Orientation's Z +180° button). " +
                                     "On a fused model whose fuse left out unseen faces, Generate asks about any turn, as it does for the dial."), GUILayout.Width(200)))
-                                modelRot.z = Mathf.Repeat(modelRot.z + 90f + 180f, 360f) - 180f;
+                                modelRot.z = turnedYaw;
                         }
                         GUI.enabled = !greyed;
                     }

@@ -193,6 +193,84 @@ public class VehicleRigTreadTests
         // two wheels come out 2.16 along X and 0.94 along Y - cleared. A wrong sign in one of the matrix's mixed terms swaps both.
         Assert.Equal("Both", BlenderVehicleRig.TrackAlongYInLab(wide, new List<float[]> { new[] { 1.6f, 1.2f, 0f }, new[] { -1.6f, -1.2f, 0f } }, 20, 30, 10));
         Assert.Null(BlenderVehicleRig.TrackAlongYInLab(wide, new List<float[]> { new[] { 1.5f, -0.5f, 0f }, new[] { -1.5f, 0.5f, 0f } }, 25, 35, -15));
+        // a wheel's HEIGHT reaches the turned y under a roll: two wheels 3 apart in height and 1 apart along X, the model rolled
+        // a quarter turn - they are then 3 apart along Y, and a part 4 x 5 that spans the 1 along X is not cleared by them;
+        // without the roll they are 0 apart along Y and clear it
+        var stacked = new List<float[]> { new[] { 0.5f, 0f, 1.5f }, new[] { -0.5f, 0f, -1.5f } };
+        Assert.Null(BlenderVehicleRig.TrackAlongYInLab(wide, stacked, 0, 0, 0));
+        var flat = new List<(string name, float[] size)> { ("Both", new[] { 4f, 0.1f, 5f }) };          // rolled: 4 x 5 x 0.1
+        Assert.Equal("Both", BlenderVehicleRig.TrackAlongYInLab(flat, stacked, 90, 0, 0));
+    }
+
+    // The review of PR #422 (2026-12-28): the button "Turn the model 90° (Yaw Z)" adds a quarter turn to the dial's Yaw Z, and
+    // the dial applies the yaw FIRST. Each expected turned box below is worked out by hand from that order: yaw about the
+    // file's Z, then pitch about Y, then roll about X.
+    [Theory]
+    // the Sd.Kfz. 251/22 as imported: 0.28 x 3.65 x 0.89 -> yawed 3.65 x 0.28 x 0.89, along X
+    [InlineData(0.28f, 3.65f, 0.89f, 0f, 0f, 0f, true, 90f)]
+    [InlineData(0.28f, 3.65f, 0.89f, 0f, 0f, 180f, true, -90f)]      // the dial wraps: 180 + 90 is -90
+    [InlineData(0.28f, 3.65f, 0.89f, 0f, 0f, -180f, true, -90f)]
+    [InlineData(0.28f, 3.65f, 0.89f, 0f, 0f, 90f, false, -180f)]     // already along X: one more quarter lays it along Y again
+    // the band's length along the FILE's Z (a model standing on its nose), laid down with Roll X 90: the yaw turns it about
+    // its own length, so it lies along Y at every yaw (0.28 x 3.65 x 0.89, then 0.89 x 3.65 x 0.28, ...)
+    [InlineData(0.28f, 0.89f, 3.65f, 90f, 0f, 0f, false, 90f)]
+    [InlineData(0.28f, 0.89f, 3.65f, 90f, 0f, 90f, false, -180f)]
+    [InlineData(0.28f, 0.89f, 3.65f, 90f, 0f, -90f, false, 0f)]
+    // 0.89 x 3.65 x 0.28 under Pitch Y 90 reads 0.28 x 3.65 x 0.89, along Y; one quarter of yaw first makes the file's box
+    // 3.65 x 0.89 x 0.28 and the pitch then stands its length up: 0.28 x 0.89 x 3.65, on end - no warning would name it
+    [InlineData(0.89f, 3.65f, 0.28f, 0f, 90f, 0f, false, 90f)]
+    public void A_quarter_turn_of_Yaw_Z_is_offered_only_where_it_lays_the_track_along_X(float sx, float sy, float sz, float rx, float ry, float rz, bool cures, float yaw)
+    {
+        var tracks = new List<(string name, float[] size)> { ("T", new[] { sx, sy, sz }) };
+        Assert.Equal(cures, BlenderVehicleRig.QuarterYawCuresInLab(tracks, new List<float[]>(), rx, ry, rz, out float turned));
+        Assert.Equal(yaw, turned);
+    }
+
+    [Fact]
+    public void The_quarter_turn_is_judged_on_every_track_and_with_the_wheels()
+    {
+        // one track is cured by the turn and the other is laid along Y by it: not offered
+        var mixed = new List<(string name, float[] size)> { ("Ahead", new[] { 3.65f, 0.28f, 0.89f }), ("Across", new[] { 0.28f, 3.65f, 0.89f }) };
+        Assert.False(BlenderVehicleRig.QuarterYawCuresInLab(mixed, new List<float[]>(), 0, 0, 0, out _));
+        // the half-track's own part list (two bands, its four wheels): offered, and the dial then holds 90
+        var tracks = new List<(string name, float[] size)> { ("Object_3", new[] { 0.28f, 3.6536f, 0.8934f }), ("Object_7", new[] { 0.28f, 3.6536f, 0.8934f }) };
+        var wheels = new List<float[]> { new[] { -0.8f, -1.25f, 0.48f }, new[] { -0.81f, 1.61f, 0.43f }, new[] { 0.8f, -1.25f, 0.48f }, new[] { 0.73f, 1.61f, 0.43f } };
+        Assert.True(BlenderVehicleRig.QuarterYawCuresInLab(tracks, wheels, 0, 0, 0, out float yaw));
+        Assert.Equal(90f, yaw);
+        // both tracks of a short, wide hull in one part, 5 long and 4 across with its wheels: along X as it stands; turned, the
+        // wheels turn with it and no longer clear a part that is then wider than long - the turn is not a cure (nor is it asked for)
+        var long4 = new List<(string name, float[] size)> { ("Both", new[] { 5f, 4f, 0.1f }) };
+        var four = new List<float[]> { new[] { 1.6f, 1.2f, 0f }, new[] { -1.6f, 1.2f, 0f }, new[] { 1.6f, -1.2f, 0f }, new[] { -1.6f, -1.2f, 0f } };
+        Assert.False(BlenderVehicleRig.QuarterYawCuresInLab(long4, four, 0, 0, 0, out _));
+        // no track at all: nothing to cure, nothing stood on end
+        Assert.True(BlenderVehicleRig.QuarterYawCuresInLab(new List<(string name, float[] size)>(), wheels, 0, 0, 0, out _));
+    }
+
+    // Two cases the review's plants passed: the rule asked of the FIRST track only, and its height argument given the length.
+    [Fact]
+    public void The_second_moving_track_is_refused_when_only_it_runs_along_Y()
+    {
+        // Tracked()'s belt along X on one side, and a second belt of the same section turned onto Y on the other
+        var m = Tracked(); Box(m, "BeltAcross", 0, -.3f, -1.25f, .2f, .1f, 4);
+        var a = Args(null, wheelNames: "W0;W1;W2;W3"); Mark(a, "tracks", "Belt", "BeltAcross");
+        var s = Stages(m, a, 2);
+        BlenderVehicleRig.RunStage3(s, a);
+        Assert.StartsWith("RuntimeError: Track 'BeltAcross' runs along Y.", s.Dies);
+    }
+
+    [Fact]
+    public void A_band_higher_than_it_is_long_or_wide_is_not_called_along_Y()
+    {
+        // 0.2 long, 0.5 across, 4 high: wider than long, and on end - another fault, which the rule does not name. With the
+        // length given for the height (0.2) the part would read as along Y and be refused.
+        var m = Model(); Box(m, "Hull", 0, 0, 0, 3, 2, 2);
+        Box(m, "W0", 1.6f, 0, 1.2f, .8f, .8f, .25f); Box(m, "W1", -1.6f, 0, 1.2f, .8f, .8f, .25f);
+        Box(m, "Belt", 0, 0, 1.25f, .2f, 4, .5f);
+        var a = Args(null, wheelNames: "W0;W1"); Mark(a, "tracks", "Belt");
+        var s = Stages(m, a, 2);
+        BlenderVehicleRig.RunStage3(s, a);
+        Assert.True(s.Dies == null || !s.Dies.Contains("runs along Y"), s.Dies);
+        Assert.DoesNotContain("a moving tread along Y: the script's own refusal", s.Notes);
     }
 
     [Fact]
