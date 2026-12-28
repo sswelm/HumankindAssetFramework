@@ -8099,6 +8099,23 @@ and one of the two boxes together in the 58-model comparison. The order of the s
 is held by `Run()` alone: a stage reads fields that earlier stages set, and nothing checks that a reordered run
 still has them.
 
+**Stage guards.** `Tests/FuseRunStagesTests.cs` reads the fuser's source with Roslyn and checks:
+
+- The private, sealed partial class has six files with one part each and no preprocessor directives in those files.
+  The editor source tree is scanned with and without `UNITY_EDITOR` to find parts under other filenames.
+- `PlanFuse` forwards the arguments unchanged, disposes its native resources in `finally`, and is the sole caller of
+  `PlanFuseCore`. The core constructs and runs the plan, and the constructor only assigns its ten parameters to
+  their corresponding fields.
+- `Run()` starts the 21 stages in order, with an empty gather as the only early return. Each stage has its current
+  signature, and the other methods cannot call it or pass it as a callback.
+- Every stage and helper has a path from `Run()` through calls or method references. Roslyn resolves the references
+  to methods on `FuseRun`, including the `JudgeSheet` callback. A same-name native kernel, a `nameof` expression or
+  a cycle of uncalled helpers does not establish a path.
+- Local declarations and parameter names in the methods cannot shadow a `FuseRun` field.
+
+These checks pin the wiring and stage order. The functional tests and model comparisons above exercise the behavior
+of the stages together.
+
 ### The whole gun rolls back when it fires
 
 The roll-back (`rollback=<permille>|<frames>`, recipe keys `rollBack` and `rollFrames`, the Lab's *Roll back (fraction of
