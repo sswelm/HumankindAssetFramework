@@ -511,9 +511,9 @@ alone for a gun that has no recoil system, or beside the barrel's recoil.
 
 The travel is part of the `Recoil` clip, so it plays when `Recoil` is the Attack clip. Set that in the Animation Lab
 by hand: **Auto-detect** leaves the Attack clip empty, and the Lab's status line after Generate names it
-(`Attack = Recoil`). With a barrel Recoil above 0 the clip is as long as the lead-in plus the longer of **Recoil
-frames** and **Roll-back frames** + 1; without one it is the lead-in plus **Roll-back frames** + 1. To look at it in
-the Lab, pick `Recoil` in the preview's clip list.
+(`Attack = Recoil`). With both motions enabled, the clip lasts for the lead-in, the longer of **Recoil frames** and
+**Roll-back frames**, and one extra frame so the game samples both motions at rest. With rollback alone, count the
+lead-in, **Roll-back frames**, and the extra frame. Pick `Recoil` in the Lab's preview to see the motion.
 Generate prints two lines; these are a WW1 anti-tank gun with a 13.7-unit tube, Roll back 1.47 and 130 frames:
 
 ```
@@ -523,8 +523,9 @@ VEHICLE ROLLBACK clip: the carriage rolls 20.18 units back over 39 frame(s), sta
 
 - **It needs a gun part**: Gun, or a Muzzle or a Cradle on its own. The gun rolls away from its muzzle, level with the
   ground, and the distance is a fraction of that part's breech-to-muzzle length. With none marked Generate prints
-  `VEHICLE ROLLBACK *** WARNING: no gun tube to roll back from` and makes no roll-back. A tube raised past 78 degrees
-  (a mortar) has no direction along the ground: `VEHICLE ROLLBACK *** WARNING: the tube has no length along the ground`.
+  `VEHICLE ROLLBACK *** WARNING: no gun tube to roll back from`. A tube raised past 78 degrees
+  (a mortar) triggers `VEHICLE ROLLBACK *** WARNING: the tube has no length along the ground`. Both warnings mean
+  Generate skipped the rollback and kept the original bone hierarchy.
 - **Wheels on the ground turn with it**, by the distance over their own radius, the way a wheel that is pushed back
   rolls, and forwards again. That does not depend on the **Spin degrees** dial or its sign. The log gives each wheel's
   turn in degrees. A wheel off the ground (a propeller marked Wheel) and a rotor do not turn. A tracked vehicle keeps
@@ -552,8 +553,8 @@ VEHICLE ROLLBACK clip: the carriage rolls 20.18 units back over 39 frame(s), sta
 - **If the unit moves or fires again while the clip plays**, the model jumps to where the new clip puts it. With the
   barrel's recoil that was a small pop of the tube; with a roll it is the whole gun, by up to the roll's distance. Keep
   the clip short enough for the game's pace: 48 frames is two seconds.
-- **A recipe without the setting bakes exactly as before.** The two bones exist only while Roll back is above 0. The
-  recipe keeps the two dials as `rollBack` and `rollFrames`.
+- **A recipe without the setting bakes exactly as before.** Generate adds the two bones when it can animate the
+  requested rollback. The recipe keeps the two dials as `rollBack` and `rollFrames`.
 - **Not on the source-skeleton path** (**Use source skeleton**), which keeps the model's own bones and adds none. The
   Lab says so under the dial.
 - **Not seen in Unity or in game yet.** The motion is measured in the generated file: on that gun the wheels' middle

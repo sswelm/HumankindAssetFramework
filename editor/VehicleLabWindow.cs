@@ -1820,9 +1820,9 @@ public class VehicleLabWindow : EditorWindow
                     rollFrames = EditorGUILayout.IntSlider(new GUIContent("Roll-back frames",
                         "Frames the roll back and forward takes, counted from the end of the lead-in. The gun runs back " +
                         "over the first 3/10 of them (fast at the shot, slowing), stands for 1/10 and rolls forward over " +
-                        "the rest, and one more frame holds it at rest. With a barrel Recoil above 0 the 'Recoil' clip " +
-                        "is as long as the longer of the two, the barrel's Recoil frames or these; without one it is these " +
-                        "alone. A long way in few frames turns the wheels faster than a clip can show: Generate warns when " +
+                        "the rest. With barrel recoil enabled, the clip lasts for the longer of Recoil frames and Roll-back frames. " +
+                        "An extra frame at the end lets the game sample both motions at rest. " +
+                        "A long way in few frames turns the wheels faster than a clip can show: Generate warns when " +
                         "a wheel passes 170 degrees in one frame. " + FrameTiming), VehicleLabRules.RollFrames(rollFrames), 8, 400);
                 if (rollBack > 0f)
                 {

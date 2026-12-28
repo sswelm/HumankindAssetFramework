@@ -132,7 +132,7 @@ public static partial class BlenderVehicleRig
         if (deployOn && (double.IsInfinity(a.TrailSpread) || float.IsInfinity((float)(a.TrailSpread * (Math.PI / 180.0)))
             || (st.GunAxis != null && (double.IsNaN(a.GunDeployElev) || double.IsInfinity(a.GunDeployElev) || float.IsInfinity((float)(a.GunDeployElev * (Math.PI / 180.0)))))))
         { s.Fallback = "stage 4: the Deploy clip of non-finite angles is not modelled yet"; return; }
-        if ((deployOn && a.TrailFrames > MaxClipFrames) || (recoilOn && a.RecoilLead + a.RecoilFrames > MaxClipFrames) || (rollOn && a.RecoilLead + a.RollFrames + 1 > MaxClipFrames))
+        if ((deployOn && a.TrailFrames > MaxClipFrames) || (recoilOn && a.RecoilLead + a.RecoilFrames + (rollOn ? 1 : 0) > MaxClipFrames) || (rollOn && a.RecoilLead + a.RollFrames + 1 > MaxClipFrames))
         { s.Fallback = "stage 4: the Deploy or Recoil clip of more than 100,000 frames is not modelled yet"; return; }
         if (double.IsNaN(a.Degrees) || double.IsInfinity(a.Degrees) || double.IsNaN(a.RockHeading) || double.IsInfinity(a.RockHeading)
             || double.IsNaN(a.RockPitchPhase) || double.IsInfinity(a.RockPitchPhase))
@@ -840,6 +840,8 @@ public static partial class BlenderVehicleRig
             if (lead > 0) KeyQ("RecoilArm", IdentityQ(), lead);
             KeyQ("RecoilArm", BlenderDeploy.QuaternionAxisAngle(local, theta * sign), lead + kick);
             KeyQ("RecoilArm", IdentityQ(), total);
+            // If barrel recoil sets the combined clip's end, give it a sampled frame at rest too.
+            if (rollOn && a.RecoilFrames > a.RollFrames) Insert("RecoilArm", "rotation_quaternion", IdentityQ(), total + 1);
             foreach (var d in deployed) { KeyQ(d.bone, (float[])d.q.Clone(), 0); Insert(d.bone, "rotation_quaternion", d.q, total); }
             rec.Linear();
             double length = st.GunBore != null ? VecLength(Sub(st.GunBore[1], st.GunBore[0])) : st.RecoilSlide;

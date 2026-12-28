@@ -154,9 +154,9 @@ The roll-back (rollback=<permille>|<frames>, 2026-12-28: the whole carriage roll
   fx_roll_turret     the gun on a turret with a muzzle brake, a rotor beside the wheels
   fx_roll_broadside  the tube along the wheels' axle: the carriage slides, the wheels' turn is 0
   fx_roll_fast       three tube lengths in eight frames: the too-fast wheel warning
-  fx_roll_tracks_roads / _rock  the conveyor's link bones under the carried body bone, without a gun; beside the wave rock
+  fx_roll_tracks_roads / _rock  the conveyor's link bones under the carried body bone, also with wave rock
   fx_roll_deploy     recoil, roll and a Deploy clip together
-  fx_roll_no_gun     no tube: the warning, the two bones left at the origin
+  fx_roll_no_gun     no tube: the warning and the original bone hierarchy
   fx_roll_vertical   an upright tube: the warning, the recoil clip without a roll
   fx_roll_airborne   wheels above the ground band: the carriage rolls, no wheel turns
   fx_roll_long       400 frames and three tube lengths
@@ -723,7 +723,7 @@ def boxes_in_one(r, name, material, count):
     return len(r.meshes) - 1
 
 
-def tracked_roads(out, models, key="fx_r_tracks_roads", lugs=False, tail=False, **fields):
+def tracked_roads(out, models, key="fx_r_tracks_roads", lugs=False, tail=False, gun=False, **fields):
     """fx_r_tracks_roads: a ribbon belt round a sprocket, two road wheels, an idler and under a return roller (glTF: x forward, y up, z the side).
     `lugs` gives the sprocket, the idler and the first and last road wheel - the four wheels the tread's wrap bones copy - a
     small off-centre shard each, marked Wheel: it joins its wheel's cluster and pulls the cluster's surface centroid off the
@@ -731,6 +731,9 @@ def tracked_roads(out, models, key="fx_r_tracks_roads", lugs=False, tail=False, 
     r = Rig(); ma = r.material("Paint", (0.5, 0.5, 0.5))
     r.node("Hull", mesh=r.mesh("Hull", at=(-1.0, 0.5, -0.5), material=ma), scale=[2.0, 0.6, 1.0])
     parts = [("Hull", 0, {})]
+    if gun:
+        r.node("Tube", mesh=r.mesh("Tube", material=ma), translation=[1.0, 1.5, -.125], scale=[4.0, .25, .25])
+        parts.append(("Tube", 7, {}))
     # name, x, y (up), diameter, side
     wheels = (("Sprocket", 1.5, 0.9, 0.7, 1.2), ("Idler", -1.5, 0.9, 0.6, 1.2), ("RoadF", 1.3, 0.3, 0.4, 1.2), ("RoadR", -1.3, 0.3, 0.4, 1.2),
               ("Roller", 0.0, 1.1, 0.3, 1.2), ("Other", 0.0, 0.4, 0.5, -1.2))
@@ -1857,7 +1860,7 @@ def main(out):
         ("fx_roll_fast", 0, 0, 16, 3.0, 8, "ground", "tube", False, {}),
         # both beside a Deploy clip: the deployed pose held through the barrel's recoil, the roll keyed after it
         ("fx_roll_deploy", .3, 2, 12, .6, 16, "ground", "tube", True, dict(gunDeployElev=25.0, trailSpreadDeg=35.0, trailFrames=9)),
-        # NO tube (nothing marked Gun): the warning, the two bones left at the origin, no Recoil clip
+        # NO tube (nothing marked Gun): the warning, the original hierarchy, no Recoil clip
         ("fx_roll_no_gun", .25, 0, 10, .8, 20, "ground", None, False, {}),
         # a tube standing UPRIGHT: no length along the ground - the warning; the barrel's recoil clip without a roll
         ("fx_roll_vertical", .3, 0, 10, .8, 20, "ground", "mortar", False, {}),
@@ -1908,10 +1911,9 @@ def main(out):
     # a TRACKED vehicle rolls back with its wheels and belts still: static tracks, and the live conveyor
     tracked("fx_roll_tracks_static", gun=True, tracksStatic=True, rollBack=.8, rollFrames=12)
     tracked("fx_roll_tracks", gun=True, rollBack=.8, rollFrames=12)
-    # the conveyor's link bones under the carried body bone (no gun on this vehicle: the warning, the two bones at the origin and
-    # every tread bone keyed below them), and the same beside the wave rock
-    tracked_roads(out, models, key="fx_roll_tracks_roads", rollBack=.8, rollFrames=12)
-    tracked_roads(out, models, key="fx_roll_tracks_roads_rock", rollBack=.8, rollFrames=12, waveEnabled=True, rockDegrees=3.0, rockFrames=15)
+    # The conveyor's link bones stay still under the carried body during Recoil, including with wave rock in Spin.
+    tracked_roads(out, models, key="fx_roll_tracks_roads", gun=True, rollBack=.8, rollFrames=12)
+    tracked_roads(out, models, key="fx_roll_tracks_roads_rock", gun=True, rollBack=.8, rollFrames=12, waveEnabled=True, rockDegrees=3.0, rockFrames=15)
     # ---- stage 3 (step (d), part d4: the rotors)
     # fx_r_rotor: a tilted mast hub (8 degrees about a leaning axis) between two blades; a three-part tail fan on the boom, trimmed
     r = Rig(); ma = r.material("Paint", (0.4, 0.45, 0.3))

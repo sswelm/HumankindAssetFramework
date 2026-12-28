@@ -2367,19 +2367,6 @@ if rock_on:
 else:
     eb_body = eb_root
     body_bone = "Root"
-# ROLL-BACK: the arm and the body bone it carries, made here so that every bone below hangs from the carried body. Both
-# start at the origin; the arm's head moves to its far pivot once the gun's tube is measured (the GUN block). A rig
-# with no tube to roll back from keeps them there, unkeyed. Named to sort after Root and RootHull, parents first.
-eb_roll_arm = None
-if roll_on:
-    eb_roll_arm = arm_data.edit_bones.new("RootRoll")
-    eb_roll_arm.head = (0, 0, 0); eb_roll_arm.tail = (0, 0.2, 0)
-    eb_roll_arm.parent = eb_body
-    _eb_rollbody = arm_data.edit_bones.new("RootRollBody")
-    _eb_rollbody.head = (0, 0, 0); _eb_rollbody.tail = (0, 0.2, 0)
-    _eb_rollbody.parent = eb_roll_arm
-    eb_body = _eb_rollbody
-    body_bone = "RootRollBody"
 bone_of = {}
 wheel_axes = {}
 cluster_bones = []
@@ -2632,8 +2619,18 @@ if roll_on:
             else:
                 _ranchor = gun_axis[0].copy()
             _rpivot = Vector((_ranchor.x, _ranchor.y, _ranchor.z - _rrad))
+            # Insert the arm above the existing body children only after validating the tube.
+            _rchildren = list(eb_body.children)
+            eb_roll_arm = arm_data.edit_bones.new("RootRoll")
             eb_roll_arm.head = _rpivot
             eb_roll_arm.tail = _rpivot + Vector((0.0, 1.0, 0.0))
+            eb_roll_arm.parent = eb_body
+            eb_body = arm_data.edit_bones.new("RootRollBody")
+            eb_body.head = (0, 0, 0); eb_body.tail = (0, 0.2, 0)
+            eb_body.parent = eb_roll_arm
+            body_bone = "RootRollBody"
+            for _rchild in _rchildren:
+                _rchild.parent = eb_body
             roll_geom = (_rpivot.copy(), _raxis.copy(), _rdir.copy(), _rdist, _rrad, _ranchor.copy())
             print("VEHICLE ROLLBACK ARM: pivot (%.2f, %.2f, %.2f), R=%.1f for a %.2f-unit roll (%.3f of a %.1f-unit tube, "
                   "residual tilt %.1f deg) below %s (%.2f, %.2f, %.2f) — the carriage and every bone on it hang from it"
@@ -5285,6 +5282,9 @@ if recoil_bone is not None and gun_axis is not None:
         if recoil_lead > 0:
             _keys.append((recoil_lead, _rest_q))
         _keys += [(recoil_lead + _kick, _kick_q), (_total, _rest_q)]
+        # If barrel recoil sets the combined clip's end, give it a sampled frame at rest too.
+        if roll_geom is not None and recoil_frames > roll_frames:
+            _keys.append((_total + 1, _rest_q))
         for _f, _q in _keys:
             _rb.rotation_quaternion = _q
             _rb.keyframe_insert('rotation_quaternion', frame=_f)

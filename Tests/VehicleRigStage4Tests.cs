@@ -308,7 +308,8 @@ public class VehicleRigStage4Tests
     [Theory]
     [InlineData(0, 10, 20)]   // the roll longer than the barrel's recoil: the clip is the roll's length
     [InlineData(3, 10, 20)]   // a lead-in holds both
-    [InlineData(0, 30, 8)]    // the roll shorter than the recoil: the clip keeps the recoil's length
+    [InlineData(0, 30, 8)]    // the roll shorter than the recoil: the clip holds the barrel at rest for the final sample
+    [InlineData(3, 21, 20)]   // the barrel returns on the roll's extra rest frame
     public void Roll_back_carries_the_whole_rig_back_by_the_asked_distance_and_home_again(int lead, int recoilFrames, int rollFrames)
     {
         var a = RollArgs(800, rollFrames); a.RecoilDist = .25; a.RecoilLead = lead; a.RecoilFrames = recoilFrames;
@@ -333,7 +334,7 @@ public class VehicleRigStage4Tests
         Assert.Contains(s.Logs3, l => l.StartsWith("VEHICLE ROLLBACK ARM: pivot (0.00, 0.00, -91.24), R=91.6 for a 3.20-unit roll (0.800 of a 4.0-unit tube, residual tilt 2.0 deg) below the wheels' middle (0.00, 0.00, 0.40)"));
         var rec = Assert.Single(s.Actions.Where(x => x.Name == "Recoil"));
         // one more frame at rest after the roll's last: the game's importer samples frames 0 .. n - 1 of a clip, never its last key
-        Assert.Equal((float)(lead + Math.Max(recoilFrames, rollFrames + 1)), rec.FrameEnd);
+        Assert.Equal((float)(lead + Math.Max(recoilFrames, rollFrames) + 1), rec.FrameEnd);
         int fb = Math.Max(1, rollFrames * 3 / 10), fh = Math.Max(fb, rollFrames * 4 / 10);
         // every frame of the roll keyed, a hold key at 0 under a lead-in; rest at both ends
         var frames = Curve(rec, "RootRoll", 0).Keys.Select(k => k.Frame).ToArray();
@@ -383,7 +384,17 @@ public class VehicleRigStage4Tests
         }
         // Spin holds no curve of the arm; the barrel's own recoil is still there
         Assert.DoesNotContain(Assert.Single(spin.Slots).FCurves, fc => fc.Bone == "RootRoll" || fc.Bone == "RootRollBody");
-        Assert.Equal(lead > 0 ? 4 : 3, Curve(rec, "RecoilArm", 0).Keys.Count);
+        bool padBarrel = recoilFrames > rollFrames;
+        Assert.Equal((lead > 0 ? 4 : 3) + (padBarrel ? 1 : 0), Curve(rec, "RecoilArm", 0).Keys.Count);
+        for (int i = 0; i < 4; i++)
+        {
+            var keys = Curve(rec, "RecoilArm", i).Keys;
+            var returned = keys[padBarrel ? keys.Count - 2 : keys.Count - 1];
+            Assert.Equal((float)(lead + recoilFrames), returned.Frame);
+            Assert.True(returned.Frame <= rec.FrameEnd - 1);
+            Assert.Equal(i == 0 ? 1f : 0f, returned.Value);
+            Assert.Equal(returned.Value, keys.Last().Value);
+        }
     }
 
     [Fact]
@@ -446,14 +457,16 @@ public class VehicleRigStage4Tests
     [Theory]
     [InlineData(false, false, "VEHICLE ROLLBACK *** WARNING: no gun tube to roll back from (mark the barrel Gun) — no roll-back")]
     [InlineData(true, true, "VEHICLE ROLLBACK *** WARNING: the tube has no length along the ground (it points straight up, or its breech and muzzle coincide) — no roll-back")]
-    public void Roll_back_without_a_tube_along_the_ground_says_so_and_keys_nothing(bool gun, bool upright, string warning)
+    public void Roll_back_without_a_tube_along_the_ground_preserves_the_original_rig(bool gun, bool upright, string warning)
     {
         var s = RollRig(RollArgs(800, 20), gun: gun, upright: upright); var st = (BlenderVehicleRig.RigState)s.VehicleState;
         Assert.Contains(warning, s.Logs3); Assert.Null(st.RollPivot);
         Assert.DoesNotContain(s.Actions, x => x.Name == "Recoil"); Assert.DoesNotContain(s.Logs4, l => l.Contains("ROLLBACK"));
-        // the two bones were made before the tube was measured: they stay at the origin, unkeyed, and carry the rig all the same
-        Assert.Equal("RootRollBody", st.BodyBone);
-        foreach (string bone in new[] { "RootRoll", "RootRollBody" }) Assert.Equal(new[] { 0f, 0f, 0f }, s.Armature.Rest.EditHead[st.BoneId[bone]]);
+        var plain = RollRig(RollArgs(0, 0), gun: gun, upright: upright);
+        var plainRig = (BlenderVehicleRig.RigState)plain.VehicleState;
+        Assert.Equal(plainRig.BodyBone, st.BodyBone);
+        Assert.Equal(plainRig.BoneId, st.BoneId);
+        Assert.Contains(s.Objects, o => o.Name == "Mesh_Root");
     }
 
     [Theory]

@@ -272,15 +272,6 @@ public static partial class BlenderVehicleRig
         int root = AddBone("Root", new float[3], new[] { 0f, 0.25f, 0f }, -1);
         int body = root; string bodyBone = "Root";
         if (a.RockOn) { body = AddBone("RootHull", new float[3], new[] { 0f, 0.2f, 0f }, root); bodyBone = "RootHull"; Note(s, "the wave rock's RootHull bone"); }
-        // the ROLL-BACK's arm and the body bone it carries (rollback=): made here, so that every bone below hangs from the carried
-        // body; both at the origin until the gun's tube is measured - a rig with no tube to roll back from keeps them there
-        int rollArm = -1;
-        if (a.RollOn)
-        {
-            rollArm = AddBone("RootRoll", new float[3], new[] { 0f, 0.2f, 0f }, body);
-            body = AddBone("RootRollBody", new float[3], new[] { 0f, 0.2f, 0f }, rollArm); bodyBone = "RootRollBody";
-            Note(s, "the roll-back's RootRoll and RootRollBody bones");
-        }
         var boneOf = new Dictionary<string, string>(StringComparer.Ordinal);
         for (int i = 0; i < clusters.Count; i++)
         {
@@ -494,7 +485,15 @@ public static partial class BlenderVehicleRig
                     }
                     else anchor = (float[])retainedGunAxis[0].Clone();
                     var pivot = new[] { anchor[0], anchor[1], (float)((double)anchor[2] - R) };
-                    head[rollArm] = pivot; tail[rollArm] = new[] { (float)(pivot[0] + 0f), (float)(pivot[1] + 1f), (float)(pivot[2] + 0f) };   // along +Y, its parent's rest orientation
+                    // Insert the arm above the existing body children only after validating the tube.
+                    int oldBody = body;
+                    int childCount = parentOf.Count;
+                    int rollArm = AddBone("RootRoll", pivot, new[] { (float)(pivot[0] + 0f), (float)(pivot[1] + 1f), (float)(pivot[2] + 0f) }, oldBody);
+                    body = AddBone("RootRollBody", new float[3], new[] { 0f, 0.2f, 0f }, rollArm);
+                    bodyBone = "RootRollBody";
+                    for (int i = 0; i < childCount; i++)
+                        if (parentOf[i] == oldBody) parentOf[i] = body;
+                    Note(s, "the roll-back's RootRoll and RootRollBody bones");
                     rollPivot = (float[])pivot.Clone(); rollAxis = axis; rollDir = rdir; rollAnchor = anchor; rollDist = dist; rollRadius = R;
                     s.Logs3.Add("VEHICLE ROLLBACK ARM: pivot (" + P2(pivot[0]) + ", " + P2(pivot[1]) + ", " + P2(pivot[2]) + "), R=" + BlenderRigAnim.PyFixed(R, 1) + " for a " + BlenderRigAnim.PyFixed(dist, 2)
                                 + "-unit roll (" + BlenderRigAnim.PyFixed(a.RollPermille / 1000.0, 3) + " of a " + BlenderRigAnim.PyFixed(tube, 1) + "-unit tube, residual tilt 2.0 deg) below "

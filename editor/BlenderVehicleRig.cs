@@ -45,7 +45,7 @@ public static partial class BlenderVehicleRig
         public bool RudderDouble = true;            // false under a `rudderdouble=off` argument: the Rudder parts ship as authored, no doubling at export
         public bool BannerHide;                     // a `bannerhide=on` argument: the Banner bone a child of the Flag bone (struck or folded with the flags); absent = a child of the body bone, always shown
         public int RollPermille, RollFrames;       // a `rollback=<permille>|<frames>` argument: the whole carriage rolls back by permille/1000 of the tube's length and forward again over that many frames of the Recoil clip (0, 0 = absent)
-        public bool RollOn => RollPermille > 0 && RollFrames >= 4;   // roll_on: the RootRoll arm and the RootRollBody bone are made
+        public bool RollOn => RollPermille > 0 && RollFrames >= 4;   // roll_on: stage 3 checks the tube before adding bones
         public bool PreserveJpegAlpha;              // not an argument: the caller's export option, for the fast path (it exports inside stage 1)
         public int TreadAdvCells = 3;               // max(1, min(8, int(float(argv[12])))) or 3: the conveyor's advance per loop, in cells
         public double TreadCellsPerLink = 4.0;      // max(0.25, min(4.0, float(argv[15]))) or 4: cells per molded link (the Lab's Tread detail)

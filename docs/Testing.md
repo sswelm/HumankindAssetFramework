@@ -8129,7 +8129,8 @@ wheels). The `Recoil` clip turns it by distance / radius times a travel curve: b
 **What the game's clip importer does with it** (decompiled, not run):
 
 - It samples a clip of n frames at frames 0 to n - 1 and never its last key. A roll that ended on the clip's last frame
-  would stop one frame short of home, a tenth of the travel at 8 frames. Hence the extra rest frame.
+  would stop one frame short of home, a tenth of the travel at 8 frames. The combined clip ends one frame after
+  whichever motion finishes last, so the final sample holds both at rest.
 - It stores each bone as rest^-1 x pose, a rotation-only bone as an axis plus sqrt(1 - w) in 16 bits, from a float32 w.
   Float32 cannot hold 1 - w below 2^-24, so the first step away from rest is 1.98% of the arm's 2 degrees: 0.4 units
   on the gun's 20-unit roll. Further out the steps shrink (809 codes over the whole swing).
@@ -8138,10 +8139,10 @@ wheels). The `Recoil` clip turns it by distance / radius times a travel curve: b
   tail along +Y, as Root's and the body bone's).
 
 **Unit tests** (`Tests/VehicleRigStage4Tests.cs`, `Tests/VehicleRigArgsTests.cs`, `Tests/VehicleLabRulesTests.cs`;
-46 cases; the vehicle rig and Lab tests 1,009, the whole suite 5,293 with master's of 2026-12-28):
+47 cases):
 
-- `Roll_back_carries_the_whole_rig_back_by_the_asked_distance_and_home_again` (three cases: the roll longer than the
-  barrel's recoil, with a lead-in, shorter than it). The chain is Root, RootRoll, RootRollBody, and the wheels and the
+- `Roll_back_carries_the_whole_rig_back_by_the_asked_distance_and_home_again` covers both duration orders, a lead-in,
+  and barrel recoil ending exactly one frame later than the rollback. The chain is Root, RootRoll, RootRollBody, and the wheels and the
   gun hang from the body. The arm bone's own head is the pivot, and Root, the arm and the body share one rest
   orientation. The expectations come from the rig's definition: a 4-unit tube at 0.8 is 3.2 units; the radius is
   3.2 / tan(2 deg) = 91.636; the pivot stands at 0.4 - 91.636. A point is carried about the arm bone's head through
@@ -8163,8 +8164,8 @@ wheels). The `Recoil` clip turns it by distance / radius times a travel curve: b
   put-back lines are held by the parity drill.)
 - `Roll_back_alone_is_the_Recoil_clip_and_holds_the_deployed_stance` (two cases): no barrel recoil, no wheel; the pivot
   below the trunnion, the trails and the raised gun held on two keys to the clip's end, 6.00 units back.
-- `Roll_back_without_a_tube_along_the_ground_says_so_and_keys_nothing` (no tube; an upright tube): the script's two
-  warnings, no Recoil clip, the two bones left at the origin.
+- `Roll_back_without_a_tube_along_the_ground_preserves_the_original_rig` checks the warning and the unchanged hierarchy
+  for a missing or upright tube.
 - `Roll_back_argument_is_two_whole_numbers_or_not_this_argument` (14 cases).
 - `The_rollback_tag_carries_whole_permille_and_frames_only_when_the_dial_is_up` (10), `A_recipe_names_the_roll_back_or_means_none`
   (6), `The_window_carries_the_roll_back_through_save_load_reset_and_the_argument_line`,
