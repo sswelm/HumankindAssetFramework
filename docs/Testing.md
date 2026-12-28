@@ -7824,8 +7824,8 @@ moving around along the wrong axis"). The tread rig reads x as the way a band tr
 pitch off the bottom run's x, the sprocket and the idler as the wheels with the largest and the smallest x, the belt's
 path in the x-z plane - in `editor/Tools~/vehicle_rig.py` and in its C# port alike, and nothing held a model to it.
 The Sd.Kfz. 251/22 (`sd.kfz.25122_war_thunder_split_fused.glb`) imports with its hull along Y: each track part is
-0.28 x 3.65 x 0.89, the gun runs from y 1.81 to y -2.53. All five saved recipes with moving tracks run along X as
-imported, so this was the first such model, and a defect the script and its port share is equal rows to every parity
+0.28 x 3.65 x 0.89, the gun runs from y 1.81 to y -2.53. All five recipes with moving tracks saved until then run
+along X as imported (the half-track's own, saved since at Yaw Z 90, is the sixth), so this was the first such model, and a defect the script and its port share is equal rows to every parity
 drill.
 
 **What it did.** Measured on a copy of the user's files, through the C# stages, as imported and with
@@ -7868,8 +7868,8 @@ backend a project `vehicle_rig.py` from before the check is refused by name when
   also with a Secondary wheel far out to the side; fourteen rows of the rule itself; the Lab's reading on the
   half-track's own numbers and under all three angles at once. 98 tests in that class from 80, one more in
   `Tests/VehicleLabRulesTests.cs` (the older script's refusal and the window's wiring, read from the sources): 4,967
-  in the suite. `Tests/test_vehicle_rig_math.py` holds the script's function to the same fourteen rows (78 tests
-  from 77).
+  in the suite on 2026-12-26. `Tests/test_vehicle_rig_math.py` holds the script's function to the same fourteen rows
+  (78 tests from 77).
 - *Plants.* 24 faults, one at a time, each restored from a kept copy: 17 in the C# (a tie counted as Y, no height
   test, equal spreads clearing, the spreads swapped, the part not asked to span its wheels, that test made strict,
   the spreads taken in float32, no wheel clearing, the refusal switched off, every wheel asked instead of the
@@ -7887,8 +7887,11 @@ backend a project `vehicle_rig.py` from before the check is refused by name when
   branch (2026-12-26), once on the first form of the rule and again on the one above: PASS both times - 57 of 71
   saved recipes (14 over the size limit) and 287 fixture jobs, Blender 226 s and 225 s;
   `COVER 1 a moving tread along Y refused by name`, `MODEL 1 a moving tread along Y: the script's own refusal`,
-  `MODEL 1 a tread part wider than long whose wheels are spread along X (not refused)`.
-- *Old code against new.* The five saved recipes with moving tracks and every drill fixture through the in-process
+  `MODEL 1 a tread part wider than long whose wheels are spread along X (not refused)`. Run again on 2026-12-28 on
+  the branch merged with master (the roll-back of #417 and the staged static bake of #418 beside it), before it
+  merged as #422: all 14 parity drills PASS, the vehicle_rig drill on 73 of 73 saved recipes and 308 fixture jobs,
+  with the same three rows.
+- *Old code against new* (2026-12-26, before the merge with master; not run again after it). The five saved recipes with moving tracks and every drill fixture through the in-process
   rig of origin/master and of the branch, into the same work path one after the other: 292 jobs, 291 with the same
   log and the same GLB bytes (233 with a GLB, 58 with none on either side), 1 different - `fx_d_tracks_along_y`
   itself, which the old code rigged. Run on the first form of the rule and again on the one above, with the same
@@ -7907,10 +7910,46 @@ in the repository (one-off: `regress.sh`, `regress_cmp.py`, `plants.py`, `blrun.
 Orientation at 0 / 0 / 90 and the tracks on Rigid links at the wheels' pace: "yes it moves really well now". Their
 picture of the window shows both tracks round their sprocket, road wheels and idler.
 
+**The button only where it cures (2026-12-28, the review of PR #422).** The button added a quarter turn to
+**Orientation ▸ Yaw Z** whenever a track was named, and the dial applies the yaw first (Rx @ Ry @ Rz). With Roll X or
+Pitch Y set, a quarter of yaw is then no turn about the vertical. The review ran two cases against the Lab's reading:
+a band whose length lies along the file's Z, laid down with Roll X 90, is named at Yaw Z 0, 90, 180 and -90 - the
+button never clears its own warning; and a band 0.89 x 3.65 x 0.28 under Pitch Y 90 is stood on end by one click
+(0.28 x 0.89 x 3.65), where the warning goes, the rule no longer names it, and Generate would rig a band on end.
+`BlenderVehicleRig.QuarterYawCuresInLab` now reads the turn before it is offered: the dial's Yaw Z after a quarter
+more, wrapped to -180..180, and whether no track runs along Y after it and none is stood on end by it. The window
+draws the button only then, and sets the yaw that was judged; otherwise the warning says "With Roll X and Pitch Y as
+they stand, a quarter turn of Yaw Z does not lay it along X: set Orientation above so that the hull's length runs
+along X". The half-track (no roll, no pitch) is offered the button as before, and the dial then holds 90.
+Held by eight rows of the rule worked out by hand from the dial's order (the half-track, the dial's wrap at 180 and
+-180, a model already along X, the Roll X case at three yaws, the Pitch Y case), a case with two tracks, the
+half-track's part list and the wide belt with its wheels (`Tests/VehicleRigTreadTests.cs`), and by the window's
+lines read as text (`Tests/VehicleLabRulesTests.cs`). The review's 19 plants had 8 survivors; seven were in C# and
+each now fails a named test: the older script's refusal computed and not returned, the Lab's wheels taken from every
+wheel role, the dial's angles handed over as z, y, x, the section's greyed-out state not put back (the four window
+lines are now read by the text pins), the rig asking the rule of its first track only (a second belt along Y:
+`The_second_moving_track_is_refused_when_only_it_runs_along_Y`), the length given for the height (a band on end:
+`A_band_higher_than_it_is_long_or_wide_is_not_called_along_Y`), and a wheel's height not reaching the turned y under
+a roll. With eleven more for the new rule, 18 plants in all, each restored from its kept text: all fail a named
+test. 109 tests in the class, 5,368 in the suite. `editor/BlenderVehicleRig.Stage4.cs` is among the files the parity
+drills hold, so they were run again: all 14 PASS, the vehicle_rig drill on 73 of 73 saved recipes and 308 fixture jobs.
+The eighth survivor is the script's own call - `clusters` handed over in place of the tread's wheels passes both
+unit suites, and neither drill fixture has a Secondary wheel that would show it; it stays open below.
+
 **Not seen, not covered.**
 
 - The Lab's warning and its button were not seen by me: `tools/editor_compile_check.sh` compiles the editor with
   them, and the user's picture shows the model after the turn, when neither is drawn. The game was not looked at.
+- The refusal's own sentence, in the script and in the port, names "Orientation, Yaw Z 90" in every case: also where
+  Roll X or Pitch Y is set and another turn is the cure, and where the dial already stands at 90 on a model that
+  needs 0. The Lab's warning, shown before Generate, says which; the rig's sentence was left as it is.
+- A track in more than one Caterpillar part: each part is asked as a track of its own, so a short piece that is wider
+  than long (0.3 x 0.5 beside a band 3.65 long) is named along Y on a hull along X, at every quarter turn, and no turn
+  clears both. None of the six saved recipes with moving tracks has such a part. Static tracks, or the piece left
+  unmarked, is the way round.
+- The script's call of its rule (`vehicle_rig.py`, the line before the tread's first bone): that it hands over the
+  tread's own wheels and not every cluster, and that it asks every track, is held by reading. The drill's two
+  fixtures have one belt each and no Secondary wheel.
 - A model at another angle than a quarter turn. The rule compares the box's extents, so a track 45 degrees off the
   axes is a coin toss between refused and rigged askew; the cure it names is a quarter turn either way.
 - A band on end (longest along Z) is not named: it is another fault, and the preview shows it.

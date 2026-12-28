@@ -10,6 +10,17 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Vehicle Lab: "Turn the model 90° (Yaw Z)" is offered only where it lays the track along X (2026-12-28, the review
+  of PR #422).** The button of the tread-along-Y change added a quarter turn to the dial's Yaw Z whenever a track was
+  named, and the dial applies the yaw first: on a model laid down with Roll X 90 the track stayed along Y at every
+  click, and under Pitch Y 90 one click stood the band on end, where no warning names it. The Lab now reads the turn
+  before offering it (`BlenderVehicleRig.QuarterYawCuresInLab`: no track along Y after it, none on end) and otherwise
+  says to set the Orientation by hand. The half-track that started this has no roll or pitch and is offered the
+  button as before. Seven of the review's eight surviving plants now fail a named test (four window lines read as
+  text, a second belt along Y, a band on end, a wheel's height under a roll); the eighth, the script's own call,
+  stays open. 18 plants on this change, all failing; the parity drills run again (14 of 14) since the rule's file is
+  among theirs. Open, and listed in [Testing](docs/Testing.md), *A moving tread runs along X*: the refusal's own
+  sentence still names Yaw Z 90 in every case, and a track in several Caterpillar parts can be named at every turn.
 - **The slow tiers leave a record, and every push says how far behind master they are (2026-12-28, the tenth
   critical review: the Bake Tests and the Unity drills were seven pull requests behind, the third review in a row
   to find the Bake Tests so).** The Bake Tests' Everything set takes four to five hours and the gate's Unity mode half an hour;
