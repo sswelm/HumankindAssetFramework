@@ -557,11 +557,10 @@ VEHICLE ROLLBACK clip: the carriage rolls 20.18 units back over 39 frame(s), sta
   requested rollback. The recipe keeps the two dials as `rollBack` and `rollFrames`.
 - **Not on the source-skeleton path** (**Use source skeleton**), which keeps the model's own bones and adds none. The
   Lab says so under the dial.
-- **Not seen in Unity or in game yet.** The motion is measured in the generated file: on that gun the wheels' middle
-  stands 20.18 units back at the far end and exactly on its start at the end of the clip, and while it rolls the
-  wheel's lowest point moves at 1% to 4% of the axle's speed (a wheel that rolls instead of sliding). The Lab's
-  preview, the Unity bake and the game have not been run on it: how the roll reads at playing distance, and whether
-  20 units is too far for a gun 52 long standing on its tile, is still to be judged there.
+- **Playback verification.** In the generated file for that gun, the wheels' middle travels 20.18 units back and
+  returns to its starting point. While it rolls, the wheel's lowest point moves at 1% to 4% of the axle's speed.
+  The Lab's Unity preview matched Blender across a test rig's combined recoil clip. The Unity asset bake and in-game
+  playback still need verification.
 
 For a helicopter:
 

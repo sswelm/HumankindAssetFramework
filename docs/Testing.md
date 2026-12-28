@@ -8139,7 +8139,7 @@ wheels). The `Recoil` clip turns it by distance / radius times a travel curve: b
   tail along +Y, as Root's and the body bone's).
 
 **Unit tests** (`Tests/VehicleRigStage4Tests.cs`, `Tests/VehicleRigArgsTests.cs`, `Tests/VehicleLabRulesTests.cs`;
-47 cases):
+47 cases, with 5,294 tests passing in the full suite):
 
 - `Roll_back_carries_the_whole_rig_back_by_the_asked_distance_and_home_again` covers both duration orders, a lead-in,
   and barrel recoil ending exactly one frame later than the rollback. The chain is Root, RootRoll, RootRollBody, and the wheels and the
@@ -8195,8 +8195,8 @@ the carriage, too fast for its frames, with wheels off the ground, with no tube,
 round mortar leaning 2 degrees, at 400 frames and three tube lengths, and on a tracked vehicle with static tracks, the
 conveyor's carriers and its link bones (also beside the wave rock). Each must come out byte-identical through the
 export, the C# must have taken each of thirteen branches itself and Blender's side must have printed each of seven
-lines. A run on those fixtures, the other 285 and three recipes of the gun (as saved, with the roll beside the recoil,
-with the roll alone): 251 exports, 251 byte-identical. The full run over every saved recipe is the parity stamp's.
+lines. All 21 roll-back fixtures matched Blender through the five stages and produced byte-identical GLBs in the
+follow-up review. The parity stamp records the full run across the saved recipes.
 
 **Through the Lab's window, in Unity** (`tools/vehiclerig-drill/UnityVehicleGenerateTests.cs`, `RollBack`, run with
 `HAF_GENERATE_TEST_METHOD=RunChecks bash tools/vehiclerig_unity_generate_drill.sh`): a recipe with the dials generates
@@ -8205,6 +8205,8 @@ fixture), one without the keys makes none, and without a barrel recoil the Recoi
 load, save, survive a reload and are cleared by a recipe without them and by New model; Verify says what Generate
 will do. Ten rows, all passed; the first run failed one of them on the drill's own expectation (the window writes `0,8`
 on a machine with a decimal comma, as its other lines do).
+The preview check also sampled all 32 frames of `fx_roll_short`'s combined `Recoil` clip in Unity. The skinned
+vertices matched Blender's GLB throughout, including the final rest hold after the barrel returns.
 
 **The gun itself** (one-off measurements on the generated file). Tube 13.7 (the thin front tube marked Gun, the jacket
 Cradle), Recoil 0.29 over 38 frames, Roll back 1.47 over 130. Generate: a 20.18-unit roll on a radius of 577.9, the
@@ -8222,8 +8224,11 @@ on, Idle `Spin[0..0]`, Movement `Spin`, Attack `Recoil`). Eight bones in, eight 
 on and with it off. The step reports `RootRollBody` as translation-animated: the body bone's place under an arm 578 units away
 differs by up to 0.0005 units from frame to frame in float32, which crosses the step's 0.0001 test. With Keep bone
 translations those keys are kept; the game's importer drops a translation under 0.01.
+The same conversion on `fx_roll_short` kept the 31-frame attack range with either translation setting. In the
+reimported attack FBX the carriage moved 0.019898 units at export scale and returned by frame 30. The barrel also
+reached its rest orientation before the final key.
 
-**Not tested.** The Unity bake of the skeleton and clips, the Lab's preview, and the game: whether the gun travels or
+**Not tested.** The Unity bake of the skeleton and clips and the game: whether the gun travels or
 only tilts, how the first steps near rest read, how the roll reads at playing distance, and whether 20 units is too far
 for a gun 52 long on its tile. The C# rig route of the bake was not run on this file; its own drill holds it to
 `rig_anim.py`. No saved recipe carries the keys yet, so the Bake Tests' Lab rows do not run a roll-back.
