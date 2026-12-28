@@ -8312,3 +8312,64 @@ importer, Strip parts, a nation flag whose cut is refused, a bake refused for to
 and projectile windows were not opened: they reach the same `Build`, with configurations of their own that the 29
 cases do not include. The stage tests pin the execution order and check for declarations that shadow fields.
 The Unity comparisons exercise how the stages set and use those fields.
+
+### The rig stage in named stages
+
+Stage 3 of the vehicle rig - the armature and the skinning that Generate writes - was one method, `RunStage3` in
+`editor/BlenderVehicleRig.Stage3.cs`: 1,051 lines, 144 statements at its top level, 11 local functions and 26 places
+where it returned (2026-12-28). Of the long methods whose output can be compared exactly it was the one that changed
+most: 21 commits touched it in the 30 days before, and it had grown from 996 lines to 1,051 in the last day. It is now
+a class in the same file, `BlenderVehicleRig.Stage3Run`: `Run()` starts 19 stage methods in the order the statements
+always ran, the 11 local functions are methods of the same names, and the 63 locals that more than one of them reads
+are fields, each listed under the stage that sets it. `RunStage3` keeps its two signatures and makes the run. The
+longest stage is `AddOarBones`, 205 lines (one `if` of the old method, moved whole); the next are `ClusterRotors` (108)
+and `AddGunBones` (103). The file went from 1,526 lines to 1,696: the stages' frames, the fields and the list in
+`Run()`. It stays one file because the drills and the test project name it in their compile lists. Nothing was meant
+to change in what Generate writes.
+
+**How it was moved.** By the script that split the fuse run and the static bake, adapted (a one-off script outside the
+repository, `C:/tmp/haf-rig-stages/tool`). The method was `void` and left by a bare `return;`, each time after it had
+said why (`s.Fallback`: a shape left to Blender; `s.Exits` or `s.Dies`: the script's own exit or error). A stage
+returns `bool` instead: the script rewrote each of the method's own 26 `return;` to `return false;` - none of them
+stood in a lambda or a local function - and every stage ends with a new `return true;`. `Run()` is one chain of `&&`
+that stops at the first stage that answered false. The other rewrite is the declarations of what became a field. By
+hand: the class's frame, the three arguments kept as read-only fields, one comment line above each of three stages
+that had none.
+
+**What was checked.**
+
+- *Line for line* (one-off, `C:/tmp/haf-rig-stages/tool/linecheck.py`): of the method's 1,033 non-empty lines, 936
+  stand unchanged and in the same order in the class. 26 moved unchanged (the local functions, each after the stage it
+  stood in, and one comment). 45 declare a local that is now a field and lost only their type (four of them declared
+  several on one line and are as many assignments). 26 are the `return;` lines. The file is identical before the
+  method and after it.
+- *Unity's compiler* (`tools/editor_compile_check.sh`): passes, 208 sources.
+- *Unit tests*: 5,303 passed, 0 failed: the count before, and five new ones. The stage's own tests
+  (`VehicleRigStage3Tests` and the stage 4 and 5 tests that run it first) pass unchanged.
+- *Against Blender* (`tools/blender_parity.sh`, Blender live): 14 of 14 steps passed on the final file (Blender 5.1.2). The vehicle_rig drill ran 73 of 73 saved recipes and 306 fixture jobs through Blender's `vehicle_rig.py`, cut at its five stages, against the C#: every stage's dump the same, and all 316 export jobs equal to Blender's bytes. Master's C# matches Blender bit for
+  bit on the same recipes and fixtures (its stamp was current), so matching Blender there is matching the old code
+  there.
+- *What the compiler does not see* (`Tests/VehicleRigStage3RunTests.cs`, five tests that read the file as C# syntax):
+  `RunStage3` alone makes the run, with its three arguments, which are read-only fields; `Run()` is exactly the 19
+  stages in order; every stage is declared once, plain, takes nothing, and is named in no other method, and every
+  method of the class is reached from `Run()`; a stage answers `true` only on its last line, and each stage has the
+  number of `return false;` it had as `return;` in the one method (a table, 26 in all); and no method declares a name
+  that is a field or a method of the class.
+- *Planted faults*, once each on a copy of the file, each failing its test by name: `var objs = ...` (a field declared
+  again); a stage taken out of `Run()`; a `return false;` turned into `return true;`; a stage called from another
+  stage; a method nothing names; an exit taken out of `SkinParts` and one added to `StartArmature` (the total stays
+  26); the one call of `Walk` from outside itself taken away; a local function `Up` inside a stage; a field made
+  `static`. A tenth, `checkpoint = null;` in a stage, no longer compiles.
+- *An independent reviewer* read the change before the Blender run. No change in behaviour found: no name of the 66
+  fields, the 19 stages or the 11 helpers is a member of `BlenderVehicleRig`; every variable that stayed local is used
+  in one method only; all 26 returns stood in the method's own body; nothing spanned what is now a stage boundary.
+  Five gaps in the first version of the tests (the exits were counted in total, a helper that only calls itself
+  counted as used, the arguments could be set again, a `static` field and a local function named after a helper went
+  unseen) and three comments were corrected from that reading.
+
+**Limits.** Not held by the new tests: that a `return false;` is preceded by its reason, and what the helpers answer
+(`Find` returning null and `CombinedBox` returning false end the run in ten of the 26 places; a `continue` written
+there instead would go on with a part missing). Both were as true of the one method, and the fixtures that make the
+script exit are what holds them. Which fields each stage needs from the ones before it is held by the order alone.
+Nothing was run in the editor on screen or in the game; time was not measured. Stage 4 (`RunStage4`, 810 lines) and
+the Lab's own `OnGUI` are as they were.

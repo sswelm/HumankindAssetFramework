@@ -80,6 +80,13 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   ([Testing](docs/Testing.md)). Not checked: the window in the editor, a
   Vehicle Lab Generate or a bake of such a shell, a skeleton that changes the model's shape.
 
+- **The rig stage in named stages (2026-12-28; no change in behaviour).** `RunStage3`, the 1,051-line method that
+  builds a vehicle's armature and skins its parts, is the class `BlenderVehicleRig.Stage3Run` in the same file: 19
+  stage methods run in the old order, its 11 local functions as methods, 63 shared locals as fields, each of its 26
+  returns a `return false;` that ends the run. Moved by the script that split the fuse run and the static bake.
+  14 of 14 steps passed on the final file (Blender 5.1.2). The vehicle_rig drill ran 73 of 73 saved recipes and 306 fixture jobs through Blender's `vehicle_rig.py`, cut at its five stages, against the C#: every stage's dump the same, and all 316 export jobs equal to Blender's bytes.
+  Five tests hold what the compiler does not see. Not run in the editor on screen or in the game. See
+  [Testing.md](docs/Testing.md), "The rig stage in named stages".
 - **The static bake in named stages (2026-12-28; no change in behaviour).** `BuildInner`, the 913-line method that
   bakes a model without a rig (static units, districts, props, projectiles), is the class `UniversalBaker.StaticBake`
   in a file of its own: 25 stage methods run in the old order, 66 shared locals as fields, every refusal word for

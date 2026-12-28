@@ -31,6 +31,9 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   with its shells that far from the parts left unfused. They are not apart: the Vehicle Lab shows them together.
   Not yet seen in the editor window or in the game.
 
+- **Vehicle Lab: no change in behaviour** (2026-12-28). The code that builds a vehicle's rig on Generate was one
+  method of 1,051 lines; it is 19 named stages now (`BlenderVehicleRig.Stage3Run`). Every saved recipe still comes
+  out bit for bit as Blender makes it. Not yet run in a Unity editor on screen.
 - **Model Factory: no change in behaviour** (2026-12-28). The code of the static bake was one method of 913 lines;
   it is 25 named stages in a file of its own now (`UniversalBaker.StaticBake.cs`). 29 bakes of the author's models
   come out the same from the old code and the new. Not yet run in a Unity editor on screen.
