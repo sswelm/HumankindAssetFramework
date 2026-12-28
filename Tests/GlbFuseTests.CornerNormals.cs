@@ -11,7 +11,7 @@ using Xunit;
 // while the skins are turned outward, and each of them shares two vertices with the next face of its own skin. The
 // smaller side of each shared vertex was written with the normal of the far side. Now a corner whose vertex normal points
 // more than 120 degrees away from its own face carries that normal turned over, on an output vertex of its own.
-// Every expectation below is derived from the fixture and the rule as stated in GlbDisconnectedParts.cs ("a corner's
+// Every expectation below is derived from the fixture and the rule as stated in GlbDisconnectedParts.FuseRun.Output.cs ("a corner's
 // normal follows its own face"), never from what the code writes.
 public partial class GlbFuseTests
 {

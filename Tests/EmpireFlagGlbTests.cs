@@ -312,13 +312,13 @@ namespace HumankindAssetFramework.Tests
             Assert.Contains("? $\"mat{mi}_{Sanitize(model.LogicalMaterials[mi].Name ?? \"mat\")}\"", converter);
             Assert.Contains("sb.Append(char.IsLetterOrDigit(ch) || ch == '_' ? ch : '_')", converter);
 
-            string baker = File.ReadAllText(Path.Combine(dir.FullName, "editor", "UniversalBaker.cs"));
-            Assert.Contains("string flagDir = sourceDir + \"/static-flags\";", baker);
+            string baker = BakerSource.ReadBoth();
+            Assert.Contains("            flagDir = sourceDir + \"/static-flags\";", baker);
             Assert.Contains("string flagGlb = markFlags ? MarkFlagSource(srcFile, name, wantFlags, markedMaterials, markedBanners, out cacheExtraction) : null;", baker);
             Assert.Contains("ConvertGlb(flagGlb ?? srcFile, converted.OutputDirectory, name, cfg.convertGrid)", baker);
             Assert.Contains("finally { DeleteTemporaryFbxGlb(flagGlb); }", baker);
             int resize = baker.LastIndexOf("atlas = ResizeAtlas(atlas, cfg.atlasMaxDim);", StringComparison.Ordinal);
-            int mask = baker.IndexOf("StaticFlagMask(atlas, name, cfg, AtlasOnly(atlasRects, pagePlan), AtlasOnly(tintCells, pagePlan))", StringComparison.Ordinal);   // the atlas's own cells: a full-size picture has none
+            int mask = baker.IndexOf("StaticFlagMask(atlas, name, cfg, AtlasOnly(atlasRects, pagePlan), AtlasOnly(tintCells, pagePlan), AtlasOnly(bannerCells, pagePlan))", StringComparison.Ordinal);   // the atlas's own cells: a full-size picture has none
             int finalize = baker.IndexOf("FinalizeAtlas(atlas, name);", mask < 0 ? 0 : mask, StringComparison.Ordinal);
             Assert.True(resize >= 0 && mask > resize && finalize > mask, "the static flag mask uses the final atlas before compression");
             Assert.Contains("tintMaskGuid = tintMaskGuid, bbox = dims };", baker);                       // the static result carries the mask
@@ -327,18 +327,20 @@ namespace HumankindAssetFramework.Tests
             Assert.All(G.BannerMarker, c => Assert.True(char.IsLetterOrDigit(c) || c == '_'));
             Assert.False(G.BannerMarker.StartsWith(G.Marker) || G.Marker.StartsWith(G.BannerMarker));   // neither name reads as the other's
             Assert.Contains("useMarked = (wantFlags || sourceBanner) && canTint &&", baker);
-            Assert.Contains("bool wantFlags = cfg.empireFlags || cfg.nationFlags;", baker);   // the Flag part is marked for the owner's colour or for a nation's flag; only the first tints it
-            Assert.Contains("bool markFlags = useMarked && canTint;", baker);
+            Assert.Contains("            wantFlags = cfg.empireFlags || cfg.nationFlags;", baker);   // the Flag part is marked for the owner's colour or for a nation's flag; only the first tints it
+            Assert.Contains("            markFlags = useMarked && canTint;", baker);
             Assert.Contains("if (useMarked) EmpireFlagGlb.ReadStamp(extractStamp, markedMaterials, markedBanners);", baker);
-            Assert.Contains("Texture2D tintMask = (cfg.empireFlags || markedBanners.Count > 0) && atlas != null", baker);
+            Assert.Contains("            tintMask = (cfg.empireFlags || markedBanners.Count > 0) && atlas != null", baker);
             Assert.Contains("else File.WriteAllLines(pendingStamp, EmpireFlagGlb.StampLines(extractArgsKey, markedMaterials, markedBanners));", baker);
             // the gates a banner passes with the box clear, each of them (the review planted all of them at once and no test failed)
-            Assert.Contains("EmpireFlagGlb.IsBannerMaterial(m.name, markedBanners) ||", baker);
+            Assert.Contains("            bannerCells = matList.Select(m => EmpireFlagGlb.IsBannerMaterial(m.name, markedBanners)).ToArray();", baker);
+            Assert.Contains("            tintCells = matList.Select((m, i) => bannerCells[i] ||", baker);   // (a banner's cell is also the one made plain, 2026-12-27)
+            Assert.Contains("return EmpireFlagBake.ApplyCells(cells, tintCells, bannerCells, atlas, name);", baker);
             Assert.Contains("(cfg.empireFlags && EmpireFlagGlb.IsFlagMaterial(m.name, markedMaterials))).ToArray();", baker);
             Assert.Contains("if (flags && flagPieces == 0 && marked.BannerPieces == 0 && marked.Notes.Count == 0)", baker);
             string window = File.ReadAllText(Path.Combine(dir.FullName, "editor", "VehicleLabWindow.cs"));
             Assert.Contains("bool banners = !FastPath && src.Any(p => p.role == Role.Banner);", window);
-            Assert.Contains("&& !wheelGroupOn && !banners && !roleSingle && alongY == null) return null;", window);   // (the Sail and Rudder boxes joined the list after the banners, 2026-12-18; a track along Y after them, 2026-12-26)
+            Assert.Contains("&& !wheelGroupOn && !banners && !roleSingle && !rollBackOn && alongY == null) return null;", window);   // (the Sail and Rudder boxes joined the list after the banners, 2026-12-18; a track along Y after them, 2026-12-26; the roll-back 2026-12-28)
             Assert.Contains("string oldForBanners = banners ? VehicleLabRules.BannersScriptRefusal(script, source) : null;", window);
             Assert.Contains("static bool FixSkipsRole(Role r) => r == Role.Sail || r == Role.Oar || IsFlag(r) || r == Role.Rudder", window);
             Assert.Contains("int deployFlags = ActiveParts.Count(p => RidesFlagBone(p.role));", window);   // the flags, and the banners only under "Hide banners while moving" (2026-12-26)
@@ -544,10 +546,7 @@ namespace HumankindAssetFramework.Tests
             finally { Directory.Delete(dir, true); }
 
             // Validate before entering the bake transaction and record the extraction after it succeeds.
-            var root = new DirectoryInfo(AppContext.BaseDirectory);
-            while (root != null && !File.Exists(Path.Combine(root.FullName, "HumankindAssetFramework.csproj"))) root = root.Parent;
-            Assert.NotNull(root);
-            string baker = File.ReadAllText(Path.Combine(root.FullName, "editor", "UniversalBaker.cs"));
+            string baker = BakerSource.Main();
             int asks = baker.IndexOf("string problem = EmpireFlagGlb.ModelFileProblem(cfg.modelFile);", StringComparison.Ordinal);
             int fails = baker.IndexOf("if (problem != null) return Fail(problem);", StringComparison.Ordinal);
             int transaction = baker.IndexOf("var result = Transact(cfg, commit,", StringComparison.Ordinal);

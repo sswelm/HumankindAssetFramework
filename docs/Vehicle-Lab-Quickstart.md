@@ -113,7 +113,7 @@ axle disagreement, unpaired wheels, turret outliers, and visible interior geomet
 | **Rigging** (`R`) | Rope/line geometry — dense but barely visible at game distance. Reduced at Generate by the **Rigging reduce (%)** dial, at the source. When sails are marked, rigging **rides the Sail bone**: struck below the keel with the canvas at idle, raised underway — but single-sided (its own mesh, never doubled with the canvas). Without sails it welds to the hull as before. |
 | **Structure** (`S`) | Dense detail geometry (deckhouses, a carved bow; railings have their own **Railing** role) — more visible than rigging, so its own usually-gentler **Structure reduce (%)** dial. |
 | **Flag** | Flags (the ensign; streamers and pennants have the **Banner** role below) — the **opposite of sails**: they fly at anchor and are struck below the keel while the ship moves (one Flag bone, held flipped through `Spin`). Double-sided. On a land unit the same strike makes the part **disappear into the terrain** while moving (a TOW's tripod); tick **Fold mode** in the Deploy section to fold it at its top hinge instead — see *Flag fold* below. The Model Factory's **Tint Flag in owner's colour** box selects the owning empire's first colour for the Flag part. With the box clear the Flag part uses its original texture. On static bakes an available nation picture takes precedence when **Nation flag on the Flag part** is enabled ([Factory Manual](Factory-Manual.md)). |
-| **Banner** | *(2026-12-15.)* A flag that **always shows the owner's first colour**: the streamers and pennants at the mastheads, where **Flag** is for the flag proper (the ensign). It rides a bone of its own, `Banner`, that no clip keys, and so becomes a mesh of its own (`Mesh_Banner`) that the bake finds; it is double-sided like a flag. **A banner is always shown, in the same place** *(2026-12-26)*: the `Banner` bone hangs from the body bone, so the banner stays where the model has it at idle and while moving, and takes no part in the flags' strike or fold. Tick **Hide banners while moving** in the Deploy section to have it move as the flags do instead (the `Banner` bone becomes a child of the `Flag` bone: struck below the keel while moving, or folded in Fold mode) — which is what every banner did before that date; see *Banners while moving* below. Dropdown only; a part named *banner*, *pennant*, *streamer*, *vaandel* or *wimpel* is guessed Banner. Sent to the rig as `banners=@file`, only when a part is marked. |
+| **Banner** | *(2026-12-15.)* A flag that **always shows the owner's first colour, and nothing else**: the streamers and pennants at the mastheads, where **Flag** is for the flag proper (the ensign). The Model Factory's bake paints a banner plain white under that colour *(2026-12-27)*, so a banner that came with a picture (a national ensign) loses it; mark such a part **Flag** to keep its picture. It rides a bone of its own, `Banner`, that no clip keys, and so becomes a mesh of its own (`Mesh_Banner`) that the bake finds; it is double-sided like a flag. **A banner is always shown, in the same place** *(2026-12-26)*: the `Banner` bone hangs from the body bone, so the banner stays where the model has it at idle and while moving, and takes no part in the flags' strike or fold. Tick **Hide banners while moving** in the Deploy section to have it move as the flags do instead (the `Banner` bone becomes a child of the `Flag` bone: struck below the keel while moving, or folded in Fold mode) — which is what every banner did before that date; see *Banners while moving* below. Dropdown only; a part named *banner*, *pennant*, *streamer*, *vaandel* or *wimpel* is guessed Banner. Sent to the rig as `banners=@file`, only when a part is marked. |
 | **Rudder** | Double-sided (unless you untick the **2-sided** box on its reduce row) and **always visible**, winding kept — for slabs the inside-out test cannot decide (a half-inverted rudder scores ~0; no flip can repair it). No bone, no clip. |
 | **Preserve** | Shipped as authored: never winding-flipped, never doubled (not even under the global Double-sided switch). Its **Preserve reduce (%)** dial (default 0 = byte-identical, the original promise) can opt reduction in. For parts every automatic pass keeps getting wrong. |
 | **Two-sided** | For a part that **mixes closed solids with single sheets** in one piece (a conning tower: thick walls, periscope tubes, and one wall that is a single sheet). Rudder doubles *every* face and pushes the copy inward by a fraction of the whole model, which fattens or shreds thin closed parts. Two-sided doubles **only the faces whose back can be seen** — from outside, or from an open pocket such as a cockpit — and puts the copy exactly on the original, like the pairs game rips ship. Every other face is left, and a face that already has an authored opposite twin is kept as it is. Nothing is reversed. The Generate log says how many (`VEHICLE two-sided '…'`). Rigid with the hull, no bone, no reduce dial. For a part that needs a reduce dial or a bone as well, or for a whole group, use the group's **2-sided** box (*Two-sided for a whole group* below). |
@@ -501,6 +501,70 @@ lowest part: lower **Recoil (fraction of tube)** or **Gun raise on deploy (deg)*
 has no length to recoil along: Generate warns `the tube's breech and muzzle coincide (a zero span)` and makes no recoil
 arm, so mark the tube parts that have a length. **Gun pivot (breech→muzzle)** at 1.0, the muzzle end, now elevates and
 recoils along the full bore, the same way as any other pivot.
+
+**The whole gun rolls back when it fires: Roll back (2026-12-28).** **Recoil (fraction of tube)** slides the tube on
+its carriage. **Roll back (fraction of tube)**, below it in the *Gun* section, moves the carriage itself: when the gun
+fires, the whole model rolls back on its wheels, stands for a moment and rolls forward again to where it stood. Use it
+alone for a gun that has no recoil system, or beside the barrel's recoil.
+
+| Setting | What it does |
+|---|---|
+| **Roll back (fraction of tube)** | The distance, as a fraction of the tube's length (the breech-to-muzzle span Generate prints as `VEHICLE gun pivot`). 0 to 3. 0 is off, and nothing is added to the rig. |
+| **Roll-back frames** | How long the trip takes: 8 to 400 frames, counted from the end of the lead-in. The gun runs back over the first 3/10 of them (fast at the shot, then slowing), stands for 1/10 and rolls forward over the rest. One more frame then holds it at rest. |
+| **Recoil lead-in (frames)** | Shared with the barrel's recoil: both start when it ends. |
+
+The travel is part of the `Recoil` clip, so it plays when `Recoil` is the Attack clip. Set that in the Animation Lab
+by hand: **Auto-detect** leaves the Attack clip empty, and the Lab's status line after Generate names it
+(`Attack = Recoil`). With both motions enabled, the clip lasts for the lead-in, the longer of **Recoil frames** and
+**Roll-back frames**, and one extra frame so the game samples both motions at rest. With rollback alone, count the
+lead-in, **Roll-back frames**, and the extra frame. Pick `Recoil` in the Lab's preview to see the motion.
+Generate prints two lines; these are a WW1 anti-tank gun with a 13.7-unit tube, Roll back 1.47 and 130 frames:
+
+```
+VEHICLE ROLLBACK ARM: pivot (-0.01, -0.00, -571.03), R=577.9 for a 20.18-unit roll (1.470 of a 13.7-unit tube, residual tilt 2.0 deg) below the wheels' middle (-0.01, -0.00, 6.84) — the carriage and every bone on it hang from it
+VEHICLE ROLLBACK clip: the carriage rolls 20.18 units back over 39 frame(s), stands 13, rolls forward over 78, from frame 0 of 'Recoil'; 2 wheel(s) turn with it (deg): Wheel_00=171.7, Wheel_01=171.7
+```
+
+- **It needs a gun part**: Gun, or a Muzzle or a Cradle on its own. The gun rolls away from its muzzle, level with the
+  ground, and the distance is a fraction of that part's breech-to-muzzle length. With none marked Generate prints
+  `VEHICLE ROLLBACK *** WARNING: no gun tube to roll back from`. A tube raised past 78 degrees
+  (a mortar) triggers `VEHICLE ROLLBACK *** WARNING: the tube has no length along the ground`. Both warnings mean
+  Generate skipped the rollback and kept the original bone hierarchy.
+- **Wheels on the ground turn with it**, by the distance over their own radius, the way a wheel that is pushed back
+  rolls, and forwards again. That does not depend on the **Spin degrees** dial or its sign. The log gives each wheel's
+  turn in degrees. A wheel off the ground (a propeller marked Wheel) and a rotor do not turn. A tracked vehicle keeps
+  its wheels and tracks still: only the hull travels, and the log says so.
+- **How it is built.** Two bones are added. `RootRoll` is a hidden arm whose pivot sits far below the middle of the
+  wheels (below the gun's trunnion on a model without wheels). `RootRollBody` hangs from it and carries the body and
+  every other bone. Turning the arm a little swings the whole model along a long arc. The barrel's `RecoilArm` is the
+  same construction, for the same reason: the game draws a part that hangs under a turning bone, while a bone's own
+  slide does not show. The roll is rotation only: the bake's rig step gives the same travel with **Keep bone
+  translations** on and off.
+- **The price of the arc.** At the far end of the travel the model is tilted by 2 degrees, muzzle up, and stands lower
+  by distance² / (2 × radius): 0.35 units on that gun, for a roll of 20.
+- **Small steps near rest.** The game stores a bone's turn in 16 bits, and coarsely close to no turn at all: the
+  first step away from rest is about 2% of the travel (0.4 units on that gun's 20), the next ones 0.8%, 0.6% and
+  shrinking. The gun's last approach to its place is therefore a few small steps, not a glide. Derived from the game's
+  clip encoder; not seen.
+- **A long way in few frames** turns the wheels faster than a clip can show: past half a turn between two frames a
+  wheel plays backwards. Generate warns: `VEHICLE ROLLBACK *** WARNING: a wheel turns more than 170 degrees in the
+  first frame`. Raise **Roll-back frames** or lower **Roll back**.
+- **A gun on a turret** rolls the way the tube points in the model as it stands, also when the turret is aimed
+  elsewhere in game. A gun set across its carriage slides sideways: its wheels' turn is 0.
+- **Bake it with the Lab's usual settings**: Convert raw rig on, and for an artillery donor **Clear aim layer** on. The
+  arm is one of the first bones of the skeleton, and a donor's leftover aim rotation that lands on it by number would
+  swing the whole unit.
+- **If the unit moves or fires again while the clip plays**, the model jumps to where the new clip puts it. With the
+  barrel's recoil that was a small pop of the tube; with a roll it is the whole gun, by up to the roll's distance. Keep
+  the clip short enough for the game's pace: 48 frames is two seconds.
+- **A recipe without the setting bakes exactly as before.** Generate adds the two bones when it can animate the
+  requested rollback. The recipe keeps the two dials as `rollBack` and `rollFrames`.
+- **Not on the source-skeleton path** (**Use source skeleton**), which keeps the model's own bones and adds none. The
+  Lab says so under the dial.
+- **Playback verification.** In the generated file for that gun, the wheels' middle travels 20.18 units back and
+  returns to its starting point. While it rolls, the wheel's lowest point moves at 1% to 4% of the axle's speed.
+  The Lab's Unity preview matched Blender across a test rig's combined recoil clip. The Unity asset bake and in-game
+  playback still need verification.
 
 For a helicopter:
 

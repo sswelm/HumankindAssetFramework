@@ -11,7 +11,11 @@
 # port. Damaged copies of the real dump (missing_vehiclerig.py) must each be refused.
 #
 # Needs Blender and the ENCReload project's recipes (HAF_UNITY_PROJECT, default C:/Repo/ENCReload): SKIP (exit 3) without
-# them. The default sample is the recipes whose source is under 40 MB (VEHICLERIG_MAX_MB); FULL=1 takes them all.
+# them. EVERY saved recipe runs by default (2026-12-26, review 9: the 40 MB default left 14 of 68 recipes, the Galliot
+# among them, out of every default parity run while the C# route baked them). VEHICLERIG_MAX_MB=<n> asks for a size cap
+# (a quick local run; the recipes it leaves are named, and the stamp's population line records the cap); FULL=1 takes
+# them all whatever the cap says, as it always did. The line `POPULATION vehicle_rig ...` before the closing PASS line is the
+# gate's: tools/check.sh carries it into the parity stamp.
 # VEHICLERIG_JOBS (default 4) Blender processes run the shards; VEHICLERIG_KEYS=1 adds every key as a K row.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -51,10 +55,17 @@ OUT=$(dotnet "$CSC" -nologo -noconfig -nostdlib -optimize+ -out:"$WTMP/vehicleri
   "$E/VehicleProbe.BlenderWorld.cs" "$E/VehicleProbe.BlenderSkin.cs" "$E/VehicleProbe.CustomNormals.cs" "$E/HafNativeKernels.cs" "$E/HafNativeKernels.Png.cs" "$E/HafNativeKernels.Collapse.cs" "$E/HafNativeKernels.BMesh.cs" "$E/VehicleProbe.Merge.cs" "$E/VehicleProbe.BlenderArmature.cs" "$E/VehicleProbe.BlenderPose.cs" 2>&1); rc=$?
 if [ "$rc" -ne 0 ] || [ ! -s "$TMPD/vehiclerig.exe" ]; then echo "$OUT" | grep -E "error" | head -20; echo "FAIL — the vehicle_rig drill did not compile (csc rc=$rc)"; exit 1; fi
 
-MAXMB="${VEHICLERIG_MAX_MB:-40}"
-ALL=(); [ "${FULL:-0}" != "1" ] || ALL=(--all)
-"$TMPD/VehicleRigJobs.exe" "$(cygpath -m "$RECIPES")" "$WTMP/work" --max-mb "$MAXMB" "${ALL[@]}" > "$TMPD/jobs_raw.txt"; jrc=$?
+# THE POPULATION: every saved recipe, unless a cap is asked for (VEHICLERIG_MAX_MB=<megabytes>) and FULL=1 does not override it.
+# CAP_SAID is the cap as the POPULATION line and the stamp say it: `all`, or `<n>MB`.
+CAP=(); CAP_SAID=all
+bad_cap() { echo "FAIL — vehicle_rig drill: VEHICLERIG_MAX_MB must be a number of megabytes above 0, digits with at most one point (got '${VEHICLERIG_MAX_MB:-}'); unset it to run every recipe"; exit 2; }
+if [ "${FULL:-0}" != "1" ] && [ -n "${VEHICLERIG_MAX_MB:-}" ]; then
+  [[ "$VEHICLERIG_MAX_MB" =~ ^[0-9]+(\.[0-9]+)?$ ]] || bad_cap   # the shape the stamp's population line holds it in: known before Blender starts
+  CAP=(--max-mb "$VEHICLERIG_MAX_MB"); CAP_SAID="${VEHICLERIG_MAX_MB}MB"
+fi
+"$TMPD/VehicleRigJobs.exe" "$(cygpath -m "$RECIPES")" "$WTMP/work" "${CAP[@]}" > "$TMPD/jobs_raw.txt"; jrc=$?
 tr -d '\r' < "$TMPD/jobs_raw.txt" > "$TMPD/jobs.txt"
+[ "$jrc" -ne 2 ] || bad_cap   # the jobs writer's own refusal (a cap of 0): its usage line, never a SKIP
 grep -E '^(INVALID|UNAVAILABLE)[[:space:]]' "$TMPD/jobs.txt" || true
 if [ "$jrc" -eq 1 ]; then echo "FAIL — vehicle_rig drill: a saved recipe cannot be read (INVALID above)"; exit 1; fi
 if [ "$jrc" -eq 3 ]; then echo "SKIP — vehicle_rig drill: a recipe's source model is not on this machine (UNAVAILABLE above); vehicle_rig was NOT drilled"; exit 3; fi
@@ -285,6 +296,28 @@ grep -qE "^MODEL [0-9]+ every wheel part its own wheel \(wheelgroup=part\)" "$TM
 grep -qE "^MODEL [0-9]+ a wheel's diameter across the forced axle, smaller than its largest extent \(wheelgroup=part\)" "$TMPD/s1.txt" \
   || { echo "FAIL — vehicle_rig drill: the C# never read a wheel's diameter across a forced axle on the fixtures"; exit 1; }
 grep -F "every wheel part its own wheel (wheelgroup=part)" "$TMPD/cs.txt" | grep -qE "^COVER[[:space:]]+[1-9]" || { echo "FAIL — vehicle_rig drill: no fixture's Blender run shows the wheel grouping line (wheelgroup=part)"; exit 1; }
+# THE ROLL-BACK IS COMPARED, NOT LEFT (2026-12-28, rollback=<permille>|<frames>): the whole carriage rolls back and forward again in
+# the Recoil clip - beside the barrel's recoil and alone, longer and shorter than it, with a lead-in, beside the wave rock, off the
+# axes, with a Deploy clip held through it, on wheels Spin turns either way or not at all, from a cradle alone, on a turret beside a
+# rotor, with a raised tube, with wheels off the ground, with no tube, a zero-span one and two upright ones (the two warnings), at
+# the dial's ends, and on a tracked vehicle (static tracks and the conveyor). Each must come out
+# equal through the export; the C# must have taken each branch itself (its MODEL note) and Blender's side must have printed the
+# script's line (its COVER row). Equal LOG rows already mean the C# printed that line as Blender did.
+for key in fx_roll_gun fx_roll_short fx_roll_only fx_roll_only_forward fx_roll_spin_off fx_roll_cradle fx_roll_point fx_roll_mortar fx_roll_lean fx_roll_turret \
+           fx_roll_broadside fx_roll_fast fx_roll_tracks_roads fx_roll_tracks_roads_rock \
+           fx_roll_deploy fx_roll_no_gun fx_roll_vertical fx_roll_airborne fx_roll_long fx_roll_tracks_static fx_roll_tracks; do
+  grep -qE "^EXPORT $key: equal - .* byte-identical GLB" "$TMPD/s1.txt" || { grep -E "^(FAIL|STAGE[0-9]) $key" "$TMPD/s1.txt" | head -3 | cut -c1-300; echo "FAIL — vehicle_rig drill: the roll-back fixture $key is not equal to Blender through the export"; exit 1; }
+done
+for note in "the roll-back's RootRoll and RootRollBody bones" "the roll-back arm below the wheels' middle" "the roll-back arm below the gun's trunnion" \
+            "roll-back: no tube to roll back from" "roll-back: a tube with no length along the ground" "the roll-back keyed beside the barrel's recoil" \
+            "the roll-back alone in the Recoil clip" "the roll-back lead-in hold" "the deployed pose held through the roll-back" "the roll-back's wheels turned" \
+            "the roll-back of a tracked vehicle" "the roll-back with no wheel on the ground" "the roll-back's too-fast wheel warning"; do
+  grep -E "^MODEL [0-9]+ " "$TMPD/s1.txt" | grep -qF " $note" || { echo "FAIL — vehicle_rig drill: the C# never took the roll-back branch '$note' on the fixtures"; exit 1; }
+done
+for cover in "the roll-back arm (rollback=)" "the roll-back clip, wheels turned" "the roll-back clip, no wheel on the ground" "the roll-back clip of a tracked vehicle" \
+             "the roll-back with no tube to roll back from" "the roll-back of a tube with no length along the ground" "the roll-back's too-fast wheel warning"; do
+  grep -F "$cover" "$TMPD/cs.txt" | grep -qE "^COVER[[:space:]]+[1-9]" || { echo "FAIL — vehicle_rig drill: no fixture's Blender run shows the roll-back line '$cover'"; exit 1; }
+done
 # THE CATERPILLAR DIAL IS COMPARED, NOT LEFT (2026-12-24, caterpillarreduce=<percent>): on rigid links the template link is cut before
 # it is copied - a molded link, the same belt as a file with seams and its own normals (the weld merges), the same belt with UVs,
 # vertex colours and two materials, two cells per link, the
@@ -508,4 +541,11 @@ done < "$TMPD/tampers.txt"
 [ "$n_s5t" -ge 12 ] || { echo "FAIL — vehicle_rig drill: only $n_s5t stage-five tampers were run"; exit 1; }
 echo "PASS — vehicle_rig drill refuses $n_t kinds of damaged evidence (a missing, doubled, short or misplaced row of every kind; an early stop; a stop with export rows; a completed run without its GLB rows; an unknown job, row kind or mode; $n_s1t changed values of stage 1 rows and $n_s2t of stage 2 rows and $n_s3t of stage 3 rows and $n_s4t of stage 4 rows and $n_s5t of stage 5/export rows, each caught by the model of that stage)"
 n_size=$(grep -c "^LEFT	.*	over .* MB" "$TMPD/jobs.txt")
-echo "PASS — vehicle_rig drill, step (a) the stage dump: $n_reg of $((n_reg + n_left)) saved recipes and $n_fx fixture jobs run by Blender through vehicle_rig.py cut at its five stages (Blender took $((t1 - t0)) s, $JOBS at a time), $n_full through all five and $n_fastrun on the source-skeleton fast path, $n_stop stopped by the script's own exit; $n_stages scene dumps with $n_logs VEHICLE lines, $n_bones bones and $n_fc fcurves on record and $n_glb rows of the exported GLBs read back, every block complete and consistent; $n_left recipe(s) left: $n_size over the size limit (FULL=1 takes them); the tread fallback fixture equal in two Blender runs ($n_fb2 VG rows). Steps (b) to (g), stages 1 to 5 and the Generate wrapper in C# (stage 5 - BlenderVehicleRig.Stage5.cs: inside-out islands, marked flips, inset back shells, merged materials and GLB rows/bytes; stage 4 its parts e1 to e3 - BlenderVehicleRig.Stage4.cs: the Spin action, the wheels' rolling contact and spoke snap, the rotors keyed every frame, the wave rock, the rowing stroke, the Furl stance and the sail/flag holds, Deploy and Recoil with deployed-stance holds, the LINEAR keys, the leftover strip and the clip purge; stage 3 its parts d1 to d5 - BlenderVehicleRig.Stage3.cs: the wheel clusters, the armature with Root, the rock's RootHull and the wheel bones, the sail with its fold chain, rigging on the sail, the flag, the turret, the gun with its muzzle, pivot and recoil, the trails, the main and tail rotors (BlenderNumpy.cs: np.cov and np.linalg.eigh), the oar bones (islands, PC1, the eps-grid clustering, the roll and length rewrites), the rudder/preserve/flip sets, the rigid skinning and the join per bone; editor/BlenderVehicleRig.cs: the import, the bone-shape purge, the brightness line, the second-model merge, the flatten, the loose split, the placements, the ignored parts, the orientation, transform_apply; BlenderVehicleRig.Stage2.cs + BlenderWeld.cs + BlenderDissolve.cs + BlenderPolyfill.cs: the reduction tiers - the weld within each material and the sharp edges over 40 degrees on the weld tiers, the limited dissolve (plain or per BSP cell past 4,000 faces) and the BEAUTY triangulation on the soup tiers, the dial's target and the decimate): $n_s1eq of $n_jobs jobs equal to Blender row for row through stage 5 and its GLB export ($n_s1rows rows of objects, meshes, bones and actions, as bits and hashes; $((t3 - t2)) s), $n_s1left left by name (a source the C# does not read, the rigfast fast path, $n_s3left a stage 3 branch left (the tread rig, d6), or a named stage 4/5 limit, including pixel-edited brightness and FBX preview)"
+# WHAT RAN, SAID (2026-12-26, review 9): the recipes a cap left out by name, and one machine-readable line the parity gate
+# carries into the stamp (tools/check.sh reads `POPULATION <drill> ...` lines of the parity steps' logs) - a run on a smaller
+# project or under a cap no longer writes the stamp of a full one. It is printed here, after every check above has passed,
+# and before the PASS line, which stays the drill's last.
+capped=$(grep "^LEFT	.*	over .* MB" "$TMPD/jobs.txt" | cut -f2 | paste -sd, -); capped="${capped//,/, }"
+if [ "$CAP_SAID" = all ]; then cap_words="no cap asked: every recipe is the default"; else cap_words="the cap VEHICLERIG_MAX_MB=${VEHICLERIG_MAX_MB:-} was asked for${capped:+: $capped}"; fi
+echo "POPULATION vehicle_rig recipes $n_reg/$((n_reg + n_left)) capped $n_size fixtures $n_fx cap $CAP_SAID"
+echo "PASS — vehicle_rig drill, step (a) the stage dump: $n_reg of $((n_reg + n_left)) saved recipes and $n_fx fixture jobs run by Blender through vehicle_rig.py cut at its five stages (Blender took $((t1 - t0)) s, $JOBS at a time), $n_full through all five and $n_fastrun on the source-skeleton fast path, $n_stop stopped by the script's own exit; $n_stages scene dumps with $n_logs VEHICLE lines, $n_bones bones and $n_fc fcurves on record and $n_glb rows of the exported GLBs read back, every block complete and consistent; $n_left recipe(s) left: $n_size over a size cap ($cap_words), $((n_left - n_size)) whose source only Blender's own importer reads (.obj/.blend); the tread fallback fixture equal in two Blender runs ($n_fb2 VG rows). Steps (b) to (g), stages 1 to 5 and the Generate wrapper in C# (stage 5 - BlenderVehicleRig.Stage5.cs: inside-out islands, marked flips, inset back shells, merged materials and GLB rows/bytes; stage 4 its parts e1 to e3 - BlenderVehicleRig.Stage4.cs: the Spin action, the wheels' rolling contact and spoke snap, the rotors keyed every frame, the wave rock, the rowing stroke, the Furl stance and the sail/flag holds, Deploy and Recoil with deployed-stance holds, the LINEAR keys, the leftover strip and the clip purge; stage 3 its parts d1 to d5 - BlenderVehicleRig.Stage3.cs: the wheel clusters, the armature with Root, the rock's RootHull and the wheel bones, the sail with its fold chain, rigging on the sail, the flag, the turret, the gun with its muzzle, pivot and recoil, the trails, the main and tail rotors (BlenderNumpy.cs: np.cov and np.linalg.eigh), the oar bones (islands, PC1, the eps-grid clustering, the roll and length rewrites), the rudder/preserve/flip sets, the rigid skinning and the join per bone; editor/BlenderVehicleRig.cs: the import, the bone-shape purge, the brightness line, the second-model merge, the flatten, the loose split, the placements, the ignored parts, the orientation, transform_apply; BlenderVehicleRig.Stage2.cs + BlenderWeld.cs + BlenderDissolve.cs + BlenderPolyfill.cs: the reduction tiers - the weld within each material and the sharp edges over 40 degrees on the weld tiers, the limited dissolve (plain or per BSP cell past 4,000 faces) and the BEAUTY triangulation on the soup tiers, the dial's target and the decimate): $n_s1eq of $n_jobs jobs equal to Blender row for row through stage 5 and its GLB export ($n_s1rows rows of objects, meshes, bones and actions, as bits and hashes; $((t3 - t2)) s), $n_s1left left by name (a source the C# does not read, the rigfast fast path, $n_s3left a stage 3 branch left (the tread rig, d6), or a named stage 4/5 limit, including pixel-edited brightness and FBX preview)"

@@ -130,7 +130,7 @@ public abstract class ModelWorkshopWindow : EditorWindow
     // they clearly agree the file stores mirrored parts already facing outward, undoes the glTF reversal that would turn
     // them inward (see GlbDisconnectedParts, step 3b). The fuse report and a warning say when it would help.
     [SerializeField] bool checkMirrored = false;
-    // FIX CORNERS LIT FROM BEHIND (2026-12-25, the Heavy Xebec's sails; GlbDisconnectedParts.cs, "a corner's normal follows its
+    // FIX CORNERS LIT FROM BEHIND (2026-12-25, the Heavy Xebec's sails; GlbDisconnectedParts.FuseRun.Output.cs, "a corner's normal follows its
     // own face"). A box and off by default on the user's word: always on, it moved the fused vertex count of 52 Workshop goldens.
     [SerializeField] bool cornerNormals = false;
     // FIX Z-FIGHTING PER GROUP (2026-12-05, the Sultanhisar's railing: the window-wide box lifted 2,455 faces of the
@@ -2186,7 +2186,12 @@ public abstract class ModelWorkshopWindow : EditorWindow
             if (results != null) for (int gi = 0; gi < groups.Count; gi++)
                 if (results[gi].MirroredStillReversedFaces > 0) mirroredInward.Add((groups[gi].Key, results[gi].MirroredStillReversedParts, results[gi].MirroredStillReversedFaces));
             weldLead += WorkshopRules.MirroredCheckSummary(mirroredInward);
-            status = $"{weldLead}{(unseenLine != null ? unseenLine + "\n" : "")}{verb} done ({done} step(s)):\n{string.Join("\n", lines)}\n{outGlb}\nReport (every group's islands, warnings and stitched-part numbers): {reportPath}\nNext: point Source GLB at this output and re-Probe to see each fused shell as one part, or open it in the Vehicle Lab.";
+            // ...and, after the groups' lines, that shells made of skinned parts are static now (2026-12-27; not a warning)
+            var skinnedGroups = new List<(string letter, int parts, double moved)>();
+            if (results != null) for (int gi = 0; gi < groups.Count; gi++)
+                if (results[gi].Changed && results[gi].SkinnedPartsFused > 0) skinnedGroups.Add((groups[gi].Key, results[gi].SkinnedPartsFused, results[gi].SkinnedMoved));
+            string skinnedNote = WorkshopRules.SkinnedFuseSummary(skinnedGroups);
+            status = $"{weldLead}{(unseenLine != null ? unseenLine + "\n" : "")}{verb} done ({done} step(s)):\n{string.Join("\n", lines)}\n{skinnedNote}{outGlb}\nReport (every group's islands, warnings and stitched-part numbers): {reportPath}\nNext: point Source GLB at this output and re-Probe to see each fused shell as one part, or open it in the Vehicle Lab.";
         }
         catch (Exception e) { status = verb + " failed (source untouched): " + e.Message; Debug.LogException(e); }
         finally { EditorUtility.ClearProgressBar(); }

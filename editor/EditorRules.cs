@@ -944,6 +944,40 @@ public static class VehicleLabRules
     internal static float CaterpillarReducePercent(float pct)
         => float.IsNaN(pct) || float.IsInfinity(pct) ? 0f : Math.Max(0f, Math.Min(95f, pct));
 
+    // THE TREAD'S STATES, ONE RULE EACH (2026-12-26, review 9). The Lab window and the argument line each spelled these
+    // conditions out for themselves; a one-character slip in the window's copy (`&&` for `||`, `<` for `>`) passed every
+    // test, because only the argument line's copy was run. The conditions are these rules now, with tests of their own
+    // (VehicleLabTreadRulesTests): TreadsStatic, TreadLinksSent and TreadPaceSent are asked by the window and the
+    // argument line, RigidLinksRun by the argument line alone (the window reaches it through the two after it), the two
+    // Caterpillar rules by the window alone. What no test runs is the
+    // window's own CALL of a rule - two bools swapped at a call compile and pass - so those lines are held by reading.
+
+    /// <summary>Are the tracks hull geometry for this Generate? The Static tracks box, or Spin switched off - the rig is told
+    /// "static" either way (the argument line's 17th value).</summary>
+    public static bool TreadsStatic(bool tracksStatic, bool spinEnabled) => tracksStatic || !spinEnabled;
+
+    /// <summary>Do rigid links run? Tread type Rigid links (1) on tracks that move: the treadmode=links tag.</summary>
+    public static bool RigidLinksRun(int treadMode, bool tracksStatic, bool spinEnabled)
+        => treadMode == 1 && !TreadsStatic(tracksStatic, spinEnabled);
+
+    /// <summary>Is "Links per track" sent (treadlinks=)? A count above 0, and only beside rigid links that run.</summary>
+    public static bool TreadLinksSent(int treadMode, int treadLinkCount, bool tracksStatic, bool spinEnabled)
+        => treadLinkCount > 0 && RigidLinksRun(treadMode, tracksStatic, spinEnabled);
+
+    /// <summary>Is "Follow the wheels" sent (treadpace=wheels)? The box, and only beside rigid links that run.</summary>
+    public static bool TreadPaceSent(int treadMode, bool treadFollowWheels, bool tracksStatic, bool spinEnabled)
+        => treadFollowWheels && RigidLinksRun(treadMode, tracksStatic, spinEnabled);
+
+    /// <summary>Does the Caterpillar dial do anything? Never on the fast path, which rebuilds no tread; on static tracks (a
+    /// weld tier like any other) and on rigid links (the template link is cut); not on the conveyor.</summary>
+    public static bool CaterpillarDialApplies(bool fastPath, bool tracksStatic, bool spinEnabled, int treadMode)
+        => !fastPath && (TreadsStatic(tracksStatic, spinEnabled) || treadMode == 1);
+
+    /// <summary>The Caterpillar dial as a TIER of the part list (its projected vertices, the Generate gate): the dial as it
+    /// is sent, on static tracks alone - on rigid links the tread step's own count has it, and a tier would count it twice.</summary>
+    public static float CaterpillarTierPercent(bool fastPath, bool tracksStatic, bool spinEnabled, float pct)
+        => !fastPath && TreadsStatic(tracksStatic, spinEnabled) ? CaterpillarReducePercent(pct) : 0f;
+
     // Keep the parsed value a double, as in Generate: converting back to float can change the integer vertex target.
     static double SentReduceDial(float pct)
     {
@@ -1088,6 +1122,22 @@ public static class VehicleLabRules
     /// to 126 - a loop needs at least four links (the script makes four of a smaller count), and 126 bones are the whole
     /// rig's wall, so no track can hold more (the script still merges what the other bones leave no room for).</summary>
     public static int TreadLinkCount(int count) => count <= 0 ? 0 : Math.Max(4, Math.Min(126, count));
+
+    /// <summary>"Roll back (fraction of tube)" as the Generate arguments hold it: whole permille of the tube's length, 0 (no
+    /// roll-back) to 3000 - three tube lengths. The script reads one to four digits; a fraction that is not a number is 0.</summary>
+    public static int RollBackPermille(float fraction) => float.IsNaN(fraction) || fraction <= 0f ? 0 : (int)Math.Min(3000.0, Math.Round(fraction * 1000.0));
+    /// <summary>The roll-back's dial ends: 3 tube lengths, and 8 to 400 frames (the script reads one to three digits and needs
+    /// four frames; under eight the travel curve is a zigzag).</summary>
+    public const float RollBackMax = 3f;
+    public const int RollFramesDefault = 96;
+    public static int RollFrames(int frames) => Math.Max(8, Math.Min(400, frames));
+    /// <summary>The Blender backend with "Roll back" set needs a vehicle_rig.py that knows the tagged argument rollback=
+    /// (2026-12-28). An older project copy ignores it: the gun would stand still when it fires while the Lab shows a
+    /// distance, and Generate would report DONE. Null when the script is fine or cannot be read.</summary>
+    public static string RollBackScriptRefusal(string scriptPath, string scriptText)
+        => scriptText != null && !scriptText.Contains("rollback=")
+            ? "'Roll back (fraction of tube)' is set, but the Blender script at " + scriptPath + " is older than that setting: the gun would not roll back at all. Copy the package's Tools~/vehicle_rig.py over it, or pick the C# Generate backend."
+            : null;
 
     /// <summary>The Blender backend with "Links per track" set needs a vehicle_rig.py that knows the tagged argument
     /// treadlinks= (2026-12-25). An older project copy ignores it: the track is cut by the measured link, or - a band
@@ -2069,6 +2119,32 @@ public static class WorkshopRules
           .Append("while the preview here draws the source and looks right. Try \"Check mirrored parts\" and Fuse again.\n   ");
         const int shown = 12;
         sb.Append(string.Join("  ", groups.OrderByDescending(g => g.faces).ThenBy(g => g.letter, StringComparer.Ordinal).Take(shown).Select(g => "⊕" + g.letter + "×" + g.faces.ToString(inv))));
+        if (groups.Count > shown) sb.Append("  … and ").Append(groups.Count - shown).Append(" more");
+        return sb.Append('\n').ToString();
+    }
+
+    /// <summary>
+    /// The lines of the Fuser's status for a run that fused skinned parts (2026-12-27, a WW1 anti-tank gun whose every
+    /// part is bound to the model's skeleton; until then the fuse refused them). Null when no group took one. One entry
+    /// per group that did: its letter, how many of its parts were skinned, and how far the skeleton holds them from
+    /// where the preview draws them (0 = the same place). Not a warning: the shells are sound. The lines say what
+    /// changed about them - they are static - and, when the skeleton does not stand in its bind pose, that the preview
+    /// draws a skinned part somewhere else than the shell was written (GlbDisconnectedParts.Skin.cs).
+    /// </summary>
+    public static string SkinnedFuseSummary(IList<(string letter, int parts, double moved)> groups)
+    {
+        if (groups == null || groups.Count == 0) return null;
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        int parts = groups.Sum(g => g.parts); double moved = groups.Max(g => g.moved); bool one = groups.Count == 1;
+        var sb = new System.Text.StringBuilder();
+        sb.Append(parts.ToString("N0", inv)).Append(parts == 1 ? " skinned part" : " skinned parts").Append(" fused in ").Append(groups.Count).Append(one ? " group" : " groups")
+          .Append(", in the pose the model's skeleton holds them (what a glTF viewer shows)");
+        if (moved > 0)
+            sb.Append(": up to ").Append(moved.ToString("0.####", inv)).Append(" from where this preview draws them. The preview draws a skinned part unposed, so after a Probe of the output a shell and a skinned part left unfused look that far apart here; they are not");
+        else sb.Append(", which is where this preview draws them");
+        sb.Append(". ").Append(one ? "The shell is a static part" : "The shells are static parts").Append(": the model's own skeleton and animation no longer move ").Append(one ? "it" : "them").Append(".\n   ");
+        const int shown = 12;
+        sb.Append(string.Join("  ", groups.OrderBy(g => g.letter, StringComparer.Ordinal).Take(shown).Select(g => "⊕" + g.letter + "×" + g.parts.ToString(inv))));
         if (groups.Count > shown) sb.Append("  … and ").Append(groups.Count - shown).Append(" more");
         return sb.Append('\n').ToString();
     }

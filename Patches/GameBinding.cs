@@ -625,9 +625,9 @@ namespace HumankindAssetFramework
             new Dep(TechScreenLink, nameof(TechScreenLink), "RebuildCurve", "Unbind", "Start", "End", "PathBuilder", "curviness", "IsVisible"),
             new Dep(TechScreenLinks, nameof(TechScreenLinks), "RefreshViewport"),
             new Dep(UiPathBuilder, nameof(UiPathBuilder), "Start", "AbsoluteLineTo", "AbsoluteBezierTo", "End"),
-            // the image of a tech screen card (TechCardArtPatch.cs): moved by its technology's offset and mirrored by its texture scale - every member its Bind resolves (Bind, artworkImages and TechnologyDefinitionName are on the TechnologyItem row above)
+            // the image of a tech screen card (TechCardArtPatch.cs): moved by its technology's offset, scaled by its box's size and mirrored by its texture scale - every member its Bind resolves (Bind, artworkImages and TechnologyDefinitionName are on the TechnologyItem row above)
             new Dep(TechItemArtImage, nameof(TechItemArtImage), "UITransform", "TextureScale"),
-            new Dep(UiTransform, nameof(UiTransform), "LeftAnchor", "RightAnchor", "TopAnchor", "BottomAnchor", "PivotXAnchor", "PivotYAnchor"),
+            new Dep(UiTransform, nameof(UiTransform), "LeftAnchor", "RightAnchor", "TopAnchor", "BottomAnchor", "PivotXAnchor", "PivotYAnchor", "WidthHeight"),
             new Dep(UiBorderAnchor, nameof(UiBorderAnchor), "Attach", "Offset"),
             new Dep(UiPivotAnchor, nameof(UiPivotAnchor), "Attach"),
             new Dep(TechItemLabel, nameof(TechItemLabel), "Text"),

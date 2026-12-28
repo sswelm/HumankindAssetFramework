@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using Xunit;
 
 public class AtlasFoldRulesTests
@@ -202,9 +201,7 @@ public class AtlasFoldRulesTests
     [Fact]
     public void The_static_bake_folds_face_by_face()
     {
-        string dir = AppContext.BaseDirectory;
-        for (int i = 0; i < 8 && !File.Exists(Path.Combine(dir, "editor", "UniversalBaker.cs")); i++) dir = Path.GetDirectoryName(dir);
-        string baker = File.ReadAllText(Path.Combine(dir, "editor", "UniversalBaker.cs"));
+        string baker = BakerSource.StaticBake();
         Assert.Contains("int[] cornerOf = AtlasFoldRules.Corners(uvFlat, tris, foldU, foldV, corners);", baker);
         Assert.Contains(": ts0 != null ? ts0.Cell(u, r, corner.TileU, corner.TileV)", baker);
         Assert.Contains("foreach (int number in cornerOf) cTris.Add(firstCorner + number);", baker);
@@ -214,17 +211,16 @@ public class AtlasFoldRulesTests
         Assert.Contains("bool foldV = AtlasFoldRules.Folds(mUV, flat, cfg.heightUV, ts0 != null, ts0 != null && ts0.TiledV, carried && NationFlagCut.WithinOneTile(ts0.RawV0, ts0.RawV1));", baker);
         Assert.Contains("Vector2 inCell = flat ? new Vector2(r.x + r.width * 0.5f, r.y + r.height * 0.5f)", baker);
         Assert.Contains("bool carried = ts0 != null && ((nationHere && nationOwnMapping != null && nationOwnMapping[mi])", baker);
-        Assert.Contains("float fu = TiledU ? Mathf.Clamp01((uv.x - U0) / SpanU) : AtlasFoldRules.Place(uv.x, tileU);", baker);
-        Assert.Contains("float fv = TiledV ? Mathf.Clamp01((uv.y - V0) / SpanV) : AtlasFoldRules.Place(uv.y, tileV);", baker);
+        string shared = BakerSource.Main();
+        Assert.Contains("float fu = TiledU ? Mathf.Clamp01((uv.x - U0) / SpanU) : AtlasFoldRules.Place(uv.x, tileU);", shared);
+        Assert.Contains("float fv = TiledV ? Mathf.Clamp01((uv.y - V0) / SpanV) : AtlasFoldRules.Place(uv.y, tileV);", shared);
         Assert.Contains("cVerts.Add(local.MultiplyPoint3x4(v[oldI]));", baker);
     }
 
     [Fact]
     public void A_vertex_written_twice_keeps_one_normal()
     {
-        string dir = AppContext.BaseDirectory;
-        for (int i = 0; i < 8 && !File.Exists(Path.Combine(dir, "editor", "UniversalBaker.cs")); i++) dir = Path.GetDirectoryName(dir);
-        string baker = File.ReadAllText(Path.Combine(dir, "editor", "UniversalBaker.cs"));
+        string baker = BakerSource.StaticBake();
         Assert.Contains("foreach (int first in AtlasFoldRules.SeamOf(corners)) seamOf.Add(firstCorner + first);", baker);
         Assert.Contains("if (cfg.doubleSided) RecalculateNormalsAcrossSeams(mesh, seamOf);", baker);
         Assert.Contains("if (seamOf.Count == vn) for (int i = 0; i < vn; i++) seamOf.Add(vn + seamOf[i]);", baker);

@@ -1,4 +1,4 @@
-// HafNativeKernels.Column.cs - the Workshop fuse's column index and ray query (GlbDisconnectedParts.cs, BuildOccluders and
+// HafNativeKernels.Column.cs - the Workshop fuse's column index and ray query (GlbDisconnectedParts.FuseRun.Exposure.cs, BuildOccluders and
 // Column) in native/hafcolumn.cpp. On the native path the fuse hands the occluder corners and the group's face corners
 // across as doubles, once per group, and the C++ registers them into the ladder of column grids exactly as BuildOccluders
 // does (the same rung rule, the same cells, the candidates of a cell in registration order through a stable sort) - no

@@ -695,6 +695,26 @@ namespace HumankindAssetFramework.Tests
         }
 
         [Fact]
+        public void A_blender_script_from_before_the_roll_back_is_refused_by_name()
+        {
+            const string oldScript = "wheel_group_part = any(a.strip() == \"wheelgroup=part\" for a in argv)\n";
+            string refusal = VehicleLabRules.RollBackScriptRefusal("C:/p/Tools/vehicle_rig.py", oldScript);
+            Assert.Contains("C:/p/Tools/vehicle_rig.py", refusal); Assert.Contains("Roll back (fraction of tube)", refusal); Assert.Contains("C# Generate backend", refusal);
+            Assert.Null(VehicleLabRules.RollBackScriptRefusal("C:/p/Tools/vehicle_rig.py", null));   // unreadable or missing: the run's own error
+            Assert.Null(VehicleLabRules.RollBackScriptRefusal("C:/p/Tools/vehicle_rig.py", oldScript + "        if _t.startswith(\"rollback=\"):\n"));
+            // the package's own script must pass its own check, and the window must ask on the mesh path whenever the dial sends a tag
+            var dir = new System.IO.DirectoryInfo(System.AppContext.BaseDirectory);
+            while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "editor", "Tools~", "vehicle_rig.py"))) dir = dir.Parent;
+            Assert.NotNull(dir);
+            Assert.Null(VehicleLabRules.RollBackScriptRefusal("editor/Tools~/vehicle_rig.py", System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", "Tools~", "vehicle_rig.py"))));
+            string window = System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", "VehicleLabWindow.cs"));
+            Assert.Contains("bool rollBackOn = !FastPath && VehicleLabRules.RollBackPermille(rollBack) > 0;", window);
+            Assert.Contains("&& !roleSingle && !rollBackOn && alongY == null) return null;", window);
+            Assert.Contains("string oldForRollBack = rollBackOn ? VehicleLabRules.RollBackScriptRefusal(script, source) : null;", window);
+            Assert.Contains("if (oldForRollBack != null) return oldForRollBack;", window);
+        }
+
+        [Fact]
         public void A_blender_script_from_before_the_Caterpillar_dial_is_refused_by_name()
         {
             const string oldScript = "    _scnames, secondaries_reduce = _tagged_names_pct(argv, \"secondariesreduce\")\n";
@@ -764,7 +784,7 @@ namespace HumankindAssetFramework.Tests
             Assert.Contains("new GUIContent(\"Turn the model 90° (Yaw Z)\"", window);
             Assert.Contains("modelRot.z = Mathf.Repeat(modelRot.z + 90f + 180f, 360f) - 180f;", window);
             Assert.Contains("alongY != null ? VehicleLabRules.TreadAlongYScriptRefusal(script, source, alongY) : null", window);
-            Assert.Contains("&& !banners && !roleSingle && alongY == null) return null;", window);
+            Assert.Contains("&& !banners && !roleSingle && !rollBackOn && alongY == null) return null;", window);
             Assert.Contains("if (tracksStatic || !spinEnabled || FastPath) return null;", window);
         }
 

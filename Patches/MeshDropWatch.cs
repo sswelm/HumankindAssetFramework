@@ -96,13 +96,13 @@ namespace HumankindAssetFramework
                     if (count < 0) { Plugin.Log?.LogWarning("[Buffers] drop watch cannot inspect VertexCount; registration outcome is unknown."); return; }
                 }
                 string reason;
-                bool capacity = true;
+                bool capacity = true, indexShort = false;
                 if (slot >= table.Length) reason = "the mesh table is full (maxMeshCount)";
                 else if (slot < 0) { capacity = false; reason = "registration returned an invalid mesh index"; }
                 else if (before.Vertices >= 0 && before.VertexMax > 0 && before.WantedVertices >= 0 && before.Vertices + before.WantedVertices > before.VertexMax)
                     reason = "the vertex buffer cannot hold the requested mesh";
                 else if (before.Indices >= 0 && before.IndexMax > 0 && before.WantedIndices >= 0 && before.Indices + before.WantedIndices > before.IndexMax)
-                    reason = "the index buffer cannot hold the requested mesh";
+                { indexShort = true; reason = "the index buffer cannot hold the requested mesh"; }
                 else { capacity = false; reason = failure == null ? "the encoder rejected the mesh data" : "registration threw " + failure.GetType().Name; }
                 var drop = new Drop { Slot = slot, Name = meshName ?? "?", Reason = reason, Capacity = capacity,
                     Asset = before.Asset ?? meshName, Stored = failure == null && slot >= 0 && slot < table.Length };
@@ -114,7 +114,7 @@ namespace HumankindAssetFramework
                     state.Entries.Add(key, drop);
                 }
                 string name = Member(layer, "name") as string ?? "?";
-                string remedy = capacity ? $"Raise [Buffers] BufferOverrides for '{name}' or reduce the roster."
+                string remedy = capacity ? BufferRules.DropRemedy(name, indexShort, before.IndexMax)   // at the index ceiling an override cannot help
                     : "Inspect the source mesh and encoder diagnostics; increasing GPU buffers does not repair mesh data.";
                 Plugin.Log?.LogError($"[Buffers][DROPPED] mesh '{drop.Name}' was NOT stored in layer '{name}' ({reason}) and will not draw. " +
                     $"Fill before registration: verts {before.Vertices:n0}/{before.VertexMax:n0}, idx {before.Indices:n0}/{before.IndexMax:n0}, meshes {before.Slot}/{before.MeshMax}. {remedy}");

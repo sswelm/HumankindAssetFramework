@@ -47,7 +47,7 @@ pinpointed corruption and one-click recovery in each window). The runtime plugin
 | **Formations** (`haf_formations.json`) | `config/haf_formations.json` (artifact) | `Assets/Databases/haf_formations.backup.json` (THE source — historical name) | Formation Override |
 | **Sound overrides** (`haf_sounds.json`) | `config/haf_sounds.json` | project backup | Game Sound Lab |
 | **Technologies that require all prerequisites** (`haf_tech_requires_all.json`) | `config/haf_tech_requires_all.json` (artifact) | `Assets/Databases/haf_tech_requires_all.backup.json` (THE source) | Tech Requires All |
-| **Tech screen card image offsets** (`haf_tech_card_art.json`) | `config/haf_tech_card_art.json` (artifact) | `Assets/Databases/haf_tech_card_art.backup.json` (THE source) | Tech Tree (the Offset row) |
+| **Tech screen card image offsets** (`haf_tech_card_art.json`) | `config/haf_tech_card_art.json` (artifact) | `Assets/Databases/haf_tech_card_art.backup.json` (THE source) | Tech Tree (the Offset, Scale and Mirror rows) |
 | **Props** (`haf_props.json`) | `Assets/Databases/haf_props.json` | — | Prop Lab (editor-side recipe store; the runtime reads the baked GUIDs, not this file) |
 
 > **Files beside the registry.** Unit Retexture, Sound Studio and Nation Flags keep files in the pack's own folders
@@ -184,6 +184,11 @@ The deploy block's **Wheel bones (roll while moving)** + axle axis / loop frames
 >   **The far-pivot trick is not a legacy workaround for missing translation support — it IS the mechanism.**
 >   Residual tilt is the price of faking a slide with an arc, and `R` must stay finite: a pivot at infinity collapses
 >   bone chains through float32 cancellation (the old `1e9` sentinel bug).
+> * **Roll back (fraction of tube)** and **Roll-back frames** (2026-12-28) move the WHOLE gun: it rolls back on its
+>   wheels when it fires and forward again to where it stood, in the same `Recoil` clip. Two bones are added under `Root`, above
+>   everything else (`RootRoll`, the far arm, and `RootRollBody`, which carries the rig), and the wheels on the ground
+>   turn by the distance, the way a wheel pushed back rolls. See [Vehicle Lab quickstart](Vehicle-Lab-Quickstart.md), *The whole gun rolls back when it
+>   fires*. Not seen in game yet.
 > * **Recoil lead-in (frames)** holds the gun still before the kick. **Normally leave this at 0.** It exists from
 >   the days when the recoil could start before the gun had finished slewing; that turned out to be a race in the
 >   plugin — the fire was released 20 ms *before* the strike even set an aim to be aligned with — and is fixed, so
@@ -923,6 +928,25 @@ The window and the game read, limit and write the file with the same source code
   and every Split, Plane cut and Fuse writes it; the first Probe of a file reads it. Both windows share it.
   Triangles are preserved exactly, hidden twins and (when ticked) unseen faces apart (above: they are left out); the source parts keep their transforms and children and lose only their mesh;
   the fused part is a new root node named `Fused_<letter>_<first row of the group>`. The output can never be the source file.
+  **Skinned parts** (2026-12-27): a part bound to the model's skeleton takes a letter and fuses like any other. Until
+  then every group that held one was refused (`'Object_31' is skinned — fuse static parts only`), which on a model
+  whose every part is bound - a Sketchfab download of an animated gun, 47 parts on one skeleton - meant no group
+  could be fused at all. Such a part is fused **in the pose the file's skeleton holds it** - the joints as the file's
+  first animation has them at its start, or as they are stored when it has none: where a glTF viewer shows the
+  model and where the Vehicle Lab's Probe looks for it - and the shell is a static part: it carries no joint weights, the fused source loses its skin with its
+  mesh, and the model's own skeleton and animation no longer move the shell. The skeleton, its animation and every
+  part left unfused stay in the file as they were. While the groups are judged, every other skinned part of the file
+  is read in that same pose. **The preview draws a skinned part unposed** - its stored vertices under its own node -
+  which is the same place only while the skeleton stands in its bind pose. On that gun the skeleton lifts the whole
+  model 25.49 onto the ground: fuse some of its parts, Probe the output, and the shells are drawn that far above
+  the skinned parts left unfused, though they belong together (the Vehicle Lab's Probe shows them together). The
+  fuse report says how far for each group (`N skinned part(s) fused in the pose the file's skeleton holds them …: up
+  to 25.4898 from where the Workshop's preview draws them`), and the status says it once for the run, after the
+  groups' lines. The Cutter's Split, Tear and Plane cut still work on the unposed part and keep its skin. A skinned
+  part's geometry comes from its joints, even if its own node has a mirror or zero scale. The fuse refuses parts
+  with morph targets. It also names and refuses selected parts whose pose data it cannot read, including missing
+  skins or joints, incomplete joint weights, more than eight influences per vertex, and unreadable joint animation.
+  Unselected parts with unreadable pose data are used where their nodes place them and listed once in the fuse report.
   The ⊕ letters persist beside the source as `<source>.glb.fuse.txt` (a `#fuse-groups v2` header, then one
   `letter|node index|name` line per marked part — the name last, so it may contain anything; written by every Fuse
   and by **Save groups**, read when a file is first probed into the window and by
@@ -1056,7 +1080,13 @@ The window and the game read, limit and write the file with the same source code
       the list. The two numbers are ONE value: staged and written as a pair. If the list changes outside the
       editor (for example, a pull or hand edit) under a staged offset, Save keeps the staged offsets and shows
       the changed values. Save again to apply the staged offsets, or enter the saved values to keep them.
-    - **Mirror.** The box under the Offset row shows the selected technology's picture mirrored, left for right: a
+    - **Scale.** The slider under the Offset row shows the selected technology's image at 50 to 150 percent of the
+      game's size (100). It grows and shrinks about its centre, so it keeps its place and its offset, here and in the
+      game. Drag the slider or type a number; the **100** button goes back to the game's size. Only the image that
+      stands out of the card is scaled, not the faint copy inside it. It is part of the same list entry as the offset
+      (`"scale": 120`), staged and saved with it; the 0 button resets the offset and leaves the scale. A technology
+      that is only scaled stays in the list at 0, 0.
+    - **Mirror.** The box under the Scale row shows the selected technology's picture mirrored, left for right: a
       ship that sails to the left sails to the right. The image keeps its place and its offset; only the picture
       turns over, here and in the game (on the image that stands out of the card and on the faint copy inside it).
       It is part of the same list entry as the offset (`"mirror": true`), staged and saved with it; the 0 button
@@ -1067,12 +1097,14 @@ The window and the game read, limit and write the file with the same source code
     - **The card's tooltip moves along.** For a card in the left half of the screen the game opens the card's
       tooltip, and the tooltip of each icon in its unlock row, at the right edge of the image's box, so they open
       beside the image wherever it is moved to. From X = -91 to the left the image no longer reaches past the
-      card; the plugin then lets the tooltips open at the card's right edge, so they never open on the card.
+      card (at 100 percent; -141 at 150, -41 at 50); the plugin then lets the tooltips open at the card's right edge, so they never open on the card.
     - **One limit, said in the strip when it applies.** The game hides a whole card once it is 100 units outside
       the screen. An image moved more than 10 to the right or more than 300 to the left still has a strip on
       screen at that moment and loses it with the card, a moment before it has scrolled out; moved more than 210
       to the right, the whole image is still on screen then and disappears at once. An X from -300 to 10 is free
-      of that. Y is not cut that way. Read from the tech screen's prefab and not seen in the game: its header is
+      of that. These numbers are for an image at 100 percent; a larger one has a smaller range (-250 to -40 at 150
+      percent, so there the strip already names a loss at X = 0), a smaller one a larger range. The strip counts the
+      scale in. Y is not cut that way. Read from the tech screen's prefab and not seen in the game: its header is
       drawn over the tree, so an image moved up on a card of the top rows would go under it.
     - **What this window does not show.** It draws every image on top of every card. The game draws a card's image
       with its card, so an image moved onto a neighbouring card can lie UNDER that card in the game where it lies

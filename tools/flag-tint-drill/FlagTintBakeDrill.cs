@@ -13,6 +13,9 @@ using UnityEngine;
 // path packs them, the flag's a flat 8 x 8 swatch. And, when HAF_FLAG_DRILL_GLB names a Vehicle Lab .glb, the marking
 // of its Flag part (EmpireFlagGlb.Mark) on Unity's Mono, with HAF_FLAG_DRILL_GLB_SHA256 = the hash the marked file
 // must have (what another runtime wrote).
+// And two calls of the static bake that this drill let through until 2026-12-26, on a model made for them
+// (StaticCellsAndFoldSeam): which materials of one picture share an atlas cell, and one normal across a vertex the
+// fold wrote twice.
 public static class FlagTintBakeDrill
 {
     static readonly System.Text.StringBuilder log = new System.Text.StringBuilder();
@@ -130,8 +133,12 @@ public static class FlagTintBakeDrill
             var flagOverlap = Model("Flag", hullUv, clothUv, bannerUv: clothUv);
             Check("animated: overlap with Flag prevents Banner tint and the warning names the box",
                 EmpireFlagBake.Apply(flagOverlap, Atlas(), "drill-banner-overlap", false) == null && warning?.Contains(hint) == true);
+            var sharedCloth = Atlas();
             Check("animated: enabling Flag tint masks the shared cloth",
-                EmpireFlagBake.Apply(flagOverlap, Atlas(), "drill-banner-overlap", true) != null);
+                EmpireFlagBake.Apply(flagOverlap, sharedCloth, "drill-banner-overlap", true) != null);
+            var sharedTexel = sharedCloth.GetPixels32()[40 + 36 * 64];
+            Check("animated: cloth a banner and a tinted flag share is plain white, the banner's rule (" + sharedTexel.r + ")",
+                sharedTexel.r == 255 && sharedTexel.g == 255 && sharedTexel.b == 255 && sharedTexel.a == 255);
 
             var hullOverlap = Model("Flag", hullUv, clothUv, bannerUv: hullUv);
             warning = null;
@@ -213,6 +220,26 @@ public static class FlagTintBakeDrill
         Check("static Factory: a Banner GLB extracts into the marked folder and bakes a mask with the box clear",
             banner.ok && !string.IsNullOrEmpty(banner.tintMaskGuid) && File.Exists(selection) && File.ReadAllText(selection) == "static-flags");
         if (!banner.ok) throw new InvalidOperationException(banner.error);
+        // the bake end to end: the banner's material is a red colour (0.75, 0.2, 0.2), and the SAVED atlas holds white there
+        var bakedAtlas = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Resources/" + name + "_Atlas.asset");
+        if (bakedAtlas == null) Check("static Factory: the banner bake saved an atlas", false);
+        else
+        {
+            var target = RenderTexture.GetTemporary(bakedAtlas.width, bakedAtlas.height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            var previous = RenderTexture.active;
+            Graphics.Blit(bakedAtlas, target);
+            RenderTexture.active = target;
+            var copy = new Texture2D(bakedAtlas.width, bakedAtlas.height, TextureFormat.RGBA32, false);
+            copy.ReadPixels(new Rect(0, 0, bakedAtlas.width, bakedAtlas.height), 0, 0); copy.Apply();
+            RenderTexture.active = previous; RenderTexture.ReleaseTemporary(target);
+            var saved = copy.GetPixels32(); int white = 0;
+            foreach (var c in saved) if (c.r >= 250 && c.g >= 250 && c.b >= 250) white++;
+            var mid = saved[bakedAtlas.width / 2 + (bakedAtlas.height / 2) * bakedAtlas.width];
+            Check("static Factory: the saved atlas of a banner with a red material is plain white where the banner samples (" +
+                  bakedAtlas.width + " x " + bakedAtlas.height + " " + bakedAtlas.format + ", centre " + mid.r + "," + mid.g + "," + mid.b + ", white texels " + white + " of " + saved.Length + ")",
+                mid.r >= 250 && mid.g >= 250 && mid.b >= 250 && white > 0);
+            UnityEngine.Object.DestroyImmediate(copy);
+        }
 
         string editedAlbedo = Directory.GetFiles(marked, "*_albedo.tga")[0];
         byte[] editedPixels = File.ReadAllBytes(editedAlbedo);
@@ -410,6 +437,102 @@ public static class FlagTintBakeDrill
         float flagMask = mask == null ? -1f : mask.GetPixelBilinear(flag.x, flag.y).r;
         Check($"static Factory: the shared picture gets a mask on the flag only (hull {hullMask:G3}, flag {flagMask:G3})",
             (hull - flag).sqrMagnitude > 1e-8f && !string.IsNullOrEmpty(tinted.tintMaskGuid) && hullMask == 0f && flagMask == 1f);
+    }
+
+    // TWO CALLS OF THE STATIC BAKE that only Unity compiles, each held by what the bake WRITES (the critical review of
+    // 2026-12-26 planted a one-line defect at both and no drill failed; the rules behind them are the unit suite's):
+    // PackCells' "same repeats" (UniversalBaker.PackCells: materials of one picture share a cell only with the same
+    // repeats on BOTH axes) and the join of the corners the fold wrote twice (UniversalBaker.RecalculateNormalsAcrossSeams,
+    // which the bake reaches only where it works normals out itself: here the winding fix). One model, file Y up,
+    // front to back along Z:
+    //   Wall, Wall2  one picture (32 x 96), each a quad mapped 0..1 x 0..1                  -> one cell for both
+    //   Tower        the same picture, mapped 0..1 across and 0..2 down: tiled down, 2 repeats -> a cell of its own
+    //   Roof         a picture of its own on two slopes that meet at a ridge; the mapping runs 0.5..1 up one slope and
+    //                1..1.5 down the other, so the ridge lies on a tile edge and the fold writes its two vertices twice
+    static string CellsAndSeamSource()
+    {
+        string path = Path.GetFullPath("flag-drill-cells-seam.glb");
+        var model = new HafModel { Scene = 0 };
+        byte[] Picture(int w, int h, Color32 top, Color32 bottom)
+        {
+            var picture = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            var px = new Color32[w * h];
+            for (int i = 0; i < px.Length; i++) px[i] = (i / w) < h / 2 ? bottom : top;
+            picture.SetPixels32(px); picture.Apply();
+            byte[] png = picture.EncodeToPNG();
+            UnityEngine.Object.DestroyImmediate(picture);
+            return png;
+        }
+        model.Images.Add(new HafImage { Name = "wall", MimeType = "image/png", Bytes = Picture(32, 96, new Color32(200, 30, 30, 255), new Color32(30, 30, 200, 255)) });
+        model.Images.Add(new HafImage { Name = "roof", MimeType = "image/png", Bytes = Picture(32, 32, new Color32(40, 160, 60, 255), new Color32(220, 200, 40, 255)) });
+        model.Textures.Add(new HafTexture { Source = 0 });
+        model.Textures.Add(new HafTexture { Source = 1 });
+        foreach (string material in new[] { "Wall", "Wall2", "Tower" }) model.Materials.Add(new HafMaterial { Name = material, BaseColorTexture = 0 });
+        model.Materials.Add(new HafMaterial { Name = "Roof", BaseColorTexture = 1 });
+        var body = new HafMesh { Name = "Body" };
+        model.Meshes.Add(body);
+        // the three walls: a quad each at the model's front (z = 1), one above the other, facing forward
+        for (int wall = 0; wall < 3; wall++)
+        {
+            float y0 = wall * 2f, y1 = y0 + 1f, vTop = wall == 2 ? 2f : 1f;
+            body.Primitives.Add(new HafPrimitive
+            {
+                Material = wall, VertexCount = 4, Indices = new[] { 0, 1, 2, 0, 2, 3 },
+                Positions = new float[] { 0, y0, 1, 1, y0, 1, 1, y1, 1, 0, y1, 1 },
+                Normals = new float[] { 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1 },
+                Uv0 = new float[] { 0, vTop, 1, vTop, 1, 0, 0, 0 }
+            });
+        }
+        // the roof: eaves at y = 6 (z = -1 and z = 1), the ridge at y = 7 along x; the two slopes cut the same way
+        // seen from the ridge, so whatever weight a face has in a normal, the ridge's is straight up
+        const float s = 0.70710678f;
+        body.Primitives.Add(new HafPrimitive
+        {
+            Material = 3, VertexCount = 6, Indices = new[] { 0, 2, 3, 0, 3, 1, 4, 3, 2, 4, 5, 3 },
+            Positions = new float[] { 0, 6, -1, 1, 6, -1,   0, 7, 0, 1, 7, 0,   0, 6, 1, 1, 6, 1 },
+            Normals = new float[] { 0, s, -s, 0, s, -s,   0, 1, 0, 0, 1, 0,   0, s, s, 0, s, s },
+            Uv0 = new float[] { 0.5f, 0.25f, 0.5f, 0.75f,   1f, 0.25f, 1f, 0.75f,   1.5f, 0.25f, 1.5f, 0.75f }
+        });
+        model.Nodes.Add(new HafNode { Name = "Body", Mesh = 0 });
+        model.Scenes.Add(new HafScene { Nodes = { 0 } });
+        GlbWriter.Write(model, path);
+        return path;
+    }
+
+    static void StaticCellsAndFoldSeam()
+    {
+        const string name = "__flag_drill_cells_seam";
+        string cellsLine = null;
+        void Hear(string message, string stack, LogType type) { if (message.StartsWith("[Factory] " + name + " one atlas cell per picture", StringComparison.Ordinal)) cellsLine = message; }
+        Application.logMessageReceived += Hear;
+        BakeResult result;
+        try { result = UniversalBaker.Build(new BakeConfig { resourceName = name, modelFile = CellsAndSeamSource(), atlasMaxDim = 256, windingFix = true }); }
+        finally { Application.logMessageReceived -= Hear; }
+        var mesh = result.ok ? Baked(name, "_ModelMesh") : null;
+        if (mesh == null) { Check("static cells and seam: the bake of the four-material model succeeds (" + result.error + ")", false); return; }
+        var v = mesh.vertices; var uv = mesh.uv; var n = mesh.normals;
+        float height = mesh.bounds.max.z;   // the bake stands the model on z = 0, its height (7 in the file) along z
+        // a part's vertices by how high they stand: walls at 0..1, 2..3, 4..5 of 7, the roof from 6 up
+        List<int> Part(float from, float to) => Enumerable.Range(0, v.Length).Where(i => v[i].z >= height * from / 7f - 1e-3f && v[i].z <= height * to / 7f + 1e-3f).ToList();
+        Vector2 Centre(List<int> part) => part.Count == 0 ? new Vector2(-1f, -1f)
+            : new Vector2((part.Min(i => uv[i].x) + part.Max(i => uv[i].x)) * 0.5f, (part.Min(i => uv[i].y) + part.Max(i => uv[i].y)) * 0.5f);
+        List<int> wall = Part(0f, 1f), wall2 = Part(2f, 3f), tower = Part(4f, 5f), roof = Part(6f, 7f);
+        Vector2 cWall = Centre(wall), cWall2 = Centre(wall2), cTower = Centre(tower);
+        Check("static cells: two materials of one picture with the same repeats share a cell, and the one tiled twice down the same picture has a cell of its own (centres " +
+              cWall.ToString("0.0000") + " " + cWall2.ToString("0.0000") + " " + cTower.ToString("0.0000") + "; " + (cellsLine ?? "no line about shared cells") + ")",
+            wall.Count > 0 && wall2.Count > 0 && tower.Count > 0 && (cWall - cWall2).sqrMagnitude < 1e-8f && (cTower - cWall).sqrMagnitude > 1e-4f);
+
+        // the ridge: the two highest places of the model, each written twice by the fold (one corner per slope, with
+        // texture coordinates of its own), and the two corners of a place carry ONE normal, across both slopes
+        var ridge = roof.Where(i => v[i].z > height - 1e-3f).ToList();
+        var places = ridge.GroupBy(i => Mathf.RoundToInt(v[i].x * 1000f) + "," + Mathf.RoundToInt(v[i].y * 1000f)).ToList();
+        bool twice = places.Count == 2 && places.All(g => g.Count() == 2 && (uv[g.First()] - uv[g.Last()]).sqrMagnitude > 1e-6f);
+        bool oneNormal = twice && places.All(g => (n[g.First()] - n[g.Last()]).sqrMagnitude < 1e-8f && n[g.First()].z > 0.999f);
+        bool slopes = roof.Count == 8 && roof.Except(ridge).All(i => n[i].z > 0.6f && n[i].z < 0.8f);   // the eaves keep their slope's own normal (0.707 up)
+        Check("static seam: the fold wrote the roof's two ridge vertices twice (" + ridge.Count + " corners at " + places.Count + " places, " + roof.Count + " roof vertices), and with the winding fix both corners of each carry one normal, straight up between the slopes (z " +
+              string.Join(" ", ridge.Select(i => n[i].z.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture))) + "; eaves " +
+              string.Join(" ", roof.Except(ridge).Select(i => n[i].z.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture))) + ")",
+            twice && oneNormal && slopes);
     }
 
     static void NationFlagBakes()
@@ -636,7 +759,7 @@ public static class FlagTintBakeDrill
         var cells = atlas.PackTextures(Albedos(), 2, 4096);
         int w = atlas.width, h = atlas.height;
         var before = atlas.GetPixels32();
-        var mask = EmpireFlagBake.ApplyCells(cells, flagCell, atlas, "drill-cells");
+        var mask = EmpireFlagBake.ApplyCells(cells, flagCell, new bool[5], atlas, "drill-cells");
         Check("static: the packer gave five cells on a " + w + " x " + h + " atlas and ApplyCells returns a mask of half its size", cells.Length == 5 && mask != null && mask.width == w / 2 && mask.height == h / 2);
         if (mask == null) return;
         var after = atlas.GetPixels32();
@@ -689,11 +812,72 @@ public static class FlagTintBakeDrill
                 if (changed && !(nearX && nearY)) { strayed++; if (strays.Length < 80) strays += " " + x + "," + y; }
             }
         Check("static: nothing changed further than one texel from the flag's cell at " + fx0 + ".." + fx1 + " x " + fy0 + ".." + fy1 + " (" + strayed + strays + ")", strayed == 0);
+        // ... and that one texel IS the flag's (the critical review of 2026-12-26 planted a gutter of 0 at the static
+        // bake's call and no check failed: every check above holds with the padding left as the packer made it). The packer leaves two texels
+        // between cells; the flag takes the one on its side wherever no cell covers it, by the rule's 4-neighbour
+        // growth round the atlas's edges (EmpireFlagMask.PaleSet), and that texel reads the pale of what it held.
+        bool Covered(int x, int y)
+        {
+            for (int c = 0; c < cells.Length; c++)
+                if (x >= Mathf.RoundToInt(cells[c].x * w) && x < Mathf.RoundToInt(cells[c].xMax * w) && y >= Mathf.RoundToInt(cells[c].y * h) && y < Mathf.RoundToInt(cells[c].yMax * h)) return true;
+            return false;
+        }
+        int ring = 0, ringPale = 0, ringMoved = 0;
+        void Ring(int x, int y)
+        {
+            x = (x % w + w) % w; y = (y % h + h) % h;
+            if (Covered(x, y)) return;
+            ring++;
+            var was = before[x + y * w]; var now = after[x + y * w];
+            byte want = EmpireFlagMask.Pale(was.r, was.g, was.b);
+            if (now.r == want && now.g == want && now.b == want && now.a == was.a) ringPale++;
+            if (now.r != was.r || now.g != was.g || now.b != was.b) ringMoved++;
+        }
+        for (int x = fx0; x < fx1; x++) { Ring(x, fy0 - 1); Ring(x, fy1); }
+        for (int y = fy0; y < fy1; y++) { Ring(fx0 - 1, y); Ring(fx1, y); }
+        Check("static: the texel of padding on each side of the flag's cell is pale with it, wherever no cell lies there (" + ringPale + " of " + ring + " pale, " + ringMoved + " changed)",
+            ring > 0 && ringPale == ring && ringMoved > 0);
 
         var atlasN = new Texture2D(2, 2, TextureFormat.RGBA32, false);
         var cellsN = atlasN.PackTextures(Albedos(), 2, 4096);
         var beforeN = atlasN.GetPixels32();
-        Check("static: no marked material: no mask, the atlas unchanged", EmpireFlagBake.ApplyCells(cellsN, new bool[5], atlasN, "drill-cells-none") == null && Same(beforeN, atlasN.GetPixels32()));
+        Check("static: no marked material: no mask, the atlas unchanged", EmpireFlagBake.ApplyCells(cellsN, new bool[5], new bool[5], atlasN, "drill-cells-none") == null && Same(beforeN, atlasN.GetPixels32()));
+
+        // A BANNER IS PLAIN (2026-12-27, the Motor Torpedo Boat). Its albedo is a PICTURE here - two colours, as an ensign
+        // has - and a tinted flag sits in the same atlas: the banner's cell must come out white throughout, the flag's pale.
+        var ensign = new Texture2D(32, 32, TextureFormat.RGBA32, false);
+        var ensignPixels = new Color32[32 * 32];
+        for (int i = 0; i < ensignPixels.Length; i++) ensignPixels[i] = (i % 32) < 16 ? red : black;
+        ensign.SetPixels32(ensignPixels); ensign.Apply();
+        var atlasP = new Texture2D(2, 2, TextureFormat.RGBA32, false) { name = "banner_Atlas" };
+        var cellsP = atlasP.PackTextures(new[] { Solid(64, 64, brown), Solid(8, 8, red), Solid(8, 8, black), ensign, Solid(8, 8, black) }, 2, 4096);
+        bool[] tintP = { false, true, false, true, false }, bannerP = { false, false, false, true, false };
+        int wp = atlasP.width, hp = atlasP.height;
+        var beforeP = atlasP.GetPixels32();
+        var maskP = EmpireFlagBake.ApplyCells(cellsP, tintP, bannerP, atlasP, "drill-cells-banner");
+        var afterP = atlasP.GetPixels32();
+        int bannerTexels = 0, bannerNotWhite = 0, flagNotPale = 0, otherChanged = 0, bannerHadPicture = 0;
+        for (int c = 0; c < cellsP.Length; c++)
+        {
+            int x0 = Mathf.RoundToInt(cellsP[c].x * wp), y0 = Mathf.RoundToInt(cellsP[c].y * hp), x1 = Mathf.RoundToInt(cellsP[c].xMax * wp), y1 = Mathf.RoundToInt(cellsP[c].yMax * hp);
+            for (int y = y0; y < y1; y++)
+                for (int x = x0; x < x1; x++)
+                {
+                    var a = afterP[x + y * wp]; var b = beforeP[x + y * wp];
+                    if (bannerP[c]) { bannerTexels++; if (b.r != 255) bannerHadPicture++; if (a.r != 255 || a.g != 255 || a.b != 255 || a.a != b.a) bannerNotWhite++; }
+                    else if (tintP[c]) { if (a.r != pale || a.g != pale || a.b != pale) flagNotPale++; }
+                    else if (a.r != b.r || a.g != b.g || a.b != b.b || a.a != b.a) otherChanged++;
+                }
+        }
+        Check("static: a banner's cell holding a picture (" + bannerHadPicture + " of " + bannerTexels + " texels coloured) became white throughout (" + bannerNotWhite + " not)",
+            maskP != null && bannerTexels == 32 * 32 && bannerHadPicture == bannerTexels && bannerNotWhite == 0);
+        Check("static: the tinted flag beside it is the pale grey of the rule, every other cell its own colour (" + flagNotPale + ", " + otherChanged + ")", flagNotPale == 0 && otherChanged == 0);
+        if (maskP != null)
+        {
+            var mp = maskP.GetPixels32();
+            var centre = cellsP[3].center;
+            Check("static: the banner's cell is masked at its centre, as a flag's is", mp[(int)(centre.x * maskP.width) + (int)(centre.y * maskP.height) * maskP.width].r == 255);
+        }
     }
 
     // The marking of a real Vehicle Lab file on THIS runtime (Unity's Mono reads and writes floats its own way).
@@ -741,11 +925,12 @@ public static class FlagTintBakeDrill
             else { albedos[i] = new Texture2D(2, 2, TextureFormat.RGBA32, false); albedos[i].LoadImage(bytes); }
             texels += (long)albedos[i].width * albedos[i].height;
         }
-        var flagCell = new bool[names.Count];
+        var flagCell = new bool[names.Count]; var bannerCell = new bool[names.Count];
         int flags = 0;
         for (int i = 0; i < names.Count; i++)
         {
-            flagCell[i] = EmpireFlagGlb.IsFlagMaterial(names[i], markedMaterials) || EmpireFlagGlb.IsBannerMaterial(names[i], realBanners);
+            bannerCell[i] = EmpireFlagGlb.IsBannerMaterial(names[i], realBanners);
+            flagCell[i] = EmpireFlagGlb.IsFlagMaterial(names[i], markedMaterials) || bannerCell[i];
             if (flagCell[i]) flags++;
         }
         Check("real extraction: the converted material table contains every appended flag and banner material", flags > 0 && flags == markedMaterials.Count + realBanners.Count);
@@ -761,7 +946,27 @@ public static class FlagTintBakeDrill
                 least = Math.Min(least, Math.Min((double)c.width * w, (double)c.height * h));
             }
             log.AppendLine("NOTE real extraction at max " + max + ": " + names.Count + " materials, " + texels + " source texels -> atlas " + w + " x " + h + "; cells off the texel grid " + offGrid + "; smallest cell side " + least.ToString("0.###"));
-            var mask = EmpireFlagBake.ApplyCells(cells, flagCell, atlas, "drill-real-" + max);
+            var packed = atlas.GetPixels32();
+            var mask = EmpireFlagBake.ApplyCells(cells, flagCell, bannerCell, atlas, "drill-real-" + max);
+            var tinted = atlas.GetPixels32();
+            for (int i = 0; i < cells.Length; i++)
+            {
+                if (!bannerCell[i]) continue;
+                // a banner's cell, texel by texel: what the picture held before, and that nothing of it is left
+                int x0 = (int)Math.Ceiling((double)cells[i].x * w - 1e-3), y0 = (int)Math.Ceiling((double)cells[i].y * h - 1e-3);
+                int x1 = (int)Math.Floor((double)cells[i].xMax * w + 1e-3), y1 = (int)Math.Floor((double)cells[i].yMax * h + 1e-3);
+                int texelsIn = 0, coloured = 0, notWhite = 0;
+                for (int y = y0; y < y1; y++)
+                    for (int x = x0; x < x1; x++)
+                    {
+                        var b = packed[x + y * w]; var a = tinted[x + y * w];
+                        texelsIn++;
+                        if (b.r != 255 || b.g != 255 || b.b != 255) coloured++;
+                        if (a.r != 255 || a.g != 255 || a.b != 255 || a.a != b.a) notWhite++;
+                    }
+                log.AppendLine("NOTE   banner cell " + names[i] + " at max " + max + ": " + texelsIn + " texel(s), " + coloured + " of them not white before the tint step, " + notWhite + " not white after");
+                Check("real extraction, max " + max + ": the banner cell " + names[i] + " is plain white throughout (" + notWhite + " of " + texelsIn + " texels not)", mask != null && texelsIn > 0 && notWhite == 0);
+            }
             var maskPixels = mask != null ? mask.GetPixels32() : null; int mw = mask != null ? mask.width : 1, mh = mask != null ? mask.height : 1;
             double Read(double u, double v)
             {
@@ -1123,10 +1328,44 @@ public static class FlagTintBakeDrill
             var atlasB = Atlas();
             var maskB = EmpireFlagBake.Apply(Model("Banner", hull, flag), atlasB, "drill-banner", false);
             Check("a Banner bone with the box clear: the banner is found and masked like a flag under the box",
-                maskB != null && Same(px, atlasB.GetPixels32()) && Same(mask.GetPixels32(), maskB.GetPixels32()));
+                maskB != null && Same(mask.GetPixels32(), maskB.GetPixels32()));
+            // A BANNER IS PLAIN (2026-12-27): white where the flag above became the pale grey that keeps a trace of its picture
+            var pb = atlasB.GetPixels32();
+            Color32 B(int x, int y) => pb[x + y * 64];
+            bool White(Color32 c) => c.r == 255 && c.g == 255 && c.b == 255 && c.a == 255;
+            Check("a Banner's red texel became plain white, not the pale grey " + red + " (" + B(40, 36).r + ")", White(B(40, 36)) && White(B(40, 48)));
+            int notWhite = 0;
+            for (int y = 32; y < 64; y++) for (int x = 32; x < 64; x++) if (!White(B(x, y))) notWhite++;
+            Check("every texel of the banner is white: nothing of its picture is left (" + notWhite + " not)", notWhite == 0);
+            Check("the banner's gutter grew white by two texels and no further; the hull kept its colour",
+                White(B(31, 40)) && White(B(30, 40)) && B(29, 40).r == 128 && B(10, 10).r == 120 && B(10, 10).g == 80 && B(10, 10).b == 40 && B(28, 28).r == 128);
             var atlasB2 = Atlas();
             Check("a converted rig's b013_Banner bone with the box ticked: the same",
-                EmpireFlagBake.Apply(Model("b013_Banner", hull, flag, twoRenderers: true), atlasB2, "drill-banner-converted", true) != null && atlasB2.GetPixels32()[40 + 36 * 64].r == red);
+                EmpireFlagBake.Apply(Model("b013_Banner", hull, flag, twoRenderers: true), atlasB2, "drill-banner-converted", true) != null && White(atlasB2.GetPixels32()[40 + 36 * 64]));
+            // a flag and a banner side by side under the box: flag on texels 32..43, banner on 52..63, eight unused between
+            var atlasFB = Atlas();
+            var maskFB = EmpireFlagBake.Apply(Model("Flag", hull, new[] { 0.5f, 0.5f, 0.6875f, 1f }, bannerUv: new[] { 0.8125f, 0.5f, 1f, 1f }), atlasFB, "drill-flag-and-banner", true);
+            var pf = atlasFB.GetPixels32();
+            Color32 FB(int x, int y) => pf[x + y * 64];
+            Check("under the box a flag beside a banner: the flag pale (" + FB(40, 36).r + "), the banner plain white (" + FB(56, 36).r + ")",
+                maskFB != null && FB(40, 36).r == red && FB(40, 36).g == red && White(FB(56, 36)));
+            Check("each keeps its own gutter: pale beside the flag, white beside the banner, untouched between (" + FB(45, 36).r + ", " + FB(50, 36).r + ", " + FB(47, 36).r + ")",
+                FB(44, 36).r == red && FB(45, 36).r == red && White(FB(51, 36)) && White(FB(50, 36)) &&
+                FB(46, 36).r == 200 && FB(47, 36).r == 200 && FB(48, 36).r == 200 && FB(49, 36).r == 200);
+            // The flag ends at column 43 and the banner starts at 46. Both two-texel gutters reach 44 and 45.
+            var closeAtlas = Atlas();
+            var closeMask = EmpireFlagBake.Apply(Model("Flag", hull, new[] { 0.5f, 0.5f, 44f / 64f, 1f },
+                bannerUv: new[] { 46f / 64f, 0.5f, 1f, 1f }), closeAtlas, "drill-close-flag-and-banner", true);
+            var closePixels = closeAtlas.GetPixels32();
+            var flagGutter = closePixels[44 + 36 * 64];
+            var bannerGutter = closePixels[45 + 36 * 64];
+            Check("animated: overlapping gutters keep the colour of the closest cloth (" + flagGutter.r + ", " + bannerGutter.r + ")",
+                closeMask != null && flagGutter.r == red && flagGutter.g == red && flagGutter.b == red && White(bannerGutter));
+            var atlasFB0 = Atlas();
+            var maskFB0 = EmpireFlagBake.Apply(Model("Flag", hull, new[] { 0.5f, 0.5f, 0.6875f, 1f }, bannerUv: new[] { 0.8125f, 0.5f, 1f, 1f }), atlasFB0, "drill-flag-and-banner-clear", false);
+            var pf0 = atlasFB0.GetPixels32();
+            Check("the same with the box clear: the banner plain white, the flag its own picture",
+                maskFB0 != null && White(pf0[56 + 36 * 64]) && pf0[40 + 36 * 64].r == 200 && pf0[40 + 36 * 64].g == 20);
             var atlasF = Atlas(); var beforeF = atlasF.GetPixels32();
             Check("a Flag bone with the box clear: no mask, the atlas unchanged",
                 EmpireFlagBake.Apply(Model("Flag", hull, flag), atlasF, "drill-flag-unasked", false) == null && Same(beforeF, atlasF.GetPixels32()));
@@ -1158,6 +1397,8 @@ public static class FlagTintBakeDrill
         try { StaticExtractionSelection(); }
         catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
         try { StaticSharedFlagAlbedo(); }
+        catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
+        try { StaticCellsAndFoldSeam(); }
         catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }
         try { StaticPreviewCut(); }
         catch (Exception ex) { log.AppendLine("FAIL exception: " + ex); failed++; }

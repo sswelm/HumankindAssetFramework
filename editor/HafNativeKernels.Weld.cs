@@ -1,4 +1,4 @@
-// HafNativeKernels.Weld.cs - the Workshop fuse's weld classes (GlbDisconnectedParts.cs, WeldClasses) in native/hafweld.cpp.
+// HafNativeKernels.Weld.cs - the Workshop fuse's weld classes (GlbDisconnectedParts.FuseRun.Weld.cs, WeldClasses) in native/hafweld.cpp.
 // The managed twin walks 27 cells per vertex through GlbDisconnectedParts.Weld.cs's CellGrid; measured 2026-10-27 on the
 // Saleg's Revenge the two passes took 97 s summed over the 22 groups in Unity's Mono, the walk itself. The C++ walks the
 // same cells in the same order and unions the same pairs in the same order, so every class has the representative the

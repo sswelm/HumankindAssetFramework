@@ -17,7 +17,7 @@ using UnityEngine;
 
 public static class UnityDrillGateTest
 {
-    const int TimeoutMs = 180 * 60 * 1000;   // about an hour; each drill also has the gate's own step limit (30 min)
+    const int TimeoutMs = 180 * 60 * 1000;   // about an hour; each drill also has the gate's own step limit (45 min)
 
     public static BakeTestSection RunSection()
     {

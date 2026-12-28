@@ -125,7 +125,7 @@ script compares its exit code with a load-only control (139). On 2026-11-21, wit
 beside it, one run of three exited 127 after `DRILL PASS` and was reported as a failure; two reruns exited 139. A
 failure of that shape (every check passed, only the exit code differs) is the runtime's exit, not the hooks: rerun.
 `bash tools/tech_requires_all_unity_drill.sh` drives the real Tech Requires All window and the Tech Tree viewer in one
-temporary Unity project and reads every deployed list back with the plugin's parser: 402 checks, held by the
+temporary Unity project and reads every deployed list back with the plugin's parser: 403 checks, held by the
 script's expected count (14 before PR #301,
 which were the list window's own: add, save, reopen, remove). The viewer's part:
 - **The two windows on one list.** The OR / AND switch is staged and written on Save; an open list window without
@@ -264,7 +264,7 @@ level, upright or an elbow, from and to the edges the rule names, and never slan
 The expected points are worked out by hand from the game's code for its card (310 x 116) and curviness (40).
 Three cases hold `GameAlone`, what the game draws without the hook and the window's **Vanilla links** box shows:
 centre to centre wherever the game gives up, and the plugin's own route everywhere else.
-**The tech screen's card images** (`Tests/TechCardArtRulesTests.cs`, 66 cases): the rule
+**The tech screen's card images** (`Tests/TechCardArtRulesTests.cs`, 103 cases): the rule
 (`editor/TechCardArtRules.cs`) against the game's own anchoring written out in the test from the decompiled code
 (`left = cardWidth * Percent - boxWidth - Offset`): the prefab's anchors give the box the rule has, an offset moves
 it right and down and scales with the card, the anchors the hook writes make the game's formula give the window's
@@ -278,7 +278,9 @@ as an empty list, entries that are not an offset left out and counted, a missing
 made one), not-a-number and infinity left out, 0 / 0 not kept, a name twice, names that differ in case. The mirror
 (2026-12-21): read as the editor writes it, absent (a list from before it) as not mirrored, a mirror alone at 0 / 0
 kept, a "mirror" that is not true or false not an entry, the limit keeps it, and the texture scale's X turned over
-from what the game gave the image (1.15 stays 1.15). Two guards
+from what the game gave the image (1.15 stays 1.15). The scale (2026-12-28): the box about its centre at 50 to 150
+percent, the size and anchors the hook writes put through the game's formula, the limits, absent as 100, a scale
+alone kept, one that is not a number not an entry, and the strip, the range and the tooltip's X at other sizes. Two guards
 pin what the docs and the deployed copies rely on: the file's name and its key, and the switch's section, key and
 default in `Plugin.cs`.
 `bash tools/tech_card_art_game_drill.sh` runs the hook against the **installed game's own code** (the push gate's
@@ -291,7 +293,7 @@ the place is then computed by the game's own layout step (`UITransform.Recompute
 Most widgets have their sorting range set to Invalid, the state of a widget outside the UI hierarchy: the setter
 then stores the anchor and returns, and the drill calls the layout step. In the game a card under the loaded tech
 screen has a valid range (it is not tied to being visible); one block gives a box that, and there the game's setter
-alone moves it. Eight runs, 68, 10, 10, 10, 11, 10, 10 and 9 checks (the script counts its runs and sums what
+alone moves it. Eight runs, 89, 10, 10, 10, 11, 10, 10 and 9 checks (the script counts its runs and sums what
 they ran):
 - the control, unhooked: a card built with its box and backdrop at a place that is not theirs; the prefab's
   numbers through the game's layout put the box 200 right and 60 above, the backdrop centred; an anchor written by
@@ -328,6 +330,13 @@ they ran):
   the next binds give the game's scale back and mirror again (the review of PR #401 found an image forgotten before
   the roll-back put it back mirrored, wrong way round for good); a mirrored technology on a card whose anchor setter
   fails, or on a card of another shape, is not mirrored either; the switch off gives the game's scale back;
+- **the scale**, through the game's own `UITransform.WidthHeight` setter: 150, 50 and 73 percent land where
+  `TechCardArtRules.Box` draws them with the backdrop and the texture scale untouched; a pooled card goes from one
+  size to another and back to the game's to the bit (201 binds, nothing drifts); a box in the hierarchy is laid out
+  by the setters alone, also where the offset cancels the growth and both anchors keep their value; the tooltips
+  follow the scaled box's edge, including when its starting width differs from the prefab's. A failure after the
+  size was written, or in the last anchor setter, puts size and anchors back together. Offset-only binds preserve
+  a size set by the game. Scaling starts from that size and restores it when scaling ends or the switch is turned off;
 - binding 215 cards, 162 of them listed, is timed and held under 50 ms (measured about 2 ms);
 - the other seven runs, each a process of its own: no list file (nothing logged), a list file cut off (named as
   not used, with the reason), and the switch off from the start with a list file in place (the file is not read, no
@@ -338,7 +347,7 @@ they ran):
   stays the game's.
 What it cannot show: the image and the tooltip on the game's screen, and whether a style animation of the game
 writes the same anchors. The Tech Tree window's side of it runs in `tools/tech_requires_all_unity_drill.sh` (hidden
-Unity, NOT in the gate, so a push holds the editor side by the compile check alone): 83 checks. The Offset row
+Unity, NOT in the gate, so a push holds the editor side by the compile check alone): 98 checks. The Offset row
 driven as a person drives it (a digit typed into each field, the 0 button pressed at its drawn place, the row
 greyed out and the list's three ways out stacked inside the strip when the list is broken), the note under it,
 Shift + drag at two zooms and on a detached image, the image's pixels (also for a card out of view whose moved image is in view), Save with
@@ -353,7 +362,10 @@ a picture red on the left and blue on the right drawn blue on the left and red o
 unticked, back and nothing staged; a staged mirror through a script reload; saved beside the offset and read back
 by the plugin's parser as mirrored; the 0 button leaves it; a mirror alone kept at 0, 0; an offset typed keeps it;
 the mirror ALONE changed in the list outside under a staged offset: said, kept by the first Save, the staged entry
-applied by the second.
+applied by the second. The Scale row (2026-12-28): the slider pressed at its left end, 150 and 900 typed into its
+number field, the 100 button, the image's reach at 50, 100 and 150 percent read from the drawn pixels, the note under
+the rows, an offset or mirror set afterwards keeps it, a script reload, Save, the scale alone changed outside, and a
+scale alone kept at 0, 0.
 `bash tools/tech_link_game_drill.sh` runs the hook against the **installed game's own code** (the push gate's step
 *tech link game drill*, near the end of the lane, before the card image drill): `TechnologyScreen_Links.Link.RebuildCurve` on links and cards built
 without their constructors. **On Unity's 64-bit Mono only**, entered through `tools/deploy-drill/MonoHost.cs`: the
@@ -601,6 +613,17 @@ enabling Flag tint. The drill also runs the static Factory bake with SDK stand-i
 Banner GLB, bakes a plain source for the same resource, and re-bakes with the Model file empty. It checks that a failed
 conversion preserves edited albedos, a locked source fails even with a reusable cache, and a refused registry save leaves
 the extraction selection in place. Unit tests cover the material stamps, the stored selection, and the Banner joint probe.
+Since 2026-12-27 the drill holds that a banner is PLAIN: on the animated step a banner's texels and its two-texel
+gutter are white where a flag's are the pale grey, a flag and a banner side by side under the box each keep their own
+look, and overlapping gutters take the colour of the closest cloth. Texels the two faces share are white. On the
+static step a banner's cell holding a two-colour picture is white throughout beside a pale flag cell. The static
+Factory bake of the Banner GLB saves an atlas that is white where the banner samples. With
+`HAF_FLAG_DRILL_GLB` and `HAF_FLAG_DRILL_EXTRACT` set, every banner cell of the real
+extraction is counted texel by texel before and after (the texels a cell covers whole; an edge texel of a cell off
+the texel grid is not looked at). `Tests/EmpireFlagMaskTests.cs` covers `PlainSet`, its gutter round the atlas edge,
+and `TintBase`. `Tests/StaticBakeStepsTests.cs` covers the static bake's two rasters. Not reached by any check:
+the argument guards of `ApplyCells` and a face with corners on
+both the Banner and the Flag bone (pale, not plain; the Lab makes one part per bone).
 
 The same drill checks baked preview cutouts. A static unit baked with the Model Factory configuration saves its atlas
 and full-size picture materials in Standard cutout mode at 0.5 with depth writing. The shared static bake defaults to
@@ -650,7 +673,7 @@ partly on the Flag bone, a mesh two nodes use). `Tests/EmpireFlagMaskTests.cs` h
 texels for the flag, a flat 8 x 8 swatch cell tinted whole and its neighbours not at all, in both alignments; and the
 animated path's flat-colour flag (faces with no area mark the texels a filtered sample reads, so the mask at the cell's
 centre is full). The Unity
-drill above runs the static step too (`EmpireFlagBake.ApplyCells`, 7 checks on cells from Unity's own packer, the mask read as
+drill above runs the static step too (`EmpireFlagBake.ApplyCells`, 11 checks on cells from Unity's own packer, three of them the plain banner cell of 2026-12-27, the mask read as
 the game's sampler reads it), and with `HAF_FLAG_DRILL_GLB=<file.glb>` it marks a real Vehicle Lab file on Unity's Mono;
 `HAF_FLAG_DRILL_GLB_SHA256` holds the hash the marked file must have. Set `HAF_FLAG_DRILL_EXTRACT=<folder>` to the converter
 extraction of that marked file (the `.mtl` and its albedos) to run the baker's packer call at 4096, 2048 and 1024 and
@@ -712,10 +735,11 @@ default, the pre-push hook: the build, the unit tests, the source guards, the Un
 of Blender, a few minutes), **parity** (ONLY the nine drills, with Blender: `bash tools/blender_parity.sh`, and the Bake
 Tests row *Do the C# ports still match Blender?* runs exactly that from Unity through Git's bash, reading the gate's
 own `[PASS]`/`[FAIL]`/`[SKIP]` lines back as the row's lines), and **all** (both, the gate as it was). The parity mode
-takes the gate's lock like any gate, so a push started meanwhile waits for it, and takes about twenty minutes.
+takes the gate's lock like any gate, so a push started meanwhile waits for it, and takes about 25 minutes.
 The hook explicitly selects `push`, even when its parent shell has `HAF_GATE=parity` or `all` set. The Bake Tests row
 requires a complete successful CHECK verdict and no skipped steps; Cancel asks the gate to stop its workers and release
-its lock, including while waiting for another gate. `bash tools/parity_row_unity_drill.sh --self-test` exercises its
+its lock. A cancelled waiter leaves the active gate's workers running, and a cancelled holder lets the next gate in
+the same checkout acquire the lock. `bash tools/parity_row_unity_drill.sh --self-test` exercises its
 verdict and cancellation regressions in a temporary Unity project without running Blender.
 
 **The parity stamp connects the two (2026-10-31).** For a day nothing did: a ported script or its C# port could change
@@ -727,7 +751,7 @@ each hashed as git stores it so CRLF and LF checkouts agree. The set is derived 
 `tools/check.sh` and followed transitively through every script it reaches, not hand-listed, and the guard FAILS
 rather than guards nothing when it loses a known anchor or when a drill references a file git does not track. The
 digest is taken BEFORE the drills start and the write refuses a different one, so a covered file edited during the
-twenty minutes gets no stamp. The push's step `parity stamp` (the push mode's alone: in the combined mode the drills
+run gets no stamp. The push's step `parity stamp` (the push mode's alone: in the combined mode the drills
 themselves are the claim) compares the digest with those files as they are now: equal is `[PASS]`; a changed covered
 file, or no stamp, is `[SKIP]` with the changed files named, which the verdict counts as a FAIL unless
 `HAF_ALLOW_SKIP=1` says, meaning it, that the push goes without the parity claim. The remedy is a parity run (`bash
@@ -748,6 +772,38 @@ self-test adds refused writes (by hand with and without a digest, a record for a
 gate holds no lock, and a replay record), each before the covered set is built, and checks the stamp is left byte for byte. This refuses a
 shortcut, not a forgery.
 
+**What ran, and with which Blender (2026-12-26, review 9).** The stamp says what its run held:
+`population vehicle_rig recipes <run>/<found> capped <n> fixtures <jobs> cap <all|<n>MB>` (the drill's own line, carried
+by the pass record),
+`blender_version <x.y.z> <build hash>` and `blender_exe <bytes> <mtime>`. The gate fixes the executable path at
+the start and checks its size and timestamp when it writes the stamp. A changed executable, missing version or
+inconsistent vehicle_rig population prevents a stamp. The push prints a NOTE for a stamp that predates these
+fields, a capped run, a missing Blender installation or a different executable. It compares file metadata
+without launching Blender. What the stamp cannot prove is that the run happened: after an edit to a covered file, a
+`digest` line replaced by the output of `--digest` passes the push. Every saved recipe is the vehicle_rig drill's
+default since this date (14 of 69 were over the old 40 MB sample; the step takes 1,290 s with them, about 820 s
+without, and the gate's step limit is 2,700 s); `VEHICLERIG_MAX_MB=<n>` asks for a cap. The rig_anim, deploy and
+probe drills keep size samples of their own.
+
+**Bakes against master (2026-12-26).** `bash tools/bakes-vs-master.sh <pack.json> [<ref>]` reads each model's
+`bakedRev` against the clone's history and prints, worst first:
+
+- `NEVER LANDED`: a non-merge commit of the bake's revision is not on the ref, and its `editor/`, `Patches/` and
+  `shaders/` are those of no commit on the ref's own line. The editor checkout's local merges do not count, nor do its
+  local commits whose code landed under another id.
+- `UNKNOWN REV` covers malformed IDs, missing commits and commits without `editor/`.
+- `LANDED, BAKED EARLIER` (one verdict): everything landed, but the three folders differ from the merged state and
+  from every other commit of the ref's line - a bake made before a branch's review fixes.
+- `NO REV`: no `bakedRev` - baked before the key existed, or a bake whose commit could not be named.
+- `OK`: the three folders are the merged state's, or those of a commit on the ref's line, which is named.
+
+`bakedRev` is the commit of the editor code at the bake: the id read when Unity loaded the code and the id read at the
+bake, when they agree. It stays empty when the checkout moved or an embedded copy has no checkout of its own.
+The report includes older models without either stamp field and exits 0 when it can read the registry and ref.
+It cannot see uncommitted edits at bake time, the modding project's own
+copies of the Blender scripts, or a stale ref (it never fetches). `Tests/test_bakes_vs_master.py` builds a small
+repository for each verdict.
+
 The recorded oracle remains an OPTION of the parity mode, nothing more: `tools/blender_oracle.sh` wraps every Blender
 invocation of the drills in `HAF_ORACLE=live` (the default in the parity mode: Blender runs, nothing stored), `record`
 (`tools/refresh_blender_oracle.sh`: Blender runs and each invocation's raw output, exit code and written folders are
@@ -765,7 +821,7 @@ on 2026-10-11). The gate now takes a **lock** — a directory under the user's t
 shares it (`HAF_GATE_LOCK` overrides) — and a second gate prints `another gate is running (…); waiting for it`, notes the
 same in `PROGRESS.md`, and polls until the first finishes (up to 45 minutes, then it fails and names the holder). The
 holder heartbeats every 20 s; a holder that stopped (a killed shell) is taken over after 3 minutes, and only the holder
-ever removes the lock. Every step runs under a limit (`HAF_STEP_TIMEOUT`, 30 minutes): a hung Blender or Mono is killed
+ever removes the lock. Every step runs under a limit (`HAF_STEP_TIMEOUT`, 45 minutes since 2026-12-26): a hung Blender or Mono is killed
 and reported as `[FAIL] … timed out`, where before it blocked the push with no message. `Ctrl-C` stops the workers, drops
 their logs, frees the lock and notes `DONE ABORTED` — and it stops what the workers spawned, which is the part that
 needed a drill: Windows keeps no usable parent chain for what Cygwin `exec`'d (every drill script, Blender shard and
@@ -7882,3 +7938,633 @@ picture of the window shows both tracks round their sprocket, road wheels and id
   tread code is the same before and after this change.
 - The sail strike, a flag held below the keel and *Fix inside-out faces* still read the hull along X without a check
   (named in the oars' section above).
+
+### One glossiness image, two factors
+
+The material export's roughness image for a specular-glossiness texture (`editor/BlenderMaterialExport.cs`,
+`RoughnessImage`; 2026-12-27, a War Thunder S-100 from Sketchfab, user: "it texture only becomes visible after baking").
+
+**What was wrong, found in the editor's log.** Every Generate of that model in the Vehicle Lab logged
+`Generate: using Blender because stage 5: the GLB export (material '8079cd54-...': image 4: a specular-glossiness image
+shared by materials of different glossiness (not measured)) is not modelled yet`. The model's 32 materials are all
+`KHR_materials_pbrSpecularGlossiness`, and some share one specular-glossiness image at different `glossinessFactor`s:
+the one shape of that conversion the port of 2026-12-11 had left to Blender by name. Two things followed. The Lab
+generated in Blender, and after a Blender Generate the Lab shows Blender's preview FBX. For this model that file has
+no pictures: the one in the user's project (written at that Generate, 5.8 MB) holds no image data and 128 references
+to texture files that are not on disk - the source's pictures are packed inside its GLB, and the script embeds
+textures in the preview only when a brightness dial is off 1 (`vehicle_rig.py`, `_embed_previews`). A C# Generate
+shows the generated GLB itself, pictures included (`VehicleLabWindow`, `generatedInProcess`). And the vehicle_rig
+parity drill failed on the recipe, for every branch, because a job the C# leaves to Blender fails it.
+
+**The rule, from Blender's source, then measured.** `make_roughness_image`
+(`io_scene_gltf2/blender/imp/KHR_materials_pbrSpecularGlossiness.py`, Blender 5.1) caches the baked copy on the IMAGE
+(`pyimg.blender_roughness_image_name`) and returns it to every later material, whatever its factor; a factor of 0 takes
+no texture, bakes nothing and caches nothing. So an image has one roughness copy, baked at the factor of the first
+material that asks for one, and a later material of another factor is exported with that roughness, not its own. The
+port already kept the first factor per image, in the importer's order; it now uses it where it refused. "First" is
+the order the importer makes the materials - a mesh's materials when the mesh is first used (`imp/mesh.py`), the nodes
+depth first from the roots, the roots by node index (`imp/vnode.py`; the scene's own list does not order them) - not
+the materials' order in the file and not the order they are written in.
+
+**Measured.**
+
+- *The S-100 itself* (`tools/vehiclerig_drill.sh`, Blender live, on a snapshot of the recipe and the model, alone): its
+  five stages equal Blender's, and the run's 228 exports (the recipe's and the drill's fixtures') equal Blender's files
+  byte for byte, 11 composed images by their pixels. With the other rule planted (each material's own factor) the same
+  run fails on the recipe: 51 images against Blender's 50, the first difference at image 3.
+- *Five fixture pairs* (`tools/glb-reader-drill/fixtures.py`, `export_spec_gloss_texture`: one image at 0.2 then 0.4,
+  at 0.4 then 0.2, at 0 then 0.4, at 0.4 then 0, and a fifth whose two meshes use each other's material) through the
+  deploy drill's material round trip, Blender live: 208 materials, 199 textures and 173 images equal to what Blender writes (198 materials, 181 textures
+  and 163 images before the pairs), 69 specular-glossiness materials converted (59), 54 composed images equal by their
+  pixels (49) - one composed image for each of the five shared images.
+- *Which material is first.* The review of the first push found that the four pairs, the unit rows and the S-100 all
+  have the file's order, the importer's order and the written order as one order (the S-100's one such image is used
+  by material 1 at 0.3996 and material 21 at 0.1175, made in that order), so none of them could tell a port that
+  takes the lowest material index from one that takes the first made. The fifth pair can: its first node carries the
+  higher material (0.2 before 0.4), Blender's composed image equals the port's by its pixels, and the unit test of the
+  same arrangement holds the port's byte at 204, where the lowest index would give 153. (The first version of that
+  test and fixture reordered the scene's node list instead and failed at once: the importer takes the roots by node
+  index. It was the test that was wrong.)
+- *Unit tests*: 5,169 passed (5,163 before: the four rows of
+  `An_image_shared_at_two_glossiness_factors_has_the_roughness_the_first_material_baked`, and the two tests of which
+  material is first). With the other rule planted (each material's own factor), the two rows with two factors other
+  than 0 fail by name; the two rows with a 0 pass either way, as they must (only one material bakes). The plant was
+  run before the two later tests were written.
+- *Shared images with different samplers.* The fifth fixture pair uses two texture indices with different filters.
+  Blender and C# agree on the material and texture rows, the two samplers and the shared roughness pixels. The C#
+  exporter now encodes each roughness PNG once per source image in a material build. On the S-100, the median material
+  build took 66 ms, down from 212 ms on the same machine (five timed runs after warm-up for each revision).
+- *S-100 preview in Unity 2021.3.1f1 batch mode.* The Vehicle Lab's Generate action used C# with the saved recipe.
+  After turning off Checker, all 30 textured materials in the GLB had decoded textures on the preview renderers.
+- *Full review run.* Thirteen of 14 parity checks passed, including all 72 Vehicle Rig recipes and 294 byte-identical
+  exports. The FBX model drill threw an `ArgumentOutOfRangeException` in `FbxModel.ExportMesh` on
+  `Thronycroft  2nd Class Torpedo Boat 1882.fbx`. The same failure reproduced on the original PR head. The parity
+  stamp still records the last full pass.
+
+**What this does not show.** The full parity run (`tools/blender_parity.sh`, Blender 5.1.2) passed on its
+second go: 14 of 14 steps, vehicle_rig on 72 of 72 recipes, the S-100's among them (on the first commit; on the second, with the fifth pair, 14 of 14 at the first go). The first go failed two other steps
+by crashes - the GLB writer drill threw a null reference on one file of 193, the deploy drill's tamper check exited
+139 - and both passed alone on the same code minutes later; what crashed them was not found. The Unity check inspected
+the preview renderers in batch mode. Before Generate the previews (the Model
+Reader, the Workshop, the Lab's probe) still draw such a model without its textures: they read the standard
+base-colour texture only, and a specular-glossiness material keeps its picture in the extension's `diffuseTexture`.
+A material that is not written (the vehicle route writes only those still on faces) but baked the copy of an image
+it shares: the port gives the written one that copy, from the importer's source and a unit test; no drill has such a
+pair. Still left to Blender by name, among others: a specular-glossiness image with an alpha channel (a palette's
+tRNS included), 16-bit or under 8 bits, one that is neither a PNG nor a JPEG, one beside an occlusion texture, and
+every route but the vehicle one. The game was not looked at.
+
+### A skinned part, fused where its skeleton holds it
+
+The Model Fuser refused every group that held a skinned part (`'Object_31' is skinned — fuse static parts only`;
+2026-12-27, user, on a WW1 anti-tank gun from Sketchfab: "it seems I'm unable to fuse"). The file: an animated `.fbx`
+converted by Sketchfab, 72,642,112 bytes after the Cutter's Split, one skin of 8 joints, one animation, 47 mesh parts,
+every one bound to the skin; 31 of them are the children the Cutter split from one part and point into its one buffer
+of 6,557 vertices. The user's five groups name all 47, so nothing could be fused.
+
+**Which pose.** A skinned part has two places, and on this file they are not the same. Measured by hand on a copy of
+the file (two scratch scripts, not in the repository: the joint matrices read from the GLB, and Blender 5.1's glTF
+import of it): every joint below the root stands 25.4898 above its bind place (the seven joint matrices are the identity
+to within 6e-7 and a translation of 25.48983 +- 0.000002 along Y, under 7e-6 across), so the posed model is the
+unposed one lifted whole.
+
+| | Object_33, Y | Object_47, Y |
+|---|---|---|
+| its stored vertices under its own node - what the Workshop draws; Blender's mesh data | -12.7776 .. -8.9431 | -25.3360 .. -9.8733 |
+| through its joints - the glTF rule, by the scratch script; Blender's evaluated import; the fused shells | 12.7122 .. 16.5467 | 0.1538 .. 15.6165 |
+
+The posed gun stands on the ground. A first cut of this change fused the parts where the Workshop draws them (each
+shell's box equal to its parts' unposed boxes); the Vehicle Lab's probe places a part left unfused at its posed box
+(below), 25.49 higher. The fuse writes the posed part, by the rule `HafTransforms.WorldPositions` has, at the pose
+HAF's reader and the Lab's probe evaluate: the joints as the file's first animation has them at time 0, and as they
+are stored where it has no channel (`HafTransforms.PoseAt(m, 0, 0)`; "The pose both sides evaluate" above). On the
+gun every first key is the stored value to the seventh decimal, so the two are one pose there.
+
+**How** (`editor/GlbDisconnectedParts.Skin.cs`). When a selected part has a skin, `FuseNodes` and `FuseGroups`
+plan against a copy with skinned positions and normals stored in world space. The gather, occluders and model frame
+use those buffers directly. The shells are written to the source document, and each fused node loses its skin with
+its mesh. `FuseGroups` selects which geometry to use before scheduling the groups.
+
+**Checked.** See `Tests/GlbFuseTests.Skinned.cs` and `WorkshopRulesTests`.
+
+- the twin against HAF's own reader: read as the static file it is (`GlbReader`, `HafTransforms.WorldPositions` and
+  `WorldNormals`), every vertex and normal stands within 1e-5 of where that reader's skinning puts the source - under
+  a joint turned an eighth round with a bind matrix of its own, a part whose node is scaled unevenly and moved, and
+  eleven shapes of joint data and pose (weights uneven, summing to 0.4, all on the second joint, none at all with the
+  first joint named joint 0 and with it named joint 1, the second joint in `JOINTS_1` / `WEIGHTS_1`, no inverse bind
+  matrices, ushort joints with weights as normalized bytes, an influence on a joint the skin does not have, and a
+  first animation that holds the joints elsewhere at time 0, as LINEAR and as CUBICSPLINE keys); the static part
+  beside them keeps its mesh; two instances of one mesh and skin share a posed buffer;
+- the fuse against the fuse: two boxes (one wound inward) and a quad, skinned, give the shell - positions, normals,
+  indices, every count and every report line but the skinned one - that the same parts give as static parts under
+  nodes at the posed place; with the skeleton in its bind pose the whole output is, byte for byte, the output of the
+  same file with the parts' `skin` taken away;
+- the parts round a group: a pair of faces lying on each other is "buried on both sides" when a skinned case stored a
+  hundred above them is held round them by its skeleton, and "shows on both sides" with that skeleton in its bind pose;
+- a run of a static and a skinned group (the static shell as in a file without the skeleton, the unfused skinned part
+  left bound with its own vertices, the bar ending at the group count, one group at a time giving the same shells);
+  the Cutter's split children over one buffer (one posed buffer for both, each child's distance over its own
+  vertices); a second node on the fused mesh still named; a group with a skinned part re-planned with the run's
+  mirrored verdict; unreadable selected skins are refused by name;
+- the review's four (below): the shell at the first clip's start, against the reader at `PoseAt(m, 0, 0)`; a skinned
+  sheet under a mirrored node fused facing as stored, box on and off, with no word about mirrors; a skinned part in
+  no group that cannot be posed (three kinds) leaving the fuse to go on and the report to say so once; the case
+  round the pair again with a mirror in the case's own node;
+- a mesh with zero scale or a 100-million-unit translation on its own node produces the same posed shell;
+  an unreadable animation channel affects only skins that use the targeted transform.
+
+**Planted**, one at a time, each undone from a copy (twelve changes to the two source files; the 407 fuse tests run
+on each). Eleven fail tests by name: the fused source keeps its skin (5 tests); the first plans' shared read is kept
+for the second pass (3 tests: the plans meet the skinned parts again); the weights ignored, not normalized, or only
+the first influence set read (`The_posed_twin_stands_where_the_model_readers_skinning_puts_the_part`, each); the node
+not undone (that test and the first); the normal not taken back through the node (that test); no pose at all, the
+first cut of this change (6 tests); the plan keeping the twin's mesh numbers
+(`A_node_that_shares_a_fused_skinned_mesh_is_still_named`); float noise called a distance
+(`Float_noise_of_a_resting_skeleton_is_not_a_distance`); a posed buffer per part
+(`Split_children_of_a_skinned_part_share_one_posed_buffer`). Two of them passed a first version of the tests: the
+normal's plant, because the fixture's joint turned the normal a quarter round onto the node's X axis, where an uneven
+scale cannot turn it (the joint now turns an eighth), and the second influence set, which no fixture had. The twelfth
+changes nothing and fails nothing: a re-plan handed the file instead of the twin still reads the twin, because a
+re-plan happens only among several groups and those read the run's shared parse (`PlanFuseCore`: `shared ?? ...`).
+
+**The review** (2026-12-27, a second reader on the pushed PR, read-only, with eight probe tests of its own). Seven
+findings, none on the gun; what was changed for them:
+
+1. *The pose was the joints' stored transforms*, where HAF's reader, the Model Reader preview and the Lab's probe pose
+   at the first clip's start. A fixture keying a joint to 20 up at time 0 got its shell 5 up. The joints are now read
+   at the clip's start.
+2. *A skinned part in no group refused the whole fuse* when its joint data could not be read (`JOINTS_2`, a node scaled
+   to nothing, a sparse accessor), though a static group of the same file fused. Such a part is now left where its node
+   places it and named in the report; a part OF a group is still refused, and its refusal names it.
+3. *A skinned part under a mirrored node had its winding reversed*, against the Lab's probe
+   (`VehicleProbe.Visibility.cs`: a skinned part is never `Mirrored`) and against this change's own comment: a sound
+   sheet came out facing down, with a warning that blamed the file. The twin now marks a posed part and the gather and
+   the ray tree wind it as stored.
+4. *Every static group was planned to the end before the refusal was acted on, then planned again.* A run of several
+   groups now looks before it plans. Not measured.
+5. *Tests.* The row "a vertex without weight rides its first joint" could not tell the first joint from joint 0; the
+   rows above were added for it and for the rules that had none.
+6. *The Bake Tests' Workshop row* skipped a skinned source with "the Workshop fuses static parts only". It now fuses
+   one, and skips only on a part of its group that cannot be posed (`GlbDisconnectedParts.PoseRefused`), saying which.
+7. Small claims: a comment that joint data "cannot occur" in the gather (it is passed over); the rule test's gun
+   numbers; a node scaled to a millionth refused as "flattened" (only a determinant of zero is, now).
+
+Planted again after those changes, twelve more (the 421 fuse tests of that moment on each): ten fail tests by name - the clip not
+asked; a cubic key giving its tangent; the gather reversing a posed part under a mirrored node; the ray tree doing
+so (caught only by the row added for it); an unposable part in no group refusing the fuse; a vertex without weight
+riding joint 0; a joint the skin lacks counted as joint 0; a skin without bind matrices left unposed; the unposed
+note said with every shell; a group's refusal left unmarked. One was withdrawn with its code: a posed part under a
+mirrored node counting as "a plain part of the file" passed every test, and on reflection was wrong - whether the
+MODEL hangs under a mirror is asked of every part's node, a posed one's included. One changes no result and fails
+nothing: not looking before planning costs time only.
+
+On the gun (a copy of the user's file and of their `.fuse.txt`, through `FuseGroups` in the test host as the window
+calls it, weld 0, *Check mirrored parts* on; by hand, the harness is not in the repository): the five groups fuse in
+about a second, each shell reports `up to 25.4898 from where the Workshop's preview draws them`, shell G's box is
+(-1.163, 12.7122, -24.7147) .. (1.1777, 16.5467, -11.0095) and shell M's (-1.6322, 4.1391, -11.3359) .. (2.2566,
+15.34, 14.5505) - Blender's evaluated boxes of their parts to the four decimals printed - the output holds 5 mesh
+nodes, none rigged, with the skin and its 8 joints still in the file, and it fuses again. Rendered in Blender from one
+direction with back faces culled (Workbench, 900 x 700, by hand), the fused file and the source as Blender poses it
+differ in 183 of 630,000 pixels, 4 of them by more than 16 of 255. At the clip's start group H welds to 17,557
+vertices and leaves out 2 hidden twins, the counts its unposed parts give. (Posed by the joints' STORED transforms -
+the pose before the review, in which the boxes, the render and the probe below were taken - the joints differ among
+themselves by three millionths and H gave 17,553 and 4; the shells' boxes are the same to the four decimals printed
+in both, the island counts the same.) A partly fused copy (groups G and M; 44 parts left bound) through the Vehicle Lab's Blender probe
+(`vehicle_rig.py probe`) lists the shells and an unfused part in one frame: `Fused_M_Object_45` centred 9.7396 up,
+`Object_47` 7.8852 - the middles of the posed boxes above.
+
+**Not checked.** The Fuser window itself in the editor (the status line is a tested rule, `WorkshopRules.
+SkinnedFuseSummary`; the window's use of it was compiled, `tools/editor_compile_check.sh`, not run). A Vehicle Lab
+Generate and a bake of a shell made of skinned parts. A file whose skeleton changes the model's SHAPE (the gun's
+only lifts it), or whose first clip starts away from the stored pose, beyond fixtures. And the Workshop's own
+preview, sizes and cuts still read a skinned part unposed ([Review-Backlog](Review-Backlog.md), "Model Workshop —
+skinned parts", with what else is left open).
+
+### The fuse run in named stages
+
+One fuse group was planned by one method, `PlanFuseCore` in `editor/GlbDisconnectedParts.cs`: 2,280 lines, seven
+numbered stages, 26 local functions and 243 statements at its top level (2026-12-27, after a review rated the
+project's maintainability 4.5 and named the method's size first). It is now a class, `GlbDisconnectedParts.FuseRun`,
+in six files (`editor/GlbDisconnectedParts.FuseRun*.cs`): `Run()` calls 21 stage methods in the order the statements
+always ran, the 26 local functions are methods, and shared state is listed under the stage that sets it.
+`PlanFuseCore` keeps its signature and is one line. The longest stage is 154
+lines (`Gather`); the longest method is `JudgeSheet`, 362 lines, a local function before and the same length now.
+The main file went from 5,794 lines to 3,519. Nothing was meant to change in what a fuse writes.
+
+**How it was moved.** By a script, not by hand (a one-off script outside the repository,
+`C:/tmp/haf-build/fuse-stages-tool`): it reads the method with the compiler's own model of the test project, finds
+which locals are read by more than one stage or local function, and rewrites only their declarations (`var pos = ...`
+became `pos = ...`, `out int x` became `out x`). In the initial split, the rest moved as text with five exceptions: the
+empty group's exit returns `false` to `Run()` where it returned the plan (and the gather's end returns `true`), and
+three fields are set to `null` after
+their last reader (`allIslands`, `fEdgeFaces`, `edgeSame`), so that three large tables the method could let go of
+early are not held to the end of the run.
+
+**Review follow-up.** The flattened native weld positions are local to the weld. The run releases the gathered
+primitive data after centroid replay, ghost weights after the body frame is measured, twin search data as the census
+and direction passes finish, and authored normals after the final normal signs are determined. The review also ran the
+Model Workshop group-tick drill in Unity batch mode. It wrote and reopened fused and split GLBs. On the Barbaros,
+Electric Submarine and Heavy Xebec, with both corner-normal correction and z-fighting correction enabled, the reviewed
+build matched `master` (`42d31550`) byte for byte and in every report line apart from timings. This held in all twelve
+pairs across native and managed kernels at weld 0 and 0.5 per mille. The reviewed branch passed all 14 live Blender
+parity checks on Blender 5.1.2, including all 72 Vehicle Rig recipes.
+
+**What was checked.**
+
+- *Line for line* (one-off, `C:/tmp/haf-fuse-stages/linecheck.py`): of the method's 2,269 non-empty lines, 2,186
+  stand unchanged in the new files. The other 83 are the signature, the empty group's exit, and 81 lines that
+  declare a local that is now a field, each read against its rewritten line. The main file is identical before and
+  after the method.
+- *Unit tests*: 5,156 passed, 0 failed, the count unchanged (5,169 once the branch stood on the master of the same
+  day and the fix named below, which had gained thirteen between them). One run of some twenty reported 1 failed; its output
+  had been cut to the last line, so the test's name was not kept, and seventeen runs after it (fourteen of them with
+  full logs) passed. It is unexplained.
+- *Unity's compiler* (`tools/editor_compile_check.sh`): passes, 206 sources (200 before).
+- *Every fused model* (one-off, `C:/tmp/haf-fuse-stages/corpus_resume.sh`): the 58 models under `D:\3DModels` that
+  have a fuse sidecar, from a snapshot, fused by master's build (`d7bc5375`) and by this one, four ways: the Fuser's
+  defaults (*Check mirrored parts* on, weld 0); *Check mirrored parts* off with *Fix corners lit from behind* on; a
+  weld of 0.5 per mille; and *Fix z-fighting* on. 228 pairs: the written bytes are the same in every one, and so is
+  every report line apart from the times. The z-fighting set left out the four models whose default fuse takes more
+  than 8 seconds (that pass takes some 25 times the fuse).
+- *The fuse drills on the branch*: `tools/workshop_golden_drill.sh` judged 69 Workshop rows: 64 match their
+  goldens, 4 have no golden yet, and 1 fails by its input (the drill's words: the KMS Schnellboot's source file changed
+  since its golden of 2026-12-07, "stale by input, not by code"). `tools/check-goldens.sh` passes (141 goldens).
+  `tools/workshop_compact_drill.sh` compiled and ran the new files on Unity's Mono and ended SKIP: its Blender
+  record is stale for today's inputs, so it compared nothing.
+- *Parity, Blender live* (`tools/blender_parity.sh`, on the first commit as it first stood): 13 of 14 steps passed, the
+  Workshop compaction drill among them (the parity drill that compiles the fuse). The vehicle_rig drill failed on one
+  recipe saved that night, `s-100_war_thunder_split_fused`: Blender's own script stops at "part 'screw01' not found",
+  a part the recipe names and its model does not have. A second run on both
+  commits, after that recipe was saved again with its own model's parts: the same 13 steps passed, and vehicle_rig
+  failed on the same model at its last stage, where the C# GLB export refuses the model's materials as "not modelled
+  yet" (a specular-glossiness image shared by materials of different glossiness). The branch changes no code that
+  drill compiles: that refusal stood in the way of every branch, and was fixed on its own first ("One glossiness image,
+  two factors", above). This branch was then moved on top of that fix, and the third run passed: 14 of 14 steps,
+  vehicle_rig on 72 of 72 recipes, Blender 5.1.2.
+
+**Time.** On the .NET Framework (64-bit), which the unit tests and the corpus run on, the sets without a weld took
+the same time on both builds (totals over the 58 models: 259 s and 247 s; 248 s and 240 s; with z-fighting 5,248 s
+and 5,240 s). With the weld the branch took 2,105 s against 3,461 s: between 0.54 and 0.71 of master's time on each
+of the 14 slowest models. Master ran first in every pair there, so two models were timed again with the branch first, two
+rounds each: 13.3 s and 13.2 s against 18.5 s and 18.5 s, 38.5 s and 39.3 s against 71.7 s and 70.1 s, the output
+the same. The stage times put all of it in one stage, the lap-strip check (`FindStitchedParts`: 40.7 s against 73.0 s,
+summed over the groups); no other stage moved. Why that runtime compiles the loop better as a method of its own was
+not probed. On Unity's standalone Mono (32-bit; one-off, `C:/tmp/haf-fuse-stages/mono`) there is no such gain and no
+loss: five models without a weld and two with it, the builds alternating, two rounds, 14 pairs with the same output;
+the branch took between 0.93 and 1.02 of master's time (the torpedo boat destroyer with the weld: 117.0 s and
+117.8 s against 119.2 s and 119.1 s).
+
+**Limits.** The timing runs used the standalone runtimes. The standalone Mono ran out of memory on the first model
+tried (25 MB fused), so the Mono times are
+from models of 2 to 15 MB. The z-fighting set did not run on the four largest fuses, and no pair was run with a weld
+and one of the two boxes together in the 58-model comparison. The order of the stages
+is held by `Run()` alone: a stage reads fields that earlier stages set, and nothing checks that a reordered run
+still has them.
+
+**Stage guards.** `Tests/FuseRunStagesTests.cs` reads the fuser's source with Roslyn and checks:
+
+- The private, sealed partial class has six files with one part each and no preprocessor directives in those files.
+  The editor source tree is scanned with and without `UNITY_EDITOR` to find parts under other filenames.
+- `PlanFuse` forwards the arguments unchanged, disposes its native resources in `finally`, and is the sole caller of
+  `PlanFuseCore`. The core constructs and runs the plan, and the constructor only assigns its ten parameters to
+  their corresponding fields.
+- `Run()` starts the 21 stages in order, with an empty gather as the only early return. Each stage has its current
+  signature, and the other methods cannot call it or pass it as a callback.
+- Every stage and helper has a path from `Run()` through calls or method references. Roslyn resolves the references
+  to methods on `FuseRun`, including the `JudgeSheet` callback. A same-name native kernel, a `nameof` expression or
+  a cycle of uncalled helpers does not establish a path.
+- Local declarations and parameter names in the methods cannot shadow a `FuseRun` field.
+
+These checks pin the wiring and stage order. The functional tests and model comparisons above exercise the behavior
+of the stages together.
+
+### The whole gun rolls back when it fires
+
+The roll-back (`rollback=<permille>|<frames>`, recipe keys `rollBack` and `rollFrames`, the Lab's *Roll back (fraction of
+tube)* and *Roll-back frames*; 2026-12-28, a WW1 anti-tank gun whose source animation rolls the whole gun back when it
+fires: "the unit need to move in game backwards and forward again like a real gun"), in `editor/Tools~/vehicle_rig.py`
+and its C# port together (`BlenderVehicleRig.cs`: `RollBackOf`; `BlenderVehicleRig.Stage3.cs`: the `RootRoll` arm and
+the `RootRollBody` bone; `BlenderVehicleRig.Stage4.cs`: `RollTravel`, `KeyRollBack`). Without the argument nothing
+changes: no bone and no key is made.
+
+**What the source animation does** (220 frames at 24 a second; measured per joint from the file, one-off scripts). The
+barrel recoils over frames 42 to 66: the tube 4.0 units into its jacket, the jacket 3.2 on the carriage, 7.05 at the
+tip. From frame 73 to 133 the whole gun rolls back 20.25 units - the model is 52.4 long - and the wheels turn 179
+degrees. It does not come back: it ends 17.2 behind its start. The Lab had the barrel's motion only.
+
+**What was built, and on what it rests.** [Animation-Pitfalls](Animation-Pitfalls.md) holds two readings. The
+2026-08-22 one: a bone's own translation does not show in the game, and a position derived from an ancestor's rotation
+does, which is why the barrel's recoil is an arc under a far-pivot arm. An older bullet of Law 5: such an arc "renders
+as a small in-place pitch". The roll-back follows the first: the same construction above the whole rig. The decompiled
+engine's CPU path agrees with it (plain forward kinematics: `TRS.Mul` down the parents); the GPU pass is not in the
+decompiled code. **Nothing here was seen in game.** If the older bullet holds for a whole rig, the gun tilts 2 degrees
+in place.
+
+The arm's pivot sits distance / tan(2 deg) below the middle of the wheels' centres (below the gun's trunnion without
+wheels). The `Recoil` clip turns it by distance / radius times a travel curve: back over 3/10 of the frames, held to
+4/10, forward over the rest, and one more frame at rest. Each wheel on the ground turns by (distance / its radius) x
+((axle x up) . back) times the same curve: rolling contact, independent of the Spin dial.
+
+**What the game's clip importer does with it** (decompiled, not run):
+
+- It samples a clip of n frames at frames 0 to n - 1 and never its last key. A roll that ended on the clip's last frame
+  would stop one frame short of home, a tenth of the travel at 8 frames. The combined clip ends one frame after
+  whichever motion finishes last, so the final sample holds both at rest.
+- It stores each bone as rest^-1 x pose, a rotation-only bone as an axis plus sqrt(1 - w) in 16 bits, from a float32 w.
+  Float32 cannot hold 1 - w below 2^-24, so the first step away from rest is 1.98% of the arm's 2 degrees: 0.4 units
+  on the gun's 20-unit roll. Further out the steps shrink (809 codes over the whole swing).
+- A bone at a quarter turn from its parent has rest^-1 x rest = 0.99999994 in float32, which is that first step and not
+  zero: the whole model would stand 0.4 units off at rest. The arm therefore keeps its parent's rest orientation (its
+  tail along +Y, as Root's and the body bone's).
+
+**Unit tests** (`Tests/VehicleRigStage4Tests.cs`, `Tests/VehicleRigArgsTests.cs`, `Tests/VehicleLabRulesTests.cs`;
+47 cases, with 5,294 tests passing in the full suite):
+
+- `Roll_back_carries_the_whole_rig_back_by_the_asked_distance_and_home_again` covers both duration orders, a lead-in,
+  and barrel recoil ending exactly one frame later than the rollback. The chain is Root, RootRoll, RootRollBody, and the wheels and the
+  gun hang from the body. The arm bone's own head is the pivot, and Root, the arm and the body share one rest
+  orientation. The expectations come from the rig's definition: a 4-unit tube at 0.8 is 3.2 units; the radius is
+  3.2 / tan(2 deg) = 91.636; the pivot stands at 0.4 - 91.636. A point is carried about the arm bone's head through
+  the keyed quaternion on every frame: never further back than 3.2, at 3.2 (to 0.01) while the carriage stands, 0.056
+  lower there (R (1 - cos)), home on the roll's last frame and on the rest frame after it, still under way on the
+  frame before, and the hull tilted 2.00 degrees, muzzle up. The wheels: 3.2 on a radius of 0.4 is 8 rad, and on every
+  frame the rim point that stood on the ground at rest lies travel - r sin(travel / r) behind its start (the cycloid of
+  a wheel that rolls; turned the other way it would be travel + r sin).
+- `Roll_back_turns_the_wheels_by_rolling_contact_whatever_the_Spin_dial_says` (Spin at -360, +360 and 0): the same
+  +10 rad every time.
+- `Roll_back_goes_the_way_the_tube_points_away_from_when_the_model_is_turned` (the model turned 30 and -115 degrees):
+  the way back is the measured tube's own, off both axes, and the carried anchor stands the distance along it.
+- `Roll_back_of_a_gun_set_across_its_carriage_slides_and_a_wheel_too_fast_for_its_frames_is_named`: the tube along
+  the axle gives the wheels a turn of 0; three tube lengths in eight frames is 1,289 degrees in the first frame, and
+  the warning names both wheels.
+- `Roll_back_adds_curves_and_leaves_every_pose_as_it_was`: the same rig with and without the roll holds the same
+  location, rotation, scale, Euler and rotation mode on every pose bone, the same Spin keys bit for bit and the same
+  current frame. (The port writes no pose in `KeyRollBack`, so this fails only when someone adds one; the script's
+  put-back lines are held by the parity drill.)
+- `Roll_back_alone_is_the_Recoil_clip_and_holds_the_deployed_stance` (two cases): no barrel recoil, no wheel; the pivot
+  below the trunnion, the trails and the raised gun held on two keys to the clip's end, 6.00 units back.
+- `Roll_back_without_a_tube_along_the_ground_preserves_the_original_rig` checks the warning and the unchanged hierarchy
+  for a missing or upright tube.
+- `Roll_back_argument_is_two_whole_numbers_or_not_this_argument` (14 cases).
+- `The_rollback_tag_carries_whole_permille_and_frames_only_when_the_dial_is_up` (10), `A_recipe_names_the_roll_back_or_means_none`
+  (6), `The_window_carries_the_roll_back_through_save_load_reset_and_the_argument_line`,
+  `A_blender_script_from_before_the_roll_back_is_refused_by_name`. The two window tests read the window's source text:
+  they hold the wiring, not the behaviour, which the Unity drill below holds.
+
+**Planted defects** (first version, the suite green at 1,004; a one-off script, its output not kept). Eleven defects
+in the port, one at a time, each failed a test by name: the wheels' sign and the roll's direction reversed, the hold
+dropped from the travel curve, a wheel's pose left assigned, the anchor at the origin, the tilt at 3 degrees, the
+deployed hold dropped from the roll alone, five digits accepted, the permille unclamped, the tag sent on the fast
+path, and the lead-in ignored. Not planted: the script itself, the fixtures, the drill's greps.
+
+**Three reviews of the first version** found what its tests could not, and the list above is the second version's:
+the wheels' direction came from the Spin dial's sign (wrong with Spin off, and for a gun that faces backwards); the
+arm stood at a quarter turn from its parent; the roll ended on the clip's last frame; a round upright tube passed the
+"upright" test only when its extreme vertices happened to stand above each other (the test is now under a fifth of the
+tube along the ground, 78 degrees); a Cradle-only gun rolls back although the Lab said it would not; the anchor's mean
+was a plain sum in C# where Python's `sum()` is compensated; the unit tests took the pivot from the stage's state and
+not from the bone, and every unit rig lay along an axis.
+
+**Parity against Blender** (`tools/vehiclerig_drill.sh`, section *THE ROLL-BACK IS COMPARED, NOT LEFT*). Twenty-one
+fixtures (`fx_roll_*` in `tools/vehiclerig-drill/vehiclerig_fixtures.py`): beside the barrel's recoil and alone,
+longer and shorter than it, with a lead-in, beside the wave rock (which is keyed on the body bone, here RootRollBody;
+RootHull stays unkeyed above the arm), turned 27 degrees, with a Deploy clip held through it, on wheels Spin turns
+either way and with Spin off, from a cradle alone, on a turret beside a rotor, with a tube raised 70 degrees, across
+the carriage, too fast for its frames, with wheels off the ground, with no tube, a zero-span one, an upright box and a
+round mortar leaning 2 degrees, at 400 frames and three tube lengths, and on a tracked vehicle with static tracks, the
+conveyor's carriers and its link bones (also beside the wave rock). Each must come out byte-identical through the
+export, the C# must have taken each of thirteen branches itself and Blender's side must have printed each of seven
+lines. All 21 roll-back fixtures matched Blender through the five stages and produced byte-identical GLBs in the
+follow-up review. The parity stamp records the full run across the saved recipes.
+
+**Through the Lab's window, in Unity** (`tools/vehiclerig-drill/UnityVehicleGenerateTests.cs`, `RollBack`, run with
+`HAF_GENERATE_TEST_METHOD=RunChecks bash tools/vehiclerig_unity_generate_drill.sh`): a recipe with the dials generates
+the arm and the travel beside the barrel's recoil (the log's distance, frame split and wheel turn read off the
+fixture), one without the keys makes none, and without a barrel recoil the Recoil clip is the roll's alone; the dials
+load, save, survive a reload and are cleared by a recipe without them and by New model; Verify says what Generate
+will do. Ten rows, all passed; the first run failed one of them on the drill's own expectation (the window writes `0,8`
+on a machine with a decimal comma, as its other lines do).
+The preview check also sampled all 32 frames of `fx_roll_short`'s combined `Recoil` clip in Unity. The skinned
+vertices matched Blender's GLB throughout, including the final rest hold after the barrel returns.
+
+**The gun itself** (one-off measurements on the generated file). Tube 13.7 (the thin front tube marked Gun, the jacket
+Cradle), Recoil 0.29 over 38 frames, Roll back 1.47 over 130. Generate: a 20.18-unit roll on a radius of 577.9, the
+wheels 171.7 degrees. Read back from the exported file: the wheels' middle 20.18 back and the body bone 19.94 back at
+frames 39 to 52, 0.35 lower, 0.00 on frame 130; a point of the wheel that stands on the ground at rest is back on it
+at the end; while it rolls, the wheel's lowest point moves at 1.0% to 3.8% of the axle's speed (median 2.3% over the
+113 frames in which the axle moves): a wheel that rolls instead of sliding. The trail's end, 27.6 behind the axle,
+dips about 1.3 units at the far end (derived: 27.6 tan(2 deg) + 0.35). Rendered beside a fixed post at frames 0, 6, 39 and 90 for
+the first version (the pictures were not kept).
+
+**The bake's rig step** (`rig_anim.py` run by hand as the Model Factory calls it for this kind of model: Convert raw rig
+on, Idle `Spin[0..0]`, Movement `Spin`, Attack `Recoil`). Eight bones in, eight out; the attack clip is frames 0 to
+131. In the attack file Unity imports, the middle of the model's box stands 0.202 back at the export's 0.01 scale
+(20.2 units) while the carriage stands at the far end, and 0.000 on the last two frames - with Keep bone translations
+on and with it off. The step reports `RootRollBody` as translation-animated: the body bone's place under an arm 578 units away
+differs by up to 0.0005 units from frame to frame in float32, which crosses the step's 0.0001 test. With Keep bone
+translations those keys are kept; the game's importer drops a translation under 0.01.
+The same conversion on `fx_roll_short` kept the 31-frame attack range with either translation setting. In the
+reimported attack FBX the carriage moved 0.019898 units at export scale and returned by frame 30. The barrel also
+reached its rest orientation before the final key.
+
+**Not tested.** The Unity bake of the skeleton and clips and the game: whether the gun travels or
+only tilts, how the first steps near rest read, how the roll reads at playing distance, and whether 20 units is too far
+for a gun 52 long on its tile. The C# rig route of the bake was not run on this file; its own drill holds it to
+`rig_anim.py`. No saved recipe carries the keys yet, so the Bake Tests' Lab rows do not run a roll-back.
+
+### The static bake in named stages
+
+The static bake was one method, `BuildInner` in `editor/UniversalBaker.cs`: 913 lines, 224 statements at its top
+level and 26 ways out (2026-12-28; the review of 2026-12-26 named it second among the long methods, and it is the one
+that changes most: 42 commits touched it in the 30 days before, and it grew from 635 lines to 904 in ten of them). It
+is now a class, `UniversalBaker.StaticBake`, in a file of its own (`editor/UniversalBaker.StaticBake.cs`): `Run()`
+starts 25 stage methods in the order the statements always ran, and the 66 locals that more than one stage reads are
+fields, each listed under the stage that sets it. `BuildInner` keeps its signature and is five statements. The longest
+stage is `ExtractSource`, 150 lines (one `if` of the old method, moved whole); the next are `CombineMeshes` (117) and
+`PackAtlas` (91). `UniversalBaker.cs` went from 5,141 lines to 4,237. Nothing was meant to change in what a bake
+writes. The animated bake (`BuildAnimatedInner`, 852 lines) is not touched.
+
+**How it was moved.** By the script that split the fuse run ("The fuse run in named stages", above), adapted (a
+one-off script outside the repository, `C:/tmp/haf-build/bake-stages-tool`): it reads the method with the compiler's
+own model of the editor sources, finds which locals are read by more than one stage, and rewrites only their
+declarations (`string name = ...` became `name = ...`). What is new, written by hand:
+
+- A stage returns `BakeResult?`: `null` to go on, or the result that ends the bake. So each of the 25
+  `return Fail(...)` lines stands in a stage word for word, and `Run()` is one chain of `??` that stops at the first
+  stage that returns a result. 24 stages end with a new `return null;`; the last one, `Finish`, returns the result.
+- The prepared copy of the source was a `using var` of the one method, released when the method ended. It is a field
+  now, and `Run()` releases it in a `finally`: at every exit, as before.
+- `BuildInner` creates the run, starts it and hands on `extraction` (which extraction a bake that succeeded read).
+- The timing helper `Lap` was a local function and is a method. Its lines in the Console name the same spans as
+  before: a lap can end in a later stage than its name suggests, which is how the one method counted them (`Run()`
+  marks the stage that writes each).
+- One comment line above each stage that had none, and the class's head.
+
+**What was checked.**
+
+- *Line for line* (one-off, `C:/tmp/haf-build/bake-stages-tool/split/linecheck.py` and `diffclass.py`): of the
+  method's 890 non-empty lines, 826 stand unchanged in the new file: all in the same order but the ten of `Lap`
+  and its note, which moved up beside `Run()`. 63 declare a local that is now a field, each compared with its old line by rule: nothing but the type
+  is gone. 1 was a declaration without a value (`bool useMarked;`) and is gone. `UniversalBaker.cs` is identical
+  before the method but for the word `partial` on the class line, and identical after it.
+- *Unity's compiler* (`tools/editor_compile_check.sh`): passes, 208 sources. It gives 6 warnings before and 6 after.
+- *Unit tests*: the source checks read the static bake, the main baker, or both through `Tests/BakerSource.cs`.
+  The order checks for flags, texture pages, and packed meshes look in the relevant bake path. The material-mode
+  check reads every static stage and the `BuildInner` entry point.
+- *Stage tests*: `Tests/StaticBakeStagesTests.cs` parses the C# source. It checks that `BuildInner` starts the
+  bake and forwards its result and extraction, that `Run()` short-circuits in the original stage order and
+  disposes the prepared source, that each stage is accounted for, and that method-local declarations cannot
+  shadow fields. For example, a stage that declares a local `tintMask` writes to that local and can leave the
+  field empty when a later stage needs it. Planted changes confirmed that the checks reject a tuple declaration
+  shadowing `tintMask`, a pair of stages swapped in both the call chain and the file, an empty cleanup block,
+  an uncalled extra stage, and an entry point that skips the bake.
+- *Real bakes, old code against new* (one-off, `C:/tmp/haf-bake-stages`: `BakeCompare.cs`, `compare.py`,
+  `compare_files.py`). Unity 2021.3.1f1 in batch mode, in two throw-away projects that hold a copy of the game SDK's
+  assemblies and this package by a `file:` path, one on master's `editor/` (`63680b3b`) and one on the same folder
+  with the two changed files. 29 cases from a snapshot of the registry (`pack.json`) and of each model file, baked
+  through `UniversalBaker.Build` as the Factory configures it: 13 entries as they are saved and 9 with an option
+  changed, which between them have the reduce step, Recalculate and Faceted normals, a convert grid, double-sided,
+  the winding fix, height-based UVs, the solid-atlas box, the preview's alpha cut, surface detail (on a model that
+  has no maps for it), multi-mesh, Pack mesh, the owner's colour on flags, a nation's flag, full-size pictures, a
+  model over the quad ceiling baked as one mesh, a second bake that reuses the extraction and a bake with the Model
+  file field empty; three direct sources (one `.obj`, and two `.fbx` that the native reader took); and four that
+  must be refused. For each case the record holds the result, every Console
+  line, every baked mesh (positions, normals, tangents, texture coordinates, triangles, bone weights and bind poses,
+  as the floats' bits), every texture (its compressed bytes), the materials, the prefab's nodes and renderers, and
+  the extracted files. **All 29 records are the same on both sides** once the times and the GUIDs in the Console
+  lines are masked (472 and 50 lines). Three kinds of file differ in bytes between any two bakes and were compared
+  with exactly that taken out: the `.obj`'s first comment names a temp file (23 files, the same after it), the
+  prefab's objects are written in the order of ids Unity invents (24, the same as a set), and the skeleton asset
+  holds GUIDs as numbers (23, the same with those masked; this is the SDK's real skeleton bake).
+- *The Bake Tests' feature rows* (`BakeFeatureTest.RunTier1Section`, in the same two projects): 37 passed, 0 failed
+  on both sides, the rows the same word for word.
+- *Would the comparison have seen a difference?* Planted once, in a third project: the new code with `FixWinding` taken out of `Run()`, on three of the cases. The one without the winding fix is the same as master's; the two with it (the saved Hovercraft entry and the variant with the box) differ, each in the Console line the stage writes and in the mesh (normals and tangents; on the Hovercraft, whose back faces are added after it, the positions too).
+- *Parity stamp* (`tools/check-parity-stamp.sh`): current with the change in place. The Blender drills do not
+  compile the bake core, so no Blender run was needed.
+
+**Time.** Not measured cleanly. The six longest cases were baked again in the two projects, the sides alternating, two rounds, each case clocked by the harness in whole seconds: 180 s and 128 s on master's code, 152 s and 102 s on this one, summed (full-size pictures, the slowest: 67 s and 40 s against 51 s and 35 s). Other sessions ran Blender and push checks on the machine during three of the four runs, so the rounds differ more than the sides do. It shows no sign that the split costs time; it does not show that it saves any.
+
+**Limits.** Of the 25 refusals, two ran in the comparison (a resource name with a space, an unsupported file type);
+the other two refused cases are turned away by `Build` before the stages start. The other 23 stand as they were
+written and were not made to happen. Not baked: a `.blend` source, an `.fbx` the native reader leaves to Unity's
+importer, Strip parts, a nation flag whose cut is refused, a bake refused for too many draw pieces. Nothing was run in the editor on screen or in the game, and the district, prop
+and projectile windows were not opened: they reach the same `Build`, with configurations of their own that the 29
+cases do not include. The stage tests pin the execution order and check for declarations that shadow fields.
+The Unity comparisons exercise how the stages set and use those fields.
+
+### How far the slow tiers are behind
+
+Two tiers of checks are too slow for a push and run only when somebody starts them: the Bake Tests window's
+**Everything** set (the whole catalog baked, every recipe generated, the Workshop and Lab goldens; four to five hours
+in the editor) and the Unity mode of the gate (`HAF_GATE=unity bash tools/check.sh`, about half an hour). The reviews
+of 2026-12-20, 12-26 and 12-28 each found the Bake Tests several pull requests behind master (the one of 12-10 found
+them run the day before; the Unity mode exists since 12-21 and was behind in the last two), and each time the number
+was dug out of file dates and golden headers, because a run left nothing behind: the Bake Tests report is overwritten
+by the next run and named no commit. Since 2026-12-28 a run leaves a record, and every push reads it.
+
+**The record.** A finished run appends one line to `Logs/haf_slow_tier_runs.txt` in the Unity project
+(`HAF_UNITY_PROJECT`, default `C:/Repo/ENCReload`); the file is only ever appended to. The Bake Tests window writes
+its line at the end of every run, complete or not (`BakeTestRunnerWindow.FinishRun`; the line is composed by
+`editor/BakeTestRunRecord.cs`), and the gate's Unity mode writes one at its verdict, PASS or FAIL
+(`slow_tiers_say` in `tools/check.sh`, through `tools/slow_tiers.py --record`). A line says the tier, the time (UTC),
+the verdict and the counts, whether the ticked rows were exactly the Everything set, whether the run was stopped,
+whether Blender was found (without it the window skips 11 of the 19 rows of the Everything set), the Kernels mode, and
+the commit. The line the window writes for a whole run under the mode Both, with 19 of its 21 rows ticked and 30
+passes, is `Tests/slow_tier_run_line.txt`. For the Bake Tests the commit is read three times - when Unity loaded the editor package, when the run
+started and when it ended - because the editor's checkout is shared and has moved under a running suite before; the
+report's new `Code:` line names the commit when the three agree and says `NO SINGLE COMMIT` with the three readings
+when they do not. The header of `tools/slow_tiers.py` has every key. A line is read only whole - every key of its
+tier, each once, no empty value, counts not below zero, a commit id of 40 hex digits or `-` - so a line cut short by a
+crash is counted as "not understood" and is never a run; both writers start on a new line when the file's last one
+has no line end.
+
+**The report.** `python tools/slow_tiers.py` prints each tier's last complete run, its verdict, and its distance from
+master. A Bake Tests run must be the Everything set, not stopped, finish every planned pass with Blender there, and
+have at least one passing or failing check. A Unity gate run must finish every drill with zero skips, even when
+`HAF_ALLOW_SKIP=1` accepts its verdict. Every other run is counted, and the newest is named with its reason. Distance
+is the number of commits on `origin/master`'s own line - one per merged pull request - that the run's commit does not
+reach and whose change against their first parent touches `editor/`, `Patches/`, `shaders/`, `native/`, `baker/`,
+`Haf.Schema/`, `Plugin.cs` or `Prober.cs`, with the pull requests named. A merge that changes only documents, tests or
+tools does not count. The editor's checkout usually holds a local merge of master with an open branch, and two rules
+follow from that. A pull request whose branch tip the run already reached is not counted when it merges - the run held
+that branch whole - and is named as "not counted". And when the run held commits of its own that master does not
+have, the line says how many: "up to date" is then not "master's code". When the last run failed, the last clean one
+is shown under it with its own distance. Missing commit readings, commits this clone lacks, and shallow history give a
+distance of "NOT KNOWN", never a number; under a run this clone lacks, the newest run it can place is shown. When all
+readings are available and differ, the report uses the furthest-behind commit. A Bake Tests run under one Kernels mode
+counts and its line names the mode. The push and "all" modes print the same report before CHECK and write its summary
+to `PROGRESS.md` (the parity mode has its own stamp). The report has a 30-second timeout and the gate's verdict is
+independent of its exit status - a push is not the moment to start a five-hour run, only to see that one is owed.
+
+**What it cannot see.** The Unity gate reads worktree status at the start and end and marks a dirty reading with
+`dirty=1`. The Bake Tests window cannot see uncommitted edits. A stale `origin/master` (nothing is fetched).
+Whether a FAIL was a stale golden or a defect:
+the report file says, and it is still overwritten by the next run. Runs made before the record began: the Bake Tests
+run of 2026-12-28 13:15 (836 passed, 6 failed, 126 skipped, on `64089579`) left no line, so both tiers read NOT ON
+RECORD until their next run. A change to a tier's own harness outside those folders - a new Unity drill under
+`tools/`, the gate's step list - leaves the run before it reading up to date (3 of the 120 merges before 2026-12-28
+were such). Whose run a line is: every checkout's Unity-mode gate writes the one record of the project, and the line
+names a commit, not a branch. And the record lives in one Unity project on one machine: a clone that runs its gates
+elsewhere reads "does not exist".
+
+**The first push of this counted one short (found by the review of PR #420, 2026-12-28).** "Behind" was
+`git log --first-parent <run>..origin/master -- <the folders>`. With a path, git simplifies history, and for a run on
+a local merge it drops the first merge after the master commit that merge holds. On the real history: the Bake Tests
+run of 13:15 sat on `64089579`, a local merge holding master at #416; #417 and #418 merged after it and both change
+the editor, and the report said "1 behind (#418)". With exactly one pull request merged it said UP TO DATE. The tests
+did not show it because in their history the dropped merge was the documents-only one. The count now lists master's
+own line without a path and reads each commit's change against its first parent; the test history has a local merge
+whose next master merge changes code (`test_a_local_merge_whose_next_master_merge_changes_code_counts_that_merge`),
+one with master as its second parent, as the real checkout has it, and with the old command put back that test fails.
+On the real history the same record line now reads "2 behind (#418, #417)".
+
+**How it is held.** `Tests/BakeTestRunRecordTests.cs` (34 cases): the line against `Tests/slow_tier_run_line.txt`,
+the verdict word, the Everything set against every other choice of rows (a row missing, a quick twin in place of the
+thorough one, both twins), the three commit readings in their order, a 24-hour clock, Blender, a comma-decimal
+culture, the `Code:` line and which reading is which, the append, the new line after a cut-off one, the file's name.
+`Tests/test_slow_tiers.py` (62 tests) builds a small repository - four merged pull requests, one of them documents
+only, a commit made on master itself, six local merges (master as the first parent and as the second, one whose next
+master merge changes code, one that holds a branch before it merges, one whose branch grew before it merged, one
+that holds documents only) and a line of fourteen changes - and expects each count from that history: behind by two, by one, up to date, a moved
+checkout, no commit, a missing reading, a shallow clone, another clone's run, partial, stopped, Blender-less and
+skipped runs with their reasons, the last clean run, more than a dozen behind, lines cut at six places, a key twice, a
+byte order mark, a future date, the gate's own line appended, marked dirty and started on a new line, a hook's git
+variables ignored. The reader is given the same `Tests/slow_tier_run_line.txt` the editor's test composes, and must
+refuse it with any one of ten keys taken out: a change of the format has to change that file, and then the other
+side's test fails. (Two constants, one in each test, did not do that: the review renamed a key in the editor together
+with its constant, and the reader's tests stayed green.) `Tests/test_parallel_gate.py` holds the gate's side with a
+stub tool: a push prints the report before its one CHECK line and notes the summary, the Unity mode records the
+verdict the gate is about to give with its step counts (a SKIP makes it FAIL unless the partial gate was asked for; a
+timed-out step or a step with missing completion status leaves the run incomplete), the recorded time is the Unity
+run's own, the tool's error stream is shown, the parity mode does neither, and a missing, failing or hanging tool
+changes no verdict; the two lines of the real gate that lie after the helpers those tests run - the Unity run started
+once the lock is held, the push step that runs `test_slow_tiers.py` - are held by their text. That the WINDOW writes
+the line is checked in a real Unity run by `tools/bake_tests_kernel_unity_drill.sh`, which reads the record after
+each of its twelve runs, in both of its launches (194 checks: one line per run; the verdict, set, rows, stop and
+mode; the three counts against what the rows returned; the passes done against the plan; the time against the UTC
+clock; Blender, with one run without it; it also expects `NO SINGLE COMMIT` in the report, since its project compiles
+the package from a DLL and no commit can be read there - so the three readings' order in the window's call rests on
+the unit test of the line and on reading `FinishRun`).
+
+**Planted.** Three rounds, each in a copy of the tree, each defect run against the suite that should see it. The
+first push: 22 one-line defects, 21 failed a named test; the one that passed (a run stopped inside its last row, with
+every planned pass counted done, taken for complete) got a case. The review of PR #420 then planted 25 of its own and
+22 passed every test - among them the count's defect above, a pull request number cut to its first digit, the oldest
+clean run shown as the last, a 12-hour clock in the line, and a key renamed on the editor's side only. After the
+fixes and the reviewer's commit `cbb3a261`, on the merged code: 88 one-line defects - the first round's and the
+review's, each rewritten for the code as it is now where it still can be, and new ones for what the second round and
+the reviewer's commit added. 84 failed a named test at once. Three
+passed, and each was a hole in the tests, not in the code: "dirty at the start is forgotten" passed because the
+merge of the two rounds had dropped the reviewer's test for it (put back, and every test name of `cbb3a261` checked
+against the merged file); "runs older than the last complete one are called newer" passed because a `assertNotIn`
+had gone empty when the message's wording changed (it now names the wording in use); "documents of the run's own
+count as its own code" had no case (a sixth local merge was added). One more had to be rewritten after the merge.
+All 88 now fail a named test. The key renamed in the editor with the shared line following fails the reader's tests.
+In the window - a file no unit test compiles or reads - four defects planted together (the pass and fail counts
+changed places, the local clock instead of UTC, Blender always said to be there, done and planned changed places)
+fail the Unity drill with 72 failing checks, each defect in a check of its own. The plant scripts are one-offs
+outside the repository.
+
+**Not done.** No Everything run has written a line yet, and no Unity-mode gate has: the first real lines come from the
+owner's next runs. The Bake Tests window does not show the distance itself (it would have to start git from the
+editor); the push does. Nothing schedules a run.

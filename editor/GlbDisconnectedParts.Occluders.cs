@@ -25,6 +25,7 @@ public static partial class GlbDisconnectedParts
     {
         readonly byte[] source; readonly object gate = new object();
         readonly HashSet<int> excluded;
+        readonly ISet<int> posedNodes;
         double[][] nodes;   // published last: a reader that sees it non-null sees every array
         int[][] alphaRuns;  // per node: ranges of corners from BLEND or MASK primitives
         bool[] mirroredNode; // per node: its world transform mirrors, so glTF renders its triangles the other way round
@@ -32,11 +33,16 @@ public static partial class GlbDisconnectedParts
 
         // A cache private to one group never needs that group's source corners: its welded faces are registered separately.
         // Shared caches leave excluded null because every group's nodes can occlude another group.
-        public OccluderCache(byte[] source, IEnumerable<int> excluded = null)
+        public OccluderCache(byte[] source, IEnumerable<int> excluded = null, ISet<int> posedNodes = null)
         {
             this.source = source;
             this.excluded = excluded == null ? null : new HashSet<int>(excluded);
+            this.posedNodes = posedNodes;
         }
+
+        // Posed mesh buffers are already in world space. Keep the node hierarchy for static meshes and joints.
+        internal double[] MeshWorldMatrix(JArray fileNodes, int nodeIndex) =>
+            posedNodes != null && posedNodes.Contains(nodeIndex) ? Identity() : NodeWorldMatrix(fileNodes, nodeIndex);
 
         // THE FILE PARSED ONCE (2026-10-27): the JSON and the BIN prefix every group used to parse and copy for itself (356 MB
         // a group on the Saleg's), read here on first use under the lock and shared read-only; a parse that fails throws to
@@ -70,7 +76,7 @@ public static partial class GlbDisconnectedParts
                 if (!bellyRead)
                 {
                     var pts = new List<Vec3>(); var wts = new List<double>();
-                    ModelBellySamples(nodes, meshes, reader, pts, wts); System.Threading.Interlocked.Increment(ref CountsOf(source).BellyReads);
+                    ModelBellySamples(nodes, meshes, reader, pts, wts, this); System.Threading.Interlocked.Increment(ref CountsOf(source).BellyReads);
                     bellyFromFile = pts.Count > 0;
                     if (bellyFromFile) BellyFrame(pts, wts, out bellyLength, out bellyWidth, out bellyCentre, out bellyY, out bellyFloor);
                     bellyRead = true;
@@ -188,7 +194,7 @@ public static partial class GlbDisconnectedParts
                     var pl = mi < 0 || mi >= meshes.Count ? null : (meshes[mi] as JObject)?["primitives"] as JArray;
                     if (pl != null)
                     {
-                        double[] world = NodeWorldMatrix(fileNodes, ni);
+                        double[] world = MeshWorldMatrix(fileNodes, ni);
                         mirrored = Det3(world) < 0;
                         foreach (JObject prim in TrianglesOnly(pl))
                         {

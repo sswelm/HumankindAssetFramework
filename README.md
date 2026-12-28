@@ -112,7 +112,8 @@ history and shipped examples.
 - **Turret aim** — a turret yaws to track its target by retargeting the engine's own aim slot (no per-frame trig).
 - **A static model becomes a moving vehicle — no Blender knowledge** — the **Vehicle Lab** probes a raw model into
   parts; mark what moves (**wheels**, **caterpillar tracks**, turret + gun, or a helicopter's **main + tail rotor**)
-  and it generates the rigged, spin-animated source the bake consumes. Its probe also classifies **interior parts**
+  and it generates the rigged, spin-animated source the bake consumes. A gun can recoil its barrel and **roll back
+  whole on its wheels when it fires**, then roll forward again (measured in the generated file; not seen in game yet). Its probe also classifies **interior parts**
   (escape-ray sampling: provably-never-visible cockpit gear, engine guts) so hidden geometry is stripped before it
   costs shared GPU vertex budget — 28% of the test helicopter's vertices.
 - **Borrow or freeze the donor's motion** — strip your model's rotor and the donor's spinning rotor shows through; or

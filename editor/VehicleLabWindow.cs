@@ -268,6 +268,10 @@ public class VehicleLabWindow : EditorWindow
     // Frames of held pose before the kick — the engine can start the attack clip while the gun is still slewing,
     // and the front of the clip is the one part of that timing we control outright.
     [SerializeField] int recoilLead = 0;
+    // ROLL-BACK (2026-12-28, user: "the unit need to move in game backwards and forward again like a real gun"): when the gun
+    // fires the WHOLE carriage rolls back by this fraction of the tube's length and forward again, over rollFrames frames of
+    // the Recoil clip, the wheels on the ground turning by the distance. 0 = off: no bone, no key, every recipe as it was.
+    [SerializeField] float rollBack = 0f; [SerializeField] int rollFrames = VehicleLabRules.RollFramesDefault;
     [SerializeField] int tailAxisChoice = 0;   // a tail rotor spins on a different axis than the main rotor — its own Auto/X/Y/Z override
     [SerializeField] float tailYawAdj = 0f;    // manual trim on the tail axle: swing about vertical, degrees
     [SerializeField] float tailPitchAdj = 0f;  // manual trim on the tail axle: tilt up/down, degrees
@@ -475,12 +479,12 @@ public class VehicleLabWindow : EditorWindow
     // either way): the parts are hull geometry and the dial is a weld tier like any other, projected like one. Rigid links: the
     // dial cuts the template link inside the tread step, whose vertex count only a Generate measures - so no tier projection.
     // The conveyor: not applied.
-    bool TreadsStatic => tracksStatic || !spinEnabled;
-    bool CaterpillarDialApplies => !FastPath && (TreadsStatic || treadMode == 1);
+    bool TreadsStatic => VehicleLabRules.TreadsStatic(tracksStatic, spinEnabled);
+    bool CaterpillarDialApplies => VehicleLabRules.CaterpillarDialApplies(FastPath, tracksStatic, spinEnabled, treadMode);
     // as the argument line sends it (one decimal) and both backends read it: 0.54 is sent as 0.5 and cuts nothing
     float CaterpillarPct => VehicleLabRules.CaterpillarReducePercent(caterpillarReducePct);
     bool CaterpillarDialActive => VehicleLabRules.ReduceDialActive(true, CaterpillarPct);
-    float CaterpillarTierPct => !FastPath && TreadsStatic ? CaterpillarPct : 0f;
+    float CaterpillarTierPct => VehicleLabRules.CaterpillarTierPercent(FastPath, tracksStatic, spinEnabled, caterpillarReducePct);
     /// <summary>The first MOVING track that runs along Y under the Orientation dial as it stands, or null: the tread rig reads x
     /// as the band's travel, and Generate refuses such a track by name (BlenderVehicleRig.TreadRunsAlongY, vehicle_rig.py's
     /// _tread_runs_along_y; 2026-12-26, the Sd.Kfz. 251/22, whose hull imports along Y). Read off the part list's boxes
@@ -506,12 +510,13 @@ public class VehicleLabWindow : EditorWindow
         bool turretFloor = !FastPath && turretTwoSided && src.Any(p => p.role == Role.Turret);   // the floor comes with the Turret group's 2-sided box
         bool caterpillar = CaterpillarDialApplies && CaterpillarDialActive && src.Any(p => p.role == Role.Caterpillar);   // an older script ignores caterpillarreduce=: the tracks uncut, DONE all the same
         bool secWheels = src.Any(p => p.role == Role.SecondaryWheel);   // an older script ignores secwheels=: the wheels would neither spin nor leave the tread
-        bool treadLinks = treadMode == 1 && treadLinkCount > 0 && !tracksStatic && spinEnabled && src.Any(p => p.role == Role.Caterpillar);   // an older script ignores treadlinks=: the measured link, or the carriers, under a count that did nothing
-        bool treadPace = treadMode == 1 && treadFollowWheels && !tracksStatic && spinEnabled && src.Any(p => p.role == Role.Caterpillar);   // an older script ignores treadpace=wheels: the dial's pace with the dial greyed out
+        bool treadLinks = VehicleLabRules.TreadLinksSent(treadMode, treadLinkCount, tracksStatic, spinEnabled) && src.Any(p => p.role == Role.Caterpillar);   // an older script ignores treadlinks=: the measured link, or the carriers, under a count that did nothing
+        bool treadPace = VehicleLabRules.TreadPaceSent(treadMode, treadFollowWheels, tracksStatic, spinEnabled) && src.Any(p => p.role == Role.Caterpillar);   // an older script ignores treadpace=wheels: the dial's pace with the dial greyed out
         bool wheelGroupOn = !FastPath && wheelGroup == 1 && src.Any(p => IsWheel(p.role));   // an older script ignores wheelgroup=part: grouped by distance again, DONE all the same
         bool banners = !FastPath && src.Any(p => p.role == Role.Banner);   // an older script ignores banners=: the parts would be no flags at all; one from before bannerhide=on strikes them with the flags whatever the box says
         bool roleSingle = VehicleRigArgs.RoleSingleSidedAsked(rigArgs, src.Select(p => (int)p.role), out bool roleWeld);
-        if (!adds && !hasTwoSidedUnmarked && !secondaries && !caterpillar && !gunBox && !turretFloor && !secWheels && !treadPace && !treadLinks && !wheelGroupOn && !banners && !roleSingle && alongY == null) return null;
+        bool rollBackOn = !FastPath && VehicleLabRules.RollBackPermille(rollBack) > 0;   // an older script ignores rollback=: the gun stands still, DONE all the same
+        if (!adds && !hasTwoSidedUnmarked && !secondaries && !caterpillar && !gunBox && !turretFloor && !secWheels && !treadPace && !treadLinks && !wheelGroupOn && !banners && !roleSingle && !rollBackOn && alongY == null) return null;
         string script = HafPackageContext.ToolPath("vehicle_rig.py");
         try
         {
@@ -538,6 +543,8 @@ public class VehicleLabWindow : EditorWindow
             if (oldForWheelGroup != null) return oldForWheelGroup;
             string oldForRoleSingle = roleSingle ? VehicleLabRules.RoleSingleSidedScriptRefusal(script, source, roleWeld) : null;
             if (oldForRoleSingle != null) return oldForRoleSingle;
+            string oldForRollBack = rollBackOn ? VehicleLabRules.RollBackScriptRefusal(script, source) : null;
+            if (oldForRollBack != null) return oldForRollBack;
             string oldForGunBox = gunBox ? VehicleLabRules.GunBoxScriptRefusal(script, source) : null;
             if (oldForGunBox != null) return oldForGunBox;
             string oldForTurretFloor = turretFloor ? VehicleLabRules.TurretFloorScriptRefusal(script, source) : null;
@@ -646,6 +653,7 @@ public class VehicleLabWindow : EditorWindow
         public float gunDeployElev = 0f;   // degrees the gun raises across the Deploy clip
         public float recoilDist = 0f; public int recoilFrames = 16;   // recoil: fraction of tube length + clip length
         public int recoilLead = 0;         // held frames before the kick
+        public float rollBack = 0f; public int rollFrames = VehicleLabRules.RollFramesDefault;   // the whole carriage rolls back and forward again in the Recoil clip: fraction of tube length + frames (absent keys = no roll-back, recipes before 2026-12-28)
         public bool tracksStatic = false;
         public int treadMode = 0;
         public int treadLinkCount = 0;           // absent-field = the measured link, as before 2026-12-25
@@ -1739,7 +1747,8 @@ public class VehicleLabWindow : EditorWindow
                         : string.Join(" · ", new[] {
                             $"pivot {gunPivot:0.00}",
                             gunDeployElev != 0f ? $"raise +{gunDeployElev:0.#}° on deploy" : null,
-                            recoilDist > 0f ? $"recoil {recoilDist:0.##} of tube" : null }.Where(x => x != null))))
+                            recoilDist > 0f ? $"recoil {recoilDist:0.##} of tube" : null,
+                            rollBack > 0f ? $"rolls back {rollBack:0.##} of tube" : null }.Where(x => x != null))))
             {
                 // THE PIVOT: the Gun bone's origin, and so where the runtime elevation turns (Animation Lab > Gun elevation
                 // rotates the bone about ITS OWN ORIGIN). Always editable: the Animation Lab's Pivot slider previews the
@@ -1801,7 +1810,7 @@ public class VehicleLabWindow : EditorWindow
                     "about the ceiling. The run measures the actual clearance and warns you.\n\n" +
                     "This is the only motion that needs the tube and the cradle on SEPARATE bones — mark them " +
                     "Gun and Cradle above, or the whole assembly slides together."), recoilDist, 0f, 0.6f);
-                using (new EditorGUI.DisabledScope(recoilDist <= 0f))
+                using (new EditorGUI.DisabledScope(recoilDist <= 0f && rollBack <= 0f))
                     recoilLead = EditorGUILayout.IntSlider(new GUIContent("Recoil lead-in (frames)",
                         "Frames the gun holds STILL at the start of the Recoil clip, before the kick. The engine " +
                         "starts the attack clip on its own strike clock — an estimate that can fire while the gun " +
@@ -1829,6 +1838,43 @@ public class VehicleLabWindow : EditorWindow
                     EditorGUILayout.HelpBox("Recoil is a TRANSLATION. Tick Animation Lab ▸ Keep bone " +
                         "translations, or the bake discards it and the gun will not move at all — the clip bake " +
                         "is rotation-only by default. Assign 'Recoil' to the Attack clip.", MessageType.Info);
+                }
+                // ROLL-BACK - the whole piece runs back when it fires and is pushed forward again (2026-12-28).
+                rollBack = EditorGUILayout.Slider(new GUIContent("Roll back (fraction of tube)",
+                    "How far the WHOLE gun rolls back on its wheels when it fires, as a fraction of the tube's length, " +
+                    "before it rolls forward again to where it stood. 0 = off (the default): no bone and no key is added.\n\n" +
+                    "The barrel's Recoil above slides the tube on its carriage; this moves the carriage itself, the " +
+                    "way a gun without a recoil system (or a light one on hard ground) runs back. Use either, or both.\n\n" +
+                    "The travel is part of the 'Recoil' clip, so it plays when 'Recoil' is the Attack clip; pick 'Recoil' in " +
+                    "the preview's clip list to look at it here. It is built from rotation alone: a hidden arm far below " +
+                    "the carriage turns a little, so at the far end of the travel the model is tilted by 2 degrees, muzzle up, " +
+                    "and stands a little lower. Bake it with the Lab's usual settings (Convert raw rig on). It needs a gun part (Gun, Muzzle or Cradle): " +
+                    "the gun rolls away from its muzzle.\n\n" +
+                    "Wheels that stand on the ground turn by the distance, the way a wheel that is pushed back rolls, " +
+                    "whatever the Spin dial says. A tracked vehicle keeps its wheels and tracks still. A gun on a turret " +
+                    "rolls the way the tube points in the model as it stands, also when the turret is aimed elsewhere in game.\n\n" +
+                    "The Generate log prints the distance in the model's units and each wheel's turn " +
+                    "(VEHICLE ROLLBACK ...)."), rollBack, 0f, VehicleLabRules.RollBackMax);
+                using (new EditorGUI.DisabledScope(rollBack <= 0f))
+                    rollFrames = EditorGUILayout.IntSlider(new GUIContent("Roll-back frames",
+                        "Frames the roll back and forward takes, counted from the end of the lead-in. The gun runs back " +
+                        "over the first 3/10 of them (fast at the shot, slowing), stands for 1/10 and rolls forward over " +
+                        "the rest. With barrel recoil enabled, the clip lasts for the longer of Recoil frames and Roll-back frames. " +
+                        "An extra frame at the end lets the game sample both motions at rest. " +
+                        "A long way in few frames turns the wheels faster than a clip can show: Generate warns when " +
+                        "a wheel passes 170 degrees in one frame. " + FrameTiming), VehicleLabRules.RollFrames(rollFrames), 8, 400);
+                if (rollBack > 0f)
+                {
+                    if (FastPath)
+                        EditorGUILayout.HelpBox("Roll back is not made on the source-skeleton path (Use source skeleton): " +
+                            "that path keeps the model's own bones and adds none.", MessageType.Warning);
+                    else if (nGunParts == 0)
+                        EditorGUILayout.HelpBox("Roll back needs a gun part (Gun, Muzzle or Cradle): the gun rolls away from " +
+                            "its muzzle, and the distance is a fraction of the tube's length. None is marked, so Generate " +
+                            "will make no roll-back and say so.", MessageType.Warning);
+                    else
+                        EditorGUILayout.HelpBox("Assign 'Recoil' to the Attack clip in the Animation Lab. The roll-back ends " +
+                            "where it began, so the unit stands on its own spot again when the clip is over.", MessageType.Info);
                 }
             }
 
@@ -2614,6 +2660,9 @@ public class VehicleLabWindow : EditorWindow
                     (trailSpreadDeg > 0.01f ? $"The Deploy clip opens them {trailSpreadDeg:0.#}° over {trailFrames} frames." : "Spread is 0: no Deploy clip."), null));
             if (nGun > 0) report.Add(($"• {nGun} gun part(s) (Gun, Muzzle, Cradle) on the Gun assembly{(turrets.Count > 0 ? ", which rides the Turret bone" : "")}. " +
                 (recoilDist > 0f && N(Role.Gun) + N(Role.Muzzle) > 0 ? "Recoil adds RecoilArm and Barrel bones for the tube; Cradle stays on Gun (a zero-span tube cannot recoil)." : "One Gun bone."), null));
+            if (rollBack > 0f && !FastPath) report.Add((nGun > 0
+                ? $"• Roll back: when it fires, the whole model rolls back {rollBack:0.##} of the tube's length and forward again over {VehicleLabRules.RollFrames(rollFrames)} frames of the Recoil clip, on two added bones (RootRoll, RootRollBody). Wheels on the ground turn with it; a tracked vehicle keeps its wheels and tracks still."
+                : "• Roll back is set, but no part is marked Gun, Muzzle or Cradle: Generate makes no roll-back and says so.", null));
             if (nOar > 0) report.Add(($"• {nOar} oar part(s): every oar gets a bone of its own and the rowing stroke goes into Spin.", null));
             if (gate.wantWave) report.Add(($"• Wave rock: roll {rockDegrees:0.##}°, pitch {rockPitchDeg:0.##}°, in Spin.", null));
             if (nTwoSided > 0) report.Add(($"• {nTwoSided} part(s) two-sided (the Two-sided role and the checked 2-sided boxes): a face whose back can be seen gets a copy facing the other way.", null));
@@ -2700,7 +2749,7 @@ public class VehicleLabWindow : EditorWindow
                 long totalV = 0, totalProj = 0, doubledV = 0; bool treadUnknown = false;
                 var twoSidedGroups = TwoSidedGroupRoles();
                 bool hasSelectiveBackFaces = false;
-                bool movingTreads = !FastPath && !tracksStatic && spinEnabled;
+                bool movingTreads = !FastPath && !TreadsStatic;
                 bool treadMeasured = movingTreads && treadMeasureIn > 0
                     && treadMeasureCount == vlist.Count(p => p.role == Role.Caterpillar)
                     && treadMeasureKey == TreadMeasurementKey();
@@ -2901,7 +2950,7 @@ public class VehicleLabWindow : EditorWindow
         // …and the pre-0.5.4 generation dials the reset had ALWAYS skipped (review round 2): a tuned trail
         // spread, gun trunnion, recoil or tail-rotor trim silently carried into the next model too.
         spinEnabled = true; trailSpreadDeg = 35f; trailFrames = 12; gunPivot = 0.5f; gunDeployElev = 0f;
-        recoilDist = 0f; recoilFrames = 16; recoilLead = 0; tailAxisChoice = 0; tailYawAdj = 0f; tailPitchAdj = 0f;
+        recoilDist = 0f; recoilFrames = 16; recoilLead = 0; rollBack = 0f; rollFrames = VehicleLabRules.RollFramesDefault; tailAxisChoice = 0; tailYawAdj = 0f; tailPitchAdj = 0f;
         minVerts = 50; minPartSize = 0f; minHeight = -999f; maxHeight = 999f; minWidth = -999f; maxWidth = 999f; minFlatPct = 0f;
         partFilter = 0; selectedPart = ""; partsScroll = Vector2.zero; previewPan = Vector2.zero;
         DestroyPreview();
@@ -3027,7 +3076,7 @@ public class VehicleLabWindow : EditorWindow
         parts = parts, boneParts = boneParts, useSourceRig = useSourceRig, treadAdvCells = treadAdvCells, treadCellsPerLink = treadCellsPerLink,
         // orientation + tread isolation + wave rock — the rest of what the bake command consumes
         tracksStatic = tracksStatic, treadMode = treadMode, treadFollowWheels = treadFollowWheels, treadLinkCount = VehicleLabRules.TreadLinkCount(treadLinkCount), wheelCentre = wheelCentre, wheelGroup = wheelGroup, spinEnabled = spinEnabled, doubleSided = doubleSided, fixInsideOut = fixInsideOut, sailSingleSided = sailSingleSided, rudderSingleSided = rudderSingleSided, oarSweepDeg = oarSweepDeg, oarDipDeg = oarDipDeg, oarFrames = oarFrames, oarBladeRollDeg = oarBladeRollDeg, oarLiftDeg = oarLiftDeg, oarRakeDeg = oarRakeDeg, oarPivotPct = oarPivotPct, oarLengthPct = oarLengthPct, riggingReducePct = riggingReducePct, structureReducePct = structureReducePct, bodyReducePct = bodyReducePct, oarReducePct = oarReducePct, sailReducePct = sailReducePct, rudderReducePct = rudderReducePct, wheelReducePct = wheelReducePct, flipReducePct = flipReducePct, preserveReducePct = preserveReducePct, detailReducePct = detailReducePct, defaultReducePct = defaultReducePct, shroudReducePct = shroudReducePct, turretReducePct = turretReducePct, gunReducePct = gunReducePct, windowReducePct = windowReducePct, railingReducePct = railingReducePct, chainReducePct = chainReducePct, deckReducePct = deckReducePct, secondariesReducePct = secondariesReducePct, caterpillarReducePct = caterpillarReducePct, defaultTwoSided = defaultTwoSided, shroudTwoSided = shroudTwoSided, railingTwoSided = railingTwoSided, chainTwoSided = chainTwoSided, turretTwoSided = turretTwoSided, windowTwoSided = windowTwoSided, structureTwoSided = structureTwoSided, bodyTwoSided = bodyTwoSided, deckTwoSided = deckTwoSided, detailTwoSided = detailTwoSided, gunTwoSided = gunTwoSided, secondariesTwoSided = secondariesTwoSided, sailFoldIdle = sailFoldIdle, sailFoldFrames = sailFoldFrames, sailFoldAngleDeg = sailFoldAngleDeg, sailFoldReverse = sailFoldReverse, sailFoldSag = sailFoldSag, flagFoldOn = flagFoldOn, flagFoldDeg = flagFoldDeg, flagFoldFrames = flagFoldFrames, bannerHide = bannerHide, srcFile2 = srcFile2, model2Off = model2Off, model2Rot = model2Rot, model2Scale = 1f, model2ScaleXYZ = model2Scale, model1Bright = model1Bright, model2Bright = model2Bright, tailAxisChoice = tailAxisChoice, tailYawAdj = tailYawAdj, tailPitchAdj = tailPitchAdj, modelRot = modelRot, waveEnabled = waveEnabled,
-        trailSpreadDeg = trailSpreadDeg, trailFrames = trailFrames, gunPivot = gunPivot, gunDeployElev = gunDeployElev, recoilDist = recoilDist, recoilFrames = recoilFrames, recoilLead = recoilLead,
+        trailSpreadDeg = trailSpreadDeg, trailFrames = trailFrames, gunPivot = gunPivot, gunDeployElev = gunDeployElev, recoilDist = recoilDist, recoilFrames = recoilFrames, recoilLead = recoilLead, rollBack = rollBack, rollFrames = VehicleLabRules.RollFrames(rollFrames),
         rockDegrees = rockDegrees, rockFrames = rockFrames, rockAxisChoice = rockAxisChoice, rockHeading = rockHeading,
         rockPitchDeg = rockPitchDeg, rockRollCycles = rockRollCycles, rockPitchCycles = rockPitchCycles, rockPitchPhase = rockPitchPhase,
     };
@@ -3275,7 +3324,7 @@ public class VehicleLabWindow : EditorWindow
             { var m2s = VehicleLabRules.Model2ScaleOnLoad(r.model2Scale, r.model2ScaleXYZ.x, r.model2ScaleXYZ.y, r.model2ScaleXYZ.z); model2Scale = new Vector3(m2s[0], m2s[1], m2s[2]); }
             model1Bright = r.model1Bright <= 0f ? 1f : r.model1Bright; model2Bright = r.model2Bright <= 0f ? 1f : r.model2Bright;   // same guard shape
             tailAxisChoice = r.tailAxisChoice; tailYawAdj = r.tailYawAdj; tailPitchAdj = r.tailPitchAdj;   // absent-key 0 == Auto/no trim, the old effective behavior
-            trailSpreadDeg = r.trailSpreadDeg; trailFrames = r.trailFrames; gunPivot = r.gunPivot; gunDeployElev = r.gunDeployElev; recoilDist = r.recoilDist; recoilFrames = r.recoilFrames; recoilLead = r.recoilLead;
+            trailSpreadDeg = r.trailSpreadDeg; trailFrames = r.trailFrames; gunPivot = r.gunPivot; gunDeployElev = r.gunDeployElev; recoilDist = r.recoilDist; recoilFrames = r.recoilFrames; recoilLead = r.recoilLead; rollBack = Mathf.Clamp(r.rollBack, 0f, VehicleLabRules.RollBackMax); rollFrames = VehicleLabRules.RollFrames(r.rollFrames);
             waveEnabled = r.waveEnabled; rockDegrees = r.rockDegrees; rockAxisChoice = r.rockAxisChoice; rockHeading = r.rockHeading;
             rockPitchDeg = r.rockPitchDeg; rockPitchPhase = r.rockPitchPhase;
             rockFrames = r.rockFrames > 0 ? r.rockFrames : 120;
@@ -3797,10 +3846,12 @@ public class VehicleLabWindow : EditorWindow
         // clean unit and the bone-index-wall / twitch-ceiling diseases — they were buried in the Console until now
         string bones = stdout.Split('\n').FirstOrDefault(l => l.Contains("VEHICLE armature:"))?.Trim() ?? "";
         string hybrid = string.Join("\n", stdout.Split('\n').Where(l => l.Contains("HYBRID v2") || l.Contains("CELL CLAMP") || l.Contains("RIGID LINKS pace:") || l.Contains("RIGID LINKS circuit:") || l.Contains("RIGID LINKS count:") || l.Contains("no measurable link pitch, so Rigid links did not rebuild it") || l.Contains("(no wrap round it)")).Select(l => l.Trim()).Distinct());
+        // a Recoil clip is played only as the Attack clip, and Auto-detect does not assign it: say so where the next step is read
+        bool hasRecoilClip = stdout.Contains("VEHICLE RECOIL clip:") || stdout.Contains("VEHICLE ROLLBACK clip:");
         string bakeRecipe = hasRotor
             ? "Animation Lab ▸ State-driven OFF (a rotor spins CONTINUOUSLY), Idle/reference = Spin (full), Convert raw rig ON, " +
               "Fix 100× OFF, Keep bone translations ✓. Bake.  (It is a flyer: the bake grounds it like any model — dial its flying height with Position z.)"
-            : "Animation Lab ▸ State-driven, Idle/reference = Spin[0..0], Movement = Spin (full), Convert raw rig ON, " +
+            : "Animation Lab ▸ State-driven, Idle/reference = Spin[0..0], Movement = Spin (full), " + (hasRecoilClip ? "Attack = Recoil, " : "") + "Convert raw rig ON, " +
               "Fix 100× OFF, Keep bone translations ✓. Bake.";
         // The MUZZLE lines are the measured fire origin — the value the Animation Lab's Muzzle offset dial is
         // otherwise found by iterate-and-relaunch. Worth surfacing, not leaving in the Console.
@@ -3857,7 +3908,7 @@ public class VehicleLabWindow : EditorWindow
         waveEnabled = waveEnabled, rockDegrees = rockDegrees, rockFrames = rockFrames, rockAxisChoice = rockAxisChoice, rockHeading = rockHeading, rockPitchDeg = rockPitchDeg,
         rockPitchCycles = rockPitchCycles, rockRollCycles = rockRollCycles, rockPitchPhase = rockPitchPhase, modelRotX = modelRot.x, modelRotY = modelRot.y, modelRotZ = modelRot.z,
         tailAxisChoice = tailAxisChoice, tailYawAdj = tailYawAdj, tailPitchAdj = tailPitchAdj, trailSpreadDeg = trailSpreadDeg, trailFrames = trailFrames,
-        gunPivot = gunPivot, gunDeployElev = gunDeployElev, recoilDist = recoilDist, recoilFrames = recoilFrames, recoilLead = recoilLead, doubleSided = doubleSided, fixInsideOut = fixInsideOut, sailSingleSided = sailSingleSided, rudderSingleSided = rudderSingleSided,
+        gunPivot = gunPivot, gunDeployElev = gunDeployElev, recoilDist = recoilDist, recoilFrames = recoilFrames, recoilLead = recoilLead, rollBack = rollBack, rollFrames = rollFrames, doubleSided = doubleSided, fixInsideOut = fixInsideOut, sailSingleSided = sailSingleSided, rudderSingleSided = rudderSingleSided,
         oarSweepDeg = oarSweepDeg, oarDipDeg = oarDipDeg, oarFrames = oarFrames, oarBladeRollDeg = oarBladeRollDeg, oarLiftDeg = oarLiftDeg, oarRakeDeg = oarRakeDeg, oarPivotPct = oarPivotPct, oarLengthPct = oarLengthPct,
         riggingReducePct = riggingReducePct, structureReducePct = structureReducePct, bodyReducePct = bodyReducePct, oarReducePct = oarReducePct, sailReducePct = sailReducePct, rudderReducePct = rudderReducePct,
         wheelReducePct = wheelReducePct, flipReducePct = flipReducePct, preserveReducePct = preserveReducePct, detailReducePct = detailReducePct, shroudReducePct = shroudReducePct, turretReducePct = turretReducePct, gunReducePct = gunReducePct,
@@ -3995,7 +4046,7 @@ public class VehicleLabWindow : EditorWindow
 
     string TreadMeasurementKey()
     {
-        if (FastPath || tracksStatic || !spinEnabled || !parts.Any(p => p.role == Role.Caterpillar)) return "";
+        if (FastPath || TreadsStatic || !parts.Any(p => p.role == Role.Caterpillar)) return "";
         // Use the same input fields as Generate, with output paths omitted. The part names, roles and
         // placements normally travel in separate files, so include their contents in the key.
         string inputs = Newtonsoft.Json.JsonConvert.SerializeObject(new

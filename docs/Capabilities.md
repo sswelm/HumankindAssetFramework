@@ -71,6 +71,12 @@ can do; it is not an ordered tutorial. Start with [Getting started](Getting-Star
   degrees so the tube swings on a long arc that *reads* as a near-straight backward slide (the arm's rotation bakes; FK rebuilds
   the motion). It keeps a slight swing — a perfectly straight glide is NOT reachable this way (counter-rotating to straighten it
   needs translation → the default bake drops it → the model explodes; that is what Keep bone translations is for). A plain rotation muzzle-jolt is the simpler fallback. See [Firing-On-Attack.md](Firing-On-Attack.md).
+- **The whole gun rolls back when it fires (Vehicle Lab, 2026-12-28).** The Lab's **Roll back (fraction of tube)** adds
+  the carriage's own travel to the `Recoil` clip: the model rolls back on its wheels, stands a moment and rolls forward
+  again to where it stood, the wheels on the ground turning by the distance. It is the barrel's FK-arc applied to the
+  whole rig: a hidden far arm (`RootRoll`) carries a second body bone (`RootRollBody`) and everything on it, so the
+  motion is rotation only. Works alone or beside the barrel's recoil. Measured in the generated file and after the
+  bake's rig step; not run in Unity, not seen in game. See [Vehicle-Lab-Quickstart.md](Vehicle-Lab-Quickstart.md), *The whole gun rolls back when it fires*.
 - **Fire-on-attack — a model that animates when the unit *fires*.** Tick **Fire on attack** and the baked clip plays
   **once, on the combat action**, instead of looping: the model rests, then plays a single pass the moment the unit
   attacks and returns to rest. Proven with a **howitzer whose barrel elevates only when it bombards**. The plugin
@@ -103,7 +109,8 @@ can do; it is not an ordered tutorial. Start with [Getting started](Getting-Star
   Tick **Keep black** to preserve dark materials such as rubber tyres and glossy canopies.
   **Tint Flag in owner's colour** (animated and static bakes, seen in the game on a static bake on 2026-12-15) bakes
   parts marked **Flag** pale with a mask texture. The game multiplies the masked areas by the owning empire's first
-  colour. Parts marked **Banner** use the owner's colour in either setting ([Factory Manual](Factory-Manual.md)).
+  colour. Parts marked **Banner** use the owner's colour in either setting, and that colour alone: the bake paints
+  them plain white, so no picture shows under it (2026-12-27; [Factory Manual](Factory-Manual.md)).
   **A nation's own flag on the Flag part** (static bakes; seen in the game 2026-12-16): tick the
   Model Factory's **Nation flag on the Flag part** and a unit of that model shows the flag of the nation that owns it -
   the picture set for that nation in the editor's Nation Flags window, kept in the pack. The bake puts the picture's

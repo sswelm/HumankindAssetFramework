@@ -303,6 +303,30 @@ public class WorkshopRulesTests
     }
 
     [Fact]
+    public void Skinned_parts_fused_are_said_once_for_the_run_by_group_letter()
+    {
+        Assert.Null(WorkshopRules.SkinnedFuseSummary(null));
+        Assert.Null(WorkshopRules.SkinnedFuseSummary(new List<(string, int, double)>()));
+
+        // a skeleton in its bind pose: the preview and the shell agree, and the line says so
+        var one = WorkshopRules.SkinnedFuseSummary(new List<(string, int, double)> { ("G", 1, 0) }).Split('\n');
+        Assert.Equal("1 skinned part fused in 1 group, in the pose the model's skeleton holds them (what a glTF viewer shows), which is where this preview draws them. The shell is a static part: the model's own skeleton and animation no longer move it.", one[0]);
+        Assert.Equal("   ⊕G×1", one[1]); Assert.Equal("", one[2]); Assert.Equal(3, one.Length);
+
+        // the WW1 anti-tank gun's five groups, by letter whatever order they come in; the farthest group's distance is the one said
+        var gun = WorkshopRules.SkinnedFuseSummary(new List<(string, int, double)> { ("R", 14, 25.489825), ("G", 2, 25.489821), ("M", 1, 25.489826), ("H", 16, 25.489828), ("L", 14, 25.489826) }).Split('\n');
+        Assert.Equal("47 skinned parts fused in 5 groups, in the pose the model's skeleton holds them (what a glTF viewer shows): up to 25.4898 from where this preview draws them. The preview draws a skinned part unposed, so after a Probe of the output a shell and a skinned part left unfused look that far apart here; they are not. The shells are static parts: the model's own skeleton and animation no longer move them.", gun[0]);
+        Assert.Equal("   ⊕G×2  ⊕H×16  ⊕L×14  ⊕M×1  ⊕R×14", gun[1]);
+
+        // fourteen groups: twelve are named, two counted
+        var many = new List<(string, int, double)>();
+        for (int i = 0; i < 14; i++) many.Add((((char)('A' + i)).ToString(), 1000, 0));
+        var lines = WorkshopRules.SkinnedFuseSummary(many).Split('\n');
+        Assert.StartsWith("14,000 skinned parts fused in 14 groups", lines[0]);
+        Assert.EndsWith("⊕L×1000  … and 2 more", lines[1]);
+    }
+
+    [Fact]
     public void The_weld_dial_prints_with_the_decimals_it_needs()
     {
         Assert.Equal("0", WorkshopRules.WeldText(0));

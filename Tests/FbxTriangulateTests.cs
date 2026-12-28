@@ -94,7 +94,7 @@ public class FbxTriangulateTests
     public void Reversed_ngons_flip_the_reflex_set()
     {
         var verts = L.Concat(U).ToArray();
-        var m = Mesh(verts, Range(0, 6).Reverse().ToArray(), Range(6, 8).Reverse().ToArray());
+        var m = Mesh(verts, Enumerable.Reverse(Range(0, 6)).ToArray(), Enumerable.Reverse(Range(6, 8)).ToArray());
         AssertTriangles(m,
             5, 0, 2, 0, 1, 2, 3, 4, 2, 4, 5, 2,
             13, 6, 8, 6, 7, 8, 12, 8, 9, 10, 11, 9, 11, 12, 9, 12, 13, 8);

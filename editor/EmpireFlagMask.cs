@@ -8,6 +8,12 @@
 // empire tint test). So the bake writes that mask for the faces skinned to the rig's Flag bone, and turns those texels
 // PALE in the atlas - a multiply over a red ensign would be mud; over a pale flag it is a flag in the owner's colour.
 //
+// A BANNER IS PLAIN (2026-12-27). The pale grey keeps a trace of the flag's own picture, by design: fine for a flag the
+// owner asked to tint, wrong for a part marked Banner, which carries the owner's colour and nothing else. Seen in the
+// game on the Motor Torpedo Boat: its banner, a textured naval ensign, showed that ensign in every empire's colour. So a
+// banner's texels are made WHITE (`Plain`, `PlainSet`): the multiply over white is the owner's colour with nothing under it, and the
+// cloth's folds are the lighting's to draw.
+//
 // The mask is in TEXTURE space. A texel that a flag face and another part both use cannot be tinted for one and not
 // the other, so it is left alone and counted (`shared`): a flag that samples a flat colour swatch other parts use is
 // the case, and the bake log says so.
@@ -220,7 +226,7 @@ public static class EmpireFlagMask
     /// <summary>
     /// A flag texel made pale: a grey between 0.65 and 1 by the texel's brightness (sRGB bytes in, one grey byte out).
     /// White stays white and the darkest field stops at 65 %, so the flag's folds and a faint trace of its pattern
-    /// remain as shades of the owner's colour.
+    /// remain as shades of the owner's colour. A FLAG's texel under the box; a banner's is `Plain`.
     /// </summary>
     public static byte Pale(byte r, byte g, byte b)
     {
@@ -230,6 +236,60 @@ public static class EmpireFlagMask
 
     /// <summary>The grey the darkest flag texel becomes (0..1).</summary>
     public const double PaleFloor = 0.65;
+
+    /// <summary>What every colour channel of a BANNER texel becomes: white, so the game's multiply gives the owner's colour and
+    /// nothing of the picture the cloth came with.</summary>
+    public const byte Plain = 255;
+
+    /// <summary>The grey a tinted texel is written as (all three channels): `Plain` for a banner's, whatever it held, and
+    /// `Pale` of its own colour for a tinted flag's. The bake's one write (EmpireFlagBake.Bake) asks here.</summary>
+    public static byte TintBase(byte r, byte g, byte b, bool plain) => plain ? Plain : Pale(r, g, b);
+
+    /// <summary>
+    /// Of the texels `PaleSet` chose (`pale`), those made plain: the ones a banner face uses, and the gutter round them.
+    /// `bannerCov` is a coverage raster of the same size in which the Flag bit means "a BANNER face touches this texel"
+    /// (the banners alone; `cov` is the raster `pale` came from, banners and tinted flags together). A texel a banner and
+    /// a tinted flag both use is plain. The nearest tinted face supplies each unused gutter texel, up to `grow` texels
+    /// away. Banners win ties, so a shared gutter reads white where both cloth edges are equally close.
+    /// </summary>
+    public static bool[] PlainSet(byte[] cov, byte[] bannerCov, bool[] pale, int w, int h, int grow)
+    {
+        if (cov == null || bannerCov == null || pale == null) throw new ArgumentNullException();
+        if (w <= 0 || h <= 0 || cov.Length != w * h || bannerCov.Length != w * h || pale.Length != w * h)
+            throw new ArgumentException("the rasters are not w x h");
+        const byte flagOwner = 1, bannerOwner = 2;
+        var owners = new byte[cov.Length];
+        for (int i = 0; i < owners.Length; i++)
+            if (pale[i] && cov[i] == Flag)
+                owners[i] = (bannerCov[i] & Flag) != 0 ? bannerOwner : flagOwner;
+
+        // Grow both colours one texel at a time. Once assigned, a gutter texel keeps its closest colour.
+        var next = new byte[owners.Length];
+        for (int pass = 0; pass < grow; pass++)
+        {
+            for (int y = 0; y < h; y++)
+            {
+                int row = y * w, below = Mod(y - 1, h) * w, above = Mod(y + 1, h) * w;
+                for (int x = 0; x < w; x++)
+                {
+                    int i = row + x;
+                    byte owner = owners[i];
+                    if (owner == 0 && pale[i] && cov[i] == 0)
+                    {
+                        int neighbours = owners[row + Mod(x - 1, w)] | owners[row + Mod(x + 1, w)] |
+                                         owners[below + x] | owners[above + x];
+                        owner = (neighbours & bannerOwner) != 0 ? bannerOwner : (byte)neighbours;
+                    }
+                    next[i] = owner;
+                }
+            }
+            (owners, next) = (next, owners);
+        }
+
+        var plain = new bool[cov.Length];
+        for (int i = 0; i < plain.Length; i++) plain[i] = owners[i] == bannerOwner;
+        return plain;
+    }
 
     /// <summary>The mask's size for an atlas side, rounded down to at least one texel.</summary>
     public static int MaskSide(int atlasSide) => Math.Max(1, atlasSide / 2);

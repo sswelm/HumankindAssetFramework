@@ -92,7 +92,9 @@ failures appear regardless of `VerboseLog`.
 
 ## How
 
-`Patches/CameraView.cs` (the geometry and the file format, unit-tested) and `Patches/CameraPersistPatch.cs` (the hooks).
+`Patches/CameraView.cs` (the geometry and the file format, unit-tested), `Patches/CameraSessions.cs` (the sessions, the
+capture generation and the lock that orders a save against the switch, unit-tested since 2026-12-26) and
+`Patches/CameraPersistPatch.cs` (the hooks).
 
 - **Why the capital.** `PresentationStartupController` runs at every session start, a load included. `GetPositionToFocus`
   picks the capital, else a city, else an army, and the controller sends the camera there twice: in

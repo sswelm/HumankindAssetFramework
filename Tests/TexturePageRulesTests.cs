@@ -201,10 +201,10 @@ public class TexturePageRulesTests
     [Fact]
     public void The_static_bake_plans_packs_cuts_and_reports_by_the_shared_rules()
     {
-        string baker = Source("editor", "UniversalBaker.cs");
+        string baker = BakerSource.Main();
         int still = baker.IndexOf("static BakeResult BuildInner(BakeConfig cfg,", StringComparison.Ordinal);
         Assert.True(still > 0);
-        string body = baker.Substring(still);
+        string body = BakerSource.StaticBake();
         // only with the box, and only the static bake
         Assert.Contains("if (cfg.texturePages) pagePlan = PlanTexturePages(name, cfg, canShareCells, albs, albedoIds, ownCell, tileSpans, nationCells);", body);
         Assert.DoesNotContain("texturePages", baker.Substring(0, still).Substring(baker.IndexOf("static BakeResult BuildAnimatedInner(BakeConfig cfg)", StringComparison.Ordinal)));
@@ -216,10 +216,10 @@ public class TexturePageRulesTests
         Assert.Contains("faces[Mathf.Min(slots - 1, TexturePageRules.SlotOfU(u[tris[f * 3]].x))].Add(f);", baker);
         Assert.Contains("cu.Add(new Vector2(u[oldIdx].x - back, u[oldIdx].y));", baker);
         int cut = body.IndexOf("flagPieces = NationFlagBake.Cut(mesh, name, atlasRects,", StringComparison.Ordinal);
-        int split = body.IndexOf("var chunks = pagePlan != null ? SplitTexturePages(mesh, name, pagePlan.Slots, cfg.multiMesh, out chunkSlot, out pageRefusal)", StringComparison.Ordinal);
+        int split = body.IndexOf("            chunks = pagePlan != null ? SplitTexturePages(mesh, name, pagePlan.Slots, cfg.multiMesh, out chunkSlot, out pageRefusal)", StringComparison.Ordinal);
         Assert.True(cut > 0 && cut < split);
         // the steps that read the ATLAS by its cells are given the atlas's materials only
-        Assert.Contains("StaticFlagMask(atlas, name, cfg, AtlasOnly(atlasRects, pagePlan), AtlasOnly(tintCells, pagePlan))", body);
+        Assert.Contains("StaticFlagMask(atlas, name, cfg, AtlasOnly(atlasRects, pagePlan), AtlasOnly(tintCells, pagePlan), AtlasOnly(bannerCells, pagePlan))", body);
         Assert.Contains("AtlasOnly(matList.ToArray(), pagePlan).ToList(), AtlasOnly(atlasRects, pagePlan), atlas.width, atlas.height);", body);
         // every slot's outputs are on the list a re-bake sweeps and a failed bake restores
         Assert.Contains("internal static readonly string[] OutputSuffixes = FixedOutputSuffixes.Concat(TexturePageOutputs()).ToArray();", baker);

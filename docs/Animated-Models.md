@@ -158,7 +158,8 @@ why the shipped ArmouredCar runs the shard-path rig.
 
 Tanks and halftracks add a part no wheel bone can carry: the **tread loop**. Mark it **C (Caterpillar)** in the
 review (the gun barrel gets **G (Gun)** — one bone, parented to `Turret` when there is one, else `Root`;
-casemate guns like the Jagdpanzer hang off Root; recoil can split the tube onto a child `Barrel`). Generate rig then
+casemate guns like the Jagdpanzer hang off Root; recoil can split the tube onto a child `Barrel`, and **Roll back**
+puts the whole rig under a far arm, `RootRoll` → `RootRollBody`, so that the gun runs back when it fires). Generate rig then
 builds the tread the way the industry's
 "curve/path-based instancing" recipe does, translated to bakeable skeletal form:
 

@@ -5,6 +5,59 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Bake Tests: the report names the code it ran on, and every run leaves a line** (2026-12-28). The report
+  (`Logs/haf_bake_tests_report.txt`) has a new line in its header, `Code:`, with the commit the editor package was at - or
+  `NO SINGLE COMMIT` and the three readings when the checkout moved between Unity loading the code and the end of the
+  run. Each finished run, stopped ones too, also appends one line to `Logs/haf_slow_tier_runs.txt` (when, the
+  verdict and counts, whether the ticked rows were exactly the **Everything** set, whether Blender was found, the
+  commit). Nothing reads that
+  file inside the editor; the HAF repository's push gate does, to say how many merged changes the last Everything run
+  is behind. A package installed from a registry or a tarball has no commit to read: its lines say `-`.
+- **Vehicle Lab: the whole gun rolls back when it fires** (2026-12-28, "the unit need to move in game backwards and
+  forward again like a real gun"). Two new dials in the *Gun* section: **Roll back (fraction of tube)** and
+  **Roll-back frames**. With Roll back above 0 the `Recoil` clip also moves the carriage: the model rolls back on its
+  wheels by that fraction of the tube's length, stands a moment and rolls forward again to where it stood, and the
+  wheels on the ground roll with it. It works alone (a gun with no recoil system) or beside **Recoil (fraction of
+  tube)**. It needs a gun part (Gun, Muzzle or Cradle); a tracked vehicle keeps its wheels and tracks still. Assign
+  `Recoil` to the Attack clip in the Animation Lab; the Lab's status line after Generate now names it. The roll is
+  rotation only (a hidden arm far below the model turns a little), so the model tilts by 2 degrees at the far end of
+  the travel, and close to its resting place it moves in a few small steps. Generate warns when a long roll in few
+  frames turns a wheel too fast to play. At 0, the default, nothing changes: every saved recipe generates the same
+  file as before. Not baked in Unity and not seen in game yet. See the Vehicle Lab quickstart, *The whole gun rolls
+  back when it fires*.
+- **Tech Tree: scale a card's image** (2026-12-28). A **Scale** slider under the Offset row shows the selected
+  technology's image at 50 to 150 percent of the game's size, about its own centre; the **100** button goes back. Saved
+  with the offset and the mirror in the card image list. **The game shows it only with HAF's plugin of this version or
+  later**, after a relaunch; an older plugin shows the image at its normal size.
+- **Model Fuser: parts bound to a skeleton can be fused** (2026-12-27, "it seems I'm unable to fuse"). A model that
+  comes with its own skeleton - a Sketchfab download of an animated `.fbx`, say - has skinned parts, and the fuse
+  refused every group that held one (`… is skinned — fuse static parts only`). Now they fuse like any other part, in
+  the pose the model's skeleton holds them (what a glTF viewer shows). The shell is a static part: the model's own
+  skeleton and animation no longer move it, so give it its role in the Vehicle Lab. Parts you leave unfused keep
+  their skin. The preview still draws a skinned part *unposed*; when the skeleton holds the model somewhere else
+  (the test model stands 25.49 higher), the status after a fuse says how far, and a partly fused output is drawn
+  with its shells that far from the parts left unfused. They are not apart: the Vehicle Lab shows them together.
+  Not yet seen in the editor window or in the game.
+
+- **Model Factory: no change in behaviour** (2026-12-28). The code of the static bake was one method of 913 lines;
+  it is 25 named stages in a file of its own now (`UniversalBaker.StaticBake.cs`). 29 bakes of the author's models
+  come out the same from the old code and the new. Not yet run in a Unity editor on screen.
+- **Model Fuser: no change in behaviour** (2026-12-27). The code that plans one fuse group was one method of 2,280
+  lines; it is 21 named stages in six files now (`GlbDisconnectedParts.FuseRun*.cs`). The 58 fused models of the
+  author's library come out byte for byte the same, four option sets each. Not yet run in a Unity editor.
+- **Vehicle Lab: a model whose materials share one specular-glossiness image generates in C#** (2026-12-27). Older
+  Sketchfab downloads (a War Thunder S-100 here) keep colour and gloss in `KHR_materials_pbrSpecularGlossiness`; where
+  two materials used one gloss image at different glossiness, Generate fell back to Blender, and the preview after it
+  had no textures (Blender's preview file refers to picture files a packed GLB does not have). Generate now opens the
+  textured GLB in the preview. Turn off **Checker** to see the model's textures. Before Generate such a model still
+  previews without textures.
+
+- **A Banner part shows the owner's colour and nothing else** (2026-12-27). Re-bake a model whose banner has a picture
+  (a national ensign, stripes) and rebuild the mod. Until now the bake made a banner pale like a tinted flag, so its
+  picture showed through the colour. Now it paints the banner's part of the atlas plain white; the extracted albedo
+  keeps the picture. A part marked **Flag** under **Tint Flag in owner's colour** is unchanged and keeps its picture
+  as shades of the colour. Not yet seen in the game.
+
 - **Vehicle Lab: tracks that run along Y are named, and one button turns the model** (2026-12-26, a half-track whose
   tracks "are moving around along the wrong axis"). Moving tracks need the vehicle's length along X. A model that
   imports with its length along Y used to get a rig all the same, with the track links fanned out under the hull.
@@ -22,6 +75,16 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   The previews discard pixels below 50% alpha and draw the rest solid. The game uses that cutoff and can reduce
   coverage above it with MSAA. Use **Solid atlas (ignore texture alpha)** to fill cutouts across the whole unit,
   including its windows.
+- **A bake records the commit of the editor code that made it** (2026-12-26). `pack.json` gets `bakedRev` beside
+  `bakedUtc`: the commit the package was compiled from when the model was baked (empty until a model's next bake, and
+  for registry installs, tarballs and embedded copies without their own checkout). It is written only when the commit read as Unity loaded the
+  code and the commit read at the bake are the same; after a commit or a merge under the running editor a bake leaves
+  it empty and the Console says so once. It names committed code only. The game does not read it.
+  `tools/bakes-vs-master.sh <pack.json>` in the repository lists the models baked on code that never reached master.
+- **Pack mesh for the game, Disable in game, the Vehicle Lab's tread boxes** (2026-12-26): no change in behaviour.
+  Their rules moved into tested code (`PackMeshRules.cs`, `SharedSwitchRules.cs`, `VehicleLabRules`). The Bake Tests
+  have two new Feature rows, and the pack's rebuild row compares attribute values, not array lengths (run once in
+  Unity, in a throw-away project; not yet in a modding project's editor).
 - **Vehicle Lab: a banner is always shown; Hide banners while moving** (2026-12-26, "a checkbox (in the Vehicle Lab
   Deploy section) that will explicitly hide the banner while moving, meaning by default it will always show at the
   same location"). A part marked **Banner** now stays where the model has it, at idle and while the unit moves: its
@@ -117,7 +180,7 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   would still be over the 16,320-quad draw ceiling is left alone too. Re-bake to apply; untick and re-bake to go
   back. What it does not touch: triangles whose shared corners differ in their normal (hard edges) still cannot pair.
   [Vertex-Budget](../docs/Vertex-Budget.md) has the numbers. When this was written no model had been baked with the
-  box in Unity yet: the Bake Tests have six rows for it.
+  box in Unity yet; seven are since (2026-12-26). The Bake Tests have eight rows for it.
 - **Model Factory: Disable in game** (2026-12-24). The first box of the *Runtime* section. Ticked, the game ignores
   the model completely: the original unit shows (or the model of another pack that owns the pawn) and the model's
   meshes are not loaded, so they take no room in the game's shared unit buffer. No re-bake: **Save settings** and

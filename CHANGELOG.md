@@ -10,6 +10,148 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **The slow tiers leave a record, and every push says how far behind master they are (2026-12-28, the tenth
+  critical review: the Bake Tests and the Unity drills were seven pull requests behind, the third review in a row
+  to find the Bake Tests so).** The Bake Tests' Everything set takes four to five hours and the gate's Unity mode half an hour;
+  both run when somebody starts them, and until now a run left nothing behind - the report is overwritten by the next
+  one and named no commit, so "which code did the last run see?" was answered from golden headers and file dates. A
+  finished run of either now appends one line to `Logs/haf_slow_tier_runs.txt` in the Unity project (the time, the
+  verdict and counts, whether it was the whole Everything set, whether it was stopped, whether Blender was there, the
+  commit), the Bake Tests
+  report has a `Code:` line, and the push gate prints before its verdict, per tier: the last complete run and the
+  number of changes merged to master since that touch the code it runs, with the pull requests named
+  (`tools/slow_tiers.py`; the summary goes to `PROGRESS.md`). The commit of a Bake Tests run is read three times -
+  when Unity loaded the package, at the start and at the end - and a run whose readings differ names no single commit
+  and is held to the one furthest behind when all readings are available. Unity gate runs with skipped or unfinished
+  drills leave a partial record. The report runs independently of the push verdict: nothing it finds can fail a push.
+  **The first push of this counted one short, and a second reader of the pull request found it the same day:** for a
+  run on a local merge - what the editor's checkout holds - git's path-limited log drops the first merge after the
+  master commit that merge holds, so today's Bake Tests run read "1 behind (#418)" where #417 and #418 both change
+  the editor, and exactly one merged pull request read "up to date". The count now reads each commit of master's own
+  line against its first parent ("2 behind (#418, #417)" on the same line). From the same reading: a run without
+  Blender no longer counts as a whole run; a line is read only whole, and a writer starts a new line after a cut-off
+  one; a merged branch the run already held is not counted, and unmerged code the run held is said; the two
+  languages share one line file instead of two constants. Checked by 34 unit cases, 62 tests on a repository built
+  for them, the gate's own tests, and the Unity drill of the real window (194 checks of the record in its two
+  launches, passing 2026-12-28). Not done: no real Everything run or Unity-mode gate has written a line yet, so both
+  tiers read "not on record" until the next run of each; a change to a tier's own drills under `tools/` is not
+  counted as "behind". Details:
+  [Testing](docs/Testing.md), *How far the slow tiers are behind*; the review's findings are in
+  [Review-Backlog](docs/Review-Backlog.md), *From the 2026-12-28 critical review*.
+- **Vehicle Lab: the whole gun rolls back when it fires, and forward again (2026-12-28, user, on the WW1 anti-tank
+  gun's own animation: "I think the cannon need drive physicly backwards and back after firing ... the unit need to
+  move in game backwards and forward again like a real gun").** The source animation does two things at the shot: the
+  barrel slides back 7.05 units (the tube 4.0 into its jacket, the jacket 3.2 on the carriage), and from frame 73 the
+  whole gun rolls back 20.25 units of its 52.4, the wheels turning 179 degrees, and stays there. The Lab had the first
+  (`Recoil (fraction of tube)`); nothing moved the carriage. [Animation-Pitfalls](docs/Animation-Pitfalls.md) records
+  that a bone's own translation does not show in game and that an ancestor's rotation moves a bone, which is why the
+  barrel's recoil is an arc under a far-pivot arm. **Roll back (fraction of tube)** is that construction above a whole
+  rig: `RootRoll`, an arm whose pivot sits distance / tan(2 deg) below the middle of the wheels, and `RootRollBody`, a
+  second body bone under it that every other bone and the body's own mesh hang from. The `Recoil` clip turns the arm by
+  distance / radius times a travel curve - back over 3/10 of **Roll-back frames** (fast at the shot, slowing), held
+  to 4/10, forward over the rest, one more frame at rest - and turns each wheel on the ground by rolling contact:
+  (distance / radius) x ((axle x up) . back), whatever the Spin dial says. Every frame is keyed. On that gun: Roll back
+  1.47 of the 13.7 tube = 20.18 units, the wheels 171.7 degrees; in the exported file the wheels' middle stands 20.18
+  back, 0.35 lower, and is exactly home at the end; a wheel's lowest point moves at 1% to 4% of the axle's speed while
+  it rolls. The roll works without a barrel recoil (the clip is then the roll's alone), from a Cradle alone, and holds
+  the deployed pose as the recoil does. A tracked vehicle keeps its wheels and belts still. The script
+  (`rollback=<permille>|<frames>`, two whole numbers, so no float parse to keep in step) and its C# port make the
+  same file; the keys leave every pose bone as it was. Absent, nothing changes: no bone, no key. Three reviews of the
+  first version changed it: the wheels' direction came from the Spin dial's sign; the arm stood at a quarter turn from
+  its parent, which the game's clip encoder would store as a small turn at rest - 0.4 units of the whole model on an
+  arm this long; the roll ended on the clip's last frame, which the game's importer never samples; and an upright
+  round tube passed for one with a direction. Known and kept: the model tilts 2 degrees at the far end; the encoder's
+  first step away from rest is 2% of the travel; the roll follows the tube as the model stands, also on a turret.
+  **Not baked in Unity, not seen in game** - where the older bullet of Law 5 ("renders as a small in-place pitch")
+  would mean a gun that only tilts. [Testing](docs/Testing.md), *The whole gun rolls back when it fires*.
+- **Tech screen: a card's image can be scaled, 50 to 150 percent, per technology (2026-12-28, user, with a screenshot
+  of the Tech Tree window: "could you add the ability to scale an image between 50 and 150% size"; drilled, NOT yet
+  seen in the game).** A **Scale** row between Offset and Mirror, a slider with a number field and a 100 button. The
+  image grows and shrinks about its centre, here and in the game.
+  - **How:** the hook sets the size of the image's box through the game's own setter (`UITransform.WidthHeight`) and
+    moves the two anchors that hold it by half the growth. The game stretches the picture over that box (UnityPy:
+    `stretch` on, no children). The texture scale, which the mirror uses, was not an option: a picture enlarged that
+    way is cut off at the box. The faint backdrop keeps its size, as it does for the offset.
+  - **One list entry:** `"scale"` beside x, y and mirror in `haf_tech_card_art.json`; absent (an older list) is 100.
+  - **The tooltip and the screen edge** count the size in: the X from which the tooltips open beside the card, and the
+    note in the side strip on what the game cuts off (at 150 percent an image at X = 0 already loses up to 40 units).
+  - **All or nothing:** size and anchors are written as one; a failure in any of the three setters puts all three back.
+  - **Measured:** 17 more checks in the game drill (85 in the main run, 155 in all), 15 more in the Tech Tree window
+    drill (418), 37 more unit cases.
+- **Model Fuser: a skinned part is fused, in the pose its skeleton holds it (2026-12-27, user, on a WW1 anti-tank
+  gun from Sketchfab: "it seems I'm unable to fuse").** The gun is an animated `.fbx`: one skeleton of 8 joints and 47
+  parts, every one bound to it. The fuse had refused any skinned part since its first day (`'Object_31' is skinned —
+  fuse static parts only`), so none of the five groups could be fused, and the status that said so was gone with the
+  next **Save groups**. Now a skinned part is fused like any other and the shell is a static part: no joint weights,
+  the fused source loses its skin with its mesh, the skeleton and every part left unfused stay as they were.
+  **Which pose** took a measurement. The Workshop draws a skinned part as its stored vertices under its own node; glTF
+  draws it through its joints. On the gun the two are 25.49 apart: the skeleton lifts the whole model onto the ground
+  (Blender 5.1's import of the file: mesh data from Y = -25.34, evaluated from 0.15). A first cut fused the parts
+  where the Workshop draws them, 25.49 below where the Vehicle Lab's probe places a part left unfused. The
+  fuse writes the posed part, the one HAF's reader computes (`HafTransforms.WorldPositions`), at the pose that
+  reader and the Lab's probe evaluate: the joints as the first animation has them at time 0. `FuseNodes` and
+  `FuseGroups` plan against world-space posed geometry (`GlbDisconnectedParts.Skin.cs`) so each group and the
+  parts around it are evaluated in one pose. The fuse appends the shells to the source document. A fuse whose
+  groups hold no skinned part makes no twin and writes the bytes it wrote before. The fuse report says how far the
+  skeleton holds each group's parts from where the preview draws them, and the Fuser's status says it once for the
+  run. **Not done:** the Workshop's own preview, size column, mirror finder, Plane cut and Split still read a skinned
+  part unposed, so a partly fused output of such a model is drawn with its shells apart from the parts left unfused
+  ([Review-Backlog](docs/Review-Backlog.md)). A review of the pushed PR changed four things: the pose (it was the
+  joints' stored transforms), a skinned part in no group that cannot be read (it refused the whole fuse; it is now
+  left where its node places it and named), a skinned part under a mirrored node (its faces were reversed; its own
+  node is ignored, mirror and all), and a run of several groups (planned twice; it now looks first). Checked: 16
+  new tests in 37 rows - the twin against `GlbReader` + `HafTransforms`, the fuse against the same parts as static
+  parts at the posed place, the parts round a group, the Cutter's split children over one buffer - with twenty-four
+  planted changes in two rounds: twenty-one refused by name, two that change no result, one withdrawn with its code; on a copy of the gun the five groups fuse in about a second, the shells' boxes are Blender's
+  evaluated ones to four decimals and one rendered view differs from the posed source in 183 of 630,000 pixels, and
+  the Lab's Blender probe lists a partly fused copy's shells and unfused parts in one frame
+  ([Testing](docs/Testing.md)). Not checked: the window in the editor, a
+  Vehicle Lab Generate or a bake of such a shell, a skeleton that changes the model's shape.
+
+- **The static bake in named stages (2026-12-28; no change in behaviour).** `BuildInner`, the 913-line method that
+  bakes a model without a rig (static units, districts, props, projectiles), is the class `UniversalBaker.StaticBake`
+  in a file of its own: 25 stage methods run in the old order, 66 shared locals as fields, every refusal word for
+  word in its stage. The lines were moved by the script that split the fuse run. 29 real bakes in Unity (22 from
+  the registry, 3 direct `.obj`/`.fbx` sources, 4 refused) come out the same from master's code and this one - meshes,
+  textures, prefab, the SDK's skeleton, Console lines - and the Bake Tests' feature rows read 37 of 37 on both. Not
+  run in the editor on screen or in the game. See [Testing.md](docs/Testing.md), "The static bake in named stages".
+- **The fuse run in named stages (2026-12-27; no change in behaviour).** `PlanFuseCore`, the 2,280-line method that
+  planned one fuse group, is the class `GlbDisconnectedParts.FuseRun`: 21 stage methods run in the old order, the 26
+  local functions as methods, 120 shared locals as fields, in six files. The lines were moved by a script that
+  rewrote only declarations. The 58 fused models come out byte for byte the same from master's build and this one in
+  four option sets (228 pairs), report lines included. Time is unchanged on Unity's standalone Mono; on the .NET
+  Framework a welded fuse's lap-strip check runs in about 0.6 of the time. Not run in the Unity editor. See
+  [Testing.md](docs/Testing.md), "The fuse run in named stages".
+- **One glossiness image at two factors generates in C# (2026-12-27, a War Thunder S-100; user: "it texture only
+  becomes visible after baking").** The Vehicle Lab generated that model in Blender on every run - "a
+  specular-glossiness image shared by materials of different glossiness (not measured)" - and a Blender Generate shows
+  Blender's preview FBX, which for a model with its pictures packed in the GLB has none. Blender's importer caches the baked roughness copy on the image, so
+  the first material that bakes one decides it for every later material of that image; the port now does the same
+  (`BlenderMaterialExport.RoughnessImage`). The S-100's C# export equals Blender's (the vehicle_rig drill, Blender
+  live), five fixture pairs equal Blender's round trip (the deploy drill), and the vehicle_rig parity drill no longer
+  fails on that recipe. Unity batch mode confirmed that its generated preview loads all 30 textured materials with
+  Checker turned off. See [Testing.md](docs/Testing.md), "One glossiness image, two factors".
+
+- **A banner is the owner's colour and nothing else (2026-12-27, user, on the Motor Torpedo Boat in the Model
+  Factory and in the game: "I still see the underlying true flag of the vessel, which is undesirable").** The
+  boat's cloth is marked Banner and was tinted as it should be, but the bake made every tinted texel PALE: a grey
+  between 65 % and white by the texel's brightness, chosen on 2026-12-13 so a flag keeps "a faint trace of its
+  pattern". On a banner whose texture is a whole national ensign that trace is the ensign, in every empire's colour.
+  Now the bake paints a banner's texels plain white (`EmpireFlagMask.Plain`, `PlainSet`, `TintBase`), so the game's
+  multiply has only the owner's colour to show; the cloth's folds are left to the lighting. A Flag part under **Tint Flag in
+  owner's colour** is unchanged (pale, its picture kept as shades), which is now the way to ask for that look. On
+  an animated bake the banner's texels are those its faces cover, with the same two-texel gutter; a texel a banner
+  and a tinted flag share is white. On a static bake it is the atlas cell of each `HAFBanner_` material
+  (`EmpireFlagBake.ApplyCells` takes the banner cells beside the tinted ones). The mask, the extraction and the
+  plugin are untouched: **re-bake** a model with a textured banner and rebuild the mod. The extracted albedo keeps
+  its picture; only the atlas changes. The bake's log line adds how many texels were a banner's and made white.
+  On an animated bake a banner texel the mask cannot reach (a rim beside another part's texture area) is white and
+  untinted, where it was pale grey and untinted.
+  Checked: 7 new unit tests (the plain set, its gutter, the shared texel, the write itself, the static bake's two rasters); the Unity
+  drill (`tools/flag_tint_unity_drill.sh`, 149 checks) on built models and on the boat's own file and extraction,
+  where the banner's cell (384,000 texels, 309,554 coloured before) is white throughout at atlas sizes 4096, 2048
+  and 1024. Not checked here: the look in the game after a re-bake.
+
 - **Vehicle Lab: a moving tread along Y is refused by name, with the turn one click away (2026-12-26, a half-track
   whose hull imports along Y: "it appears the tracks are moving around along the wrong axis").** The tread rig reads x
   as the way a band travels and y as its side, in `vehicle_rig.py` and in its C# port alike, and nothing checked it.
@@ -60,6 +202,75 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   exports byte-identical, Blender on the shown branch 10 times and on the hidden one 4. The window in batch Unity:
   `BannerBox` in `UnityVehicleGenerateTests`. Not yet seen in the game.
 
+- **The ninth critical review's second-rank findings (2026-12-26).** The review (five reviewers on `45c80b8d`, each
+  headline re-run) found no defect in a bake; what it found was held by nothing, said nowhere, or recorded nowhere.
+  One pull request, five parts.
+  *Pack mesh for the game.* The row of numbers that says two vertices are the same, and the rebuild of a merged mesh,
+  lived in `UniversalBaker.PackForGame` where no test reached them: the review read uv.x for uv.y in the first and
+  copied the wrong vertex's UV in the second, and every gate stayed green, because only positions were compared by
+  value. A dropped V welds the two sides of an atlas tile edge, which is what the atlas fold writes. Both are
+  `editor/PackMeshRules.cs` now, with the function's two guards; 41 cases tell each of a vertex's twenty components
+  apart and follow each of the five attributes through the rebuild. The Bake Tests row compares normals, UVs, tangents
+  and bone weights corner by corner where it compared array lengths, and a new row keeps two vertices in one place
+  apart when only their V differs.
+  *Disable in game, and the Lab's tread boxes.* The line that writes the Disable box had to stand after the line that
+  restores the registry's entry; moved above it, the suite passed and the box would never have been saved. The restore
+  and the write are one function (`SharedSwitchRules.RestoreThenApply`), used by the Model Factory and the Animation
+  Lab. The Vehicle Lab window and the argument line each spelled out "static tracks", "rigid links run", "the link
+  count is sent", "follow the wheels" and when the Caterpillar dial applies, and only the argument line's copy ran in
+  a test: `&&` for `||` or `<` for `>` in the window passed. The conditions are six rules of `VehicleLabRules` now, three
+  of them asked by both (41 rows of hand-written truth tables; no behaviour changed).
+  *The commit of a bake.* Seven models were baked while the editor's checkout held an unmerged branch, and a bake
+  recorded only its date. A bake now writes `bakedRev` beside `bakedUtc`: the forty characters of the commit the
+  editor package was compiled from, read from git's own files without starting git (a plain checkout, a worktree,
+  packed refs, a detached HEAD), empty when no commit names the code. It is read when Unity loads the code and again
+  at the bake, and written only when the two agree: a checkout that moved under the running editor leaves the stamp
+  empty, and the Console says so once. Embedded copies without their own checkout also leave it empty. It names committed code only. The plugin does
+  not read the key. `tools/bakes-vs-master.sh <pack.json>` ranks every model against the clone's history: never
+  landed, unknown, landed but baked before the merged state, no revision, OK. Today all 76 read "no revision"; a model
+  gets one at its next bake.
+  *The runtime.* A pawn the game makes on the donor's skeleton keeps the donor's bone numbers in its four aim-layer
+  slots for life, and the engine turns the bone of our rig that has the number (the half-track's links missing from
+  one track). The plugin knew the case and said it in a verbose line only. It says it once per model now, as a
+  warning: which slots, which bones by name, and the setting that stops it - *Clear aim layer* (for a vehicle or a gun; a
+  character keeps the layer, which carries its facing) or a *Turret bone* for an animated model; for a static model, that neither does anything, because the plugin runs no aim-layer step for a
+  static model. That step was NOT added: nothing here could be looked at in the game. Four decisions of PR #406 that
+  sat in the pawn hook, where no test runs, are made in functions the suite reaches (whose pawn this is, the unit
+  side's turn rate and its plane exclusion, the link in the effective rate); the map view's sessions, capture
+  generation and lock are `Patches/CameraSessions.cs`, driven by tests (a view captured before the switch is never
+  written after it). The vanilla Resize Lab rule uses the same pawn ownership check as turn easing. The fill warnings
+  no longer advise raising the index buffer when it stands at its 16,777,216
+  ceiling; they name *Pack mesh for the game* and *Disable in game*. The stray sweep no longer counts the pawn the hook
+  is handling as a rescued stray, which is where its twelve log lines went on 12-25.
+  *What a green gate claims.* The vehicle_rig drill's default sample was the recipes whose source is under 40 MB: 14
+  of the saved recipes (69 today), the Galliot among them, skipped every default parity run while the C# route baked them.
+  Every saved recipe is the default; `VEHICLERIG_MAX_MB=<n>` asks for a cap by name. The first run with all 69 (and
+  285 fixture jobs) passed: the vehicle_rig step took 1,290 s where the capped sample took about 820 s that day, the
+  whole parity mode 24 minutes; the gate's step limit goes from 1,800 to 2,700 s to leave a loaded day room. That is
+  the vehicle drill: the rig-animation drill still takes a sample (25 of 31 animated recipes that day, six left for
+  their size). The Unity gate mode, run on this branch, found one defect more: a recipe whose name is 70 characters
+  long could not be generated under the gate's temp folder - the path of Generate's temporary file was 265
+  characters, Windows allows 259. The temporary carries eight characters of its id now, not thirty-two. The parity stamp held the
+  Blender's folder and nothing about the population; it carries the version and build hash the run's Blender printed
+  and the drill's own count of what it ran. The writer requires consistent counts and checks that the executable's
+  size and timestamp match the start of the run. The push notes missing metadata, a capped run or a different
+  executable without launching Blender. Three rules of Links per track that a defect planted
+  identically in the script and its port passed (the dial's speed, the fallback for a ground run the band does not
+  cover, the refusal of a template with a missing cell) are held on the port by tests with hand-derived values. And
+  the review's one-line defects at call sites in files only Unity compiles were run against the Unity drills for the
+  first time: of twelve, eight were held already and four were not - the padding texel beside a tinted flag cell, cell
+  sharing by tile repeats, one normal across a fold seam, the hidden-twin rule - each has a check now that fails under
+  its plant by name (the flag drill 119 checks to 122, the Tech Tree drill 402 to 403).
+  **Not done, said plainly:** nothing here was seen in the game. The editor part has run in Unity, once, in a
+  throw-away project with the real SDK, by the second review of this change - with a one-off harness that is not in
+  the repository, so no gate repeats it: the Bake Tests' Feature rows 37 of 37 where master has 35, both of the first
+  review's planted defects failing those rows, a Factory bake writing its commit, the empty stamp and its one Console
+  line after the checkout moved, and *Disable in game* through both windows' Save and through a Bake (the click on
+  the box itself was set by reflection). The Unity gate mode on the final code: 20 of 21 drills passed in 35 minutes; the Vehicle Generate drill failed on a Lab golden stale by input and on the temporary file's path, which is fixed and was run again for that recipe under a temp folder of the gate's length. Nothing of it has
+  run in the author's own editor yet; the hook and window lines that CALL the newly tested functions
+  are still verified by reading (the hooks cannot run outside the engine); the fallback and the refusal of Links per track are held
+  on the port only, no drill fixture taking those branches in the script; the review's process findings (merge pace,
+  no required checks, 206 merged branches) are settings and habits, not code. `docs/Review-Backlog.md` has the list.
 - **A corner lit from behind after the fuse (2026-12-25, a xebec: "after fusion some of the vertices seem to get
   reverse lighting on the sail").** Three pictures: the sail smooth before the fuse, and after it a bright triangle at
   each end of the foot. Measured on the files: each sail is one 428-face island, two skins a hair apart that close on
@@ -209,7 +420,10 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   not protect a real one. `Tests/sdk_quad_counts.txt` keeps three real index lists beside the SDK's counts. The bake
   reports each piece's gain, and after the skeleton bake `CheckPackedQuads` holds every examined piece to the
   predicted count. **Not done yet: a bake in Unity and a look in the game** - the editor assembly compiles and the
-  kernel is tested, the Unity half has not run. The second box, **Disable in game**, shows the registry's `disabled`
+  kernel is tested, the Unity half has not run. *(Since then: the Bake Tests ran the pack rows on 2026-12-26, all
+  passing, and seven models in the registry are baked with the box - 0.5 to 1.0 s over MotorTorpedoBoats' eight
+  bakes of that day (80,220 to 123,602 quads) on Unity's Mono. Those runs were the code as it stood before the
+  review-9 change above. A look in the game is still not recorded.)* The second box, **Disable in game**, shows the registry's `disabled`
   switch in the Factory (it was in the Animation Lab only): the plugin drops a disabled entry before it loads
   anything of it (`MergeModels`; the skeleton, atlas and clips are loaded for the merged list only), so the model
   costs no buffer room - read from the plugin's code, not yet seen as a drop of the F8 fill.
