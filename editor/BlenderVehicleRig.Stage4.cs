@@ -50,6 +50,8 @@ public static partial class BlenderVehicleRig
         public float[][] GunAxis, GunBore;
         public float[] RecoilPivot, RecoilAxis, RecoilBore, RecoilCentre;
         public double RecoilSlide, RecoilRadius;
+        public float[] RollPivot, RollAxis, RollDir, RollAnchor;   // the roll-back arm (rollback=), null when none was placed: its pivot, the arc's axis, the way back and the anchor that travels
+        public double RollDist, RollRadius;
         public HashSet<string> FlagMeshes = new HashSet<string>(StringComparer.Ordinal);   // joined Flag and Banner meshes, even when skinned to sail fold bands
         public HashSet<string> OnTurret = new HashSet<string>(StringComparer.Ordinal);      // the meshes on the Turret bone, by object name: stage 5 closes their open undersides (TurretFloor)
         public HashSet<string> TwoOnBarrel = new HashSet<string>(StringComparer.Ordinal);   // the two-sided meshes on the Barrel bone (a checked Gun group's tube parts), by object name
@@ -126,10 +128,11 @@ public static partial class BlenderVehicleRig
         if (st == null) { s.Fallback = "stage 4: no rig from stage 3"; return; }
         bool deployOn = st.Trails.Count > 0 && a.TrailSpread > 0.01;
         bool recoilOn = st.Recoil && st.GunAxis != null;
+        bool rollOn = st.RollPivot != null;   // roll_geom: the roll-back arm was placed in stage 3
         if (deployOn && (double.IsInfinity(a.TrailSpread) || float.IsInfinity((float)(a.TrailSpread * (Math.PI / 180.0)))
             || (st.GunAxis != null && (double.IsNaN(a.GunDeployElev) || double.IsInfinity(a.GunDeployElev) || float.IsInfinity((float)(a.GunDeployElev * (Math.PI / 180.0)))))))
         { s.Fallback = "stage 4: the Deploy clip of non-finite angles is not modelled yet"; return; }
-        if ((deployOn && a.TrailFrames > MaxClipFrames) || (recoilOn && a.RecoilLead + a.RecoilFrames > MaxClipFrames))
+        if ((deployOn && a.TrailFrames > MaxClipFrames) || (recoilOn && a.RecoilLead + a.RecoilFrames > MaxClipFrames) || (rollOn && a.RecoilLead + a.RollFrames > MaxClipFrames))
         { s.Fallback = "stage 4: the Deploy or Recoil clip of more than 100,000 frames is not modelled yet"; return; }
         if (double.IsNaN(a.Degrees) || double.IsInfinity(a.Degrees) || double.IsNaN(a.RockHeading) || double.IsInfinity(a.RockHeading)
             || double.IsNaN(a.RockPitchPhase) || double.IsInfinity(a.RockPitchPhase))
@@ -763,6 +766,57 @@ public static partial class BlenderVehicleRig
             if (deployed.Any(d => d.bone == "Gun")) Note(s, "the gun raised through Deploy");
             if (signs.Count == 2 && signs[0] == signs[1]) Note(s, "the same-direction trail warning");
         }
+        // the ROLL-BACK, keyed into the Recoil clip (the active action): the RootRoll arm turned by distance / radius times the travel
+        // curve, the wheels on the ground by distance / their radius times the same curve, against their Spin roll; every frame keyed.
+        // _roll_travel(f): back over the first 3/10 of the frames (1 - (1 - x)^2), held to 4/10, forward over the rest (1 - x^2 (3 - 2x));
+        // the frame splits whole-number arithmetic, the curve products and sums of doubles in the script's order.
+        // Insert alone, no SetPose: the script assigns each key's value to the pose bone and puts back what the bone held.
+        double RollTravel(int f, int n)
+        {
+            int fb = Math.Max(1, (n * 3) / 10), fh = Math.Max(fb, (n * 4) / 10);
+            if (f <= fb) { double x = (double)f / fb; return 1.0 - (1.0 - x) * (1.0 - x); }
+            if (f <= fh) return 1.0;
+            double y = (double)(f - fh) / (n - fh);
+            return 1.0 - y * y * (3.0 - 2.0 * y);
+        }
+        bool KeyRollBack(VehicleActionKeys rec, int start)
+        {
+            int n = a.RollFrames;
+            var local = LocalAxis("RootRoll", st.RollAxis); if (local == null) return false;
+            double theta = st.RollDist / st.RollRadius;
+            var test = RotateQt(Sub(st.RollAnchor, st.RollPivot), BlenderDeploy.QuaternionAxisAngle(st.RollAxis, theta));
+            double sign = Dot(Sub(Add(st.RollPivot, test), st.RollAnchor), st.RollDir) > 0 ? 1.0 : -1.0;
+            if (start > 0) Insert("RootRoll", "rotation_quaternion", IdentityQ(), 0);
+            for (int f = 0; f <= n; f++)
+            {
+                double g = RollTravel(f, n);
+                Insert("RootRoll", "rotation_quaternion", g == 0.0 ? IdentityQ() : BlenderDeploy.QuaternionAxisAngle(local, theta * g * sign), start + f);
+            }
+            var turned = new List<string>();
+            bool tracked = st.Tracks.Count > 0 || hadStatic;
+            if (!tracked)
+                for (int bi = 0; bi < st.ClusterBones.Count; bi++)
+                {
+                    string bname = st.ClusterBones[bi];
+                    if (bi >= clusters.Count || clusters[bi].rotor || !(clusters[bi].m > 1e-6) || !Grounded(bi)) continue;
+                    double turn = st.RollDist / (clusters[bi].m * 0.5) * (finalDeg[bname] >= 0 ? -1.0 : 1.0);   // against the Spin roll
+                    if (start > 0) Insert(bname, "rotation_euler", new float[3], 0);
+                    for (int f = 0; f <= n; f++)
+                    {
+                        double g = RollTravel(f, n);
+                        Insert(bname, "rotation_euler", g == 0.0 ? new float[3] : new[] { 0f, (float)(turn * g), 0f }, start + f);
+                    }
+                    turned.Add(bname + "=" + BlenderRigAnim.PyFixed(turn * (180.0 / Math.PI), 1));
+                }
+            rec.Linear();
+            int fb = Math.Max(1, (n * 3) / 10), fh = Math.Max(fb, (n * 4) / 10);
+            s.Logs4.Add("VEHICLE ROLLBACK clip: the carriage rolls " + BlenderRigAnim.PyFixed(st.RollDist, 2) + " units back over " + fb + " frame(s), stands " + (fh - fb) + ", rolls forward over " + (n - fh)
+                + ", from frame " + start + " of 'Recoil'; "
+                + (turned.Count > 0 ? turned.Count + " wheel(s) turn with it (deg): " + string.Join(", ", turned)
+                   : tracked ? "the wheels and tracks stay still (a tracked vehicle)" : "no wheel on the ground to turn"));
+            Note(s, turned.Count > 0 ? "the roll-back's wheels turned" : tracked ? "the roll-back of a tracked vehicle" : "the roll-back with no wheel on the ground");
+            return true;
+        }
         if (recoilOn)
         {
             var rec = new VehicleActionKeys(s, pool, "Recoil"); authored.Add(rec); Activate(rec);
@@ -835,9 +889,22 @@ public static partial class BlenderVehicleRig
                 }
                 else { s.Logs4.Add("VEHICLE RECOIL breech clearance at full recoil: " + BlenderRigAnim.PyFixed(clear, 2) + " above the model's lowest static point (Z " + BlenderRigAnim.PyFixed(ground, 2) + ")"); Note(s, "the breech clearance line"); }
             }
+            if (rollOn) { if (!KeyRollBack(rec, lead)) return; Note(s, "the roll-back keyed beside the barrel's recoil"); }
             Activate(spin); Note(s, "the Recoil clip");
             if (lead > 0) Note(s, "the recoil lead-in hold");
             if (deployed.Count > 0) Note(s, "the deployed pose held through Recoil");
+        }
+        else if (rollOn)
+        {
+            // the roll-back without a barrel recoil: the Recoil clip holds the carriage's travel alone, and the deployed pose through it.
+            // The pose bones keep what they held (the script puts each back after its keys): only curves are added.
+            var rec = new VehicleActionKeys(s, pool, "Recoil"); authored.Add(rec); Activate(rec);
+            int lead = (int)a.RecoilLead;
+            foreach (var d in deployed) { Insert(d.bone, "rotation_quaternion", d.q, 0); Insert(d.bone, "rotation_quaternion", d.q, lead + a.RollFrames); }
+            if (!KeyRollBack(rec, lead)) return;
+            Activate(spin); Note(s, "the roll-back alone in the Recoil clip");
+            if (lead > 0) Note(s, "the roll-back lead-in hold");
+            if (deployed.Count > 0) Note(s, "the deployed pose held through the roll-back");
         }
         ad.PoseMats = VehiclePoseMats(ad);
         foreach (var x in authored) x.Finish();

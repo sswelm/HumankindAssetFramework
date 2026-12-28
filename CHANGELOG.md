@@ -10,6 +10,27 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Vehicle Lab: the whole gun rolls back when it fires, and forward again (2026-12-28, user, on the WW1 anti-tank
+  gun's own animation: "I think the cannon need drive physicly backwards and back after firing ... the unit need to
+  move in game backwards and forward again like a real gun").** The source animation does two things at the shot: the
+  barrel slides back 7.05 units (the tube 4.0 into its jacket, the jacket 3.2 on the carriage), and from frame 73 the
+  whole gun rolls back 20.25 units - half its own length - with the wheels turning 179 degrees. The Lab had the first
+  (`Recoil (fraction of tube)`); nothing moved the carriage, and [Animation-Pitfalls](docs/Animation-Pitfalls.md)
+  recorded why: a bone's own translation does not render, "a whole-body lurch cannot be expressed in a clip at all".
+  As a slide. The barrel's recoil is an ARC for that reason - a hidden far-pivot arm the tube hangs from - and the same
+  construction carries a whole rig: **Roll back (fraction of tube)** adds `RootRoll`, an arm whose pivot sits
+  distance / tan(2 deg) below the middle of the wheels, and `RootRollBody`, a second body bone under it that every
+  other bone and the body's own mesh hang from. The `Recoil` clip turns the arm by distance / radius times a travel
+  curve - back over 3/10 of **Roll-back frames** (1 - (1 - x)^2: fast at the shot, slowing), held to 4/10, forward
+  over the rest (smoothstep) - and turns each wheel on the ground by distance / its radius times the same curve,
+  against its Spin roll. Every frame is keyed. On that gun: Roll back 1.47 of the 13.7 tube = 20.18 units, the wheels
+  171.7 degrees; in the exported file the carriage stands 19.94 back at its origin and 20.18 at the wheels' middle,
+  0.35 lower, and is exactly home on the last frame; a wheel's ground point moves at 3% of the axle's speed while it
+  rolls. The roll works without a barrel recoil (the clip is then the roll's alone) and holds the deployed pose as the
+  recoil does. A tracked vehicle keeps its wheels and belts still. The script (`rollback=<permille>|<frames>`, two
+  whole numbers, so no float parse to keep in step) and its C# port make the same file; the keys leave every pose bone
+  as it was, so a rig is otherwise what it would have been. Absent, nothing changes: no bone, no key, every recipe's
+  file as before. **Not seen in game.**
 - **Model Fuser: a skinned part is fused, in the pose its skeleton holds it (2026-12-27, user, on a WW1 anti-tank
   gun from Sketchfab: "it seems I'm unable to fuse").** The gun is an animated `.fbx`: one skeleton of 8 joints and 47
   parts, every one bound to it. The fuse had refused any skinned part since its first day (`'Object_31' is skinned —

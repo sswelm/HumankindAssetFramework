@@ -272,6 +272,15 @@ public static partial class BlenderVehicleRig
         int root = AddBone("Root", new float[3], new[] { 0f, 0.25f, 0f }, -1);
         int body = root; string bodyBone = "Root";
         if (a.RockOn) { body = AddBone("RootHull", new float[3], new[] { 0f, 0.2f, 0f }, root); bodyBone = "RootHull"; Note(s, "the wave rock's RootHull bone"); }
+        // the ROLL-BACK's arm and the body bone it carries (rollback=): made here, so that every bone below hangs from the carried
+        // body; both at the origin until the gun's tube is measured - a rig with no tube to roll back from keeps them there
+        int rollArm = -1;
+        if (a.RollOn)
+        {
+            rollArm = AddBone("RootRoll", new float[3], new[] { 0f, 0.2f, 0f }, body);
+            body = AddBone("RootRollBody", new float[3], new[] { 0f, 0.2f, 0f }, rollArm); bodyBone = "RootRollBody";
+            Note(s, "the roll-back's RootRoll and RootRollBody bones");
+        }
         var boneOf = new Dictionary<string, string>(StringComparer.Ordinal);
         for (int i = 0; i < clusters.Count; i++)
         {
@@ -447,6 +456,52 @@ public static partial class BlenderVehicleRig
                 }
             }
             retainedGunAxis = gunAxis; retainedGunBore = gunBore;
+        }
+        // ---- the ROLL-BACK arm's pivot, now that the tube is measured: the carriage rolls away from the muzzle, level - the tube's
+        // muzzle -> breech laid flat -, by a fraction of the tube's length; the pivot straight below the anchor (the middle of the
+        // wheels' centres, or the gun's trunnion on a rig without wheels) by the arc's radius. The sums and the radius in double, as
+        // Python holds them; the vectors float32, as mathutils does.
+        float[] rollPivot = null, rollAxis = null, rollDir = null, rollAnchor = null; double rollDist = 0.0, rollRadius = 0.0;
+        if (a.RollOn)
+        {
+            if (retainedGunBore == null)
+            {
+                s.Logs3.Add("VEHICLE ROLLBACK *** WARNING: no gun tube to roll back from (mark the barrel Gun) — no roll-back");
+                Note(s, "roll-back: no tube to roll back from");
+            }
+            else
+            {
+                var rbv = Sub(retainedGunBore[0], retainedGunBore[1]);   // muzzle -> breech
+                double tube = VecLength(rbv);
+                var rdir = new[] { rbv[0], rbv[1], 0f };
+                if (tube <= 0.0 || VecLength(rdir) < 0.05 * tube)
+                {
+                    s.Logs3.Add("VEHICLE ROLLBACK *** WARNING: the tube has no length along the ground (it points straight up, or its breech and muzzle coincide) — no roll-back");
+                    Note(s, "roll-back: a tube with no length along the ground");
+                }
+                else
+                {
+                    rdir = Normalized(rdir);
+                    double dist = tube * (a.RollPermille / 1000.0);
+                    double R = dist / BitConverter.Int64BitsToDouble(0x3fa1e12295d61fc2L);   // math.tan(math.radians(2.0)), as Blender's Python computes it (ROLL_PITCH_DEG)
+                    var axis = Normalized(Cross(rdir, new[] { 0f, 0f, 1f }));
+                    var wheels = clusters.Where(cl => !cl.rotor).ToList();
+                    float[] anchor;
+                    if (wheels.Count > 0)
+                    {
+                        anchor = new float[3];
+                        for (int k = 0; k < 3; k++) { double sum = 0.0; foreach (var cl in wheels) sum += (double)cl.c[k]; anchor[k] = (float)(sum / wheels.Count); }
+                    }
+                    else anchor = (float[])retainedGunAxis[0].Clone();
+                    var pivot = new[] { anchor[0], anchor[1], (float)((double)anchor[2] - R) };
+                    head[rollArm] = pivot; tail[rollArm] = new[] { (float)(pivot[0] + 0f), (float)(pivot[1] + 0f), (float)(pivot[2] + 1f) };
+                    rollPivot = (float[])pivot.Clone(); rollAxis = axis; rollDir = rdir; rollAnchor = anchor; rollDist = dist; rollRadius = R;
+                    s.Logs3.Add("VEHICLE ROLLBACK ARM: pivot (" + P2(pivot[0]) + ", " + P2(pivot[1]) + ", " + P2(pivot[2]) + "), R=" + BlenderRigAnim.PyFixed(R, 1) + " for a " + BlenderRigAnim.PyFixed(dist, 2)
+                                + "-unit roll (" + BlenderRigAnim.PyFixed(a.RollPermille / 1000.0, 3) + " of a " + BlenderRigAnim.PyFixed(tube, 1) + "-unit tube, residual tilt 2.0 deg) below "
+                                + (wheels.Count > 0 ? "the wheels' middle" : "the gun's trunnion") + " (" + P2(anchor[0]) + ", " + P2(anchor[1]) + ", " + P2(anchor[2]) + ") — the carriage and every bone on it hang from it");
+                    Note(s, wheels.Count > 0 ? "the roll-back arm below the wheels' middle" : "the roll-back arm below the gun's trunnion");
+                }
+            }
         }
         // ---- the TRAIL bones: one per trail name (find: a missing one is the exit), hinged at the arm's end nearer the body bone's head,
         // the tail half way down the arm (at least 0.05); fewer than 4 vertices, or ends closer than 1e-5, take no bone
@@ -1050,6 +1105,7 @@ public static partial class BlenderVehicleRig
             Oars = oarStrokes, SailYard = sailYard, FlagAxis = flagAxis, WheelAxes = wheelAxes,
             Trails = trails, GunAxis = retainedGunAxis, GunBore = retainedGunBore,
             RecoilPivot = recoilPivot, RecoilAxis = recoilAxis, RecoilBore = recoilBore, RecoilCentre = recoilCentre,
+            RollPivot = rollPivot, RollAxis = rollAxis, RollDir = rollDir, RollAnchor = rollAnchor, RollDist = rollDist, RollRadius = rollRadius,
             RecoilSlide = recoilSlide, RecoilRadius = recoilRadius, TwoOnBarrel = twoOnBarrel, OnTurret = onTurret, FlagMeshes = flagMeshes,
         };
         foreach (int id in clusterBoneIds) rs.ClusterBones.Add(boneNames[id - RigBoneBase]);

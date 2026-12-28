@@ -8086,3 +8086,83 @@ from models of 2 to 15 MB. The z-fighting set did not run on the four largest fu
 and one of the two boxes together in the 58-model comparison. The order of the stages
 is held by `Run()` alone: a stage reads fields that earlier stages set, and nothing checks that a reordered run
 still has them.
+
+### The whole gun rolls back when it fires
+
+The roll-back (`rollback=<permille>|<frames>`, recipe keys `rollBack` and `rollFrames`, the Lab's *Roll back (fraction of
+tube)* and *Roll-back frames*; 2026-12-28, a WW1 anti-tank gun whose source animation rolls the whole gun back when it
+fires: "the unit need to move in game backwards and forward again like a real gun"), in `editor/Tools~/vehicle_rig.py`
+and its C# port together (`BlenderVehicleRig.cs`: `RollBackOf`; `BlenderVehicleRig.Stage3.cs`: the `RootRoll` arm and
+the `RootRollBody` bone; `BlenderVehicleRig.Stage4.cs`: `RollTravel`, `KeyRollBack`). Without the argument nothing
+changes: no bone and no key is made.
+
+**What the source animation does** (220 frames at 24 a second; measured per joint from the file). The barrel recoils
+over frames 42 to 66: the tube 4.0 units into its jacket, the jacket 3.2 on the carriage, 7.05 at the tip. From frame
+73 to 133 the whole gun rolls back 20.25 units, half its own length of 39.3, and the wheels turn 179 degrees. The Lab
+had the first motion only.
+
+**What was built, and why this way.** [Animation-Pitfalls](Animation-Pitfalls.md) records that a bone's own translation
+does not show in the game, and that a position derived from an ancestor's rotation does: the barrel's recoil is an arc
+under a far-pivot arm for that reason. The roll-back is the same construction above the whole rig. The arm's pivot
+sits distance / tan(2 deg) below the middle of the wheels' centres (below the gun's trunnion without wheels), and the
+`Recoil` clip turns it by distance / radius times a travel curve: back over 3/10 of the frames, held to 4/10, forward
+over the rest. Each wheel on the ground turns by distance / its radius times the same curve, against its Spin roll.
+The game's own clip importer (decompiled) stores each bone as the difference from its rest and writes a bone without
+translation as a rotation of 16 bits a component; at the arm's 2 degrees that is 809 steps, 0.025 units a step on a
+radius of 578.
+
+**Unit tests** (`Tests/VehicleRigStage4Tests.cs`, `Tests/VehicleRigArgsTests.cs`, `Tests/VehicleLabRulesTests.cs`;
+41 cases, the vehicle rig and Lab tests 963 before and 1,004 after):
+
+- `Roll_back_carries_the_whole_rig_back_by_the_asked_distance_and_home_again` (three cases: the roll longer than the
+  barrel's recoil, with a lead-in, shorter than it). The chain is Root, RootRoll, RootRollBody, and the wheels and the
+  gun hang from the body. The expectations come from the rig's definition: a 4-unit tube at 0.8 is 3.2 units; the
+  radius is 3.2 / tan(2 deg) = 91.636; the pivot stands at 0.4 - 91.636. A point is carried through the arm's keyed
+  quaternion on every frame: never further back than 3.2, at 3.2 (to 0.01) while the carriage stands, 0.056 lower
+  there (R (1 - cos)), home on the first and last frame, and the hull tilted 2.00 degrees, muzzle up. The wheels: 3.2
+  on a radius of 0.4 is 8 rad, and on every frame the wheel's turn times its radius is the carriage's travel to 0.01.
+- `Roll_back_adds_curves_and_leaves_every_pose_as_it_was`: the same rig with and without the roll holds the same
+  location, rotation, scale, Euler and rotation mode on every pose bone, the same Spin keys bit for bit and the same
+  current frame.
+- `Roll_back_alone_is_the_Recoil_clip_and_holds_the_deployed_stance` (two cases): no barrel recoil, no wheel; the pivot
+  below the trunnion, the trails and the raised gun held on two keys, 6.00 units back.
+- `Roll_back_without_a_tube_along_the_ground_says_so_and_keys_nothing` (no tube; an upright tube): the script's two
+  warnings, no Recoil clip, the two bones left at the origin.
+- `Roll_back_turns_the_wheels_against_a_forward_Spin_too`: Spin at +360 turns the wheels the other way, and so does the roll.
+- `Roll_back_argument_is_two_whole_numbers_or_not_this_argument` (14 cases): digits only, one to four and one to three;
+  a malformed argument is passed over and the first well-formed one is read.
+- `The_rollback_tag_carries_whole_permille_and_frames_only_when_the_dial_is_up` (10), `A_recipe_names_the_roll_back_or_means_none`
+  (6), `The_window_carries_the_roll_back_through_save_load_reset_and_the_argument_line`,
+  `A_blender_script_from_before_the_roll_back_is_refused_by_name`.
+
+**Planted defects.** With the suite green (1,004), eleven defects were planted one at a time in the port and each
+failed by name: the wheels' sign and the roll's direction reversed, the hold dropped from the travel curve, a wheel's
+pose left assigned, the anchor at the origin, the tilt at 3 degrees, the deployed hold dropped from the roll alone,
+five digits accepted, the permille unclamped, the tag sent on the fast path, and the lead-in ignored.
+
+**Parity against Blender** (`tools/vehiclerig_drill.sh`, section *THE ROLL-BACK IS COMPARED, NOT LEFT*). Eleven fixtures
+(`fx_roll_*` in `tools/vehiclerig-drill/vehiclerig_fixtures.py`): beside the barrel's recoil and alone, longer and
+shorter than it, with a lead-in, under the wave rock's RootHull, turned 27 degrees, with a Deploy clip held through
+it, on wheels Spin turns either way, with wheels off the ground, with no tube and with an upright one, at 400 frames
+and three tube lengths, and on a tracked vehicle with static tracks and with the conveyor. Each must come out
+byte-identical through the export, the C# must have taken each of twelve branches itself and Blender's side must have
+printed each of six lines. A first run on those fixtures, the other 285 and three recipes of the gun (as saved, with
+the roll beside the recoil, with the roll alone): 241 exports, 241 byte-identical.
+
+**The gun itself.** Tube 13.7 (the thin front tube marked Gun, the jacket Cradle), Recoil 0.29 over 38 frames, Roll back
+1.47 over 130. Generate: a 20.18-unit roll on a radius of 577.9, the wheels 171.7 degrees. Read back from the exported
+file: the body bone 19.94 back at frames 39 to 52 and 0.35 lower, 0.00 on frame 130; a point of the wheel that stands
+on the ground at rest is back on it at the end; while it rolls, the wheel's lowest point moves at 0.64 units a second
+against the axle's 22.6 (3%: a wheel that rolls instead of sliding). Rendered beside a fixed post at frames 0, 6, 39
+and 90.
+
+**The bake's rig step** (`rig_anim.py`, as the Model Factory calls it for this kind of model: Convert raw rig on,
+Keep bone translations on, Idle `Spin[0..0]`, Movement `Spin`, Attack `Recoil`). Eight bones in, eight out. In the
+attack file Unity imports, the middle of the model's box stands 0.202 m back (20.2 units at the export's 0.01) from
+frame 40 to 53 and 0.000 on the last frame. The step reports `RootRollBody` as translation-animated: the body bone's
+place under an arm 578 units away differs by up to 0.0002 units from frame to frame in float32, and with Keep bone
+translations those keys are kept. That is 0.0005% of the model's length.
+
+**Not tested.** The Unity bake of the skeleton and clips, and the game: how the roll reads at playing distance, and
+whether half a gun's length is too far for a unit on its tile. The C# rig route of the bake was not run on this file;
+its own drill holds it to `rig_anim.py`.

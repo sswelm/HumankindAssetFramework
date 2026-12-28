@@ -286,6 +286,25 @@ grep -qE "^MODEL [0-9]+ every wheel part its own wheel \(wheelgroup=part\)" "$TM
 grep -qE "^MODEL [0-9]+ a wheel's diameter across the forced axle, smaller than its largest extent \(wheelgroup=part\)" "$TMPD/s1.txt" \
   || { echo "FAIL — vehicle_rig drill: the C# never read a wheel's diameter across a forced axle on the fixtures"; exit 1; }
 grep -F "every wheel part its own wheel (wheelgroup=part)" "$TMPD/cs.txt" | grep -qE "^COVER[[:space:]]+[1-9]" || { echo "FAIL — vehicle_rig drill: no fixture's Blender run shows the wheel grouping line (wheelgroup=part)"; exit 1; }
+# THE ROLL-BACK IS COMPARED, NOT LEFT (2026-12-28, rollback=<permille>|<frames>): the whole carriage rolls back and forward again in
+# the Recoil clip - beside the barrel's recoil and alone, longer and shorter than it, with a lead-in, under the wave rock's RootHull,
+# off the axes, with a Deploy clip held through it, on wheels Spin turns either way, with wheels off the ground, with no tube and with
+# an upright one (the two warnings), at the dial's ends, and on a tracked vehicle (static tracks and the conveyor). Each must come out
+# equal through the export; the C# must have taken each branch itself (its MODEL note) and Blender's side must have printed the
+# script's line (its COVER row). Equal LOG rows already mean the C# printed that line as Blender did.
+for key in fx_roll_gun fx_roll_short fx_roll_only fx_roll_only_forward fx_roll_deploy fx_roll_no_gun fx_roll_vertical fx_roll_airborne fx_roll_long fx_roll_tracks_static fx_roll_tracks; do
+  grep -qE "^EXPORT $key: equal - .* byte-identical GLB" "$TMPD/s1.txt" || { grep -E "^(FAIL|STAGE[0-9]) $key" "$TMPD/s1.txt" | head -3 | cut -c1-300; echo "FAIL — vehicle_rig drill: the roll-back fixture $key is not equal to Blender through the export"; exit 1; }
+done
+for note in "the roll-back's RootRoll and RootRollBody bones" "the roll-back arm below the wheels' middle" "the roll-back arm below the gun's trunnion" \
+            "roll-back: no tube to roll back from" "roll-back: a tube with no length along the ground" "the roll-back keyed beside the barrel's recoil" \
+            "the roll-back alone in the Recoil clip" "the roll-back lead-in hold" "the deployed pose held through the roll-back" "the roll-back's wheels turned" \
+            "the roll-back of a tracked vehicle" "the roll-back with no wheel on the ground"; do
+  grep -E "^MODEL [0-9]+ " "$TMPD/s1.txt" | grep -qF " $note" || { echo "FAIL — vehicle_rig drill: the C# never took the roll-back branch '$note' on the fixtures"; exit 1; }
+done
+for cover in "the roll-back arm (rollback=)" "the roll-back clip, wheels turned" "the roll-back clip, no wheel on the ground" "the roll-back clip of a tracked vehicle" \
+             "the roll-back with no tube to roll back from" "the roll-back of a tube with no length along the ground"; do
+  grep -F "$cover" "$TMPD/cs.txt" | grep -qE "^COVER[[:space:]]+[1-9]" || { echo "FAIL — vehicle_rig drill: no fixture's Blender run shows the roll-back line '$cover'"; exit 1; }
+done
 # THE CATERPILLAR DIAL IS COMPARED, NOT LEFT (2026-12-24, caterpillarreduce=<percent>): on rigid links the template link is cut before
 # it is copied - a molded link, the same belt as a file with seams and its own normals (the weld merges), the same belt with UVs,
 # vertex colours and two materials, two cells per link, the

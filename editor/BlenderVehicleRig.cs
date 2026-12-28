@@ -44,6 +44,8 @@ public static partial class BlenderVehicleRig
         public bool SailDouble = true;              // false under a `saildouble=off` argument: the Sail canvas ships as authored, no doubling at export
         public bool RudderDouble = true;            // false under a `rudderdouble=off` argument: the Rudder parts ship as authored, no doubling at export
         public bool BannerHide;                     // a `bannerhide=on` argument: the Banner bone a child of the Flag bone (struck or folded with the flags); absent = a child of the body bone, always shown
+        public int RollPermille, RollFrames;       // a `rollback=<permille>|<frames>` argument: the whole carriage rolls back by permille/1000 of the tube's length and forward again over that many frames of the Recoil clip (0, 0 = absent)
+        public bool RollOn => RollPermille > 0 && RollFrames >= 4;   // roll_on: the RootRoll arm and the RootRollBody bone are made
         public bool PreserveJpegAlpha;              // not an argument: the caller's export option, for the fast path (it exports inside stage 1)
         public int TreadAdvCells = 3;               // max(1, min(8, int(float(argv[12])))) or 3: the conveyor's advance per loop, in cells
         public double TreadCellsPerLink = 4.0;      // max(0.25, min(4.0, float(argv[15]))) or 4: cells per molded link (the Lab's Tread detail)
@@ -191,6 +193,7 @@ public static partial class BlenderVehicleRig
         a.SailDouble = !argv.Any(x => VehicleProbe.Input.PyStrip(x) == "saildouble=off");
         a.RudderDouble = !argv.Any(x => VehicleProbe.Input.PyStrip(x) == "rudderdouble=off");
         a.BannerHide = argv.Any(x => VehicleProbe.Input.PyStrip(x) == "bannerhide=on");
+        RollBackOf(argv, out a.RollPermille, out a.RollFrames);
         a.DoubleSided = VehicleProbe.Input.PyStrip(At(41)) == "1";
         a.FixInsideOut = VehicleProbe.Input.PyStrip(At(46)) == "1";
         // the reduce tags in the script's order - defaultreduce, shroudreduce, gunreduce, turretreduce, windowreduce, railingreduce, chainreduce, deckreduce, secondariesreduce, caterpillarreduce -, the names before the LAST
@@ -443,6 +446,24 @@ public static partial class BlenderVehicleRig
             if (digits.Length >= 1 && digits.Length <= 3 && digits.All(c => c >= '0' && c <= '9')) return int.Parse(digits, System.Globalization.CultureInfo.InvariantCulture);
         }
         return 0;
+    }
+    /// <summary>vehicle_rig.py's _roll_back_arg(argv): the first argument that is, after strip(), "rollback=", one to four ASCII
+    /// digits, a bar and one to three ASCII digits - the permille and the frames; 0 and 0 when there is none. Anything else is not
+    /// this argument (as treadlinks= is matched whole).</summary>
+    internal static void RollBackOf(IEnumerable<string> argv, out int permille, out int frames)
+    {
+        permille = 0; frames = 0;
+        foreach (string x in argv)
+        {
+            string t = VehicleProbe.Input.PyStrip(x);
+            if (!t.StartsWith("rollback=", StringComparison.Ordinal)) continue;
+            var p = t.Substring(9).Split('|');
+            if (p.Length == 2 && p[0].Length >= 1 && p[0].Length <= 4 && p[1].Length >= 1 && p[1].Length <= 3 && (p[0] + p[1]).All(c => c >= '0' && c <= '9'))
+            {
+                permille = int.Parse(p[0], System.Globalization.CultureInfo.InvariantCulture); frames = int.Parse(p[1], System.Globalization.CultureInfo.InvariantCulture);
+                return;
+            }
+        }
     }
     /// <summary>The Caterpillar dial as the script holds it (caterpillar_reduce): 0 without the tag, never below 0.</summary>
     internal static double CaterpillarReduce(Args a) => a.Reduce.TryGetValue("tracks", out double p) ? p : 0.0;

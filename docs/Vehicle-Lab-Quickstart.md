@@ -498,6 +498,49 @@ has no length to recoil along: Generate warns `the tube's breech and muzzle coin
 arm, so mark the tube parts that have a length. **Gun pivot (breech→muzzle)** at 1.0, the muzzle end, now elevates and
 recoils along the full bore, the same way as any other pivot.
 
+**The whole gun rolls back when it fires: Roll back (2026-12-28).** **Recoil (fraction of tube)** slides the tube on
+its carriage. **Roll back (fraction of tube)**, below it in the *Gun* section, moves the carriage itself: when the gun
+fires, the whole model rolls back on its wheels, stands for a moment and rolls forward again to where it stood. Use it
+alone for a gun that has no recoil system, or beside the barrel's recoil.
+
+| Setting | What it does |
+|---|---|
+| **Roll back (fraction of tube)** | The distance, as a fraction of the tube's length (the breech-to-muzzle span Generate prints as `VEHICLE gun pivot`). 0 to 3. 0 is off, and nothing is added to the rig. |
+| **Roll-back frames** | How long the trip takes: 8 to 400 frames, counted from the end of the lead-in. The gun runs back over the first 3/10 of them (fast at the shot, then slowing), stands for 1/10 and rolls forward over the rest. |
+| **Recoil lead-in (frames)** | Shared with the barrel's recoil: both start when it ends. |
+
+The travel is part of the `Recoil` clip. It plays when `Recoil` is the Attack clip (Animation Lab), and the Lab's own
+preview shows it. The clip is as long as the lead-in plus the longer of **Recoil frames** and **Roll-back frames**.
+Generate prints two lines; these are a WW1 anti-tank gun with a 13.7-unit tube, Roll back 1.47 and 130 frames:
+
+```
+VEHICLE ROLLBACK ARM: pivot (-0.01, -0.00, -571.03), R=577.9 for a 20.18-unit roll (1.470 of a 13.7-unit tube, residual tilt 2.0 deg) below the wheels' middle (-0.01, -0.00, 6.84) — the carriage and every bone on it hang from it
+VEHICLE ROLLBACK clip: the carriage rolls 20.18 units back over 39 frame(s), stands 13, rolls forward over 78, from frame 0 of 'Recoil'; 2 wheel(s) turn with it (deg): Wheel_00=171.7, Wheel_01=171.7
+```
+
+- **It needs a part marked Gun** (or Muzzle). The gun rolls away from its muzzle, level with the ground, and the
+  distance is a fraction of that tube's length. With no such part Generate prints
+  `VEHICLE ROLLBACK *** WARNING: no gun tube to roll back from` and makes no roll-back. A tube that stands upright (a
+  mortar) has no direction along the ground: `VEHICLE ROLLBACK *** WARNING: the tube has no length along the ground`.
+- **Wheels on the ground turn with it**, by the distance over their own radius, backwards and then forwards. The log
+  gives each wheel's turn in degrees. A wheel off the ground (a propeller marked Wheel) and a rotor do not turn. A
+  tracked vehicle keeps its wheels and tracks still: only the hull travels, and the log says so.
+- **How it is built.** Two bones are added. `RootRoll` is a hidden arm whose pivot sits far below the middle of the
+  wheels (below the gun's trunnion on a model without wheels). `RootRollBody` hangs from it and carries the body and
+  every other bone. Turning the arm a little swings the whole model along a long arc. The barrel's `RecoilArm` is the
+  same construction, for the same reason: the game draws a part that hangs under a turning bone, while a bone's own
+  slide does not show. The roll is rotation only, so it does not depend on **Keep bone translations**.
+- **The price of the arc.** At the far end of the travel the model is tilted by 2 degrees, muzzle up, and stands lower
+  by distance² / (2 × radius): 0.35 units on that gun, for a roll of 20.
+- **A recipe without the setting bakes exactly as before.** The two bones exist only while Roll back is above 0. The
+  recipe keeps the two dials as `rollBack` and `rollFrames`.
+- **Not on the source-skeleton path** (**Use source skeleton**), which keeps the model's own bones and adds none. The
+  Lab says so under the dial.
+- **Not seen in game yet.** The motion is measured in the generated file: on that gun the carriage stands 20.18 units
+  back at the far end and exactly on its start at the end of the clip, and while it rolls the wheel's point on the
+  ground moves at 3% of the axle's speed (a wheel that rolls instead of sliding). How it reads at playing distance,
+  and whether half a gun's length is too far for a unit standing on its tile, is still to be judged in game.
+
 For a helicopter:
 
 - assign the blade disc and its moving hub/shaft to **Rotor**, but keep a stationary mast or engine housing as Body;

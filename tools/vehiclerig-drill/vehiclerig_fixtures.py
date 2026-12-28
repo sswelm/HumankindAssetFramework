@@ -143,6 +143,17 @@ Stage 3 (step (d), part d2: the sail, rigging on the sail, the flag):
                      another material at the front's positions (a positive dial welds within a material: both sides ship, no line;
                      the ADD pass welds every vertex: the WARNING)
   fx_f_sail_flag_single  a part listed as sail AND flag under the fold, the Sail box unticked: the Flag bone's mesh stays doubled
+The roll-back (rollback=<permille>|<frames>, 2026-12-28: the whole carriage rolls back and forward again in the Recoil clip):
+  fx_roll_gun        the barrel's recoil and the roll, two wheels on the ground, a lead-in, the roll longer than the recoil
+  fx_roll_short      the roll shorter than the recoil, one wheel, under the wave rock's RootHull, the model turned 27 degrees
+  fx_roll_only       the roll with no barrel recoil and no wheel (the pivot below the trunnion), the deployed pose held, a lead-in
+  fx_roll_only_forward  the roll alone on wheels that Spin turns the other way
+  fx_roll_deploy     recoil, roll and a Deploy clip together
+  fx_roll_no_gun     no tube: the warning, the two bones left at the origin
+  fx_roll_vertical   an upright tube: the warning, the recoil clip without a roll
+  fx_roll_airborne   wheels above the ground band: the carriage rolls, no wheel turns
+  fx_roll_long       400 frames and three tube lengths
+  fx_roll_tracks_static / fx_roll_tracks  a tracked vehicle: the wheels and belts stay still
 Stage 3 (step (d), part d3: the turret, the gun assembly, the trails):
   fx_r_turret        two turret parts, a gun on the turret with a muzzle brake and recoil (RecoilArm + Barrel), a trail arm, a trail of
                      three vertices and one of four coincident vertices (no bone for either)
@@ -1804,6 +1815,53 @@ def main(out):
                 ak = r.anim(name); r.key(ak, mast, "translation", [0, 2], [(0, 0, 0), (.3, 0, 0)])
         recipe(out, key, r.write(models, key), parts, modelRot={"x": 0, "y": 0, "z": yaw}, gunDeployElev=elev, trailSpreadDeg=spread,
                recoilDist=recoil, recoilLead=lead, recoilFrames=recframes, trailFrames=13, waveEnabled=wheel, rockFrames=15, rockDegrees=3.0)
+    # ---- the ROLL-BACK (rollback=<permille>|<frames>, 2026-12-28): the whole carriage rolls back and forward again in the Recoil
+    # clip, on the RootRoll arm and the RootRollBody bone. glTF is Y-up: Blender's z is the glTF y, its y the glTF -z. The tube
+    # runs along glTF -z (Blender +y, 1 .. 5), so the carriage rolls towards Blender -y; the wheels' axle is x, 0.8 across.
+    for key, recoil, lead, recframes, roll, rollframes, wheels, tube, trails, more in (
+        # the barrel's recoil AND the roll, two wheels on the ground, a lead-in, the roll longer than the recoil
+        ("fx_roll_gun", .25, 3, 10, .8, 20, "ground", "tube", False, {}),
+        # the roll SHORTER than the barrel's recoil (the clip keeps the recoil's length), one wheel, the wave rock's RootHull above
+        # the arm, the model turned 27 degrees (the way back off the axes)
+        ("fx_roll_short", .25, 0, 30, .5, 8, "one", "tube", False, dict(waveEnabled=True, rockFrames=15, rockDegrees=3.0, modelRot={"x": 0, "y": 0, "z": 27})),
+        # the roll with NO barrel recoil: the Recoil clip is the roll's alone - no wheel (the pivot below the gun's trunnion),
+        # trails spread and the gun raised through Deploy and held through the roll, a lead-in
+        ("fx_roll_only", 0, 4, 16, 1.5, 9, None, "tube", True, dict(gunDeployElev=20.0, trailSpreadDeg=30.0, trailFrames=7)),
+        # the same alone on two wheels that Spin turns the OTHER way (degrees +360): the roll-back turns them against it
+        ("fx_roll_only_forward", 0, 0, 16, 1.0, 12, "ground", "tube", False, dict(degrees=360.0)),
+        # both beside a Deploy clip: the deployed pose held through the barrel's recoil, the roll keyed after it
+        ("fx_roll_deploy", .3, 2, 12, .6, 16, "ground", "tube", True, dict(gunDeployElev=25.0, trailSpreadDeg=35.0, trailFrames=9)),
+        # NO tube (nothing marked Gun): the warning, the two bones left at the origin, no Recoil clip
+        ("fx_roll_no_gun", .25, 0, 10, .8, 20, "ground", None, False, {}),
+        # a tube standing UPRIGHT: no length along the ground - the warning; the barrel's recoil clip without a roll
+        ("fx_roll_vertical", .3, 0, 10, .8, 20, "ground", "mortar", False, {}),
+        # wheels ABOVE the ground band (propellers marked Wheel): the carriage rolls, no wheel turns
+        ("fx_roll_airborne", 0, 0, 16, .6, 10, "air", "tube", False, {}),
+        # the longest clip the Lab sends (400 frames) and the largest distance (3 tube lengths)
+        ("fx_roll_long", .25, 0, 16, 3.0, 400, "ground", "tube", False, {}),
+    ):
+        r = Rig(); ma = r.material("Steel", (.4, .4, .45))
+        r.node("Hull", mesh=r.mesh("Hull", material=ma), translation=[-1, .5, -1], scale=[2, 1, 2])
+        parts = [("Hull", 0, {})]
+        if tube == "tube":
+            r.node("Tube", mesh=r.mesh("Tube", material=ma), translation=[-.125, 1.5, -5], scale=[.25, .25, 4]); parts.append(("Tube", 7, {}))
+            r.node("Cradle", mesh=r.mesh("Cradle", material=ma), translation=[-.2, 1.3, -2], scale=[.4, .2, 1.5]); parts.append(("Cradle", 12, {}))
+        elif tube == "mortar":
+            r.node("Tube", mesh=r.mesh("Tube", material=ma), translation=[-.125, 1.5, -.125], scale=[.25, 4, .25]); parts.append(("Tube", 7, {}))
+        if wheels:
+            lift = 6.0 if wheels == "air" else 0.0
+            for x, name in ((1.2, "WheelR"), (-1.4, "WheelL")):
+                if wheels == "one" and name == "WheelL": continue
+                r.node(name, mesh=r.mesh(name, material=ma), translation=[x, lift, -.4], scale=[.2, .8, .8]); parts.append((name, 1, {}))
+        if trails:
+            for x, name in ((-.7, "Left"), (.5, "Right")):
+                r.node(name, mesh=r.mesh(name, material=ma), translation=[x, .3, 1], scale=[.2, .2, 3]); parts.append((name, 10, {}))
+        fields = dict(recoilDist=recoil, recoilLead=lead, recoilFrames=recframes, rollBack=roll, rollFrames=rollframes)
+        fields.update(more)
+        recipe(out, key, r.write(models, key), parts, **fields)
+    # a TRACKED vehicle rolls back with its wheels and belts still: static tracks, and the live conveyor
+    tracked("fx_roll_tracks_static", gun=True, tracksStatic=True, rollBack=.8, rollFrames=12)
+    tracked("fx_roll_tracks", gun=True, rollBack=.8, rollFrames=12)
     # ---- stage 3 (step (d), part d4: the rotors)
     # fx_r_rotor: a tilted mast hub (8 degrees about a leaning axis) between two blades; a three-part tail fan on the boom, trimmed
     r = Rig(); ma = r.material("Paint", (0.4, 0.45, 0.3))

@@ -875,6 +875,82 @@ public class VehicleRigArgsTests
         Assert.Contains("Always shown, in the same place on the model: no clip moves them on their own (Deploy: Hide banners while moving is off).", window);
     }
 
+    /// <summary>The Gun section's "Roll back (fraction of tube)" and "Roll-back frames" (2026-12-28, user: "the unit need to move
+    /// in game backwards and forward again like a real gun"): a fraction above 0 travels as rollback=&lt;permille&gt;|&lt;frames&gt;,
+    /// whole numbers the script and its C# port read the same way; 0 - the default - sends nothing, so every recipe's line is
+    /// the one it was.</summary>
+    [Theory]
+    [InlineData(0f, 96, null)]                    // the default: no tag
+    [InlineData(-1f, 96, null)]
+    [InlineData(float.NaN, 96, null)]
+    [InlineData(0.0004f, 96, null)]               // rounds to no permille: no tag
+    [InlineData(0.0006f, 96, "rollback=1|96")]
+    [InlineData(1.47f, 130, "rollback=1470|130")]
+    [InlineData(0.8f, 20, "rollback=800|20")]
+    [InlineData(3f, 400, "rollback=3000|400")]
+    [InlineData(9f, 4000, "rollback=3000|400")]   // the dial's ends: three tube lengths, 400 frames
+    [InlineData(0.5f, 1, "rollback=500|8")]       // ... and eight frames
+    public void The_rollback_tag_carries_whole_permille_and_frames_only_when_the_dial_is_up(float fraction, int frames, string tag)
+    {
+        var a = Sample(); a.partTxFile = "C:/p/gun_parttx.txt";
+        var plain = VehicleRigArgLine.RigArgv(a).Select(v => v.value).ToList();
+        a.rollBack = fraction; a.rollFrames = frames;
+        var sent = VehicleRigArgLine.RigArgv(a);
+        var tags = sent.Where(v => v.value.StartsWith("rollback=", StringComparison.Ordinal)).ToList();
+        if (tag == null) { Assert.Empty(tags); Assert.Equal(plain, sent.Select(v => v.value).ToList()); return; }
+        Assert.Equal((tag, true), Assert.Single(tags));                                                       // one quoted token
+        Assert.Equal(plain, sent.Select(v => v.value).Where(v => v != tag).ToList());                         // the tag is the only difference
+        var values = sent.Select(v => v.value).ToList();
+        Assert.Equal(values.Count - 1, values.FindIndex(v => v.StartsWith("parttx=", StringComparison.Ordinal)));   // parttx= stays last
+        Assert.Equal(values.Count - 2, values.IndexOf(tag));
+        // the script's port reads back what was sent
+        BlenderVehicleRig.RollBackOf(values, out int permille, out int f);
+        Assert.Equal(tag, "rollback=" + permille + "|" + f);
+        a.fast = true;                                                                                        // the fast path builds no bone
+        Assert.DoesNotContain(VehicleRigArgLine.RigArgv(a), v => v.value.StartsWith("rollback=", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("", 0f, 96, null)]                                               // every recipe before the dial
+    [InlineData(",\"rollBack\":1.47,\"rollFrames\":130", 1.47f, 130, "rollback=1470|130")]
+    [InlineData(",\"rollBack\":0.8", 0.8f, 96, "rollback=800|96")]               // the frames' default
+    [InlineData(",\"rollFrames\":50", 0f, 50, null)]                             // frames alone roll nothing
+    [InlineData(",\"rollBack\":0.5,\"rollFrames\":2", 0.5f, 8, "rollback=500|8")]
+    [InlineData(",\"rollBack\":null,\"rollFrames\":null", 0f, 96, null)]
+    public void A_recipe_names_the_roll_back_or_means_none(string fields, float fraction, int frames, string tag)
+    {
+        var r = VehicleRigArgLine.RigArgsFromRecipe("{\"srcFile\":\"D:/m/a.glb\",\"outGlb\":\"D:/m/a_Spin.glb\",\"frames\":15,\"axisChoice\":0,\"minVerts\":1,\"degrees\":60.0" + fields + ",\"parts\":[{\"name\":\"Tube\",\"verts\":8,\"role\":7}]}");
+        Assert.Equal(fraction, r.args.rollBack); Assert.Equal(frames, r.args.rollFrames);
+        Assert.Equal(tag, VehicleRigArgLine.RigArgv(WithNames(r.args)).Select(v => v.value).SingleOrDefault(v => v.StartsWith("rollback=", StringComparison.Ordinal)));
+    }
+
+    /// <summary>The window holds the two dials in every place a recipe field lives - the fields, the recipe, save, load, New
+    /// model's reset and the argument filling -, draws them in the Gun section after the barrel's recoil, and Verify says
+    /// what Generate will do.</summary>
+    [Fact]
+    public void The_window_carries_the_roll_back_through_save_load_reset_and_the_argument_line()
+    {
+        var dir = new System.IO.DirectoryInfo(System.AppContext.BaseDirectory);
+        while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "editor", "VehicleLabWindow.cs"))) dir = dir.Parent;
+        Assert.NotNull(dir);
+        string window = System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", "VehicleLabWindow.cs"));
+        Assert.Contains("[SerializeField] float rollBack = 0f; [SerializeField] int rollFrames = VehicleLabRules.RollFramesDefault;", window);
+        Assert.Contains("public float rollBack = 0f; public int rollFrames = VehicleLabRules.RollFramesDefault;", window);            // the recipe: absent keys = no roll-back
+        Assert.Contains("recoilLead = recoilLead, rollBack = rollBack, rollFrames = VehicleLabRules.RollFrames(rollFrames),", window);  // BuildRecipe
+        Assert.Contains("recoilLead = recoilLead, rollBack = rollBack, rollFrames = rollFrames, doubleSided = doubleSided,", window);   // RigArgsFromFields
+        Assert.Contains("rollBack = Mathf.Clamp(r.rollBack, 0f, VehicleLabRules.RollBackMax); rollFrames = VehicleLabRules.RollFrames(r.rollFrames);", window);   // load
+        Assert.Contains("recoilLead = 0; rollBack = 0f; rollFrames = VehicleLabRules.RollFramesDefault;", window);                     // New model: no previous recipe's roll leaks
+        int gun = window.IndexOf("if (Section(ref foldGun,", StringComparison.Ordinal);
+        int recoil = window.IndexOf("recoilDist = EditorGUILayout.Slider(new GUIContent(\"Recoil (fraction of tube)\",", StringComparison.Ordinal);
+        int roll = window.IndexOf("rollBack = EditorGUILayout.Slider(new GUIContent(\"Roll back (fraction of tube)\",", StringComparison.Ordinal);
+        int frames = window.IndexOf("rollFrames = EditorGUILayout.IntSlider(new GUIContent(\"Roll-back frames\",", StringComparison.Ordinal);
+        Assert.True(gun > 0 && gun < recoil && recoil < roll && roll < frames);
+        Assert.Contains("using (new EditorGUI.DisabledScope(recoilDist <= 0f && rollBack <= 0f))", window);     // the lead-in serves either
+        Assert.Contains("rollBack > 0f ? $\"rolls back {rollBack:0.##} of tube\" : null", window);              // the section's header line
+        Assert.Contains("if (rollBack > 0f && !FastPath) report.Add((N(Role.Gun) + N(Role.Muzzle) > 0", window);   // Verify
+        Assert.Equal(96, VehicleLabRules.RollFramesDefault); Assert.Equal(3f, VehicleLabRules.RollBackMax);
+    }
+
     // 2026-12-12: a ship with only its sails marked could not Generate - the gate asked for a spinner, an oar, wave rock,
     // geometry work or a sail WITH the fold box. Every role the mesh path builds a bone, a clip or a doubled mesh for opens
     // it now; every other role, and every role on the source-skeleton fast path, leaves it as it was.
