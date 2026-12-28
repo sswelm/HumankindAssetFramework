@@ -982,6 +982,9 @@ it. Master moved to #416, #417 and #418 during and after the review: none of the
   MotorTorpedoBoats2, baked 2026-12-27 on the editor checkout's unpushed `fix/tread-along-y` (505 lines, 17 files, no
   pull request, no gate run, no parity stamp though it changes covered files). `tools/bakes-vs-master.sh` says so when
   run; nothing runs it.
+  **(2026-12-28: the branch is a pull request now - merged with master, through the push gate and a parity run of its
+  own. The two bakes still name a commit master will never hold: `1d6174e9`, a local merge of the editor's checkout.
+  They read as not landed until they are baked again on a commit of master.)**
 - **Three static ships are predicted to turn whole with the donor's turret** (P2; derived, NOT seen in a game):
   TorpedoBoatDestroyers, TurbineTorpedoBoats, AircraftCarriers. A static bake's skeleton is `Dummy_Root, Base` with
   every vertex on bone 1; their donor's bone 1 is its turret heading, and a static model never reaches the aim-layer
