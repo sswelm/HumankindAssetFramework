@@ -145,9 +145,16 @@ Stage 3 (step (d), part d2: the sail, rigging on the sail, the flag):
   fx_f_sail_flag_single  a part listed as sail AND flag under the fold, the Sail box unticked: the Flag bone's mesh stays doubled
 The roll-back (rollback=<permille>|<frames>, 2026-12-28: the whole carriage rolls back and forward again in the Recoil clip):
   fx_roll_gun        the barrel's recoil and the roll, two wheels on the ground, a lead-in, the roll longer than the recoil
-  fx_roll_short      the roll shorter than the recoil, one wheel, under the wave rock's RootHull, the model turned 27 degrees
+  fx_roll_short      the roll shorter than the recoil, one wheel, beside the wave rock (keyed on the body bone, RootRollBody), the model turned 27 degrees
   fx_roll_only       the roll with no barrel recoil and no wheel (the pivot below the trunnion), the deployed pose held, a lead-in
-  fx_roll_only_forward  the roll alone on wheels that Spin turns the other way
+  fx_roll_only_forward / fx_roll_spin_off  the roll alone on wheels that Spin turns the other way, and with Spin off: the wheels roll by contact
+  fx_roll_cradle     only a cradle marked: the gun rolls back from the cradle's span
+  fx_roll_point / fx_roll_mortar  a zero-span tube and a round upright one: the warning
+  fx_roll_lean       a tube raised 70 degrees: it rolls, level
+  fx_roll_turret     the gun on a turret with a muzzle brake, a rotor beside the wheels
+  fx_roll_broadside  the tube along the wheels' axle: the carriage slides, the wheels' turn is 0
+  fx_roll_fast       three tube lengths in eight frames: the too-fast wheel warning
+  fx_roll_tracks_roads / _rock  the conveyor's link bones under the carried body bone, without a gun; beside the wave rock
   fx_roll_deploy     recoil, roll and a Deploy clip together
   fx_roll_no_gun     no tube: the warning, the two bones left at the origin
   fx_roll_vertical   an upright tube: the warning, the recoil clip without a roll
@@ -1821,14 +1828,33 @@ def main(out):
     for key, recoil, lead, recframes, roll, rollframes, wheels, tube, trails, more in (
         # the barrel's recoil AND the roll, two wheels on the ground, a lead-in, the roll longer than the recoil
         ("fx_roll_gun", .25, 3, 10, .8, 20, "ground", "tube", False, {}),
-        # the roll SHORTER than the barrel's recoil (the clip keeps the recoil's length), one wheel, the wave rock's RootHull above
-        # the arm, the model turned 27 degrees (the way back off the axes)
+        # the roll SHORTER than the barrel's recoil (the clip keeps the recoil's length), one wheel, beside the wave rock (its
+        # RootHull above the arm, unkeyed: the rock is keyed on the body bone, which is RootRollBody here), the model turned 27
+        # degrees (the way back off the axes)
         ("fx_roll_short", .25, 0, 30, .5, 8, "one", "tube", False, dict(waveEnabled=True, rockFrames=15, rockDegrees=3.0, modelRot={"x": 0, "y": 0, "z": 27})),
         # the roll with NO barrel recoil: the Recoil clip is the roll's alone - no wheel (the pivot below the gun's trunnion),
         # trails spread and the gun raised through Deploy and held through the roll, a lead-in
         ("fx_roll_only", 0, 4, 16, 1.5, 9, None, "tube", True, dict(gunDeployElev=20.0, trailSpreadDeg=30.0, trailFrames=7)),
-        # the same alone on two wheels that Spin turns the OTHER way (degrees +360): the roll-back turns them against it
+        # the same alone on two wheels that Spin turns the OTHER way (degrees +360): the wheels roll back by contact all the same
         ("fx_roll_only_forward", 0, 0, 16, 1.0, 12, "ground", "tube", False, dict(degrees=360.0)),
+        # ... and with Spin switched off (degrees sent as 0)
+        ("fx_roll_spin_off", 0, 0, 16, 1.0, 12, "ground", "tube", False, dict(spinEnabled=False)),
+        # only a CRADLE marked: the span is the cradle's, and the gun rolls back from it (no warning)
+        ("fx_roll_cradle", 0, 0, 16, .8, 12, "ground", "cradle", False, {}),
+        # a tube of four coincident vertices (a zero span): the second warning
+        ("fx_roll_point", 0, 0, 16, .8, 12, "ground", "point", False, {}),
+        # a round mortar tube, 0.4 across and 4 tall, leaning 2 degrees: its extreme vertices lie on opposite sides of the rim
+        # (13% of its length along the ground) - still no direction to roll in: the warning
+        ("fx_roll_mortar", 0, 0, 16, .8, 12, "ground", "round", False, {}),
+        # a tube raised 70 degrees (a third of its length along the ground): it rolls, level, by 0.8 of the tube's own length
+        ("fx_roll_lean", .2, 0, 10, .8, 12, "ground", "lean", False, {}),
+        # the gun on a TURRET with a muzzle brake, and a rotor on the roof beside the wheels: the rotor is no wheel - out
+        # of the wheels' middle, not turned
+        ("fx_roll_turret", .25, 2, 10, .8, 16, "ground", "turret", False, {}),
+        # a gun set ACROSS its carriage (the tube along the wheels' axle): the carriage slides sideways, the wheels do not turn
+        ("fx_roll_broadside", 0, 0, 16, .8, 12, "ground", "across", False, {}),
+        # three tube lengths in eight frames: a wheel turns 1289 degrees in the first frame - the warning
+        ("fx_roll_fast", 0, 0, 16, 3.0, 8, "ground", "tube", False, {}),
         # both beside a Deploy clip: the deployed pose held through the barrel's recoil, the roll keyed after it
         ("fx_roll_deploy", .3, 2, 12, .6, 16, "ground", "tube", True, dict(gunDeployElev=25.0, trailSpreadDeg=35.0, trailFrames=9)),
         # NO tube (nothing marked Gun): the warning, the two bones left at the origin, no Recoil clip
@@ -1848,6 +1874,26 @@ def main(out):
             r.node("Cradle", mesh=r.mesh("Cradle", material=ma), translation=[-.2, 1.3, -2], scale=[.4, .2, 1.5]); parts.append(("Cradle", 12, {}))
         elif tube == "mortar":
             r.node("Tube", mesh=r.mesh("Tube", material=ma), translation=[-.125, 1.5, -.125], scale=[.25, 4, .25]); parts.append(("Tube", 7, {}))
+        elif tube == "across":
+            r.node("Tube", mesh=r.mesh("Tube", material=ma), translation=[1, 1.5, -.125], scale=[4, .25, .25]); parts.append(("Tube", 7, {}))
+        elif tube == "cradle":
+            r.node("Cradle", mesh=r.mesh("Cradle", material=ma), translation=[-.2, 1.3, -4], scale=[.4, .2, 3]); parts.append(("Cradle", 12, {}))
+        elif tube == "point":
+            r.node("Dot", mesh=raw_mesh(r, "Dot", ma, [(0.0, 1.6, -2.0)] * 4, [0, 1, 2, 0, 2, 3])); parts.append(("Dot", 7, {}))
+        elif tube == "round":
+            h = math.radians(2.0) / 2.0   # leaning 2 degrees: the lowest and the highest vertex lie on opposite sides of the rim, 0.54 apart along the ground (13% of the tube)
+            r.node("Tube", mesh=ring_hub(r, "Tube", ma, 0.2, 4.0, n=12), translation=[0.0, 1.5, 0.0], rotation=[math.sin(h), 0.0, 0.0, math.cos(h)]); parts.append(("Tube", 7, {}))
+        elif tube == "lean":
+            # the box's own +z turned to 70 degrees above glTF -z (a turn of -110 degrees about x): Blender +y and up
+            h = math.radians(-110.0) / 2.0
+            r.node("Tube", mesh=r.mesh("Tube", material=ma), translation=[-.125, 1.5, -1], rotation=[math.sin(h), 0.0, 0.0, math.cos(h)], scale=[.25, .25, 4]); parts.append(("Tube", 7, {}))
+        elif tube == "turret":
+            r.node("Dome", mesh=r.mesh("Dome", material=ma), translation=[-.5, 1.5, -.5], scale=[1, .6, 1]); parts.append(("Dome", 2, {}))
+            r.node("Tube", mesh=r.mesh("Tube", material=ma), translation=[-.125, 1.7, -4.5], scale=[.25, .25, 4]); parts.append(("Tube", 7, {}))
+            r.node("Brake", mesh=r.mesh("Brake", material=ma), translation=[-.2, 1.62, -4.9], scale=[.4, .4, .4]); parts.append(("Brake", 11, {}))
+            r.node("BladeA", mesh=r.mesh("BladeA", material=ma), translation=[.2, 3.0, -.2], scale=[3.0, .04, .4]); parts.append(("BladeA", 8, {}))
+            r.node("BladeB", mesh=r.mesh("BladeB", material=ma), translation=[-3.2, 3.0, -.2], scale=[3.0, .04, .4]); parts.append(("BladeB", 8, {}))
+            r.node("Hub", mesh=r.mesh("Hub", material=ma), translation=[-.2, 2.6, -.2], scale=[.4, .5, .4]); parts.append(("Hub", 8, {}))
         if wheels:
             lift = 6.0 if wheels == "air" else 0.0
             for x, name in ((1.2, "WheelR"), (-1.4, "WheelL")):
@@ -1862,6 +1908,10 @@ def main(out):
     # a TRACKED vehicle rolls back with its wheels and belts still: static tracks, and the live conveyor
     tracked("fx_roll_tracks_static", gun=True, tracksStatic=True, rollBack=.8, rollFrames=12)
     tracked("fx_roll_tracks", gun=True, rollBack=.8, rollFrames=12)
+    # the conveyor's link bones under the carried body bone (no gun on this vehicle: the warning, the two bones at the origin and
+    # every tread bone keyed below them), and the same beside the wave rock
+    tracked_roads(out, models, key="fx_roll_tracks_roads", rollBack=.8, rollFrames=12)
+    tracked_roads(out, models, key="fx_roll_tracks_roads_rock", rollBack=.8, rollFrames=12, waveEnabled=True, rockDegrees=3.0, rockFrames=15)
     # ---- stage 3 (step (d), part d4: the rotors)
     # fx_r_rotor: a tilted mast hub (8 degrees about a leaning axis) between two blades; a three-part tail fan on the boom, trimmed
     r = Rig(); ma = r.material("Paint", (0.4, 0.45, 0.3))

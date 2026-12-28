@@ -132,7 +132,7 @@ public static partial class BlenderVehicleRig
         if (deployOn && (double.IsInfinity(a.TrailSpread) || float.IsInfinity((float)(a.TrailSpread * (Math.PI / 180.0)))
             || (st.GunAxis != null && (double.IsNaN(a.GunDeployElev) || double.IsInfinity(a.GunDeployElev) || float.IsInfinity((float)(a.GunDeployElev * (Math.PI / 180.0)))))))
         { s.Fallback = "stage 4: the Deploy clip of non-finite angles is not modelled yet"; return; }
-        if ((deployOn && a.TrailFrames > MaxClipFrames) || (recoilOn && a.RecoilLead + a.RecoilFrames > MaxClipFrames) || (rollOn && a.RecoilLead + a.RollFrames > MaxClipFrames))
+        if ((deployOn && a.TrailFrames > MaxClipFrames) || (recoilOn && a.RecoilLead + a.RecoilFrames > MaxClipFrames) || (rollOn && a.RecoilLead + a.RollFrames + 1 > MaxClipFrames))
         { s.Fallback = "stage 4: the Deploy or Recoil clip of more than 100,000 frames is not modelled yet"; return; }
         if (double.IsNaN(a.Degrees) || double.IsInfinity(a.Degrees) || double.IsNaN(a.RockHeading) || double.IsInfinity(a.RockHeading)
             || double.IsNaN(a.RockPitchPhase) || double.IsInfinity(a.RockPitchPhase))
@@ -767,13 +767,14 @@ public static partial class BlenderVehicleRig
             if (signs.Count == 2 && signs[0] == signs[1]) Note(s, "the same-direction trail warning");
         }
         // the ROLL-BACK, keyed into the Recoil clip (the active action): the RootRoll arm turned by distance / radius times the travel
-        // curve, the wheels on the ground by distance / their radius times the same curve, against their Spin roll; every frame keyed.
+        // curve, the wheels on the ground by distance / their radius times the same curve, the way a wheel pushed back rolls; every frame keyed.
         // _roll_travel(f): back over the first 3/10 of the frames (1 - (1 - x)^2), held to 4/10, forward over the rest (1 - x^2 (3 - 2x));
         // the frame splits whole-number arithmetic, the curve products and sums of doubles in the script's order.
         // Insert alone, no SetPose: the script assigns each key's value to the pose bone and puts back what the bone held.
         double RollTravel(int f, int n)
         {
             int fb = Math.Max(1, (n * 3) / 10), fh = Math.Max(fb, (n * 4) / 10);
+            if (f >= n) return 0.0;   // the last frame, and the one more at rest after it (the game's importer never samples a clip's last key)
             if (f <= fb) { double x = (double)f / fb; return 1.0 - (1.0 - x) * (1.0 - x); }
             if (f <= fh) return 1.0;
             double y = (double)(f - fh) / (n - fh);
@@ -784,29 +785,32 @@ public static partial class BlenderVehicleRig
             int n = a.RollFrames;
             var local = LocalAxis("RootRoll", st.RollAxis); if (local == null) return false;
             double theta = st.RollDist / st.RollRadius;
-            var test = RotateQt(Sub(st.RollAnchor, st.RollPivot), BlenderDeploy.QuaternionAxisAngle(st.RollAxis, theta));
-            double sign = Dot(Sub(Add(st.RollPivot, test), st.RollAnchor), st.RollDir) > 0 ? 1.0 : -1.0;
+            double sign = -1.0;   // fixed by the construction (axis = back x up, the anchor straight above the pivot): a positive turn carries the anchor forward
             if (start > 0) Insert("RootRoll", "rotation_quaternion", IdentityQ(), 0);
-            for (int f = 0; f <= n; f++)
+            for (int f = 0; f <= n + 1; f++)
             {
                 double g = RollTravel(f, n);
                 Insert("RootRoll", "rotation_quaternion", g == 0.0 ? IdentityQ() : BlenderDeploy.QuaternionAxisAngle(local, theta * g * sign), start + f);
             }
-            var turned = new List<string>();
+            var turned = new List<string>(); var tooFast = new List<string>();
             bool tracked = st.Tracks.Count > 0 || hadStatic;
             if (!tracked)
                 for (int bi = 0; bi < st.ClusterBones.Count; bi++)
                 {
                     string bname = st.ClusterBones[bi];
                     if (bi >= clusters.Count || clusters[bi].rotor || !(clusters[bi].m > 1e-6) || !Grounded(bi)) continue;
-                    double turn = st.RollDist / (clusters[bi].m * 0.5) * (finalDeg[bname] >= 0 ? -1.0 : 1.0);   // against the Spin roll
+                    // by rolling contact, not by the Spin dial: the turn about the axle a is (distance / r) (a x up) . back (wheel_axes[bname], Python floats)
+                    var wa = st.WheelAxes[bi];
+                    double turn = st.RollDist / (clusters[bi].m * 0.5) * ((double)wa[1] * (double)st.RollDir[0] - (double)wa[0] * (double)st.RollDir[1]);
                     if (start > 0) Insert(bname, "rotation_euler", new float[3], 0);
-                    for (int f = 0; f <= n; f++)
+                    for (int f = 0; f <= n + 1; f++)
                     {
                         double g = RollTravel(f, n);
                         Insert(bname, "rotation_euler", g == 0.0 ? new float[3] : new[] { 0f, (float)(turn * g), 0f }, start + f);
                     }
                     turned.Add(bname + "=" + BlenderRigAnim.PyFixed(turn * (180.0 / Math.PI), 1));
+                    double first = Math.Abs((turn * RollTravel(1, n)) * (180.0 / Math.PI));   // the fastest frame: past half a turn the baked quaternions play it backwards
+                    if (first > 170.0) tooFast.Add(bname + "=" + BlenderRigAnim.PyFixed(first, 0));
                 }
             rec.Linear();
             int fb = Math.Max(1, (n * 3) / 10), fh = Math.Max(fb, (n * 4) / 10);
@@ -814,6 +818,11 @@ public static partial class BlenderVehicleRig
                 + ", from frame " + start + " of 'Recoil'; "
                 + (turned.Count > 0 ? turned.Count + " wheel(s) turn with it (deg): " + string.Join(", ", turned)
                    : tracked ? "the wheels and tracks stay still (a tracked vehicle)" : "no wheel on the ground to turn"));
+            if (tooFast.Count > 0)
+            {
+                s.Logs4.Add("VEHICLE ROLLBACK *** WARNING: a wheel turns more than 170 degrees in the first frame (deg: " + string.Join(", ", tooFast) + ") and will play backwards there — raise Roll-back frames or lower Roll back");
+                Note(s, "the roll-back's too-fast wheel warning");
+            }
             Note(s, turned.Count > 0 ? "the roll-back's wheels turned" : tracked ? "the roll-back of a tracked vehicle" : "the roll-back with no wheel on the ground");
             return true;
         }
@@ -900,7 +909,7 @@ public static partial class BlenderVehicleRig
             // The pose bones keep what they held (the script puts each back after its keys): only curves are added.
             var rec = new VehicleActionKeys(s, pool, "Recoil"); authored.Add(rec); Activate(rec);
             int lead = (int)a.RecoilLead;
-            foreach (var d in deployed) { Insert(d.bone, "rotation_quaternion", d.q, 0); Insert(d.bone, "rotation_quaternion", d.q, lead + a.RollFrames); }
+            foreach (var d in deployed) { Insert(d.bone, "rotation_quaternion", d.q, 0); Insert(d.bone, "rotation_quaternion", d.q, lead + a.RollFrames + 1); }
             if (!KeyRollBack(rec, lead)) return;
             Activate(spin); Note(s, "the roll-back alone in the Recoil clip");
             if (lead > 0) Note(s, "the roll-back lead-in hold");

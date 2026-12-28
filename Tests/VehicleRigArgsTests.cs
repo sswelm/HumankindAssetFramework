@@ -947,7 +947,8 @@ public class VehicleRigArgsTests
         Assert.True(gun > 0 && gun < recoil && recoil < roll && roll < frames);
         Assert.Contains("using (new EditorGUI.DisabledScope(recoilDist <= 0f && rollBack <= 0f))", window);     // the lead-in serves either
         Assert.Contains("rollBack > 0f ? $\"rolls back {rollBack:0.##} of tube\" : null", window);              // the section's header line
-        Assert.Contains("if (rollBack > 0f && !FastPath) report.Add((N(Role.Gun) + N(Role.Muzzle) > 0", window);   // Verify
+        Assert.Contains("if (rollBack > 0f && !FastPath) report.Add((nGun > 0", window);   // Verify: any gun part gives the span (a cradle alone too)
+        Assert.Contains("else if (nGunParts == 0)", window.Substring(roll));
         Assert.Equal(96, VehicleLabRules.RollFramesDefault); Assert.Equal(3f, VehicleLabRules.RollBackMax);
     }
 

@@ -295,12 +295,13 @@ public class VehicleRigStage4Tests
         var q = Enumerable.Range(0, 4).Select(i => (double)Curve(rec, "RootRoll", i).Keys.Single(k => k.Frame == frame).Value).ToArray();
         var ml = s.Armature.Rest.MatrixLocal[st.BoneId["RootRoll"]];
         double[] R(int r) => new[] { (double)ml[4 * r], ml[4 * r + 1], ml[4 * r + 2] };
-        var d = new double[3]; for (int k = 0; k < 3; k++) d[k] = point[k] - st.RollPivot[k];
+        var pivot = s.Armature.Rest.EditHead[st.BoneId["RootRoll"]];   // where the bone IS, not where the stage says it put it
+        var d = new double[3]; for (int k = 0; k < 3; k++) d[k] = point[k] - pivot[k];
         var l = new double[3]; for (int c = 0; c < 3; c++) l[c] = R(0)[c] * d[0] + R(1)[c] * d[1] + R(2)[c] * d[2];   // into the bone's frame (the transpose)
         double w = q[0], x = q[1], y = q[2], z = q[3];
         var t = new[] { 2 * (y * l[2] - z * l[1]), 2 * (z * l[0] - x * l[2]), 2 * (x * l[1] - y * l[0]) };
         var rl = new[] { l[0] + w * t[0] + (y * t[2] - z * t[1]), l[1] + w * t[1] + (z * t[0] - x * t[2]), l[2] + w * t[2] + (x * t[1] - y * t[0]) };
-        var o = new double[3]; for (int r = 0; r < 3; r++) o[r] = st.RollPivot[r] + R(r)[0] * rl[0] + R(r)[1] * rl[1] + R(r)[2] * rl[2];
+        var o = new double[3]; for (int r = 0; r < 3; r++) o[r] = pivot[r] + R(r)[0] * rl[0] + R(r)[1] * rl[1] + R(r)[2] * rl[2];
         return o;
     }
 
@@ -322,14 +323,22 @@ public class VehicleRigStage4Tests
         Assert.Equal(new[] { 0f, 0f, .4f }, st.RollAnchor.Select(v => (float)Math.Round(v, 5)));
         Assert.Equal(new[] { 0f, -1f, 0f }, st.RollDir.Select(v => (float)Math.Round(v, 5)));   // away from the muzzle (the tube runs to +y)
         Assert.Equal(.4 - st.RollRadius, st.RollPivot[2], 3);
+        // the arm bone itself stands on that pivot (left at the origin, the rig would only tilt in place). Its tail lies along +Y, as
+        // Root's and the body bone's: the three share one rest orientation, so the game's clip encoder stores the arm's rest as no turn
+        Assert.Equal(st.RollPivot, ad.Rest.EditHead[arm]);
+        Assert.Equal(new[] { st.RollPivot[0], st.RollPivot[1] + 1f, st.RollPivot[2] }, ad.Rest.EditTail[arm]);
+        foreach (int b in new[] { st.BoneId["Root"], arm, body })
+            for (int r = 0; r < 3; r++) for (int c = 0; c < 3; c++) Assert.Equal(r == c ? 1f : 0f, ad.Rest.MatrixLocal[b][4 * r + c]);
+        Assert.Equal(new[] { 0f, 0f, 0f }, ad.Rest.EditHead[body]);
         Assert.Contains(s.Logs3, l => l.StartsWith("VEHICLE ROLLBACK ARM: pivot (0.00, 0.00, -91.24), R=91.6 for a 3.20-unit roll (0.800 of a 4.0-unit tube, residual tilt 2.0 deg) below the wheels' middle (0.00, 0.00, 0.40)"));
         var rec = Assert.Single(s.Actions.Where(x => x.Name == "Recoil"));
-        Assert.Equal((float)(lead + Math.Max(recoilFrames, rollFrames)), rec.FrameEnd);
+        // one more frame at rest after the roll's last: the game's importer samples frames 0 .. n - 1 of a clip, never its last key
+        Assert.Equal((float)(lead + Math.Max(recoilFrames, rollFrames + 1)), rec.FrameEnd);
         int fb = Math.Max(1, rollFrames * 3 / 10), fh = Math.Max(fb, rollFrames * 4 / 10);
         // every frame of the roll keyed, a hold key at 0 under a lead-in; rest at both ends
         var frames = Curve(rec, "RootRoll", 0).Keys.Select(k => k.Frame).ToArray();
-        Assert.Equal((lead > 0 ? new[] { 0f } : new float[0]).Concat(Enumerable.Range(lead, rollFrames + 1).Select(f => (float)f)), frames);
-        foreach (float f in new[] { frames.First(), (float)lead, (float)(lead + rollFrames) })
+        Assert.Equal((lead > 0 ? new[] { 0f } : new float[0]).Concat(Enumerable.Range(lead, rollFrames + 2).Select(f => (float)f)), frames);
+        foreach (float f in new[] { frames.First(), (float)lead, (float)(lead + rollFrames), (float)(lead + rollFrames + 1) })
             Assert.Equal(new[] { 1f, 0f, 0f, 0f }, Enumerable.Range(0, 4).Select(i => Curve(rec, "RootRoll", i).Keys.Single(k => k.Frame == f).Value));
         Assert.All(Assert.Single(rec.Slots).FCurves.SelectMany(fc => fc.Keys), k => Assert.Equal("LINEAR", k.Interpolation));
         // WHERE THE ANCHOR STANDS: back by the distance while the carriage stands at the far end, home at the end, never further
@@ -340,11 +349,13 @@ public class VehicleRigStage4Tests
             Assert.InRange(back, -1e-4, 3.2 + 1e-4); Assert.InRange(Math.Abs(p[0] - st.RollAnchor[0]), 0, 1e-4);
             if (f >= fb && f <= fh) { Assert.Equal(3.2, back, 2); Assert.InRange(st.RollAnchor[2] - p[2], 0.05, 0.06); }   // the arc: R sin(theta) back, R (1 - cos(theta)) = 0.056 down
             if (f == 0 || f == rollFrames) Assert.Equal(0.0, back, 5);
+            if (f == rollFrames - 1) Assert.True(back > 1e-3);   // still on its way on the frame before: the last SAMPLED frame of a clip that ended here
         }
         // the hull's front edge (Blender y +1, z 1.5) rises as the muzzle does: the model tilts 2 degrees about the anchor, muzzle up
         var front = Carried(s, st, rec, lead + fb, new[] { 0f, 1f, 1.5f }); var rear = Carried(s, st, rec, lead + fb, new[] { 0f, -1f, 1.5f });
         Assert.Equal(2.0, Math.Atan2(front[2] - rear[2], front[1] - rear[1]) * 180.0 / Math.PI, 2);
-        // THE WHEELS: 3.2 units on a radius of 0.4 = 8 rad = 458.4 degrees, against the Spin roll (Spin turns them -360: the roll-back +)
+        // THE WHEELS: 3.2 units on a radius of 0.4 = 8 rad = 458.4 degrees. The way round is the one a wheel pushed back rolls, by
+        // contact: below, the point of the rim that stands on the ground at rest is followed through the keys (a cycloid)
         Assert.Contains(s.Logs4, l => l == "VEHICLE ROLLBACK clip: the carriage rolls 3.20 units back over " + fb + " frame(s), stands " + (fh - fb) + ", rolls forward over " + (rollFrames - fh)
             + ", from frame " + lead + " of 'Recoil'; 2 wheel(s) turn with it (deg): Wheel_00=458.4, Wheel_01=458.4");
         var spin = Assert.Single(s.Actions.Where(x => x.Name == "Spin"));
@@ -357,7 +368,16 @@ public class VehicleRigStage4Tests
             {
                 // the wheel's turn times its radius is the carriage's travel along the ground, frame by frame (the arc's chord within 0.1%)
                 var p = Carried(s, st, rec, lead + f, st.RollAnchor);
-                Assert.Equal(-(p[1] - st.RollAnchor[1]), keys.Single(k => k.Frame == lead + f).Value * .4, 2);
+                double travel = -(p[1] - st.RollAnchor[1]), turn = keys.Single(k => k.Frame == lead + f).Value;
+                Assert.Equal(travel, turn * .4, 2);
+                // ROLLING, NOT SLIDING: the rim point that stood on the ground at rest. The bone's axle is its head -> tail (+x here);
+                // turned by `turn` about it, the point 0.4 below the axle goes to -0.4 (cos up + sin (axle x up)), and the axle has
+                // travelled `travel` back (-y). A wheel that rolls leaves that point travel - r sin(travel / r) behind its start;
+                // turned the other way it would be travel + r sin(travel / r) behind.
+                var wh = ad.Rest.EditHead[st.BoneId[wheel]]; var wt = ad.Rest.EditTail[st.BoneId[wheel]];
+                Assert.True(wt[0] - wh[0] > 0 && Math.Abs(wt[1] - wh[1]) < 1e-6 && Math.Abs(wt[2] - wh[2]) < 1e-6);   // the axle is +x
+                double pointBack = travel - .4 * Math.Sin(turn);   // (+x) x (+z) = -y, so -0.4 sin (axle x up) points to +y: forward of the axle
+                Assert.Equal(travel - .4 * Math.Sin(travel / .4), pointBack, 2);
             }
             foreach (int c in new[] { 0, 2 }) Assert.All(Euler(rec, wheel, c).Keys, k => Assert.Equal(0f, k.Value));
         }
@@ -403,7 +423,7 @@ public class VehicleRigStage4Tests
         var s = RollRig(a, wheels: false, trails: true); var st = (BlenderVehicleRig.RigState)s.VehicleState;
         Assert.False(st.Recoil); Assert.False(st.BoneId.ContainsKey("RecoilArm"));
         var rec = Assert.Single(s.Actions.Where(x => x.Name == "Recoil")); var dep = Assert.Single(s.Actions.Where(x => x.Name == "Deploy"));
-        Assert.Equal((float)(lead + 9), rec.FrameEnd); Assert.Equal(6.0, st.RollDist, 5);
+        Assert.Equal((float)(lead + 10), rec.FrameEnd); Assert.Equal(6.0, st.RollDist, 5);
         Assert.Equal(st.GunAxis[0], st.RollAnchor);
         Assert.Contains(s.Logs3, l => l.Contains("below the gun's trunnion"));
         Assert.Contains(s.Logs4, l => l.StartsWith("VEHICLE ROLLBACK clip: the carriage rolls 6.00 units back over 2 frame(s), stands 1, rolls forward over 6, from frame " + lead + " of 'Recoil'; no wheel on the ground to turn"));
@@ -412,7 +432,7 @@ public class VehicleRigStage4Tests
             for (int i = 0; i < 4; i++)
             {
                 float q = Curve(dep, bone, i).Keys.Last().Value; var keys = Curve(rec, bone, i).Keys;
-                Assert.Equal(new float[] { 0, lead + 9 }, keys.Select(k => k.Frame)); Assert.All(keys, k => Assert.Equal(q, k.Value));
+                Assert.Equal(new float[] { 0, lead + 10 }, keys.Select(k => k.Frame)); Assert.All(keys, k => Assert.Equal(q, k.Value));
             }
         var back = Carried(s, st, rec, lead + 2, st.RollAnchor);
         Assert.Equal(6.0, -(back[1] - st.RollAnchor[1]), 2);
@@ -436,14 +456,68 @@ public class VehicleRigStage4Tests
         foreach (string bone in new[] { "RootRoll", "RootRollBody" }) Assert.Equal(new[] { 0f, 0f, 0f }, s.Armature.Rest.EditHead[st.BoneId[bone]]);
     }
 
-    [Fact]
-    public void Roll_back_turns_the_wheels_against_a_forward_Spin_too()
+    [Theory]
+    [InlineData(-360.0)]
+    [InlineData(360.0)]   // Spin set the other way round
+    [InlineData(0.0)]     // Spin switched off (the Lab sends 0)
+    public void Roll_back_turns_the_wheels_by_rolling_contact_whatever_the_Spin_dial_says(double degrees)
     {
-        var a = RollArgs(1000, 12); a.Degrees = 360;
+        // the same rig, the same way back: the wheels turn the same way round under every Spin setting - 4 units on a radius of
+        // 0.4 = +10 rad about the +x axle (the first test follows the rim's ground point through such keys)
+        var a = RollArgs(1000, 12); a.Degrees = degrees;
         var s = RollRig(a); var rec = Assert.Single(s.Actions.Where(x => x.Name == "Recoil"));
-        Assert.True(Euler(Assert.Single(s.Actions.Where(x => x.Name == "Spin")), "Wheel_00", 1).Keys.Last().Value > 0);
-        Assert.Equal(-10f, Euler(rec, "Wheel_00", 1).Keys.Min(k => k.Value), 4);   // 4 units on a radius of 0.4, the other way
-        Assert.Contains(s.Logs4, l => l.EndsWith("2 wheel(s) turn with it (deg): Wheel_00=-573.0, Wheel_01=-573.0"));
+        var spin = Euler(Assert.Single(s.Actions.Where(x => x.Name == "Spin")), "Wheel_00", 1).Keys.Last().Value;
+        Assert.Equal(Math.Sign(degrees), Math.Sign(spin));
+        foreach (string wheel in new[] { "Wheel_00", "Wheel_01" })
+        {
+            Assert.Equal(10f, Euler(rec, wheel, 1).Keys.Max(k => k.Value), 4); Assert.Equal(0f, Euler(rec, wheel, 1).Keys.Min(k => k.Value));
+        }
+        Assert.Contains(s.Logs4, l => l.EndsWith("2 wheel(s) turn with it (deg): Wheel_00=573.0, Wheel_01=573.0"));
+    }
+
+    [Fact]
+    public void Roll_back_of_a_gun_set_across_its_carriage_slides_and_a_wheel_too_fast_for_its_frames_is_named()
+    {
+        // the tube along the wheels' axle (+x): the way back is -x, (axle x up) . back = 0 - the carriage slides, the wheels' turn is 0
+        var m = new HafModel { Scene = 0 }; m.Scenes.Add(new HafScene());
+        Box(m, "Hull", 0, 1, 0, 2, 1, 2); Box(m, "Tube", 3, 1.6f, 0, 4, .25f, .25f);
+        Box(m, "WheelR", 1.3f, .4f, 0, .2f, .8f, .8f); Box(m, "WheelL", -1.3f, .4f, 0, .2f, .8f, .8f);
+        var a = RollArgs(800, 12); Mark(a, "guns", "Tube"); Mark(a, "wheels", "WheelR", "WheelL");
+        var s = Rig(m, a); var st = (BlenderVehicleRig.RigState)s.VehicleState; var rec = Assert.Single(s.Actions.Where(x => x.Name == "Recoil"));
+        Assert.Equal(new[] { -1f, 0f, 0f }, st.RollDir.Select(v => (float)Math.Round(v, 5)));
+        Assert.All(Euler(rec, "Wheel_00", 1).Keys, k => Assert.Equal(0f, k.Value));
+        var p = Carried(s, st, rec, 3, st.RollAnchor); Assert.Equal(3.2, -(p[0] - st.RollAnchor[0]), 2);
+        Assert.DoesNotContain(s.Logs4, l => l.Contains("will play backwards"));
+        // three tube lengths (12 units) in eight frames on a radius of 0.4: 30 rad, and three quarters of it in the first frame
+        // (fb = 2: 1 - (1/2)^2) - 1289 degrees between two frames, which baked quaternions play the short way round
+        var fast = RollArgs(3000, 8); var sf = RollRig(fast);
+        Assert.Contains("VEHICLE ROLLBACK *** WARNING: a wheel turns more than 170 degrees in the first frame (deg: Wheel_00=1289, Wheel_01=1289) and will play backwards there — raise Roll-back frames or lower Roll back", sf.Logs4);
+        Assert.DoesNotContain(RollRig(RollArgs(800, 96)).Logs4, l => l.Contains("will play backwards"));   // 458 degrees over 96 frames: 31 in the first
+    }
+
+    [Theory]
+    [InlineData(30.0)]
+    [InlineData(-115.0)]
+    public void Roll_back_goes_the_way_the_tube_points_away_from_when_the_model_is_turned(double yaw)
+    {
+        // the model turned about the vertical: the tube no longer lies on an axis, so the arm's axis is no rest axis of its bone
+        // (a matrix read transposed, or the world axis keyed as the bone's own, passes every rig that lies along y)
+        var argv = Enumerable.Repeat("", 76).ToList(); argv[0] = "rig"; argv[1] = "scene.glb"; argv[6] = "AUTO"; argv[7] = "15"; argv[8] = "-360"; argv[17] = "0"; argv[21] = "0";
+        argv[23] = "0,0," + yaw.ToString(System.Globalization.CultureInfo.InvariantCulture); argv.Add("rollback=800|20");
+        var a = BlenderVehicleRig.ParseArgs(argv); Assert.True(a.RollOn);
+        var s = RollRig(a); var st = (BlenderVehicleRig.RigState)s.VehicleState; var rec = Assert.Single(s.Actions.Where(x => x.Name == "Recoil"));
+        // the way back from the measured tube itself: muzzle -> breech, laid flat
+        var bore = st.GunBore; double bx = bore[0][0] - bore[1][0], by = bore[0][1] - bore[1][1], bl = Math.Sqrt(bx * bx + by * by);
+        Assert.InRange(Math.Abs(bx / bl), 0.3, 0.95); Assert.InRange(Math.Abs(by / bl), 0.3, 0.95);   // really off both axes
+        Assert.Equal(bx / bl, st.RollDir[0], 4); Assert.Equal(by / bl, st.RollDir[1], 4); Assert.Equal(0f, st.RollDir[2]);
+        double tube = Math.Sqrt(bx * bx + by * by + Math.Pow(bore[0][2] - bore[1][2], 2)), dist = tube * .8;
+        Assert.Equal(dist, st.RollDist, 4);
+        int fb = 6;
+        var p = Carried(s, st, rec, fb, st.RollAnchor);
+        Assert.Equal(dist * st.RollDir[0], p[0] - st.RollAnchor[0], 2); Assert.Equal(dist * st.RollDir[1], p[1] - st.RollAnchor[1], 2);
+        Assert.Equal(21f, rec.FrameEnd);
+        var home = Carried(s, st, rec, 20, st.RollAnchor);
+        for (int k = 0; k < 3; k++) Assert.Equal(st.RollAnchor[k], home[k], 4);
     }
 
     [Theory]

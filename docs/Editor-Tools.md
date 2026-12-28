@@ -185,9 +185,9 @@ The deploy block's **Wheel bones (roll while moving)** + axle axis / loop frames
 >   Residual tilt is the price of faking a slide with an arc, and `R` must stay finite: a pivot at infinity collapses
 >   bone chains through float32 cancellation (the old `1e9` sentinel bug).
 > * **Roll back (fraction of tube)** and **Roll-back frames** (2026-12-28) move the WHOLE gun: it rolls back on its
->   wheels when it fires and forward again to where it stood, in the same `Recoil` clip. Two bones are added above
+>   wheels when it fires and forward again to where it stood, in the same `Recoil` clip. Two bones are added under `Root`, above
 >   everything else (`RootRoll`, the far arm, and `RootRollBody`, which carries the rig), and the wheels on the ground
->   turn by the distance. See [Vehicle Lab quickstart](Vehicle-Lab-Quickstart.md), *The whole gun rolls back when it
+>   turn by the distance, the way a wheel pushed back rolls. See [Vehicle Lab quickstart](Vehicle-Lab-Quickstart.md), *The whole gun rolls back when it
 >   fires*. Not seen in game yet.
 > * **Recoil lead-in (frames)** holds the gun still before the kick. **Normally leave this at 0.** It exists from
 >   the days when the recoil could start before the gun had finished slewing; that turned out to be a race in the

@@ -113,7 +113,7 @@ history and shipped examples.
 - **A static model becomes a moving vehicle — no Blender knowledge** — the **Vehicle Lab** probes a raw model into
   parts; mark what moves (**wheels**, **caterpillar tracks**, turret + gun, or a helicopter's **main + tail rotor**)
   and it generates the rigged, spin-animated source the bake consumes. A gun can recoil its barrel and **roll back
-  whole on its wheels when it fires**, then roll forward again (not seen in game yet). Its probe also classifies **interior parts**
+  whole on its wheels when it fires**, then roll forward again (measured in the generated file; not seen in game yet). Its probe also classifies **interior parts**
   (escape-ray sampling: provably-never-visible cockpit gear, engine guts) so hidden geometry is stripped before it
   costs shared GPU vertex budget — 28% of the test helicopter's vertices.
 - **Borrow or freeze the donor's motion** — strip your model's rotor and the donor's spinning rotor shows through; or

@@ -1806,28 +1806,32 @@ public class VehicleLabWindow : EditorWindow
                     "before it rolls forward again to where it stood. 0 = off (the default): no bone and no key is added.\n\n" +
                     "The barrel's Recoil above slides the tube on its carriage; this moves the carriage itself, the " +
                     "way a gun without a recoil system (or a light one on hard ground) runs back. Use either, or both.\n\n" +
-                    "The travel is part of the 'Recoil' clip, so it plays when 'Recoil' is the Attack clip, and it shows " +
-                    "in this preview. It is built from rotation alone: a hidden arm far below the carriage turns a little, " +
-                    "so the model tilts by 2 degrees at the far end of the travel, muzzle up. It needs a part marked Gun: " +
+                    "The travel is part of the 'Recoil' clip, so it plays when 'Recoil' is the Attack clip; pick 'Recoil' in " +
+                    "the preview's clip list to look at it here. It is built from rotation alone: a hidden arm far below " +
+                    "the carriage turns a little, so at the far end of the travel the model is tilted by 2 degrees, muzzle up, " +
+                    "and stands a little lower. Bake it with the Lab's usual settings (Convert raw rig on). It needs a gun part (Gun, Muzzle or Cradle): " +
                     "the gun rolls away from its muzzle.\n\n" +
-                    "Wheels that stand on the ground turn by the distance, backwards and forwards. A tracked vehicle " +
-                    "keeps its wheels and tracks still.\n\n" +
+                    "Wheels that stand on the ground turn by the distance, the way a wheel that is pushed back rolls, " +
+                    "whatever the Spin dial says. A tracked vehicle keeps its wheels and tracks still. A gun on a turret " +
+                    "rolls the way the tube points in the model as it stands, also when the turret is aimed elsewhere in game.\n\n" +
                     "The Generate log prints the distance in the model's units and each wheel's turn " +
                     "(VEHICLE ROLLBACK ...)."), rollBack, 0f, VehicleLabRules.RollBackMax);
                 using (new EditorGUI.DisabledScope(rollBack <= 0f))
                     rollFrames = EditorGUILayout.IntSlider(new GUIContent("Roll-back frames",
                         "Frames the roll back and forward takes, counted from the end of the lead-in. The gun runs back " +
                         "over the first 3/10 of them (fast at the shot, slowing), stands for 1/10 and rolls forward over " +
-                        "the rest. The 'Recoil' clip is as long as the longer of the two: the barrel's Recoil frames or " +
-                        "these. " + FrameTiming), VehicleLabRules.RollFrames(rollFrames), 8, 400);
+                        "the rest, and one more frame holds it at rest. With a barrel Recoil above 0 the 'Recoil' clip " +
+                        "is as long as the longer of the two, the barrel's Recoil frames or these; without one it is these " +
+                        "alone. A long way in few frames turns the wheels faster than a clip can show: Generate warns when " +
+                        "a wheel passes 170 degrees in one frame. " + FrameTiming), VehicleLabRules.RollFrames(rollFrames), 8, 400);
                 if (rollBack > 0f)
                 {
                     if (FastPath)
                         EditorGUILayout.HelpBox("Roll back is not made on the source-skeleton path (Use source skeleton): " +
                             "that path keeps the model's own bones and adds none.", MessageType.Warning);
-                    else if (ActiveParts.Count(p => p.role == Role.Gun || p.role == Role.Muzzle) == 0)
-                        EditorGUILayout.HelpBox("Roll back needs a part marked Gun: the gun rolls away from its muzzle, " +
-                            "and the distance is a fraction of the tube's length. Nothing is marked Gun, so Generate " +
+                    else if (nGunParts == 0)
+                        EditorGUILayout.HelpBox("Roll back needs a gun part (Gun, Muzzle or Cradle): the gun rolls away from " +
+                            "its muzzle, and the distance is a fraction of the tube's length. None is marked, so Generate " +
                             "will make no roll-back and say so.", MessageType.Warning);
                     else
                         EditorGUILayout.HelpBox("Assign 'Recoil' to the Attack clip in the Animation Lab. The roll-back ends " +
@@ -2617,9 +2621,9 @@ public class VehicleLabWindow : EditorWindow
                     (trailSpreadDeg > 0.01f ? $"The Deploy clip opens them {trailSpreadDeg:0.#}° over {trailFrames} frames." : "Spread is 0: no Deploy clip."), null));
             if (nGun > 0) report.Add(($"• {nGun} gun part(s) (Gun, Muzzle, Cradle) on the Gun assembly{(turrets.Count > 0 ? ", which rides the Turret bone" : "")}. " +
                 (recoilDist > 0f && N(Role.Gun) + N(Role.Muzzle) > 0 ? "Recoil adds RecoilArm and Barrel bones for the tube; Cradle stays on Gun (a zero-span tube cannot recoil)." : "One Gun bone."), null));
-            if (rollBack > 0f && !FastPath) report.Add((N(Role.Gun) + N(Role.Muzzle) > 0
+            if (rollBack > 0f && !FastPath) report.Add((nGun > 0
                 ? $"• Roll back: when it fires, the whole model rolls back {rollBack:0.##} of the tube's length and forward again over {VehicleLabRules.RollFrames(rollFrames)} frames of the Recoil clip, on two added bones (RootRoll, RootRollBody). Wheels on the ground turn with it; a tracked vehicle keeps its wheels and tracks still."
-                : "• Roll back is set, but no part is marked Gun or Muzzle: Generate makes no roll-back and says so.", null));
+                : "• Roll back is set, but no part is marked Gun, Muzzle or Cradle: Generate makes no roll-back and says so.", null));
             if (nOar > 0) report.Add(($"• {nOar} oar part(s): every oar gets a bone of its own and the rowing stroke goes into Spin.", null));
             if (gate.wantWave) report.Add(($"• Wave rock: roll {rockDegrees:0.##}°, pitch {rockPitchDeg:0.##}°, in Spin.", null));
             if (nTwoSided > 0) report.Add(($"• {nTwoSided} part(s) two-sided (the Two-sided role and the checked 2-sided boxes): a face whose back can be seen gets a copy facing the other way.", null));
@@ -3803,10 +3807,12 @@ public class VehicleLabWindow : EditorWindow
         // clean unit and the bone-index-wall / twitch-ceiling diseases — they were buried in the Console until now
         string bones = stdout.Split('\n').FirstOrDefault(l => l.Contains("VEHICLE armature:"))?.Trim() ?? "";
         string hybrid = string.Join("\n", stdout.Split('\n').Where(l => l.Contains("HYBRID v2") || l.Contains("CELL CLAMP") || l.Contains("RIGID LINKS pace:") || l.Contains("RIGID LINKS circuit:") || l.Contains("RIGID LINKS count:") || l.Contains("no measurable link pitch, so Rigid links did not rebuild it") || l.Contains("(no wrap round it)")).Select(l => l.Trim()).Distinct());
+        // a Recoil clip is played only as the Attack clip, and Auto-detect does not assign it: say so where the next step is read
+        bool hasRecoilClip = stdout.Contains("VEHICLE RECOIL clip:") || stdout.Contains("VEHICLE ROLLBACK clip:");
         string bakeRecipe = hasRotor
             ? "Animation Lab ▸ State-driven OFF (a rotor spins CONTINUOUSLY), Idle/reference = Spin (full), Convert raw rig ON, " +
               "Fix 100× OFF, Keep bone translations ✓. Bake.  (It is a flyer: the bake grounds it like any model — dial its flying height with Position z.)"
-            : "Animation Lab ▸ State-driven, Idle/reference = Spin[0..0], Movement = Spin (full), Convert raw rig ON, " +
+            : "Animation Lab ▸ State-driven, Idle/reference = Spin[0..0], Movement = Spin (full), " + (hasRecoilClip ? "Attack = Recoil, " : "") + "Convert raw rig ON, " +
               "Fix 100× OFF, Keep bone translations ✓. Bake.";
         // The MUZZLE lines are the measured fire origin — the value the Animation Lab's Muzzle offset dial is
         // otherwise found by iterate-and-relaunch. Worth surfacing, not leaving in the Console.

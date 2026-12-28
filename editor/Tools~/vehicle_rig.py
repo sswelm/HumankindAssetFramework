@@ -1344,8 +1344,9 @@ wheel_group_part = any(a.strip() == "wheelgroup=part" for a in argv)
 # ROLL-BACK (tagged, 2026-12-28, user: "the unit need to move in game backwards and forward again like a real gun"):
 # "rollback=<permille>|<frames>" = when the gun fires, the WHOLE carriage rolls back by <permille>/1000 of the tube's
 # length and forward again to where it stood, over <frames> frames of the Recoil clip, the wheels on the ground turning by
-# the distance. A source animation of a WW1 anti-tank gun does it: the gun rolls back half its own length, the wheels
-# half a turn. The barrel's recoil (argv[38]) only slides the tube on its carriage.
+# the distance. A source animation of a WW1 anti-tank gun rolls its gun back at the shot - 20 units of its 52, the wheels
+# half a turn - and leaves it there; here it comes home, as a unit on its tile must. The barrel's recoil (argv[38]) only
+# slides the tube on its carriage.
 # A bone's own translation does not render in the game (the RecoilArm's reason), so the travel is an ARC as the barrel's
 # slide is: a hidden arm bone far below the carriage, turned by distance / radius, carries a second body bone that every
 # other bone and the body's own mesh hang from. The whole model tilts by ROLL_PITCH_DEG at the far end of the travel,
@@ -2599,7 +2600,11 @@ if gun_names or muzzle_names or cradle_names:
 # ROLL-BACK: where the arm's pivot goes, now that the tube is measured. The carriage rolls AWAY from the muzzle, level:
 # the tube's own direction (muzzle -> breech) laid flat. The distance is a fraction of the tube's length, as the barrel's
 # recoil is. The pivot sits straight below the ANCHOR - the middle of the wheels' centres, or the gun's trunnion on a rig
-# without wheels - by the arc's radius, so the anchor travels the asked distance level and the model tilts about it.
+# without wheels - by the arc's radius, so the anchor travels the asked distance (and sinks by R (1 - cos), 1.7% of it)
+# and the model tilts about it. The arm keeps its parent's rest orientation (its tail along +Y, as Root's and the body
+# bone's): a bone at a quarter turn from its parent makes the game's clip encoder store rest as a small turn about no
+# axis (rest^-1 . rest is 0.99999994 in float32, the first code above zero), and on an arm this long that is a
+# visible offset of the whole model.
 roll_geom = None                 # (pivot, axis, back direction, distance, radius, anchor) once the arm is placed
 if roll_on:
     if gun_bore is None:
@@ -2608,7 +2613,9 @@ if roll_on:
         _rbv = gun_bore[0] - gun_bore[1]                       # muzzle -> breech
         _rtube = _rbv.length
         _rdir = Vector((_rbv.x, _rbv.y, 0.0))
-        if _rtube <= 0.0 or _rdir.length < 0.05 * _rtube:
+        # under a fifth of the tube along the ground (a tube raised past 78 degrees) is no direction to roll in: the breech
+        # and the muzzle are single extreme vertices, which on an upright tube may lie on opposite sides of its rim
+        if _rtube <= 0.0 or _rdir.length < 0.2 * _rtube:
             print("VEHICLE ROLLBACK *** WARNING: the tube has no length along the ground (it points straight up, or its "
                   "breech and muzzle coincide) — no roll-back")
         else:
@@ -2626,7 +2633,7 @@ if roll_on:
                 _ranchor = gun_axis[0].copy()
             _rpivot = Vector((_ranchor.x, _ranchor.y, _ranchor.z - _rrad))
             eb_roll_arm.head = _rpivot
-            eb_roll_arm.tail = _rpivot + Vector((0.0, 0.0, 1.0))
+            eb_roll_arm.tail = _rpivot + Vector((0.0, 1.0, 0.0))
             roll_geom = (_rpivot.copy(), _raxis.copy(), _rdir.copy(), _rdist, _rrad, _ranchor.copy())
             print("VEHICLE ROLLBACK ARM: pivot (%.2f, %.2f, %.2f), R=%.1f for a %.2f-unit roll (%.3f of a %.1f-unit tube, "
                   "residual tilt %.1f deg) below %s (%.2f, %.2f, %.2f) — the carriage and every bone on it hang from it"
@@ -5136,15 +5143,20 @@ if trail_bones and trail_spread > 0.01:
               % ("out" if _signs[0] > 0 else "in"))
 
 # THE ROLL-BACK, keyed into the Recoil clip (the action that is active when this runs). The arm turns by distance / radius
-# times a travel curve g, the wheels on the ground by distance / their radius times the same g, against the way they roll
-# in Spin. g, over the roll's frames n: back over the first 3/10 (fast at the shot, slowing as a carriage on the ground
+# times a travel curve g, the wheels on the ground by distance / their radius times the same g, the way a wheel rolls
+# that is pushed back. g, over the roll's frames n: back over the first 3/10 (fast at the shot, slowing as a carriage on the ground
 # does: 1 - (1 - x)^2), held to 4/10, forward again over the rest (eased at both ends: x^2 (3 - 2x) run down). Every frame
-# is keyed: a start and an end pair cannot carry the curve, nor a wheel's turn of more than 180 degrees. The frame splits
-# are whole-number arithmetic and g is products and sums of doubles only, so the C# port computes the same bits.
+# is keyed: a start and an end pair cannot carry the curve. The frame splits are whole-number arithmetic and g is products
+# and sums of doubles only, so the C# port computes the same bits.
+# ONE MORE FRAME AT REST after the last: the game's clip importer samples a clip of n frames at frames 0 .. n - 1 and
+# never its last key, so a roll that ended on the clip's last frame would stop one frame short of home (a tenth of the
+# travel at 8 frames) and jump there when the attack is over.
 # A tracked vehicle keeps its wheels and belts still: only the hull travels.
 def _roll_travel(_f):
     _fb = max(1, (roll_frames * 3) // 10)
     _fh = max(_fb, (roll_frames * 4) // 10)
+    if _f >= roll_frames:
+        return 0.0
     if _f <= _fb:
         _x = _f / _fb
         return 1.0 - (1.0 - _x) * (1.0 - _x)
@@ -5160,9 +5172,9 @@ def _key_roll_back(_start):
     _m3 = (arm.matrix_world @ arm.data.bones["RootRoll"].matrix_local).to_3x3()
     _lax = (_m3.inverted() @ _axis).normalized()
     _theta = _dist / _rad
-    # the SIGN as the trails, the gun and the barrel choose theirs: by which way moves the anchor BACK
-    _t = (_anchor - _pivot).copy(); _t.rotate(Quaternion(_axis, _theta))
-    _sgn = 1.0 if (_pivot + _t - _anchor).dot(_dir) > 0 else -1.0
+    # THE SIGN IS FIXED BY THE CONSTRUCTION: the axis is back x up and the anchor stands straight above the pivot, so a
+    # positive turn carries the anchor by theta R (back x up) x up = -theta R back - forward. Back is the negative turn.
+    _sgn = -1.0
     # THE POSE IS PUT BACK after the keys, on the arm and on every wheel: keyframe_insert reads the value off the pose bone,
     # so each key is assigned first, and what the bone held before is assigned again at the end. The clip gains its curves
     # and the rig is otherwise as it was - whatever is evaluated or exported next finds the pose it would have found.
@@ -5171,31 +5183,42 @@ def _key_roll_back(_start):
     if _start > 0:
         _pb.rotation_quaternion = _rest_q
         _pb.keyframe_insert('rotation_quaternion', frame=0)
-    for _f in range(roll_frames + 1):
+    for _f in range(roll_frames + 2):
         _gf = _roll_travel(_f)
         _pb.rotation_quaternion = _rest_q if _gf == 0.0 else Quaternion(_lax, _theta * _gf * _sgn)
         _pb.keyframe_insert('rotation_quaternion', frame=_start + _f)
     _pb.rotation_quaternion = _keep_q
     _turned = []
+    _too_fast = []
     if not (track_infos or had_static_tracks):
         for bname in cluster_bones:
             _ci = int(bname.split("_")[1])
             if (_ci >= len(clusters) or clusters[_ci].get("is_rotor") or not (clusters[_ci].get("m", 0.0) > 1e-6)
                     or not _cluster_grounded(_ci)):
                 continue
-            # against the Spin roll: Spin turns the wheel the way the vehicle drives, the roll-back is the other way
-            _turn = _dist / (clusters[_ci]["m"] * 0.5) * (-1.0 if _wheel_final_deg.get(bname, degrees) >= 0 else 1.0)
+            # WHICH WAY AND HOW FAR, by rolling contact and not by the Spin dial (whose sign is the user's to set, and 0
+            # with Spin off): the wheel's lowest point must stand still on the ground while the axle travels back. The
+            # bone's local Y is the axle a. A turn w about it moves the lowest point (-r up) by -w r (a x up), which
+            # must cancel the axle's travel along back: w = (distance / r) (a x up) . back, with
+            # (a x up) . back = a.y back.x - a.x back.y. That is 1 or -1 for a wheel that stands square to the tube and
+            # 0 for one whose axle lies along it (a gun set across its carriage slides, its wheels do not turn).
+            _wa = wheel_axes[bname]
+            _turn = _dist / (clusters[_ci]["m"] * 0.5) * (_wa[1] * _dir.x - _wa[0] * _dir.y)
             _wb = arm.pose.bones[bname]   # in 'XYZ' since Spin keyed it: every wheel that is no rotor
             _keep_e = _wb.rotation_euler.copy()
             if _start > 0:
                 _wb.rotation_euler = (0.0, 0.0, 0.0)
                 _wb.keyframe_insert("rotation_euler", frame=0)
-            for _f in range(roll_frames + 1):
+            for _f in range(roll_frames + 2):
                 _gf = _roll_travel(_f)
                 _wb.rotation_euler = (0.0, 0.0, 0.0) if _gf == 0.0 else (0.0, _turn * _gf, 0.0)   # local Y = the axle
                 _wb.keyframe_insert("rotation_euler", frame=_start + _f)
             _wb.rotation_euler = _keep_e
             _turned.append("%s=%.1f" % (bname, math.degrees(_turn)))
+            # the first frame is the fastest; the export and the bake turn each frame's Euler into a quaternion, and
+            # two of those more than half a turn apart play the short way round - backwards
+            if abs(math.degrees(_turn * _roll_travel(1))) > 170.0:
+                _too_fast.append("%s=%.0f" % (bname, abs(math.degrees(_turn * _roll_travel(1)))))
     _act = arm.animation_data.action
     try:
         _fcs = list(_act.fcurves)
@@ -5212,6 +5235,9 @@ def _key_roll_back(_start):
              ("%d wheel(s) turn with it (deg): %s" % (len(_turned), ", ".join(_turned))) if _turned
              else ("the wheels and tracks stay still (a tracked vehicle)" if (track_infos or had_static_tracks)
                    else "no wheel on the ground to turn")))
+    if _too_fast:
+        print("VEHICLE ROLLBACK *** WARNING: a wheel turns more than 170 degrees in the first frame (deg: %s) and will play "
+              "backwards there — raise Roll-back frames or lower Roll back" % ", ".join(_too_fast))
 
 
 # THE RECOIL CLIP — the tube kicks back and rides forward again, authored as its own action so it can be assigned
@@ -5356,7 +5382,7 @@ elif roll_geom is not None:
         _keep3 = _hb.rotation_quaternion.copy()   # in QUATERNION since Deploy keyed it; the pose put back, as the roll's keys do
         _hb.rotation_quaternion = _q3.copy()
         _hb.keyframe_insert('rotation_quaternion', frame=0)
-        _hb.keyframe_insert('rotation_quaternion', frame=recoil_lead + roll_frames)
+        _hb.keyframe_insert('rotation_quaternion', frame=recoil_lead + roll_frames + 1)
         _hb.rotation_quaternion = _keep3
     _key_roll_back(recoil_lead)
     arm.animation_data.action = act        # 'Spin' stays the active action, as before

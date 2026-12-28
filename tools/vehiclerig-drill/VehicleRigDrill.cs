@@ -429,6 +429,7 @@ static class VehicleRigDrill
         ("the roll-back clip of a tracked vehicle", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE ROLLBACK clip:") && l.EndsWith("the wheels and tracks stay still (a tracked vehicle)"))),
         ("the roll-back with no tube to roll back from", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE ROLLBACK *** WARNING: no gun tube"))),
         ("the roll-back of a tube with no length along the ground", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE ROLLBACK *** WARNING: the tube has no length along the ground"))),
+        ("the roll-back's too-fast wheel warning", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE ROLLBACK *** WARNING: a wheel turns more than 170 degrees in the first frame"))),
         ("the trails (Deploy)", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE TRAIL") || l.StartsWith("VEHICLE trail "))),
         ("hybrid bones", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE hybrid bones:"))),
         ("the armature built", d => d.AllLogs.Any(l => l.StartsWith("VEHICLE armature:"))),

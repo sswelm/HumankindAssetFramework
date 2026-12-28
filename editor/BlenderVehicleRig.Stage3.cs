@@ -474,7 +474,7 @@ public static partial class BlenderVehicleRig
                 var rbv = Sub(retainedGunBore[0], retainedGunBore[1]);   // muzzle -> breech
                 double tube = VecLength(rbv);
                 var rdir = new[] { rbv[0], rbv[1], 0f };
-                if (tube <= 0.0 || VecLength(rdir) < 0.05 * tube)
+                if (tube <= 0.0 || VecLength(rdir) < 0.2 * tube)   // under a fifth of the tube along the ground: no direction to roll in (the script's rule)
                 {
                     s.Logs3.Add("VEHICLE ROLLBACK *** WARNING: the tube has no length along the ground (it points straight up, or its breech and muzzle coincide) — no roll-back");
                     Note(s, "roll-back: a tube with no length along the ground");
@@ -490,11 +490,11 @@ public static partial class BlenderVehicleRig
                     if (wheels.Count > 0)
                     {
                         anchor = new float[3];
-                        for (int k = 0; k < 3; k++) { double sum = 0.0; foreach (var cl in wheels) sum += (double)cl.c[k]; anchor[k] = (float)(sum / wheels.Count); }
+                        for (int k = 0; k < 3; k++) anchor[k] = (float)(PySum(wheels.Select(cl => (double)cl.c[k])) / wheels.Count);   // sum(): Python's compensated sum
                     }
                     else anchor = (float[])retainedGunAxis[0].Clone();
                     var pivot = new[] { anchor[0], anchor[1], (float)((double)anchor[2] - R) };
-                    head[rollArm] = pivot; tail[rollArm] = new[] { (float)(pivot[0] + 0f), (float)(pivot[1] + 0f), (float)(pivot[2] + 1f) };
+                    head[rollArm] = pivot; tail[rollArm] = new[] { (float)(pivot[0] + 0f), (float)(pivot[1] + 1f), (float)(pivot[2] + 0f) };   // along +Y, its parent's rest orientation
                     rollPivot = (float[])pivot.Clone(); rollAxis = axis; rollDir = rdir; rollAnchor = anchor; rollDist = dist; rollRadius = R;
                     s.Logs3.Add("VEHICLE ROLLBACK ARM: pivot (" + P2(pivot[0]) + ", " + P2(pivot[1]) + ", " + P2(pivot[2]) + "), R=" + BlenderRigAnim.PyFixed(R, 1) + " for a " + BlenderRigAnim.PyFixed(dist, 2)
                                 + "-unit roll (" + BlenderRigAnim.PyFixed(a.RollPermille / 1000.0, 3) + " of a " + BlenderRigAnim.PyFixed(tube, 1) + "-unit tube, residual tilt 2.0 deg) below "
