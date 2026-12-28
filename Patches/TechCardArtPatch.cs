@@ -30,8 +30,8 @@
 // SCALE (2026-12-28): an entry can also show the image at 50 to 150 percent of the game's size. The box is made that
 // much larger or smaller through the game's own setter (UITransform.WidthHeight), and the two anchors' Offset take
 // up half of the difference, so it grows about its centre; the game stretches the picture over the box. Size and
-// anchors are written as one: a failure in any of the three setters puts all three back. The size the box had is
-// remembered with its anchors. Without a WidthHeight on the game's transform (another game version) the image is
+// anchors are written as one: a failure in any of the three setters puts all three back. The game's size is
+// remembered only while HAF scales the box. Without a WidthHeight on the game's transform (another game version) the image is
 // moved and not scaled, said once.
 //
 // THE CARD'S TOOLTIPS. The box is also the transform the game opens the card's tooltips at when the card is in the
@@ -153,16 +153,16 @@ namespace HumankindAssetFramework
 
             public float OffsetOf(PropertyInfo anchor, object transform) => (float)AnchorOffset.GetValue(anchor.GetValue(transform, null));
 
-            public UnityEngine.Vector2 SizeOf(object transform) => Size == null ? default(UnityEngine.Vector2) : (UnityEngine.Vector2)Size.GetValue(transform, null);
+            public UnityEngine.Vector2 SizeOf(object transform) => (UnityEngine.Vector2)Size.GetValue(transform, null);
 
-            /// <summary>The box's size and the two anchor offsets that hold it, written as one: all of them, or none.</summary>
-            public void Place(object transform, float right, float bottom, UnityEngine.Vector2 size)
+            /// <summary>Write both anchor offsets and any requested size together, restoring them if a setter fails.</summary>
+            public void Place(object transform, float right, float bottom, UnityEngine.Vector2? size)
             {
                 float previousRight = OffsetOf(Right, transform), previousBottom = OffsetOf(Bottom, transform);
-                var previousSize = SizeOf(transform);
+                UnityEngine.Vector2? previousSize = size.HasValue ? SizeOf(transform) : (UnityEngine.Vector2?)null;
                 try
                 {
-                    SetSize(transform, size);
+                    if (size.HasValue && !size.Value.Equals(previousSize.Value)) Size.SetValue(transform, size.Value, null);
                     if (right != previousRight) SetOffset(Right, transform, right);
                     if (bottom != previousBottom) SetOffset(Bottom, transform, bottom);
                 }
@@ -170,7 +170,11 @@ namespace HumankindAssetFramework
                 {
                     // A setter can fail during layout after updating its value. Restore all that was in use
                     // before this bind, including an earlier technology's offset and size if this card was reused.
-                    try { SetSize(transform, previousSize); }
+                    try
+                    {
+                        if (previousSize.HasValue && !previousSize.Value.Equals(SizeOf(transform)))
+                            Size.SetValue(transform, previousSize.Value, null);
+                    }
                     finally
                     {
                         try { SetOffset(Right, transform, previousRight); }
@@ -178,12 +182,6 @@ namespace HumankindAssetFramework
                     }
                     throw;
                 }
-            }
-
-            void SetSize(object transform, UnityEngine.Vector2 size)
-            {
-                // Vector2's == lets a tiny difference pass for none; the size is given back to the bit
-                if (Size != null && !SizeOf(transform).Equals(size)) Size.SetValue(transform, size, null);
             }
 
             // Use the game's setter to lay out the box. An equal value needs no write.
@@ -206,7 +204,7 @@ namespace HumankindAssetFramework
         sealed class Home
         {
             public float Right, Bottom;
-            public UnityEngine.Vector2 Size;
+            public UnityEngine.Vector2? Size;   // the game's size immediately before the first scale, until it is restored
             public bool TipOnBox;   // the card opened its right-hand tooltips at this box when it was first moved (the game's prefab)
         }
         [MainThread("the tech screen's card bind")] [ProcessLived("image box -> its anchors' offsets and its size before this hook moved or scaled it; an entry leaves when the box is put back, or with its card")]
@@ -261,7 +259,8 @@ namespace HumankindAssetFramework
                 Plugin.LogOnceWarning("techart:noscale", $"[TechArt] the images of the tech screen's cards have no size that can be set in this game version: '{name}' and every other card listed with a scale show their image at the game's size (first occurrence)");
                 want = new TechCardArtRules.Offset(want.X, want.Y, want.Mirror);
             }
-            bool moves = want.X != 0 || want.Y != 0 || want.Scale != TechCardArtRules.PlainScale;   // moved or scaled: the box is ours to write
+            bool scales = want.Scale != TechCardArtRules.PlainScale;
+            bool moves = want.X != 0 || want.Y != 0 || scales;   // moved or scaled: the box is ours to write
 
             object box = null; int boxes = 0, notReady = 0;
             var images = b.Images.GetValue(item) as Array;
@@ -298,19 +297,28 @@ namespace HumankindAssetFramework
                     // allocated at the top of this method, on every bind, the ones that return at the second line
                     // included (the drill measured 22 bytes a bind with no list at all).
                     home = moved.GetValue(box, _ => new Home());
-                    home.Right = b.OffsetOf(b.Right, box); home.Bottom = b.OffsetOf(b.Bottom, box); home.Size = b.SizeOf(box);
+                    home.Right = b.OffsetOf(b.Right, box); home.Bottom = b.OffsetOf(b.Bottom, box);
                     home.TipOnBox = b.RightTip != null && ReferenceEquals(b.RightTip.GetValue(item), box);
                     everChanged = true;
                 }
-                float wider = TechCardArtRules.Growth(home.Size.x, want.Scale), higher = TechCardArtRules.Growth(home.Size.y, want.Scale);   // on each side; 0 at 100 percent
-                b.Place(box, TechCardArtRules.RightAnchorOffset(home.Right, want.X, wider),
-                             TechCardArtRules.BottomAnchorOffset(home.Bottom, want.Y, higher),
-                             new UnityEngine.Vector2(home.Size.x + 2f * wider, home.Size.y + 2f * higher));
+                float wider = 0f, higher = 0f;
+                var newSize = home.Size;   // restore a previously scaled box when returning to 100 percent
+                if (scales)
+                {
+                    var size = home.Size ?? b.SizeOf(box);
+                    home.Size = size;
+                    wider = TechCardArtRules.Growth(size.x, want.Scale);
+                    higher = TechCardArtRules.Growth(size.y, want.Scale);
+                    newSize = new UnityEngine.Vector2(size.x + 2f * wider, size.y + 2f * higher);
+                }
+                float right = TechCardArtRules.RightAnchorOffset(home.Right, want.X, wider);
+                b.Place(box, right, TechCardArtRules.BottomAnchorOffset(home.Bottom, want.Y, higher), newSize);
+                if (!scales) home.Size = null;
                 if (home.TipOnBox)
                 {
-                    // Beside the image while the image reaches past the card; beside the card once it does not. Put back
-                    // to the box when the image is put back (want is plain: the box reaches 90 past the card).
-                    object card = TechCardArtRules.TooltipBesideCard(want.X, want.Scale) ? b.Card.GetValue(item) : null;
+                    // A positive right anchor offset puts the box's right edge inside the card. Use the same
+                    // offset as placement so the tooltip accounts for growth from the box's actual size.
+                    object card = moves && TechCardArtRules.TooltipBesideCard(right) ? b.Card.GetValue(item) : null;
                     object tip = card ?? box;
                     if (!ReferenceEquals(b.RightTip.GetValue(item), tip)) b.RightTip.SetValue(item, tip);
                 }

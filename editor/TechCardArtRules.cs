@@ -210,9 +210,8 @@ namespace HumankindAssetFramework
             Math.Max(0f, Math.Max(PastRight(x, scale), PastLeft(x, scale)) - CullMargin - BoxSide - 2f * Growth(BoxSide, scale));
 
         /// <summary>
-        /// True where the moved box no longer reaches past the card's right edge (at the game's size an X below -90): the card's
-        /// tooltips, which the game opens at the box's right edge, open at the card's right edge instead.
+        /// True where the right anchor holds the box's right edge inside the card.
         /// </summary>
-        internal static bool TooltipBesideCard(int x, int scale = PlainScale) => PastRight(x, scale) < 0f;
+        internal static bool TooltipBesideCard(float rightAnchorOffset) => rightAnchorOffset > 0f;
     }
 }

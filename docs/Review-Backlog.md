@@ -2460,10 +2460,9 @@ its review left open, each as a belief to re-check before acting on it:
   ITS OWN PLACE is read from the game's prefabs (9 images mirrored by (-1, 1) with no translation), not seen. If a
   mirrored image shows shifted or blank in the game, the shader does not scale about the centre: a translation of
   1 in X beside the -1 would be the next thing to try.
-- **The scale (2026-12-28) is not seen in the game either.** The drill runs the game's own size setter and layout; that
-  the picture fills the new box is read from the prefab (`stretch` on). The box also carries a style component the
-  card feeds its state tags to: no style that writes a size was found on the prefab, and the style sheets are in
-  another bundle and were not read. If a scaled image jumps back to 200 x 200 on a hover or a state change, look there.
+- **Scale during play still needs a visual check.** The drill runs the game's size setter and layout, and the installed
+  prefab enables `stretch` on the image. The artwork's `UITransform` and `UIImage` have empty style lists. Its
+  `TechnologyItem_Artwork_MaterialModifier` style acts on material properties.
 - **What the setter does beyond the managed code is not looked at.** In the game a pooled card under the loaded
   tech screen has a valid sorting range, so `UITransform.RightAnchor`'s setter lays the box out itself. One block of
   the drill gives a box a valid range and calls no layout step: the setter alone moves it, and nothing throws. The

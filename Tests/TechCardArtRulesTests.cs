@@ -138,7 +138,7 @@ namespace HumankindAssetFramework.Tests
         [InlineData(-91, true)]
         [InlineData(-400, true)]
         public void The_tooltip_opens_beside_the_card_once_the_box_no_longer_reaches_past_it(int x, bool besideCard)
-            => Assert.Equal(besideCard, R.TooltipBesideCard(x));
+            => Assert.Equal(besideCard, R.TooltipBesideCard(R.RightAnchorOffset(R.PrefabRightOffset, x)));
 
         // ---- the list as the plugin reads it ----
 
@@ -440,6 +440,6 @@ namespace HumankindAssetFramework.Tests
         [InlineData(150, -140, false)]
         [InlineData(150, -141, true)]
         public void The_tooltip_opens_beside_the_card_once_a_scaled_box_no_longer_reaches_past_it(int scale, int x, bool besideCard)
-            => Assert.Equal(besideCard, R.TooltipBesideCard(x, scale));
+            => Assert.Equal(besideCard, R.TooltipBesideCard(R.RightAnchorOffset(R.PrefabRightOffset, x, R.Growth(R.BoxSide, scale))));
     }
 }

@@ -663,7 +663,8 @@ static class TechCardArtGameDrill
         TechCardArt.SetOffsets(new Dictionary<string, R.Offset>(StringComparer.Ordinal) {
             { "Technology_A", new R.Offset(-40, 12) }, { "Technology_L", new R.Offset(0, 0, false, 150) }, { "Technology_S", new R.Offset(0, 0, false, 50) },
             { "Technology_T", new R.Offset(-40, 12, true, 73) }, { "Technology_P", new R.Offset(-50, -50, false, 150) },
-            { "Technology_U", new R.Offset(-41, 0, false, 50) }, { "Technology_V", new R.Offset(-140, 0, false, 150) } });
+            { "Technology_U", new R.Offset(-41, 0, false, 50) }, { "Technology_V", new R.Offset(-140, 0, false, 150) },
+            { "Technology_W", new R.Offset(-125, 0, false, 150) } });
         {
             const string Large = "box 150,-110 300x300 anchors -140/-74" + Backdrop;    // 310 - 300 + 140, 116 - 300 + 74
             const string Small = "box 250,-10 100x100 anchors -40/26" + Backdrop;       // 310 - 100 + 40, 116 - 100 - 26
@@ -719,6 +720,22 @@ static class TechCardArtGameDrill
             F(tTransform, "widthHeight").SetValue(odd.Box, new UnityEngine.Vector2(120f, 80f));
             Check("a card whose own box is 120 x 80 (not the prefab's): 150 percent of ITS size, 30 and 20 more a side, and exactly 120 x 80 afterwards",
                   Bind(odd) == "box 250,40 180x120 anchors -120/-44" + Backdrop && Bind(odd, "Technology_C") == "box 280,60 120x80 anchors -90/-24" + Backdrop, Show(odd));
+            Check("the tooltip follows the actual resized box: at X = -125 the 180-wide box ends 5 inside the card",
+                  Bind(odd, "Technology_W") == "box 125,40 180x120 anchors 5/-44" + Backdrop && Tip(odd) == "card",
+                  Show(odd) + " tip " + Tip(odd));
+
+            var resized = NewCard("Technology_A");
+            Bind(resized);
+            var sizeProperty = AccessTools.Property(tTransform, "WidthHeight");
+            sizeProperty.SetValue(resized.Box, new UnityEngine.Vector2(120f, 80f));
+            const string MovedResized = "box 240,72 120x80 anchors -50/-36" + Backdrop;
+            Check("an offset-only rebind preserves the game's new box size", Bind(resized) == MovedResized, Show(resized));
+            Check("scaling an offset card uses its current game size, and a move-only rebind restores that size",
+                  Bind(resized, "Technology_L") == "box 250,40 180x120 anchors -120/-44" + Backdrop
+                  && Bind(resized, "Technology_A") == MovedResized, Show(resized));
+            sizeProperty.SetValue(resized.Box, new UnityEngine.Vector2(200f, 200f));
+            Check("after restoring the size, leaving offset-only mode preserves a later game resize",
+                  Bind(resized, "Technology_C") == Unmoved, Show(resized));
 
             Bind(s, "Technology_L");
             Plugin.TechCardImageOffsets.Value = false;

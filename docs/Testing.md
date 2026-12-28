@@ -293,7 +293,7 @@ the place is then computed by the game's own layout step (`UITransform.Recompute
 Most widgets have their sorting range set to Invalid, the state of a widget outside the UI hierarchy: the setter
 then stores the anchor and returns, and the drill calls the layout step. In the game a card under the loaded tech
 screen has a valid range (it is not tied to being visible); one block gives a box that, and there the game's setter
-alone moves it. Eight runs, 85, 10, 10, 10, 11, 10, 10 and 9 checks (the script counts its runs and sums what
+alone moves it. Eight runs, 89, 10, 10, 10, 11, 10, 10 and 9 checks (the script counts its runs and sums what
 they ran):
 - the control, unhooked: a card built with its box and backdrop at a place that is not theirs; the prefab's
   numbers through the game's layout put the box 200 right and 60 above, the backdrop centred; an anchor written by
@@ -334,9 +334,9 @@ they ran):
   `TechCardArtRules.Box` draws them with the backdrop and the texture scale untouched; a pooled card goes from one
   size to another and back to the game's to the bit (201 binds, nothing drifts); a box in the hierarchy is laid out
   by the setters alone, also where the offset cancels the growth and both anchors keep their value; the tooltips
-  follow the scaled box's edge; a failure after the size was written, or in the last anchor setter, puts size and
-  anchors back together; a card whose own box is not the prefab's is scaled from ITS size; the switch off gives the
-  game's size back;
+  follow the scaled box's edge, including when its starting width differs from the prefab's. A failure after the
+  size was written, or in the last anchor setter, puts size and anchors back together. Offset-only binds preserve
+  a size set by the game. Scaling starts from that size and restores it when scaling ends or the switch is turned off;
 - binding 215 cards, 162 of them listed, is timed and held under 50 ms (measured about 2 ms);
 - the other seven runs, each a process of its own: no list file (nothing logged), a list file cut off (named as
   not used, with the reason), and the switch off from the start with a list file in place (the file is not read, no
