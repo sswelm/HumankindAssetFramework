@@ -134,6 +134,9 @@ internal static class HafPackageContext
     /// The id read when the code was loaded ("" when none could be read): for the Bake Tests row, which must expect
     /// what the bake itself goes by.
     internal static string LoadedRev => loadedRev ?? "";
+    /// The id the checkout is at NOW ("" when none can be read), with no word to the Console: for the Bake Tests
+    /// run record, which sets it beside LoadedRev at the start and the end of a run (BakeTestRunRecord).
+    internal static string RevNow() => ReadRev();
     internal static string BakedRev()
     {
         // Only the domain-load hook can establish what Unity loaded. An early bake or a failed load read stays unstamped.

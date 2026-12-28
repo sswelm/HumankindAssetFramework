@@ -74,6 +74,11 @@ public class BakeTestRunnerWindow : EditorWindow
     // row at the top fails when the DLL did not load, and the report header names mode and loaded status.
     BakeTestKernelMode kernelMode;
     static string kernelHeader;   // the report's "Kernels:" line for the run on the stack (static: WriteReport is)
+    // WHICH COMMIT THE RUN EXERCISED (2026-12-28, review 10: the report named no code, and four reviews in a row had to
+    // dig the answer out of golden headers). The checkout's id when the run started, set beside the id Unity loaded
+    // the code at and the id at the end: the report's "Code:" line and the run record (BakeTestRunRecord).
+    static string revAtRunStart;
+    bool runEverything; int runRowsTicked;   // what was ticked when Run was pressed: the record says whether it was the Everything set
     struct Planned { public TestRow row; public BakeTestKernelPlan.Pass pass; }
 
     [MenuItem("Tools/HAF/Bake Tests…", false, 30)]
@@ -347,7 +352,7 @@ public class BakeTestRunnerWindow : EditorWindow
             GUILayout.Label("Select:", GUILayout.Width(44));
             if (GUILayout.Button("Quick set", GUILayout.Width(90))) foreach (var r in rows) r.on = r.quick;
             // "Everything" honors the exclusive groups: it picks the thorough member (ALL models), not both scopes.
-            if (GUILayout.Button("Everything", GUILayout.Width(90))) foreach (var r in rows) r.on = r.group == null || r.thorough;
+            if (GUILayout.Button("Everything", GUILayout.Width(90))) foreach (var r in rows) r.on = BakeTestRunRecord.EverythingPicks(r.group, r.thorough);
             if (GUILayout.Button("None", GUILayout.Width(60))) foreach (var r in rows) r.on = false;
         }
         using (new EditorGUI.DisabledScope(Running))
@@ -465,6 +470,9 @@ public class BakeTestRunnerWindow : EditorWindow
         var queue = new List<Planned>();
         foreach (var r in selected) foreach (var p in BakeTestKernelPlan.Passes(kernelMode, r.kernels, loaded)) queue.Add(new Planned { row = r, pass = p });
         kernelHeader = BakeTestKernelPlan.HeaderLine(kernelMode, HafNativeKernels.LoadStatus);
+        revAtRunStart = HafPackageContext.RevNow();
+        runEverything = BakeTestRunRecord.IsEverything(rows.Select(x => (x.on, x.group, x.thorough)));
+        runRowsTicked = selected.Count;
         pending = new Queue<TestRow>(queue.Select(q => q.row));   // keeps `Running` true for OnGUI while the loop is on the stack
         collected = new List<BakeTestSection>();
         current = null;
@@ -682,6 +690,18 @@ public class BakeTestRunnerWindow : EditorWindow
         lastVerdict = InterimVerdict(collected, runWatch, finished: true)
                     + (cancelled ? FormattableString.Invariant($"  — CANCELLED after {collected.Count} of {planned} test(s)") : "");
         lastReportPath = WriteReport(collected, lastVerdict);
+        // THE RUN RECORD: one line per finished run, appended beside the report and never rewritten, so the push gate
+        // can say how far the last complete run is behind master (tools/slow_tiers.py). A cancelled or partial run
+        // leaves its line too, marked as such; a run that could not write it says so here and in the Console.
+        string recordLine = BakeTestRunRecord.Line(DateTime.UtcNow, HafPackageContext.LoadedRev, revAtRunStart, HafPackageContext.RevNow(),
+            collected.Sum(s => s.pass), collected.Sum(s => s.fail), collected.Sum(s => s.skip), runWatch.Elapsed.TotalMinutes,
+            runEverything, runRowsTicked, rows.Count, collected.Count, planned, cancelled, kernelMode.ToString());
+        string recordError = BakeTestRunRecord.Append(LogsDir(), recordLine);
+        if (recordError != null)
+        {
+            lastVerdict += "  — the run record could not be written: " + recordError;
+            Debug.LogWarning("[BakeTests] the run record (" + BakeTestRunRecord.FileName + ") could not be written: " + recordError);
+        }
         // A run that verified nothing must not read as success in the Console either — same rule as the verdict word.
         string line = "[BakeTests] " + lastVerdict + " — report: " + lastReportPath;
         if (collected.Sum(s => s.fail) > 0 || collected.Sum(s => s.pass) == 0) Debug.LogWarning(line);
@@ -697,9 +717,10 @@ public class BakeTestRunnerWindow : EditorWindow
         + (s.seconds > 0 ? FormattableString.Invariant($"   ({s.seconds / 60.0:0.0} min)") : "");
 
     // One durable record per run (overwritten each run — git/backup history is not the job of a test artifact).
+    static string LogsDir() => Path.Combine(Directory.GetParent(Application.dataPath).FullName, "Logs");
     static string WriteReport(List<BakeTestSection> sections, string verdict)
     {
-        string dir = Path.Combine(Directory.GetParent(Application.dataPath).FullName, "Logs");
+        string dir = LogsDir();
         string path = Path.Combine(dir, "haf_bake_tests_report.txt");
         try
         {
@@ -708,6 +729,7 @@ public class BakeTestRunnerWindow : EditorWindow
             sb.AppendLine(FormattableString.Invariant($"HAF bake-test report — {DateTime.Now:yyyy-MM-dd HH:mm:ss}"));
             sb.AppendLine(verdict);
             if (kernelHeader != null) sb.AppendLine(kernelHeader);
+            sb.AppendLine(BakeTestRunRecord.CodeLine(HafPackageContext.LoadedRev, revAtRunStart, HafPackageContext.RevNow()));
             sb.AppendLine();
             foreach (var s in sections)
             {

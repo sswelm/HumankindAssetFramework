@@ -29,6 +29,8 @@ set -uo pipefail
 cd "$(dirname "$0")/.." && ROOT="$(pwd)" || exit 2
 fail=0
 skipped=()
+steps_pass=0; steps_fail=0   # counted by record(), for the Unity mode's run record (slow_tiers_say)
+GATE_T0=$(date +%s)
 # Progress: every step appends a line to PROGRESS.md (the file beside the worktrees, kept open by the user) when it
 # ends, so a 20-minute gate can be watched without asking. Nothing here fails on its absence. The main checkout's
 # parent has no such file; its gate reports to the worktrees' one, so every session sees every gate (2026-10-12).
@@ -53,10 +55,10 @@ word() { case "$1" in 0) echo PASS;; 3) echo SKIP;; *) echo FAIL;; esac; }
 record() {  # record <label> <rc> <seconds>: the verdict line, counted (the PROGRESS note is the caller's)
   local label="$1" rc="$2" s="$3"
   case "$rc" in
-    0) printf '[PASS] %s (%d s)\n' "$label" "$s" ;;
+    0) printf '[PASS] %s (%d s)\n' "$label" "$s"; steps_pass=$((steps_pass + 1)) ;;
     3) printf '[SKIP] %s (%d s) — its claim was NOT tested on this machine; the SKIP line above says what did run\n' "$label" "$s"; skipped+=("$label") ;;
-    124) printf '[FAIL] %s (%d s) — timed out: the step limit is %s s (HAF_STEP_TIMEOUT)\n' "$label" "$s" "$STEP_TIMEOUT"; fail=1 ;;
-    *) printf '[FAIL] %s (%d s)\n' "$label" "$s"; fail=1 ;;
+    124) printf '[FAIL] %s (%d s) — timed out: the step limit is %s s (HAF_STEP_TIMEOUT)\n' "$label" "$s" "$STEP_TIMEOUT"; fail=1; steps_fail=$((steps_fail + 1)) ;;
+    *) printf '[FAIL] %s (%d s)\n' "$label" "$s"; fail=1; steps_fail=$((steps_fail + 1)) ;;
   esac
 }
 run() {  # run <label> <command...>: in sequence, the output as it comes
@@ -127,9 +129,32 @@ gate_unlock() {  # only the holder removes the lock: a waiter that gave up must 
   if grep -q "pid $$\$" "$LOCK/holder" 2>/dev/null; then rm -rf "$LOCK"; fi
   return 0
 }
+# THE SLOW TIERS (2026-12-28, review 10). The Bake Tests' Everything set and the Unity mode run only when somebody starts
+# them, and four reviews in a row found them several pull requests behind master with nothing saying so. A finished run
+# of either now leaves one line in <the Unity project>/Logs/haf_slow_tier_runs.txt (tools/slow_tiers.py has the format
+# and the rules): the Unity mode writes its line HERE, whatever its verdict, and every push PRINTS what the record says -
+# per tier the last complete run and how many changes merged to master since touch the code it runs. A report and a
+# record, never a step: nothing in this function can change the gate's verdict, and a push is not held for a five-hour
+# run. Said before the one CHECK line, which the Bake Tests rows read (BlenderParityGateTest: exactly one such line).
+slow_tiers_say() {  # slow_tiers_say <PASS|FAIL>: the verdict this gate is about to give
+  local out
+  if [ "$GATE" = unity ]; then
+    out=$(python "$ROOT/tools/slow_tiers.py" --record unity-drills --verdict "$1" --steps "$steps_pass,$steps_fail,${#skipped[@]}" \
+            --seconds "$(( $(date +%s) - GATE_T0 ))" --rev-start "${UNITY_REV_START:-}" 2>&1) || true
+    printf '\n%s\n' "$out"
+  elif is_push; then
+    out=$(python "$ROOT/tools/slow_tiers.py" 2>&1) || true
+    printf '\n=== slow tiers (a report, not a step: how far the Bake Tests and the Unity drills are behind master) ===\n%s\n' "$out"
+    out=$(printf '%s\n' "$out" | grep -a '^SUMMARY ' | tail -1)
+    [ -z "$out" ] || note "${out#SUMMARY }"
+  fi
+  return 0
+}
 verdict() {  # the one summary line, and the status the hook returns
-  local n=${#skipped[@]} list=""
+  local n=${#skipped[@]} list="" word=PASS
   [ "$n" -eq 0 ] || list=$(printf '\n  [SKIP] %s' "${skipped[@]}")
+  if [ "$fail" -ne 0 ] || { [ "$n" -gt 0 ] && [ "${HAF_ALLOW_SKIP:-0}" != "1" ]; }; then word=FAIL; fi
+  slow_tiers_say "$word"
   printf '\n========================================\n'
   if [ "$fail" -ne 0 ]; then
     printf 'CHECK: FAIL — fix the [FAIL] step(s) above before pushing (or, only in a real emergency, git push --no-verify).%s\n' "$list"
@@ -242,7 +267,7 @@ run_bg_wait() {
     printf '\n=== %s ===\n' "${BG_LABEL[$i]}"; cat "$BG_LOGS/$i.out"
     rc=$(cat "$BG_LOGS/$i.rc" 2>/dev/null)
     if [ "$completed" = "1" ] && [[ "$rc" =~ ^[0-9]+$ ]]; then record "${BG_LABEL[$i]}" "$rc" "$((t1 - BG_T0[$i]))"
-    else printf '[FAIL] %s (%d s) — no completion status\n' "${BG_LABEL[$i]}" "$((t1 - BG_T0[$i]))"; fail=1; fi
+    else printf '[FAIL] %s (%d s) — no completion status\n' "${BG_LABEL[$i]}" "$((t1 - BG_T0[$i]))"; fail=1; steps_fail=$((steps_fail + 1)); fi
   done
   # WHAT THE PARITY DRILLS RAN (2026-12-26, review 9): a drill says its population in one line of its own output,
   # `POPULATION <drill> <what ran>` (tools/vehiclerig_drill.sh: recipes run of recipes found, fixture jobs, the size cap),
@@ -289,6 +314,9 @@ trap gate_unlock EXIT
 gate_cancel_watch
 gate_lock
 note "started ($(git rev-parse --short HEAD 2>/dev/null) $(git branch --show-current 2>/dev/null); $GATE)"
+# the commit the Unity mode starts on, for its run record: set beside the commit at the end (a checkout that moved
+# under the drills names no single commit). This checkout's own, whatever git directory a caller's environment names.
+[ "$GATE" != unity ] || UNITY_REV_START=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C "$ROOT" rev-parse HEAD 2>/dev/null)
 
 # 0) Best-effort housekeeping, not a validation step: only known HAF-generated names and trees wholly older than two
 # days. Generic legacy tmp.* / vr.* and manual scratch directories need manual review. An unavailable root/script,
@@ -410,6 +438,9 @@ push_step run_lane "advisor corpus tests (the Workshop advisor's corpus export a
 # hand (it is no gate: a model baked on an open branch is the author's to judge); its rules are held here, on a small
 # repository the test builds - one model per verdict.
 push_step run_lane "bakes against master tests (a bake's revision against master: never landed, unknown, landed but baked earlier, no revision, OK - on a repository built for it)" python "$ROOT/Tests/test_bakes_vs_master.py"
+# The slow tiers' record and its "how far behind" report (slow_tiers_say above prints it at every push): the line the
+# editor writes, which runs count, the count against a history built for it, the Unity mode's own line.
+push_step run_lane "slow tier tests (a run's record against master: behind by the merges that touch its code, up to date, no commit, a moved checkout, partial runs, the gate's own line - on a repository built for it)" python "$ROOT/Tests/test_slow_tiers.py"
 #    5a) The editor compiles. Roslyn against Unity's own reference assemblies — the ONE check that needs a licensed
 #        Unity install (UnityEditor.dll + the MonoBleedingEdge profile), so it stays hook-only and never runs in CI.
 # No guard: the script itself fails LOUD when Unity/dotnet/Newtonsoft are absent. The old guard here was

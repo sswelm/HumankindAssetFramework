@@ -20,6 +20,40 @@ public static class UnityKernelRunnerTests
         object row = Activator.CreateInstance(type, true);
         Set(row, "name", name); Set(row, "kernels", kernel); Set(row, "on", true); Set(row, "run", run); return row;
     }
+    // THE RUN RECORD (2026-12-28, review 10): a finished run appends ONE line to Logs/haf_slow_tier_runs.txt and names the
+    // code in its report. The line's rules are unit-tested (Tests/BakeTestRunRecordTests.cs); what only a real run shows
+    // is that the window writes it - once per run, with this run's verdict, set and stop - and these checks are that.
+    // This project compiles the editor package from a DLL, not from a git checkout: no commit can be read, and the
+    // record and the report must say so (`-`, NO SINGLE COMMIT) instead of naming one.
+    static string RunsPath => Path.Combine(Directory.GetParent(Application.dataPath).FullName, "Logs", BakeTestRunRecord.FileName);
+    static string[] RunLines() => File.Exists(RunsPath) ? File.ReadAllLines(RunsPath) : new string[0];
+    static void RecordChecks(string label, string[] before, string report, string verdict, string set, string rows, bool cancel, BakeTestKernelMode mode)
+    {
+        string[] after = RunLines();
+        Check("one run record per run " + label, after.Length == before.Length + 1 && after.Take(before.Length).SequenceEqual(before),
+              "lines " + before.Length + " -> " + after.Length);
+        string rec = after.Length > 0 ? after[after.Length - 1] : "";
+        Check("run record says what ran " + label,
+              rec.StartsWith("run v1 tier=bake-tests utc=", StringComparison.Ordinal) && rec.Contains(" verdict=" + verdict + " ")
+              && rec.Contains(" set=" + set + " ") && rec.Contains(" rows=" + rows + " ") && rec.Contains(" cancelled=" + (cancel ? "1" : "0") + " ")
+              && rec.Contains(" kernels=" + mode + " ") && rec.EndsWith(" rev=- revStart=- revEnd=-", StringComparison.Ordinal), rec);
+        Check("report names the code " + label, report.Contains("Code: NO SINGLE COMMIT"), "");
+    }
+    static void PartialCase()
+    {
+        var window = ScriptableObject.CreateInstance<BakeTestRunnerWindow>();
+        try
+        {
+            object ran = Row("Ticked pipeline", false, () => new BakeTestSection { pass = 1 });
+            object left = Row("Unticked pipeline", false, () => new BakeTestSection { fail = 1 }); Set(left, "on", false);
+            var rows = (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(ran.GetType())); rows.Add(ran); rows.Add(left);
+            Set(window, "rows", rows); Set(window, "kernelMode", BakeTestKernelMode.Managed);
+            string[] before = RunLines();
+            typeof(BakeTestRunnerWindow).GetMethod("StartRun", Fields).Invoke(window, new object[] { true });
+            RecordChecks("partial (one of two rows ticked)", before, File.ReadAllText((string)Get(window, "lastReportPath")), "PASS", "partial", "1/2", false, BakeTestKernelMode.Managed);
+        }
+        finally { UnityEngine.Object.DestroyImmediate(window); }
+    }
     static void ModeCase(BakeTestKernelMode mode, bool initial, bool kernel, bool throws = false, bool cancel = false, bool plainAfter = false)
     {
         var window = ScriptableObject.CreateInstance<BakeTestRunnerWindow>();
@@ -39,6 +73,7 @@ public static class UnityKernelRunnerTests
             var rows = (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(row.GetType())); rows.Add(row);
             if (plainAfter) rows.Add(Row("Unrelated pipeline", false, () => { plainCalls.Add(HafNativeKernels.Available); return new BakeTestSection { pass = 1 }; }));
             Set(window, "rows", rows); Set(window, "kernelMode", mode); HafNativeKernels.Available = initial;
+            string[] recordsBefore = RunLines();
             typeof(BakeTestRunnerWindow).GetMethod("StartRun", Fields).Invoke(window, new object[] { true });
             bool[] expected = !kernel ? new[] { initial } : !loaded || mode == BakeTestKernelMode.Managed ? new[] { false } :
                 mode == BakeTestKernelMode.Both && !cancel ? new[] { true, false } : new[] { true };
@@ -49,6 +84,7 @@ public static class UnityKernelRunnerTests
             string report = File.ReadAllText((string)Get(window, "lastReportPath"));
             Check("persists every pass " + label, results.Length == expected.Length && results.All(r => report.Contains("== " + r.title + ":")));
             Check("report header " + label, report.Contains(BakeTestKernelPlan.HeaderLine(mode, HafNativeKernels.LoadStatus)));
+            RecordChecks(label, recordsBefore, report, throws ? "FAIL" : "PASS", "everything", rows.Count + "/" + rows.Count, cancel, mode);
             if (plainAfter) Check("unrelated row preserves incoming switch " + label, plainCalls.SequenceEqual(new[] { initial }));
             if (kernel && loaded && mode == BakeTestKernelMode.Both && !cancel)
                 Check("distinct native and managed reports " + label, results.Length == 2 && results[0].title.Contains("[C++ kernels]") && results[1].title.Contains("[C# only]"));
@@ -90,6 +126,7 @@ public static class UnityKernelRunnerTests
             ModeCase(BakeTestKernelMode.Managed, loaded, true, plainAfter: true);
             ModeCase(BakeTestKernelMode.Both, loaded, true, throws: true);
             ModeCase(BakeTestKernelMode.Both, loaded, true, cancel: true);
+            PartialCase();
         }
         catch (Exception e) { Lines.Add("FAIL exception " + e); failed++; }
         Lines.Add("TOTAL failed " + failed);
