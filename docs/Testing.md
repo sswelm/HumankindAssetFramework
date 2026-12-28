@@ -8138,7 +8138,7 @@ wheels). The `Recoil` clip turns it by distance / radius times a travel curve: b
   tail along +Y, as Root's and the body bone's).
 
 **Unit tests** (`Tests/VehicleRigStage4Tests.cs`, `Tests/VehicleRigArgsTests.cs`, `Tests/VehicleLabRulesTests.cs`;
-46 cases; the vehicle rig and Lab tests 1,009, the whole suite 5,256):
+46 cases; the vehicle rig and Lab tests 1,009, the whole suite 5,293 with master's of 2026-12-28):
 
 - `Roll_back_carries_the_whole_rig_back_by_the_asked_distance_and_home_again` (three cases: the roll longer than the
   barrel's recoil, with a lead-in, shorter than it). The chain is Root, RootRoll, RootRollBody, and the wheels and the
