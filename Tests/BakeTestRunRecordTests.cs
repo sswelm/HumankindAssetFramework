@@ -5,24 +5,52 @@ using Xunit;
 
 // The Bake Tests run record, the pure half (editor/BakeTestRunRecord.cs): the one line a finished run appends to
 // Logs/haf_slow_tier_runs.txt, the report's "Code:" line, and what counts as the Everything set. The reader is
-// tools/slow_tiers.py; Tests/test_slow_tiers.py pins the SAME line (SharedLine below) from its side, so a change of
-// the format on one side fails a test on the other. That the window writes the line once per real run is the Unity
-// drill's part (tools/bake_tests_kernel_unity_drill.sh).
+// tools/slow_tiers.py. ONE line is held by both sides: Tests/slow_tier_run_line.txt (SharedLine below reads it). Here
+// the writer must compose exactly that file; Tests/test_slow_tiers.py gives the same file to the reader. A change of
+// the format therefore has to change the file, and then the other side's test fails - two constants, one in each
+// test, did not do that: the review of PR #420 renamed a key here and its constant with it, and the reader's tests
+// stayed green. That the window writes the line once per real run is the Unity drill's part
+// (tools/bake_tests_kernel_unity_drill.sh).
 public class BakeTestRunRecordTests
 {
     const string A = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const string B = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
-    // the line Tests/test_slow_tiers.py reads under the name SHARED_LINE: keep the two equal
-    const string SharedLine = "run v1 tier=bake-tests utc=2026-12-28T12:15:03Z verdict=FAIL pass=836 fail=6 skip=126 minutes=267.6 "
-                            + "set=everything rows=27/29 done=40/40 cancelled=0 kernels=Both rev=" + A + " revStart=" + A + " revEnd=" + A;
+    const string C = "cccccccccccccccccccccccccccccccccccccccc";
+    // the line the reader is tested on (Tests/test_slow_tiers.py reads the same file)
+    static readonly string SharedLine = File.ReadAllText(Path.Combine(RepoRoot(), "Tests", "slow_tier_run_line.txt")).Trim();
+
+    static string RepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "editor", "BakeTestRunRecord.cs"))) dir = dir.Parent;
+        Assert.NotNull(dir);
+        return dir.FullName;
+    }
 
     static string Line(string loaded = A, string start = A, string end = A, int pass = 836, int fail = 6, int skip = 126,
-                       bool everything = true, int done = 40, int planned = 40, bool cancelled = false, string kernels = "Both")
-        => BakeTestRunRecord.Line(new DateTime(2026, 12, 28, 12, 15, 3, DateTimeKind.Utc), loaded, start, end, pass, fail, skip, 267.649,
-                                  everything, 27, 29, done, planned, cancelled, kernels);
+                       bool everything = true, int done = 30, int planned = 30, bool cancelled = false, bool blender = true, string kernels = "Both",
+                       int hour = 12)
+        => BakeTestRunRecord.Line(new DateTime(2026, 12, 28, hour, 15, 3, DateTimeKind.Utc), loaded, start, end, pass, fail, skip, 267.649,
+                                  everything, 19, 21, done, planned, cancelled, blender, kernels);
 
     [Fact]
-    public void The_line_is_the_one_the_reader_is_tested_on() => Assert.Equal(SharedLine, Line());
+    public void The_line_is_the_one_the_reader_is_tested_on()
+    {
+        Assert.StartsWith("run v1 tier=bake-tests utc=2026-12-28T12:15:03Z verdict=FAIL pass=836 fail=6 skip=126 minutes=267.6 set=everything rows=19/21 done=30/30 ", SharedLine);
+        Assert.Equal(SharedLine, Line());
+    }
+
+    [Fact]
+    public void The_file_bears_the_name_the_reader_looks_for() => Assert.Equal("haf_slow_tier_runs.txt", BakeTestRunRecord.FileName);
+
+    [Theory]
+    [InlineData(0, "T00:15:03Z")]
+    [InlineData(15, "T15:15:03Z")]      // a 24-hour clock: 3 in the afternoon is not 03
+    [InlineData(23, "T23:15:03Z")]
+    public void The_time_is_on_a_24_hour_clock(int hour, string written) => Assert.Contains(" utc=2026-12-28" + written + " ", Line(hour: hour));
+
+    [Fact]
+    public void A_run_without_blender_says_so() => Assert.Contains(" cancelled=0 blender=0 kernels=Both ", Line(blender: false));
 
     [Theory]
     [InlineData(836, 6, "FAIL")]
@@ -39,12 +67,13 @@ public class BakeTestRunRecordTests
     public void A_partial_or_stopped_run_says_so()
     {
         Assert.Contains(" set=partial ", Line(everything: false));
-        Assert.Contains(" done=12/40 cancelled=1 ", Line(done: 12, planned: 40, cancelled: true));
+        Assert.Contains(" done=12/30 cancelled=1 ", Line(done: 12, planned: 30, cancelled: true));
     }
 
     [Fact]
     public void Three_commit_readings_are_kept_apart_and_an_unreadable_one_is_a_dash()
     {
+        Assert.EndsWith(" rev=" + A + " revStart=" + B + " revEnd=" + C, Line(start: B, end: C));   // loaded, start, end: in that order
         Assert.EndsWith(" rev=" + A + " revStart=" + B + " revEnd=-", Line(start: B, end: ""));
         Assert.EndsWith(" rev=- revStart=- revEnd=-", Line(loaded: null, start: "not a commit", end: A.Substring(0, 39)));
         Assert.EndsWith(" rev=" + A + " revStart=" + A + " revEnd=" + A, Line(loaded: A.ToUpperInvariant()));   // case folded, as GitStamp does
@@ -122,6 +151,15 @@ public class BakeTestRunRecordTests
         if (new[] { loaded, start, now }.Contains("")) Assert.Contains("an unknown commit", line);
     }
 
+    [Fact]
+    public void The_code_line_says_which_reading_is_which()
+    {
+        string line = BakeTestRunRecord.CodeLine(A, B, C);
+        Assert.Contains("Unity loaded the editor package at aaaaaaaaa,", line);
+        Assert.Contains("the checkout was at bbbbbbbbb when the run started", line);
+        Assert.Contains("is at ccccccccc now", line);
+    }
+
     // ---- the file ----
     [Fact]
     public void Append_adds_a_line_and_keeps_what_was_there()
@@ -132,6 +170,24 @@ public class BakeTestRunRecordTests
             Assert.Null(BakeTestRunRecord.Append(dir, "first"));    // the folder is made
             Assert.Null(BakeTestRunRecord.Append(dir, "second"));
             Assert.Equal("first\nsecond\n", File.ReadAllText(Path.Combine(dir, BakeTestRunRecord.FileName)));
+        }
+        finally { try { Directory.Delete(Path.GetDirectoryName(dir), true); } catch { } }
+    }
+
+    [Fact]
+    public void Append_starts_a_new_line_after_a_line_that_was_cut_off()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "haf-runrecord-" + Guid.NewGuid().ToString("N").Substring(0, 8), "Logs");
+        try
+        {
+            Directory.CreateDirectory(dir);
+            string path = Path.Combine(dir, BakeTestRunRecord.FileName);
+            File.WriteAllText(path, "whole\nrun v1 tier=bake-tests utc=2026-12-2");   // a writer that died mid-line
+            Assert.Null(BakeTestRunRecord.Append(dir, "next"));
+            Assert.Equal("whole\nrun v1 tier=bake-tests utc=2026-12-2\nnext\n", File.ReadAllText(path));
+            File.WriteAllText(path, "");                                               // an empty file gets no blank first line
+            Assert.Null(BakeTestRunRecord.Append(dir, "only"));
+            Assert.Equal("only\n", File.ReadAllText(path));
         }
         finally { try { Directory.Delete(Path.GetDirectoryName(dir), true); } catch { } }
     }

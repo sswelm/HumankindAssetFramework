@@ -11,21 +11,31 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 ## Infrastructure
 
 - **The slow tiers leave a record, and every push says how far behind master they are (2026-12-28, the tenth
-  critical review: the Bake Tests and the Unity drills were seven pull requests behind, the fourth review in a row
-  to find them so).** The Bake Tests' Everything set takes four to five hours and the gate's Unity mode half an hour;
+  critical review: the Bake Tests and the Unity drills were seven pull requests behind, the third review in a row
+  to find the Bake Tests so).** The Bake Tests' Everything set takes four to five hours and the gate's Unity mode half an hour;
   both run when somebody starts them, and until now a run left nothing behind - the report is overwritten by the next
   one and named no commit, so "which code did the last run see?" was answered from golden headers and file dates. A
   finished run of either now appends one line to `Logs/haf_slow_tier_runs.txt` in the Unity project (the time, the
-  verdict and counts, whether it was the whole Everything set, whether it was stopped, the commit), the Bake Tests
+  verdict and counts, whether it was the whole Everything set, whether it was stopped, whether Blender was there, the
+  commit), the Bake Tests
   report has a `Code:` line, and the push gate prints before its verdict, per tier: the last complete run and the
   number of changes merged to master since that touch the code it runs, with the pull requests named
   (`tools/slow_tiers.py`; the summary goes to `PROGRESS.md`). The commit of a Bake Tests run is read three times -
   when Unity loaded the package, at the start and at the end - and a run whose readings differ names no single commit
   and is held to the one furthest behind when all readings are available. Unity gate runs with skipped or unfinished
-  drills leave a partial record. The report runs independently of the push verdict. Checked
-  by unit cases, history and gate tests, and the Unity drill of
-  the real window (66 new checks, passing 2026-12-28). Not done: no real Everything run or Unity-mode gate has
-  written a line yet, so both tiers read "not on record" until the next run of each. Details:
+  drills leave a partial record. The report runs independently of the push verdict: nothing it finds can fail a push.
+  **The first push of this counted one short, and a second reader of the pull request found it the same day:** for a
+  run on a local merge - what the editor's checkout holds - git's path-limited log drops the first merge after the
+  master commit that merge holds, so today's Bake Tests run read "1 behind (#418)" where #417 and #418 both change
+  the editor, and exactly one merged pull request read "up to date". The count now reads each commit of master's own
+  line against its first parent ("2 behind (#418, #417)" on the same line). From the same reading: a run without
+  Blender no longer counts as a whole run; a line is read only whole, and a writer starts a new line after a cut-off
+  one; a merged branch the run already held is not counted, and unmerged code the run held is said; the two
+  languages share one line file instead of two constants. Checked by 34 unit cases, 62 tests on a repository built
+  for them, the gate's own tests, and the Unity drill of the real window (194 checks of the record in its two
+  launches, passing 2026-12-28). Not done: no real Everything run or Unity-mode gate has written a line yet, so both
+  tiers read "not on record" until the next run of each; a change to a tier's own drills under `tools/` is not
+  counted as "behind". Details:
   [Testing](docs/Testing.md), *How far the slow tiers are behind*; the review's findings are in
   [Review-Backlog](docs/Review-Backlog.md), *From the 2026-12-28 critical review*.
 - **Vehicle Lab: the whole gun rolls back when it fires, and forward again (2026-12-28, user, on the WW1 anti-tank

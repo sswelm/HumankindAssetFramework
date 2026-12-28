@@ -74,7 +74,7 @@ public class BakeTestRunnerWindow : EditorWindow
     // row at the top fails when the DLL did not load, and the report header names mode and loaded status.
     BakeTestKernelMode kernelMode;
     string kernelHeader;   // the report's "Kernels:" line for this run
-    // WHICH COMMIT THE RUN EXERCISED (2026-12-28, review 10: the report named no code, and four reviews in a row had to
+    // WHICH COMMIT THE RUN EXERCISED (2026-12-28, review 10: the report named no code, and three reviews in a row had to
     // dig the answer out of golden headers). The checkout's id when the run started, set beside the id Unity loaded
     // the code at and the id at the end: the report's "Code:" line and the run record (BakeTestRunRecord).
     string revAtRunStart;
@@ -697,7 +697,7 @@ public class BakeTestRunnerWindow : EditorWindow
         // leaves its line too, marked as such; a run that could not write it says so here and in the Console.
         string recordLine = BakeTestRunRecord.Line(DateTime.UtcNow, HafPackageContext.LoadedRev, revAtRunStart, revAtRunEnd,
             collected.Sum(s => s.pass), collected.Sum(s => s.fail), collected.Sum(s => s.skip), runWatch.Elapsed.TotalMinutes,
-            runEverything, runRowsTicked, rows.Count, collected.Count, planned, cancelled, kernelMode.ToString());
+            runEverything, runRowsTicked, rows.Count, collected.Count, planned, cancelled, blenderAtRunStart, kernelMode.ToString());
         string recordError = BakeTestRunRecord.Append(LogsDir(), recordLine);
         if (recordError != null)
         {

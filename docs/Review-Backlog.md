@@ -911,8 +911,8 @@ it. Master moved to #416, #417 and #418 during and after the review: none of the
 
 **Closed (struck, with the evidence):**
 
-- ~~**The Bake Tests and the Unity mode were seven pull requests behind again (#409 to #415), the fourth review in a
-  row** (P1).~~ **Ran 2026-12-28 13:15** on the editor checkout `64089579` (master with #416, beside the unpushed
+- ~~**The Bake Tests and the Unity mode were seven pull requests behind again (#409 to #415), the third review in a
+  row to find the Bake Tests behind (reviews 8, 9 and 10; review 7 found them run the day before)** (P1).~~ **Ran 2026-12-28 13:15** on the editor checkout `64089579` (master with #416, beside the unpushed
   `fix/tread-along-y`): 836 passed, 6 failed, 126 skipped, 268 minutes. The six were two goldens stale by input - the
   Artemis recipe re-saved with its reduce dial at 65% (three Lab rows and the Unity Generate drill; the candidate was
   installed and verified by a second generation), and the KMS Schnellboot's source cut again (two Workshop rows; its
@@ -922,13 +922,49 @@ it. Master moved to #416, #417 and #418 during and after the review: none of the
   10).~~ **FIXED**: a finished Bake Tests run and a finished Unity-mode gate each append one line to
   `<project>/Logs/haf_slow_tier_runs.txt`, the Bake Tests report has a `Code:` line, and every push prints per tier the
   last complete run and how many changes merged to master since touch the code it runs
-  ([Testing](Testing.md), *How far the slow tiers are behind*). It is a report: a push is not held for it.
+  ([Testing](Testing.md), *How far the slow tiers are behind*). It is a report: a push is not held for it. The first
+  push of it counted one short on a local merge; the review of PR #420 found that, below.
 - ~~**The game ran review 9's plugin** (built 2026-12-25; nothing of #411's runtime half had run in a game).~~ **Deployed
-  2026-12-28**: the build of `e5d09206` (through #417). Not played yet: the `[Aim]` warning and the budget advice at
-  the ceiling are still unseen in a game log.
+  2026-12-28**: the build of `e5d09206` (through #417). Played the same day: the plugin reports its build of 12:44
+  UTC, the smoke test passes in full (75 models, 31 injected, no injection error), and the budget advice at the
+  ceiling is in the log. No `[Aim]` line: the three static ships below were injected, and none was the one pawn the
+  session made from a donor, so that prediction is still open.
 - ~~**Five fused models had no Workshop golden, and the push's Workshop golden drill passed with them unjudged**
   (Artemis, the WW1 anti-tank gun, cv_ijn_soryu, s-100, sd.kfz.251/22).~~ **Captured** by the run above (uncommitted in
   ENCReload). Open: the drill still has no ceiling on unjudged models, below.
+
+**From the review of PR #420 (the slow tiers' record, 2026-12-28; a second reader on a copy of the tree, 25 plants):**
+
+- ~~**The report counted one short for a run on a local merge, and said UP TO DATE when exactly one pull request had
+  merged** (`tools/slow_tiers.py`, `behind`).~~ **FIXED**: `git log --first-parent <run>..<ref> -- <paths>` drops the
+  first merge after the master commit a local merge holds; on the real history today's Bake Tests run read "1 behind
+  (#418)" where #417 and #418 both change the editor. The count now reads each commit of master's own line against its
+  first parent. The tests' history had a documents-only merge in the dropped place; it now has a code merge there.
+- ~~**Runs that verified little counted as complete and clean**: a Bake Tests run without Blender (11 of the 19
+  Everything rows skipped), a gate whose every step was skipped under `HAF_ALLOW_SKIP=1` (recorded PASS with 0
+  passed), a window line with no `done=`.~~ **FIXED**: the line says `blender=`, such runs do not count and are named
+  with the reason, and a PASS with nothing passed is NONE on both sides.
+- ~~**A cut-off line could displace the real last run, and the next line was lost with it; a byte order mark cost the
+  first line; a line dated in the future stayed the last run for good.**~~ **FIXED**: a line is read only whole, both
+  writers start on a new line after one without a line end, the mark is skipped, a future date is set aside and said.
+- ~~**A run on a local merge of a branch read "behind by 1" once that branch merged unchanged; a run that held
+  unmerged code read "up to date" with no word of it; another clone's newer line hid the last run this clone can
+  place; a missing reading of the commit read "up to date".**~~ **FIXED**: a merged branch the run already reached is
+  not counted and is named; the line says how many commits of its own the run held; the last run this clone can
+  place is shown; a missing reading is not known (the reviewer's commit `cbb3a261`, which also made a gate run with
+  an unfinished step partial and reads the worktree status at the start of a Unity run).
+- ~~**The two tests' constants did not hold the format across the two languages** (a key renamed in the editor with
+  its own constant left the reader's tests green).~~ **FIXED**: one file, `Tests/slow_tier_run_line.txt`, composed by
+  the one and read by the other.
+- ~~**"Four reviews in a row"** was written in seven places.~~ **Corrected** to three (reviews 8, 9 and 10).
+- **Open: a tier's own harness is outside what "behind" counts** (P3). A new Unity drill under `tools/`, or a changed
+  step list in `tools/check.sh`, leaves the run before it reading up to date: 3 of the 120 merges before 2026-12-28
+  (#312, #313, #352). `tools/` as a whole cannot be counted - the parity stamp changes in most pull requests.
+- **Open: the record does not say whose run a line is** (P3). Every checkout's Unity-mode gate, the reviewer's clone
+  included, writes the one record of the project; a line names a commit, not a branch or a checkout.
+- **Open: the Unity drill cannot check the three commit readings of the window** (P3): its project compiles the
+  package from a DLL, so all three are `-` there. That the window hands the loaded, start and end readings over in
+  that order rests on the unit test of the line and on reading `FinishRun`.
 
 **Open:**
 
@@ -950,6 +986,7 @@ it. Master moved to #416, #417 and #418 during and after the review: none of the
   TorpedoBoatDestroyers, TurbineTorpedoBoats, AircraftCarriers. A static bake's skeleton is `Dummy_Root, Base` with
   every vertex on bone 1; their donor's bone 1 is its turret heading, and a static model never reaches the aim-layer
   step (`UniversalInject.Pose.cs`, the static branch). Check: play with master's plugin and search the log for `[Aim]`.
+  (2026-12-28: one session with that plugin, none of the three built from a donor in it, no `[Aim]` line. Still open.)
 - **A PARTLY fused skinned model is torn apart at Generate, on both routes** (P2; #415). The fuse writes its shell
   posed; Generate's flatten keeps an unfused skinned part at its stored place (`BlenderVehicleRig.cs`, the flatten;
   `vehicle_rig.py`, the same step). A two-part fixture: both parts stand at height 5 to 6, the generated mesh spans 0

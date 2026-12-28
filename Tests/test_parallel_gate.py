@@ -1,6 +1,7 @@
 """Exercise the actual gate shell functions with small commands, without Unity or Blender."""
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -631,10 +632,11 @@ verdict; exit $?
         result = self.run_shell(script)                          # no tools/slow_tiers.py at all
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("CHECK: PASS", result.stdout)
-        self.slow_tiers_stub('print("FAIL - the record is unreadable")\nsys.exit(2)\n')
+        self.slow_tiers_stub('print("FAIL - the record is unreadable")\nsys.stderr.write("a trace on the error stream\\n")\nsys.exit(2)\n')
         result = self.run_shell(script)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("the record is unreadable", result.stdout) # said, not hidden
+        self.assertIn("a trace on the error stream", result.stdout)   # nor is what the tool wrote to its error stream
         self.assertIn("CHECK: PASS", result.stdout)
         self.assertIn("DONE PASS", (self.path / "progress.md").read_text())
 
@@ -700,6 +702,37 @@ verdict; exit $?
         result = self.run_shell(self.helpers() + "unity_run_start\nrun_bg one bash -c 'echo a'\nrun_bg_wait\nverdict; exit $?\n")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertRegex(self.tier_calls()[0], r"^--record unity-drills --verdict PASS --steps 1,0,0 --seconds \d+ --rev-start  --dirty-start - --incomplete 0$")
+
+    def recorded_seconds(self):
+        return int(re.search(r"--seconds (\d+) ", self.tier_calls()[0]).group(1))
+
+    def test_the_unity_modes_record_holds_the_time_the_steps_took(self):
+        self.slow_tiers_stub('print("slow tiers: recorded (stub)")\n')
+        self.env["HAF_GATE"] = "unity"
+        result = self.run_shell(self.helpers() + "unity_run_start\nrun_bg slow bash -c 'sleep 3'\nrun_bg_wait\nverdict; exit $?\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertGreaterEqual(self.recorded_seconds(), 3)
+        self.assertLess(self.recorded_seconds(), 100)
+
+    def test_the_recorded_time_starts_when_the_unity_run_starts(self):
+        # a clock left far back, as a long wait for another gate's lock would leave one read at the top of the script:
+        # the start of the Unity run sets it (the real gate calls it once the lock is held - the text pin below)
+        self.slow_tiers_stub('print("slow tiers: recorded (stub)")\n')
+        self.env["HAF_GATE"] = "unity"
+        result = self.run_shell(self.helpers() + "GATE_T0=1000\nunity_run_start\nrun_bg one bash -c 'echo a'\nrun_bg_wait\nverdict; exit $?\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertLess(self.recorded_seconds(), 100)
+
+    def test_the_real_gate_reads_its_start_commit_in_the_unity_mode_and_runs_the_slow_tier_tests_at_a_push(self):
+        # the two lines of the real gate that lie AFTER the helpers the tests above run: held here by their text
+        gate = (ROOT / "tools/check.sh").read_text(encoding="utf-8")
+        body = gate[gate.index("# ==== the gate itself"):]
+        start = '[ "$GATE" != unity ] || unity_run_start\n'
+        self.assertEqual(body.count(start), 1)
+        self.assertNotIn("GATE_T0=", body)                                             # the clock is the Unity run's own
+        self.assertLess(body.index("gate_lock\n"), body.index(start))                 # read once the lock is held ...
+        self.assertLess(body.index(start), body.index("unity_step "))                   # ... and before the first Unity step
+        self.assertEqual(len(re.findall(r'^push_step run_lane "slow tier tests [^"]*" python "\$ROOT/Tests/test_slow_tiers\.py"$', body, re.M)), 1)
 
     def test_a_skip_with_missing_completion_metadata_fails_closed(self):
         self.env["HAF_ALLOW_SKIP"] = "1"

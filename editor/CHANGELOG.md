@@ -9,7 +9,8 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   (`Logs/haf_bake_tests_report.txt`) has a new line in its header, `Code:`, with the commit the editor package was at - or
   `NO SINGLE COMMIT` and the three readings when the checkout moved between Unity loading the code and the end of the
   run. Each finished run, stopped ones too, also appends one line to `Logs/haf_slow_tier_runs.txt` (when, the
-  verdict and counts, whether the ticked rows were exactly the **Everything** set, the commit). Nothing reads that
+  verdict and counts, whether the ticked rows were exactly the **Everything** set, whether Blender was found, the
+  commit). Nothing reads that
   file inside the editor; the HAF repository's push gate does, to say how many merged changes the last Everything run
   is behind. A package installed from a registry or a tarball has no commit to read: its lines say `-`.
 - **Vehicle Lab: the whole gun rolls back when it fires** (2026-12-28, "the unit need to move in game backwards and

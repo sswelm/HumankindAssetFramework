@@ -143,7 +143,7 @@ unity_run_start() {
   fi
 }
 # THE SLOW TIERS (2026-12-28, review 10). The Bake Tests' Everything set and the Unity mode run only when somebody starts
-# them, and four reviews in a row found them several pull requests behind master with nothing saying so. A finished run
+# them, and three reviews in a row found them several pull requests behind master with nothing saying so. A finished run
 # of either now leaves one line in <the Unity project>/Logs/haf_slow_tier_runs.txt (tools/slow_tiers.py has the format
 # and the rules): the Unity mode writes its line HERE, whatever its verdict, and every push PRINTS what the record says -
 # per tier the last complete run and how many changes merged to master since touch the code it runs. A report and a
