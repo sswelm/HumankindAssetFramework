@@ -63,19 +63,100 @@ public static partial class BlenderVehicleRig
     // Generate's cancellation/deadline callback must also reach tread path fitting and link instancing.
     public static void RunStage3(BlenderRigAnim.Stage1 s, Args a, Action checkpoint)
     {
-        if (s.Fallback != null || s.Exits || s.Dies != null) return;
-        foreach (var (role, branch) in Stage3Later)
+        new Stage3Run(s, a, checkpoint).Run();   // the rig, stage by stage: the class below (one method here until 2026-12-28)
+    }
+
+    // THE RIG, STAGE BY STAGE (2026-12-28). Stage 3 was ONE method, RunStage3, of 1,051 lines: the parts d1 to d6 of the
+    // head comment and what grew between them. The parts are methods now, run by Run() in the order they always ran, and
+    // what they share is the fields below, each listed under the stage that sets it. The code was MOVED by a script. It
+    // rewrote two things: the declaration of what became a field (`var objs = ...` is `objs = ...`; a line that declared
+    // several is as many assignments), and the method's own `return;` - the run ends there - which is `return false;` in
+    // a stage. The statements and their order are the method's, and so are their comments, but for one line above each of
+    // three stages that had none. The eleven local functions are methods of the same names, each after the stage it stood
+    // in: a declaration runs nothing, so no statement changed its turn.
+    sealed class Stage3Run
+    {
+        readonly BlenderRigAnim.Stage1 s; readonly Args a; readonly Action checkpoint;   // the arguments of the run: never set again
+        // CheckScene
+        BlenderNames.Result names; List<BlenderRigAnim.SceneObject> objs;
+        // ClusterWheels
+        List<(double m, float[] c, float[] sz, List<string> names, float[] axle, bool rotor, bool tail)> clusters; HashSet<int> offTrack;
+        // StartArmature
+        string armObjName; string armDataName; List<string> boneNames; List<int> parentOf; Dictionary<int, float[]> head;
+        Dictionary<int, float[]> tail; Dictionary<int, float> roll; HashSet<string> bonePool; List<int> clusterBoneIds; List<float[]> wheelAxes;
+        int body; string bodyBone; Dictionary<string, string> boneOf;
+        // AddTurretBone
+        int turretBone;
+        // AddGunBones
+        float[][] retainedGunAxis; float[][] retainedGunBore; float[] recoilPivot; float[] recoilAxis; float[] recoilBore; float[] recoilCentre;
+        double recoilSlide; double recoilRadius; List<(string bone, float[] hinge, float[] spade)> trails;
+        // AddRollBackArm
+        float[] rollPivot; float[] rollAxis; float[] rollDir; float[] rollAnchor; double rollDist; double rollRadius;
+        // AddTrackBones
+        List<TrackInfo> trackInfos; List<string> liveTracks; double treadDriveDiameter; Dictionary<string, TrackInfo> trackByName;
+        // AddSailBones
+        List<string> sailFound; double[] sailCuts; float[] sailYard; float[] flagAxis; HashSet<string> rigOnSail;
+        // ReadNameSets
+        HashSet<string> twoSided; HashSet<string> rudders; HashSet<string> preserve; HashSet<string> flip;
+        // AddFlagBones
+        List<string> bannerFound; List<string> flagRiders;
+        // AddOarBones
+        HashSet<string> oarParts; Dictionary<string, (List<int> order, Dictionary<int, string> bone)> oarSkin;
+        List<(string bone, float side, float[] dip)> oarStrokes;
+        // SkinTreads
+        Dictionary<string, List<string>> treadLogs; HashSet<int> removedBones; List<TreadJob> linkJobs; string treadDeathPart;
+        // BuildRest
+        List<int> ids; Dictionary<int, List<int>> children; List<int> order; BlenderRigAnim.SceneObject armObj;
+        // JoinPerBone
+        List<(string key, List<BlenderRigAnim.SceneObject> members)> groups; HashSet<string> twoOnBarrel; HashSet<string> onTurret;
+        HashSet<string> flagMeshes;
+
+        internal Stage3Run(BlenderRigAnim.Stage1 s, Args a, Action checkpoint) { this.s = s; this.a = a; this.checkpoint = checkpoint; }
+
+        // The stages, in the order the one method ran them. A stage returns false where the one method returned: it has
+        // said why by then - a shape left to Blender (s.Fallback), the script's own exit or error (s.Exits, s.Dies) - and
+        // true to go on. Run() answers whether the rig was built.
+        internal bool Run()
         {
-            if (a.Names.TryGetValue(role, out var l) && l.Count > 0) { s.Fallback = "stage 3: " + branch + " is not modelled yet"; return; }
+            return CheckScene()        // a scene this part does not expect is left to Blender by name
+                && ClusterWheels()     // d1: the wheel parts into clusters, biggest first; the secondary wheels
+                && ClusterRotors()     // d4: the main and the tail rotor, one cluster each after the wheels
+                && StartArmature()     // VehicleRig, the Root bone, RootHull under the wave rock
+                && AddWheelBones()     // a bone per cluster
+                && AddTurretBone()     // d3: the turret
+                && AddGunBones()       // d3: the gun, the muzzle pin, the recoil arm and barrel
+                && AddRollBackArm()    // the arm the whole gun rolls back on
+                && AddTrailBones()     // d3: the trails
+                && AddTrackBones()     // d6: per live tread its carriers and wrap bones
+                && AddSailBones()      // d2: the sail and its fold chain; rigging on the sail
+                && ReadNameSets()      // two-sided, rudder, preserve, flip: the parts keyed apart at the join
+                && AddFlagBones()      // d2: the flag; the banners
+                && AddOarBones()       // d5: a bone per oar at its oarlock
+                && SkinTreads()        // d6: the treads' skinning, which decides their bones
+                && BuildRest()         // the rest pose from the edit bones; the armature object
+                && SkinParts()         // every part to its bone
+                && JoinPerBone()       // one mesh per bone
+                && PublishState();     // what stage 4 reads
         }
-        if (a.TracksStatic && a.Names.TryGetValue("tracks", out var st) && st.Count > 0) Note(s, "static tracks rigged as body parts");
-        if (s.Armature != null || s.Objects.Any(o => o.Type == "ARMATURE")) { s.Fallback = "stage 3: an armature in the scene before the rig"; return; }
-        var names = s.Names;
-        // objs: mesh_objects() at the split, less the ignored parts - the scene's meshes with vertices, in scene order
-        var objs = s.Objects.Where(o => o.Type == "MESH" && o.Mesh != null && o.Mesh.Vertices > 0).ToList();
-        if (objs.Any(o => o.Action != null)) Note(s, "an animated part through the join (its world as stage 1 evaluated it)");
-        if (objs.Any(o => o.Mesh.ArmatureModifier != null)) { s.Fallback = "stage 3: a part still carrying an Armature modifier"; return; }
-        if (objs.Any(o => o.Parent != null)) { s.Fallback = "stage 3: a parented part (the flatten leaves roots)"; return; }
+
+        // ---- the scene stage 2 left: what this stage leaves to Blender by name, and the parts it rigs
+        bool CheckScene()
+        {
+            if (s.Fallback != null || s.Exits || s.Dies != null) return false;
+            foreach (var (role, branch) in Stage3Later)
+            {
+                if (a.Names.TryGetValue(role, out var l) && l.Count > 0) { s.Fallback = "stage 3: " + branch + " is not modelled yet"; return false; }
+            }
+            if (a.TracksStatic && a.Names.TryGetValue("tracks", out var st) && st.Count > 0) Note(s, "static tracks rigged as body parts");
+            if (s.Armature != null || s.Objects.Any(o => o.Type == "ARMATURE")) { s.Fallback = "stage 3: an armature in the scene before the rig"; return false; }
+            names = s.Names;
+            // objs: mesh_objects() at the split, less the ignored parts - the scene's meshes with vertices, in scene order
+            objs = s.Objects.Where(o => o.Type == "MESH" && o.Mesh != null && o.Mesh.Vertices > 0).ToList();
+            if (objs.Any(o => o.Action != null)) Note(s, "an animated part through the join (its world as stage 1 evaluated it)");
+            if (objs.Any(o => o.Mesh.ArmatureModifier != null)) { s.Fallback = "stage 3: a part still carrying an Armature modifier"; return false; }
+            if (objs.Any(o => o.Parent != null)) { s.Fallback = "stage 3: a parented part (the flatten leaves roots)"; return false; }
+            return true;
+        }
 
         BlenderRigAnim.SceneObject Find(string name)
         {
@@ -84,7 +165,9 @@ public static partial class BlenderVehicleRig
             s.Exits = true; Note(s, "a missing structural part: the script's exit in stage 3");
             return null;
         }
+
         BlenderRigAnim.SceneObject FindOpt(string name) => objs.FirstOrDefault(o => o.Name == name);
+
         void WorldBbox(BlenderRigAnim.SceneObject o, out float[] c, out float[] size)
         {
             // Object.bound_box: the bounds as last evaluated - stage 2's last tier can leave a part's stale (no operator since its to_mesh)
@@ -92,175 +175,194 @@ public static partial class BlenderVehicleRig
             if (o.EvalMin != null) { lmn = o.EvalMin; lmx = o.EvalMax; Note(s, "a wheel measured on its stale bound_box"); } else LocalBox(o.Mesh, out lmn, out lmx);
             VehicleProbe.WorldBox(VehicleProbe.ToRowMajor(o.World), lmn, lmx, out c, out size);
         }
+
         double MaxOf(float[] v) { double m = v[0]; if (v[1] > m) m = v[1]; if (v[2] > m) m = v[2]; return m; }   // max(Vector): the first on a tie
 
         // ---- wheel clustering
-        var wheelInfo = new List<(double m, float[] c, float[] sz, string name)>();
-        foreach (var wn in a.Names["wheels"])
+        bool ClusterWheels()
         {
-            var o = Find(wn); if (o == null) return;
-            WorldBbox(o, out var c, out var sz);
-            // the wheel's diameter: its largest extent - under wheelgroup=part with a forced axle, its largest extent ACROSS that axle
-            int along = a.WheelGroupPart ? (a.AxisArg == "X" ? 0 : a.AxisArg == "Y" ? 1 : a.AxisArg == "Z" ? 2 : -1) : -1;
-            double m = MaxOf(sz);
-            if (along >= 0)
+            var wheelInfo = new List<(double m, float[] c, float[] sz, string name)>();
+            foreach (var wn in a.Names["wheels"])
             {
-                int i0 = along == 0 ? 1 : 0, i1 = along == 2 ? 1 : 2; double all = m; m = sz[i0]; if (sz[i1] > m) m = sz[i1];   // max() over the two: the first on a tie
-                if (m != all) Note(s, "a wheel's diameter across the forced axle, smaller than its largest extent (wheelgroup=part)");
-            }
-            wheelInfo.Add((m, c, sz, wn));
-        }
-        wheelInfo = wheelInfo.Select((w, i) => (w, i)).OrderBy(x => -x.w.m).ThenBy(x => x.i).Select(x => x.w).ToList();   // list.sort(key=-m): stable
-        var clusters = new List<(double m, float[] c, float[] sz, List<string> names, float[] axle, bool rotor, bool tail)>();
-        foreach (var (m, c, sz, wn) in wheelInfo)
-        {
-            int home = -1;
-            if (a.WheelGroupPart)
-            {
-                // wheelgroup=part: no part joins another's hub (a name listed twice is still one part, one wheel)
-                for (int k = 0; k < clusters.Count; k++) if (clusters[k].names[0] == wn) { home = k; break; }
-            }
-            else
-            {
-                for (int k = 0; k < clusters.Count; k++)
+                var o = Find(wn); if (o == null) return false;
+                WorldBbox(o, out var c, out var sz);
+                // the wheel's diameter: its largest extent - under wheelgroup=part with a forced axle, its largest extent ACROSS that axle
+                int along = a.WheelGroupPart ? (a.AxisArg == "X" ? 0 : a.AxisArg == "Y" ? 1 : a.AxisArg == "Z" ? 2 : -1) : -1;
+                double m = MaxOf(sz);
+                if (along >= 0)
                 {
-                    var d = new[] { (float)(c[0] - clusters[k].c[0]), (float)(c[1] - clusters[k].c[1]), (float)(c[2] - clusters[k].c[2]) };
-                    if (VecLength(d) <= 0.75 * clusters[k].m) { home = k; break; }
+                    int i0 = along == 0 ? 1 : 0, i1 = along == 2 ? 1 : 2; double all = m; m = sz[i0]; if (sz[i1] > m) m = sz[i1];   // max() over the two: the first on a tie
+                    if (m != all) Note(s, "a wheel's diameter across the forced axle, smaller than its largest extent (wheelgroup=part)");
                 }
+                wheelInfo.Add((m, c, sz, wn));
             }
-            if (home < 0) clusters.Add((m, c, sz, new List<string> { wn }, null, false, false));
-            else clusters[home].names.Add(wn);
-        }
-        if (clusters.Count > 0) Note(s, "wheel clusters");
-        if (a.WheelGroupPart && clusters.Count > 0)
-        {
-            s.Logs3.Add("VEHICLE wheel grouping: every part its own wheel - " + clusters.Count.ToString(CultureInfo.InvariantCulture) + " wheel(s)");
-            Note(s, "every wheel part its own wheel (wheelgroup=part)");
-        }
-        // the Secondary wheels (vehicle_rig.py cl["offtrack"], 2026-12-06): a wheel made of secwheels= parts alone carries no tread
-        var offTrack = new HashSet<int>();
-        if (a.Names.TryGetValue("secwheels", out var secWheels) && secWheels.Count > 0)
-        {
-            var swSet = new HashSet<string>(secWheels, StringComparer.Ordinal);
-            for (int k = 0; k < clusters.Count; k++) if (clusters[k].names.All(swSet.Contains)) offTrack.Add(k);
-            s.Logs3.Add("VEHICLE secondary wheels: " + offTrack.Count + " of " + clusters.Count + " wheel(s) spin but carry no tread: "
-                        + string.Join(", ", Enumerable.Range(0, clusters.Count).Where(offTrack.Contains).Select(k => clusters[k].names[0])));
-            Note(s, "secondary wheels");
+            wheelInfo = wheelInfo.Select((w, i) => (w, i)).OrderBy(x => -x.w.m).ThenBy(x => x.i).Select(x => x.w).ToList();   // list.sort(key=-m): stable
+            clusters = new List<(double m, float[] c, float[] sz, List<string> names, float[] axle, bool rotor, bool tail)>();
+            foreach (var (m, c, sz, wn) in wheelInfo)
+            {
+                int home = -1;
+                if (a.WheelGroupPart)
+                {
+                    // wheelgroup=part: no part joins another's hub (a name listed twice is still one part, one wheel)
+                    for (int k = 0; k < clusters.Count; k++) if (clusters[k].names[0] == wn) { home = k; break; }
+                }
+                else
+                {
+                    for (int k = 0; k < clusters.Count; k++)
+                    {
+                        var d = new[] { (float)(c[0] - clusters[k].c[0]), (float)(c[1] - clusters[k].c[1]), (float)(c[2] - clusters[k].c[2]) };
+                        if (VecLength(d) <= 0.75 * clusters[k].m) { home = k; break; }
+                    }
+                }
+                if (home < 0) clusters.Add((m, c, sz, new List<string> { wn }, null, false, false));
+                else clusters[home].names.Add(wn);
+            }
+            if (clusters.Count > 0) Note(s, "wheel clusters");
+            if (a.WheelGroupPart && clusters.Count > 0)
+            {
+                s.Logs3.Add("VEHICLE wheel grouping: every part its own wheel - " + clusters.Count.ToString(CultureInfo.InvariantCulture) + " wheel(s)");
+                Note(s, "every wheel part its own wheel (wheelgroup=part)");
+            }
+            // the Secondary wheels (vehicle_rig.py cl["offtrack"], 2026-12-06): a wheel made of secwheels= parts alone carries no tread
+            offTrack = new HashSet<int>();
+            if (a.Names.TryGetValue("secwheels", out var secWheels) && secWheels.Count > 0)
+            {
+                var swSet = new HashSet<string>(secWheels, StringComparer.Ordinal);
+                for (int k = 0; k < clusters.Count; k++) if (clusters[k].names.All(swSet.Contains)) offTrack.Add(k);
+                s.Logs3.Add("VEHICLE secondary wheels: " + offTrack.Count + " of " + clusters.Count + " wheel(s) spin but carry no tread: "
+                            + string.Join(", ", Enumerable.Range(0, clusters.Count).Where(offTrack.Contains).Select(k => clusters[k].names[0])));
+                Note(s, "secondary wheels");
+            }
+            return true;
         }
 
         // ---- ROTOR / TAIL ROTOR (d4, vehicle_rig.py 1545-1608): each group ONE cluster after the wheels, its axle precomputed
-        foreach (var (role, isTail) in new[] { ("rotors", false), ("tailrotors", true) })
+        bool ClusterRotors()
         {
-            if (!a.Names.TryGetValue(role, out var grp) || grp.Count == 0) continue;
-            var boxes = new List<(float[] c, float[] sz)>();
-            foreach (var n in grp) { var o = Find(n); if (o == null) return; WorldBbox(o, out var bc, out var bs); boxes.Add((bc, bs)); }
-            var mean = SumOver(boxes.Select(b => b.c), boxes.Count);   // sum(centers, Vector((0, 0, 0))) / len(centers)
-            string over = isTail ? a.TailAxisArg : a.AxisArg;
-            float[] hubC, autoAxle; string axleSrc;
-            if (isTail)
+            foreach (var (role, isTail) in new[] { ("rotors", false), ("tailrotors", true) })
             {
-                // the pivot is the blades' mean centre; the axle 90 degrees about the vertical from the boom (fan -> the model's centre)
-                hubC = mean;
-                var centres = new List<float[]>();
-                foreach (var o in objs) { WorldBbox(o, out var oc, out _); centres.Add(oc); }
-                var modelC = SumOver(centres, Math.Max(1, objs.Count));
-                var dd = Sub(modelC, mean);
-                var dxy = new[] { dd[0], dd[1], 0f };
-                autoAxle = VecLength(dxy) > 1e-6 ? Normalized(Cross(new[] { 0f, 0f, 1f }, dxy)) : new[] { 0f, 1f, 0f };
-                axleSrc = "90 deg to the boom ring (lateral)";
-            }
-            else
-            {
-                // the hub: the part whose centre lies nearest the mean (min: the first of a tie); the axle its vertices' least-variance
-                // direction - np.cov / np.linalg.eigh as Blender's numpy computes them (BlenderNumpy), the first eigenvector normalized
-                string hubName = null; double best = 0.0;
-                foreach (var n in grp)
+                if (!a.Names.TryGetValue(role, out var grp) || grp.Count == 0) continue;
+                var boxes = new List<(float[] c, float[] sz)>();
+                foreach (var n in grp) { var o = Find(n); if (o == null) return false; WorldBbox(o, out var bc, out var bs); boxes.Add((bc, bs)); }
+                var mean = SumOver(boxes.Select(b => b.c), boxes.Count);   // sum(centers, Vector((0, 0, 0))) / len(centers)
+                string over = isTail ? a.TailAxisArg : a.AxisArg;
+                float[] hubC, autoAxle; string axleSrc;
+                if (isTail)
                 {
-                    WorldBbox(Find(n), out var hc, out _);
-                    double k = VecLength(Sub(hc, mean));
-                    if (hubName == null || k < best) { hubName = n; best = k; }
+                    // the pivot is the blades' mean centre; the axle 90 degrees about the vertical from the boom (fan -> the model's centre)
+                    hubC = mean;
+                    var centres = new List<float[]>();
+                    foreach (var o in objs) { WorldBbox(o, out var oc, out _); centres.Add(oc); }
+                    var modelC = SumOver(centres, Math.Max(1, objs.Count));
+                    var dd = Sub(modelC, mean);
+                    var dxy = new[] { dd[0], dd[1], 0f };
+                    autoAxle = VecLength(dxy) > 1e-6 ? Normalized(Cross(new[] { 0f, 0f, 1f }, dxy)) : new[] { 0f, 1f, 0f };
+                    axleSrc = "90 deg to the boom ring (lateral)";
                 }
-                var hub = Find(hubName);
-                WorldBbox(hub, out hubC, out _);
-                if (over == "X" || over == "Y" || over == "Z") { autoAxle = null; axleSrc = null; }   // forced: the eigh's result (or its caught failure) is discarded
                 else
                 {
-                    // hub_obj.matrix_world @ v.co: transform_apply leaves a mesh's world at the identity - fx_r_rotor's animated mast too
-                    // (Blender's stage 1 and 2 dumps) -, kept as the script writes it
-                    var it = VehicleProbe.ToRowMajor(hub.World); var pts = new List<double[]>(hub.Mesh.Vertices);
-                    for (int v = 0; v < hub.Mesh.Vertices; v++)
+                    // the hub: the part whose centre lies nearest the mean (min: the first of a tie); the axle its vertices' least-variance
+                    // direction - np.cov / np.linalg.eigh as Blender's numpy computes them (BlenderNumpy), the first eigenvector normalized
+                    string hubName = null; double best = 0.0;
+                    foreach (var n in grp)
                     {
-                        float x = hub.Mesh.Positions[3 * v], y = hub.Mesh.Positions[3 * v + 1], z = hub.Mesh.Positions[3 * v + 2];
-                        pts.Add(new double[] { MulPointRow(it, 0, x, y, z), MulPointRow(it, 1, x, y, z), MulPointRow(it, 2, x, y, z) });
+                        WorldBbox(Find(n), out var hc, out _);
+                        double k = VecLength(Sub(hc, mean));
+                        if (hubName == null || k < best) { hubName = n; best = k; }
                     }
-                    var cov = BlenderNumpy.CovOfCentred(pts);
-                    if (cov == null)
-                    {
-                        // one vertex: np.cov divides by n - 1 = 0 (warnings only), every entry NaN, eigh raises LinAlgError (DSTEQR never
-                        // converges: measured in Blender's numpy) and the script's except takes the axis of least spread of the parts'
-                        // centres - sum((c[i] - mean[i]) ** 2) in Python floats (float ** is the C runtime's pow, sum() compensated: PySum), min over range(3) keeping the first of a tie
-                        var spread = new double[3];
-                        for (int k = 0; k < 3; k++) spread[k] = PySum(boxes.Select(b => BlenderTrig.Pow((double)b.c[k] - mean[k], 2.0)));
-                        int least = 0; for (int k = 1; k < 3; k++) if (spread[k] < spread[least]) least = k;
-                        autoAxle = new float[3]; autoAxle[least] = 1f;
-                        axleSrc = "least-spread (numpy missing)";
-                        Note(s, "a one-vertex main rotor hub (the script's least-spread fallback)");
-                    }
-                    else if (cov.Any(x => double.IsNaN(x) || double.IsInfinity(x)))
-                    { s.Fallback = "stage 3: the main rotor hub's non-finite covariance is not modelled yet"; return; }
+                    var hub = Find(hubName);
+                    WorldBbox(hub, out hubC, out _);
+                    if (over == "X" || over == "Y" || over == "Z") { autoAxle = null; axleSrc = null; }   // forced: the eigh's result (or its caught failure) is discarded
                     else
                     {
-                        var eig = BlenderNumpy.Eigh3(cov);
-                        if (eig == null) { s.Fallback = "stage 3: the main rotor hub's eigh (a rescaled or unconverged LAPACK branch) is not modelled yet"; return; }
-                        var ev = eig.Value.v;
-                        autoAxle = Normalized(new[] { (float)ev[0], (float)ev[3], (float)ev[6] });
-                        axleSrc = "hub pole-to-pole";
-                        Note(s, "a main rotor's hub axle (numpy's eigh)");
+                        // hub_obj.matrix_world @ v.co: transform_apply leaves a mesh's world at the identity - fx_r_rotor's animated mast too
+                        // (Blender's stage 1 and 2 dumps) -, kept as the script writes it
+                        var it = VehicleProbe.ToRowMajor(hub.World); var pts = new List<double[]>(hub.Mesh.Vertices);
+                        for (int v = 0; v < hub.Mesh.Vertices; v++)
+                        {
+                            float x = hub.Mesh.Positions[3 * v], y = hub.Mesh.Positions[3 * v + 1], z = hub.Mesh.Positions[3 * v + 2];
+                            pts.Add(new double[] { MulPointRow(it, 0, x, y, z), MulPointRow(it, 1, x, y, z), MulPointRow(it, 2, x, y, z) });
+                        }
+                        var cov = BlenderNumpy.CovOfCentred(pts);
+                        if (cov == null)
+                        {
+                            // one vertex: np.cov divides by n - 1 = 0 (warnings only), every entry NaN, eigh raises LinAlgError (DSTEQR never
+                            // converges: measured in Blender's numpy) and the script's except takes the axis of least spread of the parts'
+                            // centres - sum((c[i] - mean[i]) ** 2) in Python floats (float ** is the C runtime's pow, sum() compensated: PySum), min over range(3) keeping the first of a tie
+                            var spread = new double[3];
+                            for (int k = 0; k < 3; k++) spread[k] = PySum(boxes.Select(b => BlenderTrig.Pow((double)b.c[k] - mean[k], 2.0)));
+                            int least = 0; for (int k = 1; k < 3; k++) if (spread[k] < spread[least]) least = k;
+                            autoAxle = new float[3]; autoAxle[least] = 1f;
+                            axleSrc = "least-spread (numpy missing)";
+                            Note(s, "a one-vertex main rotor hub (the script's least-spread fallback)");
+                        }
+                        else if (cov.Any(x => double.IsNaN(x) || double.IsInfinity(x)))
+                        { s.Fallback = "stage 3: the main rotor hub's non-finite covariance is not modelled yet"; return false; }
+                        else
+                        {
+                            var eig = BlenderNumpy.Eigh3(cov);
+                            if (eig == null) { s.Fallback = "stage 3: the main rotor hub's eigh (a rescaled or unconverged LAPACK branch) is not modelled yet"; return false; }
+                            var ev = eig.Value.v;
+                            autoAxle = Normalized(new[] { (float)ev[0], (float)ev[3], (float)ev[6] });
+                            axleSrc = "hub pole-to-pole";
+                            Note(s, "a main rotor's hub axle (numpy's eigh)");
+                        }
                     }
                 }
-            }
-            float[] axle;
-            if (over == "X" || over == "Y" || over == "Z") { axle = AxleAxis(over, null); axleSrc = "forced " + over; }
-            else axle = autoAxle;
-            // the tail trim: yaw about the vertical, then pitch about (0, 0, 1) x axle; Vector.rotate(Quaternion(axis, radians(deg)))
-            if (isTail && (Math.Abs(a.TailYaw) > 1e-6 || Math.Abs(a.TailPitch) > 1e-6))
-            {
-                axle = RotateQt(axle, BlenderDeploy.QuaternionAxisAngle(new[] { 0f, 0f, 1f }, a.TailYaw * (Math.PI / 180.0)));
-                var pax = Cross(new[] { 0f, 0f, 1f }, axle);
-                if (VecLength(pax) > 1e-6) axle = RotateQt(axle, BlenderDeploy.QuaternionAxisAngle(Normalized(pax), a.TailPitch * (Math.PI / 180.0)));
-                axle = Normalized(axle);
-                axleSrc += " + trim yaw " + BlenderRigAnim.PyFixed(a.TailYaw, 1) + " pitch " + BlenderRigAnim.PyFixed(a.TailPitch, 1);
-                Note(s, "a trimmed tail rotor axle");
-            }
-            // the group's combined box: min(c - s / 2) and max(c + s / 2) in Python floats (min/max keep the first of a tie or NaN), as Vectors
-            var gmn = new float[3]; var gmx = new float[3];
-            for (int k = 0; k < 3; k++)
-            {
-                double lo = 0.0, hi = 0.0;
-                for (int b = 0; b < boxes.Count; b++)
+                float[] axle;
+                if (over == "X" || over == "Y" || over == "Z") { axle = AxleAxis(over, null); axleSrc = "forced " + over; }
+                else axle = autoAxle;
+                // the tail trim: yaw about the vertical, then pitch about (0, 0, 1) x axle; Vector.rotate(Quaternion(axis, radians(deg)))
+                if (isTail && (Math.Abs(a.TailYaw) > 1e-6 || Math.Abs(a.TailPitch) > 1e-6))
                 {
-                    double l = boxes[b].c[k] - boxes[b].sz[k] / 2.0, h = boxes[b].c[k] + boxes[b].sz[k] / 2.0;
-                    if (b == 0 || l < lo) lo = l;
-                    if (b == 0 || h > hi) hi = h;
+                    axle = RotateQt(axle, BlenderDeploy.QuaternionAxisAngle(new[] { 0f, 0f, 1f }, a.TailYaw * (Math.PI / 180.0)));
+                    var pax = Cross(new[] { 0f, 0f, 1f }, axle);
+                    if (VecLength(pax) > 1e-6) axle = RotateQt(axle, BlenderDeploy.QuaternionAxisAngle(Normalized(pax), a.TailPitch * (Math.PI / 180.0)));
+                    axle = Normalized(axle);
+                    axleSrc += " + trim yaw " + BlenderRigAnim.PyFixed(a.TailYaw, 1) + " pitch " + BlenderRigAnim.PyFixed(a.TailPitch, 1);
+                    Note(s, "a trimmed tail rotor axle");
                 }
-                gmn[k] = (float)lo; gmx[k] = (float)hi;
+                // the group's combined box: min(c - s / 2) and max(c + s / 2) in Python floats (min/max keep the first of a tie or NaN), as Vectors
+                var gmn = new float[3]; var gmx = new float[3];
+                for (int k = 0; k < 3; k++)
+                {
+                    double lo = 0.0, hi = 0.0;
+                    for (int b = 0; b < boxes.Count; b++)
+                    {
+                        double l = boxes[b].c[k] - boxes[b].sz[k] / 2.0, h = boxes[b].c[k] + boxes[b].sz[k] / 2.0;
+                        if (b == 0 || l < lo) lo = l;
+                        if (b == 0 || h > hi) hi = h;
+                    }
+                    gmn[k] = (float)lo; gmx[k] = (float)hi;
+                }
+                var gs = Sub(gmx, gmn);
+                clusters.Add((MaxOf(gs), hubC, gs, new List<string>(grp), axle, true, isTail));
+                s.Logs3.Add("VEHICLE " + (isTail ? "tail" : "main") + " rotor: " + grp.Count + " part(s), pivot (" + P2(hubC[0]) + "," + P2(hubC[1]) + "," + P2(hubC[2])
+                    + "), axle (" + P3(axle[0]) + "," + P3(axle[1]) + "," + P3(axle[2]) + ") [" + axleSrc + "]");
+                s.Logs3.Add("VEHICLE rotor hub: " + grp.Count + " part(s) -> bone at hub (" + P2(hubC[0]) + "," + P2(hubC[1]) + "," + P2(hubC[2]) + "), axle=("
+                    + PyRepr(axle[0]) + ", " + PyRepr(axle[1]) + ", " + PyRepr(axle[2]) + ") (least-spread of centres)");
+                Note(s, isTail ? "a tail rotor" : "a main rotor");
             }
-            var gs = Sub(gmx, gmn);
-            clusters.Add((MaxOf(gs), hubC, gs, new List<string>(grp), axle, true, isTail));
-            s.Logs3.Add("VEHICLE " + (isTail ? "tail" : "main") + " rotor: " + grp.Count + " part(s), pivot (" + P2(hubC[0]) + "," + P2(hubC[1]) + "," + P2(hubC[2])
-                + "), axle (" + P3(axle[0]) + "," + P3(axle[1]) + "," + P3(axle[2]) + ") [" + axleSrc + "]");
-            s.Logs3.Add("VEHICLE rotor hub: " + grp.Count + " part(s) -> bone at hub (" + P2(hubC[0]) + "," + P2(hubC[1]) + "," + P2(hubC[2]) + "), axle=("
-                + PyRepr(axle[0]) + ", " + PyRepr(axle[1]) + ", " + PyRepr(axle[2]) + ") (least-spread of centres)");
-            Note(s, isTail ? "a tail rotor" : "a main rotor");
+            return true;
         }
 
         // ---- the armature (mode_set(EDIT) first: the view layer updated - every bound_box current again)
-        foreach (var so in s.Objects) { so.EvalMin = null; so.EvalMax = null; }
-        var armObjName = names.ObjectPool.Unique("VehicleRig");
-        var armDataName = names.ArmaturePool.Unique("VehicleRig");
-        var boneNames = new List<string>(); var parentOf = new List<int>();
-        var head = new Dictionary<int, float[]>(); var tail = new Dictionary<int, float[]>(); var roll = new Dictionary<int, float>();
-        var bonePool = new HashSet<string>(StringComparer.Ordinal);
+        bool StartArmature()
+        {
+            foreach (var so in s.Objects) { so.EvalMin = null; so.EvalMax = null; }
+            armObjName = names.ObjectPool.Unique("VehicleRig");
+            armDataName = names.ArmaturePool.Unique("VehicleRig");
+            boneNames = new List<string>(); parentOf = new List<int>();
+            head = new Dictionary<int, float[]>(); tail = new Dictionary<int, float[]>(); roll = new Dictionary<int, float>();
+            bonePool = new HashSet<string>(StringComparer.Ordinal);
+            clusterBoneIds = new List<int>(); wheelAxes = new List<float[]>();
+            int root = AddBone("Root", new float[3], new[] { 0f, 0.25f, 0f }, -1);
+            body = root; bodyBone = "Root";
+            if (a.RockOn) { body = AddBone("RootHull", new float[3], new[] { 0f, 0.2f, 0f }, root); bodyBone = "RootHull"; Note(s, "the wave rock's RootHull bone"); }
+            boneOf = new Dictionary<string, string>(StringComparer.Ordinal);
+            return true;
+        }
+
         int AddBone(string name, float[] h, float[] t, int parent)
         {
             int id = RigBoneBase + boneNames.Count;
@@ -268,55 +370,71 @@ public static partial class BlenderVehicleRig
             head[id] = h; tail[id] = t; roll[id] = 0f;
             return id;
         }
-        var clusterBoneIds = new List<int>(); var wheelAxes = new List<float[]>();
-        int root = AddBone("Root", new float[3], new[] { 0f, 0.25f, 0f }, -1);
-        int body = root; string bodyBone = "Root";
-        if (a.RockOn) { body = AddBone("RootHull", new float[3], new[] { 0f, 0.2f, 0f }, root); bodyBone = "RootHull"; Note(s, "the wave rock's RootHull bone"); }
-        var boneOf = new Dictionary<string, string>(StringComparer.Ordinal);
-        for (int i = 0; i < clusters.Count; i++)
+
+        // ---- a bone per cluster, the wheels' first and then each rotor's: where it stands and which way it runs is decided per kind, below
+        bool AddWheelBones()
         {
-            var cl = clusters[i];
-            var ax = cl.axle ?? AxleAxis(a.AxisArg, cl.sz); wheelAxes.Add((float[])ax.Clone());   // a rotor carries its axle; a wheel infers it
-            double q = MaxOf(cl.sz) * 0.25; float len = (float)(q > 0.05 ? q : 0.05);   // max(0.05, max(s) * 0.25) into the float multiply (Python: 0.05 on a NaN)
-            float[] t; float tailRoll = 0f; float[] pivot = cl.c;
-            if (cl.rotor && cl.tail)
+            for (int i = 0; i < clusters.Count; i++)
             {
-                // the TAIL FAN: the bone runs along the in-disc direction nearest world up (else nearest +Y), align_roll(axle x that)
-                var nax = Normalized(ax);
-                var yb = Sub(new[] { 0f, 0f, 1f }, Scale(nax, nax[2]));
-                if (VecLength(yb) < 1e-3) yb = Sub(new[] { 0f, 1f, 0f }, Scale(nax, nax[1]));
-                yb = Normalized(yb);
-                var zb = Normalized(Cross(nax, yb));
-                t = new[] { (float)(cl.c[0] + (float)(yb[0] * len)), (float)(cl.c[1] + (float)(yb[1] * len)), (float)(cl.c[2] + (float)(yb[2] * len)) };
-                tailRoll = VehicleProbe.RollToVector(cl.c, t, zb);   // EditBone.align_roll: ED_armature_ebone_roll_to_vector(bone, vector, false)
-            }
-            else
-            {
-                // wheels along +axle; the MAIN rotor along -axle (ax * -1.0 first, then the length)
-                float dirn = cl.rotor ? -1f : 1f;
-                if (a.WheelCentreArea && !cl.rotor)
+                var cl = clusters[i];
+                var ax = cl.axle ?? AxleAxis(a.AxisArg, cl.sz); wheelAxes.Add((float[])ax.Clone());   // a rotor carries its axle; a wheel infers it
+                double q = MaxOf(cl.sz) * 0.25; float len = (float)(q > 0.05 ? q : 0.05);   // max(0.05, max(s) * 0.25) into the float multiply (Python: 0.05 on a NaN)
+                float[] t; float tailRoll = 0f; float[] pivot = cl.c;
+                if (cl.rotor && cl.tail)
                 {
-                    // wheelcentre=area: the pivot leaves the box centre for the cluster's surface centroid, across the axle only
-                    // (Vector(tuple(c[k] if ax[k] != 0.0 else centroid[k])): the Python floats into float32)
-                    var members = new List<BlenderRigAnim.SceneObject>(); var seen = new HashSet<string>(StringComparer.Ordinal);
-                    foreach (var wn in cl.names) if (seen.Add(wn)) members.Add(Find(wn));   // found once already, at the clustering; a part listed twice is one surface
-                    var ac = AreaCentroid(members);
-                    string wheel = string.Format(CultureInfo.InvariantCulture, "Wheel_{0:00}", i);
-                    if (ac == null) { s.Logs3.Add("VEHICLE *** WARNING: wheel centre: " + wheel + " has no surface area - the box centre kept"); Note(s, "a wheel without surface area under wheelcentre=area"); }
-                    else
-                    {
-                        var piv = new float[3];
-                        for (int k = 0; k < 3; k++) piv[k] = ax[k] != 0f ? cl.c[k] : (float)ac[k];
-                        s.Logs3.Add("VEHICLE wheel centre: " + wheel + " at its surface centroid (" + P3(piv[0]) + "," + P3(piv[1]) + "," + P3(piv[2]) + "), "
-                            + BlenderRigAnim.PyFixed(VecLength(Sub(piv, cl.c)), 3) + " from the box centre");
-                        pivot = piv; Note(s, "a wheel bone at its surface centroid (wheelcentre=area)");
-                    }
+                    // the TAIL FAN: the bone runs along the in-disc direction nearest world up (else nearest +Y), align_roll(axle x that)
+                    var nax = Normalized(ax);
+                    var yb = Sub(new[] { 0f, 0f, 1f }, Scale(nax, nax[2]));
+                    if (VecLength(yb) < 1e-3) yb = Sub(new[] { 0f, 1f, 0f }, Scale(nax, nax[1]));
+                    yb = Normalized(yb);
+                    var zb = Normalized(Cross(nax, yb));
+                    t = new[] { (float)(cl.c[0] + (float)(yb[0] * len)), (float)(cl.c[1] + (float)(yb[1] * len)), (float)(cl.c[2] + (float)(yb[2] * len)) };
+                    tailRoll = VehicleProbe.RollToVector(cl.c, t, zb);   // EditBone.align_roll: ED_armature_ebone_roll_to_vector(bone, vector, false)
                 }
-                t = new[] { (float)(pivot[0] + (float)((float)(ax[0] * dirn) * len)), (float)(pivot[1] + (float)((float)(ax[1] * dirn) * len)), (float)(pivot[2] + (float)((float)(ax[2] * dirn) * len)) };
+                else
+                {
+                    // wheels along +axle; the MAIN rotor along -axle (ax * -1.0 first, then the length)
+                    float dirn = cl.rotor ? -1f : 1f;
+                    if (a.WheelCentreArea && !cl.rotor)
+                    {
+                        // wheelcentre=area: the pivot leaves the box centre for the cluster's surface centroid, across the axle only
+                        // (Vector(tuple(c[k] if ax[k] != 0.0 else centroid[k])): the Python floats into float32)
+                        var members = new List<BlenderRigAnim.SceneObject>(); var seen = new HashSet<string>(StringComparer.Ordinal);
+                        foreach (var wn in cl.names) if (seen.Add(wn)) members.Add(Find(wn));   // found once already, at the clustering; a part listed twice is one surface
+                        var ac = AreaCentroid(members);
+                        string wheel = string.Format(CultureInfo.InvariantCulture, "Wheel_{0:00}", i);
+                        if (ac == null) { s.Logs3.Add("VEHICLE *** WARNING: wheel centre: " + wheel + " has no surface area - the box centre kept"); Note(s, "a wheel without surface area under wheelcentre=area"); }
+                        else
+                        {
+                            var piv = new float[3];
+                            for (int k = 0; k < 3; k++) piv[k] = ax[k] != 0f ? cl.c[k] : (float)ac[k];
+                            s.Logs3.Add("VEHICLE wheel centre: " + wheel + " at its surface centroid (" + P3(piv[0]) + "," + P3(piv[1]) + "," + P3(piv[2]) + "), "
+                                + BlenderRigAnim.PyFixed(VecLength(Sub(piv, cl.c)), 3) + " from the box centre");
+                            pivot = piv; Note(s, "a wheel bone at its surface centroid (wheelcentre=area)");
+                        }
+                    }
+                    t = new[] { (float)(pivot[0] + (float)((float)(ax[0] * dirn) * len)), (float)(pivot[1] + (float)((float)(ax[1] * dirn) * len)), (float)(pivot[2] + (float)((float)(ax[2] * dirn) * len)) };
+                }
+                int id = AddBone(string.Format(CultureInfo.InvariantCulture, "Wheel_{0:00}", i), (float[])pivot.Clone(), t, body);
+                roll[id] = tailRoll; clusterBoneIds.Add(id);
+                foreach (var wn in cl.names) boneOf[wn] = boneNames[id - RigBoneBase];
             }
-            int id = AddBone(string.Format(CultureInfo.InvariantCulture, "Wheel_{0:00}", i), (float[])pivot.Clone(), t, body);
-            roll[id] = tailRoll; clusterBoneIds.Add(id);
-            foreach (var wn in cl.names) boneOf[wn] = boneNames[id - RigBoneBase];
+            return true;
+        }
+
+        // ---- the TURRET bone, at the turret parts' combined box (CombinedBox, below)
+        bool AddTurretBone()
+        {
+            var turretNames = a.Names.TryGetValue("turrets", out var tnl) ? tnl : new List<string>();
+            turretBone = -1;
+            if (turretNames.Count > 0)
+            {
+                if (!CombinedBox(turretNames, out var tc, out var ts)) return false;
+                turretBone = AddBone("Turret", tc, Up(tc, ts), body);
+                foreach (var tn in turretNames) boneOf[tn] = "Turret";
+                Note(s, "the turret bone");
+            }
+            return true;
         }
 
         // ---- the TURRET bone: the turret parts' combined box (_combined_bbox: each part's world_bbox, min(c - s/2) and max(c + s/2) in
@@ -336,315 +454,350 @@ public static partial class BlenderVehicleRig
             for (int k = 0; k < 3; k++) { cc[k] = (float)((float)(fmn[k] + fmx[k]) * 0.5f); cs[k] = (float)(fmx[k] - fmn[k]); }
             return true;
         }
+
         float[] Up(float[] h, float[] size) { double q = MaxOf(size) * 0.25; float r = (float)(q > 0.05 ? q : 0.05); return new[] { (float)(h[0] + 0f), (float)(h[1] + 0f), (float)(h[2] + r) }; }
-        var turretNames = a.Names.TryGetValue("turrets", out var tnl) ? tnl : new List<string>();
-        int turretBone = -1;
-        if (turretNames.Count > 0)
-        {
-            if (!CombinedBox(turretNames, out var tc, out var ts)) return;
-            turretBone = AddBone("Turret", tc, Up(tc, ts), body);
-            foreach (var tn in turretNames) boneOf[tn] = "Turret";
-            Note(s, "the turret bone");
-        }
+
         // ---- the GUN assembly: ONE Gun bone for barrel + brake + cradle, its head slid along the TUBE's breech->muzzle span by gun_pivot
         // (the breech the end nearer the body bone's head, a marked brake pinning the tip), parented to the Turret when there is one;
         // under recoil the tube moves to a Barrel bone hung under a far RecoilArm pivot (the slide faked as a shallow arc)
-        var gunNames0 = a.Names.TryGetValue("guns", out var gl0) ? gl0 : new List<string>();
-        var muzzleNames = a.Names.TryGetValue("muzzles", out var ml0) ? ml0 : new List<string>();
-        var cradleNames = a.Names.TryGetValue("cradles", out var cl0) ? cl0 : new List<string>();
-        float[][] retainedGunAxis = null, retainedGunBore = null;
-        float[] recoilPivot = null, recoilAxis = null, recoilBore = null, recoilCentre = null;
-        double recoilSlide = 0.0, recoilRadius = 0.0;
-        var trails = new List<(string bone, float[] hinge, float[] spade)>();
-        if (gunNames0.Count > 0 || muzzleNames.Count > 0 || cradleNames.Count > 0)
+        bool AddGunBones()
         {
-            var tubeNames = gunNames0.Concat(muzzleNames.Where(m => !gunNames0.Contains(m))).ToList();
-            var gunNames = tubeNames.Concat(cradleNames.Where(c => !tubeNames.Contains(c))).ToList();
-            if (!CombinedBox(gunNames, out var gc, out var gs)) return;
-            float[][] gunAxis = null, gunBore = null;
-            List<float[]> Points(List<string> partNames)
+            var gunNames0 = a.Names.TryGetValue("guns", out var gl0) ? gl0 : new List<string>();
+            var muzzleNames = a.Names.TryGetValue("muzzles", out var ml0) ? ml0 : new List<string>();
+            var cradleNames = a.Names.TryGetValue("cradles", out var cl0) ? cl0 : new List<string>();
+            retainedGunAxis = null; retainedGunBore = null;
+            recoilPivot = null; recoilAxis = null; recoilBore = null; recoilCentre = null;
+            recoilSlide = 0.0; recoilRadius = 0.0;
+            trails = new List<(string bone, float[] hinge, float[] spade)>();
+            if (gunNames0.Count > 0 || muzzleNames.Count > 0 || cradleNames.Count > 0)
             {
-                var pts = new List<float[]>();
-                foreach (var pn in partNames)
+                var tubeNames = gunNames0.Concat(muzzleNames.Where(m => !gunNames0.Contains(m))).ToList();
+                var gunNames = tubeNames.Concat(cradleNames.Where(c => !tubeNames.Contains(c))).ToList();
+                if (!CombinedBox(gunNames, out var gc, out var gs)) return false;
+                float[][] gunAxis = null, gunBore = null;
+                List<float[]> Points(List<string> partNames)
                 {
-                    var o = Find(pn); if (o == null) return null;
-                    var it = VehicleProbe.ToRowMajor(o.World); var P = o.Mesh.Positions;
-                    for (int v = 0; v < o.Mesh.Vertices; v++)
-                        pts.Add(new[] { MulPointRow(it, 0, P[3 * v], P[3 * v + 1], P[3 * v + 2]), MulPointRow(it, 1, P[3 * v], P[3 * v + 1], P[3 * v + 2]), MulPointRow(it, 2, P[3 * v], P[3 * v + 1], P[3 * v + 2]) });
-                }
-                return pts;
-            }
-            float[] Sub(float[] p, float[] q) => new[] { (float)(p[0] - q[0]), (float)(p[1] - q[1]), (float)(p[2] - q[2]) };
-            var gpts = Points(tubeNames.Count > 0 ? tubeNames : gunNames); if (gpts == null) return;
-            var bodyHead = head[body];
-            if (gpts.Count >= 4)
-            {
-                int glong = LongAxis(gpts);
-                float[] breech = gpts[0], muzzle = gpts[0];
-                foreach (var p in gpts) { if (p[glong] > breech[glong]) breech = p; if (p[glong] < muzzle[glong]) muzzle = p; }   // max / min: the first of a tie
-                if (VecLength(Sub(muzzle, bodyHead)) < VecLength(Sub(breech, bodyHead))) { var sw = breech; breech = muzzle; muzzle = sw; }
-                if (muzzleNames.Count > 0)
-                {
-                    var mpts = Points(muzzleNames); if (mpts == null) return;
-                    if (mpts.Count > 0)
+                    var pts = new List<float[]>();
+                    foreach (var pn in partNames)
                     {
-                        float[] far = mpts[0]; double fd = VecLength(Sub(far, breech));
-                        foreach (var p in mpts) { double d = VecLength(Sub(p, breech)); if (d > fd) { fd = d; far = p; } }
-                        muzzle = far;
-                        s.Logs3.Add("VEHICLE MUZZLE " + muzzleNames.Count + " part(s) -> tip=(" + P2(muzzle[0]) + ", " + P2(muzzle[1]) + ", " + P2(muzzle[2]) + ") (welded to the Gun bone: a brake elevates and recoils with the tube)");
-                        Note(s, "a muzzle brake pinning the tip");
+                        var o = Find(pn); if (o == null) return null;
+                        var it = VehicleProbe.ToRowMajor(o.World); var P = o.Mesh.Positions;
+                        for (int v = 0; v < o.Mesh.Vertices; v++)
+                            pts.Add(new[] { MulPointRow(it, 0, P[3 * v], P[3 * v + 1], P[3 * v + 2]), MulPointRow(it, 1, P[3 * v], P[3 * v + 1], P[3 * v + 2]), MulPointRow(it, 2, P[3 * v], P[3 * v + 1], P[3 * v + 2]) });
+                    }
+                    return pts;
+                }
+                float[] Sub(float[] p, float[] q) => new[] { (float)(p[0] - q[0]), (float)(p[1] - q[1]), (float)(p[2] - q[2]) };
+                var gpts = Points(tubeNames.Count > 0 ? tubeNames : gunNames); if (gpts == null) return false;
+                var bodyHead = head[body];
+                if (gpts.Count >= 4)
+                {
+                    int glong = LongAxis(gpts);
+                    float[] breech = gpts[0], muzzle = gpts[0];
+                    foreach (var p in gpts) { if (p[glong] > breech[glong]) breech = p; if (p[glong] < muzzle[glong]) muzzle = p; }   // max / min: the first of a tie
+                    if (VecLength(Sub(muzzle, bodyHead)) < VecLength(Sub(breech, bodyHead))) { var sw = breech; breech = muzzle; muzzle = sw; }
+                    if (muzzleNames.Count > 0)
+                    {
+                        var mpts = Points(muzzleNames); if (mpts == null) return false;
+                        if (mpts.Count > 0)
+                        {
+                            float[] far = mpts[0]; double fd = VecLength(Sub(far, breech));
+                            foreach (var p in mpts) { double d = VecLength(Sub(p, breech)); if (d > fd) { fd = d; far = p; } }
+                            muzzle = far;
+                            s.Logs3.Add("VEHICLE MUZZLE " + muzzleNames.Count + " part(s) -> tip=(" + P2(muzzle[0]) + ", " + P2(muzzle[1]) + ", " + P2(muzzle[2]) + ") (welded to the Gun bone: a brake elevates and recoils with the tube)");
+                            Note(s, "a muzzle brake pinning the tip");
+                        }
+                    }
+                    float piv = (float)a.GunPivot; var span = Sub(muzzle, breech);
+                    gc = new[] { (float)(breech[0] + (float)(span[0] * piv)), (float)(breech[1] + (float)(span[1] * piv)), (float)(breech[2] + (float)(span[2] * piv)) };
+                    gunAxis = new[] { (float[])gc.Clone(), (float[])muzzle.Clone() }; gunBore = new[] { (float[])breech.Clone(), (float[])muzzle.Clone() };
+                    s.Logs3.Add("VEHICLE gun pivot " + BlenderRigAnim.PyFixed(a.GunPivot, 2) + " -> head=(" + P2(gc[0]) + ", " + P2(gc[1]) + ", " + P2(gc[2]) + ") (breech (" +
+                                P2(breech[0]) + ", " + P2(breech[1]) + ", " + P2(breech[2]) + ") .. muzzle (" + P2(muzzle[0]) + ", " + P2(muzzle[1]) + ", " + P2(muzzle[2]) + "))");
+                    var off = Sub(muzzle, gc);
+                    s.Logs3.Add("VEHICLE MUZZLE fire origin (gun-local, SOURCE units — scale by the bake's size): " + BlenderRigAnim.PyFixed(off[0], 3) + ", " + BlenderRigAnim.PyFixed(off[1], 3) + ", " + BlenderRigAnim.PyFixed(off[2], 3));
+                    if (cradleNames.Count > 0) s.Logs3.Add("VEHICLE CRADLE " + cradleNames.Count + " part(s) welded to the Gun bone (elevates with the tube; excluded from the breech->muzzle span, and it is what will STAY when the barrel recoils)");
+                    var asm = Points(gunNames); if (asm == null) return false;
+                    var bl = Sub(breech, gc); var ml = Sub(muzzle, gc); var dvec = Sub(ml, bl);
+                    if (VecLength(dvec) > 1e-9 && asm.Count > 0)
+                    {
+                        var dn = Normalized(dvec);
+                        double lo = double.PositiveInfinity, hi = double.NegativeInfinity;
+                        foreach (var p in asm) { double pr = Dot(Sub(p, gc), dn); if (pr < lo) lo = pr; if (pr > hi) hi = pr; }
+                        s.Logs3.Add("VEHICLE GUNSPAN bone=Gun breech=" + P6(bl[0]) + "," + P6(bl[1]) + "," + P6(bl[2]) + " muzzle=" + P6(ml[0]) + "," + P6(ml[1]) + "," + P6(ml[2]) + " extent=" + BlenderRigAnim.PyFixed(hi - lo, 6));
                     }
                 }
-                float piv = (float)a.GunPivot; var span = Sub(muzzle, breech);
-                gc = new[] { (float)(breech[0] + (float)(span[0] * piv)), (float)(breech[1] + (float)(span[1] * piv)), (float)(breech[2] + (float)(span[2] * piv)) };
-                gunAxis = new[] { (float[])gc.Clone(), (float[])muzzle.Clone() }; gunBore = new[] { (float[])breech.Clone(), (float[])muzzle.Clone() };
-                s.Logs3.Add("VEHICLE gun pivot " + BlenderRigAnim.PyFixed(a.GunPivot, 2) + " -> head=(" + P2(gc[0]) + ", " + P2(gc[1]) + ", " + P2(gc[2]) + ") (breech (" +
-                            P2(breech[0]) + ", " + P2(breech[1]) + ", " + P2(breech[2]) + ") .. muzzle (" + P2(muzzle[0]) + ", " + P2(muzzle[1]) + ", " + P2(muzzle[2]) + "))");
-                var off = Sub(muzzle, gc);
-                s.Logs3.Add("VEHICLE MUZZLE fire origin (gun-local, SOURCE units — scale by the bake's size): " + BlenderRigAnim.PyFixed(off[0], 3) + ", " + BlenderRigAnim.PyFixed(off[1], 3) + ", " + BlenderRigAnim.PyFixed(off[2], 3));
-                if (cradleNames.Count > 0) s.Logs3.Add("VEHICLE CRADLE " + cradleNames.Count + " part(s) welded to the Gun bone (elevates with the tube; excluded from the breech->muzzle span, and it is what will STAY when the barrel recoils)");
-                var asm = Points(gunNames); if (asm == null) return;
-                var bl = Sub(breech, gc); var ml = Sub(muzzle, gc); var dvec = Sub(ml, bl);
-                if (VecLength(dvec) > 1e-9 && asm.Count > 0)
+                int gunBone = AddBone("Gun", gc, Up(gc, gs), turretBone >= 0 ? turretBone : body);
+                foreach (var gn in gunNames) boneOf[gn] = "Gun";
+                Note(s, turretBone >= 0 ? "the gun bone on the turret" : "the gun bone");
+                if (a.RecoilDist > 0.0 && tubeNames.Count > 0)
                 {
-                    var dn = Normalized(dvec);
-                    double lo = double.PositiveInfinity, hi = double.NegativeInfinity;
-                    foreach (var p in asm) { double pr = Dot(Sub(p, gc), dn); if (pr < lo) lo = pr; if (pr > hi) hi = pr; }
-                    s.Logs3.Add("VEHICLE GUNSPAN bone=Gun breech=" + P6(bl[0]) + "," + P6(bl[1]) + "," + P6(bl[2]) + " muzzle=" + P6(ml[0]) + "," + P6(ml[1]) + "," + P6(ml[2]) + " extent=" + BlenderRigAnim.PyFixed(hi - lo, 6));
+                    if (!CombinedBox(tubeNames, out var tc2, out var ts2)) return false;
+                    float[] boreD = gunBore != null ? Normalized(Sub(gunBore[1], gunBore[0])) : new[] { 0f, -1f, 0f };   // breech -> muzzle (fixed 2026-11-07: from gun_axis, trunnion -> muzzle, the bore was a float32 residue at a pivot of 1.0)
+                    double slide = gunBore != null ? VecLength(Sub(gunBore[1], gunBore[0])) * a.RecoilDist : 1.0;
+                    if (slide <= 0.0)
+                    {
+                        // a zero span (the tube's marked points coincide): the script says so and makes no arm (until 2026-11-07 it died in stage 4 dividing by the zero radius)
+                        s.Logs3.Add("VEHICLE RECOIL *** WARNING: the tube's breech and muzzle coincide (a zero span) — no recoil arm and no Recoil clip; mark tube parts that have a length");
+                        Note(s, "the zero-span tube: no recoil arm");
+                    }
+                    else
+                    {
+                        double R = slide / BitConverter.Int64BitsToDouble(0x3faad53144273e73L);   // math.tan(math.radians(3.0)), as Blender's Python computes it
+                        var axis = Cross(boreD, new[] { 0f, 0f, 1f });
+                        if (VecLength(axis) < 1e-4) axis = Cross(boreD, new[] { 0f, 1f, 0f });
+                        axis = Normalized(axis);
+                        var offd = Normalized(Cross(axis, boreD));
+                        float Rf = (float)R;
+                        var pivot = new[] { (float)(tc2[0] + (float)(offd[0] * Rf)), (float)(tc2[1] + (float)(offd[1] * Rf)), (float)(tc2[2] + (float)(offd[2] * Rf)) };
+                        int arm = AddBone("RecoilArm", pivot, Up(pivot, ts2), gunBone);
+                        recoilPivot = pivot; recoilAxis = axis; recoilBore = boreD; recoilCentre = tc2; recoilSlide = slide; recoilRadius = R;
+                        s.Logs3.Add("VEHICLE RECOIL ARM: pivot (" + P2(pivot[0]) + ", " + P2(pivot[1]) + ", " + P2(pivot[2]) + "), R=" + BlenderRigAnim.PyFixed(R, 1) + " for a " + BlenderRigAnim.PyFixed(slide, 2) +
+                                    "-unit slide (residual tilt 3.0 deg) — a bone's own translation does not render; an ancestor's rotation does");
+                        AddBone("Barrel", tc2, Up(tc2, ts2), arm);
+                        foreach (var tn in tubeNames) boneOf[tn] = "Barrel";
+                        s.Logs3.Add("VEHICLE BARREL bone split off for recoil: " + tubeNames.Count + " tube part(s) slide, " + cradleNames.Count + " cradle part(s) stay");
+                        Note(s, "recoil: the RecoilArm and Barrel bones");
+                    }
                 }
+                retainedGunAxis = gunAxis; retainedGunBore = gunBore;
             }
-            int gunBone = AddBone("Gun", gc, Up(gc, gs), turretBone >= 0 ? turretBone : body);
-            foreach (var gn in gunNames) boneOf[gn] = "Gun";
-            Note(s, turretBone >= 0 ? "the gun bone on the turret" : "the gun bone");
-            if (a.RecoilDist > 0.0 && tubeNames.Count > 0)
-            {
-                if (!CombinedBox(tubeNames, out var tc2, out var ts2)) return;
-                float[] boreD = gunBore != null ? Normalized(Sub(gunBore[1], gunBore[0])) : new[] { 0f, -1f, 0f };   // breech -> muzzle (fixed 2026-11-07: from gun_axis, trunnion -> muzzle, the bore was a float32 residue at a pivot of 1.0)
-                double slide = gunBore != null ? VecLength(Sub(gunBore[1], gunBore[0])) * a.RecoilDist : 1.0;
-                if (slide <= 0.0)
-                {
-                    // a zero span (the tube's marked points coincide): the script says so and makes no arm (until 2026-11-07 it died in stage 4 dividing by the zero radius)
-                    s.Logs3.Add("VEHICLE RECOIL *** WARNING: the tube's breech and muzzle coincide (a zero span) — no recoil arm and no Recoil clip; mark tube parts that have a length");
-                    Note(s, "the zero-span tube: no recoil arm");
-                }
-                else
-                {
-                    double R = slide / BitConverter.Int64BitsToDouble(0x3faad53144273e73L);   // math.tan(math.radians(3.0)), as Blender's Python computes it
-                    var axis = Cross(boreD, new[] { 0f, 0f, 1f });
-                    if (VecLength(axis) < 1e-4) axis = Cross(boreD, new[] { 0f, 1f, 0f });
-                    axis = Normalized(axis);
-                    var offd = Normalized(Cross(axis, boreD));
-                    float Rf = (float)R;
-                    var pivot = new[] { (float)(tc2[0] + (float)(offd[0] * Rf)), (float)(tc2[1] + (float)(offd[1] * Rf)), (float)(tc2[2] + (float)(offd[2] * Rf)) };
-                    int arm = AddBone("RecoilArm", pivot, Up(pivot, ts2), gunBone);
-                    recoilPivot = pivot; recoilAxis = axis; recoilBore = boreD; recoilCentre = tc2; recoilSlide = slide; recoilRadius = R;
-                    s.Logs3.Add("VEHICLE RECOIL ARM: pivot (" + P2(pivot[0]) + ", " + P2(pivot[1]) + ", " + P2(pivot[2]) + "), R=" + BlenderRigAnim.PyFixed(R, 1) + " for a " + BlenderRigAnim.PyFixed(slide, 2) +
-                                "-unit slide (residual tilt 3.0 deg) — a bone's own translation does not render; an ancestor's rotation does");
-                    AddBone("Barrel", tc2, Up(tc2, ts2), arm);
-                    foreach (var tn in tubeNames) boneOf[tn] = "Barrel";
-                    s.Logs3.Add("VEHICLE BARREL bone split off for recoil: " + tubeNames.Count + " tube part(s) slide, " + cradleNames.Count + " cradle part(s) stay");
-                    Note(s, "recoil: the RecoilArm and Barrel bones");
-                }
-            }
-            retainedGunAxis = gunAxis; retainedGunBore = gunBore;
+            return true;
         }
+
         // ---- the ROLL-BACK arm's pivot, now that the tube is measured: the carriage rolls away from the muzzle, level - the tube's
         // muzzle -> breech laid flat -, by a fraction of the tube's length; the pivot straight below the anchor (the middle of the
         // wheels' centres, or the gun's trunnion on a rig without wheels) by the arc's radius. The sums and the radius in double, as
         // Python holds them; the vectors float32, as mathutils does.
-        float[] rollPivot = null, rollAxis = null, rollDir = null, rollAnchor = null; double rollDist = 0.0, rollRadius = 0.0;
-        if (a.RollOn)
+        bool AddRollBackArm()
         {
-            if (retainedGunBore == null)
+            rollPivot = null; rollAxis = null; rollDir = null; rollAnchor = null; rollDist = 0.0; rollRadius = 0.0;
+            if (a.RollOn)
             {
-                s.Logs3.Add("VEHICLE ROLLBACK *** WARNING: no gun tube to roll back from (mark the barrel Gun) — no roll-back");
-                Note(s, "roll-back: no tube to roll back from");
-            }
-            else
-            {
-                var rbv = Sub(retainedGunBore[0], retainedGunBore[1]);   // muzzle -> breech
-                double tube = VecLength(rbv);
-                var rdir = new[] { rbv[0], rbv[1], 0f };
-                if (tube <= 0.0 || VecLength(rdir) < 0.2 * tube)   // under a fifth of the tube along the ground: no direction to roll in (the script's rule)
+                if (retainedGunBore == null)
                 {
-                    s.Logs3.Add("VEHICLE ROLLBACK *** WARNING: the tube has no length along the ground (it points straight up, or its breech and muzzle coincide) — no roll-back");
-                    Note(s, "roll-back: a tube with no length along the ground");
+                    s.Logs3.Add("VEHICLE ROLLBACK *** WARNING: no gun tube to roll back from (mark the barrel Gun) — no roll-back");
+                    Note(s, "roll-back: no tube to roll back from");
                 }
                 else
                 {
-                    rdir = Normalized(rdir);
-                    double dist = tube * (a.RollPermille / 1000.0);
-                    double R = dist / BitConverter.Int64BitsToDouble(0x3fa1e12295d61fc2L);   // math.tan(math.radians(2.0)), as Blender's Python computes it (ROLL_PITCH_DEG)
-                    var axis = Normalized(Cross(rdir, new[] { 0f, 0f, 1f }));
-                    var wheels = clusters.Where(cl => !cl.rotor).ToList();
-                    float[] anchor;
-                    if (wheels.Count > 0)
+                    var rbv = Sub(retainedGunBore[0], retainedGunBore[1]);   // muzzle -> breech
+                    double tube = VecLength(rbv);
+                    var rdir = new[] { rbv[0], rbv[1], 0f };
+                    if (tube <= 0.0 || VecLength(rdir) < 0.2 * tube)   // under a fifth of the tube along the ground: no direction to roll in (the script's rule)
                     {
-                        anchor = new float[3];
-                        for (int k = 0; k < 3; k++) anchor[k] = (float)(PySum(wheels.Select(cl => (double)cl.c[k])) / wheels.Count);   // sum(): Python's compensated sum
+                        s.Logs3.Add("VEHICLE ROLLBACK *** WARNING: the tube has no length along the ground (it points straight up, or its breech and muzzle coincide) — no roll-back");
+                        Note(s, "roll-back: a tube with no length along the ground");
                     }
-                    else anchor = (float[])retainedGunAxis[0].Clone();
-                    var pivot = new[] { anchor[0], anchor[1], (float)((double)anchor[2] - R) };
-                    // Insert the arm above the existing body children only after validating the tube.
-                    int oldBody = body;
-                    int childCount = parentOf.Count;
-                    int rollArm = AddBone("RootRoll", pivot, new[] { (float)(pivot[0] + 0f), (float)(pivot[1] + 1f), (float)(pivot[2] + 0f) }, oldBody);
-                    body = AddBone("RootRollBody", new float[3], new[] { 0f, 0.2f, 0f }, rollArm);
-                    bodyBone = "RootRollBody";
-                    for (int i = 0; i < childCount; i++)
-                        if (parentOf[i] == oldBody) parentOf[i] = body;
-                    Note(s, "the roll-back's RootRoll and RootRollBody bones");
-                    rollPivot = (float[])pivot.Clone(); rollAxis = axis; rollDir = rdir; rollAnchor = anchor; rollDist = dist; rollRadius = R;
-                    s.Logs3.Add("VEHICLE ROLLBACK ARM: pivot (" + P2(pivot[0]) + ", " + P2(pivot[1]) + ", " + P2(pivot[2]) + "), R=" + BlenderRigAnim.PyFixed(R, 1) + " for a " + BlenderRigAnim.PyFixed(dist, 2)
-                                + "-unit roll (" + BlenderRigAnim.PyFixed(a.RollPermille / 1000.0, 3) + " of a " + BlenderRigAnim.PyFixed(tube, 1) + "-unit tube, residual tilt 2.0 deg) below "
-                                + (wheels.Count > 0 ? "the wheels' middle" : "the gun's trunnion") + " (" + P2(anchor[0]) + ", " + P2(anchor[1]) + ", " + P2(anchor[2]) + ") — the carriage and every bone on it hang from it");
-                    Note(s, wheels.Count > 0 ? "the roll-back arm below the wheels' middle" : "the roll-back arm below the gun's trunnion");
+                    else
+                    {
+                        rdir = Normalized(rdir);
+                        double dist = tube * (a.RollPermille / 1000.0);
+                        double R = dist / BitConverter.Int64BitsToDouble(0x3fa1e12295d61fc2L);   // math.tan(math.radians(2.0)), as Blender's Python computes it (ROLL_PITCH_DEG)
+                        var axis = Normalized(Cross(rdir, new[] { 0f, 0f, 1f }));
+                        var wheels = clusters.Where(cl => !cl.rotor).ToList();
+                        float[] anchor;
+                        if (wheels.Count > 0)
+                        {
+                            anchor = new float[3];
+                            for (int k = 0; k < 3; k++) anchor[k] = (float)(PySum(wheels.Select(cl => (double)cl.c[k])) / wheels.Count);   // sum(): Python's compensated sum
+                        }
+                        else anchor = (float[])retainedGunAxis[0].Clone();
+                        var pivot = new[] { anchor[0], anchor[1], (float)((double)anchor[2] - R) };
+                        // Insert the arm above the existing body children only after validating the tube.
+                        int oldBody = body;
+                        int childCount = parentOf.Count;
+                        int rollArm = AddBone("RootRoll", pivot, new[] { (float)(pivot[0] + 0f), (float)(pivot[1] + 1f), (float)(pivot[2] + 0f) }, oldBody);
+                        body = AddBone("RootRollBody", new float[3], new[] { 0f, 0.2f, 0f }, rollArm);
+                        bodyBone = "RootRollBody";
+                        for (int i = 0; i < childCount; i++)
+                            if (parentOf[i] == oldBody) parentOf[i] = body;
+                        Note(s, "the roll-back's RootRoll and RootRollBody bones");
+                        rollPivot = (float[])pivot.Clone(); rollAxis = axis; rollDir = rdir; rollAnchor = anchor; rollDist = dist; rollRadius = R;
+                        s.Logs3.Add("VEHICLE ROLLBACK ARM: pivot (" + P2(pivot[0]) + ", " + P2(pivot[1]) + ", " + P2(pivot[2]) + "), R=" + BlenderRigAnim.PyFixed(R, 1) + " for a " + BlenderRigAnim.PyFixed(dist, 2)
+                                    + "-unit roll (" + BlenderRigAnim.PyFixed(a.RollPermille / 1000.0, 3) + " of a " + BlenderRigAnim.PyFixed(tube, 1) + "-unit tube, residual tilt 2.0 deg) below "
+                                    + (wheels.Count > 0 ? "the wheels' middle" : "the gun's trunnion") + " (" + P2(anchor[0]) + ", " + P2(anchor[1]) + ", " + P2(anchor[2]) + ") — the carriage and every bone on it hang from it");
+                        Note(s, wheels.Count > 0 ? "the roll-back arm below the wheels' middle" : "the roll-back arm below the gun's trunnion");
+                    }
                 }
             }
+            return true;
         }
+
         // ---- the TRAIL bones: one per trail name (find: a missing one is the exit), hinged at the arm's end nearer the body bone's head,
         // the tail half way down the arm (at least 0.05); fewer than 4 vertices, or ends closer than 1e-5, take no bone
-        var trailNames = a.Names.TryGetValue("trails", out var trl) ? trl : new List<string>();
-        for (int ti = 0; ti < trailNames.Count; ti++)
+        bool AddTrailBones()
         {
-            var o = Find(trailNames[ti]); if (o == null) return;
-            var it = VehicleProbe.ToRowMajor(o.World); var P = o.Mesh.Positions; var pts = new List<float[]>();
-            for (int v = 0; v < o.Mesh.Vertices; v++)
-                pts.Add(new[] { MulPointRow(it, 0, P[3 * v], P[3 * v + 1], P[3 * v + 2]), MulPointRow(it, 1, P[3 * v], P[3 * v + 1], P[3 * v + 2]), MulPointRow(it, 2, P[3 * v], P[3 * v + 1], P[3 * v + 2]) });
-            if (pts.Count < 4) { Note(s, "a trail of fewer than 4 vertices (no bone)"); continue; }
-            int lng = LongAxis(pts);
-            float[] lo = pts[0], hi = pts[0];
-            foreach (var p in pts) { if (p[lng] < lo[lng]) lo = p; if (p[lng] > hi[lng]) hi = p; }
-            var refH = head[body];
-            float[] hinge, spade;
-            var dl = new[] { (float)(lo[0] - refH[0]), (float)(lo[1] - refH[1]), (float)(lo[2] - refH[2]) };
-            var dh = new[] { (float)(hi[0] - refH[0]), (float)(hi[1] - refH[1]), (float)(hi[2] - refH[2]) };
-            if (VecLength(dl) <= VecLength(dh)) { hinge = lo; spade = hi; } else { hinge = hi; spade = lo; }
-            var dir = new[] { (float)(spade[0] - hinge[0]), (float)(spade[1] - hinge[1]), (float)(spade[2] - hinge[2]) };
-            double dlen = VecLength(dir);
-            if (dlen < 1e-5) { Note(s, "a trail whose ends meet (no bone)"); continue; }
-            var dn = Normalized(dir); double tl = dlen * 0.5; float tlf = (float)(tl > 0.05 ? tl : 0.05);
-            string bn = string.Format(CultureInfo.InvariantCulture, "Trail_{0:00}", ti);
-            int tb = AddBone(bn, hinge, new[] { (float)(hinge[0] + (float)(dn[0] * tlf)), (float)(hinge[1] + (float)(dn[1] * tlf)), (float)(hinge[2] + (float)(dn[2] * tlf)) }, body);
-            boneOf[trailNames[ti]] = boneNames[tb - RigBoneBase];
-            trails.Add((boneNames[tb - RigBoneBase], hinge, spade));
-            s.Logs3.Add("VEHICLE trail '" + trailNames[ti] + "' -> " + boneNames[tb - RigBoneBase] + " hinge=(" + P2(hinge[0]) + ", " + P2(hinge[1]) + ", " + P2(hinge[2]) + ") spade=(" + P2(spade[0]) + ", " + P2(spade[1]) + ", " + P2(spade[2]) + ")");
-            Note(s, "a trail bone");
+            var trailNames = a.Names.TryGetValue("trails", out var trl) ? trl : new List<string>();
+            for (int ti = 0; ti < trailNames.Count; ti++)
+            {
+                var o = Find(trailNames[ti]); if (o == null) return false;
+                var it = VehicleProbe.ToRowMajor(o.World); var P = o.Mesh.Positions; var pts = new List<float[]>();
+                for (int v = 0; v < o.Mesh.Vertices; v++)
+                    pts.Add(new[] { MulPointRow(it, 0, P[3 * v], P[3 * v + 1], P[3 * v + 2]), MulPointRow(it, 1, P[3 * v], P[3 * v + 1], P[3 * v + 2]), MulPointRow(it, 2, P[3 * v], P[3 * v + 1], P[3 * v + 2]) });
+                if (pts.Count < 4) { Note(s, "a trail of fewer than 4 vertices (no bone)"); continue; }
+                int lng = LongAxis(pts);
+                float[] lo = pts[0], hi = pts[0];
+                foreach (var p in pts) { if (p[lng] < lo[lng]) lo = p; if (p[lng] > hi[lng]) hi = p; }
+                var refH = head[body];
+                float[] hinge, spade;
+                var dl = new[] { (float)(lo[0] - refH[0]), (float)(lo[1] - refH[1]), (float)(lo[2] - refH[2]) };
+                var dh = new[] { (float)(hi[0] - refH[0]), (float)(hi[1] - refH[1]), (float)(hi[2] - refH[2]) };
+                if (VecLength(dl) <= VecLength(dh)) { hinge = lo; spade = hi; } else { hinge = hi; spade = lo; }
+                var dir = new[] { (float)(spade[0] - hinge[0]), (float)(spade[1] - hinge[1]), (float)(spade[2] - hinge[2]) };
+                double dlen = VecLength(dir);
+                if (dlen < 1e-5) { Note(s, "a trail whose ends meet (no bone)"); continue; }
+                var dn = Normalized(dir); double tl = dlen * 0.5; float tlf = (float)(tl > 0.05 ? tl : 0.05);
+                string bn = string.Format(CultureInfo.InvariantCulture, "Trail_{0:00}", ti);
+                int tb = AddBone(bn, hinge, new[] { (float)(hinge[0] + (float)(dn[0] * tlf)), (float)(hinge[1] + (float)(dn[1] * tlf)), (float)(hinge[2] + (float)(dn[2] * tlf)) }, body);
+                boneOf[trailNames[ti]] = boneNames[tb - RigBoneBase];
+                trails.Add((boneNames[tb - RigBoneBase], hinge, spade));
+                s.Logs3.Add("VEHICLE trail '" + trailNames[ti] + "' -> " + boneNames[tb - RigBoneBase] + " hinge=(" + P2(hinge[0]) + ", " + P2(hinge[1]) + ", " + P2(hinge[2]) + ") spade=(" + P2(spade[0]) + ", " + P2(spade[1]) + ", " + P2(spade[2]) + ")");
+                Note(s, "a trail bone");
+            }
+            return true;
         }
 
         // ---- the TRACK bones (d6, vehicle_rig.py 1918-1960): per live tread five shuttle carriers at the part's centre and four
         // wrap bones laid on the sprocket's, the idler's and the first and last road wheel's cluster bones (head, tail and roll copied)
-        var trackInfos = new List<TrackInfo>();
-        var liveTracks = !a.TracksStatic && a.Names.TryGetValue("tracks", out var trackList) ? trackList : new List<string>();
-        var treadWheels = Enumerable.Range(0, clusters.Count).Where(k => !offTrack.Contains(k)).ToList();
-        double treadDriveDiameter = PyMaxOf(treadWheels.Select(k => clusters[k].m));
-        for (int i = 0; i < liveTracks.Count; i++)
+        bool AddTrackBones()
         {
-            var o = Find(liveTracks[i]); if (o == null) return;
-            if (treadWheels.Count == 0 && offTrack.Count > 0)
+            trackInfos = new List<TrackInfo>();
+            liveTracks = !a.TracksStatic && a.Names.TryGetValue("tracks", out var trackList) ? trackList : new List<string>();
+            var treadWheels = Enumerable.Range(0, clusters.Count).Where(k => !offTrack.Contains(k)).ToList();
+            treadDriveDiameter = PyMaxOf(treadWheels.Select(k => clusters[k].m));
+            for (int i = 0; i < liveTracks.Count; i++)
             {
-                const string reason = "Moving treads need a Wheel cluster. Mark the tread's wheels as Wheel or enable Static tracks.";
-                s.Logs3.Add("VEHICLE ERROR: " + reason);
-                s.Dies = "RuntimeError: " + reason;
-                return;
-            }
-            WorldBbox(o, out var c, out var sz);
-            bool pos = c[1] >= 0; string side = pos ? "L" : "R";
-            // Use this side's tread wheels when available; the other side is the fallback.
-            var sideCls = treadWheels.Where(k => (clusters[k].c[1] >= 0) == pos).ToList();
-            if (sideCls.Count == 0) sideCls = treadWheels;
-            var ti = new TrackInfo { Part = liveTracks[i], Centre = (float[])c.Clone(), Bones = new string[9], SideCls = sideCls };
-            foreach (int k in sideCls)   // max / min by the centre's x: the first on a tie
-            {
-                if (ti.Front < 0 || clusters[k].c[0] > clusters[ti.Front].c[0]) ti.Front = k;
-                if (ti.Rear < 0 || clusters[k].c[0] < clusters[ti.Rear].c[0]) ti.Rear = k;
-            }
-            double tq = MaxOf(sz) * 0.25; float tlen = (float)(tq > 0.05 ? tq : 0.05);
-            float[] TrackTail() => new[] { (float)(c[0] + 0f), (float)(c[1] + 0f), (float)(c[2] + tlen) };
-            var suffixes = new[] { "Bot", "Top", "RampF", "RampR", "RampRT", "WrapF", "WrapR", "WrapGF", "WrapGR" };
-            int trackNo = i;
-            string TrackName(int k) => "Track_" + trackNo.ToString("00", CultureInfo.InvariantCulture) + "_" + side + "_" + suffixes[k];
-            for (int k = 0; k < 5; k++) { int id = AddBone(TrackName(k), (float[])c.Clone(), TrackTail(), body); ti.Bones[k] = boneNames[id - RigBoneBase]; }
-            int lowF = -1, lowR = -1;
-            foreach (int k in sideCls)
-            {
-                if (!(clusters[k].c[2] <= c[2]) || k == ti.Front || k == ti.Rear) continue;
-                if (lowF < 0 || clusters[k].c[0] > clusters[lowF].c[0]) lowF = k;
-                if (lowR < 0 || clusters[k].c[0] < clusters[lowR].c[0]) lowR = k;
-            }
-            ti.RoadF = lowF >= 0 ? lowF : ti.Front; ti.RoadR = lowR >= 0 ? lowR : ti.Rear;
-            var wrapOf = new[] { ti.Front, ti.Rear, ti.RoadF, ti.RoadR };
-            for (int k = 0; k < 4; k++)
-            {
-                int id;
-                if (wrapOf[k] >= 0)
+                var o = Find(liveTracks[i]); if (o == null) return false;
+                if (treadWheels.Count == 0 && offTrack.Count > 0)
                 {
-                    int wbId = clusterBoneIds[wrapOf[k]];
-                    id = AddBone(TrackName(5 + k), (float[])head[wbId].Clone(), (float[])tail[wbId].Clone(), body); roll[id] = roll[wbId];
+                    const string reason = "Moving treads need a Wheel cluster. Mark the tread's wheels as Wheel or enable Static tracks.";
+                    s.Logs3.Add("VEHICLE ERROR: " + reason);
+                    s.Dies = "RuntimeError: " + reason;
+                    return false;
                 }
-                else id = AddBone(TrackName(5 + k), (float[])c.Clone(), TrackTail(), body);
-                ti.Bones[5 + k] = boneNames[id - RigBoneBase];
+                WorldBbox(o, out var c, out var sz);
+                bool pos = c[1] >= 0; string side = pos ? "L" : "R";
+                // Use this side's tread wheels when available; the other side is the fallback.
+                var sideCls = treadWheels.Where(k => (clusters[k].c[1] >= 0) == pos).ToList();
+                if (sideCls.Count == 0) sideCls = treadWheels;
+                var ti = new TrackInfo { Part = liveTracks[i], Centre = (float[])c.Clone(), Bones = new string[9], SideCls = sideCls };
+                foreach (int k in sideCls)   // max / min by the centre's x: the first on a tie
+                {
+                    if (ti.Front < 0 || clusters[k].c[0] > clusters[ti.Front].c[0]) ti.Front = k;
+                    if (ti.Rear < 0 || clusters[k].c[0] < clusters[ti.Rear].c[0]) ti.Rear = k;
+                }
+                double tq = MaxOf(sz) * 0.25; float tlen = (float)(tq > 0.05 ? tq : 0.05);
+                float[] TrackTail() => new[] { (float)(c[0] + 0f), (float)(c[1] + 0f), (float)(c[2] + tlen) };
+                var suffixes = new[] { "Bot", "Top", "RampF", "RampR", "RampRT", "WrapF", "WrapR", "WrapGF", "WrapGR" };
+                int trackNo = i;
+                string TrackName(int k) => "Track_" + trackNo.ToString("00", CultureInfo.InvariantCulture) + "_" + side + "_" + suffixes[k];
+                for (int k = 0; k < 5; k++) { int id = AddBone(TrackName(k), (float[])c.Clone(), TrackTail(), body); ti.Bones[k] = boneNames[id - RigBoneBase]; }
+                int lowF = -1, lowR = -1;
+                foreach (int k in sideCls)
+                {
+                    if (!(clusters[k].c[2] <= c[2]) || k == ti.Front || k == ti.Rear) continue;
+                    if (lowF < 0 || clusters[k].c[0] > clusters[lowF].c[0]) lowF = k;
+                    if (lowR < 0 || clusters[k].c[0] < clusters[lowR].c[0]) lowR = k;
+                }
+                ti.RoadF = lowF >= 0 ? lowF : ti.Front; ti.RoadR = lowR >= 0 ? lowR : ti.Rear;
+                var wrapOf = new[] { ti.Front, ti.Rear, ti.RoadF, ti.RoadR };
+                for (int k = 0; k < 4; k++)
+                {
+                    int id;
+                    if (wrapOf[k] >= 0)
+                    {
+                        int wbId = clusterBoneIds[wrapOf[k]];
+                        id = AddBone(TrackName(5 + k), (float[])head[wbId].Clone(), (float[])tail[wbId].Clone(), body); roll[id] = roll[wbId];
+                    }
+                    else id = AddBone(TrackName(5 + k), (float[])c.Clone(), TrackTail(), body);
+                    ti.Bones[5 + k] = boneNames[id - RigBoneBase];
+                }
+                trackInfos.Add(ti); Note(s, "the tread's carrier and wrap bones");
             }
-            trackInfos.Add(ti); Note(s, "the tread's carrier and wrap bones");
+            trackByName = new Dictionary<string, TrackInfo>(StringComparer.Ordinal);
+            foreach (var ti in trackInfos) trackByName[ti.Part] = ti;   // {t[0]: t for t in track_infos}: the last of a repeated name
+            return true;
         }
-        var trackByName = new Dictionary<string, TrackInfo>(StringComparer.Ordinal);
-        foreach (var ti in trackInfos) trackByName[ti.Part] = ti;   // {t[0]: t for t in track_infos}: the last of a repeated name
 
         // ---- the SAIL bone: every found sail part on it; the head at the keel line (the lowest world bound_box corner of every mesh
         // with vertices) less 0.05 under the sails' box centre, the tail up by max(0.3, a quarter of the sails' height); with the fold,
         // SailF1..F3 chained below it with their heads on the fold lines (a quarter, half, three quarters down from the top)
-        var sailFound = new List<string>(); double[] sailCuts = null;
-        var sailYard = new[] { 1f, 0f, 0f }; var flagAxis = new[] { 1f, 0f, 0f };
-        foreach (var n in a.Names.TryGetValue("sails", out var sl) ? sl : new List<string>())
+        bool AddSailBones()
         {
-            var o = FindOpt(n);
-            if (o == null) { s.Logs3.Add("VEHICLE WARN: sail part '" + n + "' not found — skipped"); Note(s, "a missing sail part (a WARN)"); continue; }
-            sailFound.Add(o.Name); boneOf[o.Name] = "Sail";
+            sailFound = new List<string>(); sailCuts = null;
+            sailYard = new[] { 1f, 0f, 0f }; flagAxis = new[] { 1f, 0f, 0f };
+            foreach (var n in a.Names.TryGetValue("sails", out var sl) ? sl : new List<string>())
+            {
+                var o = FindOpt(n);
+                if (o == null) { s.Logs3.Add("VEHICLE WARN: sail part '" + n + "' not found — skipped"); Note(s, "a missing sail part (a WARN)"); continue; }
+                sailFound.Add(o.Name); boneOf[o.Name] = "Sail";
+            }
+            if (sailFound.Count > 0)
+            {
+                BoxOf(sailFound, out var smn, out var smx);
+                double keel = Keel();
+                var sh0 = new[] { (float)(0.5 * (smn[0] + smx[0])), (float)(0.5 * (smn[1] + smx[1])), (float)(keel - 0.05) };
+                float rise = (float)PyMax(0.3, 0.25 * (smx[2] - smn[2]));
+                int sailBone = AddBone("Sail", sh0, new[] { (float)(sh0[0] + 0f), (float)(sh0[1] + 0f), (float)(sh0[2] + rise) }, body);
+                if (a.SailFold)
+                {
+                    sailYard = smx[0] - smn[0] >= smx[1] - smn[1] ? new[] { 1f, 0f, 0f } : new[] { 0f, 1f, 0f };
+                    double sh = PyMax(1e-6, smx[2] - smn[2]);
+                    sailCuts = new[] { smx[2] - sh * 1 / 4.0, smx[2] - sh * 2 / 4.0, smx[2] - sh * 3 / 4.0 };
+                    double scx = 0.5 * (smn[0] + smx[0]), scy = 0.5 * (smn[1] + smx[1]);
+                    float drop = (float)(-PyMax(0.1, 0.25 * sh / 4.0));
+                    int prev = sailBone;
+                    for (int fi = 0; fi < 3; fi++)
+                    {
+                        var fh = new[] { (float)scx, (float)scy, (float)sailCuts[fi] };
+                        prev = AddBone("SailF" + (fi + 1).ToString(CultureInfo.InvariantCulture), fh, new[] { (float)(fh[0] + 0f), (float)(fh[1] + 0f), (float)(fh[2] + drop) }, prev);
+                    }
+                    Note(s, "the sail's fold chain");
+                }
+                s.Logs3.Add("VEHICLE SAIL: " + sailFound.Count + " part(s) on one Sail bone" + (a.SailFold ? " + SailF1..F3 fold chain" : "") +
+                            " (" + (a.SailDouble ? "double-sided" : "not doubled (saildouble=off)") + " at export; " + (a.SailFold ? "FOLDED at the yard" : "struck/raised") + " by the 'Furl' clip)");
+                Note(s, "the sail bone");
+            }
+            // ---- RIGGING rides the Sail bone when there is one: its own mesh, never Mesh_Sail (find_opt: a missing name is skipped silently)
+            rigOnSail = new HashSet<string>(StringComparer.Ordinal);
+            if (sailFound.Count > 0)
+                foreach (var n in a.Names.TryGetValue("rigging", out var rl) ? rl : new List<string>())
+                {
+                    var o = FindOpt(n); if (o == null) continue;
+                    boneOf[o.Name] = "Sail"; rigOnSail.Add(o.Name);
+                }
+            if (rigOnSail.Count > 0) { s.Logs3.Add("VEHICLE RIGGING: " + rigOnSail.Count + " part(s) ride the Sail bone — struck/raised with the canvas, SINGLE-sided (own mesh, never doubled with Mesh_Sail)"); Note(s, "rigging on the sail bone"); }
+            return true;
         }
+
         double Keel() { double k = double.PositiveInfinity; foreach (var o in objs) foreach (var p in WorldCorners(o)) if (p[2] < k) k = p[2]; return k; }
+
         void BoxOf(List<string> partNames, out double[] mn, out double[] mx)
         {
             mn = new[] { double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity }; mx = new[] { double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity };
             foreach (var pn in partNames) foreach (var p in WorldCorners(objs.First(o => o.Name == pn)))
                 for (int k = 0; k < 3; k++) { if (p[k] < mn[k]) mn[k] = p[k]; if (p[k] > mx[k]) mx[k] = p[k]; }
         }
-        if (sailFound.Count > 0)
-        {
-            BoxOf(sailFound, out var smn, out var smx);
-            double keel = Keel();
-            var sh0 = new[] { (float)(0.5 * (smn[0] + smx[0])), (float)(0.5 * (smn[1] + smx[1])), (float)(keel - 0.05) };
-            float rise = (float)PyMax(0.3, 0.25 * (smx[2] - smn[2]));
-            int sailBone = AddBone("Sail", sh0, new[] { (float)(sh0[0] + 0f), (float)(sh0[1] + 0f), (float)(sh0[2] + rise) }, body);
-            if (a.SailFold)
-            {
-                sailYard = smx[0] - smn[0] >= smx[1] - smn[1] ? new[] { 1f, 0f, 0f } : new[] { 0f, 1f, 0f };
-                double sh = PyMax(1e-6, smx[2] - smn[2]);
-                sailCuts = new[] { smx[2] - sh * 1 / 4.0, smx[2] - sh * 2 / 4.0, smx[2] - sh * 3 / 4.0 };
-                double scx = 0.5 * (smn[0] + smx[0]), scy = 0.5 * (smn[1] + smx[1]);
-                float drop = (float)(-PyMax(0.1, 0.25 * sh / 4.0));
-                int prev = sailBone;
-                for (int fi = 0; fi < 3; fi++)
-                {
-                    var fh = new[] { (float)scx, (float)scy, (float)sailCuts[fi] };
-                    prev = AddBone("SailF" + (fi + 1).ToString(CultureInfo.InvariantCulture), fh, new[] { (float)(fh[0] + 0f), (float)(fh[1] + 0f), (float)(fh[2] + drop) }, prev);
-                }
-                Note(s, "the sail's fold chain");
-            }
-            s.Logs3.Add("VEHICLE SAIL: " + sailFound.Count + " part(s) on one Sail bone" + (a.SailFold ? " + SailF1..F3 fold chain" : "") +
-                        " (" + (a.SailDouble ? "double-sided" : "not doubled (saildouble=off)") + " at export; " + (a.SailFold ? "FOLDED at the yard" : "struck/raised") + " by the 'Furl' clip)");
-            Note(s, "the sail bone");
-        }
-        // ---- RIGGING rides the Sail bone when there is one: its own mesh, never Mesh_Sail (find_opt: a missing name is skipped silently)
-        var rigOnSail = new HashSet<string>(StringComparer.Ordinal);
-        if (sailFound.Count > 0)
-            foreach (var n in a.Names.TryGetValue("rigging", out var rl) ? rl : new List<string>())
-            {
-                var o = FindOpt(n); if (o == null) continue;
-                boneOf[o.Name] = "Sail"; rigOnSail.Add(o.Name);
-            }
-        if (rigOnSail.Count > 0) { s.Logs3.Add("VEHICLE RIGGING: " + rigOnSail.Count + " part(s) ride the Sail bone — struck/raised with the canvas, SINGLE-sided (own mesh, never doubled with Mesh_Sail)"); Note(s, "rigging on the sail bone"); }
 
         // ---- the RUDDER, PRESERVE and FLIP name sets
+        bool ReadNameSets()
+        {
+            twoSided = NameSet("twosided", "two-sided");
+            if (twoSided.Count > 0) s.Logs3.Add("VEHICLE TWO-SIDED: " + twoSided.Count + " part(s) — a face whose back shows is doubled at export, every other face left");
+            rudders = NameSet("rudders", "rudder");
+            if (rudders.Count > 0) s.Logs3.Add("VEHICLE RUDDER: " + rudders.Count + " part(s) — " + (a.RudderDouble ? "double-sided at export" : "not doubled at export (rudderdouble=off)") + ", always visible, authored winding kept");
+            preserve = NameSet("preserve", "preserve");
+            if (preserve.Count > 0)
+            {
+                double pr = a.Reduce.TryGetValue("preserve", out var prv) ? prv : 0.0;
+                s.Logs3.Add("VEHICLE PRESERVE: " + preserve.Count + " part(s) — no winding fix, no doubling" +
+                            (pr > 0.5 ? "; reduced by dial " + BlenderRigAnim.PyFixed(pr, 0) + "%" : pr < -0.5 ? "; through the ADD pass at dial " + BlenderRigAnim.PyFixed(pr, 0) + "%" : "; shipped byte-identical (reduce dial 0)"));
+            }
+            flip = NameSet("flip", "flip");
+            if (flip.Count > 0) s.Logs3.Add("VEHICLE FLIP: " + flip.Count + " part(s) — winding reversed once at export (XOR with the inside-out fix)");
+            return true;
+        }
+
         HashSet<string> NameSet(string role, string label)
         {
             var set = new HashSet<string>(StringComparer.Ordinal);
@@ -656,19 +809,6 @@ public static partial class BlenderVehicleRig
             }
             return set;
         }
-        var twoSided = NameSet("twosided", "two-sided");
-        if (twoSided.Count > 0) s.Logs3.Add("VEHICLE TWO-SIDED: " + twoSided.Count + " part(s) — a face whose back shows is doubled at export, every other face left");
-        var rudders = NameSet("rudders", "rudder");
-        if (rudders.Count > 0) s.Logs3.Add("VEHICLE RUDDER: " + rudders.Count + " part(s) — " + (a.RudderDouble ? "double-sided at export" : "not doubled at export (rudderdouble=off)") + ", always visible, authored winding kept");
-        var preserve = NameSet("preserve", "preserve");
-        if (preserve.Count > 0)
-        {
-            double pr = a.Reduce.TryGetValue("preserve", out var prv) ? prv : 0.0;
-            s.Logs3.Add("VEHICLE PRESERVE: " + preserve.Count + " part(s) — no winding fix, no doubling" +
-                        (pr > 0.5 ? "; reduced by dial " + BlenderRigAnim.PyFixed(pr, 0) + "%" : pr < -0.5 ? "; through the ADD pass at dial " + BlenderRigAnim.PyFixed(pr, 0) + "%" : "; shipped byte-identical (reduce dial 0)"));
-        }
-        var flip = NameSet("flip", "flip");
-        if (flip.Count > 0) s.Logs3.Add("VEHICLE FLIP: " + flip.Count + " part(s) — winding reversed once at export (XOR with the inside-out fix)");
 
         // ---- the FLAG bone: every flag part that rides it; struck (the head at the keel line less 0.05) or, under flagfold=, hinged at
         // the riders' top; the tail up by max(0.3, a quarter of the riders' height)
@@ -676,441 +816,471 @@ public static partial class BlenderVehicleRig
         // without bannerhide=on - the default - a child of the BODY bone, its head under the middle of the banners' own box: always
         // shown, and no rider of the Flag bone (out of its box, hinge and count; banners alone make no Flag bone and no flag keys).
         // Under bannerhide=on a child of the Flag bone with the Flag bone's own head and tail, so a banner moves as the flags move.
-        var flagFound = new List<string>();
-        var bannerFound = new List<string>();
-        var bannerSet = new HashSet<string>(a.Names.TryGetValue("banners", out var bannerNames) ? bannerNames : new List<string>(), StringComparer.Ordinal);
-        foreach (var n in a.Names.TryGetValue("flags", out var fl) ? fl : new List<string>())
+        bool AddFlagBones()
         {
-            var o = FindOpt(n);
-            if (o == null) { s.Logs3.Add("VEHICLE WARN: flag part '" + n + "' not found — skipped"); Note(s, "a missing flag part (a WARN)"); continue; }
-            flagFound.Add(o.Name); boneOf[o.Name] = "Flag";
-            if (bannerSet.Contains(n)) { bannerFound.Add(o.Name); boneOf[o.Name] = "Banner"; }
-        }
-        var bannerFoundSet = new HashSet<string>(bannerFound, StringComparer.Ordinal);
-        var flagRiders = a.BannerHide ? new List<string>(flagFound) : flagFound.Where(n => !bannerFoundSet.Contains(n)).ToList();
-        int flagBone = -1; float[] flagHead = null, flagTail = null;
-        if (flagRiders.Count > 0)
-        {
-            BoxOf(flagRiders, out var gmn, out var gmx);
-            flagAxis = gmx[0] - gmn[0] >= gmx[1] - gmn[1] ? new[] { 1f, 0f, 0f } : new[] { 0f, 1f, 0f };
-            double keel = Keel();
-            flagHead = new[] { (float)(0.5 * (gmn[0] + gmx[0])), (float)(0.5 * (gmn[1] + gmx[1])), (float)(a.FlagFoldOn ? gmx[2] : keel - 0.05) };
-            float rise = (float)PyMax(0.3, 0.25 * (gmx[2] - gmn[2]));
-            flagTail = new[] { (float)(flagHead[0] + 0f), (float)(flagHead[1] + 0f), (float)(flagHead[2] + rise) };
-            flagBone = AddBone("Flag", flagHead, flagTail, body);
-            s.Logs3.Add("VEHICLE FLAG: " + flagRiders.Count + " part(s) on one Flag bone — " +
-                        (a.FlagFoldOn ? "FOLDS " + BlenderRigAnim.PyFixed(a.FlagFoldDeg, 0) + " deg at the top hinge over " + a.FlagFoldFrames + " frame(s) (deployed at idle, folded underway)"
-                                      : "flies at anchor, struck below the keel through Spin (the opposite of sails)") + "; double-sided at export");
-            Note(s, a.FlagFoldOn ? "the flag bone (folding)" : "the flag bone (struck)");
-        }
-        if (bannerFound.Count > 0 && a.BannerHide)
-        {
-            // every banner is a rider here, so the Flag bone above was made
-            AddBone("Banner", (float[])flagHead.Clone(), (float[])flagTail.Clone(), flagBone);
-            s.Logs3.Add("VEHICLE BANNER: " + bannerFound.Count + " of them on the Banner bone, a child of the Flag bone — the same motion, a mesh of its own");
-            Note(s, "the banner bone (hidden with the flags, bannerhide=on)");
-        }
-        else if (bannerFound.Count > 0)
-        {
-            BoxOf(bannerFound, out var bmn, out var bmx);
-            var bh = new[] { (float)(0.5 * (bmn[0] + bmx[0])), (float)(0.5 * (bmn[1] + bmx[1])), (float)bmn[2] };
-            float bannerRise = (float)PyMax(0.3, 0.25 * (bmx[2] - bmn[2]));
-            AddBone("Banner", bh, new[] { (float)(bh[0] + 0f), (float)(bh[1] + 0f), (float)(bh[2] + bannerRise) }, body);
-            s.Logs3.Add("VEHICLE BANNER: " + bannerFound.Count + " part(s) on the Banner bone, a child of the body bone — always shown, keyed in no clip (bannerhide=on strikes or folds them with the flags); a mesh of its own, double-sided at export");
-            Note(s, "the banner bone (always shown)");
+            var flagFound = new List<string>();
+            bannerFound = new List<string>();
+            var bannerSet = new HashSet<string>(a.Names.TryGetValue("banners", out var bannerNames) ? bannerNames : new List<string>(), StringComparer.Ordinal);
+            foreach (var n in a.Names.TryGetValue("flags", out var fl) ? fl : new List<string>())
+            {
+                var o = FindOpt(n);
+                if (o == null) { s.Logs3.Add("VEHICLE WARN: flag part '" + n + "' not found — skipped"); Note(s, "a missing flag part (a WARN)"); continue; }
+                flagFound.Add(o.Name); boneOf[o.Name] = "Flag";
+                if (bannerSet.Contains(n)) { bannerFound.Add(o.Name); boneOf[o.Name] = "Banner"; }
+            }
+            var bannerFoundSet = new HashSet<string>(bannerFound, StringComparer.Ordinal);
+            flagRiders = a.BannerHide ? new List<string>(flagFound) : flagFound.Where(n => !bannerFoundSet.Contains(n)).ToList();
+            int flagBone = -1; float[] flagHead = null, flagTail = null;
+            if (flagRiders.Count > 0)
+            {
+                BoxOf(flagRiders, out var gmn, out var gmx);
+                flagAxis = gmx[0] - gmn[0] >= gmx[1] - gmn[1] ? new[] { 1f, 0f, 0f } : new[] { 0f, 1f, 0f };
+                double keel = Keel();
+                flagHead = new[] { (float)(0.5 * (gmn[0] + gmx[0])), (float)(0.5 * (gmn[1] + gmx[1])), (float)(a.FlagFoldOn ? gmx[2] : keel - 0.05) };
+                float rise = (float)PyMax(0.3, 0.25 * (gmx[2] - gmn[2]));
+                flagTail = new[] { (float)(flagHead[0] + 0f), (float)(flagHead[1] + 0f), (float)(flagHead[2] + rise) };
+                flagBone = AddBone("Flag", flagHead, flagTail, body);
+                s.Logs3.Add("VEHICLE FLAG: " + flagRiders.Count + " part(s) on one Flag bone — " +
+                            (a.FlagFoldOn ? "FOLDS " + BlenderRigAnim.PyFixed(a.FlagFoldDeg, 0) + " deg at the top hinge over " + a.FlagFoldFrames + " frame(s) (deployed at idle, folded underway)"
+                                          : "flies at anchor, struck below the keel through Spin (the opposite of sails)") + "; double-sided at export");
+                Note(s, a.FlagFoldOn ? "the flag bone (folding)" : "the flag bone (struck)");
+            }
+            if (bannerFound.Count > 0 && a.BannerHide)
+            {
+                // every banner is a rider here, so the Flag bone above was made
+                AddBone("Banner", (float[])flagHead.Clone(), (float[])flagTail.Clone(), flagBone);
+                s.Logs3.Add("VEHICLE BANNER: " + bannerFound.Count + " of them on the Banner bone, a child of the Flag bone — the same motion, a mesh of its own");
+                Note(s, "the banner bone (hidden with the flags, bannerhide=on)");
+            }
+            else if (bannerFound.Count > 0)
+            {
+                BoxOf(bannerFound, out var bmn, out var bmx);
+                var bh = new[] { (float)(0.5 * (bmn[0] + bmx[0])), (float)(0.5 * (bmn[1] + bmx[1])), (float)bmn[2] };
+                float bannerRise = (float)PyMax(0.3, 0.25 * (bmx[2] - bmn[2]));
+                AddBone("Banner", bh, new[] { (float)(bh[0] + 0f), (float)(bh[1] + 0f), (float)(bh[2] + bannerRise) }, body);
+                s.Logs3.Add("VEHICLE BANNER: " + bannerFound.Count + " part(s) on the Banner bone, a child of the body bone — always shown, keyed in no clip (bannerhide=on strikes or folds them with the flags); a mesh of its own, double-sided at export");
+                Note(s, "the banner bone (always shown)");
+            }
+            return true;
         }
 
         // ---- the OAR bones (d5, vehicle_rig.py 2033-2230): the marked oar parts' connected islands, per bank (the island centre's beam
         // coordinate - y for a hull along X, x for a hull along Y - against the oar points' beam centre) projected on the plane across
         // the bank's common pole direction and clustered single-
         // linkage within the merge eps; one Oar_%03d bone per cluster at its oarlock, every vertex of the cluster skinned to it
-        var oarParts = new HashSet<string>(StringComparer.Ordinal);                                                      // oar_by_name
-        var oarSkin = new Dictionary<string, (List<int> order, Dictionary<int, string> bone)>(StringComparer.Ordinal);   // oar_skin
-        var oarNames = a.Names.TryGetValue("oars", out var onl) ? onl : new List<string>();
-        var oarStrokes = new List<(string bone, float side, float[] dip)>();
-        if (oarNames.Count > 0)
+        bool AddOarBones()
         {
-            var oarObjs = new List<BlenderRigAnim.SceneObject>();
-            foreach (var n in oarNames)
+            oarParts = new HashSet<string>(StringComparer.Ordinal);                                                      // oar_by_name
+            oarSkin = new Dictionary<string, (List<int> order, Dictionary<int, string> bone)>(StringComparer.Ordinal);   // oar_skin
+            var oarNames = a.Names.TryGetValue("oars", out var onl) ? onl : new List<string>();
+            oarStrokes = new List<(string bone, float side, float[] dip)>();
+            if (oarNames.Count > 0)
             {
-                var o = FindOpt(n);
-                if (o == null) { s.Logs3.Add("VEHICLE WARN: oar part '" + n + "' not found — skipped"); Note(s, "a missing oar part (a WARN)"); continue; }
-                oarParts.Add(o.Name); oarSkin[o.Name] = (new List<int>(), new Dictionary<int, string>()); oarObjs.Add(o);
-            }
-            var isl = new Dictionary<string, List<OarIsland>>(StringComparer.Ordinal);
-            var objByName = new Dictionary<string, BlenderRigAnim.SceneObject>(StringComparer.Ordinal);
-            foreach (var o in oarObjs)
-            {
-                var il = OarIslands(o);
-                if (il == null) { s.Fallback = "stage 3: an oar part without its edge list is not modelled yet"; return; }
-                isl[o.Name] = il; objByName[o.Name] = o;   // a name listed twice: computed again, the last one kept (the dict)
-            }
-            // the recovery tolerances: fractions of the oar points' diagonal; the beam centre their midpoint on the beam axis
-            var oarPoints = new List<float[]>();
-            foreach (var o in oarObjs) foreach (var il in isl[o.Name]) oarPoints.AddRange(il.Wc);
-            double eps = 1e-6, minSpan = 1e-6, mid = 0.0;
-            // the BEAM axis follows the hull (_hull_length_axis, the rock's rule): ob = 1 (Y) for a hull along X, 0 (X) for a hull along
-            // Y, whose +1 bank is the -X side (obs -1: that hull is the other turned +90 degrees about Z)
-            int ob = 1; double obs = 1.0;
-            if (oarPoints.Count > 0)
-            {
-                // measured without the oar parts: run-out oars make a short boat wider than it is long
-                int hullI = HullLengthAxis(a.RockAxisArg, objs.Where(ro => !oarParts.Contains(ro.Name)).Select(ro => { WorldBbox(ro, out var rc, out var rs); return (rc, rs); }), out string hullWhy);
-                ob = 1 - hullI; obs = ob == 1 ? 1.0 : -1.0;
-                if (ob == 0)
+                var oarObjs = new List<BlenderRigAnim.SceneObject>();
+                foreach (var n in oarNames)
                 {
-                    s.Logs3.Add("VEHICLE ROWING hull: runs along Y - " + hullWhy + " - so the banks are split along X");
-                    Note(s, "the oars of a hull along Y (the banks split along X)");
+                    var o = FindOpt(n);
+                    if (o == null) { s.Logs3.Add("VEHICLE WARN: oar part '" + n + "' not found — skipped"); Note(s, "a missing oar part (a WARN)"); continue; }
+                    oarParts.Add(o.Name); oarSkin[o.Name] = (new List<int>(), new Dictionary<int, string>()); oarObjs.Add(o);
                 }
-                var omn = new double[3]; var omx = new double[3];
-                for (int k = 0; k < 3; k++) { omn[k] = PyMinOf(oarPoints.Select(p => (double)p[k])); omx[k] = PyMaxOf(oarPoints.Select(p => (double)p[k])); }
-                double diag = PyMax(Math.Sqrt(PySum(Enumerable.Range(0, 3).Select(k => BlenderTrig.Pow(omx[k] - omn[k], 2.0)))), 1e-6);
-                eps = 0.00786 * diag; minSpan = 0.01387 * diag; mid = 0.5 * (omn[ob] + omx[ob]);
-                s.Logs3.Add("VEHICLE ROWING recovery scale: diagonal " + BlenderRigAnim.PyFixed(diag, 4) + ", merge eps " + BlenderRigAnim.PyFixed(eps, 5)
-                            + ", min span " + BlenderRigAnim.PyFixed(minSpan, 5) + ", beam centre " + "XY"[ob] + " " + BlenderRigAnim.PyFixed(mid, 4));
-            }
-            bool OnPlusBank(float[] c) => obs > 0 ? c[ob] >= mid : c[ob] <= mid;   // _oar_on_plus_bank
-            var hullDirection = ob == 1 ? new[] { 1f, 0f, 0f } : new[] { 0f, 1f, 0f };
-            var oarPivots = new List<float[]>();
-            int oid = 0;
-            foreach (int side in new[] { 1, -1 })
-            {
-                // the bank's common pole direction: each long-enough island's own PC1, signed to the first, weighted by its span
-                var dp = new float[3]; float[] refv = null;
+                var isl = new Dictionary<string, List<OarIsland>>(StringComparer.Ordinal);
+                var objByName = new Dictionary<string, BlenderRigAnim.SceneObject>(StringComparer.Ordinal);
                 foreach (var o in oarObjs)
-                    foreach (var il in isl[o.Name])
-                    {
-                        if (OnPlusBank(il.Ctr) != (side > 0)) continue;
-                        var pv = OarPc1(il.Wc, ob); var mm = SumOver(il.Wc, il.Wc.Count);
-                        double span = PyMaxOf(il.Wc.Select(p => Dot(Sub(p, mm), pv))) - PyMinOf(il.Wc.Select(p => Dot(Sub(p, mm), pv)));
-                        if (span < minSpan) continue;
-                        if (refv == null) refv = pv;
-                        if (Dot(pv, refv) < 0) pv = Neg(pv);
-                        dp = Add(dp, Scale(pv, (float)span));
-                    }
-                if (VecLength(dp) < 1e-6) continue;
-                dp = Normalized(dp);
-                double adx = Math.Abs((double)dp[0]), ady = Math.Abs((double)dp[1]);
-                double rakeDeg = adx + ady > 1e-6 ? BlenderTrig.Atan2(Math.Abs((double)dp[1 - ob]), Math.Abs((double)dp[ob])) * (180.0 / Math.PI) : 0.0;   // math.degrees(math.atan2(...))
-                s.Logs3.Add("VEHICLE ROWING side " + (side > 0 ? "+1" : "-1") + ": modelled oar rake " + BlenderRigAnim.PyFixed(rakeDeg, 0)
-                            + " deg off the perpendicular — Rake ~" + BlenderRigAnim.PyFixed(rakeDeg, 0) + " (sign per bow) centres the stroke on the beam line");
-                var tmpv = Math.Abs((double)dp[2]) < 0.9 ? new[] { 0f, 0f, 1f } : hullDirection;
-                var e1 = Normalized(Cross(dp, tmpv)); var e2 = Normalized(Cross(dp, e1));
-                var items = new List<(string obj, int[] idx, List<float[]> wc, double u, double v)>();
-                foreach (var o in oarObjs)
-                    foreach (var il in isl[o.Name])
-                        if (OnPlusBank(il.Ctr) == (side > 0)) items.Add((o.Name, il.Idx, il.Wc, Dot(il.Ctr, e1), Dot(il.Ctr, e2)));
-                int nIt = items.Count;
-                if (nIt == 0) continue;
-                // single linkage over a grid of eps cells: (int(u / eps), int(v / eps)), the 3x3 neighbourhood, j > i within eps (math.hypot)
-                var parent = Enumerable.Range(0, nIt).ToArray();
-                int FindRoot(int x) { while (parent[x] != x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; }
-                var grid = new Dictionary<(long, long), List<int>>();
-                var cell = new (long, long)[nIt];
-                for (int i = 0; i < nIt; i++)
                 {
-                    double gu = items[i].u / eps, gv = items[i].v / eps;
-                    if (double.IsNaN(gu) || double.IsInfinity(gu) || double.IsNaN(gv) || double.IsInfinity(gv) || Math.Abs(gu) >= 9e18 || Math.Abs(gv) >= 9e18)
-                    { s.Fallback = "stage 3: the oar clustering of a non-finite or huge projected centre is not modelled yet"; return; }
-                    cell[i] = ((long)gu, (long)gv);   // int(): toward zero
-                    if (!grid.TryGetValue(cell[i], out var cl)) grid[cell[i]] = cl = new List<int>();
-                    cl.Add(i);
+                    var il = OarIslands(o);
+                    if (il == null) { s.Fallback = "stage 3: an oar part without its edge list is not modelled yet"; return false; }
+                    isl[o.Name] = il; objByName[o.Name] = o;   // a name listed twice: computed again, the last one kept (the dict)
                 }
-                for (int i = 0; i < nIt; i++)
-                    for (long dx = -1; dx <= 1; dx++)
-                        for (long dy = -1; dy <= 1; dy++)
-                            if (grid.TryGetValue((cell[i].Item1 + dx, cell[i].Item2 + dy), out var cl))
-                                foreach (int j in cl)
-                                    if (j > i && PyHypot(items[i].u - items[j].u, items[i].v - items[j].v) <= eps)
-                                    {
-                                        int ra = FindRoot(i), rb = FindRoot(j);
-                                        if (ra != rb) parent[ra] = rb;
-                                    }
-                var labels = new List<List<int>>(); var labelAt = new Dictionary<int, int>();
-                for (int i = 0; i < nIt; i++)
+                // the recovery tolerances: fractions of the oar points' diagonal; the beam centre their midpoint on the beam axis
+                var oarPoints = new List<float[]>();
+                foreach (var o in oarObjs) foreach (var il in isl[o.Name]) oarPoints.AddRange(il.Wc);
+                double eps = 1e-6, minSpan = 1e-6, mid = 0.0;
+                // the BEAM axis follows the hull (_hull_length_axis, the rock's rule): ob = 1 (Y) for a hull along X, 0 (X) for a hull along
+                // Y, whose +1 bank is the -X side (obs -1: that hull is the other turned +90 degrees about Z)
+                int ob = 1; double obs = 1.0;
+                if (oarPoints.Count > 0)
                 {
-                    int r = FindRoot(i);
-                    if (!labelAt.TryGetValue(r, out int li)) { labelAt[r] = labels.Count; labels.Add(new List<int>()); li = labels.Count - 1; }
-                    labels[li].Add(i);
-                }
-                foreach (var mem in labels)
-                {
-                    string bn = "Oar_" + oid.ToString("000", CultureInfo.InvariantCulture); oid++;
-                    var allwc = new List<float[]>();
-                    foreach (int i in mem)
+                    // measured without the oar parts: run-out oars make a short boat wider than it is long
+                    int hullI = HullLengthAxis(a.RockAxisArg, objs.Where(ro => !oarParts.Contains(ro.Name)).Select(ro => { WorldBbox(ro, out var rc, out var rs); return (rc, rs); }), out string hullWhy);
+                    ob = 1 - hullI; obs = ob == 1 ? 1.0 : -1.0;
+                    if (ob == 0)
                     {
-                        var sk = oarSkin[items[i].obj];
-                        foreach (int vi in items[i].idx) { if (!sk.bone.ContainsKey(vi)) sk.order.Add(vi); sk.bone[vi] = bn; }
-                        allwc.AddRange(items[i].wc);
+                        s.Logs3.Add("VEHICLE ROWING hull: runs along Y - " + hullWhy + " - so the banks are split along X");
+                        Note(s, "the oars of a hull along Y (the banks split along X)");
                     }
-                    // BLADE ROLL (argv[47]): the whole oar about its own outboard axis, the angle signed per bank; the rest geometry rewritten
-                    if (Math.Abs(a.OarRoll) > 0.01)
-                    {
-                        var rax = OarPc1(allwc, ob);
-                        double rsgn = side > 0 ? 1.0 : -1.0;
-                        if ((double)rax[ob] * (rsgn * obs) < 0) rax = Neg(rax);
-                        var rc = SumOver(allwc, allwc.Count);
-                        double rollRad = a.OarRoll * (Math.PI / 180.0) * rsgn;
-                        if (float.IsInfinity((float)rollRad))
+                    var omn = new double[3]; var omx = new double[3];
+                    for (int k = 0; k < 3; k++) { omn[k] = PyMinOf(oarPoints.Select(p => (double)p[k])); omx[k] = PyMaxOf(oarPoints.Select(p => (double)p[k])); }
+                    double diag = PyMax(Math.Sqrt(PySum(Enumerable.Range(0, 3).Select(k => BlenderTrig.Pow(omx[k] - omn[k], 2.0)))), 1e-6);
+                    eps = 0.00786 * diag; minSpan = 0.01387 * diag; mid = 0.5 * (omn[ob] + omx[ob]);
+                    s.Logs3.Add("VEHICLE ROWING recovery scale: diagonal " + BlenderRigAnim.PyFixed(diag, 4) + ", merge eps " + BlenderRigAnim.PyFixed(eps, 5)
+                                + ", min span " + BlenderRigAnim.PyFixed(minSpan, 5) + ", beam centre " + "XY"[ob] + " " + BlenderRigAnim.PyFixed(mid, 4));
+                }
+                bool OnPlusBank(float[] c) => obs > 0 ? c[ob] >= mid : c[ob] <= mid;   // _oar_on_plus_bank
+                var hullDirection = ob == 1 ? new[] { 1f, 0f, 0f } : new[] { 0f, 1f, 0f };
+                var oarPivots = new List<float[]>();
+                int oid = 0;
+                foreach (int side in new[] { 1, -1 })
+                {
+                    // the bank's common pole direction: each long-enough island's own PC1, signed to the first, weighted by its span
+                    var dp = new float[3]; float[] refv = null;
+                    foreach (var o in oarObjs)
+                        foreach (var il in isl[o.Name])
                         {
-                            // angle_wrap_rad of an infinite float angle is NaN: every rewritten coordinate NaN, and which NaN (its sign bit)
-                            // follows each compiler's operand order - not something to claim bit for bit (Blender then dies in stage 4)
-                            s.Fallback = "stage 3: the oar blade roll of an infinite angle (NaN rest geometry) is not modelled yet"; return;
+                            if (OnPlusBank(il.Ctr) != (side > 0)) continue;
+                            var pv = OarPc1(il.Wc, ob); var mm = SumOver(il.Wc, il.Wc.Count);
+                            double span = PyMaxOf(il.Wc.Select(p => Dot(Sub(p, mm), pv))) - PyMinOf(il.Wc.Select(p => Dot(Sub(p, mm), pv)));
+                            if (span < minSpan) continue;
+                            if (refv == null) refv = pv;
+                            if (Dot(pv, refv) < 0) pv = Neg(pv);
+                            dp = Add(dp, Scale(pv, (float)span));
                         }
-                        var rq = BlenderDeploy.QuaternionAxisAngle(rax, rollRad);
+                    if (VecLength(dp) < 1e-6) continue;
+                    dp = Normalized(dp);
+                    double adx = Math.Abs((double)dp[0]), ady = Math.Abs((double)dp[1]);
+                    double rakeDeg = adx + ady > 1e-6 ? BlenderTrig.Atan2(Math.Abs((double)dp[1 - ob]), Math.Abs((double)dp[ob])) * (180.0 / Math.PI) : 0.0;   // math.degrees(math.atan2(...))
+                    s.Logs3.Add("VEHICLE ROWING side " + (side > 0 ? "+1" : "-1") + ": modelled oar rake " + BlenderRigAnim.PyFixed(rakeDeg, 0)
+                                + " deg off the perpendicular — Rake ~" + BlenderRigAnim.PyFixed(rakeDeg, 0) + " (sign per bow) centres the stroke on the beam line");
+                    var tmpv = Math.Abs((double)dp[2]) < 0.9 ? new[] { 0f, 0f, 1f } : hullDirection;
+                    var e1 = Normalized(Cross(dp, tmpv)); var e2 = Normalized(Cross(dp, e1));
+                    var items = new List<(string obj, int[] idx, List<float[]> wc, double u, double v)>();
+                    foreach (var o in oarObjs)
+                        foreach (var il in isl[o.Name])
+                            if (OnPlusBank(il.Ctr) == (side > 0)) items.Add((o.Name, il.Idx, il.Wc, Dot(il.Ctr, e1), Dot(il.Ctr, e2)));
+                    int nIt = items.Count;
+                    if (nIt == 0) continue;
+                    // single linkage over a grid of eps cells: (int(u / eps), int(v / eps)), the 3x3 neighbourhood, j > i within eps (math.hypot)
+                    var parent = Enumerable.Range(0, nIt).ToArray();
+                    int FindRoot(int x) { while (parent[x] != x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; }
+                    var grid = new Dictionary<(long, long), List<int>>();
+                    var cell = new (long, long)[nIt];
+                    for (int i = 0; i < nIt; i++)
+                    {
+                        double gu = items[i].u / eps, gv = items[i].v / eps;
+                        if (double.IsNaN(gu) || double.IsInfinity(gu) || double.IsNaN(gv) || double.IsInfinity(gv) || Math.Abs(gu) >= 9e18 || Math.Abs(gv) >= 9e18)
+                        { s.Fallback = "stage 3: the oar clustering of a non-finite or huge projected centre is not modelled yet"; return false; }
+                        cell[i] = ((long)gu, (long)gv);   // int(): toward zero
+                        if (!grid.TryGetValue(cell[i], out var cl)) grid[cell[i]] = cl = new List<int>();
+                        cl.Add(i);
+                    }
+                    for (int i = 0; i < nIt; i++)
+                        for (long dx = -1; dx <= 1; dx++)
+                            for (long dy = -1; dy <= 1; dy++)
+                                if (grid.TryGetValue((cell[i].Item1 + dx, cell[i].Item2 + dy), out var cl))
+                                    foreach (int j in cl)
+                                        if (j > i && PyHypot(items[i].u - items[j].u, items[i].v - items[j].v) <= eps)
+                                        {
+                                            int ra = FindRoot(i), rb = FindRoot(j);
+                                            if (ra != rb) parent[ra] = rb;
+                                        }
+                    var labels = new List<List<int>>(); var labelAt = new Dictionary<int, int>();
+                    for (int i = 0; i < nIt; i++)
+                    {
+                        int r = FindRoot(i);
+                        if (!labelAt.TryGetValue(r, out int li)) { labelAt[r] = labels.Count; labels.Add(new List<int>()); li = labels.Count - 1; }
+                        labels[li].Add(i);
+                    }
+                    foreach (var mem in labels)
+                    {
+                        string bn = "Oar_" + oid.ToString("000", CultureInfo.InvariantCulture); oid++;
+                        var allwc = new List<float[]>();
                         foreach (int i in mem)
                         {
-                            var minv = VehicleProbe.Inverted(VehicleProbe.ToRowMajor(objByName[items[i].obj].World));
-                            if (minv == null) { s.Fallback = "stage 3: an oar part whose world has no inverse is not modelled yet"; return; }
-                            var wc = items[i].wc; var idx = items[i].idx; var pos = objByName[items[i].obj].Mesh.Positions;
-                            for (int k = 0; k < idx.Length; k++)
-                            {
-                                wc[k] = Add(rc, BlenderPosedState.MulQtV3(rq, Sub(wc[k], rc)));
-                                SetCo(pos, idx[k], minv, wc[k]);
-                            }
+                            var sk = oarSkin[items[i].obj];
+                            foreach (int vi in items[i].idx) { if (!sk.bone.ContainsKey(vi)) sk.order.Add(vi); sk.bone[vi] = bn; }
+                            allwc.AddRange(items[i].wc);
                         }
-                        allwc = new List<float[]>();
-                        foreach (int i in mem) allwc.AddRange(items[i].wc);
-                        Note(s, "an oar blade roll (the rest geometry rotated)");
-                    }
-                    var ys = allwc.Select(p => Math.Abs(p[ob] - mid)).ToList();
-                    double yg = PyMinOf(ys) + (a.OarPivot / 100.0) * (PyMaxOf(ys) - PyMinOf(ys));
-                    var dd = OarPc1(allwc, ob);
-                    double sgn = side > 0 ? 1.0 : -1.0;
-                    if ((double)dd[ob] * (sgn * obs) < 0) dd = Neg(dd);   // outboard on this bank
-                    var horizontal = new[] { dd[0], dd[1], 0f };
-                    horizontal = VecLength(horizontal) > 1e-6 ? Normalized(horizontal) : hullDirection;
-                    var dipAxis = Normalized(new[] { -horizontal[1], horizontal[0], 0f });
-                    var mctr = SumOver(allwc, allwc.Count);
-                    double yt = mid + (sgn * obs) * yg;
-                    float[] piv;
-                    if (Math.Abs((double)dd[ob]) > 1e-5) piv = Add(mctr, Scale(dd, (float)((yt - mctr[ob]) / dd[ob])));
-                    else
-                    {
-                        // an oar parallel to the hull: the vertex nearest the target beam distance (min: the first of a tie)
-                        piv = null; double bestK = 0.0;
-                        foreach (var p in allwc) { double k = Math.Abs(Math.Abs(p[ob] - mid) - yg); if (piv == null || k < bestK) { piv = p; bestK = k; } }
-                        piv = (float[])piv.Clone();
-                        Note(s, "an oar parallel to the hull (the pivot snapped to a vertex)");
-                    }
-                    // LENGTH (argv[59]): the oar stretched along its axis about the oarlock
-                    if (Math.Abs(a.OarLength - 100.0) > 0.1)
-                    {
-                        double lsc = a.OarLength / 100.0;
-                        foreach (int i in mem)
+                        // BLADE ROLL (argv[47]): the whole oar about its own outboard axis, the angle signed per bank; the rest geometry rewritten
+                        if (Math.Abs(a.OarRoll) > 0.01)
                         {
-                            var minv = VehicleProbe.Inverted(VehicleProbe.ToRowMajor(objByName[items[i].obj].World));
-                            if (minv == null) { s.Fallback = "stage 3: an oar part whose world has no inverse is not modelled yet"; return; }
-                            var wc = items[i].wc; var idx = items[i].idx; var pos = objByName[items[i].obj].Mesh.Positions;
-                            for (int k = 0; k < idx.Length; k++)
+                            var rax = OarPc1(allwc, ob);
+                            double rsgn = side > 0 ? 1.0 : -1.0;
+                            if ((double)rax[ob] * (rsgn * obs) < 0) rax = Neg(rax);
+                            var rc = SumOver(allwc, allwc.Count);
+                            double rollRad = a.OarRoll * (Math.PI / 180.0) * rsgn;
+                            if (float.IsInfinity((float)rollRad))
                             {
-                                wc[k] = Add(wc[k], Scale(dd, (float)(Dot(Sub(wc[k], piv), dd) * (lsc - 1.0))));
-                                SetCo(pos, idx[k], minv, wc[k]);
+                                // angle_wrap_rad of an infinite float angle is NaN: every rewritten coordinate NaN, and which NaN (its sign bit)
+                                // follows each compiler's operand order - not something to claim bit for bit (Blender then dies in stage 4)
+                                s.Fallback = "stage 3: the oar blade roll of an infinite angle (NaN rest geometry) is not modelled yet"; return false;
                             }
+                            var rq = BlenderDeploy.QuaternionAxisAngle(rax, rollRad);
+                            foreach (int i in mem)
+                            {
+                                var minv = VehicleProbe.Inverted(VehicleProbe.ToRowMajor(objByName[items[i].obj].World));
+                                if (minv == null) { s.Fallback = "stage 3: an oar part whose world has no inverse is not modelled yet"; return false; }
+                                var wc = items[i].wc; var idx = items[i].idx; var pos = objByName[items[i].obj].Mesh.Positions;
+                                for (int k = 0; k < idx.Length; k++)
+                                {
+                                    wc[k] = Add(rc, BlenderPosedState.MulQtV3(rq, Sub(wc[k], rc)));
+                                    SetCo(pos, idx[k], minv, wc[k]);
+                                }
+                            }
+                            allwc = new List<float[]>();
+                            foreach (int i in mem) allwc.AddRange(items[i].wc);
+                            Note(s, "an oar blade roll (the rest geometry rotated)");
                         }
-                        Note(s, "an oar length stretch (the rest geometry moved)");
+                        var ys = allwc.Select(p => Math.Abs(p[ob] - mid)).ToList();
+                        double yg = PyMinOf(ys) + (a.OarPivot / 100.0) * (PyMaxOf(ys) - PyMinOf(ys));
+                        var dd = OarPc1(allwc, ob);
+                        double sgn = side > 0 ? 1.0 : -1.0;
+                        if ((double)dd[ob] * (sgn * obs) < 0) dd = Neg(dd);   // outboard on this bank
+                        var horizontal = new[] { dd[0], dd[1], 0f };
+                        horizontal = VecLength(horizontal) > 1e-6 ? Normalized(horizontal) : hullDirection;
+                        var dipAxis = Normalized(new[] { -horizontal[1], horizontal[0], 0f });
+                        var mctr = SumOver(allwc, allwc.Count);
+                        double yt = mid + (sgn * obs) * yg;
+                        float[] piv;
+                        if (Math.Abs((double)dd[ob]) > 1e-5) piv = Add(mctr, Scale(dd, (float)((yt - mctr[ob]) / dd[ob])));
+                        else
+                        {
+                            // an oar parallel to the hull: the vertex nearest the target beam distance (min: the first of a tie)
+                            piv = null; double bestK = 0.0;
+                            foreach (var p in allwc) { double k = Math.Abs(Math.Abs(p[ob] - mid) - yg); if (piv == null || k < bestK) { piv = p; bestK = k; } }
+                            piv = (float[])piv.Clone();
+                            Note(s, "an oar parallel to the hull (the pivot snapped to a vertex)");
+                        }
+                        // LENGTH (argv[59]): the oar stretched along its axis about the oarlock
+                        if (Math.Abs(a.OarLength - 100.0) > 0.1)
+                        {
+                            double lsc = a.OarLength / 100.0;
+                            foreach (int i in mem)
+                            {
+                                var minv = VehicleProbe.Inverted(VehicleProbe.ToRowMajor(objByName[items[i].obj].World));
+                                if (minv == null) { s.Fallback = "stage 3: an oar part whose world has no inverse is not modelled yet"; return false; }
+                                var wc = items[i].wc; var idx = items[i].idx; var pos = objByName[items[i].obj].Mesh.Positions;
+                                for (int k = 0; k < idx.Length; k++)
+                                {
+                                    wc[k] = Add(wc[k], Scale(dd, (float)(Dot(Sub(wc[k], piv), dd) * (lsc - 1.0))));
+                                    SetCo(pos, idx[k], minv, wc[k]);
+                                }
+                            }
+                            Note(s, "an oar length stretch (the rest geometry moved)");
+                        }
+                        AddBone(bn, piv, Add(piv, Scale(dd, 0.6f)), body);
+                        oarStrokes.Add((bn, (float)side, dipAxis));
+                        oarPivots.Add(piv);
                     }
-                    AddBone(bn, piv, Add(piv, Scale(dd, 0.6f)), body);
-                    oarStrokes.Add((bn, (float)side, dipAxis));
-                    oarPivots.Add(piv);
                 }
+                if (oarPivots.Count > 0)
+                {
+                    var pvy = oarPivots.Select(p => Math.Abs(p[ob] - mid)).ToList();
+                    double sumy = PySum(pvy);
+                    s.Logs3.Add("VEHICLE ROWING pivots: chosen beam-distance mean " + BlenderRigAnim.PyFixed(sumy / pvy.Count, 3) + ", range [" + BlenderRigAnim.PyFixed(PyMinOf(pvy), 3)
+                                + " .. " + BlenderRigAnim.PyFixed(PyMaxOf(pvy), 3) + "] (dial " + BlenderRigAnim.PyFixed(a.OarPivot, 0) + "%)");
+                }
+                s.Logs3.Add("VEHICLE ROWING: recovered " + oarPivots.Count + " oar(s) from " + oarObjs.Count + " part(s) into individual bones");
+                Note(s, "the oar bones");
             }
-            if (oarPivots.Count > 0)
-            {
-                var pvy = oarPivots.Select(p => Math.Abs(p[ob] - mid)).ToList();
-                double sumy = PySum(pvy);
-                s.Logs3.Add("VEHICLE ROWING pivots: chosen beam-distance mean " + BlenderRigAnim.PyFixed(sumy / pvy.Count, 3) + ", range [" + BlenderRigAnim.PyFixed(PyMinOf(pvy), 3)
-                            + " .. " + BlenderRigAnim.PyFixed(PyMaxOf(pvy), 3) + "] (dial " + BlenderRigAnim.PyFixed(a.OarPivot, 0) + "%)");
-            }
-            s.Logs3.Add("VEHICLE ROWING: recovered " + oarPivots.Count + " oar(s) from " + oarObjs.Count + " part(s) into individual bones");
-            Note(s, "the oar bones");
+            return true;
         }
 
         // ---- the TREAD skinning, computed here (it reads the parts and the clusters only). A tread with a link pitch decides bones:
         // its nine carriers go, a bone per wrap cell and one per straight run come - the script makes those in a second edit-mode
         // session after the skinning loop, and an edit bone keeps its head, tail and roll through such a session, so one build of
         // the rest gives the same armature. The lines a tread prints are kept for its turn in the skinning loop.
-        var treadLogs = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-        var removedBones = new HashSet<int>(); var linkJobs = new List<TreadJob>();
-        bool turretsAny = a.Names.TryGetValue("turrets", out var turretList6) && turretList6.Count > 0;
-        bool gunsAny = new[] { "guns", "muzzles", "cradles" }.Any(r => a.Names.TryGetValue(r, out var gl) && gl.Count > 0);
-        // rigid links: the bones a track may take once its nine carriers are gone - (126 - every bone there is + the carriers) // tracks
-        int rigidBudget = !a.TreadLinks ? -1 : trackInfos.Count == 0 ? 0 : Math.Max(0, (int)Math.Floor((126 - boneNames.Count + 9 * trackInfos.Count) / (double)trackInfos.Count));
-        string treadDeathPart = null;
-        foreach (var o in objs)
+        bool SkinTreads()
         {
-            if (oarParts.Contains(o.Name) || !trackByName.TryGetValue(o.Name, out var track)) continue;
-            var tlog = new List<string>(); treadLogs[o.Name] = tlog;
-            var why = TreadSkin(s, o, track, clusters.Select(cl => (cl.m, cl.c)).ToList(), treadDriveDiameter, a, tlog,
-                                clusterBoneIds.Count, turretsAny, gunsAny, liveTracks.Count, rigidBudget, checkpoint);
-            if (why != null) { s.Fallback = "stage 3: " + why; return; }
-            if (track.Death != null) { treadDeathPart = o.Name; break; }   // the script dies at this part's turn in the skinning loop
-            if (track.Job != null) linkJobs.Add(track.Job);
-        }
-        foreach (var job in linkJobs)
-        {
-            foreach (string an in job.Aux) { int ix = boneNames.IndexOf(an); if (ix >= 0) removedBones.Add(RigBoneBase + ix); }
-            float[] LinkTail(float[] p) => new[] { (float)(p[0] + 0f), (float)(p[1] + 0f), (float)(p[2] + 0.1f) };
-            foreach (int ci in job.Cells)   // only the cells that own vertices
+            treadLogs = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            removedBones = new HashSet<int>(); linkJobs = new List<TreadJob>();
+            bool turretsAny = a.Names.TryGetValue("turrets", out var turretList6) && turretList6.Count > 0;
+            bool gunsAny = new[] { "guns", "muzzles", "cradles" }.Any(r => a.Names.TryGetValue(r, out var gl) && gl.Count > 0);
+            // rigid links: the bones a track may take once its nine carriers are gone - (126 - every bone there is + the carriers) // tracks
+            int rigidBudget = !a.TreadLinks ? -1 : trackInfos.Count == 0 ? 0 : Math.Max(0, (int)Math.Floor((126 - boneNames.Count + 9 * trackInfos.Count) / (double)trackInfos.Count));
+            treadDeathPart = null;
+            foreach (var o in objs)
             {
-                PathEval(job, job.SRest[ci], out var p0, out _);
-                AddBone(job.Prefix + "L" + ci.ToString("00", CultureInfo.InvariantCulture), p0, LinkTail(p0), body);
+                if (oarParts.Contains(o.Name) || !trackByName.TryGetValue(o.Name, out var track)) continue;
+                var tlog = new List<string>(); treadLogs[o.Name] = tlog;
+                var why = TreadSkin(s, o, track, clusters.Select(cl => (cl.m, cl.c)).ToList(), treadDriveDiameter, a, tlog,
+                                    clusterBoneIds.Count, turretsAny, gunsAny, liveTracks.Count, rigidBudget, checkpoint);
+                if (why != null) { s.Fallback = "stage 3: " + why; return false; }
+                if (track.Death != null) { treadDeathPart = o.Name; break; }   // the script dies at this part's turn in the skinning loop
+                if (track.Job != null) linkJobs.Add(track.Job);
             }
-            for (int ri = 0; ri < job.Runs.Count; ri++)   // one shuttle bone per straight run, at its middle cell
+            foreach (var job in linkJobs)
             {
-                var run = job.Runs[ri];
-                PathEval(job, job.SRest[run[run.Count / 2]], out var p0, out _);
-                AddBone(job.Prefix + "S" + ri.ToString("00", CultureInfo.InvariantCulture), p0, LinkTail(p0), body);
+                foreach (string an in job.Aux) { int ix = boneNames.IndexOf(an); if (ix >= 0) removedBones.Add(RigBoneBase + ix); }
+                float[] LinkTail(float[] p) => new[] { (float)(p[0] + 0f), (float)(p[1] + 0f), (float)(p[2] + 0.1f) };
+                foreach (int ci in job.Cells)   // only the cells that own vertices
+                {
+                    PathEval(job, job.SRest[ci], out var p0, out _);
+                    AddBone(job.Prefix + "L" + ci.ToString("00", CultureInfo.InvariantCulture), p0, LinkTail(p0), body);
+                }
+                for (int ri = 0; ri < job.Runs.Count; ri++)   // one shuttle bone per straight run, at its middle cell
+                {
+                    var run = job.Runs[ri];
+                    PathEval(job, job.SRest[run[run.Count / 2]], out var p0, out _);
+                    AddBone(job.Prefix + "S" + ri.ToString("00", CultureInfo.InvariantCulture), p0, LinkTail(p0), body);
+                }
             }
+            if (linkJobs.Count > 0) Note(s, "the tread's link and shuttle bones (its carriers removed)");
+            return true;
         }
-        if (linkJobs.Count > 0) Note(s, "the tread's link and shuttle bones (its carriers removed)");
 
         // ED_armature_from_edit: the rest; armature.bones in depth-first order (children in creation order)
-        var ids = Enumerable.Range(RigBoneBase, boneNames.Count).Where(b => !removedBones.Contains(b)).ToList();
-        var children = ids.ToDictionary(b => b, b => new List<int>()); var roots = new List<int>();
-        foreach (int b in ids) { int p = parentOf[b - RigBoneBase]; if (p >= 0) children[p].Add(b); else roots.Add(b); }
-        var rest = new VehicleProbe.ArmatureResult();
-        VehicleProbe.RestFromEditBones(ids, children, roots, head, tail, roll, (b, parent, arm, offs, len) =>
+        bool BuildRest()
         {
-            rest.Bones.Add(b); rest.Parent[b] = parent;
-            rest.ArmMat[b] = arm; rest.OffsBone[b] = offs; rest.Length[b] = len; rest.MatrixLocal[b] = VehicleProbe.ToRowMajor(arm);
-            rest.EditHead[b] = head[b]; rest.EditTail[b] = tail[b]; rest.EditRoll[b] = roll[b];
-        });
-        var order = new List<int>();
-        void Walk(int b) { order.Add(b); foreach (int c in children[b]) Walk(c); }
-        foreach (int r in roots) Walk(r);
-        foreach (int b in ids) names.BoneOfJoint[b] = boneNames[b - RigBoneBase];
-        var identity = new float[16]; identity[0] = identity[5] = identity[10] = identity[15] = 1f;
-        var armObj = new BlenderRigAnim.SceneObject
-        {
-            Name = armObjName, Type = "ARMATURE", DataName = armDataName, World = (float[])identity.Clone(), Local = (float[])identity.Clone(),
-            Props = new[] { new float[3], new[] { 1f, 0f, 0f, 0f }, new[] { 1f, 1f, 1f } },
-        };
-        s.Objects.Add(armObj);   // scene.collection.objects.link: the scene's own collection, after its objects, before any child collection's
-        BlenderRigAnim.SortByCollection(s.Objects);
-        var ad = new BlenderRigAnim.ArmatureData
-        {
-            Object = armObj, Rest = rest, BoneNodes = order, PoseProps = new Dictionary<int, float[][]>(), PoseMats = new Dictionary<int, float[]>(),
-        };
-        foreach (int b in order) ad.PoseProps[b] = new[] { new float[3], new[] { 1f, 0f, 0f, 0f }, new[] { 1f, 1f, 1f } };
-        s.Armature = ad;
-
-        // ---- rigid skinning: one group per part, its bone, every vertex at 1.0; the Armature modifier; parented to the rig
-        foreach (var o in objs)
-        {
-            string bname = boneOf.TryGetValue(o.Name, out var wb) ? wb : bodyBone;
-            if (!oarParts.Contains(o.Name) && trackByName.ContainsKey(o.Name))
+            ids = Enumerable.Range(RigBoneBase, boneNames.Count).Where(b => !removedBones.Contains(b)).ToList();
+            children = ids.ToDictionary(b => b, b => new List<int>()); var roots = new List<int>();
+            foreach (int b in ids) { int p = parentOf[b - RigBoneBase]; if (p >= 0) children[p].Add(b); else roots.Add(b); }
+            var rest = new VehicleProbe.ArmatureResult();
+            VehicleProbe.RestFromEditBones(ids, children, roots, head, tail, roll, (b, parent, arm, offs, len) =>
             {
-                s.Logs3.AddRange(treadLogs[o.Name]);   // skinned above, before the rest was built
-                if (o.Name == treadDeathPart) { s.Dies = trackByName[o.Name].Death; Note(s, "rigid links without the bones for them: the script's own error"); return; }
-                o.Mesh.ArmatureModifier = armObjName; o.Parent = armObj;
-                continue;
-            }
-            var d = o.Mesh;
-            d.DefNr = new List<int>[d.Vertices]; d.DefWeight = new List<float>[d.Vertices];
-            if (oarParts.Contains(o.Name))
+                rest.Bones.Add(b); rest.Parent[b] = parent;
+                rest.ArmMat[b] = arm; rest.OffsBone[b] = offs; rest.Length[b] = len; rest.MatrixLocal[b] = VehicleProbe.ToRowMajor(arm);
+                rest.EditHead[b] = head[b]; rest.EditTail[b] = tail[b]; rest.EditRoll[b] = roll[b];
+            });
+            order = new List<int>();
+            foreach (int r in roots) Walk(r);
+            foreach (int b in ids) names.BoneOfJoint[b] = boneNames[b - RigBoneBase];
+            var identity = new float[16]; identity[0] = identity[5] = identity[10] = identity[15] = 1f;
+            armObj = new BlenderRigAnim.SceneObject
             {
-                // OARS: per vertex into their oar bones, a group per bone in the order its first vertex was assigned; a vertex of an
-                // island no bank took (its side had no pole direction) is in no group
-                var sk = oarSkin.TryGetValue(o.Name, out var osk) ? osk : (order: new List<int>(), bone: new Dictionary<int, string>());
-                d.Groups = new List<string>(); var groupIx = new Dictionary<string, int>(StringComparer.Ordinal);
-                for (int v = 0; v < d.Vertices; v++) { d.DefNr[v] = new List<int>(); d.DefWeight[v] = new List<float>(); }
-                foreach (int vi in sk.order)
-                {
-                    string bn = sk.bone[vi];
-                    if (!groupIx.TryGetValue(bn, out int g)) { groupIx[bn] = g = d.Groups.Count; d.Groups.Add(bn); }
-                    d.DefNr[vi].Add(g); d.DefWeight[vi].Add(1f);
-                }
-            }
-            else if (a.SailFold && sailFound.Contains(o.Name))
+                Name = armObjName, Type = "ARMATURE", DataName = armDataName, World = (float[])identity.Clone(), Local = (float[])identity.Clone(),
+                Props = new[] { new float[3], new[] { 1f, 0f, 0f, 0f }, new[] { 1f, 1f, 1f } },
+            };
+            s.Objects.Add(armObj);   // scene.collection.objects.link: the scene's own collection, after its objects, before any child collection's
+            BlenderRigAnim.SortByCollection(s.Objects);
+            var ad = new BlenderRigAnim.ArmatureData
             {
-                // the CANVAS bands: each vertex to the bone owning its height band (its world z against the fold cuts), a group per
-                // non-empty band in band order
-                var bandNames = new[] { "Sail", "SailF1", "SailF2", "SailF3" };
-                var band = new int[d.Vertices]; var used = new bool[4];
-                var it = VehicleProbe.ToRowMajor(o.World);
-                for (int v = 0; v < d.Vertices; v++)
-                {
-                    float wz = MulPointRow(it, 2, d.Positions[3 * v], d.Positions[3 * v + 1], d.Positions[3 * v + 2]);
-                    int bi = 0; foreach (double cz in sailCuts) if (wz < cz) bi++;
-                    band[v] = bi; used[bi] = true;
-                }
-                var groupOf = new int[4]; d.Groups = new List<string>();
-                for (int k = 0; k < 4; k++) if (used[k]) { groupOf[k] = d.Groups.Count; d.Groups.Add(bandNames[k]); }
-                for (int v = 0; v < d.Vertices; v++) { d.DefNr[v] = new List<int> { groupOf[band[v]] }; d.DefWeight[v] = new List<float> { 1f }; }
-                s.Logs3.Add("VEHICLE SAIL fold bands '" + o.Name + "': " + string.Join(" ", Enumerable.Range(0, 4).Select(k => bandNames[k] + "=" + band.Count(x => x == k))) + " vert(s)");
-            }
-            else
-            {
-                d.Groups = new List<string> { bname };
-                for (int v = 0; v < d.Vertices; v++) { d.DefNr[v] = new List<int> { 0 }; d.DefWeight[v] = new List<float> { 1f }; }
-            }
-            d.ArmatureModifier = armObjName;
-            o.Parent = armObj;   // `o.parent = arm`: the local transform and the parent inverse kept; the armature is the identity
+                Object = armObj, Rest = rest, BoneNodes = order, PoseProps = new Dictionary<int, float[][]>(), PoseMats = new Dictionary<int, float[]>(),
+            };
+            foreach (int b in order) ad.PoseProps[b] = new[] { new float[3], new[] { 1f, 0f, 0f, 0f }, new[] { 1f, 1f, 1f } };
+            s.Armature = ad;
+            return true;
         }
 
-        if (linkJobs.Count > 0)
+        void Walk(int b) { order.Add(b); foreach (int c in children[b]) Walk(c); }
+
+        // ---- rigid skinning: one group per part, its bone, every vertex at 1.0; the Armature modifier; parented to the rig
+        bool SkinParts()
         {
-            s.Logs3.Add("VEHICLE armature: " + ids.Count + " bones total (budget 126: bone indices break past 127)");
-            s.Logs3.Add("VEHICLE hybrid bones: " + string.Join(", ", linkJobs.Select(j => j.Prefix + " links x" + j.Cells.Count + " + shuttles x" + j.Runs.Count)));
+            foreach (var o in objs)
+            {
+                string bname = boneOf.TryGetValue(o.Name, out var wb) ? wb : bodyBone;
+                if (!oarParts.Contains(o.Name) && trackByName.ContainsKey(o.Name))
+                {
+                    s.Logs3.AddRange(treadLogs[o.Name]);   // skinned above, before the rest was built
+                    if (o.Name == treadDeathPart) { s.Dies = trackByName[o.Name].Death; Note(s, "rigid links without the bones for them: the script's own error"); return false; }
+                    o.Mesh.ArmatureModifier = armObjName; o.Parent = armObj;
+                    continue;
+                }
+                var d = o.Mesh;
+                d.DefNr = new List<int>[d.Vertices]; d.DefWeight = new List<float>[d.Vertices];
+                if (oarParts.Contains(o.Name))
+                {
+                    // OARS: per vertex into their oar bones, a group per bone in the order its first vertex was assigned; a vertex of an
+                    // island no bank took (its side had no pole direction) is in no group
+                    var sk = oarSkin.TryGetValue(o.Name, out var osk) ? osk : (order: new List<int>(), bone: new Dictionary<int, string>());
+                    d.Groups = new List<string>(); var groupIx = new Dictionary<string, int>(StringComparer.Ordinal);
+                    for (int v = 0; v < d.Vertices; v++) { d.DefNr[v] = new List<int>(); d.DefWeight[v] = new List<float>(); }
+                    foreach (int vi in sk.order)
+                    {
+                        string bn = sk.bone[vi];
+                        if (!groupIx.TryGetValue(bn, out int g)) { groupIx[bn] = g = d.Groups.Count; d.Groups.Add(bn); }
+                        d.DefNr[vi].Add(g); d.DefWeight[vi].Add(1f);
+                    }
+                }
+                else if (a.SailFold && sailFound.Contains(o.Name))
+                {
+                    // the CANVAS bands: each vertex to the bone owning its height band (its world z against the fold cuts), a group per
+                    // non-empty band in band order
+                    var bandNames = new[] { "Sail", "SailF1", "SailF2", "SailF3" };
+                    var band = new int[d.Vertices]; var used = new bool[4];
+                    var it = VehicleProbe.ToRowMajor(o.World);
+                    for (int v = 0; v < d.Vertices; v++)
+                    {
+                        float wz = MulPointRow(it, 2, d.Positions[3 * v], d.Positions[3 * v + 1], d.Positions[3 * v + 2]);
+                        int bi = 0; foreach (double cz in sailCuts) if (wz < cz) bi++;
+                        band[v] = bi; used[bi] = true;
+                    }
+                    var groupOf = new int[4]; d.Groups = new List<string>();
+                    for (int k = 0; k < 4; k++) if (used[k]) { groupOf[k] = d.Groups.Count; d.Groups.Add(bandNames[k]); }
+                    for (int v = 0; v < d.Vertices; v++) { d.DefNr[v] = new List<int> { groupOf[band[v]] }; d.DefWeight[v] = new List<float> { 1f }; }
+                    s.Logs3.Add("VEHICLE SAIL fold bands '" + o.Name + "': " + string.Join(" ", Enumerable.Range(0, 4).Select(k => bandNames[k] + "=" + band.Count(x => x == k))) + " vert(s)");
+                }
+                else
+                {
+                    d.Groups = new List<string> { bname };
+                    for (int v = 0; v < d.Vertices; v++) { d.DefNr[v] = new List<int> { 0 }; d.DefWeight[v] = new List<float> { 1f }; }
+                }
+                d.ArmatureModifier = armObjName;
+                o.Parent = armObj;   // `o.parent = arm`: the local transform and the parent inverse kept; the armature is the identity
+            }
+
+            if (linkJobs.Count > 0)
+            {
+                s.Logs3.Add("VEHICLE armature: " + ids.Count + " bones total (budget 126: bone indices break past 127)");
+                s.Logs3.Add("VEHICLE hybrid bones: " + string.Join(", ", linkJobs.Select(j => j.Prefix + " links x" + j.Cells.Count + " + shuttles x" + j.Runs.Count)));
+            }
+            return true;
         }
 
         // ---- the join per bone
-        var groups = new List<(string key, List<BlenderRigAnim.SceneObject> members)>();   // dict insertion order
-        var groupAt = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (var o in objs)
+        bool JoinPerBone()
         {
-            string key = oarParts.Contains(o.Name) ? "__oar__" + o.Name
-                       : rudders.Contains(o.Name) ? "__rud__" + o.Name
-                       : twoSided.Contains(o.Name) ? "__two__" + o.Name
-                       : preserve.Contains(o.Name) ? "__keep__" + o.Name
-                       : flip.Contains(o.Name) ? "__flip__" + o.Name
-                       : rigOnSail.Contains(o.Name) ? "__rigsail__"
-                       : trackByName.ContainsKey(o.Name) ? "__track__" + o.Name
-                       : boneOf.TryGetValue(o.Name, out var wb) ? wb : bodyBone;
-            if (!groupAt.TryGetValue(key, out int gi)) { groupAt[key] = groups.Count; groups.Add((key, new List<BlenderRigAnim.SceneObject> { o })); }
-            else groups[gi].members.Add(o);
-        }
-        var twoOnBarrel = new HashSet<string>(StringComparer.Ordinal);   // _two_on_barrel: the two-sided meshes on the Barrel bone, by the name given below
-        var onTurret = new HashSet<string>(StringComparer.Ordinal);      // _on_turret: the two-sided meshes on the Turret bone (the Turret group's 2-sided box), for stage 5's turret floor
-        var flagMeshes = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var (key, members) in groups)
-        {
-            var active = members[0];
-            if (members.Count > 1)
+            groups = new List<(string key, List<BlenderRigAnim.SceneObject> members)>();   // dict insertion order
+            var groupAt = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var o in objs)
             {
-                var why = BlenderRigAnim.JoinMeshes(s, active, members);
-                if (why != null) { s.Fallback = "stage 3: " + why; return; }
-                foreach (var m in members) if (m != active) names.ObjectPool.Remove(m.Name);   // the joined objects are gone: their names are free
-                Note(s, "parts joined per bone");
+                string key = oarParts.Contains(o.Name) ? "__oar__" + o.Name
+                           : rudders.Contains(o.Name) ? "__rud__" + o.Name
+                           : twoSided.Contains(o.Name) ? "__two__" + o.Name
+                           : preserve.Contains(o.Name) ? "__keep__" + o.Name
+                           : flip.Contains(o.Name) ? "__flip__" + o.Name
+                           : rigOnSail.Contains(o.Name) ? "__rigsail__"
+                           : trackByName.ContainsKey(o.Name) ? "__track__" + o.Name
+                           : boneOf.TryGetValue(o.Name, out var wb) ? wb : bodyBone;
+                if (!groupAt.TryGetValue(key, out int gi)) { groupAt[key] = groups.Count; groups.Add((key, new List<BlenderRigAnim.SceneObject> { o })); }
+                else groups[gi].members.Add(o);
             }
-            string want = "Mesh_" + key;
-            if (active.Name != want) { names.ObjectPool.Remove(active.Name); active.Name = names.ObjectPool.Unique(want); }
-            if (active.Name != want) Note(s, "a joined mesh's name taken (Mesh_<bone>.NNN)");
-            if (key == "Flag" || key == "Banner") flagMeshes.Add(active.Name);
-            // a two-sided tube part (the Gun group's box, 2026-12-03) is a mesh of its own on the Barrel bone: stage 4's breech clearance counts it with Mesh_Barrel
-            if (key.StartsWith("__two__", StringComparison.Ordinal) && boneOf.TryGetValue(key.Substring(7), out var twoBone) && twoBone == "Barrel") twoOnBarrel.Add(active.Name);
-            if (key.StartsWith("__two__", StringComparison.Ordinal) && boneOf.TryGetValue(key.Substring(7), out var floorBone) && floorBone == "Turret") onTurret.Add(active.Name);   // (the plain Mesh_Turret gets no floor: it comes with the box)
+            twoOnBarrel = new HashSet<string>(StringComparer.Ordinal);   // _two_on_barrel: the two-sided meshes on the Barrel bone, by the name given below
+            onTurret = new HashSet<string>(StringComparer.Ordinal);      // _on_turret: the two-sided meshes on the Turret bone (the Turret group's 2-sided box), for stage 5's turret floor
+            flagMeshes = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var (key, members) in groups)
+            {
+                var active = members[0];
+                if (members.Count > 1)
+                {
+                    var why = BlenderRigAnim.JoinMeshes(s, active, members);
+                    if (why != null) { s.Fallback = "stage 3: " + why; return false; }
+                    foreach (var m in members) if (m != active) names.ObjectPool.Remove(m.Name);   // the joined objects are gone: their names are free
+                    Note(s, "parts joined per bone");
+                }
+                string want = "Mesh_" + key;
+                if (active.Name != want) { names.ObjectPool.Remove(active.Name); active.Name = names.ObjectPool.Unique(want); }
+                if (active.Name != want) Note(s, "a joined mesh's name taken (Mesh_<bone>.NNN)");
+                if (key == "Flag" || key == "Banner") flagMeshes.Add(active.Name);
+                // a two-sided tube part (the Gun group's box, 2026-12-03) is a mesh of its own on the Barrel bone: stage 4's breech clearance counts it with Mesh_Barrel
+                if (key.StartsWith("__two__", StringComparison.Ordinal) && boneOf.TryGetValue(key.Substring(7), out var twoBone) && twoBone == "Barrel") twoOnBarrel.Add(active.Name);
+                if (key.StartsWith("__two__", StringComparison.Ordinal) && boneOf.TryGetValue(key.Substring(7), out var floorBone) && floorBone == "Turret") onTurret.Add(active.Name);   // (the plain Mesh_Turret gets no floor: it comes with the box)
+            }
+            s.Logs3.Add("VEHICLE join: " + groups.Count + " mesh(es), one per bone");
+            return true;
         }
-        s.Logs3.Add("VEHICLE join: " + groups.Count + " mesh(es), one per bone");
+
         // what stage 4 reads: the clusters and their bones, the joined meshes (objs = joined), the branches a later part ports
-        var rs = new RigState
+        bool PublishState()
         {
-            Clusters = clusters, OffTrack = offTrack, TreadDriveDiameter = treadDriveDiameter,
-            Objs = groups.Select(g => g.members[0]).ToList(), Arm = armObj, BodyBone = bodyBone,
-            OarBones = oarParts.Count > 0 ? boneNames.Count(n => n.StartsWith("Oar_", StringComparison.Ordinal)) : 0,
-            TrailBones = boneNames.Count(n => n.StartsWith("Trail_", StringComparison.Ordinal)),
-            SailClip = sailFound.Count > 0, FlagClip = flagRiders.Count > 0, BannersShown = bannerFound.Count > 0 && !a.BannerHide, Recoil = boneNames.Contains("RecoilArm"),
-            Oars = oarStrokes, SailYard = sailYard, FlagAxis = flagAxis, WheelAxes = wheelAxes,
-            Trails = trails, GunAxis = retainedGunAxis, GunBore = retainedGunBore,
-            RecoilPivot = recoilPivot, RecoilAxis = recoilAxis, RecoilBore = recoilBore, RecoilCentre = recoilCentre,
-            RollPivot = rollPivot, RollAxis = rollAxis, RollDir = rollDir, RollAnchor = rollAnchor, RollDist = rollDist, RollRadius = rollRadius,
-            RecoilSlide = recoilSlide, RecoilRadius = recoilRadius, TwoOnBarrel = twoOnBarrel, OnTurret = onTurret, FlagMeshes = flagMeshes,
-        };
-        foreach (int id in clusterBoneIds) rs.ClusterBones.Add(boneNames[id - RigBoneBase]);
-        rs.Tracks = trackInfos;
-        for (int i = 0; i < boneNames.Count; i++) if (!removedBones.Contains(RigBoneBase + i)) rs.BoneId[boneNames[i]] = RigBoneBase + i;
-        s.VehicleState = rs;
+            var rs = new RigState
+            {
+                Clusters = clusters, OffTrack = offTrack, TreadDriveDiameter = treadDriveDiameter,
+                Objs = groups.Select(g => g.members[0]).ToList(), Arm = armObj, BodyBone = bodyBone,
+                OarBones = oarParts.Count > 0 ? boneNames.Count(n => n.StartsWith("Oar_", StringComparison.Ordinal)) : 0,
+                TrailBones = boneNames.Count(n => n.StartsWith("Trail_", StringComparison.Ordinal)),
+                SailClip = sailFound.Count > 0, FlagClip = flagRiders.Count > 0, BannersShown = bannerFound.Count > 0 && !a.BannerHide, Recoil = boneNames.Contains("RecoilArm"),
+                Oars = oarStrokes, SailYard = sailYard, FlagAxis = flagAxis, WheelAxes = wheelAxes,
+                Trails = trails, GunAxis = retainedGunAxis, GunBore = retainedGunBore,
+                RecoilPivot = recoilPivot, RecoilAxis = recoilAxis, RecoilBore = recoilBore, RecoilCentre = recoilCentre,
+                RollPivot = rollPivot, RollAxis = rollAxis, RollDir = rollDir, RollAnchor = rollAnchor, RollDist = rollDist, RollRadius = rollRadius,
+                RecoilSlide = recoilSlide, RecoilRadius = recoilRadius, TwoOnBarrel = twoOnBarrel, OnTurret = onTurret, FlagMeshes = flagMeshes,
+            };
+            foreach (int id in clusterBoneIds) rs.ClusterBones.Add(boneNames[id - RigBoneBase]);
+            rs.Tracks = trackInfos;
+            for (int i = 0; i < boneNames.Count; i++) if (!removedBones.Contains(RigBoneBase + i)) rs.BoneId[boneNames[i]] = RigBoneBase + i;
+            s.VehicleState = rs;
+            return true;
+        }
     }
 
     /// <summary>`o.matrix_world @ Vector(c)` for the 8 corners of o.bound_box (the bounds as last evaluated): mathutils' Matrix @ Vector,
