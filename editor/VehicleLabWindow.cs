@@ -1299,9 +1299,7 @@ public class VehicleLabWindow : EditorWindow
                         // Pitch Y set a quarter turn of Yaw Z can leave the track along Y at every click, or stand it on end
                         bool turnCures = QuarterYawCures(list, out float turnedYaw);
                         EditorGUILayout.HelpBox("Track '" + trackAlongY + "' runs along Y. Moving treads need the hull along X: as it stands, Generate stops and names this track. " +
-                            (turnCures ? "Turn the model a quarter turn (the button below, or Orientation above)"
-                                       : "With Roll X and Pitch Y as they stand, a quarter turn of Yaw Z does not lay it along X: set Orientation above so that the hull's length runs along X")
-                            + (greyed ? "." : ", or tick Static tracks."), MessageType.Warning);
+                            BlenderVehicleRig.TurnAdviceInLab(turnCures, modelRot.x, modelRot.y) + (greyed ? "." : ", or tick Static tracks."), MessageType.Warning);
                         if (turnCures)
                         using (new EditorGUILayout.HorizontalScope())
                         {

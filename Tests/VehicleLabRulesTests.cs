@@ -784,6 +784,7 @@ namespace HumankindAssetFramework.Tests
             Assert.Contains("new GUIContent(\"Turn the model 90° (Yaw Z)\"", window);
             // the button only where the quarter turn cures (the review of PR #422), and it sets the yaw that was judged
             Assert.Contains("bool turnCures = QuarterYawCures(list, out float turnedYaw);", window);
+            Assert.Contains("BlenderVehicleRig.TurnAdviceInLab(turnCures, modelRot.x, modelRot.y) + (greyed ? \".\" : \", or tick Static tracks.\"), MessageType.Warning);", window);
             Assert.Contains("                        if (turnCures)\n                        using (new EditorGUILayout.HorizontalScope())", window.Replace("\r\n", "\n"));
             Assert.Contains("modelRot.z = turnedYaw;", window);
             Assert.DoesNotContain("modelRot.z = Mathf.Repeat(modelRot.z + 90f", window);

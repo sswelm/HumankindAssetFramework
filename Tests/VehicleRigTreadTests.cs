@@ -219,6 +219,11 @@ public class VehicleRigTreadTests
     // 0.89 x 3.65 x 0.28 under Pitch Y 90 reads 0.28 x 3.65 x 0.89, along Y; one quarter of yaw first makes the file's box
     // 3.65 x 0.89 x 0.28 and the pitch then stands its length up: 0.28 x 0.89 x 3.65, on end - no warning would name it
     [InlineData(0.89f, 3.65f, 0.28f, 0f, 90f, 0f, false, 90f)]
+    // the same pitch with the dial at -90: the turn brings the yaw to 0, where the pitch alone stands 3.65 x 0.28 x 0.89 up
+    // (0.89 x 0.28 x 3.65); as the dial stands it reads 0.89 x 3.65 x 0.28, along Y and not on end - stood on end BY the turn
+    [InlineData(3.65f, 0.28f, 0.89f, 0f, 90f, -90f, false, 0f)]
+    // a tie is not on end: 0.5 x 2 x 2 under Pitch Y 90 reads 2 x 2 x 0.5 now and 2 x 0.5 x 2 after the turn - as high as long
+    [InlineData(0.5f, 2f, 2f, 0f, 90f, 0f, true, 90f)]
     public void A_quarter_turn_of_Yaw_Z_is_offered_only_where_it_lays_the_track_along_X(float sx, float sy, float sz, float rx, float ry, float rz, bool cures, float yaw)
     {
         var tracks = new List<(string name, float[] size)> { ("T", new[] { sx, sy, sz }) };
@@ -244,6 +249,45 @@ public class VehicleRigTreadTests
         Assert.False(BlenderVehicleRig.QuarterYawCuresInLab(long4, four, 0, 0, 0, out _));
         // no track at all: nothing to cure, nothing stood on end
         Assert.True(BlenderVehicleRig.QuarterYawCuresInLab(new List<(string name, float[] size)>(), wheels, 0, 0, 0, out _));
+        // the wheels are part of the judgement: the belt 4 long and 5 across with the dial at -90 comes to Yaw Z 0 by the turn,
+        // where its four wheels (3.2 apart along X, 2.4 across) clear it - and without them its box alone runs along Y
+        var wide = new List<(string name, float[] size)> { ("Both", new[] { 4f, 5f, 0.1f }) };
+        Assert.True(BlenderVehicleRig.QuarterYawCuresInLab(wide, four, 0, 0, -90, out float back));
+        Assert.Equal(0f, back);
+        Assert.False(BlenderVehicleRig.QuarterYawCuresInLab(wide, new List<float[]>(), 0, 0, -90, out _));
+    }
+
+    // The second review (2026-12-29): the first form withheld the button for ANY track on end after the turn.
+    [Fact]
+    public void A_part_already_on_end_does_not_withhold_the_turn_and_one_stood_on_end_by_it_does_whichever_track_it_is()
+    {
+        // a band 3.65 long along Y and an end piece of the track that stands on end as imported (0.28 x 0.5 x 0.9): the turn
+        // lays the band along X, and the end piece stands as it stood
+        var withEnd = new List<(string name, float[] size)> { ("Run", new[] { 0.28f, 3.65f, 0.2f }), ("Arc", new[] { 0.28f, 0.5f, 0.9f }) };
+        Assert.Equal("Run", BlenderVehicleRig.TrackAlongYInLab(withEnd, new List<float[]>(), 0, 0, 0));
+        Assert.True(BlenderVehicleRig.QuarterYawCuresInLab(withEnd, new List<float[]>(), 0, 0, 0, out float yaw));
+        Assert.Equal(90f, yaw);
+        // under Pitch Y 90 the SECOND track is the one the turn stands on end (0.89 x 3.65 x 0.28 -> 0.28 x 0.89 x 3.65); the
+        // first (0.3 x 0.9 x 3.65 -> 3.65 x 0.3 x 0.9) is laid along X by it
+        var second = new List<(string name, float[] size)> { ("Fine", new[] { 0.3f, 0.9f, 3.65f }), ("Up", new[] { 0.89f, 3.65f, 0.28f }) };
+        Assert.False(BlenderVehicleRig.QuarterYawCuresInLab(second, new List<float[]>(), 0, 90, 0, out _));
+        Assert.True(BlenderVehicleRig.QuarterYawCuresInLab(second.Take(1).ToList(), new List<float[]>(), 0, 90, 0, out _));
+    }
+
+    [Fact]
+    public void The_warnings_advice_points_at_the_button_only_when_it_cures_and_blames_the_roll_or_pitch_only_when_one_is_set()
+    {
+        string button = BlenderVehicleRig.TurnAdviceInLab(true, 0, 0);
+        Assert.Equal("Turn the model a quarter turn (the button below, or Orientation above)", button);
+        Assert.Equal(button, BlenderVehicleRig.TurnAdviceInLab(true, 90, 30));
+        string crossed = BlenderVehicleRig.TurnAdviceInLab(false, 0, 0);
+        Assert.StartsWith("A quarter turn of Yaw Z would lay another moving track along Y", crossed);
+        Assert.DoesNotContain("Roll X", crossed);
+        Assert.Equal(crossed, BlenderVehicleRig.TurnAdviceInLab(false, 180, -180));    // upside down: the yaw is still about the vertical
+        string dial = BlenderVehicleRig.TurnAdviceInLab(false, 90, 0);
+        Assert.StartsWith("With Roll X and Pitch Y as they stand, a quarter turn of Yaw Z does not lay it along X", dial);
+        Assert.Equal(dial, BlenderVehicleRig.TurnAdviceInLab(false, 0, 90));
+        Assert.Equal(dial, BlenderVehicleRig.TurnAdviceInLab(false, 0, 0.5f));
     }
 
     // Two cases the review's plants passed: the rule asked of the FIRST track only, and its height argument given the length.
