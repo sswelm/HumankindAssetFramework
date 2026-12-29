@@ -30,6 +30,12 @@ namespace HumankindAssetFramework
     internal static class Hk_CameraStartupFocus
     {
         static MethodBase TargetMethod() => AccessTools.Method(GameBinding.PresentationStartupController, "SetPresentationStartupFlag");
+        static void Prefix(object __instance, object __0)
+        {
+            try { CameraPersist.BeforeStartupFlag(__instance, Convert.ToInt32(__0)); }
+            catch (Exception ex) { Plugin.Log.LogError("[Camera] before startup focus: " + ex); }
+        }
+
         static void Postfix(object __instance)
         {
             try { CameraPersist.OnStartupFlag(__instance); } catch (Exception ex) { Plugin.Log.LogError("[Camera] startup hook: " + ex); }
@@ -41,6 +47,12 @@ namespace HumankindAssetFramework
     internal static class Hk_CameraGameStarted
     {
         static MethodBase TargetMethod() => AccessTools.Method(GameBinding.PresentationStartupController, "OnGameStarted");
+        static void Prefix()
+        {
+            try { CameraPersist.BeforeOpeningFocus(); }
+            catch (Exception ex) { Plugin.Log.LogError("[Camera] before game-started focus: " + ex); }
+        }
+
         static void Postfix()
         {
             try { CameraPersist.OnGameStarted(); } catch (Exception ex) { Plugin.Log.LogError("[Camera] game-started hook: " + ex); }
@@ -93,7 +105,7 @@ namespace HumankindAssetFramework
         // ---------------- SAVE (simulation thread) ----------------
         internal static void BeginSave(object sandbox)
         {
-            var capture = views.CaptureFor(sandbox);
+            var capture = views.CaptureFor(sandbox, Plugin.FreeCameraRotation.Value);
             if (capture != null) saving = capture;
         }
 
@@ -172,6 +184,21 @@ namespace HumankindAssetFramework
         }
 
         // ---------------- START (main thread) ----------------
+        internal static void BeforeStartupFlag(object startupController, int flag)
+        {
+            if ((UniversalInject.MemberInt(startupController, "startupFlags", 0) | flag) == AllStartupFlags)
+                BeforeOpeningFocus();
+        }
+
+        internal static void BeforeOpeningFocus()
+        {
+            if (Plugin.PersistCameraView.Value && views.PendingFor(CurrentSandbox()) != null) return;
+            // A new mover can inherit a turned camera. Set north before the game's focus uses that heading
+            // to calculate the camera position, including the first focus behind the loading screen.
+            var mover = UniversalInject.GetMember(Controller("PresentationCameraController"), "mercuryCameraMover");
+            CameraFreeRotate.Face(mover, 0f);
+        }
+
         internal static void OnStartupFlag(object startupController)
         {
             if (UniversalInject.MemberInt(startupController, "startupFlags", 0) != AllStartupFlags) return;
@@ -195,17 +222,10 @@ namespace HumankindAssetFramework
         // Returns the view it asked the camera for, or null when the game's own opening view stays.
         static CameraView Restore(CameraView view)
         {
+            if (view == null || !Plugin.PersistCameraView.Value) return null;
             var controller = Controller("PresentationCameraController");
             if (controller == null) return null;
             var mover = UniversalInject.GetMember(controller, "mercuryCameraMover");
-            if (view == null || !Plugin.PersistCameraView.Value)
-            {
-                // No view to bring back: the game's own opening view stays. With free rotation its heading is still
-                // HAF's to settle: a new mover reads its heading from the camera, and the camera may be the one the
-                // last session left turned (review 2026-12-28). A session without a saved view opens facing north.
-                CameraFreeRotate.Face(mover, 0f);
-                return null;
-            }
             var focus = AccessTools.Method(controller.GetType(), "FocusCameraAt", new[] { typeof(Vector3), typeof(Vector2), typeof(float), typeof(float) });
             if (focus == null) { Plugin.LogOnceWarning("camera:focus", "[Camera] the game's FocusCameraAt is not the one HAF knows — the saved map view cannot be restored"); return null; }
             // The heading first: the game's FocusAt works out the camera's place from the heading the mover has NOW.
@@ -228,7 +248,7 @@ namespace HumankindAssetFramework
                 return;
             }
             // A cinematic (wonder, nuclear strike, end of game) moves the camera itself: keep the player's last view.
-            if (UniversalInject.MemberInt(Controller("PresentationCameraSequenceController"), "currentPlayingSequence", -1) >= 0) return;
+            if (CameraFreeRotate.SequencePlaying()) return;
             var mover = UniversalInject.GetMember(controller, "mercuryCameraMover");
             var camera = UniversalInject.GetMember(mover, "Camera") as Camera;
             if (camera == null || !UniversalInject.TryMemberFloat(mover, "ZoomRatio", out float zoom)) return;

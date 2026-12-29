@@ -81,7 +81,7 @@ the replacement's behavior; the original native game crash was not reproduced by
 **Map view persistence (2026-12-17):** `CameraViewTests` holds the geometry (against the game's focus formula, copied
 into the test) and the side-file's format. `bash tools/camera_view_game_drill.sh` runs the hooks in a temporary Unity
 project on the installed game's startup controller, camera controller, camera mover and descriptor serializer, with a
-real `Camera` (71 checks with the twenty-three of free map rotation below, about half a minute, outside the push gate). The control opens on the capital. The drill covers
+real `Camera` (81 checks including the 33 for free map rotation below, about half a minute, outside the push gate). The control opens on the capital. The drill covers
 same-second overwrites, failed saves, transitions between sandboxes in the same campaign, and switch changes during
 play, between load and presentation, and during a save. It exercises `CameraPersist.SetEnabled` (the handler called by
 F8), including a failed config write, and a live change to the BepInEx entry. The F8 click and the poll in `Plugin.Update`
@@ -90,13 +90,15 @@ of `Sandbox.Save` and `Sandbox.Load`.
 
 **Free map rotation (2026-12-28):** `CameraFreeRotateTests` holds the turn back to north (the short way round for
 every heading, the camera's transform reporting -170 as 190) and the limit test; `CameraViewTests` holds the heading in
-the side-file (five values, four from before it) and that point and heading together bring a turned camera back. Twenty-three checks of
-`tools/camera_view_game_drill.sh` run the plugin's poll, its load restore and its cinematic hook's call against the game's own mover: the control with the switch
+the side-file (five values, four from before it) and that point and heading together bring a turned camera back. Thirty-three checks of
+`tools/camera_view_game_drill.sh` run the plugin's poll, its load restore and its Harmony prefix on the game's cinematic start method with its body stubbed. They cover the control with the switch
 off, a full circle and more with it on, the camera staying turned, face north, the switch going off while turned
 (no one-frame jump, the game's limit back afterwards), a save made while turned and loaded (the same camera, heading
 included), a four-value file, a load with the switch off, a session without a saved view, the next session's mover, a cinematic (north at once,
 the game's own limit for its length, the player's heading afterwards), switching off from a heading the camera reports
-above 180, and off-then-on in mid-turn. The
+above 180, off-then-on in mid-turn, chained cinematics, enabling during a cinematic, detaching a live mover,
+saving immediately after disabling, the capital focus behind the loading screen, and a saved heading deferred until
+the active cinematic ends. The
 turning and the game's own reset key were seen in the game on 2026-12-28 (switched on by hand in a running game); a session that starts with it on, the F8 button, switching off while turned,
 a loaded save's heading, a cinematic on a turned map and how the game looks from behind have no in-game report yet
 ([Camera-Rotation](Camera-Rotation.md)).

@@ -22,7 +22,7 @@
 //     facing north and the mover is the game's own for its length; when it ends HAF takes the mover again and turns
 //     back to the heading the player had. Found by the review of 2026-12-28, in the game's code; not seen in the game.
 //
-// A new session makes a new mover with the game's own value; HAF takes each one over when it first sees it.
+// A new session makes a new mover with the game's own value. If a live mover is detached, HAF restores its switch.
 // A LOADED SAVE'S HEADING (CameraPersist.Restore -> Face): the mover is taken over at once, not at the next 15th
 // frame, because with the game's limit on the mover's first update clamps the heading.
 // CameraTurn below is the pure half (Tests/CameraFreeRotateTests.cs). Drill: tools/camera_view_game_drill.sh.
@@ -70,7 +70,7 @@ namespace HumankindAssetFramework
         const float Idle = 0.5f;           // degrees: under this the mover's own turn back has run out
 
         // Main-thread state (Plugin.Update, the F8 window, and the presentation's own hooks: a load's Face, a cinematic's start).
-        static object held;        // the mover whose switch HAF holds off; null = the game's own behaviour everywhere
+        static UnityEngine.Object held;    // the mover HAF manages, including while its stock switch is restored for a cinematic
         static bool stock;         // that mover's AutoResetRotation before HAF touched it
         static bool northAsked;    // the F8 button, taken by the next Tick
         static bool sequence;      // a cinematic plays: the held mover is the game's own for its length
@@ -119,21 +119,21 @@ namespace HumankindAssetFramework
                 var key = Plugin.CameraFaceNorthKey.Value;
                 north = key != KeyCode.None && Input.GetKeyDown(key);
             }
-            if (!on && held == null) return;                       // the game's own camera: nothing to do
+            if (!on && ReferenceEquals(held, null)) return;
             // The mover is looked up every 15th frame; at once for a key press and while the map is turning back
             // (also when the switch came on again during that turn: the turn has to stop now, not 15 frames on).
             if (on && !north && !returning && ++frame % 15 != 0) return;
 
             var mover = Mover();
-            if (mover == null) { held = null; return; }            // no map (menu, loading): the next mover starts as the game made it
-            if (!ReferenceEquals(mover, held)) { held = null; sequence = false; returning = false; }   // the mover HAF held went with its session
+            if (!ReferenceEquals(mover, held)) Release();
+            if (mover == null || SequencePlaying()) return;
             if (sequence)
             {
-                if (SequencePlaying()) return;                     // the game's own camera for the length of the cinematic
                 sequence = false;
                 if (on && Take(mover) && TryYaw(mover, out float after))
                     UniversalInject.SetMember(mover, "resetRotationToDo", CameraTurn.Between(after, resume));   // back to the heading the player had
-                if (on) return;
+                if (!on) Release();
+                return;
             }
             if (on)
             {
@@ -143,7 +143,7 @@ namespace HumankindAssetFramework
                     // Switched on again while the map was turning back: the turn still owed is dropped, the camera
                     // stays where it has got to.
                     returning = false;
-                    UniversalInject.SetMember(mover, "resetRotationToDo", 0f);
+                    ClearTurn(mover);
                 }
                 if (north && (!TryYaw(mover, out float yaw) || !UniversalInject.SetMember(mover, "resetRotationToDo", CameraTurn.ToNorth(yaw))))
                     Plugin.LogOnceWarning("camera:north", "[Camera] the game's camera members are not the ones HAF knows — HAF's face north does nothing (the game's own reset rotation key is not affected)");
@@ -151,42 +151,42 @@ namespace HumankindAssetFramework
             }
             if (held == null) return;                              // off, and this mover was never HAF's
             // Switched off while HAF holds this mover: turn back first, then give the mover's switch back.
-            if (!stock) { held = null; returning = false; return; }   // the game had it off itself: nothing to give back
-            if (!TryYaw(mover, out float now)
+            if (!stock || !TryYaw(mover, out float now)
                 || CameraTurn.InsideLimit(now, UniversalInject.MemberFloat(mover, "MaxRotationDegTheorical", FallbackLimit)))
             {
-                GiveBack(mover);                                   // inside the limit the game's own spring-back finishes the turn
+                Release();                                         // inside the limit the game's own spring-back finishes the turn
                 return;
             }
-            returning = true;
-            if (Math.Abs(UniversalInject.MemberFloat(mover, "resetRotationToDo", 0f)) < Idle
+            if ((!returning || Math.Abs(UniversalInject.MemberFloat(mover, "resetRotationToDo", 0f)) < Idle)
                 && !UniversalInject.SetMember(mover, "resetRotationToDo", CameraTurn.ToNorth(now)))
             {
                 // The turn back cannot be asked for. A mover held free for good would be worse than the one-frame clamp.
                 Plugin.LogOnceWarning("camera:giveback", "[Camera] the game's resetRotationToDo is not the one HAF knows — the map snaps back to the game's turn limit instead of turning back");
-                GiveBack(mover);
+                Release();
+                return;
             }
+            returning = true;
         }
 
-        static void GiveBack(object mover)
+        static void Release()
         {
-            UniversalInject.SetMember(mover, "AutoResetRotation", true);
+            if (held != null) UniversalInject.SetMember(held, "AutoResetRotation", stock);
             held = null;
+            sequence = false;
             returning = false;
         }
 
-        // Hold this mover's own switch off, remembering what the game had set. False = the game's member is not the one
-        // HAF knows: the mover is left alone, with the game's own turn limit.
-        static bool Take(object mover)
+        // Remember the game's switch and hold it off when free rotation takes over.
+        static bool Take(UnityEngine.Object mover, bool enableFreeRotation = true)
         {
             if (!(UniversalInject.GetMember(mover, "AutoResetRotation") is bool auto)
-                || (auto && !UniversalInject.SetMember(mover, "AutoResetRotation", false)))
+                || (enableFreeRotation && auto && !UniversalInject.SetMember(mover, "AutoResetRotation", false)))
             {
                 Plugin.LogOnceWarning("camera:freerotate", "[Camera] the game's AutoResetRotation is not the one HAF knows — the map camera keeps the game's own turn limit");
-                held = null;
+                Release();
                 return false;
             }
-            if (!ReferenceEquals(mover, held)) { stock = auto; held = mover; sequence = false; returning = false; }
+            if (!ReferenceEquals(mover, held)) { stock = auto; held = mover; }
             return true;
         }
 
@@ -195,37 +195,61 @@ namespace HumankindAssetFramework
         // own until Tick sees the cinematic end. A second cinematic straight after the first keeps the first heading.
         internal static void OnSequenceStart()
         {
-            if (held == null || sequence) return;
+            if (held == null) return;
             var mover = Mover();
             if (mover == null || !ReferenceEquals(mover, held) || !TryYaw(mover, out float yaw)) return;
-            if (!SetHeading(mover, 0f)) return;
-            resume = -CameraTurn.ToNorth(yaw);
+            if (!sequence) resume = yaw;
             UniversalInject.SetMember(mover, "AutoResetRotation", stock);
             sequence = true;
+            returning = false;
+            SetHeading(mover, 0f, preserveCentre: true);
         }
 
-        static bool SequencePlaying()
+        internal static bool SequencePlaying()
             => UniversalInject.MemberInt(CameraPersist.Controller("PresentationCameraSequenceController"), "currentPlayingSequence", -1) >= 0;
 
-        // A loaded save's heading (main thread, CameraPersist.Restore, before its focus request). False = free rotation
-        // is off, or the mover is not HAF's to turn: nothing is touched and the view opens facing north.
-        internal static bool Face(object mover, float yaw)
+        // Set the opening heading before the focus request, or keep it for when an active cinematic ends.
+        internal static bool Face(object candidate, float yaw)
         {
-            return Plugin.FreeCameraRotation.Value && mover != null && Take(mover) && SetHeading(mover, yaw);
+            var mover = candidate as UnityEngine.Object;
+            if (!Plugin.FreeCameraRotation.Value || mover == null) return false;
+            if (!ReferenceEquals(mover, held)) Release();
+            if (!SequencePlaying()) return Take(mover) && SetHeading(mover, yaw);
+            if (!Take(mover, enableFreeRotation: false)) return false;
+            UniversalInject.SetMember(mover, "AutoResetRotation", stock);
+            sequence = true;
+            returning = false;
+            resume = yaw;
+            return true;
         }
 
-        // The heading, at once: the mover's own and the camera's together (the mover reads the camera's back at its next
-        // update). The camera turns about itself, so this is for a moment when the view is about to be placed anyway.
-        static bool SetHeading(object mover, float yaw)
+        // Update the mover and the transform before the game calculates the next focus or cinematic pan.
+        static bool SetHeading(object mover, float yaw, bool preserveCentre = false)
         {
             var camera = UniversalInject.GetMember(mover, "Camera") as Camera;
             if (camera == null || !(UniversalInject.GetMember(mover, "theoricalCameraEulerAngles") is Vector3 own)) return false;
-            own.y = yaw;
-            if (!UniversalInject.SetMember(mover, "theoricalCameraEulerAngles", own)) return false;
             var t = camera.transform;
-            t.eulerAngles = new Vector3(t.eulerAngles.x, yaw, 0f);
-            UniversalInject.SetMember(mover, "resetRotationToDo", 0f);   // a turn back still owed belongs to the view before the load
+            var angles = t.eulerAngles;
+            own.y = yaw;
+            Vector3? position = null;
+            if (preserveCentre && Mathf.Abs(Mathf.DeltaAngle(angles.y, yaw)) > 0.001f)
+            {
+                var pick = AccessTools.Method(mover.GetType(), "GetUnityWorldPositionUnderScreenPosition", new[] { typeof(Vector2) });
+                if (pick?.Invoke(mover, new object[] { new Vector2(0.5f, 0.5f) }) is Vector3 centre && centre != Vector3.zero)
+                    position = centre + Quaternion.Euler(0f, yaw - angles.y, 0f) * (t.position - centre);
+            }
+            if (!UniversalInject.SetMember(mover, "theoricalCameraEulerAngles", own)) return false;
+            if (position.HasValue && UniversalInject.SetMember(mover, "theoricalCameraPosition", position.Value))
+                t.position = position.Value;
+            t.eulerAngles = new Vector3(angles.x, yaw, angles.z);
+            ClearTurn(mover);
             return true;
+        }
+
+        static void ClearTurn(object mover)
+        {
+            UniversalInject.SetMember(mover, "resetRotationToDo", 0f);
+            UniversalInject.SetMember(mover, "resetRotationToDoVelocity", 0f);
         }
 
         static bool TryYaw(object mover, out float yaw)
@@ -238,11 +262,9 @@ namespace HumankindAssetFramework
         }
 
         // The map camera's mover, or null. The Unity comparison also refuses a controller that was destroyed.
-        static object Mover()
+        static UnityEngine.Object Mover()
         {
-            var type = GameBinding.Presentation;
-            var controller = type == null ? null : UniversalInject.CachedField(type, "PresentationCameraController")?.GetValue(null) as UnityEngine.Object;
-            if (controller == null) return null;
+            var controller = CameraPersist.Controller("PresentationCameraController");
             var mover = UniversalInject.GetMember(controller, "mercuryCameraMover") as UnityEngine.Object;
             return mover == null ? null : mover;
         }
