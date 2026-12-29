@@ -7839,8 +7839,8 @@ moving around along the wrong axis"). The tread rig reads x as the way a band tr
 pitch off the bottom run's x, the sprocket and the idler as the wheels with the largest and the smallest x, the belt's
 path in the x-z plane - in `editor/Tools~/vehicle_rig.py` and in its C# port alike, and nothing held a model to it.
 The Sd.Kfz. 251/22 (`sd.kfz.25122_war_thunder_split_fused.glb`) imports with its hull along Y: each track part is
-0.28 x 3.65 x 0.89, the gun runs from y 1.81 to y -2.53. All five saved recipes with moving tracks run along X as
-imported, so this was the first such model, and a defect the script and its port share is equal rows to every parity
+0.28 x 3.65 x 0.89, the gun runs from y 1.81 to y -2.53. All five recipes with moving tracks saved until then run
+along X as imported (the half-track's own, saved since at Yaw Z 90, is the sixth), so this was the first such model, and a defect the script and its port share is equal rows to every parity
 drill.
 
 **What it did.** Measured on a copy of the user's files, through the C# stages, as imported and with
@@ -7865,13 +7865,12 @@ centre (a rotor's hub is a cluster too). The exception is both tracks of a short
 is wider than long and still runs along X. The second condition came from the review of the first form, where the
 wheels alone decided: with only the two sprockets marked Wheel, the half-track's wheels are spread 1.6 across the
 hull and 0 along it, and a band along Y was cleared; a band 0.28 wide does not span 1.6. Then the script prints `VEHICLE ERROR: Track '<name>' runs along Y. Moving treads need the hull
-along X: turn the model a quarter turn (Orientation, Yaw Z 90) or enable Static tracks.` and raises; the port dies on
+along X. Adjust Orientation to align the hull with X, or enable Static tracks.` and raises; the port dies on
 the same line in stage 3. Static tracks and a rig with Spin switched off make no tread bones and are not asked. The
 Lab reads the same rule off its part list before a Generate (`BlenderVehicleRig.TrackAlongYInLab`: the boxes turned
 by the Orientation dial in the script's order; its wheels are the box centres of the parts marked Wheel, not the rig's
 clusters), says so on the Spin section's header, shows a warning under *Static tracks* that names the track, and
-offers **Turn the model 90° (Yaw Z)**, which adds the quarter turn to the dial and stays clickable when no wheel is
-marked. On the Blender
+offers **Turn the model 90° (Yaw Z)** when it can verify the shortcut. On the Blender
 backend a project `vehicle_rig.py` from before the check is refused by name when the Lab finds such a track
 (`VehicleLabRules.TreadAlongYScriptRefusal`), like the other settings an older copy would ignore.
 
@@ -7883,8 +7882,8 @@ backend a project `vehicle_rig.py` from before the check is refused by name when
   also with a Secondary wheel far out to the side; fourteen rows of the rule itself; the Lab's reading on the
   half-track's own numbers and under all three angles at once. 98 tests in that class from 80, one more in
   `Tests/VehicleLabRulesTests.cs` (the older script's refusal and the window's wiring, read from the sources): 4,967
-  in the suite. `Tests/test_vehicle_rig_math.py` holds the script's function to the same fourteen rows (78 tests
-  from 77).
+  in the suite on 2026-12-26. `Tests/test_vehicle_rig_math.py` holds the script's function to the same fourteen rows
+  (78 tests from 77).
 - *Plants.* 24 faults, one at a time, each restored from a kept copy: 17 in the C# (a tie counted as Y, no height
   test, equal spreads clearing, the spreads swapped, the part not asked to span its wheels, that test made strict,
   the spreads taken in float32, no wheel clearing, the refusal switched off, every wheel asked instead of the
@@ -7902,8 +7901,11 @@ backend a project `vehicle_rig.py` from before the check is refused by name when
   branch (2026-12-26), once on the first form of the rule and again on the one above: PASS both times - 57 of 71
   saved recipes (14 over the size limit) and 287 fixture jobs, Blender 226 s and 225 s;
   `COVER 1 a moving tread along Y refused by name`, `MODEL 1 a moving tread along Y: the script's own refusal`,
-  `MODEL 1 a tread part wider than long whose wheels are spread along X (not refused)`.
-- *Old code against new.* The five saved recipes with moving tracks and every drill fixture through the in-process
+  `MODEL 1 a tread part wider than long whose wheels are spread along X (not refused)`. Run again on 2026-12-28 on
+  the branch merged with master (the roll-back of #417 and the staged static bake of #418 beside it), before it
+  merged as #422: all 14 parity drills PASS, the vehicle_rig drill on 73 of 73 saved recipes and 308 fixture jobs,
+  with the same three rows.
+- *Old code against new* (2026-12-26, before the merge with master; not run again after it). The five saved recipes with moving tracks and every drill fixture through the in-process
   rig of origin/master and of the branch, into the same work path one after the other: 292 jobs, 291 with the same
   log and the same GLB bytes (233 with a GLB, 58 with none on either side), 1 different - `fx_d_tracks_along_y`
   itself, which the old code rigged. Run on the first form of the rule and again on the one above, with the same
@@ -7922,10 +7924,39 @@ in the repository (one-off: `regress.sh`, `regress_cmp.py`, `plants.py`, `blrun.
 Orientation at 0 / 0 / 90 and the tracks on Rigid links at the wheels' pace: "yes it moves really well now". Their
 picture of the window shows both tracks round their sprocket, road wheels and idler.
 
+**The button only where it cures (2026-12-28, the review of PR #422).** The button added a quarter turn to
+**Orientation ▸ Yaw Z** whenever a track was named, and the dial applies the yaw first (Rx @ Ry @ Rz). With Roll X or
+Pitch Y set, a quarter of yaw is then no turn about the vertical. The review ran two cases against the Lab's reading:
+a band whose length lies along the file's Z, laid down with Roll X 90, is named at Yaw Z 0, 90, 180 and -90 - the
+button never clears its own warning; and a band 0.89 x 3.65 x 0.28 under Pitch Y 90 is stood on end by one click
+(0.28 x 0.89 x 3.65), where the warning goes, the rule no longer names it, and Generate would rig a band on end.
+`BlenderVehicleRig.QuarterYawCuresInLab` evaluates the wrapped yaw before offering the turn. The proposed pose must
+clear the along-Y check for every track without newly standing one on end. Both
+poses must map file axes to rig axes because the Lab has the probed bounds and Generate measures the transformed
+mesh. At an oblique angle the rotated box can favor X while the mesh favors Y. With grouping enabled, two wheel
+parts can also look wide enough to clear a belt in the Lab but become one cluster with no spread in Generate.
+The shortcut relies on wheel spacing only with individual wheel parts and no rotor clusters or placed wheels. It
+withholds the shortcut for placed tracks because their stored bounds can predate an edit. The original half-track
+still gets the shortcut and the dial then holds 90. The warning otherwise points to manual Orientation and the
+Caterpillar markings. Both Generate backends advise aligning the hull with X or enabling Static tracks.
+
+`Tests/VehicleRigTreadTests.cs` covers the wrapped dial, tilted poses, a part already standing on end, a second
+track stood on end by the turn, crossed tracks, the half-track's part list, and a wide belt that needs its wheels.
+The diagonal-belt and grouped-wheel regressions also exercise the C# Generate stages to establish the difference
+between the Lab estimate and the rig. `Tests/VehicleLabRulesTests.cs` checks the script refusal and the window's
+button wiring.
+
 **Not seen, not covered.**
 
 - The Lab's warning and its button were not seen by me: `tools/editor_compile_check.sh` compiles the editor with
   them, and the user's picture shows the model after the turn, when neither is drawn. The game was not looked at.
+- A track in more than one Caterpillar part: each part is asked as a track of its own, so a short piece that is wider
+  than long (0.3 x 0.5 beside a band 3.65 long) is named along Y on a hull along X, at every quarter turn, and no turn
+  clears both. None of the six saved recipes with moving tracks has such a part. Static tracks, or the piece left
+  unmarked, is the way round.
+- The script's call of its rule (`vehicle_rig.py`, the line before the tread's first bone): that it hands over the
+  tread's own wheels and not every cluster, and that it asks every track, is held by reading. The drill's two
+  fixtures have one belt each and no Secondary wheel.
 - A model at another angle than a quarter turn. The rule compares the box's extents, so a track 45 degrees off the
   axes is a coin toss between refused and rigged askew; the cure it names is a quarter turn either way.
 - A band on end (longest along Z) is not named: it is another fault, and the preview shows it.

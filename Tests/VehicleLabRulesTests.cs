@@ -766,8 +766,8 @@ namespace HumankindAssetFramework.Tests
         {
             const string oldScript = "    c, s = world_bbox(o)\n    side = \"L\" if c.y >= 0 else \"R\"\n";
             string refusal = VehicleLabRules.TreadAlongYScriptRefusal("C:/p/Tools/vehicle_rig.py", oldScript, "Object_3");
-            Assert.Contains("C:/p/Tools/vehicle_rig.py", refusal); Assert.Contains("Track 'Object_3' runs along Y", refusal);
-            Assert.Contains("Orientation, Yaw Z 90", refusal); Assert.Contains("Static tracks", refusal); Assert.Contains("C# Generate backend", refusal);
+            Assert.Contains("C:/p/Tools/vehicle_rig.py", refusal); Assert.Contains("Track 'Object_3' appears to run along Y", refusal);
+            Assert.Contains("Adjust Orientation to align the hull with X", refusal); Assert.Contains("Static tracks", refusal); Assert.Contains("C# Generate backend", refusal);
             Assert.Null(VehicleLabRules.TreadAlongYScriptRefusal("C:/p/Tools/vehicle_rig.py", null, "Object_3"));   // unreadable or missing: the run's own error
             var dir = new System.IO.DirectoryInfo(System.AppContext.BaseDirectory);
             while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "editor", "Tools~", "vehicle_rig.py"))) dir = dir.Parent;
@@ -775,14 +775,29 @@ namespace HumankindAssetFramework.Tests
             string package = System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", "Tools~", "vehicle_rig.py"));
             Assert.Null(VehicleLabRules.TreadAlongYScriptRefusal("editor/Tools~/vehicle_rig.py", package, "Object_3"));
             // the package's script refuses in the words the C# stage dies on, and the window offers the turn and asks the script's age
-            Assert.Contains("(\"Track '%s' runs along Y. Moving treads need the hull along X: turn the model a quarter turn \"", package);
-            Assert.Contains("\"(Orientation, Yaw Z 90) or enable Static tracks.\") % tn", package);
+            Assert.Contains("(\"Track '%s' runs along Y. Moving treads need the hull along X. \"", package);
+            Assert.Contains("\"Adjust Orientation to align the hull with X, or enable Static tracks.\") % tn", package);
             string window = System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", "VehicleLabWindow.cs"));
             Assert.Contains("string trackAlongY = TrackAlongY(list);", window);
             Assert.Contains("+ (trackAlongY != null ? \" · A TRACK RUNS ALONG Y\" : \"\")))", window);   // the folded header says it too
             Assert.Contains("bool greyed = !GUI.enabled; GUI.enabled = true;", window);                     // the cure stays clickable with no wheel marked
             Assert.Contains("new GUIContent(\"Turn the model 90° (Yaw Z)\"", window);
-            Assert.Contains("modelRot.z = Mathf.Repeat(modelRot.z + 90f + 180f, 360f) - 180f;", window);
+            // the button only where the quarter turn cures (the review of PR #422), and it sets the yaw that was judged
+            Assert.Contains("bool turnCures = QuarterYawCures(list, out float turnedYaw);", window);
+            Assert.Contains("string advice = turnCures", window);
+            Assert.Contains("                        if (turnCures)\n                        {\n                            using var row = new EditorGUILayout.HorizontalScope();", window.Replace("\r\n", "\n"));
+            Assert.Contains("modelRot.z = turnedYaw;", window);
+            Assert.DoesNotContain("modelRot.z = Mathf.Repeat(modelRot.z + 90f", window);
+            Assert.Contains("if (all.Any(p => p.role == Role.Caterpillar && IsPlaced(p))) return false;", window);
+            Assert.Contains("bool useWheelCentres = wheelGroup == 1 && !all.Any(p =>", window);
+            Assert.Contains("p.role == Role.Rotor || p.role == Role.TailRotor || (p.role == Role.Wheel && IsPlaced(p))", window);
+            Assert.Contains("return BlenderVehicleRig.QuarterYawCuresInLab(LabTracks(all), LabWheels(all), modelRot.x, modelRot.y, modelRot.z, out yaw, useWheelCentres);", window);
+            // the Lab's reading: the tracks by their boxes, the wheels the parts marked Wheel (not the Secondary wheels), the dial as x, y, z
+            Assert.Contains("return BlenderVehicleRig.TrackAlongYInLab(LabTracks(all), LabWheels(all), modelRot.x, modelRot.y, modelRot.z);", window);
+            Assert.Contains("all.Where(x => x.role == Role.Caterpillar).Select(x => (x.name, new[] { x.size.x, x.size.y, x.size.z })).ToList();", window);
+            Assert.Contains("all.Where(x => x.role == Role.Wheel).Select(x => new[] { x.center.x, x.center.y, x.center.z }).ToList();", window);
+            Assert.Contains("                        GUI.enabled = !greyed;", window);                                   // and the section's greyed-out state is put back
+            Assert.Contains("if (oldForAlongY != null) return oldForAlongY;", window);                               // the older script's refusal is returned, not only computed
             Assert.Contains("alongY != null ? VehicleLabRules.TreadAlongYScriptRefusal(script, source, alongY) : null", window);
             Assert.Contains("&& !banners && !roleSingle && !rollBackOn && alongY == null) return null;", window);
             Assert.Contains("if (tracksStatic || !spinEnabled || FastPath) return null;", window);

@@ -10,6 +10,11 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Vehicle Lab checks the 90° yaw before offering it** (2026-12-29, PR #424). The shortcut requires axis-aligned
+  bounds in both poses and clears the along-Y rule without newly standing a track on end. Where a wide belt needs
+  wheel spacing to pass, the shortcut uses that spacing only with individual wheel parts and no extra rotor
+  clusters. The half-track that prompted the warning still gets the shortcut. Generate names the track and advises
+  aligning the hull with X or enabling Static tracks. See [Testing](docs/Testing.md), *A moving tread runs along X*.
 - **The slow tiers leave a record, and every push says how far behind master they are (2026-12-28, the tenth
   critical review: the Bake Tests and the Unity drills were seven pull requests behind, the third review in a row
   to find the Bake Tests so).** The Bake Tests' Everything set takes four to five hours and the gate's Unity mode half an hour;
