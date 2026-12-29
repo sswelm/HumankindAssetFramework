@@ -179,7 +179,10 @@ public class VehicleLabGuiPanelsTests
         var set = Assert.IsType<AssignmentExpressionSyntax>(Assert.IsType<ExpressionStatementSyntax>(Only(box.Statement)).Expression);
         Assert.True(set.IsKind(SyntaxKind.SimpleAssignmentExpression), "the fast path's box is set by `" + set.OperatorToken + "`, not by `=`");
         Assert.Equal("useSourceRig", Text(set.Left));
-        Assert.Equal("EditorGUILayout.ToggleLeft", Text(Assert.IsType<InvocationExpressionSyntax>(set.Right).Expression));
+        var toggle = Assert.IsType<InvocationExpressionSyntax>(set.Right);
+        Assert.Equal("EditorGUILayout.ToggleLeft", Text(toggle.Expression));
+        Assert.Equal(2, toggle.ArgumentList.Arguments.Count);
+        Assert.Equal("useSourceRig", Text(toggle.ArgumentList.Arguments[1].Expression));
         Assert.Equal(1, GuiCalls(set));
         // the status line under everything is one help box
         var status = Assert.IsType<IfStatementSyntax>(onGui.Body.Statements[7]);

@@ -1343,6 +1343,65 @@ second needs no such question. What holds it:
   drilled on screen. A texture that appears on disk without the `.fbx` changing is seen by the next read, not by
   the remembered answer.
 
+**A colour texture the FBX does not name, and the question at the first conversion (2026-12-29, the Sd.Kfz. 251).**
+The door (`editor/FbxConvert.cs`) gives a material without a colour texture the picture named like its other
+textures, and asks for the texture folder at the first conversion when a colour is still unknown. Neither is held to
+Blender: Blender shows such a material in its flat colour, and the reader's model still does. The rule is the door's
+own, so its tests are its only gate.
+- **`Tests/FbxConvertTests.cs`, thirty-eight cases (49 to 87):** the picture found and used, with nothing kept in the
+  sidecar; None and a pick over it; twenty-two names for the colour word; which picture belongs to a set (the map word
+  after the shared name, another slot's picture never taken, a name a path cannot hold, two sets that are not told
+  apart, the same name in two folders); a damaged picture found (the conversion goes on and the row says why); a
+  colour under the FBX's opacity picture, found, picked and picked for a part, and a found picture's own alpha left
+  out; None on such a material and on one part of it; a colour of another size, a 16-bit PNG and a JPEG (not used,
+  by name; a pick says what is lost and the report carries the line); the question asked once, before anything is
+  written, and not for a known colour, a second conversion, handed-in picks or kept picks; the folder search for a
+  colourless material, alone and beside a missing texture, with a name a path cannot hold and with a damaged twin
+  in the folder next door; a kept pick gone stale on a found row (the found picture stays on); a 16-bit PNG with
+  an alpha channel (it replaces the opacity, with a WARNING); a part's colour under the opacity after its
+  material's row lost it; a size and a UDIM tile at the end of a name, and which of several is taken; a texture
+  folder over a found colour (replaced), over a pick and None (kept), with the same file, with nothing and with two
+  not told apart; a folder's picture that cannot go under the opacity.
+- **Thirty plants, each caught by a named test, and fourteen more for the review of the open pull request (below).** The first run of twenty-one left two alive (the separator after
+  the shared name, and another slot's picture taken as the colour): the map-word rule hid both. Each has a case of
+  its own now. The others: the factor not turned white; the question asked with a copy present; a damaged found
+  picture failing the conversion; the opacity check left out; the alpha not copied; two sets not refused; a noted
+  row asked for a folder; the extension ranked before the colour word; None not refusing the found picture; any
+  next word taken as a map word; a short map word taken as a prefix; two folders not refused; a found picture's
+  alpha kept; None taking the opacity out; the warning missing from the report; a 16-bit PNG taken to have an
+  alpha; a name read through `System.IO.Path` (in the read and in the folder search); a row without its list of
+  names; a part's None keeping the white factor; a stale kept pick leaving a found row flat; an unreadable alpha
+  channel not said; a part left opaque; a single letter taken as a map word anywhere; two spellings in one folder
+  refused; a damaged twin refused as a tie; an unclear row left out of the folder search; a damaged found picture
+  said twice.
+- **Two independent reviews** (one reviewer each, on the built test assembly in a scratch folder): the first, before
+  the push, found nine defects in the first commit; the second, of the fix commit, found eight more. The root
+  `CHANGELOG.md` lists both. Each fixed one has a test above, except the drive-root listing (read, not run: no
+  fixture writes to a drive's root) and the dialog's wording and order (`FbxDoor.ShortReport`, compile-checked).
+- **A third review, by the author on the open pull request,** ran the folder search on the real half-track: with
+  every colour found in `Texture`, **Texture folder…** on `4K Texture` answered "no texture is missing" and changed
+  nothing; and four usual names (`Hull_BaseColor_4K`, `hull_diff_4k`, `T_Tank_BC`/`_D`, `Hull_BaseColor.1001`) were
+  not recognised, so the question could not be answered with the right folder. Both are fixed in the fourth commit.
+  Its plants: found rows left out of the search; a pick, and a None, replaced; the opacity size not compared, and
+  the reason not said; the same file taken as a pick; a tile not compared; the texture's own tile, its own size, and
+  the largest size not preferred; a size not set aside in the texture's name; a short code read across a separator;
+  two sizes stripped; a number past 1099 taken as a tile. The own-tile plant passed the first run (the path's order
+  gave the same file) and has a case of its own now.
+- The follow-up review brought `FbxConvertTests` to 90 cases. It added coverage for `Roof_Metal_Normal` matching its own set, unreadable candidates hiding
+  valid colour maps, preserving opacity when a discovered TGA changes size, and withholding inferred colours
+  when the selected folder exceeds the search limit. It also checks the first-conversion prompt after a stale pick
+  or an ambiguous search, two materials sharing a texture found in the selected folder, and keeping the FBX's
+  opacity for a colour inferred from a folder after reopening the model. A material that refers to multiple UDIM
+  tiles can still use an untiled colour and requires a manual pick to select one tile.
+- **On the real file** (`D:\3DModels\HalftrackTransport\Sd.kfz. 251 FBX.fbx`, a one-off run outside Unity through
+  the test assembly, not in the gate): three of three colour pictures found; the decal's picture is
+  `Decal_Base_color.png` with `Decal_Opacity.png` as its alpha, equal in every decoded pixel; a second conversion
+  leaves the copy untouched.
+- **Not covered:** the dialog itself (`FbxDoor.AskFolder`), the short report and the rows' drawing are
+  compile-checked (`tools/editor_compile_check.sh`), not run on screen. The cap of 20,000 files in one folder
+  (`MaxBesideFiles`) and a TGA as the colour under an opacity picture have no fixture. No Workshop golden holds a
+  converted `.fbx` with a found colour.
+
 **A repeated edge under custom normals (2026-11-28, the SchnellBoat's deck).** Blender 5.1's `mesh.validate`
 (`mesh_validate.cc`) repairs a corner's edge with its index among the unique edges, then maps every corner's edge through
 the old-to-new table again, so a corner past the first removed edge is left one too low. Modelled, that matched Blender's
@@ -7839,8 +7898,8 @@ moving around along the wrong axis"). The tread rig reads x as the way a band tr
 pitch off the bottom run's x, the sprocket and the idler as the wheels with the largest and the smallest x, the belt's
 path in the x-z plane - in `editor/Tools~/vehicle_rig.py` and in its C# port alike, and nothing held a model to it.
 The Sd.Kfz. 251/22 (`sd.kfz.25122_war_thunder_split_fused.glb`) imports with its hull along Y: each track part is
-0.28 x 3.65 x 0.89, the gun runs from y 1.81 to y -2.53. All five saved recipes with moving tracks run along X as
-imported, so this was the first such model, and a defect the script and its port share is equal rows to every parity
+0.28 x 3.65 x 0.89, the gun runs from y 1.81 to y -2.53. All five recipes with moving tracks saved until then run
+along X as imported (the half-track's own, saved since at Yaw Z 90, is the sixth), so this was the first such model, and a defect the script and its port share is equal rows to every parity
 drill.
 
 **What it did.** Measured on a copy of the user's files, through the C# stages, as imported and with
@@ -7865,13 +7924,12 @@ centre (a rotor's hub is a cluster too). The exception is both tracks of a short
 is wider than long and still runs along X. The second condition came from the review of the first form, where the
 wheels alone decided: with only the two sprockets marked Wheel, the half-track's wheels are spread 1.6 across the
 hull and 0 along it, and a band along Y was cleared; a band 0.28 wide does not span 1.6. Then the script prints `VEHICLE ERROR: Track '<name>' runs along Y. Moving treads need the hull
-along X: turn the model a quarter turn (Orientation, Yaw Z 90) or enable Static tracks.` and raises; the port dies on
+along X. Adjust Orientation to align the hull with X, or enable Static tracks.` and raises; the port dies on
 the same line in stage 3. Static tracks and a rig with Spin switched off make no tread bones and are not asked. The
 Lab reads the same rule off its part list before a Generate (`BlenderVehicleRig.TrackAlongYInLab`: the boxes turned
 by the Orientation dial in the script's order; its wheels are the box centres of the parts marked Wheel, not the rig's
 clusters), says so on the Spin section's header, shows a warning under *Static tracks* that names the track, and
-offers **Turn the model 90° (Yaw Z)**, which adds the quarter turn to the dial and stays clickable when no wheel is
-marked. On the Blender
+offers **Turn the model 90° (Yaw Z)** when it can verify the shortcut. On the Blender
 backend a project `vehicle_rig.py` from before the check is refused by name when the Lab finds such a track
 (`VehicleLabRules.TreadAlongYScriptRefusal`), like the other settings an older copy would ignore.
 
@@ -7883,8 +7941,8 @@ backend a project `vehicle_rig.py` from before the check is refused by name when
   also with a Secondary wheel far out to the side; fourteen rows of the rule itself; the Lab's reading on the
   half-track's own numbers and under all three angles at once. 98 tests in that class from 80, one more in
   `Tests/VehicleLabRulesTests.cs` (the older script's refusal and the window's wiring, read from the sources): 4,967
-  in the suite. `Tests/test_vehicle_rig_math.py` holds the script's function to the same fourteen rows (78 tests
-  from 77).
+  in the suite on 2026-12-26. `Tests/test_vehicle_rig_math.py` holds the script's function to the same fourteen rows
+  (78 tests from 77).
 - *Plants.* 24 faults, one at a time, each restored from a kept copy: 17 in the C# (a tie counted as Y, no height
   test, equal spreads clearing, the spreads swapped, the part not asked to span its wheels, that test made strict,
   the spreads taken in float32, no wheel clearing, the refusal switched off, every wheel asked instead of the
@@ -7902,8 +7960,11 @@ backend a project `vehicle_rig.py` from before the check is refused by name when
   branch (2026-12-26), once on the first form of the rule and again on the one above: PASS both times - 57 of 71
   saved recipes (14 over the size limit) and 287 fixture jobs, Blender 226 s and 225 s;
   `COVER 1 a moving tread along Y refused by name`, `MODEL 1 a moving tread along Y: the script's own refusal`,
-  `MODEL 1 a tread part wider than long whose wheels are spread along X (not refused)`.
-- *Old code against new.* The five saved recipes with moving tracks and every drill fixture through the in-process
+  `MODEL 1 a tread part wider than long whose wheels are spread along X (not refused)`. Run again on 2026-12-28 on
+  the branch merged with master (the roll-back of #417 and the staged static bake of #418 beside it), before it
+  merged as #422: all 14 parity drills PASS, the vehicle_rig drill on 73 of 73 saved recipes and 308 fixture jobs,
+  with the same three rows.
+- *Old code against new* (2026-12-26, before the merge with master; not run again after it). The five saved recipes with moving tracks and every drill fixture through the in-process
   rig of origin/master and of the branch, into the same work path one after the other: 292 jobs, 291 with the same
   log and the same GLB bytes (233 with a GLB, 58 with none on either side), 1 different - `fx_d_tracks_along_y`
   itself, which the old code rigged. Run on the first form of the rule and again on the one above, with the same
@@ -7922,10 +7983,39 @@ in the repository (one-off: `regress.sh`, `regress_cmp.py`, `plants.py`, `blrun.
 Orientation at 0 / 0 / 90 and the tracks on Rigid links at the wheels' pace: "yes it moves really well now". Their
 picture of the window shows both tracks round their sprocket, road wheels and idler.
 
+**The button only where it cures (2026-12-28, the review of PR #422).** The button added a quarter turn to
+**Orientation ▸ Yaw Z** whenever a track was named, and the dial applies the yaw first (Rx @ Ry @ Rz). With Roll X or
+Pitch Y set, a quarter of yaw is then no turn about the vertical. The review ran two cases against the Lab's reading:
+a band whose length lies along the file's Z, laid down with Roll X 90, is named at Yaw Z 0, 90, 180 and -90 - the
+button never clears its own warning; and a band 0.89 x 3.65 x 0.28 under Pitch Y 90 is stood on end by one click
+(0.28 x 0.89 x 3.65), where the warning goes, the rule no longer names it, and Generate would rig a band on end.
+`BlenderVehicleRig.QuarterYawCuresInLab` evaluates the wrapped yaw before offering the turn. The proposed pose must
+clear the along-Y check for every track without newly standing one on end. Both
+poses must map file axes to rig axes because the Lab has the probed bounds and Generate measures the transformed
+mesh. At an oblique angle the rotated box can favor X while the mesh favors Y. With grouping enabled, two wheel
+parts can also look wide enough to clear a belt in the Lab but become one cluster with no spread in Generate.
+The shortcut relies on wheel spacing only with individual wheel parts and no rotor clusters or placed wheels. It
+withholds the shortcut for placed tracks because their stored bounds can predate an edit. The original half-track
+still gets the shortcut and the dial then holds 90. The warning otherwise points to manual Orientation and the
+Caterpillar markings. Both Generate backends advise aligning the hull with X or enabling Static tracks.
+
+`Tests/VehicleRigTreadTests.cs` covers the wrapped dial, tilted poses, a part already standing on end, a second
+track stood on end by the turn, crossed tracks, the half-track's part list, and a wide belt that needs its wheels.
+The diagonal-belt and grouped-wheel regressions also exercise the C# Generate stages to establish the difference
+between the Lab estimate and the rig. `Tests/VehicleLabRulesTests.cs` checks the script refusal and the window's
+button wiring.
+
 **Not seen, not covered.**
 
 - The Lab's warning and its button were not seen by me: `tools/editor_compile_check.sh` compiles the editor with
   them, and the user's picture shows the model after the turn, when neither is drawn. The game was not looked at.
+- A track in more than one Caterpillar part: each part is asked as a track of its own, so a short piece that is wider
+  than long (0.3 x 0.5 beside a band 3.65 long) is named along Y on a hull along X, at every quarter turn, and no turn
+  clears both. None of the six saved recipes with moving tracks has such a part. Static tracks, or the piece left
+  unmarked, is the way round.
+- The script's call of its rule (`vehicle_rig.py`, the line before the tread's first bone): that it hands over the
+  tread's own wheels and not every cluster, and that it asks every track, is held by reading. The drill's two
+  fixtures have one belt each and no Secondary wheel.
 - A model at another angle than a quarter turn. The rule compares the box's extents, so a track 45 degrees off the
   axes is a coin toss between refused and rigged askew; the cure it names is a quarter turn either way.
 - A band on end (longest along Z) is not named: it is another fault, and the preview shows it.
@@ -8708,6 +8798,13 @@ ones beside `DrawTurntablePreview`, which was a method already. `OnGUI` calls 13
 selected part's placement (`DrawPartPlacement`). The file went from 4,384 lines to 4,475. No change was meant in what
 the window draws or does, and none was found.
 
+The measurements below describe the original split against PR 423. When master was merged into PR 426,
+PR 424's tread warning and conditional quarter-turn button were carried into `DrawSpinSection`. Expanding
+the panels against that version of master (`656367ff`) reproduced all 1,237 non-empty lines of its `OnGUI`
+body in order, and the rest of the file matched outside the extraction. Roslyn also matched all 9,901
+tokens and 2,817 identifier bindings. The tread-button test checks the button's guard, yaw assignment and
+restored GUI state from C# syntax.
+
 A window writes no file that an old and a new build could be compared on, so this split is held in another way than
 the three before it: by the lines themselves, by what every name in them means to the compiler, and by pictures of
 the window before and after.
@@ -8784,7 +8881,7 @@ outside the repository; nothing in the push gate repeats them. What stays in the
 - *What the compiler does not see* (`Tests/VehicleLabGuiPanelsTests.cs`, four tests that read the file as C# syntax):
   1. `OnGUI` is exactly its statements: the scroll view, the note, the panels in order with the part list where it
      is handed over, the status line, the end of the scroll view. The note and the fast-path box are one IMGUI call
-     each, and nothing in `OnGUI` returns or throws.
+     each. The toggle reads and writes the source-rig setting, and nothing in `OnGUI` returns or throws.
   2. In the parts section the filters are drawn first; the filtered list is the one spelled out in the test (the
      sliders, Show only, Visibility); the keys are read before the rows' scroll view begins, the rows go over the
      filtered list, the placement is drawn after the scroll view ends, and no `return` stands among them. The
@@ -8858,6 +8955,6 @@ outside the repository; nothing in the push gate repeats them. What stays in the
   not what Unity then does with the arrow; the picture runs show the focus dropped after their last key press, the
   same before and after.
 - The tests read syntax: a panel started through a name built as a string, or by reflection, is beyond them.
-- The Generate acceptance drill is not green on this branch, for the reason above; it will stay red, on any branch,
-  until that recipe's golden is captured again.
+- The Generate acceptance run above used a golden for an older revision of the recipe. That fixture needs
+  a golden captured from the matching revision.
 - Nothing was run in the author's editor on screen or in the game. `RunStage4` (810 lines) is as it was.

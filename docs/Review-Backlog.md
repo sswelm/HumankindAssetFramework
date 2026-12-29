@@ -966,6 +966,20 @@ it. Master moved to #416, #417 and #418 during and after the review: none of the
   package from a DLL, so all three are `-` there. That the window hands the loaded, start and end readings over in
   that order rests on the unit test of the line and on reading `FinishRun`.
 
+**From the review of PR #422 (a moving tread along Y, 2026-12-28; a second reader on a copy, 19 plants, 8 passed):**
+
+- ~~**The Turn button was offered where a quarter turn of Yaw Z does not help**: with Roll X 90 the track stayed along
+  Y at every click, under Pitch Y 90 one click stood the band on end with no warning.~~ **FIXED**: the Lab reads the
+  turn before offering it ([Testing](Testing.md), *A moving tread runs along X*).
+- ~~**Seven C# lines held by nothing** (four in the Lab's window, the rig asking only its first track, the length
+  given for the height, a wheel's height under a roll).~~ **Held** by text pins and three new cases.
+- ~~**The refusal prescribed "Yaw Z 90" in every case** (P3).~~ Both Generate backends now advise aligning the hull
+  with X or enabling Static tracks.
+- **Open: a track in more than one Caterpillar part** (P3): each part is asked as its own track, and a short piece
+  wider than long is named along Y at every turn. No saved recipe has one.
+- **Open: the script's call of the rule is held by reading** (P3): the drill's two fixtures have one belt and no
+  Secondary wheel, so `clusters` in place of the tread's wheels, or the rule asked of one track only, passes there.
+
 **Open:**
 
 - **What only the slow tiers see is one line from a green suite** (P1). 29 planted defects applied TOGETHER leave all
