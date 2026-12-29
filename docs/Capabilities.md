@@ -297,6 +297,10 @@ the mechanics are detailed in [Animated-Runtime §3b](Animated-Runtime.md#3b-run
   30 degrees and springs back. With HAF the same keys turn it without limit and it stays turned; the game's own
   reset rotation key faces north. On by default, with a config switch and an F8 box to get the game's own turn back
   ([Camera-Rotation](Camera-Rotation.md)).
+- **The tile yield icons turn with a turned map (built 2026-12-29, not yet seen in the game).** The game draws them
+  facing north, so from behind they are upside down. HAF keeps each one on its tile and upright on the screen at any
+  heading. On by default with free rotation; `TurnYieldIconsWithMap = false` in the config leaves them as the game
+  draws them ([Camera-Rotation → The yield icons](Camera-Rotation.md#the-yield-icons)).
 - **Late-game saves load.** Loading a 180-turn save no longer crashes the game (2026-11-05): the drop watch's weak table
   used a Mono collection that throws under the game's runtime, and was replaced by HAF's own weak-keyed store.
 - **Fail-soft.** Every injection path (repoint, register, clip-reload, pose hook) is individually try/catch-wrapped:

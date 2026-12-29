@@ -209,8 +209,9 @@ history and shipped examples.
 - **The map camera turns all the way round** — the game's rotate keys turn the map without the game's 30 degree
   limit and the camera stays where you leave it; the game's own reset rotation key faces north again. On by default;
   `FreeCameraRotation = false` in the config (or a box in the in-game F8 window) gives the game's own behaviour back.
-  The turning was seen in the game 2026-12-28 (then switched on by hand). See
-  [Camera-Rotation.md](docs/Camera-Rotation.md).
+  The turning was seen in the game 2026-12-28 (then switched on by hand). The tile yield icons turn with the map,
+  so they stay upright on the screen (built 2026-12-29, not yet seen in the game; `TurnYieldIconsWithMap = false`
+  leaves them facing north). See [Camera-Rotation.md](docs/Camera-Rotation.md).
 
 > **Polishing:** moving **caterpillar tracks** (treadize) run in-game, with a remaining idle micro-twitch to smooth out;
 > the **death / battle-start war-cry** creature voices are built and awaiting in-game verification. See [CHANGELOG.md](CHANGELOG.md).

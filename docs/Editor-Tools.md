@@ -1323,6 +1323,9 @@ Press **F8** in a loaded game for HAF's runtime panel. It's trimmed to what a mo
   [free map rotation](Camera-Rotation.md#turning-it-off), on by default (`[Factory] FreeCameraRotation`). While it is
   ticked a **Face north** button sits beside it. Clear the box and the game's own turn is back (about 30 degrees,
   springing back); clearing it while the map is turned turns the map back to north first.
+- **Turn the tile yield icons with the map** — shown while free rotation is ticked, on by default
+  (`[Factory] TurnYieldIconsWithMap`). Clear it and the icons face north on a turned map, as the game draws them:
+  the way out if they are ever drawn out of place ([Camera-Rotation](Camera-Rotation.md#the-yield-icons)).
 - **Empire tint test** — a box and a palette-row slider (cape to sash). **Not yet seen working in the game: it is a
   test of the game's rule, written out in `Patches/EmpireTintRules.cs`.** The question it asks: can a marked part,
   such as a ship's flag, take its owner's colour? While the box is ticked, HAF binds a part-id texture naming the

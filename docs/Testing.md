@@ -81,7 +81,7 @@ the replacement's behavior; the original native game crash was not reproduced by
 **Map view persistence (2026-12-17):** `CameraViewTests` holds the geometry (against the game's focus formula, copied
 into the test) and the side-file's format. `bash tools/camera_view_game_drill.sh` runs the hooks in a temporary Unity
 project on the installed game's startup controller, camera controller, camera mover and descriptor serializer, with a
-real `Camera` (81 checks including the 33 for free map rotation below, about half a minute, outside the push gate). The control opens on the capital. The drill covers
+real `Camera` (89 checks including the 33 for free map rotation and eight for yield icon rendering, outside the push gate). The control opens on the capital. The drill covers
 same-second overwrites, failed saves, transitions between sandboxes in the same campaign, and switch changes during
 play, between load and presentation, and during a save. It exercises `CameraPersist.SetEnabled` (the handler called by
 F8), including a failed config write, and a live change to the BepInEx entry. The F8 click and the poll in `Plugin.Update`
@@ -102,6 +102,21 @@ the active cinematic ends. The
 turning and the game's own reset key were seen in the game on 2026-12-28 (switched on by hand in a running game); a session that starts with it on, the F8 button, switching off while turned,
 a loaded save's heading, a cinematic on a turned map and how the game looks from behind have no in-game report yet
 ([Camera-Rotation](Camera-Rotation.md)).
+
+**The yield icons turned with the map (2026-12-29):** `CameraIconTurnTests` holds the turned frame's arithmetic (the
+place kept, the offset turned, each of the four camera values turned, the plain frame the game's own to the bit, the
+heading as the camera's yaw with its sign), through `IconFrame.For`, the function that makes the five values the
+plugin's writer sets. Seven rows of `tools/yield_shader_build.sh` draw the frame the plugin's own writer puts on a
+material, against particles whose directions are turned, with the camera values as globals as the game sets them:
+three with the game's own icon shader (its icon pass and its disc-and-number pass at four headings, and the plain
+frame in both), one for the icon's shift along the map (the icon pass), one for the game's order (the draw recorded
+first, the material written after it, the buffer then executed through a render pipeline's context; the other rows
+write first), two with HAF's shader (flat and standing).
+Their encoding camera stands aside and tilted, as the game's does; from straight above the middle a writer that left
+the camera's place or its forward axis unturned drew the same picture. These rows run by hand, not in the push gate.
+The camera drill exercises the three Harmony hooks with the installed game's matrix binders and pass fetcher.
+It covers a turn and new draw buffer after Update, a material switch, separate passes and cameras, and the return
+to stock rotation. It uses a small registered pass in the editor. The complete render pipeline still needs a playtest.
 
 **Technologies that require all prerequisites (2026-11-20):** `TechRequireAllRulesTests` (26 cases) holds the pure
 rules: the list parser (a broken file is no names plus a reason, never an empty list), the ALL rule, and the queue plan
@@ -487,7 +502,7 @@ stay the game's), the seven large icons and the ten digits on the sheet (each di
 where the shader is told they are), where the number is written, the four settings, and that the DLL carries the
 bundle the stamp names.
 `bash tools/yield_shader_build.sh` is the shader's own drill: **a Unity 2021.3 editor with graphics, no game
-started**, about half a minute, 38 rows. Not in the push gate. It copies the shader source, the plugin's DLL and a
+started**, about half a minute, 45 rows (seven of them the icons turned with the map: see **The yield icons turned with the map** near the top of this page). Not in the push gate. It copies the shader source, the plugin's DLL and a
 small fill kernel into a temporary project, and:
 - builds the source into its bundle (the source must compile without a warning);
 - gets the shader **through the plugin's own loader, from the bundle inside the plugin's DLL** (`YieldIconShader.Ready`);

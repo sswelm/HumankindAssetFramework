@@ -919,6 +919,25 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   faces with the Double-sided switch off as well, and a polygon rudder with its box unticked stays in C# (the
   second reviewer's commits).
 
+- **The tile yield icons turn with a turned map (2026-12-29, user, after the first look at a map turned right
+  round: "we also need to rotate the surface icons"). NOT yet seen in the game.** The icons lie on the map facing north;
+  from behind they were upside down. Neither the icons' directions (constants in the game's kernel, written every
+  frame) nor the render shader (compiled) can be changed, but the shader places every corner from five camera values:
+  the encoding camera's place and three axes, and the world-to-clip matrix. `Patches/CameraIconTurn.cs` writes, on the
+  icon layers' materials alone, the encoding camera turned back by the heading and the matrix times the turn; the
+  shader then turns every icon about its own centre, discs, numbers and the district preview included, and HAF's own
+  cluster layer with them. Drawn with the game's own shader in a Unity editor (seven rows in
+  `tools/yield_shader_build.sh`, 45 in all): both passes draw what icons with turned directions would draw. Three
+  hooks in the game's render loop supply the matrix the icon pass will see. A material
+  once written keeps HAF's values, so nothing is written before the first turn and the game's own values are written,
+  to the bit, whenever the map faces north. `[Factory] TurnYieldIconsWithMap = false` switches it off, and so does
+  a box in the F8 window ([Camera-Rotation](docs/Camera-Rotation.md#the-yield-icons)).
+  The hooks read the final heading and find the live draw buffers and materials after pre-cull, so a first turn or
+  material switch takes effect in the same frame. A pass uses the latest matrix bound for its camera. When free
+  rotation is switched off, the icons follow the return to north and stay north through later stock turns.
+  The Unity camera drill exercises the hooks against the game's matrix binders and pass fetcher. The shader drill
+  checks the draw with an off-axis encoding camera and a material updated after the draw was recorded.
+
 - **The map camera turns all the way round and stays there (2026-12-28, user: "rotate a full 360 degrees and it
   will not return to default view"; seen in the game the same day: "It seems to work realy well", "R seems to
   reset it, which is exactly what it should do"). On by default, as the user asked after seeing it; the config

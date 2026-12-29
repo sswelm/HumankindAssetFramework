@@ -24,6 +24,18 @@ using UnityEngine;
 using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
 
+/// <summary>A render pipeline that runs one given frame: the game draws through a ScriptableRenderContext.</summary>
+public class HafDrillPipelineAsset : RenderPipelineAsset
+{
+    protected override RenderPipeline CreatePipeline() => new HafDrillPipeline();
+}
+
+public class HafDrillPipeline : RenderPipeline
+{
+    internal static Action<ScriptableRenderContext> Frame;
+    protected override void Render(ScriptableRenderContext context, Camera[] cameras) { if (Frame != null) Frame(context); }
+}
+
 public static class HafYieldShaderDrill
 {
     const string Folder = "Assets/HafYieldShader/";
@@ -31,6 +43,32 @@ public static class HafYieldShaderDrill
     const string ShaderName = "HAF/YieldIcons";
     const string GameShaderName = "Amplitude/ParticleRenderFeedback Implementation";
     const int W = 512, H = 384;
+    // The turned frame against turned particles. The two reach a corner by different sums, and a particle's turned
+    // directions are stored in 16 bits a component, so along an edge one of a pixel's six samples may fall the other
+    // side: a step of a sixth of the colour (42 of 255), seen up to 60 in the first runs (2026-12-29: 24 to 822 pixels
+    // of 4,800 to 6,900 drawn; most, 822 of 4,767 with a largest step of 13, in the row whose reference particles
+    // are moved, a particle's place being stored in 16 bits across and 24 in depth of a tilted encoding camera).
+    // What decides is the first limit: a picture that is NOT turned differs by whole icons, hundreds to thousands of
+    // pixels beyond one sample, and every row draws that control. The second only stops a picture that is a little
+    // off everywhere.
+    const int TurnSampleStep = 64;          // more than one sample of a pixel, less than two: no pixel may differ by more
+    const float TurnEdgeShare = 0.2f;       // of the pixels drawn, how many may differ at all
+
+    /// <summary>How many pixels differ by more than one sample's worth.</summary>
+    static int Beyond(Color32[] a, Color32[] b)
+    {
+        int n = 0;
+        for (int i = 0; i < a.Length; i++)
+            if (Mathf.Max(Mathf.Max(Mathf.Abs(a[i].r - b[i].r), Mathf.Abs(a[i].g - b[i].g)), Mathf.Max(Mathf.Abs(a[i].b - b[i].b), Mathf.Abs(a[i].a - b[i].a))) > TurnSampleStep) n++;
+        return n;
+    }
+
+    /// <summary>The same picture but for an edge sample here and there.</summary>
+    static bool SameButEdges(Color32[] want, Color32[] got, out string line)
+    {
+        line = Compare(want, got, out int _, out int differing) + $"; {Beyond(want, got)} beyond one sample";
+        return Covered(want) > 500 && Beyond(want, got) == 0 && differing <= Covered(want) * TurnEdgeShare;
+    }
 
     static readonly StringBuilder report = new StringBuilder();
     static int passed, failed, skipped;
@@ -98,6 +136,25 @@ public static class HafYieldShaderDrill
     const int TexShift = 8, TexWidth = 1 << TexShift, TexHeight = 32, DataStart = 1024, LayerIndex = 3;
     static readonly Vector4 EncNearFar = new Vector4(1f, 101f, 0.5f, 1f);
     static readonly Vector3 EncPos = new Vector3(0f, 50f, 0f);
+    // The encoding camera in use: its place and its three axes (right, up, forward). The default looks straight down
+    // from over the middle. The rows of the turned frame stand it ASIDE and TILTED, as the game's is (there it is the
+    // map camera's own transform): from over the middle turning the place back changes nothing, and straight down
+    // turning the forward axis back changes nothing, so a turned frame that left either alone would pass.
+    static Vector3 encPos = EncPos, encX = new Vector3(1f, 0f, 0f), encY = new Vector3(0f, 0f, 1f), encZ = new Vector3(0f, -1f, 0f);
+    static readonly Vector3 EncAsideBy = new Vector3(9f, 0f, -6f);
+    const float EncAsideTilt = 52f, EncAsideTurn = 23f, EncAsideDistance = 50f;
+
+    static void EncodingCameraAside()
+    {
+        var r = Quaternion.Euler(EncAsideTilt, EncAsideTurn, 0f);
+        encX = r * Vector3.right; encY = r * Vector3.up; encZ = r * Vector3.forward;
+        encPos = EncAsideBy - encZ * EncAsideDistance;
+    }
+
+    static void EncodingCameraDefault()
+    {
+        encPos = EncPos; encX = new Vector3(1f, 0f, 0f); encY = new Vector3(0f, 0f, 1f); encZ = new Vector3(0f, -1f, 0f);
+    }
 
     static uint[] Words(IList<Particle> ps)
     {
@@ -110,10 +167,11 @@ public static class HafYieldShaderDrill
             int at = DataStart + i * 12;
             w[i * 2] = (uint)at;
             float push = 2.5f + 5f * p.Step * p.Step;
-            float far = (EncPos.y - p.At.y) + push;
+            Vector3 from = p.At - encPos;
+            float far = Vector3.Dot(from, encZ) + push;
             float range = (EncNearFar.y - EncNearFar.x) + push;
             uint depth = (uint)Mathf.RoundToInt((far - EncNearFar.x) / range / inv24);
-            float nx = p.At.x / (far * EncNearFar.z * EncNearFar.w), ny = p.At.z / (far * EncNearFar.z);
+            float nx = Vector3.Dot(from, encX) / (far * EncNearFar.z * EncNearFar.w), ny = Vector3.Dot(from, encY) / (far * EncNearFar.z);
             uint ex = (uint)Mathf.Clamp(Mathf.RoundToInt((nx + 1f) / inv16), 0, 65535), ey = (uint)Mathf.Clamp(Mathf.RoundToInt((ny + 1f) / inv16), 0, 65535);
             w[at + 0] = (depth & 0x00ffffffu) | ((uint)p.Step << 27);
             w[at + 1] = ex | (ey << 16);
@@ -178,12 +236,82 @@ public static class HafYieldShaderDrill
         b.SetBuffer("_GlobalIndex", s.Index);
         b.SetBuffer("_AtlasTexCoords", s.Rects);
         b.SetVector("_EncodingCamera0NearFarFovAspect", EncNearFar);
-        b.SetVector("_EncodingCamera0Position", EncPos);
-        b.SetVector("_EncodingCamera0XAxis", new Vector4(1f, 0f, 0f, 0f));
-        b.SetVector("_EncodingCamera0YAxis", new Vector4(0f, 0f, 1f, 0f));
-        b.SetVector("_EncodingCamera0ZAxis", new Vector4(0f, -1f, 0f, 0f));
+        b.SetVector("_EncodingCamera0Position", encPos);
+        b.SetVector("_EncodingCamera0XAxis", new Vector4(encX.x, encX.y, encX.z, 0f));
+        b.SetVector("_EncodingCamera0YAxis", new Vector4(encY.x, encY.y, encY.z, 0f));
+        b.SetVector("_EncodingCamera0ZAxis", new Vector4(encZ.x, encZ.y, encZ.z, 0f));
         b.SetMatrix("_CameraWorldToClipMatrix", clip);
         return b;
+    }
+
+    // As in the game: the encoding camera and the camera matrix are GLOBALS, everything else is on the block. A value
+    // on the material then has to shadow its global (Patches/CameraIconTurn.cs stands on that).
+    static void CameraGlobals(Matrix4x4 clip)
+    {
+        Shader.SetGlobalVector("_EncodingCamera0NearFarFovAspect", EncNearFar);
+        Shader.SetGlobalVector("_EncodingCamera0Position", encPos);
+        Shader.SetGlobalVector("_EncodingCamera0XAxis", new Vector4(encX.x, encX.y, encX.z, 0f));
+        Shader.SetGlobalVector("_EncodingCamera0YAxis", new Vector4(encY.x, encY.y, encY.z, 0f));
+        Shader.SetGlobalVector("_EncodingCamera0ZAxis", new Vector4(encZ.x, encZ.y, encZ.z, 0f));
+        Shader.SetGlobalMatrix("_CameraWorldToClipMatrix", clip);
+    }
+
+    static Color32[] DrawWithGlobals(Material m, Scene s) => Draw(m, s, ContentBlock(s));
+
+    static MaterialPropertyBlock ContentBlock(Scene s)
+    {
+        var b = new MaterialPropertyBlock();
+        b.SetInt("_VisualLayerIndex", LayerIndex);
+        b.SetTexture("_VisualContent", s.Content);
+        b.SetVector("_VisualContent_TexelInfo", new Vector4(TexShift, TexWidth, TexHeight, 0f));
+        b.SetBuffer("_GlobalIndex", s.Index);
+        b.SetBuffer("_AtlasTexCoords", s.Rects);
+        return b;
+    }
+
+    /// <summary>One frame in the game's order: the draw is RECORDED first (the game does that in the camera's pre-cull),
+    /// the matrix is bound, HAF writes the material, and only then is the recorded buffer executed, through a
+    /// ScriptableRenderContext. The other rows write first and record after.</summary>
+    static Color32[] DrawInTheGamesOrder(Material m, Scene s, Matrix4x4 clip, Action write)
+    {
+        var rt = RenderTexture.GetTemporary(W, H, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear);
+        var recorded = new CommandBuffer { name = "HafDrillRecorded" };
+        recorded.DrawProcedural(Matrix4x4.identity, m, 0, MeshTopology.Triangles, 6 * s.Count, 1, ContentBlock(s));
+        var go = new GameObject("HafDrillPipelineCamera");
+        var pipelineWas = GraphicsSettings.renderPipelineAsset;
+        var asset = ScriptableObject.CreateInstance<HafDrillPipelineAsset>();
+        bool drawn = false;
+        HafDrillPipeline.Frame = context =>
+        {
+            var bind = new CommandBuffer { name = "HafDrillBind" };
+            bind.SetRenderTarget(rt);
+            bind.ClearRenderTarget(true, true, new Color(0f, 0f, 0f, 0f));
+            bind.SetGlobalMatrix("_CameraWorldToClipMatrix", clip);
+            context.ExecuteCommandBuffer(bind);
+            bind.Release();
+            write();
+            context.ExecuteCommandBuffer(recorded);
+            context.Submit();
+            drawn = true;
+        };
+        try
+        {
+            GraphicsSettings.renderPipelineAsset = asset;
+            var cam = go.AddComponent<Camera>();
+            cam.enabled = false; cam.targetTexture = rt;
+            cam.Render();
+            if (!drawn) throw new InvalidOperationException("the drill's render pipeline did not run");
+            return Read(rt);
+        }
+        finally
+        {
+            HafDrillPipeline.Frame = null;
+            GraphicsSettings.renderPipelineAsset = pipelineWas;
+            UnityEngine.Object.DestroyImmediate(go);
+            UnityEngine.Object.DestroyImmediate(asset);
+            recorded.Release();
+            RenderTexture.ReleaseTemporary(rt);
+        }
     }
 
     /// <summary>The camera the game's map camera is like: looking down at the middle from the south, tilt in degrees below the horizon.</summary>
@@ -204,22 +332,30 @@ public static class HafYieldShaderDrill
         finally { UnityEngine.Object.DestroyImmediate(go); }
     }
 
-    static Color32[] Draw(Material m, Scene s, Matrix4x4 clip)
+    static Color32[] Draw(Material m, Scene s, Matrix4x4 clip) => Draw(m, s, Block(s, clip));
+
+    static Color32[] Draw(Material m, Scene s, MaterialPropertyBlock block)
     {
         var rt = RenderTexture.GetTemporary(W, H, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear);
         var cb = new CommandBuffer { name = "HafDrill" };
         cb.SetRenderTarget(rt);
         cb.ClearRenderTarget(true, true, new Color(0f, 0f, 0f, 0f));
-        cb.DrawProcedural(Matrix4x4.identity, m, 0, MeshTopology.Triangles, 6 * s.Count, 1, Block(s, clip));
+        cb.DrawProcedural(Matrix4x4.identity, m, 0, MeshTopology.Triangles, 6 * s.Count, 1, block);
         Graphics.ExecuteCommandBuffer(cb);
         cb.Release();
+        var px = Read(rt);
+        RenderTexture.ReleaseTemporary(rt);
+        return px;
+    }
+
+    static Color32[] Read(RenderTexture rt)
+    {
         var was = RenderTexture.active;
         RenderTexture.active = rt;
         var tex = new Texture2D(W, H, TextureFormat.RGBA32, false, true);
         tex.ReadPixels(new Rect(0, 0, W, H), 0, 0);
         tex.Apply(false, false);
         RenderTexture.active = was;
-        RenderTexture.ReleaseTemporary(rt);
         var px = tex.GetPixels32();
         UnityEngine.Object.DestroyImmediate(tex);
         return px;
@@ -655,6 +791,144 @@ public static class HafYieldShaderDrill
                     theirs.SetFloat("_IconSize", sheet.IconWindow * 0.6f);
                 }
                 exact.SetFloat("_IconSize", sheet.IconWindow);
+
+                // 3b. the yield icons turned with the map (Patches/CameraIconTurn.cs). The plugin's own writer puts the
+                // turned frame on a material; the game's shader then has to draw what particles with turned directions
+                // would draw from the same camera. Both passes of the game's shader: the icon, and the disc with the number.
+                EncodingCameraAside();
+                try
+                {
+                using (var aside = MakeScene(ring, sheet, fill))
+                {
+                    var write = PluginType("CameraIconTurn").GetMethod("WriteFrame", Any);
+                    theirs.SetFloat("_IconSize", sheet.IconWindow);
+                    float[] headings = { 90f, 180f, -135f, 37f };
+                    Func<float, List<Particle>> turnedRing = heading =>
+                    {
+                        float sin = Mathf.Sin(heading * Mathf.Deg2Rad), cos = Mathf.Cos(heading * Mathf.Deg2Rad);
+                        var ps = Ring();
+                        foreach (var p in ps) { p.OwnAxes = true; p.Up = new Vector3(sin, 0f, cos); p.Right = new Vector3(cos, 0f, -sin); }
+                        return ps;
+                    };
+                    int plainDiffers = 0; string plainLine = "";
+                    foreach (string keyword in new[] { "ICON", "BACKGROUND" })
+                    {
+                        var untouched = new Material(theirs); untouched.DisableKeyword("ICON"); untouched.EnableKeyword(keyword); untouched.SetFloat("_IconAltitude", 0f);
+                        bool all = true; int leastControl = int.MaxValue; string lines = "";
+                        foreach (float heading in headings)
+                        {
+                            var clip = Clip(45f, heading, 30f, true);
+                            Color32[] want;
+                            using (var turned = MakeScene(turnedRing(heading), sheet, fill)) { untouched.SetTexture("_MainTex", turned.SheetTex); want = Draw(untouched, turned, clip); }
+                            untouched.SetTexture("_MainTex", aside.SheetTex);
+                            CameraGlobals(clip);
+                            var control = DrawWithGlobals(untouched, aside);            // north-facing icons from the turned camera: what the game draws today
+                            // two materials, as a layer has (its run-time one and its full-size one): the SECOND is drawn with
+                            var first = new Material(untouched); var written = new Material(untouched);
+                            write.Invoke(null, new object[] { new List<Material> { first, written }, heading, clip });
+                            var got = DrawWithGlobals(written, aside);
+                            UnityEngine.Object.DestroyImmediate(first); UnityEngine.Object.DestroyImmediate(written);
+                            Save("turn_" + keyword.ToLowerInvariant() + "_" + heading + "_want", want); Save("turn_" + keyword.ToLowerInvariant() + "_" + heading + "_got", got); Save("turn_" + keyword.ToLowerInvariant() + "_" + heading + "_north", control);
+                            all &= SameButEdges(want, got, out string atHeading);
+                            int controlBeyond = Beyond(want, control);
+                            leastControl = Mathf.Min(leastControl, controlBeyond);
+                            lines += $"heading {heading}: {atHeading}; without HAF's values {controlBeyond} beyond one sample | ";
+                        }
+                        // the plain frame (nothing to turn): the game's own picture to the last step
+                        {
+                            var clip = Clip(45f, 0f, 30f, true);
+                            CameraGlobals(clip);
+                            var a = DrawWithGlobals(untouched, aside);
+                            var written = new Material(untouched);
+                            write.Invoke(null, new object[] { new List<Material> { written }, 0f, clip });
+                            var b = DrawWithGlobals(written, aside);
+                            UnityEngine.Object.DestroyImmediate(written);
+                            plainLine += keyword + ": " + Compare(a, b, out int _, out int d) + "; "; plainDiffers += d + (Covered(a) > 500 ? 0 : 1);
+                        }
+                        UnityEngine.Object.DestroyImmediate(untouched);
+                        Row(all && leastControl > 200,
+                            $"the turned frame on the material: the game's shader ({(keyword == "ICON" ? "the icon pass" : "the disc and number pass")}) draws what turned icons would draw, at four headings; without HAF's values the same camera draws them facing north", lines);
+                    }
+                    Row(plainDiffers == 0, "the plain frame (heading 0) on the material is the game's own picture, to the last step of every pixel, in both passes", plainLine);
+
+                    // the icon's shift along the map (_IconAltitude) turns with the icon: it is along the icon's own up
+                    {
+                        float heading = 90f, shift = 0.6f;
+                        var clip = Clip(45f, heading, 30f, true);
+                        var moved = turnedRing(heading); foreach (var p in moved) p.At += p.Up * shift;
+                        var untouched = new Material(theirs); untouched.SetFloat("_IconAltitude", 0f);
+                        Color32[] want;
+                        using (var turned = MakeScene(moved, sheet, fill)) { untouched.SetTexture("_MainTex", turned.SheetTex); want = Draw(untouched, turned, clip); }
+                        untouched.SetTexture("_MainTex", aside.SheetTex); untouched.SetFloat("_IconAltitude", shift);
+                        CameraGlobals(clip);
+                        write.Invoke(null, new object[] { new List<Material> { untouched }, heading, clip });
+                        var got = DrawWithGlobals(untouched, aside);
+                        UnityEngine.Object.DestroyImmediate(untouched);
+                        bool same = SameButEdges(want, got, out string line);
+                        // the control: the same shift along the map's z, where the game puts it for an icon facing north
+                        Color32[] alongZ;
+                        var north = turnedRing(heading); foreach (var p in north) p.At += new Vector3(0f, 0f, shift);
+                        var plainNorth = new Material(theirs); plainNorth.SetFloat("_IconAltitude", 0f);
+                        using (var turned = MakeScene(north, sheet, fill)) { plainNorth.SetTexture("_MainTex", turned.SheetTex); alongZ = Draw(plainNorth, turned, clip); }
+                        UnityEngine.Object.DestroyImmediate(plainNorth);
+                        int apart = Beyond(want, alongZ);
+                        Row(same && apart > 200, "the icon's shift along the map turns with the icon (it runs along the icon's own up, not along the map's z)", line + $"; shifted along z instead: {apart} beyond one sample");
+                    }
+
+                    // the game's order: a draw recorded BEFORE HAF writes the material has to show what was written after.
+                    // Were a material's values taken when the draw is recorded, the icons would be drawn with the last
+                    // frame's camera and swim over the map while it moves.
+                    {
+                        const float heading = 37f, last = 90f;
+                        Matrix4x4 clip = Clip(45f, heading, 30f, true), lastClip = Clip(45f, last, 30f, true);
+                        Func<Material> fresh = () => { var n = new Material(theirs); n.SetFloat("_IconAltitude", 0f); n.SetTexture("_MainTex", aside.SheetTex); return n; };
+                        Material writtenFirst = fresh(), carrying = fresh(), never = fresh();
+                        CameraGlobals(lastClip);
+                        write.Invoke(null, new object[] { new List<Material> { carrying }, last, lastClip });
+                        var stale = DrawWithGlobals(carrying, aside);
+                        CameraGlobals(clip);
+                        write.Invoke(null, new object[] { new List<Material> { writtenFirst }, heading, clip });
+                        var want = DrawWithGlobals(writtenFirst, aside);
+                        var untouched = DrawWithGlobals(never, aside);
+                        var afterStale = DrawInTheGamesOrder(carrying, aside, clip, () => write.Invoke(null, new object[] { new List<Material> { carrying }, heading, clip }));
+                        var firstTime = DrawInTheGamesOrder(never, aside, clip, () => write.Invoke(null, new object[] { new List<Material> { never }, heading, clip }));
+                        foreach (var n in new[] { writtenFirst, carrying, never }) UnityEngine.Object.DestroyImmediate(n);
+                        string staleLine = Compare(want, afterStale, out int _, out int staleDiffers), firstLine = Compare(want, firstTime, out int _, out int firstDiffers);
+                        int staleApart = Beyond(want, stale), northApart = Beyond(want, untouched);
+                        Row(Covered(want) > 500 && staleDiffers == 0 && firstDiffers == 0 && staleApart > 200 && northApart > 200,
+                            "the game's order: a draw recorded before the material is written, executed after it through a render pipeline, shows the values written last",
+                            $"over the last frame's values: {staleLine}; on a material never written: {firstLine}; the last frame's values themselves: {staleApart} beyond one sample, none written: {northApart}");
+                    }
+
+                    // HAF's own shader on the cluster layer reads the same values: flat icons turn, standing ones stay as they were
+                    {
+                        float heading = -135f;
+                        var clip = Clip(45f, heading, 30f, true);
+                        own.SetFloat("_HafStand", 0f); own.SetFloat("_IconAltitude", 0f);
+                        Color32[] want;
+                        using (var turned = MakeScene(turnedRing(heading), sheet, fill)) { own.SetTexture("_MainTex", turned.SheetTex); want = Draw(own, turned, clip); }
+                        own.SetTexture("_MainTex", aside.SheetTex);
+                        CameraGlobals(clip);
+                        var written = new Material(own);
+                        written.SetVectorArray("_HafDigits", sheet.Digits);     // an array is not copied with a material
+                        write.Invoke(null, new object[] { new List<Material> { written }, heading, clip });
+                        var got = DrawWithGlobals(written, aside);
+                        bool flatSame = SameButEdges(want, got, out string flatLine);
+                        int flatControl = Beyond(want, DrawWithGlobals(own, aside));
+                        Row(flatSame && flatControl > 200, "HAF's own shader, flat: the turned frame draws what turned icons would draw", flatLine + $"; without HAF's values {flatControl} beyond one sample");
+                        own.SetFloat("_HafStand", 1f); written.SetFloat("_HafStand", 1f);
+                        var standing = DrawWithGlobals(own, aside);
+                        var standingWritten = DrawWithGlobals(written, aside);
+                        UnityEngine.Object.DestroyImmediate(written);
+                        own.SetFloat("_HafStand", 0f); own.SetFloat("_IconAltitude", 0.08f);
+                        bool standSame = SameButEdges(standing, standingWritten, out string standLine);
+                        Row(standSame, "HAF's own shader, standing: icons that face the camera are drawn as before under the turned frame", standLine);
+                    }
+                    theirs.SetFloat("_IconSize", sheet.IconWindow * 0.6f);
+                    theirs.SetTexture("_MainTex", scene.SheetTex); own.SetTexture("_MainTex", scene.SheetTex);
+                }
+                }
+                finally { EncodingCameraDefault(); }
 
                 // the plugin's own swap: HAF's shader on the game's material, and off again
                 theirs.SetFloat("_IconSize", sheet.IconWindow);
