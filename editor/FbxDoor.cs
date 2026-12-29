@@ -133,7 +133,13 @@ public static class FbxDoor
         var mrows = FbxConvert.MaterialRows(rows).ToList();
         var tex = mrows.Where(Textured).ToList();
         if (tex.Count > 0) { sb.AppendLine(); sb.AppendLine("Textures:"); foreach (var r in tex) sb.AppendLine("  " + r.Material + ": " + r.Describe()); }
-        int flat = mrows.Count(r => !r.NeedsPick && !Textured(r));
+        // a material that names other textures and no colour, with none found: something CAN be done (the question at the
+        // first conversion was skipped, or gave nothing)
+        var colourless = mrows.Where(r => !r.NeedsPick && FbxConvert.WantsFolder(r)).ToList();
+        int flat = mrows.Count(r => !r.NeedsPick && !Textured(r)) - colourless.Count;
+        if (colourless.Count > 0)
+            sb.AppendLine((tex.Count > 0 ? "" : "\n") + colourless.Count + (colourless.Count == 1 ? " material names" : " materials name") + " other textures and no colour picture (" + string.Join(", ", colourless.Take(6).Select(r => r.Material))
+                + (colourless.Count > 6 ? ", ..." : "") + "): Texture folder… or a pick in the rows gives one.");
         if (flat > 0) sb.AppendLine((tex.Count > 0 ? "" : "\n") + flat + (flat == 1 ? " material is a flat colour" : " materials are flat colours") + " (no texture in the FBX - nothing to do).");
         foreach (var r in mrows.Where(r => !r.NeedsPick && !Textured(r) && !r.PickedNone && !string.IsNullOrEmpty(r.BesideNote))) sb.AppendLine("  " + r.Material + ": " + r.BesideNote);
         var need = mrows.Where(r => r.NeedsPick).ToList();
@@ -182,15 +188,16 @@ public static class FbxDoor
         bool changed = false;
         if (rows == null || rows.Count == 0) return false;
         var mrows = FbxConvert.MaterialRows(rows).ToList();
-        int missing = 0, textured = 0;
-        foreach (var r in mrows) { if (r.NeedsPick) missing++; else if (Textured(r)) textured++; }
-        int flat = mrows.Count - missing - textured;
+        int missing = 0, textured = 0, colourless = 0;
+        foreach (var r in mrows) { if (r.NeedsPick) missing++; else if (Textured(r)) textured++; else if (FbxConvert.WantsFolder(r)) colourless++; }
+        int flat = mrows.Count - missing - textured - colourless;
         int partPicks = rows.Count(r => r.Part.Length > 0 && (r.PickedNone || r.Picked.Length > 0));
         // the title says whether anything needs doing; the list opens by itself only when something does (a model with
         // every texture found has nothing to pick - user 2026-11-28: "am I supposed to select each of them?")
         string title = "Textures of " + Path.GetFileName(fbx) + ": " + textured + (textured == 1 ? " texture" : " textures") + ", " + flat + (flat == 1 ? " flat colour" : " flat colours")
             + (partPicks > 0 ? ", " + partPicks + (partPicks == 1 ? " part pick" : " part picks") : "")
-            + (missing > 0 ? ", " + missing + " MISSING - pick below or use Texture folder…" : " - nothing to do (open to change one)");
+            + (colourless > 0 ? ", " + colourless + " without a colour picture" : "")
+            + (missing > 0 ? ", " + missing + " MISSING - pick below or use Texture folder…" : colourless > 0 ? " - pick below or use Texture folder…" : " - nothing to do (open to change one)");
         expanded = EditorGUILayout.Foldout(expanded || missing > 0, title, true);
         if (expanded)
             using (new EditorGUI.IndentLevelScope())

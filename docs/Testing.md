@@ -1333,22 +1333,33 @@ The door (`editor/FbxConvert.cs`) gives a material without a colour texture the 
 textures, and asks for the texture folder at the first conversion when a colour is still unknown. Neither is held to
 Blender: Blender shows such a material in its flat colour, and the reader's model still does. The rule is the door's
 own, so its tests are its only gate.
-- **`Tests/FbxConvertTests.cs`, twenty tests (49 to 69):** the picture found and used, with nothing kept in the
-  sidecar; None and a pick over it; ten names for the colour word; the choice between several candidates and two sets
-  that are not told apart; a damaged picture found (the conversion goes on); a colour under the FBX's opacity
-  picture, found, picked and picked for a part; a colour of another size and a JPEG (not used, by name; a pick of it
-  says what is lost); the question asked once, before anything is written, and not for a known colour, a second
-  conversion, handed-in picks or kept picks; the folder search for a colourless material.
-- **Ten plants, each caught by a named test:** the factor not turned white; the question asked with a copy present;
-  a name matched without its separator; a damaged found picture failing the conversion; the opacity check left out;
-  the alpha not copied; two sets not refused; a noted row asked for a folder; the extension ranked before the colour
-  word; None not refusing the found picture.
+- **`Tests/FbxConvertTests.cs`, twenty-two tests (49 to 71):** the picture found and used, with nothing kept in the
+  sidecar; None and a pick over it; ten names for the colour word; which picture belongs to a set (the map word
+  after the shared name, another slot's picture never taken, a name a path cannot hold, two sets that are not told
+  apart, the same name in two folders); a damaged picture found (the conversion goes on, with a WARNING line); a
+  colour under the FBX's opacity picture, found, picked and picked for a part, and a found picture's own alpha left
+  out; None on such a material and on one part of it; a colour of another size, a 16-bit PNG and a JPEG (not used,
+  by name; a pick says what is lost and the report carries the line); the question asked once, before anything is
+  written, and not for a known colour, a second conversion, handed-in picks or kept picks; the folder search for a
+  colourless material, alone and beside a missing texture.
+- **Twenty-one plants, each caught by a named test.** The first run left two alive (the separator after the shared
+  name, and another slot's picture taken as the colour): the map-word rule hid both. Each has a case of its own now.
+  The others: the factor not turned white; the question asked with a copy present; a damaged found picture failing
+  the conversion; the opacity check left out; the alpha not copied; two sets not refused; a noted row asked for a
+  folder; the extension ranked before the colour word; None not refusing the found picture; any next word taken as a
+  map word; a short map word taken as a prefix; two folders not refused; a found picture's alpha kept; None taking
+  the opacity out; the warning missing from the report; a 16-bit PNG taken to have an alpha; a name read through
+  `System.IO.Path`; a row without its list of names; a part's None keeping the white factor.
+- **An independent review before the push** (one reviewer, the built test assembly in a scratch folder) found nine
+  defects in the first version; the root `CHANGELOG.md` lists them. All are fixed and each has a test above, except
+  the drive-root listing (read, not run: no fixture writes to a drive's root).
 - **On the real file** (`D:\3DModels\HalftrackTransport\Sd.kfz. 251 FBX.fbx`, a one-off run outside Unity through
   the test assembly, not in the gate): three of three colour pictures found; the decal's picture is
-  `Decal_Base_color.png` with `Decal_Opacity.png` as its alpha, byte for byte in the decoded pixels.
-- **Not covered:** the dialog itself (`FbxDoor.AskFolder`) and the rows' drawing are compile-checked
-  (`tools/editor_compile_check.sh`), not run on screen. A 16-bit or interlaced PNG as the colour over an opacity
-  picture is refused by the same branch as the JPEG and has no fixture of its own. No Workshop golden holds a
+  `Decal_Base_color.png` with `Decal_Opacity.png` as its alpha, equal in every decoded pixel; a second conversion
+  leaves the copy untouched.
+- **Not covered:** the dialog itself (`FbxDoor.AskFolder`), the short report and the rows' drawing are
+  compile-checked (`tools/editor_compile_check.sh`), not run on screen. The cap of 20,000 files in one folder
+  (`MaxBesideFiles`) and a TGA as the colour under an opacity picture have no fixture. No Workshop golden holds a
   converted `.fbx` with a found colour.
 
 **A repeated edge under custom normals (2026-11-28, the SchnellBoat's deck).** Blender 5.1's `mesh.validate`
