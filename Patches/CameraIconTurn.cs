@@ -19,17 +19,15 @@
 //     the matrix the game bound last. It binds several a frame (with and without the anti-aliasing jitter).
 //   • Hk_IconPassFetched (postfix on CameraGraphicService.GetCommandBuffers): the pass that holds the icon layers'
 //     command buffers is about to be executed, so the matrix bound last is the one its draws will see.
-//   • MAIN THREAD (Plugin.Update -> CameraIconTurn.Tick): the first turn of a session, then which layers, render
-//     outputs and command buffers. The MATERIALS are read in the pass hook: the game makes a layer's full-size
-//     material in the camera's pre-cull, after Plugin.Update (FxOutputLayer.NeedCommandOrAllocationUpdate ->
-//     RenderOutput.UseHighResMaterial), and a list taken earlier would miss it for the frame it is first drawn in.
+//   • MAIN THREAD (Plugin.Update -> CameraIconTurn.Tick): track the map camera and the settings.
+//     The render hooks see the final camera heading, and read the outputs, command buffers and materials after
+//     pre-cull. That is when the game may create a draw buffer or switch to a full-size material.
 //   • SWITCH: [Factory] TurnYieldIconsWithMap (on by default; a box in the F8 window), and it starts only with
 //     FreeCameraRotation on.
 //
 // A MATERIAL ONCE WRITTEN KEEPS HAF'S VALUES for as long as it lives: this code knows no call that takes a value off
 // a material (not probed). So nothing is written until the map is first turned; from then on HAF writes these
-// materials every frame, the plain (unturned) frame when there is nothing to turn. A player who never turns the map
-// is never touched, and until that first turn the three hooks return on one bool test.
+// materials every frame, the plain (unturned) frame when there is nothing to turn.
 //
 // IconFrame below is the pure half (Tests/CameraIconTurnTests.cs).
 using System;
@@ -53,7 +51,7 @@ namespace HumankindAssetFramework
         });
         static void Postfix(Camera camera, ref Matrix4x4 worldToClip)
         {
-            if (CameraIconTurn.Listening) CameraIconTurn.OnMatrixBound(camera, worldToClip);
+            if (CameraIconTurn.CaptureMatrix(camera)) CameraIconTurn.OnMatrixBound(camera, worldToClip);
         }
     }
 
@@ -68,7 +66,7 @@ namespace HumankindAssetFramework
         });
         static void Postfix(Camera camera, bool useRenderTexture)
         {
-            if (!CameraIconTurn.Listening || camera == null) return;
+            if (!CameraIconTurn.CaptureMatrix(camera)) return;
             long t = FrameCost.Begin();
             try { CameraIconTurn.OnMatrixBound(camera, GL.GetGPUProjectionMatrix(camera.projectionMatrix, useRenderTexture) * camera.worldToCameraMatrix); }
             catch (Exception ex) { Plugin.LogOnceWarning("iconturn:bound", "[IconTurn] the camera matrix hook threw: " + ex); }
@@ -93,11 +91,11 @@ namespace HumankindAssetFramework
             }
             return null;
         }
-        static void Postfix(List<CommandBuffer> commandBuffers)
+        static void Postfix(object __instance, List<CommandBuffer> commandBuffers)
         {
             if (!CameraIconTurn.Listening) return;
             long t = FrameCost.Begin();
-            try { CameraIconTurn.OnPassFetched(commandBuffers); }
+            try { CameraIconTurn.OnPassFetched(__instance, commandBuffers); }
             catch (Exception ex) { Plugin.LogOnceWarning("iconturn:pass", "[IconTurn] the icon pass hook threw (the yield icons may be drawn out of place until the next load): " + ex); }
             FrameCost.End(FrameCost.CameraIconPass, t);
         }
@@ -156,8 +154,10 @@ namespace HumankindAssetFramework
         /// values, to the bit.</summary>
         internal static IconFrameValues For(Vector4 position, Vector4 x, Vector4 y, Vector4 z, Matrix4x4 worldToClip, float heading)
         {
-            float sin = 0f, cos = 1f;
-            if (Math.Abs(heading) >= Turned) SinCos(heading, out sin, out cos);
+            if (!(Math.Abs(heading) >= Turned))
+                return new IconFrameValues { Position = position, X = x, Y = y, Z = z, Clip = worldToClip };
+
+            SinCos(heading, out float sin, out float cos);
             return new IconFrameValues
             {
                 Position = TurnBack(position, sin, cos), X = TurnBack(x, sin, cos), Y = TurnBack(y, sin, cos), Z = TurnBack(z, sin, cos),
@@ -176,36 +176,32 @@ namespace HumankindAssetFramework
         // Main-thread state (Plugin.Update, and the render loop's hooks, which the game runs on the main thread).
         static UnityEngine.Object gameLayer;   // the game's yield icon layer
         static UnityEngine.Object engagedLayer;   // the layer whose materials HAF has written
-        static float nextFindAt, nextListedAt;
+        static float nextFindAt;
         static int findsFailed;
-        static Camera mapCamera;               // the camera of the mover free rotation holds: read for a session's first turn
+        static Camera mapCamera;               // the free-rotation camera, also held until its return to north finishes
         static bool armed;                     // that camera was turned: the layers are read and the hooks listen
         static bool engaged;                   // HAF has written this session's icon materials: it writes them every frame from now on
         static bool hooksChecked, hooksWhole;
         static Camera boundCamera;             // the camera of the matrix below
         static Matrix4x4 boundMatrix;
         static int boundFrame = -1;
-        static int frame;
+        static int refreshedFrame = -1;
+        static Camera refreshedCamera;
 
-        [SessionScoped(Manual = "CameraIconTurn.Refresh rebuilds it from the live layers every frame it runs; emptied when no layer is loaded")]
-        static readonly List<CommandBuffer> buffers = new List<CommandBuffer>();
-        [SessionScoped(Manual = "CameraIconTurn.Refresh rebuilds it from the live layers every frame it runs; emptied when no layer is loaded")]
-        static readonly List<object> outputs = new List<object>();
+        [SessionScoped(Manual = "CameraIconTurn.Refresh tracks the renderer's current array; emptied when the renderer unloads")]
+        static object[] listedLayers;
+        [SessionScoped(Manual = "CameraIconTurn.Refresh rebuilds it from the live layers in the render loop; emptied when no layer is loaded")]
+        static readonly List<(CommandBuffer Buffer, object Output)> outputs = new List<(CommandBuffer, object)>();
         [SessionScoped(Manual = "CameraIconTurn.OnPassFetched rebuilds it from the outputs each time the icon pass is fetched")]
         static readonly List<Material> materials = new List<Material>();
         // A shader's name is a new string each time it is read: each shader is judged once.
-        [SessionScoped(Manual = "CameraIconTurn.Refresh empties both when the game's layer is found anew; a handful of shaders at most")]
+        [SessionScoped(Manual = "CameraIconTurn.ForgetLayers empties both when the renderer unloads; a handful of shaders at most")]
         static readonly List<Shader> iconShaders = new List<Shader>(), otherShaders = new List<Shader>();
-        [ProcessLived("literal field-name table: the material slots of one render pass")]
-        static readonly string[] MatFields = { "currentRenderMaterial", "runTimeRenderMaterial", "highResRunTimeRenderMaterial" };
         [ProcessLived("shader property ids of five literal names: filled once")]
         static int[] ids;
 
-        /// <summary>Whether the hooks have anything to do: read by each of them first. False until the map is first
-        /// turned in a session, so a game without free rotation, or a map never turned, pays one bool test a call.</summary>
+        /// <summary>Whether the pass hook has any icon draws to consider.</summary>
         internal static bool Listening => armed || engaged;
-
-        static bool Wanted => Plugin.FreeCameraRotation.Value && Plugin.TurnYieldIconsWithMap.Value;
 
         internal static void BindSettings(ConfigFile config)
         {
@@ -232,17 +228,40 @@ namespace HumankindAssetFramework
         // ---------------- MAIN THREAD (Plugin.Update) ----------------
         internal static void Tick()
         {
-            // The map camera, every 15th frame: the one free rotation holds, none with a switch off. Another camera
-            // is another session (or the switch went off and on): its first turn is waited for again.
-            if (++frame % 15 == 0)
+            Camera camera = null;
+            if (Plugin.TurnYieldIconsWithMap.Value)
             {
-                var camera = Wanted ? CameraFreeRotate.MapCamera() : null;
-                if (!ReferenceEquals(camera, mapCamera)) { mapCamera = camera; armed = false; }
+                if (Plugin.FreeCameraRotation.Value)
+                    camera = CameraFreeRotate.MapCamera();
+                else if (armed && mapCamera != null && Math.Abs(CameraHeading(mapCamera)) >= IconFrame.Turned)
+                    camera = mapCamera;    // Finish the return to north, including the stock mover's final spring-back.
             }
-            // Not turned yet: one read of that camera's heading a frame, and nothing in the render loop.
-            if (!armed && mapCamera != null && Math.Abs(IconFrame.Heading(mapCamera.transform.eulerAngles.y)) >= IconFrame.Turned && HooksWhole())
+
+            if (!ReferenceEquals(camera, mapCamera))
+            {
+                mapCamera = camera;
+                armed = false;
+            }
+
+            if (engaged && engagedLayer == null)
+            {
+                engagedLayer = null;
+                engaged = false;
+            }
+            if (!Listening)
+                ForgetLayers();
+        }
+
+        static float CameraHeading(Camera camera) => IconFrame.Heading(camera.transform.eulerAngles.y);
+
+        // The mover can turn after Plugin.Update. Arm on the first matrix bind for the turned map camera.
+        internal static bool CaptureMatrix(Camera camera)
+        {
+            if (ReferenceEquals(mapCamera, null) && !Listening) return false;
+            if (camera == null) return false;
+            if (!armed && ReferenceEquals(camera, mapCamera) && Math.Abs(CameraHeading(camera)) >= IconFrame.Turned && HooksWhole())
                 armed = true;
-            if (armed || engaged) Refresh();
+            return Listening;
         }
 
         // All three hooks or none: with the matrix hook of the game's main bind missing, the matrix HAF kept would
@@ -251,59 +270,79 @@ namespace HumankindAssetFramework
         {
             if (hooksChecked) return hooksWhole;
             hooksChecked = true;
-            hooksWhole = Patched(Hk_CameraMatrixBound.TargetMethod()) && Patched(Hk_CameraMatrixBoundPlain.TargetMethod()) && Patched(Hk_IconPassFetched.TargetMethod());
+            try
+            {
+                hooksWhole = Patched(Hk_CameraMatrixBound.TargetMethod(), typeof(Hk_CameraMatrixBound))
+                    && Patched(Hk_CameraMatrixBoundPlain.TargetMethod(), typeof(Hk_CameraMatrixBoundPlain))
+                    && Patched(Hk_IconPassFetched.TargetMethod(), typeof(Hk_IconPassFetched));
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log.LogWarning("[IconTurn] could not verify the render-loop hooks. The yield icons keep the game's orientation: " + ex);
+                return false;
+            }
             if (!hooksWhole)
                 Plugin.Log.LogWarning("[IconTurn] one of the three render-loop hooks did not apply (the startup lines name it; a game update?): the yield icons are left as the game draws them, facing north");
             return hooksWhole;
         }
 
-        static bool Patched(MethodBase method)
+        static bool Patched(MethodBase method, Type hook)
         {
             var info = method == null ? null : Harmony.GetPatchInfo(method);
             if (info == null) return false;
             foreach (var patch in info.Postfixes)
-                if (patch.owner == Plugin.GUID) return true;
+                if (patch.owner == Plugin.GUID && patch.PatchMethod.DeclaringType == hook) return true;
             return false;
         }
 
-        // The layers' render outputs and command buffers, every frame once the map was turned (no allocation: member
-        // reads and reference tests).
+        static void ForgetLayers()
+        {
+            if (listedLayers == null) return;
+            listedLayers = null;
+            gameLayer = null;
+            refreshedCamera = null;
+            outputs.Clear();
+            materials.Clear();
+            iconShaders.Clear();
+            otherShaders.Clear();
+            findsFailed = 0;
+            nextFindAt = 0f;
+        }
+
+        // Refresh after pre-cull. The renderer replaces its layer array when it adds or loads layers.
         static void Refresh()
         {
-            buffers.Clear();
             outputs.Clear();
+            var layers = RendererLayers();
+            if (layers == null)
+            {
+                ForgetLayers();
+                engagedLayer = null;
+                engaged = false;
+                return;
+            }
+
+            bool layersChanged = !ReferenceEquals(layers, listedLayers);
+            listedLayers = layers;
             float now = Time.realtimeSinceStartup;
-            if (gameLayer != null && now >= nextListedAt)
+            if (layersChanged || (gameLayer == null && now >= nextFindAt))
             {
-                // A second load in one process can leave the last session's layer object alive beside the new one
-                // (Patches/YieldIconStyle.cs meets the same): the layer that is drawn is the one the renderer lists.
-                nextListedAt = now + FindEverySeconds;
-                if (!Listed(gameLayer)) gameLayer = null;
-            }
-            if (gameLayer == null)                       // UnityEngine.Object's own test: also true once the game destroyed it
-            {
-                gameLayer = null;
-                if (engagedLayer == null) { engagedLayer = null; engaged = false; }   // destroyed: the materials HAF wrote went with their layer
-                if (now < nextFindAt) return;
                 nextFindAt = now + FindEverySeconds;
-                nextListedAt = now + FindEverySeconds;
-                var layers = RendererLayers();
-                if (layers == null) { engagedLayer = null; engaged = false; return; }   // no session: nothing is drawn, and nothing of the last one is held
                 gameLayer = FindGameLayer(layers);
-                if (gameLayer == null)
+                if (gameLayer != null)
+                    findsFailed = 0;
+                else if (++findsFailed == FindsBeforeWarning)
                 {
-                    if (++findsFailed == FindsBeforeWarning)
-                        Plugin.LogOnceWarning("iconturn:layer", "[IconTurn] the game's yield icon layer '" + YieldIconRules.LayerName + "' is not among the renderer's layers: the yield icons stay as the game draws them, facing north");
-                    return;
+                    Plugin.LogOnceWarning("iconturn:layer", "[IconTurn] the game's yield icon layer '" + YieldIconRules.LayerName + "' is not among the renderer's layers: the yield icons stay as the game draws them, facing north");
                 }
-                findsFailed = 0;
-                iconShaders.Clear();
-                otherShaders.Clear();
-                // The layer HAF wrote, listed again: its materials still carry HAF's values and have to be kept
-                // written. Any other layer's materials have never been touched.
-                engaged = ReferenceEquals(gameLayer, engagedLayer);
-                if (!engaged) engagedLayer = null;
+                if (gameLayer == null || !ReferenceEquals(gameLayer, engagedLayer))
+                {
+                    engaged = false;
+                    engagedLayer = null;
+                }
             }
+
+            if (gameLayer == null) return;
             Collect(gameLayer);
             var own = YieldIconClusters.Layer;           // HAF's own layer for icon clusters: drawn in the same pass
             if (own != null) Collect(own);
@@ -315,15 +354,6 @@ namespace HumankindAssetFramework
             var manager = managerType == null ? null : UniversalInject.CachedField(managerType, "instance")?.GetValue(null);   // the field, not the lazy-loading getter
             var renderer = manager != null ? UniversalInject.GetMember(manager, "FxComponentRenderer") : null;
             return UniversalInject.GetMember(renderer, "fxOutputLayers") as object[];
-        }
-
-        static bool Listed(UnityEngine.Object layer)
-        {
-            var layers = RendererLayers();
-            if (layers == null) return false;
-            for (int i = 0; i < layers.Length; i++)
-                if (ReferenceEquals(layers[i], layer)) return true;
-            return false;
         }
 
         static UnityEngine.Object FindGameLayer(object[] layers)
@@ -340,8 +370,7 @@ namespace HumankindAssetFramework
             {
                 var output = layerOutputs[i];
                 if (output == null || !(UniversalInject.GetMember(output, "commandBuffer") is CommandBuffer cb)) continue;
-                outputs.Add(output);
-                if (!Has(buffers, cb)) buffers.Add(cb);
+                outputs.Add((cb, output));
             }
         }
 
@@ -360,18 +389,32 @@ namespace HumankindAssetFramework
             boundFrame = Time.frameCount;
         }
 
-        internal static void OnPassFetched(List<CommandBuffer> fetched)
+        internal static void OnPassFetched(object service, List<CommandBuffer> fetched)
         {
-            if (buffers.Count == 0 || fetched == null) return;
-            bool ours = false;
-            for (int i = 0; i < fetched.Count && !ours; i++) ours = Has(buffers, fetched[i]);
-            if (!ours) return;
-            if (boundFrame != Time.frameCount || boundCamera == null) return;      // no matrix bound this frame: nothing HAF can stand on
-            // The heading of the camera the icons are drawn for. It is followed for as long as that camera is turned,
-            // also while free rotation, switched off, turns the map back; only the icons' own switch makes it north.
-            float heading = Plugin.TurnYieldIconsWithMap.Value ? IconFrame.Heading(boundCamera.transform.eulerAngles.y) : 0f;
-            if (!engaged && Math.Abs(heading) < IconFrame.Turned) return;           // never turned: the game's own values, untouched
-            CollectMaterials();
+            int currentFrame = Time.frameCount;
+            if (fetched == null || fetched.Count == 0 || boundFrame != currentFrame || boundCamera == null) return;
+            if (!ReferenceEquals(boundCamera, UniversalInject.GetMember(service, "Camera"))) return;
+
+            if (refreshedFrame != currentFrame || !ReferenceEquals(boundCamera, refreshedCamera))
+            {
+                Refresh();
+                refreshedFrame = currentFrame;
+                refreshedCamera = boundCamera;
+            }
+
+            float heading = 0f;
+            if (Plugin.TurnYieldIconsWithMap.Value && ReferenceEquals(boundCamera, mapCamera))
+            {
+                heading = CameraHeading(boundCamera);
+                if (!Plugin.FreeCameraRotation.Value && Math.Abs(heading) < IconFrame.Turned)
+                {
+                    mapCamera = null;
+                    armed = false;
+                }
+            }
+            if (!engaged && Math.Abs(heading) < IconFrame.Turned) return;
+
+            CollectMaterials(fetched);
             if (materials.Count == 0) return;
             if (!engaged)
             {
@@ -382,19 +425,16 @@ namespace HumankindAssetFramework
             WriteFrame(materials, heading, boundMatrix);
         }
 
-        // The materials of the outputs as they are NOW, in the render loop: the game makes a layer's full-size
-        // material in the camera's pre-cull, which runs after Plugin.Update.
-        static void CollectMaterials()
+        // Touch only the current materials on outputs whose draws this pass actually executes.
+        static void CollectMaterials(List<CommandBuffer> fetched)
         {
             materials.Clear();
-            for (int i = 0; i < outputs.Count; i++)
-                for (int f = 0; f < MatFields.Length; f++)
-                {
-                    if (!(UniversalInject.GetMember(outputs[i], MatFields[f]) is Material m) || m == null) continue;
-                    bool held = false;
-                    for (int k = 0; k < materials.Count && !held; k++) held = ReferenceEquals(materials[k], m);
-                    if (!held && IconShader(m.shader)) materials.Add(m);   // another shader reads these values its own way: left alone
-                }
+            foreach (var output in outputs)
+            {
+                if (!Has(fetched, output.Buffer)) continue;
+                if (!(UniversalInject.GetMember(output.Output, "currentRenderMaterial") is Material material) || material == null) continue;
+                if (!materials.Contains(material) && IconShader(material.shader)) materials.Add(material);
+            }
         }
 
         static bool IconShader(Shader shader)

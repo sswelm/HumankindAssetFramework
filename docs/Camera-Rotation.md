@@ -79,8 +79,7 @@ camera values, now the game's own, so if the icons are still out of place after 
 again: with the setting off from the start the icons are left to the game alone.
 
 - **Switching free rotation off while the map is turned** turns the map back to north, and the icons turn back with
-  it. For the rest of that session the icons go on following the camera, the game's own small turn included; in a
-  session where the map was never turned past it, they are left alone.
+  it. Once the map reaches north, the icons keep facing north through any later stock camera turns.
 - **A game update that breaks one of the three hooks** switches the whole of it off for that run, with one warning
   in the log: the icons then face north, as the game draws them. (All three or none: with one missing, the icons
   could be drawn out of place.)
@@ -138,17 +137,13 @@ again: with the setting off from the start the icons are left to the game alone.
   on a material shadow the game's globals for that material alone; the pixel programs read none of the five. Three
   hooks: two postfixes on `RenderPipelineUtilities.BindCameraMatrixUniforms` keep the matrix the game bound last (it
   binds several a frame, with and without the anti-aliasing jitter), and a postfix on
-  `CameraGraphicService.GetCommandBuffers` sees the pass that holds the icon layers' own command buffers about to
-  be executed: the matrix bound last is the one its draws will see. HAF knows no call that takes a value off a
-  material (not probed), which is why it waits for the first turn and then keeps writing.
-  Until that first turn the three hooks return on one bool test, and the poll reads the map camera's heading once a
-  frame. From then on the poll reads the layers' render outputs and command buffers every frame, and the pass hook
-  reads their materials when the icon pass is fetched: the game makes a layer's full-size material in the camera's
-  pre-cull, after the plugin's update, and a list taken earlier would leave that material unturned for the frame it
-  is first drawn in (found in review, from the game's code; not seen). The hooks' cost has its own `FrameCost`
-  bucket, `CameraIconPass`, counted into the F8 window's total and named there once they run.
-  Once a second HAF checks that its layer is still one the game's renderer lists: a second load in one run of the
-  game can leave the last session's layer object alive beside the new one.
+  `CameraGraphicService.GetCommandBuffers` matches the fetched icon buffers to their current materials. The matrix
+  must come from the same camera as the pass. The matrix hook checks the map camera heading at render time so
+  a turn after `Plugin.Update` takes effect in the same frame.
+  HAF reads the renderer's current layer array and its draw buffers after pre-cull, when the game may have created
+  the buffers or switched to a full-size material. It looks up the game layer again when the renderer replaces
+  the array. Once a material has local camera values, HAF supplies fresh values each time that material is drawn.
+  The F8 cost report includes the pass hook and the plain matrix bind under `CameraIconPass`.
 - **Sessions.** A new session makes a new mover with the game's own value; HAF takes it over within 15 frames, or
   at once when a load restores a heading (`CameraFreeRotate.Face`, called by `CameraPersist.Restore`): with the
   game's limit still on, the mover's first update would clamp the restored heading. A live mover that leaves the
@@ -187,15 +182,15 @@ again: with the setting off from the start the icons are left to the game alone.
   makes the five values the writer sets: the place kept and the offset turned at six headings, each of the four
   camera values turned, the plain frame the game's own to the bit, and the heading as the camera's yaw with its
   sign. The same two plants: the forward axis unturned fails six of its cases, a flipped sign of the heading twelve.
-- **Not covered by any check:** the three hooks in the running game's render loop (which matrix is bound last
-  before the icon pass is read from the game's code), the materials read at the pass, the wait for the first turn,
-  the once-a-second check of the layer, and that a value on a material cannot be taken off again. Only the game
-  can show these, and it has not yet.
+- `bash tools/camera_view_game_drill.sh` exercises both game matrix binders and its pass fetcher in Unity with
+  registered command buffers. It checks the first draw after a turn, the buffer and material created after
+  Update, pass and camera isolation, and the return to stock rotation. The full in-game render loop still needs a
+  playtest.
 
 - `Tests/CameraFreeRotateTests.cs`: the turn back to north is the short way round for every heading, and the limit
   test.
 - `bash tools/camera_view_game_drill.sh` runs the plugin's poll against the installed game's own mover with a real
-  `Camera` in a temporary Unity project (33 of its 81 checks): the control with the switch off (under 36 degrees, back
+  `Camera` in a temporary Unity project (33 of its 89 checks): the control with the switch off (under 36 degrees, back
   to north), the key held for nine seconds with the switch on (more than a full circle, the screen centre fixed), the
   camera staying turned, face north from a heading the transform reports above 180, the switch going off while turned
   (no jump, the game's limit back afterwards), a save made while turned (the load brings the same camera back,

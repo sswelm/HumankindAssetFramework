@@ -541,7 +541,7 @@ namespace HumankindAssetFramework
             new Dep(PresentationCameraSequenceController, nameof(PresentationCameraSequenceController), "currentPlayingSequence"),
             new Dep(CameraSequenceExecuter, nameof(CameraSequenceExecuter), "StartSequence"),
             new Dep(RenderPipelineUtilities, nameof(RenderPipelineUtilities), "BindCameraMatrixUniforms"),   // the yield icons turned with the map
-            new Dep(CameraGraphicService, nameof(CameraGraphicService), "GetCommandBuffers"),
+            new Dep(CameraGraphicService, nameof(CameraGraphicService), "GetCommandBuffers", "Camera"),
             new Dep(PresentationCameraMover, nameof(PresentationCameraMover), "Camera", "ZoomRatio", "AutoResetRotation",
                 "MaxRotationDegTheorical", "resetRotationToDo", "resetRotationToDoVelocity", "theoricalCameraEulerAngles",
                 "theoricalCameraPosition", "GetUnityWorldPositionUnderScreenPosition"),   // camera rotation and cinematic pivot, on the mover's abstract base

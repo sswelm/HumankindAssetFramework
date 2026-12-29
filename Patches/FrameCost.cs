@@ -76,14 +76,10 @@ namespace HumankindAssetFramework
                          // Free map rotation (2026-12-28, CameraFreeRotate.Tick): a bool test while it is off; while it
                          // is on, a key test per frame and a few member reads every 15th frame.
                          CameraFreeRotate = 48,
-                         // The yield icons turned with the map (2026-12-29, CameraIconTurn.Tick): until the map is first
-                         // turned in a session, one read of the map camera's heading a frame and a member read every
-                         // 15th; from then on the layers' render outputs and command buffers every frame.
+                         // Yield icon turn (CameraIconTurn.Tick): tracks the map camera and the settings.
                          CameraIconTurn = 49,
-                         // Its render-loop hooks, from a session's first turn on (before it they return on one bool
-                         // test and are not counted): the search of every fetched pass for the icon layers' command
-                         // buffers, the materials read and the five values written when it is found, and the matrix
-                         // worked out again for the game's plain bind. Several calls a frame, not inside Update(total).
+                         // After the first turn, the render hooks collect the live outputs, write the five shader values
+                         // for matching draws, and compute the matrix for the plain bind. Outside Update(total).
                          CameraIconPass = 50;
         [ProcessLived("literal bucket label table")] static readonly string[] names =
         {

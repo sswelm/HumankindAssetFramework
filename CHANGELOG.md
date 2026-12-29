@@ -923,18 +923,15 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   shader then turns every icon about its own centre, discs, numbers and the district preview included, and HAF's own
   cluster layer with them. Drawn with the game's own shader in a Unity editor (seven rows in
   `tools/yield_shader_build.sh`, 45 in all): both passes draw what icons with turned directions would draw. Three
-  hooks in the game's render loop supply the matrix the icon pass will see; they run only in the game. A material
+  hooks in the game's render loop supply the matrix the icon pass will see. A material
   once written keeps HAF's values, so nothing is written before the first turn and the game's own values are written,
   to the bit, whenever the map faces north. `[Factory] TurnYieldIconsWithMap = false` switches it off, and so does
   a box in the F8 window ([Camera-Rotation](docs/Camera-Rotation.md#the-yield-icons)).
-  After the review of its pull request (two reviewers, the plugin code against the game's own and the evidence): the
-  materials are read when the icon pass is fetched, not in the update before it (the game makes the full-size
-  material in between, which would have shown one frame of north-facing icons each time it loaded); the hooks do
-  nothing until a session's first turn and are counted in the F8 cost report from then on; HAF checks once a second
-  that its layer is still one the renderer lists (a second load in one run); the icons follow the map while free
-  rotation, switched off, turns it back; all three hooks or none; one log line when the icons first turn. The drill's
-  encoding camera is tilted and aside for these rows, as the game's is, and the unit tests hold the whole frame the
-  writer makes and the sign of the heading.
+  The hooks read the final heading and find the live draw buffers and materials after pre-cull, so a first turn or
+  material switch takes effect in the same frame. A pass uses the latest matrix bound for its camera. When free
+  rotation is switched off, the icons follow the return to north and stay north through later stock turns.
+  The Unity camera drill exercises the hooks against the game's matrix binders and pass fetcher. The shader drill
+  checks the draw with an off-axis encoding camera and a material updated after the draw was recorded.
 
 - **The map camera turns all the way round and stays there (2026-12-28, user: "rotate a full 360 degrees and it
   will not return to default view"; seen in the game the same day: "It seems to work realy well", "R seems to

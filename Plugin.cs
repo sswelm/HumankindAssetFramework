@@ -686,8 +686,7 @@ namespace HumankindAssetFramework
             YieldIconStyle.Allowed = YieldIconsOn.Value;
             YieldIconStyle.DialogOpen = YieldIconsOn.Value && show && YieldIconWindow.Open;
             Poll(FrameCost.YieldIcons, "YieldIcons", pYieldIcons);
-            // The yield icons turned with the map: until a session's first turn, one read of the map camera's heading.
-            // AFTER the restyle's poll, which makes HAF's own cluster layer: that layer's first frame is then turned too.
+            // Track the map camera before rendering. The pass hook reads the game's layer and HAF's cluster layer.
             Poll(FrameCost.CameraIconTurn, "CameraIconTurn", pCameraIconTurn);
             }
             catch (System.Exception ex)

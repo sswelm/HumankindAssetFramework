@@ -81,7 +81,7 @@ the replacement's behavior; the original native game crash was not reproduced by
 **Map view persistence (2026-12-17):** `CameraViewTests` holds the geometry (against the game's focus formula, copied
 into the test) and the side-file's format. `bash tools/camera_view_game_drill.sh` runs the hooks in a temporary Unity
 project on the installed game's startup controller, camera controller, camera mover and descriptor serializer, with a
-real `Camera` (81 checks including the 33 for free map rotation below, about half a minute, outside the push gate). The control opens on the capital. The drill covers
+real `Camera` (89 checks including the 33 for free map rotation and eight for yield icon rendering, outside the push gate). The control opens on the capital. The drill covers
 same-second overwrites, failed saves, transitions between sandboxes in the same campaign, and switch changes during
 play, between load and presentation, and during a save. It exercises `CameraPersist.SetEnabled` (the handler called by
 F8), including a failed config write, and a live change to the BepInEx entry. The F8 click and the poll in `Plugin.Update`
@@ -114,9 +114,9 @@ first, the material written after it, the buffer then executed through a render 
 write first), two with HAF's shader (flat and standing).
 Their encoding camera stands aside and tilted, as the game's does; from straight above the middle a writer that left
 the camera's place or its forward axis unturned drew the same picture. These rows run by hand, not in the push gate.
-Nothing drives the rest of `CameraIconTurn`: the three hooks in the game's render loop (the matrix bound last, the
-icon pass), the heading read from the camera, which materials are collected, and that nothing is written before the
-first turn. Those run only in the game and have not been seen there.
+The camera drill exercises the three Harmony hooks with the installed game's matrix binders and pass fetcher.
+It covers a turn and new draw buffer after Update, a material switch, separate passes and cameras, and the return
+to stock rotation. It uses a small registered pass in the editor. The complete render pipeline still needs a playtest.
 
 **Technologies that require all prerequisites (2026-11-20):** `TechRequireAllRulesTests` (26 cases) holds the pure
 rules: the list parser (a broken file is no names plus a reason, never an empty list), the ALL rule, and the queue plan
